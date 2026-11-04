@@ -12,7 +12,11 @@ internal static class TempleSpeechAftermathReport
         var gate = map.AllObjects.Single(o => o.Key == profile.GateKey);
         var program = IntProgram.Read(data.Read("scripts/actemvil.int"));
         var mapProgram = IntProgram.Read(data.Read("scripts/arcaves.int"));
-        if (mapProgram.Source.Sha256 != "37221604DFD8166E635795FEEF5A72D011F195C9613A9E0DBBCCED7C28DE3CC1"
+        bool isRpu = map.Source.Sha256 == TempleBarrierEffectProposal.RpuMapHash;
+        string expectedMapProgramHash = isRpu
+            ? "5CC143FAB407AF5026F748462516B4F8A76FD085412423C1375DCBED6FC821D2"
+            : "37221604DFD8166E635795FEEF5A72D011F195C9613A9E0DBBCCED7C28DE3CC1";
+        if (mapProgram.Source.Sha256 != expectedMapProgramHash
             || map.MapProgram?.Sha256 != mapProgram.Source.Sha256)
             throw new InvalidDataException("Unknown Temple map program.");
         void Span(int start, params (ushort Op, int? Value)[] pattern)
@@ -21,30 +25,60 @@ internal static class TempleSpeechAftermathReport
             if (!actual.SequenceEqual(pattern)) throw new InvalidDataException($"NPC aftermath pattern changed at {start}.");
         }
         // L13==2 enables the departure block. L14 is the movement phase.
-        Span(4396, (0xC001,4882),(0xC001,13),(0x80C1,null),(0xC001,2),(0x8033,null),(0x802F,null));
-        Span(4420, (0xC001,4520),(0xC001,14),(0x80C1,null),(0xC001,0),(0x8033,null),
-            (0x80BC,null),(0x80D4,null),(0xC001,19728),(0x8034,null),(0x803E,null),(0x802F,null));
-        Span(4458, (0xC001,19928),(0xC001,2),(0xC001,33555366),(0x80A7,null),(0xC001,0),(0x8031,null),
-            (0xC001,0),(0x8032,null),(0x812F,null),(0x80BC,null),(0xC001,19728),(0xC001,1),(0x80CE,null));
-        Span(4520, (0xC001,4636),(0xC001,14),(0x80C1,null),(0xC001,0),(0x8033,null),
-            (0x80BC,null),(0x80D4,null),(0xC001,19728),(0x8033,null),(0x803E,null),(0x802F,null));
-        Span(4558, (0xC001,14),(0xC001,1),(0x80C2,null),(0xC001,19928),(0xC001,2),(0xC001,33555366),
-            (0x80A7,null),(0xC001,0),(0x8031,null),(0xC001,0),(0x8032,null),(0x8131,null),
-            (0x80BC,null),(0xC001,2),(0x80F2,null),(0xC001,1),(0x80F0,null));
-        Span(11398, (0xC001,11430),(0x80F7,null),(0xC001,1),(0x8033,null),(0x802F,null),
-            (0xC001,14),(0xC001,2),(0x80C2,null));
-        Span(4636, (0xC001,4698),(0xC001,14),(0x80C1,null),(0xC001,2),(0x8033,null),
-            (0x80BC,null),(0x80D4,null),(0xC001,22712),(0x8034,null),(0x803E,null),(0x802F,null),
-            (0x80BC,null),(0xC001,22712),(0xC001,1),(0x80CE,null));
-        Span(4698, (0xC001,4758),(0xC001,14),(0x80C1,null),(0xC001,2),(0x8033,null),
-            (0x80BC,null),(0x80D4,null),(0xC001,22712),(0x8033,null),(0x803E,null),(0x802F,null),
-            (0xC001,14),(0xC001,3),(0x80C2,null));
-        Span(4758, (0xC001,4820),(0xC001,14),(0x80C1,null),(0xC001,3),(0x8033,null),
-            (0x80BC,null),(0x80D4,null),(0xC001,28715),(0x8034,null),(0x803E,null),(0x802F,null),
-            (0x80BC,null),(0xC001,28715),(0xC001,1),(0x80CE,null));
-        Span(4820, (0xC001,4882),(0xC001,14),(0x80C1,null),(0xC001,3),(0x8033,null),
-            (0x80BC,null),(0x80D4,null),(0xC001,28715),(0x8033,null),(0x803E,null),(0x802F,null),
-            (0xC001,14),(0xC001,4),(0x80C2,null),(0x80BC,null),(0xC001,1),(0x80E3,null));
+        if (isRpu)
+        {
+            Span(2564, (0xC001,3050),(0xC001,13),(0x80C1,null),(0xC001,2),(0x8033,null),(0x802F,null));
+            Span(2588, (0xC001,2688),(0xC001,14),(0x80C1,null),(0xC001,0),(0x8033,null),
+                (0x80BC,null),(0x80D4,null),(0xC001,19728),(0x8034,null),(0x803E,null),(0x802F,null));
+            Span(2626, (0xC001,19928),(0xC001,2),(0xC001,33555366),(0x80A7,null),(0xC001,0),(0x8031,null),
+                (0xC001,0),(0x8032,null),(0x812F,null),(0x80BC,null),(0xC001,19728),(0xC001,1),(0x80CE,null));
+            Span(2688, (0xC001,2804),(0xC001,14),(0x80C1,null),(0xC001,0),(0x8033,null),
+                (0x80BC,null),(0x80D4,null),(0xC001,19728),(0x8033,null),(0x803E,null),(0x802F,null));
+            Span(2726, (0xC001,14),(0xC001,1),(0x80C2,null),(0xC001,19928),(0xC001,2),(0xC001,33555366),
+                (0x80A7,null),(0xC001,0),(0x8031,null),(0xC001,0),(0x8032,null),(0x8131,null),
+                (0x80BC,null),(0xC001,2),(0x80F2,null),(0xC001,1),(0x80F0,null));
+            Span(10256, (0xC001,10288),(0x80F7,null),(0xC001,1),(0x8033,null),(0x802F,null),
+                (0xC001,14),(0xC001,2),(0x80C2,null));
+            Span(2804, (0xC001,2866),(0xC001,14),(0x80C1,null),(0xC001,2),(0x8033,null),
+                (0x80BC,null),(0x80D4,null),(0xC001,22712),(0x8034,null),(0x803E,null),(0x802F,null),
+                (0x80BC,null),(0xC001,22712),(0xC001,1),(0x80CE,null));
+            Span(2866, (0xC001,2926),(0xC001,14),(0x80C1,null),(0xC001,2),(0x8033,null),
+                (0x80BC,null),(0x80D4,null),(0xC001,22712),(0x8033,null),(0x803E,null),(0x802F,null),
+                (0xC001,14),(0xC001,3),(0x80C2,null));
+            Span(2926, (0xC001,2988),(0xC001,14),(0x80C1,null),(0xC001,3),(0x8033,null),
+                (0x80BC,null),(0x80D4,null),(0xC001,28715),(0x8034,null),(0x803E,null),(0x802F,null),
+                (0x80BC,null),(0xC001,28715),(0xC001,1),(0x80CE,null));
+            Span(2988, (0xC001,3050),(0xC001,14),(0x80C1,null),(0xC001,3),(0x8033,null),
+                (0x80BC,null),(0x80D4,null),(0xC001,28715),(0x8033,null),(0x803E,null),(0x802F,null),
+                (0xC001,14),(0xC001,4),(0x80C2,null),(0x80BC,null),(0xC001,1),(0x80E3,null));
+        }
+        else
+        {
+            Span(4396, (0xC001,4882),(0xC001,13),(0x80C1,null),(0xC001,2),(0x8033,null),(0x802F,null));
+            Span(4420, (0xC001,4520),(0xC001,14),(0x80C1,null),(0xC001,0),(0x8033,null),
+                (0x80BC,null),(0x80D4,null),(0xC001,19728),(0x8034,null),(0x803E,null),(0x802F,null));
+            Span(4458, (0xC001,19928),(0xC001,2),(0xC001,33555366),(0x80A7,null),(0xC001,0),(0x8031,null),
+                (0xC001,0),(0x8032,null),(0x812F,null),(0x80BC,null),(0xC001,19728),(0xC001,1),(0x80CE,null));
+            Span(4520, (0xC001,4636),(0xC001,14),(0x80C1,null),(0xC001,0),(0x8033,null),
+                (0x80BC,null),(0x80D4,null),(0xC001,19728),(0x8033,null),(0x803E,null),(0x802F,null));
+            Span(4558, (0xC001,14),(0xC001,1),(0x80C2,null),(0xC001,19928),(0xC001,2),(0xC001,33555366),
+                (0x80A7,null),(0xC001,0),(0x8031,null),(0xC001,0),(0x8032,null),(0x8131,null),
+                (0x80BC,null),(0xC001,2),(0x80F2,null),(0xC001,1),(0x80F0,null));
+            Span(11398, (0xC001,11430),(0x80F7,null),(0xC001,1),(0x8033,null),(0x802F,null),
+                (0xC001,14),(0xC001,2),(0x80C2,null));
+            Span(4636, (0xC001,4698),(0xC001,14),(0x80C1,null),(0xC001,2),(0x8033,null),
+                (0x80BC,null),(0x80D4,null),(0xC001,22712),(0x8034,null),(0x803E,null),(0x802F,null),
+                (0x80BC,null),(0xC001,22712),(0xC001,1),(0x80CE,null));
+            Span(4698, (0xC001,4758),(0xC001,14),(0x80C1,null),(0xC001,2),(0x8033,null),
+                (0x80BC,null),(0x80D4,null),(0xC001,22712),(0x8033,null),(0x803E,null),(0x802F,null),
+                (0xC001,14),(0xC001,3),(0x80C2,null));
+            Span(4758, (0xC001,4820),(0xC001,14),(0x80C1,null),(0xC001,3),(0x8033,null),
+                (0x80BC,null),(0x80D4,null),(0xC001,28715),(0x8034,null),(0x803E,null),(0x802F,null),
+                (0x80BC,null),(0xC001,28715),(0xC001,1),(0x80CE,null));
+            Span(4820, (0xC001,4882),(0xC001,14),(0x80C1,null),(0xC001,3),(0x8033,null),
+                (0x80BC,null),(0x80D4,null),(0xC001,28715),(0x8033,null),(0x803E,null),(0x802F,null),
+                (0xC001,14),(0xC001,4),(0x80C2,null),(0x80BC,null),(0xC001,1),(0x80E3,null));
+        }
         int xpCalls = program.Instructions.Count(i => i.Opcode == 0x80A1) + mapProgram.Instructions.Count(i => i.Opcode == 0x80A1);
         if (xpCalls != 0) throw new InvalidDataException("Direct XP call census changed in actor/map programs.");
         var roots = map.ObjectLayers.SelectMany(l => l.Objects).Where(o => o.Key != actor.Key).ToArray();

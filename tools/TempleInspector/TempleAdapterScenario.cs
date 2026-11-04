@@ -11,11 +11,12 @@ internal static class TempleAdapterScenario
         DoorSession session = DoorSession.FromMap(map, enableTempleDoorAdapter: true);
         string key = session.TempleDoor!.SourceKey;
         MapObject door = session.Get(key)!.Source;
-        MapObject firstDoor = map.ObjectLayers[0].Objects.Single(o => o.Offset == 244040);
+        MapObject firstDoor = map.ObjectLayers[0].Objects.Single(o => o.Offset == 244040 || (o.Header.Elevation == 0 && o.Header.Tile == 24308 && o.Header.Pid == 33555366));
         int entry = map.Prefix.Header.EnteringTile;
         HexNavigation navigation = session.Navigation(0);
         int initialReachable = navigation.ReachableFrom(entry).Count;
-        Expect(initialReachable == 540 && session.Get(key)!.IsLocked, "Initial state mismatch.");
+        int expectedInitial = map.Source.Sha256 == TempleDoorAdapter.RpuMapHash ? 527 : 540;
+        Expect(initialReachable == expectedInitial && session.Get(key)!.IsLocked, "Initial state mismatch.");
         int firstApproach = Approach(navigation, entry, firstDoor.Header.Tile);
         var walker = new HexWalker(navigation, entry);
         HexRoute firstRoute = walker.WalkTo(firstApproach);
@@ -24,7 +25,8 @@ internal static class TempleAdapterScenario
         Expect(session.Toggle(firstDoor.Key, walker.CurrentHex, 0, false) == DoorUseStatus.Ready, "First door failed to open.");
         navigation = session.Navigation(0);
         int firstOpenedReachable = navigation.ReachableFrom(entry).Count;
-        Expect(firstOpenedReachable == 2184, "First-door reachability regression.");
+        int expectedFirstOpened = map.Source.Sha256 == TempleDoorAdapter.RpuMapHash ? 2159 : 2184;
+        Expect(firstOpenedReachable == expectedFirstOpened, "First-door reachability regression.");
         int secondApproach = Approach(navigation, walker.CurrentHex, door.Header.Tile);
         walker = new HexWalker(navigation, walker.CurrentHex);
         HexRoute secondRoute = walker.WalkTo(secondApproach);

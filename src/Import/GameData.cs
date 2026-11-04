@@ -8,15 +8,27 @@ namespace FalloutRemake.Import;
 
 public sealed record GameResource(string Path, string Source, byte[] Bytes);
 
-/// <summary>Explicit standard-install profile. Custom CFG/Sfall/mod paths are not supported.</summary>
+public enum DataProfile
+{
+    Vanilla,
+    RestorationProject,
+    AutoDetect
+}
+
+/// <summary>Game data source manager supporting standard Vanilla CE and Restoration Project (RPU) mod profiles.</summary>
 public sealed class GameData
 {
     private sealed record Source(string Path, DatArchive? Archive);
     private readonly List<Source> _sources = new();
-    public string Root { get; }
-    public IReadOnlyList<string> SourcePriority => _sources.Select(s => s.Path).ToArray();
+    private readonly List<string> _activeMods = new();
 
-    public GameData(string directory)
+    public string Root { get; }
+    public DataProfile RequestedProfile { get; }
+    public DataProfile ResolvedProfile { get; }
+    public IReadOnlyList<string> SourcePriority => _sources.Select(s => s.Path).ToArray();
+    public IReadOnlyList<string> ActiveMods => _activeMods;
+
+    public GameData(string directory, DataProfile profile = DataProfile.AutoDetect)
     {
         Root = Path.GetFullPath(directory);
         if (!Directory.Exists(Root)) throw new DirectoryNotFoundException(Root);
@@ -24,6 +36,39 @@ public sealed class GameData
         if (!files.ContainsKey("master.dat") || !files.ContainsKey("critter.dat"))
             throw new InvalidDataException("Select the language folder containing master.dat and critter.dat.");
 
+        RequestedProfile = profile;
+        ResolvedProfile = profile switch
+        {
+            DataProfile.AutoDetect => DetectProfile(Root),
+            _ => profile
+        };
+
+        if (ResolvedProfile == DataProfile.RestorationProject)
+        {
+            InitRestorationProject(files);
+        }
+        else
+        {
+            InitVanilla(files);
+        }
+    }
+
+    private static DataProfile DetectProfile(string root)
+    {
+        string modsDir = Path.Combine(root, "mods");
+        if (Directory.Exists(modsDir))
+        {
+            if (File.Exists(Path.Combine(modsDir, "mods_order.txt")) ||
+                File.Exists(Path.Combine(modsDir, "rpu.dat")))
+            {
+                return DataProfile.RestorationProject;
+            }
+        }
+        return DataProfile.Vanilla;
+    }
+
+    private void InitVanilla(Dictionary<string, string> files)
+    {
         // CE game.cc/db.cc/xfile.cc: last registered source wins. Standard profile only.
         if (files.TryGetValue("f2_res.dat", out string? hiRes)) AddArchive(hiRes);
         foreach (string patch in files.Values.Where(p => Regex.IsMatch(Path.GetFileName(p), @"^patch[0-9]{3}\.dat$", RegexOptions.IgnoreCase))
@@ -31,6 +76,82 @@ public sealed class GameData
             AddArchive(patch);
         string? loose = Directory.GetDirectories(Root).FirstOrDefault(p => Path.GetFileName(p).Equals("data", StringComparison.OrdinalIgnoreCase));
         if (loose != null) _sources.Add(new Source(loose, null));
+        AddArchive(files["critter.dat"]);
+        AddArchive(files["master.dat"]);
+    }
+
+    private void InitRestorationProject(Dictionary<string, string> files)
+    {
+        // Sfall load order: master_patches > critter_patches > mods_order.txt > PatchFileXX > patchXXX.dat > sfall.dat > critter_dat > f2_res_patches > f2_res_dat > master_dat
+        // 1. Loose data/ (master_patches & critter_patches)
+        string? loose = Directory.GetDirectories(Root).FirstOrDefault(p => Path.GetFileName(p).Equals("data", StringComparison.OrdinalIgnoreCase));
+        if (loose != null) _sources.Add(new Source(loose, null));
+
+        // 2. mods_order.txt or mods/ directory
+        string modsDir = Path.Combine(Root, "mods");
+        string modsOrderFile = Path.Combine(modsDir, "mods_order.txt");
+
+        var modPaths = new List<string>();
+        if (File.Exists(modsOrderFile))
+        {
+            foreach (string rawLine in File.ReadAllLines(modsOrderFile))
+            {
+                string line = rawLine.Trim();
+                int commentIdx = line.IndexOfAny([';', '#']);
+                if (commentIdx >= 0) line = line[..commentIdx].Trim();
+                if (string.IsNullOrEmpty(line)) continue;
+
+                string candidate = Path.Combine(modsDir, line);
+                if (!File.Exists(candidate) && !Directory.Exists(candidate))
+                    candidate = Path.Combine(Root, line);
+
+                if (File.Exists(candidate) || Directory.Exists(candidate))
+                {
+                    modPaths.Add(candidate);
+                }
+            }
+        }
+        else if (Directory.Exists(modsDir))
+        {
+            // Fallback: all .dat files in mods/, with rpu.dat as base
+            var allDats = Directory.GetFiles(modsDir, "*.dat", SearchOption.TopDirectoryOnly)
+                .OrderBy(p => Path.GetFileName(p).Equals("rpu.dat", StringComparison.OrdinalIgnoreCase) ? 0 : 1)
+                .ThenBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase);
+            modPaths.AddRange(allDats);
+        }
+
+        // Record active mods in load order
+        foreach (string modPath in modPaths)
+        {
+            _activeMods.Add(modPath);
+        }
+
+        // Later mods in mods_order override earlier mods (search from highest priority to lowest)
+        for (int i = modPaths.Count - 1; i >= 0; i--)
+        {
+            string modPath = modPaths[i];
+            if (Directory.Exists(modPath))
+            {
+                _sources.Add(new Source(modPath, null));
+            }
+            else if (File.Exists(modPath))
+            {
+                AddArchive(modPath);
+            }
+        }
+
+        // 3. Numbered patches
+        foreach (string patch in files.Values.Where(p => Regex.IsMatch(Path.GetFileName(p), @"^patch[0-9]{3}\.dat$", RegexOptions.IgnoreCase))
+                     .OrderByDescending(Path.GetFileName, StringComparer.OrdinalIgnoreCase))
+            AddArchive(patch);
+
+        // 4. sfall.dat
+        if (files.TryGetValue("sfall.dat", out string? sfall)) AddArchive(sfall);
+
+        // 5. f2_res.dat
+        if (files.TryGetValue("f2_res.dat", out string? hiRes)) AddArchive(hiRes);
+
+        // 6. critter.dat & master.dat
         AddArchive(files["critter.dat"]);
         AddArchive(files["master.dat"]);
     }

@@ -30,7 +30,7 @@ internal static class TempleContinuationAudit
         if (candidates.Length != 2 || candidates.Any(c => c.OwnerId != 376 || c.Status != "Ready" || c.Quantity != 1 || c.UnitWeight != 1)
             || !candidates.Select(c => (c.ItemId, c.Pid)).ToHashSet().SetEquals(new[] { (126, 273), (100, 49) }))
             throw new InvalidDataException("Projected continuation differs from the two original static items on elevation 2.");
-        var scripted = containers.Single(c => c.Owner.Offset == 465604);
+        var scripted = containers.Single(c => c.Owner.Offset == 465604 || (c.Owner.Header.Tile == 20132 && c.Owner.Header.Elevation == 2 && c.Owner.Header.Pid == 245));
         if (scripted.Owner.Header.Id != 100 || scripted.Contents.Length != 0 || world.Current.Items.ContainerStatus(scripted.Owner.Key) != ItemTakeStatus.ScriptRequired)
             throw new InvalidDataException("Projected continuation bypassed the known scripted empty chest.");
         return new { Mode = "read-only continuation on detached barrier geometry; no travel or pickup applied", SourceExit = new { exit.Key, Hex = exit.Header.Tile, Path = reach.PathTo(exit.Header.Tile) },

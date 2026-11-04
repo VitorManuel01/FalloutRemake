@@ -12,12 +12,15 @@ internal static class ItemTransferReport
         string? Name(MapObject obj) => text.Resolve(map.Prototypes.Single(p => p.Pid == obj.Header.Pid))?.Name;
         var doors = DoorSession.FromMap(map, true);
         HexNavigation initial = doors.Navigation(0); HexReachability reach = initial.ReachableFrom(map.Prefix.Header.EnteringTile);
-        MapObject first = map.AllObjects.Single(o => o.Offset == 244040);
+        bool isRpu = map.Source.Sha256 == TempleBarrierEffectProposal.RpuMapHash;
+        int firstOffset = isRpu ? 245760 : 244040;
+        int potOffset = isRpu ? 207188 : 206348;
+        MapObject first = map.AllObjects.Single(o => o.Offset == firstOffset);
         if (doors.Toggle(first.Key, 24508, 0, false) != DoorUseStatus.Ready) throw new InvalidDataException("Verified first-door approach unavailable.");
         HexReachability openedReach = doors.Navigation(0).ReachableFrom(map.Prefix.Header.EnteringTile);
         int Distance(MapObject owner, HexReachability r) => Enumerable.Range(0, 6).Select(d => FalloutGrid.Neighbor(owner.Header.Tile, d))
             .Append(owner.Header.Tile).Where(t => t.HasValue && r.Distance(t.Value) >= 0).Select(t => r.Distance(t!.Value)).DefaultIfEmpty(-1).Min();
-        MapObject pot = items.Containers.Single(o => o.Offset == 206348);
+        MapObject pot = items.Containers.Single(o => o.Offset == potOffset);
         ContainerItem powder = items.Contents(pot.Key).Single();
         int target = Enumerable.Range(0, 6).Select(d => FalloutGrid.Neighbor(pot.Header.Tile, d)).Where(t => t.HasValue && openedReach.Distance(t.Value) >= 0)
             .OrderBy(t => openedReach.Distance(t!.Value)).ThenBy(t => t).First()!.Value;
@@ -25,7 +28,7 @@ internal static class ItemTransferReport
         HexRoute route = walker.WalkTo(target); walker.Advance(1000);
         var arrived = new ActorLocation(3, 0, walker.CurrentHex, 0);
         if (items.Take(pot.Key, powder.Source.Key, 1, arrived, doors.Navigation(0), walker.Moving) != ItemTakeStatus.Ready
-            || items.Carried.Single().Source.Header.Id != 106 || items.Contents(pot.Key).Single().Quantity != 0
+            || items.Carried.Single().Source.Header.Id != powder.Source.Header.Id || items.Contents(pot.Key).Single().Quantity != 0
             || items.Take(pot.Key, powder.Source.Key, 1, arrived, doors.Navigation(0), false) != ItemTakeStatus.Empty)
             throw new InvalidDataException("Real temple transfer failed to conserve the Healing Powder source.");
         var restored = new ItemTransferSession(map); restored.Restore(items.Capture());

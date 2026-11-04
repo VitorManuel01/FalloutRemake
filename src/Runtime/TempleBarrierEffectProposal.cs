@@ -15,7 +15,9 @@ public sealed record BarrierEffectProposal(BarrierEffectStatus Status, TempleBar
 public static class TempleBarrierEffectProposal
 {
     public const string MapHash = "BA35474B8EA67AEC50B6A962A1BC767A87366449D4B631FD1B4CE241847B5BFE";
+    public const string RpuMapHash = "8C2EEDF9D72CCFB0909E6DE23D18BEA8AE9BB0A456A40936AD4272CD64F6B9B5";
     public const string ProgramHash = "11749956A873B8B7EAC7CCC4D5B3C286F2C4B2E2F5E24EB17C9CDEBEC34426EA";
+    public const string RpuProgramHash = "80B5FE31FD54162EF595E3E49230B44FF91BADD6E47263D8FDAC64396BDF669F";
     public const string OriginalPrototypeHash = "093064F93642C699B08BB19D0CFFCD7A64D0ACA903FC9981588F07995B4603D4";
     public const string ReplacementPrototypeHash = "F374D40BB5EEE3CBC06D56DB422FCF40D7EEFA18115613BFBCB1370E1C6A730B";
     public const int ReplacementPid = 33555365, ReplacementFid = 33555376;
@@ -44,14 +46,24 @@ public static class TempleBarrierEffectProposal
     // Parsed resource identities are trusted importer snapshots, as in the restricted door adapter.
     internal static MapObject? Match(MapDocument map, Prototype? replacement)
     {
-        if (map.Source is not { Path: "maps/arcaves.map", Size: 526972, Sha256: MapHash } || map.Prefix.Header.MapIndex != 3) return null;
-        MapObject[] matches = map.ObjectLayers.SelectMany(l => l.Objects).Where(o => o.Offset == 303324).ToArray();
+        if (map.Source.Path != "maps/arcaves.map" || map.Prefix.Header.MapIndex != 3) return null;
+        bool isVanilla = map.Source.Sha256 == MapHash && map.Source.Size == 526972;
+        bool isRpu = map.Source.Sha256 == RpuMapHash && map.Source.Size == 548548;
+        if (!isVanilla && !isRpu) return null;
+
+        MapObject[] matches = map.ObjectLayers.SelectMany(l => l.Objects)
+            .Where(o => (o.Header.Elevation == 1 && o.Header.Tile == 14322 && o.Header.Pid == 33555364) || o.Offset == 303324)
+            .ToArray();
         if (matches.Length != 1) return null;
         MapObject barrier = matches[0]; ObjectHeader h = barrier.Header;
-        if (barrier.Key != MapHash + ":303324" || barrier.Subtype != 5 || barrier.ContainerElevation != 1 || barrier.Inventory.Length != 0
-            || h is not { Id: 44, Tile: 14322, Elevation: 1, Pid: 33555364, Fid: 33555375, Sid: 50331649, ScriptIndex: 34, Flags: 0, Frame: 0 }) return null;
+        if (barrier.Key != map.Source.Sha256 + ":" + barrier.Offset || barrier.Subtype != 5 || barrier.ContainerElevation != 1 || barrier.Inventory.Length != 0
+            || h is not { Id: 44, Tile: 14322, Elevation: 1, Pid: 33555364, Fid: 33555375, Sid: 50331649, ScriptIndex: 34, Frame: 0 }
+            || (h.Flags & ~0x20) != 0) return null;
         ScriptBinding[] bindings = map.ScriptBindings.Where(b => b.Sid == h.Sid).ToArray();
-        if (bindings.Length != 1 || bindings[0].Index != 34 || bindings[0].Program is not { Path: "scripts/aibkdor.int", Size: 2470, Sha256: ProgramHash }) return null;
+        string expectedProgHash = isRpu ? RpuProgramHash : ProgramHash;
+        int expectedProgSize = isRpu ? 488 : 2470;
+        if (bindings.Length != 1 || bindings[0].Index != 34 || bindings[0].Program is not { Path: "scripts/aibkdor.int" } prog
+            || prog.Size != expectedProgSize || prog.Sha256 != expectedProgHash) return null;
         MapScript[] scripts = map.ActiveScripts.Where(s => s.Sid == h.Sid).ToArray();
         if (scripts.Length != 1 || scripts[0].ScriptIndex != 34 || scripts[0].OwnerId != 44 || scripts[0].LocalVariablesOffset != -1 || scripts[0].LocalVariablesCount != 0) return null;
         Prototype[] prototypes = map.Prototypes.Where(p => p.Pid == h.Pid).ToArray();
