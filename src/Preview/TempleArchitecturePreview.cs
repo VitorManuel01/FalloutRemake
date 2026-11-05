@@ -19,18 +19,31 @@ public partial class TemplePreview
     // Hierarchies kept whole: the pit replacing arhole1-4 and the acavedr4 door with its "Abrir" clip.
     private const string KitPit = "Fosso_arhole_22118", KitDoor = "Porta_Templo_acavedr4", KitDoorClip = "Abrir";
     private const float PitSink = -10.5f;
-    // Source "Wall" scenery (pro_scen.msg 160000/160100) and wall torches stand on the wall lines.
-    private static readonly int[] SceneryWallPids = { 0x02000640, 0x02000641 };
+    // Pipe outlets (tempsf01/02, pro_scen "Wall") and wall torches (atorch3-5) hang on the wall lines.
+    private static readonly int[] PipePids = { 0x02000640, 0x02000641 };
     private static readonly int[] TorchPids = { 0x0200055D, 0x0200055E, 0x0200055F };
     private static string KitMesh(ArchitectureModule module, bool vines) => (module, vines) switch
     {
-        (ArchitectureModule.DoorArch, _) => "Arco_Vao_4m",
+        (ArchitectureModule.DoorArch, _) => "Arco_Vao_4m", (ArchitectureModule.PassageArch, _) => "Arco_Completo_4m",
+        (ArchitectureModule.TorchWall, _) => "Parede_Cega_Inca_2m_Pilar_Tocha", (ArchitectureModule.PipeWall, _) => "Parede_Cega_Inca_2m_Tubo",
+        (ArchitectureModule.PipePairWall, _) => "Parede_Cega_Inca_2m_Tubos_Duplos",
+        (ArchitectureModule.Corner1, _) => "Parede_Cega_Inca_L_1m", (ArchitectureModule.Corner2, _) => "Parede_Cega_Inca_L_2m",
+        (ArchitectureModule.Tee1, _) => "Parede_Cega_Inca_T_1m", (ArchitectureModule.Tee2, _) => "Parede_Cega_Inca_T_2m",
+        (ArchitectureModule.Cross1, _) => "Parede_Cega_Inca_Cruz_1m", (ArchitectureModule.Cross2, _) => "Parede_Cega_Inca_Cruz_2m",
+        (ArchitectureModule.End1, _) => "Parede_Cega_Inca_Ponta_1m", (ArchitectureModule.End2, _) => "Parede_Cega_Inca_Ponta_2m",
         (ArchitectureModule.Wall1, false) => "Parede_Cega_Inca_1m", (ArchitectureModule.Wall2, false) => "Parede_Cega_Inca_2m",
         (ArchitectureModule.Wall4, false) => "Parede_Cega_Inca_4m", (ArchitectureModule.Pillar, false) => "Pilar_Pedra_Inca",
         (ArchitectureModule.Wall1, true) => "Vinhas_Parede_1m", (ArchitectureModule.Wall2, true) => "Vinhas_Parede",
         (ArchitectureModule.Wall4, true) => "Vinhas_Parede_4m", _ => "Vinhas_Pilar"
     };
-    private static int KitMetres(ArchitectureModule module) => module switch { ArchitectureModule.Wall2 => 2, ArchitectureModule.Wall4 or ArchitectureModule.DoorArch => 4, _ => 1 };
+    private static int KitMetres(ArchitectureModule module) => module switch
+    {
+        ArchitectureModule.Wall2 or ArchitectureModule.TorchWall or ArchitectureModule.PipeWall or ArchitectureModule.PipePairWall
+            or ArchitectureModule.Corner2 or ArchitectureModule.Tee2 or ArchitectureModule.Cross2 or ArchitectureModule.End2 => 2,
+        ArchitectureModule.Wall4 or ArchitectureModule.DoorArch or ArchitectureModule.PassageArch => 4, _ => 1
+    };
+    // Pilar_Tocha's Tocha_Encaixe empty, in kit metres from the module origin (along, front, up).
+    private static readonly Vector3 TorchSocket = new(1.0f, .425f, 1.8f);
 
     private sealed record ArchitecturePart(GeometryInstance3D Node, string[] Keys);
     private sealed record KitDoorModel(PreviewObject Door, Node3D Model, AnimationPlayer Player)
@@ -58,7 +71,10 @@ public partial class TemplePreview
     private void LoadKit()
     {
         var meshes = new Dictionary<string, Mesh>();
-        var stone = new[] { ArchitectureModule.Wall1, ArchitectureModule.Wall2, ArchitectureModule.Wall4, ArchitectureModule.Pillar, ArchitectureModule.DoorArch }
+        var stone = new[] { ArchitectureModule.Wall1, ArchitectureModule.Wall2, ArchitectureModule.Wall4, ArchitectureModule.Pillar, ArchitectureModule.DoorArch,
+                ArchitectureModule.PassageArch, ArchitectureModule.TorchWall, ArchitectureModule.PipeWall, ArchitectureModule.PipePairWall,
+                ArchitectureModule.Corner1, ArchitectureModule.Corner2, ArchitectureModule.Tee1, ArchitectureModule.Tee2, ArchitectureModule.Cross1,
+                ArchitectureModule.Cross2, ArchitectureModule.End1, ArchitectureModule.End2 }
             .Select(m => KitMesh(m, false)).Append(KitFloor);
         var vines = new[] { ArchitectureModule.Wall1, ArchitectureModule.Wall2, ArchitectureModule.Wall4, ArchitectureModule.Pillar }.Select(m => KitMesh(m, true));
         foreach (var (name, directory, required) in stone.Select(n => (n, KitDirectory, true)).Concat(vines.Select(n => (n, VinesDirectory, false))))
@@ -111,15 +127,11 @@ public partial class TemplePreview
                 material.VertexColorUseAsAlbedo = true;
     }
 
-    // Visual wall hexes: source walls with art (block.frm is an invisible blocker) and "Wall" scenery.
-    private bool IsArchitectureWall(PreviewObject obj)
-    {
-        if (obj.Hidden) return false;
-        if (obj.Kind == PreviewKind.Scenery) return SceneryWallPids.Contains(obj.Source.Header.Pid);
-        if (obj.Kind != PreviewKind.Wall) return false;
-        return !ArtName("art/walls/walls.lst", obj.Source.Header.Fid & 0xFFF).StartsWith("block", StringComparison.OrdinalIgnoreCase);
-    }
-    // Invisible blocking block.frm walls/scenery: drawn as stone only where they continue a wall (TempleArchitecture).
+    // Kit walls: the temple's own wall art (temple##.frm). The cave rock walls around it (ca###) and the invisible
+    // blockers (block.frm) are not drawn: outside the temple stays black.
+    private bool IsArchitectureWall(PreviewObject obj) => !obj.Hidden && obj.Kind == PreviewKind.Wall
+        && ArtName("art/walls/walls.lst", obj.Source.Header.Fid & 0xFFF).StartsWith("temple", StringComparison.OrdinalIgnoreCase);
+    // Invisible blocking block.frm walls/scenery: the footprint of a wall sprite, never drawn as stone.
     private bool IsWallFiller(PreviewObject obj)
     {
         if ((obj.Source.Header.Flags & (HexNavigation.Hidden | HexNavigation.NoBlock)) != 0) return false;
@@ -131,9 +143,28 @@ public partial class TemplePreview
         try { return _artLists?.ListEntry(list, index, ".frm") ?? ""; }
         catch (InvalidDataException) { return ""; }
     }
-    // Visible items and containers keep their hex free of stone, even over an original blocker.
-    private int[] ClearOfStone() => _layout!.Objects.Where(o => !o.Hidden && o.Kind == PreviewKind.Item).Select(o => o.Source.Header.Tile).Distinct().ToArray();
     private bool IsTempleFloor(PreviewFloor floor) => ArtName("art/tiles/tiles.lst", (int)(floor.Raw & 0xFFF)).StartsWith("tepflr", StringComparison.OrdinalIgnoreCase);
+
+    // Where each original wall sprite stands (WallFootprint) and what its art is (TempleArchitecture.ArtShape).
+    private WallSource WallSourceOf(PreviewObject wall, Dictionary<(int, int), SpriteSilhouette?> sprites)
+    {
+        ObjectHeader h = wall.Source.Header;
+        string art = ArtName("art/walls/walls.lst", h.Fid & 0xFFF);
+        if (!sprites.TryGetValue((h.Fid, h.Rotation), out SpriteSilhouette? sprite))
+        {
+            try { sprite = art.Length == 0 ? null : SpriteSilhouette.Decode(_artLists!.Read("art/walls/" + art), h.Rotation); }
+            catch (Exception e) when (e is InvalidDataException or FileNotFoundException or KeyNotFoundException) { sprite = null; }
+            sprites[(h.Fid, h.Rotation)] = sprite;
+        }
+        WallArtShape shape = TempleArchitecture.ArtShape(art);
+        WallSegment[] segments = sprite == null ? Array.Empty<WallSegment>()
+            : WallFootprint.Of(sprite, h.Tile, h.X, h.Y, _layout!.Origin, shape is WallArtShape.ArchHalfX or WallArtShape.ArchHalfZ ? WallFootprint.ArchJambBand : 0);
+        return new WallSource(h.Tile, shape, segments);
+    }
+    // A torch faces the original light emitter on the walkable hex beside it; a pipe outlet faces the camera side.
+    private PreviewObject? TorchEmitter(PreviewObject torch) => _layout!.Objects.Where(l => EntityPresentation.Role(l.Source) == EntityVisualRole.LightSource
+            && FalloutGrid.Distance(l.Source.Header.Tile, torch.Source.Header.Tile) <= 2)
+        .MinBy(l => FalloutGrid.Distance(l.Source.Header.Tile, torch.Source.Header.Tile));
 
     private void BuildArchitecture()
     {
@@ -147,14 +178,25 @@ public partial class TemplePreview
         var walls = _layout.Objects.Where(IsArchitectureWall).ToArray();
         var fillers = _layout.Objects.Where(IsWallFiller).ToArray();
         var doors = _layout.Objects.Where(IsTempleDoor).ToArray();
-        _wallPlan = TempleArchitecture.PlanWalls(walls.Select(o => o.Source.Header.Tile), _layout.Origin, fillers.Select(o => o.Source.Header.Tile), ClearOfStone(),
-            doors.Select(o => o.Source.Header.Tile));
-        var filled = _wallPlan.Filled.ToHashSet();
-        var keysAt = walls.Concat(fillers.Where(o => filled.Contains(o.Source.Header.Tile))).Concat(doors).GroupBy(o => o.Source.Header.Tile)
+        var torches = _layout.Objects.Where(o => !o.Hidden && o.Kind == PreviewKind.Scenery && TorchPids.Contains(o.Source.Header.Pid)).ToArray();
+        var pipes = _layout.Objects.Where(o => !o.Hidden && o.Kind == PreviewKind.Scenery && PipePids.Contains(o.Source.Header.Pid)).ToArray();
+        var sprites = new Dictionary<(int, int), SpriteSilhouette?>();
+        var mounts = torches.Select(t => new WallMount(t.Source.Header.Tile, WallMountKind.Torch, t.Position, TorchEmitter(t)?.Position ?? new GroundPoint(t.Position.X, t.Position.Z + 1)))
+            .Concat(pipes.Select(p => new WallMount(p.Source.Header.Tile, WallMountKind.Pipe, p.Position, new GroundPoint(p.Position.X + 1, p.Position.Z + 1))));
+        // Every hex the source leaves walkable (doors open) stays clear of stone.
+        var open = new HexNavigation(_map!.ObjectLayers.Single(l => l.Elevation == _layout.Elevation).Objects, _layout.Elevation,
+            o => new ObjectTraversalState(PreviewLayout.Kind(o) == PreviewKind.Door ? o.Header.Flags | HexNavigation.NoBlock : o.Header.Flags, null));
+        GroundPoint origin = _layout.Origin;
+        var walkable = Enumerable.Range(0, 40000).Where(open.Walkable).Select(t => FalloutGrid.HexCenter(t) - origin).ToArray();
+        _wallPlan = TempleArchitecture.PlanWalls(walls.Select(w => WallSourceOf(w, sprites)), _layout.Origin, doors.Select(o => o.Source.Header.Tile), mounts, walkable);
+        var keysAt = walls.Concat(doors).Concat(torches).Concat(pipes).GroupBy(o => o.Source.Header.Tile)
             .ToDictionary(g => g.Key, g => g.Select(o => o.Source.Key).ToArray());
-        // A red obstacle plate that the wall now encloses would only poke through the stone; its body stays selectable.
-        foreach (PreviewObject filler in fillers.Where(o => o.Kind == PreviewKind.Scenery && filled.Contains(o.Source.Header.Tile)))
-            foreach (MeshInstance3D part in _bodies[filler.Source.Key].GetChildren().OfType<MeshInstance3D>()) part.Visible = false;
+        // Blocker plates are the sprites' footprints: under or beside the stone they would only poke through it, and
+        // a pipe outlet's plate is replaced by the pipe wall. Their bodies stay selectable.
+        var mounted = _wallPlan.Pieces.Where(p => p.Module is ArchitectureModule.PipeWall or ArchitectureModule.PipePairWall).SelectMany(p => p.Tiles).ToHashSet();
+        foreach (PreviewObject plate in fillers.Where(o => o.Kind == PreviewKind.Scenery && _wallPlan.Draws(o.Position, .9))
+                     .Concat(pipes.Where(p => mounted.Contains(p.Source.Header.Tile))))
+            foreach (MeshInstance3D part in _bodies[plate.Source.Key].GetChildren().OfType<MeshInstance3D>()) part.Visible = false;
         float k = (float)TempleArchitecture.KitScale;
         foreach (ArchitecturePiece piece in _wallPlan.Pieces)
         {
@@ -169,12 +211,15 @@ public partial class TemplePreview
             }
             else
             {
+                // Kit +X runs along Direction; its front (glTF +Z) lands on the piece's left normal, so a joint's +Y arm
+                // (glTF -Z) lands on the right normal. Joints have arms of exactly 1 or 2 kit metres: uniform scale.
                 float yaw = Mathf.Atan2(-(float)piece.Direction.Z, (float)piece.Direction.X);
                 var scale = new Vector3((float)piece.Length / KitMetres(piece.Module), k, k * (float)piece.ThicknessScale);
                 transform = new Transform3D(new Basis(Vector3.Up, yaw) * Basis.FromScale(scale), Point(piece.Origin, 0));
             }
             AddArchitecturePart($"{piece.Module}_{piece.Tiles[0]}", KitMesh(piece.Module, false), transform, keys);
-            if (vines && _kit!.ContainsKey(KitMesh(piece.Module, true)))
+            if (vines && piece.Module is ArchitectureModule.Wall1 or ArchitectureModule.Wall2 or ArchitectureModule.Wall4 or ArchitectureModule.Pillar
+                && _kit!.ContainsKey(KitMesh(piece.Module, true)))
                 AddArchitecturePart($"Vines_{piece.Tiles[0]}", KitMesh(piece.Module, true),
                     piece.Module == ArchitectureModule.Pillar ? transform : transform * Transform3D.Identity.Scaled(new Vector3(1, 1, VinesDepth)), keys);
             if (piece.Module == ArchitectureModule.DoorArch && doors.FirstOrDefault(d => d.Source.Header.Tile == piece.Tiles[0]) is { } door)
@@ -186,7 +231,7 @@ public partial class TemplePreview
                     foreach (MeshInstance3D part in _bodies[blocker.Source.Key].GetChildren().OfType<MeshInstance3D>()) part.Visible = false;
             }
         }
-        foreach (PreviewObject wall in walls.Concat(_layout.Objects.Where(o => o.Kind == PreviewKind.Wall)))
+        foreach (PreviewObject wall in _layout.Objects.Where(o => o.Kind == PreviewKind.Wall))
             _bodies[wall.Source.Key].GetChild<MeshInstance3D>(0).Mesh = null; // The kit draws walls; block.frm stays invisible as in CE.
         BuildPit();
         BuildArchitectureFloor(resources);
@@ -198,7 +243,7 @@ public partial class TemplePreview
         GroundPoint p = FalloutGrid.HexCenter(tile) - _layout!.Origin;
         double dx = p.X - arch.Origin.X, dz = p.Z - arch.Origin.Z;
         double along = dx * arch.Direction.X + dz * arch.Direction.Z, across = -dx * arch.Direction.Z + dz * arch.Direction.X;
-        return along > 0 && along < arch.Length && Math.Abs(across) <= .3;
+        return along > 0 && along < arch.Length && Math.Abs(across) <= .6;
     }
     // Temple doors (acavedr4 art, PID 0x020003A6 in arcaves) stand in a kit archway; other doors keep provisional shapes.
     private bool IsTempleDoor(PreviewObject obj) => obj.Kind == PreviewKind.Door
@@ -312,8 +357,15 @@ public partial class TemplePreview
             double length = Math.Sqrt(toward.X * toward.X + toward.Z * toward.Z);
             if (length < 1e-6) { toward = new GroundPoint(0, 1); length = 1; }
             var face = new Vector3((float)(toward.X / length), 0, (float)(toward.Z / length));
-            var root = new Node3D { Name = $"Torch_{torch.Source.Header.Id}", Basis = Basis.LookingAt(face, Vector3.Up, true),
-                Position = Point(at, 1.55f) + face * (float)(TempleArchitecture.WallHalfThickness + .05) };
+            Vector3 position = Point(at, 1.55f) + face * (float)(TempleArchitecture.WallHalfThickness + .05);
+            // On a Pilar_Tocha wall the torch sits in the pilaster's Tocha_Encaixe socket, facing out of the pilaster.
+            if (_wallPlan?.Pieces.FirstOrDefault(p => p.Module == ArchitectureModule.TorchWall && p.Tiles.Contains(torch.Source.Header.Tile)) is { } pilaster)
+            {
+                float k = (float)TempleArchitecture.KitScale, scale = (float)pilaster.Length / (2 * k);
+                face = new Vector3((float)pilaster.Front.X, 0, (float)pilaster.Front.Z);
+                position = Point(pilaster.At(TorchSocket.X * k * scale), TorchSocket.Z * k) + face * (TorchSocket.Y * k);
+            }
+            var root = new Node3D { Name = $"Torch_{torch.Source.Header.Id}", Basis = Basis.LookingAt(face, Vector3.Up, true), Position = position };
             root.AddChild(new MeshInstance3D { Mesh = bracket, MaterialOverride = iron, Position = new Vector3(0, 0, -.1f) });
             root.AddChild(new MeshInstance3D { Mesh = cup, MaterialOverride = iron, Position = new Vector3(0, .08f, .06f) });
             root.AddChild(new MeshInstance3D { Mesh = flame, MaterialOverride = flameMaterial, Position = new Vector3(0, .25f, .06f),
@@ -408,15 +460,19 @@ public partial class TemplePreview
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             var walls = _layout!.Objects.Where(IsArchitectureWall).ToArray();
             if (walls.Length == 0 || _wallPlan == null) throw new InvalidDataException("Temple elevation without kit walls.");
-            foreach (PreviewObject wall in walls)
+            // Every wall sprite that draws something stands under a kit module; blockers (block.frm) never become stone.
+            var unplaced = _wallPlan.Unplaced.ToHashSet();
+            foreach (PreviewObject wall in walls.Where(w => !unplaced.Contains(w.Source.Header.Tile)))
                 if (!_wallPlan.Covers(wall.Source.Header.Tile) || !_architectureParts.Any(p => p.Keys.Contains(wall.Source.Key)))
                     throw new InvalidDataException($"Source wall {wall.Source.Key} has no kit module.");
-            // No open stretch between two touching wall hexes, including the blockers drawn as wall.
-            var stone = walls.Select(w => w.Source.Header.Tile).Concat(_wallPlan.Filled).ToArray();
-            var gaps = TempleArchitecture.UncoveredLinks(_wallPlan, stone, _layout.Origin).ToArray();
-            if (gaps.Length != 0) throw new InvalidDataException($"Open gap between wall hexes {gaps[0].A} and {gaps[0].B}.");
-            if (_wallPlan.Filled.Any(t => !_layout.Objects.Any(o => o.Source.Header.Tile == t && IsWallFiller(o))))
-                throw new InvalidDataException("Stone drawn on a hex without an original blocker.");
+            if (unplaced.Count * 20 > walls.Length) throw new InvalidDataException($"{unplaced.Count} wall sprites without a footprint.");
+            // Torches and pipe outlets on the walls get their own modules (Pilar_Tocha, pipe walls).
+            int torchWalls = _wallPlan.Pieces.Count(p => p.Module == ArchitectureModule.TorchWall);
+            int pipeWalls = _wallPlan.Pieces.Count(p => p.Module is ArchitectureModule.PipeWall or ArchitectureModule.PipePairWall);
+            int torchObjects = _layout.Objects.Count(o => !o.Hidden && o.Kind == PreviewKind.Scenery && TorchPids.Contains(o.Source.Header.Pid));
+            int pipeObjects = _layout.Objects.Count(o => !o.Hidden && o.Kind == PreviewKind.Scenery && PipePids.Contains(o.Source.Header.Pid));
+            if (torchWalls * 2 < torchObjects || pipeObjects > 0 && pipeWalls == 0)
+                throw new InvalidDataException($"Mounted walls missing: {torchWalls} torch walls for {torchObjects} torches, {pipeWalls} pipe walls for {pipeObjects} outlets.");
             // Doors stay passable: every hex the source data leaves walkable (doors open) is clear of stone.
             var open = new HexNavigation(_map!.ObjectLayers.Single(l => l.Elevation == elevation).Objects, elevation,
                 o => new ObjectTraversalState(PreviewLayout.Kind(o) == PreviewKind.Door ? o.Header.Flags | HexNavigation.NoBlock : o.Header.Flags, null));
@@ -453,7 +509,7 @@ public partial class TemplePreview
                 if (Mathf.Abs(Mathf.Abs(shut - slid) - 1.5f) > .05f) throw new InvalidDataException($"Kit door clip slides the panel {Mathf.Abs(shut - slid):F2} m, not 1.5 m.");
             }
             if (elevation == 1 && _kitScenes.ContainsKey(KitPit)) CheckTemplePit();
-            GD.Print($"TEMPLE_ARCHITECTURE_LAYER_OK: elevation {elevation}; {walls.Length} source wall objects; {_wallPlan.Filled.Length} blocker hexes closed; no open wall links; items clear of stone; {_wallPlan.Runs.Length} runs; {_wallPlan.Pieces.Length} modules; {templeDoors.Length} kit doors in archways; {temple} floor tiles; {lights} torch lights; walkable hexes clear.");
+            GD.Print($"TEMPLE_ARCHITECTURE_LAYER_OK: elevation {elevation}; {walls.Length} source wall objects ({unplaced.Count} without footprint); items clear of stone; {_wallPlan.Runs.Length} wall lines; {_wallPlan.Pieces.Length} modules; {templeDoors.Length} kit doors in archways; {_wallPlan.Pieces.Count(p => p.Module == ArchitectureModule.PassageArch)} passage arches; {_wallPlan.Pieces.Count(p => p.Module == ArchitectureModule.Pillar)} pilasters; {_wallPlan.Pieces.Count(p => p.Joint)} joints; {_wallPlan.Pieces.Count(p => p.Module is ArchitectureModule.End1 or ArchitectureModule.End2)} end pieces; {torchWalls}/{torchObjects} torch walls; {pipeWalls} pipe walls for {pipeObjects} outlets; {temple} floor tiles; {lights} torch lights; walkable hexes clear.");
         }
         GoToEntry(); await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         _hud.Filters["wall"] = false; ApplyFilters();
@@ -476,12 +532,19 @@ public partial class TemplePreview
         {
             FocusEntry(); await Capture(Path.ChangeExtension(_capture, "architecture.png"));
             _camera.Size = 14; UpdateCamera(); await Capture(Path.ChangeExtension(_capture, "architecture-close.png"));
-            // Review shots where original blockers now continue the masonry.
-            int[] closed = _wallPlan!.Filled.OrderBy(t => t).ToArray();
-            for (int i = 0; i < 3 && closed.Length > 0; i++)
+            // Review shots: the first torch wall and pipe wall, the alcove wing (elevation 0, hex 14268), the first passage arch.
+            foreach (var (module, name) in new[] { (ArchitectureModule.TorchWall, "torch"), (ArchitectureModule.PipeWall, "pipe"), (ArchitectureModule.PipePairWall, "pipes") })
+                if (_wallPlan!.Pieces.FirstOrDefault(p => p.Module == module) is { } mounted)
+                {
+                    _focus = Point(mounted.At(mounted.Length / 2), 0); _camera.Size = 8; UpdateCamera();
+                    await Capture(Path.ChangeExtension(_capture, $"architecture-{name}.png"));
+                }
+            _focus = Point(FalloutGrid.HexCenter(14268) - _layout!.Origin, 0); _camera.Size = 12; UpdateCamera();
+            await Capture(Path.ChangeExtension(_capture, "architecture-alcoves.png"));
+            if (_wallPlan!.Pieces.FirstOrDefault(p => p.Module == ArchitectureModule.PassageArch) is { } passage)
             {
-                _focus = Point(FalloutGrid.HexCenter(closed[closed.Length * (2 * i + 1) / 6]) - _layout!.Origin, 0); _camera.Size = 16; UpdateCamera();
-                await Capture(Path.ChangeExtension(_capture, $"architecture-joint{i + 1}.png"));
+                _focus = Point(new GroundPoint(passage.Origin.X + passage.Direction.X * passage.Length / 2, passage.Origin.Z + passage.Direction.Z * passage.Length / 2), 0);
+                _camera.Size = 9; UpdateCamera(); await Capture(Path.ChangeExtension(_capture, "architecture-passage.png"));
             }
             foreach (int elevation in new[] { 1, 2 })
             {
