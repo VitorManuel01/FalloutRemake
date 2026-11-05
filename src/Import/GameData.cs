@@ -53,19 +53,9 @@ public sealed class GameData
         }
     }
 
-    private static DataProfile DetectProfile(string root)
-    {
-        string modsDir = Path.Combine(root, "mods");
-        if (Directory.Exists(modsDir))
-        {
-            if (File.Exists(Path.Combine(modsDir, "mods_order.txt")) ||
-                File.Exists(Path.Combine(modsDir, "rpu.dat")))
-            {
-                return DataProfile.RestorationProject;
-            }
-        }
-        return DataProfile.Vanilla;
-    }
+    // sfall installs ship mods/ with an empty mods_order.txt on Vanilla too: only the RPU archive marks the profile.
+    private static DataProfile DetectProfile(string root) =>
+        File.Exists(Path.Combine(root, "mods", "rpu.dat")) ? DataProfile.RestorationProject : DataProfile.Vanilla;
 
     private void InitVanilla(Dictionary<string, string> files)
     {
