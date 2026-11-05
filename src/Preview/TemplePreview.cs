@@ -39,7 +39,23 @@ public partial class TemplePreview : Node3D
 	private MapCatalog? _mapCatalog;
 	private string SettingsPath => ProjectSettings.GlobalizePath("res://.local/preview-settings.json");
 	private bool IsRpu => (_campaign?.Areas.FirstOrDefault(a => a.Map.Prefix.Header.MapIndex == 3)?.Map ?? _map)?.Source.Sha256 == TempleBarrierEffectProposal.RpuMapHash
-		|| (_directory != null && new GameData(_directory).ResolvedProfile == DataProfile.RestorationProject);
+		|| DirectoryIsRpu;
+	// Offset lookups evaluate IsRpu per object; opening GameData indexes every DAT, so the profile is cached per directory.
+	private string? _profileDirectory;
+	private bool _directoryIsRpu;
+	private bool DirectoryIsRpu
+	{
+		get
+		{
+			if (_directory == null) return false;
+			if (_profileDirectory != _directory)
+			{
+				_directoryIsRpu = new GameData(_directory).ResolvedProfile == DataProfile.RestorationProject;
+				_profileDirectory = _directory;
+			}
+			return _directoryIsRpu;
+		}
+	}
 	private int FirstDoorOffset => IsRpu ? 245760 : 244040;
 	private int LockedDoorOffset => IsRpu ? 137796 : 137396;
 	private int HealingPotOffset => IsRpu ? 207188 : 206348;
