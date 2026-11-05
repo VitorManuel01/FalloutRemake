@@ -19,6 +19,10 @@ public partial class TemplePreview
     // Hierarchies kept whole: the pit replacing arhole1-4 and the acavedr4 door with its "Abrir" clip.
     private const string KitPit = "Fosso_arhole_22118", KitDoor = "Porta_Templo_acavedr4", KitDoorClip = "Abrir";
     private const float PitSink = -10.5f;
+    // The sealed wall the Temple's explosive opens (acavedr2, PID 0x020003A4, TempleBarrierEffectProposal's barrier) stands
+    // in an Arco_Vao archway like the doors; the scenery replacement (acavedr3) swaps it for the blasted one.
+    private const int SealedWallPid = 0x020003A4;
+    private const string KitSealedWall = "Porta_Falsa_Pedra", KitBlastedWall = "Porta_Falsa_Pedra_Explodida";
     // Pipe outlets (tempsf01/02, pro_scen "Wall") and wall torches (atorch3-5) hang on the wall lines.
     private static readonly int[] PipePids = { 0x02000640, 0x02000641 };
     private static readonly int[] TorchPids = { 0x0200055D, 0x0200055E, 0x0200055F };
@@ -77,7 +81,9 @@ public partial class TemplePreview
                 ArchitectureModule.Cross2, ArchitectureModule.End1, ArchitectureModule.End2 }
             .Select(m => KitMesh(m, false)).Append(KitFloor);
         var vines = new[] { ArchitectureModule.Wall1, ArchitectureModule.Wall2, ArchitectureModule.Wall4, ArchitectureModule.Pillar }.Select(m => KitMesh(m, true));
-        foreach (var (name, directory, required) in stone.Select(n => (n, KitDirectory, true)).Concat(vines.Select(n => (n, VinesDirectory, false))))
+        // The sealed wall pair is optional too: without it the barrier keeps its provisional shapes.
+        foreach (var (name, directory, required) in stone.Select(n => (n, KitDirectory, true)).Concat(vines.Select(n => (n, VinesDirectory, false)))
+                     .Concat(new[] { (KitSealedWall, KitDirectory, false), (KitBlastedWall, KitDirectory, false) }))
         {
             string path = directory + name + ".gltf";
             if (!ResourceLoader.Exists(path))
@@ -188,7 +194,10 @@ public partial class TemplePreview
             o => new ObjectTraversalState(PreviewLayout.Kind(o) == PreviewKind.Door ? o.Header.Flags | HexNavigation.NoBlock : o.Header.Flags, null));
         GroundPoint origin = _layout.Origin;
         var walkable = Enumerable.Range(0, 40000).Where(open.Walkable).Select(t => FalloutGrid.HexCenter(t) - origin).ToArray();
-        _wallPlan = TempleArchitecture.PlanWalls(walls.Select(w => WallSourceOf(w, sprites)), _layout.Origin, doors.Select(o => o.Source.Header.Tile), mounts, walkable);
+        var sealedWalls = _kit!.ContainsKey(KitSealedWall) && _kit.ContainsKey(KitBlastedWall)
+            ? _layout.Objects.Where(o => o.Kind == PreviewKind.Scenery && o.Source.Header.Pid == SealedWallPid).ToArray() : Array.Empty<PreviewObject>();
+        _wallPlan = TempleArchitecture.PlanWalls(walls.Select(w => WallSourceOf(w, sprites)), _layout.Origin,
+            doors.Concat(sealedWalls).Select(o => o.Source.Header.Tile), mounts, walkable);
         var keysAt = walls.Concat(doors).Concat(torches).Concat(pipes).GroupBy(o => o.Source.Header.Tile)
             .ToDictionary(g => g.Key, g => g.Select(o => o.Source.Key).ToArray());
         // Blocker plates are the sprites' footprints: under or beside the stone they would only poke through it, and
@@ -223,13 +232,21 @@ public partial class TemplePreview
                 AddArchitecturePart($"Vines_{piece.Tiles[0]}", KitMesh(piece.Module, true),
                     piece.Module == ArchitectureModule.Pillar ? transform : transform * Transform3D.Identity.Scaled(new Vector3(1, 1, VinesDepth)), keys);
             if (piece.Module == ArchitectureModule.DoorArch && doors.FirstOrDefault(d => d.Source.Header.Tile == piece.Tiles[0]) is { } door)
-            {
                 AddKitDoor(door, transform, keys);
+            if (piece.Module == ArchitectureModule.DoorArch && sealedWalls.FirstOrDefault(w => w.Source.Header.Tile == piece.Tiles[0]) is { } sealedWall)
+            {
+                // Intact until the explosive's scenery replacement is applied, then blasted (BuildWorld rebuilds on commit).
+                bool blasted = _campaign?.Current.Scenery.Replaces(sealedWall.Source.Key) == true;
+                AddArchitecturePart($"{(blasted ? "BlastedWall" : "SealedWall")}_{sealedWall.Source.Header.Tile}", blasted ? KitBlastedWall : KitSealedWall, transform,
+                    keys.Append(sealedWall.Source.Key).ToArray());
+                // The barrier stays selectable (explosive placement picks it) but the kit draws it.
+                _bodies[sealedWall.Source.Key].GetChild<MeshInstance3D>(0).Visible = false;
+            }
+            if (piece.Module == ArchitectureModule.DoorArch)
                 // Blockers beside the door stand for the wide original door frame: inside the archway their plates would
-                // show between the panels.
+                // show between the panels (or the sealed wall).
                 foreach (PreviewObject blocker in fillers.Where(o => o.Kind == PreviewKind.Scenery && InArchway(piece, o.Source.Header.Tile)))
                     foreach (MeshInstance3D part in _bodies[blocker.Source.Key].GetChildren().OfType<MeshInstance3D>()) part.Visible = false;
-            }
         }
         foreach (PreviewObject wall in _layout.Objects.Where(o => o.Kind == PreviewKind.Wall))
             _bodies[wall.Source.Key].GetChild<MeshInstance3D>(0).Mesh = null; // The kit draws walls; block.frm stays invisible as in CE.
@@ -509,6 +526,17 @@ public partial class TemplePreview
                 if (Mathf.Abs(Mathf.Abs(shut - slid) - 1.5f) > .05f) throw new InvalidDataException($"Kit door clip slides the panel {Mathf.Abs(shut - slid):F2} m, not 1.5 m.");
             }
             if (elevation == 1 && _kitScenes.ContainsKey(KitPit)) CheckTemplePit();
+            // The explosive's sealed wall stands in an Arco_Vao archway: intact, or blasted once its replacement is applied.
+            foreach (PreviewObject sealedWall in _layout.Objects.Where(o => o.Kind == PreviewKind.Scenery && o.Source.Header.Pid == SealedWallPid && _kit!.ContainsKey(KitSealedWall)))
+            {
+                bool blasted = _campaign?.Current.Scenery.Replaces(sealedWall.Source.Key) == true;
+                if (!_wallPlan.Pieces.Any(p => p.Module == ArchitectureModule.DoorArch && p.Tiles[0] == sealedWall.Source.Header.Tile)
+                    || _architecture!.FindChild($"{(blasted ? "BlastedWall" : "SealedWall")}_{sealedWall.Source.Header.Tile}", false, false) == null
+                    || _bodies[sealedWall.Source.Key].GetChild<MeshInstance3D>(0).Visible)
+                    throw new InvalidDataException($"Sealed wall {sealedWall.Source.Key} is not in its kit archway (arch {_wallPlan.Pieces.Any(p => p.Module == ArchitectureModule.DoorArch && p.Tiles[0] == sealedWall.Source.Header.Tile)}, "
+                        + $"part {_architecture.FindChild($"{(blasted ? "BlastedWall" : "SealedWall")}_{sealedWall.Source.Header.Tile}", false, false) != null}, box {_bodies[sealedWall.Source.Key].GetChild<MeshInstance3D>(0).Visible}, "
+                        + $"arches at {string.Join(" ", _wallPlan.Pieces.Where(p => p.Module == ArchitectureModule.DoorArch).Select(p => p.Tiles[0]))}).");
+            }
             GD.Print($"TEMPLE_ARCHITECTURE_LAYER_OK: elevation {elevation}; {walls.Length} source wall objects ({unplaced.Count} without footprint); items clear of stone; {_wallPlan.Runs.Length} wall lines; {_wallPlan.Pieces.Length} modules; {templeDoors.Length} kit doors in archways; {_wallPlan.Pieces.Count(p => p.Module == ArchitectureModule.PassageArch)} passage arches; {_wallPlan.Pieces.Count(p => p.Module == ArchitectureModule.Pillar)} pilasters; {_wallPlan.Pieces.Count(p => p.Joint)} joints; {_wallPlan.Pieces.Count(p => p.Module is ArchitectureModule.End1 or ArchitectureModule.End2)} end pieces; {torchWalls}/{torchObjects} torch walls; {pipeWalls} pipe walls for {pipeObjects} outlets; {temple} floor tiles; {lights} torch lights; walkable hexes clear.");
         }
         GoToEntry(); await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
@@ -555,6 +583,9 @@ public partial class TemplePreview
             ChangeElevation(1); await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             _focus = Point(FalloutGrid.HexCenter(14080) - _layout!.Origin, 0); _camera.Size = 9; UpdateCamera();
             await Capture(Path.ChangeExtension(_capture, "architecture-niche-pot.png"));
+            // The explosive's sealed wall (hex 14322) before the blast.
+            _focus = Point(FalloutGrid.HexCenter(14322) - _layout!.Origin, 0); _camera.Size = 8; UpdateCamera();
+            await Capture(Path.ChangeExtension(_capture, "architecture-sealed-wall.png"));
             if (_pit != null)
             {
                 _focus = Point(FalloutGrid.HexCenter(_pit.Anchor) - _layout!.Origin, 0); _camera.Size = 22; UpdateCamera();
