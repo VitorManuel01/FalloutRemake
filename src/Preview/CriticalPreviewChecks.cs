@@ -25,7 +25,7 @@ public partial class TemplePreview
         {
             ResetWalker(); if (!_walkMode) ToggleWalkMode();
             if (_campaign!.GameTime != CriticalRules.GameStartTicks) throw new InvalidDataException("The clock does not start at 302400 ticks.");
-            RequestWalk(24508); CompleteReadabilityWalk(); UseDoor(_layout!.Objects.Single(o => o.Source.Offset == 244040).Source.Key);
+            RequestWalk(24508); CompleteReadabilityWalk(); UseDoor(_layout!.Objects.Single(o => o.Source.Offset == FirstDoorOffset).Source.Key);
             ApplyGameTime((int)(CriticalRules.TicksPerDay - _campaign.GameTime));
             if (_campaign.GameTime != CriticalRules.TicksPerDay) throw new InvalidDataException("Exploration time did not reach game day 1.");
             PreviewObject creature = _layout.Objects.Where(o => WorldSession.EncounterPids.Contains(o.Source.Header.Pid) && o.Source.Header.Elevation == _campaign.Location.Elevation

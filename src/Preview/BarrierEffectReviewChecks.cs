@@ -14,7 +14,7 @@ public partial class TemplePreview
         WorldCheckpoint pending = _campaign!.Capture(_mapCatalog!.Source.Sha256);
         byte[] State() => CheckpointFile.Encode(_campaign!.Capture(_mapCatalog!.Source.Sha256));
         byte[] before = State(); int roots = _lookup.Count, xp = _campaign.Experience;
-        string key = _layout!.Objects.Single(o => o.Source.Offset == 303324).Source.Key;
+        string key = _layout!.Objects.Single(o => o.Source.Offset == BarrierOffset).Source.Key;
         void Restore() { CheckpointFile.Write(CheckpointPath, pending); LoadCheckpoint(); }
         ConfirmationDialog Review()
         {

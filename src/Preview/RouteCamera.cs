@@ -116,7 +116,7 @@ public partial class TemplePreview
             foreach (float angle in new[] { yaw - Mathf.Pi / 3, yaw + Mathf.Pi / 2 })
             { _yaw = angle; UpdateCamera(); FrameRoute(); if (!FramingPointsVisible(FramingPoints(plan))) throw new InvalidDataException("Rotated route framing clipped points."); }
             _yaw = yaw; UpdateCamera();
-            PreviewObject door = _layout!.Objects.Single(o => o.Source.Offset == 244040);
+            PreviewObject door = _layout!.Objects.Single(o => o.Source.Offset == FirstDoorOffset);
             PreviewDoorRoute(door); FrameRoute();
             if (_framePreview?.TargetKey != door.Source.Key || !FramingPointsVisible(FramingPoints(_framePreview)))
                 throw new InvalidDataException("Door framing lost the approach or clipped the target door.");

@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using FalloutRemake.Geometry;
 using FalloutRemake.Import;
+using FalloutRemake.Runtime;
 using Godot;
 
 namespace FalloutRemake.Preview;
@@ -214,16 +215,19 @@ public partial class TemplePreview
         _checkingNavigation = true;
         try
         {
-            if (_navigation == null || _walker == null || _layout == null || _reachable?.Count != 540
-                || _navigation.BlockedHexCount != 1206 || _navigation.DoorFlagDisagreements != 0)
-                throw new InvalidDataException("Original elevation 0 navigation snapshot mismatch.");
+            bool isRpu = _map?.Source.Sha256 == TempleBarrierEffectProposal.RpuMapHash;
+            int expectedReachable = isRpu ? 527 : 540;
+            int expectedBlocked = isRpu ? 1241 : 1206;
+            if (_navigation == null || _walker == null || _layout == null || _reachable?.Count != expectedReachable
+                || _navigation.BlockedHexCount != expectedBlocked || _navigation.DoorFlagDisagreements != 0)
+                throw new InvalidDataException($"Original elevation 0 navigation snapshot mismatch: reachable={_reachable?.Count}, blocked={_navigation?.BlockedHexCount}, doorFlags={_navigation?.DoorFlagDisagreements}.");
             using var modeKey = new InputEventKey { Pressed = true, PhysicalKeycode = Key.M };
             _UnhandledInput(modeKey);
             if (!_walkMode || !_navigationOverlay!.Visible) throw new InvalidDataException("Walk mode input failed.");
             if (RequestWalk(24308).Status != RouteStatus.Blocked) throw new InvalidDataException("Closed door was traversable.");
             // Display filters must not change movement rules.
             _hud.Filters["wall"] = false; _hud.Filters["critter"] = false; ApplyFilters();
-            if (_navigation.ReachableFrom(28906).Count != 540) throw new InvalidDataException("Visual filters changed passability.");
+            if (_navigation.ReachableFrom(28906).Count != expectedReachable) throw new InvalidDataException("Visual filters changed passability.");
             _hud.Filters["wall"] = true; _hud.Filters["critter"] = true; ApplyFilters();
             Vector2 target = _camera.UnprojectPosition(Point(FalloutGrid.HexCenter(24508) - _layout.Origin, 0));
             WalkAtScreen(target);

@@ -58,7 +58,7 @@ public partial class TemplePreview
         try
         {
             ResetWalker(); ToggleWalkMode();
-            PreviewObject first = _layout!.Objects.Single(o => o.Source.Offset == 244040);
+            PreviewObject first = _layout!.Objects.Single(o => o.Source.Offset == FirstDoorOffset);
             string second = _doors!.TempleDoor!.SourceKey;
             RequestWalk(24508); _walker!.Advance(20); UpdateWalkerPosition(); UseDoor(first.Source.Key);
             HexReachability reach = _navigation!.ReachableFrom(_walker.CurrentHex);
@@ -76,8 +76,10 @@ public partial class TemplePreview
             UseExit();
             if (_travel.Location != before) throw new InvalidDataException("Travel occurred while moving.");
             _walker.Advance(100); UpdateWalkerPosition(); NavigationStatus(ExitHint(CurrentExit()));
-            if (CurrentExit() is not { Status: ExitStatus.Ready, Destination.Hex: 29097, Destination.Elevation: 1 })
-                throw new InvalidDataException("Second-door exit metadata mismatch.");
+            var currentExit = CurrentExit();
+            int expectedDestHex = IsRpu ? 29096 : 29097;
+            if (currentExit is not { Status: ExitStatus.Ready, Destination.Elevation: 1 } || currentExit.Destination!.Hex != expectedDestHex)
+                throw new InvalidDataException($"Second-door exit metadata mismatch: Status={currentExit.Status}, DestHex={currentExit.Destination?.Hex}, DestElev={currentExit.Destination?.Elevation}, WalkerHex={_walker.CurrentHex}, exitHex={exitHex}");
             if (_capture != null)
             {
                 _focus = Point(FalloutGrid.HexCenter(exitHex) - _layout!.Origin, 0); _camera.Size = 24; UpdateCamera();
@@ -87,16 +89,17 @@ public partial class TemplePreview
             _UnhandledInput(enter);
             await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-            if (_elevation != 1 || _walker?.CurrentHex != 29097 || _travel.Location.Rotation != 0 || !_walkMode
+            int expectedRot = IsRpu ? 5 : 0;
+            if (_elevation != 1 || _walker?.CurrentHex != expectedDestHex || _travel.Location.Rotation != expectedRot || !_walkMode
                 || !_doors.Get(second)!.IsOpen || _doors.TempleDoor.Experience != 25)
-                throw new InvalidDataException("Internal transition lost destination or session state.");
-            if (_walkerNode!.Position.DistanceTo(Point(FalloutGrid.HexCenter(29097) - _layout!.Origin, 0)) > .0001f)
+                throw new InvalidDataException($"Internal transition lost destination or session state: Elev={_elevation}, WalkerHex={_walker?.CurrentHex}, TravelRot={_travel.Location.Rotation}, WalkMode={_walkMode}, DoorOpen={_doors.Get(second)?.IsOpen}, Exp={_doors.TempleDoor.Experience}");
+            if (_walkerNode!.Position.DistanceTo(Point(FalloutGrid.HexCenter(expectedDestHex) - _layout!.Origin, 0)) > .0001f)
                 throw new InvalidDataException("Arriving marker transform mismatch.");
             int nearby = Enumerable.Range(0, 6).Select(d => FalloutGrid.Neighbor(_walker.CurrentHex, d))
                 .Where(t => t.HasValue && _navigation!.Walkable(t.Value) && !_navigation.IsExit(t.Value)).First()!.Value;
             RequestWalk(nearby); _walker.Advance(.05); UpdateWalkerPosition(); var progress = _walker.Position;
             GoToEntry();
-            if (_elevation != 1 || !_walker.Moving || _walker.Position != progress || _campaign!.Location.Hex != 29097)
+            if (_elevation != 1 || !_walker.Moving || _walker.Position != progress || _campaign!.Location.Hex != expectedDestHex)
                 throw new InvalidDataException("Entry focus switched away from a walking actor on another elevation.");
             _walker.Advance(100); UpdateWalkerPosition(); RefreshReachability();
             if (_capture != null) await Capture(Path.ChangeExtension(_capture, "travel.png"));
@@ -127,7 +130,7 @@ public partial class TemplePreview
             if (_travel.Location is not { Elevation: 0, Hex: 28906 } || _walker?.CurrentHex != 28906 || _doors.TempleDoor.Experience != 0)
                 throw new InvalidDataException("Reset from inspection failed.");
             MapLayoutWriter.Verify(_map!);
-            GD.Print($"TRAVEL_PREVIEW_OK: exit {exitHex} -> elevation 1 / 29097; return -> elevation 0 / 11508; Enter, HUD, inspection, external guard, XP, doors, reset and source bytes verified.");
+            GD.Print($"TRAVEL_PREVIEW_OK: exit {exitHex} -> elevation 1 / {expectedDestHex}; return -> elevation 0 / 11508; Enter, HUD, inspection, external guard, XP, doors, reset and source bytes verified.");
         }
         finally { _checkingNavigation = false; }
     }

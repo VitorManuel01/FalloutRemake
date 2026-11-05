@@ -15,7 +15,7 @@ public partial class TemplePreview
         _checkingNavigation = true;
         try
         {
-            ResetWalker(); SelectObject(_layout!.Objects.Single(o => o.Source.Offset == 206348)); OpenLoot();
+            ResetWalker(); SelectObject(_layout!.Objects.Single(o => o.Source.Offset == HealingPotOffset)); OpenLoot();
             var real = _campaign!.Current.Items.Contents(_lootOwner!).Single();
             var fixture = new ContainerItem(real.Source with { Key = "synthetic-quantity" }, 5);
             PrototypeText Text(MapObject _) => new(49, 0, "Item sintético de teste", "Fixture de interface: nenhum item real é transferido.", new("synthetic.msg", "synthetic", 0, "synthetic"));

@@ -12,7 +12,7 @@ public sealed partial class WorldSession
     public TempleVillageRoute InspectArroyoReturnRoute(bool moving)
     {
         if (_templeProgress == null || CurrentMap != 4 || Location.Elevation != 0 || !_allowed.Contains(3)
-            || Current.Map.Source.Sha256 != ArroyoRewardProfile.MapHash) return new(TempleWorldStatus.Unavailable);
+            || (Current.Map.Source.Sha256 != ArroyoRewardProfile.MapHash && Current.Map.Source.Sha256 != ArroyoRewardProfile.RpuMapHash)) return new(TempleWorldStatus.Unavailable);
         if (moving) return new(TempleWorldStatus.Busy);
         var navigation = Current.Doors.Navigation(0); var reach = navigation.ReachableFrom(Location.Hex);
         var exits = Current.Map.ObjectLayers.SelectMany(l => l.Objects).Where(o => o.Header.Elevation == 0

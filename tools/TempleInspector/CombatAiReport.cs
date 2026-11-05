@@ -18,7 +18,8 @@ internal static class CombatAiReport
         IntInstruction[] code = cameron.ProcedureInstructions(enter.Index).ToArray();
         bool Trait(int kind, int value) => Enumerable.Range(4, Math.Max(0, code.Length - 4)).Any(i => code[i].Opcode == 0x8102 && code[i - 4].Opcode == 0x80BC
             && code[i - 3].OperandBits == 1 && code[i - 2].OperandBits == kind && code[i - 1].OperandBits == value);
-        if (enter.BodyOffset != 10942 || !Trait(6, 1) || !Trait(5, WorldSession.CameronPacket))
+        int expectedBodyOffset = cameron.Source.Sha256 == TempleSpeechProfile.RpuActorProgramHash ? 9802 : 10942;
+        if (enter.BodyOffset != expectedBodyOffset || !Trait(6, 1) || !Trait(5, WorldSession.CameronPacket))
             throw new InvalidDataException("actemvil map_enter_p_proc no longer gives Cameron team 1 and AI packet 143.");
         var prototypes = new PrototypeCatalog(new ResourceCatalog(data.Read));
         var dumar = DerivedCombatStats.FromCritter(CritterPrototypeData.Read(prototypes.Get(0x01000112)));

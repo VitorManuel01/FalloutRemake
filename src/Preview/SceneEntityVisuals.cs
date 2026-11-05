@@ -150,12 +150,12 @@ public partial class TemplePreview
                 throw new InvalidDataException("Source light is not presented as a lamp.");
             SelectObject(lamp);
             if (!_hud.SelectionDetails.Contains("Fonte de luz")) throw new InvalidDataException("Light identification missing from inspector.");
-            var pot = _layout.Objects.Single(o => o.Source.Offset == 206348);
+            var pot = _layout.Objects.Single(o => o.Source.Offset == HealingPotOffset);
             var container = _containerVisuals[pot.Source.Key];
             if (container.Label.Text != "ITENS · 1" || !container.Contents.Visible || container.Body.GetMeta("container_remaining").AsInt64() != 1)
                 throw new InvalidDataException("Original container contents not distinguished visually.");
             if (!before.SequenceEqual(CheckpointFile.Encode(_campaign.Capture(_mapCatalog.Source.Sha256)))) throw new InvalidDataException("Entity presentation changed world state.");
-            RequestWalk(24508); CompleteReadabilityWalk(); UseDoor(_layout.Objects.Single(o => o.Source.Offset == 244040).Source.Key);
+            RequestWalk(24508); CompleteReadabilityWalk(); UseDoor(_layout.Objects.Single(o => o.Source.Offset == FirstDoorOffset).Source.Key);
             RequestWalk(ContainerApproach(pot.Source)!.Value); CompleteReadabilityWalk();
             SelectObject(pot); _focus = Point(pot.Position, 0); _camera.Size = 18; UpdateCamera();
             if (_capture != null) await Capture(Path.ChangeExtension(_capture, "entity-container-full.png"));
@@ -181,7 +181,7 @@ public partial class TemplePreview
             ToggleWalkMode(); SaveCheckpoint(); LoadCheckpoint();
             if (!_walkMode || _selected?.Source.Key != pot.Source.Key) throw new InvalidDataException("Load changed walking mode or source selection.");
             ChangeElevation(1);
-            var barrier = _layout!.Objects.Single(o => o.Source.Offset == 303324);
+            var barrier = _layout!.Objects.Single(o => o.Source.Offset == BarrierOffset);
             if (_bodies[barrier.Source.Key].GetMeta("visual_role").AsString() != "Barrier") throw new InvalidDataException("Known temple barrier was not distinguished.");
             SelectObject(barrier); _focus = Point(barrier.Position, 0); _camera.Size = 22; UpdateCamera();
             if (!_hud.SelectionDetails.Contains("Obstáculo") || _hud.FindChild("EntityLegend", true, false) == null) throw new InvalidDataException("Barrier description or legend missing.");
@@ -192,7 +192,7 @@ public partial class TemplePreview
                 throw new InvalidDataException($"Selection actions outside panel: {actions.GetGlobalRect()} / viewport {GetViewport().GetVisibleRect().Size}.");
             if (_capture != null) await Capture(Path.ChangeExtension(_capture, "entity-barrier-light.png"));
             ChangeElevation(2);
-            var special = _layout!.Objects.Single(o => o.Source.Offset == 465604);
+            var special = _layout!.Objects.Single(o => o.Source.Offset == ScriptedChestOffset);
             if (!_containerVisuals[special.Source.Key].Label.Text.Contains("ESPECIAL") || !_containerVisuals[special.Source.Key].Body.GetMeta("container_special").AsBool() || _containerVisuals[special.Source.Key].Hinge.RotationDegrees.X != 0)
                 throw new InvalidDataException("Scripted container was shown as ordinary empty loot.");
             SelectObject(special); _focus = Point(special.Position, 0); _camera.Size = 18; UpdateCamera();

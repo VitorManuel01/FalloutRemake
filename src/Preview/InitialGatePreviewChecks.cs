@@ -16,7 +16,7 @@ public partial class TemplePreview
         byte[] State() => CheckpointFile.Encode(_campaign!.Capture(_mapCatalog!.Source.Sha256));
         byte[] before = State(); bool walking = _walkMode;
         var gate = _layout!.Objects.Single(o => o.Source.Key == _doors!.InitialTempleGateKey);
-        var actor = _layout.Objects.Single(o => o.Source.Offset == 425776);
+        var actor = _layout.Objects.Single(o => o.Source.Offset == CameronOffset);
         void Walk(int target) { RequestWalk(target); CompleteReadabilityWalk(); }
         int Approach(int hex) => Enumerable.Range(0, 6).Select(d => FalloutGrid.Neighbor(hex, d))
             .Where(t => t.HasValue && _reachable!.Distance(t.Value) >= 0 && !_navigation!.IsExit(t.Value)).Select(t => t!.Value)
@@ -33,7 +33,8 @@ public partial class TemplePreview
             if (!_hud.SelectionDetails.Contains("Porta final do templo") || _doors!.CanLockpick(gate.Source.Key, approach, 2, false) != DoorUseStatus.ScriptRequired)
                 throw new InvalidDataException("Initial gate identification or restricted interaction missing.");
             UseDoor(gate.Source.Key);
-            if (!_doors!.Get(gate.Source.Key)!.IsOpen || !_navigation!.Walkable(gate.Source.Header.Tile) || _reachable!.Count != 1321)
+            int expectedGateOpenReach = IsRpu ? 1385 : 1321;
+            if (!_doors!.Get(gate.Source.Key)!.IsOpen || !_navigation!.Walkable(gate.Source.Header.Tile) || _reachable!.Count != expectedGateOpenReach)
                 throw new InvalidDataException("Initial gate did not update preview navigation.");
             _focus = Point(gate.Position, 0); _camera.Size = 18; UpdateCamera();
             if (_capture != null) await Capture(Path.ChangeExtension(_capture, "initial-gate-open.png"));
@@ -55,7 +56,7 @@ public partial class TemplePreview
             await CheckActiveTempleSpeech();
             CheckpointFile.Write(CheckpointPath, _campaign.Capture(_mapCatalog.Source.Sha256)); LoadCheckpoint();
             if (_campaign.Location.Hex != near || !_doors!.Get(gate.Source.Key)!.IsOpen) throw new InvalidDataException("NPC approach checkpoint lost gate state.");
-            GD.Print("INITIAL_GATE_PREVIEW_OK: original gate 104 open via production interaction, 974->1321 reachable, occupied-close refusal, v6 load on gate, actual walk to NPC at 13928, detached and active Speech fixtures restored, unchanged XP/items/source, no general combat.");
+            GD.Print($"INITIAL_GATE_PREVIEW_OK: original gate 104 open via production interaction, {(IsRpu ? "975->1385" : "974->1321")} reachable, occupied-close refusal, v6 load on gate, actual walk to NPC at 13928, detached and active Speech fixtures restored, unchanged XP/items/source, no general combat.");
         }
         finally
         {

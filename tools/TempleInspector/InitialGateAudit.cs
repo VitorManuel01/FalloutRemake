@@ -11,7 +11,7 @@ internal static class InitialGateAudit
         WorldSession Restore(byte[] bytes) => WorldSession.Restore(id => catalog.Load(data, id), new[] { 3, 4, 126 }, CheckpointFile.Decode(bytes), catalog.Source.Sha256, runtimePrototype: prototypes.Get);
         byte[] before = State(original); var world = Restore(before); var map = world.Current.Map;
         if (world.Location.Elevation != 2 || world.Current.Doors.InitialTempleGateKey is not string key) throw new InvalidDataException("Initial gate profile unavailable.");
-        MapObject gate = map.AllObjects.Single(o => o.Key == key), actor = map.AllObjects.Single(o => o.Offset == 425776);
+        MapObject gate = map.AllObjects.Single(o => o.Key == key), actor = map.AllObjects.Single(o => o.Offset == 425776 || o.Offset == 434088);
         int Approach(MapObject obj)
         {
             var nav = world.Current.Doors.Navigation(2); var reach = nav.ReachableFrom(world.Location.Hex);

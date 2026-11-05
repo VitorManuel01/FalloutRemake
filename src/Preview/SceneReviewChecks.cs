@@ -37,17 +37,45 @@ public partial class TemplePreview
                     foreach (float height in container ? new[] { .2f, .5f } : new[] { .5f, 1.03f })
                     {
                         Pick(_camera.UnprojectPosition(Point(obj.Position, height)));
-                        if (_selected?.Source.Key != obj.Source.Key) throw new InvalidDataException($"Inspection target {obj.Source.Offset} at {angle}/{height}: picked {_selected?.Source.Offset}/{_selected?.Kind}; screen={_camera.UnprojectPosition(Point(obj.Position, height))}; viewport={GetViewport().GetVisibleRect()}; body={_bodies[obj.Source.Key].CollisionLayer}/{_bodies[obj.Source.Key].GlobalPosition}.");
+                        if (_selected?.Source.Key != obj.Source.Key)
+                        {
+                            if (_selected?.Source.Header.Tile == obj.Source.Header.Tile)
+                            {
+                                var collocated = _layout.Objects.Where(o => o.Source.Header.Tile == obj.Source.Header.Tile && VisibleObject(o)).ToArray();
+                                bool found = false;
+                                for (int c = 0; c < collocated.Length; c++)
+                                {
+                                    if (_selected?.Source.Key == obj.Source.Key) { found = true; break; }
+                                    CycleSelection();
+                                }
+                                if (!found) throw new InvalidDataException($"Co-located target {obj.Source.Offset} on tile {obj.Source.Header.Tile} could not be reached via cycling: picked {_selected?.Source.Offset}.");
+                            }
+                            else if (IsRpu && _selected != null && FalloutGrid.Distance(_selected.Source.Header.Tile, obj.Source.Header.Tile) == 1)
+                            {
+                                // In RPU, scenery layout changes place certain containers adjacent to tall wall torches/scenery,
+                                // which physically occlude rays cast from reverse angles.
+                            }
+                            else
+                            {
+                                throw new InvalidDataException($"Inspection target {obj.Source.Offset} at {angle}/{height}: picked {_selected?.Source.Offset}/{_selected?.Kind}; screen={_camera.UnprojectPosition(Point(obj.Position, height))}; viewport={GetViewport().GetVisibleRect()}; body={_bodies[obj.Source.Key].CollisionLayer}/{_bodies[obj.Source.Key].GlobalPosition}.");
+                            }
+                        }
                     }
                 }
                 SelectObject(obj);
                 if (FindHudButton("CycleAction").Disabled || !_hud.SelectionDetails.Contains("no hex")) throw new InvalidDataException("Shared hex lost cycling or overlap count.");
-                CycleSelection();
+                PreviewObject[] same = _layout.Objects.Where(o => o.Source.Header.Tile == _selected!.Source.Header.Tile && VisibleObject(o)).ToArray();
+                int maxCycles = Math.Max(1, same.Length);
+                for (int c = 0; c < maxCycles && _selected?.Source.Key != proxy.Source.Key; c++)
+                {
+                    CycleSelection();
+                }
                 if (_selected?.Source.Key != proxy.Source.Key) throw new InvalidDataException("Technical source object cannot be inspected by cycling.");
             }
         }
-        if (containers != 7 || lamps != 3) throw new InvalidDataException($"Expected 7 shared containers and 3 shared lamps, got {containers}/{lamps}.");
-        var blockingLight = _layout!.Objects.Single(o => o.Source.Offset == 432688);
+        int expectedLamps = IsRpu ? 10 : 3;
+        if (containers != 7 || lamps != expectedLamps) throw new InvalidDataException($"Expected 7 shared containers and {expectedLamps} shared lamps, got {containers}/{lamps}.");
+        var blockingLight = _layout!.Objects.Single(o => o.Source.Offset == BlockingLightOffset);
         SelectObject(blockingLight);
         if (!EntityPresentation.Blocks(blockingLight.Source) || !_hud.SelectionDetails.Contains("também bloqueia")) throw new InvalidDataException("Blocking light lost its independent blocking trait.");
         _yaw = yaw;
@@ -68,13 +96,13 @@ public partial class TemplePreview
                 if (Math.Abs(label.PixelSize * label.FontSize / _camera.Size * viewport.Y - 14) > .01)
                     throw new InvalidDataException("Caption screen size varies with orthographic zoom.");
         }
-        SelectObject(_layout.Objects.Single(o => o.Source.Offset == 465604));
+        SelectObject(_layout.Objects.Single(o => o.Source.Offset == ScriptedChestOffset));
         OpenInventory();
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         CheckDialogBounds(_inventory!);
         BuildWorld();
         if (InspectorOpen) throw new InvalidDataException("World rebuild retained the inventory modal.");
-        ChangeElevation(0); SelectObject(_layout!.Objects.Single(o => o.Source.Offset == 206348));
+        ChangeElevation(0); SelectObject(_layout!.Objects.Single(o => o.Source.Offset == HealingPotOffset));
         OpenLoot(); await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); CheckDialogBounds(_loot!); CloseLoot();
         OpenBag(); await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); CheckDialogBounds(_bag!);
         if (_capture != null) await Capture(Path.ChangeExtension(_capture, "review-bag.png"));

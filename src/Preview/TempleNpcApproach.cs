@@ -12,7 +12,7 @@ public partial class TemplePreview
 {
     private int? TempleNpcApproachTarget()
     {
-        if (_selected?.Source.Offset != 425776 || _map?.Source.Sha256 != TempleBarrierEffectProposal.MapHash
+        if (_selected?.Source.Offset != CameronOffset || (_map?.Source.Sha256 != TempleBarrierEffectProposal.MapHash && !IsRpu)
             || _campaign?.CurrentMap != 3 || _campaign.Location.Elevation != 2 || _elevation != 2
             || _walker?.Moving != false || _navigation == null || _reachable == null || InspectorOpen || !VisibleObject(_selected)) return null;
         int actorHex = _selected.Source.Header.Tile;
@@ -31,7 +31,7 @@ public partial class TemplePreview
     }
     private async Task CheckTempleNpcApproach(int expected)
     {
-        var actor = _layout!.Objects.Single(o => o.Source.Offset == 425776); SelectObject(actor);
+        var actor = _layout!.Objects.Single(o => o.Source.Offset == CameronOffset); SelectObject(actor);
         var button = (Button)_hud.FindChild("NpcApproachAction", true, false);
         byte[] before = CheckpointFile.Encode(_campaign!.Capture(_mapCatalog!.Source.Sha256));
         int sourceHex = actor.Source.Header.Tile;

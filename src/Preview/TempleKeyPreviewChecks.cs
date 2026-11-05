@@ -60,7 +60,7 @@ public partial class TemplePreview
         try
         {
             int xp = _campaign.Experience;
-            var actor = _layout!.Objects.Single(o => o.Source.Offset == 425776); SelectObject(actor);
+            var actor = _layout!.Objects.Single(o => o.Source.Offset == CameronOffset); SelectObject(actor);
             _combatSeed = seed; ((Button)_hud.FindChild("TempleDuelAction", true, false)).EmitSignal(Button.SignalName.Pressed);
             for (int guard = 0; guard < 400 && InCombat; guard++)
             {
@@ -86,7 +86,7 @@ public partial class TemplePreview
             Walk(Beside(_layout.Objects.Single(o => o.Source.Key == exit).Source.Header.Tile)); Unlock(exit);
             Walk(Beside(_layout.Objects.Single(o => o.Source.Key == gate).Source.Header.Tile)); Unlock(gate);
             // The equipment waits in the chest beyond the gate.
-            var chest = _layout.Objects.Single(o => o.Source.Offset == WorldSession.TempleChestOffset);
+            var chest = _layout.Objects.Single(o => o.Source.Offset == ScriptedChestOffset);
             Walk(ContainerApproach(chest.Source) ?? throw new InvalidDataException("No route to the challenge chest through the unlocked gate."));
             SelectObject(chest);
             using (var loot = new InputEventKey { Pressed = true, PhysicalKeycode = Key.J }) _UnhandledInput(loot);
@@ -110,7 +110,7 @@ public partial class TemplePreview
         {
             _combatSeed = previousSeed; DiscardCombat(); CloseLoot(); _checkingNavigation = checking;
             CheckpointFile.Write(CheckpointPath, baseline); LoadCheckpoint();
-            SelectObject(_layout!.Objects.Single(o => o.Source.Offset == 425776));
+            SelectObject(_layout!.Objects.Single(o => o.Source.Offset == CameronOffset));
         }
     }
 }

@@ -18,9 +18,9 @@ public partial class TemplePreview
         {
             ResetWalker(); ToggleWalkMode();
             RequestWalk(24508); _walker!.Advance(1000); UpdateWalkerPosition();
-            if (UseDoor(_layout!.Objects.Single(o => o.Source.Offset == 244040).Source.Key) != DoorUseStatus.Ready)
+            if (UseDoor(_layout!.Objects.Single(o => o.Source.Offset == FirstDoorOffset).Source.Key) != DoorUseStatus.Ready)
                 throw new InvalidDataException("First door did not open for item checkpoint test.");
-            PreviewObject pot = _layout.Objects.Single(o => o.Source.Offset == 206348);
+            PreviewObject pot = _layout.Objects.Single(o => o.Source.Offset == HealingPotOffset);
             ContainerItem powder = _campaign!.Current.Items.Contents(pot.Source.Key).Single();
             int target = Enumerable.Range(0, 6).Select(d => FalloutGrid.Neighbor(pot.Source.Header.Tile, d))
                 .Where(t => t.HasValue && _reachable!.Distance(t.Value) >= 0).OrderBy(t => _reachable!.Distance(t!.Value)).ThenBy(t => t).First()!.Value;

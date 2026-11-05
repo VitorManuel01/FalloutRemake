@@ -30,13 +30,16 @@ public sealed partial class WorldSession
         cameronKilled ? profile.EntryGlobalsAfterCameronKilled() : profile.EntryGlobals();
     private (SavedArroyoReward Reward,SavedArroyoGlobals Globals)? PrepareEntryReward(ActorLocation destination,WorldArea target)
     {
-        if (_enteredMaps.Contains(destination.Map) || destination != new ActorLocation(4,0,20517,0) || CurrentMap != 3
+        bool isRpu = Current.Map.Source.Sha256 == TempleBarrierEffectProposal.RpuMapHash;
+        var expectedDestination = isRpu ? new ActorLocation(4, 0, 8895, 2) : new ActorLocation(4, 0, 20517, 0);
+        if (_enteredMaps.Contains(destination.Map) || destination != expectedDestination || CurrentMap != 3
             || InitialMap != 3 || _arroyoProfile == null) return null;
         bool killed = _duelOutcome == TempleDuelOutcome.Killed;
         TempleNpcDepartureProfile? temple = _templeProgress?.Profile ?? (killed ? _duelProfile : null);
         if (temple == null) return null;
-        if (temple.Speech.MapKey != TempleBarrierEffectProposal.MapHash
-            || Current.Map.Source.Sha256 != TempleBarrierEffectProposal.MapHash || Experience < 0)
+        if ((temple.Speech.MapKey != TempleBarrierEffectProposal.MapHash && temple.Speech.MapKey != TempleBarrierEffectProposal.RpuMapHash)
+            || (Current.Map.Source.Sha256 != TempleBarrierEffectProposal.MapHash && Current.Map.Source.Sha256 != TempleBarrierEffectProposal.RpuMapHash)
+            || Experience < 0)
             throw new InvalidDataException("Arroyo reward requires a verified passed trial and a valid character.");
         var profile = _arroyoProfile(target.Map);
         if (!profile.Matches(target.Map)) throw new InvalidDataException("Arroyo entry reward MAP mismatch.");
@@ -64,7 +67,8 @@ public sealed partial class WorldSession
         // The challenge block is restored later; its saved outcome tells which trial was passed (checked there against the world).
         bool killed = saved.Duel?.Outcome == TempleDuelOutcome.Killed, speech = _templeProgress?.Path == TempleTrialPath.Speech;
         if (InitialMap != 3 || !maps.Contains(4) || _templeProgress == null && !killed || _arroyoProfile == null
-            || !_areas.TryGetValue(4,out var village) || !_areas.TryGetValue(3,out var caves) || caves.Map.Source.Sha256 != TempleBarrierEffectProposal.MapHash
+            || !_areas.TryGetValue(4,out var village) || !_areas.TryGetValue(3,out var caves)
+            || (caves.Map.Source.Sha256 != TempleBarrierEffectProposal.MapHash && caves.Map.Source.Sha256 != TempleBarrierEffectProposal.RpuMapHash)
             || reward.Experience != ArroyoRewardProfile.Experience(speech))
             throw new InvalidDataException("Checkpoint grants an unsupported Arroyo reward.");
         var profile = _arroyoProfile(village.Map);

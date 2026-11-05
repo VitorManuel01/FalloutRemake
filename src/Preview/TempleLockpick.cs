@@ -49,8 +49,8 @@ public partial class TemplePreview
         {
             ResetWalker();
             if (_doors!.TempleDoor == null) throw new InvalidDataException("Verified temple adapter missing from preview.");
-            PreviewObject first = _layout!.Objects.Single(o => o.Source.Offset == 244040);
-            PreviewObject second = _layout.Objects.Single(o => o.Source.Offset == 137396);
+            PreviewObject first = _layout!.Objects.Single(o => o.Source.Offset == FirstDoorOffset);
+            PreviewObject second = _layout.Objects.Single(o => o.Source.Offset == LockedDoorOffset);
             var button = _hud.FindChild("LockpickAction", true, false) as Button
                 ?? throw new InvalidDataException("Lockpick action missing from HUD.");
             if (_skills.Character.Lockpick != 20 || !_doors.Get(second.Source.Key)!.IsLocked)
@@ -80,7 +80,8 @@ public partial class TemplePreview
             HexReachability before = _navigation.ReachableFrom(28906);
             using var useKey = new InputEventKey { Pressed = true, PhysicalKeycode = Key.U };
             _UnhandledInput(useKey);
-            if (!_doors.Get(second.Source.Key)!.IsOpen || _navigation!.ReachableFrom(28906).Count != 2189)
+            int expectedOpenReach = IsRpu ? 2164 : 2189;
+            if (!_doors.Get(second.Source.Key)!.IsOpen || _navigation!.ReachableFrom(28906).Count != expectedOpenReach)
                 throw new InvalidDataException("Second door opening failed after lockpick.");
             int beyond = Enumerable.Range(0, 6).Select(d => FalloutGrid.Neighbor(11108, d))
                 .Where(t => t.HasValue && _navigation.Walkable(t.Value) && !_navigation.IsExit(t.Value))
@@ -119,8 +120,9 @@ public partial class TemplePreview
             if (!button.Disabled || !_doors.Get(second.Source.Key)!.IsJammed || !ReferenceEquals(previous, _skills.LastCheck))
                 throw new InvalidDataException("Jammed HUD action consumed another roll.");
             ResetWalker();
+            int expectedResetReach = IsRpu ? 527 : 540;
             if (_doors.Get(second.Source.Key) is not { IsLocked: true, IsJammed: false }
-                || _doors.TempleDoor.Experience != 0 || _skills.LastCheck != null || _reachable!.Count != 540)
+                || _doors.TempleDoor.Experience != 0 || _skills.LastCheck != null || _reachable!.Count != expectedResetReach)
                 throw new InvalidDataException("Reset did not restore profile, lock and XP.");
             MapLayoutWriter.Verify(_map!);
             GD.Print("LOCKPICK_PREVIEW_OK: neutral profile 20 + 100; camera approach, L roll, HUD relock, +25 XP once, crossing, jam guard, layer persistence, reset and source bytes verified.");

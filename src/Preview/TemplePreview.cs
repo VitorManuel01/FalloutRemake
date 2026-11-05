@@ -38,6 +38,17 @@ public partial class TemplePreview : Node3D
 	private WorldSession? _campaign;
 	private MapCatalog? _mapCatalog;
 	private string SettingsPath => ProjectSettings.GlobalizePath("res://.local/preview-settings.json");
+	private bool IsRpu => (_campaign?.Areas.FirstOrDefault(a => a.Map.Prefix.Header.MapIndex == 3)?.Map ?? _map)?.Source.Sha256 == TempleBarrierEffectProposal.RpuMapHash
+		|| (_directory != null && new GameData(_directory).ResolvedProfile == DataProfile.RestorationProject);
+	private int FirstDoorOffset => IsRpu ? 245760 : 244040;
+	private int LockedDoorOffset => IsRpu ? 137796 : 137396;
+	private int HealingPotOffset => IsRpu ? 207188 : 206348;
+	private int ScriptedChestOffset => IsRpu ? 484212 : 465604;
+	private int UpperChestOffset => IsRpu ? 476464 : 458120;
+	private int CameronOffset => IsRpu ? 434088 : 425776;
+	private int BarrierOffset => IsRpu ? 310340 : 303324;
+	private int BlockingLightOffset => IsRpu ? 444872 : 432688;
+	private int ExplosiveChestOffset => IsRpu ? 344956 : 337852;
 
 	public override async void _Ready()
 	{
@@ -577,7 +588,8 @@ public partial class TemplePreview : Node3D
 
 	private async System.Threading.Tasks.Task CheckPreview()
 	{
-		if (_map == null || _layout == null || _layout.Elevation != 0 || _layout.Objects.Length != 1842 || _lookup.Count != 1842)
+		int expectedElevation0Count = _map!.ObjectLayers.Single(l => l.Elevation == 0).Objects.Count(o => o.Header.Tile >= 0);
+		if (_map == null || _layout == null || _layout.Elevation != 0 || _layout.Objects.Length != expectedElevation0Count || _lookup.Count != expectedElevation0Count)
 			throw new InvalidDataException("Elevation 0 preview count mismatch.");
 		using var floorInstances = _floor?.Multimesh;
 		if (floorInstances?.InstanceCount != _layout.Floors.Length) throw new InvalidDataException("Floor instance mismatch.");
@@ -622,7 +634,7 @@ public partial class TemplePreview : Node3D
 		}
 		GoToEntry();
 		await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-		if (_elevation != 0 || _lookup.Count != 1842) throw new InvalidDataException("Return to entry failed.");
+		if (_elevation != 0 || _lookup.Count != expectedElevation0Count) throw new InvalidDataException("Return to entry failed.");
 		float yaw = _yaw;
 		using var clockwise = new InputEventKey { Pressed = true, PhysicalKeycode = Key.E };
 		_UnhandledInput(clockwise);

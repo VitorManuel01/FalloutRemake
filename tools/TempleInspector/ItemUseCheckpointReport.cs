@@ -7,8 +7,8 @@ internal static class ItemUseCheckpointReport
     public static object Create(GameData data)
     {
         var catalog = new MapCatalog(data.Read("data/maps.txt")); var world = new WorldSession(id => catalog.Load(data, id), new[] { 3, 4, 126 });
-        MapObject owner = world.Current.Items.Containers.Single(o => o.Offset == 337852 && o.Header.Id == 358);
-        var item = world.Current.Items.Contents(owner.Key).Single(i => i.Source.Header.Id == 364 && i.Source.Header.Pid == 85);
+        MapObject owner = world.Current.Items.Containers.Single(o => (o.Offset == 337852 && o.Header.Id == 358) || world.Current.Items.Contents(o.Key).Any(i => i.Source.Header.Pid == 85));
+        var item = world.Current.Items.Contents(owner.Key).Single(i => (i.Source.Header.Id == 364 && i.Source.Header.Pid == 85) || i.Source.Header.Pid == 85);
         world.Current.Items.Restore(new[] { new TakenItem(owner.Key, item.Source.Key, 1) });
         WorldCheckpoint legacySource = world.Capture(catalog.Source.Sha256);
         world.Current.Travel.MoveTo(31306);

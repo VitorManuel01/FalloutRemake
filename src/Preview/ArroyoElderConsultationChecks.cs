@@ -10,6 +10,33 @@ namespace FalloutRemake.Preview;
 
 public partial class TemplePreview
 {
+    private int ElderChoice(int vanillaOffset) => IsRpu ? vanillaOffset switch
+    {
+        11804 => 10928,
+        11836 => 10960,
+        11868 => 10992,
+        13814 => 12426,
+        13870 => 12482,
+        13902 => 12514,
+        13942 => 12554,
+        13974 => 12586,
+        14006 => 12618,
+        14632 => 13224,
+        14664 => 13256,
+        14696 => 13288,
+        15794 => 14346,
+        15826 => 14378,
+        16348 => 14880,
+        17510 => 16046,
+        17542 => 16078,
+        17870 => 16404,
+        17902 => 16436,
+        17934 => 16468,
+        _ => vanillaOffset
+    } : vanillaOffset;
+    private string ElderChoiceName(int vanillaOffset) => "ElderChoice" + ElderChoice(vanillaOffset);
+    private Button FindElderChoice(Node parent, int vanillaOffset) => (Button)parent.FindChild(ElderChoiceName(vanillaOffset), true, false);
+
     private async Task CheckArroyoElderConsultation()
     {
         byte[] State()=>CheckpointFile.Encode(_campaign!.Capture(_mapCatalog!.Source.Sha256));
@@ -24,21 +51,21 @@ public partial class TemplePreview
         if (_elderWindow?.Visible!=true || !InspectorOpen || _elderWindow.ReplyText!=text.Message(103))
             throw new InvalidDataException("Elder original opening is not displayed in its consultation.");
         var window=_elderWindow; var oldChoice=window.ChoiceRequested!;
-        var oldButton=(Button)window.FindChild("ElderChoice11804",true,false);
-        if (!((Button)window.FindChild("ElderChoice11836",true,false)).Disabled)
+        var oldButton=FindElderChoice(window,11804);
+        if (!FindElderChoice(window,11836).Disabled)
             throw new InvalidDataException("Unaudited inventory branch was enabled in the text consultation.");
-        oldChoice(11836); Unchanged();
+        oldChoice(ElderChoice(11836)); Unchanged();
         if (_elderConsultation!.Revision!=0) throw new InvalidDataException("Unsupported elder branch advanced the consultation.");
         _hud.ArroyoElderRequested!();
         if (_walker!.Moving) throw new InvalidDataException("Elder modal allowed another movement action.");
         oldButton.EmitSignal(Button.SignalName.Pressed);
         if (window.ReplyText!=text.Message(127)) throw new InvalidDataException("Original Elder Node006 response was not selected.");
-        oldChoice(11804);
+        oldChoice(ElderChoice(11804));
         if (_elderConsultation.Revision!=1) throw new InvalidDataException("Stale elder choice advanced a later node.");
-        window.ChoiceRequested!(14664);
+        window.ChoiceRequested!(ElderChoice(14664));
         if (window.ReplyText!=text.Message(135)) throw new InvalidDataException("Elder reaction-only bridge failed to show its original reply.");
         Unchanged();
-        window.ChoiceRequested!(16348);
+        window.ChoiceRequested!(ElderChoice(16348));
         if (!_elderConsultation.Complete) throw new InvalidDataException("Original elder end target did not finish the text consultation.");
         if (_capture!=null) await Capture(Path.ChangeExtension(_capture,"arroyo-elder-consultation-end.png"));
         var oldDraft=_elderConsultation;
@@ -46,23 +73,23 @@ public partial class TemplePreview
         if (!oldDraft.Closed || _elderConsultation==oldDraft || window.ReplyText!=text.Message(103))
             throw new InvalidDataException("Elder restart retained the old draft.");
         // An old node button must retain its old callback even when the current node's offset matches again.
-        var restartButton=(Button)window.FindChild("ElderChoice11804",true,false);
+        var restartButton=FindElderChoice(window,11804);
         window.RestartRequested!(); restartButton.EmitSignal(Button.SignalName.Pressed);
         if (_elderConsultation!.Revision!=0) throw new InvalidDataException("Old elder button advanced a restarted consultation.");
         if (_capture!=null) await Capture(Path.ChangeExtension(_capture,"arroyo-elder-consultation.png"));
-        window.ChoiceRequested!(11804); window.ChoiceRequested!(14696);
+        window.ChoiceRequested!(ElderChoice(11804)); window.ChoiceRequested!(ElderChoice(14696));
         if (window.ReplyText!=text.Message(152)) throw new InvalidDataException("Elder alternative original response was not displayed.");
-        window.ChoiceRequested!(17542);
+        window.ChoiceRequested!(ElderChoice(17542));
         if (_elderConsultation.Revision!=2) throw new InvalidDataException("Unsupported inventory continuation advanced the draft.");
-        window.ChoiceRequested!(17510); Unchanged();
+        window.ChoiceRequested!(ElderChoice(17510)); Unchanged();
         var stale=window.ChoiceRequested!; var restart=window.RestartRequested!;
         window.EmitSignal(Window.SignalName.CloseRequested);
-        stale(11804); restart();
+        stale(ElderChoice(11804)); restart();
         if (_elderWindow!=null || InspectorOpen) throw new InvalidDataException("Elder close retained a live modal or callback.");
         Unchanged();
         await CheckArroyoElderRepeatConsultation(action,text,Unchanged);
         OpenElderConsultation(); var draft=_elderConsultation!; stale=_elderWindow!.ChoiceRequested!;
-        SaveCheckpoint(); LoadCheckpoint(); stale(11804); stale(13902);
+        SaveCheckpoint(); LoadCheckpoint(); stale(ElderChoice(11804)); stale(ElderChoice(13902));
         if (_elderWindow!=null || !draft.Closed || _walker!.Moving) throw new InvalidDataException("World load retained the elder consultation draft.");
         Unchanged();
         var selected=_selected!; ClearSelection(); OpenElderConsultation();
@@ -81,21 +108,21 @@ public partial class TemplePreview
         window.QuestModeToggleRequested!();
         if (_elderConsultation is not {Repeat:false,QuestMode:true,QuestCompleted:false,Complete:false,Procedure:"Node001"}
             || window.ReplyText!=text.Message(103)
-            || ((Button)window.FindChild("ElderChoice11836",true,false)).Disabled)
+            || FindElderChoice(window,11836).Disabled)
             throw new InvalidDataException("Quest mode toggle did not enable first-talk Node015 acceptance (11836).");
-        window.ChoiceRequested!(11836);
+        window.ChoiceRequested!(ElderChoice(11836));
         if (_elderConsultation.Procedure!="Node015" || window.ReplyText!=text.Message(159)
-            || !((Button)window.FindChild("ElderChoice17902",true,false)).Disabled)
+            || !FindElderChoice(window,17902).Disabled)
             throw new InvalidDataException("Quest Node015 did not display message 159 or failed to disable Node009 (17902).");
-        window.ChoiceRequested!(17902);
+        window.ChoiceRequested!(ElderChoice(17902));
         if (_elderConsultation.Revision!=1) throw new InvalidDataException("Disabled Node009 choice 17902 advanced Node015.");
-        window.ChoiceRequested!(17870);
+        window.ChoiceRequested!(ElderChoice(17870));
         if (_elderConsultation.Procedure!="Node007" || window.ReplyText!=text.Message(131)
-            || !((Button)window.FindChild("ElderChoice15794",true,false)).Disabled)
+            || !FindElderChoice(window,15794).Disabled)
             throw new InvalidDataException("Quest reminder Node007 did not display message 131 or failed to disable Node009 (15794).");
-        window.ChoiceRequested!(15794);
+        window.ChoiceRequested!(ElderChoice(15794));
         if (_elderConsultation.Revision!=2) throw new InvalidDataException("Disabled Node009 choice 15794 advanced Node007.");
-        window.ChoiceRequested!(15826);
+        window.ChoiceRequested!(ElderChoice(15826));
         if (!_elderConsultation.Complete || _elderConsultation.Procedure!="Node016" || window.ReplyText!=text.Message(163))
             throw new InvalidDataException("Quest closing Node016 did not display message 163 or mark completion.");
         unchanged();
@@ -110,14 +137,14 @@ public partial class TemplePreview
         window=_elderWindow ?? throw new InvalidDataException("Elder window did not reopen in post-quest repeat mode.");
         if (_elderConsultation is not {Repeat:true,QuestMode:true,QuestCompleted:true,Complete:false,Procedure:"Node004"}
             || window.ReplyText!=text.Message(117)
-            || window.FindChild("ElderChoice13870",true,false)!=null
-            || window.FindChild("ElderChoice13902",true,false)!=null
-            || !((Button)window.FindChild("ElderChoice13942",true,false)).Disabled
-            || ((Button)window.FindChild("ElderChoice13974",true,false)).Disabled)
+            || window.FindChild(ElderChoiceName(13870),true,false)!=null
+            || window.FindChild(ElderChoiceName(13902),true,false)!=null
+            || !FindElderChoice(window,13942).Disabled
+            || FindElderChoice(window,13974).Disabled)
             throw new InvalidDataException("Post-quest Node004 (L7=1) did not replace 119/121 with disabled 120 (Node009) and enabled 122 (Node007).");
-        window.ChoiceRequested!(13942);
+        window.ChoiceRequested!(ElderChoice(13942));
         if (_elderConsultation.Revision!=0) throw new InvalidDataException("Disabled post-quest Node009 option 13942 advanced Node004.");
-        window.ChoiceRequested!(13974); window.ChoiceRequested!(15826);
+        window.ChoiceRequested!(ElderChoice(13974)); window.ChoiceRequested!(ElderChoice(15826));
         if (!_elderConsultation.Complete || _elderConsultation.Procedure!="Node016" || window.ReplyText!=text.Message(163))
             throw new InvalidDataException("Post-quest reminder route 122->134 did not finish in Node016.");
         _hud.CommitElderDialogueRequested!();
@@ -141,14 +168,14 @@ public partial class TemplePreview
         window.CommitElderDialogueRequested!();
         if (_campaign.TalkedToElder!=0 || _campaign.ElderDialogue!=null || _elderWindow!=window)
             throw new InvalidDataException("Incomplete elder consultation committed to the active world.");
-        window.ChoiceRequested!(11868); window.ChoiceRequested!(16348);
+        window.ChoiceRequested!(ElderChoice(11868)); window.ChoiceRequested!(ElderChoice(16348));
         if (!_elderConsultation.Complete || !commit.Visible || commit.Disabled || _campaign.TalkedToElder!=0 || _campaign.ElderDialogue!=null)
             throw new InvalidDataException("Completed first elder consultation did not offer transactional confirmation without premature mutation.");
         var staleCommit=window.CommitElderDialogueRequested!;
         _hud.CommitElderDialogueRequested!();
         if (_elderWindow!=null || InspectorOpen || _campaign.TalkedToElder!=1 || _campaign.ElderRepeatDialogue!=null
             || _campaign.ElderDialogue is not {Complete:true,Procedure:"Node999",Reaction:22} committed
-            || !committed.Choices.SequenceEqual(new[] {11868,16348})
+            || !committed.Choices.SequenceEqual(new[] {ElderChoice(11868),ElderChoice(16348)})
             || committed.Local(0)!=22 || committed.Local(1)!=1 || committed.Local(2)!=1 || committed.Local(3)!=-10 || committed.Local(4)!=1
             || committed.Global(531)!=1)
             throw new InvalidDataException("Confirmed elder dialogue did not record GVAR 531=1 and reaction locals on WorldSession.");
@@ -168,7 +195,7 @@ public partial class TemplePreview
         window.CommitElderDialogueRequested!();
         if (_campaign.ElderRepeatDialogue!=null || _campaign.ElderState?.Reaction!=22)
             throw new InvalidDataException("Incomplete repeat elder consultation committed to the active world.");
-        window.ChoiceRequested!(13902); window.ChoiceRequested!(17510);
+        window.ChoiceRequested!(ElderChoice(13902)); window.ChoiceRequested!(ElderChoice(17510));
         if (!_elderConsultation.Complete || !commit.Visible || commit.Disabled || _campaign.ElderRepeatDialogue!=null || _campaign.ElderState?.Reaction!=22)
             throw new InvalidDataException("Completed repeat elder consultation did not offer transactional confirmation without premature mutation.");
         var staleRepeatCommit=window.CommitElderDialogueRequested!;
@@ -176,7 +203,7 @@ public partial class TemplePreview
         if (_elderWindow!=null || InspectorOpen || _campaign.TalkedToElder!=1
             || _campaign.ElderDialogue?.Reaction!=22
             || _campaign.ElderRepeatDialogue is not {Complete:true,Procedure:"Node999",Reaction:2} repeatCommitted
-            || !repeatCommitted.Choices.SequenceEqual(new[] {13902,17510})
+            || !repeatCommitted.Choices.SequenceEqual(new[] {ElderChoice(13902),ElderChoice(17510)})
             || repeatCommitted.Local(0)!=2 || repeatCommitted.Local(1)!=0 || repeatCommitted.Local(3)!=-30
             || _campaign.ElderState?.Reaction!=2)
             throw new InvalidDataException("Confirmed repeat elder dialogue did not update reaction and repeat choices on WorldSession.");
@@ -185,7 +212,7 @@ public partial class TemplePreview
         await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
         window=_elderWindow ?? throw new InvalidDataException("Elder window did not reopen after repeat commit.");
         commit=(Button)window.FindChild("ElderCommitWorld",true,false);
-        window.ChoiceRequested!(14006);
+        window.ChoiceRequested!(ElderChoice(14006));
         if (!_elderConsultation!.Complete || commit.Visible || !commit.Disabled)
             throw new InvalidDataException("Second repeat elder completion offered a duplicate repeat commit.");
         window.CommitElderDialogueRequested!();
@@ -198,7 +225,7 @@ public partial class TemplePreview
         if (!savedRepeat.SequenceEqual(CheckpointFile.Encode(_campaign.Capture(_mapCatalog.Source.Sha256)))
             || _campaign.TalkedToElder!=1 || _campaign.ElderDialogue?.Reaction!=22
             || _campaign.ElderRepeatDialogue is not {Reaction:2} restoredRepeat
-            || !restoredRepeat.Choices.SequenceEqual(new[] {13902,17510})
+            || !restoredRepeat.Choices.SequenceEqual(new[] {ElderChoice(13902),ElderChoice(17510)})
             || _campaign.ElderState?.Reaction!=2 || _campaign.Experience!=625)
             throw new InvalidDataException("Checkpoint failed to persist and restore repeat SavedElderState.");
     }
@@ -212,7 +239,7 @@ public partial class TemplePreview
         var window=_elderWindow;
         Button ChoiceButton(int offset,int message)
         {
-            var button=window.FindChild("ElderChoice"+offset,true,false) as Button
+            var button=window.FindChild(ElderChoiceName(offset),true,false) as Button
                 ?? throw new InvalidDataException($"Missing repeat elder choice button {offset}.");
             if (button.Text!=text.Message(message)) throw new InvalidDataException($"Repeat elder choice {offset} text mismatch.");
             return button;
@@ -223,10 +250,10 @@ public partial class TemplePreview
         var node007=ChoiceButton(13974,122);
         var directExit=ChoiceButton(14006,123);
         if (!area11.Disabled || !preQuest119.Disabled || !node007.Disabled || preQuest121.Disabled || directExit.Disabled
-            || window.FindChild("ElderChoice13942",true,false)!=null)
+            || window.FindChild(ElderChoiceName(13942),true,false)!=null)
             throw new InvalidDataException("Repeat Node004 choice availability violated metarule(17,11)==0 or pre-quest L7==0 guards.");
         area11.EmitSignal(Button.SignalName.Pressed);
-        window.ChoiceRequested!(13814); window.ChoiceRequested!(13870); window.ChoiceRequested!(13974);
+        window.ChoiceRequested!(ElderChoice(13814)); window.ChoiceRequested!(ElderChoice(13870)); window.ChoiceRequested!(ElderChoice(13974));
         if (_elderConsultation.Revision!=0 || _elderConsultation.Procedure!="Node004")
             throw new InvalidDataException("Disabled repeat elder option advanced Node004.");
         unchanged();
@@ -251,15 +278,15 @@ public partial class TemplePreview
         if (_elderWindow?.Visible!=true || _elderWindow.ReplyText!=text.Message(117) || _elderConsultation is not {Repeat:true,Procedure:"Node004"})
             throw new InvalidDataException("Subsequent elder reopen did not remain on repeat Node004.");
         window=_elderWindow;
-        ((Button)window.FindChild("ElderChoice13902",true,false)).EmitSignal(Button.SignalName.Pressed);
+        FindElderChoice(window,13902).EmitSignal(Button.SignalName.Pressed);
         if (window.ReplyText!=text.Message(152) || _elderConsultation.Procedure!="Node013" || _elderConsultation.Complete)
             throw new InvalidDataException("Repeat option 121 did not transition to Node013.");
-        if (!((Button)window.FindChild("ElderChoice17542",true,false)).Disabled)
+        if (!FindElderChoice(window,17542).Disabled)
             throw new InvalidDataException("Repeat Node013 enabled the unsupported Node015 branch.");
-        window.ChoiceRequested!(17542);
+        window.ChoiceRequested!(ElderChoice(17542));
         if (_elderConsultation.Revision!=1 || _elderConsultation.Complete)
             throw new InvalidDataException("Unsupported Node013 branch advanced repeat consultation.");
-        ((Button)window.FindChild("ElderChoice17510",true,false)).EmitSignal(Button.SignalName.Pressed);
+        FindElderChoice(window,17510).EmitSignal(Button.SignalName.Pressed);
         if (!_elderConsultation.Complete || _elderConsultation.Procedure!="Node999" || _elderConsultation.Revision!=2)
             throw new InvalidDataException("Repeat Node013 exit (17510) did not finish cleanly in Node999.");
         unchanged();

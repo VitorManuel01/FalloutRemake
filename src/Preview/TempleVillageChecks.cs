@@ -56,7 +56,8 @@ public partial class TemplePreview
         if (_capture != null) await Capture(Path.ChangeExtension(_capture,"temple-village-door.png"));
         var route = _campaign!.InspectTempleVillageRoute(false); ActorLocation start = _campaign.Location;
         string progress = JsonSerializer.Serialize(_campaign.TempleProgress);
-        if (route.Status != TempleWorldStatus.Ready || route.Destination != new ActorLocation(4,0,20517,0) || route.SourceKeys is not { Length: > 0 })
+        var expectedDestination = IsRpu ? new ActorLocation(4, 0, 8895, 2) : new ActorLocation(4, 0, 20517, 0);
+        if (route.Status != TempleWorldStatus.Ready || route.Destination != expectedDestination || route.SourceKeys is not { Length: > 0 })
         {
             var navigation = _campaign.Current.Doors.Navigation(2); var reach = navigation.ReachableFrom(start.Hex);
             var exits = _map!.ObjectLayers.SelectMany(l => l.Objects).Where(o => o.Header.Elevation == 2 && o.State.TryGetValue("destinationMap",out int id) && id == 4)
