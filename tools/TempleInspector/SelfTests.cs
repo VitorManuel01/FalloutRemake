@@ -149,6 +149,7 @@ internal static class SelfTests
             ReturnAllTests.Run(Check);
             OcclusionTests.Run(Check);
             TempleArchitectureTests.Run(Check);
+            TemplePitTests.Run(Check);
             CombatTests.Run(Check);
             CritterSightTests.Run(Check);
             WorldCombatTests.Run(Check);

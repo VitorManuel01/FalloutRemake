@@ -73,6 +73,39 @@ internal static class TempleArchitectureTests
             WallPlan niche = TempleArchitecture.PlanWalls(wall.Concat(branch), Origin, new[] { filler, beside }, new[] { filler });
             if (niche.Filled.Length != 0 || Drawn(niche, At(filler), .25)) throw new Exception("Stone drawn over a blocker that holds a visible object.");
         });
+        check("temple kit plan frames door hexes with an archway: walls stop at its edges, the opening and door neighbors stay clear", () =>
+        {
+            // X line on row 130: door at column 88, open hexes at 87/89, a blocker at 90 between the arch and the wall.
+            int door = Tile(88, 130), filler = Tile(90, 130);
+            int[] wall = Enumerable.Range(80, 7).Concat(Enumerable.Range(91, 6)).Select(c => Tile(c, 130)).ToArray();
+            WallPlan plan = TempleArchitecture.PlanWalls(wall, Origin, new[] { filler }, null, new[] { door });
+            ArchitecturePiece arch = plan.Pieces.Single(p => p.Module == ArchitectureModule.DoorArch);
+            double half = TempleArchitecture.ArchLength / 2, centerX = arch.Origin.X + half;
+            if (arch.Tiles[0] != door || arch.Direction != new GroundPoint(1, 0) || Math.Abs(arch.Length - TempleArchitecture.ArchLength) > 1e-9
+                || Math.Abs(centerX - At(door).X) > 1e-9 || Math.Abs(arch.Origin.Z - (At(door).Z + .25)) > 1e-9) throw new Exception("Arch is off the door line.");
+            if (!plan.Filled.SequenceEqual(new[] { filler })) throw new Exception("Blocker between arch and wall was not closed.");
+            foreach (int open in new[] { door, Tile(87, 130), Tile(89, 130), Tile(88, 129), Tile(88, 131) })
+                if (Drawn(plan, At(open), .1)) throw new Exception($"Stone over the doorway hex {open}.");
+            foreach (double side in new[] { -1, 1 })
+                if (!Drawn(plan, new GroundPoint(centerX + side * (half - TempleArchitecture.ArchJamb / 2), arch.Origin.Z), 0)) throw new Exception("Arch jamb not drawn.");
+            foreach (ArchitecturePiece piece in plan.Pieces.Where(p => p.Module is ArchitectureModule.Wall1 or ArchitectureModule.Wall2 or ArchitectureModule.Wall4))
+            {
+                double a = piece.Origin.X, b = piece.Origin.X + piece.Direction.X * piece.Length;
+                if (Math.Max(a, b) > centerX - half + 1e-6 && Math.Min(a, b) < centerX + half - 1e-6) throw new Exception("Wall module runs into the archway.");
+            }
+            if (plan.Pieces.Any(p => p.Module == ArchitectureModule.Pillar && (p.Tiles.Contains(Tile(86, 130)) || p.Tiles.Contains(filler))))
+                throw new Exception("Arch jamb doubled by a pillar.");
+            foreach (int tile in wall.Append(filler)) if (!plan.Covers(tile) || !Drawn(plan, At(tile), 0)) throw new Exception("Wall hex not drawn beside the arch.");
+            var links = TempleArchitecture.UncoveredLinks(plan, wall.Append(filler), Origin).ToArray();
+            if (links.Length != 0) throw new Exception($"Open link {links[0].A}-{links[0].B}.");
+            // One-column (Z) wall: the arch stands on the door hex itself.
+            int zDoor = Tile(90, 127);
+            int[] zWall = Enumerable.Range(120, 6).Concat(Enumerable.Range(129, 6)).Select(r => Tile(90, r)).ToArray();
+            ArchitecturePiece zArch = TempleArchitecture.PlanWalls(zWall, Origin, null, null, new[] { zDoor }).Pieces.Single(p => p.Module == ArchitectureModule.DoorArch);
+            if (zArch.Direction != new GroundPoint(0, 1) || Math.Abs(zArch.Origin.X - At(zDoor).X) > 1e-9 || Math.Abs(zArch.Origin.Z + half - At(zDoor).Z) > 1e-9)
+                throw new Exception("Z arch is off the door hex.");
+            if (TempleArchitecture.PlanWalls(wall, Origin, new[] { filler }).Pieces.Any(p => p.Module == ArchitectureModule.DoorArch)) throw new Exception("Arch without a door.");
+        });
         check("temple kit plan is deterministic, ignores invalid hexes and closes the slit between parallel walls", () =>
         {
             int[] inner = Enumerable.Range(120, 8).Select(r => Tile(90, r)).ToArray();

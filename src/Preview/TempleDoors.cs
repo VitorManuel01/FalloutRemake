@@ -60,14 +60,14 @@ public partial class TemplePreview
         int current = _walker.CurrentHex;
         _navigation = _doors.Navigation(_elevation); _walker = new HexWalker(_navigation, current);
         ClearRouteVisual();
-        ApplyDoorVisuals(); RefreshReachability(); UpdateWalkerPosition();
+        ApplyDoorVisuals(animate: true); RefreshReachability(); UpdateWalkerPosition();
         if (_selected != null) SelectObject(_selected);
         RefreshDoorAction();
         NavigationStatus($"Porta {(_doors.Get(key)!.IsOpen ? "aberta" : "fechada")} · {_reachable!.Count} hexes alcançáveis");
         return status;
     }
 
-    private void ApplyDoorVisuals()
+    private void ApplyDoorVisuals(bool animate = false)
     {
         if (_layout == null || _doors == null) return;
         foreach (PreviewObject obj in _layout.Objects.Where(o => o.Kind == PreviewKind.Door))
@@ -78,6 +78,7 @@ public partial class TemplePreview
             StaticBody3D body = _bodies[obj.Source.Key];
             body.GetChild<MeshInstance3D>(0).Transform = pose;
             body.GetChild<CollisionShape3D>(1).Transform = pose; // Picking only, not navigation.
+            if (_kitDoors.TryGetValue(obj.Source.Key, out KitDoorModel? kit)) PoseKitDoor(kit, open, animate);
         }
     }
 

@@ -5,7 +5,7 @@ using System.Linq;
 namespace FalloutRemake.Geometry;
 
 public enum WallAxis { X, Z }
-public enum ArchitectureModule { Wall1, Wall2, Wall4, Pillar }
+public enum ArchitectureModule { Wall1, Wall2, Wall4, Pillar, DoorArch }
 
 /// <summary>Straight line of source wall hexes. Start/End are the outer ends of the visual wall along the axis.</summary>
 public sealed record WallRun(WallAxis Axis, GroundPoint Start, GroundPoint End, int[] Tiles, bool Thickened)
@@ -26,7 +26,10 @@ public sealed record ArchitecturePiece(ArchitectureModule Module, GroundPoint Or
         if (Module == ArchitectureModule.Pillar)
             return Math.Abs(dx) <= TempleArchitecture.PillarHalfSize + margin && Math.Abs(dz) <= TempleArchitecture.PillarHalfSize + margin;
         double along = dx * Direction.X + dz * Direction.Z, across = -dx * Direction.Z + dz * Direction.X;
-        return along >= -margin && along <= Length + margin && Math.Abs(across) <= TempleArchitecture.WallHalfThickness * ThicknessScale + margin;
+        double half = Math.Max(TempleArchitecture.WallHalfThickness * ThicknessScale, TempleArchitecture.LineHalfWidth);
+        if (Math.Abs(across) > half + margin || along < -margin || along > Length + margin) return false;
+        // The archway opening stays clear down to the floor: only the jambs stand on it.
+        return Module != ArchitectureModule.DoorArch || along <= TempleArchitecture.ArchJamb + margin || along >= Length - TempleArchitecture.ArchJamb - margin;
     }
 }
 
@@ -43,14 +46,21 @@ public sealed record WallPlan(WallRun[] Runs, ArchitecturePiece[] Pieces, int[] 
 /// </summary>
 public static class TempleArchitecture
 {
-    // Kit metres per hex unit: the 2.97 m kit wall stands 2.2 units, twice the provisional 1.1-unit actor,
+    // Kit metres per hex unit: the 2.99 m kit wall stands 2.2 units, twice the provisional 1.1-unit actor,
     // close to the original wall/critter sprite ratio. Stone proportions are kept by scaling uniformly.
     public const double KitScale = .75;
-    public const double WallHalfThickness = .95 * KitScale / 2;
-    public const double PillarHalfSize = 1.04 * KitScale / 2;
-    public const double WallHeight = 2.97 * KitScale;
+    // Cega inca kit: 0.45 m walls, 1 m pillars.
+    public const double WallHalfThickness = .45 * KitScale / 2;
+    public const double PillarHalfSize = 1.0 * KitScale / 2;
+    public const double WallHeight = 2.99 * KitScale;
+    // Zigzag X lines put their hex centers a quarter row off the mean line; a wall thinner than that still
+    // stands for those hexes, so coverage never reaches less than this from the line.
+    public const double LineHalfWidth = .26;
     // Parallel wall lines one column apart overlap instead of leaving a slit between them.
-    public const double ParallelThickness = 1.25;
+    public const double ParallelThickness = 2.6;
+    // Arco_Vao_4m: a 4 m archway (3.2 m opening) centered on a door hex; only its jambs reach the floor.
+    public const double ArchLength = 4 * KitScale;
+    public const double ArchJamb = .4 * KitScale;
     static readonly double HalfColumn = FalloutGrid.ColumnStep / 2;
 
     static int Column(int tile) => 199 - tile % 200;
@@ -65,12 +75,27 @@ public static class TempleArchitecture
     /// walls; walkable hexes are never fillers, so doorways stay open. A blocker under a visible object (a pot in a
     /// wall niche stands on one) is never drawn: <paramref name="keepClear"/> lists those hexes.
     /// </summary>
-    public static WallPlan PlanWalls(IEnumerable<int> wallTiles, GroundPoint origin, IEnumerable<int>? fillers = null, IEnumerable<int>? keepClear = null)
+    public static WallPlan PlanWalls(IEnumerable<int> wallTiles, GroundPoint origin, IEnumerable<int>? fillers = null, IEnumerable<int>? keepClear = null,
+        IEnumerable<int>? doorways = null)
     {
         var tiles = wallTiles.Where(HexNavigation.Valid).ToHashSet();
         var candidates = (fillers ?? Array.Empty<int>()).Where(t => HexNavigation.Valid(t) && !tiles.Contains(t)).ToHashSet();
         candidates.ExceptWith(keepClear ?? Array.Empty<int>());
         var filled = new List<int>();
+        var arches = (doorways ?? Array.Empty<int>()).Where(t => HexNavigation.Valid(t) && !tiles.Contains(t)).Distinct().OrderBy(t => t)
+            .Select(t => Arch.Frame(t, tiles, origin)).ToArray();
+        // A blocker between an archway edge and the next wall hex on the door line continues the wall up to the arch.
+        foreach (Arch arch in arches)
+        {
+            int[] beside = candidates.Where(t =>
+            {
+                var (along, across) = arch.Hex(t);
+                double past = Math.Abs(along) - ArchLength / 2;
+                return Math.Abs(across) <= .3 && past > 0 && past <= 1 && tiles.Any(w => arch.Hex(w) is var l && Math.Abs(l.Across) <= .3
+                    && Math.Sign(l.Along) == Math.Sign(along) && Math.Abs(l.Along) > Math.Abs(along) && Math.Abs(l.Along) - Math.Abs(along) <= 1.01);
+            }).OrderBy(t => t).ToArray();
+            tiles.UnionWith(beside); candidates.ExceptWith(beside); filled.AddRange(beside);
+        }
         // Two passes close gaps two blockers wide; a blocker beside a wall but not between two stays empty.
         for (int pass = 0; pass < 2; pass++)
         {
@@ -137,9 +162,31 @@ public static class TempleArchitecture
             runs.Add(new WallRun(WallAxis.X, new(first.X - HalfColumn, z), new(last.X + HalfColumn, z), run, parallel));
         }
 
+        // Walls on a door line stop at the archway edges; hexes inside its span belong to the arch.
         var pieces = new List<ArchitecturePiece>();
+        var trimmed = new HashSet<int>();
+        foreach (Arch arch in arches)
+        {
+            var inside = new List<int>();
+            double half = ArchLength / 2;
+            for (int i = 0; i < runs.Count; i++)
+            {
+                WallRun run = runs[i];
+                if (run.Axis != arch.Axis) continue;
+                var (start, across) = arch.Local(run.Start);
+                double end = arch.Local(run.End).Along;
+                if (Math.Abs(across) > .3 || end <= -half || start >= half || (start < -half && end > half)) continue;
+                int[] keep = run.Tiles.Where(t => Math.Abs(arch.Hex(t).Along) >= half).ToArray();
+                inside.AddRange(run.Tiles.Except(keep));
+                if (keep.Length == 0) { runs.RemoveAt(i--); continue; }
+                if (start < -half) { runs[i] = run with { End = arch.At(-half), Tiles = keep }; trimmed.Add(keep[^1]); }
+                else { runs[i] = run with { Start = arch.At(half), Tiles = keep }; trimmed.Add(keep[0]); }
+            }
+            pieces.Add(new ArchitecturePiece(ArchitectureModule.DoorArch, arch.At(-half), arch.Direction, ArchLength, 1, false,
+                inside.Distinct().OrderBy(t => t).Prepend(arch.Door).ToArray()));
+        }
         foreach (WallRun run in runs) pieces.AddRange(Modules(run));
-        var drawn = runs.SelectMany(r => r.Tiles).ToHashSet();
+        var drawn = runs.SelectMany(r => r.Tiles).Concat(pieces.SelectMany(p => p.Tiles)).ToHashSet();
         var pillars = new List<ArchitecturePiece>();
         void Pillar(int tile, int[] stands)
         {
@@ -149,9 +196,9 @@ public static class TempleArchitecture
         }
         // Lone source walls are free-standing columns.
         foreach (int tile in tiles.Where(t => !drawn.Contains(t)).OrderBy(t => t)) Pillar(tile, new[] { tile });
-        // Ends without another wall beyond them frame doorways and terminate walls.
+        // Ends without another wall beyond them frame doorways and terminate walls; an archway jamb frames its own.
         foreach (WallRun run in runs)
-            foreach (int end in new[] { run.Tiles[0], run.Tiles[^1] })
+            foreach (int end in new[] { run.Tiles[0], run.Tiles[^1] }.Where(t => !trimmed.Contains(t)))
             {
                 bool free = Enumerable.Range(0, 6).All(d => FalloutGrid.Neighbor(end, d) is not int n || !tiles.Contains(n) || run.Tiles.Contains(n));
                 if (free) Pillar(end, new[] { end });
@@ -192,6 +239,31 @@ public static class TempleArchitecture
                     if (!plan.Draws(new GroundPoint(pa.X + (pb.X - pa.X) * i / 10, pa.Z + (pb.Z - pa.Z) * i / 10)))
                     { yield return (a, b); break; }
             }
+    }
+
+    /// <summary>
+    /// Archway over a door hex, on the line of the walls beside it (origin-relative). A door between hexes of one
+    /// column is on a Z line; otherwise it is on the zigzag X line of its row, whose mean is a quarter row off the hex.
+    /// </summary>
+    sealed record Arch(int Door, WallAxis Axis, GroundPoint Center, GroundPoint Direction, GroundPoint Origin)
+    {
+        public static Arch Frame(int door, HashSet<int> walls, GroundPoint origin)
+        {
+            int column = Column(door), row = Row(door);
+            int alongX = Enumerable.Range(-3, 7).Count(d => d != 0 && walls.Contains(TileAt(column + d, row)));
+            int alongZ = Enumerable.Range(-3, 7).Count(d => d != 0 && walls.Contains(TileAt(column, row + d)));
+            GroundPoint hex = FalloutGrid.HexCenter(door) - origin;
+            return alongZ > alongX
+                ? new Arch(door, WallAxis.Z, hex, new(0, 1), origin)
+                : new Arch(door, WallAxis.X, new(hex.X, hex.Z + ((column & 1) == 0 ? .25 : -.25)), new(1, 0), origin);
+        }
+        public (double Along, double Across) Local(GroundPoint point)
+        {
+            double dx = point.X - Center.X, dz = point.Z - Center.Z;
+            return (dx * Direction.X + dz * Direction.Z, -dx * Direction.Z + dz * Direction.X);
+        }
+        public (double Along, double Across) Hex(int tile) => Local(FalloutGrid.HexCenter(tile) - Origin);
+        public GroundPoint At(double along) => new(Center.X + Direction.X * along, Center.Z + Direction.Z * along);
     }
 
     // A filler continues a wall when two non-touching wall hexes beside it line up through it
