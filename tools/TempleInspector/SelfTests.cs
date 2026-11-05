@@ -164,6 +164,7 @@ internal static class SelfTests
             MedicalTests.Run(Check);
             FirearmTests.Run(Check);
             WorldFirearmTests.Run(Check);
+            AiFirearmTests.Run(Check);
         WorldDrugTests.Run(Check);
         PlayerCharacterTests.Run(Check);
         TempleDuelTests.Run(Check);

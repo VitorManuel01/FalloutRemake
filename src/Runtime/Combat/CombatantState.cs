@@ -47,6 +47,10 @@ public sealed class CombatantState
     public bool Acting { get; internal set; }
     /// <summary>Carried healing doses this combatant can take during the fight.</summary>
     public int HealingDoses { get; internal set; }
+    /// <summary>A creature's held weapon's other attack mode (CE HIT_MODE_RIGHT_WEAPON_SECONDARY), such as a burst; null without one.</summary>
+    public CombatWeapon? SecondMode { get; internal set; }
+    /// <summary>The creature's own blow (CE HIT_MODE_PUNCH), used when it lets go of its weapon or cannot afford it.</summary>
+    public CombatWeapon? NaturalWeapon { get; init; }
     /// <summary>Carried ammunition, in inventory order (reloads draw from it); the rounds left change as the fight goes.</summary>
     public IReadOnlyList<CombatAmmo> Ammunition { get; init; } = Array.Empty<CombatAmmo>();
     public LifeStatus Status => HitPoints <= 0 ? LifeStatus.Dead : LifeStatus.Active;

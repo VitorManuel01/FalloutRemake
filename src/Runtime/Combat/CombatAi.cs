@@ -14,7 +14,10 @@ namespace FalloutRemake.Runtime.Combat;
 ///   (called_freq, IN 5 on normal difficulty), attack while AP last; flee when even point blank the chance is below min_to_hit;
 /// - disengage when the danger stands beyond max_dist with no friend near; keep 10 hexes from a friend's corpse whose
 ///   killer it never saw.
-/// Natural attacks only: no weapon switching, reloading, drugs, ground items or taunts (none in the supported fights).
+/// - a held weapon: _ai_pick_hit_mode chooses its second mode (a burst) by area_attack_mode, secondary_freq and best_weapon;
+///   an unsafe burst (_combat_safety_invalidate_weapon) picks again; an empty gun reloads from the carried stacks or is put
+///   away; a blow it cannot afford falls back to its own blow for the turn (_ai_switch_weapons with nothing else carried).
+/// No drugs, ground items, inventory weapon search or taunts.
 /// </summary>
 public static class CombatAi
 {
@@ -29,7 +32,9 @@ public static class CombatAi
         if (actor.IsPlayer) throw new InvalidOperationException("The player's turn is never automated.");
         if (actor.Ai is not AiPacket ai) return ProvisionalMeleeBehavior.TakeTurn(session);
         int start = session.Log.Count;
-        new Turn(session, actor, ai).Run();
+        var turn = new Turn(session, actor, ai);
+        turn.Run();
+        turn.Rearm();
         if (session.Active == actor) session.Execute(CombatActionProposal.EndTurn(actor.Id));
         return session.Log.Skip(start).ToArray();
     }
@@ -43,8 +48,78 @@ public static class CombatAi
         return damage + critter.EffectiveArmorClass;
     }
 
+    // _weapPrefOrderings[best_weapon + 1]: the attack types each best_weapon preference allows (CE ATTACK_TYPE_*).
+    static readonly int[][] WeaponPreferences =
+    {
+        new[] { 4, 3, 2, 1 }, new[] { 4, 3, 2, 1 }, new[] { 2 }, new[] { 2, 4 }, new[] { 4, 2 }, new[] { 4 }, new[] { 1 }, new[] { 1, 3 }, Array.Empty<int>()
+    };
+    /// <summary>CE _caiHasWeapPrefType.</summary>
+    public static bool Prefers(AiPacket ai, WeaponAttackType type) =>
+        ai.BestWeapon + 1 is int row and >= 0 && row < WeaponPreferences.Length && WeaponPreferences[row].Contains((int)type);
+
     private sealed class Turn(CombatSession session, CombatantState actor, AiPacket ai)
     {
+        // The held weapon while the creature strikes with its own blow this turn; it is still held (CE never unwields then).
+        CombatWeapon? _stowed;
+        // Put away for good: out of ammunition with nothing to load (_inven_unwield).
+        bool _unwielded;
+        public void Rearm() { if (_stowed != null && !_unwielded) actor.Weapon = _stowed; _stowed = null; }
+
+        CombatWeapon Natural => actor.NaturalWeapon ?? (actor.Weapon.IsItem ? CombatWeapon.Unarmed() : actor.Weapon);
+
+        // _ai_switch_weapons with no other weapon carried: the creature's own blow when its AP pay for it.
+        bool SwitchToNatural()
+        {
+            CombatWeapon natural = Natural;
+            if (actor.Weapon.IsItem) { _stowed ??= actor.Weapon; actor.Weapon = natural; }
+            return CombatSession.AttackCost(actor, HitLocation.Uncalled) <= actor.ActionPoints;
+        }
+
+        // The held item's other mode with the rounds the item holds.
+        void UseMode(bool secondary)
+        {
+            if (actor.Weapon.IsSecondary == secondary || actor.SecondMode is not { } other || !actor.Weapon.IsItem) return;
+            CombatWeapon current = actor.Weapon;
+            actor.Weapon = current.UsesAmmo ? other with { Rounds = current.Rounds, AmmoPid = current.AmmoPid, Ammo = current.Ammo } : other;
+            actor.SecondMode = current;
+        }
+
+        // _ai_can_use_weapon (the art check aside): arms that can hold it, the mode's skill at min_to_hit, and best_weapon
+        // allowing the weapon's primary attack type.
+        bool CanUse(CombatWeapon mode, CombatWeapon primary)
+        {
+            DamageFlags arms = actor.Conditions & DamageFlags.CrippledArms;
+            if (arms == DamageFlags.CrippledArms || arms != 0 && mode.TwoHanded) return false;
+            return actor.Stats.Skill(mode.SkillIndex) >= ai.MinToHit && Prefers(ai, primary.AttackType);
+        }
+
+        /// <summary>
+        /// CE _ai_pick_hit_mode for the held weapon: its second mode when area_attack_mode says so (always; sometimes on
+        /// 1 in secondary_freq; be_sure, be_careful and be_absolutely_sure at 85, 50 and 95 to hit with a safe burst; without
+        /// the key, 1 in secondary_freq for IN below 6 or a target within 10 hexes), best_weapon allows its type, it reaches
+        /// and the AP pay for it. A second mode that throws stays unused here (CE throws only with a spare weapon or a failed
+        /// IN roll).
+        /// </summary>
+        void PickHitMode(CombatantState target)
+        {
+            UseMode(false);
+            if (actor.SecondMode is not { } second || second.AttackType == WeaponAttackType.None || !CanUse(second, actor.Weapon)) return;
+            UseMode(true);
+            int SecondChance() => Math.Min(CombatResolver.MaximumChance, CombatResolver.ToHit(actor, target, HitLocation.Torso).Raw);
+            bool use = ai.AreaAttackMode switch
+            {
+                0 => true,
+                1 => session.Random.Between(1, ai.SecondaryFrequency) == 1,
+                2 => SecondChance() >= 85 && !session.BurstEndangersFriends(actor, target),
+                3 => SecondChance() >= 50 && !session.BurstEndangersFriends(actor, target),
+                4 => SecondChance() >= 95 && !session.BurstEndangersFriends(actor, target),
+                _ => (actor.Stats.Special.Intelligence < 6 || Distance(target) < 10) && session.Random.Between(1, ai.SecondaryFrequency) == 1
+            };
+            use = use && Prefers(ai, actor.Weapon.AttackType) && Distance(target) <= CombatSession.Range(actor)
+                && actor.ActionPoints >= CombatSession.AttackCost(actor, HitLocation.Uncalled) && actor.Weapon.AttackType != WeaponAttackType.Throw;
+            if (!use) UseMode(false);
+        }
+
         CombatMovement Movement => session.Movement;
         CombatantState? Player => session.Combatants.FirstOrDefault(c => c.IsPlayer);
         int Distance(CombatantState other) => FalloutGrid.Distance(actor.Hex, other.Hex);
@@ -133,17 +208,35 @@ public static class CombatAi
             }
         }
 
-        // _ai_try_attack for a natural attack: no weapon to switch to, so a missing reach means closing in.
+        // _ai_try_attack: the held weapon's mode, then up to 10 tries; a missing reach or a blocked line means closing in.
         void TryAttack(CombatantState target)
         {
             if (actor.Team != target.Team) actor.WhoHitMe = target.Id;
             int actionPoints = actor.ActionPoints;
+            if (actor.Weapon.IsItem)
+            {
+                PickHitMode(target);
+                // _combat_safety_invalidate_weapon, then _ai_switch_weapons: the held weapon is the best one carried, so its
+                // mode is picked again.
+                if (session.BurstEndangersFriends(actor, target)) PickHitMode(target);
+            }
             for (int attempt = 0; attempt < 10; attempt++)
             {
                 if (!actor.Alive || (actor.Conditions & (DamageFlags.KnockedOut | DamageFlags.LoseTurn)) != 0) break;
                 CombatActionStatus reason = session.Preview(CombatActionProposal.Attack(actor.Id, target.Id)).Status;
                 switch (reason)
                 {
+                    case CombatActionStatus.NoAmmo:
+                        // aiHaveAmmo: a stack that fits reloads it; with none the gun is put away for the creature's own blow.
+                        if (!session.AiReload(actor)) { _unwielded = true; SwitchToNatural(); }
+                        break;
+                    case CombatActionStatus.NotEnoughActionPoints:
+                    case CombatActionStatus.ArmCrippled:
+                        if (!actor.Weapon.IsItem || !SwitchToNatural()) return;
+                        break;
+                    case CombatActionStatus.AimBlocked:
+                        if (MoveStepsCloser(target, actor.ActionPoints) == -1) return;
+                        break;
                     case CombatActionStatus.OutOfRange:
                         if (Accuracy(target, useDistance: false) < ai.MinToHit) { RunAway(target, "cannot possibly hit"); return; }
                         if (MoveStepsCloser(target, actor.ActionPoints) == -1) return;
