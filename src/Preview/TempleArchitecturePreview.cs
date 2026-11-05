@@ -23,6 +23,9 @@ public partial class TemplePreview
     // in an Arco_Vao archway like the doors; the scenery replacement (acavedr3) swaps it for the blasted one.
     private const int SealedWallPid = 0x020003A4;
     private const string KitSealedWall = "Porta_Falsa_Pedra", KitBlastedWall = "Porta_Falsa_Pedra_Explodida";
+    // The iron arch around an Arco_Vao opening (rim, studs, keystone, plinths) is the door's Arch_Frame node, in the
+    // archway's own frame; the sealed wall's archway takes it alone.
+    private const string KitArchFrame = KitDoor + "/Arch_Frame";
     // Pipe outlets (tempsf01/02, pro_scen "Wall") and wall torches (atorch3-5) hang on the wall lines.
     private static readonly int[] PipePids = { 0x02000640, 0x02000641 };
     private static readonly int[] TorchPids = { 0x0200055D, 0x0200055E, 0x0200055F };
@@ -115,7 +118,14 @@ public partial class TemplePreview
             }
             var scene = _resources.Own(ResourceLoader.Load<PackedScene>(path));
             Node root = scene.Instantiate();
-            try { foreach (MeshInstance3D part in root.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>()) RestoreKitColors(part.Mesh); }
+            try
+            {
+                foreach (MeshInstance3D part in root.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>())
+                {
+                    RestoreKitColors(part.Mesh);
+                    if (name == KitDoor && part.Name == "Arch_Frame" && part.Mesh != null) meshes[KitArchFrame] = part.Mesh;
+                }
+            }
             finally { root.Free(); }
             _kitScenes.Add(name, scene);
         }
@@ -239,6 +249,8 @@ public partial class TemplePreview
                 bool blasted = _campaign?.Current.Scenery.Replaces(sealedWall.Source.Key) == true;
                 AddArchitecturePart($"{(blasted ? "BlastedWall" : "SealedWall")}_{sealedWall.Source.Header.Tile}", blasted ? KitBlastedWall : KitSealedWall, transform,
                     keys.Append(sealedWall.Source.Key).ToArray());
+                // The iron arch stays through the blast: only the wall inside it is blown out.
+                if (_kit!.ContainsKey(KitArchFrame)) AddArchitecturePart($"ArchFrame_{sealedWall.Source.Header.Tile}", KitArchFrame, transform, keys);
                 // The barrier stays selectable (explosive placement picks it) but the kit draws it.
                 _bodies[sealedWall.Source.Key].GetChild<MeshInstance3D>(0).Visible = false;
             }
@@ -532,6 +544,7 @@ public partial class TemplePreview
                 bool blasted = _campaign?.Current.Scenery.Replaces(sealedWall.Source.Key) == true;
                 if (!_wallPlan.Pieces.Any(p => p.Module == ArchitectureModule.DoorArch && p.Tiles[0] == sealedWall.Source.Header.Tile)
                     || _architecture!.FindChild($"{(blasted ? "BlastedWall" : "SealedWall")}_{sealedWall.Source.Header.Tile}", false, false) == null
+                    || _architecture.FindChild($"ArchFrame_{sealedWall.Source.Header.Tile}", false, false) == null
                     || _bodies[sealedWall.Source.Key].GetChild<MeshInstance3D>(0).Visible)
                     throw new InvalidDataException($"Sealed wall {sealedWall.Source.Key} is not in its kit archway (arch {_wallPlan.Pieces.Any(p => p.Module == ArchitectureModule.DoorArch && p.Tiles[0] == sealedWall.Source.Header.Tile)}, "
                         + $"part {_architecture.FindChild($"{(blasted ? "BlastedWall" : "SealedWall")}_{sealedWall.Source.Header.Tile}", false, false) != null}, box {_bodies[sealedWall.Source.Key].GetChild<MeshInstance3D>(0).Visible}, "
