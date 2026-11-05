@@ -25,10 +25,13 @@ internal static class AppliedTempleContinuation
             Walk(value, exit);
             if (value.UseExit(false).Status != ExitStatus.Ready || value.Location.Elevation != elevation) throw new InvalidDataException("Applied continuation exit failed.");
         }
+        MapDocument map = world.Current.Map;
+        bool isRpu = map.Source.Sha256 == TempleBarrierEffectProposal.RpuMapHash;
         ActorLocation beforeActor = world.Location; int beforeXp = world.Experience; Guid id = Guid.NewGuid();
         var effect = world.CommitBarrierEffect(plan, id, false);
+        int expectedElev1Reach = isRpu ? 1350 : 1258;
         if (effect.Status != BarrierCommitStatus.Ready || world.Location != beforeActor || world.Experience != beforeXp
-            || world.Current.Doors.Navigation(1).ReachableFrom(29097).Count != 1258 || world.ItemUses.Single().Allocation.Phase != ItemUsePhase.Consumed)
+            || world.Current.Doors.Navigation(1).ReachableFrom(29097).Count != expectedElev1Reach || world.ItemUses.Single().Allocation.Phase != ItemUsePhase.Consumed)
             throw new InvalidDataException("Real barrier commit failed conservation or geometry checks.");
         byte[] after = State(world);
         if (world.CommitBarrierEffect(plan, Guid.NewGuid(), false).Status != BarrierCommitStatus.AlreadyReplaced || !after.SequenceEqual(State(world)))
@@ -37,12 +40,14 @@ internal static class AppliedTempleContinuation
         if (resumed.Location.Hex != 14322 || resumed.SceneryReplacements.Single().Id != id) throw new InvalidDataException("Real checkpoint failed on the former blocked tile.");
         TravelTo(resumed, 2); ActorLocation upperArrival = resumed.Location;
         int upperReachable = resumed.Current.Doors.Navigation(2).ReachableFrom(upperArrival.Hex).Count;
-        var actorSource = resumed.Current.Map.AllObjects.Single(o => o.Offset == 425776 && o.Header.Id == 126);
+        int expectedActorOffset = isRpu ? 434088 : 425776;
+        var actorSource = resumed.Current.Map.AllObjects.Single(o => o.Offset == expectedActorOffset);
         var actorNavigation = resumed.Current.Doors.Navigation(2); var actorReach = actorNavigation.ReachableFrom(upperArrival.Hex);
         var actorApproaches = Enumerable.Range(0, 6).Select(d => FalloutGrid.Neighbor(actorSource.Header.Tile, d))
             .Where(t => t.HasValue && actorReach.Distance(t.Value) >= 0 && !actorNavigation.IsExit(t.Value)).Select(t => t!.Value)
             .OrderBy(actorReach.Distance).ThenBy(t => t).Select(t => new { Hex = t, Steps = actorReach.Distance(t) }).ToArray();
-        var owner = resumed.Current.Items.Containers.Single(o => o.Offset == 458120 && o.Header.Id == 376);
+        int expectedOwnerOffset = isRpu ? 476464 : 458120;
+        var owner = resumed.Current.Items.Containers.Single(o => o.Offset == expectedOwnerOffset);
         var navigation = resumed.Current.Doors.Navigation(2); var reach = navigation.ReachableFrom(resumed.Location.Hex);
         int approach = Enumerable.Range(0, 6).Select(d => FalloutGrid.Neighbor(owner.Header.Tile, d)).Append(owner.Header.Tile)
             .Where(t => t.HasValue && reach.Distance(t.Value) >= 0 && !navigation.IsExit(t.Value)).Select(t => t!.Value).OrderBy(reach.Distance).ThenBy(t => t).First();
@@ -50,9 +55,12 @@ internal static class AppliedTempleContinuation
         foreach (var item in resumed.Current.Items.Contents(owner.Key).Where(i => i.Quantity > 0))
             if (resumed.TakeItem(owner.Key, item.Source.Key, item.Quantity, false) != ItemTakeStatus.Ready) throw new InvalidDataException("Real upper-chest collection failed.");
         var collected = resumed.Carried.Select(i => new { i.Source.Key, Id = i.Source.Header.Id, i.Source.Header.Pid, i.Quantity }).ToArray();
-        if (upperArrival != new ActorLocation(3, 2, 23914, 0) || upperReachable != 974 || resumed.CarriedCount != 2 || resumed.CarriedWeight != 2
+        ActorLocation expectedUpperArrival = isRpu ? new ActorLocation(3, 2, 25114, 5) : new ActorLocation(3, 2, 23914, 0);
+        int expectedUpperReachable = isRpu ? 975 : 974;
+        if (upperArrival != expectedUpperArrival || upperReachable != expectedUpperReachable || resumed.CarriedCount != 2 || resumed.CarriedWeight != 2
             || !collected.Select(i => (i.Id, i.Pid)).ToHashSet().SetEquals(new[] { (126, 273), (100, 49) })) throw new InvalidDataException("Real upper continuation lost original arrivals/items/weights.");
-        var scripted = resumed.Current.Items.Containers.Single(o => o.Offset == 465604);
+        int expectedScriptedOffset = isRpu ? 484212 : 465604;
+        var scripted = resumed.Current.Items.Containers.Single(o => o.Offset == expectedScriptedOffset);
         if (resumed.Current.Items.ContainerStatus(scripted.Key) != ItemTakeStatus.ScriptRequired || resumed.Current.Items.Contents(scripted.Key).Length != 0)
             throw new InvalidDataException("Real continuation bypassed the scripted chest.");
         object initialGate = InitialGateAudit.Create(resumed, catalog, data);

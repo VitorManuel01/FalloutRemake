@@ -10,17 +10,19 @@ internal static class TempleNpcDepartureReport
         // Keep the independent physical-opcode audit as a prerequisite to this execution test.
         TempleSpeechAftermathReport.Create(data);
         var map = MapDocument.Read(data.Read("maps/arcaves.map"), data.Read); MapLayoutWriter.Verify(map);
+        bool isRpu = map.Source.Sha256 == TempleBarrierEffectProposal.RpuMapHash;
         var profile = TempleNpcDepartureProfile.Create(map, data.Read);
         var catalog = new MapCatalog(data.Read("data/maps.txt"));
         var world = new WorldSession(id => catalog.Load(data, id), new[] { 3, 4, 126 });
         byte[] before = CheckpointFile.Encode(world.Capture(catalog.Source.Sha256));
         var speech = profile.Speech.CreateInitial(); var draft = TempleSpeechDraft.Begin(profile.Speech, speech, 5, true)!;
-        foreach (int offset in TempleSpeechProfile.ChoiceOffsets)
+        var choiceOffsets = isRpu ? TempleSpeechProfile.RpuChoiceOffsets : TempleSpeechProfile.ChoiceOffsets;
+        foreach (int offset in choiceOffsets)
             Require(draft.Choose(offset) == TempleSpeechStatus.Ready, "Original Speech choice failed.");
         Require(draft.CommitDetached() == TempleSpeechStatus.Ready, "Original Speech acceptance failed.");
         var session = profile.Begin(speech.Capture());
         var phases = new List<object>(); int steps = 0, restores = 0, crossedExits = 0;
-        int[] expectedSteps = { 32, 28, 31 };
+        int[] expectedSteps = isRpu ? new[] { 31, 28, 31 } : new[] { 32, 28, 31 };
         Require(profile.RouteSteps.SequenceEqual(expectedSteps), "Original departure routes changed.");
         phases.Add(new { Phase = session.Capture().Phase.ToString(), session.Location.Hex, Ticks = 0 });
         int exits = profile.Navigation(session.Capture()).ExitHexCount;
@@ -60,7 +62,7 @@ internal static class TempleNpcDepartureReport
             Require(before.SequenceEqual(CheckpointFile.Encode(world.Capture(catalog.Source.Sha256))), "Departure rehearsal changed active world.");
             Require(profile.Navigation(session.Capture()).ExitHexCount == exits, "Departure removed original exit markers.");
         }
-        Require(session.Capture().Phase == NpcDeparturePhase.Hidden && steps == 91 && crossedExits > 0 && session.Location.Hex == 28715
+        Require(session.Capture().Phase == NpcDeparturePhase.Hidden && steps == (isRpu ? 90 : 91) && crossedExits > 0 && session.Location.Hex == 28715
             && !profile.Navigation(session.Capture()).BlockersAt(28715).Any(b => b.Key == profile.ActorKey), "Final NPC pose/visibility is invalid.");
         MapLayoutWriter.Verify(map);
         return new { Status = "TEMPLE_NPC_DEPARTURE_OK", Profile = profile.Fingerprint, ActorKey = profile.ActorKey, GateKey = profile.GateKey,

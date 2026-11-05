@@ -59,10 +59,15 @@ public partial class TemplePreview
     }
     private static string? ScriptedContainerExplanation(MapDocument map, MapObject owner)
     {
-        if (map.Source.Sha256 != TempleBarrierEffectProposal.MapHash || owner.Key != TempleBarrierEffectProposal.MapHash + ":465604"
+        bool isRpu = map.Source.Sha256 == TempleBarrierEffectProposal.RpuMapHash;
+        string expectedKey = (isRpu ? TempleBarrierEffectProposal.RpuMapHash : TempleBarrierEffectProposal.MapHash) + ":" + (isRpu ? "484212" : "465604");
+        string expectedProgHash = isRpu
+            ? "A06835ED2B557BB91D58462B709DEF26F5BBD816115691CB605758314EBBC37B"
+            : "D80BC3F24D0936D43CA030ED4A24332B4C34CB655982BEFC64402813E451963C";
+        if ((map.Source.Sha256 != TempleBarrierEffectProposal.MapHash && !isRpu) || owner.Key != expectedKey
             || owner.Header is not { Id: 100, Pid: 245, Tile: 20132, Elevation: 2, Sid: 50331654, ScriptIndex: 758 }
             || !map.ScriptBindings.Any(b => b.Sid == owner.Header.Sid && b.Index == 758
-                && b.Program.Sha256 == "D80BC3F24D0936D43CA030ED4A24332B4C34CB655982BEFC64402813E451963C")) return null;
+                && b.Program.Sha256 == expectedProgHash)) return null;
         return "Baú do desafio: o desafio de Cameron guarda aqui o equipamento do personagem durante a luta. "
             + "Depois dela, J ao lado do baú devolve tudo.";
     }
@@ -95,11 +100,11 @@ public partial class TemplePreview
         try
         {
             ResetWalker(); ToggleWalkMode();
-            PreviewObject pot = _layout!.Objects.Single(o => o.Source.Offset == 206348); SelectObject(pot);
+            PreviewObject pot = _layout!.Objects.Single(o => o.Source.Offset == HealingPotOffset); SelectObject(pot);
             using var key = new InputEventKey { Pressed = true, PhysicalKeycode = Key.J };
             _UnhandledInput(key);
             if (_loot == null || !_loot.StatusText.Contains("Sem caminho")) throw new InvalidDataException("Unreachable container offered an approach.");
-            CloseLoot(); RequestWalk(24508); _walker!.Advance(1000); UpdateWalkerPosition(); UseDoor(_layout.Objects.Single(o => o.Source.Offset == 244040).Source.Key);
+            CloseLoot(); RequestWalk(24508); _walker!.Advance(1000); UpdateWalkerPosition(); UseDoor(_layout.Objects.Single(o => o.Source.Offset == FirstDoorOffset).Source.Key);
             SelectObject(pot); _UnhandledInput(key);
             var one = (Button)_loot!.FindChild("TakeOneAction", true, false);
             var approach = (Button)_loot.FindChild("ApproachContainerAction", true, false);
@@ -131,7 +136,7 @@ public partial class TemplePreview
             if (_inventory?.ItemRows != 1 || _inventory.SelectedArtFid != 0x070000AA || _campaign.CarriedCount != 1)
                 throw new InvalidDataException("Original inventory artwork changed after collecting its runtime contents.");
             CloseInventory(); SaveCheckpoint(); ResetWalker(); LoadCheckpoint();
-            SelectObject(_layout!.Objects.Single(o => o.Source.Offset == 206348)); _UnhandledInput(key);
+            SelectObject(_layout!.Objects.Single(o => o.Source.Offset == HealingPotOffset)); _UnhandledInput(key);
             if (_loot!.Remaining != 0 || _campaign.CarriedCount != 1) throw new InvalidDataException("Reopened container duplicated checkpoint contents.");
             CloseLoot(); MapLayoutWriter.Verify(_map!); ResetWalker();
             GD.Print("CONTAINER_LOOT_OK: J/button, blocked/distant approach, paused modal movement, original powder ID 106, exact remaining quantity, repeat refusal, checkpoint/reopen, unchanged location/doors/root objects/source bytes verified.");
@@ -144,7 +149,7 @@ public partial class TemplePreview
         try
         {
             ResetWalker(); var location = _campaign!.Location; var doors = _doors!.Capture();
-            ChangeElevation(2); SelectObject(_layout!.Objects.Single(o => o.Source.Offset == 465604));
+            ChangeElevation(2); SelectObject(_layout!.Objects.Single(o => o.Source.Offset == ScriptedChestOffset));
             OpenLoot(); await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             if (_loot == null || _loot.Remaining != 0 || !_loot.StatusText.Contains("Baú do desafio")

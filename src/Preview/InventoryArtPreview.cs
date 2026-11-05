@@ -39,14 +39,14 @@ public partial class TemplePreview
         try
         {
             ResetWalker(); var location = _campaign!.Location;
-            var powder = _map!.AllObjects.Single(o => o.Offset == 206440);
+            var powder = _map!.AllObjects.Single(o => o.Offset == HealingPotOffset).Inventory.Single().Object;
             Texture2D icon = InventoryTexture(3, powder) ?? throw new InvalidDataException("Original item icon missing.");
             if (icon.GetWidth() != 47 || icon.GetHeight() != 63 || !ReferenceEquals(icon, InventoryTexture(3, powder)))
                 throw new InvalidDataException("Item icon dimensions or cache identity changed.");
             _inventoryArt = new InventoryArtCatalog(_ => throw new FileNotFoundException("Synthetic missing icon fixture."));
             if (InventoryTexture(3, powder) != null || !_unavailableItemArt.Contains(0x070000AA)) throw new InvalidDataException("Missing item art failed to fall back.");
             _inventoryArt = original; _unavailableItemArt.Clear();
-            SelectObject(_layout!.Objects.Single(o => o.Source.Offset == 206348)); OpenLoot();
+            SelectObject(_layout!.Objects.Single(o => o.Source.Offset == HealingPotOffset)); OpenLoot();
             if (_loot!.SelectedArtFid != 0x070000AA) throw new InvalidDataException("Loot failed to use restored original artwork.");
             if (_capture != null) await Capture(Path.ChangeExtension(_capture, "item-icon.png"));
             var line = _campaign.Current.Items.Contents(_lootOwner!).Single();

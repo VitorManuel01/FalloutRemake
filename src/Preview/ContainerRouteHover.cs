@@ -61,7 +61,7 @@ public partial class TemplePreview
         try
         {
             ResetWalker(); ToggleWalkMode(); SetNavigationGrid(false);
-            PreviewObject pot = _layout!.Objects.Single(o => o.Source.Offset == 206348);
+            PreviewObject pot = _layout!.Objects.Single(o => o.Source.Offset == HealingPotOffset);
             _focus = Point(pot.Position, 0); _camera.Size = 24; UpdateCamera();
             Vector3 plannedFocus = _focus;
             await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
@@ -69,7 +69,7 @@ public partial class TemplePreview
             RouteHoverAtScreen(screen);
             if (_hoverContainerKey != pot.Source.Key || _hoverStatus != RouteStatus.Unreachable || _hoverPath.Length != 0 || _walker!.Moving || _selected != null)
                 throw new InvalidDataException($"Blocked pot hover was not picked or altered actor/selection: hover={_hoverContainerKey}, status={_hoverStatus}, path={_hoverPath.Length}, selected={_selected?.Source.Header.Id}, picked={WorldObjectAtScreen(screen)?.Source.Header.Id}, screen={screen}, hud={_hud.MouseOverPanelAt(screen)}, focus={_focus}/{plannedFocus}, camera={_camera.Position}, size={_camera.Size}, follow={_followActor}.");
-            RequestWalk(24508); _walker!.Advance(1000); UpdateWalkerPosition(); UseDoor(_layout.Objects.Single(o => o.Source.Offset == 244040).Source.Key);
+            RequestWalk(24508); _walker!.Advance(1000); UpdateWalkerPosition(); UseDoor(_layout.Objects.Single(o => o.Source.Offset == FirstDoorOffset).Source.Key);
             var before = _campaign!.Location; var doors = _doors!.Capture();
             int target = ContainerApproach(pot.Source)!.Value; int[] expected = _navigation!.FindRoute(_walker.CurrentHex, target).Tiles;
             RouteHoverAtScreen(screen);

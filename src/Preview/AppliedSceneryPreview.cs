@@ -67,7 +67,7 @@ public partial class TemplePreview
                     || node.GetMeta("replacement_id").AsString() != id.ToString("D") || node.GetMeta("cause_use_id").AsString() != plan.UseId.ToString("D")
                     || node.GetMeta("replaces_source_key").AsString() != plan.TargetKey || node.GetMeta("pid").AsInt32() != 33555365
                     || node.GetChildren().Any(c => c is CollisionObject3D) || node.Position.DistanceTo(Point(FalloutGrid.HexCenter(14322) - _layout!.Origin, 0)) > .001f
-                    || _placedUseNodes.Count != 0 || !_navigation!.Walkable(14322) || _reachable!.Count != 1258
+                    || _placedUseNodes.Count != 0 || !_navigation!.Walkable(14322) || _reachable!.Count != (IsRpu ? 1350 : 1258)
                     || _campaign.Current.Items.Balance(ownerKey, itemKey) != new ItemBalance(1, 0, 0, 0, 1) || _campaign.Experience != xp)
                     throw new InvalidDataException("Applied preview lost replacement identity, navigation, source roots, consumption or XP.");
             }
@@ -95,9 +95,11 @@ public partial class TemplePreview
             _hud.Status("Passagem aberta · cenário substituído e checkpoint restaurado");
             if (_capture != null) await Capture(Path.ChangeExtension(_capture, "barrier-applied.png"));
             TravelTo(2);
-            if (_replacementNodes.Count != 0 || _campaign.SceneryReplacements.Single().Id != id || _campaign.Location.Hex != 23914 || _reachable!.Count != 974)
+            int expectedArrival = IsRpu ? 25114 : 23914;
+            int expectedUpperReachable = IsRpu ? 975 : 974;
+            if (_replacementNodes.Count != 0 || _campaign.SceneryReplacements.Single().Id != id || _campaign.Location.Hex != expectedArrival || _reachable!.Count != expectedUpperReachable)
                 throw new InvalidDataException("Applied preview lost the passage on another elevation or used an incorrect arrival.");
-            MapObject chest = _campaign.Current.Items.Containers.Single(o => o.Offset == 458120 && o.Header.Id == 376);
+            MapObject chest = _campaign.Current.Items.Containers.Single(o => o.Offset == UpperChestOffset && o.Header.Id == 376);
             Walk(ContainerApproach(chest)!.Value);
             await CheckTakeAllChest(chest);
             await CheckReturnAllChest(chest);
@@ -105,7 +107,7 @@ public partial class TemplePreview
             RefreshContainerVisuals();
             if (_campaign.CarriedCount != 2 || _campaign.CarriedWeight != 2 || !_campaign.Carried.Select(i => (i.Source.Header.Id, i.Source.Header.Pid)).ToHashSet().SetEquals(new[] { (126, 273), (100, 49) }))
                 throw new InvalidDataException("Applied preview lost original upper item identities/weight.");
-            var scripted = _campaign.Current.Items.Containers.Single(o => o.Offset == 465604);
+            var scripted = _campaign.Current.Items.Containers.Single(o => o.Offset == ScriptedChestOffset);
             if (_campaign.Current.Items.ContainerStatus(scripted.Key) != ItemTakeStatus.ScriptRequired || _campaign.Current.Items.Contents(scripted.Key).Length != 0)
                 throw new InvalidDataException("Applied preview bypassed the scripted chest.");
             SaveCheckpoint(); ResetWalker(); LoadCheckpoint();

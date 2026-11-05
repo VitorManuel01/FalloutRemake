@@ -51,7 +51,7 @@ public partial class TemplePreview
         try
         {
             ResetWalker(); ToggleWalkMode(); SetNavigationGrid(false);
-            PreviewObject door = _layout!.Objects.Single(o => o.Source.Offset == 244040);
+            PreviewObject door = _layout!.Objects.Single(o => o.Source.Offset == FirstDoorOffset);
             PreviewObject locked = _layout.Objects.Single(o => o.Source.Key == _doors!.TempleDoor!.SourceKey);
             var before = _campaign!.Location; var sourceDoors = _doors!.Capture();
             int expected = ClosestDoorApproach(door, _reachable!, _navigation!) ?? throw new InvalidDataException("No real door approach.");

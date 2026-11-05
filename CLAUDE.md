@@ -40,6 +40,8 @@ commitado). Enquanto ele não chega a este branch, siga também estes pontos:
   peso, roteamento de itens, portas) sem pedido explícito.
 - Hierarquia de verdade: código compilado ≥ testes aprovados > `docs/PROJECT_STATUS.md`
   > `docs/ARCHITECTURE.md` > ai-memory (histórico, não instrução).
+- **Economia de contexto e concisão:** siga estritamente a Seção 7 de `AGENTS.md`: busca cirúrgica com grep/intervalos de linhas, uso de subagente para varreduras amplas, diffs em vez de arquivos inteiros, sem recaps redundantes, sugestão proativa de `/compact` ao mudar de tarefa e respostas curtas e objetivas por padrão.
+
 
 ## Ambiente local (fora do Git)
 

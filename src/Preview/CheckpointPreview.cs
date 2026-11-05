@@ -60,7 +60,7 @@ public partial class TemplePreview
         try
         {
             ResetWalker(); ToggleWalkMode();
-            string first = _layout!.Objects.Single(o => o.Source.Offset == 244040).Source.Key;
+            string first = _layout!.Objects.Single(o => o.Source.Offset == FirstDoorOffset).Source.Key;
             string second = _doors!.TempleDoor!.SourceKey;
             RequestWalk(24508); _walker!.Advance(100); UpdateWalkerPosition(); UseDoor(first);
             HexReachability reach = _navigation!.ReachableFrom(_walker.CurrentHex);

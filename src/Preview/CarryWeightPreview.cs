@@ -14,7 +14,7 @@ public partial class TemplePreview
         _checkingNavigation = true;
         try
         {
-            ResetWalker(); SelectObject(_layout!.Objects.Single(o => o.Source.Offset == 206348)); OpenLoot();
+            ResetWalker(); SelectObject(_layout!.Objects.Single(o => o.Source.Offset == HealingPotOffset)); OpenLoot();
             var line = _campaign!.Current.Items.Contents(_lootOwner!).Single();
             int requests = 0; _loot!.TakeRequested = (_, _) => requests++;
             var one = (Button)_loot.FindChild("TakeOneAction", true, false); var stack = (Button)_loot.FindChild("TakeStackAction", true, false);

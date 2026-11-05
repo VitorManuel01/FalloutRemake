@@ -12,12 +12,14 @@ internal static class WorldTempleSpeechAudit
         WorldSession Restore(byte[] bytes) => WorldSession.Restore(id => catalog.Load(data,id),new[] { 3,4,126 },CheckpointFile.Decode(bytes),catalog.Source.Sha256,
             runtimePrototype: prototypes.Get,templeProfile: map => TempleNpcDepartureProfile.Create(map,data.Read));
         byte[] before = State(original); var world = Restore(before); var map = world.Current.Map;
+        bool isRpu = map.Source.Sha256 == TempleBarrierEffectProposal.RpuMapHash;
         var profile = TempleNpcDepartureProfile.Create(map,data.Read);
         Require(world.Location is { Map:3, Elevation:2 } && world.CarriedCount == 2 && world.Experience == 25,"Expected collected upper-Temple fixture.");
         string Items(WorldSession value) => JsonSerializer.Serialize(new { Taken = value.Areas.Select(a => a.Items.Capture()),
             Uses = value.ItemUses, Replacements = value.SceneryReplacements });
         string items = Items(world); var speech = profile.Speech.CreateInitial(); var draft = TempleSpeechDraft.Begin(profile.Speech,speech,5,true)!;
-        foreach (int offset in TempleSpeechProfile.ChoiceOffsets) Require(draft.Choose(offset) == TempleSpeechStatus.Ready,"Speech choice failed.");
+        var choiceOffsets = isRpu ? TempleSpeechProfile.RpuChoiceOffsets : TempleSpeechProfile.ChoiceOffsets;
+        foreach (int offset in choiceOffsets) Require(draft.Choose(offset) == TempleSpeechStatus.Ready,"Speech choice failed.");
         Require(draft.CommitDetached() == TempleSpeechStatus.Ready,"Speech result failed.");
         var proposal = world.PrepareTempleSpeech(profile,speech.Capture(),false,5,true);
         Require(proposal.Status == TempleWorldStatus.Ready && world.CommitTempleSpeech(proposal.Plan,false) == TempleWorldStatus.Ready,"World Speech acceptance failed.");
@@ -25,7 +27,7 @@ internal static class WorldTempleSpeechAudit
         void SafePlayer(bool beforeDeparture = false)
         {
             var navigation = world.Current.Doors.Navigation(2); var reach = navigation.ReachableFrom(world.Location.Hex);
-            var downstream = profile.Navigation(new(1,profile.Fingerprint,NpcDeparturePhase.GateDelay,0,20)).ReachableFrom(23914);
+            var downstream = profile.Navigation(new(1,profile.Fingerprint,NpcDeparturePhase.GateDelay,0,20)).ReachableFrom(isRpu ? 25114 : 23914);
             int safe = Enumerable.Range(1,39999).Where(t => reach.Distance(t) >= 0 && !navigation.IsExit(t) && !routeHexes.Contains(t))
                 .Where(t => !beforeDeparture || downstream.Distance(t) >= 0)
                 .OrderBy(reach.Distance).ThenBy(t => t).First();
@@ -74,7 +76,8 @@ internal static class WorldTempleSpeechAudit
             if (world.TempleProgress.Departure.Phase != previous.Phase) Resume();
             Require(Items(world) == items && world.Experience == 25 && world.CarriedCount == 2,"NPC departure changed items/scenery/XP.");
         }
-        Require(steps == 91 && pausedOnStairs && world.TempleProgress!.Departure.Phase == NpcDeparturePhase.Hidden
+        int expectedSteps = isRpu ? 90 : 91;
+        Require(steps == expectedSteps && pausedOnStairs && world.TempleProgress!.Departure.Phase == NpcDeparturePhase.Hidden
             && !world.Current.Doors.Navigation(2).BlockersAt(28715).Any(b => b.Key == profile.ActorKey),"Real active NPC final state failed.");
         Require(before.SequenceEqual(State(original)),"Detached world audit mutated its caller.");
         foreach (var area in world.Areas) MapLayoutWriter.Verify(area.Map);

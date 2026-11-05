@@ -28,6 +28,7 @@ public sealed class TempleNpcDepartureProfile
     public string GateKey => _gate.Key;
     public const int DelayTicks = 20;
     public const string MapProgramHash = "37221604DFD8166E635795FEEF5A72D011F195C9613A9E0DBBCCED7C28DE3CC1";
+    public const string RpuMapProgramHash = "5CC143FAB407AF5026F748462516B4F8A76FD085412423C1375DCBED6FC821D2";
 
     internal TempleNpcDepartureProfile(TempleSpeechProfile speech, MapObject[] roots, MapObject actor, MapObject gate, TempleExitDoorProfile? exitDoor = null)
     {
@@ -42,7 +43,8 @@ public sealed class TempleNpcDepartureProfile
                 throw new InvalidDataException("Verified NPC departure route is unavailable; no teleport fallback.");
             _routes[i] = route.Tiles; from = targets[i];
         }
-        string identity = string.Join("|", speech.Fingerprint, MapProgramHash, actor.Key, actor.Header.Id, actor.Header.Tile,
+        string mapProgHash = speech.MapKey == TempleBarrierEffectProposal.RpuMapHash ? RpuMapProgramHash : MapProgramHash;
+        string identity = string.Join("|", speech.Fingerprint, mapProgHash, actor.Key, actor.Header.Id, actor.Header.Tile,
             actor.Header.Flags, actor.Header.Rotation, gate.Key, gate.Header.Flags, gate.State["openFlags"],
             string.Join(";", _routes.Select(route => string.Join(",", route))), "npc-departure-v1");
         Fingerprint = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(identity)));
@@ -57,8 +59,11 @@ public sealed class TempleNpcDepartureProfile
             throw new InvalidDataException("Unsupported NPC geometry profile.");
         var program = IntProgram.Read(read("scripts/actemvil.int"));
         var mapProgram = IntProgram.Read(read("scripts/arcaves.int"));
-        if (program.Source.Sha256 != TempleSpeechProfile.ActorProgramHash || mapProgram.Source.Sha256 != MapProgramHash
-            || map.MapProgram?.Sha256 != MapProgramHash) throw new InvalidDataException("Unknown NPC departure programs.");
+        bool isRpu = map.Source.Sha256 == TempleBarrierEffectProposal.RpuMapHash;
+        string expectedProgHash = isRpu ? TempleSpeechProfile.RpuActorProgramHash : TempleSpeechProfile.ActorProgramHash;
+        string expectedMapProgHash = isRpu ? RpuMapProgramHash : MapProgramHash;
+        if (program.Source.Sha256 != expectedProgHash || mapProgram.Source.Sha256 != expectedMapProgHash
+            || map.MapProgram?.Sha256 != expectedMapProgHash) throw new InvalidDataException("Unknown NPC departure programs.");
         // Full program fingerprints bind the audited movement, timer and visibility instructions.
         // The evidence report also checks their exact opcode spans independently.
         // destroy_p_proc when the player kills Cameron (not a child, metarule 51): karma -10, Arroyo reputation (G47) -5,
@@ -68,12 +73,24 @@ public sealed class TempleNpcDepartureProfile
             if (!program.Instructions.Where(i => i.Offset >= start).Take(expected.Length).Select(i => (i.Opcode, i.OperandBits)).SequenceEqual(expected))
                 throw new InvalidDataException("Cameron's death instructions changed.");
         }
-        Span(9146, (0xC001, 9844), (0xC001, 51), (0x80BC, null), (0x810B, null), (0xC001, 2), (0x8033, null), (0x802F, null));
-        Span(9952, (0xC001, 0), (0xC001, 0), (0x80C5, null), (0xC001, 10), (0x8046, null), (0x8039, null), (0x80C6, null));
-        Span(10520, (0xC001, 47), (0xC001, 47), (0x80C5, null), (0xC001, 5), (0x8046, null), (0x8039, null), (0x80C6, null));
-        Span(10572, (0xC001, 369), (0xC001, 1), (0x80C6, null));
-        Span(10624, (0xC001, 10670), (0x8101, null), (0xC001, 3), (0x8033, null), (0x802F, null), (0xC001, 20), (0xC001, 2), (0x80C4, null),
-            (0xC001, 10), (0xC001, 1), (0x80C6, null));
+        if (isRpu)
+        {
+            Span(7814, (0xC001, 8608), (0xC001, 51), (0x80BC, null), (0x810B, null), (0xC001, 2), (0x8033, null), (0x802F, null));
+            Span(8716, (0xC001, 0), (0xC001, 0), (0x80C5, null), (0xC001, -10), (0x8039, null), (0x80C6, null));
+            Span(9360, (0xC001, 47), (0xC001, 47), (0x80C5, null), (0xC001, -5), (0x8039, null), (0x80C6, null));
+            Span(9432, (0xC001, 369), (0xC001, 1), (0x80C6, null));
+            Span(9484, (0xC001, 9530), (0x8101, null), (0xC001, 3), (0x8033, null), (0x802F, null), (0xC001, 20), (0xC001, 2), (0x80C4, null),
+                (0xC001, 10), (0xC001, 1), (0x80C6, null));
+        }
+        else
+        {
+            Span(9146, (0xC001, 9844), (0xC001, 51), (0x80BC, null), (0x810B, null), (0xC001, 2), (0x8033, null), (0x802F, null));
+            Span(9952, (0xC001, 0), (0xC001, 0), (0x80C5, null), (0xC001, 10), (0x8046, null), (0x8039, null), (0x80C6, null));
+            Span(10520, (0xC001, 47), (0xC001, 47), (0x80C5, null), (0xC001, 5), (0x8046, null), (0x8039, null), (0x80C6, null));
+            Span(10572, (0xC001, 369), (0xC001, 1), (0x80C6, null));
+            Span(10624, (0xC001, 10670), (0x8101, null), (0xC001, 3), (0x8033, null), (0x802F, null), (0xC001, 20), (0xC001, 2), (0x80C4, null),
+                (0xC001, 10), (0xC001, 1), (0x80C6, null));
+        }
         return new(speech, map.ObjectLayers.SelectMany(l => l.Objects).ToArray(), actor, gate, TempleExitDoorProfile.Create(map, read));
     }
     internal int[] Route(NpcDeparturePhase phase) => _routes[phase switch

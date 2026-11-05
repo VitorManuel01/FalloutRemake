@@ -551,14 +551,14 @@ public partial class TemplePreview
             ResetWalker(); ToggleWalkMode(); SetNavigationGrid(false);
             string checkpointBefore = File.Exists(CheckpointPath) ? Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(CheckpointPath))) : "";
             // The first door opens the way to the ants of the first chambers.
-            RequestWalk(24508); CompleteReadabilityWalk(); UseDoor(_layout!.Objects.Single(o => o.Source.Offset == 244040).Source.Key);
+            RequestWalk(24508); CompleteReadabilityWalk(); UseDoor(_layout!.Objects.Single(o => o.Source.Offset == FirstDoorOffset).Source.Key);
             int xpBefore = _campaign!.Experience;
             if (_campaign.PlayerWeapon().Pid != null) throw new InvalidDataException("An empty bag must fight bare-handed.");
             // The only weapon of the temple is the spear in a container behind the locked door; carry it, and the
             // Healing Powder ID 106 of pot 206348, as if collected.
             var spear = _campaign.Current.Map.ObjectLayers.SelectMany(l => l.Objects)
                 .SelectMany(o => o.Inventory.Select(e => (Owner: o, Item: e.Object))).Single(p => p.Item.Header.Pid == 7);
-            MapObject pot = _campaign.Current.Items.Containers.Single(o => o.Offset == 206348);
+            MapObject pot = _campaign.Current.Items.Containers.Single(o => o.Offset == HealingPotOffset);
             MapObject powder = pot.Inventory.Select(e => e.Object).Single(i => i.Header.Pid == HealingDrugProfile.Pid && i.Header.Id == 106);
             _campaign.Current.Items.Restore(new[] { new TakenItem(spear.Owner.Key, spear.Item.Key, 1), new TakenItem(pot.Key, powder.Key, 1) });
             if (_campaign.HealingDoses != 1) throw new InvalidDataException("The original Healing Powder is not a supported dose.");

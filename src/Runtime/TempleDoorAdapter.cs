@@ -15,7 +15,9 @@ public sealed record TempleDoorSnapshot(string SourceKey, IReadOnlyList<int> Loc
 internal sealed class TempleDoorAdapter
 {
     internal const string MapHash = "BA35474B8EA67AEC50B6A962A1BC767A87366449D4B631FD1B4CE241847B5BFE";
+    internal const string RpuMapHash = "8C2EEDF9D72CCFB0909E6DE23D18BEA8AE9BB0A456A40936AD4272CD64F6B9B5";
     internal const string ProgramHash = "A8791ECAA9C7CFA3528D537AA5F1E8F20067E4BB51995C22B14DFEFAD02741BA";
+    internal const string RpuProgramHash = "421494D332453C6744B385428401105C27BA83DE53BFDEE615FEC8CBDAD8B0B7";
     private readonly int[] _locals = new int[8];
     private int _experience;
     internal string SourceKey { get; }
@@ -27,18 +29,25 @@ internal sealed class TempleDoorAdapter
     // Identity comes from the already parsed MAP/dependency snapshot. Source names/IDs alone are insufficient.
     internal static TempleDoorAdapter? Match(MapDocument map)
     {
-        if (map.Source.Path != "maps/arcaves.map" || map.Source.Sha256 != MapHash || map.Source.Size != 526972
-            || map.Prefix.Header.MapIndex != 3 || map.Prefix.LocalVariables.Length != 0) return null;
-        MapObject[] matches = map.ObjectLayers.SelectMany(l => l.Objects).Where(o => o.Offset == 137396).ToArray();
+        if (map.Source.Path != "maps/arcaves.map" || map.Prefix.Header.MapIndex != 3 || map.Prefix.LocalVariables.Length != 0) return null;
+        bool isVanilla = map.Source.Sha256 == MapHash && map.Source.Size == 526972;
+        bool isRpu = map.Source.Sha256 == RpuMapHash && map.Source.Size == 548548;
+        if (!isVanilla && !isRpu) return null;
+
+        MapObject[] matches = map.ObjectLayers.SelectMany(l => l.Objects)
+            .Where(o => (o.Header.Elevation == 0 && o.Header.Tile == 11108 && o.Header.Pid == 33555366) || o.Offset == 137396)
+            .ToArray();
         if (matches.Length != 1) return null;
         MapObject door = matches[0]; ObjectHeader h = door.Header;
-        if (door.Key != $"{MapHash}:137396" || h.Id != 102 || h.Tile != 11108 || h.Elevation != 0
+        if (door.Key != $"{map.Source.Sha256}:{door.Offset}" || h.Id != 102 || h.Tile != 11108 || h.Elevation != 0
             || h.Pid != 33555366 || h.Fid != 33555377 || h.Sid != 50331648 || h.ScriptIndex != 25
-            || h.Frame != 0 || h.Flags != 32768 || door.Subtype != 0
+            || h.Frame != 0 || (h.Flags & ~0x20) != 32768 || door.Subtype != 0
             || !door.State.TryGetValue("openFlags", out int open) || open != 0) return null;
         ScriptBinding[] bindings = map.ScriptBindings.Where(b => b.Sid == h.Sid).ToArray();
+        string expectedProgHash = isRpu ? RpuProgramHash : ProgramHash;
+        int expectedProgSize = isRpu ? 11560 : 12054;
         if (bindings.Length != 1 || bindings[0].Index != 25 || bindings[0].Program.Path != "scripts/doorl100.int"
-            || bindings[0].Program.Size != 12054 || bindings[0].Program.Sha256 != ProgramHash) return null;
+            || bindings[0].Program.Size != expectedProgSize || bindings[0].Program.Sha256 != expectedProgHash) return null;
         MapScript[] scripts = map.ActiveScripts.Where(s => s.Sid == h.Sid).ToArray();
         if (scripts.Length != 1 || scripts[0].ScriptIndex != 25 || scripts[0].OwnerId != 102
             || scripts[0].LocalVariablesOffset != -1 || scripts[0].LocalVariablesCount != 0) return null;

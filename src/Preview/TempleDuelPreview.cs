@@ -21,7 +21,7 @@ public partial class TemplePreview
 
     private TempleNpcDepartureProfile? TempleProfile()
     {
-        if (_directory == null || _map == null || _map.Source.Sha256 != TempleBarrierEffectProposal.MapHash) return null;
+        if (_directory == null || _map == null || (_map.Source.Sha256 != TempleBarrierEffectProposal.MapHash && !IsRpu)) return null;
         string source = _directory + "|" + _map.Source.Sha256;
         if (_templeProfileSource == source) return _templeProfileCache;
         try { _templeProfileCache = TempleNpcDepartureProfile.Create(_map, new GameData(_directory).Read); }

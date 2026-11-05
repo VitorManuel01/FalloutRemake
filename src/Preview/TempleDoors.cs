@@ -109,10 +109,14 @@ public partial class TemplePreview
         _checkingNavigation = true;
         try
         {
-            PreviewObject door = _layout!.Objects.Single(o => o.Source.Offset == 244040);
-            PreviewObject scripted = _layout.Objects.Single(o => o.Source.Offset == 137396);
+            bool isRpu = _map?.Source.Sha256 == TempleBarrierEffectProposal.RpuMapHash;
+            int firstDoorOffset = isRpu ? 245760 : 244040;
+            int lockedDoorOffset = isRpu ? 137796 : 137396;
+            int expectedReach = isRpu ? 527 : 540;
+            PreviewObject door = _layout!.Objects.Single(o => o.Source.Offset == firstDoorOffset);
+            PreviewObject scripted = _layout.Objects.Single(o => o.Source.Offset == lockedDoorOffset);
             HexReachability originalReach = _navigation!.ReachableFrom(28906);
-            if (_doors!.Get(door.Source.Key)!.Scripted || door.Source.Header.Sid != -1 || originalReach.Count != 540)
+            if (_doors!.Get(door.Source.Key)!.Scripted || door.Source.Header.Sid != -1 || originalReach.Count != expectedReach)
                 throw new InvalidDataException("First door source/script identification mismatch.");
             if (UseDoor(door.Source.Key) != DoorUseStatus.TooFar) throw new InvalidDataException("Door used from a distance.");
             ToggleWalkMode();
@@ -124,7 +128,7 @@ public partial class TemplePreview
             _walker.Advance(20); UpdateWalkerPosition(); RefreshDoorAction();
             using var useKey = new InputEventKey { Pressed = true, PhysicalKeycode = Key.U };
             _UnhandledInput(useKey);
-            if (!_doors.Get(door.Source.Key)!.IsOpen || !_navigation!.Walkable(24308) || _reachable!.Count <= 540)
+            if (!_doors.Get(door.Source.Key)!.IsOpen || !_navigation!.Walkable(24308) || _reachable!.Count <= expectedReach)
                 throw new InvalidDataException("Door opening did not expand navigation.");
             int openedCount = _reachable.Count;
             Vector3 root = Point(door.Position, Dimensions(door.Kind).Y / 2);
@@ -145,7 +149,7 @@ public partial class TemplePreview
             NavigationStatus($"Porta aberta · passagem atravessada · {openedCount} hexes alcançáveis");
             if (_capture != null) await Capture(Path.ChangeExtension(_capture, "door.png"));
             if (UseDoor(door.Source.Key) != DoorUseStatus.Ready || _navigation.Walkable(24308)
-                || _navigation.ReachableFrom(28906).Count != 540) throw new InvalidDataException("Door closing did not restore the initial boundary.");
+                || _navigation.ReachableFrom(28906).Count != expectedReach) throw new InvalidDataException("Door closing did not restore the initial boundary.");
             if (UseDoor(scripted.Source.Key) != DoorUseStatus.Locked) throw new InvalidDataException("Adapted locked door was bypassed.");
             // Preserve runtime state across an inspection-layer switch, then explicitly reset it.
             if (UseDoor(door.Source.Key) != DoorUseStatus.Ready) throw new InvalidDataException("Reopening failed.");
@@ -153,10 +157,12 @@ public partial class TemplePreview
             GoToEntry(); await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             if (!_doors.Get(door.Source.Key)!.IsOpen || !_navigation!.Walkable(24308)) throw new InvalidDataException("Layer inspection lost door state.");
             ResetWalker();
-            if (_doors.Get(door.Source.Key)!.IsOpen || _reachable!.Count != 540 || _walker!.CurrentHex != 28906)
+            if (_doors.Get(door.Source.Key)!.IsOpen || _reachable!.Count != expectedReach || _walker!.CurrentHex != 28906)
                 throw new InvalidDataException("Preview reset did not restore door/marker state.");
             MapLayoutWriter.Verify(_map!);
-            if (door.Source.Header.Flags != 0 || door.Source.State["openFlags"] != 0) throw new InvalidDataException("Source door was mutated.");
+            int expectedFlags = isRpu ? 32 : 0;
+            if (door.Source.Header.Flags != expectedFlags || door.Source.State["openFlags"] != 0)
+                throw new InvalidDataException("Source door was mutated.");
             GD.Print($"DOOR_TEST_OK: source SID -1; 540 -> {openedCount} reachable hexes; approach, open, cross, occupied-close rejection, close, scripted-door guard, layer persistence, reset and source bytes verified.");
         }
         finally { _checkingNavigation = false; }

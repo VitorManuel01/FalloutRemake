@@ -11,8 +11,43 @@ try
     if (args.Length < 2 || args[0] != "--data-dir")
     {
         Console.Error.WriteLine("Usage: TempleInspector --self-test | --data-dir <language-folder> [--map maps/arcaves.map] [--export-local] [--navigation] | --data-dir <language-folder> --script scripts/<name>.int [--instructions] | --data-dir <language-folder> <report>");
-        Console.Error.WriteLine("Reports: --door-adapter-test, --item-transfer-report, --temple-chest-report, --temple-dialogue-report, --temple-state-report, --arroyo-entry-report, --arroyo-elder-report, --temple-aftermath-report, --temple-npc-departure-report, --item-origin-route-report, --item-art-report, --temple-collection-report, --temple-barrier-report, --explosive-profile-report, --item-use-checkpoint-report, --barrier-effect-report, --barrier-commit-report, --combat-report, --critical-report, --combat-ai-report, --critter-sight-report, --temple-run-report, --drug-report");
+        Console.Error.WriteLine("Reports: --profile-report, --door-adapter-test, --item-transfer-report, --temple-chest-report, --temple-dialogue-report, --temple-state-report, --arroyo-entry-report, --arroyo-elder-report, --temple-aftermath-report, --temple-npc-departure-report, --item-origin-route-report, --item-art-report, --temple-collection-report, --temple-barrier-report, --explosive-profile-report, --item-use-checkpoint-report, --barrier-effect-report, --barrier-commit-report, --combat-report, --critical-report, --combat-ai-report, --critter-sight-report, --temple-run-report, --drug-report");
         return 2;
+    }
+    if (args.Length >= 3 && args[2] == "--profile-report")
+    {
+        var profile = DataProfile.AutoDetect;
+        if (args.Length >= 5 && args[3] == "--profile")
+        {
+            profile = Enum.Parse<DataProfile>(args[4], true);
+        }
+        var profileData = new GameData(args[1], profile);
+        string TrySource(string path)
+        {
+            try { return profileData.Read(path).Source; }
+            catch { return "NOT_FOUND"; }
+        }
+        var profileReport = new
+        {
+            Root = profileData.Root,
+            RequestedProfile = profileData.RequestedProfile.ToString(),
+            ResolvedProfile = profileData.ResolvedProfile.ToString(),
+            ActiveMods = profileData.ActiveMods,
+            SourcePriority = profileData.SourcePriority,
+            KeyResources = new Dictionary<string, string>
+            {
+                ["maps/arcaves.map"] = TrySource("maps/arcaves.map"),
+                ["maps/arvillag.map"] = TrySource("maps/arvillag.map"),
+                ["maps/abbey.map"] = TrySource("maps/abbey.map"),
+                ["scripts/gl_ammomod.int"] = TrySource("scripts/gl_ammomod.int"),
+                ["art/heads/casdybf1.frm"] = TrySource("art/heads/casdybf1.frm"),
+                ["sound/speech/casdy/cas0103.acm"] = TrySource("sound/speech/casdy/cas0103.acm"),
+                ["proto/critters/00000488.pro"] = TrySource("proto/critters/00000488.pro"),
+                ["proto/items/00000554.pro"] = TrySource("proto/items/00000554.pro")
+            }
+        };
+        Console.WriteLine(JsonSerializer.Serialize(profileReport, new JsonSerializerOptions { WriteIndented = true }));
+        return 0;
     }
     if (args.Length == 3 && args[2] == "--door-adapter-test")
     {
@@ -256,19 +291,22 @@ try
             new JsonSerializerOptions { WriteIndented = true }));
         return 0;
     }
+
     bool export = false, navigation = false;
     string mapPath = "maps/arcaves.map";
+    DataProfile mapProfile = DataProfile.Vanilla;
     for (int i = 2; i < args.Length; i++)
     {
         if (args[i] == "--export-local" && !export) export = true;
         else if (args[i] == "--navigation") navigation = true;
+        else if (args[i] == "--profile" && i + 1 < args.Length) mapProfile = Enum.Parse<DataProfile>(args[++i], true);
         else if (args[i] == "--map" && i + 1 < args.Length) mapPath = args[++i];
         else throw new ArgumentException($"Unknown/incomplete argument: {args[i]}");
     }
     mapPath = DatArchive.NormalizePath(mapPath);
     if (!mapPath.StartsWith("maps/") || !mapPath.EndsWith(".map")) throw new ArgumentException("Expected maps/<name>.map.");
     if (export && !File.Exists("project.godot")) throw new ArgumentException("Run --export-local from the project root.");
-    var data = new GameData(args[1]);
+    var data = new GameData(args[1], mapProfile);
     MapDocument map = MapDocument.Read(data.Read(mapPath), data.Read);
     MapLayoutWriter.Verify(map);
     MapObject[] objects = map.AllObjects.ToArray();

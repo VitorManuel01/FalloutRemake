@@ -64,19 +64,27 @@ public sealed class ArroyoElderQuestProfile
     public const string CapsPrototypeHash="F817461512EB21A31238CE8AB41CB8E5AC2CAD415DD14F509D50B062B5BE5AAD";
     public const string FlaskPrototypeHash="425A7A25DBB5ACC579D19F734FA1B50F0891AB24D67576EBDC6F883AA2738435";
     private const string GameKey="data/vault13.gam";
-    public string ActorKey=>ArroyoRewardProfile.MapHash+":126588";
-    public string CapsItemKey=>ArroyoRewardProfile.MapHash+":126820";
-    public string Fingerprint {get;}
-    internal ArroyoElderQuestProfile()=>Fingerprint=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
-        CreateInitial().SchemaHash+"|"+TempleInitialGateProfile.ListHash+"|"+ArroyoElderStateProfile.PrototypeHash
-        +"|"+CapsPrototypeHash+"|"+FlaskPrototypeHash+"|elder-quest-reminder-detached-v1")));
+    public bool IsRpu { get; }
+    public string ActorKey => (IsRpu ? ArroyoRewardProfile.RpuMapHash : ArroyoRewardProfile.MapHash) + ":" + (IsRpu ? "232808" : "126588");
+    public string CapsItemKey => (IsRpu ? ArroyoRewardProfile.RpuMapHash : ArroyoRewardProfile.MapHash) + ":" + (IsRpu ? "232940" : "126820");
+    public string Fingerprint { get; }
+    internal ArroyoElderQuestProfile(bool isRpu = false)
+    {
+        IsRpu = isRpu;
+        string listHash = isRpu ? TempleInitialGateProfile.RpuListHash : TempleInitialGateProfile.ListHash;
+        Fingerprint=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
+            CreateInitial().SchemaHash+"|"+listHash+"|"+ArroyoElderStateProfile.PrototypeHash
+            +"|"+CapsPrototypeHash+"|"+FlaskPrototypeHash+(isRpu ? "|elder-quest-reminder-detached-rpu-v1" : "|elder-quest-reminder-detached-v1"))));
+    }
     public BoundedScriptState CreateInitial()
     {
         int[] indices=new[] {0,1,10,11}.Concat(Enumerable.Range(37,9)).Concat(new[] {47,VicKnownGlobal,TalkedToElderGlobal,ArroyoSpecGlobal}).ToArray();
         int Value(int index)=>index switch {0=>15,10=>2,41=>1,47=>65,ArroyoSpecGlobal=>1,_=>0};
+        string progHash = IsRpu ? ArroyoElderSource.RpuProgramHash : ArroyoElderSource.ProgramHash;
+        string globHash = IsRpu ? TempleSpeechProfile.RpuGlobalHash : TempleSpeechProfile.GlobalHash;
         return new(new[] {
-            new ScriptVariableBlock(ScriptVariableScope.ScriptLocal,ActorKey,ArroyoElderSource.ProgramHash,Enumerable.Range(0,10).ToArray(),new int[10]),
-            new ScriptVariableBlock(ScriptVariableScope.GameGlobal,GameKey,TempleSpeechProfile.GlobalHash,indices,indices.Select(Value).ToArray())});
+            new ScriptVariableBlock(ScriptVariableScope.ScriptLocal,ActorKey,progHash,Enumerable.Range(0,10).ToArray(),new int[10]),
+            new ScriptVariableBlock(ScriptVariableScope.GameGlobal,GameKey,globHash,indices,indices.Select(Value).ToArray())});
     }
     private static void Adjust(int[] locals,int delta)
     {
@@ -107,7 +115,7 @@ public sealed class ArroyoElderQuestProfile
         if (choices==null) throw new InvalidDataException("Missing elder quest rehearsal choices.");
         int[] route=choices.Take(6).ToArray();
         if (route.Length>5) throw new InvalidDataException("Elder quest rehearsal exceeds the supported path length.");
-        var text=new ArroyoElderConsultation(new ArroyoElderConsultationProfile(),repeat:false,questMode:true);
+        var text=new ArroyoElderConsultation(new ArroyoElderConsultationProfile(IsRpu),repeat:false,questMode:true);
         var locals=new int[10]; locals[0]=32; locals[2]=1; locals[4]=1;
         int vicKnown=0,caps=0,flask=0;
         foreach (int offset in route)
@@ -151,7 +159,7 @@ public sealed class ArroyoElderQuestProfile
         int vicKnown=baseline.VicKnown;
         int caps=baseline.CapsTransferred;
         int flask=baseline.FlaskGranted;
-        var text=new ArroyoElderConsultation(new ArroyoElderConsultationProfile(),repeat:true,questMode:true,questCompleted:alreadyGranted);
+        var text=new ArroyoElderConsultation(new ArroyoElderConsultationProfile(IsRpu),repeat:true,questMode:true,questCompleted:alreadyGranted);
         foreach (int offset in route)
         {
             var choice=text.Current.Choices.SingleOrDefault(c=>c.Offset==offset);
@@ -179,8 +187,23 @@ public sealed class ArroyoElderQuestProfile
     }
     public ElderQuestProjection ValidateFirst(ElderQuestProjection? projection)
     {
-        if (projection==null || projection.Choices==null || projection.Profile!=Fingerprint || !projection.Complete
-            || projection.Procedure is not ("Node999" or "Node016"))
+        if (projection==null || projection.Choices==null)
+            throw new InvalidDataException("Elder quest dialogue requires a completed first-talk projection.");
+        if (projection.Profile != Fingerprint)
+        {
+            if (!IsRpu)
+            {
+                var rpu = new ArroyoElderQuestProfile(true);
+                if (projection.Profile == rpu.Fingerprint) return rpu.ValidateFirst(projection);
+            }
+            else
+            {
+                var vanilla = new ArroyoElderQuestProfile(false);
+                if (projection.Profile == vanilla.Fingerprint) return vanilla.ValidateFirst(projection);
+            }
+            throw new InvalidDataException("Elder quest dialogue requires a completed first-talk projection.");
+        }
+        if (!projection.Complete || projection.Procedure is not ("Node999" or "Node016"))
             throw new InvalidDataException("Elder quest dialogue requires a completed first-talk projection.");
         var expected=ProjectFirst(projection.Choices);
         if (!Matches(expected,projection))
@@ -190,8 +213,23 @@ public sealed class ArroyoElderQuestProfile
     public ElderQuestProjection ValidateRepeat(ElderQuestProjection? first,ElderQuestProjection? repeat)
     {
         var baseline=ValidateFirst(first);
-        if (repeat==null || repeat.Choices==null || repeat.Profile!=Fingerprint || !repeat.Complete
-            || repeat.Procedure is not ("Node999" or "Node016"))
+        if (repeat==null || repeat.Choices==null)
+            throw new InvalidDataException("Elder repeat quest dialogue requires a completed repeat-talk projection.");
+        if (repeat.Profile != Fingerprint)
+        {
+            if (!IsRpu)
+            {
+                var rpu = new ArroyoElderQuestProfile(true);
+                if (repeat.Profile == rpu.Fingerprint) return rpu.ValidateRepeat(first, repeat);
+            }
+            else
+            {
+                var vanilla = new ArroyoElderQuestProfile(false);
+                if (repeat.Profile == vanilla.Fingerprint) return vanilla.ValidateRepeat(first, repeat);
+            }
+            throw new InvalidDataException("Elder repeat quest dialogue requires a completed repeat-talk projection.");
+        }
+        if (!repeat.Complete || repeat.Procedure is not ("Node999" or "Node016"))
             throw new InvalidDataException("Elder repeat quest dialogue requires a completed repeat-talk projection.");
         var expected=ProjectRepeat(baseline,repeat.Choices);
         if (!Matches(expected,repeat))
@@ -206,23 +244,28 @@ public sealed class ArroyoElderQuestProfile
     public static ArroyoElderQuestProfile Create(MapDocument map,Func<string,GameResource> read)
     {
         _=ArroyoElderStateProfile.Create(map,read);
+        bool isRpu = map.Source.Sha256 == ArroyoRewardProfile.RpuMapHash;
         var actor=ArroyoElderSource.Match(map)!;
+        var knife = actor.Inventory.SingleOrDefault(i => i.Object.Header.Pid == ElderKnifePid);
+        var caps = actor.Inventory.SingleOrDefault(i => i.Object.Header.Pid == CapsPid);
         if (actor.Inventory.Length!=2
-            || actor.Inventory[0] is not {Quantity:1,Object:{Offset:ElderKnifeOffset,Header:{Id:78,Pid:ElderKnifePid,Sid:-1,Flags:8}}}
-            || actor.Inventory[1] is not {Quantity:ElderCapsAmount,Object:{Offset:ElderCapsOffset,Header:{Id:322,Pid:CapsPid,Sid:-1,Flags:8}}})
+            || knife is not {Quantity:1,Object:{Header:{Id:78,Pid:ElderKnifePid,Sid:-1,Flags:8}}}
+            || caps is not {Quantity:ElderCapsAmount,Object:{Header:{Id:322,Pid:CapsPid,Sid:-1,Flags:8}}})
             throw new InvalidDataException("Unknown Arroyo elder inventory for quest item transfer.");
-        var caps=PrototypeCatalog.Read(read("proto/items/00000041.pro"),CapsPid);
+        var capsProto=PrototypeCatalog.Read(read("proto/items/00000041.pro"),CapsPid);
         var flask=PrototypeCatalog.Read(read("proto/items/00000267.pro"),FlaskPid);
-        if (caps.Resource is not {Path:"proto/items/00000041.pro",Size:69,Sha256:CapsPrototypeHash}
-            || caps is not {Pid:CapsPid,Type:0,Subtype:5,Fid:3,ScriptId:-1,BaseWeight:0,InventoryFid:117440552,MessageId:4100}
+        if (capsProto.Resource is not {Path:"proto/items/00000041.pro",Size:69,Sha256:CapsPrototypeHash}
+            || capsProto is not {Pid:CapsPid,Type:0,Subtype:5,Fid:3,ScriptId:-1,BaseWeight:0,InventoryFid:117440552,MessageId:4100}
             || flask.Resource is not {Path:"proto/items/00000267.pro",Size:69,Sha256:FlaskPrototypeHash}
             || flask is not {Pid:FlaskPid,Type:0,Subtype:5,Fid:41,ScriptId:-1,BaseWeight:2,InventoryFid:117440676,MessageId:26700})
             throw new InvalidDataException("Unknown Arroyo elder quest item prototypes.");
         var globals=GameGlobalFile.Read(read(GameKey));
-        if (globals.Source.Sha256!=TempleSpeechProfile.GlobalHash || globals.Entries[VicKnownGlobal].Value!=0)
+        string expectedGlobalHash = isRpu ? TempleSpeechProfile.RpuGlobalHash : TempleSpeechProfile.GlobalHash;
+        string expectedProgHash = isRpu ? ArroyoElderSource.RpuProgramHash : ArroyoElderSource.ProgramHash;
+        if (globals.Source.Sha256!=expectedGlobalHash || globals.Entries[VicKnownGlobal].Value!=0)
             throw new InvalidDataException("Unknown GVAR_DEN_VIC_KNOWN initial state.");
         var program=IntProgram.Read(read("scripts/ahelder.int"));
-        if (program.Source.Sha256!=ArroyoElderSource.ProgramHash)
+        if (program.Source.Sha256!=expectedProgHash)
             throw new InvalidDataException("Elder quest program changed during validation.");
         void Span(int start,params (ushort,int?)[] expected)
         {
@@ -248,26 +291,62 @@ public sealed class ArroyoElderQuestProfile
             }
             Span(cursor,(0xC001,1),(0xC001,4),(0x80C2,null));
         }
-        // Node007: -10 reaction adjustment, GVAR 452=2, GVAR 619=1, gsay_reply(11, 131).
-        Adjustment(15224,10,15276,15674);
-        Span(15674,(0xC001,15712),(0xC001,2),(0xC001,VicKnownGlobal),(0x80C5,null),(0x8038,null),(0x802F,null),
-            (0xC001,VicKnownGlobal),(0xC001,2),(0x80C6,null),(0xC001,15750),(0xC001,ArroyoSpecGlobal),(0x80C5,null),
-            (0xC001,0),(0x8033,null),(0x802F,null),(0xC001,ArroyoSpecGlobal),(0xC001,1),(0x80C6,null),
-            (0xC001,11),(0xC001,131),(0x811E,null));
-        // Node015: item_caps_total/adjust, create_object_sid(267), add_mult_objs_to_inven, GVAR 619=1, L7=1, gsay_reply(11, 159), GVAR 452=2.
-        Span(17628,(0xC001,0),(0xC001,0),(0x80BC,null),(0x8138,null),(0xC001,1),(0x8031,null),(0x80BC,null),
-            (0xC001,1),(0x8032,null),(0x8046,null),(0x8139,null),(0x801A,null),(0x80BF,null),(0xC001,1),(0x8032,null),(0x8139,null),(0x801A,null));
-        Span(17682,(0xC001,FlaskPid),(0xC001,0),(0xC001,0),(0xC001,1),(0x8046,null),(0x80B7,null),
-            (0xC001,0),(0x8031,null),(0x80BF,null),(0xC001,0),(0x8032,null),(0xC001,FlaskQuantity),(0x8116,null));
-        Span(17736,(0xC001,17774),(0xC001,ArroyoSpecGlobal),(0x80C5,null),(0xC001,0),(0x8033,null),(0x802F,null),
-            (0xC001,ArroyoSpecGlobal),(0xC001,1),(0x80C6,null),(0xC001,QuestLocal),(0xC001,1),(0x80C2,null),
-            (0xC001,11),(0xC001,159),(0x811E,null),(0xC001,17840),(0xC001,2),(0xC001,VicKnownGlobal),(0x80C5,null),
-            (0x8038,null),(0x802F,null),(0xC001,VicKnownGlobal),(0xC001,2),(0x80C6,null));
-        // Node016: GVAR 452=2, GVAR 619=1, gsay_message(11, 163, 50).
-        Span(17962,(0xC001,18000),(0xC001,2),(0xC001,VicKnownGlobal),(0x80C5,null),(0x8038,null),(0x802F,null),
-            (0xC001,VicKnownGlobal),(0xC001,2),(0x80C6,null),(0xC001,18038),(0xC001,ArroyoSpecGlobal),(0x80C5,null),
-            (0xC001,0),(0x8033,null),(0x802F,null),(0xC001,ArroyoSpecGlobal),(0xC001,1),(0x80C6,null),
-            (0xC001,11),(0xC001,ClosingReplyMessage),(0xC001,50),(0x8120,null));
-        return new();
+        void AdjustmentRpu(int start,int delta,int classify,int end)
+        {
+            Span(start,(0xC001,3),(0xC001,3),(0x80C1,null),(0xC001,-delta),(0x8039,null),(0x80C2,null),
+                (0xC001,0),(0xC001,0),(0x80C1,null),(0xC001,-delta),(0x8039,null),(0x80C2,null));
+            int cursor=classify;
+            int[] bounds={-75,-50,-25,-10,10,25,50,75};
+            for (int i=0;i<bounds.Length;i++)
+            {
+                int next=cursor+46,band=i-4;
+                var code=new List<(ushort,int?)> {
+                    (0xC001,next),(0xC001,0),(0x80C1,null),(0xC001,bounds[i]),(0x8035,null),(0x802F,null),
+                    (0xC001,1),(0xC001,band),(0x80C2,null),(0xC001,end),(0x8004,null)};
+                Span(cursor,code.ToArray()); cursor=next;
+            }
+            Span(cursor,(0xC001,1),(0xC001,4),(0x80C2,null));
+        }
+        if (isRpu)
+        {
+            AdjustmentRpu(13796,10,13844,14226);
+            Span(14226,(0xC001,14264),(0xC001,2),(0xC001,VicKnownGlobal),(0x80C5,null),(0x8038,null),(0x802F,null),
+                (0xC001,VicKnownGlobal),(0xC001,2),(0x80C6,null),(0xC001,14302),(0xC001,ArroyoSpecGlobal),(0x80C5,null),
+                (0xC001,0),(0x8033,null),(0x802F,null),(0xC001,ArroyoSpecGlobal),(0xC001,1),(0x80C6,null),
+                (0xC001,11),(0xC001,131),(0x811E,null));
+            Span(16164,(0xC001,0),(0xC001,0),(0x80BC,null),(0x8138,null),(0xC001,1),(0x8031,null),(0x80BC,null),
+                (0xC001,1),(0x8032,null),(0x8046,null),(0x8139,null),(0x801A,null),(0x80BF,null),(0xC001,1),(0x8032,null),(0x8139,null),(0x801A,null));
+            Span(16218,(0xC001,FlaskPid),(0xC001,0),(0xC001,0),(0xC001,-1),(0x80B7,null),
+                (0xC001,0),(0x8031,null),(0x80BF,null),(0xC001,0),(0x8032,null),(0xC001,FlaskQuantity),(0x8116,null));
+            Span(16270,(0xC001,16308),(0xC001,ArroyoSpecGlobal),(0x80C5,null),(0xC001,0),(0x8033,null),(0x802F,null),
+                (0xC001,ArroyoSpecGlobal),(0xC001,1),(0x80C6,null),(0xC001,QuestLocal),(0xC001,1),(0x80C2,null),
+                (0xC001,11),(0xC001,159),(0x811E,null),(0xC001,16374),(0xC001,2),(0xC001,VicKnownGlobal),(0x80C5,null),
+                (0x8038,null),(0x802F,null),(0xC001,VicKnownGlobal),(0xC001,2),(0x80C6,null));
+            Span(16496,(0xC001,16534),(0xC001,2),(0xC001,VicKnownGlobal),(0x80C5,null),(0x8038,null),(0x802F,null),
+                (0xC001,VicKnownGlobal),(0xC001,2),(0x80C6,null),(0xC001,16572),(0xC001,ArroyoSpecGlobal),(0x80C5,null),
+                (0xC001,0),(0x8033,null),(0x802F,null),(0xC001,ArroyoSpecGlobal),(0xC001,1),(0x80C6,null),
+                (0xC001,11),(0xC001,ClosingReplyMessage),(0xC001,50),(0x8120,null));
+        }
+        else
+        {
+            Adjustment(15224,10,15276,15674);
+            Span(15674,(0xC001,15712),(0xC001,2),(0xC001,VicKnownGlobal),(0x80C5,null),(0x8038,null),(0x802F,null),
+                (0xC001,VicKnownGlobal),(0xC001,2),(0x80C6,null),(0xC001,15750),(0xC001,ArroyoSpecGlobal),(0x80C5,null),
+                (0xC001,0),(0x8033,null),(0x802F,null),(0xC001,ArroyoSpecGlobal),(0xC001,1),(0x80C6,null),
+                (0xC001,11),(0xC001,131),(0x811E,null));
+            Span(17628,(0xC001,0),(0xC001,0),(0x80BC,null),(0x8138,null),(0xC001,1),(0x8031,null),(0x80BC,null),
+                (0xC001,1),(0x8032,null),(0x8046,null),(0x8139,null),(0x801A,null),(0x80BF,null),(0xC001,1),(0x8032,null),(0x8139,null),(0x801A,null));
+            Span(17682,(0xC001,FlaskPid),(0xC001,0),(0xC001,0),(0xC001,1),(0x8046,null),(0x80B7,null),
+                (0xC001,0),(0x8031,null),(0x80BF,null),(0xC001,0),(0x8032,null),(0xC001,FlaskQuantity),(0x8116,null));
+            Span(17736,(0xC001,17774),(0xC001,ArroyoSpecGlobal),(0x80C5,null),(0xC001,0),(0x8033,null),(0x802F,null),
+                (0xC001,ArroyoSpecGlobal),(0xC001,1),(0x80C6,null),(0xC001,QuestLocal),(0xC001,1),(0x80C2,null),
+                (0xC001,11),(0xC001,159),(0x811E,null),(0xC001,17840),(0xC001,2),(0xC001,VicKnownGlobal),(0x80C5,null),
+                (0x8038,null),(0x802F,null),(0xC001,VicKnownGlobal),(0xC001,2),(0x80C6,null));
+            Span(17962,(0xC001,18000),(0xC001,2),(0xC001,VicKnownGlobal),(0x80C5,null),(0x8038,null),(0x802F,null),
+                (0xC001,VicKnownGlobal),(0xC001,2),(0x80C6,null),(0xC001,18038),(0xC001,ArroyoSpecGlobal),(0x80C5,null),
+                (0xC001,0),(0x8033,null),(0x802F,null),(0xC001,ArroyoSpecGlobal),(0xC001,1),(0x80C6,null),
+                (0xC001,11),(0xC001,ClosingReplyMessage),(0xC001,50),(0x8120,null));
+        }
+        return new(isRpu);
     }
 }

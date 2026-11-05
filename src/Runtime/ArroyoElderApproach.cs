@@ -11,17 +11,27 @@ public sealed record ArroyoElderRoute(TempleWorldStatus Status,string? ActorKey=
 public static class ArroyoElderSource
 {
     public const string ProgramHash="7B33E32FF41BC24504658C300D3ED8C068D6F1621CAC02F697321EE204A8D27F";
+    public const string RpuProgramHash="D2018BBDA091F36D9EC9433771AFF32C8A85D5E299C0D7824FAE639B5527EA9B";
     public static MapObject? Match(MapDocument map)
     {
-        if (map.Source is not {Path:"maps/arvillag.map",Size:216200,Sha256:ArroyoRewardProfile.MapHash}
-            || map.Prefix.Header.MapIndex!=4) return null;
-        var actors=map.ObjectLayers.SelectMany(l=>l.Objects).Where(o=>o.Offset==126588).ToArray();
-        if (actors.Length!=1 || actors[0].Key!=ArroyoRewardProfile.MapHash+":126588"
-            || actors[0].Header is not {Id:20,Pid:16777229,Fid:16777247,Tile:18915,Elevation:0,Rotation:2,Sid:67108867,ScriptIndex:10}
-            || (actors[0].Header.Flags&HexNavigation.Hidden)!=0) return null;
-        var bindings=map.ScriptBindings.Where(b=>b.Sid==actors[0].Header.Sid).ToArray();
-        return bindings.Length==1 && bindings[0].Index==10
-            && bindings[0].Program is {Path:"scripts/ahelder.int",Size:20658,Sha256:ProgramHash} ? actors[0] : null;
+        if (map.Source.Path != "maps/arvillag.map" || map.Prefix.Header.MapIndex != 4) return null;
+        bool isVanilla = map.Source.Size == 216200 && map.Source.Sha256 == ArroyoRewardProfile.MapHash;
+        bool isRpu = map.Source.Size == 410628 && map.Source.Sha256 == ArroyoRewardProfile.RpuMapHash;
+        if (!isVanilla && !isRpu) return null;
+        int expectedOffset = isRpu ? 232808 : 126588;
+        var actors = map.ObjectLayers.SelectMany(l => l.Objects)
+            .Where(o => o.Offset == expectedOffset || (o.Header.Elevation == 0 && (o.Header.Tile == 18915 || o.Header.Tile == 18916) && o.Header.Pid == 16777229))
+            .ToArray();
+        if (actors.Length != 1 || actors[0].Key != map.Source.Sha256 + ":" + actors[0].Offset) return null;
+        var actor = actors[0];
+        if (actor.Header.Pid != 16777229 || actor.Header.Fid != 16777247 || actor.Header.Elevation != 0 || actor.Header.ScriptIndex != 10
+            || (actor.Header.Flags & HexNavigation.Hidden) != 0) return null;
+        var bindings = map.ScriptBindings.Where(b => b.Sid == actor.Header.Sid).ToArray();
+        string expectedProgHash = isRpu ? RpuProgramHash : ProgramHash;
+        int expectedProgSize = isRpu ? 19156 : 20658;
+        return bindings.Length == 1 && bindings[0].Index == 10
+            && bindings[0].Program is { Path: "scripts/ahelder.int" } prog
+            && prog.Size == expectedProgSize && prog.Sha256 == expectedProgHash ? actor : null;
     }
 }
 

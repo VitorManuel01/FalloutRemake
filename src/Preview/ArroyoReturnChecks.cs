@@ -24,7 +24,8 @@ public partial class TemplePreview
             throw new InvalidDataException("Arroyo return guidance could not find an original reachable exit.");
         int target = guidance.ExitHex.Value;
         var option = _campaign.PreviewExitAt(0,target);
-        if (option.Status != ExitStatus.Ready || option.Destination != new ActorLocation(3,2,14128,0))
+        var expectedReturnDest = IsRpu ? new ActorLocation(3, 2, 13928, 2) : new ActorLocation(3, 2, 14128, 0);
+        if (option.Status != ExitStatus.Ready || option.Destination != expectedReturnDest)
             throw new InvalidDataException("Original Arroyo return exit differs from its native destination.");
         var keys = option.SourceKeys!.ToArray();
         foreach (string key in keys)

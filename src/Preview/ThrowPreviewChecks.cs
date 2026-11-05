@@ -23,7 +23,7 @@ public partial class TemplePreview
         try
         {
             ResetWalker(); if (!_walkMode) ToggleWalkMode();
-            RequestWalk(24508); CompleteReadabilityWalk(); UseDoor(_layout!.Objects.Single(o => o.Source.Offset == 244040).Source.Key);
+            RequestWalk(24508); CompleteReadabilityWalk(); UseDoor(_layout!.Objects.Single(o => o.Source.Offset == FirstDoorOffset).Source.Key);
             var spear = _campaign!.Current.Map.ObjectLayers.SelectMany(l => l.Objects)
                 .SelectMany(o => o.Inventory.Select(e => (Owner: o, Item: e.Object))).Single(p => p.Item.Header.Pid == 7);
             _campaign.Current.Items.Restore(new[] { new TakenItem(spear.Owner.Key, spear.Item.Key, 1) });

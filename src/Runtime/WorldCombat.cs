@@ -183,7 +183,7 @@ public sealed partial class WorldSession
                 throw new InvalidDataException("Checkpoint corpse is duplicated or outside the restored areas.");
             MapObject? source = area.Map.ObjectLayers.SelectMany(l => l.Objects).FirstOrDefault(o => o.Key == dead.Key);
             Prototype? prototype = area.Map.Prototypes.FirstOrDefault(p => p.Pid == dead.Pid);
-            bool cameron = cameronKilled && dead.Map == 3 && source?.Offset == 425776;
+            bool cameron = cameronKilled && dead.Map == 3 && (source?.Offset == 425776 || (source?.Header.Elevation == 2 && source?.Header.Tile == 13728 && source?.Header.Pid == 16777490));
             if (source == null || prototype == null || source.Header.Pid != dead.Pid || !(EncounterPids.Contains(dead.Pid) || cameron)
                 || source.Header.Elevation != dead.Elevation || !HexNavigation.Valid(dead.Hex) || (source.Header.Flags & HexNavigation.Hidden) != 0)
                 throw new InvalidDataException("Checkpoint corpse does not match an encounter critter of its MAP.");

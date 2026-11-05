@@ -56,7 +56,7 @@ public partial class TemplePreview
             || _campaign.ArroyoGlobals!=globals || _campaign.Experience!=xp
             || JsonSerializer.Serialize(_campaign.TempleProgress)!=temple
             || JsonSerializer.Serialize(_campaign.Areas.Select(a=>a.Items.Capture()))!=inventory
-            || ArroyoElderSource.Match(_campaign.Current.Map)?.Header.Tile!=18915)
+            || ArroyoElderSource.Match(_campaign.Current.Map)?.Header.Tile != (IsRpu ? 18916 : 18915))
             throw new InvalidDataException("Elder arrival lost source identity or changed dialogue/reward/inventory state.");
         byte[] arrived=CheckpointFile.Encode(_campaign.Capture(_mapCatalog.Source.Sha256));
         _hud.ArroyoElderRequested!();

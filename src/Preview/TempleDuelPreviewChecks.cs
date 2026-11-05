@@ -53,7 +53,7 @@ public partial class TemplePreview
         bool checking = _checkingNavigation; _checkingNavigation = true; ulong? previousSeed = _combatSeed;
         try
         {
-            var actor = _layout!.Objects.Single(o => o.Source.Offset == 425776); SelectObject(actor);
+            var actor = _layout!.Objects.Single(o => o.Source.Offset == CameronOffset); SelectObject(actor);
             var duel = (Button)_hud.FindChild("TempleDuelAction", true, false);
             if (!duel.Visible || duel.Disabled) throw new InvalidDataException("Challenge unavailable beside Cameron: " + duel.TooltipText);
             int carried = (int)_campaign.CarriedCount;
@@ -103,7 +103,7 @@ public partial class TemplePreview
             }
             BuildWorld();
             // J beside the challenge chest gives everything back.
-            var chest = _layout!.Objects.Single(o => o.Source.Offset == WorldSession.TempleChestOffset);
+            var chest = _layout!.Objects.Single(o => o.Source.Offset == ScriptedChestOffset);
             RequestWalk(ContainerApproach(chest.Source) ?? throw new InvalidDataException("No route to the challenge chest after the departure."));
             CompleteReadabilityWalk(); SelectObject(chest);
             using (var loot = new InputEventKey { Pressed = true, PhysicalKeycode = Key.J }) _UnhandledInput(loot);
@@ -118,7 +118,7 @@ public partial class TemplePreview
             _combatSeed = previousSeed; DiscardCombat(); _checkingNavigation = checking;
             CheckpointFile.Write(CheckpointPath, baseline); LoadCheckpoint();
             // The following checks start with Cameron selected, as before this one.
-            SelectObject(_layout!.Objects.Single(o => o.Source.Offset == 425776));
+            SelectObject(_layout!.Objects.Single(o => o.Source.Offset == CameronOffset));
         }
     }
 }

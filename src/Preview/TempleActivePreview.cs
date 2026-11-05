@@ -108,7 +108,7 @@ public partial class TemplePreview
     }
     private void ConfigureActiveTempleBody(PreviewObject obj, StaticBody3D body)
     {
-        if (_campaign?.CurrentMap != 3 || _campaign.TempleProgress == null || obj.Source.Offset != 425776) return;
+        if (_campaign?.CurrentMap != 3 || _campaign.TempleProgress == null || obj.Source.Offset != CameronOffset) return;
         body.Rotation = new(0,obj.Source.Header.Rotation * Mathf.Pi / 3,0); body.SetMeta("hex",obj.Source.Header.Tile);
         if (body.FindChild("ActiveNpcCaption",false,false) == null)
             body.AddChild(new Label3D { Name = "ActiveNpcCaption", Text = "NPC · saída", Position = new(0,1.3f,0), FontSize = 32, PixelSize = .012f,

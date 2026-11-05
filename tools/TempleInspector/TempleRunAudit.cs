@@ -226,15 +226,18 @@ internal static class TempleRunAudit
 
         try
         {
-            place = "first door"; var first = Root(o => o.Offset == 244040);
+            bool isRpu = world.Current.Map.Source.Sha256 == TempleBarrierEffectProposal.RpuMapHash;
+            int firstDoorOffset = isRpu ? 245760 : 244040;
+            int lockedDoorOffset = isRpu ? 137796 : 137396;
+            place = "first door"; var first = Root(o => o.Offset == firstDoorOffset);
             Walk(Approach(first)); if (world.Current.Doors.Toggle(first.Key, world.Location.Hex, 0, false) != DoorUseStatus.Ready) throw new Stop("Stalled", place);
-            place = "locked door"; var locked = Root(o => o.Offset == 137396);
+            place = "locked door"; var locked = Root(o => o.Offset == lockedDoorOffset);
             Walk(Approach(locked));
             if (world.Current.Doors.UseLockpick(locked.Key, world.Location.Hex, 0, false, _ => SkillRollOutcome.Success).Status != DoorUseStatus.Ready
                 || world.Current.Doors.Toggle(locked.Key, world.Location.Hex, 0, false) != DoorUseStatus.Ready) throw new Stop("Stalled", place);
             if (takeSpear)
             {
-                place = "spear"; var pot = Root(o => o.Offset == 179896); var spear = pot.Inventory.Single(e => e.Object.Header.Pid == 7).Object;
+                place = "spear"; var pot = Root(o => o.Offset == 179896 || (o.Header.Elevation == 0 && o.Inventory.Any(e => e.Object.Header.Pid == 7))); var spear = pot.Inventory.Single(e => e.Object.Header.Pid == 7).Object;
                 Walk(Approach(pot)); if (world.TakeItem(pot.Key, spear.Key, 1, false) != ItemTakeStatus.Ready) throw new Stop("Stalled", place);
                 // FO2: a picked-up weapon waits in the bag until it is put in a hand; the spear goes to the left one.
                 if (world.Wield(world.Carried.Single(c => c.Source.Key == spear.Key), FalloutRemake.Runtime.Hand.Left, false) != FalloutRemake.Runtime.HandStatus.Ready)
@@ -243,8 +246,8 @@ internal static class TempleRunAudit
             }
             CollectPowders();
             place = "elevation 1"; Exit(1);
-            place = "explosive"; var owner = world.Current.Items.Containers.Single(o => o.Offset == 337852 && o.Header.Id == 358);
-            var item = world.Current.Items.Contents(owner.Key).Single(i => i.Source.Header.Id == 364 && i.Source.Header.Pid == 85).Source;
+            place = "explosive"; var owner = world.Current.Items.Containers.Single(o => (o.Offset == 337852 && o.Header.Id == 358) || world.Current.Items.Contents(o.Key).Any(i => i.Source.Header.Pid == 85));
+            var item = world.Current.Items.Contents(owner.Key).Single(i => i.Source.Header.Pid == 85).Source;
             Walk(Approach(owner)); if (world.TakeItem(owner.Key, item.Key, 1, false) != ItemTakeStatus.Ready) throw new Stop("Stalled", place);
             place = "barrier";
             var navigation1 = world.Current.Doors.Navigation(1); var reach1 = navigation1.ReachableFrom(world.Location.Hex);
@@ -270,7 +273,7 @@ internal static class TempleRunAudit
             {
                 var speech = profile.Speech.CreateInitial();
                 var draft = TempleSpeechDraft.Begin(profile.Speech, speech, character.Effective.Intelligence, character.TempleSpeechTag)!;
-                foreach (int offset in TempleSpeechProfile.ChoiceOffsets) draft.Choose(offset);
+                foreach (int offset in Enumerable.Range(0, 5).Select(i => profile.Speech.Step(i).ChoiceOffset)) draft.Choose(offset);
                 draft.CommitDetached();
                 var proposal = world.PrepareTempleSpeech(profile, speech.Capture(), false, character.Effective.Intelligence, character.TempleSpeechTag);
                 if (proposal.Status != TempleWorldStatus.Ready || world.CommitTempleSpeech(proposal.Plan, false) != TempleWorldStatus.Ready) throw new Stop("Stalled", $"{place}: Speech {proposal.Status}");
@@ -298,7 +301,7 @@ internal static class TempleRunAudit
                     place = "challenge chest";
                     if (world.TempleChestCustody.Length != 0)
                     {
-                        Walk(Approach(Root(o => o.Offset == WorldSession.TempleChestOffset)));
+                        Walk(Approach(Root(o => o.Offset == WorldSession.TempleChestOffset || (o.Header.Tile == 20132 && o.Header.Elevation == 2 && o.Header.Pid == WorldSession.TempleChestPid))));
                         if (world.RetrieveTempleChest(false) is var retrieved && retrieved != TempleChestStatus.Ready) throw new Stop("Stalled", $"{place}: retrieve refused ({retrieved})");
                     }
                     place = "Arroyo exit";
@@ -330,7 +333,7 @@ internal static class TempleRunAudit
             }
             if (world.TempleChestCustody.Length != 0)
             {
-                place = "challenge chest"; var chest = Root(o => o.Offset == WorldSession.TempleChestOffset);
+                place = "challenge chest"; var chest = Root(o => o.Offset == WorldSession.TempleChestOffset || (o.Header.Tile == 20132 && o.Header.Elevation == 2 && o.Header.Pid == WorldSession.TempleChestPid));
                 Walk(Approach(chest));
                 if (world.RetrieveTempleChest(false) is var retrieved && retrieved != TempleChestStatus.Ready) throw new Stop("Stalled", $"{place}: retrieve refused ({retrieved})");
             }

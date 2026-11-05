@@ -16,8 +16,8 @@ public partial class TemplePreview
         try
         {
             ResetWalker(); ToggleWalkMode(); RequestWalk(24508); _walker!.Advance(1000); UpdateWalkerPosition();
-            UseDoor(_layout!.Objects.Single(o => o.Source.Offset == 244040).Source.Key);
-            var pot = _campaign!.Current.Items.Containers.Single(o => o.Offset == 206348); var powder = _campaign.Current.Items.Contents(pot.Key).Single();
+            UseDoor(_layout!.Objects.Single(o => o.Source.Offset == FirstDoorOffset).Source.Key);
+            var pot = _campaign!.Current.Items.Containers.Single(o => o.Offset == HealingPotOffset); var powder = _campaign.Current.Items.Contents(pot.Key).Single();
             RequestWalk(ContainerApproach(pot)!.Value); _walker!.Advance(1000); UpdateWalkerPosition(); _campaign.TakeItem(pot.Key, powder.Source.Key, 1, false);
             RequestWalk(28906); _walker.Advance(1000); UpdateWalkerPosition(); RefreshReachability();
             var before = _campaign.Location; var doors = _doors!.Capture();

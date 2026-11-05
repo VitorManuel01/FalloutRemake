@@ -25,8 +25,10 @@ public partial class TemplePreview
                 byte[] before = CheckpointFile.Encode(_campaign.Capture(_mapCatalog!.Source.Sha256));
                 var source = _layout!.Objects.Where(o => NaturePresentation.Resolve(id,o.Source) != null).ToArray();
                 if (id == 126) await CheckNatureAssetFallback(source);
+                bool isRpu = data.ResolvedProfile == DataProfile.RestorationProject;
+                int expectedTrees = id == 126 ? (isRpu ? 138 : 88) : 0;
                 if (_natureCount != source.Length || _natureCount == 0 || _natureBatches.Count is < 1 or > 4
-                    || _natureTreeCount != (id == 126 ? 88 : 0))
+                    || _natureTreeCount != expectedTrees)
                     throw new InvalidDataException($"Nature batch/instance counts disagree with original map {id}: {_natureCount}/{source.Length} in {_natureBatches.Count} batches.");
                 foreach (var asset in _natureAssets.Where(a => a.Value != null))
                     if (asset.Key is not ("RockS01" or "RiverRock1" or "BlastedForestBurntTreeStump01")) throw new InvalidDataException("An unselected Nature model or another category was loaded.");

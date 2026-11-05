@@ -29,7 +29,7 @@ public partial class TemplePreview
         if (_capture != null) await Capture(Path.ChangeExtension(_capture, "barrier-placement-bag.png"));
         approach.EmitSignal(Button.SignalName.Pressed);
         if (_bag != null || !_walker.Moving || _campaign.Location != actor || !_committedRoute.SequenceEqual(expectedRoute)
-            || _selected?.Source.Offset != 303324 || !State().SequenceEqual(before)) throw new InvalidDataException("Barrier approach teleported, transferred or changed the expected route.");
+            || _selected?.Source.Offset != BarrierOffset || !State().SequenceEqual(before)) throw new InvalidDataException("Barrier approach teleported, transferred or changed the expected route.");
         if (_capture != null) await Capture(Path.ChangeExtension(_capture, "barrier-placement-route.png"));
         CompleteReadabilityWalk();
         if (_walker.CurrentHex != target || !RehearsalPlacementInRange() || FalloutGrid.Distance(target, 14322) > 3)

@@ -88,6 +88,36 @@ internal static class SelfTests
                 Equal([1], data.Read("master.txt").Bytes);
                 Reject(() => data.Read("missing.txt"));
             });
+            Check("data profile: vanilla ignores mods; restoration project layers mods and sfall", () =>
+            {
+                string install = Path.Combine(root, "profile_test");
+                Directory.CreateDirectory(Path.Combine(install, "data", "scripts"));
+                Directory.CreateDirectory(Path.Combine(install, "mods"));
+
+                WriteDat(Path.Combine(install, "master.dat"), [("test.txt", [1], false), ("master_only.txt", [1], false)]);
+                WriteDat(Path.Combine(install, "critter.dat"), [("test.txt", [2], false), ("critter_only.txt", [2], false)]);
+                WriteDat(Path.Combine(install, "mods", "rpu.dat"), [("test.txt", [10], false), ("rpu_only.txt", [10], false)]);
+                WriteDat(Path.Combine(install, "mods", "addon.dat"), [("test.txt", [20], false), ("addon_only.txt", [20], false)]);
+                File.WriteAllLines(Path.Combine(install, "mods", "mods_order.txt"), ["# Comment", "rpu.dat", "addon.dat ; with comment"]);
+                File.WriteAllBytes(Path.Combine(install, "data", "scripts", "loose.txt"), [99]);
+
+                var vanilla = new GameData(install, DataProfile.Vanilla);
+                Assert(vanilla.ResolvedProfile == DataProfile.Vanilla);
+                Equal([2], vanilla.Read("test.txt").Bytes); // critter.dat has priority over master.dat
+                Reject(() => vanilla.Read("rpu_only.txt"));
+                Reject(() => vanilla.Read("addon_only.txt"));
+
+                var rpu = new GameData(install, DataProfile.RestorationProject);
+                Assert(rpu.ResolvedProfile == DataProfile.RestorationProject);
+                Equal([20], rpu.Read("test.txt").Bytes);
+                Equal([10], rpu.Read("rpu_only.txt").Bytes);
+                Equal([99], rpu.Read("scripts/loose.txt").Bytes);
+                Equal([1], rpu.Read("master_only.txt").Bytes);
+
+                var auto = new GameData(install, DataProfile.AutoDetect);
+                Assert(auto.ResolvedProfile == DataProfile.RestorationProject);
+                Equal([20], auto.Read("test.txt").Bytes);
+            });
             Check("MAP big-endian header, variables, two elevations and raw tile flags", () =>
             {
                 byte[] bytes = MapFixture(4); // elevation 1 omitted, 0 and 2 present.

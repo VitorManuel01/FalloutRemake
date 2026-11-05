@@ -25,10 +25,13 @@ internal static class TempleCollectionReport
             if (route.Status is not (RouteStatus.Ready or RouteStatus.AlreadyThere)) throw new InvalidDataException("Collection audit attempted an unreachable walk.");
             walker.Advance(10000); steps += route.Tiles.Length - 1; world.Current.Travel.MoveTo(walker.CurrentHex);
         }
-        foreach (int offset in new[] { 244040, 137396 })
+        bool isRpu = map.Source.Sha256 == TempleBarrierEffectProposal.RpuMapHash;
+        int firstDoorOffset = isRpu ? 245760 : 244040;
+        int lockedDoorOffset = isRpu ? 137796 : 137396;
+        foreach (int offset in new[] { firstDoorOffset, lockedDoorOffset })
         {
             MapObject door = map.AllObjects.Single(o => o.Offset == offset); Walk(Approach(door)!.Value.Target);
-            if (offset == 137396 && world.Current.Doors.UseLockpick(door.Key, world.Location.Hex, 0, false, _ => SkillRollOutcome.Success).ExperienceAwarded != 25)
+            if (offset == lockedDoorOffset && world.Current.Doors.UseLockpick(door.Key, world.Location.Hex, 0, false, _ => SkillRollOutcome.Success).ExperienceAwarded != 25)
                 throw new InvalidDataException("Verified test lockpick failed.");
             if (world.Current.Doors.Toggle(door.Key, world.Location.Hex, 0, false) != DoorUseStatus.Ready) throw new InvalidDataException("Verified door failed to open.");
         }

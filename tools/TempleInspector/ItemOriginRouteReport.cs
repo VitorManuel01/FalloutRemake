@@ -10,9 +10,12 @@ internal static class ItemOriginRouteReport
         var catalog = new MapCatalog(data.Read("data/maps.txt")); int loads = 0;
         var world = new WorldSession(id => { loads++; return catalog.Load(data, id); }, new[] { 3, 4, 126 });
         world.Current.Travel.MoveTo(24508);
-        MapObject door = world.Current.Map.AllObjects.Single(o => o.Offset == 244040);
+        bool isRpu = world.Current.Map.Source.Sha256 == TempleBarrierEffectProposal.RpuMapHash;
+        int firstOffset = isRpu ? 245760 : 244040;
+        int potOffset = isRpu ? 207188 : 206348;
+        MapObject door = world.Current.Map.AllObjects.Single(o => o.Offset == firstOffset);
         if (world.Current.Doors.Toggle(door.Key, world.Location.Hex, 0, false) != DoorUseStatus.Ready) throw new InvalidDataException("First-door profile changed.");
-        MapObject pot = world.Current.Items.Containers.Single(o => o.Offset == 206348);
+        MapObject pot = world.Current.Items.Containers.Single(o => o.Offset == potOffset);
         var nav = world.Current.Doors.Navigation(0); var reach = nav.ReachableFrom(world.Location.Hex);
         int approach = Enumerable.Range(0, 6).Select(d => FalloutGrid.Neighbor(pot.Header.Tile, d)).Append(pot.Header.Tile)
             .Where(t => t.HasValue && reach.Distance(t.Value) >= 0 && !nav.IsExit(t.Value)).Select(t => t!.Value).OrderBy(reach.Distance).ThenBy(t => t).First();

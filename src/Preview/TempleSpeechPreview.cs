@@ -18,7 +18,7 @@ public partial class TemplePreview
         ? "res://.local/checkpoints/temple-speech-test.json" : "res://.local/checkpoints/temple-speech.json");
     private string? SpeechBlockedReason()
     {
-        if (_selected?.Source.Offset != 425776 || _map?.Source.Sha256 != TempleBarrierEffectProposal.MapHash || _campaign?.CurrentMap != 3)
+        if (_selected?.Source.Offset != CameronOffset || (_map?.Source.Sha256 != TempleBarrierEffectProposal.MapHash && !IsRpu) || _campaign?.CurrentMap != 3)
             return "Selecione o personagem do templo.";
         if (_walker == null || _elevation != 2 || _campaign.Location.Elevation != 2) return "Volte à elevação do personagem.";
         if (_campaign.TempleProgress != null) return "Conversa já aceita nesta partida. Use Saída do NPC para acompanhar a sequência.";
@@ -35,7 +35,7 @@ public partial class TemplePreview
         RefreshActiveTempleHud();
         _hud.SpeechRequested = OpenSpeechConsultation;
         _hud.NpcApproachRequested = ApproachTempleNpc; _hud.DuelRequested = StartTempleDuel; _hud.TempleKeyRequested = UseTempleKeyOnSelection;
-        bool actor = _selected?.Source.Offset == 425776 && _map?.Source.Sha256 == TempleBarrierEffectProposal.MapHash;
+        bool actor = _selected?.Source.Offset == CameronOffset && (_map?.Source.Sha256 == TempleBarrierEffectProposal.MapHash || IsRpu);
         string? blocked = SpeechBlockedReason();
         _hud.SpeechAction(actor, blocked == null && !InspectorOpen, blocked ?? "Consultar cinco escolhas originais em um ensaio separado da partida.");
         RefreshDuelAction(actor); RefreshTempleKeyAction();

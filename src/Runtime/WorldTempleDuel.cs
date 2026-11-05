@@ -145,8 +145,8 @@ public sealed partial class WorldSession
         return CombatCommitStatus.Ready;
     }
 
-    private MapObject? TempleChest() => _areas.TryGetValue(3, out WorldArea? area) && area.Map.Source.Sha256 == TempleBarrierEffectProposal.MapHash
-        ? area.Items.Containers.SingleOrDefault(o => o.Offset == TempleChestOffset && o.Header.Pid == TempleChestPid && o.Header.Elevation == 2) : null;
+    private MapObject? TempleChest() => _areas.TryGetValue(3, out WorldArea? area) && (area.Map.Source.Sha256 == TempleBarrierEffectProposal.MapHash || area.Map.Source.Sha256 == TempleBarrierEffectProposal.RpuMapHash)
+        ? area.Items.Containers.SingleOrDefault(o => (o.Offset == TempleChestOffset || (o.Header.Tile == 20132 && o.Header.Elevation == 2 && o.Header.Pid == TempleChestPid)) && o.Header.Pid == TempleChestPid && o.Header.Elevation == 2) : null;
 
     public TempleChestStatus CanRetrieveTempleChest(bool moving)
     {

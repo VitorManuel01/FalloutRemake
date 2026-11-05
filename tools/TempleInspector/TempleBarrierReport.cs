@@ -8,20 +8,37 @@ internal static class TempleBarrierReport
     public static object Create(GameData data)
     {
         MapDocument map = MapDocument.Read(data.Read("maps/arcaves.map"), data.Read); MapLayoutWriter.Verify(map);
-        if (map.Source.Sha256 != "BA35474B8EA67AEC50B6A962A1BC767A87366449D4B631FD1B4CE241847B5BFE") throw new InvalidDataException("Unsupported barrier MAP profile.");
-        MapObject barrier = map.ObjectLayers.SelectMany(l => l.Objects).Single(o => o.Offset == 303324 && o.Header.Id == 44
+        bool isRpu = map.Source.Sha256 == TempleBarrierEffectProposal.RpuMapHash;
+        if (map.Source.Sha256 != TempleBarrierEffectProposal.MapHash && !isRpu) throw new InvalidDataException("Unsupported barrier MAP profile.");
+        int barrierOffset = isRpu ? 310340 : 303324;
+        MapObject barrier = map.ObjectLayers.SelectMany(l => l.Objects).Single(o => (o.Offset == barrierOffset || (o.Header.Tile == 14322 && o.Header.Elevation == 1 && o.Header.Pid == 33555364)) && o.Header.Id == 44
             && o.Header.Pid == 33555364 && o.Header.Tile == 14322 && o.Header.Elevation == 1 && o.Subtype == 5);
         ScriptBinding binding = map.ScriptBindings.Single(b => b.Sid == barrier.Header.Sid && b.Index == 34);
         IntProgram program = IntProgram.Read(data.Read(binding.Program.Path));
-        if (program.Source.Sha256 != "11749956A873B8B7EAC7CCC4D5B3C286F2C4B2E2F5E24EB17C9CDEBEC34426EA" || program.Source.Size != 2470)
+        string expectedProgHash = isRpu ? TempleBarrierEffectProposal.RpuProgramHash : TempleBarrierEffectProposal.ProgramHash;
+        int expectedProgSize = isRpu ? 488 : 2470;
+        if (program.Source.Sha256 != expectedProgHash || program.Source.Size != expectedProgSize)
             throw new InvalidDataException("Unsupported barrier script profile.");
-        var expected = new (int Offset, ushort Opcode, int? Operand)[] {
-            (2296, 0xC001, 2358), (2302, 0xC001, 49), (2308, 0x80BE, null), (2310, 0x810B, null), (2312, 0xC001, 6), (2318, 0x8033, null), (2320, 0x802F, null),
-            (2322, 0xC001, 33555365), (2328, 0x80BC, null), (2330, 0x80D4, null), (2332, 0x80BC, null), (2334, 0x80EC, null),
-            (2336, 0xC001, 1), (2342, 0x8046, null), (2344, 0x80B7, null), (2346, 0xC001, 0), (2352, 0x8031, null), (2354, 0x80BC, null), (2356, 0x80F4, null) };
-        var observed = program.ProcedureInstructions(program.Procedures.Single(p => p.Name == "damage_p_proc").Index)
-            .Where(i => i.Offset >= 2296 && i.Offset < 2358).Select(i => (i.Offset, i.Opcode, i.OperandBits)).ToArray();
-        if (!observed.SequenceEqual(expected)) throw new InvalidDataException("Barrier damage sequence changed.");
+        if (!isRpu)
+        {
+            var expected = new (int Offset, ushort Opcode, int? Operand)[] {
+                (2296, 0xC001, 2358), (2302, 0xC001, 49), (2308, 0x80BE, null), (2310, 0x810B, null), (2312, 0xC001, 6), (2318, 0x8033, null), (2320, 0x802F, null),
+                (2322, 0xC001, 33555365), (2328, 0x80BC, null), (2330, 0x80D4, null), (2332, 0x80BC, null), (2334, 0x80EC, null),
+                (2336, 0xC001, 1), (2342, 0x8046, null), (2344, 0x80B7, null), (2346, 0xC001, 0), (2352, 0x8031, null), (2354, 0x80BC, null), (2356, 0x80F4, null) };
+            var observed = program.ProcedureInstructions(program.Procedures.Single(p => p.Name == "damage_p_proc").Index)
+                .Where(i => i.Offset >= 2296 && i.Offset < 2358).Select(i => (i.Offset, i.Opcode, i.OperandBits)).ToArray();
+            if (!observed.SequenceEqual(expected)) throw new InvalidDataException("Barrier damage sequence changed.");
+        }
+        else
+        {
+            var expectedRpu = new (int Offset, ushort Opcode, int? Operand)[] {
+                (316, 0xC001, 376), (322, 0xC001, 49), (328, 0x80BE, null), (330, 0x810B, null), (332, 0xC001, 6), (338, 0x8033, null), (340, 0x802F, null),
+                (342, 0xC001, 33555365), (348, 0x80BC, null), (350, 0x80D4, null), (352, 0x80BC, null), (354, 0x80EC, null),
+                (356, 0xC001, -1), (362, 0x80B7, null), (364, 0xC001, 0), (370, 0x8031, null), (372, 0x80BC, null), (374, 0x80F4, null) };
+            var observed = program.ProcedureInstructions(program.Procedures.Single(p => p.Name == "damage_p_proc").Index)
+                .Where(i => i.Offset >= 316 && i.Offset < 376).Select(i => (i.Offset, i.Opcode, i.OperandBits)).ToArray();
+            if (!observed.SequenceEqual(expectedRpu)) throw new InvalidDataException("Barrier damage sequence changed.");
+        }
         var resources = new ResourceCatalog(data.Read); Prototype replacement = new PrototypeCatalog(resources).Get(33555365);
         int flags = BinaryPrimitives.ReadInt32BigEndian(replacement.RawBytes.AsSpan(20, 4));
         if (replacement.Type != 2 || replacement.Subtype != 5 || replacement.ScriptId != -1 || (flags & HexNavigation.NoBlock) == 0)

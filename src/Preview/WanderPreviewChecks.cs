@@ -25,7 +25,7 @@ public partial class TemplePreview
         try
         {
             ResetWalker(); if (!_walkMode) ToggleWalkMode();
-            RequestWalk(24508); CompleteReadabilityWalk(); UseDoor(_layout!.Objects.Single(o => o.Source.Offset == 244040).Source.Key);
+            RequestWalk(24508); CompleteReadabilityWalk(); UseDoor(_layout!.Objects.Single(o => o.Source.Offset == FirstDoorOffset).Source.Key);
             var sources = _campaign!.Current.Map.ObjectLayers.SelectMany(l => l.Objects).Where(o => WorldSession.EncounterPids.Contains(o.Header.Pid)).ToArray();
             int moved = 0;
             for (int second = 0; second < 120; second++)

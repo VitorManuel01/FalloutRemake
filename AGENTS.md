@@ -65,3 +65,14 @@ As atribuições entre agentes (Codex, Claude, Gemini Argon) são **especializa�
 - **Substituição e Continuidade:** O usuário pode alternar agentes conforme disponibilidade, limites de modelo ou cotas. O agente substituto deve obrigatoriamente inspecionar o estado do Git, as decisões relevantes, a documentação canônica (`docs/PROJECT_STATUS.md`, `docs/ARCHITECTURE.md`) e os testes pertinentes antes de intervir.
 - **Espírito Crítico:** Nenhum agente deve assumir que o trabalho anterior está correto apenas porque foi gerado por outro modelo; valide sempre no código e nos testes.
 
+## 7. Economia Rigorosa de Contexto e Concisão
+
+Para preservar a janela de contexto, reduzir latência e evitar degradação de raciocínio (*context rot*):
+
+1. **Leitura Cirúrgica:** Nunca leia arquivos inteiros por padrão. Localize primeiro com busca/grep e leia apenas o intervalo estritamente necessário (linhas alvo). A leitura completa só é permitida se a tarefa exigir compreender o ciclo de vida integral do componente.
+2. **Exploração via Subagente:** Para investigações amplas ou varreduras exploratórias de múltiplos arquivos, utilize um subagente (quando suportado pelo harness) para condensar o resultado e retornar apenas a síntese ao contexto principal. Para consultas pontuais, use busca direta.
+3. **Diffs em vez de Arquivos Inteiros:** Ao reportar código ou alterações, apresente apenas o diff ou o bloco alterado, nunca o arquivo completo.
+4. **Sem Recaps Redundantes:** Não reexplique decisões, premissas ou fatos já acordados na sessão atual. Vá direto à ação.
+5. **Transição de Tarefas e Higiene:** Ao concluir um marco ou mudar substancialmente de assunto/frente, proponha ativamente o uso de `/compact` ou a abertura de uma nova sessão.
+6. **Comunicação Direta:** Mantenha respostas curtas e objetivas por padrão, preservando apenas as evidências técnicas essenciais (caminhos, símbolos e resultados de testes).
+

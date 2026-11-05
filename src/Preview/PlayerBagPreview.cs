@@ -127,8 +127,8 @@ public partial class TemplePreview
             _UnhandledInput(key);
             if (_bag == null || _bag.RowCount != 0 || !_bag.DetailText.Contains("Recolha")) throw new InvalidDataException("Empty bag was not available with B.");
             _bag.EmitSignal(Window.SignalName.WindowInput, key);
-            ToggleWalkMode(); RequestWalk(24508); _walker!.Advance(1000); UpdateWalkerPosition(); UseDoor(_layout!.Objects.Single(o => o.Source.Offset == 244040).Source.Key);
-            var pot = _campaign!.Current.Items.Containers.Single(o => o.Offset == 206348); var powder = _campaign.Current.Items.Contents(pot.Key).Single();
+            ToggleWalkMode(); RequestWalk(24508); _walker!.Advance(1000); UpdateWalkerPosition(); UseDoor(_layout!.Objects.Single(o => o.Source.Offset == FirstDoorOffset).Source.Key);
+            var pot = _campaign!.Current.Items.Containers.Single(o => o.Offset == HealingPotOffset); var powder = _campaign.Current.Items.Contents(pot.Key).Single();
             RequestWalk(ContainerApproach(pot)!.Value); _walker!.Advance(1000); UpdateWalkerPosition();
             if (_campaign.TakeItem(pot.Key, powder.Source.Key, 1, false) != ItemTakeStatus.Ready) throw new InvalidDataException("Bag fixture transfer failed.");
             var name = CarriedText(_campaign.Carried.Single())?.Name ?? throw new InvalidDataException("Original carried item name missing.");

@@ -170,8 +170,8 @@ public sealed partial class WorldSession
     public ElderDetachedProjection? ElderDialogue => _elderDialogue == null ? null : new ArroyoElderStateProfile().Validate(_elderDialogue);
     public ElderDetachedProjection? ElderRepeatDialogue => _elderDialogue == null || _elderRepeatDialogue == null ? null : new ArroyoElderStateProfile().ValidateRepeat(_elderDialogue, _elderRepeatDialogue);
     public ElderDetachedProjection? ElderState => ElderRepeatDialogue ?? ElderDialogue;
-    public ElderQuestProjection? ElderQuestDialogue => _elderQuestDialogue == null ? null : new ArroyoElderQuestProfile().ValidateFirst(_elderQuestDialogue);
-    public ElderQuestProjection? ElderQuestRepeatDialogue => _elderQuestDialogue == null || _elderQuestRepeatDialogue == null ? null : new ArroyoElderQuestProfile().ValidateRepeat(_elderQuestDialogue, _elderQuestRepeatDialogue);
+    public ElderQuestProjection? ElderQuestDialogue => _elderQuestDialogue == null ? null : new ArroyoElderQuestProfile(Current.Map.Source.Sha256 == ArroyoRewardProfile.RpuMapHash).ValidateFirst(_elderQuestDialogue);
+    public ElderQuestProjection? ElderQuestRepeatDialogue => _elderQuestDialogue == null || _elderQuestRepeatDialogue == null ? null : new ArroyoElderQuestProfile(Current.Map.Source.Sha256 == ArroyoRewardProfile.RpuMapHash).ValidateRepeat(_elderQuestDialogue, _elderQuestRepeatDialogue);
     public ElderQuestProjection? ElderQuestState => ElderQuestRepeatDialogue ?? ElderQuestDialogue;
     public int VicKnown => ElderQuestState?.VicKnown ?? 0;
     public bool ElderQuestGranted => ElderQuestState?.QuestGranted ?? false;
@@ -192,19 +192,20 @@ public sealed partial class WorldSession
         if (FalloutGrid.Distance(Location.Hex, source.Header.Tile) != 1 || !Current.Travel.CanArrive(Location)
             || Current.Doors.Navigation(0).IsExit(Location.Hex))
             throw new InvalidDataException("Player must stand on a walkable non-exit hex adjacent to the Arroyo elder.");
-        if (_arroyoGlobals != new ArroyoRewardProfile().EntryGlobals()
+        bool isRpu = Current.Map.Source.Sha256 == ArroyoRewardProfile.RpuMapHash;
+        if (_arroyoGlobals != new ArroyoRewardProfile(isRpu).EntryGlobals()
             || _arroyoReward is not { Experience: ArroyoRewardProfile.BaseExperience })
             throw new InvalidDataException("Elder dialogue requires verified neutral Arroyo entry globals.");
     }
     private ArroyoElderStateProfile ResolveElderProfile()
     {
         VerifyElderDialoguePosition();
-        return _elderProfile != null ? _elderProfile(Current.Map) : new ArroyoElderStateProfile();
+        return _elderProfile != null ? _elderProfile(Current.Map) : new ArroyoElderStateProfile(Current.Map.Source.Sha256 == ArroyoRewardProfile.RpuMapHash);
     }
     private ArroyoElderQuestProfile ResolveElderQuestProfile()
     {
         VerifyElderDialoguePosition();
-        return _elderQuestProfile != null ? _elderQuestProfile(Current.Map) : new ArroyoElderQuestProfile();
+        return _elderQuestProfile != null ? _elderQuestProfile(Current.Map) : new ArroyoElderQuestProfile(Current.Map.Source.Sha256 == ArroyoRewardProfile.RpuMapHash);
     }
     public ElderDetachedProjection CommitElderDialogue(ElderDetachedProjection projection, bool moving = false, Guid? sessionToken = null, Guid? templeToken = null)
         => CommitElderDialogue(null, projection, moving, sessionToken, templeToken);
@@ -405,10 +406,10 @@ public sealed partial class WorldSession
         if (saved == null) return;
         if (InitialMap != 3 || !_enteredMaps.Contains(4) || _templeProgress == null
             || _arroyoReward is not { Experience: ArroyoRewardProfile.BaseExperience }
-            || _arroyoGlobals != new ArroyoRewardProfile().EntryGlobals()
-            || !_areas.TryGetValue(4, out var village) || ArroyoElderSource.Match(village.Map) == null)
+            || !_areas.TryGetValue(4, out var village) || ArroyoElderSource.Match(village.Map) == null
+            || _arroyoGlobals != new ArroyoRewardProfile(village.Map.Source.Sha256 == ArroyoRewardProfile.RpuMapHash).EntryGlobals())
             throw new InvalidDataException("Checkpoint elder dialogue state requires verified Arroyo entry and actor identity.");
-        var questProfile = _elderQuestProfile != null ? _elderQuestProfile(village.Map) : new ArroyoElderQuestProfile();
+        var questProfile = _elderQuestProfile != null ? _elderQuestProfile(village.Map) : new ArroyoElderQuestProfile(village.Map.Source.Sha256 == ArroyoRewardProfile.RpuMapHash);
         if (saved.Profile == questProfile.Fingerprint)
         {
             if (saved.RepeatChoices == null)

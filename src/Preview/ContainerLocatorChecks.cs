@@ -23,12 +23,12 @@ public partial class TemplePreview
                 var obj = containers[i]; locator.EmitSignal(OptionButton.SignalName.ItemSelected, i + 1);
                 if (_selected?.Source.Key != obj.Source.Key || _camera.Size != 18 || _focus.DistanceTo(Point(obj.Position, 0)) > .001f)
                     throw new InvalidDataException("Locator did not select/frame the original source container.");
-                if (obj.Source.Offset == 337852 && !locator.GetItemText(i + 1).Contains("Plastic Explosives")) throw new InvalidDataException("Explosive container is not identifiable by contents.");
+                if (obj.Source.Offset == ExplosiveChestOffset && !locator.GetItemText(i + 1).Contains("Plastic Explosives")) throw new InvalidDataException("Explosive container is not identifiable by contents.");
                 inspected++;
             }
             if (elevation == 1 && _capture != null)
             {
-                LocateContainer(containers.Single(o => o.Source.Offset == 337852).Source.Key);
+                LocateContainer(containers.Single(o => o.Source.Offset == ExplosiveChestOffset).Source.Key);
                 await Capture(Path.ChangeExtension(_capture, "container-locator.png"));
             }
         }

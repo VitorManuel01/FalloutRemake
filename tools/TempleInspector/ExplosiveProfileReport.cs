@@ -7,8 +7,8 @@ internal static class ExplosiveProfileReport
     public static object Create(GameData data)
     {
         MapDocument map = MapDocument.Read(data.Read("maps/arcaves.map"), data.Read); MapLayoutWriter.Verify(map);
-        MapObject owner = map.ObjectLayers.SelectMany(l => l.Objects).Single(o => o.Offset == 337852 && o.Header.Id == 358);
-        var entry = owner.Inventory.Single(e => e.Object.Header.Id == 364 && e.Object.Header.Pid == 85);
+        MapObject owner = map.ObjectLayers.SelectMany(l => l.Objects).Single(o => (o.Offset == 337852 && o.Header.Id == 358) || o.Inventory.Any(e => e.Object.Header.Pid == 85));
+        var entry = owner.Inventory.Single(e => (e.Object.Header.Id == 364 && e.Object.Header.Pid == 85) || e.Object.Header.Pid == 85);
         var resources = new ResourceCatalog(data.Read); var prototypes = new PrototypeCatalog(resources);
         Prototype inactive = prototypes.Get(85), active = prototypes.Get(209);
         if (inactive.Type != 0 || active.Type != 0 || inactive.Subtype != 5 || active.Subtype != 5 || inactive.ScriptId != -1 || active.ScriptId != -1)

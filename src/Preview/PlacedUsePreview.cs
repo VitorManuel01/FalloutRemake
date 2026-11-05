@@ -63,10 +63,10 @@ public partial class TemplePreview
             int Approach(MapObject obj) => Enumerable.Range(0, 6).Select(d => FalloutGrid.Neighbor(obj.Header.Tile, d)).Append(obj.Header.Tile)
                 .Where(t => t.HasValue && _reachable!.Distance(t.Value) >= 0 && !_navigation!.IsExit(t.Value)).Select(t => t!.Value)
                 .OrderBy(t => _reachable!.Distance(t)).ThenBy(t => t).First();
-            foreach (int offset in new[] { 244040, 137396 })
+            foreach (int offset in new[] { FirstDoorOffset, LockedDoorOffset })
             {
                 var door = _layout!.Objects.Single(o => o.Source.Offset == offset).Source; Walk(Approach(door));
-                if (offset == 137396 && _doors!.UseLockpick(door.Key, _walker!.CurrentHex, 0, false, _ => SkillRollOutcome.Success).ExperienceAwarded != 25)
+                if (offset == LockedDoorOffset && _doors!.UseLockpick(door.Key, _walker!.CurrentHex, 0, false, _ => SkillRollOutcome.Success).ExperienceAwarded != 25)
                     throw new InvalidDataException("Explosive preview audit controlled lockpick failed.");
                 if (UseDoor(door.Key) != DoorUseStatus.Ready) throw new InvalidDataException("Explosive preview audit door failed.");
             }
@@ -75,7 +75,7 @@ public partial class TemplePreview
                 .Select(o => o.Source.Header.Tile).OrderBy(t => _reachable!.Distance(t)).ThenBy(t => t).First();
             Walk(exit); UseExit();
             if (_campaign!.Location.Elevation != 1) throw new InvalidDataException("Explosive preview audit elevation failed.");
-            MapObject owner = _campaign!.Current.Items.Containers.Single(o => o.Offset == 337852 && o.Header.Id == 358);
+            MapObject owner = _campaign!.Current.Items.Containers.Single(o => o.Header.Id == 358 && _campaign.Current.Items.Contents(o.Key).Any(i => i.Source.Header.Pid == 85));
             MapObject item = _campaign.Current.Items.Contents(owner.Key).Single(i => i.Source.Header.Id == 364 && i.Source.Header.Pid == 85).Source;
             Walk(Approach(owner));
             if (_campaign.TakeItem(owner.Key, item.Key, 1, false) != ItemTakeStatus.Ready) throw new InvalidDataException("Explosive preview audit original collection failed.");
@@ -124,11 +124,11 @@ public partial class TemplePreview
             var effect = TempleBarrierEffectProposal.Create(_campaign, plan.Id, replacement);
             var projected = TempleBarrierProjection.Create(_campaign, effect.Plan, replacement, Guid.NewGuid());
             if (effect.Status != BarrierEffectStatus.Ready || projected.Status != BarrierProjectionStatus.Ready
-                || projected.Projection!.Navigation.ReachableFrom(29097).Count != 1258 || _navigation!.Walkable(14322)
+                || projected.Projection!.Navigation.ReachableFrom(29097).Count != (IsRpu ? 1350 : 1258) || _navigation!.Walkable(14322)
                 || _campaign.Current.Items.Balance(owner.Key, item.Key) != new ItemBalance(1, 0, 0, 1, 0))
                 throw new InvalidDataException("Explosive preview audit lost source ownership or changed the live barrier.");
             SelectObject(_layout!.Objects.Single(o => o.Source.Key == effect.Plan!.TargetKey));
-            NavigationStatus("Barreira no alcance · alternativa: 1.258 hexes · nenhum efeito aplicado");
+            NavigationStatus($"Barreira no alcance · alternativa: {(IsRpu ? "1.350" : "1.258")} hexes · nenhum efeito aplicado");
             if (_capture != null) await Capture(Path.ChangeExtension(_capture, "barrier-proposal.png"));
             await CheckAppliedBarrierPreview(effect.Plan!, roots, owner.Key, item.Key);
             foreach (WorldArea area in _campaign.Areas) MapLayoutWriter.Verify(area.Map);
