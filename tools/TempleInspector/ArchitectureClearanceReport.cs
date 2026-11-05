@@ -7,8 +7,6 @@ using FalloutRemake.Import;
 /// </summary>
 internal static class ArchitectureClearanceReport
 {
-    static readonly int[] SceneryWallPids = { 0x02000640, 0x02000641 };
-
     public static object Create(GameData data)
     {
         var catalog = new MapCatalog(data.Read("data/maps.txt")); var art = new ResourceCatalog(data.Read);
@@ -18,14 +16,25 @@ internal static class ArchitectureClearanceReport
         foreach (int elevation in new[] { 0, 1, 2 })
         {
             PreviewLayout layout = PreviewLayout.Create(map, elevation);
-            bool Wall(PreviewObject o) => !o.Hidden && (o.Kind == PreviewKind.Scenery ? SceneryWallPids.Contains(o.Source.Header.Pid)
-                : o.Kind == PreviewKind.Wall && !Art("art/walls/walls.lst", o.Source.Header.Fid & 0xFFF).StartsWith("block", StringComparison.OrdinalIgnoreCase));
+            bool Wall(PreviewObject o) => !o.Hidden && o.Kind == PreviewKind.Wall
+                && Art("art/walls/walls.lst", o.Source.Header.Fid & 0xFFF).StartsWith("temple", StringComparison.OrdinalIgnoreCase);
             bool Filler(PreviewObject o) => (o.Source.Header.Flags & (HexNavigation.Hidden | HexNavigation.NoBlock)) == 0
                 && (o.Kind == PreviewKind.Wall ? Art("art/walls/walls.lst", o.Source.Header.Fid & 0xFFF)
                     : o.Kind == PreviewKind.Scenery ? Art("art/scenery/scenery.lst", o.Source.Header.Fid & 0xFFF) : "").StartsWith("block", StringComparison.OrdinalIgnoreCase);
-            WallPlan plan = TempleArchitecture.PlanWalls(layout.Objects.Where(Wall).Select(o => o.Source.Header.Tile), layout.Origin,
-                layout.Objects.Where(Filler).Select(o => o.Source.Header.Tile),
-                layout.Objects.Where(o => !o.Hidden && o.Kind == PreviewKind.Item).Select(o => o.Source.Header.Tile));
+            WallSource Source(PreviewObject o)
+            {
+                string name = Art("art/walls/walls.lst", o.Source.Header.Fid & 0xFFF);
+                SpriteSilhouette? sprite = null;
+                try { sprite = SpriteSilhouette.Decode(art.Read("art/walls/" + name), o.Source.Header.Rotation); }
+                catch (Exception e) when (e is InvalidDataException or FileNotFoundException or KeyNotFoundException) { }
+                WallArtShape shape = TempleArchitecture.ArtShape(name);
+                return new WallSource(o.Source.Header.Tile, shape, sprite == null ? Array.Empty<WallSegment>()
+                    : WallFootprint.Of(sprite, o.Source.Header.Tile, o.Source.Header.X, o.Source.Header.Y, layout.Origin, shape is WallArtShape.ArchHalfX or WallArtShape.ArchHalfZ ? WallFootprint.ArchJambBand : 0));
+            }
+            var open = new HexNavigation(map.ObjectLayers.Single(l => l.Elevation == elevation).Objects, elevation,
+                o => new ObjectTraversalState(PreviewLayout.Kind(o) == PreviewKind.Door ? o.Header.Flags | HexNavigation.NoBlock : o.Header.Flags, null));
+            WallPlan plan = TempleArchitecture.PlanWalls(layout.Objects.Where(Wall).Select(Source), layout.Origin, null, null,
+                Enumerable.Range(0, 40000).Where(open.Walkable).Select(t => FalloutGrid.HexCenter(t) - layout.Origin));
             foreach (PreviewObject obj in layout.Objects.Where(o => !o.Hidden && o.Kind != PreviewKind.Wall && !Wall(o) && !Filler(o)))
             {
                 GroundPoint center = FalloutGrid.HexCenter(obj.Source.Header.Tile) - layout.Origin;

@@ -378,35 +378,7 @@ public sealed class CombatSession : ICombatSession
     /// </summary>
     private int Burst(CombatantState actor, CombatantState target, CombatActionPreview preview, out DamageFlags failed)
     {
-        CombatWeapon weapon = actor.Weapon;
-        int accuracy = preview.ToHit!.Chance, range = Range(actor), fired = Math.Min(weapon.BurstRounds, weapon.Rounds);
-        int roll = _random.Between(1, 100), margin = accuracy - roll, criticalRoll = 0, needed = 0;
-        bool hit = margin >= 0, critical = false, failure = false;
-        if (CriticalRules.CriticalsAllowed(GameTime))
-        {
-            criticalRoll = _random.Between(1, 100);
-            needed = hit ? margin / 10 + actor.Stats.CriticalChance : -margin / 10;
-            (critical, failure) = (hit && criticalRoll <= needed, !hit && criticalRoll <= needed);
-        }
-        var others = new List<(CombatantState Critter, int Rounds, int Damage)>();
-        int mainRounds = 0, mainHits = 0;
-        if (!failure)
-        {
-            if (critical) accuracy += 20;
-            int center = Math.Max(1, fired / 3), left = fired / 3, right = fired - center - left;
-            mainRounds = center / 2;
-            if (mainRounds == 0) { mainRounds = 1; center--; }
-            for (int i = 0; i < mainRounds; i++) if (RollSucceeds(accuracy)) mainHits++;
-            mainHits += ShootAlong(actor, target, OriginalStraightPath.TileBeyond(actor.Hex, target.Hex, range), center - mainHits, others);
-            int centerTile = CombatResolver.Reach(actor, target) <= 3 ? OriginalStraightPath.TileBeyond(actor.Hex, target.Hex, 3) : target.Hex;
-            int rotation = OriginalStraightPath.RotationTo(centerTile, actor.Hex);
-            if (FalloutGrid.Neighbor(centerTile, (rotation + 1) % 6) is int leftTile)
-                mainHits += ShootAlong(actor, target, OriginalStraightPath.TileBeyond(actor.Hex, leftTile, range), left, others);
-            if (FalloutGrid.Neighbor(centerTile, (rotation + 5) % 6) is int rightTile)
-                mainHits += ShootAlong(actor, target, OriginalStraightPath.TileBeyond(actor.Hex, rightTile, range), right, others);
-            if (!hit && (mainHits > 0 || others.Count > 0)) hit = true;
-            else if (hit && mainHits == 0 && others.Count == 0) (hit, critical) = (false, false);
-        }
+        var (roll, criticalRoll, needed, hit, critical, failure, fired, mainRounds, mainHits, others) = Spray(actor, target, preview.ToHit!.Chance);
         if (!hit && !failure && Jinxed && _random.Between(0, 1) == 1) (failure, criticalRoll, needed) = (true, 0, 0);
         if (hit && !critical && actor.IsPlayer && actor.Stats.Perks.Has(FalloutRemake.Runtime.Perk.Sniper) && _random.Between(1, 10) <= actor.Stats.Special.Luck)
             (critical, criticalRoll, needed) = (true, 1, 100);
@@ -436,6 +408,79 @@ public sealed class CombatSession : ICombatSession
         if (!hit && !failure) StrayShot(actor, target, HitLocation.Uncalled);
         failed = failure ? CriticalMiss(actor, criticalRoll, needed, fired) : DamageFlags.None;
         return fired;
+    }
+
+
+    /// <summary>
+    /// _compute_spray itself: the opening roll, the rounds down the three lines and whom they struck (the others' damage is
+    /// rolled, not applied), and the roll it ends on. The AI's safety check runs it too and drops the result
+    /// (_combat_safety_invalidate_weapon), drawing from the same generator as CE does.
+    /// </summary>
+    private (int Roll, int CriticalRoll, int Needed, bool Hit, bool Critical, bool Failure, int Fired, int MainRounds, int MainHits,
+        List<(CombatantState Critter, int Rounds, int Damage)> Others) Spray(CombatantState actor, CombatantState target, int accuracy)
+    {
+        CombatWeapon weapon = actor.Weapon;
+        int range = Range(actor), fired = Math.Min(weapon.BurstRounds, weapon.Rounds);
+        int roll = _random.Between(1, 100), margin = accuracy - roll, criticalRoll = 0, needed = 0;
+        bool hit = margin >= 0, critical = false, failure = false;
+        if (CriticalRules.CriticalsAllowed(GameTime))
+        {
+            criticalRoll = _random.Between(1, 100);
+            needed = hit ? margin / 10 + actor.Stats.CriticalChance : -margin / 10;
+            (critical, failure) = (hit && criticalRoll <= needed, !hit && criticalRoll <= needed);
+        }
+        var others = new List<(CombatantState Critter, int Rounds, int Damage)>();
+        int mainRounds = 0, mainHits = 0;
+        if (!failure)
+        {
+            if (critical) accuracy += 20;
+            int center = Math.Max(1, fired / 3), left = fired / 3, right = fired - center - left;
+            mainRounds = center / 2;
+            if (mainRounds == 0) { mainRounds = 1; center--; }
+            for (int i = 0; i < mainRounds; i++) if (RollSucceeds(accuracy)) mainHits++;
+            mainHits += ShootAlong(actor, target, OriginalStraightPath.TileBeyond(actor.Hex, target.Hex, range), center - mainHits, others);
+            int centerTile = CombatResolver.Reach(actor, target) <= 3 ? OriginalStraightPath.TileBeyond(actor.Hex, target.Hex, 3) : target.Hex;
+            int rotation = OriginalStraightPath.RotationTo(centerTile, actor.Hex);
+            if (FalloutGrid.Neighbor(centerTile, (rotation + 1) % 6) is int leftTile)
+                mainHits += ShootAlong(actor, target, OriginalStraightPath.TileBeyond(actor.Hex, leftTile, range), left, others);
+            if (FalloutGrid.Neighbor(centerTile, (rotation + 5) % 6) is int rightTile)
+                mainHits += ShootAlong(actor, target, OriginalStraightPath.TileBeyond(actor.Hex, rightTile, range), right, others);
+            if (!hit && (mainHits > 0 || others.Count > 0)) hit = true;
+            else if (hit && mainHits == 0 && others.Count == 0) (hit, critical) = (false, false);
+        }
+        return (roll, criticalRoll, needed, hit, critical, failure, fired, mainRounds, mainHits, others);
+    }
+
+    /// <summary>
+    /// CE _combat_safety_invalidate_weapon for a burst: a simulated spray at the torso; it is unsafe when it would strike a
+    /// living teammate other than the target whose DR x (the weapon's maximum - its DT) / 100 is above 0 (CE's own test).
+    /// Single shots are always safe; explosives (damage radius) are not modeled.
+    /// </summary>
+    internal bool BurstEndangersFriends(CombatantState actor, CombatantState target)
+    {
+        if (!actor.Weapon.Burst || actor.Weapon.Rounds <= 0) return false;
+        LineOfFire.Blocked(actor, target, out int crowd);
+        var spray = Spray(actor, target, CombatResolver.ToHit(actor, target, HitLocation.Torso, crittersOnLine: crowd).Chance);
+        return spray.Others.Any(o => o.Critter.Team == actor.Team && o.Critter != actor && o.Critter != target && o.Critter.Alive && o.Critter.WhoHitMe != o.Critter.Id
+            && o.Critter.Stats.Resistance(actor.Weapon.DamageType) * (actor.Weapon.MaxDamage - o.Critter.Stats.Threshold(actor.Weapon.DamageType)) / 100 > 0);
+    }
+
+    /// <summary>
+    /// _ai_try_attack's reload: weaponReload from the first carried stack that fits (aiHaveAmmo), one stack only; the reload's
+    /// AP are spent, or all that are left when fewer (sfall's fix). False when nothing fits.
+    /// </summary>
+    internal bool AiReload(CombatantState actor)
+    {
+        CombatWeapon weapon = actor.Weapon;
+        bool Fits(CombatAmmo stack) => stack.Rounds > 0 && stack.Data.Caliber == weapon.Caliber && (weapon.Rounds == 0 || stack.Data.Pid == weapon.AmmoPid);
+        if (!weapon.UsesAmmo || weapon.Pid == FirearmReload.SolarScorcherPid || actor.Ammunition.FirstOrDefault(Fits) is not { } stack) return false;
+        int take = Math.Min(weapon.AmmoCapacity - weapon.Rounds, stack.Rounds), cost = ReloadCost(weapon);
+        stack.Rounds -= take;
+        actor.Weapon = weapon with { Rounds = weapon.Rounds + take, AmmoPid = stack.Data.Pid, Ammo = stack.Data };
+        int spent = Math.Min(cost, actor.ActionPoints);
+        actor.ActionPoints -= spent;
+        _log.Add(new WeaponReloaded(actor.Id, stack.Key, stack.Data.Pid, take, actor.Weapon.Rounds, spent));
+        return true;
     }
 
     // randomRoll(difficulty, 0) >= ROLL_SUCCESS: the d100, then the critical die from day 1 (its result unused here).

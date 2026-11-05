@@ -27,9 +27,11 @@ public partial class TemplePreview
             var node = new Node3D { Name = "Replacement_" + replacement.Id.ToString("N"), Position = Point(FalloutGrid.HexCenter(replacement.Location.Hex) - _layout.Origin, 0) };
             node.SetMeta("replacement_id", replacement.Id.ToString("D")); node.SetMeta("cause_use_id", replacement.CauseUseId.ToString("D"));
             node.SetMeta("replaces_source_key", replacement.ReplacesKey); node.SetMeta("pid", replacement.Pid); node.SetMeta("fid", replacement.Fid);
+            // With the kit, the blasted sealed wall in its archway is the rubble; the provisional stones only mark it without.
+            bool kitRubble = ArchitectureActive && _architecture?.FindChild($"BlastedWall_{replacement.Location.Hex}", false, false) != null;
             foreach (Vector3 position in new[] { new Vector3(-.18f, .06f, -.16f), new Vector3(.18f, .06f, .16f), new Vector3(.08f, .1f, -.1f) })
                 node.AddChild(new MeshInstance3D { Mesh = _replacementMesh, MaterialOverride = _replacementMaterial, Position = position,
-                    RotationDegrees = new Vector3(0, position.X < 0 ? 28 : -20, 0) });
+                    RotationDegrees = new Vector3(0, position.X < 0 ? 28 : -20, 0), Visible = !kitRubble });
             var caption = new Label3D { Text = "PASSAGEM\nABERTA", Position = new Vector3(0, 1.8f, 0), FontSize = 32, PixelSize = .012f,
                 Modulate = new Color("b6edc8"), Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, NoDepthTest = true };
             node.AddChild(caption); RegisterWorldLabel(caption);
@@ -70,6 +72,10 @@ public partial class TemplePreview
                     || _placedUseNodes.Count != 0 || !_navigation!.Walkable(14322) || _reachable!.Count != (IsRpu ? 1350 : 1258)
                     || _campaign.Current.Items.Balance(ownerKey, itemKey) != new ItemBalance(1, 0, 0, 0, 1) || _campaign.Experience != xp)
                     throw new InvalidDataException("Applied preview lost replacement identity, navigation, source roots, consumption or XP.");
+                // Kit: the archway holds the blasted wall, not the sealed one.
+                if (ArchitectureActive && _kit!.ContainsKey(KitBlastedWall)
+                    && (_architecture?.FindChild("BlastedWall_14322", false, false) == null || _architecture.FindChild("SealedWall_14322", false, false) != null))
+                    throw new InvalidDataException("Kit archway did not swap the sealed wall for the blasted one.");
             }
             void Walk(int hex)
             {
@@ -93,7 +99,12 @@ public partial class TemplePreview
             if (_walker!.CurrentHex != 14322) throw new InvalidDataException("Preview failed to reload the actor on the former blocker.");
             SetNavigationGrid(false); _focus = Point(FalloutGrid.HexCenter(14322) - _layout!.Origin, 0); _camera.Size = 20; UpdateCamera();
             _hud.Status("Passagem aberta · cenário substituído e checkpoint restaurado");
-            if (_capture != null) await Capture(Path.ChangeExtension(_capture, "barrier-applied.png"));
+            if (_capture != null)
+            {
+                await Capture(Path.ChangeExtension(_capture, "barrier-applied.png"));
+                _camera.Size = 8; UpdateCamera(); await Capture(Path.ChangeExtension(_capture, "barrier-applied-close.png"));
+                _camera.Size = 20; UpdateCamera();
+            }
             TravelTo(2);
             int expectedArrival = IsRpu ? 25114 : 23914;
             int expectedUpperReachable = IsRpu ? 975 : 974;

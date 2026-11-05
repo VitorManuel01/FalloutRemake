@@ -117,6 +117,14 @@ internal static class SelfTests
                 var auto = new GameData(install, DataProfile.AutoDetect);
                 Assert(auto.ResolvedProfile == DataProfile.RestorationProject);
                 Equal([20], auto.Read("test.txt").Bytes);
+
+                // A Vanilla sfall install also has mods/ with an empty mods_order.txt; without rpu.dat it stays Vanilla.
+                string sfall = Path.Combine(root, "profile_sfall_vanilla");
+                Directory.CreateDirectory(Path.Combine(sfall, "mods"));
+                WriteDat(Path.Combine(sfall, "master.dat"), [("test.txt", [1], false)]);
+                WriteDat(Path.Combine(sfall, "critter.dat"), [("test.txt", [2], false)]);
+                File.WriteAllText(Path.Combine(sfall, "mods", "mods_order.txt"), "");
+                Assert(new GameData(sfall, DataProfile.AutoDetect).ResolvedProfile == DataProfile.Vanilla);
             });
             Check("MAP big-endian header, variables, two elevations and raw tile flags", () =>
             {
@@ -179,6 +187,7 @@ internal static class SelfTests
             ReturnAllTests.Run(Check);
             OcclusionTests.Run(Check);
             TempleArchitectureTests.Run(Check);
+            TemplePitTests.Run(Check);
             CombatTests.Run(Check);
             CritterSightTests.Run(Check);
             WorldCombatTests.Run(Check);
@@ -194,6 +203,7 @@ internal static class SelfTests
             MedicalTests.Run(Check);
             FirearmTests.Run(Check);
             WorldFirearmTests.Run(Check);
+            AiFirearmTests.Run(Check);
         WorldDrugTests.Run(Check);
         PlayerCharacterTests.Run(Check);
         TempleDuelTests.Run(Check);
