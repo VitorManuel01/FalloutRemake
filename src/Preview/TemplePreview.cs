@@ -251,7 +251,7 @@ public partial class TemplePreview : Node3D
 		_replacementNodes.Clear();
 		_containerVisuals.Clear(); _containerVisualRevision = -1;
 		RemoveChild(_world); _world.QueueFree(); _world = new Node3D { Name = "SourceMap" }; AddChild(_world);
-		_lookup.Clear(); _bodies.Clear(); _creatureModels.Clear(); _selected = null;
+		_lookup.Clear(); _bodies.Clear(); _creatureModels.Clear(); _creaturePlayers.Clear(); _selected = null;
 		_layout = PreviewLayout.Create(_map, _elevation);
 		_layout = ProjectTempleLayout(_layout);
 		_walls = _layout.Objects.Where(o => o.Kind == PreviewKind.Wall).ToArray();

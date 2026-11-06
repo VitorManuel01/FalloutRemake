@@ -456,6 +456,7 @@ public partial class TemplePreview
         Vector3 home = CombatPoint(attacker, attacker.Hex), toward = CombatPoint(attacker, target.Hex) - home;
         if (toward.LengthSquared() < 1e-6f) return;
         Tween tween = CombatTween(node);
+        tween.TweenCallback(Callable.From(() => CreatureAttack(node, target.Id)));
         tween.TweenProperty(node, "position", home + toward.Normalized() * .35f, LungeSeconds);
         tween.TweenProperty(node, "position", home, LungeSeconds * 1.4);
         Busy(LungeSeconds * 2.4 + .15);
