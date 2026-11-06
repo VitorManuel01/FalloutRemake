@@ -96,7 +96,8 @@ public partial class TemplePreview
             bool special = _campaign.Current.Items.ContainerStatus(key) != ItemTakeStatus.Ready;
             string color = special ? "b09add" : remaining > 0 ? "45c9b2" : "8a9caa";
             visual.Base.MaterialOverride = visual.Lid.MaterialOverride = EntityMaterial(color);
-            visual.Contents.Visible = remaining > 0; visual.Hinge.RotationDegrees = new(remaining == 0 && !special ? 55 : 0, 0, 0);
+            visual.Contents.Visible = remaining > 0 && !visual.Body.HasMeta("prop_model"); visual.Hinge.RotationDegrees = new(remaining == 0 && !special ? 55 : 0, 0, 0);
+            PoseChestModel(key, remaining == 0 && !special);
             visual.Label.Text = special ? remaining > 0 ? $"ESPECIAL · {remaining}" : "ESPECIAL · VAZIO" : remaining > 0 ? $"ITENS · {remaining}" : "VAZIO";
             visual.Label.Modulate = new Color(color); visual.Body.SetMeta("container_remaining", remaining);
             visual.Body.SetMeta("container_special", special);

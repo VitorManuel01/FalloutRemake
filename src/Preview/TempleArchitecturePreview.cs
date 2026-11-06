@@ -263,6 +263,7 @@ public partial class TemplePreview
         foreach (PreviewObject wall in _layout.Objects.Where(o => o.Kind == PreviewKind.Wall))
             _bodies[wall.Source.Key].GetChild<MeshInstance3D>(0).Mesh = null; // The kit draws walls; block.frm stays invisible as in CE.
         BuildPit();
+        BuildProps();
         BuildArchitectureFloor(resources);
         BuildTorches(resources);
         OrientDoors();
@@ -334,7 +335,8 @@ public partial class TemplePreview
     private void BuildArchitectureFloor(ResourceScope resources)
     {
         // Tile_Piso_1.73x2.0 spans one original floor square: x 0..1.734, z -2..0, walking surface at y≈0.
-        var cells = _layout!.Floors.Where(IsTempleFloor).ToArray();
+        // Sunken basins pave their own squares.
+        var cells = _layout!.Floors.Where(f => IsTempleFloor(f) && !_propSunkSquares.Contains(f.Square)).ToArray();
         var chunks = new List<MultiMeshInstance3D>();
         foreach (var chunk in cells.GroupBy(f => (f.Square % 100 / 8, f.Square / 100 / 8)))
         {
@@ -386,7 +388,10 @@ public partial class TemplePreview
             double length = Math.Sqrt(toward.X * toward.X + toward.Z * toward.Z);
             if (length < 1e-6) { toward = new GroundPoint(0, 1); length = 1; }
             var face = new Vector3((float)(toward.X / length), 0, (float)(toward.Z / length));
-            Vector3 position = Point(at, 1.55f) + face * (float)(TempleArchitecture.WallHalfThickness + .05);
+            // The kit torch's origin is its wall socket: on the wall face, at the pilaster socket's height.
+            bool kitTorch = PropScene(KitTorch) != null;
+            Vector3 position = kitTorch ? Point(at, TorchSocket.Z * (float)TempleArchitecture.KitScale) + face * (float)TempleArchitecture.WallHalfThickness
+                : Point(at, 1.55f) + face * (float)(TempleArchitecture.WallHalfThickness + .05);
             // On a Pilar_Tocha wall the torch sits in the pilaster's Tocha_Encaixe socket, facing out of the pilaster.
             if (_wallPlan?.Pieces.FirstOrDefault(p => p.Module == ArchitectureModule.TorchWall && p.Tiles.Contains(torch.Source.Header.Tile)) is { } pilaster)
             {
@@ -395,10 +400,23 @@ public partial class TemplePreview
                 position = Point(pilaster.At(TorchSocket.X * k * scale), TorchSocket.Z * k) + face * (TorchSocket.Y * k);
             }
             var root = new Node3D { Name = $"Torch_{torch.Source.Header.Id}", Basis = Basis.LookingAt(face, Vector3.Up, true), Position = position };
-            root.AddChild(new MeshInstance3D { Mesh = bracket, MaterialOverride = iron, Position = new Vector3(0, 0, -.1f) });
-            root.AddChild(new MeshInstance3D { Mesh = cup, MaterialOverride = iron, Position = new Vector3(0, .08f, .06f) });
-            root.AddChild(new MeshInstance3D { Mesh = flame, MaterialOverride = flameMaterial, Position = new Vector3(0, .25f, .06f),
-                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+            if (PropScene(KitTorch) is { } torchScene)
+            {
+                // Tocha_Parede_atorch4 faces out of the wall along +Z; the provisional flame sits on its Tocha_Chama empty.
+                var model = torchScene.Instantiate<Node3D>();
+                model.Scale = Vector3.One * (float)TempleArchitecture.KitScale; root.AddChild(model);
+                Vector3 chama = model.GetNodeOrNull<Node3D>("Tocha_Chama")?.Position ?? new Vector3(0, .93f, .46f);
+                root.AddChild(new MeshInstance3D { Mesh = flame, MaterialOverride = flameMaterial, Position = chama * (float)TempleArchitecture.KitScale + new Vector3(0, .08f, 0),
+                    CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+                foreach (MeshInstance3D part in model.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>()) _architectureParts.Add(new(part, new[] { torch.Source.Key }));
+            }
+            else
+            {
+                root.AddChild(new MeshInstance3D { Mesh = bracket, MaterialOverride = iron, Position = new Vector3(0, 0, -.1f) });
+                root.AddChild(new MeshInstance3D { Mesh = cup, MaterialOverride = iron, Position = new Vector3(0, .08f, .06f) });
+                root.AddChild(new MeshInstance3D { Mesh = flame, MaterialOverride = flameMaterial, Position = new Vector3(0, .25f, .06f),
+                    CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+            }
             _architecture!.AddChild(root);
             foreach (MeshInstance3D part in root.GetChildren().OfType<MeshInstance3D>()) _architectureParts.Add(new(part, new[] { torch.Source.Key }));
             _bodies[torch.Source.Key].GetChild<MeshInstance3D>(0).Mesh = null;
@@ -418,7 +436,7 @@ public partial class TemplePreview
             StaticBody3D body = _bodies[light.Source.Key];
             body.GetChild<MeshInstance3D>(0).Visible = false;
             if (body.GetNodeOrNull<MeshInstance3D>("LightBulb") is { } bulb) bulb.Visible = false;
-            if (body.GetNodeOrNull<MeshInstance3D>("LightFoot") is { } foot) foot.Visible = EntityPresentation.Blocks(light.Source);
+            if (body.GetNodeOrNull<MeshInstance3D>("LightFoot") is { } foot) foot.Visible = EntityPresentation.Blocks(light.Source) && !body.HasMeta("prop_model");
             _architectureLights++;
         }
     }
@@ -516,7 +534,8 @@ public partial class TemplePreview
             foreach (PreviewObject item in _layout.Objects.Where(o => !o.Hidden && o.Kind == PreviewKind.Item))
                 if (_wallPlan.Pieces.FirstOrDefault(p => p.Contains(FalloutGrid.HexCenter(item.Source.Header.Tile) - _layout.Origin, .25)) is { } cover)
                     throw new InvalidDataException($"Kit {cover.Module} covers {item.Source.Key} at hex {item.Source.Header.Tile}.");
-            int temple = _layout.Floors.Count(IsTempleFloor);
+            int temple = _layout.Floors.Count(f => IsTempleFloor(f) && !_propSunkSquares.Contains(f.Square));
+            CheckTempleProps(elevation);
             if (temple == 0 || _architectureFloorTiles != temple || _architectureFloor.Sum(c => c.Multimesh.InstanceCount) != temple)
                 throw new InvalidDataException("Temple floor squares and kit tiles differ.");
             int lights = _layout.Objects.Count(o => EntityPresentation.Role(o.Source) == EntityVisualRole.LightSource);
@@ -604,6 +623,12 @@ public partial class TemplePreview
                     _focus = Point(creature.Position, 0); _camera.Size = 5; UpdateCamera();
                     await Capture(Path.ChangeExtension(_capture, pid == GiantAntPid ? "creature-ant.png" : "creature-radscorpion.png"));
                 }
+            // A stone table of this elevation, close.
+            if (_bodies.Values.FirstOrDefault(b => b.HasMeta("prop_model") && b.GetMeta("prop_model").AsString() == "Mesa_Pedra_tempsf04_05") is { } table)
+            {
+                _focus = new Vector3(table.Position.X, 0, table.Position.Z); _camera.Size = 6; UpdateCamera();
+                await Capture(Path.ChangeExtension(_capture, "prop-table.png"));
+            }
             // The explosive's sealed wall (hex 14322) before the blast.
             _focus = Point(FalloutGrid.HexCenter(14322) - _layout!.Origin, 0); _camera.Size = 8; UpdateCamera();
             await Capture(Path.ChangeExtension(_capture, "architecture-sealed-wall.png"));
