@@ -245,6 +245,7 @@ internal static class SelfTests
             ArroyoElderApproachTests.Run(Check);
             ArroyoElderConsultationTests.Run(Check);
             ArroyoElderStateTests.Run(Check);
+            ElderInventoryTests.Run(Check);
             CharacterSkillTests.Run(Check);
             TravelTests.Run(Check);
             ExitPreviewTests.Run(Check);

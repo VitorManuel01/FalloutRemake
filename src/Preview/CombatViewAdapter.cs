@@ -686,7 +686,7 @@ public partial class TemplePreview
             int corpseHex = corpse.Header.Tile; int? hitPoints = _campaign.PlayerHitPoints;
             SaveCheckpoint();
             WorldCheckpoint saved = CheckpointFile.Read(CheckpointPath);
-            if (saved.Version != 13 || saved.Combat is not { } combat || combat.Experience != reward || combat.PlayerHitPoints != hitPoints
+            if (saved.Version != 14 || saved.Combat is not { } combat || combat.Experience != reward || combat.PlayerHitPoints != hitPoints
                 || !combat.Defeated.Select(d => d.Key).OrderBy(k => k, StringComparer.Ordinal).SequenceEqual(foes.OrderBy(k => k, StringComparer.Ordinal))
                 || combat.Defeated.Single(d => d.Key == ant.Source.Key).Hex != corpseHex
                 || saved.Areas.Single(a => a.Map == _campaign.CurrentMap).Consumed?.SingleOrDefault() != new ConsumedItem(pot.Key, powder.Key, 1))

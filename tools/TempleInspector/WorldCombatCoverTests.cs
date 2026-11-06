@@ -63,7 +63,7 @@ internal static class WorldCombatCoverTests
             world.Reset(); Assert(world.DirectionalCoverEnabled && world.CombatCoverSourceCount == 0, "Reset keeps choice but requires fresh geometry.");
             Assert(Configure(world, true, Profile()) && world.CombatCoverSourceCount == 1, "Rebuilt profile accepted.");
         });
-        check("world cover stays outside v13 campaign bytes and restored sessions need the explicit local choice", () =>
+        check("world cover stays outside campaign checkpoint bytes and restored sessions need the explicit local choice", () =>
         {
             var world = World(); byte[] before = CheckpointFile.Encode(world.Capture("cover catalog"));
             Configure(world, true, Profile()); Assert(before.SequenceEqual(CheckpointFile.Encode(world.Capture("cover catalog"))), "No checkpoint schema mutation.");

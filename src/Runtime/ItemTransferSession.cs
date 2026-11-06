@@ -22,7 +22,7 @@ public sealed record GroundItem([property: System.Text.Json.Serialization.JsonRe
     [property: System.Text.Json.Serialization.JsonRequired] int Quantity, [property: System.Text.Json.Serialization.JsonRequired] ActorLocation Place);
 
 /// <summary>Conservative direct-container transfers. Original MAP records remain immutable; no stacking across source keys.</summary>
-public sealed class ItemTransferSession
+public sealed partial class ItemTransferSession
 {
     public int MapId { get; }
     private readonly Dictionary<string, MapObject> _owners;
@@ -62,7 +62,7 @@ public sealed class ItemTransferSession
     public ContainerItem[] Contents(string ownerKey) => _owners.TryGetValue(ownerKey, out MapObject? owner)
         ? owner.Inventory.Select(e => new ContainerItem(e.Object, e.Quantity - (_taken.GetValueOrDefault(e.Object.Key)?.Quantity ?? 0))).ToArray()
         : Array.Empty<ContainerItem>();
-    public TakenItem[] Capture() => _taken.Values.OrderBy(t => t.ItemKey, StringComparer.Ordinal).ToArray();
+    public TakenItem[] Capture() => _taken.Values.Where(t => !_grants.ContainsKey(t.ItemKey)).OrderBy(t => t.ItemKey, StringComparer.Ordinal).ToArray();
     public ItemUseAllocation[] CaptureUses() => _uses.Values.OrderBy(u => u.Id).ToArray();
     public ConsumedItem[] CaptureConsumed() => _consumed.Values.OrderBy(c => c.ItemKey, StringComparer.Ordinal).ToArray();
     public ConsumedItem[] CaptureCustody() => _custody.Values.OrderBy(c => c.ItemKey, StringComparer.Ordinal).ToArray();
@@ -135,8 +135,9 @@ public sealed class ItemTransferSession
         _custody.Clear(); foreach (var row in candidate) _custody.Add(row.Key, row.Value); Revision++;
     }
     private int CarriedQuantity(string itemKey) => (_taken.GetValueOrDefault(itemKey)?.Quantity ?? 0) - UsedQuantity(itemKey);
-    public CarriedItem[] Carried => Capture().Select(t => new CarriedItem(MapId, t.OwnerKey,
-        _owners[t.OwnerKey].Inventory.Single(e => e.Object.Key == t.ItemKey).Object, CarriedQuantity(t.ItemKey))).Where(i => i.Quantity > 0).ToArray();
+    public CarriedItem[] Carried => _taken.Values.OrderBy(t => t.ItemKey, StringComparer.Ordinal).Select(t => new CarriedItem(MapId, t.OwnerKey,
+        _grants.TryGetValue(t.ItemKey, out var grant) ? grant.Source : _owners[t.OwnerKey].Inventory.Single(e => e.Object.Key == t.ItemKey).Object,
+        CarriedQuantity(t.ItemKey))).Where(i => i.Quantity > 0).ToArray();
     public ItemBalance? Balance(string ownerKey, string itemKey)
     {
         InventoryEntry? entry = _owners.GetValueOrDefault(ownerKey)?.Inventory.SingleOrDefault(e => e.Object.Key == itemKey);
@@ -146,8 +147,9 @@ public sealed class ItemTransferSession
             _uses.Values.Where(u => u.ItemKey == itemKey && u.Phase == ItemUsePhase.Consumed).Sum(u => u.Quantity) + (_consumed.GetValueOrDefault(itemKey)?.Quantity ?? 0),
             _custody.GetValueOrDefault(itemKey)?.Quantity ?? 0, GroundQuantity(itemKey));
     }
-    public void Reset() { _taken.Clear(); _uses.Clear(); _consumed.Clear(); _custody.Clear(); _ground.Clear(); Revision++; }
-    internal Prototype? PrototypeOf(MapObject item) => _prototypes.GetValueOrDefault(item.Header.Pid);
+    public void Reset() { _taken.Clear(); _uses.Clear(); _consumed.Clear(); _custody.Clear(); _ground.Clear(); _grants.Clear(); Revision++; }
+    internal Prototype? PrototypeOf(MapObject item) => _prototypes.GetValueOrDefault(item.Header.Pid)
+        ?? (_grants.TryGetValue(item.Key, out var grant) ? grant.Prototype : null);
     /// <summary>Uses up carried units of one collected source item; the caller has already checked what the item does.</summary>
     internal ItemUseStatus ConsumeCarried(string ownerKey, string itemKey, int quantity)
     {
@@ -187,6 +189,7 @@ public sealed class ItemTransferSession
     }
     public ItemTakeStatus CanTake(string ownerKey, string itemKey, int quantity, ActorLocation actor, HexNavigation navigation, bool moving)
     {
+        if (_grants.ContainsKey(itemKey)) return ItemTakeStatus.Unavailable;
         ItemTakeStatus status = Eligibility(ownerKey, itemKey, out MapObject? owner, out InventoryEntry? entry);
         if (status != ItemTakeStatus.Ready) return status;
         int remaining = entry!.Quantity - (_taken.GetValueOrDefault(itemKey)?.Quantity ?? 0);
@@ -206,6 +209,7 @@ public sealed class ItemTransferSession
     }
     public ItemTakeStatus CanReturn(string ownerKey, string itemKey, int quantity, ActorLocation actor, HexNavigation navigation, bool moving)
     {
+        if (_grants.ContainsKey(itemKey)) return ItemTakeStatus.Unavailable;
         ItemTakeStatus status = Eligibility(ownerKey, itemKey, out MapObject? owner, out _);
         if (status != ItemTakeStatus.Ready) return status;
         int carried = CarriedQuantity(itemKey);
@@ -258,6 +262,7 @@ public sealed class ItemTransferSession
         if (status != ItemTakeStatus.Ready) return status;
         CarriedItem[] carried = Carried.Where(i => i.OwnerKey == ownerKey).ToArray();
         if (carried.Length == 0) return ItemTakeStatus.Empty;
+        if (carried.Any(i => _grants.ContainsKey(i.Source.Key))) return ItemTakeStatus.Unavailable;
         foreach (CarriedItem line in carried)
         {
             status = Eligibility(ownerKey, line.Source.Key, out _, out _);

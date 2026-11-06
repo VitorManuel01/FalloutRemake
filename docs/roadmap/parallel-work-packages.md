@@ -32,7 +32,8 @@ flowchart TD
         CONT04["CONT-004\nValidação Headless Completa\n[Concluído]"]
         CONT05["CONT-005\nPersistência da Conversa Repetida\n[Concluído]"]
         CONT06["CONT-006\nRamos de Missão e Lembrete (Node015/007/016)\n[Concluído]"]
-        CONT01 --> CONT02 --> CONT03 --> CONT04 --> CONT05 --> CONT06
+        CONT07["CONT-007\nRecompensa Física e Recibo v14\n[Concluído]"]
+        CONT01 --> CONT02 --> CONT03 --> CONT04 --> CONT05 --> CONT06 --> CONT07
     end
 
     subgraph FrenteB ["Frente B: Núcleo de Combate C# Puro"]
@@ -186,6 +187,12 @@ flowchart TD
 - **Complexidade:** Média (1–2 dias).
 
 ---
+
+#### [CONT-007] Recompensa física da Anciã e recibo v14
+- **Estado:** Integrado; depende de CONT-006.
+- **Contrato:** `WorldElderInventory` entrega 152 Caps originais e 1 cantil criado em uma operação de peso atômica; `ItemGrants` preserva origem e contabilidade. O recibo v14 impede duplicação em lembretes/load e permite reconstrução fora de Arroyo; saves v10–v13 projetados exigem retirada explícita.
+- **Critérios verificados:** fontes Vanilla/RPU, excesso/peso desconhecido sem efeitos parciais, recibo adulterado recusado, custódia/devolução controladas, UI e save/load com COV ligado.
+- **Evidências e limites:** [registro de integração](../integration-cont-007-2026-11-06.md), `ElderInventoryTests`, marcadores `ARROYO_ELDER_INVENTORY_OK` e `ARROYO_ELDER_INVENTORY_COVER_OK`. A consulta continua uma ponte explícita ao estado da sessão, sem execução geral de scripts.
 
 ### FRENTE B — NÚCLEO DE COMBATE TÁTICO MODERNIZADO
 

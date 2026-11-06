@@ -1,5 +1,7 @@
 # FalloutRemake — Roadmap Geral de Gameplay, Continuidade e Combate Modernizado
 
+> **Referência histórica:** este planejamento usa a base `fe99d18` e contém projeções superadas (100 Caps/Klamath/Node009). Para o estado atual e próximos marcos, consulte [PROJECT_STATUS](../PROJECT_STATUS.md), [pacotes paralelos](parallel-work-packages.md) e [rastreabilidade](requirements-traceability.md). CONT-006/CONT-007 usam 152 Caps e mantêm Node009 recusado.
+
 > **Status:** Documento Canônico de Planejamento e Arquitetura (Atualizado em 02/11/2026)  
 > **Data de Elaboração:** 28 de Outubro de 2026  
 > **Autor da Análise:** Gemini Flash 3.8 (Agente Solo)  

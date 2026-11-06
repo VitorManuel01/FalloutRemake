@@ -6,7 +6,7 @@ using FalloutRemake.Runtime;
 internal static class ArroyoElderStateTests
 {
     private static int Local(ElderDetachedProjection plan,int index)=>plan.Scripts.Blocks.Single(b=>b.Scope==ScriptVariableScope.ScriptLocal).Values[index];
-    private static (WorldSession World,int AdjacentHex,int ExitHex) SessionFixture()
+    internal static (WorldSession World,int AdjacentHex,int ExitHex) SessionFixture(bool isRpu=false)
     {
         var (temple,profile,original)=WorldTempleSpeechTests.Fixture();
         var exit=WorldTests.Map(3,4).ObjectLayers[0].Objects[0];
@@ -14,20 +14,23 @@ internal static class ArroyoElderStateTests
             State=new Dictionary<string,int> {["destinationMap"]=4,["destinationElevation"]=0,["destinationTile"]=20517,["destinationRotation"]=0}};
         temple=temple with {ObjectLayers=temple.ObjectLayers.Select(l=>l.Elevation==2 ? l with {Objects=l.Objects.Append(exit).ToArray()} : l).ToArray()};
         var village=WorldTests.Map(4,3);
+        string villageHash=isRpu ? ArroyoRewardProfile.RpuMapHash : ArroyoRewardProfile.MapHash;
         var template=village.ObjectLayers[0].Objects[0];
-        var elder=template with {Key=ArroyoRewardProfile.MapHash+":126588",Offset=126588,State=new Dictionary<string,int>(),
+        int elderOffset=isRpu ? 232808 : 126588;
+        var elder=template with {Key=villageHash+":"+elderOffset,Offset=elderOffset,State=new Dictionary<string,int>(),
             Header=template.Header with {Id=20,Pid=16777229,Fid=16777247,Tile=18915,Elevation=0,Rotation=2,Sid=67108867,ScriptIndex=10,Flags=536870912}};
         village=village with {
-            Source=village.Source with {Path="maps/arvillag.map",Size=216200,Sha256=ArroyoRewardProfile.MapHash},
+            Source=village.Source with {Path="maps/arvillag.map",Size=isRpu ? 410628 : 216200,Sha256=villageHash},
             Prefix=village.Prefix with {Header=village.Prefix.Header with {ScriptIndex=27,EnteringTile=20517}},
-            MapProgram=new("scripts/arvillag.int","synthetic verified profile",5188,ArroyoRewardProfile.ProgramHash),
+            MapProgram=new("scripts/arvillag.int","synthetic verified profile",isRpu ? 3320 : 5188,isRpu ? ArroyoRewardProfile.RpuProgramHash : ArroyoRewardProfile.ProgramHash),
             ObjectLayers=village.ObjectLayers.Select((l,i)=>l with {Objects=l.Objects.Select(o=>(o.Header.Pid>>24)!=5 ? o : o with {
                 Header=o.Header with {Tile=20517},
                 State=new Dictionary<string,int> {["destinationMap"]=3,["destinationElevation"]=2,["destinationTile"]=13326,["destinationRotation"]=0}})
                 .Concat(i==0 ? new[] {elder} : Array.Empty<MapObject>()).ToArray()}).ToArray(),
-            ScriptBindings=new[] {new ScriptBinding(67108867,10,new("scripts/ahelder.int","synthetic",20658,ArroyoElderSource.ProgramHash))}};
+            ScriptBindings=new[] {new ScriptBinding(67108867,10,new("scripts/ahelder.int","synthetic",isRpu ? 19156 : 20658,isRpu ? ArroyoElderSource.RpuProgramHash : ArroyoElderSource.ProgramHash))}};
+        village=ElderInventoryTests.Enrich(village);
         var world=new WorldSession(id=>id==3 ? temple : id==4 ? village : WorldTests.Map(126,3),new[] {3,4,126},
-            templeProfile:_=>profile,arroyoProfile:_=>new ArroyoRewardProfile(),elderProfile:_=>new ArroyoElderStateProfile());
+            templeProfile:_=>profile,arroyoProfile:_=>new ArroyoRewardProfile(isRpu),elderProfile:_=>new ArroyoElderStateProfile(isRpu));
         world.Current.Travel.Arrive(original.Location);
         world.CommitTempleSpeech(WorldTempleSpeechTests.Plan(world,profile),false);
         world.Current.Travel.Arrive(new(3,2,13326,0));

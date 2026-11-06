@@ -50,7 +50,7 @@ public sealed partial class WorldSession
     /// <summary>One unit's weight (CE itemGetWeight); a weapon's loaded rounds weigh as the boxes they would fill.</summary>
     public long? UnitWeight(int sourceMap, MapObject item)
     {
-        if (!_areas.TryGetValue(sourceMap, out WorldArea? area) || area.Map.Prototypes.FirstOrDefault(p => p.Pid == item.Header.Pid) is not Prototype prototype) return null;
+        if (InventoryPrototype(sourceMap, item) is not Prototype prototype) return null;
         if (prototype is not { Type: 0, Subtype: WeaponPrototypeData.Subtype }) return CarryWeight.UnitWeight(prototype, item);
         var load = WeaponLoad(sourceMap, item);
         return CarryWeight.UnitWeight(prototype, item, load, load.Rounds > 0 ? ItemPrototype(sourceMap, load.AmmoPid) : null);
@@ -170,8 +170,9 @@ public sealed partial class WorldSession
     public ElderDetachedProjection? ElderDialogue => _elderDialogue == null ? null : new ArroyoElderStateProfile().Validate(_elderDialogue);
     public ElderDetachedProjection? ElderRepeatDialogue => _elderDialogue == null || _elderRepeatDialogue == null ? null : new ArroyoElderStateProfile().ValidateRepeat(_elderDialogue, _elderRepeatDialogue);
     public ElderDetachedProjection? ElderState => ElderRepeatDialogue ?? ElderDialogue;
-    public ElderQuestProjection? ElderQuestDialogue => _elderQuestDialogue == null ? null : new ArroyoElderQuestProfile(Current.Map.Source.Sha256 == ArroyoRewardProfile.RpuMapHash).ValidateFirst(_elderQuestDialogue);
-    public ElderQuestProjection? ElderQuestRepeatDialogue => _elderQuestDialogue == null || _elderQuestRepeatDialogue == null ? null : new ArroyoElderQuestProfile(Current.Map.Source.Sha256 == ArroyoRewardProfile.RpuMapHash).ValidateRepeat(_elderQuestDialogue, _elderQuestRepeatDialogue);
+    private bool ElderQuestIsRpu => _areas.TryGetValue(4, out var village) && village.Map.Source.Sha256 == ArroyoRewardProfile.RpuMapHash;
+    public ElderQuestProjection? ElderQuestDialogue => _elderQuestDialogue == null ? null : new ArroyoElderQuestProfile(ElderQuestIsRpu).ValidateFirst(_elderQuestDialogue);
+    public ElderQuestProjection? ElderQuestRepeatDialogue => _elderQuestDialogue == null || _elderQuestRepeatDialogue == null ? null : new ArroyoElderQuestProfile(ElderQuestIsRpu).ValidateRepeat(_elderQuestDialogue, _elderQuestRepeatDialogue);
     public ElderQuestProjection? ElderQuestState => ElderQuestRepeatDialogue ?? ElderQuestDialogue;
     public int VicKnown => ElderQuestState?.VicKnown ?? 0;
     public bool ElderQuestGranted => ElderQuestState?.QuestGranted ?? false;
@@ -280,6 +281,7 @@ public sealed partial class WorldSession
         if (profile != null && profile.Fingerprint != activeProfile.Fingerprint)
             throw new InvalidDataException("Elder quest dialogue profile mismatch.");
         var validated = activeProfile.ValidateFirst(projection);
+        if (validated.QuestGranted) DeliverElderItems(activeProfile);
         _elderQuestDialogue = validated;
         TempleRevision++;
         return activeProfile.ValidateFirst(validated);
@@ -307,6 +309,7 @@ public sealed partial class WorldSession
         if (profile != null && profile.Fingerprint != activeProfile.Fingerprint)
             throw new InvalidDataException("Elder quest dialogue profile mismatch.");
         var validated = activeProfile.ValidateRepeat(_elderQuestDialogue, repeatProjection);
+        if (validated.QuestGranted && !_elderQuestDialogue.QuestGranted) DeliverElderItems(activeProfile);
         _elderQuestRepeatDialogue = validated;
         TempleRevision++;
         return activeProfile.ValidateRepeat(_elderQuestDialogue, validated);
@@ -382,7 +385,7 @@ public sealed partial class WorldSession
     public void Reset()
     {
         ResetCombatCover();
-        _templeProgress = null; _elderDialogue = null; _elderRepeatDialogue = null; _elderQuestDialogue = null; _elderQuestRepeatDialogue = null; TempleToken = Guid.NewGuid(); TempleRevision = 0;
+        _templeProgress = null; _elderDialogue = null; _elderRepeatDialogue = null; _elderQuestDialogue = null; _elderQuestRepeatDialogue = null; _elderInventory = null; TempleToken = Guid.NewGuid(); TempleRevision = 0;
         _enteredMaps.Clear(); _enteredMaps.Add(InitialMap); _arroyoReward = null; _arroyoGlobals = null; ResetCombat(); ResetTempleDuel(); ResetSkills(); ResetMedicine(); ResetFirearms();
         foreach (WorldArea area in _areas.Values) { area.Scenery.Reset(); area.Doors.Reset(); area.Travel.Reset(); area.Items.Reset(); }
         CurrentMap = InitialMap;
@@ -391,12 +394,12 @@ public sealed partial class WorldSession
         string.Join("\n", map.Dependencies.OrderBy(d => d.Path, StringComparer.Ordinal).Select(d => $"{d.Path}|{d.Size}|{d.Sha256}")))));
     public WorldCheckpoint Capture(string catalogHash)
     {
-        ValidateScenery(Areas.Select(a => (a, a.Scenery.Capture()))); ValidateUses(); ValidateTempleExit();
-        return new(13, "neutral-v13", catalogHash, InitialMap, CurrentMap,
+        ValidateScenery(Areas.Select(a => (a, a.Scenery.Capture()))); ValidateUses(); ValidateTempleExit(); ValidateElderInventory();
+        return new(14, "neutral-v14", catalogHash, InitialMap, CurrentMap,
             Areas.Select(a => new SavedArea(a.Map.Prefix.Header.MapIndex, a.Map.Source.Sha256,
                 DependenciesHash(a.Map), a.Travel.Location, a.Doors.Capture(), a.Items.Capture(), a.Items.CaptureUses(), a.Scenery.Capture(), a.Items.CaptureConsumed(),
                 a.Items.CaptureGround() is { Length: > 0 } ground ? ground : null)).ToArray(), _templeProgress?.Capture(),CaptureEntries(),
-            CaptureCombat(), Character.Capture(), CaptureTempleDuel(), CaptureSkills(), CaptureFirearms(), SavedElder);
+            CaptureCombat(), Character.Capture(), CaptureTempleDuel(), CaptureSkills(), CaptureFirearms(), SavedElder, _elderInventory);
     }
     private void RestoreElderDialogue(SavedElderState? saved)
     {
@@ -448,7 +451,9 @@ public sealed partial class WorldSession
             || checkpoint.Version == 5 && checkpoint.Profile == "neutral-v5" || checkpoint.Version == 6 && checkpoint.Profile == "neutral-v6"
             || checkpoint.Version == 7 && checkpoint.Profile == "neutral-v7" || checkpoint.Version == 8 && checkpoint.Profile == "neutral-v8"
             || checkpoint.Version == 9 && checkpoint.Profile == "neutral-v9" || checkpoint.Version == 10 && checkpoint.Profile == "neutral-v10" || checkpoint.Version == 11 && checkpoint.Profile == "neutral-v11"
-            || checkpoint.Version == 12 && checkpoint.Profile == "neutral-v12" || checkpoint.Version == 13 && checkpoint.Profile == "neutral-v13")
+            || checkpoint.Version == 12 && checkpoint.Profile == "neutral-v12" || checkpoint.Version == 13 && checkpoint.Profile == "neutral-v13"
+            || checkpoint.Version == 14 && checkpoint.Profile == "neutral-v14")
+            || checkpoint.Version < 14 && checkpoint.ElderInventory != null
             || checkpoint.Version < 13 && checkpoint.Skills != null || checkpoint.Version >= 13 && checkpoint.Skills == null
             || checkpoint.Version < 12 && checkpoint.Character != null || checkpoint.Version >= 12 && checkpoint.Character == null
             || checkpoint.Version < 12 && checkpoint.Duel != null || checkpoint.Version >= 12 && checkpoint.Duel == null
@@ -502,6 +507,7 @@ public sealed partial class WorldSession
         candidate.RestoreTempleProgress(checkpoint.Temple);
         candidate.RestoreEntries(checkpoint);
         candidate.RestoreElderDialogue(checkpoint.Elder);
+        candidate.RestoreElderInventory(checkpoint);
         candidate.RestoreCombat(checkpoint.Combat, checkpoint.Duel?.Outcome == TempleDuelOutcome.Killed);
         foreach (var (area, rows) in bodyLoot) area.Items.RestoreBodyLoot(rows);
         // Thrown units may come from body loot, so they follow it; the challenge chest's custody comes next.
@@ -515,6 +521,7 @@ public sealed partial class WorldSession
         candidate.RestoreMedicalUses(checkpoint.Skills?.FirstAidUses, checkpoint.Skills?.DoctorUses);
         candidate.ValidateTempleExit();
         candidate.ValidateUses();
+        candidate.ValidateElderInventory();
         foreach (SavedArea saved in checkpoint.Areas) candidate._areas[saved.Map].Travel.Arrive(saved.Location);
         candidate.CurrentMap = checkpoint.CurrentMap;
         return candidate;

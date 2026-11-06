@@ -12,7 +12,8 @@ namespace FalloutRemake.Runtime;
 public sealed record SavedArea(int Map, string SourceHash, string DependenciesHash, ActorLocation Location, SavedDoorSession Session, TakenItem[]? Taken = null, ItemUseAllocation[]? Uses = null, SceneryReplacement[]? Replacements = null,
     ConsumedItem[]? Consumed = null, GroundItem[]? Ground = null);
 public sealed record WorldCheckpoint(int Version, string Profile, string CatalogHash, int InitialMap, int CurrentMap, SavedArea[] Areas, SavedTempleProgress? Temple = null, SavedWorldEntries? Entries = null,
-    SavedCombat? Combat = null, SavedCharacter? Character = null, SavedTempleDuel? Duel = null, SavedSkills? Skills = null, SavedFirearms? Firearms = null, SavedElderState? Elder = null);
+    SavedCombat? Combat = null, SavedCharacter? Character = null, SavedTempleDuel? Duel = null, SavedSkills? Skills = null, SavedFirearms? Firearms = null, SavedElderState? Elder = null,
+    SavedElderInventory? ElderInventory = null);
 /// <summary>v11 adds <see cref="SavedArea.Consumed"/> (drugs taken from collected items). v10: outcome of won fights. Experience must equal the PRO experience of the defeated critters.</summary>
 /// <summary>Survivors (optional, inside v13): critters left standing when the player ended a fight, where they stand.</summary>
 /// <summary>
@@ -83,7 +84,7 @@ public sealed record SavedElderState(
     }
     public static SavedElderState FromQuestProjection(ElderQuestProjection first, ElderQuestProjection? repeat = null)
     {
-        var profile = new ArroyoElderQuestProfile();
+        var profile = new ArroyoElderQuestProfile(first.Profile == new ArroyoElderQuestProfile(true).Fingerprint);
         var clonedFirst = profile.ValidateFirst(first);
         if (repeat == null)
             return new(clonedFirst.Profile, clonedFirst.Choices, clonedFirst.Procedure, clonedFirst.Complete, clonedFirst.Reaction, clonedFirst.Scripts);
@@ -129,6 +130,8 @@ public static class CheckpointFile
                 throw new InvalidDataException("Checkpoint v12 requires an explicit Duel object.");
             if (checkpoint.Version >= 13 && (!document.RootElement.TryGetProperty("Skills", out var skills) || skills.ValueKind != JsonValueKind.Object))
                 throw new InvalidDataException("Checkpoint v13 requires an explicit Skills object.");
+            if (checkpoint.Version >= 14 && !document.RootElement.TryGetProperty("ElderInventory", out _))
+                throw new InvalidDataException("Checkpoint v14 requires an explicit ElderInventory field.");
             return checkpoint;
         }
         catch (JsonException error) { throw new InvalidDataException("Malformed checkpoint JSON.", error); }

@@ -45,7 +45,7 @@ public partial class TemplePreview
             choice.EmitSignal(BaseButton.SignalName.Toggled, false);
             if (_campaign.DirectionalCoverEnabled || choice.ButtonPressed || CombatPreferencesFile.Read(CombatPreferencesPath).DirectionalCoverEnabled)
                 throw new InvalidDataException("Explicit opt-out failed.");
-            GD.Print($"COV_WORLD_PROFILE_OK: {sources} measured sources bound to real WorldSession; HUD opt-in/off, preference reload, actual checkpoint replacement and reset/rebuild verified; v13 bytes unchanged. Ranged WorldSession attacks are covered separately by synthetic fixtures.");
+            GD.Print($"COV_WORLD_PROFILE_OK: {sources} measured sources bound to real WorldSession; HUD opt-in/off, preference reload, actual checkpoint replacement and reset/rebuild verified; campaign checkpoint bytes unchanged. Ranged WorldSession attacks are covered separately by synthetic fixtures.");
         }
         finally
         {

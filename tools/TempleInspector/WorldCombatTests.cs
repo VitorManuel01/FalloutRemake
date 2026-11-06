@@ -99,7 +99,7 @@ internal static class WorldCombatTests
             Assert(world.CommitCombat(fight) == CombatCommitStatus.Ready, "Setup fight.");
             WorldCheckpoint saved = CheckpointFile.Decode(CheckpointFile.Encode(world.Capture("catalog")));
             DefeatedCritter dead = saved.Combat!.Defeated.Single();
-            Assert(saved.Version == 13 && saved.Profile == "neutral-v13" && saved.Combat.Experience == 25 && saved.Combat.PlayerHitPoints == 26
+            Assert(saved.Version == 14 && saved.Profile == "neutral-v14" && saved.Combat.Experience == 25 && saved.Combat.PlayerHitPoints == 26
                 && dead.Key == "map3:near-ant" && dead.Hex == fight.Get("map3:near-ant").Hex && dead.Pid == AntPid, "Captured outcome.");
             var restored = Load(saved);
             Assert(restored.IsDefeated(3, dead.Key) && restored.CombatExperience == 25 && restored.Experience == world.Experience && restored.PlayerHitPoints == 26
@@ -108,7 +108,7 @@ internal static class WorldCombatTests
             var clean = new WorldSession(_ => Map(), new[] { 3, 126 }).Capture("catalog");
             Assert(clean.Combat is { Defeated.Length: 0, Experience: 0, PlayerHitPoints: null }, "Empty v10 combat block.");
             var legacy = Load(clean with { Version = 9, Profile = "neutral-v9", Combat = null, Character = null, Duel = null, Skills = null, Areas = clean.Areas.Select(a => a with { Consumed = null }).ToArray() });
-            Assert(!legacy.HasCombatOutcome && legacy.Capture("catalog").Version == 13, "v9 migrates without combat.");
+            Assert(!legacy.HasCombatOutcome && legacy.Capture("catalog").Version == 14, "v9 migrates without combat.");
             int wall = FalloutGrid.Neighbor(Tile(95, 100), 0)!.Value;
             var forged = new[]
             {

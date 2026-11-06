@@ -124,7 +124,7 @@ internal static class PlayerCharacterTests
                 WorldSession.Restore(_ => map, new[] { 3, 126 }, saved, "catalog", premade: premade ?? Premade);
             var world = new WorldSession(_ => map, new[] { 3, 126 }, premade: Premade); world.StartNewGame(Narg());
             WorldCheckpoint saved = CheckpointFile.Decode(CheckpointFile.Encode(world.Capture("catalog")));
-            Assert(saved.Version == 13 && saved.Profile == "neutral-v13" && saved.Character is { Kind: CharacterKind.Premade, Name: "Narg", Premade: "premade/combat.gcd" }, "Captured.");
+            Assert(saved.Version == 14 && saved.Profile == "neutral-v14" && saved.Character is { Kind: CharacterKind.Premade, Name: "Narg", Premade: "premade/combat.gcd" }, "Captured.");
             var restored = Load(saved);
             Assert(restored.Character.Name == "Narg" && restored.MaxHitPoints == 44 && restored.Character.Traits.SequenceEqual(new[] { CharacterTrait.HeavyHanded, CharacterTrait.Gifted }), "Premade restored.");
             var made = new WorldSession(_ => map, new[] { 3, 126 }); made.StartNewGame(With(CharacterTrait.SmallFrame));

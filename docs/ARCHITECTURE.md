@@ -22,7 +22,7 @@ flowchart TD
     subgraph Core ["Domínio C# Puro (.NET 8) — Desacoplado do Godot"]
         Import["src/Import\n(Decodificação binária: DAT, MAP, PRO, INT, GAM, MSG, FRM)"]
         Geometry["src/Geometry\n(Topologia Hexagonal, BFS, Oclusão e Câmera)"]
-        Runtime["src/Runtime\n(WorldSession, Checkpoints v1-v9, Portas, Itens, Speech)"]
+        Runtime["src/Runtime\n(WorldSession, Checkpoints v1-v14, Portas, Itens, Speech)"]
         Import --> Geometry
         Import --> Runtime
         Geometry --> Runtime
@@ -79,6 +79,8 @@ Núcleo da máquina de estados do jogo, persistência e regras de negócio:
 - **Checkpoints Atômicos:** [WorldCheckpoint.cs](../src/Runtime/WorldCheckpoint.cs) (definição e migração determinística de saves `v1` a `v9`) e [AtomicFileReplacement.cs](../src/Runtime/AtomicFileReplacement.cs) (gravação transacional no Windows com renomeação segura, impedindo corrupção de savegame).
 - **Portas e Bloqueadores:** [DoorSession.cs](../src/Runtime/DoorSession.cs), [TempleDoorAdapter.cs](../src/Runtime/TempleDoorAdapter.cs) (gerencia portas, arrombamento e concessão única de 25 XP) e [TempleExitDoorProfile.cs](../src/Runtime/TempleExitDoorProfile.cs) (porta 100 de saída).
 - **Inventário e Carga:** [ItemTransferSession.cs](../src/Runtime/ItemTransferSession.cs) (operações de "Take All" e "Return All"), [CarryWeight.cs](../src/Runtime/CarryWeight.cs) (limite atômico de peso por Força) e [ItemOriginRoute.cs](../src/Runtime/ItemOriginRoute.cs) (rastreamento do contêiner de origem para devolução de itens sem duplicação).
+
+  **Concessões por diálogo (CONT-007):** [WorldElderInventory.cs](../src/Runtime/WorldElderInventory.cs) verifica peso e origem antes da entrega. [ItemGrants.cs](../src/Runtime/ItemGrants.cs) registra as Caps originais e o cantil criado na mesma contabilidade de carga/custódia, sem tornar o inventário do NPC vivo saqueável. `SavedElderInventory` no checkpoint v14 reconstrói a concessão antes do saque de corpos e da custódia do baú. Partidas v10–v13 com missão apenas projetada preservam a entrega como pendente. `WorldSession.InventoryPrototype` resolve os PROs concedidos para peso e apresentação da bolsa. Detalhes e limites: [cont-007-elder-inventory.md](cont-007-elder-inventory.md).
 - **Explosivo e Barreira:** [ExplosiveTimer.cs](../src/Runtime/ExplosiveTimer.cs), [ExplosiveUseProposal.cs](../src/Runtime/ExplosiveUseProposal.cs), [TempleBarrierProjection.cs](../src/Runtime/TempleBarrierProjection.cs) e [TempleBarrierEffectProposal.cs](../src/Runtime/TempleBarrierEffectProposal.cs) (temporização, detonação lógica e remoção atômica do bloqueador de barreira).
 - **Speech e Fuga do NPC (Cameron):** [TempleSpeechDraft.cs](../src/Runtime/TempleSpeechDraft.cs), [TempleSpeechStateFile.cs](../src/Runtime/TempleSpeechStateFile.cs), [WorldTempleSpeech.cs](../src/Runtime/WorldTempleSpeech.cs), [TempleNpcDeparture.cs](../src/Runtime/TempleNpcDeparture.cs) e [TempleNpcDepartureFile.cs](../src/Runtime/TempleNpcDepartureFile.cs). O ator Cameron é identificado no arquivo binário do mapa (`maps/arcaves.map`) pelo offset de objeto `425776` (ID 126, tile 13728, elevação 2, SID 67108869, ScriptIndex 748 vinculado a `scripts/actemvil.int`). As escolhas do diálogo correspondem a 5 offsets de instrução no bytecode de `actemvil.int` (`11698`, `11956`, `12650`, `14192`, `14328`).
 - **Transição para Arroyo e Recompensas:** [TempleVillageRoute.cs](../src/Runtime/TempleVillageRoute.cs), [WorldTempleExit.cs](../src/Runtime/WorldTempleExit.cs) e [ArroyoRewardProfile.cs](../src/Runtime/ArroyoRewardProfile.cs) (percurso até a saída, travessia para o mapa 4, concessão de 600 XP e persistência de Karma 15 e Reputação 65).
@@ -212,7 +214,7 @@ flowchart LR
     Cap --> Schema["WorldCheckpoint (Schema v9)\n(Serializa mapas, scripts, portas, itens e XP)"]
     Schema --> AFR["AtomicFileReplacement.Write()\n(Gravação transacional segura no Windows)"]
 ```
-- **Restauração:** [WorldCheckpoint.Migrate](../src/Runtime/WorldCheckpoint.cs) reconhece saves legados de `v1` a `v8` e os promove deterministicamente para o schema `v9` antes de reconstruir a `WorldSession`.
+- **Restauração:** [WorldSession.Restore](../src/Runtime/WorldSession.cs) valida os contratos de `v1` a `v14` e reconstrói uma sessão candidata antes de publicá-la; `Capture` emite `v14`. [CheckpointFile.Decode](../src/Runtime/WorldCheckpoint.cs) exige os campos correspondentes à versão. Recompensas da Anciã apenas projetadas em `v10`–`v13` continuam pendentes até retirada explícita; um recibo v14 entregue reconstrói os itens antes do saque de corpos e da custódia do baú.
 
 ---
 

@@ -94,12 +94,12 @@ internal static class SkillSpendingTests
             for (int i = 0; i < 40; i++) sheet.Add(CharacterSkill.Lockpick);
             Assert(world.CommitSkillSpending(sheet) == SkillCommitStatus.Ready && world.UnspentSkillPoints == 59 && world.Sheet.Skill(CharacterSkill.Lockpick) == 60, "40 points into Lockpick.");
             WorldCheckpoint saved = CheckpointFile.Decode(CheckpointFile.Encode(world.Capture("catalog")));
-            Assert(saved.Version == 13 && saved.Skills is { Unspent: 59 } skills && skills.Raises[CharacterSkill.Lockpick] == 40, "Captured.");
+            Assert(saved.Version == 14 && saved.Skills is { Unspent: 59 } skills && skills.Raises[CharacterSkill.Lockpick] == 40, "Captured.");
             WorldSession Load(WorldCheckpoint checkpoint) => WorldSession.Restore(_ => map, new[] { 3, 126 }, checkpoint, "catalog");
             var restored = Load(saved);
             Assert(restored.UnspentSkillPoints == 59 && restored.Sheet.Skill(CharacterSkill.Lockpick) == 60 && restored.Character == PlayerCharacter.Neutral, "Restored.");
             var legacy = Load(saved with { Version = 12, Profile = "neutral-v12", Skills = null });
-            Assert(legacy.UnspentSkillPoints == 99 && legacy.Sheet == PlayerCharacter.Neutral && legacy.Capture("catalog").Version == 13, "v12 migrates with nothing spent.");
+            Assert(legacy.UnspentSkillPoints == 99 && legacy.Sheet == PlayerCharacter.Neutral && legacy.Capture("catalog").Version == 14, "v12 migrates with nothing spent.");
             int[] Raise(int skill, int points) => Enumerable.Range(0, 18).Select(i => i == skill ? points : 0).ToArray();
             var forged = new[]
             {

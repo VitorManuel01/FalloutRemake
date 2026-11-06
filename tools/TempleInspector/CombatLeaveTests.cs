@@ -75,7 +75,7 @@ internal static class CombatLeaveTests
             SurvivingCritter survivor = saved.Combat!.Survivors!.Single();
             WorldSession Load(WorldCheckpoint checkpoint) => WorldSession.Restore(_ => WorldCombatTests.Map(), new[] { 3, 126 }, checkpoint, "catalog");
             var restored = Load(saved);
-            Assert(restored.Survivors.Single() == survivor && saved.Version == 13, "Restored survivor.");
+            Assert(restored.Survivors.Single() == survivor && saved.Version == 14, "Restored survivor.");
             var hurt = Load(saved with { Combat = saved.Combat with { Survivors = new[] { survivor with { HitPoints = 3 } } } });
             var second = hurt.BeginCombat(WorldCombatTests.NearAnt(hurt, "map3:far-ant"), WorldCombatTests.Spear(), new CombatTests.Scripted());
             Assert(second.Get("map3:far-ant") is { HitPoints: 3 } again && again.Hex == survivor.Hex && again.Rotation == survivor.Rotation, "A new fight starts from the survivor.");

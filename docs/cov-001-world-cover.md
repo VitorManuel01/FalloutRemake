@@ -1,6 +1,6 @@
 # Cobertura experimental na WorldSession e no HUD
 
-Origem: base `3efe15b`, branch `codex/cover-runtime`, worktree `D:\Dev\FalloutRemakeCoverRuntime`, entregue sem commit pelo implementador. O incremento foi combinado com os commits do Claude em `integration/work`; ver [registro de integração](integration-world-claude-2026-11-06.md). CONT-007/checkpoint v14 permanecem separados.
+Origem: base `3efe15b`, branch `codex/cover-runtime`, worktree `D:\Dev\FalloutRemakeCoverRuntime`, entregue sem commit pelo implementador. O incremento foi combinado com os commits do Claude; ver [registro](integration-world-claude-2026-11-06.md). A integração posterior de [CONT-007](integration-cont-007-2026-11-06.md) acrescenta v14 e verifica entrega/save-load com COV ligado, mantendo a preferência fora do checkpoint.
 
 - [WorldCombatCover.cs](../src/Runtime/WorldCombatCover.cs) registra um perfil por mapa, SHA-256 e elevação do ator. Recusa outra fonte, âncora divergente e mudanças durante uma luta, inclusive antes de seu fechamento. `BeginCombat` e `BeginTempleDuel` recebem o perfil apenas quando habilitado e correspondente à posição atual. Sem perfil, conservam os bloqueadores clássicos.
 - As AABBs são medidas ao construir as rochas Nature. O jogo normal não lê o GLB para calcular hashes; essa proveniência permanece exclusiva dos testes. Mapa sem pedras baixas elegíveis não recebe altura inventada. Ocultar modelos/filtros não altera a proteção física, conforme o tooltip da opção.
@@ -24,4 +24,4 @@ Na origem, a suíte completa usou RPU base para evitar o script modificado de Ca
 
 ## Continuidade
 
-Ampliar os produtores de geometria para fontes altas/quinas e a percepção correspondente. A integração futura de CONT-007 deve combinar os dois conjuntos de testes e preservar os checkpoints existentes.
+Validar no HUD e no runner isolado um ataque controlado da WorldSession com cobertura baixa; depois ampliar os produtores altos/quinas e a percepção correspondente. A integração CONT-007 preserva os testes desta frente e acrescenta o recibo v14.
