@@ -381,6 +381,7 @@ public sealed partial class WorldSession
     }
     public void Reset()
     {
+        ResetCombatCover();
         _templeProgress = null; _elderDialogue = null; _elderRepeatDialogue = null; _elderQuestDialogue = null; _elderQuestRepeatDialogue = null; TempleToken = Guid.NewGuid(); TempleRevision = 0;
         _enteredMaps.Clear(); _enteredMaps.Add(InitialMap); _arroyoReward = null; _arroyoGlobals = null; ResetCombat(); ResetTempleDuel(); ResetSkills(); ResetMedicine(); ResetFirearms();
         foreach (WorldArea area in _areas.Values) { area.Scenery.Reset(); area.Doors.Reset(); area.Travel.Reset(); area.Items.Reset(); }

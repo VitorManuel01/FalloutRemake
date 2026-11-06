@@ -184,6 +184,7 @@ public partial class PreviewHud : CanvasLayer
         legend.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         legend.AddThemeFontSizeOverride("font_size", 12); legend.ClipText = true;
         _grid.Toggled += enabled => NavigationGridRequested?.Invoke(enabled); guide.AddChild(_grid);
+        BuildCoverChoice(guide);
         _frameRoute.Pressed += () => FrameRouteRequested?.Invoke(); guide.AddChild(_frameRoute);
         _loot.Pressed += () => LootRequested?.Invoke(); guide.AddChild(_loot);
         _useClock.Pressed += () => UseClockRequested?.Invoke(); guide.AddChild(_useClock);

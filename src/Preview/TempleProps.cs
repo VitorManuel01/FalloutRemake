@@ -1,0 +1,158 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using FalloutRemake.Geometry;
+using Godot;
+
+namespace FalloutRemake.Preview;
+
+/// <summary>
+/// Kit props for the Temple scenery (and its chest) in the kit view: each takes its source object's hex, at the kit's
+/// 0.75 scale, in place of the provisional shapes. Presentation only: bodies, picking, IDs and blocking are unchanged,
+/// and the scenery filter still hides them with their bodies.
+/// </summary>
+public partial class TemplePreview
+{
+    // Scenery art -> kit model and extra turn (tempsf05 is the same stone table as tempsf04, turned 90 degrees).
+    private static readonly Dictionary<string, (string Model, float Turn)> PropModels = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["tempsf03.frm"] = ("Bacia_Rebaixada_tempsf03", 0), ["tempsf04.frm"] = ("Mesa_Pedra_tempsf04_05", 0),
+        ["tempsf05.frm"] = ("Mesa_Pedra_tempsf04_05", Mathf.Pi / 2), ["tempsf06.frm"] = ("Braseiro_Pedestal_tempsf06", 0),
+        ["firepit.frm"] = ("Fogueira_Cameron_firepit", 0), ["acavcol1.frm"] = ("Coluna_Caverna_acavcol1", 0)
+    };
+    private const string KitChest = "Bau_Madeira_chest1", KitTorch = "Tocha_Parede_atorch4", ChestClip = "Abrir";
+    private const int ChestPid = 245;
+    // The Temple's other containers (item art) take models from the shared props library, in source units (1 unit =
+    // 1.43 cm) at the kit's 0.75 scale: a small pot (arvase1), the big vase (arvase2) and the bones (arbones).
+    private const string ContainerDirectory = "res://Assets/Containers/";
+    private const float SourceUnitScale = .0142875f * (float)TempleArchitecture.KitScale;
+    private static readonly Dictionary<string, string> ContainerModels = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["arvase1.frm"] = "MS09AncientPot.glb", ["arvase2.frm"] = "gomorrahvase01.glb", ["arbones.frm"] = "BonesRibCagePelvis.glb"
+    };
+    // The sunken basin paves the 4 floor squares it dips into, relative to its anchor square (x east, z south).
+    private static readonly (int X, int Z)[] BasinSquares = { (-1, 0), (-1, 1), (0, 0), (0, 1) };
+    private readonly Dictionary<string, PackedScene?> _propScenes = new();
+    private readonly HashSet<int> _propSunkSquares = new();
+    private readonly Dictionary<string, AnimationPlayer> _chestModels = new();
+    private int _propCount;
+
+    private PackedScene? PropScene(string name) => PropSceneAt(KitDirectory + name + ".gltf");
+    private PackedScene? PropSceneAt(string path)
+    {
+        if (_propScenes.TryGetValue(path, out PackedScene? scene)) return scene;
+        scene = ResourceLoader.Exists(path) ? _resources.Own(ResourceLoader.Load<PackedScene>(path)) : null;
+        if (scene != null)
+        {
+            Node root = scene.Instantiate();
+            try { foreach (MeshInstance3D part in root.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>()) RestoreKitColors(part.Mesh); }
+            finally { root.Free(); }
+        }
+        else GD.Print($"TEMPLE_PROP_UNAVAILABLE: {path}");
+        return _propScenes[path] = scene;
+    }
+
+    private Node3D AddProp(StaticBody3D body, string name, PackedScene scene, float turn, float scale = (float)TempleArchitecture.KitScale, bool restOnFloor = false)
+    {
+        // Every provisional shape goes, nested ones too (a container's lid hangs from its hinge).
+        foreach (MeshInstance3D shape in body.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>()) shape.Visible = false;
+        var model = scene.Instantiate<Node3D>();
+        model.Name = "PropModel";
+        // The body stands at its provisional half height: the prop's origin (its floor point) goes on the floor.
+        model.Transform = new Transform3D(new Basis(Vector3.Up, turn).Scaled(Vector3.One * scale), new Vector3(0, -body.Position.Y, 0));
+        body.AddChild(model);
+        // Library models are not all built on their floor point (the bones lie around their center): rest the lowest one.
+        if (restOnFloor)
+        {
+            float lowest = model.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>()
+                .Select(m => (m.GlobalTransform * m.GetAabb()).Position.Y).DefaultIfEmpty(0).Min();
+            model.Position += new Vector3(0, -lowest, 0); // world floor is y = 0
+        }
+        body.SetMeta("prop_model", name);
+        _propCount++;
+        return model;
+    }
+
+    private void BuildProps()
+    {
+        _propSunkSquares.Clear(); _chestModels.Clear(); _propCount = 0;
+        var squares = _layout!.Floors.Select(f => f.Square).ToHashSet();
+        // Blocking scenery (red X plates, technical outlines, red pedestals) is invisible in the kit view: it still blocks,
+        // and its body stays selectable for inspection and the explosive.
+        // Temple map only: outdoors, blocking rocks and plants keep their shapes or Nature models.
+        foreach (PreviewObject blocker in _layout.Objects.Where(o => _map!.Prefix.Header.MapIndex == 3 && EntityPresentation.Role(o.Source) == EntityVisualRole.Barrier))
+        {
+            StaticBody3D body = _bodies[blocker.Source.Key];
+            foreach (MeshInstance3D shape in body.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>()) shape.Visible = false;
+            body.SetMeta("kit_invisible_blocker", true);
+        }
+        foreach (PreviewObject obj in _layout.Objects.Where(o => !o.Hidden && o.Kind == PreviewKind.Scenery))
+        {
+            if (!PropModels.TryGetValue(ArtName("art/scenery/scenery.lst", obj.Source.Header.Fid & 0xFFF), out var prop) || PropScene(prop.Model) is not { } scene) continue;
+            AddProp(_bodies[obj.Source.Key], prop.Model, scene, prop.Turn);
+            if (prop.Model != "Bacia_Rebaixada_tempsf03" || FalloutGrid.SquareAt(FalloutGrid.HexCenter(obj.Source.Header.Tile)) is not int anchor) continue;
+            foreach (var (x, z) in BasinSquares)
+                if (squares.Contains(anchor - x + 100 * z)) _propSunkSquares.Add(anchor - x + 100 * z);
+        }
+        // The chest keeps its container state (contents, special, caption); the model's lid follows the provisional one.
+        if (PropScene(KitChest) is { } chest)
+            foreach (var (key, visual) in _containerVisuals.Where(c => _lookup.Values.Any(o => o.Source.Key == c.Key && o.Source.Header.Pid == ChestPid)))
+            {
+                Node3D model = AddProp(visual.Body, KitChest, chest, 0);
+                visual.Contents.Visible = false;
+                if (model.FindChildren("*", nameof(AnimationPlayer), true, false).OfType<AnimationPlayer>().FirstOrDefault() is { } player && player.HasAnimation(ChestClip))
+                    _chestModels[key] = player;
+            }
+        foreach (var (key, visual) in _containerVisuals)
+        {
+            PreviewObject? item = _lookup.Values.FirstOrDefault(o => o.Source.Key == key);
+            if (item == null || visual.Body.HasMeta("prop_model") || !ContainerModels.TryGetValue(ArtName("art/items/items.lst", item.Source.Header.Fid & 0xFFF), out string? file)
+                || PropSceneAt(ContainerDirectory + file) is not { } scene) continue;
+            AddProp(visual.Body, file, scene, 0, SourceUnitScale, true);
+        }
+        RefreshContainerVisuals(true);
+    }
+
+    // Open when the provisional lid is open (an emptied ordinary container), shut otherwise.
+    private void PoseChestModel(string key, bool open)
+    {
+        if (!_chestModels.TryGetValue(key, out AnimationPlayer? player) || !IsInstanceValid(player)) return;
+        player.Play(ChestClip); player.Seek(open ? player.GetAnimation(ChestClip).Length : 0, true); player.Pause();
+    }
+
+    private static bool IsUnderProp(Node node)
+    {
+        for (Node? n = node; n != null; n = n.GetParent()) if (n.Name == "PropModel") return true;
+        return false;
+    }
+
+    private void CheckTempleProps(int elevation)
+    {
+        if (PropModels.Values.Select(p => p.Model).Distinct().Any(m => PropScene(m) == null)) return;
+        var expected = _layout!.Objects.Where(o => !o.Hidden && o.Kind == PreviewKind.Scenery
+            && PropModels.ContainsKey(ArtName("art/scenery/scenery.lst", o.Source.Header.Fid & 0xFFF))).ToArray();
+        foreach (PreviewObject obj in expected)
+        {
+            StaticBody3D body = _bodies[obj.Source.Key];
+            if (body.GetNodeOrNull<Node3D>("PropModel") is not { } model || body.GetChildren().OfType<MeshInstance3D>().Any(m => m.Visible)
+                || Mathf.Abs(body.Position.Y + model.Position.Y) > .001f || body.GetChild<CollisionShape3D>(1) == null)
+                throw new InvalidDataException($"Scenery {obj.Source.Key} has no kit prop on the floor in place of its shapes.");
+        }
+        int basins = expected.Count(o => ArtName("art/scenery/scenery.lst", o.Source.Header.Fid & 0xFFF).Equals("tempsf03.frm", StringComparison.OrdinalIgnoreCase));
+        if (_propSunkSquares.Count != basins * BasinSquares.Length) throw new InvalidDataException("A sunken basin did not clear its 4 floor squares.");
+        if (_architectureFloor.Any(c => c.GetMeta("source_squares").AsInt32Array().Any(_propSunkSquares.Contains))) throw new InvalidDataException("Kit floor tile laid over a sunken basin.");
+        // Blockers drawn by a kit prop (stone tables) show the prop, not their provisional shapes.
+        var blockers = _layout.Objects.Where(o => _map!.Prefix.Header.MapIndex == 3 && EntityPresentation.Role(o.Source) == EntityVisualRole.Barrier).ToArray();
+        if (blockers.FirstOrDefault(b => _bodies[b.Source.Key].FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>().Any(m => m.Visible && !IsUnderProp(m))) is { } shown)
+            throw new InvalidDataException($"A blocking scenery shape is drawn in the kit view: {shown.Source.Key} hex {shown.Source.Header.Tile} pid 0x{shown.Source.Header.Pid:X8} "
+                + string.Join(",", _bodies[shown.Source.Key].FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>().Where(m => m.Visible && !IsUnderProp(m)).Select(m => m.GetPath().ToString().Split('/').Last())));
+        foreach (var key in _containerVisuals.Where(c => c.Value.Body.HasMeta("prop_model")).Select(c => c.Key))
+            if (_containerVisuals[key].Body.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>().Any(m => m.Visible && !IsUnderProp(m)))
+                throw new InvalidDataException($"Provisional container shapes drawn over the chest {key}.");
+        var containers = _containerVisuals.Where(c => _lookup.Values.FirstOrDefault(o => o.Source.Key == c.Key) is { } item
+            && (item.Source.Header.Pid == ChestPid || ContainerModels.ContainsKey(ArtName("art/items/items.lst", item.Source.Header.Fid & 0xFFF)))).ToArray();
+        if (containers.Any(c => !c.Value.Body.HasMeta("prop_model"))) throw new InvalidDataException("A Temple container kept its provisional box.");
+        GD.Print($"TEMPLE_PROPS_LAYER_OK: elevation {elevation}; {blockers.Length} blockers invisible; {expected.Length} scenery props, {_chestModels.Count} chests, {containers.Length - _chestModels.Count} pots and bones, {basins} sunken basins ({_propSunkSquares.Count} floor squares cleared).");
+    }
+}

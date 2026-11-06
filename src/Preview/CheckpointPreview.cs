@@ -39,7 +39,7 @@ public partial class TemplePreview
             var data = new GameData(_directory);
             var catalog = new MapCatalog(data.Read("data/maps.txt"));
             var runtimePrototypes = new PrototypeCatalog(new ResourceCatalog(data.Read));
-            WorldSession restored = WorldSession.Restore(id => catalog.Load(data, id), new[] { 3, 4, 126 }, saved, catalog.Source.Sha256, runtimePrototype: runtimePrototypes.Get,
+            WorldSession restored = WorldSession.Restore(id => catalog.Load(data, id), new[] { 3, 4, 126 }, saved, catalog.Source.Sha256, initialMap: _campaign.InitialMap, runtimePrototype: runtimePrototypes.Get,
                 templeProfile: map => TempleNpcDepartureProfile.Create(map,data.Read),arroyoProfile: map => ArroyoRewardProfile.Create(map,data.Read),
                 elderProfile: map => ArroyoElderStateProfile.Create(map,data.Read),
                 premade: path => CharacterFile.Read(data.Read(path)), aiPackets: _aiPackets);

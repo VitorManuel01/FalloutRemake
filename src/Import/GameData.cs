@@ -27,6 +27,14 @@ public sealed class GameData
     public DataProfile ResolvedProfile { get; }
     public IReadOnlyList<string> SourcePriority => _sources.Select(s => s.Path).ToArray();
     public IReadOnlyList<string> ActiveMods => _activeMods;
+    /// <summary>Installed mods left out of the load order: presentation the remake does not use (see <see cref="Unused"/>).</summary>
+    public IReadOnlyList<string> SkippedMods => _skippedMods;
+    private readonly List<string> _skippedMods = new();
+
+    // Talking heads mods replace the dialogue scripts and texts of their characters (Cameron's actemvil.int/.msg among
+    // them) with versions that drive the animated heads. The remake has its own dialogue window and its Temple profiles
+    // are verified against the RPU programs, so these stay out until talking heads are part of the remake.
+    private static bool Unused(string modPath) => Path.GetFileName(modPath).StartsWith("talking_heads", StringComparison.OrdinalIgnoreCase);
 
     public GameData(string directory, DataProfile profile = DataProfile.AutoDetect)
     {
@@ -110,6 +118,8 @@ public sealed class GameData
             modPaths.AddRange(allDats);
         }
 
+        _skippedMods.AddRange(modPaths.Where(Unused));
+        modPaths.RemoveAll(Unused);
         // Record active mods in load order
         foreach (string modPath in modPaths)
         {

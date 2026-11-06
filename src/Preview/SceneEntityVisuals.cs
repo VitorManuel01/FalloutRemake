@@ -96,7 +96,8 @@ public partial class TemplePreview
             bool special = _campaign.Current.Items.ContainerStatus(key) != ItemTakeStatus.Ready;
             string color = special ? "b09add" : remaining > 0 ? "45c9b2" : "8a9caa";
             visual.Base.MaterialOverride = visual.Lid.MaterialOverride = EntityMaterial(color);
-            visual.Contents.Visible = remaining > 0; visual.Hinge.RotationDegrees = new(remaining == 0 && !special ? 55 : 0, 0, 0);
+            visual.Contents.Visible = remaining > 0 && !visual.Body.HasMeta("prop_model"); visual.Hinge.RotationDegrees = new(remaining == 0 && !special ? 55 : 0, 0, 0);
+            PoseChestModel(key, remaining == 0 && !special);
             visual.Label.Text = special ? remaining > 0 ? $"ESPECIAL · {remaining}" : "ESPECIAL · VAZIO" : remaining > 0 ? $"ITENS · {remaining}" : "VAZIO";
             visual.Label.Modulate = new Color(color); visual.Body.SetMeta("container_remaining", remaining);
             visual.Body.SetMeta("container_special", special);
@@ -113,8 +114,8 @@ public partial class TemplePreview
             ? "Bloqueador técnico original · contorno vermelho no chão. Mantém o bloqueio do hex compartilhado; use Próximo para voltar ao recipiente ou à luz."
             : _bodies[obj.Source.Key].HasMeta("shared_light_obstacle") ? "Obstáculo original · base vermelha sob a luz. Mantém o bloqueio; use Próximo para consultar o emissor separado."
             : "Obstáculo · placa vermelha com X. Bloqueia a passagem; a cor não indica que possa ser destruído.",
-        EntityVisualRole.LightSource => $"Fonte de luz · {(ArchitectureActive ? "luz quente da tocha" : "luminária dourada")}. Raio original: {obj.Source.Header.LightDistance} hexes. "
-            + (EntityPresentation.Blocks(obj.Source) ? "Base vermelha: também bloqueia a passagem." : ""),
+        EntityVisualRole.LightSource => $"Fonte de luz · {(ArchitectureActive ? "luz quente" : "luminária dourada")}. Raio original: {obj.Source.Header.LightDistance} hexes. "
+            + (EntityPresentation.Blocks(obj.Source) ? "Este objeto também bloqueia a passagem." : ""),
         EntityVisualRole.Container => $"Recipiente · {_campaign!.Current.Items.Contents(obj.Source.Key).Sum(i => (long)i.Quantity)} unidade(s) restante(s). "
             + (_campaign.Current.Items.ContainerStatus(obj.Source.Key) == ItemTakeStatus.Ready ? "Verde: com itens; cinza: vazio. Use Recolher [J] para consultar." : "Roxo: interação especial ou acesso restrito; consulte Recolher [J]."),
         _ => ""
@@ -152,7 +153,8 @@ public partial class TemplePreview
             if (!_hud.SelectionDetails.Contains("Fonte de luz")) throw new InvalidDataException("Light identification missing from inspector.");
             var pot = _layout.Objects.Single(o => o.Source.Offset == HealingPotOffset);
             var container = _containerVisuals[pot.Source.Key];
-            if (container.Label.Text != "ITENS · 1" || !container.Contents.Visible || container.Body.GetMeta("container_remaining").AsInt64() != 1)
+            // With a kit model the caption carries the contents (the floating cue would sit on the vase).
+            if (container.Label.Text != "ITENS · 1" || !container.Contents.Visible && !container.Body.HasMeta("prop_model") || container.Body.GetMeta("container_remaining").AsInt64() != 1)
                 throw new InvalidDataException("Original container contents not distinguished visually.");
             if (!before.SequenceEqual(CheckpointFile.Encode(_campaign.Capture(_mapCatalog.Source.Sha256)))) throw new InvalidDataException("Entity presentation changed world state.");
             RequestWalk(24508); CompleteReadabilityWalk(); UseDoor(_layout.Objects.Single(o => o.Source.Offset == FirstDoorOffset).Source.Key);
@@ -177,7 +179,7 @@ public partial class TemplePreview
                 || container.Base.MaterialOverride != EntityMaterial("8a9caa")) throw new InvalidDataException("Loaded depleted container lost its visual state.");
             if (_campaign.ReturnItem(3, pot.Source.Key, item.Source.Key, 1, false) != ItemTakeStatus.Ready) throw new InvalidDataException("Readability test return failed.");
             RefreshContainerVisuals();
-            if (container.Label.Text != "ITENS · 1" || !container.Contents.Visible || container.Hinge.RotationDegrees.X != 0) throw new InvalidDataException("Returned contents did not restore presentation.");
+            if (container.Label.Text != "ITENS · 1" || !container.Contents.Visible && !container.Body.HasMeta("prop_model") || container.Hinge.RotationDegrees.X != 0) throw new InvalidDataException("Returned contents did not restore presentation.");
             ToggleWalkMode(); SaveCheckpoint(); LoadCheckpoint();
             if (!_walkMode || _selected?.Source.Key != pot.Source.Key) throw new InvalidDataException("Load changed walking mode or source selection.");
             ChangeElevation(1);
