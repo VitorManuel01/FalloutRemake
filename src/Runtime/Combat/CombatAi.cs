@@ -105,7 +105,7 @@ public static class CombatAi
             UseMode(false);
             if (actor.SecondMode is not { } second || second.AttackType == WeaponAttackType.None || !CanUse(second, actor.Weapon)) return;
             UseMode(true);
-            int SecondChance() => Math.Min(CombatResolver.MaximumChance, CombatResolver.ToHit(actor, target, HitLocation.Torso).Raw);
+            int SecondChance() => session.AiHitChance(actor, target, HitLocation.Torso);
             bool use = ai.AreaAttackMode switch
             {
                 0 => true,
@@ -272,7 +272,7 @@ public static class CombatAi
         }
 
         int Accuracy(CombatantState target, bool useDistance = true, int? fromHex = null) =>
-            Math.Min(CombatResolver.MaximumChance, CombatResolver.ToHit(actor, target, HitLocation.Uncalled, fromHex, useDistance).Raw);
+            session.AiHitChance(actor, target, HitLocation.Uncalled, fromHex, useDistance);
 
         // _ai_attack: the plain blow names the torso; _ai_called_shot may aim it.
         bool Attack(CombatantState target) =>
@@ -283,7 +283,7 @@ public static class CombatAi
             if (!target.IsPlayer || CombatSession.AttackCost(actor, HitLocation.Head) > actor.ActionPoints || !CombatSession.CanAim(actor)) return HitLocation.Torso;
             if (session.Random.Between(1, ai.CalledFrequency) != 1 || actor.Stats.Special.Intelligence < CalledShotIntelligence) return HitLocation.Torso;
             var location = (HitLocation)session.Random.Between(0, (int)HitLocation.Uncalled);
-            int chance = Math.Min(CombatResolver.MaximumChance, CombatResolver.ToHit(actor, target, PunchAsLocation).Raw);
+            int chance = session.AiHitChance(actor, target, PunchAsLocation);
             return chance < ai.MinToHit ? HitLocation.Torso : location;
         }
 

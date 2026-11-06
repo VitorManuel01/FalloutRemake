@@ -1,4 +1,5 @@
 using System;
+using FalloutRemake.Geometry;
 
 namespace FalloutRemake.Runtime.Combat;
 
@@ -49,11 +50,13 @@ public sealed record CombatActionProposal(string ActorId, CombatActionKind Kind,
 }
 
 /// <summary>
-/// Every term of the hit chance. Raw is the CE value; Chance is the project's 5–95 clamp (roadmap COM-003).
+/// Every term of the hit chance. Raw includes optional cover; Chance uses 5–95 except a fully blocked shot (0).
+/// TargetArmorClass includes the nominal CoverArmorClassBonus before the ammunition/AC clamp; do not subtract it twice.
 /// ProneTarget is the +40 against a knocked down or out target.
 /// </summary>
 public sealed record ToHitBreakdown(int Skill, int SkillIndex, int DistanceModifier, int StrengthPenalty, int TargetArmorClass, int Raw, int Chance,
-    int ProneTarget = 0, int LocationPenalty = 0, int BlindPenalty = 0, int OneHanderModifier = 0, int AccurateBonus = 0);
+    int ProneTarget = 0, int LocationPenalty = 0, int BlindPenalty = 0, int OneHanderModifier = 0, int AccurateBonus = 0,
+    int CoverPenalty = 0, int CoverArmorClassBonus = 0, CoverKind Cover = CoverKind.None, bool CoverBlocksShot = false);
 
 /// <summary>Damage range of one hit after the target's threshold and resistance, using the exact resolution arithmetic.</summary>
 public sealed record DamageEstimate(DamageType Type, int MinRoll, int MaxRoll, int Threshold, int Resistance, int MinDamage, int MaxDamage);

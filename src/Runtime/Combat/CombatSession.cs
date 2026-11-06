@@ -12,7 +12,7 @@ namespace FalloutRemake.Runtime.Combat;
 /// Rounds re-sort the living by initiative. Kills by the player award the victim's PRO experience.
 /// The turn is ended explicitly (EndTurn), never by running out of AP, so the presentation decides the pacing.
 /// </summary>
-public sealed class CombatSession : ICombatSession
+public sealed partial class CombatSession : ICombatSession
 {
     /// <summary>CE inventoryOpen in combat: 4 AP without Quick Pockets (the item used inside costs nothing more).</summary>
     public const int InventoryActionPoints = 4;
@@ -68,7 +68,7 @@ public sealed class CombatSession : ICombatSession
 
     /// <param name="gameTime">The game clock (CE ticks) when the fight opens; it gates criticals and runs 5 s per round.</param>
     public CombatSession(IEnumerable<CombatantState> combatants, HexNavigation navigation, ICombatRandom random, string? initiatorId = null,
-        long gameTime = CriticalRules.GameStartTicks)
+        long gameTime = CriticalRules.GameStartTicks, CombatCoverProfile? cover = null)
     {
         ArgumentNullException.ThrowIfNull(combatants); ArgumentNullException.ThrowIfNull(navigation);
         _random = random ?? throw new ArgumentNullException(nameof(random));
@@ -85,7 +85,8 @@ public sealed class CombatSession : ICombatSession
         if (_combatants.Select(c => c.Team).Distinct().Count() < 2) throw new InvalidDataException("A fight needs two teams.");
         if (initiatorId != null && _combatants.All(c => c.Id != initiatorId)) throw new InvalidDataException("Unknown initiator.");
         Movement = new CombatMovement(navigation, _combatants);
-        LineOfFire = new CombatLineOfFire(navigation, _combatants);
+        _cover = cover == null ? null : new CombatCoverPolicy(cover, navigation);
+        LineOfFire = new CombatLineOfFire(navigation, _combatants, _cover == null ? null : _cover.BlocksShot);
         // _combat_sequence_init sets attacker and defender against each other; every other creature that noticed the player
         // ran attack_complex in combat, which marks it engaging with the player as its danger (opAttackComplex).
         CombatantState? player = _combatants.FirstOrDefault(c => c.IsPlayer);
@@ -232,9 +233,11 @@ public sealed class CombatSession : ICombatSession
                 int crowd = 0;
                 if ((actor.Weapon.IsRanged || Range(actor) > 1) && LineOfFire.Blocked(actor, target, out crowd) && status == CombatActionStatus.Ready)
                     status = CombatActionStatus.AimBlocked;
+                ToHitBreakdown hit = DetermineToHit(actor, target, proposal.Location, crittersOnLine: actor.Weapon.IsRanged ? crowd : 0);
+                if (hit.CoverBlocksShot && status == CombatActionStatus.Ready) status = CombatActionStatus.AimBlocked;
                 // The odds are shown even when the attack is not yet possible, so the HUD can explain the refusal.
                 return new(status, attackCost, ap - attackCost, Array.Empty<int>(),
-                    CombatResolver.ToHit(actor, target, proposal.Location, crittersOnLine: actor.Weapon.IsRanged ? crowd : 0), DamageCalculator.Estimate(actor, target));
+                    hit, DamageCalculator.Estimate(actor, target));
             default:
                 return CombatActionPreview.Refused(CombatActionStatus.InvalidTarget, ap);
         }
@@ -460,7 +463,7 @@ public sealed class CombatSession : ICombatSession
     {
         if (!actor.Weapon.Burst || actor.Weapon.Rounds <= 0) return false;
         LineOfFire.Blocked(actor, target, out int crowd);
-        var spray = Spray(actor, target, CombatResolver.ToHit(actor, target, HitLocation.Torso, crittersOnLine: crowd).Chance);
+        var spray = Spray(actor, target, DetermineToHit(actor, target, HitLocation.Torso, crittersOnLine: crowd).Chance);
         return spray.Others.Any(o => o.Critter.Team == actor.Team && o.Critter != actor && o.Critter != target && o.Critter.Alive && o.Critter.WhoHitMe != o.Critter.Id
             && o.Critter.Stats.Resistance(actor.Weapon.DamageType) * (actor.Weapon.MaxDamage - o.Critter.Stats.Threshold(actor.Weapon.DamageType)) / 100 > 0);
     }
@@ -507,7 +510,9 @@ public sealed class CombatSession : ICombatSession
             CombatLineOfFire.Obstacle? obstacle = LineOfFire.First(current, end, actor, previous);
             if (obstacle is not { Combatant: { } critter }) break;
             LineOfFire.Blocked(actor, critter, out int crowd);
-            int accuracy = CombatResolver.ToHit(actor, critter, HitLocation.Torso, crittersOnLine: crowd).Chance, hits = 0;
+            var shot = DetermineToHit(actor, critter, HitLocation.Torso, crittersOnLine: crowd);
+            if (shot.CoverBlocksShot) break;
+            int accuracy = shot.Chance, hits = 0;
             // The roll comes first, so a line that ran out of rounds still throws one more d100.
             while (_random.Between(1, 100) <= accuracy && rounds > 0) { rounds--; hits++; }
             if (hits != 0)
@@ -602,6 +607,8 @@ public sealed class CombatSession : ICombatSession
         if (struck == null) return;
         _landing = struck.Hex;
         if (struck.Combatant is not { Alive: true } victim) return;
+        CoverResult cover = CoverAt(actor, victim);
+        if (cover.Kind == CoverKind.Full) { _landing = _cover!.SourceHex(cover.Sources[0]); return; }
         DamageEstimate estimate = DamageCalculator.Estimate(actor, victim);
         int damageRoll = _random.Between(estimate.MinRoll, estimate.MaxRoll);
         int damage = DamageCalculator.Apply(damageRoll, actor.Weapon, estimate.Threshold, estimate.Resistance, DamageCalculator.NormalHitMultiplier,

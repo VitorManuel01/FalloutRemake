@@ -42,6 +42,7 @@ public partial class TemplePreview
         byte[] State()=>CheckpointFile.Encode(_campaign!.Capture(_mapCatalog!.Source.Sha256));
         byte[] before=State();
         void Unchanged() {if (!before.SequenceEqual(State())) throw new InvalidDataException("Detached elder consultation changed the active world.");}
+        CheckMeasuredNatureCover();
         var data=new GameData(_directory!); var profile=ArroyoElderConsultationProfile.Create(_map!,data.Read);
         var text=new ArroyoElderText(profile,MessageTextFile.Read(data.Read($"text/{_objectText!.Language}/dialog/ahelder.msg")),_objectText.Language);
         var action=(Button)_hud.FindChild("ElderConsultationAction",true,false);

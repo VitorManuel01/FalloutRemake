@@ -123,6 +123,7 @@ public partial class TemplePreview : Node3D
 				if (args[i] == "--data-dir" && i + 1 < args.Length) _directory = args[++i];
 				else if (args[i] == "--capture" && i + 1 < args.Length) _capture = args[++i];
 				else if (args[i] == "--preview-test") _test = true;
+				else if (args[i] == "--cov-native-test") { _test = true; _covNativeTest = true; }
 				else if (args[i] == "--nature-test") { _test = true; _natureTest = true; }
 				else if (args[i] == "--explosive-preparation-test") { _test = true; _explosivePreparationTest = true; }
 				else if (args[i] == "--scene-review-test") { _test = true; _sceneReviewTest = true; }
@@ -147,6 +148,7 @@ public partial class TemplePreview : Node3D
 				await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
 				await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 				if (_preferencesStartupTest) { await CheckVisualPreferencesStartup(); await Shutdown(0); return; }
+				if (_covNativeTest) { CheckMeasuredNatureCover(); await Shutdown(0); return; }
 				if (_natureTest) { await CheckNatureModels(); await Shutdown(0); return; }
 				if (_explosivePreparationTest) { await CheckPlacedUsePreview(); await Shutdown(0); return; }
 				if (_sceneReviewTest) { await CheckEntityReadability(); await Shutdown(0); return; }
@@ -214,7 +216,7 @@ public partial class TemplePreview : Node3D
 		var data = new GameData(directory);
 		var catalog = new MapCatalog(data.Read("data/maps.txt"));
 		var runtimePrototypes = new PrototypeCatalog(new ResourceCatalog(data.Read));
-		var campaign = new WorldSession(id => catalog.Load(data, id), new[] { 3, 4, 126 }, runtimePrototype: runtimePrototypes.Get,
+		var campaign = new WorldSession(id => catalog.Load(data, id), new[] { 3, 4, 126 }, initialMap: _covNativeTest ? 4 : 3, runtimePrototype: runtimePrototypes.Get,
 			templeProfile: map => TempleNpcDepartureProfile.Create(map,data.Read),arroyoProfile: map => ArroyoRewardProfile.Create(map,data.Read),
 			elderProfile: map => ArroyoElderStateProfile.Create(map,data.Read),
 			premade: path => CharacterFile.Read(data.Read(path)), aiPackets: _aiPackets = AiPacketCatalog.Read(data.Read("data/ai.txt").Bytes));

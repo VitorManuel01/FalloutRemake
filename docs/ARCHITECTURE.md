@@ -62,6 +62,8 @@ Responsável pela decodificação estrita e sem mutação de todos os formatos b
 - **Gráficos e Arte 2D (FRM):** [FloorArt.cs](../src/Import/FloorArt.cs), [InventoryArt.cs](../src/Import/InventoryArt.cs) e [InventoryView.cs](../src/Import/InventoryView.cs) (paletas, transparência, dimensões e frames de inventário/chão).
 
 ### 2.2 `src/Geometry` (8 arquivos C# — .NET 8 Puro)
+
+**COV-001 (incremento experimental nesta branch):** `CombatCoverProfile` calcula proteção direcional a partir de bounds explícitos em coordenadas absolutas de `HexCenter`. `CombatCoverPolicy` vincula essas fontes ao snapshot de navegação e `CombatSession` aplica a opção somente quando recebe um perfil. `MeasuredCoverChecks` mede rochas Nature no Preview e valida uma sessão isolada com dados reais; isso não habilita cobertura na WorldSession. Contratos, evidências e limites: [cov-001-directional-cover.md](cov-001-directional-cover.md).
 Responsável pelo espaço bidimensional e isométrico, topologia hexagonal e enquadramento visual:
 - **Grid Hexagonal Clássico:** [FalloutGrid.cs](../src/Geometry/FalloutGrid.cs) (fórmulas idênticas ao Community Engine para conversão entre 3D/espaço contínuo e grid de $200 \times 200 = 40.000$ hexágonos, paridade de linhas e distâncias euclidianas no tabuleiro).
 - **Pathfinding e Navegação:** [HexNavigation.cs](../src/Geometry/HexNavigation.cs) (algoritmo BFS respeitando elevações, bloqueadores e flags `NO_BLOCK`, `MULTIHEX`) e [HexWalker.cs](../src/Geometry/HexWalker.cs) (interpolação e simulação de passos hex a hex a 5 passos/s).

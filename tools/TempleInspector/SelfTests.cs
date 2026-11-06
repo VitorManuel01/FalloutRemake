@@ -202,6 +202,7 @@ internal static class SelfTests
             RestTests.Run(Check);
             MedicalTests.Run(Check);
             FirearmTests.Run(Check);
+            CombatCoverTests.Run(Check);
             WorldFirearmTests.Run(Check);
             AiFirearmTests.Run(Check);
         WorldDrugTests.Run(Check);

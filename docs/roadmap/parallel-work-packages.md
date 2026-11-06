@@ -306,7 +306,7 @@ flowchart TD
 
 | ID | Nome do Pacote de Trabalho | Pré-Requisitos | Arquivos Candidatos | Complexidade | Classificação |
 | :--- | :--- | :--- | :--- | :---: | :--- |
-| **COV-001** | Cobertura Posicional Direcional (Half/Full Cover) | `COM-004` | `src/Geometry/CombatCover.cs`, `SightOcclusion.cs` | Média | Paralelizável |
+| **COV-001** | Cobertura Posicional Direcional (núcleo opcional e ensaio medido implementados; WorldSession/HUD pendentes) | `COM-004` | `src/Geometry/CombatCover.cs`, `CombatCoverPolicy.cs`, `MeasuredCoverChecks.cs` | Média | Paralelizável |
 | **AIM-001** | Tiros Mirados por Região Corporal (Targeted) | `COM-004` | `src/Runtime/Combat/TargetedShots.cs`, `TargetedWheel.cs` | Média | Paralelizável |
 | **AIM-002** | Disparo em Rajada, Dispersão e Fogo Amigo | `AIM-001` | `src/Runtime/Combat/BurstFireResolver.cs` | Alta | Sequencial de AIM-01 |
 | **REA-001** | Overwatch e Ataques de Reação | `COV-001` | `src/Runtime/Combat/OverwatchSession.cs` | Alta | Sequencial de COV-01 |
