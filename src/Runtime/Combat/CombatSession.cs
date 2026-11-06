@@ -466,15 +466,17 @@ public sealed class CombatSession : ICombatSession
     }
 
     /// <summary>
-    /// _ai_try_attack's reload: weaponReload from the first carried stack that fits (aiHaveAmmo), one stack only; the reload's
-    /// AP are spent, or all that are left when fewer (sfall's fix). False when nothing fits.
+    /// _ai_try_attack's reload: weaponReload from the first carried stack that fits (aiHaveAmmo), from its top box only
+    /// (ammoGetQuantity); an emptied top box is destroyed and the full ones under it stay. The reload's AP are spent, or all
+    /// that are left when fewer (sfall's fix). False when nothing fits.
     /// </summary>
     internal bool AiReload(CombatantState actor)
     {
         CombatWeapon weapon = actor.Weapon;
         bool Fits(CombatAmmo stack) => stack.Rounds > 0 && stack.Data.Caliber == weapon.Caliber && (weapon.Rounds == 0 || stack.Data.Pid == weapon.AmmoPid);
         if (!weapon.UsesAmmo || weapon.Pid == FirearmReload.SolarScorcherPid || actor.Ammunition.FirstOrDefault(Fits) is not { } stack) return false;
-        int take = Math.Min(weapon.AmmoCapacity - weapon.Rounds, stack.Rounds), cost = ReloadCost(weapon);
+        int box = Math.Max(1, stack.Data.Quantity), top = (stack.Rounds - 1) % box + 1;
+        int take = Math.Min(weapon.AmmoCapacity - weapon.Rounds, top), cost = ReloadCost(weapon);
         stack.Rounds -= take;
         actor.Weapon = weapon with { Rounds = weapon.Rounds + take, AmmoPid = stack.Data.Pid, Ammo = stack.Data };
         int spent = Math.Min(cost, actor.ActionPoints);

@@ -107,7 +107,7 @@ public sealed partial class WorldSession
         if (!players[0].Alive) return CombatCommitStatus.PlayerDefeated;
         // Cameron's challenge is fought out: the gate is locked behind both duelists.
         if (!players[0].Poison.Valid || fight.GameTime < _gameTime || (players[0].Conditions & ~DamageFlags.Crippled) != 0) return CombatCommitStatus.InvalidFight;
-        if (!FightAmmoValid(players[0])) return CombatCommitStatus.InvalidFight;
+        if (!FightAmmoValid(players[0]) || !FoeAmmoValid(fight)) return CombatCommitStatus.InvalidFight;
         if (ReferenceEquals(fight, _duelFight))
         {
             CombatCommitStatus duel = fight.Left ? CombatCommitStatus.InvalidFight : CommitTempleDuel(fight, players[0]);
@@ -291,8 +291,9 @@ public sealed partial class WorldSession
             if (!roots.TryGetValue(key, out MapObject? source) || IsDefeated(CurrentMap, key)) throw new InvalidOperationException("Encounter critter is no longer available.");
             Prototype prototype = Current.Map.Prototypes.FirstOrDefault(p => p.Pid == source.Header.Pid)
                 ?? throw new System.IO.InvalidDataException($"Critter prototype {source.Header.Pid:X8} is not part of the map dependencies.");
+            var arms = CritterArms(CurrentMap, source);
             CombatantState foe = CombatantState.FromMapCritter(EffectiveObject(CurrentMap, source), CritterPrototypeData.Read(prototype), $"PID {source.Header.Pid:X8}",
-                poisonsOnHit: source.Header.Pid == RadscorpionPid, ai: Packet(ScriptPackets.GetValueOrDefault(source.Header.Pid, -1)));
+                arms?.Weapon, source.Header.Pid == RadscorpionPid, Packet(ScriptPackets.GetValueOrDefault(source.Header.Pid, -1)), arms?.Second, arms?.Ammunition);
             if (_survivors.TryGetValue((CurrentMap, key), out SurvivingCritter? standing)) foe.SetConditions(standing.Crippled);
             combatants.Add(foe);
         }

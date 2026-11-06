@@ -51,6 +51,8 @@ public sealed class CombatantState
     public CombatWeapon? SecondMode { get; internal set; }
     /// <summary>The creature's own blow (CE HIT_MODE_PUNCH), used when it lets go of its weapon or cannot afford it.</summary>
     public CombatWeapon? NaturalWeapon { get; init; }
+    /// <summary>The weapon a creature put away out of ammunition (CE _inven_unwield): it keeps its load for the world.</summary>
+    public CombatWeapon? PutAway { get; internal set; }
     /// <summary>Carried ammunition, in inventory order (reloads draw from it); the rounds left change as the fight goes.</summary>
     public IReadOnlyList<CombatAmmo> Ammunition { get; init; } = Array.Empty<CombatAmmo>();
     public LifeStatus Status => HitPoints <= 0 ? LifeStatus.Dead : LifeStatus.Active;
@@ -117,9 +119,12 @@ public sealed class CombatantState
         Stats = stats; Weapon = weapon; HitPoints = hitPoints; Experience = experience; ActionPoints = 0; HealingDoses = healingDoses;
     }
 
-    /// <summary>Map critter: current HP from its serialized instance ("hp"), team and XP from the PRO/instance, natural attack.</summary>
+    /// <summary>
+    /// Map critter: current HP from its serialized instance ("hp"), team and XP from the PRO/instance, its held weapon (the
+    /// other mode and carried ammunition with it) or its natural attack.
+    /// </summary>
     public static CombatantState FromMapCritter(MapObject source, CritterPrototypeData prototype, string name, CombatWeapon? weapon = null, bool poisonsOnHit = false,
-        AiPacket? ai = null)
+        AiPacket? ai = null, CombatWeapon? secondMode = null, IReadOnlyList<CombatAmmo>? ammunition = null)
     {
         ArgumentNullException.ThrowIfNull(source); ArgumentNullException.ThrowIfNull(prototype);
         if (source.Header.Pid != prototype.Pid) throw new InvalidDataException("Critter instance and prototype differ.");
@@ -128,9 +133,10 @@ public sealed class CombatantState
         int team = source.State.TryGetValue("team", out int instanceTeam) ? instanceTeam : prototype.Team;
         if (hp < 1 || hp > stats.MaxHitPoints) throw new InvalidDataException($"Critter {source.Key} has {hp} HP outside 1..{stats.MaxHitPoints}.");
         if (team == 0) throw new InvalidDataException("Team 0 is reserved for the player's side.");
-        return new(source.Key, name, prototype.Pid, team, false, source.Header.Tile, source.Header.Elevation, stats,
-            weapon ?? CombatWeapon.Unarmed(prototype.DamageType is int natural and >= 0 and <= 6 ? (DamageType)natural : DamageType.Normal),
-            hp, prototype.Experience) { Rotation = source.Header.Rotation, PoisonsOnHit = poisonsOnHit, KillType = prototype.KillType, Ai = ai };
+        CombatWeapon natural = CombatWeapon.Unarmed(prototype.DamageType is int type and >= 0 and <= 6 ? (DamageType)type : DamageType.Normal);
+        return new(source.Key, name, prototype.Pid, team, false, source.Header.Tile, source.Header.Elevation, stats, weapon ?? natural,
+            hp, prototype.Experience) { Rotation = source.Header.Rotation, PoisonsOnHit = poisonsOnHit, KillType = prototype.KillType, Ai = ai,
+            NaturalWeapon = weapon == null ? null : natural, SecondMode = weapon == null ? null : secondMode, Ammunition = ammunition ?? Array.Empty<CombatAmmo>() };
     }
 }
 

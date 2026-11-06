@@ -71,7 +71,7 @@ public sealed partial class WorldSession
         ItemTakeStatus status = CanTakeItem(ownerKey, itemKey, quantity, moving);
         if (status != ItemTakeStatus.Ready) return status;
         status = Current.Items.Take(ownerKey, itemKey, quantity, Location, Current.Doors.Navigation(Location.Elevation), moving);
-        if (status == ItemTakeStatus.Ready) AmmoTaken(CurrentMap, ownerKey, Current.Items.Carried.Single(c => c.Source.Key == itemKey).Source);
+        if (status == ItemTakeStatus.Ready) AmmoTaken(CurrentMap, ownerKey, Current.Items.Carried.Single(c => c.Source.Key == itemKey).Source, quantity);
         return status;
     }
     public ItemTakeStatus CanTakeAllItems(string ownerKey, bool moving)
@@ -88,9 +88,9 @@ public sealed partial class WorldSession
     {
         ItemTakeStatus status = CanTakeAllItems(ownerKey, moving);
         if (status != ItemTakeStatus.Ready) return status;
-        MapObject[] taken = Current.Items.Contents(ownerKey).Where(i => i.Quantity > 0).Select(i => i.Source).ToArray();
+        var taken = Current.Items.Contents(ownerKey).Where(i => i.Quantity > 0).Select(i => (i.Source, i.Quantity)).ToArray();
         status = Current.Items.TakeAll(ownerKey, Location, Current.Doors.Navigation(Location.Elevation), moving);
-        if (status == ItemTakeStatus.Ready) foreach (MapObject source in taken) AmmoTaken(CurrentMap, ownerKey, source);
+        if (status == ItemTakeStatus.Ready) foreach (var (source, quantity) in taken) AmmoTaken(CurrentMap, ownerKey, source, quantity);
         return status;
     }
     public ItemTakeStatus CanReturnItem(int sourceMap, string ownerKey, string itemKey, int quantity, bool moving) => sourceMap == CurrentMap
