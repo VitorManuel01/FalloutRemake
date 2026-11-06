@@ -251,7 +251,7 @@ public partial class TemplePreview : Node3D
 		_replacementNodes.Clear();
 		_containerVisuals.Clear(); _containerVisualRevision = -1;
 		RemoveChild(_world); _world.QueueFree(); _world = new Node3D { Name = "SourceMap" }; AddChild(_world);
-		_lookup.Clear(); _bodies.Clear(); _selected = null;
+		_lookup.Clear(); _bodies.Clear(); _creatureModels.Clear(); _selected = null;
 		_layout = PreviewLayout.Create(_map, _elevation);
 		_layout = ProjectTempleLayout(_layout);
 		_walls = _layout.Objects.Where(o => o.Kind == PreviewKind.Wall).ToArray();
@@ -281,6 +281,7 @@ public partial class TemplePreview : Node3D
 			body.AddChild(new CollisionShape3D { Shape = shape });
 			ConfigureEntityVisual(obj, body);
 			ConfigureActiveTempleBody(obj,body);
+			ConfigureCreatureModel(obj, body);
 			_world.AddChild(body); _lookup.Add(body.GetInstanceId(), obj); _bodies.Add(obj.Source.Key, body);
 		}
 		BuildArchitecture();
@@ -377,6 +378,7 @@ public partial class TemplePreview : Node3D
 		if (InspectorOpen) return;
 		AdvanceTemplePlayback(delta);
 		AdvanceWalker(delta);
+		UpdateCreatureFacing();
 		// Automated checks run game time themselves (poison, wandering, criticals): the clock is part of the checkpoint, so
 		// frames between two captures must not move it.
 		if (!_test) AdvanceGameTime(delta);

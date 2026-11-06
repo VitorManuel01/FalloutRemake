@@ -535,6 +535,8 @@ public partial class TemplePreview
         foreach (PreviewObject obj in _layout.Objects.Where(o => o.Kind == PreviewKind.Critter && _campaign.IsDefeated(_campaign.CurrentMap, o.Source.Key)))
         {
             StaticBody3D body = _bodies[obj.Source.Key];
+            body.SetMeta("defeated", true);
+            if (ApplyCreatureCorpse(body)) continue;
             var main = body.GetChild<MeshInstance3D>(0);
             main.RotationDegrees = new Vector3(0, 0, 90); main.Position = new Vector3(0, .25f - body.Position.Y, 0);
             main.MaterialOverride = EntityMaterial("5b3a33");

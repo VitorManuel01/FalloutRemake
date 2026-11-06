@@ -538,6 +538,7 @@ public partial class TemplePreview
                 if (Mathf.Abs(Mathf.Abs(shut - slid) - 1.5f) > .05f) throw new InvalidDataException($"Kit door clip slides the panel {Mathf.Abs(shut - slid):F2} m, not 1.5 m.");
             }
             if (elevation == 1 && _kitScenes.ContainsKey(KitPit)) CheckTemplePit();
+            CheckCreatureModels(elevation);
             // The explosive's sealed wall stands in an Arco_Vao archway: intact, or blasted once its replacement is applied.
             foreach (PreviewObject sealedWall in _layout.Objects.Where(o => o.Kind == PreviewKind.Scenery && o.Source.Header.Pid == SealedWallPid && _kit!.ContainsKey(KitSealedWall)))
             {
@@ -596,6 +597,13 @@ public partial class TemplePreview
             ChangeElevation(1); await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             _focus = Point(FalloutGrid.HexCenter(14080) - _layout!.Origin, 0); _camera.Size = 9; UpdateCamera();
             await Capture(Path.ChangeExtension(_capture, "architecture-niche-pot.png"));
+            // The first giant ant and radscorpion of this elevation, close.
+            foreach (int pid in new[] { GiantAntPid, FalloutRemake.Runtime.WorldSession.RadscorpionPid })
+                if (_layout!.Objects.FirstOrDefault(o => o.Kind == PreviewKind.Critter && o.Source.Header.Pid == pid) is { } creature)
+                {
+                    _focus = Point(creature.Position, 0); _camera.Size = 5; UpdateCamera();
+                    await Capture(Path.ChangeExtension(_capture, pid == GiantAntPid ? "creature-ant.png" : "creature-radscorpion.png"));
+                }
             // The explosive's sealed wall (hex 14322) before the blast.
             _focus = Point(FalloutGrid.HexCenter(14322) - _layout!.Origin, 0); _camera.Size = 8; UpdateCamera();
             await Capture(Path.ChangeExtension(_capture, "architecture-sealed-wall.png"));

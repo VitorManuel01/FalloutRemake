@@ -118,6 +118,14 @@ internal static class SelfTests
                 Assert(auto.ResolvedProfile == DataProfile.RestorationProject);
                 Equal([20], auto.Read("test.txt").Bytes);
 
+                // Talking heads mods are installed but left out: the RPU copy of a script they replace is what is read.
+                WriteDat(Path.Combine(install, "mods", "talking_heads.dat"), [("test.txt", [30], false), ("heads_only.txt", [30], false)]);
+                File.WriteAllLines(Path.Combine(install, "mods", "mods_order.txt"), ["rpu.dat", "addon.dat", "talking_heads.dat"]);
+                var heads = new GameData(install, DataProfile.RestorationProject);
+                Equal([20], heads.Read("test.txt").Bytes);
+                Reject(() => heads.Read("heads_only.txt"));
+                Assert(heads.SkippedMods.Count == 1 && heads.ActiveMods.All(m => !m.EndsWith("talking_heads.dat", StringComparison.OrdinalIgnoreCase)));
+
                 // A Vanilla sfall install also has mods/ with an empty mods_order.txt; without rpu.dat it stays Vanilla.
                 string sfall = Path.Combine(root, "profile_sfall_vanilla");
                 Directory.CreateDirectory(Path.Combine(sfall, "mods"));
