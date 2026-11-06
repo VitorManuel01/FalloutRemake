@@ -436,7 +436,7 @@ public partial class TemplePreview
             StaticBody3D body = _bodies[light.Source.Key];
             body.GetChild<MeshInstance3D>(0).Visible = false;
             if (body.GetNodeOrNull<MeshInstance3D>("LightBulb") is { } bulb) bulb.Visible = false;
-            if (body.GetNodeOrNull<MeshInstance3D>("LightFoot") is { } foot) foot.Visible = EntityPresentation.Blocks(light.Source) && !body.HasMeta("prop_model");
+            if (body.GetNodeOrNull<MeshInstance3D>("LightFoot") is { } foot) foot.Visible = false; // A blocking lamp's red pedestal is a blocker: invisible in the kit view.
             _architectureLights++;
         }
     }
@@ -629,6 +629,13 @@ public partial class TemplePreview
                 _focus = new Vector3(table.Position.X, 0, table.Position.Z); _camera.Size = 6; UpdateCamera();
                 await Capture(Path.ChangeExtension(_capture, "prop-table.png"));
             }
+            // The containers of this elevation (big vase, chests), close.
+            foreach (string model in new[] { "gomorrahvase01.glb", "Bau_Madeira_chest1" })
+                if (_bodies.Values.FirstOrDefault(b => b.HasMeta("prop_model") && b.GetMeta("prop_model").AsString() == model) is { } container)
+                {
+                    _focus = new Vector3(container.Position.X, 0, container.Position.Z); _camera.Size = 5; UpdateCamera();
+                    await Capture(Path.ChangeExtension(_capture, $"prop-{Path.GetFileNameWithoutExtension(model)}.png"));
+                }
             // The explosive's sealed wall (hex 14322) before the blast.
             _focus = Point(FalloutGrid.HexCenter(14322) - _layout!.Origin, 0); _camera.Size = 8; UpdateCamera();
             await Capture(Path.ChangeExtension(_capture, "architecture-sealed-wall.png"));

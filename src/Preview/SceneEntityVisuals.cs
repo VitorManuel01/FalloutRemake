@@ -153,7 +153,8 @@ public partial class TemplePreview
             if (!_hud.SelectionDetails.Contains("Fonte de luz")) throw new InvalidDataException("Light identification missing from inspector.");
             var pot = _layout.Objects.Single(o => o.Source.Offset == HealingPotOffset);
             var container = _containerVisuals[pot.Source.Key];
-            if (container.Label.Text != "ITENS · 1" || !container.Contents.Visible || container.Body.GetMeta("container_remaining").AsInt64() != 1)
+            // With a kit model the caption carries the contents (the floating cue would sit on the vase).
+            if (container.Label.Text != "ITENS · 1" || !container.Contents.Visible && !container.Body.HasMeta("prop_model") || container.Body.GetMeta("container_remaining").AsInt64() != 1)
                 throw new InvalidDataException("Original container contents not distinguished visually.");
             if (!before.SequenceEqual(CheckpointFile.Encode(_campaign.Capture(_mapCatalog.Source.Sha256)))) throw new InvalidDataException("Entity presentation changed world state.");
             RequestWalk(24508); CompleteReadabilityWalk(); UseDoor(_layout.Objects.Single(o => o.Source.Offset == FirstDoorOffset).Source.Key);
@@ -178,7 +179,7 @@ public partial class TemplePreview
                 || container.Base.MaterialOverride != EntityMaterial("8a9caa")) throw new InvalidDataException("Loaded depleted container lost its visual state.");
             if (_campaign.ReturnItem(3, pot.Source.Key, item.Source.Key, 1, false) != ItemTakeStatus.Ready) throw new InvalidDataException("Readability test return failed.");
             RefreshContainerVisuals();
-            if (container.Label.Text != "ITENS · 1" || !container.Contents.Visible || container.Hinge.RotationDegrees.X != 0) throw new InvalidDataException("Returned contents did not restore presentation.");
+            if (container.Label.Text != "ITENS · 1" || !container.Contents.Visible && !container.Body.HasMeta("prop_model") || container.Hinge.RotationDegrees.X != 0) throw new InvalidDataException("Returned contents did not restore presentation.");
             ToggleWalkMode(); SaveCheckpoint(); LoadCheckpoint();
             if (!_walkMode || _selected?.Source.Key != pot.Source.Key) throw new InvalidDataException("Load changed walking mode or source selection.");
             ChangeElevation(1);
