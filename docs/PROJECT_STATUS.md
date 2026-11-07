@@ -99,7 +99,7 @@ O projeto atual **não é uma fatia vertical jogável de RPG comercial**. Trata-
 
 ### C. Validação Integrada Headless (`tools/Validate-Temple.ps1`)
 * **Comando:** `powershell -File tools/Validate-Temple.ps1 -GodotExe "<godot-console.exe>" -DataDirectory "<fallout2>"`
-* **O que comprova:** Compilação C#, 540 testes sintéticos, relatórios JSON e execução in-engine em modo `--headless` dos testes assíncronos (`--nature-test` e `--preview-test`, totalizando 25/25 etapas). O validador confirma saída sem exceções não tratadas e ausência de mensagens com severidade ERROR ou WARNING registradas no console do Godot.
+* **O que comprova:** Compilação C#, 540 testes sintéticos, relatórios JSON e execução in-engine em modo `--headless` dos testes assíncronos (Nature, preview, cobertura no runtime/HUD e auditoria alta, totalizando 26/26 etapas em Vanilla e RPU). O validador confirma saída sem exceções não tratadas e ausência de mensagens com severidade ERROR ou WARNING registradas no console do Godot.
 * **O que NÃO comprova (Limitações Críticas):**
   - **NÃO comprova fidelidade visual ou ausência de falhas gráficas:** Por rodar em modo `--headless`, nenhum pipeline de rasterização ou apresentação na tela é testado.
   - **NÃO comprova ausência de vazamentos de memória:** Nenhum profiler de heap ou análise estrita de alocação de longo prazo é executado; apenas confirma que o processo encerra sem quebra de execução.
@@ -112,7 +112,7 @@ Relato da integração de `a099af8`, dependências locais e evidências: [integr
 
 `CONT-001` a `CONT-007` estão integrados. A confirmação de `Node015` entrega fisicamente **152 Caps PID 41** da Anciã (offset `126820` Vanilla / `232940` RPU) e cria **1 cantil de Vic PID 267**, com peso atômico e recibo persistido no checkpoint **v14**. Lembretes e save/load não duplicam a entrega. Saves v10–v13 com missão apenas projetada mantêm retirada explícita pendente. `Node009` continua recusado pelos limites de locais do script. Ver [contratos e limites](cont-007-elder-inventory.md) e [validação combinada](integration-cont-007-2026-11-06.md).
 
-* **Incremento COV-001 — ataque no HUD:** QA Vanilla/RPU aprovada com rocha original medida, opt-in pelo HUD, clique real e captura em desktop isolado. Clássico recusa por `AimBlocked` sem gasto; meia cobertura permite tiro a 5%, consumindo 5 AP/1 bala. Checkpoint inalterado; arma fornecida e alvo reposicionado somente no ensaio. Ver [evidências e limites](cov-001-hud-attack.md) e [integração](integration-cover-hud-2026-11-07.md). Próximo recorte proposto: auditar uma fonte alta real para cobertura total/quina. Não há CONT-008 definido.
+* **Incremento COV-001 — ataque no HUD:** QA Vanilla/RPU aprovada com rocha original medida, opt-in pelo HUD, clique real e captura em desktop isolado. Clássico recusa por `AimBlocked` sem gasto; meia cobertura permite tiro a 5%, consumindo 5 AP/1 bala. Checkpoint inalterado; arma fornecida e alvo reposicionado somente no ensaio. Ver [evidências e limites](cov-001-hud-attack.md) e [integração](integration-cover-hud-2026-11-07.md). A [auditoria da fonte alta Nature](cov-001-tall-source-audit.md) mede 88 árvores Vanilla/138 RPU no mapa 126 e demonstra divergências entre AABB e triângulos reais, sem ativar produtor alto. Próximo recorte: definir um proxy sólido do tronco antes de habilitar cobertura total/quina. Não há CONT-008 definido.
 
 ### Frente B — COV-001: núcleo opcional e ensaio medido
 

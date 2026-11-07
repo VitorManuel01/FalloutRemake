@@ -129,6 +129,7 @@ public partial class TemplePreview : Node3D
 				else if (args[i] == "--capture" && i + 1 < args.Length) _capture = args[++i];
 				else if (args[i] == "--preview-test") _test = true;
 				else if (args[i] == "--cov-native-test") { _test = true; _covNativeTest = true; }
+				else if (args[i] == "--cover-tall-audit-test") { _test = true; _coverTallAuditTest = true; }
 				else if (args[i] == "--cover-runtime-test") { _test = true; _coverRuntimeTest = true; }
 				else if (args[i] == "--cover-hud-test") { _test = true; _coverHudTest = true; }
 				else if (args[i] == "--nature-test") { _test = true; _natureTest = true; }
@@ -157,6 +158,7 @@ public partial class TemplePreview : Node3D
 				await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 				if (_preferencesStartupTest) { await CheckVisualPreferencesStartup(); await Shutdown(0); return; }
 				if (_covNativeTest) { CheckMeasuredNatureCover(); await Shutdown(0); return; }
+				if (_coverTallAuditTest) { CheckTallNatureCoverAudit(); await Shutdown(0); return; }
 				if (_coverRuntimeTest) { CheckCombatCoverRuntime(); await Shutdown(0); return; }
 				if (_coverHudTest) { await CheckCombatCoverHud(); await Shutdown(0); return; }
 				if (_natureTest) { await CheckNatureModels(); await Shutdown(0); return; }
