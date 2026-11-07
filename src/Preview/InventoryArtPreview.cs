@@ -15,8 +15,7 @@ public partial class TemplePreview
     private readonly HashSet<int> _unavailableItemArt = new();
     private Texture2D? InventoryTexture(int sourceMap, MapObject item)
     {
-        var area = _campaign?.Areas.SingleOrDefault(a => a.Map.Prefix.Header.MapIndex == sourceMap);
-        int? fid = area?.Map.Prototypes.SingleOrDefault(p => p.Pid == item.Header.Pid)?.InventoryFid;
+        int? fid = _campaign?.InventoryPrototype(sourceMap, item)?.InventoryFid;
         if (fid == null || fid == -1 || _inventoryArt == null || _unavailableItemArt.Contains(fid.Value)) return null;
         try
         {

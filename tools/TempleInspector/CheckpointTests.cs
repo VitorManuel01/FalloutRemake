@@ -46,6 +46,7 @@ internal static class CheckpointTests
             }).ToArray(),
             ScriptBindings = new[] { new ScriptBinding(67108867, 10, new("scripts/ahelder.int", "synthetic", 20658, ArroyoElderSource.ProgramHash)) }
         };
+        village = ElderInventoryTests.Enrich(village);
         var elderProfile = new ArroyoElderStateProfile();
         MapDocument Loader(int id) => id == 3 ? temple : id == 4 ? village : WorldTests.Map(126, 3);
         var world = new WorldSession(Loader, new[] { 3, 4, 126 }, templeProfile: _ => profile, arroyoProfile: _ => new ArroyoRewardProfile(), elderProfile: _ => elderProfile);
@@ -159,7 +160,7 @@ internal static class CheckpointTests
                 world.CommitElderDialogue(route);
                 byte[] encoded = CheckpointFile.Encode(world.Capture("catalog"));
                 WorldCheckpoint decoded = CheckpointFile.Decode(encoded);
-                Assert(decoded.Version == 13 && decoded.Profile == "neutral-v13" && decoded.Elder != null
+                Assert(decoded.Version == 14 && decoded.Profile == "neutral-v14" && decoded.Elder != null
                     && decoded.Elder.Complete && decoded.Elder.Procedure == "Node999" && decoded.Elder.Reaction == reaction
                     && decoded.Elder.Choices.SequenceEqual(route) && decoded.Elder.Global(531) == 1
                     && decoded.Elder.Local(0) == reaction && decoded.Elder.Local(1) == 1 && decoded.Elder.Local(2) == 1
@@ -223,7 +224,7 @@ internal static class CheckpointTests
                 var decoded = CheckpointFile.Decode(Encoding.UTF8.GetBytes(node.ToJsonString()));
                 var migrated = RestoreElder(decoded, load, templeProfile, elderProfile);
                 Assert(migrated.TalkedToElder == 0 && migrated.ElderDialogue == null && migrated.SavedElder == null
-                    && migrated.Capture("catalog").Version == 13 && migrated.Capture("catalog").Elder == null);
+                    && migrated.Capture("catalog").Version == 14 && migrated.Capture("catalog").Elder == null);
             }
         });
         check("legacy checkpoints v1 through v9 with non-null SavedElderState are rejected atomically", () =>

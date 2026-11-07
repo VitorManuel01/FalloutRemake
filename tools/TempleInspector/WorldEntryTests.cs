@@ -131,7 +131,7 @@ internal static class WorldEntryTests
             var old = world.Capture("catalog") with {Version=8,Profile="neutral-v8",Combat = null, Character = null, Duel = null, Skills = null,Areas=world.Capture("catalog").Areas.Select(a => a with { Consumed = null }).ToArray(),Entries=world.Capture("catalog").Entries! with {ArroyoGlobals=null}};
             var node=JsonNode.Parse(CheckpointFile.Encode(old))!; node["Entries"]!.AsObject().Remove("ArroyoGlobals");
             var restored=Restore(CheckpointFile.Decode(Encoding.UTF8.GetBytes(node.ToJsonString())),load,profile);
-            Assert(restored.Capture("catalog").Version==13 && restored.Experience==600 && restored.ArroyoGlobals==new ArroyoRewardProfile().EntryGlobals());
+            Assert(restored.Capture("catalog").Version == 14 && restored.Experience==600 && restored.ArroyoGlobals==new ArroyoRewardProfile().EntryGlobals());
             restored.UseExit(false); restored.UseExit(false); Assert(restored.ArroyoGlobals!.ArroyoReputation==65 && restored.Experience==600);
             var without=Restore(old with {Entries=old.Entries! with {ArroyoReward=null}},load,profile);
             Assert(without.ArroyoGlobals==null && without.Experience==0);

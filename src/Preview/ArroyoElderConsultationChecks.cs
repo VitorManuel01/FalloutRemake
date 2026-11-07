@@ -102,6 +102,21 @@ public partial class TemplePreview
     }
     private async Task CheckArroyoElderQuestConsultation(Button action,ArroyoElderText text,Action unchanged)
     {
+        byte[] originalCheckpoint=File.ReadAllBytes(CheckpointPath);
+        long? originalWeight=_campaign!.CarriedWeight;
+        int originalCaps=_campaign.Carried.Where(c=>c.Source.Header.Pid==41).Sum(c=>c.Quantity);
+        int originalFlasks=_campaign.Carried.Where(c=>c.Source.Header.Pid==267).Sum(c=>c.Quantity);
+        void InventoryDelivered()
+        {
+            if (!_campaign!.ElderItemsDelivered || _campaign.ElderItemsPending
+                || _campaign.Carried.Where(c=>c.Source.Header.Pid==41).Sum(c=>c.Quantity)!=originalCaps+152
+                || _campaign.Carried.Where(c=>c.Source.Header.Pid==267).Sum(c=>c.Quantity)!=originalFlasks+1
+                || _campaign.CarriedWeight!=originalWeight+2)
+                throw new InvalidDataException("Elder inventory delivery lost quantity, weight or its receipt.");
+            var flask=_campaign.Carried.Single(c=>c.Source.Key.StartsWith("grant:elder:",StringComparison.Ordinal));
+            if (flask.Source.Offset!=-1 || CarriedText(flask)==null || InventoryTexture(flask.Map,flask.Source)==null)
+                throw new InvalidDataException("Created Elder flask lost explicit provenance, bag text or inventory art.");
+        }
         action.EmitSignal(Button.SignalName.Pressed);
         await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
         var window=_elderWindow ?? throw new InvalidDataException("Elder window did not open for quest consultation check.");
@@ -132,6 +147,7 @@ public partial class TemplePreview
             || _campaign.ElderQuestDialogue is not {Complete:true,Procedure:"Node016",Reaction:22,ClosingMessage:163} firstQuest
             || firstQuest.Local(3)!=-10 || firstQuest.Local(7)!=1 || firstQuest.Global(452)!=2 || firstQuest.Global(531)!=1)
             throw new InvalidDataException("Confirmed quest consultation did not commit Node015/Node007/Node016 state to WorldSession.");
+        InventoryDelivered();
         action.EmitSignal(Button.SignalName.Pressed);
         await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
         window=_elderWindow ?? throw new InvalidDataException("Elder window did not reopen in post-quest repeat mode.");
@@ -151,6 +167,26 @@ public partial class TemplePreview
         if (_elderWindow!=null || _campaign.ElderQuestRepeatDialogue is not {Complete:true,Procedure:"Node016",Reaction:12,CapsTransferred:152,FlaskGranted:1} repeatQuest
             || repeatQuest.Local(3)!=-20 || repeatQuest.Local(7)!=1 || _campaign.ElderQuestState?.Reaction!=12)
             throw new InvalidDataException("Confirmed post-quest repeat reminder did not update reaction to 12 while preserving single item grant.");
+        InventoryDelivered();
+        SaveCheckpoint(); ResetWalker(); LoadCheckpoint(); InventoryDelivered();
+        var legacy=_campaign.Capture(_mapCatalog!.Source.Sha256) with {Version=13,Profile="neutral-v13",ElderInventory=null};
+        CheckpointFile.Write(CheckpointPath,legacy); ResetWalker(); LoadCheckpoint();
+        if (!_campaign.ElderItemsPending || _campaign.ElderItemsDelivered
+            || _campaign.Carried.Where(c=>c.Source.Header.Pid==267).Sum(c=>c.Quantity)!=originalFlasks)
+            throw new InvalidDataException("Legacy Elder save manufactured delivered inventory instead of a pending claim.");
+        SelectObject(_layout!.Objects.Single(o=>o.Source.Key==ArroyoElderSource.Match(_campaign.Current.Map)!.Key));
+        action.EmitSignal(Button.SignalName.Pressed);
+        await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+        window=_elderWindow ?? throw new InvalidDataException("Legacy Elder reward claim did not open.");
+        var claim=(Button)window.FindChild("ElderClaimItems",true,false);
+        if (claim==null || !claim.Visible) throw new InvalidDataException("Pending Elder reward claim action is missing.");
+        var staleClaim=window.ClaimItemsRequested!;
+        claim.EmitSignal(Button.SignalName.Pressed); InventoryDelivered();
+        byte[] claimed=CheckpointFile.Encode(_campaign.Capture(_mapCatalog.Source.Sha256)); staleClaim();
+        if (!claimed.SequenceEqual(CheckpointFile.Encode(_campaign.Capture(_mapCatalog.Source.Sha256))) || _elderWindow!=null)
+            throw new InvalidDataException("Closed Elder claim action duplicated a grant or retained its modal.");
+        GD.Print("ARROYO_ELDER_INVENTORY_OK: original 152 Caps debited, one created flask with bag text/art and +2 weight, repeat without duplication, v14 save/reload and explicit legacy v13 claim verified.");
+        File.WriteAllBytes(CheckpointPath,originalCheckpoint);
         ResetWalker(); LoadCheckpoint();
         SelectObject(_layout!.Objects.Single(o=>o.Source.Key==ArroyoElderSource.Match(_campaign.Current.Map)!.Key));
         unchanged();

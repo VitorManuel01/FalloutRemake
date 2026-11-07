@@ -18,6 +18,10 @@ public partial class ArroyoElderWindow : AcceptDialog
     public Action? RestartRequested;
     public Action? QuestModeToggleRequested;
     public Action? CommitElderDialogueRequested;
+    private readonly Button _claimItems=new() {Name="ElderClaimItems",Text="Receber itens pendentes",Visible=false,
+        TooltipText="Receber as 152 tampinhas e o cantil que esta partida antiga ainda não entregou."};
+    public Action? ClaimItemsRequested;
+    public void PendingItems(bool pending) => _claimItems.Visible=pending;
     public string ReplyText=>_reply.Text;
     public string StatusText=>_status.Text;
     public override void _Ready()
@@ -27,13 +31,14 @@ public partial class ArroyoElderWindow : AcceptDialog
         scroll.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect); AddChild(scroll);
         scroll.OffsetLeft=20; scroll.OffsetRight=-20; scroll.OffsetTop=16; scroll.OffsetBottom=-60;
         var body=new VBoxContainer {SizeFlagsHorizontal=Control.SizeFlags.ExpandFill}; body.AddThemeConstantOverride("separation",12); scroll.AddChild(body);
-        body.AddChild(new Label {Text="Consulta dos textos originais · não altera a partida, a reação da anciã ou seus itens. Algumas respostas ainda não estão disponíveis.",
+        body.AddChild(new Label {Text="Consultar os textos não altera a partida. Use Aplicar à partida para confirmar o resultado ou Receber itens pendentes para retirar uma entrega antiga.",
             AutowrapMode=TextServer.AutowrapMode.WordSmart,Modulate=new Color("e8c78d")});
         body.AddChild(_reply); body.AddChild(_choices); body.AddChild(_status);
-        var actions=new HFlowContainer(); actions.AddChild(_restart); actions.AddChild(_questMode); actions.AddChild(_commit); body.AddChild(actions);
+        var actions=new HFlowContainer(); actions.AddChild(_restart); actions.AddChild(_questMode); actions.AddChild(_commit); actions.AddChild(_claimItems); body.AddChild(actions);
         _restart.Pressed+=()=>RestartRequested?.Invoke();
         _questMode.Pressed+=()=>{if (!_questMode.Disabled) QuestModeToggleRequested?.Invoke();};
         _commit.Pressed+=()=>{if (_commit.Visible && !_commit.Disabled) CommitElderDialogueRequested?.Invoke();};
+        _claimItems.Pressed+=()=>{if (_claimItems.Visible) ClaimItemsRequested?.Invoke();};
     }
     public void Refresh(ArroyoElderConsultation consultation,ArroyoElderText text,bool canCommit=false,bool committed=false,bool canToggleQuestMode=true)
     {
@@ -56,7 +61,7 @@ public partial class ArroyoElderWindow : AcceptDialog
         _questMode.Text=consultation.QuestMode ? "Modo pré-missão" : "Ramos de missão (Node015/Node007)";
         _commit.Visible=canCommit; _commit.Disabled=!canCommit;
         _commit.TooltipText=consultation.QuestMode
-            ? "Registra o resultado de missão/lembrete (L7, GVAR 452, GVAR 531, reação e projeção de itens) na sessão ativa."
+            ? "Confirma o resultado da conversa. Ao aceitar a missão, recebe as tampinhas e o cantil uma única vez."
             : consultation.Repeat
                 ? "Registra o resultado da conversa repetida (Node004) na sessão ativa e atualiza a reação da anciã."
                 : "Registra o fim da primeira conversa com a anciã na sessão ativa (GVAR_TALKED_TO_ELDER = 1 e reação).";

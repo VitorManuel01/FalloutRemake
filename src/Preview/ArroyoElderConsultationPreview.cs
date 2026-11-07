@@ -67,6 +67,20 @@ public partial class TemplePreview
                         : world.ElderDialogue!=null && world.ElderRepeatDialogue==null);
                 bool canToggle=(world.ElderDialogue==null || world.ElderRepeatDialogue!=null)
                     && (world.ElderQuestDialogue==null || world.ElderQuestRepeatDialogue!=null);
+                dialog.PendingItems(world.ElderItemsPending);
+                dialog.ClaimItemsRequested=()=>
+                {
+                    if (!Active() || _elderConsultation!=current) return;
+                    try
+                    {
+                        ItemTakeStatus status=world.ClaimElderItems(_walker?.Moving==true,world.SessionToken,token);
+                        if (status==ItemTakeStatus.Ready)
+                        { CloseElderConsultation(); NavigationStatus("Você recebeu 152 tampinhas e o cantil de Vic."); }
+                        else NavigationStatus(status==ItemTakeStatus.OverCapacity ? "Libere espaço de carga para receber o cantil." : "Os itens não podem ser recebidos agora.");
+                    }
+                    catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException)
+                    { NavigationStatus("Não foi possível receber os itens: "+error.Message); }
+                };
                 dialog.ChoiceRequested=offset=>
                 {
                     if (!Active() || _elderConsultation!=current || !current.Choose(offset,revision)) return;
@@ -88,7 +102,7 @@ public partial class TemplePreview
                                 var committed=world.CommitElderQuestDialogue(questProfile,projection,_walker?.Moving==true,world.SessionToken,token);
                                 _elderRepeatToken=token;
                                 CloseElderConsultation();
-                                NavigationStatus($"Missão da anciã aplicada na sessão · GVAR 452={committed.VicKnown} · L7={(committed.QuestGranted ? 1 : 0)}");
+                                NavigationStatus(world.ElderItemsDelivered ? "Missão aceita · você recebeu 152 tampinhas e o cantil de Vic." : "Conversa com a anciã registrada.");
                             }
                             else
                             {
@@ -96,7 +110,7 @@ public partial class TemplePreview
                                 var committed=world.CommitElderQuestRepeatDialogue(questProfile,projection,_walker?.Moving==true,world.SessionToken,token);
                                 _elderRepeatToken=token;
                                 CloseElderConsultation();
-                                NavigationStatus($"Conversa repetida de missão aplicada · reação {committed.Reaction} · GVAR 452={committed.VicKnown}");
+                                NavigationStatus("Conversa com a anciã registrada · os itens da missão são entregues uma única vez.");
                             }
                             return;
                         }

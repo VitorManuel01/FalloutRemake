@@ -51,7 +51,7 @@ public partial class TemplePreview
             if (_skillSheet != null || _skills.Character.Lockpick != lockpick + 3 || _campaign.UnspentSkillPoints != points - 3)
                 throw new InvalidDataException("Done did not apply the spending to the world and the lockpick roll.");
             SaveCheckpoint(); WorldCheckpoint saved = WorldCheckpoint(); ResetWalker(); LoadCheckpoint();
-            if (saved.Version != 13 || saved.Skills?.Raises[CharacterSkill.Lockpick] != 3 || saved.Skills.Unspent != points - 3
+            if (saved.Version != 14 || saved.Skills?.Raises[CharacterSkill.Lockpick] != 3 || saved.Skills.Unspent != points - 3
                 || _skills.Character.Lockpick != lockpick + 3 || _campaign.UnspentSkillPoints != points - 3)
                 throw new InvalidDataException("Checkpoint v13 lost the spending.");
             // A later opening cannot take back what was bought; Cancel drops a staged purchase.

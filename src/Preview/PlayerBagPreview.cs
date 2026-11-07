@@ -23,8 +23,8 @@ public partial class TemplePreview
         if (_objectText == null || _campaign == null) return null;
         try
         {
-            WorldArea source = _campaign.Areas.Single(a => a.Map.Prefix.Header.MapIndex == item.Map);
-            return _objectText.Resolve(source.Map.Prototypes.Single(p => p.Pid == item.Source.Header.Pid));
+            var prototype = _campaign.InventoryPrototype(item.Map, item.Source);
+            return prototype == null ? null : _objectText.Resolve(prototype);
         }
         catch (Exception error) when (error is IOException or InvalidDataException)
         { GD.Print("CARRIED_TEXT_UNAVAILABLE: " + error.Message); return null; }

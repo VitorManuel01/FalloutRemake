@@ -30,7 +30,7 @@ project/assembly_name="Fallout Remake"
 
 [editor_plugins]
 
-enabled=PackedStringArray("res://addons/temple_kit_import/plugin.cfg")
+enabled=PackedStringArray("res://addons/Tripo3d_Godot_Bridge/plugin.cfg", "res://addons/temple_kit_import/plugin.cfg")
 
 [physics]
 
@@ -39,3 +39,7 @@ enabled=PackedStringArray("res://addons/temple_kit_import/plugin.cfg")
 [rendering]
 
 rendering_device/driver.windows="d3d12"
+
+[tripo_bridge]
+
+last_cleanup="2026-11-06T14:07:51"
