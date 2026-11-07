@@ -49,7 +49,7 @@ public partial class PreviewHud : CanvasLayer
         _disarm.Disabled = !available;
         _disarm.Text = available ? "Desarmar" : "Armadilhas indisponíveis";
         _disarm.TooltipText = available ? "Usa a perícia Armadilhas na placa de uma armadilha encontrada, a um hex dela"
-            : "Armadilhas indisponíveis neste perfil RPU.";
+            : "Os programas de armadilha destes dados não foram auditados.";
     }
     private readonly Label _character = new() { AutowrapMode = TextServer.AutowrapMode.WordSmart };
     private readonly Button _exit = new() { Name = "ExitAction", Text = "Passar [Enter]", Visible = false, Disabled = true };

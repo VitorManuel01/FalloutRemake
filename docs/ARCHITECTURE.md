@@ -75,7 +75,7 @@ Responsável pelo espaço bidimensional e isométrico, topologia hexagonal e enq
 
 ### 2.3 `src/Runtime` (35 arquivos C# — .NET 8 Puro)
 Núcleo da máquina de estados do jogo, persistência e regras de negócio:
-- **Armadilhas e compatibilidade de dados:** `TempleTrapProfile` audita os programas Vanilla; `WorldTraps` executa passos de jogador/combate/andarilhos e salva estado opcional no checkpoint, junto do recibo `ElderInventory` v14. `TempleTrapDataCompatibility` reconhece somente o conjunto RPU exato como **indisponível**; não aceita seus programas como regras Vanilla. A prévia desativa a ação e informa a limitação. O teste `IntegrationPersistenceTests` cobre persistência conjunta, ausência de duplicação e reset com COV fora do JSON.
+- **Armadilhas e compatibilidade de dados:** `TempleTrapProfile` audita separadamente os programas `TrapRules.Vanilla` e `TrapRules.Rpu`; `WorldTraps` aplica as diferenças de percepção/Light Step e executa passos de jogador/combate/andarilhos. Salva estado opcional junto do recibo `ElderInventory` v14. Programas sem correspondência continuam desativados e identificados no HUD. O classificador anterior de RPU indisponível foi removido; ver [auditoria e integração](integration-rpu-traps-2026-11-07.md). `IntegrationPersistenceTests` cobre persistência conjunta, ausência de duplicação e reset com COV fora do JSON.
 - **Armas de criaturas:** `WorldFirearms`/`CombatantState.FromMapCritter` usam arma, munição e modo do inventário MAP; o fluxo de commit preserva suas cargas. A apresentação animada permanece em `src/Preview/CreatureModels.cs`, desacoplada dessas regras.
 - **Sessão do Mundo:** [WorldSession.cs](../src/Runtime/WorldSession.cs) (orquestra o mapa ativo, ator, áreas carregadas em cache `_areas`, transições e inventário).
 - **Checkpoints Atômicos:** [WorldCheckpoint.cs](../src/Runtime/WorldCheckpoint.cs) (definição e migração determinística de saves `v1` a `v9`) e [AtomicFileReplacement.cs](../src/Runtime/AtomicFileReplacement.cs) (gravação transacional no Windows com renomeação segura, impedindo corrupção de savegame).
@@ -99,7 +99,7 @@ Camada de apresentação gráfica in-engine:
 ### 2.5 `tools/TempleInspector` (Console CLI — .NET 8 Puro)
 Ferramenta de console para desenvolvedores e agentes:
 - [Program.cs](../tools/TempleInspector/Program.cs): Ponto de entrada CLI para `--self-test`, `--data-dir` e relatórios.
-- [SelfTests.cs](../tools/TempleInspector/SelfTests.cs) (e suítes associadas): Executa **335 grupos de testes sintéticos** em ~1,4 s sem abrir o Godot nem requerer os assets originais.
+- [SelfTests.cs](../tools/TempleInspector/SelfTests.cs) (e suítes associadas): Executa **540 grupos de testes sintéticos** sem abrir o Godot nem requerer os assets originais.
 - **Relatórios de Conformidade (`*Report.cs`):** 14 emissores de relatórios JSON inspecionando integridade e offsets contra os arquivos da instalação clássica.
 
 ### 2.6 `scenes/` e `Assets/`

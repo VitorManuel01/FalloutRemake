@@ -81,7 +81,7 @@ Fontes: bytecode de `scripts/atsrtrp0.int` lido com um desmontador de rascunho (
 - **Lança no chão:** o item PID 320 não é criado. Itens criados no mundo vão usar o mecanismo de concessões do CONT-007, depois da integração.
 - **Animação do voo da lança (`Missile_Fired`):** não existe.
 - **Placas:** são marcadores provisórios, sem a arte FRM.
-- **RPU (verificado na integração):** os 18 programas diferem do perfil Vanilla, inclusive geometria de uma fonte. Permanecem **indisponíveis**. O conjunto exato mapa/scripts.lst/18 INT é reconhecido por `TempleTrapDataCompatibility`, com indicação no HUD e QA explícita de ausência de eventos/efeitos; `TRAPS_RPU_UNSUPPORTED_OK` não equivale a `TRAPS_OK`. Programas desconhecidos continuam recusados com warning. O auditor Vanilla não foi relaxado. Ver [consolidação](integration-worktrees-2026-11-07.md).
+- **RPU:** a integração registrou estes dados como indisponíveis (`TempleTrapDataCompatibility`). A parte 3 os audita e liga as armadilhas.
 - **Conflito na integração com o Codex:** esperado e de uma linha em cada ponto. São três pontos: o record `WorldCheckpoint` (ele adicionou `ElderInventory` e o v14) e as assinaturas do construtor e do `Restore` da `WorldSession`.
 
 ## Validação
@@ -101,3 +101,32 @@ Fontes: bytecode de `scripts/atsrtrp0.int` lido com um desmontador de rascunho (
 - **`--temple-trap-report`:** 18 armadilhas auditadas nos dados Vanilla, com variáveis de mapa de 0 a 18 e origens próprias.
 - **`Validate-Temple.ps1`:** 23 passos aprovados (`.local/temple-validation-20261107-044254-48bff62e`).
   - **`TRAPS_OK`:** ao lado do hex 27895, um d10 de 1 notou 2 armadilhas ao alcance, e `sprtrp50` foi desarmada por 25 XP e gravada.
+
+## Parte 3: armadilhas no RPU
+
+Fonte: os 18 INT de `mods/rpu.dat` da instalação de referência, lidos sem alteração.
+
+- **Programa:** o RPU reescreveu os 18. Todos têm 3966 bytes e a mesma forma normalizada, que passa a ser um segundo modelo auditado (`TrapRules.Rpu`). As constantes de cada armadilha são as do Vanilla: sid, variável de mapa e origem da lança.
+- **Diferenças de regra:**
+  - **Teste de PE (`roll_vs_stat`):** o próprio script sorteia um d100 e depois o mesmo d10 de `do_check`.
+    - **Sucesso crítico:** se d100 + (LK − 5) > 95, a mensagem muda para a 100, "…It looks to be part of a trap.".
+    - **Falha crítica:** existe (d100 > 95), mas não muda nada.
+  - **Light Step (perk 96), no tile da armadilha:**
+    - **Sorteio:** o script sempre sorteia `random(0, 1)`, mesmo para criaturas e para quem não tem o perk.
+    - **Com o perk e um 1:** se for o jogador, a lança não sai, mas a armadilha conta como disparada.
+- **Mapa:** `ATSrTrpC` está no tile 14122 com raio 1 (no Vanilla, 14322 com raio 5). O perfil já lê o tile e o raio do MAP.
+- **Diferenças só visuais, não modeladas:**
+  - as placas desarmada e disparada saem sem script;
+  - a interface não trava durante o voo da lança;
+  - a mensagem de XP soma o Swift Learner, o que `GainExperience` já faz.
+- **Classe do Codex:** `TempleTrapDataCompatibility`, que classificava esse RPU como sem suporte, foi removida junto com os seus 3 testes. Dados que não batem com nenhum dos dois modelos continuam desligando as armadilhas, agora com o aviso "programas não auditados" no HUD.
+- **Testes:** 540 grupos. Um novo em `TrapTests` cobre:
+  - **Crítico ao notar:** 95 não é crítico, 96 é.
+  - **O d10 continua decidindo.**
+  - **Vanilla:** não sorteia o d100 e ignora o Light Step.
+  - **Light Step com 1:** a lança não sai.
+  - **Com 0, ou sem o perk:** a lança sai.
+- **`--temple-trap-report`:** 18 armadilhas `Rpu` nos dados RPU e 18 `Vanilla` nos dados Vanilla.
+- **`Validate-Temple.ps1`:** 25 passos aprovados em cada perfil.
+  - **Vanilla:** `.local/temple-validation-20261107-195913-ce30eaac`, com `TRAPS_OK (Vanilla)`.
+  - **RPU:** `.local/temple-validation-20261107-200421-f3640a7f`, com `TRAPS_OK (Rpu)`: 18 armadilhas, descoberta, desarme por 25 XP e checkpoint.

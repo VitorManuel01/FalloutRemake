@@ -9,7 +9,9 @@ Base principal `73dee6b`; montagem primeiro em `D:\Dev\FalloutRemakeIntegracao` 
 - Os metadados de imagens usam os UIDs da principal. UIDs alternativos e a ativação local do Tripo/`last_cleanup` do Codex ficam preservados nos snapshots. O addon é versionado, mas permanece **desativado** na configuração compartilhada; a revisão encontrou caminhos de importação a confinar antes de habilitá-lo.
 - Ferramentas de rigging e documentação locais foram versionadas. O validador recusa execução vazia e oferece `--no-report`; o enxerto compara o grafo reaberto, incluindo hierarquia. Dez verificações Python e a leitura de Cameron/Narg (26 clips) passaram sem modificar os modelos/relatórios protegidos.
 
-## Limite explícito do RPU
+## Limite explícito do RPU (superado)
+
+> Atualização posterior: os 18 programas RPU foram auditados como um segundo modelo (`TrapRules.Rpu`); `TempleTrapDataCompatibility` foi removida e o RPU passa a emitir `TRAPS_OK`. Ver `temple-traps-2026-11-07.md`.
 
 A auditoria real encontrou diferenças nos **18 programas** e na posição/raio de uma fonte. `TempleTrapDataCompatibility` exige SHA-256 do mapa, scripts.lst e dos 18 INT para reconhecer **capacidade indisponível**, nunca equivalência à regra Vanilla. Vinte mutações em memória foram recusadas. `TempleTrapProfile.Create/Audit` não foi alterado.
 
