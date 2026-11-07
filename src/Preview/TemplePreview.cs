@@ -28,7 +28,10 @@ public partial class TemplePreview : Node3D
 	private readonly ResourceScope _resources = new();
 	private PreviewObject? _selected;
 	private Vector3 _focus;
-	private float _yaw = Mathf.DegToRad(40);
+	// The original's view: hex rows step (16, 12) screen pixels and two hex columns (48, -12), which an orthographic
+	// camera reproduces at yaw -30 degrees, looking down 25.7 degrees (hexes 32 pixels wide, rows 12 apart).
+	private float _yaw = Mathf.DegToRad(-30);
+	private static readonly float CameraPitch = Mathf.Atan(.4804f);
 	private int _elevation;
 	private bool _test;
 	private bool _sceneReviewTest;
@@ -101,10 +104,10 @@ public partial class TemplePreview : Node3D
 			_hud.RestRequested = OpenRestWindow;
 			_hud.MedicalRequested = OpenMedicalWindow;
 			_hud.ReloadRequested = ReloadActiveWeapon;
+			_hud.TrapDisarmRequested = DisarmNearbyTrap;
 			_hud.ExitRequested = UseExit;
 			_hud.SaveRequested = SaveCheckpoint; _hud.LoadRequested = LoadCheckpoint;
 			_hud.CharacterFocusRequested = FocusCharacter; _hud.CharacterSheetRequested = OpenCharacterWindow; _hud.SkillSheetRequested = OpenSkillSheet;
-			_hud.TrapDisarmRequested = DisarmNearbyTrap;
 			_hud.OriginalFloorRequested = ChangeOriginalFloor;
 			_hud.NatureModelsRequested = ChangeNatureModels;
 			_hud.StopRequested = StopWalking;
@@ -168,10 +171,10 @@ public partial class TemplePreview : Node3D
 				if (_test) await CheckRestWindow();
 				if (_test) await CheckMedicalWindow();
 				if (_test) await CheckReload();
+				if (_test) await CheckTraps();
 				if (_test) await CheckLockpick();
 				if (_test) await CheckTravel();
 				if (_test) await CheckWorldTravel();
-				if (_test) await CheckTraps();
 				if (_test) await CheckCheckpoint();
 				if (_test) await CheckCharacterCreation();
 				if (_test) await CheckCharacterCamera();
@@ -254,7 +257,7 @@ public partial class TemplePreview : Node3D
 		_replacementNodes.Clear();
 		_containerVisuals.Clear(); _containerVisualRevision = -1;
 		RemoveChild(_world); _world.QueueFree(); _world = new Node3D { Name = "SourceMap" }; AddChild(_world);
-		_lookup.Clear(); _bodies.Clear(); _creatureModels.Clear(); _creaturePlayers.Clear(); _selected = null;
+		_lookup.Clear(); _bodies.Clear(); _creatureModels.Clear(); _playerRig = null; _selected = null;
 		_layout = PreviewLayout.Create(_map, _elevation);
 		_layout = ProjectTempleLayout(_layout);
 		_walls = _layout.Objects.Where(o => o.Kind == PreviewKind.Wall).ToArray();
@@ -381,7 +384,7 @@ public partial class TemplePreview : Node3D
 		if (InspectorOpen) return;
 		AdvanceTemplePlayback(delta);
 		AdvanceWalker(delta);
-		UpdateCreatureFacing();
+		UpdateCreatureFacing(delta);
 		// Automated checks run game time themselves (poison, wandering, criticals): the clock is part of the checkpoint, so
 		// frames between two captures must not move it.
 		if (!_test) AdvanceGameTime(delta);
@@ -459,7 +462,7 @@ public partial class TemplePreview : Node3D
 		// Offset the world view left to keep the sidebar from covering the focus point.
 		Vector3 right = new(Mathf.Cos(_yaw), 0, -Mathf.Sin(_yaw));
 		Vector3 target = _focus + right * (_camera.Size * 145 / Math.Max(1, GetViewport().GetVisibleRect().Size.Y));
-		_camera.Position = target + new Vector3(Mathf.Sin(_yaw) * 90, 110, Mathf.Cos(_yaw) * 90);
+		_camera.Position = target + new Vector3(Mathf.Sin(_yaw) * 128, 128 * Mathf.Tan(CameraPitch), Mathf.Cos(_yaw) * 128);
 		_camera.LookAt(target, Vector3.Up);
 		RefreshWorldLabels();
 	}

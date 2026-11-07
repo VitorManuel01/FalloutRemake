@@ -15,18 +15,73 @@ public partial class TemplePreview
     private int? _hoverHex;
     private int[] _hoverPath = Array.Empty<int>();
     private RouteStatus? _hoverStatus;
+    // The original's movement cursor: a red hexagon outline on the hovered hex (crossed out when it cannot be reached),
+    // with the move's AP cost inside during a fight. The previewed path is still computed (the walk follows it) but,
+    // as in the original, it is not drawn: the line keeps its state for the checks on render layer 0, which no camera sees.
+    private const string CursorReady = "e8402f", CursorExit = "eacb70", CursorRefused = "a3261d";
+    private MeshInstance3D? _hoverCross;
+    private Label3D? _hoverCost;
     private void BuildRouteHover(ResourceScope resources)
     {
         _hoverTargetMaterial ??= _resources.Own(new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
-            Transparency = BaseMaterial3D.TransparencyEnum.Alpha, NoDepthTest = true });
-        _hoverTarget = new MeshInstance3D { Name = "RoutePreviewTarget", Visible = false,
-            Mesh = resources.Own(new CylinderMesh { TopRadius = .45f, BottomRadius = .45f, Height = .035f, RadialSegments = 6 }),
+            NoDepthTest = true, CullMode = BaseMaterial3D.CullModeEnum.Disabled });
+        _hoverTarget = new MeshInstance3D { Name = "RoutePreviewTarget", Visible = false, Mesh = resources.Own(HexOutlineMesh(.56f, .47f)),
             MaterialOverride = _hoverTargetMaterial, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
-        _hoverLine = new MeshInstance3D { Name = "RoutePreviewLine", Visible = false,
+        _hoverCross = new MeshInstance3D { Name = "Refused", Visible = false, MaterialOverride = _hoverTargetMaterial,
+            Mesh = resources.Own(CrossMesh(.26f, .045f)), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+        _hoverCost = new Label3D { Name = "Cost", Visible = false, Position = new Vector3(0, .05f, 0), FontSize = 30, PixelSize = .011f, OutlineSize = 6,
+            Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, NoDepthTest = true, Modulate = new Color("ffd9c8") };
+        _hoverTarget.AddChild(_hoverCross); _hoverTarget.AddChild(_hoverCost);
+        _hoverLine = new MeshInstance3D { Name = "RoutePreviewLine", Visible = false, Layers = 0,
             MaterialOverride = resources.Own(new StandardMaterial3D { AlbedoColor = new Color("65d4e2"), NoDepthTest = true,
                 ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, CullMode = BaseMaterial3D.CullModeEnum.Disabled }),
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
         _world.AddChild(_hoverLine); _world.AddChild(_hoverTarget);
+    }
+
+    // A flat hexagon ring around the hex center, corners toward +-X like the grid's hexes (HexCenter).
+    private static ArrayMesh HexOutlineMesh(float outer, float inner)
+    {
+        var vertices = new System.Collections.Generic.List<Vector3>();
+        for (int k = 0; k < 6; k++)
+        {
+            float a = k * Mathf.Pi / 3, b = (k + 1) * Mathf.Pi / 3;
+            Vector3 oa = new(Mathf.Cos(a) * outer, 0, Mathf.Sin(a) * outer), ob = new(Mathf.Cos(b) * outer, 0, Mathf.Sin(b) * outer);
+            Vector3 ia = oa * (inner / outer), ib = ob * (inner / outer);
+            vertices.AddRange(new[] { oa, ob, ib, oa, ib, ia });
+        }
+        return FlatMesh(vertices.ToArray());
+    }
+
+    private static ArrayMesh CrossMesh(float half, float width)
+    {
+        var vertices = new System.Collections.Generic.List<Vector3>();
+        foreach (float angle in new[] { Mathf.Pi / 4, -Mathf.Pi / 4 })
+        {
+            Vector3 along = new(Mathf.Cos(angle) * half, 0, Mathf.Sin(angle) * half), across = new(-Mathf.Sin(angle) * width, 0, Mathf.Cos(angle) * width);
+            vertices.AddRange(new[] { -along - across, along - across, along + across, -along - across, along + across, -along + across });
+        }
+        return FlatMesh(vertices.ToArray());
+    }
+
+    private static ArrayMesh FlatMesh(Vector3[] vertices)
+    {
+        var arrays = new Godot.Collections.Array(); arrays.Resize((int)Mesh.ArrayType.Max);
+        arrays[(int)Mesh.ArrayType.Vertex] = vertices;
+        var mesh = new ArrayMesh(); mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
+        return mesh;
+    }
+
+    // Places the cursor on a hex (null hides it): red when the move is possible, crossed out otherwise, with a cost label.
+    private void SetHexCursor(int? hex, string color, bool refused, string? cost = null)
+    {
+        if (_hoverTarget == null || _layout == null) return;
+        _hoverTarget.Visible = hex is int;
+        if (hex is not int target) return;
+        _hoverTargetMaterial!.AlbedoColor = new Color(color);
+        _hoverTarget.Position = Point(FalloutGrid.HexCenter(target) - _layout.Origin, .03f);
+        _hoverCross!.Visible = refused;
+        _hoverCost!.Visible = cost != null; _hoverCost.Text = cost ?? "";
     }
     private void ClearRouteHover(bool keepFramePlan = false)
     {
@@ -72,8 +127,7 @@ public partial class TemplePreview
             : target == _walker.CurrentHex ? RouteStatus.AlreadyThere : RouteStatus.Ready;
         bool ready = _hoverStatus is RouteStatus.Ready or RouteStatus.AlreadyThere;
         bool exit = _navigation.IsExit(target);
-        _hoverTargetMaterial!.AlbedoColor = new Color(!ready ? "e4766abb" : exit ? "eacb70bb" : "64d3a9bb");
-        _hoverTarget.Position = Point(FalloutGrid.HexCenter(target) - _layout!.Origin, .09f); _hoverTarget.Visible = true;
+        SetHexCursor(target, !ready ? CursorRefused : exit ? CursorExit : CursorReady, !ready);
         if (ready) _hoverPath = _reachable.PathTo(target);
         if (_hoverPath.Length > 1)
         {

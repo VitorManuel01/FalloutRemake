@@ -29,7 +29,7 @@ public partial class TemplePreview
     private int _encounterCheckedHex = -1;
     private string _combatHoverKey = "";
     private readonly Dictionary<string, Label3D> _combatLabels = new();
-    private const double EnemyTurnDelay = .45, StepSeconds = .12, LungeSeconds = .11;
+    private const double EnemyTurnDelay = .45, StepSeconds = .32, LungeSeconds = .11;
     private ulong _combatBusyUntil;
     private bool _combatFinishPending;
     private readonly Dictionary<Node3D, Tween> _combatTweens = new();
@@ -171,10 +171,11 @@ public partial class TemplePreview
 
     private void CombatHoverAtScreen(Vector2 screen)
     {
-        if (_combat?.Active is not { IsPlayer: true } player) return;
+        if (_combat?.Active is not { IsPlayer: true } player) { SetHexCursor(null, CursorReady, false); return; }
         string key; string text;
         if (EnemyAtScreen(screen) is { } foe)
         {
+            SetHexCursor(null, CursorReady, false);
             key = "attack:" + foe.Id + ":" + player.ActionPoints + ":" + player.Hex;
             if (key == _combatHoverKey) return;
             CombatActionPreview attack = _combat.Preview(CombatActionProposal.Attack(player.Id, foe.Id));
@@ -188,11 +189,14 @@ public partial class TemplePreview
             key = "move:" + hex + ":" + player.ActionPoints + ":" + player.Hex;
             if (key == _combatHoverKey) return;
             CombatActionPreview move = _combat.Preview(CombatActionProposal.Move(player.Id, hex));
+            // The movement cursor: the move's AP cost on the hex, crossed out when the move is refused.
+            bool movable = move.Status == CombatActionStatus.Ready;
+            SetHexCursor(hex, movable ? CursorReady : CursorRefused, !movable, move.Status is CombatActionStatus.Ready or CombatActionStatus.NotEnoughActionPoints ? $"{move.ActionPointCost}" : null);
             text = move.Status == CombatActionStatus.Ready ? $"Mover até hex {hex}: {move.ActionPointCost} AP · restam {move.ActionPointsAfter}"
                 : move.Status == CombatActionStatus.NotEnoughActionPoints ? $"Mover até hex {hex}: {move.ActionPointCost} AP · você tem {player.ActionPoints}"
                 : $"Hex {hex}: {Refusal(move.Status)}";
         }
-        else { key = "none"; if (key == _combatHoverKey) return; text = $"Clique no chão para mover ({player.ActionPointsPerHex} AP por hex) ou na criatura para atacar."; }
+        else { SetHexCursor(null, CursorReady, false); key = "none"; if (key == _combatHoverKey) return; text = $"Clique no chão para mover ({player.ActionPointsPerHex} AP por hex) ou na criatura para atacar."; }
         _combatHoverKey = key; _hud.CombatPreview(text);
     }
 
@@ -456,7 +460,14 @@ public partial class TemplePreview
         Vector3 home = CombatPoint(attacker, attacker.Hex), toward = CombatPoint(attacker, target.Hex) - home;
         if (toward.LengthSquared() < 1e-6f) return;
         Tween tween = CombatTween(node);
-        tween.TweenCallback(Callable.From(() => CreatureAttack(node, target.Id)));
+        // A skinned actor strikes in place with its own clip; the provisional shapes lunge toward the target.
+        if (HasAttackClips(node))
+        {
+            tween.TweenCallback(Callable.From(() => CreatureAttack(node, target.Id)));
+            tween.TweenInterval(.7);
+            Busy(.85);
+            return;
+        }
         tween.TweenProperty(node, "position", home + toward.Normalized() * .35f, LungeSeconds);
         tween.TweenProperty(node, "position", home, LungeSeconds * 1.4);
         Busy(LungeSeconds * 2.4 + .15);
@@ -482,6 +493,7 @@ public partial class TemplePreview
 
     private void FinishCombat()
     {
+        SetHexCursor(null, CursorReady, false);
         CloseCalledShot();
         CombatSession fight = _combat!;
         int levelBefore = _campaign!.Level;
