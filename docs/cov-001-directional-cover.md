@@ -1,5 +1,7 @@
 # COV-001: núcleo opcional e ensaio com cenário medido
 
+O núcleo descrito abaixo foi integrado na main em `3efe15b`. A branch atual acrescenta o opt-in de rochas baixas na WorldSession/HUD, com preferência independente e validações próprias: [cov-001-world-cover.md](cov-001-world-cover.md). As evidências históricas abaixo pertencem ao primeiro incremento.
+
 Base `b6d9ee3`, branch `codex/directional-cover`, worktree `C:\Users\VITOR\.codex\worktrees\directional-cover\FalloutRemake`. CONT-007 permanece separado em `D:\Dev\FalloutRemakeCodex`; seus testes e checkpoint v14 não estão incluídos nesta branch. Nenhum commit ou push realizado pelo implementador.
 
 A transferência dos 19 arquivos revisados para `integration/work` e sua promoção à base principal são registradas em [integration-cov-001-2026-11-05.md](integration-cov-001-2026-11-05.md). As evidências abaixo pertencem à worktree de origem; o registro contém as validações próprias da integração.
@@ -42,8 +44,8 @@ O launcher DLL apresentou duas falhas no teste preexistente `VisualPreferencesTe
 
 ## Limites e continuidade
 
-É um núcleo opcional com **ensaio isolado em dados reais**, não cobertura ativada na campanha. A recomendação DEC-002 não foi transformada em alteração do modo clássico. WorldSession, HUD e checkpoints não habilitam nem persistem esta opção.
+O primeiro incremento foi um núcleo opcional com **ensaio isolado em dados reais**, sem ativação na campanha. O incremento WorldSession/HUD da branch atual mantém a opção desligada por padrão e a persiste fora dos checkpoints; ver o documento acima. A recomendação DEC-002 não altera o modo clássico.
 
 O corpo usa referências fixas: olho 1,5, alvo 1,0, amostra inferior 0,2 e raio lateral 0,25, em unidades lógicas. Não há ajuste por postura, região de mira ou tamanho real da criatura. AABBs são proxies; a consulta é local ao defensor, não colisão 3D universal de projéteis. As fontes são um snapshot da navegação ao abrir o combate. Os acertos acidentais CE não ganham uma nova rolagem de meia cobertura; proteção total registrada interrompe o impacto/queda.
 
-Próximo incremento: ligar um perfil medido à WorldSession por opção experimental explícita e apresentar os modificadores no HUD (ponte para UI-001), preservando o modo clássico e a configuração ao carregar uma partida. Headless não comprova fidelidade gráfica. A futura integração de CONT-007 deve preservar os dois conjuntos de testes e revalidar a árvore combinada.
+Continuidade do incremento WorldSession/HUD: concluir validação e revisão, ampliar fontes altas/quinas e verificar a apresentação pelo runner isolado. Headless não comprova fidelidade gráfica. A futura integração de CONT-007 deve preservar os dois conjuntos de testes e revalidar a árvore combinada.

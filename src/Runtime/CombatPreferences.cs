@@ -1,0 +1,60 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+
+namespace FalloutRemake.Runtime;
+
+public sealed record CombatPreferences(bool DirectionalCoverEnabled = false)
+{
+    public static CombatPreferences Defaults { get; } = new();
+}
+
+/// <summary>Local opt-in for experimental rules. Separate from visual settings and campaign save schemas.</summary>
+public static class CombatPreferencesFile
+{
+    private const int MaxBytes = 2048;
+    public static CombatPreferences Read(string path)
+    {
+        try
+        {
+            using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            if (file.Length is < 1 or > MaxBytes) throw new InvalidDataException("Invalid combat preferences size.");
+            var bytes = new byte[(int)file.Length]; file.ReadExactly(bytes);
+            if (file.ReadByte() != -1) throw new InvalidDataException("Combat preferences changed during read.");
+            return Decode(bytes);
+        }
+        catch (FileNotFoundException) { return CombatPreferences.Defaults; }
+        catch (DirectoryNotFoundException) { return CombatPreferences.Defaults; }
+    }
+    public static CombatPreferences Decode(byte[] bytes)
+    {
+        if (bytes.Length is < 1 or > MaxBytes) throw new InvalidDataException("Invalid combat preferences size.");
+        try
+        {
+            using var doc = JsonDocument.Parse(bytes, new JsonDocumentOptions { MaxDepth = 4 });
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object || root.EnumerateObject().Count() != 2
+                || !root.TryGetProperty("Version", out var version) || !version.TryGetInt32(out int n) || n != 1
+                || !root.TryGetProperty("DirectionalCoverEnabled", out var enabled)
+                || enabled.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                throw new InvalidDataException("Unsupported combat preferences schema.");
+            return new(enabled.GetBoolean());
+        }
+        catch (JsonException error) { throw new InvalidDataException("Malformed combat preferences JSON.", error); }
+        catch (InvalidOperationException error) { throw new InvalidDataException("Invalid combat preferences types.", error); }
+    }
+    public static void Write(string path, CombatPreferences preferences)
+    {
+        ArgumentNullException.ThrowIfNull(preferences);
+        string full = Path.GetFullPath(path), directory = Path.GetDirectoryName(full)!;
+        Directory.CreateDirectory(directory);
+        string temporary = Path.Combine(directory, $"combat-preferences-{Guid.NewGuid():N}.tmp");
+        try
+        {
+            File.WriteAllBytes(temporary, JsonSerializer.SerializeToUtf8Bytes(new { Version = 1, preferences.DirectionalCoverEnabled }));
+            AtomicFileReplacement.Replace(temporary, full);
+        }
+        finally { if (File.Exists(temporary)) File.Delete(temporary); }
+    }
+}

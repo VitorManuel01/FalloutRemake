@@ -106,6 +106,7 @@ public partial class TemplePreview : Node3D
 			_hud.CharacterFocusRequested = FocusCharacter; _hud.CharacterSheetRequested = OpenCharacterWindow; _hud.SkillSheetRequested = OpenSkillSheet;
 			_hud.OriginalFloorRequested = ChangeOriginalFloor;
 			_hud.NatureModelsRequested = ChangeNatureModels;
+			_hud.DirectionalCoverRequested = ChangeCoverPreference;
 			_hud.StopRequested = StopWalking;
 			_hud.RevealActorRequested = ChangeRevealActor;
 			_hud.InventoryRequested = OpenInventory;
@@ -124,6 +125,7 @@ public partial class TemplePreview : Node3D
 				else if (args[i] == "--capture" && i + 1 < args.Length) _capture = args[++i];
 				else if (args[i] == "--preview-test") _test = true;
 				else if (args[i] == "--cov-native-test") { _test = true; _covNativeTest = true; }
+				else if (args[i] == "--cover-runtime-test") { _test = true; _coverRuntimeTest = true; }
 				else if (args[i] == "--nature-test") { _test = true; _natureTest = true; }
 				else if (args[i] == "--explosive-preparation-test") { _test = true; _explosivePreparationTest = true; }
 				else if (args[i] == "--scene-review-test") { _test = true; _sceneReviewTest = true; }
@@ -133,6 +135,7 @@ public partial class TemplePreview : Node3D
 			// Scripted checks predate combat and walk past ants; CheckCombat turns encounters on for itself.
 			_combatEncounters = !_test;
 			string? preferencesNotice = RestoreVisualPreferences();
+			RestoreCombatPreferences();
 			if (_directory == null && File.Exists(SettingsPath))
 				_directory = JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(SettingsPath))?.GetValueOrDefault("GameDataDirectory");
 			await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
@@ -149,6 +152,7 @@ public partial class TemplePreview : Node3D
 				await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 				if (_preferencesStartupTest) { await CheckVisualPreferencesStartup(); await Shutdown(0); return; }
 				if (_covNativeTest) { CheckMeasuredNatureCover(); await Shutdown(0); return; }
+				if (_coverRuntimeTest) { CheckCombatCoverRuntime(); await Shutdown(0); return; }
 				if (_natureTest) { await CheckNatureModels(); await Shutdown(0); return; }
 				if (_explosivePreparationTest) { await CheckPlacedUsePreview(); await Shutdown(0); return; }
 				if (_sceneReviewTest) { await CheckEntityReadability(); await Shutdown(0); return; }
@@ -216,7 +220,7 @@ public partial class TemplePreview : Node3D
 		var data = new GameData(directory);
 		var catalog = new MapCatalog(data.Read("data/maps.txt"));
 		var runtimePrototypes = new PrototypeCatalog(new ResourceCatalog(data.Read));
-		var campaign = new WorldSession(id => catalog.Load(data, id), new[] { 3, 4, 126 }, initialMap: _covNativeTest ? 4 : 3, runtimePrototype: runtimePrototypes.Get,
+		var campaign = new WorldSession(id => catalog.Load(data, id), new[] { 3, 4, 126 }, initialMap: _covNativeTest || _coverRuntimeTest ? 4 : 3, runtimePrototype: runtimePrototypes.Get,
 			templeProfile: map => TempleNpcDepartureProfile.Create(map,data.Read),arroyoProfile: map => ArroyoRewardProfile.Create(map,data.Read),
 			elderProfile: map => ArroyoElderStateProfile.Create(map,data.Read),
 			premade: path => CharacterFile.Read(data.Read(path)), aiPackets: _aiPackets = AiPacketCatalog.Read(data.Read("data/ai.txt").Bytes));
@@ -302,6 +306,7 @@ public partial class TemplePreview : Node3D
 				Modulate = new Color("b6edb4"), Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, NoDepthTest = true });
 		}
 		BuildNatureModels();
+		ApplyCombatCover();
 		ClearSelection();
 		ApplyFilters();
 		BuildNavigation();
@@ -374,6 +379,7 @@ public partial class TemplePreview : Node3D
 
 	public override void _Process(double delta)
 	{
+		RefreshCoverChoice();
 		if (_map == null) return;
 		RefreshContainerVisuals();
 		if (InspectorOpen) return;

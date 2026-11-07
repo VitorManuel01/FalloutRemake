@@ -167,6 +167,7 @@ public partial class TemplePreview
         $"{_combatWeapon.Name} → {CombatName(target.Id)}: {preview.ToHit!.Chance}% de acerto · dano {preview.Damage!.MinDamage}–{preview.Damage.MaxDamage} · {preview.ActionPointCost} AP"
         + (preview.ToHit.StrengthPenalty > 0 ? $" · Força insuficiente −{preview.ToHit.StrengthPenalty}%" : "")
         + (preview.ToHit.OneHanderModifier != 0 ? $" · One Hander {preview.ToHit.OneHanderModifier:+0;−0}%" : "")
+        + CoverSummary(preview.ToHit)
         + (preview.Status == CombatActionStatus.Ready ? "" : $" · {Refusal(preview.Status)}");
 
     private void CombatHoverAtScreen(Vector2 screen)
@@ -179,7 +180,7 @@ public partial class TemplePreview
             if (key == _combatHoverKey) return;
             CombatActionPreview attack = _combat.Preview(CombatActionProposal.Attack(player.Id, foe.Id));
             text = AttackSummary(attack, foe)
-                + $"\nAcerto: perícia {attack.ToHit!.Skill} − AC {attack.ToHit.TargetArmorClass}{(attack.ToHit.DistanceModifier != 0 ? $" {attack.ToHit.DistanceModifier:+0;−0} distância" : "")}{(attack.ToHit.StrengthPenalty > 0 ? $" − {attack.ToHit.StrengthPenalty} força" : "")}{(attack.ToHit.ProneTarget > 0 ? $" + {attack.ToHit.ProneTarget} alvo caído" : "")} = {attack.ToHit.Raw}"
+                + $"\nAcerto: perícia {attack.ToHit!.Skill} − AC {attack.ToHit.TargetArmorClass}{(attack.ToHit.DistanceModifier != 0 ? $" {attack.ToHit.DistanceModifier:+0;−0} distância" : "")}{(attack.ToHit.StrengthPenalty > 0 ? $" − {attack.ToHit.StrengthPenalty} força" : "")}{(attack.ToHit.ProneTarget > 0 ? $" + {attack.ToHit.ProneTarget} alvo caído" : "")}{(attack.ToHit.CoverPenalty > 0 ? $" − {attack.ToHit.CoverPenalty} cobertura" : "")} = {attack.ToHit.Raw}"
                 + $" · DT {attack.Damage!.Threshold} · DR {attack.Damage.Resistance}%"
                 + (CombatSession.CanAim(player) ? " · clique direito: mirar" : "");
         }

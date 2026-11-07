@@ -297,7 +297,7 @@ public sealed partial class WorldSession
             combatants.Add(foe);
         }
         if (InCombat) throw new InvalidOperationException("A fight is already open.");
-        var session = new CombatSession(combatants, Current.Doors.Navigation(Location.Elevation), random, encounter.InitiatorKey, _gameTime);
+        var session = new CombatSession(combatants, Current.Doors.Navigation(Location.Elevation), random, encounter.InitiatorKey, _gameTime, cover: CoverForCombat());
         _activeFight = session; _activeFightMap = CurrentMap; session.Thrown = OnThrown; _fightLoads = new(_loads);
         return session;
     }

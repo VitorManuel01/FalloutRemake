@@ -21,7 +21,7 @@ public partial class TemplePreview
 
     private void MeasureNatureCover(MapObject source, NatureModel model, Aabb bounds, Transform3D placement)
     {
-        if (!_test || _layout==null || model.Tree || ((source.Header.Fid>>24)&0xF)!=2
+        if (_layout==null || model.Tree || ((source.Header.Fid>>24)&0xF)!=2
             || (source.Header.Flags&(HexNavigation.Hidden|HexNavigation.Multihex))!=0) return;
         Vector3 min=new(float.PositiveInfinity,float.PositiveInfinity,float.PositiveInfinity), max=-min;
         // Bounds already includes each imported mesh/part transform. Apply its scene placement only once.
@@ -35,7 +35,8 @@ public partial class TemplePreview
             || max.Y>CombatCoverProfile.AimHeight || min.Y>CombatCoverProfile.LowerHeight) return;
         var center=new SightPoint(((double)min.X+max.X)/2,((double)min.Y+max.Y)/2,((double)min.Z+max.Z)/2);
         var half=new SightPoint(((double)max.X-min.X)/2,((double)max.Y-min.Y)/2,((double)max.Z-min.Z)/2);
-        if (!_coverModelHashes.TryGetValue(model.Name,out string? hash))
+        string hash = "";
+        if (_test && !_coverModelHashes.TryGetValue(model.Name,out hash!))
         {
             // An imported scene can be available even when the original GLB is absent (e.g. an exported PCK).
             // Optional measurement provenance must not make the normal renderer fail.
