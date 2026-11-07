@@ -2,10 +2,11 @@ param(
     [Parameter(Mandatory = $true)][string]$GodotExe,
     [Parameter(Mandatory = $true)][string]$ProjectPath,
     [Parameter(Mandatory = $true)][string]$CapturePath,
+    [string]$DataDirectory,
     [ValidateRange(1024, 3840)][int]$Width = 1440,
     [ValidateRange(720, 2160)][int]$Height = 900,
     [ValidateRange(1, 900)][int]$TimeoutSeconds = 90,
-    [ValidateSet('Preview', 'VisualPreferencesStartup', 'SceneReview', 'ExplosivePreparation', 'Nature')][string]$Check = 'Preview'
+    [ValidateSet('Preview', 'VisualPreferencesStartup', 'SceneReview', 'ExplosivePreparation', 'Nature', 'CoverHud')][string]$Check = 'Preview'
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'GodotLogValidation.ps1')
@@ -15,10 +16,12 @@ $quietLog = [IO.Path]::ChangeExtension($quietCapture, 'stdout.log')
 $quietErrorLog = [IO.Path]::ChangeExtension($quietCapture, 'stderr.log')
 [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($quietCapture)) | Out-Null
 Add-Type -Path (Join-Path $PSScriptRoot 'QuietGodot.cs')
-$quietCheckArgument = switch ($Check) { 'VisualPreferencesStartup' { '--visual-preferences-smoke' } 'SceneReview' { '--scene-review-test' } 'ExplosivePreparation' { '--explosive-preparation-test' } 'Nature' { '--nature-test' } default { '--preview-test' } }
+$quietCheckArgument = switch ($Check) { 'VisualPreferencesStartup' { '--visual-preferences-smoke' } 'SceneReview' { '--scene-review-test' } 'ExplosivePreparation' { '--explosive-preparation-test' } 'Nature' { '--nature-test' } 'CoverHud' { '--cover-hud-test' } default { '--preview-test' } }
 $quietArguments = @('--path', $quietProject, '--resolution', ("{0}x{1}" -f $Width, $Height), '--audio-driver', 'Dummy', '--max-fps', '30', '--', $quietCheckArgument, '--capture', $quietCapture)
+if ($DataDirectory) { $quietArguments += @('--data-dir', (Resolve-Path -LiteralPath $DataDirectory).Path) }
 $quietResult = [QuietGodot]::Run((Resolve-Path -LiteralPath $GodotExe).Path, $quietProject, $quietArguments, $quietLog, $quietErrorLog, $TimeoutSeconds)
 $quietMarkers = switch ($Check) {
+    'CoverHud' { @('COV_HUD_CLASSIC_OK', 'COV_HUD_HALF_OK', 'COV_HUD_ATTACK_OK') }
     'VisualPreferencesStartup' { @('VISUAL_PREFERENCES_STARTUP_OK') }
     'SceneReview' { @('ENTITY_READABILITY_OK', 'SCENE_REVIEW_OK', 'CONTAINER_LOCATOR_OK') }
     'Nature' { @('NATURE_MAP_OK', 'NATURE_TREES_OK', 'NATURE_PICKING_OK', 'NATURE_ASSET_FALLBACK_OK', 'NATURE_MODELS_OK') }
@@ -28,6 +31,15 @@ $quietMarkers = switch ($Check) {
 $quietLogFailure = $null
 try { Assert-GodotValidationLog -StandardOutputPath $quietLog -StandardErrorPath $quietErrorLog -RequiredMarkers $quietMarkers }
 catch { $quietLogFailure = $_.Exception.Message }
+if ($Check -eq 'CoverHud' -and $null -eq $quietLogFailure) {
+    foreach ($quietSuffix in @('cover-off.png', 'cover-on.png', 'cover-fired.png')) {
+        $quietExpectedCapture = [IO.Path]::ChangeExtension($quietCapture, $quietSuffix)
+        if (-not (Test-Path -LiteralPath $quietExpectedCapture -PathType Leaf) -or (Get-Item -LiteralPath $quietExpectedCapture).Length -eq 0) {
+            $quietLogFailure = "Missing cover HUD capture: $quietExpectedCapture"
+            break
+        }
+    }
+}
 $quietPassed = $quietResult.ExitCode -eq 0 -and -not $quietResult.TimedOut -and $null -eq $quietLogFailure -and $quietResult.InputDesktopBefore -eq $quietResult.InputDesktopAfter
 $quietResult | Add-Member -NotePropertyName Passed -NotePropertyValue $quietPassed
 $quietResult | Add-Member -NotePropertyName LogFailure -NotePropertyValue $quietLogFailure
