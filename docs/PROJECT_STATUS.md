@@ -1,8 +1,8 @@
 # Status do Projeto — FalloutRemake
 
-> **Data da Auditoria:** 06/11/2026
-> **Branch da Auditoria:** `integration/work`
-> **Bases Examinadas:** `406e196` + entrega CONT-007 da base `b6d9ee3`; ver [registro](integration-cont-007-2026-11-06.md)
+> **Data da Auditoria:** 07/11/2026
+> **Branch da Auditoria:** `codex/cover-hud-attack` (entrega local ainda não integrada)
+> **Bases Examinadas:** `f0c22fa` + QA de ataque COV-001; ver [registro](cov-001-hud-attack.md)
 > **Referência Operacional Obrigatória:** [AGENTS.md](../AGENTS.md)
 
 ---
@@ -112,7 +112,7 @@ Relato da integração de `a099af8`, dependências locais e evidências: [integr
 
 `CONT-001` a `CONT-007` estão integrados. A confirmação de `Node015` entrega fisicamente **152 Caps PID 41** da Anciã (offset `126820` Vanilla / `232940` RPU) e cria **1 cantil de Vic PID 267**, com peso atômico e recibo persistido no checkpoint **v14**. Lembretes e save/load não duplicam a entrega. Saves v10–v13 com missão apenas projetada mantêm retirada explícita pendente. `Node009` continua recusado pelos limites de locais do script. Ver [contratos e limites](cont-007-elder-inventory.md) e [validação combinada](integration-cont-007-2026-11-06.md).
 
-* **Próximo incremento proposto — COV-001:** validar no HUD um ataque da WorldSession com cobertura baixa medida, opt-in ligado/desligado, chance/AP/munição coerentes e captura no desktop isolado. O recorte continua sob COV-001; não há CONT-008 definido no roadmap atual. É um ensaio controlado de integração, sem alegar obtenção normal de arma na campanha.
+* **Entrega local COV-001 — ataque no HUD:** QA Vanilla/RPU aprovada com rocha original medida, opt-in pelo HUD, clique real e captura em desktop isolado. Clássico recusa por `AimBlocked` sem gasto; meia cobertura permite tiro a 5%, consumindo 5 AP/1 bala. Checkpoint inalterado; arma fornecida e alvo reposicionado somente no ensaio. Ver [evidências e limites](cov-001-hud-attack.md). Próximo recorte proposto após integração: auditar uma fonte alta real para cobertura total/quina. Não há CONT-008 definido.
 
 ### Frente B — COV-001: núcleo opcional e ensaio medido
 

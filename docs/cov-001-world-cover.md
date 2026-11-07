@@ -24,4 +24,4 @@ Na origem, a suíte completa usou RPU base para evitar o script modificado de Ca
 
 ## Continuidade
 
-Validar no HUD e no runner isolado um ataque controlado da WorldSession com cobertura baixa; depois ampliar os produtores altos/quinas e a percepção correspondente. A integração CONT-007 preserva os testes desta frente e acrescenta o recibo v14.
+O ataque controlado no HUD e no runner isolado foi validado na entrega local [QA de ataque COV-001](cov-001-hud-attack.md), ainda não integrada: tentativa clássica bloqueada sem gasto versus meia cobertura com previsão/resolução/AP/munição coerentes, em Vanilla/RPU. Isso amplia a evidência anterior, sem comprovar aquisição ou custódia da pistola na campanha. Depois, ampliar os produtores altos/quinas e a percepção correspondente. A integração CONT-007 preserva os testes desta frente e acrescenta o recibo v14.
