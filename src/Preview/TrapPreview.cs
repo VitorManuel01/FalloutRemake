@@ -22,29 +22,23 @@ public partial class TemplePreview
     private SeededCombatRandom? _trapRandom;
     private Node3D? _trapPlates;
     private string _trapPlateState = "";
-    private readonly HashSet<string> _unsupportedRpuTrapMaps = new(StringComparer.Ordinal);
-    private bool RpuTrapsUnavailable => _campaign != null && _unsupportedRpuTrapMaps.Contains(_campaign.Current.Map.Source.Sha256);
+    // Maps whose trap programs match neither audited program (Vanilla, RPU): their traps stay off, the HUD says so.
+    private readonly HashSet<string> _unauditedTrapMaps = new(StringComparer.Ordinal);
+    private bool TrapsUnavailable => _campaign != null && _unauditedTrapMaps.Contains(_campaign.Current.Map.Source.Sha256);
     private ICombatRandom TrapRandom => _trapRandom ??= new SeededCombatRandom(_combatSeed ?? (ulong)DateTime.UtcNow.Ticks);
 
-    // The audited trap profile of a map; trap programs that differ from the audited bytecode leave the map without traps.
+    // The audited trap profile of a map (Vanilla or RPU programs); programs that match neither leave the map without traps.
     private TempleTrapProfile TrapProfile(MapDocument map, Func<string, GameResource> read)
     {
         try
         {
             var profile = TempleTrapProfile.Create(map, read);
-            _unsupportedRpuTrapMaps.Remove(map.Source.Sha256);
+            _unauditedTrapMaps.Remove(map.Source.Sha256);
             return profile;
         }
         catch (InvalidDataException error)
         {
-            // Recognize an unavailable capability, never accept these different programs as Vanilla rules.
-            if (TempleTrapDataCompatibility.IsKnownUnsupportedRpu(map, read))
-            {
-                _unsupportedRpuTrapMaps.Add(map.Source.Sha256);
-                GD.Print($"TRAPS_RPU_UNAVAILABLE: map {map.Prefix.Header.MapIndex}; exact known RPU data; trap rules remain disabled until separately audited.");
-                return TempleTrapProfile.None;
-            }
-            _unsupportedRpuTrapMaps.Remove(map.Source.Sha256);
+            _unauditedTrapMaps.Add(map.Source.Sha256);
             GD.PushWarning($"Armadilhas desativadas no mapa {map.Prefix.Header.MapIndex}: {error.Message}");
             return TempleTrapProfile.None;
         }
@@ -73,6 +67,7 @@ public partial class TemplePreview
     private string TrapCombatText(TrapTriggered trap) => trap.Kind switch
     {
         TrapEventKind.Noticed => $"{CombatName(trap.CombatantId)} vê uma placa saliente e para",
+        TrapEventKind.Avoided => $"{CombatName(trap.CombatantId)} pisa na placa com o passo leve e a lança não sai",
         TrapEventKind.Dodged => $"{CombatName(trap.CombatantId)} aciona a armadilha e escapa da lança por pouco",
         TrapEventKind.Hit => $"Uma lança da armadilha atinge {CombatName(trap.CombatantId)}: {trap.Damage} de dano",
         _ => "Armadilha"
@@ -91,7 +86,8 @@ public partial class TemplePreview
     // sprtrp0.msg / generic.msg, in the preview's language.
     private static string TrapText(TrapEvent e) => e.Kind switch
     {
-        TrapEventKind.Noticed => "Você vê uma placa saliente no chão",
+        TrapEventKind.Noticed => e.Critical ? "Você vê uma placa saliente no chão · parece fazer parte de uma armadilha" : "Você vê uma placa saliente no chão",
+        TrapEventKind.Avoided => "Com o passo leve você pisa na placa sem disparar a lança",
         TrapEventKind.Dodged => "Você aciona a armadilha e escapa por pouco da lança disparada da parede",
         TrapEventKind.Hit => $"Uma lança disparada da parede atinge você: {e.Damage} de dano",
         TrapEventKind.Disarmed => $"Você desarma a armadilha · ganha {e.Experience} pontos de experiência",
@@ -106,7 +102,7 @@ public partial class TemplePreview
         if (InCombat) { NavigationStatus("Desarmar: indisponível durante o combate."); return; }
         bool moving = _walker?.Moving == true;
         var traps = _campaign.Traps.Where(t => t.Plate == TrapPlate.Armed).Select(t => t.Trap).ToArray();
-        if (RpuTrapsUnavailable) { NavigationStatus("Armadilhas indisponíveis neste perfil RPU."); return; }
+        if (TrapsUnavailable) { NavigationStatus("Armadilhas indisponíveis: os programas de armadilha destes dados não foram auditados."); return; }
         TempleTrap? ready = traps.FirstOrDefault(t => _campaign.CanDisarmTrap(t.Sid, moving) == TrapUseStatus.Ready);
         if (ready == null)
         {
@@ -131,7 +127,7 @@ public partial class TemplePreview
     {
         if (_campaign == null || _layout == null || _world == null) return;
         var shown = _campaign.Traps.Where(t => t.Plate != TrapPlate.Hidden && t.Trap.Elevation == _elevation).ToArray();
-        _hud.TrapAvailability(!RpuTrapsUnavailable);
+        _hud.TrapAvailability(!TrapsUnavailable);
         string state = $"{_elevation}|" + string.Join(",", shown.Select(t => $"{t.Trap.Sid}:{t.Plate}"));
         if (_trapPlates != null && IsInstanceValid(_trapPlates) && state == _trapPlateState) return;
         if (_trapPlates != null && IsInstanceValid(_trapPlates)) _trapPlates.QueueFree();
@@ -151,7 +147,7 @@ public partial class TemplePreview
     }
 
     /// <summary>
-    /// TRAPS_OK: the audited profile finds the 18 spear traps of arcaves.map elevation 1; next to the first one a scripted
+    /// TRAPS_OK: the audited profile (Vanilla or RPU programs) finds the 18 spear traps of arcaves.map elevation 1; next to the first one a scripted
     /// d10 notices it (the plate shows and the walk would halt), the disarm button uses Traps on it for 25 XP once, and the
     /// state survives a checkpoint round trip. Stepping onto a trap and the spear's damage are covered by TrapTests.
     /// </summary>
@@ -163,21 +159,6 @@ public partial class TemplePreview
         {
             ResetWalker();
             var all = _campaign!.Traps;
-            if (RpuTrapsUnavailable)
-            {
-                byte[] before = CheckpointFile.Encode(_campaign.Capture("catalog"));
-                var action = _hud.FindChild("DisarmTrapAction", true, false) as Button;
-                TrapResult result = _campaign.EnterTrapHex(new FixedRandom(1));
-                DisarmNearbyTrap();
-                if (all.Count != 0 || action?.Disabled != true || !action.Text.Contains("indisponíveis")
-                    || result.Events.Length != 0 || result.Stop || result.Lethal
-                    || !_hud.NavigationStatusText.Contains("indisponíveis")
-                    || !before.SequenceEqual(CheckpointFile.Encode(_campaign.Capture("catalog"))))
-                    throw new InvalidDataException("Known unsupported RPU traps were simulated, hidden in UI or changed the checkpoint.");
-                GD.Print("TRAPS_RPU_UNSUPPORTED_OK: exact RPU map/catalog/18 programs recognized as unavailable; disabled HUD action, no trap events or checkpoint effects; Vanilla audit unchanged.");
-                GD.Print("TRAPS_QA_OK: RPU capability explicitly unavailable; no claim of playable traps.");
-                return;
-            }
             if (all.Count != 18 || all.Any(t => t.Trap.Elevation != 1 || t.Plate != TrapPlate.Hidden)) throw new InvalidDataException($"Expected 18 hidden traps on elevation 1, found {all.Count}.");
             TempleTrap trap = all[0].Trap;
             int beside = Enumerable.Range(0, 6).Select(d => FalloutGrid.Neighbor(trap.Tile, d)).OfType<int>()
@@ -199,8 +180,9 @@ public partial class TemplePreview
             if (saved.Traps?.Any(t => t.Sid == trap.Sid && t.Noticed && t.Disarmed) != true) throw new InvalidDataException("The disarmed trap is not in the checkpoint.");
             await Task.CompletedTask;
             int seen = noticed.Events.Count(e => e.Kind == TrapEventKind.Noticed);
-            GD.Print($"TRAPS_OK: 18 audited spear traps on elevation 1; beside hex {trap.Tile} a d10 of 1 noticed {seen} within reach, {trap.Program} was disarmed for 25 XP and saved.");
-            GD.Print("TRAPS_QA_OK: Vanilla trap discovery/disarm and saved state verified.");
+            string rules = string.Join("/", all.Select(t => t.Trap.Rules).Distinct());
+            GD.Print($"TRAPS_OK: 18 audited spear traps ({rules}) on elevation 1; beside hex {trap.Tile} a d10 of 1 noticed {seen} within reach, {trap.Program} was disarmed for 25 XP and saved.");
+            GD.Print($"TRAPS_QA_OK: {rules} trap discovery/disarm and saved state verified.");
         }
         finally { _trapRandom = random; _trapsInChecks = traps; _checkingNavigation = checking; ResetWalker(); }
     }

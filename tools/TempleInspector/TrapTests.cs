@@ -111,6 +111,26 @@ internal static class TrapTests
             fighting.BeginCombat(WorldCombatTests.NearAnt(fighting), WorldCombatTests.Spear(), new Low());
             Assert(Step(fighting, Trap.Tile).Events.Length == 0, "In a fight the world's own step does not run them: the fight's moves do.");
         });
+        check("RPU programs: roll_vs_stat draws a d100 before the PE d10 (critical on d100 + LK - 5 above 95); Light Step keeps the spear in the wall on random(0, 1) = 1", () =>
+        {
+            TempleTrap rpu = Trap with { Rules = TrapRules.Rpu };
+            var none = new SavedTrap(3, rpu.Sid);
+            TrapMover dude = new(5, 5, 5, false), light = dude with { LightStep = true };
+            var plain = WorldSession.TrapStep(rpu, none, 2, Along(1), dude, new CombatTests.Scripted(95, 5));
+            Assert(plain.Events.Single() == new TrapEvent(TrapEventKind.Noticed, rpu.Sid) && plain.Stop && plain.State.Noticed, "95 + 0 is not above 95: a plain notice.");
+            var lucky = WorldSession.TrapStep(rpu, none, 2, Along(1), dude, new CombatTests.Scripted(96, 5));
+            Assert(lucky.Events.Single().Critical, "96: the critical message.");
+            Assert(WorldSession.TrapStep(rpu, none, 2, Along(1), dude, new CombatTests.Scripted(1, 6)).Events.Length == 0, "The d10 still decides: a 6 misses.");
+            Assert(WorldSession.TrapStep(Trap, none, 2, Along(1), dude, new CombatTests.Scripted(5)).Events.Single() is { Critical: false }, "Vanilla draws no d100.");
+            var stepped = WorldSession.TrapStep(rpu, none with { Noticed = true }, 0, Trap.Tile, light, new CombatTests.Scripted(1));
+            Assert(stepped.Events.Single() == new TrapEvent(TrapEventKind.Avoided, rpu.Sid) && stepped.Damage == 0 && stepped.State.Sprung, "Light Step and a 1: no spear, the trap spent.");
+            var unlucky = WorldSession.TrapStep(rpu, none with { Noticed = true }, 0, Trap.Tile, light, new CombatTests.Scripted(0, 6, 3));
+            Assert(unlucky.Events.Single() == new TrapEvent(TrapEventKind.Hit, rpu.Sid, 3, Trap.Tile), "A 0: the spear flies.");
+            var bare = WorldSession.TrapStep(rpu, none with { Noticed = true }, 0, Trap.Tile, dude, new CombatTests.Scripted(1, 6, 2));
+            Assert(bare.Events.Single().Kind == TrapEventKind.Hit, "Without the perk the random(0, 1) is still drawn and the spear flies.");
+            Assert(WorldSession.TrapStep(Trap, none with { Noticed = true }, 0, Trap.Tile, light, new CombatTests.Scripted(6, 2)).Events.Single().Kind == TrapEventKind.Hit,
+                "Vanilla ignores Light Step.");
+        });
         check("a fight's move runs each entered hex's traps: a notice ends the walk there for the AP of the hexes walked; a spear can kill the walker", () =>
         {
             int Tile(int i) => Along(i);
