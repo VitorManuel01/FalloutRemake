@@ -104,6 +104,7 @@ public partial class TemplePreview : Node3D
 			_hud.ExitRequested = UseExit;
 			_hud.SaveRequested = SaveCheckpoint; _hud.LoadRequested = LoadCheckpoint;
 			_hud.CharacterFocusRequested = FocusCharacter; _hud.CharacterSheetRequested = OpenCharacterWindow; _hud.SkillSheetRequested = OpenSkillSheet;
+			_hud.TrapDisarmRequested = DisarmNearbyTrap;
 			_hud.OriginalFloorRequested = ChangeOriginalFloor;
 			_hud.NatureModelsRequested = ChangeNatureModels;
 			_hud.StopRequested = StopWalking;
@@ -170,6 +171,7 @@ public partial class TemplePreview : Node3D
 				if (_test) await CheckLockpick();
 				if (_test) await CheckTravel();
 				if (_test) await CheckWorldTravel();
+				if (_test) await CheckTraps();
 				if (_test) await CheckCheckpoint();
 				if (_test) await CheckCharacterCreation();
 				if (_test) await CheckCharacterCamera();
@@ -217,7 +219,8 @@ public partial class TemplePreview : Node3D
 		var campaign = new WorldSession(id => catalog.Load(data, id), new[] { 3, 4, 126 }, runtimePrototype: runtimePrototypes.Get,
 			templeProfile: map => TempleNpcDepartureProfile.Create(map,data.Read),arroyoProfile: map => ArroyoRewardProfile.Create(map,data.Read),
 			elderProfile: map => ArroyoElderStateProfile.Create(map,data.Read),
-			premade: path => CharacterFile.Read(data.Read(path)), aiPackets: _aiPackets = AiPacketCatalog.Read(data.Read("data/ai.txt").Bytes));
+			premade: path => CharacterFile.Read(data.Read(path)), aiPackets: _aiPackets = AiPacketCatalog.Read(data.Read("data/ai.txt").Bytes),
+			trapProfile: map => TrapProfile(map, data.Read));
 		_campaign = campaign; _mapCatalog = catalog; _directory = directory;
 		_floorArt = new FloorArtCatalog(data.Read); _artLists = new ResourceCatalog(data.Read);
 		_inventoryArt = new InventoryArtCatalog(data.Read); _unavailableItemArt.Clear();

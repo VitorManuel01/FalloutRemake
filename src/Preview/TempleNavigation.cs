@@ -53,6 +53,7 @@ public partial class TemplePreview
         RefreshReachability(); UpdateWalkerPosition();
         ApplyDoorVisuals(); RefreshDoorAction();
         NavigationStatus($"Personagem no hex {start} · M para caminhar · {_reachable!.Count} hexes alcançáveis");
+        _trapPlates = null; RefreshTrapPlates();
     }
 
     private void NavigationStatus(string text)
@@ -194,7 +195,17 @@ public partial class TemplePreview
     }
     private void UpdateWalkerPosition()
     {
-        if (_walker != null && _travel != null && _elevation == _travel.Location.Elevation) _travel.MoveTo(_walker.CurrentHex);
+        if (_walker != null && _travel != null && _elevation == _travel.Location.Elevation)
+        {
+            // Each hex entered runs its spatial scripts (CE after every step); a noticed trap halts the walk there.
+            foreach (int hex in _walker.TakeEntered())
+            {
+                if (_walker == null || _travel == null || hex == _travel.Location.Hex) continue;
+                _travel.MoveTo(hex);
+                if (StepOnTraps(hex)) break;
+            }
+            if (_walker != null && _travel != null && _elevation == _travel.Location.Elevation) _travel.MoveTo(_walker.CurrentHex);
+        }
         if (_walkerNode != null && _walker != null && _layout != null) _walkerNode.Position = Point(_walker.Position - _layout.Origin, 0);
         RefreshNpcRouteView();
         RefreshTempleVillageGuidance();

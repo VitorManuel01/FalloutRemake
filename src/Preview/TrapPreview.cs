@@ -1,0 +1,156 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using FalloutRemake.Geometry;
+using FalloutRemake.Import;
+using FalloutRemake.Runtime;
+using FalloutRemake.Runtime.Combat;
+using Godot;
+
+namespace FalloutRemake.Preview;
+
+/// <summary>
+/// The Temple's spear traps in the preview: each hex the walker enters runs the spatial scripts there (a noticed trap halts
+/// the walk on that hex and shows its plate); "Desarmar" uses Traps on an armed plate beside the player. The landed spear
+/// (PID 320) is not placed as an item. Scripted checks keep traps off unless a trap check turns them on.
+/// </summary>
+public partial class TemplePreview
+{
+    private bool _trapsInChecks;
+    private SeededCombatRandom? _trapRandom;
+    private Node3D? _trapPlates;
+    private string _trapPlateState = "";
+    private ICombatRandom TrapRandom => _trapRandom ??= new SeededCombatRandom(_combatSeed ?? (ulong)DateTime.UtcNow.Ticks);
+
+    // The audited trap profile of a map; trap programs that differ from the audited bytecode leave the map without traps.
+    private static TempleTrapProfile TrapProfile(MapDocument map, Func<string, GameResource> read)
+    {
+        try { return TempleTrapProfile.Create(map, read); }
+        catch (InvalidDataException error)
+        {
+            GD.PushWarning($"Armadilhas desativadas no mapa {map.Prefix.Header.MapIndex}: {error.Message}");
+            return TempleTrapProfile.None;
+        }
+    }
+
+    // Runs the traps of each hex the walk entered; true when one halted it there (or the spear killed).
+    private bool StepOnTraps(int hex)
+    {
+        if (_campaign == null || InCombat || _test && !_trapsInChecks) return false;
+        TrapResult result = _campaign.EnterTrapHex(TrapRandom);
+        if (result.Lethal)
+        {
+            ResetWalker();
+            NavigationStatus("Uma lança da armadilha atravessou você · a prévia voltou ao início do Templo.");
+            GD.Print("TRAP_DEATH");
+            return true;
+        }
+        if (result.Events.Length == 0) return false;
+        if (result.Stop) _walker!.Halt(hex);
+        NavigationStatus(string.Join(" · ", result.Events.Select(TrapText)) + $" · {_campaign.HitPoints}/{_campaign.MaxHitPoints} HP");
+        RefreshTrapPlates(); RefreshDoorAction();
+        return result.Stop;
+    }
+
+    // sprtrp0.msg / generic.msg, in the preview's language.
+    private static string TrapText(TrapEvent e) => e.Kind switch
+    {
+        TrapEventKind.Noticed => "Você vê uma placa saliente no chão",
+        TrapEventKind.Dodged => "Você aciona a armadilha e escapa por pouco da lança disparada da parede",
+        TrapEventKind.Hit => $"Uma lança disparada da parede atinge você: {e.Damage} de dano",
+        TrapEventKind.Disarmed => $"Você desarma a armadilha · ganha {e.Experience} pontos de experiência",
+        TrapEventKind.DisarmFailed => "Você não consegue desarmar a armadilha",
+        TrapEventKind.SetOff => "Você dispara a armadilha sem querer",
+        _ => "Armadilha"
+    };
+
+    private void DisarmNearbyTrap()
+    {
+        if (_campaign == null) return;
+        if (InCombat) { NavigationStatus("Desarmar: indisponível durante o combate."); return; }
+        bool moving = _walker?.Moving == true;
+        var traps = _campaign.Traps.Where(t => t.Plate == TrapPlate.Armed).Select(t => t.Trap).ToArray();
+        TempleTrap? ready = traps.FirstOrDefault(t => _campaign.CanDisarmTrap(t.Sid, moving) == TrapUseStatus.Ready);
+        if (ready == null)
+        {
+            NavigationStatus(traps.Length == 0 ? "Desarmar: nenhuma armadilha encontrada por perto."
+                : moving ? "Desarmar: pare de andar primeiro." : "Desarmar: aproxime-se da placa (a um hex dela).");
+            return;
+        }
+        TrapResult result = _campaign.DisarmTrap(ready.Sid, TrapRandom, moving);
+        if (result.Lethal)
+        {
+            ResetWalker();
+            NavigationStatus("Você dispara a armadilha e a lança atravessa você · a prévia voltou ao início do Templo.");
+            GD.Print("TRAP_DEATH");
+            return;
+        }
+        NavigationStatus(string.Join(" · ", result.Events.Select(TrapText)) + $" · {_campaign.HitPoints}/{_campaign.MaxHitPoints} HP");
+        RefreshTrapPlates(); RefreshDoorAction();
+    }
+
+    // The plates the scripts create on found (0x020005B7), disarmed (0x020005B8) and sprung (0x020005B9) traps of this elevation.
+    private void RefreshTrapPlates()
+    {
+        if (_campaign == null || _layout == null || _world == null) return;
+        var shown = _campaign.Traps.Where(t => t.Plate != TrapPlate.Hidden && t.Trap.Elevation == _elevation).ToArray();
+        string state = $"{_elevation}|" + string.Join(",", shown.Select(t => $"{t.Trap.Sid}:{t.Plate}"));
+        if (_trapPlates != null && IsInstanceValid(_trapPlates) && state == _trapPlateState) return;
+        if (_trapPlates != null && IsInstanceValid(_trapPlates)) _trapPlates.QueueFree();
+        _trapPlateState = state;
+        _trapPlates = new Node3D { Name = "TrapPlates" }; _world.AddChild(_trapPlates);
+        using var resources = new ResourceScope();
+        foreach (var (trap, plate) in shown)
+        {
+            Color color = plate switch { TrapPlate.Armed => new Color("b8452e"), TrapPlate.Disarmed => new Color("7d8a74"), _ => new Color("4a4038") };
+            _trapPlates.AddChild(new MeshInstance3D
+            {
+                Name = $"TrapPlate_{trap.Sid:X8}", Position = Point(FalloutGrid.HexCenter(trap.Tile) - _layout.Origin, .03f),
+                Mesh = resources.Own(new CylinderMesh { TopRadius = .32f, BottomRadius = .36f, Height = .05f, RadialSegments = 6 }),
+                MaterialOverride = resources.Own(new StandardMaterial3D { AlbedoColor = color, Roughness = .8f })
+            });
+        }
+    }
+
+    /// <summary>
+    /// TRAPS_OK: the audited profile finds the 18 spear traps of arcaves.map elevation 1; next to the first one a scripted
+    /// d10 notices it (the plate shows and the walk would halt), the disarm button uses Traps on it for 25 XP once, and the
+    /// state survives a checkpoint round trip. Stepping onto a trap and the spear's damage are covered by TrapTests.
+    /// </summary>
+    private async Task CheckTraps()
+    {
+        bool checking = _checkingNavigation, traps = _trapsInChecks; _checkingNavigation = true; _trapsInChecks = true;
+        SeededCombatRandom? random = _trapRandom;
+        try
+        {
+            ResetWalker();
+            var all = _campaign!.Traps;
+            if (all.Count != 18 || all.Any(t => t.Trap.Elevation != 1 || t.Plate != TrapPlate.Hidden)) throw new InvalidDataException($"Expected 18 hidden traps on elevation 1, found {all.Count}.");
+            TempleTrap trap = all[0].Trap;
+            int beside = Enumerable.Range(0, 6).Select(d => FalloutGrid.Neighbor(trap.Tile, d)).OfType<int>()
+                .First(h => _campaign.Current.Travel.CanArrive(_campaign.Location with { Elevation = 1, Hex = h }));
+            _campaign.Current.Travel.Arrive(_campaign.Location with { Elevation = 1, Hex = beside });
+            ChangeElevation(1);
+            // A d10 of 1 notices it; a d100 of 1 disarms it (no critical die before day 1).
+            TrapResult noticed = _campaign.EnterTrapHex(new FixedRandom(1));
+            if (!noticed.Stop || noticed.Events.All(e => e.Kind != TrapEventKind.Noticed)) throw new InvalidDataException("The trap beside the player was not noticed.");
+            RefreshTrapPlates();
+            if (_trapPlates?.GetChildCount() is not > 0) throw new InvalidDataException("The armed plate is not shown.");
+            int xp = _campaign.Experience;
+            var disarm = _campaign.DisarmTrap(trap.Sid, new FixedRandom(1), false);
+            if (disarm.Events.Single().Kind != TrapEventKind.Disarmed || _campaign.Experience != xp + 25) throw new InvalidDataException("The disarm did not give 25 XP.");
+            DisarmNearbyTrap();
+            // Another found trap may lie beside the player too: the button then uses Traps on it, else it says why not.
+            if (!_hud.NavigationStatusText.Contains("armadilha", StringComparison.OrdinalIgnoreCase) && !_hud.NavigationStatusText.StartsWith("Desarmar", StringComparison.Ordinal)) throw new InvalidDataException("The disarm button does not answer: " + _hud.NavigationStatusText);
+            var saved = CheckpointFile.Decode(CheckpointFile.Encode(_campaign.Capture("catalog")));
+            if (saved.Traps?.Any(t => t.Sid == trap.Sid && t.Noticed && t.Disarmed) != true) throw new InvalidDataException("The disarmed trap is not in the checkpoint.");
+            await Task.CompletedTask;
+            int seen = noticed.Events.Count(e => e.Kind == TrapEventKind.Noticed);
+            GD.Print($"TRAPS_OK: 18 audited spear traps on elevation 1; beside hex {trap.Tile} a d10 of 1 noticed {seen} within reach, {trap.Program} was disarmed for 25 XP and saved.");
+        }
+        finally { _trapRandom = random; _trapsInChecks = traps; _checkingNavigation = checking; ResetWalker(); }
+    }
+
+    private sealed class FixedRandom(int value) : ICombatRandom { public int Between(int min, int max) => Math.Clamp(value, min, max); }
+}

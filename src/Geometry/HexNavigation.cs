@@ -141,6 +141,15 @@ public sealed class HexWalker
     public int NextHex => Moving ? _route[_index + 1] : CurrentHex;
     /// <summary>Hexes still ahead on the route, next first; empty when standing.</summary>
     public int[] RemainingRoute => Moving ? _route[(_index + 1)..] : Array.Empty<int>();
+    private readonly List<int> _entered = new();
+    /// <summary>The hexes entered since the last call, in order (each one runs the spatial scripts there).</summary>
+    public int[] TakeEntered() { int[] entered = _entered.ToArray(); _entered.Clear(); return entered; }
+    /// <summary>Ends the walk at once on a hex it entered (CE reg_anim_clear when a trap is noticed), even mid-step.</summary>
+    public void Halt(int hex)
+    {
+        if (hex != CurrentHex && !_route.Take(_index + 1).Contains(hex)) throw new ArgumentException("The walk never entered that hex.", nameof(hex));
+        CurrentHex = hex; _route = Array.Empty<int>(); _index = 0; Progress = 0; StopRequested = false; _entered.Clear();
+    }
     public HexWalker(HexNavigation navigation, int start)
     {
         if (!navigation.Walkable(start)) throw new ArgumentException("Marker start is blocked or outside the grid.", nameof(start));
@@ -172,7 +181,7 @@ public sealed class HexWalker
         while (Moving && Progress >= 1)
         {
             if (!_navigation.Walkable(NextHex)) throw new InvalidOperationException("Route entered a blocked hex.");
-            CurrentHex = NextHex; _index++; Progress -= 1;
+            CurrentHex = NextHex; _index++; Progress -= 1; _entered.Add(CurrentHex);
         }
         if (!Moving) { Progress = 0; StopRequested = false; }
     }
