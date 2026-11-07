@@ -61,6 +61,7 @@ public partial class TemplePreview
     }
     private void BuildNatureModels()
     {
+        _measuredNatureCover.Clear();
         _natureBatches.Clear(); _natureOriginals.Clear(); ResetNaturePicking(); _natureCount = _natureTreeCount = _natureMissingObjects = 0;
         if (_layout == null || _campaign == null) return;
         using var resources = new ResourceScope();
@@ -79,6 +80,7 @@ public partial class TemplePreview
                 var basis = new Basis(Vector3.Up,obj.Source.Header.Rotation * Mathf.Pi / 3).Scaled(Vector3.One * scale);
                 var anchor = asset.Bounds.Position + new Vector3(asset.Bounds.Size.X / 2,0,asset.Bounds.Size.Z / 2);
                 var placement = new Transform3D(basis,Point(obj.Position,0) - basis * anchor);
+                MeasureNatureCover(obj.Source,pair.Model,asset.Bounds,placement);
                 placements.Add(new(obj.Source.Key,placement));
                 ConfigureNaturePicking(body,asset,placement);
                 _natureCount++;

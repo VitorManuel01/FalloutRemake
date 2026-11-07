@@ -8,7 +8,7 @@ namespace FalloutRemake.Runtime.Combat;
 /// (-20 per missing point, for any attacker with a weapon), the player's One Hander trait (-40 with a two-handed weapon,
 /// +20 with any other, never bare-handed), the hit location's penalty (halved for melee and unarmed), +40 against a prone
 /// target, -25 for a blind attacker. The only project rule is the final clamp: CE caps at 95 with no floor; the roadmap
-/// fixes 5..95.
+/// fixes 5..95. An explicit COV-001 profile can add cover terms or fully block the attack; defaults retain the CE path.
 /// </summary>
 public static class CombatResolver
 {
@@ -20,7 +20,7 @@ public static class CombatResolver
     /// <param name="useDistance">False for _determine_to_hit_no_range: no range term, but CE still adds a positive perception bonus.</param>
     /// <param name="crittersOnLine">Standing critters between attacker and target (_combat_is_shot_blocked): -10 each for a ranged or thrown attack.</param>
     public static ToHitBreakdown ToHit(CombatantState attacker, CombatantState target, HitLocation location = HitLocation.Uncalled,
-        int? fromHex = null, bool useDistance = true, int crittersOnLine = 0)
+        int? fromHex = null, bool useDistance = true, int crittersOnLine = 0, CoverKind cover = CoverKind.None)
     {
         CombatWeapon weapon = attacker.Weapon;
         int skill = attacker.Stats.Skill(weapon.SkillIndex), distance = 0;
@@ -40,15 +40,21 @@ public static class CombatResolver
         }
         int strength = StrengthShortfall(attacker) * 20;
         int oneHander = attacker.IsPlayer && attacker.Stats.OneHander && weapon.IsItem ? (weapon.TwoHanded ? -40 : 20) : 0;
-        int armorClass = Math.Max(0, target.EffectiveArmorClass + (weapon.Ammo?.ArmorClassModifier ?? 0));
+        if (cover is < CoverKind.None or > CoverKind.Corner) throw new ArgumentOutOfRangeException(nameof(cover));
+        if (!weapon.IsRanged) cover = CoverKind.None;
+        // The recommended DEC-002 rule is available only through an explicitly supplied cover profile.
+        int coverPenalty = cover switch { CoverKind.Half => 20, CoverKind.Corner => 40, _ => 0 };
+        int coverArmorClass = cover == CoverKind.Half ? 10 : 0;
+        int armorClass = Math.Max(0, target.EffectiveArmorClass + coverArmorClass + (weapon.Ammo?.ArmorClassModifier ?? 0));
         int penalty = weapon.IsRanged ? CriticalRules.Penalty(location) : CriticalRules.Penalty(location) / 2;
         int prone = target.Prone ? CriticalRules.ProneTargetBonus : 0;
         int accurate = weapon.WeaponPerk == FalloutRemake.Runtime.Perk.WeaponAccurate ? AccurateBonus : 0;
         int blind = (attacker.Conditions & DamageFlags.Blind) != 0 ? BlindPenalty : 0;
         // Raw stays uncapped for the HUD's arithmetic; CE's own value is Math.Min(Raw, 95).
-        int raw = skill + distance + oneHander - strength - armorClass + penalty - blind + prone + accurate;
-        return new ToHitBreakdown(skill, weapon.SkillIndex, distance, strength, armorClass, raw, Math.Clamp(raw, MinimumChance, MaximumChance), prone, penalty, blind,
-            oneHander, accurate);
+        int raw = skill + distance + oneHander - strength - armorClass + penalty - blind + prone + accurate - coverPenalty;
+        bool blocked = cover == CoverKind.Full;
+        return new ToHitBreakdown(skill, weapon.SkillIndex, distance, strength, armorClass, raw, blocked ? 0 : Math.Clamp(raw, MinimumChance, MaximumChance), prone, penalty, blind,
+            oneHander, accurate, coverPenalty, coverArmorClass, cover, blocked);
     }
 
     /// <summary>

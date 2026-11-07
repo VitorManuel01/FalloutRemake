@@ -24,28 +24,31 @@ public sealed class CombatLineOfFire
     private readonly HexNavigation _navigation;
     private readonly IReadOnlyList<CombatantState> _combatants;
     private readonly HashSet<string> _keys;
+    private readonly Func<HexBlocker, bool>? _sourceBlocksShot;
 
-    public CombatLineOfFire(HexNavigation navigation, IReadOnlyList<CombatantState> combatants)
+    public CombatLineOfFire(HexNavigation navigation, IReadOnlyList<CombatantState> combatants, Func<HexBlocker, bool>? sourceBlocksShot = null)
     {
         _navigation = navigation ?? throw new ArgumentNullException(nameof(navigation));
         _combatants = combatants ?? throw new ArgumentNullException(nameof(combatants));
         _keys = combatants.Select(c => c.Id).ToHashSet(StringComparer.Ordinal);
+        _sourceBlocksShot = sourceBlocksShot;
     }
 
     /// <summary>The first shot obstacle on <paramref name="hex"/> other than <paramref name="exclude"/> and the previous obstacle.</summary>
-    public Obstacle? At(int hex, object? exclude, object? previous)
+    public Obstacle? At(int hex, object? exclude, object? previous, bool applyCover = true)
     {
         CombatantState? critter = _combatants.FirstOrDefault(c => c.Alive && c.Hex == hex && !ReferenceEquals(c, exclude) && !ReferenceEquals(c, previous));
         if (critter != null) return new Obstacle(hex, critter, null);
-        HexBlocker? source = _navigation.ShotBlockersAt(hex).FirstOrDefault(b => !_keys.Contains(b.Key) && !ReferenceEquals(b, previous));
+        HexBlocker? source = _navigation.ShotBlockersAt(hex).FirstOrDefault(b => !_keys.Contains(b.Key) && !ReferenceEquals(b, previous)
+            && (!applyCover || _sourceBlocksShot?.Invoke(b) != false));
         return source == null ? null : new Obstacle(hex, null, source);
     }
 
     /// <summary>_make_straight_path_func with _obj_shoot_blocking_at: the first obstacle from one hex toward another.</summary>
-    public Obstacle? First(int from, int to, object? exclude, object? previous)
+    public Obstacle? First(int from, int to, object? exclude, object? previous, bool applyCover = true)
     {
         Obstacle? found = null;
-        OriginalStraightPath.FirstBlocked(from, to, tile => (found = At(tile, exclude, previous)) != null, nodeStep: 32);
+        OriginalStraightPath.FirstBlocked(from, to, tile => (found = At(tile, exclude, previous, applyCover)) != null, nodeStep: 32);
         return found;
     }
 
@@ -61,7 +64,7 @@ public sealed class CombatLineOfFire
         int current = attacker.Hex; object? previous = attacker;
         for (int guard = 0; guard < 400 && current != target.Hex; guard++)
         {
-            Obstacle? obstacle = First(current, target.Hex, attacker, previous);
+            Obstacle? obstacle = First(current, target.Hex, attacker, previous, applyCover: attacker.Weapon.IsRanged);
             if (obstacle == null) return false;
             if (!obstacle.Critter) return true;
             if (obstacle.Combatant != target && obstacle.Combatant is not { Prone: true })
@@ -82,7 +85,7 @@ public sealed class CombatLineOfFire
         if (obstacle != null) return obstacle;
         CombatantState? critter = _combatants.FirstOrDefault(c => c.Alive && c.Hex == landing && c != defender);
         if (critter != null) return new Obstacle(landing, critter, null);
-        HexBlocker? source = _navigation.BlockersAt(landing).FirstOrDefault(b => !_keys.Contains(b.Key));
+        HexBlocker? source = _navigation.BlockersAt(landing).FirstOrDefault(b => !_keys.Contains(b.Key) && _sourceBlocksShot?.Invoke(b) != false);
         return source == null ? null : new Obstacle(landing, null, source);
     }
 }
