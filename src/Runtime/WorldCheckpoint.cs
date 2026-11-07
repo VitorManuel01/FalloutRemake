@@ -13,7 +13,7 @@ public sealed record SavedArea(int Map, string SourceHash, string DependenciesHa
     ConsumedItem[]? Consumed = null, GroundItem[]? Ground = null);
 public sealed record WorldCheckpoint(int Version, string Profile, string CatalogHash, int InitialMap, int CurrentMap, SavedArea[] Areas, SavedTempleProgress? Temple = null, SavedWorldEntries? Entries = null,
     SavedCombat? Combat = null, SavedCharacter? Character = null, SavedTempleDuel? Duel = null, SavedSkills? Skills = null, SavedFirearms? Firearms = null, SavedElderState? Elder = null,
-    SavedElderInventory? ElderInventory = null);
+    SavedElderInventory? ElderInventory = null, SavedTrap[]? Traps = null);
 /// <summary>v11 adds <see cref="SavedArea.Consumed"/> (drugs taken from collected items). v10: outcome of won fights. Experience must equal the PRO experience of the defeated critters.</summary>
 /// <summary>Survivors (optional, inside v13): critters left standing when the player ended a fight, where they stand.</summary>
 /// <summary>

@@ -71,15 +71,17 @@ internal static class AiFirearmTests
             var burst = CombatAi.TakeTurn(Fight(careless, Hero(target), bare));
             Assert(burst.OfType<BurstFired>().Single().Others.Any(o => o.TargetId == "friend"), "DR 0: DR x (max - DT) / 100 is 0, so the burst goes and strikes the friend.");
         });
-        check("an empty gun reloads from the first fitting stack (reload AP), then fires; with nothing to load it is put away for the creature's own blow", () =>
+        check("an empty gun reloads from the first fitting stack's top box only (CE weaponReload, reload AP), then fires; with nothing to load it is put away", () =>
         {
-            CombatantState raider = Gunner(Packet(-1, 1), 0, ammo: new CombatAmmo("box", Jhp(), 30)), hero = Hero(Centre + 1000);
+            var box = new CombatAmmo("box", Jhp(), 30);
+            CombatantState raider = Gunner(Packet(-1, 1), 0, ammo: box), hero = Hero(Centre + 1000);
             var events = CombatAi.TakeTurn(Fight(raider, hero));
-            Assert(events.OfType<WeaponReloaded>().Single() == new WeaponReloaded("raider", "box", 29, 30, 30, 2) && events.OfType<AmmoSpent>().Single() == new AmmoSpent("raider", 1, 29)
-                && raider.Weapon is { Pid: 9, Burst: false, Rounds: 29 }, "best_weapon melee keeps the single shot; 2 AP reload, 5 AP shot.");
+            Assert(events.OfType<WeaponReloaded>().Single() == new WeaponReloaded("raider", "box", 29, 6, 6, 2) && events.OfType<AmmoSpent>().Single() == new AmmoSpent("raider", 1, 5)
+                && raider.Weapon is { Pid: 9, Burst: false, Rounds: 5 } && box.Rounds == 24, "30 rounds are a 6-round top on a full 24: the top's 6 load; best_weapon melee keeps the single shot.");
             CombatantState dry = Gunner(Packet(-1, 1), 0), target = Hero(Centre + 1000);
             var walked = CombatAi.TakeTurn(Fight(dry, target));
-            Assert(dry.Weapon.Pid == null && !walked.OfType<AmmoSpent>().Any() && walked.OfType<CombatantMoved>().Any(), "Put away: it walks in to strike with its own blow.");
+            Assert(dry.Weapon.Pid == null && dry.PutAway is { Pid: 9, Rounds: 0 } && !walked.OfType<AmmoSpent>().Any() && walked.OfType<CombatantMoved>().Any(),
+                "Put away (its load kept for the world): it walks in to strike with its own blow.");
         });
         check("a gun the AP cannot pay for gives way to the creature's own blow for the turn; the gun stays held", () =>
         {

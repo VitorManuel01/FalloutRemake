@@ -60,14 +60,16 @@ public sealed partial class WorldSession
     }
 
     // The weapon a carried source fires, with its load; null when the load names ammunition the game cannot read.
-    private CombatWeapon? LoadedWeapon(CarriedItem item, WeaponPrototypeData data, bool second)
+    private CombatWeapon? LoadedWeapon(CarriedItem item, WeaponPrototypeData data, bool second) => LoadedWeapon(item.Map, item.Source, data, second);
+
+    private CombatWeapon? LoadedWeapon(int map, MapObject source, WeaponPrototypeData data, bool second)
     {
         string name = $"PID {data.Pid}";
         if (data.AmmoCapacity <= 0)
             return (second ? CombatWeapon.Secondary(name, data) : null) ?? CombatWeapon.Primary(name, data);
-        var (ammoPid, rounds) = WeaponLoad(item.Map, item.Source);
+        var (ammoPid, rounds) = WeaponLoad(map, source);
         rounds = Math.Min(rounds, data.AmmoCapacity);
-        AmmoPrototypeData? ammo = ammoPid > 0 ? AmmoData(item.Map, ammoPid) : null;
+        AmmoPrototypeData? ammo = ammoPid > 0 ? AmmoData(map, ammoPid) : null;
         if (ammo != null && ammo.Caliber != data.Caliber || rounds > 0 && ammo == null) return null;
         CombatWeapon weapon = (second ? CombatWeapon.Secondary(name, data, ammo, rounds) : null) ?? CombatWeapon.Primary(name, data, ammo, rounds);
         return weapon with { AmmoPid = ammoPid };
@@ -92,7 +94,54 @@ public sealed partial class WorldSession
 
     /// <summary>The carried ammunition as reloads see it, in inventory order; the key names the area, owner and item.</summary>
     public CombatAmmo[] CarriedAmmunition() => Carried.Where(c => Box(c.Map, c.Source) > 0 && CarriedRounds(c) > 0)
-        .Select(c => new CombatAmmo($"{c.Map}|{c.OwnerKey}|{c.Source.Key}", AmmoPrototypeData.Read(_areas[c.Map].Items.PrototypeOf(c.Source)!), CarriedRounds(c))).ToArray();
+        .Select(c => new CombatAmmo(AmmoKey(c.Map, c.OwnerKey, c.Source.Key), AmmoPrototypeData.Read(_areas[c.Map].Items.PrototypeOf(c.Source)!), CarriedRounds(c))).ToArray();
+
+    private static string AmmoKey(int map, string ownerKey, string itemKey) => $"{map}|{ownerKey}|{itemKey}";
+
+    /// <summary>CE OBJECT_IN_RIGHT_HAND: the inventory item a critter holds and strikes with (critterGetItem2).</summary>
+    public const int InRightHand = 0x02000000;
+
+    // The rounds an owner (a critter, a container) still holds of an ammunition source: its units less what they miss.
+    private int OwnerRounds(int map, string ownerKey, MapObject source)
+    {
+        int box = Box(map, source);
+        int remaining = box == 0 ? 0 : _areas[map].Items.Balance(ownerKey, source.Key)?.Remaining ?? 0;
+        return remaining == 0 ? 0 : Math.Max(0, remaining * box - Deficits(map, source, box).Container);
+    }
+
+    private (int Map, string Owner, MapObject Source)? OwnedAmmo(string key)
+    {
+        string[] parts = key.Split('|');
+        if (parts.Length != 3 || !int.TryParse(parts[0], out int map) || !_areas.TryGetValue(map, out WorldArea? area)) return null;
+        MapObject? owner = area.Map.ObjectLayers.SelectMany(l => l.Objects).FirstOrDefault(o => o.Key == parts[1]);
+        return owner?.Inventory.FirstOrDefault(e => e.Object.Key == parts[2]) is { } entry && Box(map, entry.Object) > 0 ? (map, parts[1], entry.Object) : null;
+    }
+
+    /// <summary>
+    /// A map critter's arms for a fight (CE critterGetItem2): the first item it holds in its right hand when that is a weapon
+    /// the fight models, with its load and other mode, and the ammunition it carries, in inventory order. Null, so it strikes
+    /// with its own blow, for nothing held, a flamer, a thrown weapon (where it lands is not modeled), a stack of guns sharing
+    /// one load, or a load the game cannot read.
+    /// </summary>
+    internal (CombatWeapon Weapon, CombatWeapon? Second, CombatAmmo[] Ammunition)? CritterArms(int map, MapObject critter)
+    {
+        ArgumentNullException.ThrowIfNull(critter);
+        if (!_areas.TryGetValue(map, out WorldArea? area)) return null;
+        InventoryEntry? held = critter.Inventory.FirstOrDefault(e => (e.Object.Header.Flags & InRightHand) != 0);
+        if (held == null || area.Items.PrototypeOf(held.Object) is not { Type: 0, Subtype: WeaponPrototypeData.Subtype } prototype) return null;
+        WeaponPrototypeData data = WeaponPrototypeData.Read(prototype);
+        if (data.PrimaryMode == WeaponAttackMode.Flame || data.AmmoCapacity > 0 && held.Quantity != 1) return null;
+        CombatWeapon? weapon, second = null;
+        try { weapon = LoadedWeapon(map, held.Object, data, second: false); }
+        catch (InvalidDataException) { return null; }
+        if (weapon == null || weapon.AttackType == WeaponAttackType.Throw) return null;
+        try { second = LoadedWeapon(map, held.Object, data, second: true) is { IsSecondary: true } other ? other : null; }
+        catch (InvalidDataException) { }
+        CombatAmmo[] ammunition = critter.Inventory.Where(e => Box(map, e.Object) > 0 && OwnerRounds(map, critter.Key, e.Object) > 0)
+            .Select(e => new CombatAmmo(AmmoKey(map, critter.Key, e.Object.Key), AmmoPrototypeData.Read(area.Items.PrototypeOf(e.Object)!), OwnerRounds(map, critter.Key, e.Object)))
+            .ToArray();
+        return (weapon, second, ammunition);
+    }
 
     private CarriedItem? AmmoByKey(string key)
     {
@@ -101,14 +150,15 @@ public sealed partial class WorldSession
     }
 
     // Units of a source were taken: the container's partial top box joins the player's (itemAdd); tops that fit one box
-    // merge into it, so a box object goes away.
-    private void AmmoTaken(int map, string ownerKey, MapObject source)
+    // merge into it, so a box object goes away. Boxes a critter emptied in a fight go first and are dropped.
+    private void AmmoTaken(int map, string ownerKey, MapObject source, int quantity)
     {
         int box = Box(map, source);
         if (box == 0) return;
         var (player, container) = Deficits(map, source, box);
-        player += container; container = 0;
-        if (player >= box)
+        int moved = Math.Min(container, quantity * box);
+        player += moved; container -= moved;
+        while (player >= box)
         {
             if (_areas[map].Items.ConsumeCarried(ownerKey, source.Key, 1) != ItemUseStatus.Ready) throw new InvalidOperationException("A merged ammunition box could not be dropped.");
             player -= box;
@@ -125,7 +175,7 @@ public sealed partial class WorldSession
         var (player, container) = Deficits(map, source, box);
         int remaining = _areas[map].Items.Balance(ownerKey, source.Key)?.Remaining ?? 0;
         container = remaining == 0 ? player : container + player; player = 0;
-        if (container >= box)
+        while (container >= box && quantity > 0)
         {
             if (_areas[map].Items.ConsumeCarried(ownerKey, source.Key, 1) != ItemUseStatus.Ready) throw new InvalidOperationException("A merged ammunition box could not be dropped.");
             container -= box; quantity--;
@@ -187,6 +237,29 @@ public sealed partial class WorldSession
     // Before a fight is applied: every stack it reloaded from is still carried with the rounds it gave.
     private bool FightAmmoValid(CombatantState player) => player.Ammunition.All(a => AmmoByKey(a.Key) is { } carried && CarriedRounds(carried) >= a.Rounds);
 
+    // And every stack a critter reloaded from still holds the rounds it gave.
+    private bool FoeAmmoValid(CombatSession fight) => fight.Combatants.Where(c => !c.IsPlayer).SelectMany(c => c.Ammunition)
+        .All(a => OwnedAmmo(a.Key) is { } owned && OwnerRounds(owned.Map, owned.Owner, owned.Source) >= a.Rounds);
+
+    // Applying a fight: a critter's reloads empty its own stacks (an emptied box stays as rounds the stack misses until it is
+    // picked up and dropped), and its gun keeps the rounds it ends with, held or put away.
+    private void CommitFoeFirearms(CombatSession fight, Dictionary<(int Map, string Key), (int AmmoPid, int Rounds)> loads)
+    {
+        var roots = Current.Map.ObjectLayers.SelectMany(l => l.Objects).ToDictionary(o => o.Key, StringComparer.Ordinal);
+        foreach (CombatantState foe in fight.Combatants.Where(c => !c.IsPlayer))
+        {
+            foreach (CombatAmmo stack in foe.Ammunition)
+                if (OwnedAmmo(stack.Key) is { } owned && OwnerRounds(owned.Map, owned.Owner, owned.Source) - stack.Rounds is int used and > 0)
+                {
+                    var (player, container) = Deficits(owned.Map, owned.Source, Box(owned.Map, owned.Source));
+                    _ammoDeficits[(owned.Map, owned.Source.Key)] = (player, container + used);
+                }
+            if (!roots.TryGetValue(foe.Id, out MapObject? critter) || critter.Inventory.FirstOrDefault(e => (e.Object.Header.Flags & InRightHand) != 0) is not { } held) continue;
+            if (new[] { foe.Weapon, foe.PutAway }.FirstOrDefault(w => w is { UsesAmmo: true } && w.Pid == held.Object.Header.Pid) is { } gun)
+                loads[(CurrentMap, held.Object.Key)] = (gun.AmmoPid, gun.Rounds);
+        }
+    }
+
     // Applying a fight: its reloads empty the carried stacks, its shots and reloads become the weapons' loads.
     private void CommitFightFirearms(CombatSession fight, CombatantState player, Dictionary<(int Map, string Key), (int AmmoPid, int Rounds)>? fightLoads)
     {
@@ -194,6 +267,7 @@ public sealed partial class WorldSession
             if (AmmoByKey(stack.Key) is { } carried && CarriedRounds(carried) - stack.Rounds is int used and > 0) SpendRounds(carried, used);
         var loads = fightLoads ?? new Dictionary<(int Map, string Key), (int AmmoPid, int Rounds)>(_loads);
         SyncFightLoads(fight, loads);
+        CommitFoeFirearms(fight, loads);
         _loads.Clear();
         foreach (var pair in loads) _loads[pair.Key] = pair.Value;
     }
@@ -242,7 +316,7 @@ public sealed partial class WorldSession
             int box = Box(pool.Map, source);
             bool possible = box > 0 && _areas[pool.Map].Items.Balance(owner, pool.ItemKey) is { } balance
                 && pool.PlayerDeficit >= 0 && pool.PlayerDeficit < box && (balance.Carried > 0 || pool.PlayerDeficit == 0)
-                && pool.ContainerDeficit >= 0 && pool.ContainerDeficit <= box && (balance.Remaining > 0 || pool.ContainerDeficit == 0);
+                && pool.ContainerDeficit >= 0 && pool.ContainerDeficit <= box * Math.Max(1, balance.Remaining) && (balance.Remaining > 0 || pool.ContainerDeficit == 0);
             if (!possible || !_ammoDeficits.TryAdd((pool.Map, pool.ItemKey), (pool.PlayerDeficit, pool.ContainerDeficit)))
                 throw new InvalidDataException("Checkpoint ammunition pool is not possible.");
         }

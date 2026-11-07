@@ -11,7 +11,7 @@ try
     if (args.Length < 2 || args[0] != "--data-dir")
     {
         Console.Error.WriteLine("Usage: TempleInspector --self-test | --data-dir <language-folder> [--map maps/arcaves.map] [--export-local] [--navigation] | --data-dir <language-folder> --script scripts/<name>.int [--instructions] | --data-dir <language-folder> <report>");
-        Console.Error.WriteLine("Reports: --profile-report, --door-adapter-test, --item-transfer-report, --temple-chest-report, --temple-dialogue-report, --temple-state-report, --arroyo-entry-report, --arroyo-elder-report, --temple-aftermath-report, --temple-npc-departure-report, --item-origin-route-report, --item-art-report, --temple-collection-report, --temple-barrier-report, --explosive-profile-report, --item-use-checkpoint-report, --barrier-effect-report, --barrier-commit-report, --combat-report, --critical-report, --combat-ai-report, --critter-sight-report, --temple-run-report, --drug-report");
+        Console.Error.WriteLine("Reports: --profile-report, --door-adapter-test, --item-transfer-report, --temple-chest-report, --temple-dialogue-report, --temple-state-report, --arroyo-entry-report, --arroyo-elder-report, --temple-aftermath-report, --temple-npc-departure-report, --item-origin-route-report, --item-art-report, --temple-collection-report, --temple-barrier-report, --explosive-profile-report, --item-use-checkpoint-report, --barrier-effect-report, --barrier-commit-report, --combat-report, --critical-report, --combat-ai-report, --critter-sight-report, --temple-run-report, --drug-report, --temple-trap-report");
         return 2;
     }
     if (args.Length >= 3 && args[2] == "--profile-report")
@@ -129,6 +129,13 @@ try
     if (args.Length == 3 && args[2] == "--temple-run-report")
     {
         Console.WriteLine(JsonSerializer.Serialize(TempleRunAudit.Create(new GameData(args[1])), new JsonSerializerOptions { WriteIndented = true }));
+        return 0;
+    }
+    if (args.Length == 3 && args[2] == "--temple-trap-report")
+    {
+        var trapData = new GameData(args[1]);
+        var trapMap = MapDocument.Read(trapData.Read("maps/arcaves.map"), trapData.Read);
+        Console.WriteLine(JsonSerializer.Serialize(FalloutRemake.Runtime.TempleTrapProfile.Create(trapMap, trapData.Read).Traps, new JsonSerializerOptions { WriteIndented = true }));
         return 0;
     }
     if (args.Length == 3 && args[2] == "--architecture-clearance-report")

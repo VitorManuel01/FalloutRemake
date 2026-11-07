@@ -228,7 +228,7 @@ public static class CombatAi
                 {
                     case CombatActionStatus.NoAmmo:
                         // aiHaveAmmo: a stack that fits reloads it; with none the gun is put away for the creature's own blow.
-                        if (!session.AiReload(actor)) { _unwielded = true; SwitchToNatural(); }
+                        if (!session.AiReload(actor)) { _unwielded = true; actor.PutAway ??= actor.Weapon; SwitchToNatural(); }
                         break;
                     case CombatActionStatus.NotEnoughActionPoints:
                     case CombatActionStatus.ArmCrippled:

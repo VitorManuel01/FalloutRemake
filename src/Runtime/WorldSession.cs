@@ -28,7 +28,7 @@ public sealed partial class WorldSession
     public ActorLocation Location => Current.Travel.Location;
     public int Experience => BaseExperience + _swiftExperience;
     // Every XP source but Swift Learner's share.
-    private int BaseExperience => _areas.Values.Sum(a => a.Doors.TempleDoor?.Experience ?? 0) + (_arroyoReward?.Experience ?? 0) + _combatExperience + _perks.Experience + _medicalExperience;
+    private int BaseExperience => _areas.Values.Sum(a => a.Doors.TempleDoor?.Experience ?? 0) + (_arroyoReward?.Experience ?? 0) + _combatExperience + _perks.Experience + _medicalExperience + TrapExperience;
     public IReadOnlyList<WorldArea> Areas => _areas.OrderBy(p => p.Key).Select(p => p.Value).ToArray();
     public CarriedItem[] Carried => Areas.SelectMany(a => a.Items.Carried).ToArray();
     public WorldItemUse[] ItemUses => Areas.SelectMany(a => a.Items.CaptureUses().Select(u => new WorldItemUse(a.Map.Prefix.Header.MapIndex, u))).ToArray();
@@ -71,7 +71,7 @@ public sealed partial class WorldSession
         ItemTakeStatus status = CanTakeItem(ownerKey, itemKey, quantity, moving);
         if (status != ItemTakeStatus.Ready) return status;
         status = Current.Items.Take(ownerKey, itemKey, quantity, Location, Current.Doors.Navigation(Location.Elevation), moving);
-        if (status == ItemTakeStatus.Ready) AmmoTaken(CurrentMap, ownerKey, Current.Items.Carried.Single(c => c.Source.Key == itemKey).Source);
+        if (status == ItemTakeStatus.Ready) AmmoTaken(CurrentMap, ownerKey, Current.Items.Carried.Single(c => c.Source.Key == itemKey).Source, quantity);
         return status;
     }
     public ItemTakeStatus CanTakeAllItems(string ownerKey, bool moving)
@@ -88,9 +88,9 @@ public sealed partial class WorldSession
     {
         ItemTakeStatus status = CanTakeAllItems(ownerKey, moving);
         if (status != ItemTakeStatus.Ready) return status;
-        MapObject[] taken = Current.Items.Contents(ownerKey).Where(i => i.Quantity > 0).Select(i => i.Source).ToArray();
+        var taken = Current.Items.Contents(ownerKey).Where(i => i.Quantity > 0).Select(i => (i.Source, i.Quantity)).ToArray();
         status = Current.Items.TakeAll(ownerKey, Location, Current.Doors.Navigation(Location.Elevation), moving);
-        if (status == ItemTakeStatus.Ready) foreach (MapObject source in taken) AmmoTaken(CurrentMap, ownerKey, source);
+        if (status == ItemTakeStatus.Ready) foreach (var (source, quantity) in taken) AmmoTaken(CurrentMap, ownerKey, source, quantity);
         return status;
     }
     public ItemTakeStatus CanReturnItem(int sourceMap, string ownerKey, string itemKey, int quantity, bool moving) => sourceMap == CurrentMap
@@ -163,6 +163,7 @@ public sealed partial class WorldSession
     }
     private readonly Func<MapDocument, ArroyoElderStateProfile>? _elderProfile;
     private readonly Func<MapDocument, ArroyoElderQuestProfile>? _elderQuestProfile;
+    private readonly Func<MapDocument, TempleTrapProfile>? _trapProfile;
     private ElderDetachedProjection? _elderDialogue;
     private ElderDetachedProjection? _elderRepeatDialogue;
     private ElderQuestProjection? _elderQuestDialogue;
@@ -318,8 +319,9 @@ public sealed partial class WorldSession
         Func<MapDocument, TempleNpcDepartureProfile>? templeProfile = null, Func<MapDocument,ArroyoRewardProfile>? arroyoProfile = null,
         Func<MapDocument, ArroyoElderStateProfile>? elderProfile = null,
         Func<string, CharacterFile>? premade = null, IReadOnlyDictionary<int, AiPacket>? aiPackets = null,
-        Func<MapDocument, ArroyoElderQuestProfile>? elderQuestProfile = null)
+        Func<MapDocument, ArroyoElderQuestProfile>? elderQuestProfile = null, Func<MapDocument, TempleTrapProfile>? trapProfile = null)
     {
+        _trapProfile = trapProfile;
         _load = load; _premade = premade; _aiPackets = aiPackets; _runtimePrototype = runtimePrototype; _templeProfile = templeProfile; _arroyoProfile = arroyoProfile; _elderProfile = elderProfile; _elderQuestProfile = elderQuestProfile; _allowed = allowedMaps.ToHashSet(); InitialMap = initialMap;
         if (!_allowed.Contains(initialMap)) throw new ArgumentException("Initial map must belong to the supported area profile.");
         EnsureArea(initialMap); CurrentMap = initialMap;
@@ -386,7 +388,7 @@ public sealed partial class WorldSession
     {
         ResetCombatCover();
         _templeProgress = null; _elderDialogue = null; _elderRepeatDialogue = null; _elderQuestDialogue = null; _elderQuestRepeatDialogue = null; _elderInventory = null; TempleToken = Guid.NewGuid(); TempleRevision = 0;
-        _enteredMaps.Clear(); _enteredMaps.Add(InitialMap); _arroyoReward = null; _arroyoGlobals = null; ResetCombat(); ResetTempleDuel(); ResetSkills(); ResetMedicine(); ResetFirearms();
+        _enteredMaps.Clear(); _enteredMaps.Add(InitialMap); _arroyoReward = null; _arroyoGlobals = null; ResetCombat(); ResetTempleDuel(); ResetSkills(); ResetMedicine(); ResetFirearms(); ResetTraps();
         foreach (WorldArea area in _areas.Values) { area.Scenery.Reset(); area.Doors.Reset(); area.Travel.Reset(); area.Items.Reset(); }
         CurrentMap = InitialMap;
     }
@@ -399,7 +401,7 @@ public sealed partial class WorldSession
             Areas.Select(a => new SavedArea(a.Map.Prefix.Header.MapIndex, a.Map.Source.Sha256,
                 DependenciesHash(a.Map), a.Travel.Location, a.Doors.Capture(), a.Items.Capture(), a.Items.CaptureUses(), a.Scenery.Capture(), a.Items.CaptureConsumed(),
                 a.Items.CaptureGround() is { Length: > 0 } ground ? ground : null)).ToArray(), _templeProgress?.Capture(),CaptureEntries(),
-            CaptureCombat(), Character.Capture(), CaptureTempleDuel(), CaptureSkills(), CaptureFirearms(), SavedElder, _elderInventory);
+            CaptureCombat(), Character.Capture(), CaptureTempleDuel(), CaptureSkills(), CaptureFirearms(), SavedElder, _elderInventory, CaptureTraps());
     }
     private void RestoreElderDialogue(SavedElderState? saved)
     {
@@ -444,7 +446,7 @@ public sealed partial class WorldSession
         Func<MapDocument, TempleNpcDepartureProfile>? templeProfile = null, Func<MapDocument,ArroyoRewardProfile>? arroyoProfile = null,
         Func<MapDocument, ArroyoElderStateProfile>? elderProfile = null,
         Func<string, CharacterFile>? premade = null, IReadOnlyDictionary<int, AiPacket>? aiPackets = null,
-        Func<MapDocument, ArroyoElderQuestProfile>? elderQuestProfile = null)
+        Func<MapDocument, ArroyoElderQuestProfile>? elderQuestProfile = null, Func<MapDocument, TempleTrapProfile>? trapProfile = null)
     {
         if (checkpoint == null || !(checkpoint.Version == 1 && checkpoint.Profile == "neutral-v1" || checkpoint.Version == 2 && checkpoint.Profile == "neutral-v2"
             || checkpoint.Version == 3 && checkpoint.Profile == "neutral-v3" || checkpoint.Version == 4 && checkpoint.Profile == "neutral-v4"
@@ -471,7 +473,7 @@ public sealed partial class WorldSession
             || checkpoint.Areas.Select(a => a.Map).Distinct().Count() != checkpoint.Areas.Length
             || !checkpoint.Areas.Any(a => a.Map == initialMap) || !checkpoint.Areas.Any(a => a.Map == checkpoint.CurrentMap))
             throw new InvalidDataException("Checkpoint area set is invalid.");
-        var candidate = new WorldSession(load, allowed, initialMap, runtimePrototype, templeProfile,arroyoProfile, elderProfile, premade, aiPackets, elderQuestProfile);
+        var candidate = new WorldSession(load, allowed, initialMap, runtimePrototype, templeProfile,arroyoProfile, elderProfile, premade, aiPackets, elderQuestProfile, trapProfile);
         // The character decides the level's HP bound checked by the combat block, so it comes first.
         try { candidate.Character = checkpoint.Character == null ? PlayerCharacter.Neutral : PlayerCharacter.Restore(checkpoint.Character, premade); }
         catch (Exception error) when (error is IOException or ArgumentException or KeyNotFoundException)
@@ -515,6 +517,7 @@ public sealed partial class WorldSession
             if (saved.Ground != null) candidate._areas[saved.Map].Items.RestoreGround(saved.Ground, allowed.Contains);
         candidate.RestoreTempleDuel(checkpoint.Duel);
         candidate.RestoreFirearms(checkpoint.Firearms);
+        candidate.RestoreTraps(checkpoint.Traps);
         candidate.RestoreHands(checkpoint.Combat?.Hands);
         candidate.ValidatePerks();
         candidate.RestoreSkills(checkpoint.Skills);

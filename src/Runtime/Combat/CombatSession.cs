@@ -33,6 +33,11 @@ public sealed partial class CombatSession : ICombatSession
     /// Without it the thrower falls back to its bare-handed blow.
     /// </summary>
     internal Func<CombatantState, int, (CombatWeapon Active, CombatWeapon Other)?>? Thrown { get; set; }
+    /// <summary>
+    /// The spatial scripts of each hex a mover enters (CE scriptsExecSpatialProc after every step): whether the walk stops
+    /// there, the damage the mover takes and what to log. Null runs none.
+    /// </summary>
+    internal Func<CombatantState, int, (bool Stop, int Damage, CombatEvent[] Events)>? Entered { get; set; }
     // CE draws the AI's choices (called shots) from the same generator as the attacks.
     internal ICombatRandom Random => _random;
     /// <summary>
@@ -271,11 +276,30 @@ public sealed partial class CombatSession : ICombatSession
                 break;
             case CombatActionKind.Move:
                 int from = actor.Hex;
+                // Each hex runs its spatial scripts; a noticed trap stops the walk there, a spear may kill the walker.
+                int[] walked = preview.Path; var spatial = new List<CombatEvent>();
+                if (Entered != null)
+                    for (int i = 0; i < preview.Path.Length; i++)
+                    {
+                        var (stop, damage, events) = Entered(actor, preview.Path[i]);
+                        spatial.AddRange(events);
+                        if (damage > 0) actor.HitPoints = Math.Max(0, actor.HitPoints - damage);
+                        if (stop || !actor.Alive) { walked = preview.Path[..(i + 1)]; break; }
+                    }
+                int moveCost = walked.Length == preview.Path.Length ? preview.ActionPointCost : Math.Max(0, walked.Length * actor.ActionPointsPerHex - actor.FreeMove);
                 // The walk animation leaves the mover facing along its last step.
-                actor.Rotation = OriginalStraightPath.RotationTo(preview.Path.Length > 1 ? preview.Path[^2] : from, preview.Path[^1]);
-                actor.FreeMove = Math.Max(0, actor.FreeMove - preview.Path.Length * actor.ActionPointsPerHex);
-                actor.Hex = preview.Path[^1]; actor.ActionPoints -= preview.ActionPointCost;
-                _log.Add(new CombatantMoved(actor.Id, from, actor.Hex, (int[])preview.Path.Clone(), preview.ActionPointCost));
+                actor.Rotation = OriginalStraightPath.RotationTo(walked.Length > 1 ? walked[^2] : from, walked[^1]);
+                actor.FreeMove = Math.Max(0, actor.FreeMove - walked.Length * actor.ActionPointsPerHex);
+                actor.Hex = walked[^1]; actor.ActionPoints -= moveCost;
+                _log.Add(new CombatantMoved(actor.Id, from, actor.Hex, (int[])walked.Clone(), moveCost));
+                _log.AddRange(spatial);
+                if (!actor.Alive)
+                {
+                    // A spear's critter_dmg: no attacker, no XP; the walker's turn ends here.
+                    _log.Add(new CombatantDied(actor.Id, TrapKiller, 0));
+                    CheckOver();
+                    if (!_over) EndTurn(actor);
+                }
                 break;
             case CombatActionKind.SwitchHand:
                 (actor.Weapon, actor.AlternateWeapon) = (actor.AlternateWeapon!, actor.Weapon);
@@ -469,15 +493,17 @@ public sealed partial class CombatSession : ICombatSession
     }
 
     /// <summary>
-    /// _ai_try_attack's reload: weaponReload from the first carried stack that fits (aiHaveAmmo), one stack only; the reload's
-    /// AP are spent, or all that are left when fewer (sfall's fix). False when nothing fits.
+    /// _ai_try_attack's reload: weaponReload from the first carried stack that fits (aiHaveAmmo), from its top box only
+    /// (ammoGetQuantity); an emptied top box is destroyed and the full ones under it stay. The reload's AP are spent, or all
+    /// that are left when fewer (sfall's fix). False when nothing fits.
     /// </summary>
     internal bool AiReload(CombatantState actor)
     {
         CombatWeapon weapon = actor.Weapon;
         bool Fits(CombatAmmo stack) => stack.Rounds > 0 && stack.Data.Caliber == weapon.Caliber && (weapon.Rounds == 0 || stack.Data.Pid == weapon.AmmoPid);
         if (!weapon.UsesAmmo || weapon.Pid == FirearmReload.SolarScorcherPid || actor.Ammunition.FirstOrDefault(Fits) is not { } stack) return false;
-        int take = Math.Min(weapon.AmmoCapacity - weapon.Rounds, stack.Rounds), cost = ReloadCost(weapon);
+        int box = Math.Max(1, stack.Data.Quantity), top = (stack.Rounds - 1) % box + 1;
+        int take = Math.Min(weapon.AmmoCapacity - weapon.Rounds, top), cost = ReloadCost(weapon);
         stack.Rounds -= take;
         actor.Weapon = weapon with { Rounds = weapon.Rounds + take, AmmoPid = stack.Data.Pid, Ammo = stack.Data };
         int spent = Math.Min(cost, actor.ActionPoints);
@@ -775,7 +801,7 @@ public sealed partial class CombatSession : ICombatSession
             _log.Add(new WokeUp(sleeper.Id));
         }
     }
-    public const string PoisonKiller = "poison";
+    public const string PoisonKiller = "poison", TrapKiller = "trap";
 
     private void StartTurn(CombatantState combatant)
     {

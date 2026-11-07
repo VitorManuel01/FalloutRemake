@@ -46,11 +46,14 @@ public partial class TemplePreview
         _walkerNode.AddChild(new MeshInstance3D { Position = new Vector3(0, .02f, 0),
             Mesh = resources.Own(new CylinderMesh { TopRadius = .43f, BottomRadius = .43f, Height = .025f, RadialSegments = 32 }),
             MaterialOverride = resources.Own(new StandardMaterial3D { AlbedoColor = new Color("c2f7ff"), ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded }) });
-        _routeVisual = new MeshInstance3D { Name = "PlannedRoute", Visible = false,
+        ConfigurePlayerModel();
+        // The committed route is the walk's state, not drawn (render layer 0): the original shows no path.
+        _routeVisual = new MeshInstance3D { Name = "PlannedRoute", Visible = false, Layers = 0,
             MaterialOverride = resources.Own(new StandardMaterial3D { AlbedoColor = new Color("c47920"), NoDepthTest = true, CullMode = BaseMaterial3D.CullModeEnum.Disabled,
                 ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded }) }; _world.AddChild(_routeVisual);
         BuildRouteHover(resources);
         RefreshReachability(); UpdateWalkerPosition();
+        _trapPlates = null; RefreshTrapPlates();
         ApplyDoorVisuals(); RefreshDoorAction();
         NavigationStatus($"Personagem no hex {start} · M para caminhar · {_reachable!.Count} hexes alcançáveis");
     }
@@ -194,7 +197,17 @@ public partial class TemplePreview
     }
     private void UpdateWalkerPosition()
     {
-        if (_walker != null && _travel != null && _elevation == _travel.Location.Elevation) _travel.MoveTo(_walker.CurrentHex);
+        if (_walker != null && _travel != null && _elevation == _travel.Location.Elevation)
+        {
+            // Each hex entered runs its spatial scripts (CE after every step); a noticed trap halts the walk there.
+            foreach (int hex in _walker.TakeEntered())
+            {
+                if (_walker == null || _travel == null || hex == _travel.Location.Hex) continue;
+                _travel.MoveTo(hex);
+                if (StepOnTraps(hex)) break;
+            }
+            if (_walker != null && _travel != null && _elevation == _travel.Location.Elevation) _travel.MoveTo(_walker.CurrentHex);
+        }
         if (_walkerNode != null && _walker != null && _layout != null) _walkerNode.Position = Point(_walker.Position - _layout.Origin, 0);
         RefreshNpcRouteView();
         RefreshTempleVillageGuidance();

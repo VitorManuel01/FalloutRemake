@@ -656,6 +656,20 @@ public partial class TemplePreview
                 PoseKitDoor(shown, open, false);
                 GoToEntry(); await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             }
+            // The player model at the entry and Cameron on elevation 2, close.
+            if (_walkerNode != null)
+            {
+                _focus = _walkerNode.Position; _camera.Size = 3.5f; UpdateCamera();
+                await Capture(Path.ChangeExtension(_capture, "actor-player.png"));
+                await CaptureActorPoses();
+            }
+            ChangeElevation(2); await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            if (_layout!.Objects.FirstOrDefault(o => o.Kind == PreviewKind.Critter && o.Source.Header.Pid == CameronPid) is { } cameron)
+            {
+                _focus = Point(cameron.Position, 0); _camera.Size = 3.5f; UpdateCamera();
+                await Capture(Path.ChangeExtension(_capture, "actor-cameron.png"));
+            }
+            GoToEntry(); await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         }
         GD.Print($"TEMPLE_ARCHITECTURE_OK: kit walls, pillars, door archways, floor and torch lights on 3 elevations; filters, original floor, P switch, navigation and source bytes verified; {_kitStatus}.");
     }

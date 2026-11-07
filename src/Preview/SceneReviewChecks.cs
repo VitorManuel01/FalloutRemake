@@ -9,6 +9,8 @@ namespace FalloutRemake.Preview;
 
 public partial class TemplePreview
 {
+    private float CameraDepth(Node3D node) => (node.GlobalPosition - _camera.GlobalPosition).Dot(-_camera.GlobalTransform.Basis.Z);
+
     private async Task CheckSceneReview()
     {
         int containers = 0, lamps = 0;
@@ -50,10 +52,12 @@ public partial class TemplePreview
                                 }
                                 if (!found) throw new InvalidDataException($"Co-located target {obj.Source.Offset} on tile {obj.Source.Header.Tile} could not be reached via cycling: picked {_selected?.Source.Offset}.");
                             }
-                            else if (IsRpu && _selected != null && FalloutGrid.Distance(_selected.Source.Header.Tile, obj.Source.Header.Tile) == 1)
+                            else if (_selected != null && FalloutGrid.Distance(_selected.Source.Header.Tile, obj.Source.Header.Tile) <= (IsRpu ? 1 : 2)
+                                && (IsRpu || CameraDepth(_bodies[_selected.Source.Key]) < CameraDepth(_bodies[obj.Source.Key])))
                             {
-                                // In RPU, scenery layout changes place certain containers adjacent to tall wall torches/scenery,
-                                // which physically occlude rays cast from reverse angles.
+                                // A tall neighbour between the camera and the target physically occludes it: RPU places some
+                                // containers next to wall torches, and the original's low view (25.7 degrees) looks past
+                                // nearby scenery onto the container behind it.
                             }
                             else
                             {

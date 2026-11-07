@@ -75,6 +75,8 @@ Responsável pelo espaço bidimensional e isométrico, topologia hexagonal e enq
 
 ### 2.3 `src/Runtime` (35 arquivos C# — .NET 8 Puro)
 Núcleo da máquina de estados do jogo, persistência e regras de negócio:
+- **Armadilhas e compatibilidade de dados:** `TempleTrapProfile` audita os programas Vanilla; `WorldTraps` executa passos de jogador/combate/andarilhos e salva estado opcional no checkpoint, junto do recibo `ElderInventory` v14. `TempleTrapDataCompatibility` reconhece somente o conjunto RPU exato como **indisponível**; não aceita seus programas como regras Vanilla. A prévia desativa a ação e informa a limitação. O teste `IntegrationPersistenceTests` cobre persistência conjunta, ausência de duplicação e reset com COV fora do JSON.
+- **Armas de criaturas:** `WorldFirearms`/`CombatantState.FromMapCritter` usam arma, munição e modo do inventário MAP; o fluxo de commit preserva suas cargas. A apresentação animada permanece em `src/Preview/CreatureModels.cs`, desacoplada dessas regras.
 - **Sessão do Mundo:** [WorldSession.cs](../src/Runtime/WorldSession.cs) (orquestra o mapa ativo, ator, áreas carregadas em cache `_areas`, transições e inventário).
 - **Checkpoints Atômicos:** [WorldCheckpoint.cs](../src/Runtime/WorldCheckpoint.cs) (definição e migração determinística de saves `v1` a `v9`) e [AtomicFileReplacement.cs](../src/Runtime/AtomicFileReplacement.cs) (gravação transacional no Windows com renomeação segura, impedindo corrupção de savegame).
 - **Portas e Bloqueadores:** [DoorSession.cs](../src/Runtime/DoorSession.cs), [TempleDoorAdapter.cs](../src/Runtime/TempleDoorAdapter.cs) (gerencia portas, arrombamento e concessão única de 25 XP) e [TempleExitDoorProfile.cs](../src/Runtime/TempleExitDoorProfile.cs) (porta 100 de saída).

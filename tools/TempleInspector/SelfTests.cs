@@ -214,6 +214,9 @@ internal static class SelfTests
         WorldCombatCoverTests.Run(Check);
             WorldFirearmTests.Run(Check);
             AiFirearmTests.Run(Check);
+            WorldCritterArmsTests.Run(Check);
+            TrapTests.Run(Check);
+            TempleTrapCompatibilityTests.Run(Check);
         WorldDrugTests.Run(Check);
         PlayerCharacterTests.Run(Check);
         TempleDuelTests.Run(Check);
@@ -246,6 +249,7 @@ internal static class SelfTests
             ArroyoElderConsultationTests.Run(Check);
             ArroyoElderStateTests.Run(Check);
             ElderInventoryTests.Run(Check);
+            IntegrationPersistenceTests.Run(Check);
             CharacterSkillTests.Run(Check);
             TravelTests.Run(Check);
             ExitPreviewTests.Run(Check);
