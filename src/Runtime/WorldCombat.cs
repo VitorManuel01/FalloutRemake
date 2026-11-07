@@ -14,9 +14,12 @@ public enum CombatCommitStatus { Ready, NotOver, PlayerDefeated, InvalidFight, S
 public sealed record CombatEncounter(ActorLocation Player, string[] FoeKeys, string InitiatorKey);
 /// <summary>What a stretch of exploration time did: poison HP lost (or a lethal event, not applied) and the creatures that wandered.</summary>
 public sealed record WorldTimeAdvance(int HitPointsLost, bool Died, PoisonState Poison, string[] Wandered);
-/// <summary>A source critter killed in a won fight: its record stays intact; the world projects the corpse.</summary>
+/// <summary>
+/// A source critter killed in a won fight: its record stays intact; the world projects the corpse. Trapped (optional,
+/// inside v13): a spear trap killed it, which gives no XP.
+/// </summary>
 public sealed record DefeatedCritter([property: JsonRequired] int Map, [property: JsonRequired] string Key, [property: JsonRequired] int Pid,
-    [property: JsonRequired] int Elevation, [property: JsonRequired] int Hex);
+    [property: JsonRequired] int Elevation, [property: JsonRequired] int Hex, bool Trapped = false);
 /// <summary>
 /// A living source critter standing away from its MAP record (left behind by a fight the player left, or wandered off):
 /// the world projects its hex, HP and facing.
@@ -63,6 +66,7 @@ public sealed partial class WorldSession
     public WorldTimeAdvance AdvanceTime(int ticks, ICombatRandom? random = null, IReadOnlyCollection<int>? reserved = null)
     {
         if (ticks < 0) throw new ArgumentOutOfRangeException(nameof(ticks));
+        _wanderTrapEvents.Clear();
         if (InCombat || ticks == 0) return new(0, false, _poison, Array.Empty<string>());
         PoisonState next = _poison.Advance(ticks, out int lost);
         if (lost > 0 && lost >= HitPoints) return new(lost, true, next, Array.Empty<string>());
@@ -94,14 +98,15 @@ public sealed partial class WorldSession
     }
 
     /// <summary>Drops the open fight without applying it (load, reset or a refused outcome).</summary>
-    public void AbandonCombat() { _activeFight = null; _fightLoads = null; AbandonTempleDuel(); }
+    public void AbandonCombat() { _activeFight = null; _fightLoads = null; DropFightTraps(); AbandonTempleDuel(); }
 
     public CombatCommitStatus CommitCombat(CombatSession fight)
     {
         ArgumentNullException.ThrowIfNull(fight);
         if (!fight.Turn.Over) return CombatCommitStatus.NotOver;
         var fightLoads = ReferenceEquals(fight, _activeFight) ? _fightLoads : null;
-        if (ReferenceEquals(fight, _activeFight)) { _activeFight = null; _fightLoads = null; }
+        var fightTraps = ReferenceEquals(fight, _activeFight) ? _fightTraps : null;
+        if (ReferenceEquals(fight, _activeFight)) { _activeFight = null; _fightLoads = null; DropFightTraps(); }
         CombatantState[] players = fight.Combatants.Where(c => c.IsPlayer).ToArray();
         if (players.Length != 1) return CombatCommitStatus.InvalidFight;
         if (!players[0].Alive) return CombatCommitStatus.PlayerDefeated;
@@ -122,7 +127,8 @@ public sealed partial class WorldSession
             if (!roots.TryGetValue(foe.Id, out MapObject? source) || source.Header.Pid != foe.Pid || source.Header.Elevation != foe.Elevation
                 || (source.Header.Pid >> 24) != 1) return CombatCommitStatus.StaleSource;
             if (IsDefeated(CurrentMap, foe.Id)) return CombatCommitStatus.AlreadyDefeated;
-            if (!foe.Alive) dead.Add(new DefeatedCritter(CurrentMap, foe.Id, source.Header.Pid, foe.Elevation, foe.Hex));
+            if (!foe.Alive) dead.Add(new DefeatedCritter(CurrentMap, foe.Id, source.Header.Pid, foe.Elevation, foe.Hex,
+                fight.Log.OfType<CombatantDied>().Any(d => d.CombatantId == foe.Id && d.KillerId == CombatSession.TrapKiller)));
             // Alive after the fight: left behind by the player's Enter, or gone from the fight on its own (disengaged).
             else if (fight.Left || foe.Disengaged) standing.Add(new SurvivingCritter(CurrentMap, foe.Id, source.Header.Pid, foe.Elevation, foe.Hex, foe.HitPoints, foe.Rotation,
                 foe.Conditions & DamageFlags.Crippled));
@@ -148,6 +154,7 @@ public sealed partial class WorldSession
         _poison = players[0].Poison;
         _gameTime = fight.GameTime; _playerCrippled = players[0].Conditions; KeepHand(players[0]);
         CommitFightFirearms(fight, players[0], fightLoads);
+        CommitFightTraps(fightTraps);
         return CombatCommitStatus.Ready;
     }
 
@@ -190,7 +197,7 @@ public sealed partial class WorldSession
             HexNavigation navigation = area.Doors.Navigation(dead.Elevation);
             if (navigation.IsExit(dead.Hex) || navigation.BlockersAt(dead.Hex).Any(b => b.FidType != 1 && !b.IsDoor))
                 throw new InvalidDataException("Checkpoint corpse lies on geometry no critter can stand on.");
-            experience += CritterPrototypeData.Read(prototype).Experience;
+            if (!dead.Trapped) experience += CritterPrototypeData.Read(prototype).Experience;
             _defeated.Add((dead.Map, dead.Key), dead);
         }
         if (experience != saved.Experience) throw new InvalidDataException("Checkpoint combat experience differs from its defeated critters.");
@@ -300,6 +307,7 @@ public sealed partial class WorldSession
         if (InCombat) throw new InvalidOperationException("A fight is already open.");
         var session = new CombatSession(combatants, Current.Doors.Navigation(Location.Elevation), random, encounter.InitiatorKey, _gameTime);
         _activeFight = session; _activeFightMap = CurrentMap; session.Thrown = OnThrown; _fightLoads = new(_loads);
+        BeginFightTraps(session, random);
         return session;
     }
 }

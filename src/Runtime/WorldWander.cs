@@ -44,6 +44,8 @@ public sealed partial class WorldSession
                 if (IsDefeated(CurrentMap, key)) { _wanderTimers.Remove(key); continue; }
                 if (--_wanderTimers[key] > 0) continue;
                 if (WanderStep(EffectiveObject(CurrentMap, roots[key]), random, reserved)) moved.Add(key);
+                // A spear trap killed it on its walk: its timed events end with it.
+                if (IsDefeated(CurrentMap, key)) { _wanderTimers.Remove(key); continue; }
                 _wanderTimers[key] = random.Between(WanderNextMin, WanderNextMax) * PoisonRules.TicksPerSecond;
             }
         return moved.Distinct().ToArray();
@@ -63,7 +65,20 @@ public sealed partial class WorldSession
         if (prototype == null) return false;
         int hp = critter.State.TryGetValue("hp", out int stored) ? stored : DerivedCombatStats.FromCritter(CritterPrototypeData.Read(prototype)).MaxHitPoints;
         DamageFlags crippled = _survivors.TryGetValue((CurrentMap, critter.Key), out SurvivingCritter? before) ? before.Crippled : DamageFlags.None;
-        _survivors[(CurrentMap, critter.Key)] = new SurvivingCritter(CurrentMap, critter.Key, critter.Header.Pid, critter.Header.Elevation, target, hp, steps[^1], crippled);
+        // The walk runs the spatial scripts of each hex it enters: a noticed trap stops it, a spear hurts or kills the critter.
+        int[] path = new int[steps.Length];
+        for (int i = 0, at = critter.Header.Tile; i < steps.Length; i++) path[i] = at = FalloutGrid.Neighbor(at, steps[i])!.Value;
+        var (stopAt, damage, events) = WanderTraps(path, critter.Header.Elevation, CritterPrototypeData.Read(prototype), hp, random);
+        foreach (TrapEvent trapEvent in events) _wanderTrapEvents.Add((critter.Key, trapEvent));
+        int end = path[stopAt], facing = steps[stopAt];
+        hp -= damage;
+        if (hp <= 0)
+        {
+            _survivors.Remove((CurrentMap, critter.Key)); _wanderTimers.Remove(critter.Key);
+            _defeated[(CurrentMap, critter.Key)] = new DefeatedCritter(CurrentMap, critter.Key, critter.Header.Pid, critter.Header.Elevation, end, Trapped: true);
+            return true;
+        }
+        _survivors[(CurrentMap, critter.Key)] = new SurvivingCritter(CurrentMap, critter.Key, critter.Header.Pid, critter.Header.Elevation, end, hp, facing, crippled);
         return true;
     }
 }

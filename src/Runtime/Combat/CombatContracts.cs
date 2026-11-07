@@ -79,6 +79,8 @@ public sealed record InventoryClosed(string CombatantId) : CombatEvent;
 public sealed record WeaponsChanged(string CombatantId, string Blow, string OtherHand) : CombatEvent;
 /// <summary>A thrown weapon left the attacker's hand and lies on <paramref name="LandingHex"/> (CE _action_ranged).</summary>
 public sealed record WeaponThrown(string AttackerId, string Weapon, int LandingHex) : CombatEvent;
+/// <summary>A spear trap reached by a combatant's step (spatial_p_proc): noticed, dodged or hit, and where its spear lands.</summary>
+public sealed record TrapTriggered(string CombatantId, int Sid, TrapEventKind Kind, int Damage, int? SpearLanding) : CombatEvent;
 /// <summary>A missed shot or throw flew on and struck someone else (attackCompute's accidental target).</summary>
 public sealed record StrayHit(string AttackerId, string TargetId, int DamageRoll, int Damage, int TargetHitPoints) : CombatEvent;
 /// <summary>A weapon that takes ammunition spent rounds on an attack (CE _combat_anim_finished): how many and how many are left.</summary>

@@ -43,7 +43,8 @@ public sealed partial class WorldSession
     private static bool Inactive(SavedTrap state) => state.Sprung || state.Disarmed;
 
     /// <summary>The current map's traps with what lies on their tile.</summary>
-    public IReadOnlyList<(TempleTrap Trap, TrapPlate Plate)> Traps => TrapsOf(CurrentMap).Select(t => (t, Plate(TrapState(CurrentMap, t)))).ToArray();
+    public IReadOnlyList<(TempleTrap Trap, TrapPlate Plate)> Traps => TrapsOf(CurrentMap)
+        .Select(t => (t, Plate((_fightTraps ?? _trapStates).GetValueOrDefault((CurrentMap, t.Sid)) ?? new SavedTrap(CurrentMap, t.Sid)))).ToArray();
     private static TrapPlate Plate(SavedTrap state) => state.Sprung ? TrapPlate.Sprung : state.Disarmed ? TrapPlate.Disarmed : state.Noticed ? TrapPlate.Armed : TrapPlate.Hidden;
 
     /// <summary>The XP of the traps the player disarmed (25 each, once).</summary>
@@ -57,39 +58,94 @@ public sealed partial class WorldSession
     {
         ArgumentNullException.ThrowIfNull(random);
         if (InCombat) return new(Array.Empty<TrapEvent>(), false, false);
-        int hex = Location.Hex, perception = PlayerStats().Special.Perception;
-        var events = new List<TrapEvent>(); var changed = new Dictionary<(int, int), SavedTrap>(); bool stop = false; int damage = 0;
-        foreach (TempleTrap trap in TrapsOf(CurrentMap).Where(t => t.Elevation == Location.Elevation))
+        Special special = PlayerStats().Special;
+        var states = new Dictionary<(int Map, int Sid), SavedTrap>(_trapStates);
+        var (events, stop, damage) = Spatial(states, CurrentMap, Location.Elevation, Location.Hex, special.Perception, special.Agility, random);
+        if (damage > 0 && damage >= HitPoints) return new(events, stop, true);
+        Adopt(states);
+        _playerDamage += damage;
+        return new(events, stop, false);
+    }
+
+    // spatial_p_proc of every trap reaching a mover's new hex, with that critter as source_obj, on the given states.
+    // A notice stops the mover (reg_anim_func ANIM_CLEAR); it is found whenever the dude does not run, and the dude never
+    // runs here. Returns the events, whether the walk stops, and the spear's damage (applied by the caller).
+    private (TrapEvent[] Events, bool Stop, int Damage) Spatial(Dictionary<(int Map, int Sid), SavedTrap> states, int map, int elevation, int hex,
+        int perception, int agility, ICombatRandom random)
+    {
+        var events = new List<TrapEvent>(); bool stop = false; int damage = 0;
+        foreach (TempleTrap trap in TrapsOf(map).Where(t => t.Elevation == elevation))
         {
             int distance = FalloutGrid.Distance(trap.Tile, hex);
             if (trap.Tile != hex && (trap.Radius == 0 || distance > trap.Radius)) continue;
-            SavedTrap state = TrapState(CurrentMap, trap);
+            SavedTrap state = states.GetValueOrDefault((map, trap.Sid)) ?? new SavedTrap(map, trap.Sid);
             // do_check(PE, min(0, PE - 2 x distance)): a d10 against the stat with the modifier (statRoll, no criticals).
             if (distance <= perception && !state.Noticed && !state.Sprung && random.Between(1, 10) <= perception + Math.Min(0, perception - 2 * distance))
             {
                 events.Add(new(TrapEventKind.Noticed, trap.Sid));
-                // The dude walks here (the running art is not modeled): the plate shows and the walk stops.
                 state = state with { Noticed = true }; stop = true;
             }
             if (distance == 0 && !Inactive(state))
             {
-                TrapEvent shot = CheckHit(trap, hex, random);
+                TrapEvent shot = CheckHit(trap, hex, agility, random);
                 events.Add(shot); damage += shot.Damage;
                 state = state with { Sprung = true };
             }
-            changed[(CurrentMap, trap.Sid)] = state;
+            states[(map, trap.Sid)] = state;
         }
-        if (damage > 0 && damage >= HitPoints) return new(events.ToArray(), stop, true);
-        foreach (var pair in changed) _trapStates[pair.Key] = pair.Value;
-        _playerDamage += damage;
-        return new(events.ToArray(), stop, false);
+        return (events.ToArray(), stop, damage);
     }
 
-    // Check_Hit: do_check(AG, 0) dodges and the spear flies 3 hexes past; else critter_dmg(random(1, 4)) bypassing armor
-    // (actionDamage then takes the amount as it is) and it lands at the dude's feet.
-    private TrapEvent CheckHit(TempleTrap trap, int hex, ICombatRandom random)
+    private void Adopt(Dictionary<(int Map, int Sid), SavedTrap> states)
     {
-        int agility = PlayerStats().Special.Agility;
+        _trapStates.Clear();
+        foreach (var pair in states) _trapStates[pair.Key] = pair.Value;
+    }
+
+    // The open fight's copy: its movers' steps write into it until the fight is applied or dropped.
+    private Dictionary<(int Map, int Sid), SavedTrap>? _fightTraps;
+
+    // CombatSession.Entered: a combatant's step in the fight runs the traps of its hex with its own PE and AG.
+    private (bool Stop, int Damage, CombatEvent[] Events) OnCombatStep(CombatantState mover, int hex)
+    {
+        if (_fightTraps == null) return (false, 0, Array.Empty<CombatEvent>());
+        var (events, stop, damage) = Spatial(_fightTraps, CurrentMap, mover.Elevation, hex, mover.Stats.Special.Perception, mover.Stats.Special.Agility, _fightRandom!);
+        return (stop, damage, events.Select(e => (CombatEvent)new TrapTriggered(mover.Id, e.Sid, e.Kind, e.Damage, e.SpearLanding)).ToArray());
+    }
+    private ICombatRandom? _fightRandom;
+
+    private void BeginFightTraps(CombatSession session, ICombatRandom random)
+    {
+        _fightTraps = new(_trapStates); _fightRandom = random;
+        session.Entered = OnCombatStep;
+    }
+    private void CommitFightTraps(Dictionary<(int Map, int Sid), SavedTrap>? fightTraps) { if (fightTraps != null) Adopt(fightTraps); }
+    private void DropFightTraps() { _fightTraps = null; _fightRandom = null; }
+
+    /// <summary>A wanderer's walk outside a fight (WorldWander) runs the traps of each hex it enters; it ends where a trap is
+    /// noticed or a spear kills it.</summary>
+    private (int Stop, int Damage, TrapEvent[] Events) WanderTraps(int[] steps, int elevation, CritterPrototypeData critter, int hitPoints, ICombatRandom random)
+    {
+        Special special = DerivedCombatStats.FromCritter(critter).Special;
+        var states = new Dictionary<(int Map, int Sid), SavedTrap>(_trapStates); var events = new List<TrapEvent>(); int damage = 0;
+        for (int i = 0; i < steps.Length; i++)
+        {
+            var (step, stop, hurt) = Spatial(states, CurrentMap, elevation, steps[i], special.Perception, special.Agility, random);
+            events.AddRange(step); damage += hurt;
+            if (stop || damage >= hitPoints) { Adopt(states); return (i, damage, events.ToArray()); }
+        }
+        Adopt(states);
+        return (steps.Length - 1, damage, events.ToArray());
+    }
+
+    /// <summary>What the traps did to wandering creatures during the last AdvanceTime (the key is the critter's).</summary>
+    public IReadOnlyList<(string Key, TrapEvent Event)> WanderTrapEvents => _wanderTrapEvents;
+    private readonly List<(string Key, TrapEvent Event)> _wanderTrapEvents = new();
+
+    // Check_Hit: do_check(AG, 0) dodges and the spear flies 3 hexes past; else critter_dmg(random(1, 4)) bypassing armor
+    // (actionDamage then takes the amount as it is) and it lands at the victim's feet.
+    private static TrapEvent CheckHit(TempleTrap trap, int hex, int agility, ICombatRandom random)
+    {
         if (random.Between(1, 10) <= agility)
         {
             int rotation = OriginalStraightPath.RotationTo(trap.SpearOrigin, hex), landing = hex;
@@ -132,7 +188,7 @@ public sealed partial class WorldSession
             return new(new[] { new TrapEvent(TrapEventKind.Disarmed, sid, Experience: Experience - before) }, false, false);
         }
         if (check.Outcome != SkillRollOutcome.CriticalFailure) return new(new[] { new TrapEvent(TrapEventKind.DisarmFailed, sid) }, false, false);
-        TrapEvent shot = CheckHit(trap, Location.Hex, random);
+        TrapEvent shot = CheckHit(trap, Location.Hex, PlayerStats().Special.Agility, random);
         var events = new[] { new TrapEvent(TrapEventKind.SetOff, sid), shot };
         if (shot.Damage > 0 && shot.Damage >= HitPoints) return new(events, false, true);
         _trapStates[(CurrentMap, sid)] = state with { Sprung = true };
@@ -140,7 +196,7 @@ public sealed partial class WorldSession
         return new(events, false, false);
     }
 
-    private void ResetTraps() => _trapStates.Clear();
+    private void ResetTraps() { _trapStates.Clear(); _wanderTrapEvents.Clear(); DropFightTraps(); }
 
     private SavedTrap[]? CaptureTraps() => _trapStates.Count == 0 ? null
         : _trapStates.Values.Where(s => s.Noticed || s.Sprung || s.Disarmed).OrderBy(s => s.Map).ThenBy(s => s.Sid).ToArray() is { Length: > 0 } rows ? rows : null;

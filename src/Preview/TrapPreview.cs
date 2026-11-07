@@ -53,6 +53,25 @@ public partial class TemplePreview
         return result.Stop;
     }
 
+    // A combatant's step on a trap (sprtrp0.msg 102/103 and 104/105 for others), in the fight's log.
+    private string TrapCombatText(TrapTriggered trap) => trap.Kind switch
+    {
+        TrapEventKind.Noticed => $"{CombatName(trap.CombatantId)} vê uma placa saliente e para",
+        TrapEventKind.Dodged => $"{CombatName(trap.CombatantId)} aciona a armadilha e escapa da lança por pouco",
+        TrapEventKind.Hit => $"Uma lança da armadilha atinge {CombatName(trap.CombatantId)}: {trap.Damage} de dano",
+        _ => "Armadilha"
+    };
+
+    // What the traps did to wandering creatures: their plates show, a creature the spear killed lies as a corpse.
+    private void ShowWanderTraps()
+    {
+        if (_campaign == null || _campaign.WanderTrapEvents.Count == 0) return;
+        int hits = _campaign.WanderTrapEvents.Count(e => e.Event.Kind == TrapEventKind.Hit), seen = _campaign.WanderTrapEvents.Count(e => e.Event.Kind == TrapEventKind.Noticed);
+        NavigationStatus(hits > 0 ? $"Uma criatura acionou uma armadilha de lança ({hits} {(hits == 1 ? "lança" : "lanças")})"
+            : seen > 0 ? "Uma criatura parou diante de uma placa saliente" : "Uma criatura acionou uma armadilha e escapou da lança");
+        RefreshTrapPlates(); ApplyCombatCorpses();
+    }
+
     // sprtrp0.msg / generic.msg, in the preview's language.
     private static string TrapText(TrapEvent e) => e.Kind switch
     {

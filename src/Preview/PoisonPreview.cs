@@ -34,6 +34,7 @@ public partial class TemplePreview
             return;
         }
         ShowWanderers(step.Wandered);
+        ShowWanderTraps();
         if (step.HitPointsLost == 0) return;
         RefreshDoorAction();
         NavigationStatus($"O veneno tira {step.HitPointsLost} HP · {_campaign.HitPoints}/{_campaign.MaxHitPoints} HP"

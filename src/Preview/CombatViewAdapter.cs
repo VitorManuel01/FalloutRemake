@@ -398,8 +398,10 @@ public partial class TemplePreview
                 case CombatantYielded yielded:
                     lines.Add($"{CombatName(yielded.CombatantId)} se rende com {yielded.HitPoints} HP"); break;
                 case CombatantDied died:
-                    lines.Add($"{CombatName(died.CombatantId)} morreu" + (died.KillerId == CombatSession.PoisonKiller ? " envenenado" : "")
+                    lines.Add($"{CombatName(died.CombatantId)} morreu" + (died.KillerId == CombatSession.PoisonKiller ? " envenenado" : died.KillerId == CombatSession.TrapKiller ? " atravessado por uma lança" : "")
                         + (died.Experience > 0 ? $" · +{died.Experience} XP" : "")); break;
+                case TrapTriggered trap:
+                    lines.Add(TrapCombatText(trap)); RefreshTrapPlates(); break;
                 case PoisonChecked sting:
                     lines.Add(sting.Poisoned ? $"Ferroada: Sorte {sting.LuckRoll} acima de {sting.Needed} · veneno {sting.Rolled}, {sting.Absorbed} após resistência · nível {sting.Level}"
                         : $"Ferroada: Sorte {sting.LuckRoll} até {sting.Needed} · você resistiu ao veneno"); break;

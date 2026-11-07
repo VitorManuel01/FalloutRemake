@@ -10,6 +10,7 @@ internal static class TrapTests
     static void Reject(Action action, string message) { try { action(); } catch (InvalidDataException) { return; } throw new Exception(message); }
 
     const int Start = 20101;
+    static int WanderTile(int column, int row) => row * 200 + 199 - column;
     // A straight walkable line from the start: the trap lies 3 hexes out, its spear flies from 6 hexes past it.
     static int Along(int steps) { int tile = Start; for (int i = 0; i < steps; i++) tile = FalloutGrid.Neighbor(tile, 1)!.Value; return tile; }
     static readonly TempleTrap Trap = new(0x01000004, 172, "scripts/atsrtrp0.int", Along(3), 0, 5, 4, Along(9));
@@ -108,7 +109,56 @@ internal static class TrapTests
                 Reject(() => Load(saved with { Traps = bad }), "Forged trap accepted.");
             var fighting = World();
             fighting.BeginCombat(WorldCombatTests.NearAnt(fighting), WorldCombatTests.Spear(), new Low());
-            Assert(Step(fighting, Trap.Tile).Events.Length == 0, "In a fight the spatial scripts of the player's steps are not run here.");
+            Assert(Step(fighting, Trap.Tile).Events.Length == 0, "In a fight the world's own step does not run them: the fight's moves do.");
+        });
+        check("a fight's move runs each entered hex's traps: a notice ends the walk there for the AP of the hexes walked; a spear can kill the walker", () =>
+        {
+            int Tile(int i) => Along(i);
+            var mover = new CombatantState("p", "p", null, 0, true, Tile(0), 0, DerivedCombatStats.ForCharacter(Special.Neutral), CombatWeapon.Unarmed(), 30);
+            var other = new CombatantState("a", "a", null, 1, false, Tile(8), 0, DerivedCombatStats.ForCharacter(Special.Neutral), CombatWeapon.Unarmed(), 30);
+            var fight = new CombatSession(new[] { mover, other }, new HexNavigation(Array.Empty<MapObject>(), 0), new Low(), "p");
+            int steps = 0;
+            fight.Entered = (who, hex) => ++steps == 2 ? (true, 0, new CombatEvent[] { new TrapTriggered(who.Id, 7, TrapEventKind.Noticed, 0, null) }) : (false, 0, Array.Empty<CombatEvent>());
+            int ap = mover.ActionPoints;
+            var moved = fight.Execute(CombatActionProposal.Move("p", Tile(4))).Events;
+            Assert(moved.OfType<CombatantMoved>().Single() is { ActionPointsSpent: 2 } m && m.To == m.Path[1] && m.Path.Length == 2 && mover.Hex == m.To && mover.ActionPoints == ap - 2
+                && moved.OfType<TrapTriggered>().Single().Kind == TrapEventKind.Noticed, "Stopped on the second hex for 2 AP, the notice logged after the move.");
+            fight.Entered = (who, hex) => (false, 40, new CombatEvent[] { new TrapTriggered(who.Id, 7, TrapEventKind.Hit, 40, hex) });
+            var killed = fight.Execute(CombatActionProposal.Move("p", Tile(5))).Events;
+            Assert(killed.OfType<CombatantDied>().Single() == new CombatantDied("p", CombatSession.TrapKiller, 0) && killed.OfType<CombatantMoved>().Single().Path.Length == 1
+                && fight.Turn.Over, "The spear kills it on its first hex; no XP.");
+        });
+        check("in a world fight the traps run on the fight's copy: a notice halts the player and shows the plate, dropped with the fight", () =>
+        {
+            var world = World();
+            var fight = world.BeginCombat(WorldCombatTests.NearAnt(world), WorldCombatTests.Spear(), new Low());
+            for (int guard = 0; guard < 10 && fight.Active is not { IsPlayer: true }; guard++) ProvisionalMeleeBehavior.TakeTurn(fight);
+            var events = fight.Execute(CombatActionProposal.Move("player", Trap.Tile)).Events;
+            Assert(events.OfType<TrapTriggered>().Single() is { Kind: TrapEventKind.Noticed, CombatantId: "player" } && events.OfType<CombatantMoved>().Single().Path.Length == 1
+                && Plate(world) == TrapPlate.Armed, "A d10 of 1: seen on the first step, which ends the walk.");
+            world.AbandonCombat();
+            Assert(Plate(world) == TrapPlate.Hidden && Saved(world).Traps == null, "Dropped with the fight.");
+        });
+        check("wandering creatures run the traps of their walk: a spear hurts or kills them (no XP, a trapped corpse the checkpoint keeps)", () =>
+        {
+            int near = WanderTile(99, 103), first = OriginalPathfinder.TileInDirection(near, 3, 1), second = OriginalPathfinder.TileInDirection(near, 3, 2);
+            TempleTrapProfile Two(MapDocument map) => TempleTrapProfile.For(new TempleTrap(1, 172, "scripts/atsrtrp0.int", first, 0, 0, 4, Along(9)),
+                new TempleTrap(2, 173, "scripts/atsrtrp1.int", second, 0, 0, 5, Along(9)));
+            var world = new WorldSession(_ => WorldCombatTests.Map(), new[] { 3, 126 }, trapProfile: Two);
+            // Timers 1/5/5 s; at tick 10 the near ant walks rotation 3, 2 hexes: first hex PE 2 misses (3), AG 4 fails (5), 4
+            // damage; second hex the same, 8 in all on its 6 HP: it dies there and draws no next timer.
+            var random = new CombatTests.Scripted(1, 5, 5, 3, 2, 3, 5, 4, 3, 5, 4);
+            world.AdvanceTime(10, random);
+            Assert(random.Left == 0 && world.Defeated.Single() is { Key: "map3:near-ant", Trapped: true } d && d.Hex == second && world.CombatExperience == 0
+                && world.WanderTrapEvents.Count(e => e.Event.Kind == TrapEventKind.Hit) == 2 && !world.WanderTimers.ContainsKey("map3:near-ant"), "Killed by the second spear.");
+            WorldCheckpoint saved = Saved(world);
+            var restored = WorldSession.Restore(_ => WorldCombatTests.Map(), new[] { 3, 126 }, saved, "catalog", trapProfile: Two);
+            Assert(restored.Defeated.Single().Trapped && restored.Experience == world.Experience, "A trapped corpse gives no XP and loads.");
+            Reject(() => WorldSession.Restore(_ => WorldCombatTests.Map(), new[] { 3, 126 }, saved with { Combat = saved.Combat! with { Defeated = new[] { world.Defeated.Single() with { Trapped = false } } } },
+                "catalog", trapProfile: Two), "An untrapped corpse without its XP accepted.");
+            var hurt = new WorldSession(_ => WorldCombatTests.Map(), new[] { 3, 126 }, trapProfile: map => TempleTrapProfile.For(new TempleTrap(1, 172, "scripts/atsrtrp0.int", first, 0, 0, 4, Along(9))));
+            hurt.AdvanceTime(10, new CombatTests.Scripted(1, 5, 5, 3, 2, 3, 5, 4, 4));
+            Assert(hurt.Survivors.Single() is { Key: "map3:near-ant", HitPoints: 2 } v && v.Hex == second && hurt.Defeated.Count == 0, "One spear: 2 HP left, the walk goes on.");
         });
     }
 

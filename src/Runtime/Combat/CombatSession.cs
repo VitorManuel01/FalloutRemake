@@ -33,6 +33,11 @@ public sealed class CombatSession : ICombatSession
     /// Without it the thrower falls back to its bare-handed blow.
     /// </summary>
     internal Func<CombatantState, int, (CombatWeapon Active, CombatWeapon Other)?>? Thrown { get; set; }
+    /// <summary>
+    /// The spatial scripts of each hex a mover enters (CE scriptsExecSpatialProc after every step): whether the walk stops
+    /// there, the damage the mover takes and what to log. Null runs none.
+    /// </summary>
+    internal Func<CombatantState, int, (bool Stop, int Damage, CombatEvent[] Events)>? Entered { get; set; }
     // CE draws the AI's choices (called shots) from the same generator as the attacks.
     internal ICombatRandom Random => _random;
     /// <summary>
@@ -268,11 +273,30 @@ public sealed class CombatSession : ICombatSession
                 break;
             case CombatActionKind.Move:
                 int from = actor.Hex;
+                // Each hex runs its spatial scripts; a noticed trap stops the walk there, a spear may kill the walker.
+                int[] walked = preview.Path; var spatial = new List<CombatEvent>();
+                if (Entered != null)
+                    for (int i = 0; i < preview.Path.Length; i++)
+                    {
+                        var (stop, damage, events) = Entered(actor, preview.Path[i]);
+                        spatial.AddRange(events);
+                        if (damage > 0) actor.HitPoints = Math.Max(0, actor.HitPoints - damage);
+                        if (stop || !actor.Alive) { walked = preview.Path[..(i + 1)]; break; }
+                    }
+                int moveCost = walked.Length == preview.Path.Length ? preview.ActionPointCost : Math.Max(0, walked.Length * actor.ActionPointsPerHex - actor.FreeMove);
                 // The walk animation leaves the mover facing along its last step.
-                actor.Rotation = OriginalStraightPath.RotationTo(preview.Path.Length > 1 ? preview.Path[^2] : from, preview.Path[^1]);
-                actor.FreeMove = Math.Max(0, actor.FreeMove - preview.Path.Length * actor.ActionPointsPerHex);
-                actor.Hex = preview.Path[^1]; actor.ActionPoints -= preview.ActionPointCost;
-                _log.Add(new CombatantMoved(actor.Id, from, actor.Hex, (int[])preview.Path.Clone(), preview.ActionPointCost));
+                actor.Rotation = OriginalStraightPath.RotationTo(walked.Length > 1 ? walked[^2] : from, walked[^1]);
+                actor.FreeMove = Math.Max(0, actor.FreeMove - walked.Length * actor.ActionPointsPerHex);
+                actor.Hex = walked[^1]; actor.ActionPoints -= moveCost;
+                _log.Add(new CombatantMoved(actor.Id, from, actor.Hex, (int[])walked.Clone(), moveCost));
+                _log.AddRange(spatial);
+                if (!actor.Alive)
+                {
+                    // A spear's critter_dmg: no attacker, no XP; the walker's turn ends here.
+                    _log.Add(new CombatantDied(actor.Id, TrapKiller, 0));
+                    CheckOver();
+                    if (!_over) EndTurn(actor);
+                }
                 break;
             case CombatActionKind.SwitchHand:
                 (actor.Weapon, actor.AlternateWeapon) = (actor.AlternateWeapon!, actor.Weapon);
@@ -770,7 +794,7 @@ public sealed class CombatSession : ICombatSession
             _log.Add(new WokeUp(sleeper.Id));
         }
     }
-    public const string PoisonKiller = "poison";
+    public const string PoisonKiller = "poison", TrapKiller = "trap";
 
     private void StartTurn(CombatantState combatant)
     {

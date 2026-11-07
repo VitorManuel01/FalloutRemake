@@ -58,9 +58,25 @@ Fontes: bytecode de `scripts/atsrtrp0.int` lido com um desmontador de rascunho (
   - **Verificação headless `TRAPS_OK`.**
   - **Nas outras verificações roteirizadas:** as armadilhas ficam desligadas, como os andarilhos.
 
+### Parte 2: combate e andarilhos
+
+- **`CombatSession.Entered`:**
+  - **A cada hex:** o movimento da luta roda as armadilhas de cada hex que alguém entra (`scriptsExecSpatialProc`), seja o jogador, uma formiga ou um radscorpion, com a PE e a AG de quem anda.
+  - **Ao notar:** a caminhada para naquele hex e cobra só o AP dos hexes andados.
+  - **Lança que mata:** registra `CombatantDied(trap)`, sem XP, e o turno termina.
+  - **Log:** o evento `TrapTriggered` vai para o log da luta.
+- **Cópia da luta:** o estado das armadilhas numa luta aberta fica numa cópia (`_fightTraps`). Ele vale para o mundo quando a luta é aplicada e some quando a luta é descartada.
+- **Andarilhos (`WorldWander`):**
+  - **A caminhada:** roda as armadilhas de cada hex. Se o andarilho nota uma, ele para ali.
+  - **A lança:** tira o HP do sobrevivente. Se mata, deixa um corpo `DefeatedCritter` com `Trapped`, e os eventos do andarilho acabam com ele.
+  - **Na prévia:** aparece uma mensagem, a placa e o corpo (`ShowWanderTraps`).
+- **Checkpoint:** a marca `Trapped` é opcional dentro do v13. Um corpo morto por armadilha não entra na conta de XP de combate, e um corpo sem a marca continua exigindo a XP dele.
+
 ## Limitações
 
-- **Criaturas:** no CE, formigas e radscorpions também disparam armadilhas, inclusive em combate. Aqui elas não disparam, e os passos do jogador em combate também não rodam os scripts espaciais.
+- **Mensagens das outras criaturas:** o CE só as mostra quando o jogador as vê. Aqui o log as mostra sempre.
+- **Dano numa luta descartada:** se uma criatura leva uma lança numa luta que o jogador descarta, o dano some com a luta, como todo o resto dela.
+- **Auditoria do Templo (`--temple-run-report`):** roda sem o perfil de armadilhas, então mede só o resto da campanha.
 - **Corrida:** não existe na prévia. O jogador sempre anda, então notar a armadilha sempre para a caminhada.
 - **Lança no chão:** o item PID 320 não é criado. Itens criados no mundo vão usar o mecanismo de concessões do CONT-007, depois da integração.
 - **Animação do voo da lança (`Missile_Fired`):** não existe.
@@ -70,7 +86,11 @@ Fontes: bytecode de `scripts/atsrtrp0.int` lido com um desmontador de rascunho (
 
 ## Validação
 
-- **Testes:** 503 grupos.
+- **Testes:** 506 grupos; a parte 2 acrescenta 3 grupos em `TrapTests`:
+  - **Sessão:** a parada e o AP proporcional; a lança que mata.
+  - **Luta no mundo:** a parada do jogador; a placa durante a luta, que some ao descartá-la.
+  - **Andarilhos:** dois hits matam a formiga, que vira um corpo marcado sem XP, e o checkpoint o aceita; um hit só a deixa com 2 HP.
+- **Parte 1:** 503 grupos.
   - **Novos em `TrapTests`, 5 grupos:**
     - **Notar a armadilha:** a 3 hexes, o modificador −1 exige 4 ou menos no d10; a 2 hexes não há penalidade.
     - **Disparo:** acerto de 3 sem armadura; a armadilha só dispara uma vez; a esquiva leva a lança 3 hexes além; pisar nela depois de notá-la também dispara.
