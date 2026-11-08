@@ -130,18 +130,20 @@ public partial class TemplePreview
             }
             if (witnesses.Count != 2) throw new InvalidDataException("Tall audit did not find walkable Full and Corner AABB witnesses.");
             if (meshHitWitness == null) throw new InvalidDataException("Tall audit did not verify any body-height triangle intersection.");
+            object trunkDraft = CheckTrunkProxyDraft(sources, geometry);
             if (!before.SequenceEqual(CheckpointFile.Encode(_campaign.Capture(_mapCatalog.Source.Sha256))))
                 throw new InvalidDataException("Tall audit changed the isolated campaign checkpoint.");
             MapLayoutWriter.Verify(_map!);
             var report = new
             {
-                Schema = 1, Map = 126, MapHash = _campaign.Current.Map.Source.Sha256, Profile = data.ResolvedProfile.ToString(),
+                Schema = 2, Map = 126, MapHash = _campaign.Current.Map.Source.Sha256, Profile = data.ResolvedProfile.ToString(),
                 Measurement = "Rendered mesh-part AABBs with actual MultiMesh transforms in HexCenter coordinates",
                 MeshComparison = "Double-sided segment/triangle intersections; three fixed reference-body samples; not material opacity or perception",
                 ActivatedInWorldSession = false, CheckpointUnchanged = true, WeaponSuppliedOnlyToProbe = true,
                 ProductionTallSources = 0, Sources = sources, Witnesses = witnesses.Values.ToArray(),
                 AabbMeshDisagreement = disagreement, MeshHitWitness = meshHitWitness, SearchRadius = 8,
-                NextStep = "Define and review a solid trunk proxy before producing runtime Tall surfaces; preserve CE blockers independently."
+                TrunkProxyDraft = trunkDraft,
+                NextStep = "Review segmented/authored trunk colliders and gameplay usefulness before producing runtime Tall surfaces; preserve CE blockers independently."
             };
             string path = ProjectSettings.GlobalizePath("res://.local/cov001-tall-audit-" + _campaign.Current.Map.Source.Sha256[..12] + ".json");
             File.WriteAllText(path, JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }));

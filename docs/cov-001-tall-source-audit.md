@@ -48,4 +48,4 @@ As armadilhas RPU continuam aprovadas: **18 fontes**, descoberta/desarme, 25 XP 
 
 ## Próximo recorte
 
-Definir e revisar um proxy sólido do tronco usando a medição e as divergências AABB/malha. Só depois implementar um produtor alto opt-in e comprovar ataque no HUD. A percepção 3D continua fora deste ensaio.
+A [candidata de volume do tronco](cov-001-trunk-proxy-draft.md) foi definida e recusada por paridade inconsistente na malha completa. O relatório Schema 2 preserva essa distinção. Próximo: auditar o componente principal e uma representação por segmentos antes de qualquer produtor alto opt-in ou ataque no HUD. A percepção 3D continua fora deste ensaio.
