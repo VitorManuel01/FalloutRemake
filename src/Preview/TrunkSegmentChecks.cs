@@ -81,12 +81,38 @@ public partial class TemplePreview
             return new { SourceKey = source.Surface.SourceKey, source.Id, source.Pid, source.Fid, source.Offset,
                 source.Surface.Hex, source.Surface.Elevation, source.Rotation, Parts = parts };
         }).ToArray();
+        var compound = new CompoundCoverProfile(bindings.Select(source => new CompoundCoverSource(source.SourceKey,
+            source.Hex, source.Elevation, CoverHeight.Tall, source.Parts.Select(part => new CoverVolume(part.Center, part.HalfSize)))));
+        if (compound.Sources.Count != bindings.Length || compound.VolumeCount != bindings.Length * 4)
+            throw new InvalidDataException("Compound contract confused original source count with volume count.");
+        int gapWitnesses = 0;
+        foreach (var shape in compound.Sources)
+        {
+            var obj = _layout!.Objects.Single(o => o.Source.Key == shape.SourceKey);
+            var basis = new Basis(Vector3.Up, obj.Source.Header.Rotation * Mathf.Pi / 3);
+            SightPoint Placed(double x, double y, double z)
+            {
+                var p = basis * new Vector3((float)x, 0, (float)z);
+                return new(p.X + (float)obj.Position.X + (float)_layout.Origin.X, y,
+                    p.Z + (float)obj.Position.Z + (float)_layout.Origin.Z);
+            }
+            var from = Placed(.02, .5, .06); var to = Placed(.02, .5, .09);
+            var (union, extent) = RotateBounds(unionCenter, unionHalf, obj.Source.Header.Rotation);
+            union = union with { X = union.X + (float)obj.Position.X + (float)_layout.Origin.X,
+                Z = union.Z + (float)obj.Position.Z + (float)_layout.Origin.Z };
+            if (shape.Intersects(from, to) || !new CoverVolume(union, extent).Intersects(from, to)
+                || !shape.Intersects(Placed(.02, .35, .11), Placed(.02, .35, .15))
+                || !shape.Intersects(Placed(-.02, .675, 0), Placed(.02, .675, 0)))
+                throw new InvalidDataException("Compound contract filled a real A/B gap or lost an actual part intersection.");
+            gapWitnesses++;
+        }
         bool FootprintsOverlap(TrunkSegment a, TrunkSegment b) => Math.Abs(a.Center.X - b.Center.X) <= a.HalfSize.X + b.HalfSize.X
             && Math.Abs(a.Center.Z - b.Center.Z) <= a.HalfSize.Z + b.HalfSize.Z;
         var interfaces = Enumerable.Range(0, segments.Length - 1).Select(i => new
             { From = segments[i].Label, To = segments[i + 1].Label, FootprintsOverlap = FootprintsOverlap(segments[i], segments[i + 1]) }).ToArray();
         GD.Print($"COV_TRUNK_COMPONENTS_OK: {components.Count} exact-edge components, principal 922 faces with 6 boundary edges; original narrow box principal samples 70/70 in 6 rotations; whole-mesh diagnostic retained.");
         GD.Print($"COV_TRUNK_SEGMENTS_OK: 4 source-grouped candidate parts, 25/25 principal samples per rotation, zero whole-mesh boundary hits; {bindings.Length} original sources; enclosing union rejected; not solid-certified or runtime eligible.");
+        GD.Print($"COV_COMPOUND_CONTRACT_OK: {compound.Sources.Count} original sources, {compound.VolumeCount} volumes; {gapWitnesses} source-bound gap/positive witnesses; isolated geometry contract only, no runtime registration.");
         return new
         {
             State = "ProposedSegments", RuntimeEligible = false, SolidCertified = false,
@@ -96,8 +122,10 @@ public partial class TemplePreview
             InterfaceCoordinates = "Unrotated normalized boxes; current source rotations are zero. Rotated enclosing AABBs can overlap differently.",
             CollapsedUnionBoundaryHits = unionHits,
             SourceBindings = bindings, ExistingCoverContractCompatible = false,
+            CompoundContract = new { Sources = compound.Sources.Count, Volumes = compound.VolumeCount, GapWitnesses = gapWitnesses,
+                Verified = true, RuntimeIntegrated = false, SolidCertified = false, OriginalSourceKeys = compound.Sources.Select(s => s.SourceKey).ToArray() },
             Limitations = "Principal samples are not a closed-solid proof; local A/B footprints are separated at their interface. No part alone spans the existing Tall body interval. No campaign attack or HUD integration.",
-            NextStep = "Define an explicit source-grouped multi-volume contract before considering an opt-in producer; never collapse to an enclosing AABB."
+            NextStep = "Validate binding of the isolated compound contract to active navigation sources before considering any opt-in producer."
         };
     }
 

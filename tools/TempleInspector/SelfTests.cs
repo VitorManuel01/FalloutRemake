@@ -213,6 +213,7 @@ internal static class SelfTests
             CombatCoverTests.Run(Check);
             TriangleBoundsTests.Run(Check);
             TriangleComponentTests.Run(Check);
+            CompoundCoverTests.Run(Check);
         WorldCombatCoverTests.Run(Check);
             WorldFirearmTests.Run(Check);
             AiFirearmTests.Run(Check);

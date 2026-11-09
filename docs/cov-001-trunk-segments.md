@@ -48,4 +48,4 @@ Evidências locais: `.local/cov-segments-targeted-validation.json`, `.local/cov-
 
 ## Próximo recorte
 
-Definir e testar, de forma isolada, um contrato de **uma fonte original com vários volumes**, preservando o caminho clássico e a representação antiga. O contrato deve manter os vazios entre partes e não criar IDs fictícios nem usar a AABB da união. Um produtor alto opt-in e ataques no HUD só poderão vir depois dessa etapa e da justificativa explícita do volume autorado.
+O [contrato composto isolado](cov-001-compound-contract.md) foi implementado com uma chave por fonte e vários volumes imutáveis, preservando os vazios. O relatório atual é Schema 4. Próximo: validar sua ligação às fontes e à navegação ativas antes de considerar qualquer produtor alto opt-in ou consumo pelo combate.

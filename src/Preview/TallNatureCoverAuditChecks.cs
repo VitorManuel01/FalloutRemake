@@ -136,14 +136,14 @@ public partial class TemplePreview
             MapLayoutWriter.Verify(_map!);
             var report = new
             {
-                Schema = 3, Map = 126, MapHash = _campaign.Current.Map.Source.Sha256, Profile = data.ResolvedProfile.ToString(),
+                Schema = 4, Map = 126, MapHash = _campaign.Current.Map.Source.Sha256, Profile = data.ResolvedProfile.ToString(),
                 Measurement = "Rendered mesh-part AABBs with actual MultiMesh transforms in HexCenter coordinates",
                 MeshComparison = "Double-sided segment/triangle intersections; three fixed reference-body samples; not material opacity or perception",
                 ActivatedInWorldSession = false, CheckpointUnchanged = true, WeaponSuppliedOnlyToProbe = true,
                 ProductionTallSources = 0, Sources = sources, Witnesses = witnesses.Values.ToArray(),
                 AabbMeshDisagreement = disagreement, MeshHitWitness = meshHitWitness, SearchRadius = 8,
                 TrunkProxyDraft = trunkDraft,
-                NextStep = "Define a source-grouped multi-volume contract before producing runtime Tall surfaces; preserve CE blockers independently."
+                NextStep = "Validate active-source binding of the compound contract before considering runtime Tall surfaces; preserve CE blockers independently."
             };
             string path = ProjectSettings.GlobalizePath("res://.local/cov001-tall-audit-" + _campaign.Current.Map.Source.Sha256[..12] + ".json");
             File.WriteAllText(path, JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }));
