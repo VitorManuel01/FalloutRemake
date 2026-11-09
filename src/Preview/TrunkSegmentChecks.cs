@@ -83,6 +83,7 @@ public partial class TemplePreview
         }).ToArray();
         var compound = new CompoundCoverProfile(bindings.Select(source => new CompoundCoverSource(source.SourceKey,
             source.Hex, source.Elevation, CoverHeight.Tall, source.Parts.Select(part => new CoverVolume(part.Center, part.HalfSize)))));
+        object activeBinding = CheckCompoundBinding(compound);
         if (compound.Sources.Count != bindings.Length || compound.VolumeCount != bindings.Length * 4)
             throw new InvalidDataException("Compound contract confused original source count with volume count.");
         int gapWitnesses = 0;
@@ -124,8 +125,9 @@ public partial class TemplePreview
             SourceBindings = bindings, ExistingCoverContractCompatible = false,
             CompoundContract = new { Sources = compound.Sources.Count, Volumes = compound.VolumeCount, GapWitnesses = gapWitnesses,
                 Verified = true, RuntimeIntegrated = false, SolidCertified = false, OriginalSourceKeys = compound.Sources.Select(s => s.SourceKey).ToArray() },
+            ActiveSourceBinding = activeBinding,
             Limitations = "Principal samples are not a closed-solid proof; local A/B footprints are separated at their interface. No part alone spans the existing Tall body interval. No campaign attack or HUD integration.",
-            NextStep = "Validate binding of the isolated compound contract to active navigation sources before considering any opt-in producer."
+            NextStep = "Design a separate experimental combat adapter with explicit opt-in and preserved CE line blockers; no live Tall producer yet."
         };
     }
 

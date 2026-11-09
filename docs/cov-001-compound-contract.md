@@ -46,4 +46,4 @@ Reprodução: comando `--cover-tall-audit-test` do [ensaio original](cov-001-tal
 
 ## Próximo recorte
 
-Validar, ainda isoladamente, a ligação de fontes compostas ao mapa e à navegação ativos: chave/hex/elevação, fonte desconhecida, ocultação, portas abertas e estado do bloqueador. Só depois considerar integração opt-in ao combate; este contrato não autoriza produtor alto, aquisição de arma, HUD ou percepção 3D.
+O [vínculo isolado com fontes ativas](cov-001-compound-binding.md) foi validado, preservando filtros CE e invalidando capturas divergentes. O relatório atual é Schema 5. Próximo: projetar um adaptador experimental de combate em fixtures sintéticas, mantendo opt-in e bloqueadores CE. O contrato não autoriza produtor alto, aquisição de arma, HUD ou percepção 3D.
