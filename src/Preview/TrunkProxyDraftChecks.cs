@@ -50,6 +50,7 @@ public partial class TemplePreview
             bound.Add(new(source.Surface.SourceKey, source.Surface.Hex, source.Surface.Elevation, CoverHeight.Tall, center, half));
         }
         _ = new CombatCoverProfile(bound); // Validate the existing body/identity contract without registering it anywhere.
+        object segmentedAudit = CheckTrunkSegments(normalized, sources, worldFaces);
         GD.Print($"COV_TRUNK_PROXY_DRAFT_OK: {bound.Count} source-bound draft boxes; state={state}; 6 rotations, 70 four-direction parity samples each, wider/extended controls rejected; not solid-certified, not runtime eligible.");
         return new
         {
@@ -59,7 +60,8 @@ public partial class TemplePreview
             Measurement = "Authored normalized-model box, rotated enclosing AABB, complete triangle/AABB SAT and finite slice parity samples",
             Limitation = "Open details and T-junctions prevent a solid-volume claim; parity samples do not certify the space between samples. Very narrow: no gameplay usefulness or HUD attack established.",
             ModeledRotations = proposed, RejectedWiderVariant = widened, RejectedExtendedVariant = extended, SourceBoundDrafts = bound,
-            NextStep = "Review a segmented/authored collider representation and gameplay usefulness before any opt-in Tall producer."
+            SegmentedAudit = segmentedAudit,
+            NextStep = "Define a source-grouped multi-volume contract and gameplay usefulness before any opt-in Tall producer."
         };
 
         TrunkDraftRotation[] CheckRotations(SightPoint half, bool samples)

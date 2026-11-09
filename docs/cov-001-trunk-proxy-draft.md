@@ -47,4 +47,4 @@ Reutiliza o comando headless do [marco anterior](cov-001-tall-source-audit.md#re
 
 ## Próximo recorte
 
-Auditar explicitamente o componente principal do tronco e uma representação por segmentos, mantendo o diagnóstico da malha completa. Só propor uso em combate após justificar o volume autorado, sua largura útil e as limitações topológicas. Fontes altas e percepção 3D continuam pendentes; a candidata recusada não autoriza sua ativação.
+A [auditoria por componente e segmentos](cov-001-trunk-segments.md) confirmou 922 faces no principal e quatro partes candidatas de 6–10 cm, preservando a recusa global desta caixa. O relatório atual é Schema 3. Próximo: definir um contrato de fonte original única com vários volumes, antes de propor qualquer uso em combate. Fontes altas e percepção 3D continuam pendentes; a candidata recusada não autoriza sua ativação.
