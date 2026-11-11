@@ -385,7 +385,8 @@ public sealed partial class WorldSession
         try { reward = PrepareEntryReward(destination,target); }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or KeyNotFoundException)
         { return option with { Status = ExitStatus.UnavailableMap }; }
-        target.Travel.Arrive(destination); CurrentMap = destination.Map;
+        // Leaving the map ends the Sneak mode (_queue_leaving_map).
+        target.Travel.Arrive(destination); CurrentMap = destination.Map; ResetSneak();
         _enteredMaps.Add(destination.Map);
         if (reward is { } entry) { _arroyoReward = entry.Reward; _arroyoGlobals = entry.Globals; GainExperience(entry.Reward.Experience); }
         return option;
@@ -394,7 +395,7 @@ public sealed partial class WorldSession
     {
         ResetCombatCover();
         _templeProgress = null; _elderDialogue = null; _elderRepeatDialogue = null; _elderQuestDialogue = null; _elderQuestRepeatDialogue = null; _elderInventory = null; TempleToken = Guid.NewGuid(); TempleRevision = 0;
-        _enteredMaps.Clear(); _enteredMaps.Add(InitialMap); _arroyoReward = null; _arroyoGlobals = null; ResetCombat(); ResetTempleDuel(); ResetSkills(); ResetMedicine(); ResetFirearms(); ResetTraps();
+        _enteredMaps.Clear(); _enteredMaps.Add(InitialMap); _arroyoReward = null; _arroyoGlobals = null; ResetCombat(); ResetTempleDuel(); ResetSkills(); ResetMedicine(); ResetFirearms(); ResetTraps(); ResetSneak();
         foreach (WorldArea area in _areas.Values) { area.Scenery.Reset(); area.Doors.Reset(); area.Travel.Reset(); area.Items.Reset(); }
         TakeStartingInventory();
         CurrentMap = InitialMap;
@@ -409,7 +410,7 @@ public sealed partial class WorldSession
                 DependenciesHash(a.Map), a.Travel.Location, a.Doors.Capture(), a.Items.Capture(), a.Items.CaptureUses(), a.Scenery.Capture(), a.Items.CaptureConsumed(),
                 a.Items.CaptureGround() is { Length: > 0 } ground ? ground : null,
                 a.Items.Stored is { Length: > 0 } stored ? stored : null)).ToArray(), _templeProgress?.Capture(),CaptureEntries(),
-            CaptureCombat(), Character.Capture(), CaptureTempleDuel(), CaptureSkills(), CaptureFirearms(), SavedElder, _elderInventory, CaptureTraps());
+            CaptureCombat(), Character.Capture(), CaptureTempleDuel(), CaptureSkills(), CaptureFirearms(), SavedElder, _elderInventory, CaptureTraps(), CaptureSneak());
     }
     private void RestoreElderDialogue(SavedElderState? saved)
     {
@@ -530,6 +531,7 @@ public sealed partial class WorldSession
         candidate.RestoreStorage(checkpoint);
         candidate.RestoreFirearms(checkpoint.Firearms);
         candidate.RestoreTraps(checkpoint.Traps);
+        candidate.RestoreSneak(checkpoint.Sneak);
         candidate.RestoreHands(checkpoint.Combat?.Hands);
         candidate.ValidatePerks();
         candidate.RestoreSkills(checkpoint.Skills);

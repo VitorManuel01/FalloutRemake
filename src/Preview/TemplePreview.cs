@@ -107,6 +107,7 @@ public partial class TemplePreview : Node3D
 			_hud.MedicalRequested = OpenMedicalWindow;
 			_hud.ReloadRequested = ReloadActiveWeapon;
 			_hud.TrapDisarmRequested = DisarmNearbyTrap;
+			_hud.SneakRequested = ToggleSneakMode;
 			_hud.ExitRequested = UseExit;
 			_hud.SaveRequested = SaveCheckpoint; _hud.LoadRequested = LoadCheckpoint;
 			_hud.CharacterFocusRequested = FocusCharacter; _hud.CharacterSheetRequested = OpenCharacterWindow; _hud.SkillSheetRequested = OpenSkillSheet;
@@ -211,6 +212,7 @@ public partial class TemplePreview : Node3D
 				if (_test) await CheckMedicalWindow();
 				if (_test) await CheckReload();
 				if (_test) await CheckTraps();
+				if (_test) await CheckSneak();
 				if (_test) await CheckLockpick();
 				if (_test) await CheckTravel();
 				if (_test) await CheckWorldTravel();
@@ -503,6 +505,7 @@ public partial class TemplePreview : Node3D
 			if (key.PhysicalKeycode == Key.B) OpenBag();
 			if (key.PhysicalKeycode == Key.P) SetArchitecture(!_architectureEnabled);
 			if (key.PhysicalKeycode == Key.X) SwitchUnarmedHand();
+			if (key.PhysicalKeycode == Key.Key1) ToggleSneakMode();
 			UpdateCamera();
 		}
 		if (_hud.MouseOverPanel) return;

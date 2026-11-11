@@ -109,7 +109,7 @@ public sealed partial class WorldSession
         cameron = new CombatantState(cameron.Id, cameron.Name, cameron.Pid, cameron.Team, false, cameron.Hex, cameron.Elevation, cameron.Stats,
             cameron.Weapon, cameron.HitPoints, cameron.Experience) { YieldsBelowHalf = true, KillType = cameron.KillType, Ai = Packet(CameronPacket) };
         var session = new CombatSession(new[] { player, cameron }, Current.Doors.Navigation(2), random, cameron.Id, _gameTime, cover: CoverForCombat());
-        _activeFight = session; _activeFightMap = 3; _duelFight = session;
+        _activeFight = session; _activeFightMap = 3; _duelFight = session; BeginFightSneak(session);
         return session;
     }
 

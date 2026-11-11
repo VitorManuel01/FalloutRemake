@@ -124,7 +124,7 @@ public static class CombatAi
         CombatantState? Player => session.Combatants.FirstOrDefault(c => c.IsPlayer);
         int Distance(CombatantState other) => FalloutGrid.Distance(actor.Hex, other.Hex);
         bool Perceives(CombatantState other) =>
-            CritterSight.WithinPerception(actor.Hex, actor.Rotation, false, actor.Perception, other.Hex, inCombat: true);
+            CritterSight.WithinPerception(actor.Hex, actor.Rotation, false, actor.Perception, other.Hex, inCombat: true, session.SneakOf(other));
         bool Blocked(int hex) => !Movement.Passable(hex, actor);
         // _curr_crit_list: the combatants still in the fight's list.
         IEnumerable<CombatantState> InList => session.Combatants.Where(c => c.InFight);
