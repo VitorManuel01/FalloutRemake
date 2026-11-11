@@ -44,6 +44,10 @@ public partial class PreviewHud : CanvasLayer
     private readonly Button _reload = new() { Name = "ReloadAction", Text = "Recarregar", CustomMinimumSize = new Vector2(0, 30) };
     private readonly Button _disarm = new() { Name = "DisarmTrapAction", Text = "Desarmar", CustomMinimumSize = new Vector2(0, 30),
         TooltipText = "Usa a perícia Armadilhas na placa de uma armadilha encontrada, a um hex dela" };
+    private readonly Button _sneak = new() { Name = "SneakAction", Text = "Furtivo [1]", CustomMinimumSize = new Vector2(0, 30),
+        TooltipText = "Liga ou desliga o modo furtivo (perícia Furtividade): as criaturas percebem você de mais perto" };
+    /// <summary>The original's SNEAK indicator: the mode is on, whether or not the last roll worked.</summary>
+    public void SneakMode(bool on) => _sneak.Text = on ? "SNEAK · sair [1]" : "Furtivo [1]";
     public void TrapAvailability(bool available)
     {
         _disarm.Disabled = !available;
@@ -61,6 +65,7 @@ public partial class PreviewHud : CanvasLayer
     public Action? MedicalRequested;
     public Action? ReloadRequested;
     public Action? TrapDisarmRequested;
+    public Action? SneakRequested;
     public Action? ExitRequested;
     public Action? SaveRequested, LoadRequested;
     public Action? CharacterFocusRequested, CharacterSheetRequested, SkillSheetRequested;
@@ -185,6 +190,7 @@ public partial class PreviewHud : CanvasLayer
         _medical.Pressed += () => MedicalRequested?.Invoke(); actions.AddChild(_medical);
         _reload.Pressed += () => ReloadRequested?.Invoke(); actions.AddChild(_reload);
         _disarm.Pressed += () => TrapDisarmRequested?.Invoke(); actions.AddChild(_disarm);
+        _sneak.Pressed += () => SneakRequested?.Invoke(); actions.AddChild(_sneak);
         _character.AddThemeFontSizeOverride("font_size", 12); _character.Modulate = new Color("d2c397"); navigation.AddChild(_character);
         var movement = new HBoxContainer(); navigation.AddChild(movement);
         _navigationStatus.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;

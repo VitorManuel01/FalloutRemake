@@ -63,7 +63,7 @@ public sealed partial class WorldSession
     /// the creatures of the current map wander (WorldWander); <paramref name="reserved"/> are hexes the walking player is
     /// about to enter, which wanderers treat like the player's own hex.
     /// </summary>
-    public WorldTimeAdvance AdvanceTime(int ticks, ICombatRandom? random = null, IReadOnlyCollection<int>? reserved = null)
+    public WorldTimeAdvance AdvanceTime(int ticks, ICombatRandom? random = null, IReadOnlyCollection<int>? reserved = null, ICombatRandom? sneakRandom = null)
     {
         if (ticks < 0) throw new ArgumentOutOfRangeException(nameof(ticks));
         _wanderTrapEvents.Clear();
@@ -72,6 +72,7 @@ public sealed partial class WorldSession
         if (lost > 0 && lost >= HitPoints) return new(lost, true, next, Array.Empty<string>());
         _poison = next; _playerDamage += lost;
         _gameTime = Math.Min(_gameTime + ticks, CriticalRules.GameEndTicks - 1);
+        AdvanceSneak(sneakRandom ?? random);
         string[] moved = random == null ? Array.Empty<string>() : Wander(ticks, random, reserved);
         return new(lost, false, _poison, moved);
     }
@@ -116,7 +117,7 @@ public sealed partial class WorldSession
         if (ReferenceEquals(fight, _duelFight))
         {
             CombatCommitStatus duel = fight.Left ? CombatCommitStatus.InvalidFight : CommitTempleDuel(fight, players[0]);
-            if (duel == CombatCommitStatus.Ready) { _poison = players[0].Poison; _gameTime = fight.GameTime; _playerCrippled = players[0].Conditions; KeepHand(players[0]); CommitFightFirearms(fight, players[0], fightLoads); }
+            if (duel == CombatCommitStatus.Ready) { _poison = players[0].Poison; _gameTime = fight.GameTime; _playerCrippled = players[0].Conditions; KeepHand(players[0]); CommitFightFirearms(fight, players[0], fightLoads); KeepFightSneak(fight); }
             return duel;
         }
         var roots = Current.Map.ObjectLayers.SelectMany(l => l.Objects).ToDictionary(o => o.Key, StringComparer.Ordinal);
@@ -154,7 +155,7 @@ public sealed partial class WorldSession
         _poison = players[0].Poison;
         _gameTime = fight.GameTime; _playerCrippled = players[0].Conditions; KeepHand(players[0]);
         CommitFightFirearms(fight, players[0], fightLoads);
-        CommitFightTraps(fightTraps);
+        CommitFightTraps(fightTraps); KeepFightSneak(fight);
         return CombatCommitStatus.Ready;
     }
 
@@ -272,7 +273,7 @@ public sealed partial class WorldSession
                      .OrderBy(o => FalloutGrid.Distance(player.Hex, o.Header.Tile)).ThenBy(o => o.Key, StringComparer.Ordinal))
         {
             Prototype? prototype = Current.Map.Prototypes.FirstOrDefault(p => p.Pid == foe.Header.Pid);
-            if (prototype == null || !CritterSight.Sees(foe, CritterSight.Perception(CritterPrototypeData.Read(prototype)), player.Hex, navigation)) continue;
+            if (prototype == null || !CritterSight.Sees(foe, CritterSight.Perception(CritterPrototypeData.Read(prototype)), player.Hex, navigation, Sneak)) continue;
             var probe = new[]
             {
                 new CombatantState("player", "player", null, 0, true, player.Hex, player.Elevation, DerivedCombatStats.ForCharacter(Special.Neutral), CombatWeapon.Unarmed(), 1),
@@ -307,7 +308,7 @@ public sealed partial class WorldSession
         if (InCombat) throw new InvalidOperationException("A fight is already open.");
         var session = new CombatSession(combatants, Current.Doors.Navigation(Location.Elevation), random, encounter.InitiatorKey, _gameTime, cover: CoverForCombat());
         _activeFight = session; _activeFightMap = CurrentMap; session.Thrown = OnThrown; _fightLoads = new(_loads);
-        BeginFightTraps(session, random);
+        BeginFightTraps(session, random); BeginFightSneak(session);
         return session;
     }
 }

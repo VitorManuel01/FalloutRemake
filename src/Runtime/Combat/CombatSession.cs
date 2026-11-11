@@ -34,6 +34,18 @@ public sealed partial class CombatSession : ICombatSession
     /// </summary>
     internal Func<CombatantState, int, (CombatWeapon Active, CombatWeapon Other)?>? Thrown { get; set; }
     /// <summary>
+    /// The dude's sneak in this fight: watchers perceive it less (isWithinPerception), and the sneak event keeps rolling on
+    /// the fight's game time (SneakNext is the next one).
+    /// </summary>
+    public DudeSneak PlayerSneak { get; private set; }
+    internal long SneakNext { get; private set; }
+    internal void BeginSneak(DudeSneak sneak, long next) { PlayerSneak = sneak; SneakNext = next; }
+    internal DudeSneak SneakOf(CombatantState target) => target.IsPlayer ? PlayerSneak : default;
+    // attackCompute: Silent Death doubles the dude's melee or unarmed damage on a back it sneaks up on, unless the
+    // defender already has the dude as who hit it (sfall applies it to criticals too).
+    private bool SilentDeath(CombatantState actor, CombatantState target) => actor.IsPlayer && actor.Weapon.AddsMeleeDamage && PlayerSneak.Active
+        && actor.Stats.Perks.Has(FalloutRemake.Runtime.Perk.SilentDeath) && !SneakRules.HitFromFront(actor.Rotation, target.Rotation) && target.WhoHitMe != actor.Id;
+    /// <summary>
     /// The spatial scripts of each hex a mover enters (CE scriptsExecSpatialProc after every step): whether the walk stops
     /// there, the damage the mover takes and what to log. Null runs none.
     /// </summary>
@@ -127,7 +139,7 @@ public sealed partial class CombatSession : ICombatSession
     /// disengaging creatures want to stop.
     /// </summary>
     public IEnumerable<CombatantState> AwareEnemies(CombatantState player) => _combatants.Where(c => c.InFight && c.Team != player.Team && !c.KnockedOut
-        && !c.Fleeing && !c.Disengaging && (c.Rejoining || CritterSight.WithinPerception(c.Hex, c.Rotation, false, c.Perception, player.Hex, inCombat: true)));
+        && !c.Fleeing && !c.Disengaging && (c.Rejoining || CritterSight.WithinPerception(c.Hex, c.Rotation, false, c.Perception, player.Hex, inCombat: true, SneakOf(player))));
 
     /// <summary>
     /// CE weaponGetActionPointCost, with _combat_attack's aiming: the weapon's (or bare hands') cost, one more when aimed.
@@ -363,6 +375,7 @@ public sealed partial class CombatSession : ICombatSession
         if (hit)
         {
             var (multiplier, flags) = critical ? CriticalStrike(actor, target, criticalRoll, needed, location) : (DamageCalculator.NormalHitMultiplier, DamageFlags.None);
+            if (SilentDeath(actor, target)) multiplier *= 2;
             bool bypass = (flags & DamageFlags.Bypass) != 0;
             int threshold = bypass ? DamageCalculator.Threshold(target, actor.Weapon, true) : preview.Damage!.Threshold;
             int resistance = bypass ? DamageCalculator.Resistance(target, actor.Weapon, true) : preview.Damage!.Resistance;
@@ -739,10 +752,10 @@ public sealed partial class CombatSession : ICombatSession
         defender.DamageTaken += damage;
         foreach (CombatantState onlooker in _combatants.Where(c => c.Alive && !c.Engaging))
         {
-            if (!CritterSight.WithinPerception(onlooker.Hex, onlooker.Rotation, false, onlooker.Perception, defender.Hex, inCombat: true)) continue;
+            if (!CritterSight.WithinPerception(onlooker.Hex, onlooker.Rotation, false, onlooker.Perception, defender.Hex, inCombat: true, SneakOf(defender))) continue;
             onlooker.Engaging = true;
             if (!defender.Alive && defender.WhoHitMe is string killer
-                && !CritterSight.WithinPerception(onlooker.Hex, onlooker.Rotation, false, onlooker.Perception, Get(killer).Hex, inCombat: true))
+                && !CritterSight.WithinPerception(onlooker.Hex, onlooker.Rotation, false, onlooker.Perception, Get(killer).Hex, inCombat: true, SneakOf(Get(killer))))
                 onlooker.FriendlyDead = defender.Id;
         }
     }
@@ -784,6 +797,12 @@ public sealed partial class CombatSession : ICombatSession
     private void RoundElapsed()
     {
         GameTime += PoisonRules.CombatRoundTicks;
+        // The sneak events due by now roll Sneak again (sneakEventProcess from the queue).
+        while (PlayerSneak.Active && SneakNext <= GameTime && _combatants.FirstOrDefault(c => c.IsPlayer) is { } dude)
+        {
+            var (working, wait) = SneakRules.Check(PlayerSneak.Skill, dude.Stats.CriticalChance, SneakNext, _random);
+            PlayerSneak = PlayerSneak with { Working = working }; SneakNext += wait;
+        }
         foreach (CombatantState combatant in _combatants.Where(c => c.Alive && c.Poison.Active))
         {
             combatant.SetPoison(combatant.Poison.AdvanceRound(out int lost));

@@ -25,7 +25,10 @@ public partial class TemplePreview
 
     private void ApplyGameTime(int ticks)
     {
-        WorldTimeAdvance step = _campaign!.AdvanceTime(ticks, _test && !_wanderInChecks ? null : _wanderRandom, ReservedForWalker());
+        DudeSneak sneak = _campaign!.Sneak;
+        WorldTimeAdvance step = _campaign.AdvanceTime(ticks, _test && !_wanderInChecks ? null : _wanderRandom, ReservedForWalker(), _sneakRandom);
+        // A sneak event changed the roll: the creatures look again.
+        if (_campaign.Sneak != sneak) _encounterCheckedHex = -1;
         if (step.Died)
         {
             ResetWalker();
