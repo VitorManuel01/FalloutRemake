@@ -81,10 +81,19 @@ medição de clipping em repouso e em animação → `<Peça>.glb` + `<Peça>.ga
 ## 5. Animações
 
 1. Importar HKX do FO4: `ba2_extract.py get` + `import_fo4_animations.py --catalog` (root motion e marcadores preservados).
-2. Animações autorais fiéis ao FO2: `author_spear_animations.py` (corpo de clipes do FO4 + braço por IK seguindo a
-   trajetória dos FRMs; eventos `AttachHand`/`AttachBack`/`HitFrame` como marcadores).
+2. Animações autorais fiéis ao FO2: `author_spear_animations.py` (corpo de clipes do FO4 + braço por IK analítico,
+   `arm_rig.py`, seguindo a trajetória dos FRMs; eventos `AttachHand`/`AttachBack`/`HitFrame` como marcadores).
+   O script **reprova sozinho** (`SPEAR_METRICS_FAILED`) se o punho dobrar ou torcer além do que os animadores do FO4
+   fazem, se a lança atravessar o corpo, sair do alcance, saltar na troca mão↔costas ou o cabo sair do chão.
+   Use `--only <clipes>` para iterar rápido (~10 s) e leia `per_frame`/`penetration_frames` no `.metrics.json`.
 3. Exportar bibliotecas: `export_animation_library.py --spec libraries.json` → `Human_<Lib>.glb` + `.animlib.json`.
 4. Converter para Godot: `godot --headless --script res://prototypes/npc_pipeline/build_animation_libraries.gd -- --src <pasta>`.
+5. GLB para visualizar um NPC com as animações (fora do jogo): `export_preview_glb.py --anim-blend … --spec … --out …`.
+
+**Lições da v1 (não repetir):** "importou e o estado mudou" não prova que a animação está boa. Meça o braço
+(`probe_arm.py`) contra os clipes originais; encaixe armas pela linha central da haste (`weapon_fit.py`,
+`weapon_profile.py`), nunca pelo centro da caixa; desenhe as poses para a haste cruzar o antebraço (a pegada do FO4
+é perpendicular); confira closes da mão, não só o corpo inteiro.
 
 Nomes: `Unarmed_Idle/Walk/Run/CombatIdle/Attack_Punch/Hit/Death/Dialogue`,
 `Spear_Idle/Walk/Run/Equip/Unequip/Attack_Thrust`. Nova classe de arma = novo bloco em `libraries.json`, novos

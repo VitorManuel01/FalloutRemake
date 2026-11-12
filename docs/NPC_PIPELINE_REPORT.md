@@ -57,34 +57,73 @@ relatório do humanoide-base (erro ≤ 0,00017 unidade) e não foi refeita.
 `JawOpen` é controlável (`NPC_DEMO_FACE`). **Não há** lip-sync nem animação facial: o FO4 usa `.lip`/FaceFX, não
 portado. Olhos não têm osso de mira. Classificação: *Parcial* (dados disponíveis, sistema inexistente).
 
-## 4. Animações de lança fiéis ao Fallout 2 (Fase D) — Implementado; fidelidade parcial
+## 4. Animações de lança fiéis ao Fallout 2 (Fase D) — Implementado e verificado (v2); fidelidade por interpretação
 
 O que os dados do FO2 dizem (fatos): o grupo G de `NMWARR` tem idle, andar, sacar, guardar, esquiva, estocada e
 arremesso; **não existe corrida com lança**; o Cameron original está **desarmado**.
 O `2HM` do Fallout 4 não serve direto: o saque sai do quadril para uma guarda de duas mãos (conferido em prancha).
 
-Método: corpo de clipes do FO4 + braço direito por IK "assado", seguindo a trajetória descrita dos FRMs; pegada
-(dedos e osso `Weapon`) copiada do `2HM_Idle`; eixo da arma medido num NIF real (`BaseballBat.nif`: +Y do osso).
+### 4.1 Por que a v1 estava quebrada (diagnóstico medido)
 
-| Clipe | Ref. FO2 | Base FO4 | Verificação |
+A v1 passou nos testes de estado/evento, mas estava visualmente errada — os testes não mediam o braço nem a pegada.
+Medindo contra as próprias animações do Fallout 4 (1.134 amostras de 1HM/2HM/H2H/MT, `probe_arm.py`):
+
+| | Dobra do punho | Torção total do antebraço | Torção só na mão |
 |---|---|---|---|
-| `Spear_Idle` | GA | `MT/Neutral/PoseA_Idle1` | Godot: cabo a 5,5 cm do chão, ponta a 2,07 m, inclinação 8,2° |
-| `Spear_Walk` | GB | `MT/Neutral/WalkForward` | lança quase horizontal, ponta para a frente, desloca > 0,8 m |
-| `Spear_Equip` | GC (1,25 s) | idle + IK | evento `AttachHand` troca costas→mão; prancha conferida |
-| `Spear_Unequip` | GD (1,1 s) | idle + IK | evento `AttachBack` troca mão→costas |
-| `Spear_Attack_Thrust` | GF (1,0 s, impacto 0,3 s) | `1HM/AttackStandingPower` reamostrado | evento `HitFrame`; afundo baixo como no frame 3 |
-| `Spear_Run` | **não existe no FO2** | `MT/Neutral/RunForward` | adaptação moderna, marcada no `.animlib.json` |
+| FO4 original (p1–p99) | até 50° | −38° a 69° | −11° a 26° |
+| v1 `Spear_Idle` | 110–128° | 15–27° | até 22° |
+| v1 `Spear_Equip` / `Thrust` | até 147–150° | ±160–178° | ±160–168° (antebraço parado: "papel de bala") |
 
-Limitações:
-- **Erro residual de IK de até 7,9 unidades (~11 cm)** em alguns frames: alvos no limite do alcance do braço
-  (36,5 unidades do ombro ao pulso). Visível como o cabo 5,5 cm abaixo do chão no idle.
+Causas: (1) IK genérico do Blender sem o eixo real do cotovelo nem torção nos ossos `ForeArm2/3`; (2) giro da mão
+em volta da haste escolhido por uma dica fixa; (3) a lança encaixada pelo centro da caixa do modelo — a fita
+pendurada desloca a caixa e a haste passava ~4,7 cm ao lado do punho; (4) alvos fora do alcance do braço.
+
+### 4.2 Método da v2 (`author_spear_animations.py` + `arm_rig.py` + `weapon_fit.py`)
+
+- IK analítico de dois segmentos; eixo do cotovelo medido nos clipes do FO4 (`[0, 0,05, 1,0]` no braço) e torção
+  distribuída como no FO4 (acumulada 4 % / 35 % / 66 % em `ForeArm1/2/3`).
+- O giro da mão em volta da haste é livre e escolhido por **programação dinâmica sobre o clipe inteiro**
+  (dobra e torção do punho + suavidade), com referência de giro por transporte paralelo ao longo da haste.
+- Pegada (dedos + osso `Weapon`) do `2HM_Idle`; eixo da haste medido em `BaseballBat.nif` (+Y do osso `Weapon`).
+- Lança encaixada pela linha central da **haste** (mediana das fatias finas), em Blender e no Godot.
+- Lança 160 un (≈1,2× a altura, como no GA), mão a 78 un do cabo (cintura com o cabo no chão).
+- Mão para 3 quadros ao agarrar/soltar a lança nas costas: a troca de fixação acontece parada.
+
+### 4.3 Resultado (métricas de `HumanAnimations_spear.metrics.json`; limites = FO4 p99 + 2°, faixa de torção + 10°)
+
+| Clipe | Ref. FO2 | Base FO4 | Punho máx | Torção | Atravessa o corpo | Outras verificações |
+|---|---|---|---|---|---|---|
+| `Spear_Idle` | GA | `MT/Neutral/PoseA_Idle1` | 15,8° | 31° | 0 quadros | cabo no chão (±0,0 un; Godot: 0,0 cm), ponta a 2,25 m, inclinação 9,3° |
+| `Spear_Walk` | GB | `MT/Neutral/WalkForward` | 35,9° | 26° | 0 | lança horizontal no quadril, ponta à frente |
+| `Spear_Run` | **não existe no FO2** | `MT/Neutral/RunForward` | 35,9° | 26° | 0 | adaptação moderna, marcada no `.animlib.json` |
+| `Spear_Equip` | GC (1,25 s) | idle + IK | 49,5° | −1° a 69° | 0 | troca costas→mão: 0,0 un (Blender), 0,1 mm (Godot) |
+| `Spear_Unequip` | GD (1,1 s) | idle + IK | 49,2° | −1° a 71° | 0 | troca mão→costas: 0,0 un, 0,2 mm (Godot) |
+| `Spear_Attack_Thrust` | GF (1,0 s, impacto 0,3 s) | `1HM/AttackStandingPower` reamostrado | 46,8° | 1° a 48° | 0 | evento `HitFrame`; braço esquerdo para trás (IK) |
+
+Pegada verificada no Godot com o modelo real, nos passos 3–6 da demonstração: a haste passa pelo ponto de
+empunhadura do FO4 (0,0 mm) e a 3,2 cm do centro dos dedos médios (dentro do punho fechado). Closes da mão em
+`work/npc_pipeline_captures/cameron_v2/npc_demo_step_*_hand.png`; comparação com os sprites em
+`Characters/Cameron/fo4_npc/renders/v2/compare_*_v2.png`.
+
+Limitações que continuam:
+- A estocada herda o afundo muito profundo do ataque do FO4: a lança fica quase no chão (como para atingir um
+  alvo baixo). O FRM GF também é baixo, mas o 3D exagera; pede retoque ou outra base.
 - O gesto do idle (mão esquerda à testa, frames 2–10 do GA) não foi reproduzido.
-- A lança guardada nas costas é **adaptação**: no FO2 ela simplesmente surge atrás do ombro no frame 3.
-- O giro do pulso não é distribuído pelos ossos de torção do antebraço (possível "papel de bala" no punho).
-- A estocada inclina o tronco mais que o sprite; pede retoque artístico.
+- A lança nas costas é **adaptação** (no FO2 ela surge atrás do ombro); a ponta do saque nos frames 3–4 do GC é
+  ambígua no sprite — interpretei como para baixo.
+- A lança do Sketchfab tem fitas modeladas para a posição horizontal; com a lança em pé elas ficam "flutuando".
 - Não feitos: `Spear_Dodge` (GE), `Spear_Throw` (GM), variações por direção, ataques de outras armas.
 - Fidelidade conferida por descrição e pranchas lado a lado, **não** por sobreposição quadro a quadro.
 
+### 4.4 GLB para visualização
+
+`Characters/Cameron/fo4_npc/Cameron_preview_animado.glb` (37,4 MB): Cameron + as 14 animações + lança presa aos
+ossos `Weapon`/`Chest`, que troca de lugar sozinha (visibilidade por escala, interpolação em degrau). Abre em
+qualquer visualizador glTF. Versão leve `Cameron_preview_animado_leve.glb` (texturas ≤ 1024 px, 22,7 MB,
+`--max-texture 1024`) para enviar a outros dispositivos. Ambas validadas no Godot (`PREVIEW_OK`: 14 animações, trocas nos quadros certos, cabo no chão).
+No jogo **não** se usa esse arquivo: o Godot combina o GLB sem animações com as bibliotecas compartilhadas.
+Gerado por `export_preview_glb.py` (detalhe: o repouso das lanças é 0,001 porque o importador do Godot descarta
+trilhas iguais ao repouso e a escala 1 constante sumia).
 ## 5. Roupas e equipamentos modulares (Fase E) — Parcial
 
 - `fit_garment.py` implementado e executado: 884 vértices, **0 sem peso**, clipping em repouso 0 % e no máximo
@@ -93,8 +132,9 @@ Limitações:
   chegada de uma malha sem rig). **Nenhuma roupa real do Tripo3D passou pelo fluxo**: o alinhamento automático
   (`--fit-bbox`) e a importação GLB/OBJ/FBX estão escritos mas **não foram exercitados** com um asset real.
 - Faltam no visual do Cameron: tira diagonal do ombro, faixas nos bíceps, proteção das canelas.
-- A lança usada é `DownloadedExternal/Sketchfab/Weapons/fallout_spear_handpainted.glb` (estilizada; não parece a
-  do FO2). A heurística de ponta errou nesse modelo; corrigido com `"tip_end": "low"` na configuração.
+- A lança usada é `DownloadedExternal/Sketchfab/Weapons/fallout_spear_handpainted.glb`: lâmina serrilhada e fita
+  pendurada, como o ícone de inventário do FO2 (`spear.png`), não como o sprite de combate (ponta pequena). O
+  encaixe agora usa a linha central da haste e detecta a ponta sozinho (`"tip_end": "auto"`).
 - Troca de roupa em tempo de execução no Godot: *Proposta* (hoje a roupa é assada no GLB do NPC).
 
 ## 6. Bibliotecas compartilhadas (Fase F) — Implementado e verificado
@@ -117,11 +157,15 @@ Problemas encontrados e resolvidos (úteis a quem continuar):
 - O lançador isolado põe aspas em cada argumento e o CK ignora `"-ExportFaceGenData:…"` (abre o editor e fica
   parado); resolvido com um `powershell.exe` intermediário. Diagnóstico: `Inspect-IsolatedDesktop.ps1`.
 - O CK grava as texturas FaceCustomization em `.tga`, embora o NIF aponte para `.dds`.
-- IK com meta de rotação junto sacrificava o alcance (erro de 22–31 unidades) → IK só de posição + cópia de rotação.
+- Os ossos do braço do FO4 não têm o eixo Y ao longo do antebraço: dobra/torção do punho precisam do eixo real.
+- A "menor rotação" até a direção da haste muda de referência quando a haste vira; usada como zero do giro da mão,
+  criava saltos de 180° falsos. Resolvido com transporte paralelo.
+- O mapa nome→ação ao anexar ações de outro .blend precisa usar a mesma ordem da lista pedida (a 1ª versão do GLB
+  de visualização saiu com clipes trocados; detectado pelo número de quadros).
 
 ## 8. Alterações feitas fora deste repositório
 
-- `D:\Dev\FalloutAssetPipeline\tools\npc_pipeline\` (pasta nova, 11 arquivos; nada existente foi editado).
+- `D:\Dev\FalloutAssetPipeline\tools\npc_pipeline\` (pasta nova, 18 arquivos; nada existente foi editado; não commitada).
 - `D:\FalloutRemakeAssets\Characters\`: pastas novas `Cameron\fo4_npc`, `Cameron\reference_fo2`,
   `_AnimationLibraries`, `_Garments`, `_PipelineTests`. Nenhum arquivo anterior foi sobrescrito.
 - Instalação do Fallout 4: adicionados `Data\FRNpc_Cameron.esp` (desativado) e as pastas FaceGen desse plugin;
@@ -133,8 +177,10 @@ Problemas encontrados e resolvidos (úteis a quem continuar):
 
 | Teste | Resultado |
 |---|---|
-| `npc_demo.tscn` headless com o Cameron | `NPC_DEMO_OK`, 26 verificações, 8 passos |
-| `npc_demo.tscn` com janela em desktop isolado | `NPC_DEMO_OK`, 8 PNGs em `work/npc_pipeline_captures/cameron/`, desktop de entrada intacto |
+| `author_spear_animations.py` (v2) | `SPEAR_METRICS_OK`: 6 clipes dentro dos limites do FO4, sem atravessar o corpo, sem salto |
+| `npc_demo.tscn` headless com o Cameron | `NPC_DEMO_OK`, 37 verificações (inclui pegada, salto na troca e encaixe da haste) |
+| `npc_demo.tscn` com janela em desktop isolado | `NPC_DEMO_OK`, 8 capturas + 5 closes da mão em `work/npc_pipeline_captures/cameron_v2/`, desktop de entrada intacto |
+| GLB de visualização no Godot | `PREVIEW_OK` (14 animações, lança troca nos quadros certos, cabo no chão) |
 | Mesmo teste com outro NPC (rosto de `PrestonGarvey` do BA2) | `NPC_DEMO_OK` |
 | `build_animation_libraries.gd` | `ANIMLIB_BUILD_OK` (144 ossos, 8 + 6 clipes) |
 | `New-FalloutNpc.ps1` ponta a ponta | 6 etapas OK numa única execução (plugin 0 s, Creation Kit 56 s, Blender 16 s, prancha 7 s, cópia, Godot `NPC_DEMO_OK`) |
@@ -144,7 +190,8 @@ Problemas encontrados e resolvidos (úteis a quem continuar):
 
 1. Passar uma roupa real do Tripo3D pelo `fit_garment.py` (calça, tira do ombro) e calibrar `--fit-bbox`.
 2. Corrigir o tom do corpo e escolher o cabelo; refinar o rosto no CK se desejado.
-3. Reduzir o erro de IK (alvos dentro do alcance, torção do antebraço) e retocar a estocada.
-4. Lança com a aparência do FO2; depois `Spear_Throw`/`Spear_Dodge` e a próxima classe de arma (faca: grupo D).
+3. Retocar a estocada (afundo menos profundo) e reproduzir o gesto do idle (GA frames 2–10).
+4. Decidir a lança (ícone do inventário × sprite de combate); depois `Spear_Throw`/`Spear_Dodge` e a próxima classe de
+   arma (faca: grupo D), reaproveitando `arm_rig.py`.
 5. Portar `NpcActor` para C# e ligá-lo a `CreatureModels` só depois dos itens 1–3.
 6. Atualizar as páginas de memória desatualizadas citadas em §1.

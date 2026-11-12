@@ -68,7 +68,10 @@ func _spawn(cfg: Dictionary) -> bool:
 	spear_length_m = length_units * NpcActor.FO4_UNIT_TO_METERS
 	var spear := NpcActor.fit_long_weapon(spear_src, length_units, cfg["weapon"].get("tip_end", "auto"))
 	print("NPC_DEMO_WEAPON_FIT %s" % spear.get_meta("fit"))
-	actor.give_weapon(spear, cfg["weapon"]["class"])
+	var residual := NpcActor.shaft_residual(spear)
+	print("NPC_DEMO_WEAPON_SHAFT_RESIDUAL %.4f un" % residual)
+	_check("haste do modelo real centrada no eixo da lança (< 0,3 un)", residual < 0.3)
+	actor.give_weapon(spear, cfg["weapon"]["class"], length_units)
 	# expressões faciais: as shape keys do FaceGen (fonemas/expressões do .tri do FO4) chegam como blend shapes
 	var face_shapes := 0
 	var jaw_ok := false
@@ -110,6 +113,8 @@ func _run_sequence() -> void:
 	_check("3 estado Spear_Equip", actor.current_state() == "Spear_Equip")
 	_check("3 evento AttachHand", actor.events_seen.has("AttachHand"))
 	_check("3 lança na mão", actor.weapon_slot() == "hand")
+	_attach_check("3 troca costas→mão", "AttachHand")
+	_grip_check(3)
 	await _shot(3)
 	await _wait(1.3)
 	# 4. parado com a lança: pose do FO2 (cabo no chão ao lado do pé direito, ponta para cima)
@@ -122,6 +127,7 @@ func _run_sequence() -> void:
 	_check("4 cabo no chão (|y| < 6 cm)", absf(butt.y - actor.global_position.y) < 0.06)
 	_check("4 ponta acima da cabeça (> 1,9 m)", tip.y - actor.global_position.y > 1.9)
 	_check("4 inclinação 3–20 graus", dir.y > cos(deg_to_rad(20)) and dir.y < cos(deg_to_rad(3)))
+	_grip_check(4)
 	await _shot(4)
 	# 5. caminhando com a lança
 	start = actor.global_position
@@ -133,6 +139,7 @@ func _run_sequence() -> void:
 	_check("5 deslocou > 0,8 m", actor.global_position.distance_to(start) > 0.8)
 	_check("5 lança quase horizontal", absf(dir.y) < 0.35)
 	_check("5 ponta para a frente", dir.dot(actor.global_basis.z) > 0.8 or dir.dot(-actor.global_basis.z) > 0.8)
+	_grip_check(5)
 	await _shot(5)
 	actor.locomotion("Idle")
 	await _wait(0.8)
@@ -142,6 +149,7 @@ func _run_sequence() -> void:
 	await _step(6, "Estocada (FRM GF: impacto a 0,3 s)", 0.42)
 	_check("6 estado Spear_Attack_Thrust", actor.current_state() == "Spear_Attack_Thrust")
 	_check("6 evento HitFrame", actor.events_seen.has("HitFrame"))
+	_grip_check(6)
 	await _shot(6)
 	await _wait(1.0)
 	_check("6 voltou a Spear_Idle", actor.current_state() == "Spear_Idle")
@@ -154,10 +162,29 @@ func _run_sequence() -> void:
 	await _wait(1.2)
 	_check("7 evento AttachBack", actor.events_seen.has("AttachBack"))
 	_check("7 lança nas costas", actor.weapon_slot() == "back")
+	_attach_check("7 troca mão→costas", "AttachBack")
 	# 8. de volta à postura desarmada
 	await _step(8, "De volta à postura desarmada", 0.8)
 	_check("8 estado Unarmed_Idle", actor.current_state() == "Unarmed_Idle")
 	await _shot(8)
+
+func _grip_check(step: int) -> void:
+	var g := actor.grip_report()
+	if g.is_empty():
+		_check("%d lança na mão para medir a pegada" % step, false)
+		return
+	print("NPC_DEMO_GRIP_%d weapon_bone_to_shaft=%.4f m fingers_to_shaft=%.4f m" % [step, g["weapon_bone_to_shaft_m"], g["fingers_to_shaft_m"]])
+	_check("%d haste passa pelo ponto de empunhadura (< 1 cm)" % step, g["weapon_bone_to_shaft_m"] < 0.01)
+	_check("%d haste dentro do punho fechado (< 5 cm dos dedos)" % step, g["fingers_to_shaft_m"] < 0.05)
+
+func _attach_check(what: String, event: String) -> void:
+	var hits := actor.attach_jumps.filter(func(j): return j["event"] == event)
+	if hits.is_empty():
+		_check(what + " registrada", false)
+		return
+	var j: Dictionary = hits.back()
+	print("NPC_DEMO_ATTACH_JUMP %s butt=%.4f m tip=%.4f m" % [event, j["butt_m"], j["tip_m"]])
+	_check(what + " sem salto (< 2 cm no cabo e na ponta)", j["butt_m"] < 0.02 and j["tip_m"] < 0.02)
 
 func _step(index: int, text: String, seconds: float) -> void:
 	label.text = "%d/8 — %s" % [index, text]
@@ -180,6 +207,13 @@ func _shot(index: int) -> void:
 	await RenderingServer.frame_post_draw
 	DirAccess.make_dir_recursive_absolute(capture_dir)
 	get_viewport().get_texture().get_image().save_png(capture_dir.path_join("npc_demo_step_%d.png" % index))
+	if index in [3, 4, 5, 6, 7]:
+		# close da mão direita (lado direito-frontal do personagem, que olha para -Z)
+		var hand := actor.skeleton.global_transform * actor.skeleton.get_bone_global_pose(actor.skeleton.find_bone("RArm_Hand")).origin
+		camera.global_position = hand + actor.global_basis * Vector3(0.55, 0.18, -0.62)
+		camera.look_at(hand)
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png(capture_dir.path_join("npc_demo_step_%d_hand.png" % index))
 
 func _build_stage() -> void:
 	var env := WorldEnvironment.new()

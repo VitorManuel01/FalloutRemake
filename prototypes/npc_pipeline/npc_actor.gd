@@ -23,6 +23,8 @@ var weapon_class := ""          ## classe da arma carregada ("Spear") ou "" se n
 var armed := false
 var apply_root_motion := true
 var events_seen: Array[String] = []
+var attach_jumps: Array = []
+var weapon_length_units := 0.0
 var _hand_slot: Node3D
 var _back_slot: Node3D
 var _machine := AnimationNodeStateMachine.new()
@@ -78,8 +80,9 @@ func missing_bones(lib: AnimationLibrary) -> PackedStringArray:
 				missing.append(bone)
 	return missing
 
-func give_weapon(visual: Node3D, klass: String) -> void:
+func give_weapon(visual: Node3D, klass: String, length_units := 0.0) -> void:
 	weapon = visual
+	weapon_length_units = length_units
 	weapon_class = klass
 	_back_slot.add_child(weapon)
 	armed = false
@@ -116,11 +119,32 @@ func _process(_delta: float) -> void:
 func _on_anim_event(event: String) -> void:
 	events_seen.append(event)
 	if weapon != null:
-		if event == "AttachHand" and weapon.get_parent() != _hand_slot:
-			weapon.reparent(_hand_slot, false)
-		elif event == "AttachBack" and weapon.get_parent() != _back_slot:
-			weapon.reparent(_back_slot, false)
+		var target: Node3D = _hand_slot if event == "AttachHand" else (_back_slot if event == "AttachBack" else null)
+		if target != null and weapon.get_parent() != target:
+			# salto visível na troca: distância entre cabo e ponta antes/depois de mudar o ponto de fixação
+			var before := weapon.global_transform
+			weapon.reparent(target, false)
+			var after := weapon.global_transform
+			var tip := Vector3(0, 0, weapon_length_units)
+			attach_jumps.append({"event": event, "butt_m": (after.origin - before.origin).length(),
+				"tip_m": (after * tip - before * tip).length()})
 	anim_event.emit(event)
+
+## Pegada: distância (m) da linha da haste até o ponto de empunhadura do FO4 (osso Weapon, dentro do punho) e
+## até o centro dos dedos médios (palma fechada).
+func grip_report() -> Dictionary:
+	if weapon == null or weapon_slot() != "hand":
+		return {}
+	var o := weapon.global_transform.origin
+	var axis := weapon.global_transform.basis.z.normalized()
+	var weapon_pt := skeleton.global_transform * skeleton.get_bone_global_pose(skeleton.find_bone("Weapon")).origin
+	var fingers := Vector3.ZERO
+	var names := ["RArm_Finger22", "RArm_Finger32", "RArm_Finger42", "RArm_Finger52"]
+	for n in names:
+		fingers += skeleton.global_transform * skeleton.get_bone_global_pose(skeleton.find_bone(n)).origin
+	fingers /= names.size()
+	var dist := func(p: Vector3) -> float: return ((p - o) - axis * (p - o).dot(axis)).length()
+	return {"weapon_bone_to_shaft_m": dist.call(weapon_pt), "fingers_to_shaft_m": dist.call(fingers)}
 
 func _make_slot(bone: String, spec: Dictionary) -> Node3D:
 	var attach := BoneAttachment3D.new()
@@ -173,9 +197,10 @@ func _link(a: String, b: String, xfade: float, at_end := false) -> void:
 		t.advance_mode = AnimationNodeStateMachineTransition.ADVANCE_MODE_AUTO
 	_machine.add_transition(a, b, t)
 
-## Ajusta um modelo de arma longa qualquer à convenção do pipeline: origem no cabo, haste em +Z, ponta em +Z,
-## comprimento em unidades do Fallout 4. Heurística da ponta: extremidade com maior raio (a lâmina é mais larga
-## que a haste). Devolve um Node3D pronto para `give_weapon`.
+## Ajusta um modelo de arma longa à convenção do pipeline: origem no CABO, haste em +Z, ponta em +Z, comprimento
+## em unidades do Fallout 4. A linha central é a da HASTE (mediana das fatias finas), não o centro da caixa: fitas,
+## amarrações e lâminas assimétricas deslocam a caixa e tiravam a haste do punho (5,5 un na lança do Sketchfab).
+## Ponta: extremidade cujo terço tem o maior raio máximo (a lâmina). `tip_end` = "high"/"low" força o lado.
 static func fit_long_weapon(source: Node3D, length_units: float, tip_end := "auto") -> Node3D:
 	var points := PackedVector3Array()
 	_collect(source, Transform3D.IDENTITY, points)
@@ -187,33 +212,75 @@ static func fit_long_weapon(source: Node3D, length_units: float, tip_end := "aut
 	for p in points:
 		box = box.expand(p)
 	var axis := box.get_longest_axis_index()
-	var lo := box.position[axis]
-	var extent := box.size[axis]
-	var center := box.get_center()
-	var radius := [0.0, 0.0]
-	for p in points:
-		var t := (p[axis] - lo) / extent
-		if t < 0.15 or t > 0.85:
-			var d := p - center
-			d[axis] = 0.0
-			var i := 0 if t < 0.15 else 1
-			radius[i] = maxf(radius[i], d.length())
-	# tip_end: "high"/"low" fixa a extremidade da ponta no eixo principal do modelo; "auto" usa a heurística
-	var tip_high: bool = radius[1] >= radius[0] if tip_end == "auto" else tip_end == "high"
+	var prof := _profile(points, axis, box.position[axis], box.size[axis])
+	var tip_high: bool = prof["rmax_high"] >= prof["rmax_low"] if tip_end == "auto" else tip_end == "high"
 	var dir := Vector3.ZERO
 	dir[axis] = 1.0 if tip_high else -1.0
-	var butt := center
-	butt[axis] = lo if tip_high else lo + extent
+	var butt: Vector3 = prof["center"]
+	butt[axis] = box.position[axis] if tip_high else box.position[axis] + box.size[axis]
 	var rot := Basis(Quaternion(dir, Vector3(0, 0, 1))) if not dir.is_equal_approx(Vector3(0, 0, 1)) else Basis.IDENTITY
-	var s := length_units / extent
+	var s := length_units / box.size[axis]
 	var pivot := Node3D.new()
 	pivot.name = "Fit"
 	pivot.transform = Transform3D(rot.scaled(Vector3.ONE * s), Vector3.ZERO) * Transform3D(Basis.IDENTITY, -butt)
 	wrapper.add_child(pivot)
 	pivot.add_child(source)
-	wrapper.set_meta("fit", {"axis": axis, "extent": extent, "tip_high": tip_high, "radius_ends": radius, "scale": s})
+	var bbox_c := box.get_center()
+	var off := Vector3(prof["center"]) - bbox_c
+	off[axis] = 0.0
+	wrapper.set_meta("fit", {"axis": axis, "extent": box.size[axis], "tip_high": tip_high, "scale": s,
+		"centerline_vs_bbox_units": off.length() * s, "shaft_radius_units": float(prof["shaft_r"]) * s})
 	return wrapper
 
+## Desvio residual da linha central da haste em relação ao eixo +Z do invólucro (unidades do FO4): mede o
+## encaixe no modelo REAL, depois de aplicado. Deve ser ~0.
+static func shaft_residual(wrapper: Node3D) -> float:
+	var points := PackedVector3Array()
+	for child in wrapper.get_children():
+		_collect(child, Transform3D.IDENTITY, points)   # _collect já aplica o transform de cada nó
+	if points.is_empty():
+		return INF
+	var box := AABB(points[0], Vector3.ZERO)
+	for p in points:
+		box = box.expand(p)
+	var prof := _profile(points, 2, box.position.z, box.size.z)
+	var c: Vector3 = prof["center"]
+	return Vector2(c.x, c.y).length()
+
+static func _profile(points: PackedVector3Array, axis: int, lo: float, extent: float) -> Dictionary:
+	var others := [0, 1, 2]
+	others.erase(axis)
+	var n := 40
+	var bins := []
+	for i in n:
+		bins.append([])
+	for p in points:
+		bins[clampi(int((p[axis] - lo) / extent * n), 0, n - 1)].append(p)
+	var rows := []
+	for k in n:
+		var b: Array = bins[k]
+		if b.size() < 3:
+			continue
+		var c0 := _median(b.map(func(p): return p[others[0]]))
+		var c1 := _median(b.map(func(p): return p[others[1]]))
+		var dists: Array = b.map(func(p): return Vector2(p[others[0]] - c0, p[others[1]] - c1).length())
+		rows.append({"t": (k + 0.5) / n, "c0": c0, "c1": c1, "r": _median(dists), "rmax": dists.max()})
+	var med_r := _median(rows.map(func(r): return r["r"]))
+	var thin := rows.filter(func(r): return r["r"] <= 1.6 * med_r)
+	var center := Vector3.ZERO
+	center[others[0]] = _median(thin.map(func(r): return r["c0"]))
+	center[others[1]] = _median(thin.map(func(r): return r["c1"]))
+	var low := rows.filter(func(r): return r["t"] < 0.33).map(func(r): return r["rmax"])
+	var high := rows.filter(func(r): return r["t"] > 0.67).map(func(r): return r["rmax"])
+	return {"center": center, "shaft_r": _median(thin.map(func(r): return r["r"])),
+		"rmax_low": low.max() if not low.is_empty() else 0.0, "rmax_high": high.max() if not high.is_empty() else 0.0}
+
+static func _median(values: Array) -> float:
+	if values.is_empty():
+		return 0.0
+	var v := values.duplicate()
+	v.sort()
+	return float(v[v.size() / 2])
 static func _collect(node: Node, xf: Transform3D, out: PackedVector3Array) -> void:
 	var local := xf
 	if node is Node3D:

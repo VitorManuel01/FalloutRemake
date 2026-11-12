@@ -7,7 +7,7 @@
   },
   "weapon": {
     "class": "Spear",
-    "tip_end": "low",
+    "tip_end": "auto",
     "model": "res://Assets/Characters/NpcPipeline/spear.glb"
   }
 }
