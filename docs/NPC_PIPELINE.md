@@ -1,0 +1,117 @@
+# Pipeline de NPCs humanos 3D (Fallout 4 → Blender → Godot)
+
+Guia operacional para qualquer agente criar um NPC humano do remake. Estado: **prova de conceito validada com o
+Cameron** (2026-11-12), isolada em `prototypes/npc_pipeline/`; **não integrada ao gameplay**. Resultados, limites e
+pendências estão em [NPC_PIPELINE_REPORT.md](NPC_PIPELINE_REPORT.md).
+
+## 1. Ideia central
+
+| Camada | Vem de | Compartilhada? |
+|---|---|---|
+| Corpo, mãos, esqueleto de 144 ossos | `BaseHumanMale.blend` (Fallout 4) | sim, por todos os homens |
+| Rosto, cabelo, olhos, boca | FaceGen exportado pelo Creation Kit a partir de um registro `NPC_` | não: é o que individualiza |
+| Roupas | Tripo3D (ou outra fonte), ajustadas e skinadas ao **mesmo** esqueleto | por peça |
+| Armas | modelo independente preso a `BoneAttachment3D` | por arma |
+| Animações | `AnimationLibrary` por classe de arma (`Unarmed`, `Spear`, …) | sim, por todos os NPCs |
+
+O GLB de cada NPC sai **sem animações**. Um NPC pode usar uma biblioteca quando a assinatura do esqueleto
+(`skeleton.rest_sha1` em `<id>.npc.json` e em `Human_<Lib>.animlib.json`) é igual.
+
+## 2. Onde está cada coisa
+
+- Ferramentas: `D:\Dev\FalloutAssetPipeline\tools\npc_pipeline\`
+- Biblioteca externa (fora do Git): `D:\FalloutRemakeAssets\Characters\`
+  - `BaseHumanMale\` corpo-base e 45 animações originais · `_AnimationLibraries\` fontes e GLBs das bibliotecas
+  - `_Garments\<peça>\` roupas ajustadas · `<Npc>\fo4_npc\` saída por NPC · `<Npc>\reference_fo2\` referências do FO2
+- Godot (este repositório): `prototypes/npc_pipeline/` (scripts) e `Assets/Characters/NpcPipeline/` (GLBs e
+  bibliotecas `.res`, ignorados pelo Git por derivarem de dados do Fallout 4)
+
+## 3. Criar um NPC (comando único)
+
+```powershell
+D:\Dev\FalloutAssetPipeline\tools\npc_pipeline\New-FalloutNpc.ps1 `
+  -Spec  D:\FalloutRemakeAssets\Characters\<Npc>\fo4_npc\<npc>.npc_spec.json `
+  -Build D:\FalloutRemakeAssets\Characters\<Npc>\fo4_npc\<npc>.build.json `
+  -GodotProject D:\Dev\FalloutRemakeClaude
+```
+
+Etapas executadas (cada uma também roda sozinha):
+
+| # | Etapa | Ferramenta | Automática? |
+|---|---|---|---|
+| 0 | Referências do FO2 (PID, arte, FRMs, texto) | `tools/TempleInspector` + exportação de FRM | sim; **a leitura visual do sprite é humana/IA com visão** |
+| 1 | Registro `NPC_` num `.esp` próprio | `make_npc_plugin.py --spec` | sim |
+| 2 | FaceGen (NIF + `_d/_msn/_s.tga`) | `Export-FaceGen.ps1 -Plugin` (CK por linha de comando, desktop isolado, ~80 s) | sim |
+| 3 | Montagem corpo + rosto + roupas → `.blend`, `.glb`, `.npc.json` | `build_npc.py --config` | sim |
+| 4 | Prancha de conferência | `render_preview.py` | sim; **aprovar a prancha é humano** |
+| 5–6 | Cópia para `Assets/` e validação headless | `npc_demo.tscn` | sim |
+
+### `<npc>.npc_spec.json` (aparência)
+`plugin`, `edid`, `full_name`, `template_npc` (EDID de um NPC do `Fallout4.esm` usado como ponto de partida),
+`remove_head_parts`, `replace_head_parts`, `hair_color` (EDID de `CLFM`), `skin_tone_preset` (1–13),
+`weight` `[magro, musculoso, gordo]`, `morph_overrides`. Para listar candidatos:
+`python fo4_plugin.py "<Data>\Fallout4.esm" npc-list <regex>` e `npc-dump <EDID>`.
+
+### `<npc>.build.json` (montagem)
+`id`, `base_blend`, `facegen_nif`, `hair_color` `[r,g,b]`, `body_tint` (`"auto"` ou RGB), `outfit` (lista de
+`<peça>.garment.json`), `drop_shapes`, `export_morphs`, `out_dir`.
+
+### Rosto feito à mão no Creation Kit
+O ajuste fino do rosto é trabalho de artista. Abra o `.esp` no CK, edite o ator, salve, e rode o comando com
+`-SkipCreationKit` depois de exportar (Ctrl+F4 no CK ou `Export-FaceGen.ps1`). O restante do fluxo não muda.
+
+**O que o Creation Kit faz e não faz:** ele *edita o registro* e *assa o rosto* (geometria esculpida + texturas com
+tom de pele, sujeira, sobrancelhas). Ele **não** exporta corpo, esqueleto, animações nem um personagem completo.
+
+## 4. Roupas (Tripo3D → peça skinada)
+
+```powershell
+blender --background <BaseHumanMale.blend> --python fit_garment.py -- --id <Peça> --garment <tripo.glb> `
+  --fit-bbox --offset 0.6 --out-dir D:\FalloutRemakeAssets\Characters\_Garments\<Peça> `
+  --save-blend D:\FalloutRemakeAssets\Characters\_Garments\<Peça>\<Peça>_fit.blend `
+  --frames-from <HumanAnimations_spear.blend> --actions Spear_Walk,Spear_Attack_Thrust
+```
+
+Faz: descarta esqueleto/pesos da peça → alinhamento grosseiro (`--fit-bbox`) → folga sobre a pele (Shrinkwrap) →
+pesos transferidos do corpo (4 influências, normalizados) → lista de faces do corpo que podem ser ocultadas →
+medição de clipping em repouso e em animação → `<Peça>.glb` + `<Peça>.garment.json`. Liste o `.garment.json` em
+`outfit` do build: a peça é anexada e as faces cobertas do corpo são removidas.
+**Humano:** gerar a peça no Tripo, conferir a prancha, retocar pesos em dobras difíceis (axilas, virilha).
+
+## 5. Animações
+
+1. Importar HKX do FO4: `ba2_extract.py get` + `import_fo4_animations.py --catalog` (root motion e marcadores preservados).
+2. Animações autorais fiéis ao FO2: `author_spear_animations.py` (corpo de clipes do FO4 + braço por IK seguindo a
+   trajetória dos FRMs; eventos `AttachHand`/`AttachBack`/`HitFrame` como marcadores).
+3. Exportar bibliotecas: `export_animation_library.py --spec libraries.json` → `Human_<Lib>.glb` + `.animlib.json`.
+4. Converter para Godot: `godot --headless --script res://prototypes/npc_pipeline/build_animation_libraries.gd -- --src <pasta>`.
+
+Nomes: `Unarmed_Idle/Walk/Run/CombatIdle/Attack_Punch/Hit/Death/Dialogue`,
+`Spear_Idle/Walk/Run/Equip/Unequip/Attack_Thrust`. Nova classe de arma = novo bloco em `libraries.json`, novos
+estados em `NpcActor._build_state_machine` e (se preciso) um script de autoria análogo ao da lança.
+
+**Regra de fidelidade:** antes de criar uma animação, exporte os FRMs do grupo da arma (`?A` idle, `?B` andar,
+`?C` sacar, `?D` guardar, `?F` estocada…) e descreva-os. O que não existir no FO2 e for criado mesmo assim
+(ex.: `Spear_Run`) deve ser marcado como adaptação moderna no `.animlib.json` (`note`).
+
+## 6. Godot
+
+`prototypes/npc_pipeline/npc_actor.gd` (`NpcActor`): carrega o GLB, registra as bibliotecas num `AnimationPlayer`,
+monta um `AnimationTree` (máquina de estados) em código, cria `BoneAttachment3D` na mão (osso `Weapon`) e nas
+costas (osso `Chest`) com as matrizes de `.animlib.json`, troca a arma de ponto de fixação nos eventos das
+animações e aplica o root motion. API: `setup`, `give_weapon`, `equip`, `unequip`, `locomotion`, `attack`.
+
+Validação (sempre sem tocar o desktop em uso):
+
+```powershell
+# sem imagem
+godot --headless --path . res://prototypes/npc_pipeline/npc_demo.tscn -- --quit-after     # espera NPC_DEMO_OK
+# com capturas: lançar pelo mesmo mecanismo de desktop isolado de tools/QuietGodot.cs, com --capture <pasta>
+```
+
+## 7. Regras
+
+- Nunca salvar sobre `BaseHumanMale.blend`, nem sobre BA2/ESM. Scripts abrem a fonte e gravam em outra pasta.
+- O plugin `FRNpc_*.esp` fica em `Data\` do Fallout 4 **desativado** (não entra em `plugins.txt`).
+- Um NPC só está "pronto" com: `.npc.json` sem avisos, prancha aprovada e `NPC_DEMO_OK`.
+- Não gerar NPCs em lote antes de fechar as pendências do relatório.
