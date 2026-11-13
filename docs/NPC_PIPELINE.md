@@ -127,3 +127,24 @@ godot --headless --path . res://prototypes/npc_pipeline/npc_demo.tscn -- --quit-
 - O plugin `FRNpc_*.esp` fica em `Data\` do Fallout 4 **desativado** (não entra em `plugins.txt`).
 - Um NPC só está "pronto" com: `.npc.json` sem avisos, prancha aprovada e `NPC_DEMO_OK`.
 - Não gerar NPCs em lote antes de fechar as pendências do relatório.
+
+## No jogo: protótipo do Templo (13/11/2026)
+
+O jogador usa o modelo do **Narg** (`PlayerModel`) e o NPC do PID 0x01000112 usa o do **Cameron**
+(`src/Preview/CreatureModels.cs`). Para trocar os modelos do jogo:
+
+```powershell
+blender --background <Npc>.blend --python D:\Dev\FalloutAssetPipeline\tools\npc_pipeline\export_game_glb.py -- `
+  --anim-blend D:\FalloutRemakeAssets\Characters\_AnimationLibraries\HumanAnimations_spear.blend `
+  --clips D:\FalloutRemakeAssets\Characters\_AnimationLibraries\game_clips.json --out <Npc>_game.glb --max-texture 2048
+```
+
+- `game_clips.json` mapeia os nomes que o jogo toca (`Idle`, `Walk_Unarmed`, `RunForward`, `Combat_Unarmed_Idle`,
+  `Attack_Unarmed_1`, `Death1`, `Dialogue_Idle`, `Combat_Spear_Idle`, `Walk_Spear`, `Attack_Spear_1`…) para as
+  ações das bibliotecas compartilhadas. O root motion do FO4 sai, exceto em `Death1`, porque o jogo move o nó pela grade.
+- A lança `Spear_hand` vai embutida no osso `Weapon`, na pegada da autoria. `AttachActor` a detecta, a deixa oculta
+  e o jogo só a mostra quando o jogador empunha a lança (no lugar da lança genérica presa a `Arm_Hand.R`).
+- Copie o resultado para `Assets/Characters/Cameron.glb` / `Narg.glb`. A pasta `Assets/` fica **fora do Git**, então
+  copie também em cada checkout.
+- Validado: `tools/Validate-Temple.ps1`, 26/26 etapas, com `CREATURE_MODEL_READY` dos dois, `TEMPLE_DUEL_OK` e
+  `TEMPLE_KEY_OK`. Capturas em desktop isolado em `work/game_npcs/`.

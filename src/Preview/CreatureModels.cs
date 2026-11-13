@@ -147,6 +147,9 @@ public partial class TemplePreview
         node.AddChild(model);
         var player = model.FindChildren("*", nameof(AnimationPlayer), true, false).OfType<AnimationPlayer>().FirstOrDefault();
         var rig = new ActorRig(spec, node, model, player) { Floor = floor };
+        // Models from the FO4 NPC pipeline carry their spear on the Weapon bone, in the grip their clips were authored
+        // with: it is the rig's spear (hidden until wielded) instead of the generic one fitted to Arm_Hand.R.
+        if (model.FindChild("Spear_hand*", true, false) is Node3D embedded) { embedded.Visible = false; rig.Spear = embedded; }
         if (player != null) PlayClip(player, spec.Idle);
         return rig;
     }
