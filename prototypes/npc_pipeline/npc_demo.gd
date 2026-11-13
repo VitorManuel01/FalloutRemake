@@ -71,6 +71,7 @@ func _spawn(cfg: Dictionary) -> bool:
 	var residual := NpcActor.shaft_residual(spear)
 	print("NPC_DEMO_WEAPON_SHAFT_RESIDUAL %.4f un" % residual)
 	_check("haste do modelo real centrada no eixo da lança (< 0,3 un)", residual < 0.3)
+	actor.auto_fidget = false   # a demonstração dispara o gesto no momento certo, para ser determinística
 	actor.give_weapon(spear, cfg["weapon"]["class"], length_units)
 	# expressões faciais: as shape keys do FaceGen (fonemas/expressões do .tri do FO4) chegam como blend shapes
 	var face_shapes := 0
@@ -129,6 +130,19 @@ func _run_sequence() -> void:
 	_check("4 inclinação 3–20 graus", dir.y > cos(deg_to_rad(20)) and dir.y < cos(deg_to_rad(3)))
 	_grip_check(4)
 	await _shot(4)
+	# 4b. gesto ocasional do idle armado (FRM GA quadros 2–10: mão esquerda à testa)
+	actor.fidget()
+	await _wait(0.8)
+	var head := actor.skeleton.global_transform * actor.skeleton.get_bone_global_pose(actor.skeleton.find_bone("Head")).origin
+	var lhand := actor.skeleton.global_transform * actor.skeleton.get_bone_global_pose(actor.skeleton.find_bone("LArm_Hand")).origin
+	print("NPC_DEMO_FIDGET state=%s mão_esq_cabeça=%.3f m" % [actor.current_state(), lhand.distance_to(head)])
+	_check("4b gesto Spear_Idle_Fidget em curso", actor.current_state() == "Spear_Idle_Fidget")
+	# o osso Head fica na base do crânio; o punho na têmpora esquerda fica, pelo projeto, a ~18 un (26 cm) dele
+	_check("4b mão esquerda à altura da testa (acima do osso da cabeça e a < 30 cm dele)",
+		lhand.y - head.y > 0.05 and lhand.distance_to(head) < 0.30)
+	await _shot(40)
+	await _wait(1.2)
+	_check("4b gesto voltou a Spear_Idle", actor.current_state() == "Spear_Idle")
 	# 5. caminhando com a lança
 	start = actor.global_position
 	actor.locomotion("Walk")
@@ -207,6 +221,12 @@ func _shot(index: int) -> void:
 	await RenderingServer.frame_post_draw
 	DirAccess.make_dir_recursive_absolute(capture_dir)
 	get_viewport().get_texture().get_image().save_png(capture_dir.path_join("npc_demo_step_%d.png" % index))
+	if index == 40:
+		var head_pt := actor.skeleton.global_transform * actor.skeleton.get_bone_global_pose(actor.skeleton.find_bone("Head")).origin
+		camera.global_position = head_pt + actor.global_basis * Vector3(0.35, 0.05, -0.75)
+		camera.look_at(head_pt)
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png(capture_dir.path_join("npc_demo_step_4b_fidget_face.png"))
 	if index in [3, 4, 5, 6, 7]:
 		# close da mão direita (lado direito-frontal do personagem, que olha para -Z)
 		var hand := actor.skeleton.global_transform * actor.skeleton.get_bone_global_pose(actor.skeleton.find_bone("RArm_Hand")).origin

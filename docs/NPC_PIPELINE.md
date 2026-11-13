@@ -93,10 +93,13 @@ medição de clipping em repouso e em animação → `<Peça>.glb` + `<Peça>.ga
 **Lições da v1 (não repetir):** "importou e o estado mudou" não prova que a animação está boa. Meça o braço
 (`probe_arm.py`) contra os clipes originais; encaixe armas pela linha central da haste (`weapon_fit.py`,
 `weapon_profile.py`), nunca pelo centro da caixa; desenhe as poses para a haste cruzar o antebraço (a pegada do FO4
-é perpendicular); confira closes da mão, não só o corpo inteiro.
+é perpendicular); confira closes da mão, não só o corpo inteiro. Golpes: anime o corpo inteiro por IK (`build_body_action`) a partir das poses do FRM, oriente pelo osso
+`Root` (não pelo quadril), deixe o otimizador escolher a mão nas poses intermediárias (`refine_keys`) e julgue o punho
+pelo limite dos golpes do FO4. Antes de pedir uma pose, use `probe_reach.py` para saber se a mão do FO4 a faz. Mantenha a linha de base de calibração fixa.
+Partes penduradas de armas (fitas) saem numa cópia derivada (`strip_weapon_parts.py`), nunca no original.
 
 Nomes: `Unarmed_Idle/Walk/Run/CombatIdle/Attack_Punch/Hit/Death/Dialogue`,
-`Spear_Idle/Walk/Run/Equip/Unequip/Attack_Thrust`. Nova classe de arma = novo bloco em `libraries.json`, novos
+`Spear_Idle/Idle_Fidget/Walk/Run/Equip/Unequip/Attack_Thrust` (`*_Idle_Fidget` = gesto ocasional; o `NpcActor` o toca a cada 6–14 s parado, como o idle completo do FRM no FO2). Nova classe de arma = novo bloco em `libraries.json`, novos
 estados em `NpcActor._build_state_machine` e (se preciso) um script de autoria análogo ao da lança.
 
 **Regra de fidelidade:** antes de criar uma animação, exporte os FRMs do grupo da arma (`?A` idle, `?B` andar,

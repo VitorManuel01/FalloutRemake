@@ -25,6 +25,10 @@ var apply_root_motion := true
 var events_seen: Array[String] = []
 var attach_jumps: Array = []
 var weapon_length_units := 0.0
+var auto_fidget := true            ## toca o gesto ocasional do idle armado (como o idle completo do FRM no FO2)
+var fidget_interval := Vector2(6.0, 14.0)
+var _idle_time := 0.0
+var _next_fidget := 0.0
 var _hand_slot: Node3D
 var _back_slot: Node3D
 var _machine := AnimationNodeStateMachine.new()
@@ -100,6 +104,10 @@ func unequip() -> void:
 func locomotion(mode: String) -> void:   ## "Idle", "Walk" ou "Run"
 	playback.travel("%s_%s" % [weapon_class if armed else "Unarmed", mode])
 
+func fidget() -> void:                ## gesto ocasional (mão à testa, FRM GA quadros 2–10)
+	if armed and current_state() == "%s_Idle" % weapon_class and _machine.has_node("%s_Idle_Fidget" % weapon_class):
+		playback.travel("%s_Idle_Fidget" % weapon_class)
+
 func attack() -> void:
 	playback.travel("Spear_Attack_Thrust" if armed else "Unarmed_Attack_Punch")
 
@@ -111,7 +119,18 @@ func weapon_slot() -> String:
 		return "none"
 	return "hand" if weapon.get_parent() == _hand_slot else "back"
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	if tree != null and auto_fidget and armed:
+		if current_state() == "%s_Idle" % weapon_class:
+			if _next_fidget <= 0.0:
+				_next_fidget = randf_range(fidget_interval.x, fidget_interval.y)
+			_idle_time += delta
+			if _idle_time >= _next_fidget:
+				_idle_time = 0.0
+				_next_fidget = 0.0
+				fidget()
+		else:
+			_idle_time = 0.0
 	if tree != null and apply_root_motion:
 		var motion := tree.get_root_motion_position() * FO4_UNIT_TO_METERS
 		global_position += global_basis * motion
@@ -181,6 +200,8 @@ func _build_state_machine(libraries: Dictionary) -> void:
 	_link("Spear_Idle", "Spear_Attack_Thrust", 0.1)
 	_link("Spear_Attack_Thrust", "Spear_Idle", 0.15, true)
 	_link("Spear_Idle", "Spear_Unequip", 0.15)
+	_link("Spear_Idle", "Spear_Idle_Fidget", 0.2)
+	_link("Spear_Idle_Fidget", "Spear_Idle", 0.25, true)
 	_link("Spear_Unequip", "Unarmed_Idle", 0.2, true)
 
 func _both(a: String, b: String, xfade: float) -> void:

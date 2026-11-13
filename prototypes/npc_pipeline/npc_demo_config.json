@@ -8,6 +8,6 @@
   "weapon": {
     "class": "Spear",
     "tip_end": "auto",
-    "model": "res://Assets/Characters/NpcPipeline/spear.glb"
+    "model": "res://Assets/Characters/NpcPipeline/spear_sem_fitas.glb"
   }
 }
