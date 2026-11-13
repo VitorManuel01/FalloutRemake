@@ -148,3 +148,18 @@ blender --background <Npc>.blend --python D:\Dev\FalloutAssetPipeline\tools\npc_
   copie também em cada checkout.
 - Validado: `tools/Validate-Temple.ps1`, 26/26 etapas, com `CREATURE_MODEL_READY` dos dois, `TEMPLE_DUEL_OK` e
   `TEMPLE_KEY_OK`. Capturas em desktop isolado em `work/game_npcs/`.
+
+### Lança nas duas mãos, sacar e guardar (13/11/2026)
+
+- **Mão esquerda:** `mirror_actions.py` espelha os clipes de lança (`Spear_*_L`) refletindo a pose no plano sagital,
+  com correção do repouso entre os lados, e grava `HumanAnimations_spear_lr.blend`. `export_game_glb.py` exporta os
+  clipes `_L` e quatro lanças embutidas: `Spear_hand` (osso `Weapon`), `Spear_hand_L` (`WeaponLeft`) e `Spear_back` /
+  `Spear_back_L` (`Chest`). As do lado esquerdo têm a malha espelhada, sem escala negativa.
+- **No jogo** (`CreatureModels.cs`): o espaço de mão ativo (`ActiveHand`) escolhe os clipes. Mão esquerda usa
+  `Combat_Spear_Idle_L`, `Walk_Spear_L` e `Attack_Spear_*_L`; mão direita usa os da autoria. Ao passar de desarmado
+  para armado toca `Equip_Spear(_L)`, e a lança vai das costas para a mão no `AttachHand`. Ao passar de armado para
+  desarmado (por exemplo, X para a mão vazia) toca `Unequip_Spear(_L)`, e a lança volta para as costas no
+  `AttachBack` e some no fim. Os instantes vêm de `<modelo>.clips.json`, gerado junto do GLB e copiado para
+  `Assets/Characters/`. Fora de combate, quem empunha a lança fica na postura de lança.
+- **Verificação:** `CheckSpearHands` (`SpearHandPreviewChecks.cs`, na bateria `--preview-test`) gera
+  `SPEAR_HANDS_OK`. `Validate-Temple`: 26/26.

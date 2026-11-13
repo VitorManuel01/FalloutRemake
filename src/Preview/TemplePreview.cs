@@ -178,6 +178,7 @@ public partial class TemplePreview : Node3D
 				if (_test) await CheckCombatBag();
 				if (_test) await CheckCalledShot();
 				if (_test) await CheckThrow();
+				if (_test) await CheckSpearHands();
 				if (_test) await CheckPerkWindow();
 				if (_test) await CheckRestWindow();
 				if (_test) await CheckMedicalWindow();
