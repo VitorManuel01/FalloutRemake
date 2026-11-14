@@ -217,3 +217,22 @@ blender --background --python D:\Dev\FalloutAssetPipeline\tools\npc_pipeline\bui
   - As peças `Arroyo_*` foram ajustadas ao corpo masculino; mulheres usam peças `ArroyoF_*`. O build avisa se a
     malha alvo faltar.
   - A Chitsa não está no protótipo do Templo (nenhum PID a usa em `CreatureModels.cs`).
+
+## Mingan (14/11/2026)
+
+`PresetMale4` sem sliders, envelhecido só com opções prontas do criador de personagem do FO4:
+
+- **Compleição:** `SkinHeadOldMale` (`00128C59`, uma das 5 compleições masculinas da `HumanRace`), no campo
+  `head_texture` do spec. O `_d` assado pelo CK se aproxima da textura `OldHumanMaleHead` (correlação de detalhe 0,695
+  contra 0,625 da jovem); o controle (Cameron, compleição padrão) dá o inverso (0,641 contra 0,668).
+- **Pele do corpo:** `SkinOldNaked` (`00128C5C`): o mesmo `MaleBody.nif` com as texturas `OldHumanMale`, aplicadas
+  no corpo e nas mãos pela opção nova `skin_textures` do `build_npc.py`.
+- **Careca e sem barba:** `Beard15` removida; o cabelo foi trocado por `BoyHairNone` (`001F9AD7`), a peça de cabelo
+  vazia do jogo. Sem peça de cabelo, o CK põe o padrão da raça (`HairMale01`). Não existe peça "careca" para homem
+  adulto. As sobrancelhas desse preset são camada de tinta assada no rosto, não peça.
+- **Tom:** como a Chitsa. Careca, a borda entre o rosto e a nuca (`HeadRear`, que usa a pele do corpo) fica à mostra
+  no couro cabeludo, e a transição a esconde.
+- **Roupa:** a do Narg, padrão de todo personagem masculino jogável. A padrão feminina é a da Chitsa.
+- **GLB do jogo:** `game_clips.json` e `HumanAnimations_spear_lr.blend`, com 21 clipes.
+- **Verificado:** `Mingan.npc.json` sem avisos, costura do pescoço com vão 0, `NPC_DEMO_OK` (91 expressões) e
+  capturas no desktop isolado (`Mingan\fo4_npc\renders\godot_demo`).
