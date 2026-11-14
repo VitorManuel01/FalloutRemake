@@ -196,20 +196,24 @@ blender --background --python D:\Dev\FalloutAssetPipeline\tools\npc_pipeline\bui
   - `body_weight.py` lê as tabelas `HumanRaceBoneScalesFemale*`. `export_game_glb.py` aceita `from_base` no JSON de
     clipes.
 - **Chitsa:** `PresetFemale4` sem alterações. Cabelo `HairFemale08` em `HairColor13JetBlack`, com o mesmo RGB do
-  Narg. Tom do corpo pela luminância da costura com intensidade 1,0 (`body_tint_strength`), sem roupa ajustada.
+  Narg. Tom: o rosto do preset é mais claro e frio que a textura do corpo feminino. O corpo leva a luminância
+  inteira (`body_tint_strength 1,0`) e metade da matiz (`body_tint_hue 0,5`; a matiz inteira deixava o corpo
+  acinzentado). A outra metade some no pescoço (`neck_blend_radius 8`: cópia da textura do rosto com a cor do
+  vizinho medida na costura, sumindo em 8 unidades). Roupa `ArroyoF_Wildman`
+  (`wildmanoutfit_f` do Nuka-World, ajustada ao `BaseFemaleBody:0`, esconde 1145 faces do corpo).
   - Arquivos: `chitsa.npc_spec.json` e `chitsa.build.json`.
   - GLB do jogo: `export_game_glb.py --anim-blend HumanAnimations_spear_lr.blend --clips game_clips_female.json`,
     com 21 clipes e 4 lanças, iguais aos do Narg. Parado, andar, correr e diálogo são femininos.
 - **Verificado:**
   - `Chitsa.npc.json` sem avisos.
   - Costura do pescoço com vão 0 (24 vértices; antes 0,2–0,6 após a translação, e 2,1 sem ela).
-  - Penetração da lança no corpo 0 nos 6 clipes armados, como no Narg.
+  - Penetração da lança no corpo e na roupa 0 nos 6 clipes armados, como no Narg.
   - `NPC_DEMO_OK` headless (49 expressões, boca controlável) e capturas no desktop isolado
     (`Chitsa\fo4_npc\renders\godot_demo`).
 - **Limites:**
-  - Leve diferença de matiz entre o rosto do preset e o corpo no pescoço.
   - A caminhada feminina do FO4 rende ~11% menos (82 contra 92 un/s) e o jogo usa ritmo fixo, então pode haver um
     leve deslize dos pés.
   - As animações de lança têm o corpo do FO4 masculino.
-  - Não há roupa: as peças `_Garments` foram ajustadas ao corpo masculino, e o build avisa se a malha alvo faltar.
+  - As peças `Arroyo_*` foram ajustadas ao corpo masculino; mulheres usam peças `ArroyoF_*`. O build avisa se a
+    malha alvo faltar.
   - A Chitsa não está no protótipo do Templo (nenhum PID a usa em `CreatureModels.cs`).
