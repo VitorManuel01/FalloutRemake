@@ -163,3 +163,53 @@ blender --background <Npc>.blend --python D:\Dev\FalloutAssetPipeline\tools\npc_
   `Assets/Characters/`. Fora de combate, quem empunha a lança fica na postura de lança.
 - **Verificação:** `CheckSpearHands` (`SpearHandPreviewChecks.cs`, na bateria `--preview-test`) gera
   `SPEAR_HANDS_OK`. `Validate-Temple`: 26/26.
+
+## Base feminina e Chitsa (14/11/2026)
+
+`BaseHumanFemale` é a base das mulheres, montada como a masculina: mesmo esqueleto de 144 ossos, mesmas 45 ações e
+mesma assinatura (`rest_sha1 36bf9b90…`). As bibliotecas e as animações de lança valem para ela sem reautoria.
+
+```powershell
+python D:\Dev\FalloutAssetPipeline\tools\npc_pipeline\build_female_base.py extract       # BA2 -> extracted\ (83 arquivos)
+blender --background --python D:\Dev\FalloutAssetPipeline\tools\npc_pipeline\build_female_base.py -- build
+```
+
+- **O que é do sexo:**
+  - Malhas: `FemaleBody`, `FemaleHands`, `BaseFemaleHead`, `FemaleheadRear`, `FemaleEyes`, `FemaleMouth` e
+    `FemaleEyeBrows`. As malhas de desmembramento `Cutpoint` do `FemaleBody.nif` são descartadas.
+  - Texturas e materiais de `BaseHumanFemale`.
+  - Parado, andar, correr, trotar, girar e diálogo vêm de `MT\Neutral\Female`, com os nomes de ação do masculino.
+  - Golpes, soco, impactos e mortes o FO4 não separa por sexo.
+- **Como monta:** reaproveita `BaseHumanMale/tools/build_humanoid_base.py` (cópia em memória, o arquivo não muda).
+  O `.blend` leva `HumanArmature["fr_base_sex"] = "female"`.
+- **Ajustes no pipeline para mulheres:**
+  - `make_npc_plugin.py` mantém o sexo do template. Antes ele zerava o bit e tornava masculino um preset feminino.
+    `skin_tone_preset` recusa NPC feminino, porque só conhece a camada masculina.
+  - `build_npc.py`:
+    - Aceita as duas bases.
+    - Importa o FaceGen com nada ativo. Antes, o PyNifly anexava ao esqueleto os ossos `Hair_*_Cloth*` dos cabelos
+      longos.
+    - Leva o peso de ossos ausentes ao ancestral conhecido: as mechas seguem a cabeça, rígidas.
+    - Registra o FaceGen na base pelos vértices da costura do pescoço. O FaceGeom feminino do CK vem ~2,1 unidades
+      abaixo; o masculino vem alinhado.
+    - Fecha o resíduo de escultura ali com transição de 3 unidades.
+  - `body_weight.py` lê as tabelas `HumanRaceBoneScalesFemale*`. `export_game_glb.py` aceita `from_base` no JSON de
+    clipes.
+- **Chitsa:** `PresetFemale4` sem alterações. Cabelo `HairFemale08` em `HairColor13JetBlack`, com o mesmo RGB do
+  Narg. Tom do corpo pela luminância da costura com intensidade 1,0 (`body_tint_strength`), sem roupa ajustada.
+  - Arquivos: `chitsa.npc_spec.json` e `chitsa.build.json`.
+  - GLB do jogo: `export_game_glb.py --anim-blend HumanAnimations_spear_lr.blend --clips game_clips_female.json`,
+    com 21 clipes e 4 lanças, iguais aos do Narg. Parado, andar, correr e diálogo são femininos.
+- **Verificado:**
+  - `Chitsa.npc.json` sem avisos.
+  - Costura do pescoço com vão 0 (24 vértices; antes 0,2–0,6 após a translação, e 2,1 sem ela).
+  - Penetração da lança no corpo 0 nos 6 clipes armados, como no Narg.
+  - `NPC_DEMO_OK` headless (49 expressões, boca controlável) e capturas no desktop isolado
+    (`Chitsa\fo4_npc\renders\godot_demo`).
+- **Limites:**
+  - Leve diferença de matiz entre o rosto do preset e o corpo no pescoço.
+  - A caminhada feminina do FO4 rende ~11% menos (82 contra 92 un/s) e o jogo usa ritmo fixo, então pode haver um
+    leve deslize dos pés.
+  - As animações de lança têm o corpo do FO4 masculino.
+  - Não há roupa: as peças `_Garments` foram ajustadas ao corpo masculino, e o build avisa se a malha alvo faltar.
+  - A Chitsa não está no protótipo do Templo (nenhum PID a usa em `CreatureModels.cs`).
