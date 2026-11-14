@@ -26,7 +26,7 @@ public partial class TemplePreview
                 || body.GetMeta("hex").AsInt32() != actor.Header.Tile || body.GetMeta("source_id").AsInt32() != 126
                 || _lookup[body.GetInstanceId()].Source.Header.Tile != actor.Header.Tile
                 || body.Visible == (state.Phase == NpcDeparturePhase.Hidden)
-                || _campaign.Experience != 25 || _campaign.CarriedCount != 2)
+                || _campaign.Experience != 25 || _campaign.CollectedCount != 2)
                 throw new InvalidDataException("Active Temple pose, picking, visibility, items or XP disagree.");
             if (state.Phase != NpcDeparturePhase.Hidden && !_navigation!.BlockersAt(actor.Header.Tile).Any(b => b.Key == profile.ActorKey))
                 throw new InvalidDataException("Active NPC mesh moved without its blocker.");

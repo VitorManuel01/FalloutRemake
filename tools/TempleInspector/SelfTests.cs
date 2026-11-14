@@ -206,6 +206,7 @@ internal static class SelfTests
             AiTests.Run(Check);
             DuelRulesTests.Run(Check);
             ThrowTests.Run(Check);
+            StartingInventoryTests.Run(Check);
             PerkTests.Run(Check);
             RestTests.Run(Check);
             MedicalTests.Run(Check);

@@ -326,6 +326,7 @@ public sealed partial class WorldSession
         if (!_allowed.Contains(initialMap)) throw new ArgumentException("Initial map must belong to the supported area profile.");
         EnsureArea(initialMap); CurrentMap = initialMap;
         _enteredMaps.Add(initialMap);
+        TakeStartingInventory();
     }
     private WorldArea EnsureArea(int id)
     {
@@ -341,6 +342,7 @@ public sealed partial class WorldSession
         items.Changed += ReleaseHands;
         doors.ExperienceGained += GainExperience;
         area = new WorldArea(map, doors, new TempleTravel(map, doors), items, scenery);
+        if (id == InitialMap) InstallStartingInventory(area);
         _areas.Add(id, area); return area;
     }
     public ExitOption InspectExit(bool moving)
@@ -391,6 +393,7 @@ public sealed partial class WorldSession
         _templeProgress = null; _elderDialogue = null; _elderRepeatDialogue = null; _elderQuestDialogue = null; _elderQuestRepeatDialogue = null; _elderInventory = null; TempleToken = Guid.NewGuid(); TempleRevision = 0;
         _enteredMaps.Clear(); _enteredMaps.Add(InitialMap); _arroyoReward = null; _arroyoGlobals = null; ResetCombat(); ResetTempleDuel(); ResetSkills(); ResetMedicine(); ResetFirearms(); ResetTraps(); ResetSneak();
         foreach (WorldArea area in _areas.Values) { area.Scenery.Reset(); area.Doors.Reset(); area.Travel.Reset(); area.Items.Reset(); }
+        TakeStartingInventory();
         CurrentMap = InitialMap;
     }
     private static string DependenciesHash(MapDocument map) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
@@ -504,6 +507,8 @@ public sealed partial class WorldSession
             bool killed = checkpoint.Duel?.Outcome == TempleDuelOutcome.Killed;
             area.Doors.Restore(saved.Session, checkpoint.Version >= 5, checkpoint.Version >= 7 && (checkpoint.Temple != null || killed), killed);
         }
+        // A save made before the starting kit existed still began with artemple's Initial_Inven spear: it is carried.
+        candidate.TakeStartingInventory();
         var scenes = checkpoint.Areas.Select(a => (Area: candidate._areas[a.Map], Records: a.Replacements ?? Array.Empty<SceneryReplacement>())).ToArray();
         candidate.ValidateScenery(scenes);
         foreach (var scene in scenes) scene.Area.Scenery.ApplyPrepared(ScenerySession.Prepare(scene.Records));

@@ -116,16 +116,16 @@ public partial class TemplePreview
             await CheckReturnAllChest(chest);
             await CheckInitialGatePreview();
             RefreshContainerVisuals();
-            if (_campaign.CarriedCount != 2 || _campaign.CarriedWeight != 2 || !_campaign.Carried.Select(i => (i.Source.Header.Id, i.Source.Header.Pid)).ToHashSet().SetEquals(new[] { (126, 273), (100, 49) }))
+            if (_campaign.CollectedCount != 2 || _campaign.CollectedWeight != 2 || !_campaign.CollectedItems.Select(i => (i.Source.Header.Id, i.Source.Header.Pid)).ToHashSet().SetEquals(new[] { (126, 273), (100, 49) }))
                 throw new InvalidDataException("Applied preview lost original upper item identities/weight.");
             var scripted = _campaign.Current.Items.Containers.Single(o => o.Offset == ScriptedChestOffset);
             if (_campaign.Current.Items.ContainerStatus(scripted.Key) != ItemTakeStatus.ScriptRequired || _campaign.Current.Items.Contents(scripted.Key).Length != 0)
                 throw new InvalidDataException("Applied preview bypassed the scripted chest.");
             SaveCheckpoint(); ResetWalker(); LoadCheckpoint();
-            OpenBag(); if (_bag?.RowCount != 2) throw new InvalidDataException("Upper items did not reach the bag UI after checkpoint.");
+            OpenBag(); if (_bag?.RowCount != 2 + StartingStacks) throw new InvalidDataException("Upper items did not reach the bag UI after checkpoint.");
             if (_capture != null) await Capture(Path.ChangeExtension(_capture, "barrier-upper-bag.png"));
             CloseBag(); TravelTo(1); CheckView(); Walk(14322); SaveCheckpoint(); ResetWalker(); LoadCheckpoint(); CheckView();
-            if (_campaign.CarriedCount != 2 || _walker!.CurrentHex != 14322) throw new InvalidDataException("Return checkpoint lost upper items or passage position.");
+            if (_campaign.CollectedCount != 2 || _walker!.CurrentHex != 14322) throw new InvalidDataException("Return checkpoint lost upper items or passage position.");
             GD.Print("APPLIED_BARRIER_PREVIEW_OK: atomic scenery/consumption, hidden original root 44, separate GUID/nonblocking rubble, filters, rebuilt navigation, save/load on former blocker, original elevation-2 travel and 2-item bag, script refusal, return checkpoint, unchanged XP/source bytes; effect resolution remains an audit without general combat.");
         }
         finally { CloseBag(); _hud.Filters["hidden"] = hidden; SetNavigationGrid(grid); }

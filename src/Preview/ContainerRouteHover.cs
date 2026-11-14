@@ -73,7 +73,7 @@ public partial class TemplePreview
             var before = _campaign!.Location; var doors = _doors!.Capture();
             int target = ContainerApproach(pot.Source)!.Value; int[] expected = _navigation!.FindRoute(_walker.CurrentHex, target).Tiles;
             RouteHoverAtScreen(screen);
-            if (_hoverContainerKey != pot.Source.Key || !_hoverPath.SequenceEqual(expected) || _campaign.CarriedCount != 0 || _selected != null || _campaign.Location != before)
+            if (_hoverContainerKey != pot.Source.Key || !_hoverPath.SequenceEqual(expected) || _campaign.CollectedCount != 0 || _selected != null || _campaign.Location != before)
                 throw new InvalidDataException("Container hover disagreed with real approach or changed world state.");
             FrameRoute();
             if (_framePreview?.TargetKey != pot.Source.Key || !FramingPointsVisible(FramingPoints(_framePreview)))
@@ -92,7 +92,7 @@ public partial class TemplePreview
             if (_hoverContainerKey != null || _hoverTarget!.Visible) throw new InvalidDataException("Modal retained a container hover.");
             CloseLoot(); ToggleWalkMode(); PreviewContainerRoute(pot);
             if (_hoverContainerKey != null) throw new InvalidDataException("Inspection retained container route preview.");
-            if (!_doors.Capture().Doors.SequenceEqual(doors.Doors) || _campaign.CarriedCount != 0 || _skills.LastCheck != null)
+            if (!_doors.Capture().Doors.SequenceEqual(doors.Doors) || _campaign.CollectedCount != 0 || _skills.LastCheck != null)
                 throw new InvalidDataException("Container approach altered doors, items or skill rolls.");
             MapLayoutWriter.Verify(_map!); SetNavigationGrid(true); ResetWalker();
             GD.Print("CONTAINER_ROUTE_OK: real pot picking, closed-door rejection, shared hover/click/modal approach, T target framing/restoration, selection without auto-loot, near/modal/inspection cleanup, unchanged doors/items/skills/source bytes verified.");

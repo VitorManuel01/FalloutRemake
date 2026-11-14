@@ -107,6 +107,9 @@ public partial class TemplePreview
         NavigationStatus(_walkMode ? "Clique no chão para caminhar ou em uma porta para se aproximar" : "Inspeção · clique em um objeto para consultar os dados");
     }
 
+    /// <summary>Bag stacks of the new game's starting kit (the Temple spear), which the bag lists after the collected items.</summary>
+    private int StartingStacks => _campaign!.Carried.Count(_campaign.IsStartingItem);
+
     private void ResetWalker()
     {
         if (_campaign == null) return;

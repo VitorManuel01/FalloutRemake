@@ -86,7 +86,7 @@ public partial class TemplePreview
             Walk(placement);
             SetNavigationGrid(false);
             await CheckExplosivePreparation(owner, item);
-            var plan = ExplosiveUseProposal.Create(_campaign, _campaign.Carried.Single(), 60, SkillRollOutcome.Success, false).Plan!;
+            var plan = ExplosiveUseProposal.Create(_campaign, _campaign.CollectedItems.Single(), 60, SkillRollOutcome.Success, false).Plan!;
             int roots = _lookup.Count, reach = _reachable!.Count; ActorLocation actor = _campaign.Location;
             if (_campaign.CommitExplosiveUse(plan, false).Status != ExplosiveCommitStatus.Ready) throw new InvalidDataException("Placed-use fixture commit failed.");
             RefreshPlacedUses();

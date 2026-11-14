@@ -41,7 +41,7 @@ public partial class TemplePreview
         if (_barrierEffectReview != null || !State().SequenceEqual(before)) throw new InvalidDataException("Old review callback changed a reloaded session.");
         dialog = Review(); dialog.GetOkButton().EmitSignal(Button.SignalName.Pressed);
         if (InspectorOpen || _campaign.SceneryReplacements.Length != 1 || _campaign.ItemUses.Single(u => u.Allocation.Id == useId).Allocation.Phase != ItemUsePhase.Consumed
-            || _campaign.CarriedCount != 0 || _campaign.Experience != xp || _lookup.Count != roots || _bodies[key].Visible || !_navigation!.Walkable(14322)
+            || _campaign.CollectedCount != 0 || _campaign.Experience != xp || _lookup.Count != roots || _bodies[key].Visible || !_navigation!.Walkable(14322)
             || _placedUseNodes.Count != 0 || _replacementNodes.Count != 1 || !FindHudButton("UseClockAction").Disabled)
             throw new InvalidDataException("Confirmed effect lost atomic ownership, scenery, source identity or navigation.");
         byte[] applied = State(); dialog.EmitSignal(AcceptDialog.SignalName.Confirmed);

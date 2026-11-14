@@ -54,10 +54,10 @@ internal static class AppliedTempleContinuation
         Walk(resumed, approach);
         foreach (var item in resumed.Current.Items.Contents(owner.Key).Where(i => i.Quantity > 0))
             if (resumed.TakeItem(owner.Key, item.Source.Key, item.Quantity, false) != ItemTakeStatus.Ready) throw new InvalidDataException("Real upper-chest collection failed.");
-        var collected = resumed.Carried.Select(i => new { i.Source.Key, Id = i.Source.Header.Id, i.Source.Header.Pid, i.Quantity }).ToArray();
+        var collected = resumed.CollectedItems.Select(i => new { i.Source.Key, Id = i.Source.Header.Id, i.Source.Header.Pid, i.Quantity }).ToArray();
         ActorLocation expectedUpperArrival = isRpu ? new ActorLocation(3, 2, 25114, 5) : new ActorLocation(3, 2, 23914, 0);
         int expectedUpperReachable = isRpu ? 975 : 974;
-        if (upperArrival != expectedUpperArrival || upperReachable != expectedUpperReachable || resumed.CarriedCount != 2 || resumed.CarriedWeight != 2
+        if (upperArrival != expectedUpperArrival || upperReachable != expectedUpperReachable || resumed.CollectedCount != 2 || resumed.CollectedWeight != 2
             || !collected.Select(i => (i.Id, i.Pid)).ToHashSet().SetEquals(new[] { (126, 273), (100, 49) })) throw new InvalidDataException("Real upper continuation lost original arrivals/items/weights.");
         int expectedScriptedOffset = isRpu ? 484212 : 465604;
         var scripted = resumed.Current.Items.Containers.Single(o => o.Offset == expectedScriptedOffset);
@@ -66,7 +66,7 @@ internal static class AppliedTempleContinuation
         object initialGate = InitialGateAudit.Create(resumed, catalog, data);
         resumed = Resume(State(resumed)); TravelTo(resumed, 1); ActorLocation returnArrival = resumed.Location; Walk(resumed, 14322);
         var final = Resume(State(resumed));
-        if (final.Location.Hex != 14322 || final.CarriedCount != 2 || final.SceneryReplacements.Single().Id != id || final.Experience != beforeXp
+        if (final.Location.Hex != 14322 || final.CollectedCount != 2 || final.SceneryReplacements.Single().Id != id || final.Experience != beforeXp
             || !final.Current.Doors.Navigation(1).Walkable(14322)) throw new InvalidDataException("Real return checkpoint lost the passage, inventory or XP.");
         foreach (WorldArea area in final.Areas) MapLayoutWriter.Verify(area.Map);
         return new { Status = "APPLIED_TEMPLE_CONTINUATION_OK", Replacement = final.SceneryReplacements.Single(),

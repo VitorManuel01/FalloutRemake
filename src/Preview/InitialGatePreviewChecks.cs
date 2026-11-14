@@ -46,7 +46,7 @@ public partial class TemplePreview
             int near = Approach(actor.Source.Header.Tile);
             await CheckTempleNpcApproach(near);
             _focus = Point(actor.Position, 0); _camera.Size = 20; UpdateCamera();
-            if (near != 13928 || _campaign.Experience != baseline.Areas.Sum(a => a.Session.Experience) || _campaign.CarriedCount != 2)
+            if (near != 13928 || _campaign.Experience != baseline.Areas.Sum(a => a.Session.Experience) || _campaign.CollectedCount != 2)
                 throw new InvalidDataException("Source NPC approach changed items/XP or arrived elsewhere.");
             _hud.Status("Ao alcance do personagem · consulta da conversa disponível");
             if (_capture != null) await Capture(Path.ChangeExtension(_capture, "npc-approach.png"));

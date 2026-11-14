@@ -14,7 +14,7 @@ public partial class TemplePreview
     {
         byte[] State() => CheckpointFile.Encode(_campaign!.Capture(_mapCatalog!.Source.Sha256));
         var initial = _campaign!.Capture(_mapCatalog!.Source.Sha256); byte[] before = State();
-        var item = _campaign.Carried.Single(); var actor = _campaign.Location;
+        var item = _campaign.CollectedItems.Single(); var actor = _campaign.Location;
         int target = BarrierPlacementApproach(item) ?? throw new InvalidDataException("Collected explosive has no valid barrier approach.");
         int[] expectedRoute = _navigation!.FindRoute(_walker!.CurrentHex, target).Tiles;
         if (RehearsalPlacementInRange()) throw new InvalidDataException("Guidance fixture is already in range.");

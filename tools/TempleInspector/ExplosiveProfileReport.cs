@@ -16,8 +16,8 @@ internal static class ExplosiveProfileReport
         var fixture = new WorldSession(_ => map, new[] { 3 });
         fixture.Current.Items.Restore(new[] { new TakenItem(owner.Key, entry.Object.Key, 1) });
         string before = JsonSerializer.Serialize(fixture.Capture("proposal-fixture"));
-        var proposal = ExplosiveUseProposal.Create(fixture, fixture.Carried.Single(), 60, SkillRollOutcome.Success, false);
-        var canceled = ExplosiveUseProposal.Create(fixture, fixture.Carried.Single(), -1, SkillRollOutcome.Success, false);
+        var proposal = ExplosiveUseProposal.Create(fixture, fixture.CollectedItems.Single(), 60, SkillRollOutcome.Success, false);
+        var canceled = ExplosiveUseProposal.Create(fixture, fixture.CollectedItems.Single(), -1, SkillRollOutcome.Success, false);
         if (proposal.Status != ExplosiveProposalStatus.Ready || canceled.Status != ExplosiveProposalStatus.Canceled
             || before != JsonSerializer.Serialize(fixture.Capture("proposal-fixture"))) throw new InvalidDataException("Read-only explosive proposal changed the original-item fixture.");
         return new { Status = "EXPLOSIVE_PROFILE_OK", SourceItem = new { entry.Object.Key, entry.Object.Header.Id, entry.Object.Header.Pid, entry.Quantity },

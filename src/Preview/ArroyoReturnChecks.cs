@@ -51,7 +51,7 @@ public partial class TemplePreview
         if (!returned.SequenceEqual(CheckpointFile.Encode(_campaign.Capture(_mapCatalog.Source.Sha256))))
             throw new InvalidDataException("Temple checkpoint lost the already claimed Arroyo reward.");
         RequestWalk(route.ExitHex.Value); CompleteReadabilityWalk(); UseExit();
-        if (_campaign.CurrentMap != 4 || _campaign.Experience != 625 || _campaign.CarriedCount != 2
+        if (_campaign.CurrentMap != 4 || _campaign.Experience != 625 || _campaign.CollectedCount != 2
             || !_campaign.EnteredMaps.SequenceEqual(entries) || JsonSerializer.Serialize(_campaign.TempleProgress) != temple
             || _campaign.ArroyoGlobals != globals
             || JsonSerializer.Serialize(_campaign.Areas.Select(a => a.Items.Capture())) != inventory)

@@ -54,10 +54,10 @@ public sealed partial class ItemTransferSession
             if (owner.Inventory.Any(e => e.Quantity <= 0) || owner.Inventory.Select(e => e.Object.Key).Distinct().Count() != owner.Inventory.Length)
                 throw new InvalidDataException("Invalid direct container inventory.");
     }
-    public IReadOnlyList<MapObject> Containers => _owners.Values.Where(o => !_bodies.Contains(o.Key)).OrderBy(o => o.Offset).ToArray();
+    public IReadOnlyList<MapObject> Containers => _owners.Values.Where(o => !_bodies.Contains(o.Key) && !_startingKits.Contains(o.Key)).OrderBy(o => o.Offset).ToArray();
     public bool IsBody(string key) => _bodies.Contains(key);
     /// <summary>A container, or a critter with items at the hex where it lies dead.</summary>
-    public MapObject? Owner(string key) => !_owners.TryGetValue(key, out MapObject? owner) ? null
+    public MapObject? Owner(string key) => !_owners.TryGetValue(key, out MapObject? owner) || _startingKits.Contains(key) ? null
         : _bodies.Contains(key) && CorpseHex?.Invoke(key) is int hex ? owner with { Header = owner.Header with { Tile = hex } } : owner;
     public ContainerItem[] Contents(string ownerKey) => _owners.TryGetValue(ownerKey, out MapObject? owner)
         ? owner.Inventory.Select(e => new ContainerItem(e.Object, e.Quantity - (_taken.GetValueOrDefault(e.Object.Key)?.Quantity ?? 0))).ToArray()
@@ -164,6 +164,7 @@ public sealed partial class ItemTransferSession
     {
         MapObject? owner = _owners.GetValueOrDefault(ownerKey);
         if (owner == null) return ItemTakeStatus.NoItem;
+        if (_startingKits.Contains(ownerKey)) return ItemTakeStatus.Unavailable;
         // A body is looted without its script, as the CE loot screen; a living critter keeps its inventory.
         if (_bodies.Contains(ownerKey)) return CorpseHex?.Invoke(ownerKey) is int hex && HexNavigation.Valid(hex) ? ItemTakeStatus.Ready : ItemTakeStatus.Unavailable;
         if (Scripted(owner)) return ItemTakeStatus.ScriptRequired;
@@ -178,7 +179,8 @@ public sealed partial class ItemTransferSession
     {
         owner = _owners.GetValueOrDefault(ownerKey); entry = owner?.Inventory.SingleOrDefault(e => e.Object.Key == itemKey);
         if (owner == null || entry == null) return ItemTakeStatus.NoItem;
-        ItemTakeStatus status = ContainerStatus(ownerKey);
+        // The starting kit has no place on the map: its items are valid sources (checkpoint) but never taken by hand.
+        ItemTakeStatus status = _startingKits.Contains(ownerKey) ? ItemTakeStatus.Ready : ContainerStatus(ownerKey);
         if (status != ItemTakeStatus.Ready) return status;
         if (Scripted(entry.Object)) return ItemTakeStatus.ScriptRequired;
         MapObject item = entry.Object;
@@ -189,7 +191,7 @@ public sealed partial class ItemTransferSession
     }
     public ItemTakeStatus CanTake(string ownerKey, string itemKey, int quantity, ActorLocation actor, HexNavigation navigation, bool moving)
     {
-        if (_grants.ContainsKey(itemKey)) return ItemTakeStatus.Unavailable;
+        if (_grants.ContainsKey(itemKey) || _startingKits.Contains(ownerKey)) return ItemTakeStatus.Unavailable;
         ItemTakeStatus status = Eligibility(ownerKey, itemKey, out MapObject? owner, out InventoryEntry? entry);
         if (status != ItemTakeStatus.Ready) return status;
         int remaining = entry!.Quantity - (_taken.GetValueOrDefault(itemKey)?.Quantity ?? 0);
@@ -209,7 +211,7 @@ public sealed partial class ItemTransferSession
     }
     public ItemTakeStatus CanReturn(string ownerKey, string itemKey, int quantity, ActorLocation actor, HexNavigation navigation, bool moving)
     {
-        if (_grants.ContainsKey(itemKey)) return ItemTakeStatus.Unavailable;
+        if (_grants.ContainsKey(itemKey) || _startingKits.Contains(ownerKey)) return ItemTakeStatus.Unavailable;
         ItemTakeStatus status = Eligibility(ownerKey, itemKey, out MapObject? owner, out _);
         if (status != ItemTakeStatus.Ready) return status;
         int carried = CarriedQuantity(itemKey);
@@ -342,6 +344,9 @@ public sealed partial class ItemTransferSession
                 || row.Quantity > entry!.Quantity || !candidate.TryAdd(row.ItemKey, row))
                 throw new InvalidDataException("Collected item source, eligibility or quantity is invalid.");
         }
+        // The starting kit is given at every new game: a unit with no saved row (a save made before the kit) is carried.
+        foreach (string kit in _startingKits)
+            foreach (InventoryEntry entry in _owners[kit].Inventory) candidate.TryAdd(entry.Object.Key, new(kit, entry.Object.Key, entry.Quantity));
         var allocations = new Dictionary<Guid, ItemUseAllocation>(); var allocated = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (ItemUseAllocation use in uses)
         {

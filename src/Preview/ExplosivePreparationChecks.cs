@@ -50,7 +50,7 @@ public partial class TemplePreview
 
         ChangeElevation(0); OpenBag();
         if (!PrepareButton().Disabled) throw new InvalidDataException("Inspection of another elevation enabled placement.");
-        OpenExplosivePreparation(_campaign.Carried.Single());
+        OpenExplosivePreparation(_campaign.CollectedItems.Single());
         if (_explosivePreparation != null || !State().SequenceEqual(initial)) throw new InvalidDataException("Placement from another inspection elevation altered the session.");
         CloseBag(); ChangeElevation(originalLocation.Elevation);
         int neighbor = Enumerable.Range(0, 6).Select(d => FalloutGrid.Neighbor(_walker!.CurrentHex, d))
@@ -76,22 +76,22 @@ public partial class TemplePreview
         ExplosiveUsePlan plan = draft.Plan!; lateSubmit = draft.SubmitRequested!;
         int roots = _lookup.Count, reach = _reachable!.Count;
         draft.GetOkButton().EmitSignal(Button.SignalName.Pressed);
-        if (InspectorOpen || _campaign.CarriedCount != 0 || _campaign.ItemUses.Single().Allocation.Id != plan.Id
+        if (InspectorOpen || _campaign.CollectedCount != 0 || _campaign.ItemUses.Single().Allocation.Id != plan.Id
             || _campaign.ItemUses.Single().Allocation.RemainingTicks != 100 || _lookup.Count != roots || _reachable.Count != reach
             || _placedUseNodes.Count != 1 || _campaign.Current.Items.Balance(owner.Key, item.Key) != new ItemBalance(1, 0, 0, 1, 0))
-            throw new InvalidDataException($"Confirmed placement mismatch: modal={InspectorOpen}, carried={_campaign.CarriedCount}, id={_campaign.ItemUses.SingleOrDefault()?.Allocation.Id}/{plan.Id}, ticks={_campaign.ItemUses.SingleOrDefault()?.Allocation.RemainingTicks}, roots={_lookup.Count}/{roots}, reach={_reachable.Count}/{reach}, visuals={_placedUseNodes.Count}, balance={_campaign.Current.Items.Balance(owner.Key, item.Key)}, status={draft.StatusText}.");
+            throw new InvalidDataException($"Confirmed placement mismatch: modal={InspectorOpen}, carried={_campaign.CollectedCount}, id={_campaign.ItemUses.SingleOrDefault()?.Allocation.Id}/{plan.Id}, ticks={_campaign.ItemUses.SingleOrDefault()?.Allocation.RemainingTicks}, roots={_lookup.Count}/{roots}, reach={_reachable.Count}/{reach}, visuals={_placedUseNodes.Count}, balance={_campaign.Current.Items.Balance(owner.Key, item.Key)}, status={draft.StatusText}.");
         changed = State(); lateSubmit(plan);
         if (!State().SequenceEqual(changed)) throw new InvalidDataException("Repeated submit changed placed ownership.");
         _campaign.AdvanceUseTime(25); RefreshPlacedUses(); SaveCheckpoint(); ResetWalker(); LoadCheckpoint();
         if (_campaign!.ItemUses.Single().Allocation.Id != plan.Id || _campaign.ItemUses.Single().Allocation.RemainingTicks != 75
-            || _campaign.CarriedCount != 0 || _placedUseNodes.Count != 1) throw new InvalidDataException("Placed UI item lost its GUID or partial timer on load.");
+            || _campaign.CollectedCount != 0 || _placedUseNodes.Count != 1) throw new InvalidDataException("Placed UI item lost its GUID or partial timer on load.");
         changed = State(); _Process(100); await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         if (!State().SequenceEqual(changed)) throw new InvalidDataException("Rehearsal advanced time automatically.");
         _focus = Point(FalloutGrid.HexCenter(plan.Placement.Hex) - _layout!.Origin, 0); _camera.Size = 18; UpdateCamera();
         if (_capture != null) await Capture(Path.ChangeExtension(_capture, "explosive-preparation-placed.png"));
         await CheckUseClock(plan.Id);
         Restore();
-        if (!State().SequenceEqual(initial) || _campaign.CarriedCount != 1 || _placedUseNodes.Count != 0)
+        if (!State().SequenceEqual(initial) || _campaign.CollectedCount != 1 || _placedUseNodes.Count != 0)
             throw new InvalidDataException("Preparation audit did not restore its prior test fixture.");
         MapLayoutWriter.Verify(_map!);
         GD.Print("EXPLOSIVE_PREPARATION_UI_OK: original collected unit, bag action, 10/60/180s draft, cancel/X, modal guards, moving/inspection refusals, stale placement/load callbacks, single atomic confirmation, duplicate refusal, GUID/75-tick checkpoint, paused clock, source IDs/navigation/bytes retained; explicit success rehearsal only.");

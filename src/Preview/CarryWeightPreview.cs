@@ -44,7 +44,7 @@ public partial class TemplePreview
             all.EmitSignal(Button.SignalName.Pressed);
             if (!all.Disabled || !all.TooltipText.Contains("indisponível") || allRequests != 1)
                 throw new InvalidDataException("Unknown aggregate weight allowed a take-all request.");
-            if (_campaign.CarriedCount != 0 || _campaign.Current.Items.Contents(_lootOwner!).Single().Quantity != 1)
+            if (_campaign.CollectedCount != 0 || _campaign.Current.Items.Contents(_lootOwner!).Single().Quantity != 1)
                 throw new InvalidDataException("UI fixtures changed real inventory state.");
             CloseLoot(); ResetWalker(); await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             GD.Print("CARRY_WEIGHT_UI_OK: real item/stack/load labels verified by loot and bag checks; over-capacity, one-vs-stack, tooltip and unknown-weight component fixtures gated without transferring real items.");
