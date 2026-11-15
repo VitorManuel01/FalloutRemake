@@ -93,13 +93,16 @@ Núcleo da máquina de estados do jogo, persistência e regras de negócio:
 Camada de apresentação gráfica in-engine:
 - **Cena Central Dividida em Partials:** [TemplePreview.cs](../src/Preview/TemplePreview.cs) e seus 70 arquivos parciais temáticos (`TemplePreview.*.cs`), controlando renderização de malhas provisórias, picking, câmera ortográfica, movimentação e eventos.
 - **Janelas Modais de HUD (`*Window.cs`):** Diálogo textual de Cameron ([TempleSpeechWindow.cs](../src/Preview/TempleSpeechWindow.cs)), ensaio de saída ([TempleNpcDepartureWindow.cs](../src/Preview/TempleNpcDepartureWindow.cs)), preparação de explosivos ([ExplosivePreparationWindow.cs](../src/Preview/ExplosivePreparationWindow.cs)), transferência de carga ([QuantityTransferWindow.cs](../src/Preview/QuantityTransferWindow.cs)), etc.
+- **HUD inferior modular 2.5D:** [ModularHud25D.cs](../src/Preview/ModularHud25D.cs) compõe os PNGs aprovados, [ModularHudState.cs](../src/Preview/ModularHudState.cs) lê a sessão/combate e [ModularHudActions.cs](../src/Preview/ModularHudActions.cs) roteia comandos existentes. Calibração em [layout.tres](../ui/hud25d/layout.tres); [HudLab.tscn](../scenes/HudLab.tscn) mantém a demonstração de apresentação explicitamente separada da WorldSession. [Escopo e testes](hud-modular-25d.md).
+- **Biblioteca de interface HRP/vanilla:** [ClassicInterfaceAssets.cs](../src/Preview/ClassicInterfaceAssets.cs) resolve os vínculos explícitos de [catalog.json](../ui/interface-library/catalog.json), mantendo a prioridade `USE_THIS > HRP verificado > vanilla autorizado`. [assets.json](../ui/interface-library/assets.json) consolida a procedência individual de 240 FRMs/287 PNGs e cinco atlas AAF, estados, aliases, dimensões e uso ativo/disponível. [NativeInterfaceCanvas.cs](../src/Preview/NativeInterfaceCanvas.cs) escala coordenadas nativas; [ClassicNativeDialogCanvas.cs](../src/Preview/ClassicNativeDialogCanvas.cs) reposiciona os controles existentes de inventário/saque/ficha/criação, sem duplicar o domínio. Substituições futuras em `overrides.json` preservam dimensões lógicas e os originais. [Integração e limites](hrp-interface-integration.md).
+- **Mira e contornos de combate:** [CombatTargetPreview.cs](../src/Preview/CombatTargetPreview.cs) acompanha hover/caminhada; [CombatTargetPresentation.cs](../src/Preview/CombatTargetPresentation.cs) usa as malhas/skeletons originais num viewport compartilhado e compõe somente sua borda vermelha, inclusive sob oclusão. Não cria HPs flutuantes nem altera regras de combate. [Evidências](combat-target-ui.md).
 - **Runners de Testes Headless in-Engine:** Classes como [TempleActiveChecks.cs](../src/Preview/TempleActiveChecks.cs), [TempleVillageChecks.cs](../src/Preview/TempleVillageChecks.cs), [NatureModelChecks.cs](../src/Preview/NatureModelChecks.cs) e [NaturePickingChecks.cs](../src/Preview/NaturePickingChecks.cs), executadas pelas flags `--preview-test` e `--nature-test` sob modo `--headless`.
 - **QA controlada de cobertura no HUD:** [CombatCoverHudChecks.cs](../src/Preview/CombatCoverHudChecks.cs), flag `--cover-hud-test`, usa a WorldSession original com pistola fornecida e alvo reposicionado só na luta. Compara opt-in, hover/clique, AP/munição e descarte sem mudança no checkpoint. Capturas pelo runner isolado `-Check CoverHud`; não comprova aquisição/custódia de arma na campanha.
 
 ### 2.5 `tools/TempleInspector` (Console CLI — .NET 8 Puro)
 Ferramenta de console para desenvolvedores e agentes:
 - [Program.cs](../tools/TempleInspector/Program.cs): Ponto de entrada CLI para `--self-test`, `--data-dir` e relatórios.
-- [SelfTests.cs](../tools/TempleInspector/SelfTests.cs) (e suítes associadas): Executa **567 grupos de testes sintéticos** sem abrir o Godot nem requerer os assets originais.
+- [SelfTests.cs](../tools/TempleInspector/SelfTests.cs) (e suítes associadas): Executa **586 grupos de testes sintéticos** sem abrir o Godot nem requerer os assets originais.
 - **Relatórios de Conformidade (`*Report.cs`):** 14 emissores de relatórios JSON inspecionando integridade e offsets contra os arquivos da instalação clássica.
 
 ### 2.6 `scenes/` e `Assets/`
@@ -299,9 +302,19 @@ flowchart TD
 
 ### O que NÃO Está Implementado ou Não Foi Verificado
 Para evitar presunções incorretas em tarefas futuras, agentes devem ter ciência das seguintes fronteiras do projeto:
-- **Combate por Turnos:** Inexistente. Sem pontos de ação (AP), sem iniciativa, sem IA de inimigos (escorpiões/formigas) e sem rolagens de ataque/dano.
-- **Progressão Completa de RPG:** Inexistente. Sem interface de Pip-Boy, subida de nível, Traits ou árvore geral de perícias.
-- **Diálogo Cinemático:** Sem modelos de cabeça falante ("talking head") ou áudio falado. Os diálogos existentes (ensaio e ativo de Cameron) operam em janelas modais de texto simples.
+- **Combate por Turnos:** Há integração no protótipo via `CombatSession`/`WorldCombat`, com AP, iniciativa, IA e rolagens; isso não comprova uma campanha completa. Consulte o estado e as evidências em [PROJECT_STATUS.md](PROJECT_STATUS.md).
+- **Progressão Completa de RPG:** Não comprovada como campanha completa. O Pip-Boy consulta dados existentes da sessão pela HUD; isso não implementa sistemas de progressão ausentes. [Escopo da interface](hrp-interface-integration.md).
+- **Diálogo Cinemático:** Sem modelos de cabeça falante ("talking head") ou áudio falado. As janelas textuais existentes do Templo e da Anciã usam a moldura HRP `hr_alltlk`, preservando seus limites de ensaio/consulta e callbacks.
 - **Diálogo da Anciã:** Continua estritamente desabilitado na partida viva (`RuntimeDialogueEnabled = false`).
 - **Mapeamento de Demais Assets 3D:** Modelos em `Assets/Architecture/`, `Containers/`, `Furniture/` e `Props/` continuam aguardando mapeamento para a cena.
 - **Build Mobile / Android:** Declarada condicionalmente no `.csproj`, mas não validada em pipelines automatizados.
+
+### Humanos FO4 e inventário inicial
+
+CreatureModels mantém o rig mundial de Narg/Cameron e usa os eventos .clips.json para alternar lança nas costas/mão; a prévia de ficha permanece isolada. WorldStartingInventory instala uma fonte de inventário sintética sem posição para a concessão original de PID 7. A persistência reutiliza TakenItem/checkpoint v14; o kit não integra recipientes navegáveis. Ver [contratos, procedência e validação](fo4-world-integration.md) e [registro dos modelos](../ui/characters/world-models.json).
+
+CharacterAppearanceCatalog associa a fonte GCD dos três premades ou o AppearanceId cosmético dos 30 presets customizados ao modelo na ficha, inventário e mundo. As setas inferiores escolhem entre 15 modelos por sexo; miniatura e prévia grande compartilham rotação. SavedCharacter guarda o ID opcional no checkpoint v14, validado por CharacterAppearanceIdentity e preservado nas fichas derivadas. Saves anteriores sem o campo mantêm a aparência legada. [Contrato do seletor](character-appearance-selector.md).
+
+InventoryDragSurface/InventorySpriteList encaminham o gesto nativo aos callbacks existentes de mãos/armadura e a WorldContainerStorage. O armazenamento geral desconta unidades da origem via StoredItem, preserva a custódia do duelo e omite Stored quando vazio em saves v14. O popup reutiliza QuantityTransfer e as artes clássicas; a HUD usa InventoryTexture da mão ativa. [Contrato de inventário](inventory-drag-and-transfer.md).
+
+FriendlyInteractionPreview/FriendlyGroundInteraction mantêm hover e aproximações pendentes vinculadas ao token/mapa/elevação, delegando a ação ao runtime existente. InteractionHighlights reutiliza máscaras de CombatTargetPresentation para Alt sem alterar os materiais originais. DoorAnimationGates e ActorAnimationGates limitam apresentação e entrada até o fim dos clipes; MovementMouseInput solicita RunForward apenas fora de combate. WorldVisualCleanup oculta apenas auxiliares de desenho e preserva corpos/picking. [Contrato de interação](friendly-world-interaction.md).

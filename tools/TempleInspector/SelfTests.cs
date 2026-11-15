@@ -206,6 +206,9 @@ internal static class SelfTests
             AiTests.Run(Check);
             DuelRulesTests.Run(Check);
             ThrowTests.Run(Check);
+            StartingInventoryTests.Run(Check);
+            ContainerStorageTests.Run(Check);
+            ObjectPortraitTests.Run(Check);
             PerkTests.Run(Check);
             RestTests.Run(Check);
             MedicalTests.Run(Check);
@@ -222,6 +225,7 @@ internal static class SelfTests
             TrapTests.Run(Check);
         WorldDrugTests.Run(Check);
         PlayerCharacterTests.Run(Check);
+        CharacterAppearanceIdentityTests.Run(Check);
         TempleDuelTests.Run(Check);
             CharacterProgressionTests.Run(Check);
             SkillSpendingTests.Run(Check);

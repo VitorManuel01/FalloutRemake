@@ -46,6 +46,11 @@ public partial class TemplePreview
             if (sheet.Spending.Unspent != points - 3 || !sheet.SkillText(CharacterSkill.Lockpick).Contains($"{lockpick + 3}%") || _campaign.UnspentSkillPoints != points)
                 throw new InvalidDataException("Plus and minus did not stage the spending: " + sheet.SkillText(CharacterSkill.Lockpick));
             if (_capture != null) await Capture(Path.ChangeExtension(_capture, "skill-sheet.png"));
+            sheet.SelectFolder("kills");
+            if (string.IsNullOrWhiteSpace(sheet.FolderText) || !sheet.FolderText.Any(char.IsDigit)) throw new InvalidDataException("KILLS tab lost the defeated-creature counts from the live session.");
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            if (_capture != null) await Capture(Path.ChangeExtension(_capture, "skill-sheet-kills.png"));
+            sheet.SelectSkill(CharacterSkill.Repair);
             sheet.EmitSignal(AcceptDialog.SignalName.Confirmed);
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             if (_skillSheet != null || _skills.Character.Lockpick != lockpick + 3 || _campaign.UnspentSkillPoints != points - 3)

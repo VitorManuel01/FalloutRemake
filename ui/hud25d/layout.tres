@@ -1,0 +1,31 @@
+[gd_resource type="Resource" script_class="ModularHudLayout" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://src/Preview/ModularHudLayout.cs" id="1"]
+
+[resource]
+script = ExtResource("1")
+ScreenHeightFraction = 0.145
+DefaultUserScale = 1.0
+ScreenOffset = Vector2(0, -4)
+DefaultExpanded = true
+ExpandedLogWidth = 850.0
+LogText = Rect2(98, 119, 476, 192)
+LogFontSize = 30
+InventoryButton = Rect2(663, 159, 106, 68)
+MenuButton = Rect2(660, 253, 109, 113)
+WeaponModeButton = Rect2(676, 46, 76, 75)
+RightRedButton = Rect2(1773, 46, 76, 75)
+SkilldexButton = Rect2(1870, 34, 276, 91)
+MapButton = Rect2(1785, 160, 122, 54)
+CharacterButton = Rect2(1784, 234, 124, 57)
+PipButton = Rect2(1784, 310, 125, 58)
+AttackPanel = Rect2(838, 130, 675, 232)
+AttackName = Rect2(860, 138, 590, 58)
+AttackDetails = Rect2(850, 218, 600, 45)
+AttackCost = Rect2(840, 305, 620, 44)
+ApOrigin = Vector2(967, 66)
+ApSize = Vector2(36, 36)
+ApSpacing = 39.0
+HitPoints = Rect2(1599, 165, 115, 52)
+ArmorClass = Rect2(1599, 297, 115, 52)
+Hatch = Rect2(1927, 136, 228, 229)

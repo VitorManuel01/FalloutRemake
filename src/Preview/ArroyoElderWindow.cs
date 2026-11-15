@@ -27,14 +27,27 @@ public partial class ArroyoElderWindow : AcceptDialog
     public override void _Ready()
     {
         Title="Anciã · consulta original"; Exclusive=true; Transient=true; MinSize=new(580,440); GetOkButton().Text="Fechar consulta";
-        var scroll=new ScrollContainer {HorizontalScrollMode=ScrollContainer.ScrollMode.Disabled};
-        scroll.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect); AddChild(scroll);
-        scroll.OffsetLeft=20; scroll.OffsetRight=-20; scroll.OffsetTop=16; scroll.OffsetBottom=-60;
-        var body=new VBoxContainer {SizeFlagsHorizontal=Control.SizeFlags.ExpandFill}; body.AddThemeConstantOverride("separation",12); scroll.AddChild(body);
+        ClassicInterfaceSkin.Apply(this,"dialogue",new Rect2());
+        var native=new ClassicNativeDialogCanvas(this,"dialogue",148); AddChild(native);
+        native.AddChild(_reply);
+        native.Place(_reply,new(146,29,354,177),14);
+        native.Cover(new(136,304,380,144));
+        var choiceScroll=new ScrollContainer {Name="ElderChoicesScroll",Position=new(144,310),Size=new(364,132),HorizontalScrollMode=ScrollContainer.ScrollMode.Disabled};
+        native.AddChild(choiceScroll); choiceScroll.AddChild(_choices); _choices.SizeFlagsHorizontal=Control.SizeFlags.ExpandFill;
+        _choices.AddThemeConstantOverride("separation",4);
+        var overlay=ClassicNativeDialogCanvas.Overlay(this,"ElderAuditOverlay");
+        var scroll=new ScrollContainer {Name="ElderAuditDrawer",HorizontalScrollMode=ScrollContainer.ScrollMode.Disabled}; overlay.AddChild(scroll);
+        var body=new VBoxContainer {SizeFlagsHorizontal=Control.SizeFlags.ExpandFill}; body.AddThemeConstantOverride("separation",5); scroll.AddChild(body);
+        body.AddThemeFontSizeOverride("font_size",12);
         body.AddChild(new Label {Text="Consultar os textos não altera a partida. Use Aplicar à partida para confirmar o resultado ou Receber itens pendentes para retirar uma entrega antiga.",
             AutowrapMode=TextServer.AutowrapMode.WordSmart,Modulate=new Color("e8c78d")});
-        body.AddChild(_reply); body.AddChild(_choices); body.AddChild(_status);
+        body.AddChild(_status);
         var actions=new HFlowContainer(); actions.AddChild(_restart); actions.AddChild(_questMode); actions.AddChild(_commit); actions.AddChild(_claimItems); body.AddChild(actions);
+        void Layout()
+        {
+            scroll.Position=new(16,Size.Y-142); scroll.Size=new(Size.X-32,96); native.Fit();
+        }
+        SizeChanged+=Layout; Layout();
         _restart.Pressed+=()=>RestartRequested?.Invoke();
         _questMode.Pressed+=()=>{if (!_questMode.Disabled) QuestModeToggleRequested?.Invoke();};
         _commit.Pressed+=()=>{if (_commit.Visible && !_commit.Disabled) CommitElderDialogueRequested?.Invoke();};
@@ -55,6 +68,9 @@ public partial class ArroyoElderWindow : AcceptDialog
             var button=new Button {Name="ElderChoice"+offset,Text=text.Message(choice.Message),Disabled=consultation.Complete || !choice.Supported,
                 AutowrapMode=TextServer.AutowrapMode.WordSmart,Alignment=HorizontalAlignment.Left,CustomMinimumSize=new(0,48),
                 TooltipText=tooltip};
+            button.AddThemeFontSizeOverride("font_size",14);
+            button.AddThemeStyleboxOverride("normal",new StyleBoxEmpty());
+            button.AddThemeStyleboxOverride("hover",new StyleBoxFlat {BgColor=new Color("18251a")});
             _choices.AddChild(button); button.Pressed+=()=>{if (!button.Disabled) choose?.Invoke(offset);};
         }
         _questMode.Disabled=!canToggleQuestMode;

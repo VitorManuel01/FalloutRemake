@@ -54,6 +54,15 @@ public partial class PreviewHud : CanvasLayer
     private readonly Label _character = new() { AutowrapMode = TextServer.AutowrapMode.WordSmart };
     private readonly Button _exit = new() { Name = "ExitAction", Text = "Passar [Enter]", Visible = false, Disabled = true };
     private PanelContainer? _navigationPanel;
+    private readonly List<Control> _inspectionPanels = new();
+    public ModularHud25D Modular { get; } = new();
+    public bool InspectionVisible { get; private set; }
+    public void SetInspectionVisible(bool visible)
+    {
+        InspectionVisible = visible;
+        foreach (Control panel in _inspectionPanels) panel.Visible = visible;
+        _combatBar.Visible = visible && Modular.HatchOpen;
+    }
     public Action? WalkModeRequested, ResetWalkerRequested;
     public Action? DoorUseRequested;
     public Action? LockpickRequested;
@@ -90,9 +99,9 @@ public partial class PreviewHud : CanvasLayer
         ["exit"] = true, ["marker"] = false, ["hidden"] = false
     };
     public bool MouseOverPanel => MouseOverPanelAt(GetViewport().GetMousePosition());
-    public bool MouseOverPanelAt(Vector2 screen) => screen.X > GetViewport().GetVisibleRect().Size.X - 306
-        || screen.Y < 78 || screen.Y > GetViewport().GetVisibleRect().Size.Y - 56
-        || (_navigationPanel?.GetGlobalRect().HasPoint(screen) ?? false);
+    public bool MouseOverPanelAt(Vector2 screen) => Modular.ContainsScreenPoint(screen)
+        || (InspectionVisible && (screen.X > GetViewport().GetVisibleRect().Size.X - 306 || screen.Y < 78
+        || (_navigationPanel?.GetGlobalRect().HasPoint(screen) ?? false)));
 
     public override void _Ready()
     {
@@ -204,13 +213,25 @@ public partial class PreviewHud : CanvasLayer
 
         var footer = Panel(root, 16, -52, -16, -12, true);
         footer.AnchorTop = 1; footer.AnchorBottom = 1;
-        var help = new Label { Text = "W A S D  mover    ·    Botão direito  arrastar    ·    Roda  zoom    ·    Q / E  girar    ·    M  caminhar    ·    U  porta    ·    L  arrombar    ·    X  trocar mão    ·    Enter  passar",
+        var help = new Label { Text = "M  movimento/observação · Direito  sair do movimento · Duplo clique  correr · Alt  realçar · Passe o mouse e clique para interagir · Meio  arrastar câmera · Ctrl+clique  mirar · X  trocar mão",
             HorizontalAlignment = HorizontalAlignment.Center, Modulate = new Color("9fb2a8") };
         help.ClipText = true; help.AddThemeFontSizeOverride("font_size", 12); footer.AddChild(help);
+        _inspectionPanels.AddRange(new Control[] { header, side, _navigationPanel, footer });
+        root.AddChild(Modular);
+        Modular.LayoutChanged += LayoutInspectionPanels;
+        GetViewport().SizeChanged += LayoutInspectionPanels;
+        LayoutInspectionPanels();
+        SetInspectionVisible(false);
     }
 
-    public void Status(string text) => _status.Text = text;
-    public void Area(string text) => _area.Text = text;
+    private void LayoutInspectionPanels()
+    {
+        float height = Modular.PanelHeight;
+        if (_navigationPanel != null) { _navigationPanel.OffsetBottom = -height - 8; _navigationPanel.OffsetTop = -height - 216; }
+        if (_inspectionPanels.Count > 1) _inspectionPanels[1].OffsetBottom = -height - 8;
+    }
+    public void Status(string text, bool monitor = true) { _status.Text = text; if (monitor) Modular.AppendLog("status", text); }
+    public void Area(string text) { _area.Text = text; Modular.AppendLog("area", text); }
     public void CameraFollow(bool following) => _focusCharacter.Text = following ? "Seguindo [C]" : "Personagem [C]";
     public void OriginalFloor(bool enabled) => _originalFloor.SetPressedNoSignal(enabled);
     public void RevealActor(bool enabled) => _revealActor.SetPressedNoSignal(enabled);
@@ -245,8 +266,9 @@ public partial class PreviewHud : CanvasLayer
     public void FrameRouteAction(bool enabled) => _frameRoute.Disabled = !enabled;
     public void LootAction(bool enabled) => _loot.Disabled = !enabled;
     public void UseClockAction(bool enabled, bool pending) { _useClock.Disabled = !enabled; _useClock.Text = pending ? "Tempo · pendente" : "Tempo · ensaio"; }
-    public Rect2 CameraSafeRect => new(32, 94, Math.Max(0, GetViewport().GetVisibleRect().Size.X - 354),
-        Math.Max(0, (_navigationPanel?.GetGlobalRect().Position.Y ?? GetViewport().GetVisibleRect().Size.Y - 272) - 110));
+    public Rect2 CameraSafeRect => InspectionVisible
+        ? new(32, 94, Math.Max(0, GetViewport().GetVisibleRect().Size.X - 354), Math.Max(0, (_navigationPanel?.GetGlobalRect().Position.Y ?? GetViewport().GetVisibleRect().Size.Y - 272) - 110))
+        : new(24, 24, Math.Max(0, GetViewport().GetVisibleRect().Size.X - 48), Math.Max(0, GetViewport().GetVisibleRect().Size.Y - Modular.PanelHeight - 48));
     public bool NavigationFits => _navigationPanel != null && _navigationPanel.GetGlobalRect().End.Y <= GetViewport().GetVisibleRect().Size.Y - 56
         && _navigationPanel.GetGlobalRect().End.X <= GetViewport().GetVisibleRect().Size.X - 306;
     public string? RouteHintText => _routeHint;
@@ -290,5 +312,5 @@ public partial class PreviewHud : CanvasLayer
         CornerRadiusBottomLeft = radius, CornerRadiusBottomRight = radius,
         ContentMarginLeft = radius == 6 ? 8 : 16, ContentMarginRight = radius == 6 ? 8 : 16, ContentMarginTop = radius == 6 ? 5 : 10, ContentMarginBottom = radius == 6 ? 5 : 10
     });
-    public override void _ExitTree() => _resources.Dispose();
+    public override void _ExitTree() { GetViewport().SizeChanged -= LayoutInspectionPanels; Modular.LayoutChanged -= LayoutInspectionPanels; _resources.Dispose(); }
 }

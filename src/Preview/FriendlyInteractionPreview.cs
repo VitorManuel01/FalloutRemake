@@ -1,0 +1,232 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using FalloutRemake.Geometry;
+using FalloutRemake.Runtime;
+using Godot;
+
+namespace FalloutRemake.Preview;
+
+public partial class TemplePreview
+{
+    private const double FriendlyHoverDelay = .5;
+    private PreviewObject? _friendlyHovered;
+    private double _friendlyHoverTime;
+    private bool _friendlyObservedThisHover;
+    private Guid _friendlySession;
+    private int _friendlyMap = -1, _friendlyElevation = -1;
+    private readonly Dictionary<string, ulong> _friendlyLookTimes = new();
+    private PendingFriendlyInteraction? _friendlyPending;
+    private Label? _friendlyHint;
+    private TextureRect? _friendlyIcon;
+    private sealed record PendingFriendlyInteraction(Guid Session, int Map, int Elevation, string Key, int TargetHex, bool AfterStop = false);
+
+    private PreviewObject? FriendlyHoveredObject => _friendlyHovered;
+    private bool FriendlyHandReady => !_walkMode && !InCombat && !InspectorOpen
+        && _friendlyHoverTime >= FriendlyHoverDelay && (_friendlyGround != null || _friendlyHovered != null && FriendlyCanInteract(_friendlyHovered));
+    private string FriendlyInteractionHint => !FriendlyHandReady ? "" : _friendlyGround != null ? "Recolher item" : _friendlyHovered!.Kind == PreviewKind.Door
+        ? _doors!.Get(_friendlyHovered.Source.Key) is { IsLocked: true } ? "Porta trancada · arrombar"
+            : _doors.Get(_friendlyHovered.Source.Key)?.IsOpen == true ? "Fechar porta" : "Abrir porta"
+        : FriendlyHasSpeech(_friendlyHovered) ? "Conversar" : _friendlyHovered.Source.Header.Pid >> 24 == 1 ? "Recolher itens" : "Abrir recipiente";
+
+    private bool FriendlyIsCorpse(PreviewObject obj) => obj.Kind == PreviewKind.Critter
+        && _campaign?.Defeated.Any(d => d.Map == _campaign.CurrentMap && d.Key == obj.Source.Key) == true;
+
+    private bool FriendlyContainsLoot(PreviewObject obj) => _campaign != null
+        && (IsContainer(obj) || FriendlyIsCorpse(obj) && _campaign.Current.Items.IsBody(obj.Source.Key))
+        && _campaign.ContainerContents(obj.Source.Key).Any(item => item.Quantity > 0);
+
+    private bool FriendlyCanInteract(PreviewObject obj)
+    {
+        if (_campaign == null || !VisibleObject(obj)) return false;
+        if (obj.Kind == PreviewKind.Door)
+            return _doors?.Get(obj.Source.Key) != null && !IsDoorAnimating(obj.Source.Key)
+                && DoorStatus(obj.Source.Key) is not (DoorUseStatus.NoDoor or DoorUseStatus.Unavailable or DoorUseStatus.Inconsistent);
+        return IsContainer(obj) || FriendlyHasSpeech(obj) || FriendlyIsCorpse(obj)
+            && _campaign.Current.Items.IsBody(obj.Source.Key) && Lootable(obj.Source) && FriendlyContainsLoot(obj);
+    }
+
+    private bool FriendlyHasSpeech(PreviewObject obj) => _campaign != null && obj.Kind == PreviewKind.Critter
+        && !FriendlyIsCorpse(obj)
+        && (_campaign.CurrentMap == 3 && _elevation == 2 && obj.Source.Offset == CameronOffset && _campaign.TempleProgress == null
+                && (_map?.Source.Sha256 == TempleBarrierEffectProposal.MapHash || IsRpu)
+            || _campaign.CurrentMap == 4 && _elevation == 0 && ArroyoElderSource.Match(_campaign.Current.Map)?.Key == obj.Source.Key);
+
+    private IEnumerable<PreviewObject> FriendlyInteractables() => _layout?.Objects.Where(FriendlyCanInteract)
+        ?? Enumerable.Empty<PreviewObject>();
+
+    private void ResetFriendlyInteraction()
+    {
+        _friendlyHovered = null; _friendlyHoverTime = 0; _friendlyObservedThisHover = false;
+        _friendlyGround = null; _friendlyGroundPending = null;
+        _friendlyPending = null; _friendlyLookTimes.Clear();
+        _friendlySession = _campaign?.SessionToken ?? Guid.Empty;
+        _friendlyMap = _campaign?.CurrentMap ?? -1; _friendlyElevation = _elevation;
+        _friendlyHint?.Hide(); _friendlyIcon?.Hide();
+    }
+
+    private void CancelFriendlyInteraction() { _friendlyPending = null; _friendlyGroundPending = null; }
+
+    private void UpdateFriendlyInteraction(double delta)
+    {
+        if (_campaign?.SessionToken != _friendlySession || _campaign?.CurrentMap != _friendlyMap || _elevation != _friendlyElevation)
+            ResetFriendlyInteraction();
+        if (InspectorOpen || InCombat) { ResetFriendlyInteraction(); return; }
+        CompleteFriendlyApproach();
+        CompleteFriendlyGroundApproach();
+        UpdateFriendlyHover(GetViewport().GetMousePosition(), delta);
+    }
+
+    // Explicit screen coordinates let engine checks exercise the same dwell/state path without moving the OS pointer.
+    private void UpdateFriendlyHover(Vector2 screen, double delta)
+    {
+        bool blocked = _walkMode || InspectorOpen || InCombat || _hud.MouseOverPanelAt(screen);
+        var ground = blocked ? null : FriendlyGroundAtScreen(screen);
+        PreviewObject? hovered = blocked || ground != null ? null : InteractionObjectAtScreen(screen);
+        if (hovered?.Source.Key != _friendlyHovered?.Source.Key || ground?.Identity != _friendlyGround?.Identity)
+        {
+            _friendlyHovered = hovered; _friendlyGround = ground; _friendlyHoverTime = 0; _friendlyObservedThisHover = false;
+        }
+        if (hovered != null || ground != null)
+        {
+            _friendlyHoverTime += Math.Max(0, delta);
+            if (_friendlyHoverTime >= FriendlyHoverDelay && !_friendlyObservedThisHover)
+            { if (hovered != null) ObserveFriendlyObject(hovered); else ObserveFriendlyGround(ground!); _friendlyObservedThisHover = true; }
+        }
+        RefreshFriendlyHint(screen);
+    }
+
+    private void RefreshFriendlyHint(Vector2 screen)
+    {
+        string text = FriendlyInteractionHint;
+        if (text.Length == 0) { _friendlyHint?.Hide(); _friendlyIcon?.Hide(); return; }
+        if (_friendlyHint == null)
+        {
+            _friendlyHint = new Label { Name = "FriendlyInteractionHint", MouseFilter = Control.MouseFilterEnum.Ignore,
+                ZIndex = 150, Modulate = new Color("e4d4a3"), TextureFilter = CanvasItem.TextureFilterEnum.Nearest };
+            ClassicUiFonts.Apply(_friendlyHint, 101);
+            _friendlyHint.AddThemeStyleboxOverride("normal", new StyleBoxFlat { BgColor = new Color(0, 0, 0, .8f),
+                ContentMarginLeft = 6, ContentMarginRight = 6, ContentMarginTop = 4, ContentMarginBottom = 4 });
+            _hud.AddChild(_friendlyHint);
+            _friendlyIcon = new TextureRect { Name = "FriendlyInteractionIcon", ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered, TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
+                MouseFilter = Control.MouseFilterEnum.Ignore, ZIndex = 150, Size = new(44, 44) };
+            _hud.AddChild(_friendlyIcon);
+        }
+        string iconId = "vanilla:art/intrface/" + (_friendlyHovered != null && FriendlyHasSpeech(_friendlyHovered) ? "talkn" : "usegetn");
+        _friendlyIcon!.Texture = ClassicInterfaceAssets.GetAsset(iconId).Texture; _friendlyIcon.SetMeta("asset_id", iconId);
+        _friendlyHint.Text = text;
+        Vector2 bounds = GetViewport().GetVisibleRect().Size;
+        _friendlyIcon.Position = new(Math.Clamp(screen.X + 20, 0, Math.Max(0, bounds.X - 270)),
+            Math.Clamp(screen.Y + 18, 0, Math.Max(0, bounds.Y - 54)));
+        _friendlyHint.Position = _friendlyIcon.Position + new Vector2(48, 10);
+        _friendlyHint.Show(); _friendlyIcon.Show();
+    }
+
+    private void ObserveFriendlyObject(PreviewObject obj)
+    {
+        // Structural tiles and invisible script markers provide no useful exploration information.
+        if (obj.Kind is PreviewKind.Wall or PreviewKind.Marker or PreviewKind.Exit || EntityPresentation.IsBlockingProxy(obj.Source)) return;
+        string? name = OriginalText(obj.Source)?.Name;
+        if (string.IsNullOrWhiteSpace(name)) return;
+        string identity = obj.Source.Key + (FriendlyIsCorpse(obj) ? ":body" : "");
+        ulong now = Time.GetTicksMsec();
+        if (_friendlyLookTimes.TryGetValue(identity, out ulong previous) && now - previous < 4000) return;
+        if (_friendlyLookTimes.Count > 128) _friendlyLookTimes.Clear();
+        _friendlyLookTimes[identity] = now;
+        bool body = FriendlyIsCorpse(obj);
+        _hud.Modular.AppendLog("look", body ? $"Você vê os restos de {name}." : $"Você vê {name}.");
+    }
+
+    private bool TryFriendlyClick(Vector2 screen)
+    {
+        if (_walkMode || InCombat || InspectorOpen || _hud.MouseOverPanelAt(screen)) return false;
+        if (FriendlyGroundAtScreen(screen) is { } ground)
+        {
+            bool groundReady = FriendlyHandReady && _friendlyGround?.Identity == ground.Identity;
+            if (groundReady && _walker?.Moving == true && _friendlyGroundPending?.Target.Identity == ground.Identity) return true;
+            CancelFriendlyInteraction(); ObserveFriendlyGround(ground);
+            if (groundReady) BeginFriendlyGroundInteraction(ground);
+            return true;
+        }
+        var obj = InteractionObjectAtScreen(screen);
+        if (obj == null) { CancelFriendlyInteraction(); Pick(screen); return true; }
+        bool ready = FriendlyHandReady && _friendlyHovered?.Source.Key == obj.Source.Key;
+        if (ready && _walker?.Moving == true && _friendlyPending?.Key == obj.Source.Key) return true;
+        CancelFriendlyInteraction();
+        SelectObject(obj); ObserveFriendlyObject(obj);
+        if (!ready || !FriendlyCanInteract(obj)) return true;
+        BeginFriendlyInteraction(obj);
+        return true;
+    }
+
+    private void BeginFriendlyInteraction(PreviewObject obj)
+    {
+        if (_campaign == null || _walker == null || _navigation == null || InCombat || InspectorOpen) return;
+        if (_walker.Moving)
+        {
+            StopWalking();
+            if (_walker.Moving)
+            { _friendlyPending = new(_campaign.SessionToken, _campaign.CurrentMap, _elevation, obj.Source.Key, -1, AfterStop: true); return; }
+        }
+        int? destination = obj.Kind == PreviewKind.Door
+            ? DoorStatus(obj.Source.Key) == DoorUseStatus.TooFar
+                ? ClosestDoorApproach(obj, _navigation.ReachableFrom(_walker.CurrentHex), _navigation) : _walker.CurrentHex
+            : FriendlyHasSpeech(obj) ? FriendlyTalkApproach(obj) : ContainerApproach(obj.Source);
+        if (!destination.HasValue) { NavigationStatus("Não há caminho até esse objeto."); return; }
+        if (destination.Value == _walker.CurrentHex) { ExecuteFriendlyInteraction(obj); return; }
+        var route = RequestWalk(destination.Value);
+        if (route.Status != RouteStatus.Ready) return;
+        _friendlyPending = new(_campaign.SessionToken, _campaign.CurrentMap, _elevation, obj.Source.Key, destination.Value);
+    }
+
+    private void CompleteFriendlyApproach()
+    {
+        if (_friendlyPending is not { } pending || _campaign == null || _walker == null) return;
+        if (pending.Session != _campaign.SessionToken || pending.Map != _campaign.CurrentMap || pending.Elevation != _elevation
+            || InCombat || InspectorOpen || _walkMode || _walker.StopRequested && !pending.AfterStop)
+        { CancelFriendlyInteraction(); return; }
+        if (_walker.Moving) return;
+        var obj = _layout?.Objects.FirstOrDefault(o => o.Source.Key == pending.Key);
+        if (pending.AfterStop)
+        {
+            CancelFriendlyInteraction();
+            if (obj != null && FriendlyCanInteract(obj)) BeginFriendlyInteraction(obj);
+            return;
+        }
+        if (obj?.Kind == PreviewKind.Door && IsDoorAnimating(obj.Source.Key)) return;
+        CancelFriendlyInteraction();
+        if (_walker.CurrentHex != pending.TargetHex || obj == null || !FriendlyCanInteract(obj)) return;
+        ExecuteFriendlyInteraction(obj);
+    }
+
+    private void ExecuteFriendlyInteraction(PreviewObject obj)
+    {
+        if (_campaign == null || _walker?.Moving != false || !FriendlyCanInteract(obj) || InCombat || InspectorOpen) return;
+        SelectObject(obj);
+        if (obj.Kind == PreviewKind.Door)
+        {
+            if (_doors!.Get(obj.Source.Key)?.IsLocked == true)
+            {
+                UseLockpick(obj.Source.Key);
+                if (_doors.Get(obj.Source.Key)?.IsLocked != false) return;
+            }
+            if (!IsDoorAnimating(obj.Source.Key)) UseDoor(obj.Source.Key);
+        }
+        else if (FriendlyHasSpeech(obj))
+        {
+            if (_campaign.CurrentMap == 4) OpenElderConsultation(); else OpenSpeechConsultation();
+        }
+        else OpenLoot();
+    }
+
+    private int? FriendlyTalkApproach(PreviewObject obj)
+    {
+        if (_walker == null || _navigation == null) return null;
+        if (FalloutGrid.Distance(_walker.CurrentHex, obj.Source.Header.Tile) == 1) return _walker.CurrentHex;
+        var reach = _navigation.ReachableFrom(_walker.CurrentHex);
+        return Enumerable.Range(0, 6).Select(d => FalloutGrid.Neighbor(obj.Source.Header.Tile, d))
+            .Where(t => t.HasValue && reach.Distance(t.Value) >= 0 && !_navigation.IsExit(t.Value))
+            .OrderBy(t => reach.Distance(t!.Value)).ThenBy(t => t).FirstOrDefault();
+    }
+}

@@ -1,0 +1,153 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Godot;
+
+namespace FalloutRemake.Preview;
+
+/// <summary>Screen-space silhouette of the original animated meshes, including when world geometry occludes them.</summary>
+public partial class CombatTargetPresentation : CanvasLayer
+{
+    public const uint OutlineLayer = 1u << 19;
+    public uint MaskLayer { get; set; } = OutlineLayer;
+    public Color OutlineColor { get; set; } = new(.95f, .035f, .025f, 1);
+    public Func<MeshInstance3D, bool>? MeshAllowed { get; set; }
+    public Camera3D SourceCamera { get; set; } = null!;
+    public SubViewport MaskViewport { get; } = new();
+    public IReadOnlyCollection<string> HighlightedIds => _ids;
+    public bool ReticleVisible => _reticle.Visible;
+    public Vector2 ReticlePosition { get; private set; }
+    private readonly HashSet<string> _ids = new();
+    private readonly Dictionary<MeshInstance3D, uint> _originalLayers = new();
+    private readonly Camera3D _maskCamera = new() { Name = "SilhouetteCamera", CullMask = OutlineLayer };
+    private readonly TextureRect _outline = new() { Name = "EnemySilhouetteOutline", MouseFilter = Control.MouseFilterEnum.Ignore,
+        ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.Scale, Visible = false };
+    private readonly AttackReticle _reticle = new() { Name = "AttackReticle", Visible = false };
+    private readonly ResourceScope _resources = new();
+    private bool _hidMouse;
+
+    public override void _Ready()
+    {
+        Name = "CombatTargets"; Layer = 0; // Above the world; below HUD and embedded modal windows.
+        _maskCamera.CullMask = MaskLayer;
+        MaskViewport.Name = "EnemySilhouetteMask";
+        MaskViewport.Size = new(2, 2);
+        MaskViewport.TransparentBg = true;
+        MaskViewport.OwnWorld3D = false;
+        MaskViewport.World3D = SourceCamera.GetWorld3D();
+        MaskViewport.GuiDisableInput = true;
+        MaskViewport.Msaa3D = Viewport.Msaa.Msaa2X;
+        MaskViewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled;
+        AddChild(MaskViewport); MaskViewport.AddChild(_maskCamera); _maskCamera.Current = true;
+        _maskCamera.Environment = _resources.Own(new Godot.Environment
+        {
+            BackgroundMode = Godot.Environment.BGMode.ClearColor, AmbientLightSource = Godot.Environment.AmbientSource.Color,
+            AmbientLightColor = Colors.White, AmbientLightEnergy = 1, ReflectedLightSource = Godot.Environment.ReflectionSource.Disabled
+        });
+        var shader = _resources.Own(new Shader { Code = """
+            shader_type canvas_item;
+            render_mode unshaded;
+            uniform vec4 outline_color : source_color = vec4(0.95, 0.035, 0.025, 1.0);
+            uniform float width_pixels = 1.6;
+            void fragment() {
+                vec2 px = TEXTURE_PIXEL_SIZE * width_pixels;
+                float center = texture(TEXTURE, UV).a;
+                float around = 0.0;
+                around = max(around, texture(TEXTURE, UV + vec2(px.x, 0.0)).a);
+                around = max(around, texture(TEXTURE, UV - vec2(px.x, 0.0)).a);
+                around = max(around, texture(TEXTURE, UV + vec2(0.0, px.y)).a);
+                around = max(around, texture(TEXTURE, UV - vec2(0.0, px.y)).a);
+                around = max(around, texture(TEXTURE, UV + px * vec2(0.7071, 0.7071)).a);
+                around = max(around, texture(TEXTURE, UV + px * vec2(-0.7071, 0.7071)).a);
+                around = max(around, texture(TEXTURE, UV + px * vec2(0.7071, -0.7071)).a);
+                around = max(around, texture(TEXTURE, UV - px * vec2(0.7071, 0.7071)).a);
+                float edge = smoothstep(0.05, 0.6, around) * (1.0 - smoothstep(0.05, 0.5, center));
+                COLOR = vec4(outline_color.rgb, edge * outline_color.a);
+            }
+            """ });
+        var outlineMaterial = _resources.Own(new ShaderMaterial { Shader = shader });
+        outlineMaterial.SetShaderParameter("outline_color", OutlineColor);
+        _outline.Material = outlineMaterial;
+        _outline.Texture = MaskViewport.GetTexture();
+        AddChild(_outline); AddChild(_reticle);
+    }
+
+    public void ShowTargets(IReadOnlyDictionary<string, Node3D> targets, bool reticle, Vector2 screen)
+    {
+        var wanted = new HashSet<MeshInstance3D>();
+        _ids.Clear();
+        foreach (var (id, root) in targets)
+        {
+            if (!GodotObject.IsInstanceValid(root) || !root.IsVisibleInTree()) continue;
+            foreach (MeshInstance3D mesh in root.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>())
+            {
+                if (mesh.Mesh == null || !mesh.IsVisibleInTree() || MeshAllowed?.Invoke(mesh) == false) continue;
+                uint original = _originalLayers.GetValueOrDefault(mesh, mesh.Layers);
+                if ((original & SourceCamera.CullMask) == 0) continue;
+                wanted.Add(mesh); _ids.Add(id);
+                if (!_originalLayers.ContainsKey(mesh)) { _originalLayers.Add(mesh, mesh.Layers); mesh.Layers |= MaskLayer; }
+            }
+        }
+        foreach (var (mesh, layers) in _originalLayers.ToArray())
+        {
+            if (wanted.Contains(mesh)) continue;
+            if (GodotObject.IsInstanceValid(mesh)) mesh.Layers = layers;
+            _originalLayers.Remove(mesh);
+        }
+        _outline.Visible = wanted.Count > 0;
+        MaskViewport.RenderTargetUpdateMode = _outline.Visible ? SubViewport.UpdateMode.Always : SubViewport.UpdateMode.Disabled;
+        SetReticle(reticle && _ids.Count > 0, screen);
+        SyncCamera();
+    }
+
+    public void SyncCamera()
+    {
+        if (!IsNodeReady() || !GodotObject.IsInstanceValid(SourceCamera)) return;
+        Vector2 size = GetViewport().GetVisibleRect().Size;
+        var pixels = new Vector2I(Math.Max(2, (int)size.X), Math.Max(2, (int)size.Y));
+        if (MaskViewport.Size != pixels) MaskViewport.Size = pixels;
+        _outline.Size = size;
+        _maskCamera.GlobalTransform = SourceCamera.GlobalTransform;
+        _maskCamera.Projection = SourceCamera.Projection; _maskCamera.KeepAspect = SourceCamera.KeepAspect;
+        _maskCamera.Size = SourceCamera.Size; _maskCamera.Fov = SourceCamera.Fov;
+        _maskCamera.Near = SourceCamera.Near; _maskCamera.Far = SourceCamera.Far;
+        _maskCamera.HOffset = SourceCamera.HOffset; _maskCamera.VOffset = SourceCamera.VOffset;
+        _maskCamera.FrustumOffset = SourceCamera.FrustumOffset;
+    }
+
+    private void SetReticle(bool visible, Vector2 screen)
+    {
+        _reticle.Visible = visible; ReticlePosition = screen;
+        _reticle.Position = screen - new Vector2(16, 16);
+        if (visible && Input.MouseMode == Input.MouseModeEnum.Visible)
+        { Input.MouseMode = Input.MouseModeEnum.Hidden; _hidMouse = true; }
+        else if (!visible && _hidMouse)
+        { if (Input.MouseMode == Input.MouseModeEnum.Hidden) Input.MouseMode = Input.MouseModeEnum.Visible; _hidMouse = false; }
+    }
+
+    public void Clear()
+    {
+        foreach (var (mesh, layers) in _originalLayers)
+            if (GodotObject.IsInstanceValid(mesh)) mesh.Layers = layers;
+        _originalLayers.Clear(); _ids.Clear(); SetReticle(false, Vector2.Zero); _outline.Visible = false;
+        MaskViewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled;
+    }
+    public override void _ExitTree() { Clear(); _resources.Dispose(); }
+}
+
+public partial class AttackReticle : Control
+{
+    public override void _Ready() { Size = new(32, 32); MouseFilter = MouseFilterEnum.Ignore; }
+    public override void _Draw()
+    {
+        Vector2 center = new(16, 16); var red = new Color("f32f25"); var shadow = new Color(0, 0, 0, .85f);
+        DrawArc(center, 8, 0, Mathf.Tau, 40, shadow, 4, true);
+        DrawArc(center, 8, 0, Mathf.Tau, 40, red, 1.5f, true);
+        foreach (Vector2 direction in new[] { Vector2.Left, Vector2.Right, Vector2.Up, Vector2.Down })
+        {
+            DrawLine(center + direction * 5, center + direction * 14, shadow, 4, true);
+            DrawLine(center + direction * 5, center + direction * 14, red, 1.5f, true);
+        }
+        DrawCircle(center, 1.2f, new Color("ffe3c4"));
+    }
+}

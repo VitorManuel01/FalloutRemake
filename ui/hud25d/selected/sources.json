@@ -1,0 +1,349 @@
+{
+  "Selection": "USE_THIS",
+  "Date": "2026-11-12",
+  "Sources": [
+    {
+      "File": "attack/plate_USE_THIS.png",
+      "Source": "D:\\FalloutRemakeAssets\\UI\\HUD_Modular_25D_pacote\\HUD_Modular_25D\\assets\\attack\\plate_USE_THIS.png",
+      "Sha256": "86b18aa505bc717b51c393ccc49db8ea5f4a57d59805712d449bf8a445ba0a09",
+      "Width": 675,
+      "Height": 232
+    },
+    {
+      "File": "belt/left_USE_THIS.png",
+      "Source": "D:\\FalloutRemakeAssets\\UI\\HUD_Modular_25D_pacote\\HUD_Modular_25D\\assets\\belt\\left_USE_THIS.png",
+      "Sha256": "66eab6786080e1a25fdc0253944c84d02cdfdb2307780fb03f44cbffa7cad583",
+      "Width": 300,
+      "Height": 211
+    },
+    {
+      "File": "belt/right_USE_THIS.png",
+      "Source": "D:\\FalloutRemakeAssets\\UI\\HUD_Modular_25D_pacote\\HUD_Modular_25D\\assets\\belt\\right_USE_THIS.png",
+      "Sha256": "742e42c4af06b6f1bb2e7774731198fef4bcd98fe5011ba7c5bc1f6778ed8f40",
+      "Width": 572,
+      "Height": 226
+    },
+    {
+      "File": "buttons/botão_vermelho_USE_THIS.png",
+      "Source": "D:\\FalloutRemakeAssets\\UI\\HUD_Modular_25D_pacote\\HUD_Modular_25D\\assets\\buttons\\botão_vermelho_USE_THIS.png",
+      "Sha256": "b7d23cad2fad896bd797de0cfcfa961470ab516b96a5d80d4ab87758c4c5273e",
+      "Width": 76,
+      "Height": 75
+    },
+    {
+      "File": "buttons/cha_normal_USE_THIS.png",
+      "Source": "D:\\FalloutRemakeAssets\\UI\\HUD_Modular_25D_pacote\\HUD_Modular_25D\\assets\\buttons\\cha_normal_USE_THIS.png",
+      "Sha256": "731ceea5edc1abb4ac84ca5bd8ea133a423a199d3318ec96f69b39dc57af50a4",
+      "Width": 124,
+      "Height": 57
+    },
+    {
+      "File": "buttons/inv_normal_USE_THIS.png",
+      "Source": "D:\\FalloutRemakeAssets\\UI\\HUD_Modular_25D_pacote\\HUD_Modular_25D\\assets\\buttons\\inv_normal_USE_THIS.png",
+      "Sha256": "71a0b8411a41977249512a50d1b25b33f1d57d08da0ad75631bf44dd6db4e3d5",
+      "Width": 106,
+      "Height": 68
+    },
+    {
+      "File": "buttons/map_normal_USE_THIS.png",
+      "Source": "D:\\FalloutRemakeAssets\\UI\\HUD_Modular_25D_pacote\\HUD_Modular_25D\\assets\\buttons\\map_normal_USE_THIS.png",
+      "Sha256": "25fd6a2fbab83a18e0e1177718b56c0e8867f3a2adfb1ef7d9cb5c59a93cb16c",
+      "Width": 122,
+      "Height": 54
+    },
+    {
+      "File": "buttons/pip_normal_USE_THIS.png",
+      "Source": "D:\\FalloutRemakeAssets\\UI\\HUD_Modular_25D_pacote\\HUD_Modular_25D\\assets\\buttons\\pip_normal_USE_THIS.png",
+      "Sha256": "08683ed31dcae36ca59732869b2dc0ecc45c8878945dbbb71680ce3ff2a9a9f7",
+      "Width": 125,
+      "Height": 58
+    },
+    {
+      "File": "buttons/vent_normal_USE_THIS.png",
+      "Source": "D:\\FalloutRemakeAssets\\UI\\HUD_Modular_25D_pacote\\HUD_Modular_25D\\assets\\buttons\\vent_normal_USE_THIS.png",
+      "Sha256": "6391dd518a02ea5ab794b2065b97b8476b5e8325a37b521db9b64361cf44c9d3",
+      "Width": 109,
+      "Height": 113
+    },
+    {
+      "File": "counters/contador_0_USE_THIS.png",
+      "Source": "D:\\FalloutRemakeAssets\\UI\\HUD_Modular_25D_pacote\\HUD_Modular_25D\\assets\\counters\\contador_0_USE_THIS.png",
+      "Sha256": "ff08ff488c87363a068aea767d0fae5236f4299f779f06c75479fd413921a233",
+      "Width": 38,
+      "Height": 52
+    },
+    {
+      "File": "counters/contador_1_USE_THIS.png",
+      "Source": "D:\\FalloutRemakeAssets\\UI\\HUD_Modular_25D_pacote\\HUD_Modular_25D\\assets\\counters\\contador_1_USE_THIS.png",
+      "Sha256": "aa79893630ca16cf78f666c5c4221a277eee3534bce8eb5ab6a5117365046499",
+      "Width": 842,
+      "Height": 1254
+    },
+    {
+      "File": "counters/contador_2_USE_THIS.png",
+      "Source": "D:\\FalloutRemakeAssets\\UI\\HUD_Modular_25D_pacote\\HUD_Modular_25D\\assets\\counters\\contador_2_USE_THIS.png",
+      "Sha256": "09e912047bf0ef73dc0a47909123c6b139a2396065574efe302927ace465a5e2",
+      "Width": 876,
+      "Height": 1254
+    },
+    {
+      "File": "counters/contador_3_USE_THIS.png",
+      "Source": "D:\\FalloutRemakeAssets\\UI\\HUD_Modular_25D_pacote\\HUD_Modular_25D\\assets\\counters\\contador_3_USE_THIS.png",
+      "Sha256": "772d78eca1df94f7ae7370b833c629007a7eea985b1b2baf728597f7f3830f6f",
+      "Width": 861,
+      "Height": 1254
+    },
+    {
+      "File": "counters/contador_4_USE_THIS.png",
+      "Source": "D:\\FalloutRemakeAssets\\UI\\HUD_Modular_25D_pacote\\HUD_Modular_25D\\assets\\counters\\contador_4_USE_THIS.png",
+      "Sha256": "b8c73ffd61b1c5f4444a2129c0bbe438d00fc1df8f20d9f43f60da769cfb1e68",
+      "Width": 818,
+      "Height": 1254
+    },
+    {
+      "File": "counters/contador_5_USE_THIS.png",
+      "Source": "D:\\FalloutRemakeAssets\\UI\\HUD_Modular_25D_pacote\\HUD_Modular_25D\\assets\\counters\\contador_5_USE_THIS.png",
+      "Sha256": "3d5749f50338058cdf83251b6b70f54c36fcbd56c3f51b478299a609e6166e84",
+      "Width": 1254,
+      "Height": 1254
+    },
+    {
+      "File": "counters/contador_6_USE_THIS.png",
+      "Source": "D:\\FalloutRemakeAssets\\UI\\HUD_Modular_25D_pacote\\HUD_Modular_25D\\assets\\counters\\contador_6_USE_THIS.png",
+      "Sha256": "587e162bf530dc50c4564737c1865e97fde95d84f5fcf1a692e154292aa4d794",
+      "Width": 902,
+      "Height": 1254
+    },
+    {
+      "File": "counters/contador_7_USE_THIS.png",
+      "Source": "D:\\FalloutRemakeAssets\\UI\\HUD_Modular_25D_pacote\\HUD_Modular_25D\\assets\\counters\\contador_7_USE_THIS.png",
+      "Sha256": "0d35d3f0b529c7b2a9151dd275f44a41183b0b029a393e7a94fb121cc02a22e7",
+      "Width": 831,
+      "Height": 1254
+    },
+    {
+      "File": "counters/contador_8_USE_THIS.png",
+      "Source": "D:\\FalloutRemakeAssets\\UI\\HUD_Modular_25D_pacote\\HUD_Modular_25D\\assets\\counters\\contador_8_USE_THIS.png",
+      "Sha256": "a8dc35729739ec9ba09d2865f10df1d773a65bfc9e8e2d51116a715a6cf633c6",
+      "Width": 836,
+      "Height": 1254
+    },
+    {
+      "File": "counters/contador_9_USE_THIS.png",
+      "Source": "D:\\FalloutRemakeAssets\\UI\\HUD_Modular_25D_pacote\\HUD_Modular_25D\\assets\\counters\\contador_9_USE_THIS.png",
+      "Sha256": "a7c6cd319f05d857a477b4b15df8e5f4698bc88621ae73fa1642a4a2846d9cb0",
+      "Width": 822,
+      "Height": 1254
+    },
+    {
+      "File": "hatch/01_fechada_empty_meio_USE_THIS.png",
+      "Source": "D:\\FalloutRemakeAssets\\UI\\HUD_Modular_25D_pacote\\HUD_Modular_25D\\assets\\hatch\\01_fechada_empty_meio_USE_THIS.png",
+      "Sha256": "9eb09df1ecf8306fc805795427254cb64635f97832dd3c261df660bd25a40c6f",
+      "Width": 439,
+      "Height": 432
+    },
+    {
+      "File": "hatch/02_inicio_abertura_luzes_vermelhas_empty_meio_USE_THIS.png",
+      "Source": "D:\\FalloutRemakeAssets\\UI\\HUD_Modular_25D_pacote\\HUD_Modular_25D\\assets\\hatch\\02_inicio_abertura_luzes_vermelhas_empty_meio_USE_THIS.png",
+      "Sha256": "b953ca31b9bf84cd27d29f387c7069b03c2a2649000bb8ce94e57d13451f4997",
+      "Width": 439,
+      "Height": 432
+    },
+    {
+      "File": "hatch/08_aberta_ativa_estavel_empty_USE_THIS.png",
+      "Source": "D:\\FalloutRemakeAssets\\UI\\HUD_Modular_25D_pacote\\HUD_Modular_25D\\assets\\hatch\\08_aberta_ativa_estavel_empty_USE_THIS.png",
+      "Sha256": "ee01ee25b692b5a5519d667fa0f5126c22a472d321e669ab2d633f263597783d",
+      "Width": 439,
+      "Height": 432
+    },
+    {
+      "File": "hatch/botão_cmbt_USE_THIS.png",
+      "Source": "D:\\FalloutRemakeAssets\\UI\\HUD_Modular_25D_pacote\\HUD_Modular_25D\\assets\\hatch\\botão_cmbt_USE_THIS.png",
+      "Sha256": "fab75dbe0ff0d3c3fc68042737e519234ade9dad00a58391939307f82a4891a1",
+      "Width": 850,
+      "Height": 460
+    },
+    {
+      "File": "hatch/botão_turn_USE_THIS.png",
+      "Source": "D:\\FalloutRemakeAssets\\UI\\HUD_Modular_25D_pacote\\HUD_Modular_25D\\assets\\hatch\\botão_turn_USE_THIS.png",
+      "Sha256": "d463dde3ec31ae6be4abaee7ff691dfe3746a6d0959215b4179aa376766cef31",
+      "Width": 846,
+      "Height": 458
+    },
+    {
+      "File": "hatch/door_lower_USE_THIS.png",
+      "Source": "D:\\FalloutRemakeAssets\\UI\\HUD_Modular_25D_pacote\\HUD_Modular_25D\\assets\\hatch\\door_lower_USE_THIS.png",
+      "Sha256": "9b53817d70f8cf99f95d6b6da7d11be7f49f6cd7a3a99f4120b4ac44644576e0",
+      "Width": 374,
+      "Height": 430
+    },
+    {
+      "File": "hatch/door_upper_USE_THIS.png",
+      "Source": "D:\\FalloutRemakeAssets\\UI\\HUD_Modular_25D_pacote\\HUD_Modular_25D\\assets\\hatch\\door_upper_USE_THIS.png",
+      "Sha256": "a212e58cff8ed3555e46193082652b60233a490c91adbba5bcf25ca3fcd987a4",
+      "Width": 314,
+      "Height": 303
+    },
+    {
+      "File": "hatch/inner_buttons_empty_for_animation_USE_THIS.png",
+      "Source": "D:\\FalloutRemakeAssets\\UI\\HUD_Modular_25D_pacote\\HUD_Modular_25D\\assets\\hatch\\inner_buttons_empty_for_animation_USE_THIS.png",
+      "Sha256": "6d69ee8c45e0234c3173bdd279785d02d4ede0dfa546546d590eee27b438cd6c",
+      "Width": 1254,
+      "Height": 1254
+    },
+    {
+      "File": "hatch/inner_buttons_USE_THIS.png",
+      "Source": "D:\\FalloutRemakeAssets\\UI\\HUD_Modular_25D_pacote\\HUD_Modular_25D\\assets\\hatch\\inner_buttons_USE_THIS.png",
+      "Sha256": "1d6cb365dbdf68cb636af63365f5da12c5b58bd7b54d71869531669b8a546b72",
+      "Width": 1254,
+      "Height": 1254
+    },
+    {
+      "File": "leds/ap_00_off_USE_THIS.png",
+      "Source": "D:\\FalloutRemakeAssets\\UI\\HUD_Modular_25D_pacote\\HUD_Modular_25D\\assets\\leds\\ap_00_off_USE_THIS.png",
+      "Sha256": "d2e140b3241bff6fd19179c058a3c14204de111c2b62acf0e08907aaa16586a6",
+      "Width": 36,
+      "Height": 36
+    },
+    {
+      "File": "leds/ap_00_on_USE_THIS.png",
+      "Source": "D:\\FalloutRemakeAssets\\UI\\HUD_Modular_25D_pacote\\HUD_Modular_25D\\assets\\leds\\ap_00_on_USE_THIS.png",
+      "Sha256": "89be20dcdc1e7e3899c134420493a081356060fbf6d96305d1c0dc79882f4308",
+      "Width": 36,
+      "Height": 36
+    },
+    {
+      "File": "leds/ap_01_off_USE_THIS.png",
+      "Source": "D:\\FalloutRemakeAssets\\UI\\HUD_Modular_25D_pacote\\HUD_Modular_25D\\assets\\leds\\ap_01_off_USE_THIS.png",
+      "Sha256": "d2e140b3241bff6fd19179c058a3c14204de111c2b62acf0e08907aaa16586a6",
+      "Width": 36,
+      "Height": 36
+    },
+    {
+      "File": "leds/ap_01_on_USE_THIS.png",
+      "Source": "D:\\FalloutRemakeAssets\\UI\\HUD_Modular_25D_pacote\\HUD_Modular_25D\\assets\\leds\\ap_01_on_USE_THIS.png",
+      "Sha256": "89be20dcdc1e7e3899c134420493a081356060fbf6d96305d1c0dc79882f4308",
+      "Width": 36,
+      "Height": 36
+    },
+    {
+      "File": "leds/ap_02_off_USE_THIS.png",
+      "Source": "D:\\FalloutRemakeAssets\\UI\\HUD_Modular_25D_pacote\\HUD_Modular_25D\\assets\\leds\\ap_02_off_USE_THIS.png",
+      "Sha256": "d2e140b3241bff6fd19179c058a3c14204de111c2b62acf0e08907aaa16586a6",
+      "Width": 36,
+      "Height": 36
+    },
+    {
+      "File": "leds/ap_02_on_USE_THIS.png",
+      "Source": "D:\\FalloutRemakeAssets\\UI\\HUD_Modular_25D_pacote\\HUD_Modular_25D\\assets\\leds\\ap_02_on_USE_THIS.png",
+      "Sha256": "89be20dcdc1e7e3899c134420493a081356060fbf6d96305d1c0dc79882f4308",
+      "Width": 36,
+      "Height": 36
+    },
+    {
+      "File": "leds/ap_03_off_USE_THIS.png",
+      "Source": "D:\\FalloutRemakeAssets\\UI\\HUD_Modular_25D_pacote\\HUD_Modular_25D\\assets\\leds\\ap_03_off_USE_THIS.png",
+      "Sha256": "d2e140b3241bff6fd19179c058a3c14204de111c2b62acf0e08907aaa16586a6",
+      "Width": 36,
+      "Height": 36
+    },
+    {
+      "File": "leds/ap_03_on_USE_THIS.png",
+      "Source": "D:\\FalloutRemakeAssets\\UI\\HUD_Modular_25D_pacote\\HUD_Modular_25D\\assets\\leds\\ap_03_on_USE_THIS.png",
+      "Sha256": "89be20dcdc1e7e3899c134420493a081356060fbf6d96305d1c0dc79882f4308",
+      "Width": 36,
+      "Height": 36
+    },
+    {
+      "File": "leds/ap_04_off_USE_THIS.png",
+      "Source": "D:\\FalloutRemakeAssets\\UI\\HUD_Modular_25D_pacote\\HUD_Modular_25D\\assets\\leds\\ap_04_off_USE_THIS.png",
+      "Sha256": "d2e140b3241bff6fd19179c058a3c14204de111c2b62acf0e08907aaa16586a6",
+      "Width": 36,
+      "Height": 36
+    },
+    {
+      "File": "leds/ap_04_on_USE_THIS.png",
+      "Source": "D:\\FalloutRemakeAssets\\UI\\HUD_Modular_25D_pacote\\HUD_Modular_25D\\assets\\leds\\ap_04_on_USE_THIS.png",
+      "Sha256": "89be20dcdc1e7e3899c134420493a081356060fbf6d96305d1c0dc79882f4308",
+      "Width": 36,
+      "Height": 36
+    },
+    {
+      "File": "leds/ap_05_off_USE_THIS.png",
+      "Source": "D:\\FalloutRemakeAssets\\UI\\HUD_Modular_25D_pacote\\HUD_Modular_25D\\assets\\leds\\ap_05_off_USE_THIS.png",
+      "Sha256": "d2e140b3241bff6fd19179c058a3c14204de111c2b62acf0e08907aaa16586a6",
+      "Width": 36,
+      "Height": 36
+    },
+    {
+      "File": "leds/ap_05_on_USE_THIS.png",
+      "Source": "D:\\FalloutRemakeAssets\\UI\\HUD_Modular_25D_pacote\\HUD_Modular_25D\\assets\\leds\\ap_05_on_USE_THIS.png",
+      "Sha256": "89be20dcdc1e7e3899c134420493a081356060fbf6d96305d1c0dc79882f4308",
+      "Width": 36,
+      "Height": 36
+    },
+    {
+      "File": "leds/ap_06_off_USE_THIS.png",
+      "Source": "D:\\FalloutRemakeAssets\\UI\\HUD_Modular_25D_pacote\\HUD_Modular_25D\\assets\\leds\\ap_06_off_USE_THIS.png",
+      "Sha256": "d2e140b3241bff6fd19179c058a3c14204de111c2b62acf0e08907aaa16586a6",
+      "Width": 36,
+      "Height": 36
+    },
+    {
+      "File": "leds/ap_06_on_USE_THIS.png",
+      "Source": "D:\\FalloutRemakeAssets\\UI\\HUD_Modular_25D_pacote\\HUD_Modular_25D\\assets\\leds\\ap_06_on_USE_THIS.png",
+      "Sha256": "89be20dcdc1e7e3899c134420493a081356060fbf6d96305d1c0dc79882f4308",
+      "Width": 36,
+      "Height": 36
+    },
+    {
+      "File": "leds/ap_07_off_USE_THIS.png",
+      "Source": "D:\\FalloutRemakeAssets\\UI\\HUD_Modular_25D_pacote\\HUD_Modular_25D\\assets\\leds\\ap_07_off_USE_THIS.png",
+      "Sha256": "d2e140b3241bff6fd19179c058a3c14204de111c2b62acf0e08907aaa16586a6",
+      "Width": 36,
+      "Height": 36
+    },
+    {
+      "File": "leds/ap_07_on_USE_THIS.png",
+      "Source": "D:\\FalloutRemakeAssets\\UI\\HUD_Modular_25D_pacote\\HUD_Modular_25D\\assets\\leds\\ap_07_on_USE_THIS.png",
+      "Sha256": "89be20dcdc1e7e3899c134420493a081356060fbf6d96305d1c0dc79882f4308",
+      "Width": 36,
+      "Height": 36
+    },
+    {
+      "File": "leds/ap_08_off_USE_THIS.png",
+      "Source": "D:\\FalloutRemakeAssets\\UI\\HUD_Modular_25D_pacote\\HUD_Modular_25D\\assets\\leds\\ap_08_off_USE_THIS.png",
+      "Sha256": "d2e140b3241bff6fd19179c058a3c14204de111c2b62acf0e08907aaa16586a6",
+      "Width": 36,
+      "Height": 36
+    },
+    {
+      "File": "leds/ap_08_on_USE_THIS.png",
+      "Source": "D:\\FalloutRemakeAssets\\UI\\HUD_Modular_25D_pacote\\HUD_Modular_25D\\assets\\leds\\ap_08_on_USE_THIS.png",
+      "Sha256": "89be20dcdc1e7e3899c134420493a081356060fbf6d96305d1c0dc79882f4308",
+      "Width": 36,
+      "Height": 36
+    },
+    {
+      "File": "leds/ap_09_off_USE_THIS.png",
+      "Source": "D:\\FalloutRemakeAssets\\UI\\HUD_Modular_25D_pacote\\HUD_Modular_25D\\assets\\leds\\ap_09_off_USE_THIS.png",
+      "Sha256": "d2e140b3241bff6fd19179c058a3c14204de111c2b62acf0e08907aaa16586a6",
+      "Width": 36,
+      "Height": 36
+    },
+    {
+      "File": "leds/ap_09_on_USE_THIS.png",
+      "Source": "D:\\FalloutRemakeAssets\\UI\\HUD_Modular_25D_pacote\\HUD_Modular_25D\\assets\\leds\\ap_09_on_USE_THIS.png",
+      "Sha256": "89be20dcdc1e7e3899c134420493a081356060fbf6d96305d1c0dc79882f4308",
+      "Width": 36,
+      "Height": 36
+    },
+    {
+      "File": "chassis_estatic_manually_fixed_USE_THIS.png",
+      "Source": "D:\\FalloutRemakeAssets\\UI\\HUD_Modular_25D_pacote\\HUD_Modular_25D\\source\\chassis_estatic_manually_fixed_USE_THIS.png",
+      "Sha256": "3a9e08279e21f82663e9dc327d74e19e514488c04909de49ca7927db9a7460ae",
+      "Width": 2172,
+      "Height": 724
+    }
+  ]
+}

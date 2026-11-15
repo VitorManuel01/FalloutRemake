@@ -1,0 +1,235 @@
+{
+  "sourceWorktree": "D:/Dev/FalloutRemakeClaude",
+  "revision": "dfbeb70",
+  "policy": "Exact copies of Claude container source assets and import settings. Godot regenerates local caches; no meshes or textures re-exported.",
+  "assets": [
+    {
+      "source": "D:\\Dev\\FalloutRemakeClaude\\Assets\\Containers\\BonesRibCagePelvis_skeleton_d.webp",
+      "target": "Assets/Containers/BonesRibCagePelvis_skeleton_d.webp",
+      "bytes": 197808,
+      "sha256": "EE8CC4A3634A988568E3FBC83C8EA168C4714B41AF97244388818A032143039D"
+    },
+    {
+      "source": "D:\\Dev\\FalloutRemakeClaude\\Assets\\Containers\\BonesRibCagePelvis_skeleton_d.webp.import",
+      "target": "Assets/Containers/BonesRibCagePelvis_skeleton_d.webp.import",
+      "bytes": 1078,
+      "sha256": "F51DD73413593F3A9F0E066F10D1A025AE39BA18E56B79DDE85019E4061EC158"
+    },
+    {
+      "source": "D:\\Dev\\FalloutRemakeClaude\\Assets\\Containers\\BonesRibCagePelvis_skeleton_n_normal_gl.webp",
+      "target": "Assets/Containers/BonesRibCagePelvis_skeleton_n_normal_gl.webp",
+      "bytes": 230252,
+      "sha256": "9B0995701D3721B66170C77DAA71305ADBC02EC74F8A297F9A327081809DE341"
+    },
+    {
+      "source": "D:\\Dev\\FalloutRemakeClaude\\Assets\\Containers\\BonesRibCagePelvis_skeleton_n_normal_gl.webp.import",
+      "target": "Assets/Containers/BonesRibCagePelvis_skeleton_n_normal_gl.webp.import",
+      "bytes": 1108,
+      "sha256": "701C1F827CDA00A75734601089D55CE01388EF853F76A7692E81BBE035F3A5D0"
+    },
+    {
+      "source": "D:\\Dev\\FalloutRemakeClaude\\Assets\\Containers\\BonesRibCagePelvis_skeleton_s_ae419a8a_orm.webp",
+      "target": "Assets/Containers/BonesRibCagePelvis_skeleton_s_ae419a8a_orm.webp",
+      "bytes": 229294,
+      "sha256": "1413B882ACC5E05A3F3416114C27E51AA8194B06AABEE07BC7E19DF3A639A192"
+    },
+    {
+      "source": "D:\\Dev\\FalloutRemakeClaude\\Assets\\Containers\\BonesRibCagePelvis_skeleton_s_ae419a8a_orm.webp.import",
+      "target": "Assets/Containers/BonesRibCagePelvis_skeleton_s_ae419a8a_orm.webp.import",
+      "bytes": 1116,
+      "sha256": "C407D3532D25978D9503DA11F327B587375DC0DAFBE9A9281B4B2CCAF3E68948"
+    },
+    {
+      "source": "D:\\Dev\\FalloutRemakeClaude\\Assets\\Containers\\BonesRibCagePelvis.glb",
+      "target": "Assets/Containers/BonesRibCagePelvis.glb",
+      "bytes": 836052,
+      "sha256": "D3214DFA69368B616B83BBA58CC0921D0E5EE41111A0A73BA2ECAEFD71ABAD1F"
+    },
+    {
+      "source": "D:\\Dev\\FalloutRemakeClaude\\Assets\\Containers\\BonesRibCagePelvis.glb.import",
+      "target": "Assets/Containers/BonesRibCagePelvis.glb.import",
+      "bytes": 1187,
+      "sha256": "A41387A27D1C842E59675965EF4D12F9BDD9685F966999BE1ABAF4409C013092"
+    },
+    {
+      "source": "D:\\Dev\\FalloutRemakeClaude\\Assets\\Containers\\gomorrahvase_ultraluxemarble01_d.webp",
+      "target": "Assets/Containers/gomorrahvase_ultraluxemarble01_d.webp",
+      "bytes": 202318,
+      "sha256": "85EA78276A6A92C4B99905B43602E02E8449155B1C6CBCFD8018EDF6C2AEEBDF"
+    },
+    {
+      "source": "D:\\Dev\\FalloutRemakeClaude\\Assets\\Containers\\gomorrahvase_ultraluxemarble01_d.webp.import",
+      "target": "Assets/Containers/gomorrahvase_ultraluxemarble01_d.webp.import",
+      "bytes": 1086,
+      "sha256": "DD699B029E3D83F6A9A5AC64B58B8E84BE9861C61C653DF765904955FA2B6BD0"
+    },
+    {
+      "source": "D:\\Dev\\FalloutRemakeClaude\\Assets\\Containers\\gomorrahvase_ultraluxemarble01_n_normal_gl.webp",
+      "target": "Assets/Containers/gomorrahvase_ultraluxemarble01_n_normal_gl.webp",
+      "bytes": 4270,
+      "sha256": "B93BF25DAC400D4E2B859C525819FD9B374B542E97645DA00A36534A5001845B"
+    },
+    {
+      "source": "D:\\Dev\\FalloutRemakeClaude\\Assets\\Containers\\gomorrahvase_ultraluxemarble01_n_normal_gl.webp.import",
+      "target": "Assets/Containers/gomorrahvase_ultraluxemarble01_n_normal_gl.webp.import",
+      "bytes": 1116,
+      "sha256": "58C54F9EBE91F5C3A0522DFB8E57E4DE1E529B09539327DE1154BE7BF419E59F"
+    },
+    {
+      "source": "D:\\Dev\\FalloutRemakeClaude\\Assets\\Containers\\gomorrahvase_ultraluxemarble01_s_d75f663c_orm.webp",
+      "target": "Assets/Containers/gomorrahvase_ultraluxemarble01_s_d75f663c_orm.webp",
+      "bytes": 210754,
+      "sha256": "78E7F27CC9611E94C8E7FF7097EBD8C06B7A37AD7ECD4D32F64814339CAF420B"
+    },
+    {
+      "source": "D:\\Dev\\FalloutRemakeClaude\\Assets\\Containers\\gomorrahvase_ultraluxemarble01_s_d75f663c_orm.webp.import",
+      "target": "Assets/Containers/gomorrahvase_ultraluxemarble01_s_d75f663c_orm.webp.import",
+      "bytes": 1126,
+      "sha256": "CCB9779D9252A8F8B1079F94815382258E0A0E320C5BFF4B67EEE2301FB72C7D"
+    },
+    {
+      "source": "D:\\Dev\\FalloutRemakeClaude\\Assets\\Containers\\gomorrahvase.glb",
+      "target": "Assets/Containers/gomorrahvase.glb",
+      "bytes": 450216,
+      "sha256": "928064FBEB3015233577C93B1CA72FF626D2985C05CA2107175598E606E78FEF"
+    },
+    {
+      "source": "D:\\Dev\\FalloutRemakeClaude\\Assets\\Containers\\gomorrahvase.glb.import",
+      "target": "Assets/Containers/gomorrahvase.glb.import",
+      "bytes": 1169,
+      "sha256": "523AF0B69289B409C8203BC83934E834B306113407F1C16715EF720D2486A840"
+    },
+    {
+      "source": "D:\\Dev\\FalloutRemakeClaude\\Assets\\Containers\\gomorrahvase01_landroughdirt01_d.webp",
+      "target": "Assets/Containers/gomorrahvase01_landroughdirt01_d.webp",
+      "bytes": 445418,
+      "sha256": "80FA941F9FD859F4B57B27AD71329F024BBF615BD80CDEF7C7E26B5FDCA3A6CE"
+    },
+    {
+      "source": "D:\\Dev\\FalloutRemakeClaude\\Assets\\Containers\\gomorrahvase01_landroughdirt01_d.webp.import",
+      "target": "Assets/Containers/gomorrahvase01_landroughdirt01_d.webp.import",
+      "bytes": 1087,
+      "sha256": "6E60EB1858DA27AA8C3142297B709C816D5CF4034B9BBDF55288A1196664ADCB"
+    },
+    {
+      "source": "D:\\Dev\\FalloutRemakeClaude\\Assets\\Containers\\gomorrahvase01_landroughdirt01_n_normal_gl.webp",
+      "target": "Assets/Containers/gomorrahvase01_landroughdirt01_n_normal_gl.webp",
+      "bytes": 489662,
+      "sha256": "1C0FCA4D92225F25E0B5198DFFB7270046E721F75C419DD9D36C25196949DD02"
+    },
+    {
+      "source": "D:\\Dev\\FalloutRemakeClaude\\Assets\\Containers\\gomorrahvase01_landroughdirt01_n_normal_gl.webp.import",
+      "target": "Assets/Containers/gomorrahvase01_landroughdirt01_n_normal_gl.webp.import",
+      "bytes": 1117,
+      "sha256": "CA729C13ACBB6FE319DACF2E96E52D51386A2C100D0D3A478DAA5232CDAAC98C"
+    },
+    {
+      "source": "D:\\Dev\\FalloutRemakeClaude\\Assets\\Containers\\gomorrahvase01_landroughdirt01_s_31032343_orm.webp",
+      "target": "Assets/Containers/gomorrahvase01_landroughdirt01_s_31032343_orm.webp",
+      "bytes": 1954,
+      "sha256": "118230FE7C9235378F0D64AF77AC0F57543F65950AB942EADAA269CCE279924B"
+    },
+    {
+      "source": "D:\\Dev\\FalloutRemakeClaude\\Assets\\Containers\\gomorrahvase01_landroughdirt01_s_31032343_orm.webp.import",
+      "target": "Assets/Containers/gomorrahvase01_landroughdirt01_s_31032343_orm.webp.import",
+      "bytes": 1126,
+      "sha256": "802DEA09F3F51107DE30433671A34ACC358784C70E5A3675D6625D3AA09B9039"
+    },
+    {
+      "source": "D:\\Dev\\FalloutRemakeClaude\\Assets\\Containers\\gomorrahvase01_topsplaster_d.webp",
+      "target": "Assets/Containers/gomorrahvase01_topsplaster_d.webp",
+      "bytes": 477140,
+      "sha256": "7C60A2B3E9698E824A3E52289D47194342E53B17DB020D7A4C6AC64F4ED73936"
+    },
+    {
+      "source": "D:\\Dev\\FalloutRemakeClaude\\Assets\\Containers\\gomorrahvase01_topsplaster_d.webp.import",
+      "target": "Assets/Containers/gomorrahvase01_topsplaster_d.webp.import",
+      "bytes": 1075,
+      "sha256": "83EAD991787BF9CB7F607438E1BADEFCD8B2BEFB9988167B6586BA1E94B5197C"
+    },
+    {
+      "source": "D:\\Dev\\FalloutRemakeClaude\\Assets\\Containers\\gomorrahvase01_topsplaster_n_normal_gl.webp",
+      "target": "Assets/Containers/gomorrahvase01_topsplaster_n_normal_gl.webp",
+      "bytes": 347142,
+      "sha256": "2A5760A543947A6343664AB66A4CBA72DF5B3A155257667696DB733C4D86A5B6"
+    },
+    {
+      "source": "D:\\Dev\\FalloutRemakeClaude\\Assets\\Containers\\gomorrahvase01_topsplaster_n_normal_gl.webp.import",
+      "target": "Assets/Containers/gomorrahvase01_topsplaster_n_normal_gl.webp.import",
+      "bytes": 1105,
+      "sha256": "C89C556CE5A32CC5A18FB02F8670EC363785D066D35E53EC14A3C727E53781C5"
+    },
+    {
+      "source": "D:\\Dev\\FalloutRemakeClaude\\Assets\\Containers\\gomorrahvase01_topsplaster_s_1e863e2d_orm.webp",
+      "target": "Assets/Containers/gomorrahvase01_topsplaster_s_1e863e2d_orm.webp",
+      "bytes": 357528,
+      "sha256": "4E6E521571DFD723CED1ABBFF85B1FC24D865C7931EC37EAF61F5FE0E5C65033"
+    },
+    {
+      "source": "D:\\Dev\\FalloutRemakeClaude\\Assets\\Containers\\gomorrahvase01_topsplaster_s_1e863e2d_orm.webp.import",
+      "target": "Assets/Containers/gomorrahvase01_topsplaster_s_1e863e2d_orm.webp.import",
+      "bytes": 1114,
+      "sha256": "D78562B7C369172D36E895914F6C3E23BFF02A53770178BA6AB561B05AF0F3F0"
+    },
+    {
+      "source": "D:\\Dev\\FalloutRemakeClaude\\Assets\\Containers\\gomorrahvase01.glb",
+      "target": "Assets/Containers/gomorrahvase01.glb",
+      "bytes": 2144456,
+      "sha256": "914FDD54E7E2E87430FA30463434E609FF1392D65FA4FEB0F77390E9220C5819"
+    },
+    {
+      "source": "D:\\Dev\\FalloutRemakeClaude\\Assets\\Containers\\gomorrahvase01.glb.import",
+      "target": "Assets/Containers/gomorrahvase01.glb.import",
+      "bytes": 1175,
+      "sha256": "32EE883FE5ECA99E1E1FCC926E80D6E98B5066EBE75162A5F7F129149A185871"
+    },
+    {
+      "source": "D:\\Dev\\FalloutRemakeClaude\\Assets\\Containers\\MS09AncientPot_ms09pot_d.webp",
+      "target": "Assets/Containers/MS09AncientPot_ms09pot_d.webp",
+      "bytes": 62814,
+      "sha256": "9AE8F35E2A5F51378738F912542023F93E14C6F19A80FF50964A4149130665D2"
+    },
+    {
+      "source": "D:\\Dev\\FalloutRemakeClaude\\Assets\\Containers\\MS09AncientPot_ms09pot_d.webp.import",
+      "target": "Assets/Containers/MS09AncientPot_ms09pot_d.webp.import",
+      "bytes": 1062,
+      "sha256": "9C600C6B94E732BC16336A29DDB72A4CE8C10FA4076D3975AF8658F9D4ACB1FE"
+    },
+    {
+      "source": "D:\\Dev\\FalloutRemakeClaude\\Assets\\Containers\\MS09AncientPot_ms09pot_n_normal_gl.webp",
+      "target": "Assets/Containers/MS09AncientPot_ms09pot_n_normal_gl.webp",
+      "bytes": 53428,
+      "sha256": "C64DECDDCBBEE43F71D6A3282F83971818C50C396D7ECE19A3CCD3916ADFED47"
+    },
+    {
+      "source": "D:\\Dev\\FalloutRemakeClaude\\Assets\\Containers\\MS09AncientPot_ms09pot_n_normal_gl.webp.import",
+      "target": "Assets/Containers/MS09AncientPot_ms09pot_n_normal_gl.webp.import",
+      "bytes": 1092,
+      "sha256": "CC123DE99453799318808BC9553B05E91F42C263DD6D7D90FD0AD4E2E3B451DC"
+    },
+    {
+      "source": "D:\\Dev\\FalloutRemakeClaude\\Assets\\Containers\\MS09AncientPot_ms09pot_s_59d006fb_orm.webp",
+      "target": "Assets/Containers/MS09AncientPot_ms09pot_s_59d006fb_orm.webp",
+      "bytes": 554,
+      "sha256": "83B176205818F4499A6EFE62D80F68BFA5D662E21EFD4013C90E2CA6538DFF85"
+    },
+    {
+      "source": "D:\\Dev\\FalloutRemakeClaude\\Assets\\Containers\\MS09AncientPot_ms09pot_s_59d006fb_orm.webp.import",
+      "target": "Assets/Containers/MS09AncientPot_ms09pot_s_59d006fb_orm.webp.import",
+      "bytes": 1102,
+      "sha256": "2BED9EFF4F3847B934D55ED5FEB5B9398F591F4C754C7D64AB1CA5AE685F65D1"
+    },
+    {
+      "source": "D:\\Dev\\FalloutRemakeClaude\\Assets\\Containers\\MS09AncientPot.glb",
+      "target": "Assets/Containers/MS09AncientPot.glb",
+      "bytes": 140020,
+      "sha256": "87E8C07E4D390FE9A096091E2B2C22C16C215793B99EB5B4ED1DBE7D0713D58F"
+    },
+    {
+      "source": "D:\\Dev\\FalloutRemakeClaude\\Assets\\Containers\\MS09AncientPot.glb.import",
+      "target": "Assets/Containers/MS09AncientPot.glb.import",
+      "bytes": 1174,
+      "sha256": "AE6373AACF692A6EBDFAE9255A6525B7B72F487E9BA79004E1CE2006D5FF02AC"
+    }
+  ]
+}

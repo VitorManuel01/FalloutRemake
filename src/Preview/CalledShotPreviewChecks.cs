@@ -12,7 +12,7 @@ public partial class TemplePreview
 {
     /// <summary>
     /// The player's aimed attack: past the first door the player opens a fight on the nearest creature and closes in. On a
-    /// turn beside it, a right click on the creature opens the called-shot window with the eight CE locations, each with the
+    /// turn beside it, Ctrl+click on the creature opens the called-shot window with the eight CE locations, each with the
     /// fight's own odds and the extra AP; cancelling spends nothing; choosing the eyes strikes them for the blow's AP + 1.
     /// </summary>
     private async Task CheckCalledShot()
@@ -47,19 +47,18 @@ public partial class TemplePreview
             if (_combat?.Active != player || _combat.Preview(Eyes()).Status != CombatActionStatus.Ready) throw new InvalidDataException("No turn beside the creature with AP to aim.");
             int cost = player.Weapon.ActionPoints + 1, before = player.ActionPoints;
 
-            void RightClick()
+            void AimedClick()
             {
                 // Centre the view on the creature, as a player would, so the click lands outside the HUD panels.
                 Vector3 body = _bodies[key].GlobalPosition;
                 SetCameraFollow(false); _focus = new Vector3(body.X, 0, body.Z); UpdateCamera();
                 Vector2 screen = _camera.UnprojectPosition(body);
-                using (var press = new InputEventMouseButton { Pressed = true, ButtonIndex = MouseButton.Right, Position = screen }) _UnhandledInput(press);
-                if (_calledShot != null) throw new InvalidDataException("The window opened on the press: a drag could not start on the creature.");
-                using (var release = new InputEventMouseButton { Pressed = false, ButtonIndex = MouseButton.Right, Position = screen }) _UnhandledInput(release);
-                if (_calledShot == null) throw new InvalidDataException($"A right click on the creature did not open the called-shot window (screen {screen}, panel {_hud.MouseOverPanelAt(screen)}, "
+                using (var press = new InputEventMouseButton { Pressed = true, ButtonIndex = MouseButton.Left, CtrlPressed = true, Position = screen }) _UnhandledInput(press);
+                using (var release = new InputEventMouseButton { Pressed = false, ButtonIndex = MouseButton.Left, CtrlPressed = true, Position = screen }) _UnhandledInput(release);
+                if (_calledShot == null) throw new InvalidDataException($"Ctrl+click on the creature did not open the called-shot window (screen {screen}, panel {_hud.MouseOverPanelAt(screen)}, "
                     + $"found {EnemyAtScreen(screen)?.Id ?? "none"}, active {_combat?.Active?.Id}, inspector {InspectorOpen}).");
             }
-            RightClick();
+            AimedClick();
             foreach (HitLocation location in CalledShotWindow.LeftColumn.Concat(CalledShotWindow.RightColumn))
             {
                 CombatActionPreview odds = _combat.Preview(CombatActionProposal.Attack("player", key, location));
@@ -72,14 +71,14 @@ public partial class TemplePreview
             _calledShot!.EmitSignal(AcceptDialog.SignalName.Canceled);
             if (_calledShot != null || player.ActionPoints != before) throw new InvalidDataException("Cancelling the window spent AP or left it open.");
 
-            RightClick();
+            AimedClick();
             if (_capture != null) await Capture(Path.ChangeExtension(_capture, "called-shot.png"));
             _calledShot!.ButtonFor(HitLocation.Eyes).EmitSignal(Button.SignalName.Pressed);
             AttackResolved attack = _combat!.Log.OfType<AttackResolved>().Last(a => a.AttackerId == "player");
             if (_calledShot != null || attack.Location != HitLocation.Eyes || attack.ActionPointsSpent != cost || attack.Chance != eyes
                 || !_hud.CombatLogText.Contains("mirando os olhos"))
                 throw new InvalidDataException("Choosing the eyes did not strike them for the aimed cost: " + _hud.CombatLogText);
-            GD.Print($"CALLED_SHOT_OK: a right click on {key} opened the eight CE locations with the fight's odds (torso {torso}%, eyes {eyes}%) at {cost} AP; cancelling spent nothing; the eyes were struck for {cost} AP ({(attack.Hit ? "hit" : "miss")}, roll {attack.Roll}).");
+            GD.Print($"CALLED_SHOT_OK: Ctrl+click on {key} opened the eight CE locations with the fight's odds (torso {torso}%, eyes {eyes}%) at {cost} AP; cancelling spent nothing; the eyes were struck for {cost} AP ({(attack.Hit ? "hit" : "miss")}, roll {attack.Roll}).");
         }
         finally
         {

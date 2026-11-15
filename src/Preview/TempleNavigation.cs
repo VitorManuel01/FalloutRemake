@@ -22,6 +22,8 @@ public partial class TemplePreview
 
     private void BuildNavigation()
     {
+        ResetFriendlyInteraction(); ClearInteractionHighlights(); SetPlayerRunning(false);
+        _lastMovementClickHex = null; _lastMovementClickTime = 0;
         using var resources = new ResourceScope();
         _committedRoute = Array.Empty<int>();
         ClearRouteHover(); _hoverLine = null; _hoverTarget = null;
@@ -61,6 +63,7 @@ public partial class TemplePreview
     private void NavigationStatus(string text)
     {
         _hud.Navigation(_walker != null, _walkMode, text);
+        _hud.Modular.AppendLog("exploration", PlayerNavigationMessage(text));
         _hud.StopAction(_walker?.Moving == true, _walker?.StopRequested == true);
         RefreshTravelAction(); RefreshCheckpointActions();
         RefreshFrameRouteAction();
@@ -98,14 +101,17 @@ public partial class TemplePreview
 
     private void ToggleWalkMode()
     {
-        if (CombatRefuses("trocar de modo")) return;
         if (_walker == null) return;
+        CancelFriendlyInteraction();
         ClearRouteHover();
         _walkMode = !_walkMode;
         _navigationOverlay!.Visible = _walkMode && _showNavigationGrid;
         if (_routeVisual != null) _routeVisual.Visible = _walkMode && _routeVisual.Mesh != null;
-        NavigationStatus(_walkMode ? "Clique no chão para caminhar ou em uma porta para se aproximar" : "Inspeção · clique em um objeto para consultar os dados");
+        NavigationStatus(_walkMode ? "Modo movimento" : "Modo observação");
     }
+
+    /// <summary>Bag stacks of the new game's starting kit (the Temple spear), which the bag lists after the collected items.</summary>
+    private int StartingStacks => _campaign!.Carried.Count(_campaign.IsStartingItem);
 
     private void ResetWalker()
     {
@@ -128,11 +134,13 @@ public partial class TemplePreview
 
     private HexRoute RequestWalk(int target)
     {
+        CancelFriendlyInteraction();
         if (_walker == null || _navigation == null) return new(RouteStatus.OutsideGrid, Array.Empty<int>());
         if (CombatRefuses("caminhar livremente")) return new(RouteStatus.Busy, Array.Empty<int>());
         ClearRouteHover();
         RebuildWalkerNavigation();
         HexRoute route = _walker!.WalkTo(target);
+        if (route.Status is RouteStatus.Ready or RouteStatus.AlreadyThere) SetPlayerRunning(false);
         string message = route.Status switch
         {
             RouteStatus.Ready => $"Caminhando até hex {target} · {route.Tiles.Length - 1} passos",
@@ -180,11 +188,12 @@ public partial class TemplePreview
 
     private void AdvanceWalker(double delta)
     {
-        if (_walker == null || _checkingNavigation || !_walker.Moving) return;
+        if (_walker == null || _checkingNavigation || !_walker.Moving || WalkWaitsForOpeningDoor()) return;
         bool stopping = _walker.StopRequested;
-        _walker.Advance(delta); UpdateWalkerPosition();
+        _walker.Advance(delta * (PlayerRunning ? RunSpeedMultiplier : 1)); UpdateWalkerPosition();
         if (!_walker.Moving)
         {
+            SetPlayerRunning(false);
             ClearRouteVisual();
             if (_navigationStale) RebuildWalkerNavigation(); else RefreshReachability();
             if (_selected?.Kind == PreviewKind.Door) SelectObject(_selected);

@@ -37,7 +37,7 @@ public partial class ContainerLootWindow : AcceptDialog
     public int? SelectedArtFid => _art.Texture?.GetMeta("inventory_fid").AsInt32();
     public long Remaining => _lines.Values.Sum(l => (long)l.Quantity);
     public Vector2 ListSize => _items.Size;
-    public bool ReadableLayout => _items.Size.Y >= 180 && _items.Size.X >= 500;
+    public bool ReadableLayout => _items.GetGlobalRect().Size.Y >= 180 && _items.GetGlobalRect().Size.X >= 68;
     public override void _Ready()
     {
         Title = "Recolher do recipiente"; Exclusive = true; Transient = true; GetOkButton().Text = "Fechar";
@@ -58,6 +58,7 @@ public partial class ContainerLootWindow : AcceptDialog
         _stack.Pressed += () => { if (!_stack.Disabled && _lines.TryGetValue(SelectedKey, out var line)) TakeRequested?.Invoke(SelectedKey, line.Quantity); };
         _all.Pressed += () => { if (!_all.Disabled) TakeAllRequested?.Invoke(); };
         _approach.Pressed += () => { if (!_approach.Disabled) ApproachRequested?.Invoke(); };
+        ConfigureClassicLootLayout(scroll);
     }
     public void Refresh(string owner, ContainerItem[] lines, Func<MapObject, PrototypeText?> text, Func<string, int, ItemTakeStatus> canTake, long carried, bool canApproach,
         long? carriedWeight, int capacity, Func<MapObject, long?> unitWeight, ItemTakeStatus ownerStatus = ItemTakeStatus.Ready, Func<MapObject, Texture2D?>? artwork = null,
@@ -68,11 +69,11 @@ public partial class ContainerLootWindow : AcceptDialog
         string selected = SelectedKey; _lines.Clear(); _items.Clear(); TreeItem root = _items.CreateItem(); TreeItem? select = null;
         foreach (ContainerItem line in lines)
         {
-            _lines.Add(line.Source.Key, line); TreeItem row = _items.CreateItem(root);
-            row.SetText(0, text(line.Source)?.Name ?? "Item sem nome"); row.SetText(1, line.Quantity.ToString()); row.SetMetadata(0, line.Source.Key);
+            _lines.Add(line.Key, line); TreeItem row = _items.CreateItem(root);
+            row.SetText(0, text(line.Source)?.Name ?? "Item sem nome"); row.SetText(1, line.Quantity.ToString()); row.SetMetadata(0, line.Key);
             row.SetText(2, CarryWeightText.Stack(unitWeight(line.Source), line.Quantity));
             Texture2D? icon = artwork?.Invoke(line.Source); if (icon != null) { row.SetIcon(0, icon); row.SetIconMaxWidth(0, 28); }
-            if (line.Source.Key == selected || select == null) select = row;
+            if (line.Key == selected || select == null) select = row;
         }
         SelectedKey = ""; _one.Disabled = _stack.Disabled = _approach.Disabled = true; _quantity.Configure(0, "Retirar quantidade", null);
         _art.Texture = null; _art.Visible = false;
@@ -87,7 +88,7 @@ public partial class ContainerLootWindow : AcceptDialog
     {
         TreeItem? row = _items.GetSelected();
         if (row == null || !_lines.TryGetValue(row.GetMetadata(0).AsString(), out var line)) return;
-        SelectedKey = line.Source.Key; _description.Text = _text!(line.Source)?.Description ?? "Descrição indisponível.";
+        SelectedKey = line.Key; _description.Text = _text!(line.Source)?.Description ?? "Descrição indisponível.";
         _art.Texture = row.GetIcon(0); _art.Visible = _art.Texture != null;
         ItemTakeStatus status = _canTake!(SelectedKey, 1);
         _status.Text = StatusHint(status);

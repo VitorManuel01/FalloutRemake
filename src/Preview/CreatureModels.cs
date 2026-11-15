@@ -47,16 +47,16 @@ public partial class TemplePreview
     // The humans' only walk cycle holds a rifle up: its upper body is replaced by the idle pose (unarmed) or the spear
     // idle pose (spear in hand), keeping the legs and hips of the cycle.
     private const string UnarmedWalk = "Walk_Unarmed", SpearWalk = "Walk_Spear";
-    private static ActorModel HumanModel(string file) => new(CharacterDirectory + file, new[] { "Idle" }, new[] { "Combat_Unarmed_Idle", "Idle" },
+    private static ActorModel HumanModel(string file) => new(file.StartsWith("res://", StringComparison.Ordinal) ? file : CharacterDirectory + file, new[] { "Idle" }, new[] { "Combat_Unarmed_Idle", "Idle" },
         new[] { UnarmedWalk, "WalkForward" }, new[] { "Attack_Unarmed_1", "Attack_Unarmed_Power" }, new[] { "Death1" },
         new[] { "Combat_Spear_Idle", "Combat_Unarmed_Idle" }, new[] { "Attack_Spear_1", "Attack_Spear_Power" }, new[] { SpearWalk, UnarmedWalk, "WalkForward" }, HumanScale);
     private static readonly Dictionary<int, ActorModel> CreatureFiles = new()
     {
         [GiantAntPid] = AntModel, [WorldSession.RadscorpionPid] = ScorpionModel, [CameronPid] = HumanModel("Cameron.glb")
     };
-    private static readonly ActorModel PlayerModel = HumanModel("Narg.glb");
+    private ActorModel PlayerModel => HumanModel(CharacterAppearanceCatalog.For(_campaign?.Character).Model!);
     private static readonly string[] LoopClips = { "Idle", "IdleCombat", "Combat_Idle", "Combat_Unarmed_Idle", "Combat_Spear_Idle", "WalkForward", "RunForward",
-        "Dialogue_Idle", UnarmedWalk, SpearWalk };
+        "Dialogue_Idle", UnarmedWalk, SpearWalk, "Combat_Spear_Idle_L", SpearWalk + "_L" };
 
     /// <summary>A model on its node: its clips, the node position last seen and the catch-up offset still to walk.</summary>
     private sealed class ActorRig(ActorModel spec, Node3D node, Node3D model, AnimationPlayer? player)
@@ -71,6 +71,13 @@ public partial class TemplePreview
         public float Moving { get; set; }
         public float Floor { get; init; }
         public Node3D? Spear { get; set; }
+        // FO4 pipeline models: one spear per place (right/left hand, back on either side), the hand the spear is
+        // wielded in (null: not wielded) and the draw/holster clip in progress with the moment it moves the spear.
+        public Dictionary<string, Node3D>? Spears { get; set; }
+        public Hand? Wielded { get; set; }
+        public bool SpearKnown { get; set; }
+        public (string Clip, float SwapAt, Hand Hand, bool Draw)? Swap { get; set; }
+        public Dictionary<string, Dictionary<string, float>> Events { get; set; } = new();
         // Shown for at least a frame: a death from then on is played, before it (a rebuild or a load) it is already over.
         public bool Settled { get; set; }
     }
@@ -147,6 +154,13 @@ public partial class TemplePreview
         node.AddChild(model);
         var player = model.FindChildren("*", nameof(AnimationPlayer), true, false).OfType<AnimationPlayer>().FirstOrDefault();
         var rig = new ActorRig(spec, node, model, player) { Floor = floor };
+        // Models from the FO4 NPC pipeline carry their spears in the grip their clips were authored with: in either hand
+        // (Weapon / WeaponLeft bones) and on the back (Chest), all hidden until wielded or drawn. They replace the
+        // generic spear fitted to Arm_Hand.R; <model>.clips.json gives the draw/holster swap moments.
+        var spears = new Dictionary<string, Node3D>();
+        foreach (string name in new[] { "Spear_hand", "Spear_hand_L", "Spear_back", "Spear_back_L" })
+            if (model.FindChild(name, true, false) is Node3D s) { s.Visible = false; spears[name] = s; }
+        if (spears.Count > 0) { rig.Spears = spears; rig.Spear = spears.GetValueOrDefault("Spear_hand"); rig.Events = ClipEvents(spec.Path); }
         if (player != null) PlayClip(player, spec.Idle);
         return rig;
     }
@@ -163,6 +177,7 @@ public partial class TemplePreview
     // The player marker (capsule and floor ring) gives way to the model.
     private void ConfigurePlayerModel()
     {
+        SetPlayerRunning(false);
         _playerRig = null;
         if (!ArchitectureActive || _walkerNode == null || ActorScene(PlayerModel.Path) is not { } scene) return;
         _playerRig = AttachActor(PlayerModel, scene, _walkerNode, 0, 0);
@@ -179,22 +194,42 @@ public partial class TemplePreview
 
     private ActorRig? RigOf(Node3D node) => node == _walkerNode ? _playerRig : _creatureModels.Values.FirstOrDefault(r => r.Node == node);
     private bool PlayerArmed => _campaign?.PlayerWeapon().Pid == SpearPid;
+    // The spear in the game's left-hand slot is held in the model's left hand (the "_L" clips, mirrored).
+    private bool SpearInLeftHand => _campaign?.ActiveHand == Hand.Left;
+
+    // Spear clips for the hand that wields it: "<clip>_L" first for the left hand, the authored one as fallback.
+    private static IEnumerable<string> Handed(IEnumerable<string> clips, bool left) =>
+        left ? clips.SelectMany(c => c.Contains("Spear") ? new[] { c + "_L", c } : new[] { c }) : clips;
+
+    // A clip that runs to its end before the actor walks or idles again: strikes and drawing/holstering the spear.
+    private static bool OneShot(ActorRig rig, string clip) =>
+        rig.Spec.Attacks.Contains(clip) || clip.StartsWith("Attack_") || clip.StartsWith("Equip_Spear") || clip.StartsWith("Unequip_Spear");
+
+    // <model>.clips.json, written next to the model by export_game_glb.py: {"events": {clip: {AttachHand: s, ...}}}.
+    private static Dictionary<string, Dictionary<string, float>> ClipEvents(string modelPath)
+    {
+        var events = new Dictionary<string, Dictionary<string, float>>();
+        string path = modelPath[..^Path.GetExtension(modelPath).Length] + ".clips.json";
+        if (!Godot.FileAccess.FileExists(path)) return events;
+        using var doc = System.Text.Json.JsonDocument.Parse(Godot.FileAccess.GetFileAsString(path));
+        if (!doc.RootElement.TryGetProperty("events", out var all)) return events;
+        foreach (var clip in all.EnumerateObject())
+            events[clip.Name] = clip.Value.EnumerateObject().ToDictionary(e => e.Name, e => (float)e.Value.GetDouble());
+        return events;
+    }
 
     // A strike: the attacker turns to its target and plays one of its attack clips, chosen by attacker and target.
     // Returns the clip's length, or 0 when the actor has no attack clip (the provisional lunge is used instead).
     private float CreatureAttack(Node3D node, string targetId)
     {
         if (RigOf(node) is not { Player: { } player } rig || !IsInstanceValid(player)) return 0;
-        string[] attacks = (rig == _playerRig && PlayerArmed ? rig.Spec.SpearAttacks : null) ?? rig.Spec.Attacks;
-        attacks = attacks.Where(c => player.HasAnimation(c)).ToArray();
-        if (attacks.Length == 0) return 0;
+        if (AttackClip(rig, node, targetId) is not { } clip) return 0;
         Node3D? target = targetId == "player" ? _walkerNode : _bodies.GetValueOrDefault(targetId);
         if (target != null && IsInstanceValid(target))
         {
             Vector3 toward = target.GlobalPosition - node.GlobalPosition;
             if (new Vector2(toward.X, toward.Z).Length() > .05f) rig.Yaw = CreatureYaw(new GroundPoint(toward.X, toward.Z));
         }
-        string clip = attacks[(int)((uint)(node.Name + targetId).GetHashCode() % attacks.Length)];
         player.SpeedScale = 1; player.Play(clip, .1);
         return (float)player.GetAnimation(clip).Length;
     }
@@ -229,7 +264,7 @@ public partial class TemplePreview
         rig.Settled = true;
         if (rig.Lag.LengthSquared() > 1e-6f)
         {
-            float pace = Mathf.Max(WalkPace, rig.Lag.Length() / CatchUpSeconds);
+            float pace = Mathf.Max(WalkPace * (rig == _playerRig && PlayerRunning ? RunSpeedMultiplier : 1), rig.Lag.Length() / CatchUpSeconds);
             float step = Mathf.Min(rig.Lag.Length(), pace * dt);
             Vector3 move = rig.Lag.Normalized() * step;
             rig.Lag -= move; travel += move;
@@ -244,19 +279,23 @@ public partial class TemplePreview
         float yaw = rig.Model.Rotation.Y, turn = Mathf.Wrap(rig.Yaw - yaw, -Mathf.Pi, Mathf.Pi);
         rig.Model.Rotation = new Vector3(rig.Model.Rotation.X, yaw + Mathf.Clamp(turn, -TurnRate * dt, TurnRate * dt), rig.Model.Rotation.Z);
         if (defeated || rig.Player is not { } player || !IsInstanceValid(player)) return;
-        bool attacking = player.IsPlaying() && rig.Spec.Attacks.Concat(rig.Spec.SpearAttacks ?? Array.Empty<string>()).Contains(player.CurrentAnimation.ToString());
-        bool armed = rig == _playerRig && PlayerArmed;
-        // A strike runs to its end before the actor walks again.
+        bool attacking = player.IsPlaying() && OneShot(rig, player.CurrentAnimation.ToString());
+        bool armed = rig == _playerRig && PlayerArmed, left = armed && SpearInLeftHand;
+        // A strike (or drawing/holstering the spear) runs to its end before the actor walks again.
         if (rig.Moving > 0 && !attacking)
         {
-            PlayClip(player, (armed ? rig.Spec.SpearWalk : null) ?? rig.Spec.Walk);
+            bool running = rig == _playerRig && PlayerRunning && player.HasAnimation("RunForward");
+            if (running) PlayClip(player, new[] { "RunForward" });
+            else PlayClip(player, Handed((armed ? rig.Spec.SpearWalk : null) ?? rig.Spec.Walk, left));
             // The stride follows the ground speed.
-            player.SpeedScale = Mathf.Clamp(travel.Length() / Mathf.Max(dt, 1e-3f) / WalkPace, .6f, 1.8f);
+            player.SpeedScale = Mathf.Clamp(travel.Length() / Mathf.Max(dt, 1e-3f) / (WalkPace * (running ? RunSpeedMultiplier : 1)), .6f, 1.8f);
         }
         else if (!attacking)
         {
             player.SpeedScale = 1;
-            PlayClip(player, !InCombat ? rig.Spec.Idle : (armed ? rig.Spec.SpearIdle : null) ?? rig.Spec.CombatIdle);
+            // A model with its own spear clips keeps the spear stance while wielding it, in or out of a fight.
+            bool spearStance = armed && (InCombat || rig.Spears != null);
+            PlayClip(player, Handed(spearStance ? rig.Spec.SpearIdle! : !InCombat ? rig.Spec.Idle : rig.Spec.CombatIdle, left));
         }
         else player.SpeedScale = 1;
     }
@@ -276,8 +315,48 @@ public partial class TemplePreview
     {
         if (_playerRig == null) return;
         bool armed = PlayerArmed;
+        if (_playerRig.Spears != null) { UpdateHandedSpear(_playerRig, armed ? SpearInLeftHand ? Hand.Left : Hand.Right : null); return; }
         if (_playerRig.Spear != null && IsInstanceValid(_playerRig.Spear)) { _playerRig.Spear.Visible = armed; return; }
         if (armed) AttachSpear();
+    }
+
+    // Drawing (Equip_Spear) and holstering (Unequip_Spear) when the wielded hand changes: the spear goes from the back
+    // to the hand at the clip's AttachHand moment (and back at AttachBack); switching hands with a spear in each shows
+    // the other one at once. Without the clips the spear simply appears in (or leaves) the hand.
+    private void UpdateHandedSpear(ActorRig rig, Hand? want)
+    {
+        if (rig.Player is not { } player || !IsInstanceValid(player)) return;
+        string Sfx(Hand h) => h == Hand.Left ? "_L" : "";
+        // A model just placed (new game, load, rebuild) starts as the hands are, without drawing.
+        if (!rig.SpearKnown) { rig.SpearKnown = true; rig.Wielded = want; }
+        if (want != rig.Wielded)
+        {
+            Hand? from = rig.Wielded;
+            rig.Wielded = want;
+            rig.Swap = null;
+            string? clip = from == null && want is { } draw ? "Equip_Spear" + Sfx(draw)
+                : want == null && from is { } holster ? "Unequip_Spear" + Sfx(holster) : null;
+            if (clip != null && player.HasAnimation(clip))
+            {
+                bool drawing = want != null;
+                float at = rig.Events.GetValueOrDefault(clip)?.GetValueOrDefault(drawing ? "AttachHand" : "AttachBack") ?? 0;
+                rig.Swap = (clip, at, (want ?? from)!.Value, drawing);
+                player.SpeedScale = 1; player.Play(clip, .1);
+            }
+        }
+        string? show = rig.Wielded is { } w ? "Spear_hand" + Sfx(w) : null;
+        if (rig.Swap is { } swap)
+        {
+            bool running = player.IsPlaying() && player.CurrentAnimation == swap.Clip;
+            if (running)
+            {
+                bool before = player.CurrentAnimationPosition < swap.SwapAt;
+                show = swap.Draw ? (before ? "Spear_back" : "Spear_hand") + Sfx(swap.Hand) : (before ? "Spear_hand" : "Spear_back") + Sfx(swap.Hand);
+            }
+            else rig.Swap = null;
+        }
+        foreach (var (name, node) in rig.Spears!) if (IsInstanceValid(node)) node.Visible = name == show;
+        rig.Spear = show != null ? rig.Spears!.GetValueOrDefault(show) : rig.Spears!.GetValueOrDefault("Spear_hand");
     }
 
     private void AttachSpear()

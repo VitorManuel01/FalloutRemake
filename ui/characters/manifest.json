@@ -1,0 +1,70 @@
+{
+  "schemaVersion": 1,
+  "appearanceId": "narg-fo4-nate01",
+  "sourceWorktree": "D:/Dev/FalloutRemakeClaude",
+  "sourceRevision": "5264944",
+  "model": "res://ui/characters/fo4/Narg_game.glb",
+  "portrait": "res://ui/characters/fo4/nate_01.face.png",
+  "portraitRegion": [
+    100,
+    150,
+    450,
+    450
+  ],
+  "modelScale": 0.0128,
+  "idle": "Idle",
+  "hiddenAttachments": [
+    "Spear_hand",
+    "Spear_hand_L",
+    "Spear_back",
+    "Spear_back_L"
+  ],
+  "outfit": [
+    "Arroyo_Wildman",
+    "Arroyo_Warrior_PackChest04",
+    "Arroyo_Warrior_CrossStraps"
+  ],
+  "sources": [
+    {
+      "source": "D:\\FalloutRemakeAssets\\Characters\\Narg\\fo4_npc\\Narg_game.glb",
+      "sha256": "206a9487693fa8d0478ba40a1035ab7f79d3c2229ee534955d90e01f54aed431",
+      "bytes": 86720668
+    },
+    {
+      "source": "D:\\FalloutRemakeAssets\\Characters\\Narg\\fo4_npc\\renders\\nate_01.face.png",
+      "sha256": "dd42b743090c2cab603af887f32ebfa51668606cb6523bac149785b8c9b17082",
+      "bytes": 872832
+    },
+    {
+      "source": "D:\\FalloutRemakeAssets\\Characters\\Narg\\fo4_npc\\narg.npc_spec.json",
+      "sha256": "aad03bfdf10e1f6d995359745fffc1e031209d9cc8dc4d148978b465463f3a5b",
+      "bytes": 875
+    },
+    {
+      "source": "D:\\FalloutRemakeAssets\\Characters\\Narg\\fo4_npc\\narg.npc_spec.resolved.json",
+      "sha256": "53af82ea907f736a357ef027c34b3b89ca552aeaeae8c7feb0b8c23bc382b7f3",
+      "bytes": 2811
+    },
+    {
+      "source": "D:\\FalloutRemakeAssets\\Characters\\Narg\\fo4_npc\\Narg_game.game.json",
+      "sha256": "483575f984c2a02b9f8963404d0e9bbeb72913ab9525f24a6cebdf922acce378",
+      "bytes": 4009
+    }
+  ],
+  "limitations": [
+    "Historical Narg-only UI source inventory; active portraits and three playable appearances now use appearances.json.",
+    "Source geometry and original source hashes are preserved here; custom presets remain pending in the active catalog."
+  ],
+  "uses": [],
+  "geometry": {
+    "nodes": 160,
+    "meshes": 15,
+    "verticesReferenced": 22971,
+    "triangles": 32335,
+    "materials": 13,
+    "embeddedImages": 30,
+    "joints": 144,
+    "animations": 21
+  },
+  "supersededBy": "res://ui/characters/appearances.json"
+}

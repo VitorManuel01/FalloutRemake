@@ -24,7 +24,7 @@ public partial class TemplePreview
             OpenBag(); var one = (Button)_bag!.FindChild("ReturnOneAction", true, false);
             if (one.Disabled) throw new InvalidDataException("Nearby source return was unavailable.");
             one.EmitSignal(Button.SignalName.Pressed); one.EmitSignal(Button.SignalName.Pressed);
-            if (_campaign.CarriedCount != 0 || _bag.RowCount != 0 || _campaign.Current.Items.Contents(pot.Key).Single().Quantity != 1
+            if (_campaign.CollectedCount != 0 || _bag.RowCount != StartingStacks || _campaign.Current.Items.Contents(pot.Key).Single().Quantity != 1
                 || !one.Disabled || _campaign.Location != location || !_doors.Capture().Doors.SequenceEqual(doors.Doors))
                 throw new InvalidDataException("Return duplicated quantities or changed unrelated world state.");
             CloseBag(); SelectObject(_layout.Objects.Single(o => o.Source.Key == pot.Key)); OpenLoot();
@@ -32,7 +32,7 @@ public partial class TemplePreview
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             if (_capture != null) await Capture(Path.ChangeExtension(_capture, "return.png"));
             ((Button)_loot.FindChild("TakeStackAction", true, false)).EmitSignal(Button.SignalName.Pressed); CloseLoot();
-            if (_campaign.ReturnItem(3, pot.Key, powder.Source.Key, 2, false) != ItemTakeStatus.InvalidQuantity || _campaign.CarriedCount != 1)
+            if (_campaign.ReturnItem(3, pot.Key, powder.Source.Key, 2, false) != ItemTakeStatus.InvalidQuantity || _campaign.CollectedCount != 1)
                 throw new InvalidDataException("Excessive return was not rejected atomically.");
             RequestWalk(28906); _walker!.Advance(.05); UpdateWalkerPosition(); OpenBag();
             if (!((Button)_bag!.FindChild("ReturnOneAction", true, false)).Disabled || !_bag.ReturnStatusText.Contains("aguarde"))
@@ -47,7 +47,7 @@ public partial class TemplePreview
             CloseBag(); RequestWalk(ClosestExitTo(3)); _walker!.Advance(1000); UpdateWalkerPosition(); UseExit();
             RequestWalk(ContainerApproach(pot)!.Value); _walker!.Advance(1000); UpdateWalkerPosition(); OpenBag();
             ((Button)_bag!.FindChild("ReturnStackAction", true, false)).EmitSignal(Button.SignalName.Pressed); CloseBag(); SaveCheckpoint(); ResetWalker(); LoadCheckpoint();
-            if (_campaign.CarriedCount != 0 || _campaign.Current.Items.Contents(pot.Key).Single().Quantity != 1)
+            if (_campaign.CollectedCount != 0 || _campaign.Current.Items.Contents(pot.Key).Single().Quantity != 1)
                 throw new InvalidDataException("Checkpoint failed to restore net inventory after full return.");
             foreach (WorldArea area in _campaign.Areas) MapLayoutWriter.Verify(area.Map);
             ResetWalker();

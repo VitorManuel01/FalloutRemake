@@ -12,7 +12,7 @@ internal static class WorldFirearmTests
 
     // WorldCombatTests' map 3 with a pot holding an empty 10mm pistol (12 rounds, JHP by default), 10mm JHP boxes of 24
     // (one with 11 rounds, a stack of 3 whose top has 10) and the spear.
-    static MapDocument Map()
+    internal static MapDocument Map()
     {
         MapObject Item(string key, int pid, int subtype, Dictionary<string, int> state) => CombatTests.Blocker(-1, 0, pid, key) with
             { Subtype = subtype, Header = CombatTests.Blocker(-1, 0, pid, key).Header with { Tile = -1 }, State = state };

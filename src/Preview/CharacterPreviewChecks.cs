@@ -22,20 +22,37 @@ public partial class TemplePreview
             using var key = new InputEventKey { Pressed = true, PhysicalKeycode = Key.N };
             _UnhandledInput(key);
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-            CharacterCreationWindow window = _characterWindow ?? throw new InvalidDataException("N did not open the character window.");
-            // The current neutral profile is preselected; each premade shows its original sheet and biography.
-            if (window.Selected != PlayerCharacter.Neutral || !window.CanStart) throw new InvalidDataException("The current character was not preselected.");
-            window.Select(0);
-            if (!window.SheetText.Contains("Narg") || !window.SheetText.Contains("HP 44") || !window.SheetText.Contains("Heavy Handed") || !window.SheetText.Contains("Gifted")
-                || !window.SheetText.Contains("Melee Weapons* 64%") || !window.SheetText.Contains("NARG'S STORY", StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("Narg's sheet or biography differs: " + window.SheetText);
+            CharacterSelectionWindow selection = _characterSelection ?? throw new InvalidDataException("N did not open the premade selection page.");
+            selection.Select(0);
+            if (selection.Selected?.Character.Name != "Narg" || !selection.PortraitAvailable || !selection.SummaryText.Contains("44/44")
+                || !selection.SummaryText.Contains("Heavy Handed") || !selection.SummaryText.Contains("Gifted")
+                || !selection.SummaryText.Contains("Melee Weapons* 64%") || !selection.StoryText.Contains("NARG'S STORY", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Narg's selection portrait, sheet or biography differs: " + selection.SummaryText);
+            if (_capture != null) await Capture(Path.ChangeExtension(_capture, "character-selection.png"));
             if (_capture != null) await Capture(Path.ChangeExtension(_capture, "character-premade.png"));
-            window.Select(2);
-            if (!window.SheetText.Contains("Speech* 70%") || !window.SheetText.Contains("Sex Appeal")) throw new InvalidDataException("Chitsa's sheet differs.");
+            selection.Select(2);
+            if (!selection.SummaryText.Contains("Speech* 70%") || !selection.SummaryText.Contains("Sex Appeal")) throw new InvalidDataException("Chitsa's selection sheet differs.");
+            var staleTake = selection.TakeRequested!;
+            selection.Modify();
+            CharacterCreationWindow modified = _characterWindow ?? throw new InvalidDataException("MODIFY did not open the existing editor.");
+            if (_characterSelection != null || modified.Selected?.Name != "Chitsa" || _campaign!.Character != PlayerCharacter.Neutral)
+                throw new InvalidDataException("MODIFY changed the game or lost its selected premade.");
+            staleTake(_premadeChoices[0].Character);
+            if (_characterWindow != modified || _campaign.Character != PlayerCharacter.Neutral) throw new InvalidDataException("Old TAKE callback replaced a modification draft.");
+            var staleStart = modified.StartRequested!;
+            modified.EmitSignal(AcceptDialog.SignalName.Canceled);
+            if (_characterWindow != null || _characterSelection?.Visible != true || _campaign.Character != PlayerCharacter.Neutral)
+                throw new InvalidDataException("Editor CANCEL did not return to selection without starting a game.");
+            staleStart(_premadeChoices[0].Character);
+            if (_characterSelection == null || _campaign.Character != PlayerCharacter.Neutral) throw new InvalidDataException("Old editor confirmation started a game after BACK.");
+            _characterSelection.Create();
+            CharacterCreationWindow window = _characterWindow ?? throw new InvalidDataException("CREATE CHARACTER did not open a blank editor.");
             // Creation: the editor refuses to start until 40 points, 3 tags and a name; extra traits and tags are greyed out.
-            window.Select(window.CreateIndex);
             if (window.CanStart || !window.ProblemText.Contains("nome")) throw new InvalidDataException("A nameless character could start: " + window.ProblemText);
             window.SetCharacterName("Teste");
+            ((BaseButton)window.FindChild("ClassicSpecialPlus0", true, false)).EmitSignal(BaseButton.SignalName.Pressed);
+            if (((SpinBox)window.FindChild("Special0", true, false)).Value != 6) throw new InvalidDataException("Native SPECIAL plus did not update the existing editor.");
+            ((BaseButton)window.FindChild("ClassicSpecialMinus0", true, false)).EmitSignal(BaseButton.SignalName.Pressed);
             if (window.CanStart || !window.ProblemText.Contains("ponto")) throw new InvalidDataException("Unspent points were accepted: " + window.ProblemText);
             window.SetSpecial(5, 10);
             window.SetTrait(CharacterTrait.SmallFrame, true); window.SetTrait(CharacterTrait.Finesse, true);
@@ -58,17 +75,17 @@ public partial class TemplePreview
                 || _skills.Character.Lockpick != created.Skill(CharacterSkill.Lockpick))
                 throw new InvalidDataException("Checkpoint v13 lost the created character.");
             // Narg: original sheet in the world; without a Speech tag the Temple dialogue explains the duel it would take.
-            OpenCharacterWindow(); _characterWindow!.Select(0); _characterWindow.EmitSignal(AcceptDialog.SignalName.Confirmed);
+            OpenCharacterWindow(); _characterSelection!.Select(0); _characterSelection.Take();
             if (_campaign.Character.Name != "Narg" || _campaign.MaxHitPoints != 44 || _campaign.CarryCapacity != 250 || _campaign.Character.QualifiesForTempleSpeech)
                 throw new InvalidDataException("Narg did not start with his original sheet.");
             DerivedCombatStats narg = DerivedCombatStats.ForPlayer(_campaign.Character, _campaign.Level);
             if (narg.MaxActionPoints != 9 || narg.MeleeDamage != 8 || narg.Skill(DerivedCombatStats.MeleeWeapons) != 64) throw new InvalidDataException("Narg's combat stats differ.");
             // Back to the profile every other check uses.
-            OpenCharacterWindow(); _characterWindow!.Select(_characterWindow.NeutralIndex); _characterWindow.EmitSignal(AcceptDialog.SignalName.Confirmed);
+            StartWithCharacter(PlayerCharacter.Neutral); // Internal test fixture; the neutral profile is not a selectable premade.
             if (_campaign.Character != PlayerCharacter.Neutral || _skills.Character.Lockpick != 20) throw new InvalidDataException("The neutral profile did not return.");
             foreach (WorldArea area in _campaign.Areas) MapLayoutWriter.Verify(area.Map);
             ResetWalker();
-            GD.Print("CHARACTER_CREATION_OK: premade Narg/Mingan/Chitsa from original GCD and biographies, editor limits (40 points, 2 traits, 3 tags), new game reset, created character saved in checkpoint v14, Narg's sheet in the world and Speech gate, neutral profile restored; source bytes verified.");
+            GD.Print("CHARACTER_CREATION_OK: separate premade selection and creation pages; original GCD/biographies, FO4 Narg portrait, TAKE/MODIFY/CREATE/BACK and stale callback guards; editor limits (40 points, 2 traits, 3 tags), created v14 checkpoint, Narg original sheet and Speech gate, neutral test fixture restored; source bytes verified.");
         }
         finally { CloseCharacterWindow(); _checkingNavigation = false; }
     }

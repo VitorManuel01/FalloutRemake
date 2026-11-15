@@ -83,6 +83,8 @@ public partial class TemplePreview : Node3D
 			}
 			AddChild(_camera); _camera.Current = true;
 			AddChild(_hud); AddChild(_world);
+			_combatTargets.SourceCamera = _camera; AddChild(_combatTargets);
+			AddChild(_classicCursor);
 			_environment = _resources.Own(new Godot.Environment
 			{
 				BackgroundMode = Godot.Environment.BGMode.Color, BackgroundColor = new Color("101918"),
@@ -122,12 +124,21 @@ public partial class TemplePreview : Node3D
 			_hud.ContainerLocateRequested = LocateContainer;
 			_hud.CombatEndTurnRequested = EndCombatTurn;
 			_hud.CombatLeaveRequested = LeaveCombat;
+			ConnectModularHudActions();
 			string[] args = OS.GetCmdlineUserArgs();
 			for (int i = 0; i < args.Length; i++)
 			{
 				if (args[i] == "--data-dir" && i + 1 < args.Length) _directory = args[++i];
 				else if (args[i] == "--capture" && i + 1 < args.Length) _capture = args[++i];
 				else if (args[i] == "--preview-test") _test = true;
+				else if (args[i] == "--modular-hud-test") { _test = true; _modularHudTest = true; }
+				else if (args[i] == "--interface-assets-test") { _test = true; _interfaceAssetsTest = true; }
+				else if (args[i] == "--fo4-actors-test") { _test = true; _fo4ActorsTest = true; }
+                else if (args[i] == "--inventory-drag-test") { _test = true; _inventoryDragTest = true; }
+                else if (args[i] == "--custom-appearance-test") { _test = true; _customAppearanceTest = true; }
+                else if (args[i] == "--friendly-interaction-test") { _test = true; _friendlyInteractionTest = true; }
+				else if (args[i] == "--interface-layout-test") { _test = true; _interfaceAssetsTest = true; _interfaceLayoutTest = true; }
+				else if (args[i] == "--combat-target-test") { _test = true; _combatTargetTest = true; }
 				else if (args[i] == "--cov-native-test") { _test = true; _covNativeTest = true; }
 				else if (args[i] == "--cover-tall-audit-test") { _test = true; _coverTallAuditTest = true; }
 				else if (args[i] == "--cover-runtime-test") { _test = true; _coverRuntimeTest = true; }
@@ -139,16 +150,26 @@ public partial class TemplePreview : Node3D
 				else throw new ArgumentException($"Argumento desconhecido: {args[i]}");
 			}
 			// Scripted checks predate combat and walk past ants; CheckCombat turns encounters on for itself.
+            if (_test && !_modularHudTest && !_combatTargetTest && !_interfaceAssetsTest && !_fo4ActorsTest && !_inventoryDragTest && !_customAppearanceTest && !_friendlyInteractionTest) _hud.SetInspectionVisible(true);
 			_combatEncounters = !_test;
 			string? preferencesNotice = RestoreVisualPreferences();
 			RestoreCombatPreferences();
-			if (_directory == null && File.Exists(SettingsPath))
-				_directory = JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(SettingsPath))?.GetValueOrDefault("GameDataDirectory");
+			_directory ??= RestoreGameDataDirectory();
+			_classicCursor.SetBusy(true);
 			await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 			if (_shuttingDown) return;
-			if (_directory != null) LoadMap(_directory);
-			else _hud.Status("Escolha a pasta de idioma do Fallout 2 para começar.");
+			if (_directory != null)
+			{
+				LoadMap(_directory);
+				GD.Print($"WORLD_STARTUP_OK: map {_campaign!.CurrentMap}; {_layout!.Floors.Length} floor cells; {_lookup.Count} source objects.");
+			}
+			else
+			{
+				_hud.Status("Escolha a pasta de idioma do Fallout 2 para começar.");
+				if (!_test && _capture == null && DisplayServer.GetName() != "headless") ChooseFolder();
+			}
 			if (preferencesNotice != null) NavigationStatus(preferencesNotice);
+			_classicCursor.SetBusy(false);
 			// A person starts by choosing a character; automated runs keep the neutral test profile.
 			if (_map != null && !_test && _capture == null) OpenCharacterWindow();
 			if (_test || _capture != null)
@@ -157,6 +178,13 @@ public partial class TemplePreview : Node3D
 				await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
 				await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 				if (_preferencesStartupTest) { await CheckVisualPreferencesStartup(); await Shutdown(0); return; }
+				if (_modularHudTest) { await CheckModularHud(); await Shutdown(0); return; }
+				if (_interfaceAssetsTest) { await CheckInterfaceAssets(); await Shutdown(0); return; }
+				if (_fo4ActorsTest) { await CheckFo4Actors(); await Shutdown(0); return; }
+                if (_inventoryDragTest) { await CheckInventoryDrag(); await Shutdown(0); return; }
+                if (_customAppearanceTest) { await CheckCustomAppearances(); await Shutdown(0); return; }
+                if (_friendlyInteractionTest) { await CheckFriendlyWorld(); await Shutdown(0); return; }
+				if (_combatTargetTest) { await CheckCombatTargets(); await Shutdown(0); return; }
 				if (_covNativeTest) { CheckMeasuredNatureCover(); await Shutdown(0); return; }
 				if (_coverTallAuditTest) { CheckTallNatureCoverAudit(); await Shutdown(0); return; }
 				if (_coverRuntimeTest) { CheckCombatCoverRuntime(); await Shutdown(0); return; }
@@ -177,6 +205,7 @@ public partial class TemplePreview : Node3D
 				if (_test) await CheckCombatBag();
 				if (_test) await CheckCalledShot();
 				if (_test) await CheckThrow();
+				if (_test) await CheckSpearHands();
 				if (_test) await CheckPerkWindow();
 				if (_test) await CheckRestWindow();
 				if (_test) await CheckMedicalWindow();
@@ -253,12 +282,14 @@ public partial class TemplePreview : Node3D
 	private void BindStatus()
 	{
 		if (_map == null || _campaign == null) return;
-		_hud.Status($"{_map.Prefix.Header.Name} · mapa {_campaign.CurrentMap} · {(ArchitectureActive ? "arquitetura do kit 3D" : "formas provisórias")}");
+		_hud.Status($"{_map.Prefix.Header.Name} · mapa {_campaign.CurrentMap} · {(ArchitectureActive ? "arquitetura do kit 3D" : "formas provisórias")}", monitor: false);
 	}
 
 	private void BuildWorld()
 	{
 		if (_map == null) return;
+		ClearCombatTargetPresentation();
+		CloseModularWindow();
 		CloseBarrierEffectReview(); CloseUseClock(); CloseExplosivePreparation(); CloseLoot(); CloseBag(); CloseInventory();
 		_worldLabels.Clear();
 		ResetNpcRouteView();
@@ -326,6 +357,7 @@ public partial class TemplePreview : Node3D
 		RefreshGroundItems();
 		RefreshContainerVisuals(true);
 		BuildAppliedSceneryVisuals();
+		ApplyWorldVisualCleanup();
 	}
 
 	// Kit walls stand TempleArchitecture.WallHeight; picking boxes and the cutaway test follow the drawn height.
@@ -386,14 +418,17 @@ public partial class TemplePreview : Node3D
 		RefreshContainerLocator();
 		RefreshNpcRouteView();
 		ApplyNatureModels();
+		ApplyWorldVisualCleanup();
 	}
 
 	public override void _Process(double delta)
 	{
+		RefreshModularHud();
 		RefreshCoverChoice();
 		if (_map == null) return;
 		RefreshContainerVisuals();
-		if (InspectorOpen) return;
+		if (InspectorOpen) { ClearCombatTargetPresentation(); ClearInteractionHighlights(); ResetFriendlyInteraction(); RefreshWorldCursor(); return; }
+		RefreshDoorAnimationGates();
 		AdvanceTemplePlayback(delta);
 		AdvanceWalker(delta);
 		UpdateCreatureFacing(delta);
@@ -410,11 +445,16 @@ public partial class TemplePreview : Node3D
 		_focus += (right * x + down * z) * (float)delta * _camera.Size * .55f;
 		UpdateCamera();
 		UpdateWallOcclusion();
+		RefreshCombatTargets();
+		if (!_checkingNavigation) UpdateFriendlyInteraction(delta);
+		RefreshInteractionHighlights();
 		if (!_checkingNavigation && !InCombat)
 		{
 			if (Input.IsMouseButtonPressed(MouseButton.Right)) ClearRouteHover();
 			else RouteHoverAtScreen(GetViewport().GetMousePosition());
 		}
+		RefreshWorldVisualCleanup();
+		RefreshWorldCursor();
 	}
 	public override void _UnhandledInput(InputEvent input)
 	{
@@ -429,6 +469,12 @@ public partial class TemplePreview : Node3D
 			if (input is InputEventKey { Pressed: true, Echo: false, PhysicalKeycode: Key.Y }) ClosePerkWindow();
 			return;
 		}
+		if (input is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Right })
+		{
+			if (_walkMode) ToggleWalkMode();
+			RefreshWorldCursor(); return;
+		}
+		if (input is InputEventKey { Pressed: true, Echo: false, PhysicalKeycode: Key.M }) { ToggleWalkMode(); RefreshWorldCursor(); return; }
 		if (HandleCombatInput(input)) return;
 		if (input is InputEventKey { Pressed: true, Echo: false } key)
 		{
@@ -449,7 +495,7 @@ public partial class TemplePreview : Node3D
 			if (key.PhysicalKeycode == Key.O) ChangeOriginalFloor(!_useOriginalFloor);
 			if (key.PhysicalKeycode == Key.Escape) StopWalking();
 			if (key.PhysicalKeycode == Key.V) ChangeRevealActor(!_revealActor);
-			if (key.PhysicalKeycode == Key.I) OpenInventory();
+			if (key.PhysicalKeycode == Key.I) { if (_hud.InspectionVisible) OpenInventory(); else OpenBag(); }
 			if (key.PhysicalKeycode == Key.G) ChangeNavigationGrid(!_showNavigationGrid);
 			if (key.PhysicalKeycode == Key.T) FrameRoute();
 			if (key.PhysicalKeycode == Key.J && !PickUpGroundItem()) OpenLoot();
@@ -464,9 +510,9 @@ public partial class TemplePreview : Node3D
 		{
 			if (mouse.ButtonIndex == MouseButton.WheelUp) _camera.Size = Mathf.Clamp(_camera.Size * .86f, 8, 220);
 			if (mouse.ButtonIndex == MouseButton.WheelDown) _camera.Size = Mathf.Clamp(_camera.Size / .86f, 8, 220);
-			if (mouse.ButtonIndex == MouseButton.Left) { if (_walkMode) WalkAtScreen(mouse.Position); else Pick(mouse.Position); }
+			if (mouse.ButtonIndex == MouseButton.Left) { if (_walkMode) HandleMovementClick(mouse.Position, mouse.DoubleClick); else TryFriendlyClick(mouse.Position); }
 		}
-		if (input is InputEventMouseMotion motion && (motion.ButtonMask & MouseButtonMask.Right) != 0)
+		if (input is InputEventMouseMotion motion && (motion.ButtonMask & MouseButtonMask.Middle) != 0)
 			DragCamera(motion.Relative);
 	}
 	private void UpdateCamera()
@@ -568,6 +614,7 @@ public partial class TemplePreview : Node3D
 		_hud.InventoryAction(CanInspectInventory(obj.Source));
 		RefreshLootAction();
 		RefreshDoorAction();
+		RefreshWorldVisualCleanup();
 	}
 	private void ClearSelection()
 	{
@@ -681,7 +728,7 @@ public partial class TemplePreview : Node3D
 		ClearSelection(); FocusEntry();
 		GD.Print($"PREVIEW_TEST_OK: elevation 0; {_layout!.Floors.Length} floor cells; {_lookup.Count} source objects; metadata, transforms, camera picking/rotation, filters, elevation switching and source bytes verified.");
 	}
-	public override void _ExitTree() => _resources.Dispose();
+	public override void _ExitTree() { CloseModularWindow(); _resources.Dispose(); }
 	public override void _Notification(int what)
 	{
 		if (what == NotificationWMCloseRequest) _ = Shutdown(0);
@@ -690,6 +737,7 @@ public partial class TemplePreview : Node3D
 	{
 		if (_shuttingDown) return;
 		_shuttingDown = true; SetProcess(false); SetProcessUnhandledInput(false);
+		CloseModularWindow();
 		CloseExplosivePreparation();
 		CloseUseClock();
 		CloseBarrierEffectReview();
@@ -698,13 +746,16 @@ public partial class TemplePreview : Node3D
 		await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 		await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 		_architectureParts.Clear(); _architectureFloor = Array.Empty<MultiMeshInstance3D>(); _architecture = null; _kit = null; _environment = null; _sun = null;
-		_combat = null; _combatLabels.Clear();
+		_combat = null;
 		_resources.Dispose(); _materials.Clear(); _meshes.Clear(); _shapes.Clear(); _bodies.Clear(); _lookup.Clear();
 		_floorArtworkMaterials.Clear(); _floorArtworkMesh = null;
 		_entityMeshes.Clear(); _entityMaterials.Clear(); _entityShapes.Clear(); _containerVisuals.Clear(); _worldLabels.Clear();
 		_placedUseNodes.Clear(); _placedUseLayer = null; _placedUseMesh = null; _placedUseMaterial = null;
 		_groundNodes.Clear(); _groundLayer = null; _groundMesh = null; _groundMaterial = null;
 		_replacementNodes.Clear(); _replacementMesh = null; _replacementMaterial = null;
+		ClassicInterfaceAssets.Release();
+		ClassicUiFonts.Release();
+		CharacterPresentationAssets.Release();
 		GC.Collect(); GC.WaitForPendingFinalizers();
 		await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 		GetTree().Quit(code);

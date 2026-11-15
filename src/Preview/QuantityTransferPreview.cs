@@ -44,7 +44,7 @@ public partial class TemplePreview
             if (returned != 3) throw new InvalidDataException($"Bag explicit quantity did not use the typed amount: requested={returned}, input={input.Value}, disabled={button.Disabled}.");
             _bag.Refresh(Array.Empty<CarriedItem>(), _ => null, _ => "Fixture", 0, 150, _ => 10);
             button.EmitSignal(Button.SignalName.Pressed);
-            if (selector.Visible || returned != 3 || !button.Disabled || _campaign.CarriedCount != 0)
+            if (selector.Visible || returned != 3 || !button.Disabled || _campaign.CollectedCount != 0)
                 throw new InvalidDataException("Empty inventory retained an active quantity transfer or fixtures changed real state.");
             CloseBag(); MapLayoutWriter.Verify(_map!); ResetWalker();
             GD.Print("QUANTITY_TRANSFER_OK: typed integer amount, load gating, selected pickup/return amount, click-time revalidation, int32 precision and empty-state cleanup; synthetic component fixtures only, real inventory/source unchanged.");

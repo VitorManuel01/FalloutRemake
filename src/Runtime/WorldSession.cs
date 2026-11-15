@@ -58,6 +58,7 @@ public sealed partial class WorldSession
     public long? CarriedWeight => CarryWeight.Total(Carried.Select(item => (UnitWeight(item.Map, item.Source), item.Quantity)));
     public ItemTakeStatus CanTakeItem(string ownerKey, string itemKey, int quantity, bool moving)
     {
+        if (StoredAt(ownerKey, itemKey) != null) return CanRetrieveStored(ownerKey, itemKey, quantity, moving);
         ItemTakeStatus status = Current.Items.CanTake(ownerKey, itemKey, quantity, Location, Current.Doors.Navigation(Location.Elevation), moving);
         if (status != ItemTakeStatus.Ready) return status;
         MapObject source = Current.Items.Contents(ownerKey).Single(i => i.Source.Key == itemKey).Source;
@@ -70,12 +71,14 @@ public sealed partial class WorldSession
     {
         ItemTakeStatus status = CanTakeItem(ownerKey, itemKey, quantity, moving);
         if (status != ItemTakeStatus.Ready) return status;
+        if (StoredAt(ownerKey, itemKey) is { } stored) { stored.Area.Items.Retrieve(stored.Row, quantity); return ItemTakeStatus.Ready; }
         status = Current.Items.Take(ownerKey, itemKey, quantity, Location, Current.Doors.Navigation(Location.Elevation), moving);
         if (status == ItemTakeStatus.Ready) AmmoTaken(CurrentMap, ownerKey, Current.Items.Carried.Single(c => c.Source.Key == itemKey).Source, quantity);
         return status;
     }
     public ItemTakeStatus CanTakeAllItems(string ownerKey, bool moving)
     {
+        if (HasStoredIn(ownerKey)) return CanTakeAllWithStorage(ownerKey, moving);
         ItemTakeStatus status = Current.Items.CanTakeAll(ownerKey, Location, Current.Doors.Navigation(Location.Elevation), moving);
         if (status != ItemTakeStatus.Ready) return status;
         long? carried = CarriedWeight;
@@ -86,6 +89,7 @@ public sealed partial class WorldSession
     }
     public ItemTakeStatus TakeAllItems(string ownerKey, bool moving)
     {
+        if (HasStoredIn(ownerKey)) return TakeAllWithStorage(ownerKey, moving);
         ItemTakeStatus status = CanTakeAllItems(ownerKey, moving);
         if (status != ItemTakeStatus.Ready) return status;
         var taken = Current.Items.Contents(ownerKey).Where(i => i.Quantity > 0).Select(i => (i.Source, i.Quantity)).ToArray();
@@ -326,6 +330,7 @@ public sealed partial class WorldSession
         if (!_allowed.Contains(initialMap)) throw new ArgumentException("Initial map must belong to the supported area profile.");
         EnsureArea(initialMap); CurrentMap = initialMap;
         _enteredMaps.Add(initialMap);
+        TakeStartingInventory();
     }
     private WorldArea EnsureArea(int id)
     {
@@ -341,6 +346,7 @@ public sealed partial class WorldSession
         items.Changed += ReleaseHands;
         doors.ExperienceGained += GainExperience;
         area = new WorldArea(map, doors, new TempleTravel(map, doors), items, scenery);
+        if (id == InitialMap) InstallStartingInventory(area);
         _areas.Add(id, area); return area;
     }
     public ExitOption InspectExit(bool moving)
@@ -390,6 +396,7 @@ public sealed partial class WorldSession
         _templeProgress = null; _elderDialogue = null; _elderRepeatDialogue = null; _elderQuestDialogue = null; _elderQuestRepeatDialogue = null; _elderInventory = null; TempleToken = Guid.NewGuid(); TempleRevision = 0;
         _enteredMaps.Clear(); _enteredMaps.Add(InitialMap); _arroyoReward = null; _arroyoGlobals = null; ResetCombat(); ResetTempleDuel(); ResetSkills(); ResetMedicine(); ResetFirearms(); ResetTraps();
         foreach (WorldArea area in _areas.Values) { area.Scenery.Reset(); area.Doors.Reset(); area.Travel.Reset(); area.Items.Reset(); }
+        TakeStartingInventory();
         CurrentMap = InitialMap;
     }
     private static string DependenciesHash(MapDocument map) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
@@ -400,7 +407,8 @@ public sealed partial class WorldSession
         return new(14, "neutral-v14", catalogHash, InitialMap, CurrentMap,
             Areas.Select(a => new SavedArea(a.Map.Prefix.Header.MapIndex, a.Map.Source.Sha256,
                 DependenciesHash(a.Map), a.Travel.Location, a.Doors.Capture(), a.Items.Capture(), a.Items.CaptureUses(), a.Scenery.Capture(), a.Items.CaptureConsumed(),
-                a.Items.CaptureGround() is { Length: > 0 } ground ? ground : null)).ToArray(), _templeProgress?.Capture(),CaptureEntries(),
+                a.Items.CaptureGround() is { Length: > 0 } ground ? ground : null,
+                a.Items.Stored is { Length: > 0 } stored ? stored : null)).ToArray(), _templeProgress?.Capture(),CaptureEntries(),
             CaptureCombat(), Character.Capture(), CaptureTempleDuel(), CaptureSkills(), CaptureFirearms(), SavedElder, _elderInventory, CaptureTraps());
     }
     private void RestoreElderDialogue(SavedElderState? saved)
@@ -493,7 +501,8 @@ public sealed partial class WorldSession
                 || checkpoint.Version < 3 && saved.Uses != null || checkpoint.Version >= 3 && saved.Uses == null
                 || checkpoint.Version < 4 && saved.Replacements != null || checkpoint.Version >= 4 && saved.Replacements == null
                 || checkpoint.Version < 11 && saved.Consumed != null || checkpoint.Version >= 11 && saved.Consumed == null
-                || saved.Ground is { Length: 0 } || checkpoint.Version < 13 && saved.Ground != null)
+                || saved.Ground is { Length: 0 } || checkpoint.Version < 13 && saved.Ground != null
+                || saved.Stored is { Length: 0 } || checkpoint.Version < 14 && saved.Stored != null)
                 throw new InvalidDataException("Checkpoint item state does not match its schema version.");
             // Items taken from bodies wait for the corpses, which the combat block restores below.
             TakenItem[] taken = saved.Taken ?? Array.Empty<TakenItem>();
@@ -503,6 +512,8 @@ public sealed partial class WorldSession
             bool killed = checkpoint.Duel?.Outcome == TempleDuelOutcome.Killed;
             area.Doors.Restore(saved.Session, checkpoint.Version >= 5, checkpoint.Version >= 7 && (checkpoint.Temple != null || killed), killed);
         }
+        // A save made before the starting kit existed still began with artemple's Initial_Inven spear: it is carried.
+        candidate.TakeStartingInventory();
         var scenes = checkpoint.Areas.Select(a => (Area: candidate._areas[a.Map], Records: a.Replacements ?? Array.Empty<SceneryReplacement>())).ToArray();
         candidate.ValidateScenery(scenes);
         foreach (var scene in scenes) scene.Area.Scenery.ApplyPrepared(ScenerySession.Prepare(scene.Records));
@@ -516,6 +527,7 @@ public sealed partial class WorldSession
         foreach (SavedArea saved in checkpoint.Areas)
             if (saved.Ground != null) candidate._areas[saved.Map].Items.RestoreGround(saved.Ground, allowed.Contains);
         candidate.RestoreTempleDuel(checkpoint.Duel);
+        candidate.RestoreStorage(checkpoint);
         candidate.RestoreFirearms(checkpoint.Firearms);
         candidate.RestoreTraps(checkpoint.Traps);
         candidate.RestoreHands(checkpoint.Combat?.Hands);

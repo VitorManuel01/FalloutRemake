@@ -6,7 +6,7 @@ param(
     [ValidateRange(1024, 3840)][int]$Width = 1440,
     [ValidateRange(720, 2160)][int]$Height = 900,
     [ValidateRange(1, 900)][int]$TimeoutSeconds = 90,
-    [ValidateSet('Preview', 'VisualPreferencesStartup', 'SceneReview', 'ExplosivePreparation', 'Nature', 'CoverHud')][string]$Check = 'Preview'
+    [ValidateSet('Preview', 'VisualPreferencesStartup', 'SceneReview', 'ExplosivePreparation', 'Nature', 'CoverHud', 'ModularHud', 'HudLab', 'CombatTargets', 'InterfaceAssets', 'InterfaceLayout', 'Fo4Actors', 'InventoryDrag', 'CustomAppearance', 'FriendlyWorld')][string]$Check = 'Preview'
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'GodotLogValidation.ps1')
@@ -16,11 +16,25 @@ $quietLog = [IO.Path]::ChangeExtension($quietCapture, 'stdout.log')
 $quietErrorLog = [IO.Path]::ChangeExtension($quietCapture, 'stderr.log')
 [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($quietCapture)) | Out-Null
 Add-Type -Path (Join-Path $PSScriptRoot 'QuietGodot.cs')
-$quietCheckArgument = switch ($Check) { 'VisualPreferencesStartup' { '--visual-preferences-smoke' } 'SceneReview' { '--scene-review-test' } 'ExplosivePreparation' { '--explosive-preparation-test' } 'Nature' { '--nature-test' } 'CoverHud' { '--cover-hud-test' } default { '--preview-test' } }
-$quietArguments = @('--path', $quietProject, '--resolution', ("{0}x{1}" -f $Width, $Height), '--audio-driver', 'Dummy', '--max-fps', '30', '--', $quietCheckArgument, '--capture', $quietCapture)
-if ($DataDirectory) { $quietArguments += @('--data-dir', (Resolve-Path -LiteralPath $DataDirectory).Path) }
+$quietCheckArgument = switch ($Check) { 'InventoryDrag' { '--inventory-drag-test' } 'Fo4Actors' { '--fo4-actors-test' } 'InterfaceLayout' { '--interface-layout-test' } 'InterfaceAssets' { '--interface-assets-test' } 'CombatTargets' { '--combat-target-test' } 'HudLab' { '--hud-lab-test' } 'ModularHud' { '--modular-hud-test' } 'VisualPreferencesStartup' { '--visual-preferences-smoke' } 'SceneReview' { '--scene-review-test' } 'ExplosivePreparation' { '--explosive-preparation-test' } 'Nature' { '--nature-test' } 'CoverHud' { '--cover-hud-test' } default { '--preview-test' } }
+$quietArguments = @('--path', $quietProject)
+if ($Check -eq 'CustomAppearance') { $quietCheckArgument = '--custom-appearance-test' }
+if ($Check -eq 'FriendlyWorld') { $quietCheckArgument = '--friendly-interaction-test' }
+if ($Check -eq 'HudLab') { $quietArguments += @('res://scenes/HudLab.tscn', '--borderless') }
+$quietArguments += @('--resolution', ("{0}x{1}" -f $Width, $Height), '--audio-driver', 'Dummy', '--max-fps', '30', '--', $quietCheckArgument, '--capture', $quietCapture)
+if ($Check -eq 'HudLab') { $quietArguments += @('--lab-resolution', ("{0}x{1}" -f $Width, $Height)) }
+if ($DataDirectory -and $Check -ne 'HudLab') { $quietArguments += @('--data-dir', (Resolve-Path -LiteralPath $DataDirectory).Path) }
 $quietResult = [QuietGodot]::Run((Resolve-Path -LiteralPath $GodotExe).Path, $quietProject, $quietArguments, $quietLog, $quietErrorLog, $TimeoutSeconds)
 $quietMarkers = switch ($Check) {
+    'FriendlyWorld' { @('WORLD_VISUAL_CLEANUP_OK', 'FRIENDLY_POINTER_ALT_OK', 'FRIENDLY_INTERACTION_OK', 'FRIENDLY_CORPSE_FIXTURE_OK', 'DOOR_ANIMATION_GATE_OK', 'DOUBLE_CLICK_RUNNING_OK', 'PLAYER_ATTACK_ANIMATION_GATE_OK', 'FRIENDLY_WORLD_TEST_OK') }
+    'CustomAppearance' { @('CHARACTER_APPEARANCE_CATALOG_OK', 'CUSTOM_APPEARANCE_SELECTION_OK', 'CUSTOM_APPEARANCE_WORLD_OK', 'CUSTOM_APPEARANCE_TEST_OK') }
+    'InventoryDrag' { @('INVENTORY_DRAG_EQUIPMENT_OK', 'INVENTORY_DRAG_TRANSFER_OK', 'INVENTORY_DRAG_QUANTITY_OK', 'INVENTORY_DRAG_GUARDS_OK', 'INVENTORY_DRAG_TEST_OK') }
+    'Fo4Actors' { @('STARTING_SPEAR_ALL_CHARACTERS_OK', 'FO4_HUMAN_MODELS_OK', 'FO4_PLAYABLE_MODELS_OK', 'SPEAR_HANDS_OK', 'COMBAT_SLICE_OK', 'COMBAT_LEAVE_OK', 'HAND_OK', 'COMBAT_BAG_OK', 'THROW_OK', 'CHECKPOINT_PREVIEW_OK', 'FO4_ACTORS_TEST_OK') }
+    'InterfaceLayout' { @('INTERFACE_LIBRARY_OK', 'CHARACTER_APPEARANCE_CATALOG_OK', 'CHARACTER_MODEL_DRAG_OK: character-rotated', 'CHARACTER_MODEL_DRAG_OK: character-create-rotated', 'INTERFACE_WINDOWS_OK', 'INTERFACE_LAYOUT_TEST_OK') }
+    'InterfaceAssets' { @('INTERFACE_LIBRARY_OK', 'CHARACTER_APPEARANCE_CATALOG_OK', 'CHARACTER_MODEL_DRAG_OK: character-rotated', 'CHARACTER_MODEL_DRAG_OK: character-create-rotated', 'INTERFACE_WINDOWS_OK', 'INTERFACE_GAMEPLAY_CALLBACKS_OK', 'INTERFACE_ASSETS_TEST_OK') }
+    'CombatTargets' { @('COMBAT_TARGET_HOVER_OK', 'COMBAT_TARGET_MOVING_OK', 'COMBAT_TARGET_PIXELS_OK', 'COMBAT_TARGET_ORIGINAL_WALL_OK', 'COMBAT_TARGET_TEST_OK') }
+    'HudLab' { @('HUD_LAB_GUI_CLICK_OK', 'HUD_LAB_LAYOUT_OK', 'HUD_LAB_ANIMATION_OK', 'HUD_LAB_TEST_OK') }
+    'ModularHud' { @('MODULAR_HUD_ACTIONS_OK', 'MODULAR_HUD_COMBAT_OK', 'MODULAR_HUD_TEST_OK') }
     'CoverHud' { @('COV_HUD_CLASSIC_OK', 'COV_HUD_HALF_OK', 'COV_HUD_ATTACK_OK') }
     'VisualPreferencesStartup' { @('VISUAL_PREFERENCES_STARTUP_OK') }
     'SceneReview' { @('ENTITY_READABILITY_OK', 'SCENE_REVIEW_OK', 'CONTAINER_LOCATOR_OK') }
@@ -31,11 +45,21 @@ $quietMarkers = switch ($Check) {
 $quietLogFailure = $null
 try { Assert-GodotValidationLog -StandardOutputPath $quietLog -StandardErrorPath $quietErrorLog -RequiredMarkers $quietMarkers }
 catch { $quietLogFailure = $_.Exception.Message }
-if ($Check -eq 'CoverHud' -and $null -eq $quietLogFailure) {
-    foreach ($quietSuffix in @('cover-off.png', 'cover-on.png', 'cover-fired.png')) {
+if ($Check -in @('CustomAppearance', 'FriendlyWorld') -and $null -eq $quietLogFailure) {
+    $quietExtraCaptures = if ($Check -eq 'FriendlyWorld') { @('friendly-alt.png', 'friendly-world.png', 'friendly-container.png', 'friendly-corpse-loot.png', 'friendly-running.png', 'friendly-attack.png') } else { @('custom-male-editor.png', 'custom-female-editor.png', 'custom-male-world.png', 'custom-female-world.png') }
+    foreach ($quietSuffix in $quietExtraCaptures) {
         $quietExpectedCapture = [IO.Path]::ChangeExtension($quietCapture, $quietSuffix)
         if (-not (Test-Path -LiteralPath $quietExpectedCapture -PathType Leaf) -or (Get-Item -LiteralPath $quietExpectedCapture).Length -eq 0) {
-            $quietLogFailure = "Missing cover HUD capture: $quietExpectedCapture"
+            $quietLogFailure = "Missing $Check capture: $quietExpectedCapture"; break
+        }
+    }
+}
+if ($Check -in @('CoverHud', 'HudLab', 'CombatTargets', 'InterfaceAssets', 'InterfaceLayout', 'Fo4Actors', 'InventoryDrag') -and $null -eq $quietLogFailure) {
+    $quietCaptureSuffixes = if ($Check -eq 'InventoryDrag') { @('inventory-drag-bag.png', 'inventory-drag-equipped.png', 'inventory-drag-transfer.png', 'inventory-drag-restored.png', 'inventory-drag-quantity.png') } elseif ($Check -eq 'Fo4Actors') { @('fo4-narg.png', 'fo4-mingan.png', 'fo4-chitsa.png', 'fo4-cameron.png', 'spear-left-draw.png', 'spear-left-idle.png', 'spear-left-attack.png', 'spear-left-holster.png', 'spear-right-draw.png', 'spear-right-idle.png', 'spear-right-attack.png') } elseif ($Check -eq 'InterfaceLayout') { @('menu.png', 'options.png', 'map.png', 'pipboy.png', 'skilldex.png', 'save-load.png', 'inventory.png', 'character.png', 'character-selection.png', 'character-selection-mingan.png', 'character-selection-chitsa.png', 'character-edit-narg.png', 'character-edit-mingan.png', 'character-edit-chitsa.png', 'character-rotated.png', 'character-create-rotated.png', 'character-create.png') } elseif ($Check -eq 'InterfaceAssets') { @('menu.png', 'options.png', 'map.png', 'pipboy.png', 'skilldex.png', 'save-load.png', 'inventory.png', 'character.png', 'character-selection.png', 'character-selection-mingan.png', 'character-selection-chitsa.png', 'character-edit-narg.png', 'character-edit-mingan.png', 'character-edit-chitsa.png', 'character-rotated.png', 'character-create-rotated.png', 'character-create.png', 'loot.png', 'bag.png') } elseif ($Check -eq 'HudLab') { @('compact.png', 'expanded.png', 'transition.png', 'open.png', 'negative.png', 'debug.png') } elseif ($Check -eq 'CombatTargets') { @('target-hover.png', 'target-moving.png', 'target-occluded.png', 'target-original-wall.png', 'target-clear.png') } else { @('cover-off.png', 'cover-on.png', 'cover-fired.png') }
+    foreach ($quietSuffix in $quietCaptureSuffixes) {
+        $quietExpectedCapture = [IO.Path]::ChangeExtension($quietCapture, $quietSuffix)
+        if (-not (Test-Path -LiteralPath $quietExpectedCapture -PathType Leaf) -or (Get-Item -LiteralPath $quietExpectedCapture).Length -eq 0) {
+            $quietLogFailure = "Missing $Check capture: $quietExpectedCapture"
             break
         }
     }

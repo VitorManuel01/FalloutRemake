@@ -9,7 +9,8 @@ namespace FalloutRemake.Runtime;
 
 public enum ItemTakeStatus { Ready, NoItem, Unsupported, ScriptRequired, Locked, Busy, TooFar, Unavailable, AtExit, InvalidQuantity, Empty, OverCapacity, WeightUnavailable }
 public sealed record TakenItem(string OwnerKey, string ItemKey, int Quantity);
-public sealed record ContainerItem(MapObject Source, int Quantity);
+public sealed record ContainerItem(MapObject Source, int Quantity, int? SourceMap = null, string? TransferKey = null)
+{ public string Key => TransferKey ?? Source.Key; }
 public sealed record CarriedItem(int Map, string OwnerKey, MapObject Source, int Quantity);
 /// <summary>Units of a collected source item used up by the actor (a drug taken); they leave the carried quantity for good.</summary>
 public sealed record ConsumedItem([property: System.Text.Json.Serialization.JsonRequired] string OwnerKey, [property: System.Text.Json.Serialization.JsonRequired] string ItemKey,
@@ -54,10 +55,10 @@ public sealed partial class ItemTransferSession
             if (owner.Inventory.Any(e => e.Quantity <= 0) || owner.Inventory.Select(e => e.Object.Key).Distinct().Count() != owner.Inventory.Length)
                 throw new InvalidDataException("Invalid direct container inventory.");
     }
-    public IReadOnlyList<MapObject> Containers => _owners.Values.Where(o => !_bodies.Contains(o.Key)).OrderBy(o => o.Offset).ToArray();
+    public IReadOnlyList<MapObject> Containers => _owners.Values.Where(o => !_bodies.Contains(o.Key) && !_startingKits.Contains(o.Key)).OrderBy(o => o.Offset).ToArray();
     public bool IsBody(string key) => _bodies.Contains(key);
     /// <summary>A container, or a critter with items at the hex where it lies dead.</summary>
-    public MapObject? Owner(string key) => !_owners.TryGetValue(key, out MapObject? owner) ? null
+    public MapObject? Owner(string key) => !_owners.TryGetValue(key, out MapObject? owner) || _startingKits.Contains(key) ? null
         : _bodies.Contains(key) && CorpseHex?.Invoke(key) is int hex ? owner with { Header = owner.Header with { Tile = hex } } : owner;
     public ContainerItem[] Contents(string ownerKey) => _owners.TryGetValue(ownerKey, out MapObject? owner)
         ? owner.Inventory.Select(e => new ContainerItem(e.Object, e.Quantity - (_taken.GetValueOrDefault(e.Object.Key)?.Quantity ?? 0))).ToArray()
@@ -70,7 +71,7 @@ public sealed partial class ItemTransferSession
         .ThenBy(g => g.Place.Hex).ToArray();
     private int GroundQuantity(string itemKey) => _ground.Where(g => g.ItemKey == itemKey).Sum(g => g.Quantity);
     private int UsedQuantity(string itemKey) => _uses.Values.Where(u => u.ItemKey == itemKey).Sum(u => u.Quantity) + (_consumed.GetValueOrDefault(itemKey)?.Quantity ?? 0)
-        + (_custody.GetValueOrDefault(itemKey)?.Quantity ?? 0) + GroundQuantity(itemKey);
+        + (_custody.GetValueOrDefault(itemKey)?.Quantity ?? 0) + GroundQuantity(itemKey) + StoredQuantity(itemKey);
     /// <summary>One carried unit leaves for the ground at <paramref name="place"/> (a throw); rows at the same place merge.</summary>
     internal ItemUseStatus Drop(string ownerKey, string itemKey, ActorLocation place)
     {
@@ -145,9 +146,9 @@ public sealed partial class ItemTransferSession
         return new(entry.Quantity, entry.Quantity - (_taken.GetValueOrDefault(itemKey)?.Quantity ?? 0), CarriedQuantity(itemKey),
             _uses.Values.Where(u => u.ItemKey == itemKey && u.Phase == ItemUsePhase.Placed).Sum(u => u.Quantity),
             _uses.Values.Where(u => u.ItemKey == itemKey && u.Phase == ItemUsePhase.Consumed).Sum(u => u.Quantity) + (_consumed.GetValueOrDefault(itemKey)?.Quantity ?? 0),
-            _custody.GetValueOrDefault(itemKey)?.Quantity ?? 0, GroundQuantity(itemKey));
+            (_custody.GetValueOrDefault(itemKey)?.Quantity ?? 0) + StoredQuantity(itemKey), GroundQuantity(itemKey));
     }
-    public void Reset() { _taken.Clear(); _uses.Clear(); _consumed.Clear(); _custody.Clear(); _ground.Clear(); _grants.Clear(); Revision++; }
+    public void Reset() { _taken.Clear(); _uses.Clear(); _consumed.Clear(); _custody.Clear(); _ground.Clear(); _stored.Clear(); _grants.Clear(); Revision++; }
     internal Prototype? PrototypeOf(MapObject item) => _prototypes.GetValueOrDefault(item.Header.Pid)
         ?? (_grants.TryGetValue(item.Key, out var grant) ? grant.Prototype : null);
     /// <summary>Uses up carried units of one collected source item; the caller has already checked what the item does.</summary>
@@ -164,6 +165,7 @@ public sealed partial class ItemTransferSession
     {
         MapObject? owner = _owners.GetValueOrDefault(ownerKey);
         if (owner == null) return ItemTakeStatus.NoItem;
+        if (_startingKits.Contains(ownerKey)) return ItemTakeStatus.Unavailable;
         // A body is looted without its script, as the CE loot screen; a living critter keeps its inventory.
         if (_bodies.Contains(ownerKey)) return CorpseHex?.Invoke(ownerKey) is int hex && HexNavigation.Valid(hex) ? ItemTakeStatus.Ready : ItemTakeStatus.Unavailable;
         if (Scripted(owner)) return ItemTakeStatus.ScriptRequired;
@@ -178,7 +180,8 @@ public sealed partial class ItemTransferSession
     {
         owner = _owners.GetValueOrDefault(ownerKey); entry = owner?.Inventory.SingleOrDefault(e => e.Object.Key == itemKey);
         if (owner == null || entry == null) return ItemTakeStatus.NoItem;
-        ItemTakeStatus status = ContainerStatus(ownerKey);
+        // The starting kit has no place on the map: its items are valid sources (checkpoint) but never taken by hand.
+        ItemTakeStatus status = _startingKits.Contains(ownerKey) ? ItemTakeStatus.Ready : ContainerStatus(ownerKey);
         if (status != ItemTakeStatus.Ready) return status;
         if (Scripted(entry.Object)) return ItemTakeStatus.ScriptRequired;
         MapObject item = entry.Object;
@@ -189,7 +192,7 @@ public sealed partial class ItemTransferSession
     }
     public ItemTakeStatus CanTake(string ownerKey, string itemKey, int quantity, ActorLocation actor, HexNavigation navigation, bool moving)
     {
-        if (_grants.ContainsKey(itemKey)) return ItemTakeStatus.Unavailable;
+        if (_grants.ContainsKey(itemKey) || _startingKits.Contains(ownerKey)) return ItemTakeStatus.Unavailable;
         ItemTakeStatus status = Eligibility(ownerKey, itemKey, out MapObject? owner, out InventoryEntry? entry);
         if (status != ItemTakeStatus.Ready) return status;
         int remaining = entry!.Quantity - (_taken.GetValueOrDefault(itemKey)?.Quantity ?? 0);
@@ -209,7 +212,7 @@ public sealed partial class ItemTransferSession
     }
     public ItemTakeStatus CanReturn(string ownerKey, string itemKey, int quantity, ActorLocation actor, HexNavigation navigation, bool moving)
     {
-        if (_grants.ContainsKey(itemKey)) return ItemTakeStatus.Unavailable;
+        if (_grants.ContainsKey(itemKey) || _startingKits.Contains(ownerKey)) return ItemTakeStatus.Unavailable;
         ItemTakeStatus status = Eligibility(ownerKey, itemKey, out MapObject? owner, out _);
         if (status != ItemTakeStatus.Ready) return status;
         int carried = CarriedQuantity(itemKey);
@@ -342,6 +345,9 @@ public sealed partial class ItemTransferSession
                 || row.Quantity > entry!.Quantity || !candidate.TryAdd(row.ItemKey, row))
                 throw new InvalidDataException("Collected item source, eligibility or quantity is invalid.");
         }
+        // The starting kit is given at every new game: a unit with no saved row (a save made before the kit) is carried.
+        foreach (string kit in _startingKits)
+            foreach (InventoryEntry entry in _owners[kit].Inventory) candidate.TryAdd(entry.Object.Key, new(kit, entry.Object.Key, entry.Quantity));
         var allocations = new Dictionary<Guid, ItemUseAllocation>(); var allocated = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (ItemUseAllocation use in uses)
         {
@@ -365,7 +371,7 @@ public sealed partial class ItemTransferSession
         _taken.Clear(); foreach (var row in candidate) _taken.Add(row.Key, row.Value);
         _uses.Clear(); foreach (var row in allocations) _uses.Add(row.Key, row.Value);
         _consumed.Clear(); foreach (var row in eaten) _consumed.Add(row.Key, row.Value);
-        _custody.Clear(); _ground.Clear();
+        _custody.Clear(); _ground.Clear(); _stored.Clear();
         Revision++;
     }
 }

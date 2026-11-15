@@ -14,6 +14,10 @@ public sealed record CharacterTexts(Func<int, string> Stat, Func<int, string> Tr
     /// <summary>perk.msg: name 101 + perk, text 1101 + perk.</summary>
     public Func<int, string> Perk { get; init; } = i => $"Perk {i}";
     public Func<int, string> PerkDescription { get; init; } = _ => "";
+    public Func<int, string> Editor { get; init; } = _ => "";
+    public Func<int, string> StatDescription { get; init; } = _ => "";
+    public Func<int, string> StatValueDescription { get; init; } = _ => "";
+    public Func<int, string> PcStatDescription { get; init; } = _ => "";
 }
 
 /// <summary>A premade character with its original biography (premade/*.bio).</summary>
@@ -50,7 +54,7 @@ public partial class CharacterCreationWindow : AcceptDialog
 
     public override void _Ready()
     {
-        Title = "Escolha do personagem"; Exclusive = true; Transient = true; GetOkButton().Text = "Começar";
+        Title = "Criação do personagem"; Exclusive = true; Transient = true; Borderless = true; Unresizable = true; GetOkButton().Text = "Começar";
         var scroll = new ScrollContainer { Name = "DialogScroll", HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
         scroll.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect); scroll.OffsetLeft = 20; scroll.OffsetRight = -20; scroll.OffsetTop = 20; scroll.OffsetBottom = -60;
         AddChild(scroll);
@@ -75,10 +79,17 @@ public partial class CharacterCreationWindow : AcceptDialog
         var tags = new GridContainer { Columns = 3 }; _editor.AddChild(tags); foreach (CheckBox box in _tags) tags.AddChild(box);
 
         _choices.ItemSelected += index => Select((int)index);
-        _name.TextChanged += _ => Changed(); _age.ValueChanged += _ => Changed(); _gender.ItemSelected += _ => Changed();
+        _name.TextChanged += _ => Changed(); _age.ValueChanged += _ => Changed();
+        _gender.ItemSelected += _ =>
+        {
+            if (_updating) return;
+            _editingAppearance ??= CharacterAppearanceCatalog.Custom(_gender.Selected).FirstOrDefault();
+            Changed();
+        };
         foreach (SpinBox box in _special) box.ValueChanged += _ => Changed();
         foreach (CheckBox box in _traits.Concat(_tags)) box.Toggled += _ => Changed();
         Confirmed += () => { if (Selected != null && CanStart) StartRequested?.Invoke(Selected); };
+        ConfigureClassicCreationLayout(scroll);
     }
 
     public void Configure(IReadOnlyList<PremadeChoice> premades, CharacterTexts texts, PlayerCharacter current)
@@ -86,7 +97,7 @@ public partial class CharacterCreationWindow : AcceptDialog
         _premades = premades; _texts = texts; _choices.Clear();
         foreach (PremadeChoice choice in premades) _choices.AddItem(choice.Character.Name);
         _choices.AddItem("Criar personagem"); _choices.AddItem("Perfil de teste (neutro)");
-        for (int i = 0; i < 7; i++) ((Label)_editor.FindChild($"SpecialName{i}", true, false)).Text = texts.Stat(i);
+        for (int i = 0; i < 7; i++) _special[i].TooltipText = texts.StatDescription(i);
         for (int i = 0; i < _traits.Length; i++) { _traits[i].Text = texts.Trait(i); _traits[i].TooltipText = texts.TraitDescription(i); }
         for (int i = 0; i < _tags.Length; i++) _tags[i].TooltipText = texts.SkillDescription(i);
         int index = current.Kind switch
@@ -107,6 +118,13 @@ public partial class CharacterCreationWindow : AcceptDialog
         else Changed();
     }
 
+    public void EditCharacter(PlayerCharacter seed) { Load(seed); Select(CreateIndex); }
+    public void BeginCreation()
+    {
+        Load(PlayerCharacter.Neutral); _editingAppearance = CharacterAppearanceCatalog.Custom(0).FirstOrDefault();
+        _name.Text = ""; Select(CreateIndex);
+    }
+
     // Editor helpers for automated checks; they act through the same controls a person uses.
     // Setting LineEdit.Text from code emits no text_changed, unlike typing; recompute as typing would.
     public void SetCharacterName(string name) { _name.Text = name; Changed(); }
@@ -119,6 +137,8 @@ public partial class CharacterCreationWindow : AcceptDialog
     private void Load(PlayerCharacter character)
     {
         _updating = true;
+        _editingAppearance = character.AppearanceId != null || character.Kind == CharacterKind.Premade
+            ? CharacterAppearanceCatalog.For(character) : null;
         _name.Text = character.Name; _age.Value = character.Age; _gender.Select(character.Gender);
         int[] stats = character.Base.ToArray(); for (int i = 0; i < 7; i++) _special[i].Value = stats[i];
         for (int i = 0; i < _traits.Length; i++) _traits[i].ButtonPressed = character.Has((CharacterTrait)i);
@@ -129,6 +149,7 @@ public partial class CharacterCreationWindow : AcceptDialog
     private void Changed()
     {
         if (_updating || _texts == null || !_editor.Visible) return;
+        EnsureEditingAppearance(_gender.Selected);
         var special = Special.From(_special.Select(s => (int)s.Value).ToArray());
         CharacterTrait[] traits = Enumerable.Range(0, _traits.Length).Where(i => _traits[i].ButtonPressed).Select(i => (CharacterTrait)i).ToArray();
         int[] tags = Enumerable.Range(0, _tags.Length).Where(i => _tags[i].ButtonPressed).ToArray();
@@ -151,9 +172,12 @@ public partial class CharacterCreationWindow : AcceptDialog
     private void Show(PlayerCharacter character, string biography, string? problem)
     {
         CharacterTexts t = _texts!;
+        if (_editor.Visible && _editingAppearance != null) character = character.WithAppearance(_editingAppearance.Id);
         Selected = problem == null ? character : null;
+        RefreshClassicCreationStats(character);
         GetOkButton().Disabled = problem != null;
         _problem.Text = problem == null ? "" : $"Para começar falta: {problem}.";
+        _problem.TooltipText = _problem.Text;
         _problem.Visible = problem != null;
         int[] stats = character.Base.ToArray(), effective = character.Effective.ToArray();
         string Stat(int i) => $"{t.Stat(i)} {stats[i]}{(effective[i] != stats[i] ? $" → {effective[i]}" : "")}";

@@ -35,7 +35,8 @@ public enum CharacterKind { Premade, Created, TestNeutral, Draft }
 /// <summary>Saved form of a <see cref="PlayerCharacter"/> (checkpoint v12).</summary>
 public sealed record SavedCharacter([property: JsonRequired] CharacterKind Kind, [property: JsonRequired] string Name,
     [property: JsonRequired] int[] Special, [property: JsonRequired] int[] Traits, [property: JsonRequired] int[] TaggedSkills,
-    [property: JsonRequired] int[] SkillPoints, [property: JsonRequired] int Age, [property: JsonRequired] int Gender, string? Premade);
+    [property: JsonRequired] int[] SkillPoints, [property: JsonRequired] int Age, [property: JsonRequired] int Gender, string? Premade,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? AppearanceId = null);
 
 /// <summary>
 /// The player's character sheet, with the CE rules of stat.cc, skill.cc and trait.cc for a character without perks,
@@ -65,6 +66,8 @@ public sealed class PlayerCharacter
     public int Gender { get; }
     /// <summary>Source GCD of a premade character (premade/combat.gcd …).</summary>
     public string? Premade { get; }
+    /// <summary>Stable cosmetic identity, independent of original GCD IDs and gameplay statistics; null keeps legacy presentation.</summary>
+    public string? AppearanceId { get; private set; }
 
     private PlayerCharacter(CharacterKind kind, string name, Special special, IEnumerable<CharacterTrait> traits, IEnumerable<int> tags,
         IEnumerable<int> skillPoints, int age, int gender, string? premade)
@@ -85,13 +88,25 @@ public sealed class PlayerCharacter
         if (raises.SequenceEqual(_raises)) return this;
         PlayerCharacter sheet = Creation;
         if (raises.All(r => r == 0)) return sheet;
-        var raised = new PlayerCharacter(Kind, Name, Base, _traits, _tags, _skillPoints, Age, Gender, Premade) { Creation = sheet };
+        var raised = new PlayerCharacter(Kind, Name, Base, _traits, _tags, _skillPoints, Age, Gender, Premade)
+            { Creation = sheet, AppearanceId = AppearanceId };
         for (int i = 0; i < raises.Count; i++) raised._raises[i] = raises[i];
         return raised;
     }
     /// <summary>The character as created or loaded from its GCD, without level-up raises.</summary>
     public PlayerCharacter Creation { get => _creation ?? this; private init => _creation = value; }
     private PlayerCharacter? _creation;
+
+    /// <summary>Changes only presentation, retaining the creation sheet, skill raises, armor and perks.</summary>
+    public PlayerCharacter WithAppearance(string? appearanceId)
+    {
+        CharacterAppearanceIdentity.Validate(appearanceId, Kind, Gender, Premade);
+        if (AppearanceId == appearanceId) return this;
+        var copy = (PlayerCharacter)MemberwiseClone();
+        copy.AppearanceId = appearanceId;
+        copy._creation = ReferenceEquals(Creation, this) ? null : Creation.WithAppearance(appearanceId);
+        return copy;
+    }
 
     /// <summary>The traits it has now: the character's, with Mutate!'s swap once chosen (CE traitsSetSelected).</summary>
     public bool Has(CharacterTrait trait) => HasAt(trait, int.MaxValue);
@@ -160,13 +175,14 @@ public sealed class PlayerCharacter
     }
 
     public SavedCharacter Capture() => new(Kind, Name, Base.ToArray(), _traits.Select(t => (int)t).ToArray(), _tags.ToArray(),
-        _skillPoints.ToArray(), Age, Gender, Premade);
+        _skillPoints.ToArray(), Age, Gender, Premade, AppearanceId);
 
     /// <summary>Rebuilds a saved character; a premade must still match its original GCD (<paramref name="premade"/>).</summary>
     public static PlayerCharacter Restore(SavedCharacter saved, Func<string, CharacterFile>? premade)
     {
         if (saved == null || saved.Name == null || saved.Special is not { Length: 7 } || saved.Traits == null || saved.TaggedSkills == null
             || saved.SkillPoints is not { Length: CharacterSkill.Count }) throw new InvalidDataException("Checkpoint character is malformed.");
+        CharacterAppearanceIdentity.Validate(saved.AppearanceId, saved.Kind, saved.Gender, saved.Premade);
         switch (saved.Kind)
         {
             case CharacterKind.TestNeutral:
@@ -174,13 +190,13 @@ public sealed class PlayerCharacter
                 return Neutral;
             case CharacterKind.Premade:
                 if (premade == null || saved.Premade == null) throw new InvalidDataException("Checkpoint premade character has no source.");
-                PlayerCharacter original = FromPremade(premade(saved.Premade));
+                PlayerCharacter original = FromPremade(premade(saved.Premade)).WithAppearance(saved.AppearanceId);
                 if (!original.Capture().Matches(saved)) throw new InvalidDataException("Checkpoint premade character differs from its GCD.");
                 return original;
             case CharacterKind.Created:
                 if (saved.Premade != null || saved.SkillPoints.Any(p => p != 0) || saved.Traits.Any(t => t is < 0 or >= 16))
                     throw new InvalidDataException("Checkpoint created character is invalid.");
-                try { return Create(saved.Name, Special.From(saved.Special), saved.Traits.Select(t => (CharacterTrait)t), saved.TaggedSkills, saved.Age, saved.Gender); }
+                try { return Create(saved.Name, Special.From(saved.Special), saved.Traits.Select(t => (CharacterTrait)t), saved.TaggedSkills, saved.Age, saved.Gender).WithAppearance(saved.AppearanceId); }
                 catch (InvalidDataException error) { throw new InvalidDataException("Checkpoint created character breaks the creation rules.", error); }
             default: throw new InvalidDataException("Checkpoint character kind is unknown.");
         }
@@ -283,5 +299,5 @@ internal static class SavedCharacterComparison
 {
     public static bool Matches(this SavedCharacter a, SavedCharacter b) => a.Kind == b.Kind && a.Name == b.Name && a.Special.SequenceEqual(b.Special)
         && a.Traits.SequenceEqual(b.Traits) && a.TaggedSkills.SequenceEqual(b.TaggedSkills) && a.SkillPoints.SequenceEqual(b.SkillPoints)
-        && a.Age == b.Age && a.Gender == b.Gender && a.Premade == b.Premade;
+        && a.Age == b.Age && a.Gender == b.Gender && a.Premade == b.Premade && a.AppearanceId == b.AppearanceId;
 }

@@ -29,3 +29,11 @@
 .idea/
 *.uid
 
+
+# Local copies of approved FO4 character model and renders; provenance remains versioned.
+/ui/characters/fo4/
+
+# Python bytecode caches
+__pycache__/
+*.pyc
+

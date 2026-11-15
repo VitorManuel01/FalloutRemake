@@ -34,10 +34,10 @@ public partial class PreviewHud
 
     public void Combat(bool visible, string title, string stats, bool playerTurn)
     {
-        _combatBar.Visible = visible; _combatTitle.Text = title; _combatStats.Text = stats; _combatEnd.Disabled = !playerTurn; _combatLeave.Disabled = !playerTurn;
+        _combatBar.Visible = visible && InspectionVisible; _combatTitle.Text = title; _combatStats.Text = stats; _combatEnd.Disabled = !playerTurn; _combatLeave.Disabled = !playerTurn;
         if (!visible) { _combatPreview.Text = ""; _combatLog.Text = ""; }
         if (!playerTurn) _combatPreview.Text = "A criatura está agindo…";
     }
-    public void CombatPreview(string text) => _combatPreview.Text = text;
-    public void CombatLog(string text) => _combatLog.Text = text;
+    public void CombatPreview(string text) { _combatPreview.Text = text; Modular.TooltipText = text; }
+    public void CombatLog(string text, string? monitor = null) { _combatLog.Text = text; Modular.AppendLog("combat", monitor ?? text, repeat: true); }
 }

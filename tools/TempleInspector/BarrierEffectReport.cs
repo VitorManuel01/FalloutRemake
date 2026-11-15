@@ -45,7 +45,7 @@ internal static class BarrierEffectReport
         int placement = Enumerable.Range(1, 39999).Where(t => reach.Distance(t) >= 0 && !nav.IsExit(t) && FalloutGrid.Distance(t, 14322) <= 3)
             .OrderBy(t => FalloutGrid.Distance(t, 14322)).ThenBy(reach.Distance).ThenBy(t => t).First();
         Walk(placement);
-        var usePlan = ExplosiveUseProposal.Create(world, world.Carried.Single(), 60, SkillRollOutcome.Success, false).Plan!;
+        var usePlan = ExplosiveUseProposal.Create(world, world.CollectedItems.Single(), 60, SkillRollOutcome.Success, false).Plan!;
         var committed = world.CommitExplosiveUse(usePlan, false);
         if (committed.Status != ExplosiveCommitStatus.Ready) throw new InvalidDataException("Audit use commit failed.");
         Prototype replacement = new PrototypeCatalog(new ResourceCatalog(data.Read)).Get(TempleBarrierEffectProposal.ReplacementPid);

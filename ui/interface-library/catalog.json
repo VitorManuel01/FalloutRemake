@@ -1,0 +1,723 @@
+{
+  "schemaVersion": 1,
+  "priority": [
+    "modernized-use-this",
+    "hrp",
+    "vanilla"
+  ],
+  "protectedModernHud": "res://ui/hud25d/selected/sources.json",
+  "roles": {
+    "character-selection": {
+      "asset": "vanilla:art/intrface/pickchar",
+      "uses": [
+        "CharacterSelectionWindow"
+      ]
+    },
+    "inventory": {
+      "asset": "vanilla:art/intrface/invbox",
+      "uses": [
+        "PlayerBagWindow"
+      ]
+    },
+    "loot": {
+      "asset": "vanilla:art/intrface/loot",
+      "uses": [
+        "ContainerLootWindow"
+      ]
+    },
+    "character": {
+      "asset": "vanilla:art/intrface/edtredt",
+      "uses": [
+        "SkillSheetWindow"
+      ]
+    },
+    "character-create": {
+      "asset": "vanilla:art/intrface/edtrcrte",
+      "uses": [
+        "CharacterCreationWindow"
+      ]
+    },
+    "pipboy": {
+      "asset": "vanilla:art/intrface/pip",
+      "uses": [
+        "TemplePreview.OpenHudPip"
+      ]
+    },
+    "map": {
+      "asset": "vanilla:art/intrface/automap",
+      "uses": [
+        "TemplePreview.OpenHudMap"
+      ]
+    },
+    "skilldex": {
+      "asset": "vanilla:art/intrface/skldxbox",
+      "uses": [
+        "TemplePreview.OpenHudSkilldex"
+      ]
+    },
+    "skilldex.normal": {
+      "asset": "vanilla:art/intrface/skldxoff",
+      "uses": [
+        "TemplePreview.OpenHudSkilldex"
+      ]
+    },
+    "skilldex.pressed": {
+      "asset": "vanilla:art/intrface/skldxon",
+      "uses": [
+        "TemplePreview.OpenHudSkilldex"
+      ]
+    },
+    "menu": {
+      "asset": "hrp:art/intrface/hr_menu_bg",
+      "uses": [
+        "TemplePreview.OpenHudMenu"
+      ]
+    },
+    "menu.frame": {
+      "asset": "hrp:art/intrface/hr_options_bg",
+      "uses": [
+        "NativeInterfaceCanvas.FrameRole / TemplePreview.OpenHudMenu"
+      ]
+    },
+    "button.red.normal": {
+      "asset": "vanilla:art/intrface/lilredup",
+      "uses": [
+        "NativeInterfaceCanvas.StencilledHotspotButton"
+      ]
+    },
+    "button.red.pressed": {
+      "asset": "vanilla:art/intrface/lilreddn",
+      "uses": [
+        "NativeInterfaceCanvas.StencilledHotspotButton"
+      ]
+    },
+    "options": {
+      "asset": "hrp:art/intrface/hr_scrn_bg",
+      "uses": [
+        "TemplePreview.OpenHudOptions"
+      ]
+    },
+    "button.normal": {
+      "asset": "hrp:art/intrface/hr_options_up",
+      "uses": [
+        "ClassicInterfaceSkin"
+      ]
+    },
+    "button.pressed": {
+      "asset": "hrp:art/intrface/hr_options_dn",
+      "uses": [
+        "ClassicInterfaceSkin"
+      ]
+    },
+    "dialogue": {
+      "asset": "hrp:art/intrface/hr_alltlk",
+      "status": "active",
+      "uses": [
+        "TempleSpeechWindow._Ready",
+        "ArroyoElderWindow._Ready"
+      ],
+      "note": "HRP native dialogue frame applied to existing rehearsal/consultation windows; original callbacks retained."
+    },
+    "main-menu": {
+      "asset": "hrp:art/intrface/hr_mainmenu",
+      "status": "library-only",
+      "uses": [],
+      "note": "Converted and available; the current startup character flow is preserved."
+    },
+    "save-load": {
+      "asset": "vanilla:art/intrface/lsgame",
+      "uses": [
+        "TemplePreview.OpenHudCheckpoint"
+      ]
+    },
+    "cursor.arrow": {
+      "asset": "vanilla:art/intrface/stdarrow",
+      "uses": [
+        "ClassicCursorPresentation"
+      ]
+    },
+    "cursor.wait": {
+      "asset": "vanilla:art/intrface/wait",
+      "uses": [
+        "ClassicCursorPresentation"
+      ]
+    },
+    "character.card.special.0": {
+      "asset": "vanilla:art/skilldex/strength",
+      "uses": [
+        "SkillSheetWindow.CardFor"
+      ],
+      "status": "active"
+    },
+    "character.card.special.1": {
+      "asset": "vanilla:art/skilldex/perceptn",
+      "uses": [
+        "SkillSheetWindow.CardFor"
+      ],
+      "status": "active"
+    },
+    "character.card.special.2": {
+      "asset": "vanilla:art/skilldex/endur",
+      "uses": [
+        "SkillSheetWindow.CardFor"
+      ],
+      "status": "active"
+    },
+    "character.card.special.3": {
+      "asset": "vanilla:art/skilldex/charisma",
+      "uses": [
+        "SkillSheetWindow.CardFor"
+      ],
+      "status": "active"
+    },
+    "character.card.special.4": {
+      "asset": "vanilla:art/skilldex/intel",
+      "uses": [
+        "SkillSheetWindow.CardFor"
+      ],
+      "status": "active"
+    },
+    "character.card.special.5": {
+      "asset": "vanilla:art/skilldex/agility",
+      "uses": [
+        "SkillSheetWindow.CardFor"
+      ],
+      "status": "active"
+    },
+    "character.card.special.6": {
+      "asset": "vanilla:art/skilldex/luck",
+      "uses": [
+        "SkillSheetWindow.CardFor"
+      ],
+      "status": "active"
+    },
+    "character.card.status.level": {
+      "asset": "vanilla:art/skilldex/level",
+      "uses": [
+        "SkillSheetWindow.CardFor"
+      ],
+      "status": "active"
+    },
+    "character.card.status.experience": {
+      "asset": "vanilla:art/skilldex/exper",
+      "uses": [
+        "SkillSheetWindow.CardFor"
+      ],
+      "status": "active"
+    },
+    "character.card.status.next-level": {
+      "asset": "vanilla:art/skilldex/levelnxt",
+      "uses": [
+        "SkillSheetWindow.CardFor"
+      ],
+      "status": "active"
+    },
+    "character.card.status.hit-points": {
+      "asset": "vanilla:art/skilldex/hitpoint",
+      "uses": [
+        "SkillSheetWindow.CardFor"
+      ],
+      "status": "active"
+    },
+    "character.card.status.poison": {
+      "asset": "vanilla:art/skilldex/poisoned",
+      "uses": [
+        "SkillSheetWindow.CardFor"
+      ],
+      "status": "active"
+    },
+    "character.card.status.radiation": {
+      "asset": "vanilla:art/skilldex/radiated",
+      "uses": [
+        "SkillSheetWindow.CardFor"
+      ],
+      "status": "active"
+    },
+    "character.card.status.eye-damage": {
+      "asset": "vanilla:art/skilldex/eyedamag",
+      "uses": [
+        "SkillSheetWindow.CardFor"
+      ],
+      "status": "active"
+    },
+    "character.card.status.right-arm": {
+      "asset": "vanilla:art/skilldex/armright",
+      "uses": [
+        "SkillSheetWindow.CardFor"
+      ],
+      "status": "active"
+    },
+    "character.card.status.left-arm": {
+      "asset": "vanilla:art/skilldex/armleft",
+      "uses": [
+        "SkillSheetWindow.CardFor"
+      ],
+      "status": "active"
+    },
+    "character.card.status.right-leg": {
+      "asset": "vanilla:art/skilldex/legright",
+      "uses": [
+        "SkillSheetWindow.CardFor"
+      ],
+      "status": "active"
+    },
+    "character.card.status.left-leg": {
+      "asset": "vanilla:art/skilldex/legleft",
+      "uses": [
+        "SkillSheetWindow.CardFor"
+      ],
+      "status": "active"
+    },
+    "character.card.derived-stat.0": {
+      "asset": "vanilla:art/skilldex/armorcls",
+      "uses": [
+        "SkillSheetWindow.CardFor"
+      ],
+      "status": "active"
+    },
+    "character.card.derived-stat.1": {
+      "asset": "vanilla:art/skilldex/actionpt",
+      "uses": [
+        "SkillSheetWindow.CardFor"
+      ],
+      "status": "active"
+    },
+    "character.card.derived-stat.2": {
+      "asset": "vanilla:art/skilldex/carryamt",
+      "uses": [
+        "SkillSheetWindow.CardFor"
+      ],
+      "status": "active"
+    },
+    "character.card.derived-stat.3": {
+      "asset": "vanilla:art/skilldex/meleedam",
+      "uses": [
+        "SkillSheetWindow.CardFor"
+      ],
+      "status": "active"
+    },
+    "character.card.derived-stat.4": {
+      "asset": "vanilla:art/skilldex/damresis",
+      "uses": [
+        "SkillSheetWindow.CardFor"
+      ],
+      "status": "active"
+    },
+    "character.card.derived-stat.5": {
+      "asset": "vanilla:art/skilldex/poisnres",
+      "uses": [
+        "SkillSheetWindow.CardFor"
+      ],
+      "status": "active"
+    },
+    "character.card.derived-stat.7": {
+      "asset": "vanilla:art/skilldex/sequence",
+      "uses": [
+        "SkillSheetWindow.CardFor"
+      ],
+      "status": "active"
+    },
+    "character.card.derived-stat.8": {
+      "asset": "vanilla:art/skilldex/healrate",
+      "uses": [
+        "SkillSheetWindow.CardFor"
+      ],
+      "status": "active"
+    },
+    "character.card.derived-stat.9": {
+      "asset": "vanilla:art/skilldex/critchnc",
+      "uses": [
+        "SkillSheetWindow.CardFor"
+      ],
+      "status": "active"
+    },
+    "character.card.derived-stat.6": {
+      "asset": "vanilla:art/skilldex/radresis",
+      "uses": [
+        "SkillSheetWindow.CardFor"
+      ],
+      "status": "active"
+    },
+    "character.card.folder.skills": {
+      "asset": "vanilla:art/skilldex/skills",
+      "uses": [
+        "SkillSheetWindow.CardFor"
+      ],
+      "status": "library-only"
+    },
+    "character.card.folder.kills": {
+      "asset": "vanilla:art/skilldex/kills",
+      "uses": [
+        "SkillSheetWindow.CardFor"
+      ],
+      "status": "active"
+    },
+    "character.card.folder.karma": {
+      "asset": "vanilla:art/skilldex/karma",
+      "uses": [
+        "SkillSheetWindow.CardFor"
+      ],
+      "status": "library-only"
+    },
+    "character.card.folder.reputation": {
+      "asset": "vanilla:art/skilldex/rep",
+      "uses": [
+        "SkillSheetWindow.CardFor"
+      ],
+      "status": "active"
+    },
+    "character.card.folder.traits": {
+      "asset": "vanilla:art/skilldex/traits",
+      "uses": [
+        "SkillSheetWindow.CardFor"
+      ],
+      "status": "library-only"
+    },
+    "character.card.folder.perks": {
+      "asset": "vanilla:art/skilldex/perks",
+      "uses": [
+        "SkillSheetWindow.CardFor"
+      ],
+      "status": "active"
+    },
+    "character.card.skill.0": {
+      "asset": "vanilla:art/skilldex/gunsml",
+      "uses": [
+        "SkillSheetWindow.CardFor"
+      ],
+      "status": "active"
+    },
+    "character.card.skill.1": {
+      "asset": "vanilla:art/skilldex/gunbig",
+      "uses": [
+        "SkillSheetWindow.CardFor"
+      ],
+      "status": "active"
+    },
+    "character.card.skill.2": {
+      "asset": "vanilla:art/skilldex/energywp",
+      "uses": [
+        "SkillSheetWindow.CardFor"
+      ],
+      "status": "active"
+    },
+    "character.card.skill.3": {
+      "asset": "vanilla:art/skilldex/unarmed",
+      "uses": [
+        "SkillSheetWindow.CardFor"
+      ],
+      "status": "active"
+    },
+    "character.card.skill.4": {
+      "asset": "vanilla:art/skilldex/melee",
+      "uses": [
+        "SkillSheetWindow.CardFor"
+      ],
+      "status": "active"
+    },
+    "character.card.skill.5": {
+      "asset": "vanilla:art/skilldex/throwing",
+      "uses": [
+        "SkillSheetWindow.CardFor"
+      ],
+      "status": "active"
+    },
+    "character.card.skill.6": {
+      "asset": "vanilla:art/skilldex/firstaid",
+      "uses": [
+        "SkillSheetWindow.CardFor"
+      ],
+      "status": "active"
+    },
+    "character.card.skill.7": {
+      "asset": "vanilla:art/skilldex/doctor",
+      "uses": [
+        "SkillSheetWindow.CardFor"
+      ],
+      "status": "active"
+    },
+    "character.card.skill.8": {
+      "asset": "vanilla:art/skilldex/sneak",
+      "uses": [
+        "SkillSheetWindow.CardFor"
+      ],
+      "status": "active"
+    },
+    "character.card.skill.9": {
+      "asset": "vanilla:art/skilldex/lockpick",
+      "uses": [
+        "SkillSheetWindow.CardFor"
+      ],
+      "status": "active"
+    },
+    "character.card.skill.10": {
+      "asset": "vanilla:art/skilldex/steal",
+      "uses": [
+        "SkillSheetWindow.CardFor"
+      ],
+      "status": "active"
+    },
+    "character.card.skill.11": {
+      "asset": "vanilla:art/skilldex/traps",
+      "uses": [
+        "SkillSheetWindow.CardFor"
+      ],
+      "status": "active"
+    },
+    "character.card.skill.12": {
+      "asset": "vanilla:art/skilldex/science",
+      "uses": [
+        "SkillSheetWindow.CardFor"
+      ],
+      "status": "active"
+    },
+    "character.card.skill.13": {
+      "asset": "vanilla:art/skilldex/repair",
+      "uses": [
+        "SkillSheetWindow.CardFor"
+      ],
+      "status": "active"
+    },
+    "character.card.skill.14": {
+      "asset": "vanilla:art/skilldex/speech",
+      "uses": [
+        "SkillSheetWindow.CardFor"
+      ],
+      "status": "active"
+    },
+    "character.card.skill.15": {
+      "asset": "vanilla:art/skilldex/barter",
+      "uses": [
+        "SkillSheetWindow.CardFor"
+      ],
+      "status": "active"
+    },
+    "character.card.skill.16": {
+      "asset": "vanilla:art/skilldex/gambling",
+      "uses": [
+        "SkillSheetWindow.CardFor"
+      ],
+      "status": "active"
+    },
+    "character.card.skill.17": {
+      "asset": "vanilla:art/skilldex/outdoors",
+      "uses": [
+        "SkillSheetWindow.CardFor"
+      ],
+      "status": "active"
+    },
+    "character.card.trait.0": {
+      "asset": "vanilla:art/skilldex/fastmeta",
+      "uses": [
+        "SkillSheetWindow.CardFor"
+      ],
+      "status": "active"
+    },
+    "character.card.trait.1": {
+      "asset": "vanilla:art/skilldex/bruiser",
+      "uses": [
+        "SkillSheetWindow.CardFor"
+      ],
+      "status": "active"
+    },
+    "character.card.trait.2": {
+      "asset": "vanilla:art/skilldex/smlframe",
+      "uses": [
+        "SkillSheetWindow.CardFor"
+      ],
+      "status": "active"
+    },
+    "character.card.trait.3": {
+      "asset": "vanilla:art/skilldex/onehand",
+      "uses": [
+        "SkillSheetWindow.CardFor"
+      ],
+      "status": "active"
+    },
+    "character.card.trait.4": {
+      "asset": "vanilla:art/skilldex/finesse",
+      "uses": [
+        "SkillSheetWindow.CardFor"
+      ],
+      "status": "active"
+    },
+    "character.card.trait.5": {
+      "asset": "vanilla:art/skilldex/kamikaze",
+      "uses": [
+        "SkillSheetWindow.CardFor"
+      ],
+      "status": "active"
+    },
+    "character.card.trait.6": {
+      "asset": "vanilla:art/skilldex/heavyhnd",
+      "uses": [
+        "SkillSheetWindow.CardFor"
+      ],
+      "status": "active"
+    },
+    "character.card.trait.7": {
+      "asset": "vanilla:art/skilldex/fastshot",
+      "uses": [
+        "SkillSheetWindow.CardFor"
+      ],
+      "status": "active"
+    },
+    "character.card.trait.8": {
+      "asset": "vanilla:art/skilldex/bldmess",
+      "uses": [
+        "SkillSheetWindow.CardFor"
+      ],
+      "status": "active"
+    },
+    "character.card.trait.9": {
+      "asset": "vanilla:art/skilldex/jinxed",
+      "uses": [
+        "SkillSheetWindow.CardFor"
+      ],
+      "status": "active"
+    },
+    "character.card.trait.10": {
+      "asset": "vanilla:art/skilldex/goodnatr",
+      "uses": [
+        "SkillSheetWindow.CardFor"
+      ],
+      "status": "active"
+    },
+    "character.card.trait.11": {
+      "asset": "vanilla:art/skilldex/addict",
+      "uses": [
+        "SkillSheetWindow.CardFor"
+      ],
+      "status": "active"
+    },
+    "character.card.trait.12": {
+      "asset": "vanilla:art/skilldex/drugrest",
+      "uses": [
+        "SkillSheetWindow.CardFor"
+      ],
+      "status": "active"
+    },
+    "character.card.trait.14": {
+      "asset": "vanilla:art/skilldex/skilled",
+      "uses": [
+        "SkillSheetWindow.CardFor"
+      ],
+      "status": "active"
+    },
+    "character.card.trait.15": {
+      "asset": "vanilla:art/skilldex/gifted",
+      "uses": [
+        "SkillSheetWindow.CardFor"
+      ],
+      "status": "active"
+    },
+    "character.card.trait.13": {
+      "asset": "vanilla:art/skilldex/empathy",
+      "uses": [
+        "SkillSheetWindow.CardFor"
+      ],
+      "status": "active"
+    },
+    "character.folder.perks": {
+      "asset": "vanilla:art/intrface/perksfdr",
+      "uses": [
+        "SkillSheetWindow.RefreshFolder"
+      ]
+    },
+    "character.folder.karma": {
+      "asset": "vanilla:art/intrface/karmafdr",
+      "uses": [
+        "SkillSheetWindow.RefreshFolder"
+      ]
+    },
+    "character.folder.kills": {
+      "asset": "vanilla:art/intrface/killsfdr",
+      "uses": [
+        "SkillSheetWindow.RefreshFolder"
+      ]
+    },
+    "character.control.slu": {
+      "asset": "vanilla:art/intrface/slu",
+      "uses": [
+        "CharacterSelectionWindow.Arrow"
+      ]
+    },
+    "character.control.sld": {
+      "asset": "vanilla:art/intrface/sld",
+      "uses": [
+        "CharacterSelectionWindow.Arrow"
+      ]
+    },
+    "character.control.sru": {
+      "asset": "vanilla:art/intrface/sru",
+      "uses": [
+        "CharacterSelectionWindow.Arrow"
+      ]
+    },
+    "character.control.srd": {
+      "asset": "vanilla:art/intrface/srd",
+      "uses": [
+        "CharacterSelectionWindow.Arrow"
+      ]
+    },
+    "character.control.stplsoff": {
+      "asset": "vanilla:art/intrface/stplsoff",
+      "uses": [
+        "CharacterCreationWindow"
+      ]
+    },
+    "character.control.stplson": {
+      "asset": "vanilla:art/intrface/stplson",
+      "uses": [
+        "CharacterCreationWindow"
+      ]
+    },
+    "character.control.stnegoff": {
+      "asset": "vanilla:art/intrface/stnegoff",
+      "uses": [
+        "CharacterCreationWindow"
+      ]
+    },
+    "character.control.stnegon": {
+      "asset": "vanilla:art/intrface/stnegon",
+      "uses": [
+        "CharacterCreationWindow"
+      ]
+    },
+    "character.control.tgskloff": {
+      "asset": "vanilla:art/intrface/tgskloff",
+      "uses": [
+        "CharacterCreationWindow"
+      ]
+    },
+    "character.control.tgsklon": {
+      "asset": "vanilla:art/intrface/tgsklon",
+      "uses": [
+        "CharacterCreationWindow"
+      ]
+    },
+    "character.portrait.Mingan": {
+      "asset": "vanilla:art/intrface/stealth",
+      "uses": [
+        "CharacterPresentationAssets.Portrait / CharacterSelectionWindow"
+      ]
+    },
+    "character.portrait.Chitsa": {
+      "asset": "vanilla:art/intrface/diplomat",
+      "uses": [
+        "CharacterPresentationAssets.Portrait / CharacterSelectionWindow"
+      ]
+    },
+    "quantity": {
+      "asset": "vanilla:art/intrface/movemult",
+      "uses": [
+        "InventoryQuantityPopup"
+      ]
+    }
+  },
+  "futureUpscale": {
+    "overrides": "res://ui/interface-library/overrides.json",
+    "rule": "Keys are stable asset IDs (frame zero) or stable frame IDs (individual image, higher priority); replacement textures retain original logical dimensions. Source PNGs and USE_THIS are never overwritten."
+  },
+  "characterAppearanceCatalog": "res://ui/characters/appearances.json"
+}

@@ -18,6 +18,7 @@ public partial class TemplePreview
 
     private void StopWalking()
     {
+        CancelFriendlyInteraction(); SetPlayerRunning(false);
         if (_walker?.Moving != true || _walker.StopRequested) return;
         _walker.RequestStop();
         if (_walker.Moving)

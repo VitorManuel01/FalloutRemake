@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 1,
+  "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+  "archiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+  "assets": [
+    {
+      "id": "stealth",
+      "resource": "art/intrface/stealth.frm",
+      "sourceResourceSha256": "bb0ebc00204f09ca6caa45c2ca9c8e41e713cbc5f575a45b905cbfbea180d81a",
+      "characterName": "Mingan",
+      "characterSource": "premade/stealth.gcd",
+      "characterSourceSha256": "ed24da4441c18381ed13535c2385a94862bf89187adfe10ea03db68d3f1f6ca9",
+      "originalFid": 100663498,
+      "originalFidIndex": 202,
+      "nativeRect": [
+        27,
+        23,
+        592,
+        260
+      ],
+      "references": [
+        {
+          "file": "character_selector.cc",
+          "symbol": "gPremadeCharacterDescriptions / characterSelectorWindowRenderFace",
+          "lines": [
+            89,
+            92,
+            549,
+            559
+          ],
+          "url": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b9582f37075db347a89898887320753f8b/src/character_selector.cc"
+        }
+      ],
+      "selectionReason": "Verified HRP has no premade portrait counterpart; explicitly authorized vanilla fallback for this character only. Approved FO4 Narg face stays separate and wins."
+    },
+    {
+      "id": "diplomat",
+      "resource": "art/intrface/diplomat.frm",
+      "sourceResourceSha256": "f5c0ce91af3d4dbef6bb57822514e4ff003ebe2d16c53d636fb99838104765e6",
+      "characterName": "Chitsa",
+      "characterSource": "premade/diplomat.gcd",
+      "characterSourceSha256": "e5fe3b89d7c62edf629e249e4ffda2f7486701a73398e77b0ae9c0fc2a4bb010",
+      "originalFid": 100663499,
+      "originalFidIndex": 203,
+      "nativeRect": [
+        27,
+        23,
+        592,
+        260
+      ],
+      "references": [
+        {
+          "file": "character_selector.cc",
+          "symbol": "gPremadeCharacterDescriptions / characterSelectorWindowRenderFace",
+          "lines": [
+            89,
+            92,
+            549,
+            559
+          ],
+          "url": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b9582f37075db347a89898887320753f8b/src/character_selector.cc"
+        }
+      ],
+      "selectionReason": "Verified HRP has no premade portrait counterpart; explicitly authorized vanilla fallback for this character only. Approved FO4 Narg face stays separate and wins."
+    }
+  ]
+}

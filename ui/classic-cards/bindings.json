@@ -1,0 +1,86 @@
+{
+  "schemaVersion": 1,
+  "sourcePlan": "res://tools/HrpInterfacePack/character-cards-source-plan.json",
+  "families": {
+    "special": {
+      "0": "vanilla:art/skilldex/strength",
+      "1": "vanilla:art/skilldex/perceptn",
+      "2": "vanilla:art/skilldex/endur",
+      "3": "vanilla:art/skilldex/charisma",
+      "4": "vanilla:art/skilldex/intel",
+      "5": "vanilla:art/skilldex/agility",
+      "6": "vanilla:art/skilldex/luck"
+    },
+    "status": {
+      "level": "vanilla:art/skilldex/level",
+      "experience": "vanilla:art/skilldex/exper",
+      "next-level": "vanilla:art/skilldex/levelnxt",
+      "hit-points": "vanilla:art/skilldex/hitpoint",
+      "poison": "vanilla:art/skilldex/poisoned",
+      "radiation": "vanilla:art/skilldex/radiated",
+      "eye-damage": "vanilla:art/skilldex/eyedamag",
+      "right-arm": "vanilla:art/skilldex/armright",
+      "left-arm": "vanilla:art/skilldex/armleft",
+      "right-leg": "vanilla:art/skilldex/legright",
+      "left-leg": "vanilla:art/skilldex/legleft"
+    },
+    "derived-stat": {
+      "0": "vanilla:art/skilldex/armorcls",
+      "1": "vanilla:art/skilldex/actionpt",
+      "2": "vanilla:art/skilldex/carryamt",
+      "3": "vanilla:art/skilldex/meleedam",
+      "4": "vanilla:art/skilldex/damresis",
+      "5": "vanilla:art/skilldex/poisnres",
+      "7": "vanilla:art/skilldex/sequence",
+      "8": "vanilla:art/skilldex/healrate",
+      "9": "vanilla:art/skilldex/critchnc",
+      "6": "vanilla:art/skilldex/radresis"
+    },
+    "folder": {
+      "skills": "vanilla:art/skilldex/skills",
+      "kills": "vanilla:art/skilldex/kills",
+      "karma": "vanilla:art/skilldex/karma",
+      "reputation": "vanilla:art/skilldex/rep",
+      "traits": "vanilla:art/skilldex/traits",
+      "perks": "vanilla:art/skilldex/perks"
+    },
+    "skill": {
+      "0": "vanilla:art/skilldex/gunsml",
+      "1": "vanilla:art/skilldex/gunbig",
+      "2": "vanilla:art/skilldex/energywp",
+      "3": "vanilla:art/skilldex/unarmed",
+      "4": "vanilla:art/skilldex/melee",
+      "5": "vanilla:art/skilldex/throwing",
+      "6": "vanilla:art/skilldex/firstaid",
+      "7": "vanilla:art/skilldex/doctor",
+      "8": "vanilla:art/skilldex/sneak",
+      "9": "vanilla:art/skilldex/lockpick",
+      "10": "vanilla:art/skilldex/steal",
+      "11": "vanilla:art/skilldex/traps",
+      "12": "vanilla:art/skilldex/science",
+      "13": "vanilla:art/skilldex/repair",
+      "14": "vanilla:art/skilldex/speech",
+      "15": "vanilla:art/skilldex/barter",
+      "16": "vanilla:art/skilldex/gambling",
+      "17": "vanilla:art/skilldex/outdoors"
+    },
+    "trait": {
+      "0": "vanilla:art/skilldex/fastmeta",
+      "1": "vanilla:art/skilldex/bruiser",
+      "2": "vanilla:art/skilldex/smlframe",
+      "3": "vanilla:art/skilldex/onehand",
+      "4": "vanilla:art/skilldex/finesse",
+      "5": "vanilla:art/skilldex/kamikaze",
+      "6": "vanilla:art/skilldex/heavyhnd",
+      "7": "vanilla:art/skilldex/fastshot",
+      "8": "vanilla:art/skilldex/bldmess",
+      "9": "vanilla:art/skilldex/jinxed",
+      "10": "vanilla:art/skilldex/goodnatr",
+      "11": "vanilla:art/skilldex/addict",
+      "12": "vanilla:art/skilldex/drugrest",
+      "14": "vanilla:art/skilldex/skilled",
+      "15": "vanilla:art/skilldex/gifted",
+      "13": "vanilla:art/skilldex/empathy"
+    }
+  }
+}

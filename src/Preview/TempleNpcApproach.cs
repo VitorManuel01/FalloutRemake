@@ -48,7 +48,7 @@ public partial class TemplePreview
         if (_capture != null) await Capture(Path.ChangeExtension(_capture, "npc-route.png"));
         CompleteReadabilityWalk(); RefreshDoorAction();
         if (_walker.CurrentHex != expected || !button.Disabled || ((Button)_hud.FindChild("SpeechAction", true, false)).Disabled
-            || _speechWindow != null || _campaign.CarriedCount != 2 || actor.Source.Header.Tile != sourceHex)
+            || _speechWindow != null || _campaign.CollectedCount != 2 || actor.Source.Header.Tile != sourceHex)
             throw new InvalidDataException("NPC arrival failed to stop adjacent or opened conversation automatically.");
         byte[] arrived = CheckpointFile.Encode(_campaign.Capture(_mapCatalog.Source.Sha256));
         ApproachTempleNpc();

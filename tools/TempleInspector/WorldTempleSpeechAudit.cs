@@ -14,7 +14,7 @@ internal static class WorldTempleSpeechAudit
         byte[] before = State(original); var world = Restore(before); var map = world.Current.Map;
         bool isRpu = map.Source.Sha256 == TempleBarrierEffectProposal.RpuMapHash;
         var profile = TempleNpcDepartureProfile.Create(map,data.Read);
-        Require(world.Location is { Map:3, Elevation:2 } && world.CarriedCount == 2 && world.Experience == 25,"Expected collected upper-Temple fixture.");
+        Require(world.Location is { Map:3, Elevation:2 } && world.CollectedCount == 2 && world.Experience == 25,"Expected collected upper-Temple fixture.");
         string Items(WorldSession value) => JsonSerializer.Serialize(new { Taken = value.Areas.Select(a => a.Items.Capture()),
             Uses = value.ItemUses, Replacements = value.SceneryReplacements });
         string items = Items(world); var speech = profile.Speech.CreateInitial(); var draft = TempleSpeechDraft.Begin(profile.Speech,speech,5,true)!;
@@ -74,7 +74,7 @@ internal static class WorldTempleSpeechAudit
                 Require(!world.Current.Doors.Navigation(2).BlockersAt(prior.Hex).Any(b => b.Key == profile.ActorKey),"Real NPC left its blocker behind.");
             }
             if (world.TempleProgress.Departure.Phase != previous.Phase) Resume();
-            Require(Items(world) == items && world.Experience == 25 && world.CarriedCount == 2,"NPC departure changed items/scenery/XP.");
+            Require(Items(world) == items && world.Experience == 25 && world.CollectedCount == 2,"NPC departure changed items/scenery/XP.");
         }
         int expectedSteps = isRpu ? 90 : 91;
         Require(steps == expectedSteps && pausedOnStairs && world.TempleProgress!.Departure.Phase == NpcDeparturePhase.Hidden

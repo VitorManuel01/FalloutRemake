@@ -1,0 +1,85 @@
+{
+  "schemaVersion": 1,
+  "sourceRevision": "dfbeb70",
+  "renderingIntegrationRevision": "05aea67",
+  "spearAnimationRevision": "5264944",
+  "sourceWorktree": "D:/Dev/FalloutRemakeClaude",
+  "sourceRoot": "D:/FalloutRemakeAssets/Characters",
+  "policy": "Exact approved FO4 pipeline exports; no model regeneration. Godot .import files are generated locally. Main HUD / USE_THIS assets are independent.",
+  "assets": [
+    {
+      "id": "world-narg-fo4",
+      "source": "Narg/fo4_npc/Narg_game.glb",
+      "target": "Assets/Characters/Narg.glb",
+      "sha256": "206A9487693FA8D0478BA40A1035AB7F79D3C2229EE534955D90E01F54AED431",
+      "bytes": 86720668,
+      "origin": "Claude FO4 Nate / Narg pipeline; same approved appearance as ui/characters/manifest.json",
+      "use": "Player world rig (currently shared by all player profiles)",
+      "upscaleCandidate": false
+    },
+    {
+      "id": "world-cameron-fo4",
+      "source": "Cameron/fo4_npc/Cameron_game.glb",
+      "target": "Assets/Characters/Cameron.glb",
+      "sha256": "BF880B49D4ED1D0524F3A80368AB1B802DF9E0DE28145B94B2D3011CC8112BCE",
+      "bytes": 46079360,
+      "origin": "Claude FO4 Cameron pipeline",
+      "use": "Cameron world rig, PID 0x01000112",
+      "upscaleCandidate": false
+    },
+    {
+      "id": "world-narg-clip-events",
+      "source": "Narg/fo4_npc/Narg_game.clips.json",
+      "target": "Assets/Characters/Narg.clips.json",
+      "sha256": "D8068ECBA047F760042D7A0B9750F80F6B0CB0484260E65D277ABC84C62A6AAC",
+      "bytes": 562,
+      "origin": "Claude authored clip event export, 30 fps; AttachHand 0.3333s / AttachBack 0.7667s",
+      "use": "Runtime spear hand/back swap timing"
+    },
+    {
+      "id": "world-cameron-clip-events",
+      "source": "Cameron/fo4_npc/Cameron_game.clips.json",
+      "target": "Assets/Characters/Cameron.clips.json",
+      "sha256": "D8068ECBA047F760042D7A0B9750F80F6B0CB0484260E65D277ABC84C62A6AAC",
+      "bytes": 562,
+      "origin": "Claude authored clip event export, 30 fps; AttachHand 0.3333s / AttachBack 0.7667s",
+      "use": "Runtime spear hand/back swap timing"
+    },
+    {
+      "id": "world-chitsa-fo4",
+      "source": "Chitsa/fo4_npc/Chitsa_game.glb",
+      "target": "Assets/Characters/Chitsa.glb",
+      "sha256": "BFA95EA667742C4F98B0F6CA11DF7BB608F0AB6D16707112E23634F199226BCC",
+      "bytes": 57791068,
+      "origin": "Claude FO4 NPC pipeline, dfbeb70",
+      "use": "Premade player world and character sheet model"
+    },
+    {
+      "id": "world-chitsa-clip-events",
+      "source": "Chitsa/fo4_npc/Chitsa_game.clips.json",
+      "target": "Assets/Characters/Chitsa.clips.json",
+      "sha256": "D8068ECBA047F760042D7A0B9750F80F6B0CB0484260E65D277ABC84C62A6AAC",
+      "bytes": 562,
+      "origin": "Claude FO4 authored spear clip events",
+      "use": "AttachHand / AttachBack timing"
+    },
+    {
+      "id": "world-mingan-fo4",
+      "source": "Mingan/fo4_npc/Mingan_game.glb",
+      "target": "Assets/Characters/Mingan.glb",
+      "sha256": "6FF4007D42AA071C8AFDEEED13CCD6CEA5D207BDBBECB57ABF05F3BCC2660783",
+      "bytes": 79100384,
+      "origin": "Claude FO4 NPC pipeline, dfbeb70",
+      "use": "Premade player world and character sheet model"
+    },
+    {
+      "id": "world-mingan-clip-events",
+      "source": "Mingan/fo4_npc/Mingan_game.clips.json",
+      "target": "Assets/Characters/Mingan.clips.json",
+      "sha256": "D8068ECBA047F760042D7A0B9750F80F6B0CB0484260E65D277ABC84C62A6AAC",
+      "bytes": 562,
+      "origin": "Claude FO4 authored spear clip events",
+      "use": "AttachHand / AttachBack timing"
+    }
+  ]
+}

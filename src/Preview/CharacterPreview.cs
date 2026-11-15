@@ -18,6 +18,8 @@ public partial class TemplePreview
 {
     private static readonly string[] PremadeFiles = { "combat", "stealth", "diplomat" };
     private CharacterCreationWindow? _characterWindow;
+    private CharacterSelectionWindow? _characterSelection;
+    private int _characterSelectionIndex = -1;
     private IReadOnlyList<PremadeChoice> _premadeChoices = Array.Empty<PremadeChoice>();
     private CharacterTexts? _characterTexts;
     private Func<string, CharacterFile>? _premadeSource;
@@ -49,24 +51,56 @@ public partial class TemplePreview
         }
         _characterTexts = new CharacterTexts(Lookup("stat", 100, i => $"Atributo {i}"), Lookup("trait", 100, i => ((CharacterTrait)i).ToString()),
             Lookup("trait", 200, _ => ""), Lookup("skill", 100, i => $"Perícia {i}"), Lookup("skill", 200, _ => ""))
-            { Perk = Lookup("perk", 101, i => $"Perk {i}"), PerkDescription = Lookup("perk", 1101, _ => "") };
+            { Perk = Lookup("perk", 101, i => $"Perk {i}"), PerkDescription = Lookup("perk", 1101, _ => ""),
+              Editor = Lookup("editor", 0, _ => ""), StatDescription = Lookup("stat", 200, _ => ""),
+              StatValueDescription = Lookup("stat", 300, _ => ""), PcStatDescription = Lookup("stat", 500, _ => "") };
     }
 
-    private void CloseCharacterWindow() { if (_characterWindow != null) { _characterWindow.Hide(); _characterWindow.QueueFree(); _characterWindow = null; } }
+    private void CloseCharacterEditor()
+    { if (_characterWindow != null) { _characterWindow.Hide(); _characterWindow.QueueFree(); _characterWindow = null; } }
+    private void CloseCharacterSelection()
+    { if (_characterSelection != null) { _characterSelection.Hide(); _characterSelection.QueueFree(); _characterSelection = null; } }
+    private void CloseCharacterWindow() { CloseCharacterEditor(); CloseCharacterSelection(); }
 
     private void OpenCharacterWindow()
     {
-        if (_characterWindow?.Visible == true) { CloseCharacterWindow(); return; }
+        if (_characterWindow?.Visible == true || _characterSelection?.Visible == true) { CloseCharacterWindow(); return; }
         if (_campaign == null || _characterTexts == null || CombatRefuses("a troca de personagem")) return;
         CloseBarrierEffectReview(); CloseUseClock(); CloseExplosivePreparation(); CloseInventory(); CloseLoot(); CloseBag(); ClearRouteHover();
         GetTree().Root.GuiEmbedSubwindows = true;
-        var dialog = new CharacterCreationWindow { Size = new Vector2I(1040, 720), Theme = _hud.GetChild<Control>(0).Theme };
-        _characterWindow = dialog; _hud.AddChild(dialog);
-        dialog.Canceled += CloseCharacterWindow; dialog.CloseRequested += CloseCharacterWindow;
+        var dialog = new CharacterSelectionWindow { Name = "CharacterSelectionWindow", Size = new(960, 720), Theme = _hud.GetChild<Control>(0).Theme };
+        _characterSelection = dialog; _hud.AddChild(dialog);
+        dialog.Canceled += () => { if (_characterSelection == dialog) CloseCharacterSelection(); };
+        dialog.CloseRequested += () => { if (_characterSelection == dialog) CloseCharacterSelection(); };
         Guid token = _campaign.SessionToken;
+        bool Current() => _characterSelection == dialog && _campaign?.SessionToken == token;
+        dialog.TakeRequested = character => { if (Current()) StartWithCharacter(character); };
+        dialog.ModifyRequested = character => { if (Current()) { CloseCharacterSelection(); OpenCharacterEditor(character); } };
+        dialog.CreateRequested = () => { if (Current()) { CloseCharacterSelection(); OpenCharacterEditor(); } };
+        dialog.SelectionChanged = index => { if (Current()) _characterSelectionIndex = index; };
+        int remembered = _characterSelectionIndex;
+        dialog.Configure(_premadeChoices, _characterTexts, _campaign.Character);
+        if (remembered >= 0) dialog.Select(Math.Clamp(remembered, 0, Math.Max(0, _premadeChoices.Count - 1)));
+        dialog.PopupCenteredClamped(new(960, 720), .94f);
+    }
+
+    private void OpenCharacterEditor(PlayerCharacter? seed = null)
+    {
+        if (_campaign == null || _characterTexts == null || CombatRefuses("a troca de personagem")) return;
+        CloseCharacterWindow(); GetTree().Root.GuiEmbedSubwindows = true;
+        var dialog = new CharacterCreationWindow { Size = new Vector2I(960, 720), Theme = _hud.GetChild<Control>(0).Theme };
+        _characterWindow = dialog; _hud.AddChild(dialog);
+        Guid token = _campaign.SessionToken;
+        void Back()
+        {
+            if (_characterWindow != dialog || _campaign?.SessionToken != token) return;
+            CloseCharacterEditor(); OpenCharacterWindow();
+        }
+        dialog.Canceled += Back; dialog.CloseRequested += Back;
         dialog.StartRequested = character => { if (_characterWindow == dialog && _campaign?.SessionToken == token) StartWithCharacter(character); };
         dialog.Configure(_premadeChoices, _characterTexts, _campaign.Character);
-        dialog.PopupCenteredClamped(new Vector2I(1040, 720), .94f);
+        if (seed == null) dialog.BeginCreation(); else dialog.EditCharacter(seed);
+        dialog.PopupCenteredClamped(new Vector2I(960, 720), .94f);
     }
 
     private void StartWithCharacter(PlayerCharacter character)
@@ -98,7 +132,7 @@ public partial class TemplePreview
         if (_campaign == null || _characterTexts == null || CombatRefuses("a ficha (a luta fixa a ficha até acabar)")) return;
         CloseBarrierEffectReview(); CloseUseClock(); CloseExplosivePreparation(); CloseInventory(); CloseLoot(); CloseBag(); ClearRouteHover();
         GetTree().Root.GuiEmbedSubwindows = true;
-        var dialog = new SkillSheetWindow { Size = new Vector2I(860, 680), Theme = _hud.GetChild<Control>(0).Theme };
+        var dialog = new SkillSheetWindow { Size = new Vector2I(960, 720), Theme = _hud.GetChild<Control>(0).Theme };
         _skillSheet = dialog; _hud.AddChild(dialog);
         dialog.Canceled += CloseSkillSheet; dialog.CloseRequested += CloseSkillSheet;
         dialog.DoneRequested = spending => { if (_skillSheet == dialog) CommitSkillSheet(spending); };
@@ -107,8 +141,16 @@ public partial class TemplePreview
         dialog.Configure(_campaign.BeginSkillSpending(), _characterTexts,
             $"{(c.Kind == CharacterKind.TestNeutral ? "Perfil de teste" : c.Name)} · Nível {_campaign.Level} · XP {_campaign.Experience}{(next > 0 ? $" (próximo nível em {next})" : "")} · HP {_campaign.HitPoints}/{_campaign.MaxHitPoints}\n"
             + string.Join("  ", Enumerable.Range(0, 7).Select(i => $"{_characterTexts.Stat(i)} {e.ToArray()[i]}"))
-            + $"\nPor nível: +{c.HitPointsPerLevel} HP e +{c.SkillPointsPerLevel} pontos de perícia (o total guardado não passa de {CharacterProgression.MaxUnspentSkillPoints})");
-        dialog.PopupCenteredClamped(new Vector2I(860, 680), .94f);
+            + $"\nPor nível: +{c.HitPointsPerLevel} HP e +{c.SkillPointsPerLevel} pontos de perícia (o total guardado não passa de {CharacterProgression.MaxUnspentSkillPoints})",
+            new CharacterSheetPresentation(_campaign.Level, _campaign.Experience, _campaign.HitPoints, _campaign.MaxHitPoints,
+                _campaign.Poison.Active, _campaign.PlayerCrippled, _campaign.ArroyoGlobals?.Karma, _campaign.ArroyoGlobals?.ArroyoReputation,
+                _campaign.PlayerStats(), _campaign.Defeated.GroupBy(d => d.Pid).Select(group =>
+                {
+                    var prototype = _campaign.Areas.SelectMany(a => a.Map.Prototypes).FirstOrDefault(p => p.Pid == group.Key);
+                    string name = prototype == null ? $"PID {group.Key:X8}" : _objectText?.Resolve(prototype)?.Name ?? $"PID {group.Key:X8}";
+                    return new CharacterKillEntry(name, group.Count());
+                }).OrderBy(k => k.Name).ToArray()));
+        dialog.PopupCenteredClamped(new Vector2I(960, 720), .94f);
     }
 
     private void CommitSkillSheet(SkillSpending spending)

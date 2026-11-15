@@ -28,7 +28,7 @@ internal static class ItemOriginRouteReport
         world.Current.Travel.MoveTo(exit);
         if (world.UseExit(false).Status != ExitStatus.Ready) throw new InvalidDataException("Exterior transition unavailable.");
         string before = JsonSerializer.Serialize(world.Capture(catalog.Source.Sha256)); int loadsBefore = loads;
-        ItemOriginPlan plan = ItemOriginRoute.Find(world, world.Carried.Single(), false) ?? throw new InvalidDataException("No return route from the real exterior.");
+        ItemOriginPlan plan = ItemOriginRoute.Find(world, world.CollectedItems.Single(), false) ?? throw new InvalidDataException("No return route from the real exterior.");
         if (plan.Transitions != 1 || plan.Legs[0].Destination?.Map != 3 || loads != loadsBefore
             || before != JsonSerializer.Serialize(world.Capture(catalog.Source.Sha256))) throw new InvalidDataException("Planning altered state or lost the real return route.");
         foreach (WorldArea area in world.Areas) MapLayoutWriter.Verify(area.Map);

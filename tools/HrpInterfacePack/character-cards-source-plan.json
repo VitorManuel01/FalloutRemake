@@ -1,0 +1,3279 @@
+{
+  "schemaVersion": 1,
+  "archiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+  "listDependency": {
+    "resource": "art/skilldex/skilldex.lst",
+    "sha256": "ff20f41b3d5e9d3a9f41bd8090f29b2214b021e8b522e6966c751cb5b154a9d3",
+    "linePolicy": "Normalize CRCRLF before indexing (engine db line convention)."
+  },
+  "assets": [
+    {
+      "id": "strength",
+      "resource": "art/skilldex/strength.frm",
+      "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "expectedArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "sourceResourceSha256": "ecf63c409bb5bdb61a9932488e40c9c8ac72943a8b0e6dc69965ee72dedd0fd2",
+      "originalFid": 167772160,
+      "originalFidIndex": 0,
+      "originalFidAliases": [
+        167772160
+      ],
+      "aliases": [
+        0
+      ],
+      "logicalBindings": [
+        {
+          "family": "special",
+          "index": 0
+        }
+      ],
+      "categories": [
+        "character-sheet-illustration"
+      ],
+      "references": [
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/skill.cc",
+          "symbol": "gSkillDescriptions / skillGetFrmId",
+          "mapping": "skill 0..17 -> art index 28..45"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/stat.cc",
+          "symbol": "gStatDescriptions / statGetFrmId",
+          "mapping": "SPECIAL 0..6 -> art index 0..6"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/trait.cc",
+          "symbol": "gTraitDescriptions / traitGetFrmId"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/character_editor.cc",
+          "symbol": "characterEditorDrawCardWithOptions / characterEditorDrawPerksFolder / characterEditorDrawKillsFolder / gCharacterEditorDerivedStatFrmIds"
+        }
+      ]
+    },
+    {
+      "id": "perceptn",
+      "resource": "art/skilldex/perceptn.frm",
+      "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "expectedArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "sourceResourceSha256": "0b94d0a582e5280563e63d8dfc3a3f21bde400124c2cd036000d296979dc1a04",
+      "originalFid": 167772161,
+      "originalFidIndex": 1,
+      "originalFidAliases": [
+        167772161
+      ],
+      "aliases": [
+        1
+      ],
+      "logicalBindings": [
+        {
+          "family": "special",
+          "index": 1
+        }
+      ],
+      "categories": [
+        "character-sheet-illustration"
+      ],
+      "references": [
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/skill.cc",
+          "symbol": "gSkillDescriptions / skillGetFrmId",
+          "mapping": "skill 0..17 -> art index 28..45"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/stat.cc",
+          "symbol": "gStatDescriptions / statGetFrmId",
+          "mapping": "SPECIAL 0..6 -> art index 0..6"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/trait.cc",
+          "symbol": "gTraitDescriptions / traitGetFrmId"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/character_editor.cc",
+          "symbol": "characterEditorDrawCardWithOptions / characterEditorDrawPerksFolder / characterEditorDrawKillsFolder / gCharacterEditorDerivedStatFrmIds"
+        }
+      ]
+    },
+    {
+      "id": "endur",
+      "resource": "art/skilldex/endur.frm",
+      "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "expectedArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "sourceResourceSha256": "369fdadb47cf52490eb5e0c517cdb832dec17ce42594ae0ecc75f1e37fed7609",
+      "originalFid": 167772162,
+      "originalFidIndex": 2,
+      "originalFidAliases": [
+        167772162
+      ],
+      "aliases": [
+        2
+      ],
+      "logicalBindings": [
+        {
+          "family": "special",
+          "index": 2
+        }
+      ],
+      "categories": [
+        "character-sheet-illustration"
+      ],
+      "references": [
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/skill.cc",
+          "symbol": "gSkillDescriptions / skillGetFrmId",
+          "mapping": "skill 0..17 -> art index 28..45"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/stat.cc",
+          "symbol": "gStatDescriptions / statGetFrmId",
+          "mapping": "SPECIAL 0..6 -> art index 0..6"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/trait.cc",
+          "symbol": "gTraitDescriptions / traitGetFrmId"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/character_editor.cc",
+          "symbol": "characterEditorDrawCardWithOptions / characterEditorDrawPerksFolder / characterEditorDrawKillsFolder / gCharacterEditorDerivedStatFrmIds"
+        }
+      ]
+    },
+    {
+      "id": "charisma",
+      "resource": "art/skilldex/charisma.frm",
+      "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "expectedArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "sourceResourceSha256": "ccbb2b6470994a05771b4cc287a6de1a1f71f5bfeee8263abc910d9304da8395",
+      "originalFid": 167772163,
+      "originalFidIndex": 3,
+      "originalFidAliases": [
+        167772163
+      ],
+      "aliases": [
+        3
+      ],
+      "logicalBindings": [
+        {
+          "family": "special",
+          "index": 3
+        }
+      ],
+      "categories": [
+        "character-sheet-illustration"
+      ],
+      "references": [
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/skill.cc",
+          "symbol": "gSkillDescriptions / skillGetFrmId",
+          "mapping": "skill 0..17 -> art index 28..45"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/stat.cc",
+          "symbol": "gStatDescriptions / statGetFrmId",
+          "mapping": "SPECIAL 0..6 -> art index 0..6"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/trait.cc",
+          "symbol": "gTraitDescriptions / traitGetFrmId"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/character_editor.cc",
+          "symbol": "characterEditorDrawCardWithOptions / characterEditorDrawPerksFolder / characterEditorDrawKillsFolder / gCharacterEditorDerivedStatFrmIds"
+        }
+      ]
+    },
+    {
+      "id": "intel",
+      "resource": "art/skilldex/intel.frm",
+      "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "expectedArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "sourceResourceSha256": "1b0a309b8489cc4de9bb5b0176894618f7010b9e20983133b0cd24ca1c414867",
+      "originalFid": 167772164,
+      "originalFidIndex": 4,
+      "originalFidAliases": [
+        167772164
+      ],
+      "aliases": [
+        4
+      ],
+      "logicalBindings": [
+        {
+          "family": "special",
+          "index": 4
+        }
+      ],
+      "categories": [
+        "character-sheet-illustration"
+      ],
+      "references": [
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/skill.cc",
+          "symbol": "gSkillDescriptions / skillGetFrmId",
+          "mapping": "skill 0..17 -> art index 28..45"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/stat.cc",
+          "symbol": "gStatDescriptions / statGetFrmId",
+          "mapping": "SPECIAL 0..6 -> art index 0..6"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/trait.cc",
+          "symbol": "gTraitDescriptions / traitGetFrmId"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/character_editor.cc",
+          "symbol": "characterEditorDrawCardWithOptions / characterEditorDrawPerksFolder / characterEditorDrawKillsFolder / gCharacterEditorDerivedStatFrmIds"
+        }
+      ]
+    },
+    {
+      "id": "agility",
+      "resource": "art/skilldex/agility.frm",
+      "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "expectedArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "sourceResourceSha256": "8b7dba3a4eaf32ce8c6c2cf68f55c3be1b82d99ab686abded3a837bd9481a38b",
+      "originalFid": 167772165,
+      "originalFidIndex": 5,
+      "originalFidAliases": [
+        167772165
+      ],
+      "aliases": [
+        5
+      ],
+      "logicalBindings": [
+        {
+          "family": "special",
+          "index": 5
+        }
+      ],
+      "categories": [
+        "character-sheet-illustration"
+      ],
+      "references": [
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/skill.cc",
+          "symbol": "gSkillDescriptions / skillGetFrmId",
+          "mapping": "skill 0..17 -> art index 28..45"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/stat.cc",
+          "symbol": "gStatDescriptions / statGetFrmId",
+          "mapping": "SPECIAL 0..6 -> art index 0..6"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/trait.cc",
+          "symbol": "gTraitDescriptions / traitGetFrmId"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/character_editor.cc",
+          "symbol": "characterEditorDrawCardWithOptions / characterEditorDrawPerksFolder / characterEditorDrawKillsFolder / gCharacterEditorDerivedStatFrmIds"
+        }
+      ]
+    },
+    {
+      "id": "luck",
+      "resource": "art/skilldex/luck.frm",
+      "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "expectedArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "sourceResourceSha256": "da198ef21b7cd668fb22d850e3818537a021869e65f4db49f371197306da8af6",
+      "originalFid": 167772166,
+      "originalFidIndex": 6,
+      "originalFidAliases": [
+        167772166
+      ],
+      "aliases": [
+        6
+      ],
+      "logicalBindings": [
+        {
+          "family": "special",
+          "index": 6
+        }
+      ],
+      "categories": [
+        "character-sheet-illustration"
+      ],
+      "references": [
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/skill.cc",
+          "symbol": "gSkillDescriptions / skillGetFrmId",
+          "mapping": "skill 0..17 -> art index 28..45"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/stat.cc",
+          "symbol": "gStatDescriptions / statGetFrmId",
+          "mapping": "SPECIAL 0..6 -> art index 0..6"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/trait.cc",
+          "symbol": "gTraitDescriptions / traitGetFrmId"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/character_editor.cc",
+          "symbol": "characterEditorDrawCardWithOptions / characterEditorDrawPerksFolder / characterEditorDrawKillsFolder / gCharacterEditorDerivedStatFrmIds"
+        }
+      ]
+    },
+    {
+      "id": "level",
+      "resource": "art/skilldex/level.frm",
+      "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "expectedArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "sourceResourceSha256": "715df63f34b9f28675929812aaacba679e8e32ccdf0fe727a6b67de6dc0f495c",
+      "originalFid": 167772167,
+      "originalFidIndex": 7,
+      "originalFidAliases": [
+        167772167
+      ],
+      "aliases": [
+        7
+      ],
+      "logicalBindings": [
+        {
+          "family": "status",
+          "name": "level"
+        }
+      ],
+      "categories": [
+        "character-sheet-illustration"
+      ],
+      "references": [
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/skill.cc",
+          "symbol": "gSkillDescriptions / skillGetFrmId",
+          "mapping": "skill 0..17 -> art index 28..45"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/stat.cc",
+          "symbol": "gStatDescriptions / statGetFrmId",
+          "mapping": "SPECIAL 0..6 -> art index 0..6"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/trait.cc",
+          "symbol": "gTraitDescriptions / traitGetFrmId"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/character_editor.cc",
+          "symbol": "characterEditorDrawCardWithOptions / characterEditorDrawPerksFolder / characterEditorDrawKillsFolder / gCharacterEditorDerivedStatFrmIds"
+        }
+      ]
+    },
+    {
+      "id": "exper",
+      "resource": "art/skilldex/exper.frm",
+      "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "expectedArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "sourceResourceSha256": "4af63c29915af524f099b11cba466eea18dee75ef6bde12210a0918980d56980",
+      "originalFid": 167772168,
+      "originalFidIndex": 8,
+      "originalFidAliases": [
+        167772168
+      ],
+      "aliases": [
+        8
+      ],
+      "logicalBindings": [
+        {
+          "family": "status",
+          "name": "experience"
+        }
+      ],
+      "categories": [
+        "character-sheet-illustration"
+      ],
+      "references": [
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/skill.cc",
+          "symbol": "gSkillDescriptions / skillGetFrmId",
+          "mapping": "skill 0..17 -> art index 28..45"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/stat.cc",
+          "symbol": "gStatDescriptions / statGetFrmId",
+          "mapping": "SPECIAL 0..6 -> art index 0..6"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/trait.cc",
+          "symbol": "gTraitDescriptions / traitGetFrmId"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/character_editor.cc",
+          "symbol": "characterEditorDrawCardWithOptions / characterEditorDrawPerksFolder / characterEditorDrawKillsFolder / gCharacterEditorDerivedStatFrmIds"
+        }
+      ]
+    },
+    {
+      "id": "levelnxt",
+      "resource": "art/skilldex/levelnxt.frm",
+      "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "expectedArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "sourceResourceSha256": "673095171bdf95d9cb210c8b1bdf7e4754507e9a26e19e5a12b862ed9cd4607a",
+      "originalFid": 167772169,
+      "originalFidIndex": 9,
+      "originalFidAliases": [
+        167772169
+      ],
+      "aliases": [
+        9
+      ],
+      "logicalBindings": [
+        {
+          "family": "status",
+          "name": "next-level"
+        }
+      ],
+      "categories": [
+        "character-sheet-illustration"
+      ],
+      "references": [
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/skill.cc",
+          "symbol": "gSkillDescriptions / skillGetFrmId",
+          "mapping": "skill 0..17 -> art index 28..45"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/stat.cc",
+          "symbol": "gStatDescriptions / statGetFrmId",
+          "mapping": "SPECIAL 0..6 -> art index 0..6"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/trait.cc",
+          "symbol": "gTraitDescriptions / traitGetFrmId"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/character_editor.cc",
+          "symbol": "characterEditorDrawCardWithOptions / characterEditorDrawPerksFolder / characterEditorDrawKillsFolder / gCharacterEditorDerivedStatFrmIds"
+        }
+      ]
+    },
+    {
+      "id": "hitpoint",
+      "resource": "art/skilldex/hitpoint.frm",
+      "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "expectedArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "sourceResourceSha256": "132824493f208492e5ad555ff9c4dffbb6630d423db2c82b195f4dcb41a721b6",
+      "originalFid": 167772170,
+      "originalFidIndex": 10,
+      "originalFidAliases": [
+        167772170
+      ],
+      "aliases": [
+        10
+      ],
+      "logicalBindings": [
+        {
+          "family": "status",
+          "name": "hit-points"
+        }
+      ],
+      "categories": [
+        "character-sheet-illustration"
+      ],
+      "references": [
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/skill.cc",
+          "symbol": "gSkillDescriptions / skillGetFrmId",
+          "mapping": "skill 0..17 -> art index 28..45"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/stat.cc",
+          "symbol": "gStatDescriptions / statGetFrmId",
+          "mapping": "SPECIAL 0..6 -> art index 0..6"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/trait.cc",
+          "symbol": "gTraitDescriptions / traitGetFrmId"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/character_editor.cc",
+          "symbol": "characterEditorDrawCardWithOptions / characterEditorDrawPerksFolder / characterEditorDrawKillsFolder / gCharacterEditorDerivedStatFrmIds"
+        }
+      ]
+    },
+    {
+      "id": "poisoned",
+      "resource": "art/skilldex/poisoned.frm",
+      "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "expectedArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "sourceResourceSha256": "0bc9d622c1e3ab2b889cafbf05130431895e529fe9016c5f1e878974d994d4ee",
+      "originalFid": 167772171,
+      "originalFidIndex": 11,
+      "originalFidAliases": [
+        167772171
+      ],
+      "aliases": [
+        11
+      ],
+      "logicalBindings": [
+        {
+          "family": "status",
+          "name": "poison"
+        }
+      ],
+      "categories": [
+        "character-sheet-illustration"
+      ],
+      "references": [
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/skill.cc",
+          "symbol": "gSkillDescriptions / skillGetFrmId",
+          "mapping": "skill 0..17 -> art index 28..45"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/stat.cc",
+          "symbol": "gStatDescriptions / statGetFrmId",
+          "mapping": "SPECIAL 0..6 -> art index 0..6"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/trait.cc",
+          "symbol": "gTraitDescriptions / traitGetFrmId"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/character_editor.cc",
+          "symbol": "characterEditorDrawCardWithOptions / characterEditorDrawPerksFolder / characterEditorDrawKillsFolder / gCharacterEditorDerivedStatFrmIds"
+        }
+      ]
+    },
+    {
+      "id": "radiated",
+      "resource": "art/skilldex/radiated.frm",
+      "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "expectedArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "sourceResourceSha256": "b1606b37b0ca3cbd984a282928a5ae572650cd937c4650bcdc7643c2f2bea102",
+      "originalFid": 167772172,
+      "originalFidIndex": 12,
+      "originalFidAliases": [
+        167772172
+      ],
+      "aliases": [
+        12
+      ],
+      "logicalBindings": [
+        {
+          "family": "status",
+          "name": "radiation"
+        }
+      ],
+      "categories": [
+        "character-sheet-illustration"
+      ],
+      "references": [
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/skill.cc",
+          "symbol": "gSkillDescriptions / skillGetFrmId",
+          "mapping": "skill 0..17 -> art index 28..45"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/stat.cc",
+          "symbol": "gStatDescriptions / statGetFrmId",
+          "mapping": "SPECIAL 0..6 -> art index 0..6"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/trait.cc",
+          "symbol": "gTraitDescriptions / traitGetFrmId"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/character_editor.cc",
+          "symbol": "characterEditorDrawCardWithOptions / characterEditorDrawPerksFolder / characterEditorDrawKillsFolder / gCharacterEditorDerivedStatFrmIds"
+        }
+      ]
+    },
+    {
+      "id": "eyedamag",
+      "resource": "art/skilldex/eyedamag.frm",
+      "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "expectedArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "sourceResourceSha256": "97ac393a1157f685ac1cad18ff01cfa920db320f66c0e3b8f6af9f18727f8fdf",
+      "originalFid": 167772173,
+      "originalFidIndex": 13,
+      "originalFidAliases": [
+        167772173
+      ],
+      "aliases": [
+        13
+      ],
+      "logicalBindings": [
+        {
+          "family": "status",
+          "name": "eye-damage"
+        }
+      ],
+      "categories": [
+        "character-sheet-illustration"
+      ],
+      "references": [
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/skill.cc",
+          "symbol": "gSkillDescriptions / skillGetFrmId",
+          "mapping": "skill 0..17 -> art index 28..45"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/stat.cc",
+          "symbol": "gStatDescriptions / statGetFrmId",
+          "mapping": "SPECIAL 0..6 -> art index 0..6"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/trait.cc",
+          "symbol": "gTraitDescriptions / traitGetFrmId"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/character_editor.cc",
+          "symbol": "characterEditorDrawCardWithOptions / characterEditorDrawPerksFolder / characterEditorDrawKillsFolder / gCharacterEditorDerivedStatFrmIds"
+        }
+      ]
+    },
+    {
+      "id": "armright",
+      "resource": "art/skilldex/armright.frm",
+      "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "expectedArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "sourceResourceSha256": "ff0e489a2d958e61b6f948d08cdb43792ce27fcdcfda38d6d3c04e69eecb3f74",
+      "originalFid": 167772174,
+      "originalFidIndex": 14,
+      "originalFidAliases": [
+        167772174
+      ],
+      "aliases": [
+        14
+      ],
+      "logicalBindings": [
+        {
+          "family": "status",
+          "name": "right-arm"
+        }
+      ],
+      "categories": [
+        "character-sheet-illustration"
+      ],
+      "references": [
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/skill.cc",
+          "symbol": "gSkillDescriptions / skillGetFrmId",
+          "mapping": "skill 0..17 -> art index 28..45"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/stat.cc",
+          "symbol": "gStatDescriptions / statGetFrmId",
+          "mapping": "SPECIAL 0..6 -> art index 0..6"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/trait.cc",
+          "symbol": "gTraitDescriptions / traitGetFrmId"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/character_editor.cc",
+          "symbol": "characterEditorDrawCardWithOptions / characterEditorDrawPerksFolder / characterEditorDrawKillsFolder / gCharacterEditorDerivedStatFrmIds"
+        }
+      ]
+    },
+    {
+      "id": "armleft",
+      "resource": "art/skilldex/armleft.frm",
+      "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "expectedArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "sourceResourceSha256": "b88ad1439631ba17fa8163b24c5d02a46dd64c4d94d3e467ff197193391725f5",
+      "originalFid": 167772175,
+      "originalFidIndex": 15,
+      "originalFidAliases": [
+        167772175
+      ],
+      "aliases": [
+        15
+      ],
+      "logicalBindings": [
+        {
+          "family": "status",
+          "name": "left-arm"
+        }
+      ],
+      "categories": [
+        "character-sheet-illustration"
+      ],
+      "references": [
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/skill.cc",
+          "symbol": "gSkillDescriptions / skillGetFrmId",
+          "mapping": "skill 0..17 -> art index 28..45"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/stat.cc",
+          "symbol": "gStatDescriptions / statGetFrmId",
+          "mapping": "SPECIAL 0..6 -> art index 0..6"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/trait.cc",
+          "symbol": "gTraitDescriptions / traitGetFrmId"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/character_editor.cc",
+          "symbol": "characterEditorDrawCardWithOptions / characterEditorDrawPerksFolder / characterEditorDrawKillsFolder / gCharacterEditorDerivedStatFrmIds"
+        }
+      ]
+    },
+    {
+      "id": "legright",
+      "resource": "art/skilldex/legright.frm",
+      "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "expectedArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "sourceResourceSha256": "efb8dc8b8d9b29ab624e82ecf86a67baba1d77558530bf8290ee1eb4269e8e62",
+      "originalFid": 167772176,
+      "originalFidIndex": 16,
+      "originalFidAliases": [
+        167772176
+      ],
+      "aliases": [
+        16
+      ],
+      "logicalBindings": [
+        {
+          "family": "status",
+          "name": "right-leg"
+        }
+      ],
+      "categories": [
+        "character-sheet-illustration"
+      ],
+      "references": [
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/skill.cc",
+          "symbol": "gSkillDescriptions / skillGetFrmId",
+          "mapping": "skill 0..17 -> art index 28..45"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/stat.cc",
+          "symbol": "gStatDescriptions / statGetFrmId",
+          "mapping": "SPECIAL 0..6 -> art index 0..6"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/trait.cc",
+          "symbol": "gTraitDescriptions / traitGetFrmId"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/character_editor.cc",
+          "symbol": "characterEditorDrawCardWithOptions / characterEditorDrawPerksFolder / characterEditorDrawKillsFolder / gCharacterEditorDerivedStatFrmIds"
+        }
+      ]
+    },
+    {
+      "id": "legleft",
+      "resource": "art/skilldex/legleft.frm",
+      "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "expectedArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "sourceResourceSha256": "3eb9ec8d200f746a5c30007dd612eb1e2b90188027ed1828d0621a0ae9915c20",
+      "originalFid": 167772177,
+      "originalFidIndex": 17,
+      "originalFidAliases": [
+        167772177
+      ],
+      "aliases": [
+        17
+      ],
+      "logicalBindings": [
+        {
+          "family": "status",
+          "name": "left-leg"
+        }
+      ],
+      "categories": [
+        "character-sheet-illustration"
+      ],
+      "references": [
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/skill.cc",
+          "symbol": "gSkillDescriptions / skillGetFrmId",
+          "mapping": "skill 0..17 -> art index 28..45"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/stat.cc",
+          "symbol": "gStatDescriptions / statGetFrmId",
+          "mapping": "SPECIAL 0..6 -> art index 0..6"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/trait.cc",
+          "symbol": "gTraitDescriptions / traitGetFrmId"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/character_editor.cc",
+          "symbol": "characterEditorDrawCardWithOptions / characterEditorDrawPerksFolder / characterEditorDrawKillsFolder / gCharacterEditorDerivedStatFrmIds"
+        }
+      ]
+    },
+    {
+      "id": "armorcls",
+      "resource": "art/skilldex/armorcls.frm",
+      "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "expectedArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "sourceResourceSha256": "f5b52c8108bf4c31fe9a2df1feeb5c8fc3ae9a16fdba43fc9d5d8c12d96f949a",
+      "originalFid": 167772178,
+      "originalFidIndex": 18,
+      "originalFidAliases": [
+        167772178
+      ],
+      "aliases": [
+        18
+      ],
+      "logicalBindings": [
+        {
+          "family": "derived-stat",
+          "index": 0
+        }
+      ],
+      "categories": [
+        "character-sheet-illustration"
+      ],
+      "references": [
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/skill.cc",
+          "symbol": "gSkillDescriptions / skillGetFrmId",
+          "mapping": "skill 0..17 -> art index 28..45"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/stat.cc",
+          "symbol": "gStatDescriptions / statGetFrmId",
+          "mapping": "SPECIAL 0..6 -> art index 0..6"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/trait.cc",
+          "symbol": "gTraitDescriptions / traitGetFrmId"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/character_editor.cc",
+          "symbol": "characterEditorDrawCardWithOptions / characterEditorDrawPerksFolder / characterEditorDrawKillsFolder / gCharacterEditorDerivedStatFrmIds"
+        }
+      ]
+    },
+    {
+      "id": "actionpt",
+      "resource": "art/skilldex/actionpt.frm",
+      "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "expectedArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "sourceResourceSha256": "b9d5f6d69ed5a0b0fc8cc65c141e21f7a01cf63607c446b3263c178cce293054",
+      "originalFid": 167772179,
+      "originalFidIndex": 19,
+      "originalFidAliases": [
+        167772179
+      ],
+      "aliases": [
+        19
+      ],
+      "logicalBindings": [
+        {
+          "family": "derived-stat",
+          "index": 1
+        }
+      ],
+      "categories": [
+        "character-sheet-illustration"
+      ],
+      "references": [
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/skill.cc",
+          "symbol": "gSkillDescriptions / skillGetFrmId",
+          "mapping": "skill 0..17 -> art index 28..45"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/stat.cc",
+          "symbol": "gStatDescriptions / statGetFrmId",
+          "mapping": "SPECIAL 0..6 -> art index 0..6"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/trait.cc",
+          "symbol": "gTraitDescriptions / traitGetFrmId"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/character_editor.cc",
+          "symbol": "characterEditorDrawCardWithOptions / characterEditorDrawPerksFolder / characterEditorDrawKillsFolder / gCharacterEditorDerivedStatFrmIds"
+        }
+      ]
+    },
+    {
+      "id": "carryamt",
+      "resource": "art/skilldex/carryamt.frm",
+      "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "expectedArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "sourceResourceSha256": "a88c05a993e0cfefac890482818f30234ff4b192a6890e83e5680ffeedb7d147",
+      "originalFid": 167772180,
+      "originalFidIndex": 20,
+      "originalFidAliases": [
+        167772180
+      ],
+      "aliases": [
+        20
+      ],
+      "logicalBindings": [
+        {
+          "family": "derived-stat",
+          "index": 2
+        }
+      ],
+      "categories": [
+        "character-sheet-illustration"
+      ],
+      "references": [
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/skill.cc",
+          "symbol": "gSkillDescriptions / skillGetFrmId",
+          "mapping": "skill 0..17 -> art index 28..45"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/stat.cc",
+          "symbol": "gStatDescriptions / statGetFrmId",
+          "mapping": "SPECIAL 0..6 -> art index 0..6"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/trait.cc",
+          "symbol": "gTraitDescriptions / traitGetFrmId"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/character_editor.cc",
+          "symbol": "characterEditorDrawCardWithOptions / characterEditorDrawPerksFolder / characterEditorDrawKillsFolder / gCharacterEditorDerivedStatFrmIds"
+        }
+      ]
+    },
+    {
+      "id": "meleedam",
+      "resource": "art/skilldex/meleedam.frm",
+      "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "expectedArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "sourceResourceSha256": "9d7b225709e3c1585ab63f1f32a5af3e92370b4520ffe2eb00d5e6c9bbb31c12",
+      "originalFid": 167772181,
+      "originalFidIndex": 21,
+      "originalFidAliases": [
+        167772181
+      ],
+      "aliases": [
+        21
+      ],
+      "logicalBindings": [
+        {
+          "family": "derived-stat",
+          "index": 3
+        }
+      ],
+      "categories": [
+        "character-sheet-illustration"
+      ],
+      "references": [
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/skill.cc",
+          "symbol": "gSkillDescriptions / skillGetFrmId",
+          "mapping": "skill 0..17 -> art index 28..45"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/stat.cc",
+          "symbol": "gStatDescriptions / statGetFrmId",
+          "mapping": "SPECIAL 0..6 -> art index 0..6"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/trait.cc",
+          "symbol": "gTraitDescriptions / traitGetFrmId"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/character_editor.cc",
+          "symbol": "characterEditorDrawCardWithOptions / characterEditorDrawPerksFolder / characterEditorDrawKillsFolder / gCharacterEditorDerivedStatFrmIds"
+        }
+      ]
+    },
+    {
+      "id": "damresis",
+      "resource": "art/skilldex/damresis.frm",
+      "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "expectedArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "sourceResourceSha256": "37a858ca43f312ac792d8f9421d1d90e2842ca370db473bae884633c080d261d",
+      "originalFid": 167772182,
+      "originalFidIndex": 22,
+      "originalFidAliases": [
+        167772182
+      ],
+      "aliases": [
+        22
+      ],
+      "logicalBindings": [
+        {
+          "family": "derived-stat",
+          "index": 4
+        }
+      ],
+      "categories": [
+        "character-sheet-illustration"
+      ],
+      "references": [
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/skill.cc",
+          "symbol": "gSkillDescriptions / skillGetFrmId",
+          "mapping": "skill 0..17 -> art index 28..45"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/stat.cc",
+          "symbol": "gStatDescriptions / statGetFrmId",
+          "mapping": "SPECIAL 0..6 -> art index 0..6"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/trait.cc",
+          "symbol": "gTraitDescriptions / traitGetFrmId"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/character_editor.cc",
+          "symbol": "characterEditorDrawCardWithOptions / characterEditorDrawPerksFolder / characterEditorDrawKillsFolder / gCharacterEditorDerivedStatFrmIds"
+        }
+      ]
+    },
+    {
+      "id": "poisnres",
+      "resource": "art/skilldex/poisnres.frm",
+      "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "expectedArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "sourceResourceSha256": "6b4aec775e6454f72dd8accc4b9d6e60a69afc612024573ff02b9d5558dbcbce",
+      "originalFid": 167772183,
+      "originalFidIndex": 23,
+      "originalFidAliases": [
+        167772183
+      ],
+      "aliases": [
+        23
+      ],
+      "logicalBindings": [
+        {
+          "family": "derived-stat",
+          "index": 5
+        }
+      ],
+      "categories": [
+        "character-sheet-illustration"
+      ],
+      "references": [
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/skill.cc",
+          "symbol": "gSkillDescriptions / skillGetFrmId",
+          "mapping": "skill 0..17 -> art index 28..45"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/stat.cc",
+          "symbol": "gStatDescriptions / statGetFrmId",
+          "mapping": "SPECIAL 0..6 -> art index 0..6"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/trait.cc",
+          "symbol": "gTraitDescriptions / traitGetFrmId"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/character_editor.cc",
+          "symbol": "characterEditorDrawCardWithOptions / characterEditorDrawPerksFolder / characterEditorDrawKillsFolder / gCharacterEditorDerivedStatFrmIds"
+        }
+      ]
+    },
+    {
+      "id": "sequence",
+      "resource": "art/skilldex/sequence.frm",
+      "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "expectedArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "sourceResourceSha256": "76d0ba5312d4a20ae5d137a62f9aaf502ee322964cf3da1558c82263aa8833d0",
+      "originalFid": 167772184,
+      "originalFidIndex": 24,
+      "originalFidAliases": [
+        167772184
+      ],
+      "aliases": [
+        24
+      ],
+      "logicalBindings": [
+        {
+          "family": "derived-stat",
+          "index": 7
+        }
+      ],
+      "categories": [
+        "character-sheet-illustration"
+      ],
+      "references": [
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/skill.cc",
+          "symbol": "gSkillDescriptions / skillGetFrmId",
+          "mapping": "skill 0..17 -> art index 28..45"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/stat.cc",
+          "symbol": "gStatDescriptions / statGetFrmId",
+          "mapping": "SPECIAL 0..6 -> art index 0..6"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/trait.cc",
+          "symbol": "gTraitDescriptions / traitGetFrmId"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/character_editor.cc",
+          "symbol": "characterEditorDrawCardWithOptions / characterEditorDrawPerksFolder / characterEditorDrawKillsFolder / gCharacterEditorDerivedStatFrmIds"
+        }
+      ]
+    },
+    {
+      "id": "healrate",
+      "resource": "art/skilldex/healrate.frm",
+      "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "expectedArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "sourceResourceSha256": "ffadb2eebc44b8a6049467e845671793a015e4e262fbe1fc14fa2086caaba040",
+      "originalFid": 167772185,
+      "originalFidIndex": 25,
+      "originalFidAliases": [
+        167772185,
+        167772239
+      ],
+      "aliases": [
+        25,
+        79
+      ],
+      "logicalBindings": [
+        {
+          "family": "derived-stat",
+          "index": 8
+        }
+      ],
+      "categories": [
+        "character-sheet-illustration"
+      ],
+      "references": [
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/skill.cc",
+          "symbol": "gSkillDescriptions / skillGetFrmId",
+          "mapping": "skill 0..17 -> art index 28..45"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/stat.cc",
+          "symbol": "gStatDescriptions / statGetFrmId",
+          "mapping": "SPECIAL 0..6 -> art index 0..6"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/trait.cc",
+          "symbol": "gTraitDescriptions / traitGetFrmId"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/character_editor.cc",
+          "symbol": "characterEditorDrawCardWithOptions / characterEditorDrawPerksFolder / characterEditorDrawKillsFolder / gCharacterEditorDerivedStatFrmIds"
+        }
+      ]
+    },
+    {
+      "id": "critchnc",
+      "resource": "art/skilldex/critchnc.frm",
+      "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "expectedArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "sourceResourceSha256": "f2dac8baf1d063c5b24257f0454744778099b0128a64da9e5e29724f48f5ebad",
+      "originalFid": 167772186,
+      "originalFidIndex": 26,
+      "originalFidAliases": [
+        167772186
+      ],
+      "aliases": [
+        26
+      ],
+      "logicalBindings": [
+        {
+          "family": "derived-stat",
+          "index": 9
+        }
+      ],
+      "categories": [
+        "character-sheet-illustration"
+      ],
+      "references": [
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/skill.cc",
+          "symbol": "gSkillDescriptions / skillGetFrmId",
+          "mapping": "skill 0..17 -> art index 28..45"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/stat.cc",
+          "symbol": "gStatDescriptions / statGetFrmId",
+          "mapping": "SPECIAL 0..6 -> art index 0..6"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/trait.cc",
+          "symbol": "gTraitDescriptions / traitGetFrmId"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/character_editor.cc",
+          "symbol": "characterEditorDrawCardWithOptions / characterEditorDrawPerksFolder / characterEditorDrawKillsFolder / gCharacterEditorDerivedStatFrmIds"
+        }
+      ]
+    },
+    {
+      "id": "skills",
+      "resource": "art/skilldex/skills.frm",
+      "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "expectedArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "sourceResourceSha256": "257cf25ef204d51b29d672e427e829f2983ae64c131600c16a4503ad2d87be73",
+      "originalFid": 167772187,
+      "originalFidIndex": 27,
+      "originalFidAliases": [
+        167772187
+      ],
+      "aliases": [
+        27
+      ],
+      "logicalBindings": [
+        {
+          "family": "folder",
+          "name": "skills"
+        }
+      ],
+      "categories": [
+        "character-sheet-illustration"
+      ],
+      "references": [
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/skill.cc",
+          "symbol": "gSkillDescriptions / skillGetFrmId",
+          "mapping": "skill 0..17 -> art index 28..45"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/stat.cc",
+          "symbol": "gStatDescriptions / statGetFrmId",
+          "mapping": "SPECIAL 0..6 -> art index 0..6"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/trait.cc",
+          "symbol": "gTraitDescriptions / traitGetFrmId"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/character_editor.cc",
+          "symbol": "characterEditorDrawCardWithOptions / characterEditorDrawPerksFolder / characterEditorDrawKillsFolder / gCharacterEditorDerivedStatFrmIds"
+        }
+      ]
+    },
+    {
+      "id": "gunsml",
+      "resource": "art/skilldex/gunsml.frm",
+      "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "expectedArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "sourceResourceSha256": "743de8174911472d798d6112e4c421b507ec1bac235c3b90b56f3f609a8491c7",
+      "originalFid": 167772188,
+      "originalFidIndex": 28,
+      "originalFidAliases": [
+        167772188
+      ],
+      "aliases": [
+        28
+      ],
+      "logicalBindings": [
+        {
+          "family": "skill",
+          "index": 0
+        }
+      ],
+      "categories": [
+        "character-sheet-illustration"
+      ],
+      "references": [
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/skill.cc",
+          "symbol": "gSkillDescriptions / skillGetFrmId",
+          "mapping": "skill 0..17 -> art index 28..45"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/stat.cc",
+          "symbol": "gStatDescriptions / statGetFrmId",
+          "mapping": "SPECIAL 0..6 -> art index 0..6"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/trait.cc",
+          "symbol": "gTraitDescriptions / traitGetFrmId"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/character_editor.cc",
+          "symbol": "characterEditorDrawCardWithOptions / characterEditorDrawPerksFolder / characterEditorDrawKillsFolder / gCharacterEditorDerivedStatFrmIds"
+        }
+      ]
+    },
+    {
+      "id": "gunbig",
+      "resource": "art/skilldex/gunbig.frm",
+      "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "expectedArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "sourceResourceSha256": "dec27ed4f66d307526eab2636ec6009e5f3c8eb1c837d046437349b188951323",
+      "originalFid": 167772189,
+      "originalFidIndex": 29,
+      "originalFidAliases": [
+        167772189
+      ],
+      "aliases": [
+        29
+      ],
+      "logicalBindings": [
+        {
+          "family": "skill",
+          "index": 1
+        }
+      ],
+      "categories": [
+        "character-sheet-illustration"
+      ],
+      "references": [
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/skill.cc",
+          "symbol": "gSkillDescriptions / skillGetFrmId",
+          "mapping": "skill 0..17 -> art index 28..45"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/stat.cc",
+          "symbol": "gStatDescriptions / statGetFrmId",
+          "mapping": "SPECIAL 0..6 -> art index 0..6"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/trait.cc",
+          "symbol": "gTraitDescriptions / traitGetFrmId"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/character_editor.cc",
+          "symbol": "characterEditorDrawCardWithOptions / characterEditorDrawPerksFolder / characterEditorDrawKillsFolder / gCharacterEditorDerivedStatFrmIds"
+        }
+      ]
+    },
+    {
+      "id": "energywp",
+      "resource": "art/skilldex/energywp.frm",
+      "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "expectedArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "sourceResourceSha256": "0e1e843716752b583c405e99098affd0660086c25e3504fb55a3febff6a3c83a",
+      "originalFid": 167772190,
+      "originalFidIndex": 30,
+      "originalFidAliases": [
+        167772190
+      ],
+      "aliases": [
+        30
+      ],
+      "logicalBindings": [
+        {
+          "family": "skill",
+          "index": 2
+        }
+      ],
+      "categories": [
+        "character-sheet-illustration"
+      ],
+      "references": [
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/skill.cc",
+          "symbol": "gSkillDescriptions / skillGetFrmId",
+          "mapping": "skill 0..17 -> art index 28..45"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/stat.cc",
+          "symbol": "gStatDescriptions / statGetFrmId",
+          "mapping": "SPECIAL 0..6 -> art index 0..6"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/trait.cc",
+          "symbol": "gTraitDescriptions / traitGetFrmId"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/character_editor.cc",
+          "symbol": "characterEditorDrawCardWithOptions / characterEditorDrawPerksFolder / characterEditorDrawKillsFolder / gCharacterEditorDerivedStatFrmIds"
+        }
+      ]
+    },
+    {
+      "id": "unarmed",
+      "resource": "art/skilldex/unarmed.frm",
+      "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "expectedArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "sourceResourceSha256": "f4430a0a073aeb8387215ee4f86a6d1d63dbdb1cc975c9a8a416f92d5a2b5116",
+      "originalFid": 167772191,
+      "originalFidIndex": 31,
+      "originalFidAliases": [
+        167772191
+      ],
+      "aliases": [
+        31
+      ],
+      "logicalBindings": [
+        {
+          "family": "skill",
+          "index": 3
+        }
+      ],
+      "categories": [
+        "character-sheet-illustration"
+      ],
+      "references": [
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/skill.cc",
+          "symbol": "gSkillDescriptions / skillGetFrmId",
+          "mapping": "skill 0..17 -> art index 28..45"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/stat.cc",
+          "symbol": "gStatDescriptions / statGetFrmId",
+          "mapping": "SPECIAL 0..6 -> art index 0..6"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/trait.cc",
+          "symbol": "gTraitDescriptions / traitGetFrmId"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/character_editor.cc",
+          "symbol": "characterEditorDrawCardWithOptions / characterEditorDrawPerksFolder / characterEditorDrawKillsFolder / gCharacterEditorDerivedStatFrmIds"
+        }
+      ]
+    },
+    {
+      "id": "melee",
+      "resource": "art/skilldex/melee.frm",
+      "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "expectedArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "sourceResourceSha256": "b54f276a2661edb74eac36e9823b60eaa7723561c209b0c14c249f660f260144",
+      "originalFid": 167772192,
+      "originalFidIndex": 32,
+      "originalFidAliases": [
+        167772192
+      ],
+      "aliases": [
+        32
+      ],
+      "logicalBindings": [
+        {
+          "family": "skill",
+          "index": 4
+        }
+      ],
+      "categories": [
+        "character-sheet-illustration"
+      ],
+      "references": [
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/skill.cc",
+          "symbol": "gSkillDescriptions / skillGetFrmId",
+          "mapping": "skill 0..17 -> art index 28..45"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/stat.cc",
+          "symbol": "gStatDescriptions / statGetFrmId",
+          "mapping": "SPECIAL 0..6 -> art index 0..6"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/trait.cc",
+          "symbol": "gTraitDescriptions / traitGetFrmId"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/character_editor.cc",
+          "symbol": "characterEditorDrawCardWithOptions / characterEditorDrawPerksFolder / characterEditorDrawKillsFolder / gCharacterEditorDerivedStatFrmIds"
+        }
+      ]
+    },
+    {
+      "id": "throwing",
+      "resource": "art/skilldex/throwing.frm",
+      "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "expectedArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "sourceResourceSha256": "23273bc96f0f80fdaa51d19b99cb32f4c2d7c3028920232bfa45a333ab3a1501",
+      "originalFid": 167772193,
+      "originalFidIndex": 33,
+      "originalFidAliases": [
+        167772193
+      ],
+      "aliases": [
+        33
+      ],
+      "logicalBindings": [
+        {
+          "family": "skill",
+          "index": 5
+        }
+      ],
+      "categories": [
+        "character-sheet-illustration"
+      ],
+      "references": [
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/skill.cc",
+          "symbol": "gSkillDescriptions / skillGetFrmId",
+          "mapping": "skill 0..17 -> art index 28..45"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/stat.cc",
+          "symbol": "gStatDescriptions / statGetFrmId",
+          "mapping": "SPECIAL 0..6 -> art index 0..6"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/trait.cc",
+          "symbol": "gTraitDescriptions / traitGetFrmId"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/character_editor.cc",
+          "symbol": "characterEditorDrawCardWithOptions / characterEditorDrawPerksFolder / characterEditorDrawKillsFolder / gCharacterEditorDerivedStatFrmIds"
+        }
+      ]
+    },
+    {
+      "id": "firstaid",
+      "resource": "art/skilldex/firstaid.frm",
+      "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "expectedArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "sourceResourceSha256": "20dfa442097139b28517dd4f2bc1e4915901daf4cb3fba659cb00a6aabbf9d24",
+      "originalFid": 167772194,
+      "originalFidIndex": 34,
+      "originalFidAliases": [
+        167772194
+      ],
+      "aliases": [
+        34
+      ],
+      "logicalBindings": [
+        {
+          "family": "skill",
+          "index": 6
+        }
+      ],
+      "categories": [
+        "character-sheet-illustration"
+      ],
+      "references": [
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/skill.cc",
+          "symbol": "gSkillDescriptions / skillGetFrmId",
+          "mapping": "skill 0..17 -> art index 28..45"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/stat.cc",
+          "symbol": "gStatDescriptions / statGetFrmId",
+          "mapping": "SPECIAL 0..6 -> art index 0..6"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/trait.cc",
+          "symbol": "gTraitDescriptions / traitGetFrmId"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/character_editor.cc",
+          "symbol": "characterEditorDrawCardWithOptions / characterEditorDrawPerksFolder / characterEditorDrawKillsFolder / gCharacterEditorDerivedStatFrmIds"
+        }
+      ]
+    },
+    {
+      "id": "doctor",
+      "resource": "art/skilldex/doctor.frm",
+      "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "expectedArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "sourceResourceSha256": "cd9d2ce841d97392c4433edf512725ffb7f3a956bab374565a5638f148b3b73f",
+      "originalFid": 167772195,
+      "originalFidIndex": 35,
+      "originalFidAliases": [
+        167772195
+      ],
+      "aliases": [
+        35
+      ],
+      "logicalBindings": [
+        {
+          "family": "skill",
+          "index": 7
+        }
+      ],
+      "categories": [
+        "character-sheet-illustration"
+      ],
+      "references": [
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/skill.cc",
+          "symbol": "gSkillDescriptions / skillGetFrmId",
+          "mapping": "skill 0..17 -> art index 28..45"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/stat.cc",
+          "symbol": "gStatDescriptions / statGetFrmId",
+          "mapping": "SPECIAL 0..6 -> art index 0..6"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/trait.cc",
+          "symbol": "gTraitDescriptions / traitGetFrmId"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/character_editor.cc",
+          "symbol": "characterEditorDrawCardWithOptions / characterEditorDrawPerksFolder / characterEditorDrawKillsFolder / gCharacterEditorDerivedStatFrmIds"
+        }
+      ]
+    },
+    {
+      "id": "sneak",
+      "resource": "art/skilldex/sneak.frm",
+      "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "expectedArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "sourceResourceSha256": "7fe52a56d6526f6b018e1f247e9690db930d75b30c255c5bfce40eaf80b59d92",
+      "originalFid": 167772196,
+      "originalFidIndex": 36,
+      "originalFidAliases": [
+        167772196
+      ],
+      "aliases": [
+        36
+      ],
+      "logicalBindings": [
+        {
+          "family": "skill",
+          "index": 8
+        }
+      ],
+      "categories": [
+        "character-sheet-illustration"
+      ],
+      "references": [
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/skill.cc",
+          "symbol": "gSkillDescriptions / skillGetFrmId",
+          "mapping": "skill 0..17 -> art index 28..45"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/stat.cc",
+          "symbol": "gStatDescriptions / statGetFrmId",
+          "mapping": "SPECIAL 0..6 -> art index 0..6"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/trait.cc",
+          "symbol": "gTraitDescriptions / traitGetFrmId"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/character_editor.cc",
+          "symbol": "characterEditorDrawCardWithOptions / characterEditorDrawPerksFolder / characterEditorDrawKillsFolder / gCharacterEditorDerivedStatFrmIds"
+        }
+      ]
+    },
+    {
+      "id": "lockpick",
+      "resource": "art/skilldex/lockpick.frm",
+      "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "expectedArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "sourceResourceSha256": "29f3876db2a4684f2e8070b99c4667a766db5d2bce748f6dc940c50169629af5",
+      "originalFid": 167772197,
+      "originalFidIndex": 37,
+      "originalFidAliases": [
+        167772197
+      ],
+      "aliases": [
+        37
+      ],
+      "logicalBindings": [
+        {
+          "family": "skill",
+          "index": 9
+        }
+      ],
+      "categories": [
+        "character-sheet-illustration"
+      ],
+      "references": [
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/skill.cc",
+          "symbol": "gSkillDescriptions / skillGetFrmId",
+          "mapping": "skill 0..17 -> art index 28..45"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/stat.cc",
+          "symbol": "gStatDescriptions / statGetFrmId",
+          "mapping": "SPECIAL 0..6 -> art index 0..6"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/trait.cc",
+          "symbol": "gTraitDescriptions / traitGetFrmId"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/character_editor.cc",
+          "symbol": "characterEditorDrawCardWithOptions / characterEditorDrawPerksFolder / characterEditorDrawKillsFolder / gCharacterEditorDerivedStatFrmIds"
+        }
+      ]
+    },
+    {
+      "id": "steal",
+      "resource": "art/skilldex/steal.frm",
+      "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "expectedArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "sourceResourceSha256": "2e69e092b2a191b0259384f9d8c2aca688e41703c1572eed6b9e37f7e2af3342",
+      "originalFid": 167772198,
+      "originalFidIndex": 38,
+      "originalFidAliases": [
+        167772198
+      ],
+      "aliases": [
+        38
+      ],
+      "logicalBindings": [
+        {
+          "family": "skill",
+          "index": 10
+        }
+      ],
+      "categories": [
+        "character-sheet-illustration"
+      ],
+      "references": [
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/skill.cc",
+          "symbol": "gSkillDescriptions / skillGetFrmId",
+          "mapping": "skill 0..17 -> art index 28..45"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/stat.cc",
+          "symbol": "gStatDescriptions / statGetFrmId",
+          "mapping": "SPECIAL 0..6 -> art index 0..6"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/trait.cc",
+          "symbol": "gTraitDescriptions / traitGetFrmId"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/character_editor.cc",
+          "symbol": "characterEditorDrawCardWithOptions / characterEditorDrawPerksFolder / characterEditorDrawKillsFolder / gCharacterEditorDerivedStatFrmIds"
+        }
+      ]
+    },
+    {
+      "id": "traps",
+      "resource": "art/skilldex/traps.frm",
+      "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "expectedArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "sourceResourceSha256": "dc0e2ab35180d19881869d464b078474e2e78ec033944588be063e87e9755ae1",
+      "originalFid": 167772199,
+      "originalFidIndex": 39,
+      "originalFidAliases": [
+        167772199
+      ],
+      "aliases": [
+        39
+      ],
+      "logicalBindings": [
+        {
+          "family": "skill",
+          "index": 11
+        }
+      ],
+      "categories": [
+        "character-sheet-illustration"
+      ],
+      "references": [
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/skill.cc",
+          "symbol": "gSkillDescriptions / skillGetFrmId",
+          "mapping": "skill 0..17 -> art index 28..45"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/stat.cc",
+          "symbol": "gStatDescriptions / statGetFrmId",
+          "mapping": "SPECIAL 0..6 -> art index 0..6"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/trait.cc",
+          "symbol": "gTraitDescriptions / traitGetFrmId"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/character_editor.cc",
+          "symbol": "characterEditorDrawCardWithOptions / characterEditorDrawPerksFolder / characterEditorDrawKillsFolder / gCharacterEditorDerivedStatFrmIds"
+        }
+      ]
+    },
+    {
+      "id": "science",
+      "resource": "art/skilldex/science.frm",
+      "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "expectedArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "sourceResourceSha256": "05d547a2b6a170b9f5f010327f832c64c582c604a9d0c17c209465b7401f55d4",
+      "originalFid": 167772200,
+      "originalFidIndex": 40,
+      "originalFidAliases": [
+        167772200
+      ],
+      "aliases": [
+        40
+      ],
+      "logicalBindings": [
+        {
+          "family": "skill",
+          "index": 12
+        }
+      ],
+      "categories": [
+        "character-sheet-illustration"
+      ],
+      "references": [
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/skill.cc",
+          "symbol": "gSkillDescriptions / skillGetFrmId",
+          "mapping": "skill 0..17 -> art index 28..45"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/stat.cc",
+          "symbol": "gStatDescriptions / statGetFrmId",
+          "mapping": "SPECIAL 0..6 -> art index 0..6"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/trait.cc",
+          "symbol": "gTraitDescriptions / traitGetFrmId"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/character_editor.cc",
+          "symbol": "characterEditorDrawCardWithOptions / characterEditorDrawPerksFolder / characterEditorDrawKillsFolder / gCharacterEditorDerivedStatFrmIds"
+        }
+      ]
+    },
+    {
+      "id": "repair",
+      "resource": "art/skilldex/repair.frm",
+      "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "expectedArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "sourceResourceSha256": "67bb70df613d270fd5223f5874df81e18d870320b84c6a3403b1611392462d2d",
+      "originalFid": 167772201,
+      "originalFidIndex": 41,
+      "originalFidAliases": [
+        167772201
+      ],
+      "aliases": [
+        41
+      ],
+      "logicalBindings": [
+        {
+          "family": "skill",
+          "index": 13
+        }
+      ],
+      "categories": [
+        "character-sheet-illustration"
+      ],
+      "references": [
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/skill.cc",
+          "symbol": "gSkillDescriptions / skillGetFrmId",
+          "mapping": "skill 0..17 -> art index 28..45"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/stat.cc",
+          "symbol": "gStatDescriptions / statGetFrmId",
+          "mapping": "SPECIAL 0..6 -> art index 0..6"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/trait.cc",
+          "symbol": "gTraitDescriptions / traitGetFrmId"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/character_editor.cc",
+          "symbol": "characterEditorDrawCardWithOptions / characterEditorDrawPerksFolder / characterEditorDrawKillsFolder / gCharacterEditorDerivedStatFrmIds"
+        }
+      ]
+    },
+    {
+      "id": "speech",
+      "resource": "art/skilldex/speech.frm",
+      "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "expectedArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "sourceResourceSha256": "5fb784cf18c72c6d49af897925fc5ff34ebccf7af7f6527cbf18e42b8df8ce28",
+      "originalFid": 167772202,
+      "originalFidIndex": 42,
+      "originalFidAliases": [
+        167772202
+      ],
+      "aliases": [
+        42
+      ],
+      "logicalBindings": [
+        {
+          "family": "skill",
+          "index": 14
+        }
+      ],
+      "categories": [
+        "character-sheet-illustration"
+      ],
+      "references": [
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/skill.cc",
+          "symbol": "gSkillDescriptions / skillGetFrmId",
+          "mapping": "skill 0..17 -> art index 28..45"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/stat.cc",
+          "symbol": "gStatDescriptions / statGetFrmId",
+          "mapping": "SPECIAL 0..6 -> art index 0..6"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/trait.cc",
+          "symbol": "gTraitDescriptions / traitGetFrmId"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/character_editor.cc",
+          "symbol": "characterEditorDrawCardWithOptions / characterEditorDrawPerksFolder / characterEditorDrawKillsFolder / gCharacterEditorDerivedStatFrmIds"
+        }
+      ]
+    },
+    {
+      "id": "barter",
+      "resource": "art/skilldex/barter.frm",
+      "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "expectedArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "sourceResourceSha256": "75b0e970cc7efefacd239578500f49df9046f035fd5d617493c86a62becd0437",
+      "originalFid": 167772203,
+      "originalFidIndex": 43,
+      "originalFidAliases": [
+        167772203
+      ],
+      "aliases": [
+        43
+      ],
+      "logicalBindings": [
+        {
+          "family": "skill",
+          "index": 15
+        }
+      ],
+      "categories": [
+        "character-sheet-illustration"
+      ],
+      "references": [
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/skill.cc",
+          "symbol": "gSkillDescriptions / skillGetFrmId",
+          "mapping": "skill 0..17 -> art index 28..45"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/stat.cc",
+          "symbol": "gStatDescriptions / statGetFrmId",
+          "mapping": "SPECIAL 0..6 -> art index 0..6"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/trait.cc",
+          "symbol": "gTraitDescriptions / traitGetFrmId"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/character_editor.cc",
+          "symbol": "characterEditorDrawCardWithOptions / characterEditorDrawPerksFolder / characterEditorDrawKillsFolder / gCharacterEditorDerivedStatFrmIds"
+        }
+      ]
+    },
+    {
+      "id": "gambling",
+      "resource": "art/skilldex/gambling.frm",
+      "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "expectedArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "sourceResourceSha256": "3372d2eac8c27ca40a1ae296c343092254d91abbca6afd3c41ef7fdcb774be55",
+      "originalFid": 167772204,
+      "originalFidIndex": 44,
+      "originalFidAliases": [
+        167772204
+      ],
+      "aliases": [
+        44
+      ],
+      "logicalBindings": [
+        {
+          "family": "skill",
+          "index": 16
+        }
+      ],
+      "categories": [
+        "character-sheet-illustration"
+      ],
+      "references": [
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/skill.cc",
+          "symbol": "gSkillDescriptions / skillGetFrmId",
+          "mapping": "skill 0..17 -> art index 28..45"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/stat.cc",
+          "symbol": "gStatDescriptions / statGetFrmId",
+          "mapping": "SPECIAL 0..6 -> art index 0..6"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/trait.cc",
+          "symbol": "gTraitDescriptions / traitGetFrmId"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/character_editor.cc",
+          "symbol": "characterEditorDrawCardWithOptions / characterEditorDrawPerksFolder / characterEditorDrawKillsFolder / gCharacterEditorDerivedStatFrmIds"
+        }
+      ]
+    },
+    {
+      "id": "outdoors",
+      "resource": "art/skilldex/outdoors.frm",
+      "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "expectedArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "sourceResourceSha256": "791442059d81448b395ab877f6ec2067670739ab59bd73321dbf4cbf8b5c4865",
+      "originalFid": 167772205,
+      "originalFidIndex": 45,
+      "originalFidAliases": [
+        167772205
+      ],
+      "aliases": [
+        45
+      ],
+      "logicalBindings": [
+        {
+          "family": "skill",
+          "index": 17
+        }
+      ],
+      "categories": [
+        "character-sheet-illustration"
+      ],
+      "references": [
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/skill.cc",
+          "symbol": "gSkillDescriptions / skillGetFrmId",
+          "mapping": "skill 0..17 -> art index 28..45"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/stat.cc",
+          "symbol": "gStatDescriptions / statGetFrmId",
+          "mapping": "SPECIAL 0..6 -> art index 0..6"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/trait.cc",
+          "symbol": "gTraitDescriptions / traitGetFrmId"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/character_editor.cc",
+          "symbol": "characterEditorDrawCardWithOptions / characterEditorDrawPerksFolder / characterEditorDrawKillsFolder / gCharacterEditorDerivedStatFrmIds"
+        }
+      ]
+    },
+    {
+      "id": "kills",
+      "resource": "art/skilldex/kills.frm",
+      "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "expectedArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "sourceResourceSha256": "18ac0b171d93ed1276f577b68d5170eb8b00ac57affacc0e815344aeb65ab855",
+      "originalFid": 167772206,
+      "originalFidIndex": 46,
+      "originalFidAliases": [
+        167772206
+      ],
+      "aliases": [
+        46
+      ],
+      "logicalBindings": [
+        {
+          "family": "folder",
+          "name": "kills"
+        }
+      ],
+      "categories": [
+        "character-sheet-illustration"
+      ],
+      "references": [
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/skill.cc",
+          "symbol": "gSkillDescriptions / skillGetFrmId",
+          "mapping": "skill 0..17 -> art index 28..45"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/stat.cc",
+          "symbol": "gStatDescriptions / statGetFrmId",
+          "mapping": "SPECIAL 0..6 -> art index 0..6"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/trait.cc",
+          "symbol": "gTraitDescriptions / traitGetFrmId"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/character_editor.cc",
+          "symbol": "characterEditorDrawCardWithOptions / characterEditorDrawPerksFolder / characterEditorDrawKillsFolder / gCharacterEditorDerivedStatFrmIds"
+        }
+      ]
+    },
+    {
+      "id": "karma",
+      "resource": "art/skilldex/karma.frm",
+      "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "expectedArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "sourceResourceSha256": "89259a50ea7130e6eed5799a07411c97734d32a08ee889c8b0ddec97b6cdb052",
+      "originalFid": 167772207,
+      "originalFidIndex": 47,
+      "originalFidAliases": [
+        167772207
+      ],
+      "aliases": [
+        47
+      ],
+      "logicalBindings": [
+        {
+          "family": "folder",
+          "name": "karma"
+        }
+      ],
+      "categories": [
+        "character-sheet-illustration"
+      ],
+      "references": [
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/skill.cc",
+          "symbol": "gSkillDescriptions / skillGetFrmId",
+          "mapping": "skill 0..17 -> art index 28..45"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/stat.cc",
+          "symbol": "gStatDescriptions / statGetFrmId",
+          "mapping": "SPECIAL 0..6 -> art index 0..6"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/trait.cc",
+          "symbol": "gTraitDescriptions / traitGetFrmId"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/character_editor.cc",
+          "symbol": "characterEditorDrawCardWithOptions / characterEditorDrawPerksFolder / characterEditorDrawKillsFolder / gCharacterEditorDerivedStatFrmIds"
+        }
+      ]
+    },
+    {
+      "id": "rep",
+      "resource": "art/skilldex/rep.frm",
+      "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "expectedArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "sourceResourceSha256": "197125def070d1ab9e5ba31e661a5a6751089872a53a99fb604ce213aa0380f0",
+      "originalFid": 167772208,
+      "originalFidIndex": 48,
+      "originalFidAliases": [
+        167772208
+      ],
+      "aliases": [
+        48
+      ],
+      "logicalBindings": [
+        {
+          "family": "folder",
+          "name": "reputation"
+        }
+      ],
+      "categories": [
+        "character-sheet-illustration"
+      ],
+      "references": [
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/skill.cc",
+          "symbol": "gSkillDescriptions / skillGetFrmId",
+          "mapping": "skill 0..17 -> art index 28..45"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/stat.cc",
+          "symbol": "gStatDescriptions / statGetFrmId",
+          "mapping": "SPECIAL 0..6 -> art index 0..6"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/trait.cc",
+          "symbol": "gTraitDescriptions / traitGetFrmId"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/character_editor.cc",
+          "symbol": "characterEditorDrawCardWithOptions / characterEditorDrawPerksFolder / characterEditorDrawKillsFolder / gCharacterEditorDerivedStatFrmIds"
+        }
+      ]
+    },
+    {
+      "id": "traits",
+      "resource": "art/skilldex/traits.frm",
+      "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "expectedArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "sourceResourceSha256": "0162ee9ab15af464cf2deaf583224c475a5d38ef204d53668bdd19f8680c4599",
+      "originalFid": 167772214,
+      "originalFidIndex": 54,
+      "originalFidAliases": [
+        167772214
+      ],
+      "aliases": [
+        54
+      ],
+      "logicalBindings": [
+        {
+          "family": "folder",
+          "name": "traits"
+        }
+      ],
+      "categories": [
+        "character-sheet-illustration"
+      ],
+      "references": [
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/skill.cc",
+          "symbol": "gSkillDescriptions / skillGetFrmId",
+          "mapping": "skill 0..17 -> art index 28..45"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/stat.cc",
+          "symbol": "gStatDescriptions / statGetFrmId",
+          "mapping": "SPECIAL 0..6 -> art index 0..6"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/trait.cc",
+          "symbol": "gTraitDescriptions / traitGetFrmId"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/character_editor.cc",
+          "symbol": "characterEditorDrawCardWithOptions / characterEditorDrawPerksFolder / characterEditorDrawKillsFolder / gCharacterEditorDerivedStatFrmIds"
+        }
+      ]
+    },
+    {
+      "id": "fastmeta",
+      "resource": "art/skilldex/fastmeta.frm",
+      "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "expectedArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "sourceResourceSha256": "cf95b496736d1850089f3bb08e79408ebe4817ce23ed4cdfddf5a5cfed35f63d",
+      "originalFid": 167772215,
+      "originalFidIndex": 55,
+      "originalFidAliases": [
+        167772215
+      ],
+      "aliases": [
+        55
+      ],
+      "logicalBindings": [
+        {
+          "family": "trait",
+          "index": 0
+        }
+      ],
+      "categories": [
+        "character-sheet-illustration"
+      ],
+      "references": [
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/skill.cc",
+          "symbol": "gSkillDescriptions / skillGetFrmId",
+          "mapping": "skill 0..17 -> art index 28..45"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/stat.cc",
+          "symbol": "gStatDescriptions / statGetFrmId",
+          "mapping": "SPECIAL 0..6 -> art index 0..6"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/trait.cc",
+          "symbol": "gTraitDescriptions / traitGetFrmId"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/character_editor.cc",
+          "symbol": "characterEditorDrawCardWithOptions / characterEditorDrawPerksFolder / characterEditorDrawKillsFolder / gCharacterEditorDerivedStatFrmIds"
+        }
+      ]
+    },
+    {
+      "id": "bruiser",
+      "resource": "art/skilldex/bruiser.frm",
+      "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "expectedArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "sourceResourceSha256": "604fe42a1c4cc2055c46ed8c77986cace2be847d6a8a40cda7a635888da53fa8",
+      "originalFid": 167772216,
+      "originalFidIndex": 56,
+      "originalFidAliases": [
+        167772216
+      ],
+      "aliases": [
+        56
+      ],
+      "logicalBindings": [
+        {
+          "family": "trait",
+          "index": 1
+        }
+      ],
+      "categories": [
+        "character-sheet-illustration"
+      ],
+      "references": [
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/skill.cc",
+          "symbol": "gSkillDescriptions / skillGetFrmId",
+          "mapping": "skill 0..17 -> art index 28..45"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/stat.cc",
+          "symbol": "gStatDescriptions / statGetFrmId",
+          "mapping": "SPECIAL 0..6 -> art index 0..6"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/trait.cc",
+          "symbol": "gTraitDescriptions / traitGetFrmId"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/character_editor.cc",
+          "symbol": "characterEditorDrawCardWithOptions / characterEditorDrawPerksFolder / characterEditorDrawKillsFolder / gCharacterEditorDerivedStatFrmIds"
+        }
+      ]
+    },
+    {
+      "id": "smlframe",
+      "resource": "art/skilldex/smlframe.frm",
+      "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "expectedArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "sourceResourceSha256": "2a37ce6ddead21a0059078594b2f746d153c79c426fd79e3496eba0347ad1130",
+      "originalFid": 167772217,
+      "originalFidIndex": 57,
+      "originalFidAliases": [
+        167772217
+      ],
+      "aliases": [
+        57
+      ],
+      "logicalBindings": [
+        {
+          "family": "trait",
+          "index": 2
+        }
+      ],
+      "categories": [
+        "character-sheet-illustration"
+      ],
+      "references": [
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/skill.cc",
+          "symbol": "gSkillDescriptions / skillGetFrmId",
+          "mapping": "skill 0..17 -> art index 28..45"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/stat.cc",
+          "symbol": "gStatDescriptions / statGetFrmId",
+          "mapping": "SPECIAL 0..6 -> art index 0..6"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/trait.cc",
+          "symbol": "gTraitDescriptions / traitGetFrmId"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/character_editor.cc",
+          "symbol": "characterEditorDrawCardWithOptions / characterEditorDrawPerksFolder / characterEditorDrawKillsFolder / gCharacterEditorDerivedStatFrmIds"
+        }
+      ]
+    },
+    {
+      "id": "onehand",
+      "resource": "art/skilldex/onehand.frm",
+      "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "expectedArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "sourceResourceSha256": "698c204a0ce3f1dc9e4d2160767f0fb009daf90091722920ca085f0b3523266f",
+      "originalFid": 167772218,
+      "originalFidIndex": 58,
+      "originalFidAliases": [
+        167772218
+      ],
+      "aliases": [
+        58
+      ],
+      "logicalBindings": [
+        {
+          "family": "trait",
+          "index": 3
+        }
+      ],
+      "categories": [
+        "character-sheet-illustration"
+      ],
+      "references": [
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/skill.cc",
+          "symbol": "gSkillDescriptions / skillGetFrmId",
+          "mapping": "skill 0..17 -> art index 28..45"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/stat.cc",
+          "symbol": "gStatDescriptions / statGetFrmId",
+          "mapping": "SPECIAL 0..6 -> art index 0..6"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/trait.cc",
+          "symbol": "gTraitDescriptions / traitGetFrmId"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/character_editor.cc",
+          "symbol": "characterEditorDrawCardWithOptions / characterEditorDrawPerksFolder / characterEditorDrawKillsFolder / gCharacterEditorDerivedStatFrmIds"
+        }
+      ]
+    },
+    {
+      "id": "finesse",
+      "resource": "art/skilldex/finesse.frm",
+      "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "expectedArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "sourceResourceSha256": "b92a24e40d3c814521217c0f54abc2af87401f00008ad093965fec97943c7b67",
+      "originalFid": 167772219,
+      "originalFidIndex": 59,
+      "originalFidAliases": [
+        167772219
+      ],
+      "aliases": [
+        59
+      ],
+      "logicalBindings": [
+        {
+          "family": "trait",
+          "index": 4
+        }
+      ],
+      "categories": [
+        "character-sheet-illustration"
+      ],
+      "references": [
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/skill.cc",
+          "symbol": "gSkillDescriptions / skillGetFrmId",
+          "mapping": "skill 0..17 -> art index 28..45"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/stat.cc",
+          "symbol": "gStatDescriptions / statGetFrmId",
+          "mapping": "SPECIAL 0..6 -> art index 0..6"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/trait.cc",
+          "symbol": "gTraitDescriptions / traitGetFrmId"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/character_editor.cc",
+          "symbol": "characterEditorDrawCardWithOptions / characterEditorDrawPerksFolder / characterEditorDrawKillsFolder / gCharacterEditorDerivedStatFrmIds"
+        }
+      ]
+    },
+    {
+      "id": "kamikaze",
+      "resource": "art/skilldex/kamikaze.frm",
+      "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "expectedArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "sourceResourceSha256": "126ca305397ccb092971e20ecf552fe3d7507148828f3b9124c7144d512f2477",
+      "originalFid": 167772220,
+      "originalFidIndex": 60,
+      "originalFidAliases": [
+        167772220
+      ],
+      "aliases": [
+        60
+      ],
+      "logicalBindings": [
+        {
+          "family": "trait",
+          "index": 5
+        }
+      ],
+      "categories": [
+        "character-sheet-illustration"
+      ],
+      "references": [
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/skill.cc",
+          "symbol": "gSkillDescriptions / skillGetFrmId",
+          "mapping": "skill 0..17 -> art index 28..45"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/stat.cc",
+          "symbol": "gStatDescriptions / statGetFrmId",
+          "mapping": "SPECIAL 0..6 -> art index 0..6"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/trait.cc",
+          "symbol": "gTraitDescriptions / traitGetFrmId"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/character_editor.cc",
+          "symbol": "characterEditorDrawCardWithOptions / characterEditorDrawPerksFolder / characterEditorDrawKillsFolder / gCharacterEditorDerivedStatFrmIds"
+        }
+      ]
+    },
+    {
+      "id": "heavyhnd",
+      "resource": "art/skilldex/heavyhnd.frm",
+      "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "expectedArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "sourceResourceSha256": "1c37ddf48780dd2e32620499427c414b73f8ded4a7a486451a5195a5bbc5f09d",
+      "originalFid": 167772221,
+      "originalFidIndex": 61,
+      "originalFidAliases": [
+        167772221
+      ],
+      "aliases": [
+        61
+      ],
+      "logicalBindings": [
+        {
+          "family": "trait",
+          "index": 6
+        }
+      ],
+      "categories": [
+        "character-sheet-illustration"
+      ],
+      "references": [
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/skill.cc",
+          "symbol": "gSkillDescriptions / skillGetFrmId",
+          "mapping": "skill 0..17 -> art index 28..45"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/stat.cc",
+          "symbol": "gStatDescriptions / statGetFrmId",
+          "mapping": "SPECIAL 0..6 -> art index 0..6"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/trait.cc",
+          "symbol": "gTraitDescriptions / traitGetFrmId"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/character_editor.cc",
+          "symbol": "characterEditorDrawCardWithOptions / characterEditorDrawPerksFolder / characterEditorDrawKillsFolder / gCharacterEditorDerivedStatFrmIds"
+        }
+      ]
+    },
+    {
+      "id": "fastshot",
+      "resource": "art/skilldex/fastshot.frm",
+      "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "expectedArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "sourceResourceSha256": "7bcb2060286c0314af3b8a15243516970370789a0db6e314eb777ae4a03559a5",
+      "originalFid": 167772222,
+      "originalFidIndex": 62,
+      "originalFidAliases": [
+        167772222
+      ],
+      "aliases": [
+        62
+      ],
+      "logicalBindings": [
+        {
+          "family": "trait",
+          "index": 7
+        }
+      ],
+      "categories": [
+        "character-sheet-illustration"
+      ],
+      "references": [
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/skill.cc",
+          "symbol": "gSkillDescriptions / skillGetFrmId",
+          "mapping": "skill 0..17 -> art index 28..45"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/stat.cc",
+          "symbol": "gStatDescriptions / statGetFrmId",
+          "mapping": "SPECIAL 0..6 -> art index 0..6"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/trait.cc",
+          "symbol": "gTraitDescriptions / traitGetFrmId"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/character_editor.cc",
+          "symbol": "characterEditorDrawCardWithOptions / characterEditorDrawPerksFolder / characterEditorDrawKillsFolder / gCharacterEditorDerivedStatFrmIds"
+        }
+      ]
+    },
+    {
+      "id": "bldmess",
+      "resource": "art/skilldex/bldmess.frm",
+      "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "expectedArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "sourceResourceSha256": "01d46bf4d643e96daa13ad8ade33213336f2c97485065ebfdb1bb03228c2e030",
+      "originalFid": 167772223,
+      "originalFidIndex": 63,
+      "originalFidAliases": [
+        167772223
+      ],
+      "aliases": [
+        63
+      ],
+      "logicalBindings": [
+        {
+          "family": "trait",
+          "index": 8
+        }
+      ],
+      "categories": [
+        "character-sheet-illustration"
+      ],
+      "references": [
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/skill.cc",
+          "symbol": "gSkillDescriptions / skillGetFrmId",
+          "mapping": "skill 0..17 -> art index 28..45"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/stat.cc",
+          "symbol": "gStatDescriptions / statGetFrmId",
+          "mapping": "SPECIAL 0..6 -> art index 0..6"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/trait.cc",
+          "symbol": "gTraitDescriptions / traitGetFrmId"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/character_editor.cc",
+          "symbol": "characterEditorDrawCardWithOptions / characterEditorDrawPerksFolder / characterEditorDrawKillsFolder / gCharacterEditorDerivedStatFrmIds"
+        }
+      ]
+    },
+    {
+      "id": "jinxed",
+      "resource": "art/skilldex/jinxed.frm",
+      "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "expectedArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "sourceResourceSha256": "6364bbcfe8a08853258dd967855d1b9fbfd4c02148cf4fc3b9c2850cd185ccb9",
+      "originalFid": 167772224,
+      "originalFidIndex": 64,
+      "originalFidAliases": [
+        167772224
+      ],
+      "aliases": [
+        64
+      ],
+      "logicalBindings": [
+        {
+          "family": "trait",
+          "index": 9
+        }
+      ],
+      "categories": [
+        "character-sheet-illustration"
+      ],
+      "references": [
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/skill.cc",
+          "symbol": "gSkillDescriptions / skillGetFrmId",
+          "mapping": "skill 0..17 -> art index 28..45"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/stat.cc",
+          "symbol": "gStatDescriptions / statGetFrmId",
+          "mapping": "SPECIAL 0..6 -> art index 0..6"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/trait.cc",
+          "symbol": "gTraitDescriptions / traitGetFrmId"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/character_editor.cc",
+          "symbol": "characterEditorDrawCardWithOptions / characterEditorDrawPerksFolder / characterEditorDrawKillsFolder / gCharacterEditorDerivedStatFrmIds"
+        }
+      ]
+    },
+    {
+      "id": "goodnatr",
+      "resource": "art/skilldex/goodnatr.frm",
+      "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "expectedArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "sourceResourceSha256": "b1145400035177b13cf8fd22dabe8886f407bd3eca1258cdbec91366e9fb998b",
+      "originalFid": 167772225,
+      "originalFidIndex": 65,
+      "originalFidAliases": [
+        167772225
+      ],
+      "aliases": [
+        65
+      ],
+      "logicalBindings": [
+        {
+          "family": "trait",
+          "index": 10
+        }
+      ],
+      "categories": [
+        "character-sheet-illustration"
+      ],
+      "references": [
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/skill.cc",
+          "symbol": "gSkillDescriptions / skillGetFrmId",
+          "mapping": "skill 0..17 -> art index 28..45"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/stat.cc",
+          "symbol": "gStatDescriptions / statGetFrmId",
+          "mapping": "SPECIAL 0..6 -> art index 0..6"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/trait.cc",
+          "symbol": "gTraitDescriptions / traitGetFrmId"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/character_editor.cc",
+          "symbol": "characterEditorDrawCardWithOptions / characterEditorDrawPerksFolder / characterEditorDrawKillsFolder / gCharacterEditorDerivedStatFrmIds"
+        }
+      ]
+    },
+    {
+      "id": "addict",
+      "resource": "art/skilldex/addict.frm",
+      "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "expectedArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "sourceResourceSha256": "715df63f34b9f28675929812aaacba679e8e32ccdf0fe727a6b67de6dc0f495c",
+      "originalFid": 167772226,
+      "originalFidIndex": 66,
+      "originalFidAliases": [
+        167772213,
+        167772226
+      ],
+      "aliases": [
+        53,
+        66
+      ],
+      "logicalBindings": [
+        {
+          "family": "trait",
+          "index": 11
+        }
+      ],
+      "categories": [
+        "character-sheet-illustration"
+      ],
+      "references": [
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/skill.cc",
+          "symbol": "gSkillDescriptions / skillGetFrmId",
+          "mapping": "skill 0..17 -> art index 28..45"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/stat.cc",
+          "symbol": "gStatDescriptions / statGetFrmId",
+          "mapping": "SPECIAL 0..6 -> art index 0..6"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/trait.cc",
+          "symbol": "gTraitDescriptions / traitGetFrmId"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/character_editor.cc",
+          "symbol": "characterEditorDrawCardWithOptions / characterEditorDrawPerksFolder / characterEditorDrawKillsFolder / gCharacterEditorDerivedStatFrmIds"
+        }
+      ]
+    },
+    {
+      "id": "drugrest",
+      "resource": "art/skilldex/drugrest.frm",
+      "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "expectedArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "sourceResourceSha256": "715df63f34b9f28675929812aaacba679e8e32ccdf0fe727a6b67de6dc0f495c",
+      "originalFid": 167772227,
+      "originalFidIndex": 67,
+      "originalFidAliases": [
+        167772227
+      ],
+      "aliases": [
+        67
+      ],
+      "logicalBindings": [
+        {
+          "family": "trait",
+          "index": 12
+        }
+      ],
+      "categories": [
+        "character-sheet-illustration"
+      ],
+      "references": [
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/skill.cc",
+          "symbol": "gSkillDescriptions / skillGetFrmId",
+          "mapping": "skill 0..17 -> art index 28..45"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/stat.cc",
+          "symbol": "gStatDescriptions / statGetFrmId",
+          "mapping": "SPECIAL 0..6 -> art index 0..6"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/trait.cc",
+          "symbol": "gTraitDescriptions / traitGetFrmId"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/character_editor.cc",
+          "symbol": "characterEditorDrawCardWithOptions / characterEditorDrawPerksFolder / characterEditorDrawKillsFolder / gCharacterEditorDerivedStatFrmIds"
+        }
+      ]
+    },
+    {
+      "id": "skilled",
+      "resource": "art/skilldex/skilled.frm",
+      "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "expectedArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "sourceResourceSha256": "f0f88a4ba4af2e9bf4d0a11fd856bb3abd6587455028c975668c1865692892aa",
+      "originalFid": 167772229,
+      "originalFidIndex": 69,
+      "originalFidAliases": [
+        167772229
+      ],
+      "aliases": [
+        69
+      ],
+      "logicalBindings": [
+        {
+          "family": "trait",
+          "index": 14
+        }
+      ],
+      "categories": [
+        "character-sheet-illustration"
+      ],
+      "references": [
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/skill.cc",
+          "symbol": "gSkillDescriptions / skillGetFrmId",
+          "mapping": "skill 0..17 -> art index 28..45"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/stat.cc",
+          "symbol": "gStatDescriptions / statGetFrmId",
+          "mapping": "SPECIAL 0..6 -> art index 0..6"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/trait.cc",
+          "symbol": "gTraitDescriptions / traitGetFrmId"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/character_editor.cc",
+          "symbol": "characterEditorDrawCardWithOptions / characterEditorDrawPerksFolder / characterEditorDrawKillsFolder / gCharacterEditorDerivedStatFrmIds"
+        }
+      ]
+    },
+    {
+      "id": "gifted",
+      "resource": "art/skilldex/gifted.frm",
+      "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "expectedArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "sourceResourceSha256": "c257220dd3088e54762b84394e99f907e89be7a571916da35f1fa0e85516fa77",
+      "originalFid": 167772230,
+      "originalFidIndex": 70,
+      "originalFidAliases": [
+        167772230
+      ],
+      "aliases": [
+        70
+      ],
+      "logicalBindings": [
+        {
+          "family": "trait",
+          "index": 15
+        }
+      ],
+      "categories": [
+        "character-sheet-illustration"
+      ],
+      "references": [
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/skill.cc",
+          "symbol": "gSkillDescriptions / skillGetFrmId",
+          "mapping": "skill 0..17 -> art index 28..45"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/stat.cc",
+          "symbol": "gStatDescriptions / statGetFrmId",
+          "mapping": "SPECIAL 0..6 -> art index 0..6"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/trait.cc",
+          "symbol": "gTraitDescriptions / traitGetFrmId"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/character_editor.cc",
+          "symbol": "characterEditorDrawCardWithOptions / characterEditorDrawPerksFolder / characterEditorDrawKillsFolder / gCharacterEditorDerivedStatFrmIds"
+        }
+      ]
+    },
+    {
+      "id": "perks",
+      "resource": "art/skilldex/perks.frm",
+      "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "expectedArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "sourceResourceSha256": "935f1628b6a2780b590922821313903f444150bda57703c4b263092b246a1360",
+      "originalFid": 167772231,
+      "originalFidIndex": 71,
+      "originalFidAliases": [
+        167772231
+      ],
+      "aliases": [
+        71
+      ],
+      "logicalBindings": [
+        {
+          "family": "folder",
+          "name": "perks"
+        }
+      ],
+      "categories": [
+        "character-sheet-illustration"
+      ],
+      "references": [
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/skill.cc",
+          "symbol": "gSkillDescriptions / skillGetFrmId",
+          "mapping": "skill 0..17 -> art index 28..45"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/stat.cc",
+          "symbol": "gStatDescriptions / statGetFrmId",
+          "mapping": "SPECIAL 0..6 -> art index 0..6"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/trait.cc",
+          "symbol": "gTraitDescriptions / traitGetFrmId"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/character_editor.cc",
+          "symbol": "characterEditorDrawCardWithOptions / characterEditorDrawPerksFolder / characterEditorDrawKillsFolder / gCharacterEditorDerivedStatFrmIds"
+        }
+      ]
+    },
+    {
+      "id": "radresis",
+      "resource": "art/skilldex/radresis.frm",
+      "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "expectedArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "sourceResourceSha256": "cebf555629b7a7ba9c8abcf1dbb89a60fc014f78614f8998dc7520a36fdf71ed",
+      "originalFid": 167772243,
+      "originalFidIndex": 83,
+      "originalFidAliases": [
+        167772243
+      ],
+      "aliases": [
+        83
+      ],
+      "logicalBindings": [
+        {
+          "family": "derived-stat",
+          "index": 6
+        }
+      ],
+      "categories": [
+        "character-sheet-illustration"
+      ],
+      "references": [
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/skill.cc",
+          "symbol": "gSkillDescriptions / skillGetFrmId",
+          "mapping": "skill 0..17 -> art index 28..45"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/stat.cc",
+          "symbol": "gStatDescriptions / statGetFrmId",
+          "mapping": "SPECIAL 0..6 -> art index 0..6"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/trait.cc",
+          "symbol": "gTraitDescriptions / traitGetFrmId"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/character_editor.cc",
+          "symbol": "characterEditorDrawCardWithOptions / characterEditorDrawPerksFolder / characterEditorDrawKillsFolder / gCharacterEditorDerivedStatFrmIds"
+        }
+      ]
+    },
+    {
+      "id": "empathy",
+      "resource": "art/skilldex/empathy.frm",
+      "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "expectedArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "sourceResourceSha256": "864cc2c0f23a6f366c448776cc818b9a4b78e7dccafa3ecd67ccc3d4d823af94",
+      "originalFid": 167772254,
+      "originalFidIndex": 94,
+      "originalFidAliases": [
+        167772254
+      ],
+      "aliases": [
+        94
+      ],
+      "logicalBindings": [
+        {
+          "family": "trait",
+          "index": 13
+        }
+      ],
+      "categories": [
+        "character-sheet-illustration"
+      ],
+      "references": [
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/skill.cc",
+          "symbol": "gSkillDescriptions / skillGetFrmId",
+          "mapping": "skill 0..17 -> art index 28..45"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/stat.cc",
+          "symbol": "gStatDescriptions / statGetFrmId",
+          "mapping": "SPECIAL 0..6 -> art index 0..6"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/trait.cc",
+          "symbol": "gTraitDescriptions / traitGetFrmId"
+        },
+        {
+          "revision": "e97087b",
+          "source": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b/src/character_editor.cc",
+          "symbol": "characterEditorDrawCardWithOptions / characterEditorDrawPerksFolder / characterEditorDrawKillsFolder / gCharacterEditorDerivedStatFrmIds"
+        }
+      ]
+    }
+  ]
+}

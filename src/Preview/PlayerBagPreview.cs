@@ -14,7 +14,7 @@ public partial class TemplePreview
     private PlayerBagWindow? _bag;
     private void CloseBag()
     {
-        if (_bag != null) { _bag.Hide(); _bag.QueueFree(); _bag = null; }
+        if (_bag != null) { if (_bag.GuiIsDragging()) _bag.GuiCancelDrag(); _bag.Hide(); _bag.QueueFree(); _bag = null; }
         // Closing the bag in a fight closes the inventory the turn paid for.
         if (_combat is { InventoryOpen: true } && _combat.Active is { IsPlayer: true } player) ApplyCombatResult(_combat.Execute(CombatActionProposal.CloseInventory(player.Id)));
     }
@@ -64,7 +64,11 @@ public partial class TemplePreview
         dialog.TakeOffRequested = () => { if (_bag == dialog && _campaign?.SessionToken == sessionToken) TakeOffFromBag(); };
         RefreshBag(); dialog.PopupCenteredClamped(new Vector2I(960, 680), .92f);
     }
-    private void RefreshBag() => _bag?.Refresh(_campaign!.Carried, CarriedText, MapDisplayName, _campaign.CarriedWeight, _campaign.CarryCapacity,
+    // The world-collected items first, the new game's starting kit (the Temple spear) after them.
+    private void RefreshBag()
+    {
+        if (_bag == null || _campaign == null) return;
+        _bag.Refresh(_campaign.Carried.OrderBy(_campaign.IsStartingItem).ToArray(), CarriedText, MapDisplayName, _campaign.CarriedWeight, _campaign.CarryCapacity,
         item => _campaign.UnitWeight(item.Map, item.Source),
         (item, qty) => _campaign.CanReturnItem(item.Map, item.OwnerKey, item.Source.Key, qty, _walker?.Moving == true),
         // No walking back to a container in the middle of a fight.
@@ -74,6 +78,29 @@ public partial class TemplePreview
         (_campaign.Character.Kind == CharacterKind.TestNeutral ? $"Força {CarryWeight.TestStrength} (perfil de teste)" : $"Força {_campaign.Character.Effective.Strength} · {_campaign.Character.Name}")
             + (_campaign.TempleChestCustody.Length == 0 ? "" : $" · {_campaign.TempleChestCustody.Sum(c => c.Quantity)} unidade(s) no baú do desafio (J ao lado do baú)"),
         HeldIn, (item, hand) => _campaign.CanWield(item, hand, _walker?.Moving == true), IsWorn, item => _campaign.CanWear(item, _walker?.Moving == true));
+        CarriedItem? HeldItem(Hand hand) => _campaign.Held(hand) is { } held ? _campaign.Carried.FirstOrDefault(i => i.Map == held.Map && i.Source.Key == held.ItemKey) : null;
+        _bag.SetPresentation(_campaign.Sheet, InventoryMonitorText(), HeldItem,
+            () => _campaign.Worn is { } worn ? _campaign.Carried.FirstOrDefault(i => i.Map == worn.Map && i.Source.Key == worn.ItemKey) : null);
+        RefreshModularHud();
+    }
+    private string InventoryMonitorText()
+    {
+        var sheet = _campaign!.Sheet; var stats = _campaign.PlayerStats(); int[] values = sheet.Effective.ToArray();
+        string[] abbreviations = { "ST", "PE", "EN", "CH", "IN", "AG", "LK" };
+        string[] protections = { $"Hit Points {_campaign.HitPoints}/{_campaign.MaxHitPoints}", $"Armor Class {stats.ArmorClass}",
+            $"Normal {stats.Threshold(DamageType.Normal)}/{stats.Resistance(DamageType.Normal)}%",
+            $"Laser {stats.Threshold(DamageType.Laser)}/{stats.Resistance(DamageType.Laser)}%",
+            $"Fire {stats.Threshold(DamageType.Fire)}/{stats.Resistance(DamageType.Fire)}%",
+            $"Plasma {stats.Threshold(DamageType.Plasma)}/{stats.Resistance(DamageType.Plasma)}%",
+            $"Explode {stats.Threshold(DamageType.Explosion)}/{stats.Resistance(DamageType.Explosion)}%" };
+        string HandText(Hand hand)
+        {
+            var weapon = _campaign.HandWeapon(hand);
+            return (_campaign.Held(hand) == null ? "No item" : HandBlowName(hand)) + $"\nDmg {weapon.MinDamage}-{weapon.MaxDamage}  Rng {weapon.Range}";
+        }
+        return _campaign.Character.Name + "\n\n" + string.Join("\n", Enumerable.Range(0, 7).Select(i => $"{abbreviations[i]} {values[i]}  {protections[i]}"))
+            + "\n\n" + HandText(Hand.Left) + "\n\n" + HandText(Hand.Right) + $"\n\nTotal Wt: {CarryWeightText.Load(_campaign.CarriedWeight, _campaign.CarryCapacity)}";
+    }
     // Outside combat a drug costs no AP (CE); the roll uses the fight seed in automated checks, the clock otherwise.
     private void UseDrugFromBag(CarriedItem item)
     {
@@ -125,21 +152,22 @@ public partial class TemplePreview
         {
             ResetWalker(); using var key = new InputEventKey { Pressed = true, PhysicalKeycode = Key.B };
             _UnhandledInput(key);
-            if (_bag == null || _bag.RowCount != 0 || !_bag.DetailText.Contains("Recolha")) throw new InvalidDataException("Empty bag was not available with B.");
+            if (_bag == null || _bag.RowCount != StartingStacks || _campaign!.CollectedCount != 0 || _bag.SelectedItem is not { } kit || !_campaign.IsStartingItem(kit))
+                throw new InvalidDataException("The new game's bag (the starting spear only) was not available with B.");
             _bag.EmitSignal(Window.SignalName.WindowInput, key);
             ToggleWalkMode(); RequestWalk(24508); _walker!.Advance(1000); UpdateWalkerPosition(); UseDoor(_layout!.Objects.Single(o => o.Source.Offset == FirstDoorOffset).Source.Key);
             var pot = _campaign!.Current.Items.Containers.Single(o => o.Offset == HealingPotOffset); var powder = _campaign.Current.Items.Contents(pot.Key).Single();
             RequestWalk(ContainerApproach(pot)!.Value); _walker!.Advance(1000); UpdateWalkerPosition();
             if (_campaign.TakeItem(pot.Key, powder.Source.Key, 1, false) != ItemTakeStatus.Ready) throw new InvalidDataException("Bag fixture transfer failed.");
-            var name = CarriedText(_campaign.Carried.Single())?.Name ?? throw new InvalidDataException("Original carried item name missing.");
+            var name = CarriedText(_campaign.CollectedItems.Single())?.Name ?? throw new InvalidDataException("Original carried item name missing.");
             RequestWalk(ClosestExitTo(126)); _walker!.Advance(1000); UpdateWalkerPosition(); UseExit(); SaveCheckpoint();
             ResetWalker(); LoadCheckpoint();
-            var before = _campaign.Location; long count = _campaign.CarriedCount;
+            var before = _campaign.Location; long count = _campaign.CollectedCount;
             ((Button)_hud.FindChild("BagAction", true, false)).EmitSignal(Button.SignalName.Pressed);
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             Vector2 viewport = GetViewport().GetVisibleRect().Size;
-            if (_bag == null || _bag.RowCount != 1 || _bag.TotalQuantity != 1 || _campaign.CarriedWeight != 1 || _campaign.CarryCapacity != 150 || _bag.SelectedItem?.Source.Header.Id != 106
-                || _bag.SelectedItem.Map != 3 || !_bag.DetailText.Contains(name) || !_bag.DetailText.Contains(MapDisplayName(3)) || !_bag.SummaryText.Contains("1 / 150 lb") || _bag.SelectedWeightText != "1 lb" || _bag.SelectedArtFid != 0x070000AA
+            if (_bag == null || _bag.RowCount != 1 + StartingStacks || _bag.TotalQuantity != _campaign.CarriedCount || _campaign.CollectedWeight != 1 || _campaign.CarryCapacity != 150 || _bag.SelectedItem?.Source.Header.Id != 106
+                || _bag.SelectedItem.Map != 3 || !_bag.DetailText.Contains(name) || !_bag.DetailText.Contains(MapDisplayName(3)) || !_bag.SummaryText.Contains(CarryWeightText.Load(_campaign.CarriedWeight, 150)) || _bag.SelectedWeightText != "1 lb" || _bag.SelectedArtFid != 0x070000AA
                 || !_bag.ReadableLayout || _bag.Size.X > viewport.X - 32 || _bag.Size.Y > viewport.Y - 32 || _campaign.Location != before
                 || !((Button)_bag.FindChild("ReturnOriginAction", true, false)).Disabled
                 || ((Button)_hud.FindChild("LoadAction", true, false)).GetGlobalRect().End.X > viewport.X - 15)
@@ -149,7 +177,7 @@ public partial class TemplePreview
             RequestWalk(ClosestExitTo(3)); _walker!.Advance(.05); UpdateWalkerPosition(); var position = _walker.Position; float yaw = _yaw;
             _UnhandledInput(key); await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             using var rotate = new InputEventKey { Pressed = true, PhysicalKeycode = Key.E }; _UnhandledInput(rotate);
-            if (_bag == null || _walker.Position != position || _yaw != yaw || _campaign.CarriedCount != count)
+            if (_bag == null || _walker.Position != position || _yaw != yaw || _campaign.CollectedCount != count)
                 throw new InvalidDataException("Bag modal changed movement, camera or collected items.");
             _bag.EmitSignal(Window.SignalName.WindowInput, key);
             if (_bag != null) throw new InvalidDataException("B did not close bag.");
@@ -159,7 +187,7 @@ public partial class TemplePreview
             CloseBag(); _walker.Advance(1000); UpdateWalkerPosition(); OpenBag(); use = (Button)_bag!.FindChild("UseDrugAction", true, false);
             if (use.Disabled) throw new InvalidDataException("Healing Powder use unavailable while standing: " + use.TooltipText);
             use.EmitSignal(Button.SignalName.Pressed);
-            if (_campaign.CarriedCount != 0 || _campaign.HitPoints != _campaign.MaxHitPoints || _bag?.RowCount != 0
+            if (_campaign.CollectedCount != 0 || _campaign.HitPoints != _campaign.MaxHitPoints || _bag?.RowCount != StartingStacks
                 || _campaign.Areas.Single(a => a.Map.Prefix.Header.MapIndex == 3).Items.Balance(pot.Key, powder.Source.Key) is not { Consumed: 1, Carried: 0 })
                 throw new InvalidDataException("Using the Healing Powder from the bag did not use up exactly one unit.");
             CloseBag();

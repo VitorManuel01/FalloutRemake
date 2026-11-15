@@ -1,0 +1,178 @@
+using System;
+using System.IO;
+using System.Linq;
+using FalloutRemake.Geometry;
+using FalloutRemake.Runtime;
+using Godot;
+
+namespace FalloutRemake.Preview;
+
+public partial class TemplePreview
+{
+    private AcceptDialog? _modularWindow;
+
+    private void ConnectModularHudActions()
+    {
+        var hud = _hud.Modular;
+        hud.InventoryRequested = OpenBag; hud.CharacterRequested = OpenSkillSheet;
+        hud.SwapHandRequested = () => { if (InCombat) SwitchCombatHand(); else SwitchUnarmedHand(); };
+        hud.AttackModeRequested = CycleHudAttack; hud.EndTurnRequested = EndCombatTurn; hud.EndCombatRequested = LeaveCombat;
+        hud.MenuRequested = OpenHudMenu; hud.MapRequested = OpenHudMap; hud.PipRequested = OpenHudPip; hud.SkilldexRequested = OpenHudSkilldex;
+    }
+    private void CycleHudAttack()
+    {
+        if (_campaign == null) return;
+        var fighter = _combat?.Get("player");
+        var hand = fighter == null ? _campaign.ActiveHand : fighter.RightHandActive ? Hand.Right : Hand.Left;
+        if (_campaign.HasSecondMode(hand)) ToggleAttackMode();
+        else if (InCombat) SwitchCombatHand(); else SwitchUnarmedHand();
+    }
+    private void CloseModularWindow()
+    {
+        if (_modularWindow == null || !GodotObject.IsInstanceValid(_modularWindow)) { _modularWindow = null; return; }
+        _modularWindow.Hide(); _modularWindow.QueueFree(); _modularWindow = null;
+    }
+    private NativeInterfaceCanvas? NativeHudWindow(string title, string role, float preferredScale = 1.6f, Rect2[]? artworkRegions = null)
+    {
+        if (_modularWindow?.Visible == true) { CloseModularWindow(); return null; }
+        if (InspectorOpen) return null;
+        ClearRouteHover(); GetTree().Root.GuiEmbedSubwindows = true;
+        Vector2 native = ClassicInterfaceAssets.Get(role).NativeSize;
+        if (artworkRegions != null) native = new(artworkRegions.Max(r => r.Size.X), artworkRegions.Sum(r => r.Size.Y));
+        Vector2 artworkPadding = role == "menu" ? new(13, 16) : Vector2.Zero;
+        native += artworkPadding * 2;
+        Vector2 viewport = GetViewport().GetVisibleRect().Size;
+        float scale = Math.Min(preferredScale, Math.Min(viewport.X * .9f / native.X, viewport.Y * .9f / native.Y));
+        var size = new Vector2I((int)(native.X * scale), (int)(native.Y * scale));
+        var dialog = new AcceptDialog { Name = "ModularHudWindow", Title = title, Size = size,
+            Exclusive = true, Transient = true, Borderless = true, Unresizable = true, Theme = _hud.GetChild<Control>(0).Theme };
+        _modularWindow = dialog; _hud.AddChild(dialog); dialog.GetOkButton().Hide();
+        dialog.Confirmed += CloseModularWindow; dialog.Canceled += CloseModularWindow; dialog.CloseRequested += CloseModularWindow;
+        ClassicInterfaceSkin.Apply(dialog, role, new Rect2());
+        var canvas = new NativeInterfaceCanvas { Name = "OriginalInterfaceCanvas", Role = role, ArtworkRegions = artworkRegions,
+            ArtworkPadding = artworkPadding, FrameRole = role == "menu" ? "menu.frame" : null }; dialog.AddChild(canvas);
+        Callable.From(() =>
+        {
+            if (_modularWindow != dialog) return;
+            dialog.PopupCenteredClamped(size, .9f); canvas.FitWindow();
+            if (role == "skilldex" && _hud.Modular.FindChild("HudSkilldex", true, false) is Control anchor)
+            {
+                Rect2 button = anchor.GetGlobalRect();
+                dialog.Position = new((int)Math.Clamp(button.End.X - size.X, 8, Math.Max(8, viewport.X - size.X - 8)),
+                    (int)Math.Clamp(_hud.Modular.ScreenRect.Position.Y - size.Y, 8, Math.Max(8, viewport.Y - size.Y - 8)));
+            }
+        }).CallDeferred();
+        return canvas;
+    }
+    private Action HudCommand(Action command, bool close = true)
+    {
+        var window = _modularWindow; Guid? token = _campaign?.SessionToken;
+        return () => { if (_modularWindow != window || _campaign?.SessionToken != token) return; if (close) CloseModularWindow(); command(); };
+    }
+    private void OpenHudMenu()
+    {
+        var canvas = NativeHudWindow("Menu", "menu", 1.6f, new[] { new Rect2(0, 0, 191, 164), new Rect2(0, 205, 191, 37) }); if (canvas == null) return;
+        void Entry(int row, string id, string text, Action action, bool enabled = true) =>
+            canvas.Button(id, text, new(17, 19 + row * 41, 182, 33), HudCommand(action), enabled);
+        Entry(0, "HudSave", "SAVE GAME", () => OpenHudCheckpoint(false), _campaign != null && !InCombat && _walker?.Moving != true);
+        Entry(1, "HudLoad", "LOAD GAME", () => OpenHudCheckpoint(true), _campaign != null && File.Exists(CheckpointPath));
+        Entry(2, "HudOptions", "PREFERENCES", OpenHudOptions);
+        Entry(3, "HudQuit", "EXIT GAME", () => _ = Shutdown(0));
+        Entry(4, "HudResume", "DONE", () => { });
+    }
+    private void OpenHudOptions()
+    {
+        var canvas = NativeHudWindow("Opções", "options", 1.5f); if (canvas == null) return;
+        canvas.Label("OptionsTitle", "OPÇÕES DE INTERFACE", new(375, 7, 235, 30), 13);
+        canvas.Label("HudScaleTitle", "Escala da HUD", new(398, 95, 195, 20));
+        var scale = new HSlider { Name = "HudScale", Position = new(398, 120), Size = new(199, 22), MinValue = .6, MaxValue = 1.5, Step = .05, Value = _hud.Modular.UserScale };
+        canvas.AddChild(scale); scale.ValueChanged += value => _hud.Modular.SetPresentation((float)value, _hud.Modular.Expanded, _hud.Modular.DebugBounds);
+        canvas.Label("ResolutionTitle", "Resolução da janela", new(398, 175, 208, 20));
+        var resolution = new OptionButton { Name = "HudResolution", Position = new(398, 199), Size = new(200, 24) };
+        foreach (string value in new[] { "1280 × 720", "1440 × 900", "1920 × 1080", "2560 × 1440" }) resolution.AddItem(value);
+        canvas.AddChild(resolution); resolution.ItemSelected += choice =>
+        {
+            Vector2I[] sizes = { new(1280, 720), new(1440, 900), new(1920, 1080), new(2560, 1440) };
+            GetWindow().Size = sizes[(int)choice];
+        };
+        var belt = new CheckButton { Name = "HudBeltMode", Text = "Cinto expandido", Position = new(395, 247), Size = new(215, 28), ButtonPressed = _hud.Modular.Expanded };
+        canvas.AddChild(belt); belt.Toggled += value => _hud.Modular.SetPresentation(_hud.Modular.UserScale, value, _hud.Modular.DebugBounds);
+        var inspection = new CheckButton { Name = "HudInspection", Text = "Painéis de inspeção", Position = new(395, 294), Size = new(224, 26), ButtonPressed = _hud.InspectionVisible };
+        canvas.AddChild(inspection); inspection.Toggled += value => _hud.SetInspectionVisible(value);
+        var bounds = new CheckButton { Name = "HudBounds", Text = "Limites de calibração", Position = new(395, 332), Size = new(224, 26), ButtonPressed = _hud.Modular.DebugBounds };
+        canvas.AddChild(bounds); bounds.Toggled += value => _hud.Modular.SetPresentation(_hud.Modular.UserScale, _hud.Modular.Expanded, value);
+        canvas.Monitor("HudOptionsSummary", "HUD modernizada\n\nOs ajustes afetam a apresentação desta execução.", new(66, 205, 98, 114), 10);
+        canvas.Label("OptionsOrigin", "A interface principal mantém seus componentes modernizados.", new(38, 56, 325, 37), 11);
+        canvas.Button("HudDataDirectory", "Escolher dados", new(74, 415, 182, 33), HudCommand(() => _hud.OpenRequested?.Invoke()));
+        canvas.Button("HudOptionsClose", "Concluído", new(398, 415, 182, 33), HudCommand(() => { }));
+        canvas.Button("HudNewGame", "NEW GAME", new(74, 365, 182, 33), HudCommand(OpenCharacterWindow), _campaign != null && !InCombat);
+    }
+    private void OpenHudMap()
+    {
+        if (_campaign == null || _layout == null) return;
+        var canvas = NativeHudWindow("MAP", "map", 1.6f); if (canvas == null) return;
+        canvas.Label("MapTitle", _mapCatalog?.Get(_campaign.CurrentMap).Name ?? "Mapa", new(53, 32, 360, 25), 12);
+        var player = FalloutGrid.HexCenter(_combat?.Get("player").Hex ?? _campaign.Location.Hex) - _layout.Origin;
+        var view = new LocalMapView { Name = "HudLocalMap", Position = new(42, 60), Size = new(385, 350) };
+        canvas.AddChild(view); view.Configure(_layout, player, _campaign.Location.Elevation == _elevation);
+        canvas.Hotspot("HudMapDetail", new(470, 343, 32, 73), "Detalhes: alto / baixo", () => view.SetDetail(!view.Detailed));
+        canvas.Hotspot("HudMapScanner", new(94, 442, 120, 28), "Scanner de movimento ainda indisponível", () => { }, false);
+        canvas.Hotspot("HudMapClose", new(266, 442, 114, 28), "Fechar mapa", HudCommand(() => { }));
+    }
+    private void OpenHudPip()
+    {
+        if (_campaign == null) return;
+        var canvas = NativeHudWindow("PIP", "pipboy", 1.5f); if (canvas == null) return;
+        string temple = _campaign.ArroyoReward != null ? "Templo dos Ensaios: concluído."
+            : _campaign.TempleProgress != null ? "Cameron: passagem aceita; saída em andamento." : "Templo dos Ensaios: encontre a saída para Arroyo.";
+        string elder = _campaign.ElderQuestGranted ? "Anciã: encontre o G.E.C.K."
+            : _campaign.TalkedToElder != 0 ? "Anciã: conversa registrada." : "Anciã: conversa ainda não registrada.";
+        string status = $"{_campaign.Character.Name}\nNível {_campaign.Level}    XP {_campaign.Experience}\n\n{temple}\n\n{elder}";
+        if (_campaign.ArroyoGlobals is { } globals) status += $"\n\nKarma {globals.Karma}\nArroyo {globals.ArroyoReputation}";
+        var monitor = canvas.Monitor("HudPipMonitor", status, new(267, 53, 337, 344), 12);
+        string clock = RestClock(); int extra = clock.IndexOf(" · HP", StringComparison.Ordinal);
+        canvas.Label("HudPipClock", extra < 0 ? clock : clock[..extra], new(15, 14, 182, 24), 9);
+        canvas.Hotspot("HudPipStatus", new(48, 333, 143, 28), "Status", () => monitor.Text = status);
+        canvas.Hotspot("HudPipAutomaps", new(48, 387, 143, 28), "Mapas locais", HudCommand(OpenHudMap));
+        canvas.Hotspot("HudPipArchives", new(48, 413, 143, 28), "Diário da sessão", () => monitor.Text = temple + "\n\n" + elder);
+        canvas.Hotspot("HudPipClose", new(48, 442, 143, 28), "Fechar Pip-Boy", HudCommand(() => { }));
+        canvas.Button("HudPipRest", "Descansar", new(268, 405, 155, 28), HudCommand(OpenRestWindow), !InCombat);
+        canvas.Button("HudPipTimers", "Temporizadores", new(438, 405, 166, 28), HudCommand(OpenUseClock), !InCombat);
+    }
+    private void OpenHudSkilldex()
+    {
+        if (_campaign == null) return;
+        var canvas = NativeHudWindow("Skilldex", "skilldex", 1.5f); if (canvas == null) return;
+        canvas.Stencil("HudSkilldexTitle", "SKILLDEX", new(44, 9, 94, 25));
+        bool available = !InCombat && _walker?.Moving != true;
+        void Skill(int row, string id, string name, int skill, Action action, bool enabled, string hint = "")
+        {
+            float y = 45 + row * 36;
+            canvas.Cover(new(110, y + 3, 44, 24));
+            canvas.Counter(id + "Value", new(110, y + 3, 44, 24), _campaign.Sheet.Skill(skill), 3);
+            name = (_characterTexts?.Skill(skill) ?? name).ToUpperInvariant();
+            var button = canvas.Button(id, name, new(15, y, 90, 32), HudCommand(action), enabled, "skilldex.normal", "skilldex.pressed", hint);
+        }
+        Skill(0, "HudSneak", "Furtividade", CharacterSkill.Sneak, () => { }, false, "Uso ativo ainda indisponível.");
+        Skill(1, "HudLockpick", "Arrombar", CharacterSkill.Lockpick, UseSelectedLockpick, available && _selected?.Kind == PreviewKind.Door, "Selecione uma porta próxima.");
+        Skill(2, "HudSteal", "Furtar", CharacterSkill.Steal, () => { }, false, "Uso ativo ainda indisponível.");
+        Skill(3, "HudTraps", "Armadilhas", CharacterSkill.Traps, DisarmNearbyTrap, available);
+        Skill(4, "HudFirstAid", "Prim. socorros", CharacterSkill.FirstAid, OpenMedicalWindow, available);
+        Skill(5, "HudDoctor", "Médico", CharacterSkill.Doctor, OpenMedicalWindow, available);
+        Skill(6, "HudScience", "Ciência", CharacterSkill.Science, () => { }, false, "Uso ativo ainda indisponível.");
+        Skill(7, "HudRepair", "Reparos", CharacterSkill.Repair, () => { }, false, "Uso ativo ainda indisponível.");
+        canvas.StencilledHotspotButton("HudSkilldexClose", new(38, 331, 120, 27), "CANCEL", HudCommand(() => { }), redButtonPosition: new(10, 6));
+    }
+    private void OpenHudCheckpoint(bool load)
+    {
+        if (_campaign == null) return;
+        var canvas = NativeHudWindow(load ? "Carregar partida" : "Salvar partida", "save-load", 1.5f); if (canvas == null) return;
+        canvas.Label("CheckpointTitle", load ? "CARREGAR PARTIDA" : "SALVAR PARTIDA", new(36, 20, 270, 23), 12);
+        canvas.Cover(new(360, 54, 235, 140));
+        canvas.Label("CheckpointPreview", "Sem prévia gravada", new(377, 107, 200, 30), 12);
+        canvas.Monitor("CheckpointSlot", "01  Partida atual\n\n" + _campaign.Character.Name + "\n" + (File.Exists(CheckpointPath) ? "Checkpoint disponível" : "Novo checkpoint"), new(37, 64, 249, 363), 12);
+        canvas.Monitor("CheckpointSummary", "Um checkpoint da sessão.\n" + (load ? "Carrega o arquivo existente." : "Salva o progresso atual."), new(392, 255, 167, 43), 10);
+        canvas.Button("HudCheckpointConfirm", load ? "Carregar" : "Salvar", new(381, 344, 92, 27), HudCommand(load ? LoadCheckpoint : SaveCheckpoint), !InCombat);
+        canvas.Button("HudCheckpointCancel", "Cancelar", new(486, 344, 92, 27), HudCommand(() => { }));
+    }
+}

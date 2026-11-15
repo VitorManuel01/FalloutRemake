@@ -105,7 +105,14 @@ public partial class TemplePreview
     }
     private void RouteHoverAtScreen(Vector2 screen)
     {
-        if (!_walkMode || _walker?.Moving != false || InspectorOpen) { ClearRouteHover(); return; }
+        if (!_walkMode || _walker == null || InspectorOpen) { ClearRouteHover(); return; }
+        if (_walker.Moving)
+        {
+            if (_hud.MouseOverPanelAt(screen)) { ClearRouteHover(); return; }
+            int? movingTarget = GroundHexAtScreen(screen);
+            bool blocked = movingTarget.HasValue && _navigation?.Walkable(movingTarget.Value) != true;
+            SetHexCursor(movingTarget, blocked ? CursorRefused : CursorReady, blocked); return;
+        }
         if (_pinnedHoverScreen.HasValue)
         { if (_pinnedHoverScreen.Value.DistanceSquaredTo(screen) <= 16) return; _pinnedHoverScreen = null; }
         if (_hud.MouseOverPanelAt(screen)) { ClearRouteHover(true); return; }

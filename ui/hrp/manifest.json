@@ -1,0 +1,3741 @@
+{
+  "schemaVersion": 1,
+  "package": "Fallout 2 High Resolution Patch",
+  "packageVersion": "4.1.8",
+  "source": {
+    "archive": "D:\\Games\\fallout2\\Fallout 2 English\\f2_res.dat",
+    "archiveSha256": "3d5b06e34876c85ab658f0a9f45add39091420f2db670794154ce8a2f51cb87d",
+    "installer": "D:\\Games\\fallout2\\Fallout 2 English\\Fallout2_High_Resolution_Patch_4.1.8.exe",
+    "installerSha256": "5b3157ffde32a1c5ed2716eec1f2f903a70b04737954c8a4c58252c19db8a242",
+    "provenance": "Archive byte-for-byte equals f2_res.dat streamed from this installer during inventory; both enforced hashes identify that verified pair.",
+    "archiveEntryCount": 177
+  },
+  "paletteDependency": {
+    "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+    "archiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+    "resource": "color.pal",
+    "resourceSha256": "315e06106c42646067117bc84cfdb11c992a5a3a5e058fcaaf24d5c0531a5df9",
+    "size": 33536,
+    "role": "External canonical decoding palette only; not an HRP-provided sprite or a sprite fallback.",
+    "decode": "Existing IndexedPalette.Decode: mapped RGB channels expanded from 6-bit by \u003C\u003C2; index0 transparent."
+  },
+  "assets": [
+    {
+      "id": "hr_alltlk",
+      "stableId": "hrp:art/intrface/hr_alltlk",
+      "sourcePack": "Fallout2HighResolutionPatch",
+      "sourceResource": "art/intrface/hr_alltlk.frm",
+      "sourceArchive": "f2_res.dat",
+      "sourceArchivePath": "D:\\Games\\fallout2\\Fallout 2 English\\f2_res.dat",
+      "sourceArchiveSha256": "3d5b06e34876c85ab658f0a9f45add39091420f2db670794154ce8a2f51cb87d",
+      "frmSha256": "654950bdc0fad41b9060ee9a1d58685eff14b0c7d15d52f12201dc0ef8793fdc",
+      "paletteSha256": "315e06106c42646067117bc84cfdb11c992a5a3a5e058fcaaf24d5c0531a5df9",
+      "width": 640,
+      "height": 480,
+      "version": 4,
+      "fps": 0,
+      "actionFrame": 0,
+      "framesPerDirection": 1,
+      "uniquePngCount": 1,
+      "category": "dialog-border",
+      "directions": [
+        {
+          "index": 0,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_alltlk@offset0",
+                "width": 640,
+                "height": 480,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 640,
+                "logicalHeight": 480,
+                "png": "res://ui/hrp/art/intrface/hr_alltlk.png",
+                "pngSha256": "3c1e7f2e46c58f1ad2130aeee66fd57647255d3efb34af5fab5ed8f31a30d12c",
+                "transparentPixels": 73250,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 1,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_alltlk@offset0",
+                "width": 640,
+                "height": 480,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 640,
+                "logicalHeight": 480,
+                "png": "res://ui/hrp/art/intrface/hr_alltlk.png",
+                "pngSha256": "3c1e7f2e46c58f1ad2130aeee66fd57647255d3efb34af5fab5ed8f31a30d12c",
+                "transparentPixels": 73250,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_alltlk@offset0",
+                "width": 640,
+                "height": 480,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 640,
+                "logicalHeight": 480,
+                "png": "res://ui/hrp/art/intrface/hr_alltlk.png",
+                "pngSha256": "3c1e7f2e46c58f1ad2130aeee66fd57647255d3efb34af5fab5ed8f31a30d12c",
+                "transparentPixels": 73250,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 3,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_alltlk@offset0",
+                "width": 640,
+                "height": 480,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 640,
+                "logicalHeight": 480,
+                "png": "res://ui/hrp/art/intrface/hr_alltlk.png",
+                "pngSha256": "3c1e7f2e46c58f1ad2130aeee66fd57647255d3efb34af5fab5ed8f31a30d12c",
+                "transparentPixels": 73250,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 4,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_alltlk@offset0",
+                "width": 640,
+                "height": 480,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 640,
+                "logicalHeight": 480,
+                "png": "res://ui/hrp/art/intrface/hr_alltlk.png",
+                "pngSha256": "3c1e7f2e46c58f1ad2130aeee66fd57647255d3efb34af5fab5ed8f31a30d12c",
+                "transparentPixels": 73250,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 5,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_alltlk@offset0",
+                "width": 640,
+                "height": 480,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 640,
+                "logicalHeight": 480,
+                "png": "res://ui/hrp/art/intrface/hr_alltlk.png",
+                "pngSha256": "3c1e7f2e46c58f1ad2130aeee66fd57647255d3efb34af5fab5ed8f31a30d12c",
+                "transparentPixels": 73250,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hr_iface_800",
+      "stableId": "hrp:art/intrface/hr_iface_800",
+      "sourcePack": "Fallout2HighResolutionPatch",
+      "sourceResource": "art/intrface/hr_iface_800.frm",
+      "sourceArchive": "f2_res.dat",
+      "sourceArchivePath": "D:\\Games\\fallout2\\Fallout 2 English\\f2_res.dat",
+      "sourceArchiveSha256": "3d5b06e34876c85ab658f0a9f45add39091420f2db670794154ce8a2f51cb87d",
+      "frmSha256": "13c0030c21260961473c3703aa06ff96b3587e4423b17d3303cef96d1b4f159b",
+      "paletteSha256": "315e06106c42646067117bc84cfdb11c992a5a3a5e058fcaaf24d5c0531a5df9",
+      "width": 800,
+      "height": 99,
+      "version": 4,
+      "fps": 0,
+      "actionFrame": 0,
+      "framesPerDirection": 1,
+      "uniquePngCount": 1,
+      "category": "wide-hud-background-superseded-by-modernized-hud",
+      "directions": [
+        {
+          "index": 0,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_iface_800@offset0",
+                "width": 800,
+                "height": 99,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 800,
+                "logicalHeight": 99,
+                "png": "res://ui/hrp/art/intrface/hr_iface_800.png",
+                "pngSha256": "16fdba7e47ee410b28e8d079f64408eec90758790528a2b7f85d0c315f2c37b9",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 1,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_iface_800@offset0",
+                "width": 800,
+                "height": 99,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 800,
+                "logicalHeight": 99,
+                "png": "res://ui/hrp/art/intrface/hr_iface_800.png",
+                "pngSha256": "16fdba7e47ee410b28e8d079f64408eec90758790528a2b7f85d0c315f2c37b9",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_iface_800@offset0",
+                "width": 800,
+                "height": 99,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 800,
+                "logicalHeight": 99,
+                "png": "res://ui/hrp/art/intrface/hr_iface_800.png",
+                "pngSha256": "16fdba7e47ee410b28e8d079f64408eec90758790528a2b7f85d0c315f2c37b9",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 3,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_iface_800@offset0",
+                "width": 800,
+                "height": 99,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 800,
+                "logicalHeight": 99,
+                "png": "res://ui/hrp/art/intrface/hr_iface_800.png",
+                "pngSha256": "16fdba7e47ee410b28e8d079f64408eec90758790528a2b7f85d0c315f2c37b9",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 4,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_iface_800@offset0",
+                "width": 800,
+                "height": 99,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 800,
+                "logicalHeight": 99,
+                "png": "res://ui/hrp/art/intrface/hr_iface_800.png",
+                "pngSha256": "16fdba7e47ee410b28e8d079f64408eec90758790528a2b7f85d0c315f2c37b9",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 5,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_iface_800@offset0",
+                "width": 800,
+                "height": 99,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 800,
+                "logicalHeight": 99,
+                "png": "res://ui/hrp/art/intrface/hr_iface_800.png",
+                "pngSha256": "16fdba7e47ee410b28e8d079f64408eec90758790528a2b7f85d0c315f2c37b9",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hr_iface_chi_800",
+      "stableId": "hrp:art/intrface/hr_iface_chi_800",
+      "sourcePack": "Fallout2HighResolutionPatch",
+      "sourceResource": "art/intrface/hr_iface_chi_800.frm",
+      "sourceArchive": "f2_res.dat",
+      "sourceArchivePath": "D:\\Games\\fallout2\\Fallout 2 English\\f2_res.dat",
+      "sourceArchiveSha256": "3d5b06e34876c85ab658f0a9f45add39091420f2db670794154ce8a2f51cb87d",
+      "frmSha256": "f6be40514ce8c6319283ad3c23e96674b067b9c62c24cbc669fa3bfcfdc6a12d",
+      "paletteSha256": "315e06106c42646067117bc84cfdb11c992a5a3a5e058fcaaf24d5c0531a5df9",
+      "width": 800,
+      "height": 99,
+      "version": 4,
+      "fps": 0,
+      "actionFrame": 0,
+      "framesPerDirection": 1,
+      "uniquePngCount": 1,
+      "category": "wide-hud-background-superseded-by-modernized-hud",
+      "directions": [
+        {
+          "index": 0,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_iface_chi_800@offset0",
+                "width": 800,
+                "height": 99,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 800,
+                "logicalHeight": 99,
+                "png": "res://ui/hrp/art/intrface/hr_iface_chi_800.png",
+                "pngSha256": "3fd701b9aaeb17d98ecd3146bd6cf9c7503d7b4dc367388a74783b33c9792712",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 1,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_iface_chi_800@offset0",
+                "width": 800,
+                "height": 99,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 800,
+                "logicalHeight": 99,
+                "png": "res://ui/hrp/art/intrface/hr_iface_chi_800.png",
+                "pngSha256": "3fd701b9aaeb17d98ecd3146bd6cf9c7503d7b4dc367388a74783b33c9792712",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_iface_chi_800@offset0",
+                "width": 800,
+                "height": 99,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 800,
+                "logicalHeight": 99,
+                "png": "res://ui/hrp/art/intrface/hr_iface_chi_800.png",
+                "pngSha256": "3fd701b9aaeb17d98ecd3146bd6cf9c7503d7b4dc367388a74783b33c9792712",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 3,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_iface_chi_800@offset0",
+                "width": 800,
+                "height": 99,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 800,
+                "logicalHeight": 99,
+                "png": "res://ui/hrp/art/intrface/hr_iface_chi_800.png",
+                "pngSha256": "3fd701b9aaeb17d98ecd3146bd6cf9c7503d7b4dc367388a74783b33c9792712",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 4,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_iface_chi_800@offset0",
+                "width": 800,
+                "height": 99,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 800,
+                "logicalHeight": 99,
+                "png": "res://ui/hrp/art/intrface/hr_iface_chi_800.png",
+                "pngSha256": "3fd701b9aaeb17d98ecd3146bd6cf9c7503d7b4dc367388a74783b33c9792712",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 5,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_iface_chi_800@offset0",
+                "width": 800,
+                "height": 99,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 800,
+                "logicalHeight": 99,
+                "png": "res://ui/hrp/art/intrface/hr_iface_chi_800.png",
+                "pngSha256": "3fd701b9aaeb17d98ecd3146bd6cf9c7503d7b4dc367388a74783b33c9792712",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hr_iface_select",
+      "stableId": "hrp:art/intrface/hr_iface_select",
+      "sourcePack": "Fallout2HighResolutionPatch",
+      "sourceResource": "art/intrface/hr_iface_select.frm",
+      "sourceArchive": "f2_res.dat",
+      "sourceArchivePath": "D:\\Games\\fallout2\\Fallout 2 English\\f2_res.dat",
+      "sourceArchiveSha256": "3d5b06e34876c85ab658f0a9f45add39091420f2db670794154ce8a2f51cb87d",
+      "frmSha256": "fc1313b2aca9d6b9be608c1fd126100ff9578410bbb402760b5357b8e0df791b",
+      "paletteSha256": "315e06106c42646067117bc84cfdb11c992a5a3a5e058fcaaf24d5c0531a5df9",
+      "width": 190,
+      "height": 110,
+      "version": 4,
+      "fps": 0,
+      "actionFrame": 0,
+      "framesPerDirection": 1,
+      "uniquePngCount": 1,
+      "category": "hud-selection-preview",
+      "directions": [
+        {
+          "index": 0,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_iface_select@offset0",
+                "width": 190,
+                "height": 110,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 190,
+                "logicalHeight": 110,
+                "png": "res://ui/hrp/art/intrface/hr_iface_select.png",
+                "pngSha256": "55553a8bf3c66351e7f67b892d44f67f85dd7e6be9263df54465ed8654e8c886",
+                "transparentPixels": 69,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 1,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_iface_select@offset0",
+                "width": 190,
+                "height": 110,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 190,
+                "logicalHeight": 110,
+                "png": "res://ui/hrp/art/intrface/hr_iface_select.png",
+                "pngSha256": "55553a8bf3c66351e7f67b892d44f67f85dd7e6be9263df54465ed8654e8c886",
+                "transparentPixels": 69,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_iface_select@offset0",
+                "width": 190,
+                "height": 110,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 190,
+                "logicalHeight": 110,
+                "png": "res://ui/hrp/art/intrface/hr_iface_select.png",
+                "pngSha256": "55553a8bf3c66351e7f67b892d44f67f85dd7e6be9263df54465ed8654e8c886",
+                "transparentPixels": 69,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 3,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_iface_select@offset0",
+                "width": 190,
+                "height": 110,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 190,
+                "logicalHeight": 110,
+                "png": "res://ui/hrp/art/intrface/hr_iface_select.png",
+                "pngSha256": "55553a8bf3c66351e7f67b892d44f67f85dd7e6be9263df54465ed8654e8c886",
+                "transparentPixels": 69,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 4,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_iface_select@offset0",
+                "width": 190,
+                "height": 110,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 190,
+                "logicalHeight": 110,
+                "png": "res://ui/hrp/art/intrface/hr_iface_select.png",
+                "pngSha256": "55553a8bf3c66351e7f67b892d44f67f85dd7e6be9263df54465ed8654e8c886",
+                "transparentPixels": 69,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 5,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_iface_select@offset0",
+                "width": 190,
+                "height": 110,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 190,
+                "logicalHeight": 110,
+                "png": "res://ui/hrp/art/intrface/hr_iface_select.png",
+                "pngSha256": "55553a8bf3c66351e7f67b892d44f67f85dd7e6be9263df54465ed8654e8c886",
+                "transparentPixels": 69,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hr_ifacelft1",
+      "stableId": "hrp:art/intrface/hr_ifacelft1",
+      "sourcePack": "Fallout2HighResolutionPatch",
+      "sourceResource": "art/intrface/hr_ifacelft1.frm",
+      "sourceArchive": "f2_res.dat",
+      "sourceArchivePath": "D:\\Games\\fallout2\\Fallout 2 English\\f2_res.dat",
+      "sourceArchiveSha256": "3d5b06e34876c85ab658f0a9f45add39091420f2db670794154ce8a2f51cb87d",
+      "frmSha256": "4747dcf4fce391b23bdd05192d85e8e0dde989554dcb5e11f43506a5442ae153",
+      "paletteSha256": "315e06106c42646067117bc84cfdb11c992a5a3a5e058fcaaf24d5c0531a5df9",
+      "width": 640,
+      "height": 99,
+      "version": 4,
+      "fps": 0,
+      "actionFrame": 0,
+      "framesPerDirection": 1,
+      "uniquePngCount": 1,
+      "category": "hud-side-extension",
+      "directions": [
+        {
+          "index": 0,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_ifacelft1@offset0",
+                "width": 640,
+                "height": 99,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 640,
+                "logicalHeight": 99,
+                "png": "res://ui/hrp/art/intrface/hr_ifacelft1.png",
+                "pngSha256": "13e5593a6cae1ee0323f83dda9798039d39a4a3e46e2d647ed92a1e1e6ce3865",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 1,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_ifacelft1@offset0",
+                "width": 640,
+                "height": 99,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 640,
+                "logicalHeight": 99,
+                "png": "res://ui/hrp/art/intrface/hr_ifacelft1.png",
+                "pngSha256": "13e5593a6cae1ee0323f83dda9798039d39a4a3e46e2d647ed92a1e1e6ce3865",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_ifacelft1@offset0",
+                "width": 640,
+                "height": 99,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 640,
+                "logicalHeight": 99,
+                "png": "res://ui/hrp/art/intrface/hr_ifacelft1.png",
+                "pngSha256": "13e5593a6cae1ee0323f83dda9798039d39a4a3e46e2d647ed92a1e1e6ce3865",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 3,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_ifacelft1@offset0",
+                "width": 640,
+                "height": 99,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 640,
+                "logicalHeight": 99,
+                "png": "res://ui/hrp/art/intrface/hr_ifacelft1.png",
+                "pngSha256": "13e5593a6cae1ee0323f83dda9798039d39a4a3e46e2d647ed92a1e1e6ce3865",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 4,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_ifacelft1@offset0",
+                "width": 640,
+                "height": 99,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 640,
+                "logicalHeight": 99,
+                "png": "res://ui/hrp/art/intrface/hr_ifacelft1.png",
+                "pngSha256": "13e5593a6cae1ee0323f83dda9798039d39a4a3e46e2d647ed92a1e1e6ce3865",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 5,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_ifacelft1@offset0",
+                "width": 640,
+                "height": 99,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 640,
+                "logicalHeight": 99,
+                "png": "res://ui/hrp/art/intrface/hr_ifacelft1.png",
+                "pngSha256": "13e5593a6cae1ee0323f83dda9798039d39a4a3e46e2d647ed92a1e1e6ce3865",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hr_ifacelft2",
+      "stableId": "hrp:art/intrface/hr_ifacelft2",
+      "sourcePack": "Fallout2HighResolutionPatch",
+      "sourceResource": "art/intrface/hr_ifacelft2.frm",
+      "sourceArchive": "f2_res.dat",
+      "sourceArchivePath": "D:\\Games\\fallout2\\Fallout 2 English\\f2_res.dat",
+      "sourceArchiveSha256": "3d5b06e34876c85ab658f0a9f45add39091420f2db670794154ce8a2f51cb87d",
+      "frmSha256": "1dca1fa67c754ba67579907ae479426ec2cac63ec8c8adda500ae136982d7225",
+      "paletteSha256": "315e06106c42646067117bc84cfdb11c992a5a3a5e058fcaaf24d5c0531a5df9",
+      "width": 640,
+      "height": 100,
+      "version": 4,
+      "fps": 0,
+      "actionFrame": 0,
+      "framesPerDirection": 1,
+      "uniquePngCount": 1,
+      "category": "hud-side-extension",
+      "directions": [
+        {
+          "index": 0,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_ifacelft2@offset0",
+                "width": 640,
+                "height": 100,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 640,
+                "logicalHeight": 100,
+                "png": "res://ui/hrp/art/intrface/hr_ifacelft2.png",
+                "pngSha256": "293e4962d4c6efd81c32fb2fed68cb7406ce0424faa21d423594d7cb09b886cb",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 1,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_ifacelft2@offset0",
+                "width": 640,
+                "height": 100,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 640,
+                "logicalHeight": 100,
+                "png": "res://ui/hrp/art/intrface/hr_ifacelft2.png",
+                "pngSha256": "293e4962d4c6efd81c32fb2fed68cb7406ce0424faa21d423594d7cb09b886cb",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_ifacelft2@offset0",
+                "width": 640,
+                "height": 100,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 640,
+                "logicalHeight": 100,
+                "png": "res://ui/hrp/art/intrface/hr_ifacelft2.png",
+                "pngSha256": "293e4962d4c6efd81c32fb2fed68cb7406ce0424faa21d423594d7cb09b886cb",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 3,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_ifacelft2@offset0",
+                "width": 640,
+                "height": 100,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 640,
+                "logicalHeight": 100,
+                "png": "res://ui/hrp/art/intrface/hr_ifacelft2.png",
+                "pngSha256": "293e4962d4c6efd81c32fb2fed68cb7406ce0424faa21d423594d7cb09b886cb",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 4,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_ifacelft2@offset0",
+                "width": 640,
+                "height": 100,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 640,
+                "logicalHeight": 100,
+                "png": "res://ui/hrp/art/intrface/hr_ifacelft2.png",
+                "pngSha256": "293e4962d4c6efd81c32fb2fed68cb7406ce0424faa21d423594d7cb09b886cb",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 5,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_ifacelft2@offset0",
+                "width": 640,
+                "height": 100,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 640,
+                "logicalHeight": 100,
+                "png": "res://ui/hrp/art/intrface/hr_ifacelft2.png",
+                "pngSha256": "293e4962d4c6efd81c32fb2fed68cb7406ce0424faa21d423594d7cb09b886cb",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hr_ifacerht1",
+      "stableId": "hrp:art/intrface/hr_ifacerht1",
+      "sourcePack": "Fallout2HighResolutionPatch",
+      "sourceResource": "art/intrface/hr_ifacerht1.frm",
+      "sourceArchive": "f2_res.dat",
+      "sourceArchivePath": "D:\\Games\\fallout2\\Fallout 2 English\\f2_res.dat",
+      "sourceArchiveSha256": "3d5b06e34876c85ab658f0a9f45add39091420f2db670794154ce8a2f51cb87d",
+      "frmSha256": "c2acdcf8897fe35569985e1d72a271d317cbd1066625c0af66a5a44285af4be1",
+      "paletteSha256": "315e06106c42646067117bc84cfdb11c992a5a3a5e058fcaaf24d5c0531a5df9",
+      "width": 640,
+      "height": 99,
+      "version": 4,
+      "fps": 0,
+      "actionFrame": 0,
+      "framesPerDirection": 1,
+      "uniquePngCount": 1,
+      "category": "hud-side-extension",
+      "directions": [
+        {
+          "index": 0,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_ifacerht1@offset0",
+                "width": 640,
+                "height": 99,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 640,
+                "logicalHeight": 99,
+                "png": "res://ui/hrp/art/intrface/hr_ifacerht1.png",
+                "pngSha256": "c6438f884fadd7c8a9df31ff8d8e7477a356a416622cc600b07f2ca7e366bb35",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 1,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_ifacerht1@offset0",
+                "width": 640,
+                "height": 99,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 640,
+                "logicalHeight": 99,
+                "png": "res://ui/hrp/art/intrface/hr_ifacerht1.png",
+                "pngSha256": "c6438f884fadd7c8a9df31ff8d8e7477a356a416622cc600b07f2ca7e366bb35",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_ifacerht1@offset0",
+                "width": 640,
+                "height": 99,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 640,
+                "logicalHeight": 99,
+                "png": "res://ui/hrp/art/intrface/hr_ifacerht1.png",
+                "pngSha256": "c6438f884fadd7c8a9df31ff8d8e7477a356a416622cc600b07f2ca7e366bb35",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 3,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_ifacerht1@offset0",
+                "width": 640,
+                "height": 99,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 640,
+                "logicalHeight": 99,
+                "png": "res://ui/hrp/art/intrface/hr_ifacerht1.png",
+                "pngSha256": "c6438f884fadd7c8a9df31ff8d8e7477a356a416622cc600b07f2ca7e366bb35",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 4,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_ifacerht1@offset0",
+                "width": 640,
+                "height": 99,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 640,
+                "logicalHeight": 99,
+                "png": "res://ui/hrp/art/intrface/hr_ifacerht1.png",
+                "pngSha256": "c6438f884fadd7c8a9df31ff8d8e7477a356a416622cc600b07f2ca7e366bb35",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 5,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_ifacerht1@offset0",
+                "width": 640,
+                "height": 99,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 640,
+                "logicalHeight": 99,
+                "png": "res://ui/hrp/art/intrface/hr_ifacerht1.png",
+                "pngSha256": "c6438f884fadd7c8a9df31ff8d8e7477a356a416622cc600b07f2ca7e366bb35",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hr_ifacerht2",
+      "stableId": "hrp:art/intrface/hr_ifacerht2",
+      "sourcePack": "Fallout2HighResolutionPatch",
+      "sourceResource": "art/intrface/hr_ifacerht2.frm",
+      "sourceArchive": "f2_res.dat",
+      "sourceArchivePath": "D:\\Games\\fallout2\\Fallout 2 English\\f2_res.dat",
+      "sourceArchiveSha256": "3d5b06e34876c85ab658f0a9f45add39091420f2db670794154ce8a2f51cb87d",
+      "frmSha256": "345ab6db83e90fe02600f73bf5caf1653057ac01729950d3be2635d20a99f911",
+      "paletteSha256": "315e06106c42646067117bc84cfdb11c992a5a3a5e058fcaaf24d5c0531a5df9",
+      "width": 640,
+      "height": 100,
+      "version": 4,
+      "fps": 0,
+      "actionFrame": 0,
+      "framesPerDirection": 1,
+      "uniquePngCount": 1,
+      "category": "hud-side-extension",
+      "directions": [
+        {
+          "index": 0,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_ifacerht2@offset0",
+                "width": 640,
+                "height": 100,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 640,
+                "logicalHeight": 100,
+                "png": "res://ui/hrp/art/intrface/hr_ifacerht2.png",
+                "pngSha256": "93aa27fe9fed6b4052535a9e5ba29b5c2f02920d081272c0964b3ec59576105f",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 1,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_ifacerht2@offset0",
+                "width": 640,
+                "height": 100,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 640,
+                "logicalHeight": 100,
+                "png": "res://ui/hrp/art/intrface/hr_ifacerht2.png",
+                "pngSha256": "93aa27fe9fed6b4052535a9e5ba29b5c2f02920d081272c0964b3ec59576105f",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_ifacerht2@offset0",
+                "width": 640,
+                "height": 100,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 640,
+                "logicalHeight": 100,
+                "png": "res://ui/hrp/art/intrface/hr_ifacerht2.png",
+                "pngSha256": "93aa27fe9fed6b4052535a9e5ba29b5c2f02920d081272c0964b3ec59576105f",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 3,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_ifacerht2@offset0",
+                "width": 640,
+                "height": 100,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 640,
+                "logicalHeight": 100,
+                "png": "res://ui/hrp/art/intrface/hr_ifacerht2.png",
+                "pngSha256": "93aa27fe9fed6b4052535a9e5ba29b5c2f02920d081272c0964b3ec59576105f",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 4,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_ifacerht2@offset0",
+                "width": 640,
+                "height": 100,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 640,
+                "logicalHeight": 100,
+                "png": "res://ui/hrp/art/intrface/hr_ifacerht2.png",
+                "pngSha256": "93aa27fe9fed6b4052535a9e5ba29b5c2f02920d081272c0964b3ec59576105f",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 5,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_ifacerht2@offset0",
+                "width": 640,
+                "height": 100,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 640,
+                "logicalHeight": 100,
+                "png": "res://ui/hrp/art/intrface/hr_ifacerht2.png",
+                "pngSha256": "93aa27fe9fed6b4052535a9e5ba29b5c2f02920d081272c0964b3ec59576105f",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hr_mainmenu",
+      "stableId": "hrp:art/intrface/hr_mainmenu",
+      "sourcePack": "Fallout2HighResolutionPatch",
+      "sourceResource": "art/intrface/hr_mainmenu.frm",
+      "sourceArchive": "f2_res.dat",
+      "sourceArchivePath": "D:\\Games\\fallout2\\Fallout 2 English\\f2_res.dat",
+      "sourceArchiveSha256": "3d5b06e34876c85ab658f0a9f45add39091420f2db670794154ce8a2f51cb87d",
+      "frmSha256": "6646a5bd9d08b25730fac83a256bf14ad77930130bbde9d1b5877b032b829af3",
+      "paletteSha256": "315e06106c42646067117bc84cfdb11c992a5a3a5e058fcaaf24d5c0531a5df9",
+      "width": 1024,
+      "height": 768,
+      "version": 4,
+      "fps": 0,
+      "actionFrame": 0,
+      "framesPerDirection": 1,
+      "uniquePngCount": 1,
+      "category": "main-menu-background",
+      "directions": [
+        {
+          "index": 0,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_mainmenu@offset0",
+                "width": 1024,
+                "height": 768,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 1024,
+                "logicalHeight": 768,
+                "png": "res://ui/hrp/art/intrface/hr_mainmenu.png",
+                "pngSha256": "d9b09b5616ffc5e0d809206d8327ceab0329adf0026bb4fb4b8fe1930c66982d",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 1,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_mainmenu@offset0",
+                "width": 1024,
+                "height": 768,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 1024,
+                "logicalHeight": 768,
+                "png": "res://ui/hrp/art/intrface/hr_mainmenu.png",
+                "pngSha256": "d9b09b5616ffc5e0d809206d8327ceab0329adf0026bb4fb4b8fe1930c66982d",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_mainmenu@offset0",
+                "width": 1024,
+                "height": 768,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 1024,
+                "logicalHeight": 768,
+                "png": "res://ui/hrp/art/intrface/hr_mainmenu.png",
+                "pngSha256": "d9b09b5616ffc5e0d809206d8327ceab0329adf0026bb4fb4b8fe1930c66982d",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 3,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_mainmenu@offset0",
+                "width": 1024,
+                "height": 768,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 1024,
+                "logicalHeight": 768,
+                "png": "res://ui/hrp/art/intrface/hr_mainmenu.png",
+                "pngSha256": "d9b09b5616ffc5e0d809206d8327ceab0329adf0026bb4fb4b8fe1930c66982d",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 4,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_mainmenu@offset0",
+                "width": 1024,
+                "height": 768,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 1024,
+                "logicalHeight": 768,
+                "png": "res://ui/hrp/art/intrface/hr_mainmenu.png",
+                "pngSha256": "d9b09b5616ffc5e0d809206d8327ceab0329adf0026bb4fb4b8fe1930c66982d",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 5,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_mainmenu@offset0",
+                "width": 1024,
+                "height": 768,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 1024,
+                "logicalHeight": 768,
+                "png": "res://ui/hrp/art/intrface/hr_mainmenu.png",
+                "pngSha256": "d9b09b5616ffc5e0d809206d8327ceab0329adf0026bb4fb4b8fe1930c66982d",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hr_menu_bg",
+      "stableId": "hrp:art/intrface/hr_menu_bg",
+      "sourcePack": "Fallout2HighResolutionPatch",
+      "sourceResource": "art/intrface/hr_menu_bg.frm",
+      "sourceArchive": "f2_res.dat",
+      "sourceArchivePath": "D:\\Games\\fallout2\\Fallout 2 English\\f2_res.dat",
+      "sourceArchiveSha256": "3d5b06e34876c85ab658f0a9f45add39091420f2db670794154ce8a2f51cb87d",
+      "frmSha256": "80b128342b5139567e11b031158da356435aadcde23e86a3d103cd816a89639a",
+      "paletteSha256": "315e06106c42646067117bc84cfdb11c992a5a3a5e058fcaaf24d5c0531a5df9",
+      "width": 191,
+      "height": 242,
+      "version": 4,
+      "fps": 0,
+      "actionFrame": 0,
+      "framesPerDirection": 1,
+      "uniquePngCount": 1,
+      "category": "menu-background",
+      "directions": [
+        {
+          "index": 0,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_menu_bg@offset0",
+                "width": 191,
+                "height": 242,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 191,
+                "logicalHeight": 242,
+                "png": "res://ui/hrp/art/intrface/hr_menu_bg.png",
+                "pngSha256": "aa8bad0ec15e136ed259df713fa3afce402fa79710693a7b78aaaa71354530e4",
+                "transparentPixels": 4983,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 1,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_menu_bg@offset0",
+                "width": 191,
+                "height": 242,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 191,
+                "logicalHeight": 242,
+                "png": "res://ui/hrp/art/intrface/hr_menu_bg.png",
+                "pngSha256": "aa8bad0ec15e136ed259df713fa3afce402fa79710693a7b78aaaa71354530e4",
+                "transparentPixels": 4983,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_menu_bg@offset0",
+                "width": 191,
+                "height": 242,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 191,
+                "logicalHeight": 242,
+                "png": "res://ui/hrp/art/intrface/hr_menu_bg.png",
+                "pngSha256": "aa8bad0ec15e136ed259df713fa3afce402fa79710693a7b78aaaa71354530e4",
+                "transparentPixels": 4983,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 3,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_menu_bg@offset0",
+                "width": 191,
+                "height": 242,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 191,
+                "logicalHeight": 242,
+                "png": "res://ui/hrp/art/intrface/hr_menu_bg.png",
+                "pngSha256": "aa8bad0ec15e136ed259df713fa3afce402fa79710693a7b78aaaa71354530e4",
+                "transparentPixels": 4983,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 4,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_menu_bg@offset0",
+                "width": 191,
+                "height": 242,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 191,
+                "logicalHeight": 242,
+                "png": "res://ui/hrp/art/intrface/hr_menu_bg.png",
+                "pngSha256": "aa8bad0ec15e136ed259df713fa3afce402fa79710693a7b78aaaa71354530e4",
+                "transparentPixels": 4983,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 5,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_menu_bg@offset0",
+                "width": 191,
+                "height": 242,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 191,
+                "logicalHeight": 242,
+                "png": "res://ui/hrp/art/intrface/hr_menu_bg.png",
+                "pngSha256": "aa8bad0ec15e136ed259df713fa3afce402fa79710693a7b78aaaa71354530e4",
+                "transparentPixels": 4983,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hr_menu_bg_chi",
+      "stableId": "hrp:art/intrface/hr_menu_bg_chi",
+      "sourcePack": "Fallout2HighResolutionPatch",
+      "sourceResource": "art/intrface/hr_menu_bg_chi.frm",
+      "sourceArchive": "f2_res.dat",
+      "sourceArchivePath": "D:\\Games\\fallout2\\Fallout 2 English\\f2_res.dat",
+      "sourceArchiveSha256": "3d5b06e34876c85ab658f0a9f45add39091420f2db670794154ce8a2f51cb87d",
+      "frmSha256": "52989c889e3a5185744fbc140a7f918cae7ed4343f652ac4fca71d31223be13a",
+      "paletteSha256": "315e06106c42646067117bc84cfdb11c992a5a3a5e058fcaaf24d5c0531a5df9",
+      "width": 191,
+      "height": 242,
+      "version": 4,
+      "fps": 0,
+      "actionFrame": 0,
+      "framesPerDirection": 1,
+      "uniquePngCount": 1,
+      "category": "menu-background",
+      "directions": [
+        {
+          "index": 0,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_menu_bg_chi@offset0",
+                "width": 191,
+                "height": 242,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 191,
+                "logicalHeight": 242,
+                "png": "res://ui/hrp/art/intrface/hr_menu_bg_chi.png",
+                "pngSha256": "33b6586139535db8c55597533b1e2d0e9a64f21535babda4e063016cfe483aab",
+                "transparentPixels": 4983,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 1,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_menu_bg_chi@offset0",
+                "width": 191,
+                "height": 242,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 191,
+                "logicalHeight": 242,
+                "png": "res://ui/hrp/art/intrface/hr_menu_bg_chi.png",
+                "pngSha256": "33b6586139535db8c55597533b1e2d0e9a64f21535babda4e063016cfe483aab",
+                "transparentPixels": 4983,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_menu_bg_chi@offset0",
+                "width": 191,
+                "height": 242,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 191,
+                "logicalHeight": 242,
+                "png": "res://ui/hrp/art/intrface/hr_menu_bg_chi.png",
+                "pngSha256": "33b6586139535db8c55597533b1e2d0e9a64f21535babda4e063016cfe483aab",
+                "transparentPixels": 4983,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 3,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_menu_bg_chi@offset0",
+                "width": 191,
+                "height": 242,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 191,
+                "logicalHeight": 242,
+                "png": "res://ui/hrp/art/intrface/hr_menu_bg_chi.png",
+                "pngSha256": "33b6586139535db8c55597533b1e2d0e9a64f21535babda4e063016cfe483aab",
+                "transparentPixels": 4983,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 4,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_menu_bg_chi@offset0",
+                "width": 191,
+                "height": 242,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 191,
+                "logicalHeight": 242,
+                "png": "res://ui/hrp/art/intrface/hr_menu_bg_chi.png",
+                "pngSha256": "33b6586139535db8c55597533b1e2d0e9a64f21535babda4e063016cfe483aab",
+                "transparentPixels": 4983,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 5,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_menu_bg_chi@offset0",
+                "width": 191,
+                "height": 242,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 191,
+                "logicalHeight": 242,
+                "png": "res://ui/hrp/art/intrface/hr_menu_bg_chi.png",
+                "pngSha256": "33b6586139535db8c55597533b1e2d0e9a64f21535babda4e063016cfe483aab",
+                "transparentPixels": 4983,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hr_options_bg",
+      "stableId": "hrp:art/intrface/hr_options_bg",
+      "sourcePack": "Fallout2HighResolutionPatch",
+      "sourceResource": "art/intrface/hr_options_bg.frm",
+      "sourceArchive": "f2_res.dat",
+      "sourceArchivePath": "D:\\Games\\fallout2\\Fallout 2 English\\f2_res.dat",
+      "sourceArchiveSha256": "3d5b06e34876c85ab658f0a9f45add39091420f2db670794154ce8a2f51cb87d",
+      "frmSha256": "f385a1b6fcb355bd9e975e92790b22e417e318cdcf185874291852165bd2495a",
+      "paletteSha256": "315e06106c42646067117bc84cfdb11c992a5a3a5e058fcaaf24d5c0531a5df9",
+      "width": 217,
+      "height": 119,
+      "version": 4,
+      "fps": 0,
+      "actionFrame": 0,
+      "framesPerDirection": 1,
+      "uniquePngCount": 1,
+      "category": "resolution-options-control",
+      "directions": [
+        {
+          "index": 0,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_options_bg@offset0",
+                "width": 217,
+                "height": 119,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 217,
+                "logicalHeight": 119,
+                "png": "res://ui/hrp/art/intrface/hr_options_bg.png",
+                "pngSha256": "d6344c7ebca13276a23b8ed1ecb6e96d2b3e7c6780190097d78998d1ee588cc2",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 1,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_options_bg@offset0",
+                "width": 217,
+                "height": 119,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 217,
+                "logicalHeight": 119,
+                "png": "res://ui/hrp/art/intrface/hr_options_bg.png",
+                "pngSha256": "d6344c7ebca13276a23b8ed1ecb6e96d2b3e7c6780190097d78998d1ee588cc2",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_options_bg@offset0",
+                "width": 217,
+                "height": 119,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 217,
+                "logicalHeight": 119,
+                "png": "res://ui/hrp/art/intrface/hr_options_bg.png",
+                "pngSha256": "d6344c7ebca13276a23b8ed1ecb6e96d2b3e7c6780190097d78998d1ee588cc2",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 3,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_options_bg@offset0",
+                "width": 217,
+                "height": 119,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 217,
+                "logicalHeight": 119,
+                "png": "res://ui/hrp/art/intrface/hr_options_bg.png",
+                "pngSha256": "d6344c7ebca13276a23b8ed1ecb6e96d2b3e7c6780190097d78998d1ee588cc2",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 4,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_options_bg@offset0",
+                "width": 217,
+                "height": 119,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 217,
+                "logicalHeight": 119,
+                "png": "res://ui/hrp/art/intrface/hr_options_bg.png",
+                "pngSha256": "d6344c7ebca13276a23b8ed1ecb6e96d2b3e7c6780190097d78998d1ee588cc2",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 5,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_options_bg@offset0",
+                "width": 217,
+                "height": 119,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 217,
+                "logicalHeight": 119,
+                "png": "res://ui/hrp/art/intrface/hr_options_bg.png",
+                "pngSha256": "d6344c7ebca13276a23b8ed1ecb6e96d2b3e7c6780190097d78998d1ee588cc2",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hr_options_dn",
+      "stableId": "hrp:art/intrface/hr_options_dn",
+      "sourcePack": "Fallout2HighResolutionPatch",
+      "sourceResource": "art/intrface/hr_options_dn.frm",
+      "sourceArchive": "f2_res.dat",
+      "sourceArchivePath": "D:\\Games\\fallout2\\Fallout 2 English\\f2_res.dat",
+      "sourceArchiveSha256": "3d5b06e34876c85ab658f0a9f45add39091420f2db670794154ce8a2f51cb87d",
+      "frmSha256": "c01d8c5cf76229d59d78035c60141d06623ef14f1c51e1a6fd6086bb08b297f2",
+      "paletteSha256": "315e06106c42646067117bc84cfdb11c992a5a3a5e058fcaaf24d5c0531a5df9",
+      "width": 182,
+      "height": 33,
+      "version": 4,
+      "fps": 0,
+      "actionFrame": 0,
+      "framesPerDirection": 1,
+      "uniquePngCount": 1,
+      "category": "resolution-options-control",
+      "directions": [
+        {
+          "index": 0,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_options_dn@offset0",
+                "width": 182,
+                "height": 33,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 182,
+                "logicalHeight": 33,
+                "png": "res://ui/hrp/art/intrface/hr_options_dn.png",
+                "pngSha256": "f8b33d5a9e0ecd7203a1625745426711e83e19e4529deb1b14bf9ae6f4c432f9",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 1,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_options_dn@offset0",
+                "width": 182,
+                "height": 33,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 182,
+                "logicalHeight": 33,
+                "png": "res://ui/hrp/art/intrface/hr_options_dn.png",
+                "pngSha256": "f8b33d5a9e0ecd7203a1625745426711e83e19e4529deb1b14bf9ae6f4c432f9",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_options_dn@offset0",
+                "width": 182,
+                "height": 33,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 182,
+                "logicalHeight": 33,
+                "png": "res://ui/hrp/art/intrface/hr_options_dn.png",
+                "pngSha256": "f8b33d5a9e0ecd7203a1625745426711e83e19e4529deb1b14bf9ae6f4c432f9",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 3,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_options_dn@offset0",
+                "width": 182,
+                "height": 33,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 182,
+                "logicalHeight": 33,
+                "png": "res://ui/hrp/art/intrface/hr_options_dn.png",
+                "pngSha256": "f8b33d5a9e0ecd7203a1625745426711e83e19e4529deb1b14bf9ae6f4c432f9",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 4,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_options_dn@offset0",
+                "width": 182,
+                "height": 33,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 182,
+                "logicalHeight": 33,
+                "png": "res://ui/hrp/art/intrface/hr_options_dn.png",
+                "pngSha256": "f8b33d5a9e0ecd7203a1625745426711e83e19e4529deb1b14bf9ae6f4c432f9",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 5,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_options_dn@offset0",
+                "width": 182,
+                "height": 33,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 182,
+                "logicalHeight": 33,
+                "png": "res://ui/hrp/art/intrface/hr_options_dn.png",
+                "pngSha256": "f8b33d5a9e0ecd7203a1625745426711e83e19e4529deb1b14bf9ae6f4c432f9",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hr_options_up",
+      "stableId": "hrp:art/intrface/hr_options_up",
+      "sourcePack": "Fallout2HighResolutionPatch",
+      "sourceResource": "art/intrface/hr_options_up.frm",
+      "sourceArchive": "f2_res.dat",
+      "sourceArchivePath": "D:\\Games\\fallout2\\Fallout 2 English\\f2_res.dat",
+      "sourceArchiveSha256": "3d5b06e34876c85ab658f0a9f45add39091420f2db670794154ce8a2f51cb87d",
+      "frmSha256": "6c1ef599beba76381c8df191ad727958ee6dcbafac8d076fba311221e10c72b4",
+      "paletteSha256": "315e06106c42646067117bc84cfdb11c992a5a3a5e058fcaaf24d5c0531a5df9",
+      "width": 182,
+      "height": 33,
+      "version": 4,
+      "fps": 0,
+      "actionFrame": 0,
+      "framesPerDirection": 1,
+      "uniquePngCount": 1,
+      "category": "resolution-options-control",
+      "directions": [
+        {
+          "index": 0,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_options_up@offset0",
+                "width": 182,
+                "height": 33,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 182,
+                "logicalHeight": 33,
+                "png": "res://ui/hrp/art/intrface/hr_options_up.png",
+                "pngSha256": "da80127c8805718bae459488f1bc170c5c9f692e742b7f9ff7cea7e9376d3d76",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 1,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_options_up@offset0",
+                "width": 182,
+                "height": 33,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 182,
+                "logicalHeight": 33,
+                "png": "res://ui/hrp/art/intrface/hr_options_up.png",
+                "pngSha256": "da80127c8805718bae459488f1bc170c5c9f692e742b7f9ff7cea7e9376d3d76",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_options_up@offset0",
+                "width": 182,
+                "height": 33,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 182,
+                "logicalHeight": 33,
+                "png": "res://ui/hrp/art/intrface/hr_options_up.png",
+                "pngSha256": "da80127c8805718bae459488f1bc170c5c9f692e742b7f9ff7cea7e9376d3d76",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 3,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_options_up@offset0",
+                "width": 182,
+                "height": 33,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 182,
+                "logicalHeight": 33,
+                "png": "res://ui/hrp/art/intrface/hr_options_up.png",
+                "pngSha256": "da80127c8805718bae459488f1bc170c5c9f692e742b7f9ff7cea7e9376d3d76",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 4,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_options_up@offset0",
+                "width": 182,
+                "height": 33,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 182,
+                "logicalHeight": 33,
+                "png": "res://ui/hrp/art/intrface/hr_options_up.png",
+                "pngSha256": "da80127c8805718bae459488f1bc170c5c9f692e742b7f9ff7cea7e9376d3d76",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 5,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_options_up@offset0",
+                "width": 182,
+                "height": 33,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 182,
+                "logicalHeight": 33,
+                "png": "res://ui/hrp/art/intrface/hr_options_up.png",
+                "pngSha256": "da80127c8805718bae459488f1bc170c5c9f692e742b7f9ff7cea7e9376d3d76",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hr_scrn_bg",
+      "stableId": "hrp:art/intrface/hr_scrn_bg",
+      "sourcePack": "Fallout2HighResolutionPatch",
+      "sourceResource": "art/intrface/hr_scrn_bg.frm",
+      "sourceArchive": "f2_res.dat",
+      "sourceArchivePath": "D:\\Games\\fallout2\\Fallout 2 English\\f2_res.dat",
+      "sourceArchiveSha256": "3d5b06e34876c85ab658f0a9f45add39091420f2db670794154ce8a2f51cb87d",
+      "frmSha256": "11b5f7b928d7be6affe0bbde919f87d918676039f5f2d1bef2355ada9db18473",
+      "paletteSha256": "315e06106c42646067117bc84cfdb11c992a5a3a5e058fcaaf24d5c0531a5df9",
+      "width": 640,
+      "height": 480,
+      "version": 4,
+      "fps": 0,
+      "actionFrame": 0,
+      "framesPerDirection": 1,
+      "uniquePngCount": 1,
+      "category": "resolution-settings-background",
+      "directions": [
+        {
+          "index": 0,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_scrn_bg@offset0",
+                "width": 640,
+                "height": 480,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 640,
+                "logicalHeight": 480,
+                "png": "res://ui/hrp/art/intrface/hr_scrn_bg.png",
+                "pngSha256": "8f3098c09cd8230072da5ba72712829af4140af8e75095a4c23d490c4963c769",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 1,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_scrn_bg@offset0",
+                "width": 640,
+                "height": 480,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 640,
+                "logicalHeight": 480,
+                "png": "res://ui/hrp/art/intrface/hr_scrn_bg.png",
+                "pngSha256": "8f3098c09cd8230072da5ba72712829af4140af8e75095a4c23d490c4963c769",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_scrn_bg@offset0",
+                "width": 640,
+                "height": 480,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 640,
+                "logicalHeight": 480,
+                "png": "res://ui/hrp/art/intrface/hr_scrn_bg.png",
+                "pngSha256": "8f3098c09cd8230072da5ba72712829af4140af8e75095a4c23d490c4963c769",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 3,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_scrn_bg@offset0",
+                "width": 640,
+                "height": 480,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 640,
+                "logicalHeight": 480,
+                "png": "res://ui/hrp/art/intrface/hr_scrn_bg.png",
+                "pngSha256": "8f3098c09cd8230072da5ba72712829af4140af8e75095a4c23d490c4963c769",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 4,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_scrn_bg@offset0",
+                "width": 640,
+                "height": 480,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 640,
+                "logicalHeight": 480,
+                "png": "res://ui/hrp/art/intrface/hr_scrn_bg.png",
+                "pngSha256": "8f3098c09cd8230072da5ba72712829af4140af8e75095a4c23d490c4963c769",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 5,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/intrface/hr_scrn_bg@offset0",
+                "width": 640,
+                "height": 480,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 640,
+                "logicalHeight": 480,
+                "png": "res://ui/hrp/art/intrface/hr_scrn_bg.png",
+                "pngSha256": "8f3098c09cd8230072da5ba72712829af4140af8e75095a4c23d490c4963c769",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "grid000",
+      "stableId": "hrp:art/tiles/grid000",
+      "sourcePack": "Fallout2HighResolutionPatch",
+      "sourceResource": "art/tiles/grid000.frm",
+      "sourceArchive": "f2_res.dat",
+      "sourceArchivePath": "D:\\Games\\fallout2\\Fallout 2 English\\f2_res.dat",
+      "sourceArchiveSha256": "3d5b06e34876c85ab658f0a9f45add39091420f2db670794154ce8a2f51cb87d",
+      "frmSha256": "38df587b962a5d1b1e49b53b2a07d8c7a1fe7a2dca3397799dd3bedaccadd56e",
+      "paletteSha256": "315e06106c42646067117bc84cfdb11c992a5a3a5e058fcaaf24d5c0531a5df9",
+      "width": 80,
+      "height": 36,
+      "version": 4,
+      "fps": 1,
+      "actionFrame": 0,
+      "framesPerDirection": 1,
+      "uniquePngCount": 1,
+      "category": "debug-map-grid-not-interface",
+      "directions": [
+        {
+          "index": 0,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/tiles/grid000@offset0",
+                "width": 80,
+                "height": 36,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 80,
+                "logicalHeight": 36,
+                "png": "res://ui/hrp/art/tiles/grid000.png",
+                "pngSha256": "993bbbd63b050f65951f210270baeae48aa789c6de25630d62970b4ce85cae6e",
+                "transparentPixels": 1282,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 1,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/tiles/grid000@offset0",
+                "width": 80,
+                "height": 36,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 80,
+                "logicalHeight": 36,
+                "png": "res://ui/hrp/art/tiles/grid000.png",
+                "pngSha256": "993bbbd63b050f65951f210270baeae48aa789c6de25630d62970b4ce85cae6e",
+                "transparentPixels": 1282,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/tiles/grid000@offset0",
+                "width": 80,
+                "height": 36,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 80,
+                "logicalHeight": 36,
+                "png": "res://ui/hrp/art/tiles/grid000.png",
+                "pngSha256": "993bbbd63b050f65951f210270baeae48aa789c6de25630d62970b4ce85cae6e",
+                "transparentPixels": 1282,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 3,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/tiles/grid000@offset0",
+                "width": 80,
+                "height": 36,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 80,
+                "logicalHeight": 36,
+                "png": "res://ui/hrp/art/tiles/grid000.png",
+                "pngSha256": "993bbbd63b050f65951f210270baeae48aa789c6de25630d62970b4ce85cae6e",
+                "transparentPixels": 1282,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 4,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/tiles/grid000@offset0",
+                "width": 80,
+                "height": 36,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 80,
+                "logicalHeight": 36,
+                "png": "res://ui/hrp/art/tiles/grid000.png",
+                "pngSha256": "993bbbd63b050f65951f210270baeae48aa789c6de25630d62970b4ce85cae6e",
+                "transparentPixels": 1282,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 5,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "hrp:art/tiles/grid000@offset0",
+                "width": 80,
+                "height": 36,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 80,
+                "logicalHeight": 36,
+                "png": "res://ui/hrp/art/tiles/grid000.png",
+                "pngSha256": "993bbbd63b050f65951f210270baeae48aa789c6de25630d62970b4ce85cae6e",
+                "transparentPixels": 1282,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "nonSpriteEntries": [
+    {
+      "path": "maps/arbridge.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "b5841b0a987447739706dda0f8ea3d139e3ae5592fe819bbc6ef5dd9f6fd6893"
+    },
+    {
+      "path": "maps/arcaves.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "22ff4a13eb5a06286f6b7ce1bfa73ef628b35a5c25f3ad645a38c19be9771f20"
+    },
+    {
+      "path": "maps/ardead.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "d56205f6c7a56b9e56289e4897c117b043aeb8564ea318b4fbed25a02ea491cf"
+    },
+    {
+      "path": "maps/argarden.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "ce67c629db1fcc4c6d78f3fa9359a546f9afbe85f9e810e46d5d3c646d1b1cb9"
+    },
+    {
+      "path": "maps/artemple.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "c3c537064d42553ac9d449a468cd8736e2d095833a741ce220e1d6ff806065ad"
+    },
+    {
+      "path": "maps/arvill2.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "8e830936fa1094a04d8460c7a4887b3dae463542ba868be3a078997ce4abb8aa"
+    },
+    {
+      "path": "maps/arvillag.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "7598cfde8cd875e2983192e619dd97a0597c48d40db1b1ff3a0b358b072f0ccf"
+    },
+    {
+      "path": "maps/bhrnddst.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "185392a8d9b2e600bbce36d78834ab87d94c442996ddd68dc2ba11e0bb1bfe38"
+    },
+    {
+      "path": "maps/bhrndmtn.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "12cf3e618aedb04e609b95755effaa9619e4e550dbc52e343919cb721491fc0c"
+    },
+    {
+      "path": "maps/broken1.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "2f2ce1181c3e813b4c55f1241b64595713570f04d2933ca17fe55639d4e25805"
+    },
+    {
+      "path": "maps/broken2.edg",
+      "size": 128,
+      "category": "map-edge-data-not-interface",
+      "sha256": "a033d01d498e0a82e1d6115600080537eccfe43d41d0a46c052cb9cc191a99d8"
+    },
+    {
+      "path": "maps/cardesrt.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "66be2daabf0fac6cedadac56c99df453e0e0c11142d7ddc55fd5449624f031eb"
+    },
+    {
+      "path": "maps/cave0.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "67e2855bb685a7aaaab9c7fe8d398f348e14a6c03ffcbc7e7c4fc66bba528166"
+    },
+    {
+      "path": "maps/cave1.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "9d2615c271147e70e2b5fdcf3330e409f7aeb64d47e1dd750e6885144432ca03"
+    },
+    {
+      "path": "maps/cave2.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "cd08afa570cc55bb33dd240ca28f1f1a1bf31a219af0f7a959015ce53718de68"
+    },
+    {
+      "path": "maps/cave3.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "775f37893a96d06ed6d8e7d512363054092447eb4d913793aecf0ddc7c95f8ee"
+    },
+    {
+      "path": "maps/cave4.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "69c15d88d98f6650df0f72cc7c785a93967e8c012b69bb65163f1d09bcaf9842"
+    },
+    {
+      "path": "maps/cave5.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "56d69bc89121195771c75666153c74361ffdf0e632049e9434444e40c2aad684"
+    },
+    {
+      "path": "maps/cave6.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "8bd4dc422ccc52efd4127e15ce5e4b9e90716bca05053c16ce534ead2fa4f793"
+    },
+    {
+      "path": "maps/cave7.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "0aa321281039d08a0f087cfecc6c07db0a33cf701d663979eea5f4cdb5cba041"
+    },
+    {
+      "path": "maps/city1.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "d460f7550a5126a0acf2abb5be8e96392b274cecd2e119833d571e3868c1b172"
+    },
+    {
+      "path": "maps/city2.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "630b0603ca35dcf4ebfe5469d51269f37b7dcf2012bf7c85b7fe537d02fd86a0"
+    },
+    {
+      "path": "maps/city3.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "89151d7cc051a9752d1ec6d5727990576d1c2346f539b7bf5492ab1bb3e819f7"
+    },
+    {
+      "path": "maps/city4.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "d6b598a132dbea86ceaae94b4bd5049dc6359bc8f7670b48415e06654af10173"
+    },
+    {
+      "path": "maps/city5.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "498e33d1da0a374c123ae2c9075f8f7d4fc18ed21ce35ef758352acff5c5e0db"
+    },
+    {
+      "path": "maps/city6.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "200679a12bcf709def2166f92a72466d91b2bbe15464bc6aadb0967812fd3ef8"
+    },
+    {
+      "path": "maps/city7.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "2852708dce8ba718f952b76f326069b4e785c9b82396390348961242a74be8d8"
+    },
+    {
+      "path": "maps/city8.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "9e0284203b05626fc777e0a9bf8f04f1f51cc6dce69a04f92a3d4aebde0ba4cf"
+    },
+    {
+      "path": "maps/coast1.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "6c8ffd756ac2e66354989f38981b09876f9f5d6a07dc4512541b10f8fff2b65b"
+    },
+    {
+      "path": "maps/coast10.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "4004dead2ef7ae1dabfeadbd2a4eaeb757d928d253b5bd0db71709392c1c8586"
+    },
+    {
+      "path": "maps/coast11.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "0840e5ffb72ab47201fbdbbd72176d131bfd37d4a384aeb47f38c43be5077ea7"
+    },
+    {
+      "path": "maps/coast12.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "6b788b709c959c8fbc33229f0473f7d70e7dab1390c869d49bcaa6925dd0a773"
+    },
+    {
+      "path": "maps/coast2.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "68ba1a707e4b1924f21210eb349341cfed2990ee880b432ac3e36945bb0d735c"
+    },
+    {
+      "path": "maps/coast3.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "5cb2626d2e8e4220b962276a89f0aa5938568399641e048c577e016d7a558b26"
+    },
+    {
+      "path": "maps/coast4.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "200c32e7181eda48e5bd9626eb21e8420d1703192ddbc9c85a9143d57a63209c"
+    },
+    {
+      "path": "maps/coast5.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "6440588983346a2035bb7fc6c27471a85e705c8c45589b2788ceb007d648bb09"
+    },
+    {
+      "path": "maps/coast6.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "2d80095969d3b42827c4d0d1a84a502ea00e202b26b4fdeb934831cc4bacf440"
+    },
+    {
+      "path": "maps/coast7.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "28e49c5f307db10a57d63b065b037b72a17ae737380f5692555614b13b3f8e9b"
+    },
+    {
+      "path": "maps/coast8.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "0ff1a7fbc1486a27f2a471099706734feac85e57e7364aa87fb4d458f1807b3b"
+    },
+    {
+      "path": "maps/coast9.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "3b071096674dd3105431d5fa0dc2fc6a16999eab05c8b408645d1f37cf071642"
+    },
+    {
+      "path": "maps/cowbomb.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "8e672addb21b06a93266adde7b0f9ae9079a04bb1d4adf187f93ae7f230a3545"
+    },
+    {
+      "path": "maps/denbus1.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "4db9b6695441615d01091b2803ccec7d5d04b1152f2e0086b4a24553bdbcdc1b"
+    },
+    {
+      "path": "maps/denbus2.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "7a92c8624d0d49e4165d5957d305c7b8540af1e4c261b57913019a4c257d94bd"
+    },
+    {
+      "path": "maps/denres1.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "e7959b8333c2415c7a9fb9deea6dd3ef9a28f11b370fed389d4bacd101f4dcad"
+    },
+    {
+      "path": "maps/depolv1.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "e1ba9a720be1a723a76819de51c7b75e1f99d982671e812951cdbe6ae7b997b0"
+    },
+    {
+      "path": "maps/depolva.edg",
+      "size": 128,
+      "category": "map-edge-data-not-interface",
+      "sha256": "77c61140f26d7fcf313ba82b40f2e8af70ebf4ce496d9e4aa267ff1a63609194"
+    },
+    {
+      "path": "maps/depolvb.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "1e287927d79ec8f7a8fbaf154c7a6ed190ec0a4c0a8764b3450d5c3fdc81f696"
+    },
+    {
+      "path": "maps/desert1.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "9762956d825068577ae57efd9a3212604cbe5a4f8e4670eec2141476ff9d5fb1"
+    },
+    {
+      "path": "maps/desert2.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "df3c926a711cf4230cc4a1ff83982ac955a25d69e1146f40bbf80b8d3cf21732"
+    },
+    {
+      "path": "maps/desert3.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "976e5e756a4933c2bc5465141d74d818283fc649392df086ead42213e5f6b30b"
+    },
+    {
+      "path": "maps/desert4.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "c0da79677975b78dffbfe7503a630faebc819fd49cb95e35b6c5fa4bc17f8e5d"
+    },
+    {
+      "path": "maps/desert5.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "56b4e980969d150796f45b3661f389fb2a9325800ad2c8aa215f9f8ec10ec9f8"
+    },
+    {
+      "path": "maps/desert6.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "f3f3ad38d20185aa027b101bf0b6cf8dc053e7dbfb2de0533c42614bf973ff6b"
+    },
+    {
+      "path": "maps/desert7.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "c6a9d6315911eca0c800ed7b314a094fc5e627955257cd26cc393105374d1569"
+    },
+    {
+      "path": "maps/desert8.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "31df0908bf62fc1fbaec7f9a4cf64db690c1b711e68526aebd1c277a6e17a13d"
+    },
+    {
+      "path": "maps/desert9.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "61f17c10a5ca2a0a5b9d47eb9e707fda0755a4f9fe879cadfa177fcc6d7958a1"
+    },
+    {
+      "path": "maps/desrt10.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "e3b4915374a18588d084d30da26aeedaedc18fd34868749b868d8a037ecfc11f"
+    },
+    {
+      "path": "maps/desrt11.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "e0e2e365f058df90870b4206d35530ddd5cf6a981fd82f66e9ca41e3134bf3aa"
+    },
+    {
+      "path": "maps/desrt12.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "4f89c3e6f8df92e19ae0de311a9ceb07008e425841dcee6f6b17eb3a2ae11d9d"
+    },
+    {
+      "path": "maps/desrt13.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "2e91103b80bd79538bcf831474735239ece1a9589306347fa0b88a61675c38b7"
+    },
+    {
+      "path": "maps/dnslvrun.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "ba0da585ed4eba6e70256bce951b472cc4c947113a7e857e331f4eeb4db12b57"
+    },
+    {
+      "path": "maps/encdet.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "bf78ec90871f17c90b1be61b21624f31d4abdc21144f5f8eea8fc9f711b689a5"
+    },
+    {
+      "path": "maps/encdock.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "236d6c3f004b276aa5136f498c5e3c954e14ad858c7de3f7b2b9175bfdccf447"
+    },
+    {
+      "path": "maps/encfite.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "b34c81e5bb446b2939ba7e323d68adbc230545ecfbeb42f2e7f2c143f6a05bc6"
+    },
+    {
+      "path": "maps/encgd.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "3cf5afbd144bd0d3403632e95c016597aa7c66c5eeeb6782787aeb5fc6275c8a"
+    },
+    {
+      "path": "maps/encpres.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "856a0032b792348eedb3a832999ecf165b3cdcebfa1a65f21c149de91c299951"
+    },
+    {
+      "path": "maps/encrctr.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "508b84cb02268a6194d422a866265d1f8ca37972bb55b7f3cd8f93b05f470776"
+    },
+    {
+      "path": "maps/enctrp.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "e6b3deb76a694e8fe19d68f438f5418ac1cc82b7328595879ea710ff198e1be4"
+    },
+    {
+      "path": "maps/gammovie.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "9ec4d335c26889ddb1ef4806f7733e4e1e7b5a19a182dbe30c22ce729f6e3bfa"
+    },
+    {
+      "path": "maps/geckjunk.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "5251ea9149b7cd5a190244f1006a31982268106e8be1dc04f9ca0afbaba1c747"
+    },
+    {
+      "path": "maps/geckpwpl.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "3b4a8992acb7937b92cd0f6b07103a44e977977aaef32d4498416438bfa57eae"
+    },
+    {
+      "path": "maps/gecksetl.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "5fb86b6fc57c1ffcf2d156367fdccb76623e4d567955e5b13dcb870663495f3a"
+    },
+    {
+      "path": "maps/gecktunl.edg",
+      "size": 128,
+      "category": "map-edge-data-not-interface",
+      "sha256": "bbb2e4186bebe9ffd11d06975add2c29f1db65d41a49f579b28c7c74a8de81e6"
+    },
+    {
+      "path": "maps/gstcav1.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "934ef83bb9bedae066e4277109b5129f9171e1da445a8a6cd84c4cb0763a1a85"
+    },
+    {
+      "path": "maps/gstcav2.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "3ff0e78f442c1d0e4590b8e6032be76145f3bd90ac5f57ec3968fa14f879b599"
+    },
+    {
+      "path": "maps/gstfarm.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "c940b865b12aca2e49c553fade832561c25d8cf384522830d520213e1eac8f34"
+    },
+    {
+      "path": "maps/klacanyn.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "a35da98919514a6cfd39a2a4d2135e5c2672401787a2989a1221ba114b6d1117"
+    },
+    {
+      "path": "maps/kladwtwn.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "3e9edb83dfd64fc510e136ca99b5d0ca0616430a1e2cf1ce4d9b19547687264c"
+    },
+    {
+      "path": "maps/klagraz.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "ff53ec7d027423acbc508145dd5a7f5da8bc5e881d1a0cbc388e2e0c91d8e84a"
+    },
+    {
+      "path": "maps/klamall.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "aff938aeca2dbc0fe7d221c903defd36b5dbfc55231d8cd8e4ee117f29d2a330"
+    },
+    {
+      "path": "maps/klaratcv.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "c320feb9b667f28d0a8e3c3b52cdf06ff60cb1c5e1b26a598e95430eb985998a"
+    },
+    {
+      "path": "maps/klatoxcv.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "56ec167c801b73400657e4d5da92518b045bddd024bc6638effe7edd0de3429f"
+    },
+    {
+      "path": "maps/klatrap.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "0f03a854288f94f5547082daeb492c1073c614bbb512a82ea43b987d8d33eceb"
+    },
+    {
+      "path": "maps/mbase12.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "a87ccbf448cd92b85efe2f846cc2ca366b5c4d21d4a18d0107ec0c7a8d645cd9"
+    },
+    {
+      "path": "maps/mbase34.edg",
+      "size": 128,
+      "category": "map-edge-data-not-interface",
+      "sha256": "318d1293ee8fd4daaf5ee227a0286b9d93e07da2d4da11d38924baa38ec18d54"
+    },
+    {
+      "path": "maps/mbclose.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "5f957ef1cbb203e5a3ec040be81c8e9046e8014d9081d67bd138f1dedc2b8094"
+    },
+    {
+      "path": "maps/modbrah.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "c25a924af4841fad2f6c83a202a015a33e058852b6d2f1bc8cea86e08641b94f"
+    },
+    {
+      "path": "maps/modgard.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "8305674c3db3876a29c731067c009530ae1cf6c5488f037dc60c0905ff8c6c3e"
+    },
+    {
+      "path": "maps/modinn.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "98787d7a68df97a432c308d18fe784ca9d91441c91f9052c9e448db7d563f1e1"
+    },
+    {
+      "path": "maps/modmain.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "2679a4aa51ba972e4b9ddffce6af8a6a6f44d604ff9d059c6635efcf19801a47"
+    },
+    {
+      "path": "maps/modshit.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "88e3c463623e1d0e1ebc51549ba76be8aa8f116c6580a188b9cbd36f181ba630"
+    },
+    {
+      "path": "maps/modwell.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "9d43d5ef25baaeedd187525b70c1450326d4c2aa90c47236e1c871d65b8ebcfc"
+    },
+    {
+      "path": "maps/mountn1.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "661f6a0c278aae92cd94045159f44a8ec8bda20af84bc56581502469a7892c2d"
+    },
+    {
+      "path": "maps/mountn2.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "27911570a82d5c5015d4b49a16340c99f02294e6308537633fff0d66fd7d016e"
+    },
+    {
+      "path": "maps/mountn3.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "b32cd2fcac73cee229e4e0229a51934c0e990f9071621cc4c4088566064c5caf"
+    },
+    {
+      "path": "maps/mountn4.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "e3c623bbe1c703376edfcc0d813d2360a20cbfb00d7a4034ccd31cd07e521502"
+    },
+    {
+      "path": "maps/mountn5.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "4273b496e7c3d17b1a940ae7445e2ea170618694fc9a8a815765b509da3bfac7"
+    },
+    {
+      "path": "maps/mountn6.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "b516331c4a63ff454ff5a9501324b2d8dc7aa854f0947ea958bde0d240b15f60"
+    },
+    {
+      "path": "maps/navarro.edg",
+      "size": 128,
+      "category": "map-edge-data-not-interface",
+      "sha256": "470c218f0ccd3822a3ace88358571b8ff5eb7a5fcb07ec102c154a690e3acc14"
+    },
+    {
+      "path": "maps/ncr1.edg",
+      "size": 128,
+      "category": "map-edge-data-not-interface",
+      "sha256": "af147276b83de570fe5d4b9f530deba9071cb9c747b50d302a5e1b45235ffb9f"
+    },
+    {
+      "path": "maps/ncr2.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "a92438eaabf7fd39c56210750df7ad1ea376df706f2141241cce01a8e90f2620"
+    },
+    {
+      "path": "maps/ncr3.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "2c4b4e8e654bf2f06e347a7624bb0956319e8f6087a50ac4201f9ff967cbda64"
+    },
+    {
+      "path": "maps/ncr4.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "0c07c1195b1ca873a44e6bba536a98d961cb4b978ada0e7e724946abe2eba5b7"
+    },
+    {
+      "path": "maps/ncrent.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "8d2da0966fb2fa4e35ed04baa08f0840991a985f3dfc16240571795486cd6778"
+    },
+    {
+      "path": "maps/newr1.edg",
+      "size": 128,
+      "category": "map-edge-data-not-interface",
+      "sha256": "43bac0f41979df58742588edf7482703134df6d127df394dfe8150aa0f545ce7"
+    },
+    {
+      "path": "maps/newr1a.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "d3312765cad6bed4ea8a1dbee9b0b9757f96bb0ec5965e1ebda04692873233df"
+    },
+    {
+      "path": "maps/newr2.edg",
+      "size": 148,
+      "category": "map-edge-data-not-interface",
+      "sha256": "bff5763fe234f45f0a19f04710a51e431670f1fbc644c6566d05361dd62788a0"
+    },
+    {
+      "path": "maps/newr2a.edg",
+      "size": 88,
+      "category": "map-edge-data-not-interface",
+      "sha256": "196ea2d638c8ce26817ef227d3cc30853ea62b0385ebcf9898a49d4b4526f450"
+    },
+    {
+      "path": "maps/newr3.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "66ad5a6596081973e8ea4a4bc473f728eaaecec480a0739462667a0acddbc478"
+    },
+    {
+      "path": "maps/newr4.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "b4b04f55399172fe959e374282a15c8ec149c73b76ff9aa56cab1dea01fa72ef"
+    },
+    {
+      "path": "maps/newrba.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "ebf5cbf662073b039a01d7bf6da21cc81b37152a856e1cc0deb3335df08063c1"
+    },
+    {
+      "path": "maps/newrcs.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "1c4f9b134c89301311be599ec207ff45fba3f26efb787f85dffb96263910b3ce"
+    },
+    {
+      "path": "maps/newrgo.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "0e4da8223d31f56580f3d23b6ece85a0f8191bc8d1e89f2ef085bdff9299af48"
+    },
+    {
+      "path": "maps/newrst.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "405ef363bc67b3ba7fa1588335a54202a26fa96908d80c79cb8dfc751f6d6398"
+    },
+    {
+      "path": "maps/newrvb.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "91065d79fcb764594ef3970a51d629236d43e58b9babaa95a7e00d39f7f89006"
+    },
+    {
+      "path": "maps/raiders1.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "fe6123e309584b039547ad2f3ea7ae98ebbb8e5c722a57c7997ebc5bcaa4226d"
+    },
+    {
+      "path": "maps/raiders2.edg",
+      "size": 128,
+      "category": "map-edge-data-not-interface",
+      "sha256": "7cdf89eb0fe1d953267be376d69cb0ee1bc69710f99156b89865cdeb0782b900"
+    },
+    {
+      "path": "maps/reddown.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "4519c0e9b9aba0ff4e28a6875d3b44dce295509ed938e8c156bbc8209943e98d"
+    },
+    {
+      "path": "maps/reddtun.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "31d851c3130bba84cc577500d6551cc0415696de0f5eaa64442339ce8d2a96d3"
+    },
+    {
+      "path": "maps/redment.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "a8fb6df754563170e7ba46a9b2ef56e3c6eb40764e98e1ff2e4d22eb6a994745"
+    },
+    {
+      "path": "maps/redmtun.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "302f7253b0ece7f775738fab8b50ff61694be46a44f319ec9b3706ff5324740b"
+    },
+    {
+      "path": "maps/redwame.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "ff47ac884c7da6c8b029fff2599ac02fce74d197cbe0876c837bdadee39aa9b9"
+    },
+    {
+      "path": "maps/redwan1.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "13dbcbab11d0d15afca06b86b2791fe07284c2d5cbf62dbc6dd328c1c1bacb44"
+    },
+    {
+      "path": "maps/rndbess.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "fea56686700e884b6fc4d0e5d21bf99287d9427123d15b137db0d9f32d78509e"
+    },
+    {
+      "path": "maps/rndbhead.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "d7e309a8f36722fb5f18649cec238532817bd84545c34b1e958c93daf6826a9c"
+    },
+    {
+      "path": "maps/rndbridg.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "cb3c6a7b08f106a12a88be1803be8731a114b170f27e091cf613ad57354e1cd8"
+    },
+    {
+      "path": "maps/rndcafe.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "04d175977baf812e990e68a1120e6f420c887cc18611c06eceac9b78f98d445e"
+    },
+    {
+      "path": "maps/rndexcow.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "dd252e3e0a48bb2dba001085db2ae9f1f9d8c008dee9e8b4b69b39b1ec5ed363"
+    },
+    {
+      "path": "maps/rndforvr.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "223fde071cc23678048c88e6bb45245663bb7c5a048f70d213e0541dbac787fc"
+    },
+    {
+      "path": "maps/rndholy1.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "13437c67c9cc3083994f4e0e2f9d951ce61f38334cc06b21fea7803885432d59"
+    },
+    {
+      "path": "maps/rndholy2.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "85c2a16c4f8a3e419dc1e105135ebd02bd3f9b5cac9b0c671f8f354aff3e3c54"
+    },
+    {
+      "path": "maps/rndparih.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "7ddcda1ad756eeea9d2443c5c093bb61914efe64bdc4ffa061f2586f06788662"
+    },
+    {
+      "path": "maps/rndshutl.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "79ac92b290b7eed7925944557835bab92af87fa2a6a43d40f868fe2483cddbb1"
+    },
+    {
+      "path": "maps/rndtinwd.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "6c21936721af7f7e27dd06e70c849c9a12e9713f94453a695bfdc9892444d266"
+    },
+    {
+      "path": "maps/rndtoxic.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "6d410faf4c3c07e32b9173566982b416f6a0b5ec04bbc101946bd3da90ae5083"
+    },
+    {
+      "path": "maps/rnduvilg.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "898e5a5fe5929c75a1ac433a67400a3dbd88bd24a37e70e56d4847b6d986d880"
+    },
+    {
+      "path": "maps/rndwhale.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "92fc8e2b13cb39b0a35a7a306e9f8a852cb05df72baf06d262701b20dd669f67"
+    },
+    {
+      "path": "maps/sfchina.edg",
+      "size": 128,
+      "category": "map-edge-data-not-interface",
+      "sha256": "90885b9f903822f841e9076d00887c6ad63014297f6b628600c5cb138c3e1d18"
+    },
+    {
+      "path": "maps/sfchina2.edg",
+      "size": 88,
+      "category": "map-edge-data-not-interface",
+      "sha256": "d4347568dfb1149c763a730b8cdfa7dbe644a723a5706642f52f56d2a3315d49"
+    },
+    {
+      "path": "maps/sfdock.edg",
+      "size": 128,
+      "category": "map-edge-data-not-interface",
+      "sha256": "4dca97112a0112193f7b0af74c5d1aba79609d538e73af46ef028e3eed8d1c0e"
+    },
+    {
+      "path": "maps/sfelronb.edg",
+      "size": 128,
+      "category": "map-edge-data-not-interface",
+      "sha256": "0d2af73b6a2352d1a6083c400f651490d52051d5250007aaa5b880ded745d566"
+    },
+    {
+      "path": "maps/sfshutl1.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "58c198b7f8514de0994f3984ace6c9dac76f9bcfadddf44d21e8b13838ffbcb9"
+    },
+    {
+      "path": "maps/sfshutl2.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "21eab4b9a7766eb0506f50955f1c9b25278232f52ae3439a6d1dc5869436c08d"
+    },
+    {
+      "path": "maps/sftanker.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "1278ab085c07bbd85c0cb20a395d0b7ddb7ea8d5578bf95016c46a472f6574ad"
+    },
+    {
+      "path": "maps/v13_orig.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "ebe6bacba784d6ef3ccddb5b886db959dbf8103a710303215dcd3e060073d14c"
+    },
+    {
+      "path": "maps/v13ent.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "7751f34dc59052693dd655134fd53626e0440dd228a194e200aff42165f414ef"
+    },
+    {
+      "path": "maps/v15_orig.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "f41fd52d109a7e5e6fa44414f9dee1b3307e6525ffdab25236da7abc311e6507"
+    },
+    {
+      "path": "maps/v15ent.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "d9cbb0362dae5b7b8cfa0c1c91dd4ac5dafa67823fc05af8dfd11bfbc1ed8306"
+    },
+    {
+      "path": "maps/v15sent.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "e6f84073cb173b87c9602a8648e489ad9c0f8e9039e2ce45f52ec8bbf90cdf22"
+    },
+    {
+      "path": "maps/vault13.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "0ecb9aba42792abb910918a63a74d9cec1c3b6a9372d509ed6e931befd68739a"
+    },
+    {
+      "path": "maps/vault15.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "b584c0e0364b6d0243dcf29a51d570c1fbd30c27ff0e489da2ff4012bfb3bfcf"
+    },
+    {
+      "path": "maps/vctycocl.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "3226b5d79bf6a4158712e8335228c6094ddc4aac04458cdf862ebd69081b104c"
+    },
+    {
+      "path": "maps/vctyctyd.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "77a37de21b82457233d9e18a2d8ceb34ed34e84c667eba6e60621565eebc0c50"
+    },
+    {
+      "path": "maps/vctydwtn.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "9bff91bdc9c333621ad79e38e736c2de513637032088490255d8eaae30ba823c"
+    },
+    {
+      "path": "maps/vctyvlt.edg",
+      "size": 68,
+      "category": "map-edge-data-not-interface",
+      "sha256": "87330184391b6f655ee089d2c58dfc72ad8307c5e475fe855a235ae28801fed8"
+    },
+    {
+      "path": "text/cht/game/scrnset.msg",
+      "size": 3588,
+      "category": "text-message-resource",
+      "sha256": "f01f69e4de365f17ae7e581f289bd594c9972e8b9f4c35982aa18eff2b693a9e"
+    },
+    {
+      "path": "text/english/game/scrnset.msg",
+      "size": 3617,
+      "category": "text-message-resource",
+      "sha256": "974035090dee28f5d047252bda6aea51eef4a4a0e2e9de80d5bbf0e2f8b8bb3a"
+    },
+    {
+      "path": "text/french/game/scrnset.msg",
+      "size": 3617,
+      "category": "text-message-resource",
+      "sha256": "974035090dee28f5d047252bda6aea51eef4a4a0e2e9de80d5bbf0e2f8b8bb3a"
+    },
+    {
+      "path": "text/german/game/scrnset.msg",
+      "size": 3617,
+      "category": "text-message-resource",
+      "sha256": "974035090dee28f5d047252bda6aea51eef4a4a0e2e9de80d5bbf0e2f8b8bb3a"
+    },
+    {
+      "path": "text/italian/game/scrnset.msg",
+      "size": 3617,
+      "category": "text-message-resource",
+      "sha256": "974035090dee28f5d047252bda6aea51eef4a4a0e2e9de80d5bbf0e2f8b8bb3a"
+    },
+    {
+      "path": "text/spanish/game/scrnset.msg",
+      "size": 3617,
+      "category": "text-message-resource",
+      "sha256": "974035090dee28f5d047252bda6aea51eef4a4a0e2e9de80d5bbf0e2f8b8bb3a"
+    }
+  ],
+  "absentHrpSpriteFamilies": [
+    "inventory",
+    "pip-boy",
+    "character-sheet",
+    "local-map",
+    "world-map",
+    "skilldex",
+    "cursors",
+    "general-item-icons",
+    "fonts",
+    "palettes"
+  ],
+  "integrationPolicy": "USE_THIS modernized HUD \u003E verified HRP \u003E explicitly authorized vanilla fallback in separate ui/classic library. HRP library itself never falls back to vanilla sprites."
+}

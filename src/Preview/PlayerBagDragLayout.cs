@@ -1,0 +1,92 @@
+using System;
+using System.Linq;
+using FalloutRemake.Runtime;
+using Godot;
+
+namespace FalloutRemake.Preview;
+
+public partial class PlayerBagWindow
+{
+    private string _dragContext = Guid.NewGuid().ToString();
+    private InventorySpriteList _sprites = null!;
+    private readonly InventoryDragSurface[] _equipmentDrops = new InventoryDragSurface[3];
+    private CharacterModelPreview _bodyPreview = null!;
+    private RichTextLabel _inventoryMonitor = null!;
+    private Func<Hand, CarriedItem?>? _equipped;
+    private Func<CarriedItem?>? _armor;
+    private void BuildDragLayout()
+    {
+        Borderless = true; TransparentBg = true;
+        WindowInput += input => { if (input is InputEventKey { Pressed: true, Keycode: Key.Escape } && GuiIsDragging()) { GuiCancelDrag(); SetInputAsHandled(); } };
+        _items.Hide(); _detail.Hide(); _summary.Hide(); _native!.SetBottomReserve(0);
+        _sprites = new InventorySpriteList { Name = "BagSpriteList" }; _native.AddChild(_sprites);
+        _native.Place(_sprites, new(46, 35, 64, 288));
+        InventorySpriteList.AddArrows(_native, _sprites, new(126, 36));
+        _sprites.DragData = key => Payload("bag", key);
+        _sprites.Selected = key => { if (_lines.TryGetValue(key, out var item)) Select(item); };
+        _sprites.Accepts = data => CanDropInventory(data, "bag"); _sprites.Dropped = data => DropInventory(data, "bag");
+        var slots = new[] { ("left", new Rect2(154, 286, 90, 61)), ("right", new Rect2(245, 286, 90, 61)), ("armor", new Rect2(154, 183, 90, 61)) };
+        for (int i = 0; i < slots.Length; i++)
+        {
+            var (slot, rect) = slots[i];
+            var drop = new InventoryDragSurface { Name = "InventoryDrop" + slot, TooltipText = slot == "armor" ? "Arraste uma armadura" : "Arraste um item para esta mão" };
+            _equipmentDrops[i] = drop; _native.AddChild(drop); _native.Place(drop, rect);
+            drop.DragData = () => SlotItem(slot) is { } item ? Payload(slot, RowKey(item)) : default;
+            drop.Accepts = data => CanDropInventory(data, slot); drop.Dropped = data => DropInventory(data, slot);
+        }
+        _bodyPreview = new CharacterModelPreview { Name = "InventoryCharacterPreview", Size = new(62, 99), Position = new(173, 36) }; _native.AddChild(_bodyPreview);
+        _inventoryMonitor = new RichTextLabel { Name = "InventoryMonitor", BbcodeEnabled = false, ScrollActive = false,
+            MouseFilter = Control.MouseFilterEnum.Ignore, ClipContents = true };
+        _native.AddChild(_inventoryMonitor); _native.Place(_inventoryMonitor, new(297, 43, 143, 191), 8);
+        ClassicUiFonts.Apply(_inventoryMonitor, 101); _inventoryMonitor.AddThemeColorOverride("default_color", ClassicUiFonts.Green);
+    }
+    public void SetPresentation(PlayerCharacter character, string monitor, Func<Hand, CarriedItem?> equipped, Func<CarriedItem?> armor)
+    {
+        _equipped = equipped; _armor = armor;
+        _bodyPreview.SetAppearance(CharacterAppearanceCatalog.For(character)); _inventoryMonitor.Text = monitor;
+        RefreshDragInventory();
+    }
+    private CarriedItem? SlotItem(string slot) => slot == "armor" ? _armor?.Invoke() : _equipped?.Invoke(slot == "left" ? Hand.Left : Hand.Right);
+    private Variant Payload(string source, string key) => Visible && _lines.ContainsKey(key) ? InventoryDragData.Create(_dragContext, source, key) : default;
+    private bool ReadDrag(Variant data, out string source, out CarriedItem? item)
+    {
+        item = null;
+        return InventoryDragData.Read(data, _dragContext, out source, out string key) && IsInsideTree() && Visible && _lines.TryGetValue(key, out item);
+    }
+    private bool CanDropInventory(Variant data, string target)
+    {
+        if (!ReadDrag(data, out string source, out var item) || source == target) return false;
+        if (target == "bag") return source == "armor" ? _canWear?.Invoke(item!) == HandStatus.Ready
+            : source is "left" or "right" && _canWield?.Invoke(item!, source == "left" ? Hand.Left : Hand.Right) == HandStatus.Ready;
+        return target == "armor" ? _canWear?.Invoke(item!) == HandStatus.Ready
+            : _canWield?.Invoke(item!, target == "left" ? Hand.Left : Hand.Right) == HandStatus.Ready;
+    }
+    private void DropInventory(Variant data, string target)
+    {
+        if (!CanDropInventory(data, target) || !ReadDrag(data, out string source, out var item)) return;
+        if (target == "bag") { if (source == "armor") TakeOffRequested?.Invoke(); else PutAwayRequested?.Invoke(source == "left" ? Hand.Left : Hand.Right); }
+        else if (target == "armor") WearRequested?.Invoke(item!);
+        else WieldRequested?.Invoke(item!, target == "left" ? Hand.Left : Hand.Right);
+    }
+    private void RefreshDragInventory()
+    {
+        if (_sprites == null) return;
+        _dragContext = Guid.NewGuid().ToString();
+        Texture2D? Icon(CarriedItem item) => _items.GetRoot()?.GetChildren().FirstOrDefault(r => r.GetMetadata(0).AsString() == RowKey(item))?.GetIcon(0);
+        var rows = _lines.Values.Select(item =>
+        {
+            int equipped = (_equipped?.Invoke(Hand.Left) is { } l && RowKey(l) == RowKey(item) ? 1 : 0)
+                + (_equipped?.Invoke(Hand.Right) is { } r && RowKey(r) == RowKey(item) ? 1 : 0)
+                + (_worn?.Invoke(item) == true ? 1 : 0);
+            return new InventorySpriteRow(RowKey(item), _text?.Invoke(item)?.Name ?? "Item", Math.Max(0, item.Quantity - equipped), Icon(item));
+        }).Where(r => r.Quantity > 0);
+        _sprites.Refresh(rows);
+        for (int i = 0; i < _equipmentDrops.Length; i++)
+        {
+            string slot = i == 0 ? "left" : i == 1 ? "right" : "armor";
+            var texture = SlotItem(slot) is { } item ? Icon(item) : null;
+            _equipmentDrops[i].Icon = texture;
+            (i == 0 ? _leftHandArt : i == 1 ? _rightHandArt : _armorArt).Texture = texture;
+        }
+    }
+}

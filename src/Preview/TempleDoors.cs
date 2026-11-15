@@ -14,17 +14,17 @@ public partial class TemplePreview
     private DoorSession? _doors;
     private PreviewSkillResolver _skills = new(PrototypeCharacter.Neutral);
 
-    private DoorUseStatus DoorStatus(string key) => _walker == null ? DoorUseStatus.Unavailable
+    private DoorUseStatus DoorStatus(string key) => IsDoorAnimating(key) ? DoorUseStatus.Busy : _walker == null ? DoorUseStatus.Unavailable
         : _doors?.CanToggle(key, _walker.CurrentHex, _elevation, _walker.Moving) ?? DoorUseStatus.NoDoor;
     private static string DoorHint(DoorUseStatus status) => status switch
     {
-        DoorUseStatus.Ready => "Use U ou o botão para abrir/fechar.",
+        DoorUseStatus.Ready => "Passe o mouse sobre a porta e clique na mão para abrir ou fechar.",
         DoorUseStatus.ScriptRequired => "Esta porta depende de um script ainda não implementado.",
-        DoorUseStatus.Locked => "Porta trancada; use Arrombar [L] se disponível.",
+        DoorUseStatus.Locked => "Porta trancada; clique na mão para tentar arrombar.",
         DoorUseStatus.Jammed => "Fechadura emperrada; reinicie a prévia para restaurar a sessão.",
         DoorUseStatus.StateChanged => "A sessão mudou durante a tentativa; tente novamente.",
         DoorUseStatus.TooFar => "No modo Caminhar, clique na porta para se aproximar.",
-        DoorUseStatus.Busy => "Aguarde o marcador terminar o percurso.",
+        DoorUseStatus.Busy => "Aguarde a animação ou o movimento terminar.",
         DoorUseStatus.Occupied => "Não é possível fechar: há alguém ou um bloqueador na passagem.",
         DoorUseStatus.Inconsistent => "Flags da porta inconsistentes; interação indisponível.",
         DoorUseStatus.AtExit => "Marcador em uma saída; reinicie a prévia para continuar.",

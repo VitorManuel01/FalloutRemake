@@ -1,0 +1,32 @@
+{
+  "assets": [
+    {
+      "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "resource": "art/intrface/invmaup.frm",
+      "expectedArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "sourceResourceSha256": "cb60a21bdaf8ddce5c722213930d760d9a958e1b67fc74b8e306a02845c7f68b",
+      "role": "inventory-drag-original-buttons"
+    },
+    {
+      "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "resource": "art/intrface/invmadn.frm",
+      "expectedArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "sourceResourceSha256": "8fbdf25cd60dc7f7490bfc2318ef51a1f9a0ea264471c93e6bf199748cb7cbce",
+      "role": "inventory-drag-original-buttons"
+    },
+    {
+      "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "resource": "art/intrface/allbon.frm",
+      "expectedArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "sourceResourceSha256": "b4d30a299bfc1c4104444cb0ecc75131649d7baf54fdb204f33e1dd4a9dfa12a",
+      "role": "inventory-drag-original-buttons"
+    },
+    {
+      "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "resource": "art/intrface/allboff.frm",
+      "expectedArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "sourceResourceSha256": "f4b3e29d17a3a45ddc50dd9f41905d59500f26122e6be15f73692637e892dda9",
+      "role": "inventory-drag-original-buttons"
+    }
+  ]
+}

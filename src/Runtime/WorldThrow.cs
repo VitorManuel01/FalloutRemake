@@ -61,8 +61,7 @@ public sealed partial class WorldSession
 
     /// <summary>The source object of a ground row (to name and draw it).</summary>
     public MapObject? GroundSource(int sourceMap, GroundItem item) =>
-        _areas.TryGetValue(sourceMap, out WorldArea? area) ? area.Map.ObjectLayers.SelectMany(l => l.Objects).SelectMany(o => o.Inventory)
-            .Select(e => e.Object).FirstOrDefault(o => o.Key == item.ItemKey) : null;
+        _areas.TryGetValue(sourceMap, out WorldArea? area) ? area.Items.Source(item.OwnerKey, item.ItemKey) : null;
 
     public ItemTakeStatus CanPickUp(int sourceMap, GroundItem item, bool moving)
     {

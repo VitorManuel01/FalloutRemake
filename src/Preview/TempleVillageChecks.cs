@@ -48,7 +48,7 @@ public partial class TemplePreview
             throw new InvalidDataException($"Restored village guidance did not restart its exact remaining walk: moving {_walker.Moving}, disabled {doorAction.Disabled}, current {_campaign.Location.Hex}, expected {string.Join(',',remaining.Tiles!)}, actual {string.Join(',',_committedRoute)}.");
         CompleteReadabilityWalk();
         using (var use = new InputEventKey { Pressed = true,PhysicalKeycode = Key.U }) _UnhandledInput(use);
-        if (!_doors.Get(approach.DoorKey)!.IsOpen || _campaign.Experience != 25 || _campaign.CarriedCount != 2)
+        if (!_doors.Get(approach.DoorKey)!.IsOpen || _campaign.Experience != 25 || _campaign.CollectedCount != 2)
             throw new InvalidDataException("Verified village door did not open with U or granted unsupported rewards.");
         SaveCheckpoint(); var openState = CheckpointFile.Encode(_campaign.Capture(_mapCatalog!.Source.Sha256)); LoadCheckpoint();
         if (!openState.SequenceEqual(CheckpointFile.Encode(_campaign.Capture(_mapCatalog.Source.Sha256))) || !_doors!.Get(approach.DoorKey)!.IsOpen)
@@ -78,11 +78,11 @@ public partial class TemplePreview
         if (_capture != null) await Capture(Path.ChangeExtension(_capture,"temple-village-route.png"));
         CompleteReadabilityWalk();
         if (_campaign.CurrentMap != 3 || _walker.CurrentHex != route.ExitHex || CurrentExit() is not { Status:ExitStatus.Ready, Destination.Map:4 }
-            || _campaign.CarriedCount != 2 || _campaign.Experience != 25)
+            || _campaign.CollectedCount != 2 || _campaign.Experience != 25)
             throw new InvalidDataException("Walk to the village exit failed its native endpoint or travelled without Enter.");
         using var enter = new InputEventKey { Pressed = true,PhysicalKeycode = Key.Enter }; _UnhandledInput(enter);
         await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
-        if (_campaign.CurrentMap != 4 || _campaign.Location != route.Destination || _campaign.CarriedCount != 2 || _campaign.Experience != 625
+        if (_campaign.CurrentMap != 4 || _campaign.Location != route.Destination || _campaign.CollectedCount != 2 || _campaign.Experience != 625
             || _campaign.ArroyoReward?.Experience != 600 || !_campaign.EnteredMaps.Contains(4)
             || _campaign.ArroyoGlobals is not {Karma:15,ArroyoReputation:65,KarmaTierGlobal:41}
             || progress != JsonSerializer.Serialize(_campaign.TempleProgress))

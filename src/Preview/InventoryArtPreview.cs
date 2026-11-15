@@ -27,6 +27,7 @@ public partial class TemplePreview
             using var image = Image.CreateFromData(art.Width, art.Height, false, Image.Format.Rgba8, art.Rgba.ToArray());
             texture = _resources.Own(ImageTexture.CreateFromImage(image)); texture.SetMeta("inventory_fid", fid.Value);
             texture.SetMeta("source_hash", art.Source.Sha256); texture.SetMeta("palette_hash", palette);
+            texture.SetMeta("source_resource", art.Source.Path); texture.SetMeta("upscale_key", $"inventory:{fid.Value}");
             _itemTextures.Add(key, texture); return texture;
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
@@ -53,11 +54,11 @@ public partial class TemplePreview
                 0, false, 0, 150, _ => 1, artwork: _ => null);
             if (_loot.SelectedArtFid != null || ((Button)_loot.FindChild("TakeOneAction", true, false)).Disabled)
                 throw new InvalidDataException("Missing art disabled an otherwise supported transfer.");
-            CloseLoot(); OpenBag(); if (_bag!.SelectedArtFid != null) throw new InvalidDataException("Empty bag retained an old icon.");
-            if (_campaign.Location != location || _campaign.CarriedCount != 0) throw new InvalidDataException("Artwork inspection modified the world.");
+            CloseLoot(); OpenBag(); if (_bag!.SelectedArtFid == 0x070000AA || _bag.SelectedItem is { } left && !_campaign.IsStartingItem(left)) throw new InvalidDataException("A bag without collected items retained an old icon.");
+            if (_campaign.Location != location || _campaign.CollectedCount != 0) throw new InvalidDataException("Artwork inspection modified the world.");
             CloseBag(); ChangeElevation(2);
             SelectObject(_layout!.Objects.Single(o => o.Source.Inventory.Any(i => i.Object.Header.Pid == 438))); OpenInventory();
-            if (_inventory?.SelectedArtFid != 0x0700012F || !_inventory.DetailText.Contains("Temple Key") || _campaign.Location != location || _campaign.CarriedCount != 0)
+            if (_inventory?.SelectedArtFid != 0x0700012F || !_inventory.DetailText.Contains("Temple Key") || _campaign.Location != location || _campaign.CollectedCount != 0)
                 throw new InvalidDataException("Read-only key artwork altered the actor or inventory.");
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             if (!_inventory.ReadableLayout) throw new InvalidDataException("Original item artwork made the source inspector unreadable.");

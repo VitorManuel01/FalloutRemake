@@ -63,7 +63,11 @@ public partial class PlayerBagWindow : AcceptDialog
     public string SelectedWeightText => _items.GetSelected()?.GetText(2) ?? "";
     public int? SelectedArtFid => _art.Texture?.GetMeta("inventory_fid").AsInt32();
     public string ReturnStatusText => _returnStatus.Text;
-    public bool ReadableLayout => _items.Size.X >= 800 && _items.Size.Y >= 200;
+    private ClassicNativeDialogCanvas? _native;
+    private readonly TextureRect _leftHandArt = new(), _rightHandArt = new(), _armorArt = new();
+    public bool ReadableLayout => _items.GetGlobalRect().Size.X >= 68 && _items.GetGlobalRect().Size.Y >= 180
+        && _detail.GetGlobalRect().Size.X >= 140 && _detail.GetGlobalRect().Size.Y >= 140;
+    public string LayoutDiagnostic => $"items={_items.GetGlobalRect()}, detail={_detail.GetGlobalRect()}, native={_native?.Scale}, window={Size}";
     public override void _Ready()
     {
         Title = "Bolsa do personagem"; Exclusive = true; Transient = true; GetOkButton().Text = "Fechar";
@@ -98,6 +102,48 @@ public partial class PlayerBagWindow : AcceptDialog
         _items.SetColumnExpand(2, false); _items.SetColumnCustomMinimumWidth(2, 110);
         _items.SetColumnExpand(3, false); _items.SetColumnCustomMinimumWidth(3, 220);
         _items.ItemSelected += ShowSelected;
+        ConfigureClassicLayout(scroll, actions);
+    }
+    private void ConfigureClassicLayout(ScrollContainer oldScroll, HFlowContainer actions)
+    {
+        ClassicInterfaceSkin.Apply(this, "inventory", new Rect2());
+        _native = new ClassicNativeDialogCanvas(this, "inventory"); AddChild(_native); oldScroll.Hide();
+        _native.Place(_items, new(46, 35, 64, 288), 8);
+        _items.ColumnTitlesVisible = false;
+        _items.SetColumnExpand(0, true); _items.SetColumnClipContent(0, true);
+        _items.SetColumnCustomMinimumWidth(1, 15);
+        _items.SetColumnCustomMinimumWidth(2, 1); _items.SetColumnClipContent(2, true);
+        _items.SetColumnCustomMinimumWidth(3, 1); _items.SetColumnClipContent(3, true);
+        _native.Place(_detail, new(297, 44, 143, 146), 9);
+        _summary.AutowrapMode = TextServer.AutowrapMode.WordSmart; _summary.ClipText = true;
+        _native.Place(_summary, new(297, 197, 143, 37), 8);
+        foreach (var (art, name, rect) in new[] { (_leftHandArt, "ClassicLeftHand", new Rect2(154, 286, 90, 61)),
+            (_rightHandArt, "ClassicRightHand", new Rect2(245, 286, 90, 61)), (_armorArt, "ClassicArmor", new Rect2(154, 183, 90, 61)) })
+        {
+            art.Name = name; art.ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize; art.StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered;
+            art.MouseFilter = Control.MouseFilterEnum.Ignore; _native.AddChild(art); _native.Place(art, rect);
+        }
+        var overlay = ClassicNativeDialogCanvas.Overlay(this, "BagManagementOverlay");
+        var drawer = new ScrollContainer { Name = "BagManagementDrawer", Visible = false, HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
+        overlay.AddChild(drawer); var content = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill }; drawer.AddChild(content);
+        var detailRow = new HBoxContainer(); content.AddChild(detailRow);
+        _art.Reparent(detailRow, false); _art.CustomMinimumSize = new(70, 70);
+        _returnStatus.Reparent(detailRow, false); _returnStatus.CustomMinimumSize = new(0, 70); _returnStatus.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        actions.Reparent(content, false);
+        var toggle = new Button { Name = "BagManagementToggle", Text = "", Flat = true, TooltipText = "Ações especiais e origem do item" }; _native.AddChild(toggle);
+        _native.Place(toggle, new(367, 256, 75, 52));
+        void Layout()
+        {
+            float reserve = drawer.Visible ? 220 : 0;
+            drawer.Position = new(20, Size.Y - reserve + 4); drawer.Size = new(Size.X - 40, reserve - 48);
+            _native.SetBottomReserve(reserve);
+        }
+        toggle.Pressed += () => { drawer.Visible = !drawer.Visible; Layout(); };
+        SizeChanged += Layout; Layout();
+        GetOkButton().Hide();
+        ClassicNativeDialogCanvas.NativeButton(_native, "ClassicBagDone", new(354, 322, 120, 32), "", "Fechar inventário", () => GetOkButton().EmitSignal(BaseButton.SignalName.Pressed));
+        _items.ItemActivated += () => { drawer.Show(); Layout(); };
+        BuildDragLayout();
     }
     public void Refresh(CarriedItem[] items, Func<CarriedItem, PrototypeText?> text, Func<int, string> mapName, long? carriedWeight, int capacity,
         Func<CarriedItem, long?> unitWeight, Func<CarriedItem, int, ItemTakeStatus>? canReturn = null, Func<CarriedItem, ItemOriginPlan?>? originRoute = null,
@@ -115,14 +161,19 @@ public partial class PlayerBagWindow : AcceptDialog
         TotalQuantity = items.Sum(i => (long)i.Quantity);
         _summary.Text = items.Length == 0 ? "Sua bolsa está vazia." : $"{TotalQuantity} {(TotalQuantity == 1 ? "unidade" : "unidades")} em {items.Length} {(items.Length == 1 ? "pilha" : "pilhas")}";
         _summary.Text += $" · Carga: {CarryWeightText.Load(carriedWeight, capacity)} · {carrier ?? $"Força {CarryWeight.TestStrength} (perfil de teste)"}";
+        _summary.TooltipText = _summary.Text;
+        _leftHandArt.Texture = _rightHandArt.Texture = _armorArt.Texture = null;
         foreach (CarriedItem item in items)
         {
             string key = RowKey(item); _lines.Add(key, item); TreeItem row = _items.CreateItem(root);
             string held = heldIn?.Invoke(item) switch { Hand.Left => " · mão esquerda", Hand.Right => " · mão direita", _ => worn?.Invoke(item) == true ? " · vestida" : "" };
             row.SetText(0, (text(item)?.Name ?? "Item sem nome") + held); row.SetText(1, item.Quantity.ToString()); row.SetText(2, CarryWeightText.Stack(unitWeight(item), item.Quantity));
             row.SetText(3, mapName(item.Map)); row.SetMetadata(0, key);
-            row.SetTooltipText(0, $"ID {item.Source.Header.Id} · PID {item.Source.Header.Pid} · {item.Source.Key}");
-            Texture2D? icon = artwork?.Invoke(item); if (icon != null) { row.SetIcon(0, icon); row.SetIconMaxWidth(0, 28); }
+            row.SetTooltipText(0, $"{text(item)?.Name ?? "Item sem nome"}{held}\n{item.Quantity} unidade(s) · {CarryWeightText.Stack(unitWeight(item), item.Quantity)}\nOrigem: {mapName(item.Map)}");
+            Texture2D? icon = artwork?.Invoke(item); if (icon != null) { row.SetIcon(0, icon); row.SetIconMaxWidth(0, 38); }
+            if (heldIn?.Invoke(item) == Hand.Left) _leftHandArt.Texture = icon;
+            if (heldIn?.Invoke(item) == Hand.Right) _rightHandArt.Texture = icon;
+            if (worn?.Invoke(item) == true) _armorArt.Texture = icon;
             if (key == selected || select == null) select = row;
         }
         SelectedItem = null; _art.Texture = null; _art.Visible = false;
@@ -134,6 +185,7 @@ public partial class PlayerBagWindow : AcceptDialog
         _wieldLeft.Visible = _wieldRight.Visible = _putAway.Visible = _wear.Visible = _takeOff.Visible = false;
         _barrierApproach.Visible = false; _barrierApproach.Disabled = true;
         if (select != null) { select.Select(0); ShowSelected(); }
+        RefreshDragInventory();
     }
     public static string DrugHint(DrugUseStatus status) => status switch
     {
@@ -168,7 +220,7 @@ public partial class PlayerBagWindow : AcceptDialog
         HandStatus.NoItem => "Você já não carrega este item.",
         _ => "Este item não é uma armadura."
     };
-    private static string RowKey(CarriedItem item) => $"{item.Map}:{item.Source.Key}";
+    internal static string RowKey(CarriedItem item) => $"{item.Map}:{item.Source.Key}";
     private void ShowSelected()
     {
         TreeItem? selected = _items.GetSelected(); if (selected == null || !_lines.TryGetValue(selected.GetMetadata(0).AsString(), out var item)) return;

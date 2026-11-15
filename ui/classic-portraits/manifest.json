@@ -1,0 +1,418 @@
+{
+  "schemaVersion": 1,
+  "package": "Fallout 2 original premade portraits",
+  "sourcePack": "Fallout2Vanilla",
+  "generatedBy": "tools/CharacterPortraitsPack",
+  "plan": {
+    "path": "D:\\Dev\\FalloutRemakeCodex\\tools\\HrpInterfacePack\\character-portraits-source-plan.json",
+    "sha256": "e32a1da479f8a6416f786d904612912d420003be6e8d2096318add6803d30593"
+  },
+  "sources": [
+    {
+      "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "archiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711"
+    }
+  ],
+  "paletteDependency": {
+    "archive": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+    "archiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+    "resource": "color.pal",
+    "resourceSha256": "315e06106c42646067117bc84cfdb11c992a5a3a5e058fcaaf24d5c0531a5df9",
+    "size": 33536
+  },
+  "assets": [
+    {
+      "id": "stealth",
+      "stableId": "vanilla:art/intrface/stealth",
+      "sourcePack": "Fallout2Vanilla",
+      "sourceResource": "art/intrface/stealth.frm",
+      "sourceArchive": "master.dat",
+      "sourceArchivePath": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "sourceArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "frmSha256": "bb0ebc00204f09ca6caa45c2ca9c8e41e713cbc5f575a45b905cbfbea180d81a",
+      "paletteSha256": "315e06106c42646067117bc84cfdb11c992a5a3a5e058fcaaf24d5c0531a5df9",
+      "width": 592,
+      "height": 260,
+      "version": 4,
+      "fps": 0,
+      "actionFrame": 0,
+      "framesPerDirection": 1,
+      "uniquePngCount": 1,
+      "category": "premade-selection-portrait",
+      "directions": [
+        {
+          "index": 0,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "vanilla:art/intrface/stealth@offset0",
+                "width": 592,
+                "height": 260,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 592,
+                "logicalHeight": 260,
+                "png": "res://ui/classic-portraits/art/intrface/stealth.png",
+                "pngSha256": "3f283c30190d7188897e30cc4e479402f4a79a6d5b4581104a4050b52b4c4cc6",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 1,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "vanilla:art/intrface/stealth@offset0",
+                "width": 592,
+                "height": 260,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 592,
+                "logicalHeight": 260,
+                "png": "res://ui/classic-portraits/art/intrface/stealth.png",
+                "pngSha256": "3f283c30190d7188897e30cc4e479402f4a79a6d5b4581104a4050b52b4c4cc6",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "vanilla:art/intrface/stealth@offset0",
+                "width": 592,
+                "height": 260,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 592,
+                "logicalHeight": 260,
+                "png": "res://ui/classic-portraits/art/intrface/stealth.png",
+                "pngSha256": "3f283c30190d7188897e30cc4e479402f4a79a6d5b4581104a4050b52b4c4cc6",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 3,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "vanilla:art/intrface/stealth@offset0",
+                "width": 592,
+                "height": 260,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 592,
+                "logicalHeight": 260,
+                "png": "res://ui/classic-portraits/art/intrface/stealth.png",
+                "pngSha256": "3f283c30190d7188897e30cc4e479402f4a79a6d5b4581104a4050b52b4c4cc6",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 4,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "vanilla:art/intrface/stealth@offset0",
+                "width": 592,
+                "height": 260,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 592,
+                "logicalHeight": 260,
+                "png": "res://ui/classic-portraits/art/intrface/stealth.png",
+                "pngSha256": "3f283c30190d7188897e30cc4e479402f4a79a6d5b4581104a4050b52b4c4cc6",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 5,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "vanilla:art/intrface/stealth@offset0",
+                "width": 592,
+                "height": 260,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 592,
+                "logicalHeight": 260,
+                "png": "res://ui/classic-portraits/art/intrface/stealth.png",
+                "pngSha256": "3f283c30190d7188897e30cc4e479402f4a79a6d5b4581104a4050b52b4c4cc6",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        }
+      ],
+      "characterName": "Mingan",
+      "characterSource": "premade/stealth.gcd",
+      "characterSourceSha256": "ed24da4441c18381ed13535c2385a94862bf89187adfe10ea03db68d3f1f6ca9",
+      "originalFid": 100663498,
+      "originalFidIndex": 202,
+      "references": [
+        {
+          "file": "character_selector.cc",
+          "symbol": "gPremadeCharacterDescriptions / characterSelectorWindowRenderFace",
+          "lines": [
+            89,
+            92,
+            549,
+            559
+          ],
+          "url": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b9582f37075db347a89898887320753f8b/src/character_selector.cc"
+        }
+      ],
+      "nativeRect": [
+        27,
+        23,
+        592,
+        260
+      ],
+      "selectionReason": "Verified HRP has no premade portrait counterpart; explicitly authorized vanilla fallback for this character only. Approved FO4 Narg face stays separate and wins."
+    },
+    {
+      "id": "diplomat",
+      "stableId": "vanilla:art/intrface/diplomat",
+      "sourcePack": "Fallout2Vanilla",
+      "sourceResource": "art/intrface/diplomat.frm",
+      "sourceArchive": "master.dat",
+      "sourceArchivePath": "D:\\Games\\fallout2\\Fallout 2 English\\master.dat",
+      "sourceArchiveSha256": "9b096d3035edafd4077deeb8ee7877a803b9db98497aa4596624b5c058a84711",
+      "frmSha256": "f5c0ce91af3d4dbef6bb57822514e4ff003ebe2d16c53d636fb99838104765e6",
+      "paletteSha256": "315e06106c42646067117bc84cfdb11c992a5a3a5e058fcaaf24d5c0531a5df9",
+      "width": 592,
+      "height": 260,
+      "version": 4,
+      "fps": 0,
+      "actionFrame": 0,
+      "framesPerDirection": 1,
+      "uniquePngCount": 1,
+      "category": "premade-selection-portrait",
+      "directions": [
+        {
+          "index": 0,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "vanilla:art/intrface/diplomat@offset0",
+                "width": 592,
+                "height": 260,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 592,
+                "logicalHeight": 260,
+                "png": "res://ui/classic-portraits/art/intrface/diplomat.png",
+                "pngSha256": "1629fa5e9a888012e5a220a2ad4954e6b49e1df950127ea6135f1637e7b25f0b",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 1,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "vanilla:art/intrface/diplomat@offset0",
+                "width": 592,
+                "height": 260,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 592,
+                "logicalHeight": 260,
+                "png": "res://ui/classic-portraits/art/intrface/diplomat.png",
+                "pngSha256": "1629fa5e9a888012e5a220a2ad4954e6b49e1df950127ea6135f1637e7b25f0b",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "vanilla:art/intrface/diplomat@offset0",
+                "width": 592,
+                "height": 260,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 592,
+                "logicalHeight": 260,
+                "png": "res://ui/classic-portraits/art/intrface/diplomat.png",
+                "pngSha256": "1629fa5e9a888012e5a220a2ad4954e6b49e1df950127ea6135f1637e7b25f0b",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 3,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "vanilla:art/intrface/diplomat@offset0",
+                "width": 592,
+                "height": 260,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 592,
+                "logicalHeight": 260,
+                "png": "res://ui/classic-portraits/art/intrface/diplomat.png",
+                "pngSha256": "1629fa5e9a888012e5a220a2ad4954e6b49e1df950127ea6135f1637e7b25f0b",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 4,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "vanilla:art/intrface/diplomat@offset0",
+                "width": 592,
+                "height": 260,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 592,
+                "logicalHeight": 260,
+                "png": "res://ui/classic-portraits/art/intrface/diplomat.png",
+                "pngSha256": "1629fa5e9a888012e5a220a2ad4954e6b49e1df950127ea6135f1637e7b25f0b",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        },
+        {
+          "index": 5,
+          "offset": 0,
+          "xShift": 0,
+          "yShift": 0,
+          "frames": [
+            {
+              "index": 0,
+              "image": {
+                "stableId": "vanilla:art/intrface/diplomat@offset0",
+                "width": 592,
+                "height": 260,
+                "offsetX": 0,
+                "offsetY": 0,
+                "dataOffset": 0,
+                "logicalWidth": 592,
+                "logicalHeight": 260,
+                "png": "res://ui/classic-portraits/art/intrface/diplomat.png",
+                "pngSha256": "1629fa5e9a888012e5a220a2ad4954e6b49e1df950127ea6135f1637e7b25f0b",
+                "transparentPixels": 0,
+                "alphaRule": "palette index 0 -\u003E alpha 0; every other index -\u003E alpha 255"
+              }
+            }
+          ]
+        }
+      ],
+      "characterName": "Chitsa",
+      "characterSource": "premade/diplomat.gcd",
+      "characterSourceSha256": "e5fe3b89d7c62edf629e249e4ffda2f7486701a73398e77b0ae9c0fc2a4bb010",
+      "originalFid": 100663499,
+      "originalFidIndex": 203,
+      "references": [
+        {
+          "file": "character_selector.cc",
+          "symbol": "gPremadeCharacterDescriptions / characterSelectorWindowRenderFace",
+          "lines": [
+            89,
+            92,
+            549,
+            559
+          ],
+          "url": "https://github.com/alexbatalov/fallout2-ce/blob/e97087b9582f37075db347a89898887320753f8b/src/character_selector.cc"
+        }
+      ],
+      "nativeRect": [
+        27,
+        23,
+        592,
+        260
+      ],
+      "selectionReason": "Verified HRP has no premade portrait counterpart; explicitly authorized vanilla fallback for this character only. Approved FO4 Narg face stays separate and wins."
+    }
+  ],
+  "selectionPriority": "Verified FO4 Narg face first; original portraits only for Mingan/Chitsa until their own approved FO4 faces exist. No automatic cross-character substitution."
+}
