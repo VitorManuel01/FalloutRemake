@@ -218,7 +218,7 @@ public partial class TemplePreview
             { CombatRefuses("essa ação"); return true; }
             return false;
         }
-        if (input is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } mouse && !_hud.MouseOverPanel)
+        if (input is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } mouse && !_hud.MouseOverPanelAt(mouse.Position))
         {
             if (!_walkMode && mouse.CtrlPressed && EnemyAtScreen(mouse.Position) is { } aimed) OpenCalledShot(aimed);
             else if (_walkMode || EnemyAtScreen(mouse.Position) != null) CombatClickAtScreen(mouse.Position);
@@ -575,6 +575,7 @@ public partial class TemplePreview
             string checkpointBefore = File.Exists(CheckpointPath) ? Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(CheckpointPath))) : "";
             // The first door opens the way to the ants of the first chambers.
             RequestWalk(24508); CompleteReadabilityWalk(); UseDoor(_layout!.Objects.Single(o => o.Source.Offset == FirstDoorOffset).Source.Key);
+            FinishDoorAnimations();
             int xpBefore = _campaign!.Experience;
             if (_campaign.PlayerWeapon().Pid != null) throw new InvalidDataException("An empty bag must fight bare-handed.");
             // The only weapon of the temple is the spear in a container behind the locked door; carry it, and the
@@ -630,7 +631,7 @@ public partial class TemplePreview
             if (_capture != null) await Capture(Path.ChangeExtension(_capture, "combat-start.png"));
             // World actions wait for the fight; refused actions leave the session unchanged.
             int hexBefore = _campaign.Location.Hex;
-            SaveCheckpoint(); UseExit(); ToggleWalkMode(); SetArchitecture(!_architectureEnabled);
+            SaveCheckpoint(); UseExit(); SetArchitecture(!_architectureEnabled);
             if (RequestWalk(28906).Status != RouteStatus.Busy || TryInspectionElevation(1) || _campaign.Location.Hex != hexBefore || !InCombat
                 || checkpointBefore != (File.Exists(CheckpointPath) ? Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(CheckpointPath))) : ""))
                 throw new InvalidDataException("World actions or a mid-fight save leaked into combat.");

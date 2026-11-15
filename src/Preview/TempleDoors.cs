@@ -105,6 +105,16 @@ public partial class TemplePreview
         RequestWalk(candidate.Value);
     }
 
+    private void FinishDoorAnimation(string key)
+    {
+        if (_kitDoors.TryGetValue(key, out KitDoorModel? kit) && IsDoorAnimating(key))
+            PoseKitDoor(kit, kit.Open == true, animate: false);
+    }
+    private void FinishDoorAnimations()
+    {
+        foreach (string key in _kitDoors.Keys.ToArray()) FinishDoorAnimation(key);
+    }
+
     private async Task CheckDoors()
     {
         _checkingNavigation = true;
@@ -139,6 +149,7 @@ public partial class TemplePreview
             Vector3 openPick = _bodies[door.Source.Key].ToGlobal(new Vector3(-.4f, .5f, .25f));
             if (TryPickDoor(_camera.UnprojectPosition(openPick))?.Source.Key != door.Source.Key)
                 throw new InvalidDataException("Open door picking no longer follows its visual pose.");
+            FinishDoorAnimation(door.Source.Key);
             int beyond = Enumerable.Range(0, 6).Select(d => FalloutGrid.Neighbor(24308, d)!.Value)
                 .First(t => _reachable.Distance(t) >= 0 && originalReach.Distance(t) < 0 && !_navigation.IsExit(t));
             HexRoute crossing = _navigation.FindRoute(_walker.CurrentHex, beyond);
@@ -153,6 +164,7 @@ public partial class TemplePreview
                 || _navigation.ReachableFrom(28906).Count != expectedReach) throw new InvalidDataException("Door closing did not restore the initial boundary.");
             if (UseDoor(scripted.Source.Key) != DoorUseStatus.Locked) throw new InvalidDataException("Adapted locked door was bypassed.");
             // Preserve runtime state across an inspection-layer switch, then explicitly reset it.
+            FinishDoorAnimation(door.Source.Key);
             if (UseDoor(door.Source.Key) != DoorUseStatus.Ready) throw new InvalidDataException("Reopening failed.");
             ChangeElevation(1); await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             GoToEntry(); await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);

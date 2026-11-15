@@ -127,6 +127,7 @@ public partial class TemplePreview
 
     private void CompleteReadabilityWalk()
     {
+        FinishDoorAnimations();
         bool checking = _checkingNavigation;
         try { _checkingNavigation = false; AdvanceWalker(1000); }
         finally { _checkingNavigation = checking; }

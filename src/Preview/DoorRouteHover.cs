@@ -71,7 +71,7 @@ public partial class TemplePreview
             _walker.Advance(1000); UpdateWalkerPosition(); RefreshReachability();
             if (_walker.CurrentHex != expected) throw new InvalidDataException("Door approach ended at another hex.");
             PreviewDoorRoute(door);
-            if (_hoverLine.Visible || !_hud.RouteHintText!.Contains("U")) throw new InvalidDataException("Nearby door preview still proposed movement.");
+            if (_hoverLine.Visible || !_hud.RouteHintText!.Contains(DoorHint(DoorUseStatus.Ready))) throw new InvalidDataException("Nearby door preview still proposed movement.");
             UseDoor(door.Source.Key);
             if (_hoverDoorKey != null) throw new InvalidDataException("Door change retained a stale preview.");
             PreviewDoorRoute(locked);

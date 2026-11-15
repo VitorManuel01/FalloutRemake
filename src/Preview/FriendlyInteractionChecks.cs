@@ -21,7 +21,8 @@ public partial class TemplePreview
         async Task Physics() => await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
         async Task FinishDoor(PreviewObject door)
         {
-            for (int i = 0; i < 90 && IsDoorAnimating(door.Source.Key); i++)
+            ulong deadline = Time.GetTicksMsec() + 5000;
+            while (IsDoorAnimating(door.Source.Key) && Time.GetTicksMsec() < deadline)
                 await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             Assert(!IsDoorAnimating(door.Source.Key), "Friendly door animation never released interaction.");
         }

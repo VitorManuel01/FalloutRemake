@@ -508,14 +508,14 @@ public partial class TemplePreview : Node3D
 			if (key.PhysicalKeycode == Key.Key1) ToggleSneakMode();
 			UpdateCamera();
 		}
-		if (_hud.MouseOverPanel) return;
 		if (input is InputEventMouseButton { Pressed: true } mouse)
 		{
+			if (_hud.MouseOverPanelAt(mouse.Position)) return;
 			if (mouse.ButtonIndex == MouseButton.WheelUp) _camera.Size = Mathf.Clamp(_camera.Size * .86f, 8, 220);
 			if (mouse.ButtonIndex == MouseButton.WheelDown) _camera.Size = Mathf.Clamp(_camera.Size / .86f, 8, 220);
 			if (mouse.ButtonIndex == MouseButton.Left) { if (_walkMode) HandleMovementClick(mouse.Position, mouse.DoubleClick); else TryFriendlyClick(mouse.Position); }
 		}
-		if (input is InputEventMouseMotion motion && (motion.ButtonMask & MouseButtonMask.Middle) != 0)
+		if (input is InputEventMouseMotion motion && (motion.ButtonMask & MouseButtonMask.Middle) != 0 && !_hud.MouseOverPanelAt(motion.Position))
 			DragCamera(motion.Relative);
 	}
 	private void UpdateCamera()

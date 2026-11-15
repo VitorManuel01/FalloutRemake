@@ -80,6 +80,7 @@ public partial class TemplePreview
             HexReachability before = _navigation.ReachableFrom(28906);
             using var useKey = new InputEventKey { Pressed = true, PhysicalKeycode = Key.U };
             _UnhandledInput(useKey);
+            FinishDoorAnimations();
             int expectedOpenReach = IsRpu ? 2164 : 2189;
             if (!_doors.Get(second.Source.Key)!.IsOpen || _navigation!.ReachableFrom(28906).Count != expectedOpenReach)
                 throw new InvalidDataException("Second door opening failed after lockpick.");
