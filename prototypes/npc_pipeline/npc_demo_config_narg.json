@@ -1,0 +1,13 @@
+{
+    "id":  "Narg",
+    "model":  "res://Assets/Characters/NpcPipeline/Narg.glb",
+    "libraries":  {
+                      "Unarmed":  "res://Assets/Characters/NpcPipeline/libraries/human_unarmed.res",
+                      "Spear":  "res://Assets/Characters/NpcPipeline/libraries/human_spear.res"
+                  },
+    "weapon":  {
+                   "class":  "Spear",
+                   "tip_end":  "auto",
+                   "model":  "res://Assets/Characters/NpcPipeline/spear_sem_fitas.glb"
+               }
+}

@@ -27,6 +27,9 @@ Speech e não entra em combate.
      controle de munição. Não há slot de equipar: carregar a arma é empunhá-la. A
      única arma do Templo é a lança (PID 7), num recipiente atrás da porta trancada
      (hex 16262). O inventário inicial do personagem original não está modelado.
+     *Atualização 2026-11-13:* modelado. Todo jogo novo começa com uma lança na
+     bolsa (não empunhada), como o `Initial_Inven` de `artemple.int`
+     (`src/Runtime/WorldStartingInventory.cs`, `StartingInventoryTests`).
    - **Espaço** ou o botão encerra o turno.
    - Ao passar o mouse, aparece a prévia do mesmo `Preview` que resolve a ação:
      chance, dano depois de DT/DR, custo e motivo de recusa. O teste in-engine
