@@ -31,6 +31,9 @@ public partial class SkillSheetWindow
     private TextureRect _folderArt = null!, _cardArt = null!;
     private readonly List<(string Title, string Description, string? Card)> _folderEntries = new();
     private int _selectedSkill = CharacterSkill.SmallGuns;
+    // Backlog #11/#12: linha de condição/atributo secundário clicada fica levemente realçada.
+    private int _selectedCondition = -1, _selectedDerived = -1;
+    private readonly bool[] _conditionActive = new bool[8];
     private string _folder = "perks";
     private bool _showingSkill = true;
     private static JsonElement _cardBindings;
@@ -178,7 +181,7 @@ public partial class SkillSheetWindow
         for (int i = 0; i < conditions.Length; i++)
         {
             _conditions[i + 1].Text = Editor(conditions[i].Id, conditions[i].Fallback);
-            _conditions[i + 1].AddThemeColorOverride("font_color", conditions[i].Active ? SheetGreen : SheetDim);
+            _conditionActive[i + 1] = conditions[i].Active;
             if (i == 1) _conditions[i + 1].TooltipText = "O estado de radiação ainda não é modelado pela sessão.";
         }
         var stats = snapshot?.Stats ?? DerivedCombatStats.ForPlayer(sheet);
@@ -197,13 +200,25 @@ public partial class SkillSheetWindow
             _values[i].TooltipText = $"{_texts.SkillDescription(i)}\nCusto: {SkillSpendingRules.Cost(sheet.Skill(i))} ponto(s).";
         }
         _skillPoints.SetValue(_spending.Unspent);
+        ApplyInfoSelectionHighlight();
         RefreshFolder(); if (_showingSkill) ShowSkillCard();
+    }
+    private void ApplyInfoSelectionHighlight()
+    {
+        _conditionActive[0] = true; // Hit Points sempre aceso.
+        for (int i = 0; i < _conditions.Length; i++)
+        {
+            Color baseColor = _conditionActive[i] ? SheetGreen : SheetDim;
+            _conditions[i].AddThemeColorOverride("font_color", i == _selectedCondition ? baseColor.Lightened(0.4f) : baseColor);
+        }
+        for (int i = 0; i < _derived.Length; i++)
+            _derived[i].AddThemeColorOverride("font_color", i == _selectedDerived ? SheetGreen.Lightened(0.4f) : SheetGreen);
     }
     private string Editor(int id, string fallback) => _texts?.Editor(id) is { Length: > 0 } value ? value : fallback;
     public void SelectSkill(int skill)
     {
         if (skill < 0 || skill >= CharacterSkill.Count || _spending == null) return;
-        _selectedSkill = skill; _showingSkill = true; RefreshClassicSheet();
+        _selectedSkill = skill; _showingSkill = true; _selectedCondition = _selectedDerived = -1; RefreshClassicSheet();
     }
     private void ShowSkillCard()
     {
@@ -227,6 +242,7 @@ public partial class SkillSheetWindow
     {
         if (_texts == null) return;
         int[] statIds = { 9, 8, 12, 11, 24, 32, 31, 13, 14, 15 };
+        _selectedDerived = derived; _selectedCondition = -1; ApplyInfoSelectionHighlight();
         _showingSkill = false; _cardTitle.Text = _texts.Stat(statIds[derived]); _cardFormula.Text = "";
         _cardDescription.Text = _texts.StatDescription(statIds[derived]); SetCard(CardFor("derived-stat", derived.ToString()));
     }
@@ -234,6 +250,7 @@ public partial class SkillSheetWindow
     {
         if (_texts == null) return;
         string[] keys = { "hit-points", "poison", "radiation", "eye-damage", "right-arm", "left-arm", "right-leg", "left-leg" };
+        _selectedCondition = condition; _selectedDerived = -1; ApplyInfoSelectionHighlight();
         _showingSkill = false; _cardTitle.Text = _conditions[condition].Text; _cardFormula.Text = "";
         _cardDescription.Text = condition == 0 ? _texts.StatDescription(7) : _texts.Editor(399 + condition);
         SetCard(CardFor("status", keys[condition]));
