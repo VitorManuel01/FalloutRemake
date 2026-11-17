@@ -6,7 +6,7 @@ param(
     [ValidateRange(1024, 3840)][int]$Width = 1440,
     [ValidateRange(720, 2160)][int]$Height = 900,
     [ValidateRange(1, 900)][int]$TimeoutSeconds = 90,
-    [ValidateSet('Preview', 'VisualPreferencesStartup', 'SceneReview', 'ExplosivePreparation', 'Nature', 'CoverHud', 'ModularHud', 'HudLab', 'CombatTargets', 'InterfaceAssets', 'InterfaceLayout', 'Fo4Actors', 'InventoryDrag', 'CustomAppearance', 'FriendlyWorld')][string]$Check = 'Preview'
+    [ValidateSet('Preview', 'VisualPreferencesStartup', 'SceneReview', 'ExplosivePreparation', 'Nature', 'CoverHud', 'ModularHud', 'HudLab', 'CombatTargets', 'InterfaceAssets', 'InterfaceLayout', 'Fo4Actors', 'InventoryDrag', 'CustomAppearance', 'FriendlyWorld', 'TalkingHead')][string]$Check = 'Preview'
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'GodotLogValidation.ps1')
@@ -20,13 +20,15 @@ $quietCheckArgument = switch ($Check) { 'InventoryDrag' { '--inventory-drag-test
 $quietArguments = @('--path', $quietProject)
 if ($Check -eq 'CustomAppearance') { $quietCheckArgument = '--custom-appearance-test' }
 if ($Check -eq 'FriendlyWorld') { $quietCheckArgument = '--friendly-interaction-test' }
+if ($Check -eq 'TalkingHead') { $quietCheckArgument = '--talking-head-test' }
 if ($Check -eq 'HudLab') { $quietArguments += @('res://scenes/HudLab.tscn', '--borderless') }
 $quietArguments += @('--resolution', ("{0}x{1}" -f $Width, $Height), '--audio-driver', 'Dummy', '--max-fps', '30', '--', $quietCheckArgument, '--capture', $quietCapture)
 if ($Check -eq 'HudLab') { $quietArguments += @('--lab-resolution', ("{0}x{1}" -f $Width, $Height)) }
 if ($DataDirectory -and $Check -ne 'HudLab') { $quietArguments += @('--data-dir', (Resolve-Path -LiteralPath $DataDirectory).Path) }
 $quietResult = [QuietGodot]::Run((Resolve-Path -LiteralPath $GodotExe).Path, $quietProject, $quietArguments, $quietLog, $quietErrorLog, $TimeoutSeconds)
 $quietMarkers = switch ($Check) {
-    'FriendlyWorld' { @('WORLD_VISUAL_CLEANUP_OK', 'FRIENDLY_POINTER_ALT_OK', 'FRIENDLY_INTERACTION_OK', 'FRIENDLY_CORPSE_FIXTURE_OK', 'DOOR_ANIMATION_GATE_OK', 'DOUBLE_CLICK_RUNNING_OK', 'PLAYER_ATTACK_ANIMATION_GATE_OK', 'FRIENDLY_WORLD_TEST_OK') }
+    'FriendlyWorld' { @('WORLD_VISUAL_CLEANUP_OK', 'FRIENDLY_POINTER_ALT_OK', 'FRIENDLY_INTERACTION_OK', 'FRIENDLY_CORPSE_FIXTURE_OK', 'SKILLDEX_LOCKPICK_OK', 'DOOR_ANIMATION_GATE_OK', 'DOUBLE_CLICK_RUNNING_OK', 'PLAYER_ATTACK_ANIMATION_GATE_OK', 'FRIENDLY_WORLD_TEST_OK') }
+    'TalkingHead' { @('CAMERON_TALKING_HEAD_OK') }
     'CustomAppearance' { @('CHARACTER_APPEARANCE_CATALOG_OK', 'CUSTOM_APPEARANCE_SELECTION_OK', 'CUSTOM_APPEARANCE_WORLD_OK', 'CUSTOM_APPEARANCE_TEST_OK') }
     'InventoryDrag' { @('INVENTORY_DRAG_EQUIPMENT_OK', 'INVENTORY_DRAG_TRANSFER_OK', 'INVENTORY_DRAG_QUANTITY_OK', 'INVENTORY_DRAG_GUARDS_OK', 'INVENTORY_DRAG_TEST_OK') }
     'Fo4Actors' { @('STARTING_SPEAR_ALL_CHARACTERS_OK', 'FO4_HUMAN_MODELS_OK', 'FO4_PLAYABLE_MODELS_OK', 'SPEAR_HANDS_OK', 'COMBAT_SLICE_OK', 'COMBAT_LEAVE_OK', 'HAND_OK', 'COMBAT_BAG_OK', 'THROW_OK', 'CHECKPOINT_PREVIEW_OK', 'FO4_ACTORS_TEST_OK') }
@@ -45,8 +47,8 @@ $quietMarkers = switch ($Check) {
 $quietLogFailure = $null
 try { Assert-GodotValidationLog -StandardOutputPath $quietLog -StandardErrorPath $quietErrorLog -RequiredMarkers $quietMarkers }
 catch { $quietLogFailure = $_.Exception.Message }
-if ($Check -in @('CustomAppearance', 'FriendlyWorld') -and $null -eq $quietLogFailure) {
-    $quietExtraCaptures = if ($Check -eq 'FriendlyWorld') { @('friendly-alt.png', 'friendly-world.png', 'friendly-container.png', 'friendly-corpse-loot.png', 'friendly-running.png', 'friendly-attack.png') } else { @('custom-male-editor.png', 'custom-female-editor.png', 'custom-male-world.png', 'custom-female-world.png') }
+if ($Check -in @('CustomAppearance', 'FriendlyWorld', 'TalkingHead') -and $null -eq $quietLogFailure) {
+    $quietExtraCaptures = if ($Check -eq 'FriendlyWorld') { @('friendly-alt.png', 'friendly-world.png', 'friendly-container.png', 'friendly-corpse-loot.png', 'friendly-running.png', 'friendly-attack.png') } elseif ($Check -eq 'TalkingHead') { @('cameron-talking-head.png') } else { @('custom-male-editor.png', 'custom-female-editor.png', 'custom-male-world.png', 'custom-female-world.png') }
     foreach ($quietSuffix in $quietExtraCaptures) {
         $quietExpectedCapture = [IO.Path]::ChangeExtension($quietCapture, $quietSuffix)
         if (-not (Test-Path -LiteralPath $quietExpectedCapture -PathType Leaf) -or (Get-Item -LiteralPath $quietExpectedCapture).Length -eq 0) {

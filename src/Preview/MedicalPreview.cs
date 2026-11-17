@@ -57,6 +57,8 @@ public partial class TemplePreview
         if (_campaign == null) return;
         MedicalResult result = _campaign.UseMedicalSkill(skill, new SeededCombatRandom(_combatSeed ?? (ulong)DateTime.UtcNow.Ticks), _walker?.Moving == true, kit);
         if (result.Died) { CloseMedicalWindow(); ResetWalker(); NavigationStatus("Você morreu envenenado enquanto se tratava · a prévia voltou ao início do Templo."); return; }
+        if (result.Status == MedicalStatus.Ready && result.Minutes > 0 && _campaign.ItemUses.Any(u => u.Allocation.Phase == ItemUsePhase.Placed))
+            AdvanceLiveExplosiveTime(result.Minutes * 600);
         string name = skill == CharacterSkill.FirstAid ? "Primeiros socorros" : "Médico";
         string done = result.Status != MedicalStatus.Ready ? MedicalWindow.Hint(result.Status)
             : $"{name}, {result.Minutes} min: "

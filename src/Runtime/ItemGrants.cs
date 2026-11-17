@@ -19,7 +19,7 @@ public sealed partial class ItemTransferSession
     private bool GrantMatches(string ownerKey, string key, int quantity) =>
         _grants.TryGetValue(key, out var grant) && grant.OwnerKey == ownerKey && grant.Quantity == quantity
         && _taken.GetValueOrDefault(key) == new TakenItem(ownerKey, key, quantity)
-        && !_uses.Values.Any(u => u.ItemKey == key) && !_consumed.ContainsKey(key) && !_ground.Any(g => g.ItemKey == key);
+        && !_uses.Values.Any(u => u.ItemKey == key) && !_consumed.ContainsKey(key);
 
     internal void GrantElderItems(string ownerKey, MapObject caps, MapObject flask, Prototype capsPrototype, Prototype flaskPrototype)
     {

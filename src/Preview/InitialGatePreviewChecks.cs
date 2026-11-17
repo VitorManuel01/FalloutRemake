@@ -54,6 +54,7 @@ public partial class TemplePreview
             await CheckTempleKey();
             await CheckSpeechConsultation();
             await CheckActiveTempleSpeech();
+            await CheckCameronTalkingHead();
             CheckpointFile.Write(CheckpointPath, _campaign.Capture(_mapCatalog.Source.Sha256)); LoadCheckpoint();
             if (_campaign.Location.Hex != near || !_doors!.Get(gate.Source.Key)!.IsOpen) throw new InvalidDataException("NPC approach checkpoint lost gate state.");
             GD.Print($"INITIAL_GATE_PREVIEW_OK: original gate 104 open via production interaction, {(IsRpu ? "975->1385" : "974->1321")} reachable, occupied-close refusal, v6 load on gate, actual walk to NPC at 13928, detached and active Speech fixtures restored, unchanged XP/items/source, no general combat.");

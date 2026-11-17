@@ -23,6 +23,8 @@ public partial class TemplePreview
     private CombatWeapon _combatWeapon = CombatWeapon.Unarmed();
     private bool _combatEncounters = true;
     private ulong? _combatSeed;
+    private bool _manualTargetMode;
+    private long _combatGameTime;
     // data/ai.txt, read with the map: every world the preview builds or restores gives its creatures their packets.
     private IReadOnlyDictionary<int, AiPacket>? _aiPackets;
     private double _combatAiTimer;
@@ -59,6 +61,7 @@ public partial class TemplePreview
         if (_coverHudTest || _combatTargetTest) return;
         if (_combat == null) { CheckEncounter(); return; }
         if (Time.GetTicksMsec() < _combatBusyUntil) return;
+        CompleteCombatGroundPickup();
         if (_combatFinishPending) { FinishCombat(); return; }
         if (_combat.Active is { IsPlayer: false })
         {
@@ -83,20 +86,53 @@ public partial class TemplePreview
         StartCombat(encounter);
     }
 
-    private void StartCombat(CombatEncounter encounter)
+    private void StartCombat(CombatEncounter encounter, bool manual = false)
     {
-        ClearRouteHover(); ClearRouteVisual(); ClearSelection();
+        _manualTargetMode = false;
+        CancelSkilldexTargeting(); ClearRouteHover(); ClearRouteVisual(); ClearSelection();
         _combatWeapon = NamedWeapon(_campaign!.PlayerWeapon());
         _combat = _campaign.BeginCombat(encounter, _combatWeapon, new SeededCombatRandom(_combatSeed ?? (ulong)DateTime.UtcNow.Ticks));
-        OpenCombatView($"{CombatName(encounter.InitiatorKey)} percebeu você · combate iniciado");
+        _combatGameTime = _combat.GameTime;
+        OpenCombatView(manual
+            ? $"Modo de combate ativo ({_combatWeapon.Name}) · selecione um alvo para atacar ou use CMBT / Enter para sair do combate"
+            : $"{CombatName(encounter.InitiatorKey)} percebeu você · combate iniciado");
+    }
+
+    private void StartManualCombat()
+    {
+        if (_campaign == null || InspectorOpen) return;
+        if (InCombat)
+        {
+            if (CombatAnimationBlocksInput) return;
+            if (_combat!.Active is not { IsPlayer: true }) { NavigationStatus("Aguarde: é o turno da criatura."); return; }
+            _walkMode = false;
+            CombatHoverAtScreen(GetViewport().GetMousePosition());
+            RefreshWorldCursor();
+            NavigationStatus($"Seleção de alvo ativa ({_combatWeapon.Name}) · clique em um alvo para atacar ou em CMBT / Enter para sair do combate.");
+            return;
+        }
+        if (_walker?.Moving == true) _walker.RequestStop();
+        if (_walker?.Moving == true) { NavigationStatus("Pare de andar para iniciar o combate."); return; }
+        if (_campaign.FindManualEncounter(_campaign.Location) is { } encounter)
+        {
+            StartCombat(encounter, manual: true);
+            CombatHoverAtScreen(GetViewport().GetMousePosition());
+            RefreshWorldCursor();
+            return;
+        }
+        _manualTargetMode = true;
+        _walkMode = false; SetPlayerRunning(false); CancelFriendlyInteraction(); CancelSkilldexTargeting();
+        ClearRouteHover(); ClearRouteVisual(); ClearSelection();
+        RefreshModularHud(); RefreshWorldCursor();
+        NavigationStatus($"Modo de combate ativo ({HandBlowName(_campaign.ActiveHand)}) · use CMBT / Enter para sair do combate.");
     }
 
     // HUD and the first status line of a fight opened by an encounter or by Cameron's challenge.
     private void OpenCombatView(string message)
     {
-        _walkMode = false; SetPlayerRunning(false); CancelFriendlyInteraction();
+        _walkMode = false; SetPlayerRunning(false); CancelFriendlyInteraction(); CancelSkilldexTargeting();
         if (_navigationOverlay != null) _navigationOverlay.Hide();
-        _combatAiTimer = 0; _combatHoverKey = ""; _combatBusyUntil = 0; _combatFinishPending = false; _combatTweens.Clear();
+        _combatAiTimer = 0; _combatHoverKey = ""; _combatBusyUntil = 0; _combatFinishPending = false; _combatTweens.Clear(); _combatGroundPending = null; _combatGroundHover = false;
         ClearCombatTargetPresentation();
         RefreshCombatView();
         NavigationStatus(message);
@@ -153,11 +189,32 @@ public partial class TemplePreview
     };
     private static string Multiplier(int multiplier) => multiplier % 2 == 0 ? $"×{multiplier / 2}" : $"×{multiplier / 2},5";
 
-    // Screen proximity rather than a physics ray: tall kit walls must not swallow a click on a creature behind them.
+    private bool IsPlayerAimedActive() =>
+        _campaign != null && _combat?.Active is { IsPlayer: true } player
+        && _campaign.UsesAimedMode(player.RightHandActive ? Hand.Right : Hand.Left)
+        && CombatSession.CanAim(player);
+
+    // Screen proximity along the critter's full body height rather than a physics ray:
+    // tall kit walls must not swallow a click on a creature behind them, and clicking head/chest hits human NPCs cleanly.
     private CombatantState? EnemyAtScreen(Vector2 screen) => _combat?.Combatants
-        .Where(c => !c.IsPlayer && c.Alive && _bodies.ContainsKey(c.Id) && !_camera.IsPositionBehind(_bodies[c.Id].GlobalPosition))
-        .Select(c => (Foe: c, Distance: _camera.UnprojectPosition(_bodies[c.Id].GlobalPosition).DistanceTo(screen)))
+        .Where(c => !c.IsPlayer && c.Alive && _bodies.ContainsKey(c.Id))
+        .Select(c => (Foe: c, Distance: EnemyScreenDistance(c, _bodies[c.Id], screen)))
         .Where(p => p.Distance <= 40).OrderBy(p => p.Distance).Select(p => p.Foe).FirstOrDefault();
+
+    private float EnemyScreenDistance(CombatantState foe, StaticBody3D body, Vector2 screen)
+    {
+        float floorOffset = body.Position.Y;
+        float height = foe.Pid is int pid ? CritterHeight(pid) : Dimensions(PreviewKind.Critter).Y;
+        Vector3 bottomWorld = body.GlobalPosition + new Vector3(0, 0.15f - floorOffset, 0);
+        Vector3 topWorld = body.GlobalPosition + new Vector3(0, height - floorOffset, 0);
+        if (_camera.IsPositionBehind(bottomWorld) || _camera.IsPositionBehind(topWorld)) return float.PositiveInfinity;
+        Vector2 a = _camera.UnprojectPosition(bottomWorld);
+        Vector2 b = _camera.UnprojectPosition(topWorld);
+        Vector2 ab = b - a;
+        float lenSq = ab.LengthSquared();
+        float t = lenSq < 1e-4f ? 0f : Mathf.Clamp((screen - a).Dot(ab) / lenSq, 0f, 1f);
+        return screen.DistanceTo(a + ab * t);
+    }
 
     private string AttackSummary(CombatActionPreview preview, CombatantState target) =>
         $"{_combatWeapon.Name} → {CombatName(target.Id)}: {preview.ToHit!.Chance}% de acerto · dano {preview.Damage!.MinDamage}–{preview.Damage.MaxDamage} · {preview.ActionPointCost} AP"
@@ -169,19 +226,30 @@ public partial class TemplePreview
     private void CombatHoverAtScreen(Vector2 screen)
     {
         if (_combat?.Active is not { IsPlayer: true } player || _hud.MouseOverPanelAt(screen) || InspectorOpen || CombatAnimationBlocksInput)
-        { SetHexCursor(null, CursorReady, false); SetCombatHoverTarget(null, screen); _combatHoverKey = ""; return; }
+        { SetHexCursor(null, CursorReady, false); SetCombatHoverTarget(null, screen); _combatHoverKey = ""; _combatGroundHover = false; return; }
         string key; string text;
+        _combatGroundHover = false;
         if (!_walkMode && EnemyAtScreen(screen) is { } foe)
         {
             SetHexCursor(null, CursorReady, false);
             SetCombatHoverTarget(foe.Id, screen);
-            key = "attack:" + foe.Id + ":" + player.ActionPoints + ":" + player.Hex;
+            bool aimed = IsPlayerAimedActive();
+            key = "attack:" + foe.Id + ":" + player.ActionPoints + ":" + player.Hex + ":" + (aimed ? "aim" : "std");
             if (key == _combatHoverKey) return;
-            CombatActionPreview attack = _combat.Preview(CombatActionProposal.Attack(player.Id, foe.Id));
+            CombatActionPreview attack = _combat.Preview(CombatActionProposal.Attack(player.Id, foe.Id, aimed ? HitLocation.Torso : HitLocation.Uncalled));
             text = AttackSummary(attack, foe)
                 + $"\nAcerto: perícia {attack.ToHit!.Skill} − AC {attack.ToHit.TargetArmorClass}{(attack.ToHit.DistanceModifier != 0 ? $" {attack.ToHit.DistanceModifier:+0;−0} distância" : "")}{(attack.ToHit.StrengthPenalty > 0 ? $" − {attack.ToHit.StrengthPenalty} força" : "")}{(attack.ToHit.ProneTarget > 0 ? $" + {attack.ToHit.ProneTarget} alvo caído" : "")}{(attack.ToHit.CoverPenalty > 0 ? $" − {attack.ToHit.CoverPenalty} cobertura" : "")} = {attack.ToHit.Raw}"
                 + $" · DT {attack.Damage!.Threshold} · DR {attack.Damage.Resistance}%"
-                + (CombatSession.CanAim(player) ? " · clique direito: mirar" : "");
+                + (aimed ? " · VATS ativo: clique no alvo para escolher a parte" : CombatSession.CanAim(player) ? " · clique direito no painel inferior ou Ctrl+clique: mirar (VATS)" : "");
+        }
+        else if (!_walkMode && FriendlyGroundAtScreen(screen) is { } ground)
+        {
+            SetHexCursor(null, CursorReady, false);
+            SetCombatHoverTarget(null, screen);
+            _combatGroundHover = true;
+            key = "ground:" + ground.Identity + ":" + player.ActionPoints + ":" + player.Hex;
+            if (key == _combatHoverKey) return;
+            text = CombatGroundHint(player, ground);
         }
         else if (_walkMode && GroundHexAtScreen(screen) is int hex)
         {
@@ -202,7 +270,12 @@ public partial class TemplePreview
 
     private bool HandleCombatInput(InputEvent input)
     {
-        if (_combat == null) return false;
+        if (_combat == null)
+        {
+            if (_manualTargetMode && input is InputEventKey { Pressed: true, Echo: false, PhysicalKeycode: Key.Enter or Key.KpEnter })
+            { LeaveCombat(); return true; }
+            return false;
+        }
         if (input is InputEventKey { Pressed: true, Echo: false } key)
         {
             if (key.PhysicalKeycode == Key.Space) { EndCombatTurn(); return true; }
@@ -220,8 +293,9 @@ public partial class TemplePreview
         }
         if (input is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } mouse && !_hud.MouseOverPanelAt(mouse.Position))
         {
-            if (!_walkMode && mouse.CtrlPressed && EnemyAtScreen(mouse.Position) is { } aimed) OpenCalledShot(aimed);
+            if (!_walkMode && (mouse.CtrlPressed || IsPlayerAimedActive()) && EnemyAtScreen(mouse.Position) is { } aimed) OpenCalledShot(aimed);
             else if (_walkMode || EnemyAtScreen(mouse.Position) != null) CombatClickAtScreen(mouse.Position);
+            else if (FriendlyGroundAtScreen(mouse.Position) is { } ground) CombatPickUpGround(ground);
             else { Pick(mouse.Position); if (_selected != null) ObserveFriendlyObject(_selected); }
             return true;
         }
@@ -281,6 +355,13 @@ public partial class TemplePreview
     // CE combatAttemptEnd: refused (combat.msg 103) while any enemy still perceives the player; Cameron's challenge is fought out.
     private void LeaveCombat()
     {
+        if (_manualTargetMode && _combat == null)
+        {
+            _manualTargetMode = false;
+            RefreshModularHud(); RefreshWorldCursor();
+            NavigationStatus("Você saiu do modo de combate.");
+            return;
+        }
         if (CombatAnimationBlocksInput) return;
         if (_combat?.Active is not { IsPlayer: true } player) { NavigationStatus("Aguarde: é o turno da criatura."); return; }
         if (_campaign!.TempleDuel == TempleDuelOutcome.InProgress) { NavigationStatus("Ação recusada · o desafio de Cameron vai até o fim"); return; }
@@ -300,7 +381,7 @@ public partial class TemplePreview
         if (_combat?.Active is not { IsPlayer: true } player) { NavigationStatus("Aguarde: é o turno da criatura."); return; }
         CombatActionResult result = _combat.Execute(CombatActionProposal.SwitchHand(player.Id));
         if (result.Status != CombatActionStatus.Ready) { NavigationStatus("Ação recusada · a arma carregada não tem outra mão"); return; }
-        _combatWeapon = player.Weapon;
+        _combatWeapon = NamedWeapon(player.Weapon);
         ApplyCombatResult(result);
     }
 
@@ -375,7 +456,7 @@ public partial class TemplePreview
                 case WeaponThrown thrown:
                     if (thrown.AttackerId == "player") { _combatWeapon = NamedWeapon(_combat.Get("player").Weapon); RefreshGroundItems(); RefreshDoorAction(); }
                     lines.Add($"{CombatName(thrown.AttackerId)} arremessou {(thrown.AttackerId == "player" ? "a arma" : "")}: caiu no hex {thrown.LandingHex}"
-                        + (thrown.AttackerId == "player" ? " · J ao lado para recolher" : "")); break;
+                        + (thrown.AttackerId == "player" ? " · clique nela para recolher" : "")); break;
                 case StrayHit stray:
                     lines.Add($"O arremesso perdido atinge {CombatName(stray.TargetId)}: {stray.Damage} de dano ({stray.TargetHitPoints} HP)"); break;
                 case AmmoSpent spent:
@@ -429,10 +510,25 @@ public partial class TemplePreview
                     lines.Add($"{CombatName(woke.CombatantId)} recobra a consciência"); break;
                 case CombatLeft left:
                     lines.Add($"Você saiu do combate · {left.Survivors.Length} criatura(s) de pé"); break;
+                case ExplosionTriggered blast:
+                    lines.Add(blast.Hits.Length == 0
+                        ? $"Explosão no hex {blast.CenterHex}: nenhum combatente atingido"
+                        : $"Explosão no hex {blast.CenterHex}: " + string.Join(" · ", blast.Hits.Select(h => $"{CombatName(h.TargetId)} −{h.Damage} HP ({h.HitPoints} HP)"))); break;
                 case TurnStarted started when started.CombatantId != "player":
                     _combatAiTimer = 0; break;
                 case CombatEnded:
                     ended = true; break;
+            }
+        }
+        if (_combat != null && _combat.GameTime > _combatGameTime)
+        {
+            int elapsed = (int)(_combat.GameTime - _combatGameTime);
+            _combatGameTime = _combat.GameTime;
+            if (_campaign != null && _campaign.ItemUses.Any(u => u.Allocation.Phase == ItemUsePhase.Placed))
+            {
+                AdvanceLiveExplosiveTime(elapsed, lines);
+                if (_combat == null) return;
+                if (_combat.Turn.Over) ended = true;
             }
         }
         _combatHoverKey = "";
@@ -485,6 +581,7 @@ public partial class TemplePreview
 
     private void RefreshCombatView()
     {
+        RefreshModularHud();
         if (_combat == null) { _hud.Combat(false, "", "", false); return; }
         CombatantState player = _combat.Get("player");
         CombatTurnState turn = _combat.Turn;
@@ -501,13 +598,15 @@ public partial class TemplePreview
 
     private void FinishCombat()
     {
+        _manualTargetMode = false;
         SetHexCursor(null, CursorReady, false);
         CloseCalledShot();
         CombatSession fight = _combat!;
         int levelBefore = _campaign!.Level;
-        _combat = null; ClearCombatTargetPresentation(); _encounterCheckedHex = -1; _combatFinishPending = false; _combatTweens.Clear();
+        _combat = null; ClearCombatTargetPresentation(); _encounterCheckedHex = -1; _combatFinishPending = false; _combatTweens.Clear(); _combatGroundPending = null; _combatGroundHover = false;
         CombatCommitStatus status = _campaign!.CommitCombat(fight);
         _hud.Combat(false, "", "", false);
+        RefreshModularHud();
         if (status == CombatCommitStatus.PlayerDefeated)
         {
             ResetWalker();
@@ -543,10 +642,12 @@ public partial class TemplePreview
 
     private void DiscardCombat()
     {
+        _manualTargetMode = false;
         CloseCalledShot();
-        if (_combat == null) return;
+        if (_combat == null) { RefreshModularHud(); return; }
         _campaign?.AbandonCombat();
-        _combat = null; ClearCombatTargetPresentation(); _encounterCheckedHex = -1; _combatFinishPending = false; _combatTweens.Clear(); _hud.Combat(false, "", "", false);
+        _combat = null; ClearCombatTargetPresentation(); _encounterCheckedHex = -1; _combatFinishPending = false; _combatTweens.Clear(); _combatGroundPending = null; _combatGroundHover = false; _hud.Combat(false, "", "", false);
+        RefreshModularHud();
     }
 
     // Presentation of fallen source critters: lying down, darker, still selectable; WorldSession frees their hex.

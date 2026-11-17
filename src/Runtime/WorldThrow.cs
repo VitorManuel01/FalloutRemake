@@ -16,11 +16,19 @@ namespace FalloutRemake.Runtime;
 public sealed partial class WorldSession
 {
     private readonly HashSet<Hand> _secondMode = new();
+    private readonly HashSet<Hand> _aimedMode = new();
 
     /// <summary>The weapon held in the hand has a second attack the hand can switch to.</summary>
     public bool HasSecondMode(Hand hand) => HeldWeaponData(hand) is { } weapon && CombatWeapon.Secondary("", weapon) != null;
     /// <summary>The hand strikes with its weapon's second attack.</summary>
     public bool UsesSecondMode(Hand hand) => _secondMode.Contains(hand) && HasSecondMode(hand);
+    /// <summary>The weapon/blow can enter Fallout 2 aimed (called-shot / VATS) mode.</summary>
+    public static bool CanAimWeapon(DerivedCombatStats stats, CombatWeapon weapon) =>
+        !stats.FastShot && !weapon.Burst
+        && weapon.DamageType is not (DamageType.Explosion or DamageType.Fire or DamageType.Emp)
+        && !(weapon.DamageType == DamageType.Plasma && weapon.AttackType == WeaponAttackType.Throw);
+    /// <summary>The active attack of the hand is in aimed (called-shot / VATS) mode.</summary>
+    public bool UsesAimedMode(Hand hand) => !HoldsUsableItem(hand) && _aimedMode.Contains(hand) && CanAimWeapon(PlayerStats(), HandWeapon(hand));
 
     private WeaponPrototypeData? HeldWeaponData(Hand hand) =>
         Held(hand) is { } held && CarriedHeld(held) is { } item && PrototypeOf(item) is { Type: 0, Subtype: WeaponPrototypeData.Subtype } prototype
@@ -39,12 +47,48 @@ public sealed partial class WorldSession
         if (!HasSecondMode(hand)) return HandStatus.Unsupported;
         if (player != null && _activeFight!.Active != player) return HandStatus.InCombat;
         if (!_secondMode.Remove(hand)) _secondMode.Add(hand);
+        _aimedMode.Remove(hand);
         if (player != null) _activeFight!.ChangeMode(HandWeapon(hand));
         return HandStatus.Ready;
     }
 
+    /// <summary>
+    /// Cycles all attack modes available for the active hand (right-click on the HUD attack area):
+    /// primary -> primary aimed (VATS) -> secondary -> secondary aimed (VATS) -> primary.
+    /// </summary>
+    public HandStatus CycleAttackMode(bool moving)
+    {
+        if (moving) return HandStatus.Busy;
+        CombatantState? player = _activeFight?.Combatants.FirstOrDefault(c => c.IsPlayer);
+        Hand hand = player == null ? ActiveHand : player.RightHandActive ? Hand.Right : Hand.Left;
+        if (player != null && _activeFight!.Active != player) return HandStatus.InCombat;
+        if (HoldsUsableItem(hand)) return HandStatus.Unsupported;
+
+        DerivedCombatStats stats = PlayerStats();
+        var candidates = new List<(bool Second, bool Aimed)>(4);
+        CombatWeapon primary = HandWeaponFor(hand, second: false);
+        candidates.Add((false, false));
+        if (CanAimWeapon(stats, primary)) candidates.Add((false, true));
+        if (HasSecondMode(hand))
+        {
+            CombatWeapon secondary = HandWeaponFor(hand, second: true);
+            candidates.Add((true, false));
+            if (CanAimWeapon(stats, secondary)) candidates.Add((true, true));
+        }
+        if (candidates.Count <= 1) return HandStatus.Unsupported;
+
+        bool currentSecond = UsesSecondMode(hand);
+        bool currentAimed = UsesAimedMode(hand);
+        int index = candidates.FindIndex(c => c.Second == currentSecond && c.Aimed == currentAimed);
+        var next = candidates[(index + 1) % candidates.Count];
+        if (next.Second) _secondMode.Add(hand); else _secondMode.Remove(hand);
+        if (next.Aimed) _aimedMode.Add(hand); else _aimedMode.Remove(hand);
+        if (player != null && next.Second != currentSecond) _activeFight!.ChangeMode(HandWeapon(hand));
+        return HandStatus.Ready;
+    }
+
     // A hand that takes another item starts on its first attack.
-    private void ResetModeIfChanged(Hand hand, HeldItem? held) { if (Held(hand) != held) _secondMode.Remove(hand); }
+    private void ResetModeIfChanged(Hand hand, HeldItem? held) { if (Held(hand) != held) { _secondMode.Remove(hand); _aimedMode.Remove(hand); } }
 
     // The fight's player threw the weapon of its active hand: one unit lies on the landing hex, the hands strike with what is left.
     private (CombatWeapon Active, CombatWeapon Other)? OnThrown(CombatantState player, int landing)
@@ -80,5 +124,26 @@ public sealed partial class WorldSession
     {
         ItemTakeStatus status = CanPickUp(sourceMap, item, moving);
         return status == ItemTakeStatus.Ready ? _areas[sourceMap].Items.PickUp(item) : status;
+    }
+
+    public ItemTakeStatus CanDropItem(CarriedItem item, int quantity, bool moving)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        if (Carried.FirstOrDefault(c => c.Map == item.Map && c.OwnerKey == item.OwnerKey && c.Source.Key == item.Source.Key) is not { } actual)
+            return ItemTakeStatus.NoItem;
+        if (quantity <= 0 || quantity > actual.Quantity) return ItemTakeStatus.InvalidQuantity;
+        if (moving || _activeFight is { } fight && fight.Active is not { IsPlayer: true }) return ItemTakeStatus.Busy;
+        if (!Current.Travel.CanArrive(Location)) return ItemTakeStatus.Unavailable;
+        if (_ammoDeficits.GetValueOrDefault((actual.Map, actual.Source.Key)).Player != 0 && quantity == actual.Quantity)
+            return ItemTakeStatus.Unsupported;
+        return ItemTakeStatus.Ready;
+    }
+
+    public ItemTakeStatus DropItem(CarriedItem item, int quantity, bool moving)
+    {
+        ItemTakeStatus status = CanDropItem(item, quantity, moving);
+        if (status != ItemTakeStatus.Ready) return status;
+        return _areas[item.Map].Items.Drop(item.OwnerKey, item.Source.Key, Location, quantity) == ItemUseStatus.Ready
+            ? ItemTakeStatus.Ready : ItemTakeStatus.Unavailable;
     }
 }

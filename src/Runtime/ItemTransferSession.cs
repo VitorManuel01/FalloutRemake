@@ -72,17 +72,19 @@ public sealed partial class ItemTransferSession
     private int GroundQuantity(string itemKey) => _ground.Where(g => g.ItemKey == itemKey).Sum(g => g.Quantity);
     private int UsedQuantity(string itemKey) => _uses.Values.Where(u => u.ItemKey == itemKey).Sum(u => u.Quantity) + (_consumed.GetValueOrDefault(itemKey)?.Quantity ?? 0)
         + (_custody.GetValueOrDefault(itemKey)?.Quantity ?? 0) + GroundQuantity(itemKey) + StoredQuantity(itemKey);
-    /// <summary>One carried unit leaves for the ground at <paramref name="place"/> (a throw); rows at the same place merge.</summary>
-    internal ItemUseStatus Drop(string ownerKey, string itemKey, ActorLocation place)
+    /// <summary>Carried units leave for the ground at <paramref name="place"/> (a throw or drop); rows at the same place merge.</summary>
+    internal ItemUseStatus Drop(string ownerKey, string itemKey, ActorLocation place, int quantity = 1)
     {
         ArgumentNullException.ThrowIfNull(place);
-        if (!HexNavigation.Valid(place.Hex) || place.Elevation is < 0 or > 2) return ItemUseStatus.InvalidState;
-        if (Eligibility(ownerKey, itemKey, out _, out _) != ItemTakeStatus.Ready || _taken.GetValueOrDefault(itemKey)?.OwnerKey != ownerKey) return ItemUseStatus.NoItem;
-        if (CarriedQuantity(itemKey) < 1) return ItemUseStatus.Empty;
+        if (quantity <= 0 || !HexNavigation.Valid(place.Hex) || place.Elevation is < 0 or > 2) return ItemUseStatus.InvalidState;
+        bool validSource = _grants.TryGetValue(itemKey, out var grant) && grant.OwnerKey == ownerKey
+            || Eligibility(ownerKey, itemKey, out _, out _) == ItemTakeStatus.Ready;
+        if (!validSource || _taken.GetValueOrDefault(itemKey)?.OwnerKey != ownerKey) return ItemUseStatus.NoItem;
+        if (CarriedQuantity(itemKey) < quantity) return ItemUseStatus.Empty;
         var spot = place with { Rotation = 0 };
         int index = _ground.FindIndex(g => g.ItemKey == itemKey && g.Place == spot);
-        if (index >= 0) _ground[index] = _ground[index] with { Quantity = _ground[index].Quantity + 1 };
-        else _ground.Add(new GroundItem(ownerKey, itemKey, 1, spot));
+        if (index >= 0) _ground[index] = _ground[index] with { Quantity = checked(_ground[index].Quantity + quantity) };
+        else _ground.Add(new GroundItem(ownerKey, itemKey, quantity, spot));
         Revision++; return ItemUseStatus.Ready;
     }
     /// <summary>Every unit of a ground row becomes carried again.</summary>

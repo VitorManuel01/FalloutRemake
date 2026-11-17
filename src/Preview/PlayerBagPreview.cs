@@ -62,6 +62,7 @@ public partial class TemplePreview
         dialog.PutAwayRequested = hand => { if (_bag == dialog && _campaign?.SessionToken == sessionToken) PutAwayFromBag(hand); };
         dialog.WearRequested = item => { if (_bag == dialog && _campaign?.SessionToken == sessionToken) WearFromBag(item); };
         dialog.TakeOffRequested = () => { if (_bag == dialog && _campaign?.SessionToken == sessionToken) TakeOffFromBag(); };
+        dialog.DropRequested = (item, qty) => { if (_bag == dialog && _campaign?.SessionToken == sessionToken) DropFromBag(item, qty); };
         RefreshBag(); dialog.PopupCenteredClamped(new Vector2I(960, 680), .92f);
     }
     // The world-collected items first, the new game's starting kit (the Temple spear) after them.
@@ -77,7 +78,8 @@ public partial class TemplePreview
         item => _campaign.CanReturnAllItems(item.Map, item.OwnerKey, _walker?.Moving == true), item => _campaign.CanUseDrug(item, _walker?.Moving == true),
         (_campaign.Character.Kind == CharacterKind.TestNeutral ? $"Força {CarryWeight.TestStrength} (perfil de teste)" : $"Força {_campaign.Character.Effective.Strength} · {_campaign.Character.Name}")
             + (_campaign.TempleChestCustody.Length == 0 ? "" : $" · {_campaign.TempleChestCustody.Sum(c => c.Quantity)} unidade(s) no baú do desafio (J ao lado do baú)"),
-        HeldIn, (item, hand) => _campaign.CanWield(item, hand, _walker?.Moving == true), IsWorn, item => _campaign.CanWear(item, _walker?.Moving == true));
+        HeldIn, (item, hand) => _campaign.CanWield(item, hand, _walker?.Moving == true), IsWorn, item => _campaign.CanWear(item, _walker?.Moving == true),
+        (item, qty) => _campaign.CanDropItem(item, qty, _walker?.Moving == true));
         CarriedItem? HeldItem(Hand hand) => _campaign.Held(hand) is { } held ? _campaign.Carried.FirstOrDefault(i => i.Map == held.Map && i.Source.Key == held.ItemKey) : null;
         _bag.SetPresentation(_campaign.Sheet, InventoryMonitorText(), HeldItem,
             () => _campaign.Worn is { } worn ? _campaign.Carried.FirstOrDefault(i => i.Map == worn.Map && i.Source.Key == worn.ItemKey) : null);
@@ -95,6 +97,7 @@ public partial class TemplePreview
             $"Explode {stats.Threshold(DamageType.Explosion)}/{stats.Resistance(DamageType.Explosion)}%" };
         string HandText(Hand hand)
         {
+            if (_campaign.HoldsUsableItem(hand)) return $"{HandBlowName(hand)}\nUsar na barra inferior";
             var weapon = _campaign.HandWeapon(hand);
             return (_campaign.Held(hand) == null ? "No item" : HandBlowName(hand)) + $"\nDmg {weapon.MinDamage}-{weapon.MaxDamage}  Rng {weapon.Range}";
         }
@@ -144,6 +147,20 @@ public partial class TemplePreview
         ItemTakeStatus status = _campaign.ReturnAllItems(item.Map, item.OwnerKey, _walker?.Moving == true);
         NavigationStatus(status == ItemTakeStatus.Ready ? $"Devolvidas {before - _campaign.CarriedCount} unidade(s) à mesma origem · K para salvar" : ContainerLootWindow.Hint(status));
         RefreshBag(); RefreshContainerVisuals();
+    }
+    private void DropFromBag(CarriedItem item, int quantity)
+    {
+        if (_campaign == null) return;
+        string name = CarriedText(item)?.Name is { } n ? ShortName(n) : $"PID {item.Source.Header.Pid}";
+        ItemTakeStatus status = _campaign.DropItem(item, quantity, _walker?.Moving == true);
+        if (status == ItemTakeStatus.Ready && _combat != null) _combatWeapon = NamedWeapon(_combat.Get("player").Weapon);
+        NavigationStatus(status == ItemTakeStatus.Ready
+            ? $"{name}{(quantity > 1 ? $" ×{quantity}" : "")} jogado no chão (hex {_campaign.Location.Hex}) · J ou clique para recolher"
+            : ContainerLootWindow.Hint(status));
+        RefreshGroundItems();
+        RefreshBag();
+        RefreshDoorAction();
+        RefreshCombatView();
     }
     private async Task CheckPlayerBag()
     {

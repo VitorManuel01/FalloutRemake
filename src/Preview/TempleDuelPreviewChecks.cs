@@ -71,6 +71,11 @@ public partial class TemplePreview
                 CombatantState foe = _combat.Combatants.Single(c => !c.IsPlayer);
                 if (switched == null)
                 {
+                    // Upper torso/head screen coordinate must also target Cameron in combat (not only below the waist).
+                    _focus = Point(actor.Position, 0); _camera.Size = 18; UpdateCamera();
+                    Vector2 upperScreen = _camera.UnprojectPosition(Point(actor.Position, 1.55f));
+                    if (EnemyAtScreen(upperScreen)?.Id != actor.Source.Key)
+                        throw new InvalidDataException("In-combat targeting missed Cameron above the waist (chest/head).");
                     // X swaps to the right hand's kick and back, for no AP; the fight then goes on with the punch the seed was found with.
                     CombatantState fighter = _combat.Get("player");
                     int ap = fighter.ActionPoints; string punch = _combatWeapon.Name;

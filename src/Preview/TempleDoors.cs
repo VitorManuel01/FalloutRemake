@@ -20,7 +20,7 @@ public partial class TemplePreview
     {
         DoorUseStatus.Ready => "Passe o mouse sobre a porta e clique na mão para abrir ou fechar.",
         DoorUseStatus.ScriptRequired => "Esta porta depende de um script ainda não implementado.",
-        DoorUseStatus.Locked => "Porta trancada; clique na mão para tentar arrombar.",
+        DoorUseStatus.Locked => "A porta está trancada · use Arrombar no Skilldex.",
         DoorUseStatus.Jammed => "Fechadura emperrada; reinicie a prévia para restaurar a sessão.",
         DoorUseStatus.StateChanged => "A sessão mudou durante a tentativa; tente novamente.",
         DoorUseStatus.TooFar => "No modo Caminhar, clique na porta para se aproximar.",
@@ -55,7 +55,12 @@ public partial class TemplePreview
         if (CombatRefuses("usar portas")) return DoorUseStatus.Busy;
         ClearRouteHover();
         DoorUseStatus status = DoorStatus(key);
-        if (status != DoorUseStatus.Ready) { NavigationStatus(DoorHint(status)); RefreshDoorAction(); return status; }
+        if (status != DoorUseStatus.Ready)
+        {
+            if (status == DoorUseStatus.Locked) { _hud.Navigation(_walker != null, _walkMode, DoorHint(status)); _hud.Modular.AppendLog("exploration", "A porta está trancada.", repeat: true); }
+            else NavigationStatus(DoorHint(status));
+            RefreshDoorAction(); return status;
+        }
         status = _doors!.Toggle(key, _walker!.CurrentHex, _elevation, _walker.Moving);
         if (status != DoorUseStatus.Ready) return status;
         int current = _walker.CurrentHex;

@@ -1,4 +1,10 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using FalloutRemake.Import;
 using FalloutRemake.Runtime;
+using FalloutRemake.Runtime.Combat;
 using Godot;
 
 namespace FalloutRemake.Preview;
@@ -15,17 +21,34 @@ public partial class TemplePreview
     private ExplosiveProposal ProposeExplosivePreparation(CarriedItem item, int seconds)
     {
         if (_campaign == null || _elevation != _campaign.Location.Elevation) return new(ExplosiveProposalStatus.Unavailable);
-        // Explicit rehearsal profile; never invent a live Traps roll or advance a real-time clock.
-        var proposed = ExplosiveUseProposal.Create(_campaign, item, seconds, SkillRollOutcome.Success, _walker?.Moving == true);
-        return proposed.Status == ExplosiveProposalStatus.Ready && !RehearsalPlacementInRange() ? new(ExplosiveProposalStatus.Unavailable) : proposed;
+        if (_combat != null)
+        {
+            if (_combat.Active is not { IsPlayer: true } fighter) return new(ExplosiveProposalStatus.Busy);
+            int cost = _combat.InventoryOpen ? 0 : CombatSession.InventoryCost(fighter);
+            if (fighter.ActionPoints < cost) return new(ExplosiveProposalStatus.Busy);
+        }
+        bool demolitionExpert = !_explosiveRehearsalMode && _campaign.Perks.Has(Perk.DemolitionExpert);
+        var proposed = ExplosiveUseProposal.Create(_campaign, item, seconds, SkillRollOutcome.Success, _walker?.Moving == true, demolitionExpert);
+        return _explosiveRehearsalMode && proposed.Status == ExplosiveProposalStatus.Ready && !RehearsalPlacementInRange()
+            ? new(ExplosiveProposalStatus.Unavailable) : proposed;
     }
-    private void OpenExplosivePreparation(CarriedItem item)
+    private void OpenExplosivePreparation(CarriedItem item) => OpenExplosivePreparation(item, false);
+    private void OpenExplosivePreparation(CarriedItem item, bool fromHud)
     {
         ExplosiveProposal proposal = ProposeExplosivePreparation(item, ExplosiveTimer.DefaultSeconds);
-        if (proposal.Status != ExplosiveProposalStatus.Ready) { NavigationStatus(PreparationHint(proposal.Status)); RefreshBag(); return; }
+        if (proposal.Status != ExplosiveProposalStatus.Ready)
+        {
+            if (_combat != null && _combat.Active is { IsPlayer: true } fighter && fighter.ActionPoints < (_combat.InventoryOpen ? 0 : CombatSession.InventoryCost(fighter)))
+                NavigationStatus($"Ação recusada · armar explosivo custa {CombatSession.InventoryCost(fighter)} AP");
+            else
+                NavigationStatus(PreparationHint(proposal.Status));
+            RefreshBag();
+            return;
+        }
         CloseBarrierEffectReview(); CloseUseClock(); CloseExplosivePreparation(); CloseBag(); CloseLoot(); CloseInventory(); ClearRouteHover();
         GetTree().Root.GuiEmbedSubwindows = true;
-        var dialog = new ExplosivePreparationWindow { Size = new(580, 320), Theme = _hud.GetChild<Control>(0).Theme,
+        var dialog = new ExplosivePreparationWindow { Size = new(518, 324), Theme = _hud.GetChild<Control>(0).Theme,
+            Icon = ActiveExplosiveIcon(item),
             Propose = seconds => ProposeExplosivePreparation(item, seconds), Explain = PreparationHint };
         _explosivePreparation = dialog;
         dialog.SubmitRequested = plan =>
@@ -33,14 +56,136 @@ public partial class TemplePreview
             if (_explosivePreparation != dialog) return; // Late callbacks after close/load cannot affect the current session.
             if (_campaign == null || _elevation != _campaign.Location.Elevation)
             { dialog.Reject(ExplosivePreparationWindow.Hint(ExplosiveProposalStatus.Unavailable)); return; }
+            if (!_explosiveRehearsalMode && plan != null)
+            {
+                bool demolitionExpert = _campaign.Perks.Has(Perk.DemolitionExpert);
+                SkillRollOutcome outcome = SkillRollOutcome.Success;
+                if (!demolitionExpert)
+                {
+                    var rng = new SeededCombatRandom(_combatSeed ?? (ulong)DateTime.UtcNow.Ticks);
+                    outcome = PercentileSkillCheck.Roll(_campaign.Sheet.Skill(CharacterSkill.Traps), 0, _campaign.Sheet.CriticalChance,
+                        _campaign.GameTime / CriticalRules.TicksPerDay >= 1, () => rng.Between(1, 100)).Outcome;
+                }
+                plan = plan with { Schedule = ExplosiveTimer.Plan(plan.Schedule.SelectedSeconds, outcome, demolitionExpert) };
+            }
+            if (_combat != null && !_combat.SpendItemUseActionPoints())
+            { dialog.Reject("AP insuficientes para armar o explosivo neste turno."); return; }
             ExplosiveCommitResult result = _campaign.CommitExplosiveUse(plan, _walker?.Moving == true);
             if (result.Status != ExplosiveCommitStatus.Ready)
             { dialog.Reject("A situação mudou. Feche e prepare novamente; o item foi preservado."); return; }
-            CloseExplosivePreparation(); RefreshPlacedUses(); RefreshContainerVisuals(); UpdateCamera();
-            NavigationStatus($"Explosivo posicionado · {result.Use!.Allocation.Schedule.SelectedSeconds} s pausados · K para salvar");
+            CloseExplosivePreparation(); RefreshPlacedUses(); RefreshContainerVisuals(); RefreshModularHud(); UpdateCamera();
+            if (_explosiveRehearsalMode)
+            {
+                NavigationStatus($"Explosivo posicionado · {result.Use!.Allocation.Schedule.SelectedSeconds} s pausados · K para salvar");
+                return;
+            }
+            if (result.Use!.Allocation.RemainingTicks == 0)
+            {
+                ResolveDueExplosives();
+                return;
+            }
+            int remainingSec = (result.Use.Allocation.RemainingTicks + ExplosiveTimer.TicksPerSecond - 1) / ExplosiveTimer.TicksPerSecond;
+            string msg = $"Explosivo armado ({result.Use.Allocation.Schedule.SelectedSeconds} s) · detona em {remainingSec} s"
+                + (result.Use.Allocation.Schedule.Expiry == ExplosiveExpiry.Premature ? " (falha em Armadilhas: detonação prematura)" : "");
+            NavigationStatus(msg);
+            _hud.Modular.AppendLog("explosion", msg, repeat: true);
         };
-        void Cancel() { if (_explosivePreparation != dialog) return; CloseExplosivePreparation(); OpenBag(); }
+        void Cancel() { if (_explosivePreparation != dialog) return; CloseExplosivePreparation(); if (!fromHud) OpenBag(); }
         dialog.Canceled += Cancel; dialog.CloseRequested += Cancel;
-        _hud.AddChild(dialog); dialog.PopupCenteredClamped(new Vector2I(580, 320), .92f);
+        _hud.AddChild(dialog); dialog.PopupCenteredClamped(new Vector2I(518, 324), .92f);
+    }
+
+    private void AdvanceLiveExplosiveTime(int ticks, List<string>? combatLines = null)
+    {
+        if (_explosiveRehearsalMode || _campaign == null || ticks <= 0) return;
+        int remaining = ticks;
+        while (remaining > 0 && _campaign.ItemUses.Any(u => u.Allocation.Phase == ItemUsePhase.Placed))
+        {
+            UseTimeAdvance step = _campaign.AdvanceUseTime(remaining);
+            remaining = step.UnusedTicks;
+            if (step.Due.Length > 0) ResolveDueExplosives(combatLines);
+            if (_campaign == null || step.AppliedTicks == 0 && step.Due.Length == 0) break;
+        }
+        RefreshPlacedUses();
+    }
+
+    private void ResolveDueExplosives(List<string>? combatLines = null)
+    {
+        if (_campaign == null || _explosiveRehearsalMode) return;
+        var random = new SeededCombatRandom(_combatSeed ?? (ulong)DateTime.UtcNow.Ticks);
+        int bonusDamage = _campaign.Perks.Has(Perk.DemolitionExpert) ? 10 : 0;
+        foreach (WorldItemUse due in _campaign.DueItemUses)
+        {
+            ActorLocation center = due.Allocation.Placement;
+            bool barrierOpened = false;
+            if (_directory != null && center.Map == 3 && center.Elevation == 1)
+            {
+                try
+                {
+                    Prototype replacement = new PrototypeCatalog(new ResourceCatalog(new GameData(_directory).Read)).Get(TempleBarrierEffectProposal.ReplacementPid);
+                    BarrierEffectProposal proposed = TempleBarrierEffectProposal.Create(_campaign, due.Allocation.Id, replacement);
+                    if (proposed.Status == BarrierEffectStatus.Ready && proposed.Plan != null)
+                    {
+                        if (InCombat)
+                        {
+                            BarrierCommitResult committed = _campaign.CommitBarrierEffect(proposed.Plan, Guid.NewGuid(), false);
+                            barrierOpened = committed.Status == BarrierCommitStatus.Ready;
+                        }
+                        else
+                        {
+                            BarrierCommitResult committed = ApplyBarrierEffect(proposed.Plan, Guid.NewGuid());
+                            barrierOpened = committed.Status == BarrierCommitStatus.Ready;
+                        }
+                    }
+                }
+                catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException) { }
+            }
+            if (!barrierOpened) _campaign.CompleteDueUse(due.Allocation.Id);
+            if (InCombat && _combat != null && center.Map == _campaign.CurrentMap && center.Elevation == _campaign.Location.Elevation)
+            {
+                CombatEvent[] blastEvents = _combat.ApplyExplosion(center.Hex, ExplosiveUseProposal.SceneryRadius,
+                    ExplosiveUseProposal.MinimumDamage, ExplosiveUseProposal.MaximumDamage, bonusDamage);
+                if (combatLines == null) ApplyCombatEvents(blastEvents);
+                else
+                {
+                    foreach (ExplosionTriggered blast in blastEvents.OfType<ExplosionTriggered>())
+                    {
+                        string summary = blast.Hits.Length == 0
+                            ? $"Explosivo detonou no hex {blast.CenterHex}{(barrierOpened ? " · passagem aberta" : "")}"
+                            : $"Explosivo detonou no hex {blast.CenterHex}{(barrierOpened ? " · passagem aberta" : "")}: "
+                              + string.Join(" · ", blast.Hits.Select(h => $"{CombatName(h.TargetId)} −{h.Damage} HP ({h.HitPoints} HP)"));
+                        combatLines.Add(summary);
+                    }
+                    foreach (CombatantDied died in blastEvents.OfType<CombatantDied>())
+                        combatLines.Add($"{CombatName(died.CombatantId)} morreu na explosão" + (died.Experience > 0 ? $" · +{died.Experience} XP" : ""));
+                }
+            }
+            else if (!InCombat)
+            {
+                ExplosionTriggered blast = _campaign.ApplyExplosion(center, ExplosiveUseProposal.SceneryRadius,
+                    ExplosiveUseProposal.MinimumDamage, ExplosiveUseProposal.MaximumDamage, bonusDamage, random, out bool playerDied);
+                if (playerDied)
+                {
+                    ResetWalker();
+                    NavigationStatus("Você morreu na explosão · a prévia voltou ao início do Templo.");
+                    GD.Print("EXPLOSION_DEATH");
+                    return;
+                }
+                if (!barrierOpened && center.Map == _campaign.CurrentMap && center.Elevation == _elevation)
+                {
+                    bool walking = _walkMode;
+                    BuildWorld();
+                    if (walking && _walker != null) ToggleWalkMode();
+                }
+                string hitText = blast.Hits.Length == 0 ? "nenhum alvo atingido"
+                    : string.Join(", ", blast.Hits.Select(h => $"{(h.TargetId == "player" ? "você" : CombatName(h.TargetId))} −{h.Damage} HP ({h.HitPoints} HP)"));
+                string msg = barrierOpened
+                    ? $"Explosão! Passagem da barreira aberta · {hitText} · K para salvar"
+                    : $"Explosivo detonou no hex {center.Hex} · {hitText}";
+                NavigationStatus(msg);
+                _hud.Modular.AppendLog("explosion", msg, repeat: true);
+            }
+        }
+        RefreshPlacedUses(); RefreshModularHud(); RefreshDoorAction();
     }
 }

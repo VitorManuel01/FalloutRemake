@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using FalloutRemake.Runtime;
 using FalloutRemake.Runtime.Combat;
@@ -61,6 +62,8 @@ public partial class TemplePreview
         PrepareRest();
         RestResult result = hours is int h ? _campaign.Rest(h, minutes, _walker?.Moving == true) : _campaign.RestUntilHealed(_walker?.Moving == true);
         if (result.Died) { CloseRestWindow(); ResetWalker(); NavigationStatus("Você morreu envenenado durante o descanso · a prévia voltou ao início do Templo."); return; }
+        if (result.Status == RestStatus.Ready && result.Minutes > 0 && _campaign.ItemUses.Any(u => u.Allocation.Phase == ItemUsePhase.Placed))
+            AdvanceLiveExplosiveTime(result.Minutes * 600);
         string done = result.Status != RestStatus.Ready ? RestWindow.Hint(result.Status)
             : $"Descansou {result.Minutes / 60} h {result.Minutes % 60:00} min: +{result.Healed} HP{(result.PoisonLost > 0 ? $", o veneno tirou {result.PoisonLost}" : "")}.";
         NavigationStatus(done);

@@ -15,17 +15,28 @@ public partial class TemplePreview
     {
         var hud = _hud.Modular;
         hud.InventoryRequested = OpenBag; hud.CharacterRequested = OpenSkillSheet;
-        hud.SwapHandRequested = () => { if (InCombat) SwitchCombatHand(); else SwitchUnarmedHand(); };
-        hud.AttackModeRequested = CycleHudAttack; hud.EndTurnRequested = EndCombatTurn; hud.EndCombatRequested = LeaveCombat;
+        hud.SwapHandRequested = ActivateHudPrimarySlot;
+        hud.AttackModeRequested = SwitchActiveHandFromHud;
+        hud.CycleAttackModeRequested = CycleWeaponAttackMode;
+        hud.EndTurnRequested = EndCombatTurn; hud.EndCombatRequested = LeaveCombat;
         hud.MenuRequested = OpenHudMenu; hud.MapRequested = OpenHudMap; hud.PipRequested = OpenHudPip; hud.SkilldexRequested = OpenHudSkilldex;
     }
-    private void CycleHudAttack()
+    private void ActivateHudPrimarySlot()
     {
-        if (_campaign == null) return;
+        if (_campaign == null || InspectorOpen) return;
         var fighter = _combat?.Get("player");
         var hand = fighter == null ? _campaign.ActiveHand : fighter.RightHandActive ? Hand.Right : Hand.Left;
-        if (_campaign.HasSecondMode(hand)) ToggleAttackMode();
-        else if (InCombat) SwitchCombatHand(); else SwitchUnarmedHand();
+        if (_campaign.HoldsUsableItem(hand) && _campaign.HeldCarried(hand) is { } usable)
+        {
+            OpenExplosivePreparation(usable, fromHud: true);
+            return;
+        }
+        StartManualCombat();
+    }
+    private void SwitchActiveHandFromHud()
+    {
+        if (_campaign == null) return;
+        if (InCombat) SwitchCombatHand(); else SwitchUnarmedHand();
     }
     private void CloseModularWindow()
     {
@@ -154,7 +165,7 @@ public partial class TemplePreview
             var button = canvas.Button(id, name, new(15, y, 90, 32), HudCommand(action), enabled, "skilldex.normal", "skilldex.pressed", hint);
         }
         Skill(0, "HudSneak", "Furtividade", CharacterSkill.Sneak, () => { }, false, "Uso ativo ainda indisponível.");
-        Skill(1, "HudLockpick", "Arrombar", CharacterSkill.Lockpick, UseSelectedLockpick, available && _selected?.Kind == PreviewKind.Door, "Selecione uma porta próxima.");
+        Skill(1, "HudLockpick", "Arrombar", CharacterSkill.Lockpick, () => BeginSkilldexTargeting(CharacterSkill.Lockpick), available, "Selecionar um objeto trancado no mapa para usar Arrombar.");
         Skill(2, "HudSteal", "Furtar", CharacterSkill.Steal, () => { }, false, "Uso ativo ainda indisponível.");
         Skill(3, "HudTraps", "Armadilhas", CharacterSkill.Traps, DisarmNearbyTrap, available);
         Skill(4, "HudFirstAid", "Prim. socorros", CharacterSkill.FirstAid, OpenMedicalWindow, available);

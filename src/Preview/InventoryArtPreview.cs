@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using FalloutRemake.Import;
+using FalloutRemake.Runtime;
 using Godot;
 
 namespace FalloutRemake.Preview;
@@ -13,9 +14,11 @@ public partial class TemplePreview
     private InventoryArtCatalog? _inventoryArt;
     private readonly Dictionary<string, ImageTexture> _itemTextures = new();
     private readonly HashSet<int> _unavailableItemArt = new();
-    private Texture2D? InventoryTexture(int sourceMap, MapObject item)
+    private Texture2D? InventoryTexture(int sourceMap, MapObject item) =>
+        InventoryTextureByFid(_campaign?.InventoryPrototype(sourceMap, item)?.InventoryFid);
+
+    private Texture2D? InventoryTextureByFid(int? fid)
     {
-        int? fid = _campaign?.InventoryPrototype(sourceMap, item)?.InventoryFid;
         if (fid == null || fid == -1 || _inventoryArt == null || _unavailableItemArt.Contains(fid.Value)) return null;
         try
         {
@@ -32,6 +35,20 @@ public partial class TemplePreview
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
         { _unavailableItemArt.Add(fid.Value); GD.Print($"ITEM_ART_UNAVAILABLE: FID {fid} · {error.Message}"); return null; }
+    }
+
+    private Texture2D? ActiveExplosiveIcon(CarriedItem fallback)
+    {
+        if (_directory != null)
+        {
+            try
+            {
+                int? fid = new PrototypeCatalog(new ResourceCatalog(new GameData(_directory).Read)).Get(Runtime.ExplosiveUseProposal.ActivePid).InventoryFid;
+                if (InventoryTextureByFid(fid) is { } armed) return armed;
+            }
+            catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException) { }
+        }
+        return InventoryTexture(fallback.Map, fallback.Source);
     }
     private async Task CheckInventoryArtUi()
     {

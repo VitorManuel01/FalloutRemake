@@ -30,9 +30,17 @@ public partial class TemplePreview
         _focus = Point(FalloutGrid.HexCenter(originalLocation.Hex) - _layout!.Origin, 0); _camera.Size = 18; UpdateCamera();
         OpenDraft();
         var draft = _explosivePreparation!;
+        if (draft.FindChild("SetTimerDrumCover", true, false) is not ColorRect drum || drum.Color.A < 0.99f || !drum.GetRect().HasPoint(new Vector2(148, 56)))
+            throw new InvalidDataException("SET TIMER drum cover does not fully mask baked background digits.");
         var seconds = (SpinBox)draft.FindChild("ExplosiveSeconds", true, false);
-        if (seconds.MinValue != 10 || seconds.MaxValue != 180 || seconds.Step != 10 || seconds.Value != 60 || draft.Plan?.Schedule.DelayTicks != 600)
+        var minCounter = (HudDigitCounter)draft.FindChild("TimerMinutes", true, false);
+        var secCounter = (HudDigitCounter)draft.FindChild("TimerSeconds", true, false);
+        if (seconds.MinValue != 10 || seconds.MaxValue != 180 || seconds.Step != 10 || seconds.Value != 60 || draft.Plan?.Schedule.DelayTicks != 600
+            || minCounter.DisplayText != "1" || secCounter.DisplayText != "00")
             throw new InvalidDataException("Preparation timer profile differs from verified source behavior.");
+        seconds.Value = 50;
+        if (minCounter.DisplayText != "0" || secCounter.DisplayText != "50")
+            throw new InvalidDataException("Timer counters did not update cleanly to 0:50.");
         seconds.Value = 10; if (draft.Plan?.Schedule.DelayTicks != 100) throw new InvalidDataException("Minimum timer proposal failed.");
         seconds.Value = 180; if (draft.Plan?.Schedule.DelayTicks != 1800) throw new InvalidDataException("Maximum timer proposal failed.");
         foreach (Key code in new[] { Key.K, Key.R, Key.M, Key.I, Key.J, Key.B, Key.Q })

@@ -138,6 +138,7 @@ public partial class TemplePreview : Node3D
                 else if (args[i] == "--inventory-drag-test") { _test = true; _inventoryDragTest = true; }
                 else if (args[i] == "--custom-appearance-test") { _test = true; _customAppearanceTest = true; }
                 else if (args[i] == "--friendly-interaction-test") { _test = true; _friendlyInteractionTest = true; }
+				else if (args[i] == "--talking-head-test") { _test = true; _talkingHeadTest = true; }
 				else if (args[i] == "--interface-layout-test") { _test = true; _interfaceAssetsTest = true; _interfaceLayoutTest = true; }
 				else if (args[i] == "--combat-target-test") { _test = true; _combatTargetTest = true; }
 				else if (args[i] == "--cov-native-test") { _test = true; _covNativeTest = true; }
@@ -151,7 +152,7 @@ public partial class TemplePreview : Node3D
 				else throw new ArgumentException($"Argumento desconhecido: {args[i]}");
 			}
 			// Scripted checks predate combat and walk past ants; CheckCombat turns encounters on for itself.
-            if (_test && !_modularHudTest && !_combatTargetTest && !_interfaceAssetsTest && !_fo4ActorsTest && !_inventoryDragTest && !_customAppearanceTest && !_friendlyInteractionTest) _hud.SetInspectionVisible(true);
+            if (_test && !_modularHudTest && !_combatTargetTest && !_interfaceAssetsTest && !_fo4ActorsTest && !_inventoryDragTest && !_customAppearanceTest && !_friendlyInteractionTest && !_talkingHeadTest) _hud.SetInspectionVisible(true);
 			_combatEncounters = !_test;
 			string? preferencesNotice = RestoreVisualPreferences();
 			RestoreCombatPreferences();
@@ -185,6 +186,7 @@ public partial class TemplePreview : Node3D
                 if (_inventoryDragTest) { await CheckInventoryDrag(); await Shutdown(0); return; }
                 if (_customAppearanceTest) { await CheckCustomAppearances(); await Shutdown(0); return; }
                 if (_friendlyInteractionTest) { await CheckFriendlyWorld(); await Shutdown(0); return; }
+				if (_talkingHeadTest) { await CheckCameronTalkingHead(); await Shutdown(0); return; }
 				if (_combatTargetTest) { await CheckCombatTargets(); await Shutdown(0); return; }
 				if (_covNativeTest) { CheckMeasuredNatureCover(); await Shutdown(0); return; }
 				if (_coverTallAuditTest) { CheckTallNatureCoverAudit(); await Shutdown(0); return; }
@@ -214,6 +216,7 @@ public partial class TemplePreview : Node3D
 				if (_test) await CheckTraps();
 				if (_test) await CheckSneak();
 				if (_test) await CheckLockpick();
+				if (_test) await CheckSkilldexLockpick();
 				if (_test) await CheckTravel();
 				if (_test) await CheckWorldTravel();
 				if (_test) await CheckCheckpoint();
@@ -290,6 +293,7 @@ public partial class TemplePreview : Node3D
 	private void BuildWorld()
 	{
 		if (_map == null) return;
+		CancelSkilldexTargeting();
 		ClearCombatTargetPresentation();
 		CloseModularWindow();
 		CloseBarrierEffectReview(); CloseUseClock(); CloseExplosivePreparation(); CloseLoot(); CloseBag(); CloseInventory();
@@ -429,7 +433,7 @@ public partial class TemplePreview : Node3D
 		RefreshCoverChoice();
 		if (_map == null) return;
 		RefreshContainerVisuals();
-		if (InspectorOpen) { ClearCombatTargetPresentation(); ClearInteractionHighlights(); ResetFriendlyInteraction(); RefreshWorldCursor(); return; }
+		if (InspectorOpen) { CancelSkilldexTargeting(); ClearCombatTargetPresentation(); ClearInteractionHighlights(); ResetFriendlyInteraction(); RefreshWorldCursor(); return; }
 		RefreshDoorAnimationGates();
 		AdvanceTemplePlayback(delta);
 		AdvanceWalker(delta);
@@ -473,6 +477,7 @@ public partial class TemplePreview : Node3D
 		}
 		if (input is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Right })
 		{
+			if (!InCombat && _pendingSkillUse.HasValue) { CancelSkilldexTargeting(notify: true); RefreshWorldCursor(); return; }
 			if (_walkMode) ToggleWalkMode();
 			RefreshWorldCursor(); return;
 		}
@@ -495,7 +500,7 @@ public partial class TemplePreview : Node3D
 			if (key.PhysicalKeycode == Key.H) OpenSkillSheet();
 			if (key.PhysicalKeycode == Key.Y) OpenPerkWindow();
 			if (key.PhysicalKeycode == Key.O) ChangeOriginalFloor(!_useOriginalFloor);
-			if (key.PhysicalKeycode == Key.Escape) StopWalking();
+			if (key.PhysicalKeycode == Key.Escape) { CancelSkilldexTargeting(notify: true); StopWalking(); }
 			if (key.PhysicalKeycode == Key.V) ChangeRevealActor(!_revealActor);
 			if (key.PhysicalKeycode == Key.I) { if (_hud.InspectionVisible) OpenInventory(); else OpenBag(); }
 			if (key.PhysicalKeycode == Key.G) ChangeNavigationGrid(!_showNavigationGrid);
@@ -741,6 +746,7 @@ public partial class TemplePreview : Node3D
 		if (_shuttingDown) return;
 		_shuttingDown = true; SetProcess(false); SetProcessUnhandledInput(false);
 		CloseModularWindow();
+		CloseSpeechConsultation();
 		CloseExplosivePreparation();
 		CloseUseClock();
 		CloseBarrierEffectReview();

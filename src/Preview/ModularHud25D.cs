@@ -20,13 +20,14 @@ public partial class ModularHud25D : Control
     private HudDigitCounter _hp = null!, _ac = null!;
     private Label _attack = null!, _ap = null!, _hand = null!;
     private TextureRect _equippedItem = null!;
+    private HudAimedReticle _aimedReticle = null!;
     private RichTextLabel _log = null!;
     private Control _crt = null!;
     private HudCalibrationOverlay _bounds = null!;
     private int _currentAp = -1;
     public MechanicalHudHatch Hatch { get; } = new();
     public Action? InventoryRequested, MenuRequested, MapRequested, CharacterRequested, PipRequested,
-        SwapHandRequested, SkilldexRequested, AttackModeRequested, EndTurnRequested, EndCombatRequested;
+        SwapHandRequested, SkilldexRequested, AttackModeRequested, CycleAttackModeRequested, EndTurnRequested, EndCombatRequested;
     public event Action? LayoutChanged;
     public bool HatchOpen => Hatch.IsOpen;
     public float UserScale { get; private set; } = 1;
@@ -96,13 +97,23 @@ public partial class ModularHud25D : Control
         crt.Material = _resources.Own(new ShaderMaterial { Shader = shader }); _crt = crt; _art.AddChild(crt);
         Button("HudInventory", c.InventoryButton, Tex("buttons/inv_normal_USE_THIS.png"), "Inventário · I / B", () => InventoryRequested?.Invoke());
         Button("HudMenu", c.MenuButton, Tex("buttons/vent_normal_USE_THIS.png"), "Menu principal · salvar, carregar e opções", () => MenuRequested?.Invoke());
-        Button("HudAttackMode", c.WeaponModeButton, Tex("buttons/botão_vermelho_USE_THIS.png"), "Alternar ataque ou arma · X troca a mão; Z alterna o modo", () => AttackModeRequested?.Invoke());
+        Button("HudAttackMode", c.WeaponModeButton, Tex("buttons/botão_vermelho_USE_THIS.png"), "Trocar mão ativa · X", () => AttackModeRequested?.Invoke());
         Button("HudMap", c.MapButton, Tex("buttons/map_normal_USE_THIS.png"), "Mapa local", () => MapRequested?.Invoke());
         Button("HudCharacter", c.CharacterButton, Tex("buttons/cha_normal_USE_THIS.png"), "Ficha do personagem · H", () => CharacterRequested?.Invoke());
         Button("HudPip", c.PipButton, Tex("buttons/pip_normal_USE_THIS.png"), "Pip-Boy · diário da sessão", () => PipRequested?.Invoke());
-        Button("HudSwapHand", c.AttackPanel, Tex("attack/plate_USE_THIS.png"), "Trocar mão · X", () => SwapHandRequested?.Invoke());
+        var attackPanel = Button("HudSwapHand", c.AttackPanel, Tex("attack/plate_USE_THIS.png"), "Clique esquerdo: atacar ou usar item · clique direito: trocar modo (inclui VATS/mirado)", () => SwapHandRequested?.Invoke());
+        attackPanel.GuiInput += @event =>
+        {
+            if (@event is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Right })
+            {
+                CycleAttackModeRequested?.Invoke();
+                attackPanel.AcceptEvent();
+            }
+        };
         _equippedItem = Sprite("HudEquippedItem", null!, new(c.AttackPanel.Position + new Vector2(25, 38), new Vector2(620, 145)));
         _equippedItem.StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered; _equippedItem.TextureFilter = TextureFilterEnum.Nearest;
+        _aimedReticle = new HudAimedReticle { Name = "HudAimedReticle", Position = new(c.AttackPanel.End.X - 66, c.AttackCost.Position.Y - 48), Size = new(44, 44), Visible = false, MouseFilter = MouseFilterEnum.Ignore };
+        _art.AddChild(_aimedReticle); Right(_aimedReticle);
         _attack = Text("HudAttackName", c.AttackName, 36); _attack.HorizontalAlignment = HorizontalAlignment.Right;
         _hand = Text("HudActiveHand", new(c.AttackPanel.End.X - 240, c.AttackCost.Position.Y, 220, 44), 30);
         _ap = Text("HudActionPoints", new(c.AttackCost.Position, new Vector2(200, 44)), 34); _ap.HorizontalAlignment = HorizontalAlignment.Left;
@@ -160,10 +171,12 @@ public partial class ModularHud25D : Control
         _bounds.Size = _art.Size; _bounds.Visible = DebugBounds; _bounds.QueueRedraw();
         LayoutChanged?.Invoke();
     }
-    public void SetSession(int hp, int ac, int ap, int maxAp, string attack, int cost, string hand, bool combat, bool playerTurn)
+    public void SetSession(int hp, int ac, int ap, int maxAp, string attack, int cost, string hand, bool combat, bool playerTurn, bool aimed = false)
     {
         _hp.SetValue(hp); _ac.SetValue(ac);
-        _attack.Text = attack; _hand.Text = hand.Contains("ESQUERDA") ? "ESQ · X" : "DIR · X"; _ap.Text = $"AP {cost}";
+        _attack.Text = aimed ? $"{attack} · MIRA" : attack;
+        _hand.Text = hand.Contains("ESQUERDA") ? "ESQ · X" : "DIR · X"; _ap.Text = $"AP {cost}";
+        _aimedReticle.Visible = aimed;
         int available = Math.Clamp(ap, 0, Math.Max(0, maxAp));
         if (_currentAp != available)
         {
@@ -194,5 +207,20 @@ public partial class HudCalibrationOverlay : Control
             if (node is not Control control || node == this || !control.Visible || node.Name.ToString().StartsWith("Belt")) continue;
             DrawRect(new Rect2(control.Position, control.Size * control.Scale), control is BaseButton ? new Color("ffb454") : new Color("5bcddd"), false, 2);
         }
+    }
+}
+
+public partial class HudAimedReticle : Control
+{
+    public override void _Draw()
+    {
+        Vector2 c = Size * 0.5f;
+        var ring = new Color("d93426");
+        var glow = new Color("f7d466");
+        DrawArc(c, 13f, 0, Mathf.Tau, 28, ring, 3.0f, true);
+        DrawArc(c, 6.5f, 0, Mathf.Tau, 20, glow, 1.8f, true);
+        foreach (Vector2 dir in new[] { Vector2.Left, Vector2.Right, Vector2.Up, Vector2.Down })
+            DrawLine(c + dir * 7.5f, c + dir * 18.5f, ring, 2.6f, true);
+        DrawCircle(c, 2.2f, glow);
     }
 }

@@ -11,7 +11,7 @@ namespace FalloutRemake.Runtime;
 
 public enum CombatCommitStatus { Ready, NotOver, PlayerDefeated, InvalidFight, StaleSource, AlreadyDefeated }
 /// <summary>Source critters that notice the player at its current location; the nearest one starts the fight.</summary>
-public sealed record CombatEncounter(ActorLocation Player, string[] FoeKeys, string InitiatorKey);
+public sealed record CombatEncounter(ActorLocation Player, string[] FoeKeys, string InitiatorKey, IReadOnlySet<string>? UnawareKeys = null);
 /// <summary>What a stretch of exploration time did: poison HP lost (or a lethal event, not applied) and the creatures that wandered.</summary>
 public sealed record WorldTimeAdvance(int HitPointsLost, bool Died, PoisonState Poison, string[] Wandered);
 /// <summary>
@@ -131,8 +131,14 @@ public sealed partial class WorldSession
             if (!foe.Alive) dead.Add(new DefeatedCritter(CurrentMap, foe.Id, source.Header.Pid, foe.Elevation, foe.Hex,
                 fight.Log.OfType<CombatantDied>().Any(d => d.CombatantId == foe.Id && d.KillerId == CombatSession.TrapKiller)));
             // Alive after the fight: left behind by the player's Enter, or gone from the fight on its own (disengaged).
-            else if (fight.Left || foe.Disengaged) standing.Add(new SurvivingCritter(CurrentMap, foe.Id, source.Header.Pid, foe.Elevation, foe.Hex, foe.HitPoints, foe.Rotation,
-                foe.Conditions & DamageFlags.Crippled));
+            else if (fight.Left || foe.Disengaged)
+            {
+                if (foe.WhoHitMe != null || foe.Engaging || foe.Disengaged || _survivors.ContainsKey((CurrentMap, foe.Id))
+                    || foe.Hex != source.Header.Tile || foe.Rotation != source.Header.Rotation
+                    || foe.HitPoints != foe.Stats.MaxHitPoints || (foe.Conditions & DamageFlags.Crippled) != 0)
+                    standing.Add(new SurvivingCritter(CurrentMap, foe.Id, source.Header.Pid, foe.Elevation, foe.Hex, foe.HitPoints, foe.Rotation,
+                        foe.Conditions & DamageFlags.Crippled));
+            }
             else return CombatCommitStatus.InvalidFight;
         }
         int awarded = fight.Log.OfType<CombatantDied>().Sum(d => d.Experience);
@@ -284,6 +290,85 @@ public sealed partial class WorldSession
         return noticing.Count == 0 ? null : new CombatEncounter(player, noticing.ToArray(), noticing[0]);
     }
 
+    /// <summary>
+    /// Encounter for player-initiated combat (clicking the bottom HUD attack panel outside combat): includes all living
+    /// encounter critters on the current elevation with the player acting first; critters that do not currently see the
+    /// player start unaware until the player enters their perception or attacks.
+    /// </summary>
+    public CombatEncounter? FindManualEncounter(ActorLocation player)
+    {
+        if (player.Map != CurrentMap) return null;
+        ObjectLayer? layer = Current.Map.ObjectLayers.FirstOrDefault(l => l.Elevation == player.Elevation);
+        if (layer == null) return null;
+        HexNavigation navigation = Current.Doors.Navigation(player.Elevation);
+        var foes = new List<string>();
+        var unaware = new HashSet<string>(StringComparer.Ordinal);
+        foreach (MapObject foe in layer.Objects.Select(o => EffectiveObject(CurrentMap, o)).Where(o => EncounterPids.Contains(o.Header.Pid) && HexNavigation.Valid(o.Header.Tile)
+                     && (o.Header.Flags & HexNavigation.Hidden) == 0 && !IsDefeated(CurrentMap, o.Key) && o.State.GetValueOrDefault("team", 1) != 0)
+                     .OrderBy(o => FalloutGrid.Distance(player.Hex, o.Header.Tile)).ThenBy(o => o.Key, StringComparer.Ordinal))
+        {
+            Prototype? prototype = Current.Map.Prototypes.FirstOrDefault(p => p.Pid == foe.Header.Pid);
+            if (prototype == null) continue;
+            bool sees = CritterSight.Sees(foe, CritterSight.Perception(CritterPrototypeData.Read(prototype)), player.Hex, navigation, Sneak);
+            foes.Add(foe.Key);
+            if (!sees) unaware.Add(foe.Key);
+        }
+        return foes.Count == 0 ? null : new CombatEncounter(player, foes.ToArray(), "player", unaware);
+    }
+
+    /// <summary>
+    /// Detonates a placed explosive at <paramref name="center"/> outside combat (CE _queue_do_explosion / _action_explode):
+    /// damages or kills any living encounter critters on that map and elevation within <paramref name="radius"/> hexes, and
+    /// damages the player when standing within the blast radius.
+    /// </summary>
+    public ExplosionTriggered ApplyExplosion(ActorLocation center, int radius, int minDamage, int maxDamage, int bonusDamage, ICombatRandom random, out bool playerDied)
+    {
+        ArgumentNullException.ThrowIfNull(center);
+        ArgumentNullException.ThrowIfNull(random);
+        playerDied = false;
+        var hits = new List<ExplosionHit>();
+        CombatWeapon blast = CombatWeapon.Unarmed(DamageType.Explosion);
+        if (_areas.TryGetValue(center.Map, out WorldArea? area) && area.Map.ObjectLayers.FirstOrDefault(l => l.Elevation == center.Elevation) is { } layer)
+        {
+            foreach (MapObject foe in layer.Objects.Select(o => EffectiveObject(center.Map, o)).Where(o => EncounterPids.Contains(o.Header.Pid)
+                         && HexNavigation.Valid(o.Header.Tile) && (o.Header.Flags & HexNavigation.Hidden) == 0 && !IsDefeated(center.Map, o.Key)
+                         && FalloutGrid.Distance(center.Hex, o.Header.Tile) <= radius)
+                         .OrderBy(o => FalloutGrid.Distance(center.Hex, o.Header.Tile)).ThenBy(o => o.Key, StringComparer.Ordinal))
+            {
+                Prototype? prototype = area.Map.Prototypes.FirstOrDefault(p => p.Pid == foe.Header.Pid);
+                if (prototype == null) continue;
+                var stats = DerivedCombatStats.FromCritter(CritterPrototypeData.Read(prototype));
+                int currentHp = foe.State.TryGetValue("hp", out int stored) ? stored : stats.MaxHitPoints;
+                DamageFlags crippled = _survivors.TryGetValue((center.Map, foe.Key), out SurvivingCritter? before) ? before.Crippled : DamageFlags.None;
+                int roll = random.Between(minDamage, maxDamage) + bonusDamage;
+                int damage = DamageCalculator.Apply(roll, blast, stats.Threshold(DamageType.Explosion), stats.Resistance(DamageType.Explosion));
+                int hp = Math.Max(0, currentHp - damage);
+                hits.Add(new ExplosionHit(foe.Key, roll, damage, hp));
+                if (hp <= 0)
+                {
+                    _survivors.Remove((center.Map, foe.Key));
+                    if (center.Map == CurrentMap) _wanderTimers.Remove(foe.Key);
+                    _defeated[(center.Map, foe.Key)] = new DefeatedCritter(center.Map, foe.Key, foe.Header.Pid, center.Elevation, foe.Header.Tile, Trapped: true);
+                }
+                else if (damage > 0)
+                {
+                    _survivors[(center.Map, foe.Key)] = new SurvivingCritter(center.Map, foe.Key, foe.Header.Pid, center.Elevation, foe.Header.Tile, hp, foe.Header.Rotation, crippled);
+                }
+            }
+        }
+        if (CurrentMap == center.Map && Location.Elevation == center.Elevation && FalloutGrid.Distance(center.Hex, Location.Hex) <= radius)
+        {
+            var stats = PlayerStats();
+            int roll = random.Between(minDamage, maxDamage) + bonusDamage;
+            int damage = DamageCalculator.Apply(roll, blast, stats.Threshold(DamageType.Explosion), stats.Resistance(DamageType.Explosion));
+            int after = Math.Max(0, HitPoints - damage);
+            hits.Add(new ExplosionHit("player", roll, damage, after));
+            if (damage >= HitPoints) playerDied = true;
+            else _playerDamage += damage;
+        }
+        return new ExplosionTriggered(center.Hex, radius, hits.ToArray());
+    }
+
     /// <summary>Opens the fight for an encounter found at the actor's current location; the noticing critter acts first (CE).</summary>
     public CombatSession BeginCombat(CombatEncounter encounter, CombatWeapon playerWeapon, ICombatRandom random)
     {
@@ -306,7 +391,7 @@ public sealed partial class WorldSession
             combatants.Add(foe);
         }
         if (InCombat) throw new InvalidOperationException("A fight is already open.");
-        var session = new CombatSession(combatants, Current.Doors.Navigation(Location.Elevation), random, encounter.InitiatorKey, _gameTime, cover: CoverForCombat());
+        var session = new CombatSession(combatants, Current.Doors.Navigation(Location.Elevation), random, encounter.InitiatorKey, _gameTime, cover: CoverForCombat(), unawareFoes: encounter.UnawareKeys);
         _activeFight = session; _activeFightMap = CurrentMap; session.Thrown = OnThrown; _fightLoads = new(_loads);
         BeginFightTraps(session, random); BeginFightSneak(session);
         return session;

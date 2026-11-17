@@ -19,9 +19,13 @@ public partial class TemplePreview
 
     private string HandBlowName(Hand hand)
     {
-        CombatWeapon weapon = _campaign!.HandWeapon(hand);
+        if (_campaign!.HoldsUsableItem(hand) && _campaign.Held(hand) is { } usable)
+            return CarriedName(usable, "Explosivo");
+        CombatWeapon weapon = _campaign.HandWeapon(hand);
         return (_campaign.Held(hand) is { } held ? CarriedName(held, weapon.Name) : weapon.Name)
-            + (_campaign.UsesSecondMode(hand) ? weapon.Burst ? " (rajada)" : " (arremesso)" : "") + (weapon.UsesAmmo ? $" {weapon.Rounds}/{weapon.AmmoCapacity}" : "");
+            + (_campaign.UsesSecondMode(hand) ? weapon.Burst ? " (rajada)" : " (arremesso)" : "")
+            + (_campaign.UsesAimedMode(hand) ? " (mirado)" : "")
+            + (weapon.UsesAmmo ? $" {weapon.Rounds}/{weapon.AmmoCapacity}" : "");
     }
 
     private string HandsLine() => _campaign == null ? ""
@@ -91,10 +95,16 @@ public partial class TemplePreview
     {
         if (_campaign == null || InCombat) return;
         _campaign.SetActiveHand(WorldSession.Other(_campaign.ActiveHand));
+        if (_campaign.HoldsUsableItem(_campaign.ActiveHand))
+        {
+            NavigationStatus($"Mão {(_campaign.ActiveHand == Hand.Left ? "esquerda" : "direita")} ativa · {HandBlowName(_campaign.ActiveHand)} (usar na barra inferior) · {HandsLine()}");
+            RefreshDoorAction(); RefreshModularHud();
+            return;
+        }
         CombatWeapon weapon = _campaign.PlayerWeapon();
         int meleeDamage = weapon.AddsMeleeDamage ? _campaign.PlayerStats().MeleeDamage : 0;
         NavigationStatus($"Mão {(_campaign.ActiveHand == Hand.Left ? "esquerda" : "direita")} ativa · {HandBlowName(_campaign.ActiveHand)} ({weapon.ActionPoints} AP, dano "
             + $"{weapon.BonusDamage + weapon.MinDamage}–{weapon.BonusDamage + weapon.MaxDamage + meleeDamage}) · {HandsLine()}");
-        RefreshDoorAction();
+        RefreshDoorAction(); RefreshModularHud();
     }
 }

@@ -71,19 +71,67 @@ public partial class TemplePreview
             // Frame the spear on the ground for the capture.
             SetCameraFollow(false); _focus = _groundNodes[0].Position; UpdateCamera();
             if (_capture != null) await Capture(Path.ChangeExtension(_capture, "throw.png"));
+            Vector2 SpearScreen() { SetCameraFollow(false); _focus = _groundNodes[0].Position; UpdateCamera(); return _camera.UnprojectPosition(_groundNodes[0].GlobalPosition); }
+            void Click(Vector2 at)
+            {
+                using (var press = new InputEventMouseButton { Pressed = true, ButtonIndex = MouseButton.Left, Position = at }) _UnhandledInput(press);
+                using (var release = new InputEventMouseButton { Pressed = false, ButtonIndex = MouseButton.Left, Position = at }) _UnhandledInput(release);
+            }
+            bool HasSpear() => _campaign.Carried.Any(c => c.Source.Key == spear.Item.Key);
+            string mouseCombat = "fight already over";
+
+            // In the fight: hovering the landed spear offers to take it, a click walks (movement AP) beside it and takes it.
+            if (_combat != null)
+            {
+                if (_walkMode) ToggleWalkMode();
+                for (int guard = 0; guard < 40 && _combat != null; guard++)
+                {
+                    if (_combat.Active is { IsPlayer: false }) { UpdateCombat(EnemyTurnDelay); continue; }
+                    var target = FriendlyGroundAtScreen(SpearScreen())
+                        ?? throw new InvalidDataException("The landed spear is not pickable with the mouse during the fight.");
+                    if (CombatGroundApproach(player, target.Item, out _, out _) != null) break;
+                    ApplyCombatResult(_combat.Execute(CombatActionProposal.EndTurn("player")));
+                }
+                if (_combat != null)
+                {
+                    Vector2 at = SpearScreen();
+                    _combatHoverKey = ""; CombatHoverAtScreen(at); RefreshWorldCursor(at);
+                    if (!_combatGroundHover || !_hud.CombatPreviewText.StartsWith("Recolher") || !_classicCursor.WorldInteract)
+                        throw new InvalidDataException("Hovering the spear in the fight did not offer the pickup: " + _hud.CombatPreviewText);
+                    int apBefore = player.ActionPoints, hexBefore = player.Hex;
+                    Click(at);
+                    CompleteCombatGroundPickup();
+                    if (_campaign.GroundItems.Length != 0 || !HasSpear() || _groundNodes.Count != 0 || !_hud.NavigationStatusText.Contains("recolhido"))
+                        throw new InvalidDataException("Clicking the spear in the fight did not pick it up: " + _hud.NavigationStatusText);
+                    if (FalloutGrid.Distance(player.Hex, row.Place.Hex) > 1 || hexBefore != player.Hex && player.ActionPoints >= apBefore)
+                        throw new InvalidDataException("The fight pickup did not walk beside the spear for its movement AP.");
+                    mouseCombat = hexBefore == player.Hex ? "taken from beside it in the fight (0 AP)" : $"walked {apBefore - player.ActionPoints} AP in the fight and taken";
+                }
+            }
             DiscardCombat();
 
-            // Walk beside the landing hex and pick the spear up.
-            int beside = Enumerable.Range(0, 6).Select(d => FalloutGrid.Neighbor(row.Place.Hex, d)).Append(row.Place.Hex)
-                .Where(t => t.HasValue && _reachable!.Distance(t.Value) >= 0 && !_navigation!.IsExit(t.Value)).Select(t => t!.Value)
+            // Exploring: put the spear down, step away, then the hand icon after the hover delay takes it with a click.
+            if (HasSpear())
+            {
+                if (_campaign.DropItem(_campaign.Carried.Single(c => c.Source.Key == spear.Item.Key), 1, false) != ItemTakeStatus.Ready)
+                    throw new InvalidDataException("Could not put the spear back on the ground for the exploration pickup.");
+                RefreshGroundItems();
+            }
+            GroundItem lying = _campaign.GroundItems.Single().Item;
+            int away = Enumerable.Range(0, 40000).Where(t => _reachable!.Distance(t) >= 0 && !_navigation!.IsExit(t)
+                    && FalloutGrid.Distance(t, lying.Place.Hex) is >= 3 and <= 5)
                 .OrderBy(t => _reachable!.Distance(t)).ThenBy(t => t).FirstOrDefault(-1);
-            if (beside < 0) throw new InvalidDataException($"The spear landed on hex {row.Place.Hex}, out of reach.");
-            RequestWalk(beside); CompleteReadabilityWalk();
-            using (var j = new InputEventKey { Pressed = true, PhysicalKeycode = Key.J }) _UnhandledInput(j);
-            if (_campaign.GroundItems.Length != 0 || !_campaign.Carried.Any(c => c.Source.Key == spear.Item.Key) || _groundNodes.Count != 0
-                || !_hud.NavigationStatusText.Contains("recolhido"))
-                throw new InvalidDataException("J beside the spear did not pick it up: " + _hud.NavigationStatusText);
-            GD.Print($"THROW_OK: Z switched the left hand's spear to its throw (6 AP, up to 8 hexes); the throw at {key} {(thrown.LandingHex == foe.Hex ? "struck it" : "missed")} and left the spear on hex {thrown.LandingHex}, out of the hand and the bag; J beside it put it back in the bag.");
+            if (away >= 0) { RequestWalk(away); CompleteReadabilityWalk(); }
+            if (_walkMode) ToggleWalkMode();
+            Vector2 spot = SpearScreen();
+            UpdateFriendlyHover(spot, FriendlyHoverDelay + .05); RefreshWorldCursor(spot);
+            if (!FriendlyHandReady || !FriendlyInteractionHint.StartsWith("Recolher") || !_classicCursor.WorldInteract)
+                throw new InvalidDataException($"Hovering the spear while exploring did not show the pickup hand: '{FriendlyInteractionHint}'.");
+            Click(spot);
+            CompleteReadabilityWalk(); CompleteFriendlyGroundApproach();
+            if (_campaign.GroundItems.Length != 0 || !HasSpear() || _groundNodes.Count != 0 || !_hud.NavigationStatusText.Contains("recolhido"))
+                throw new InvalidDataException("Clicking the spear while exploring did not walk to it and pick it up: " + _hud.NavigationStatusText);
+            GD.Print($"THROW_OK: Z switched the left hand's spear to its throw (6 AP, up to 8 hexes); the throw at {key} {(thrown.LandingHex == foe.Hex ? "struck it" : "missed")} and left the spear on hex {thrown.LandingHex}, out of the hand and the bag; mouse pickup: {mouseCombat}; exploring, hover hand + click walked {(away >= 0 ? "3-5 hexes " : "")}to it and put it back in the bag.");
         }
         finally
         {

@@ -26,6 +26,8 @@ public sealed partial class WorldSession
     public Hand ActiveHand { get; private set; }
     public void SetActiveHand(Hand hand) => ActiveHand = hand is Hand.Left or Hand.Right ? hand : throw new ArgumentOutOfRangeException(nameof(hand));
     public HeldItem? Held(Hand hand) => hand == Hand.Left ? _leftHand : _rightHand;
+    public CarriedItem? HeldCarried(Hand hand) => Held(hand) is { } held ? CarriedHeld(held) : null;
+    public bool HoldsUsableItem(Hand hand) => HeldCarried(hand) is { } item && ItemUseProfile.Supported(PrototypeOf(item));
     public static Hand Other(Hand hand) => hand == Hand.Left ? Hand.Right : Hand.Left;
 
     private CarriedItem? CarriedHeld(HeldItem held) => Carried.FirstOrDefault(c => c.Map == held.Map && c.Source.Key == held.ItemKey);
@@ -41,7 +43,9 @@ public sealed partial class WorldSession
         if (moving) return HandStatus.Busy;
         var held = new HeldItem(item.Map, item.Source.Key);
         if (CarriedHeld(held) is not { } carried) return HandStatus.NoItem;
-        if (PrototypeOf(carried) is not { Type: 0, Subtype: WeaponPrototypeData.Subtype } prototype) return HandStatus.NotWeapon;
+        Prototype? candidate = PrototypeOf(carried);
+        if (ItemUseProfile.Supported(candidate)) return HandStatus.Ready;
+        if (candidate is not { Type: 0, Subtype: WeaponPrototypeData.Subtype } prototype) return HandStatus.NotWeapon;
         // A firearm needs a single-unit source (a CE stack shares one load), a firing mode the fight supports and readable
         // ammunition for its load; thrown weapons (the plant spike) leave the hand when used.
         var data = WeaponPrototypeData.Read(prototype);
@@ -145,12 +149,14 @@ public sealed partial class WorldSession
     private void SetHeld(Hand hand, HeldItem? held) { ResetModeIfChanged(hand, held); if (hand == Hand.Left) _leftHand = held; else _rightHand = held; }
 
     /// <summary>The blow of a hand: its weapon's primary attack, or the hand's best unarmed blow.</summary>
-    public CombatWeapon HandWeapon(Hand hand)
+    public CombatWeapon HandWeapon(Hand hand) => HandWeaponFor(hand, _secondMode.Contains(hand));
+
+    private CombatWeapon HandWeaponFor(Hand hand, bool second)
     {
         var stats = PlayerStats();
-        if (Held(hand) is { } held && CarriedHeld(held) is { } item && PrototypeOf(item) is { } prototype)
+        if (Held(hand) is { } held && CarriedHeld(held) is { } item && PrototypeOf(item) is { Type: 0, Subtype: WeaponPrototypeData.Subtype } prototype)
         {
-            if (LoadedWeapon(item, WeaponPrototypeData.Read(prototype), _secondMode.Contains(hand)) is { } weapon) return weapon;
+            if (LoadedWeapon(item, WeaponPrototypeData.Read(prototype), second) is { } weapon) return weapon;
         }
         return CombatWeapon.UnarmedFor(stats, Level, kick: hand == Hand.Right);
     }
@@ -161,12 +167,15 @@ public sealed partial class WorldSession
     // An item no longer carried (or carried in fewer units than hands hold it) leaves the hands; armor no longer carried comes off.
     private void ReleaseHands()
     {
+        bool rearm = false, refit = false;
         foreach (Hand hand in new[] { Hand.Right, Hand.Left })
-            if (Held(hand) is { } held && (CarriedHeld(held)?.Quantity ?? 0) < HandsHolding(held)) SetHeld(hand, null);
-        if (_armor is { } worn && CarriedHeld(worn) == null) _armor = null;
+            if (Held(hand) is { } held && (CarriedHeld(held)?.Quantity ?? 0) < HandsHolding(held)) { SetHeld(hand, null); rearm = true; }
+        if (_armor is { } worn && CarriedHeld(worn) == null) { _armor = null; refit = true; }
+        if (rearm) RearmFight();
+        if (refit) RefitFight();
     }
 
-    private void ResetHands() { _leftHand = null; _rightHand = null; _armor = null; _secondMode.Clear(); ActiveHand = Hand.Left; }
+    private void ResetHands() { _leftHand = null; _rightHand = null; _armor = null; _secondMode.Clear(); _aimedMode.Clear(); ActiveHand = Hand.Left; }
 
     // The hand active when a fight ends stays active (the player may have swapped in it).
     private void KeepHand(CombatantState player) => ActiveHand = player.RightHandActive ? Hand.Right : Hand.Left;

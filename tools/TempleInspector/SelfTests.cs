@@ -263,6 +263,7 @@ internal static class SelfTests
             ExitPreviewTests.Run(Check);
             WorldTests.Run(Check);
             CheckpointTests.Run(Check);
+            CameronDialogueTests.Run(Check);
             Console.WriteLine($"{passed} synthetic test groups passed.");
             return 0;
         }

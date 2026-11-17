@@ -37,6 +37,8 @@ public sealed partial class WorldSession
     public int CarryCapacity => Sheet.CarryWeight;
     /// <summary>Who plays: a premade, a created character or the neutral test profile of earlier milestones.</summary>
     public PlayerCharacter Character { get; private set; } = PlayerCharacter.Neutral;
+    public SavedCameronDialogue CameronState { get; private set; } = new();
+    public void SetCameronDialogue(SavedCameronDialogue? state) => CameronState = state ?? new SavedCameronDialogue();
     private readonly Func<string, CharacterFile>? _premade;
     // data/ai.txt packets; without them creatures keep the provisional melee behavior.
     private readonly IReadOnlyDictionary<int, AiPacket>? _aiPackets;
@@ -394,6 +396,7 @@ public sealed partial class WorldSession
     public void Reset()
     {
         ResetCombatCover();
+        CameronState = new SavedCameronDialogue();
         _templeProgress = null; _elderDialogue = null; _elderRepeatDialogue = null; _elderQuestDialogue = null; _elderQuestRepeatDialogue = null; _elderInventory = null; TempleToken = Guid.NewGuid(); TempleRevision = 0;
         _enteredMaps.Clear(); _enteredMaps.Add(InitialMap); _arroyoReward = null; _arroyoGlobals = null; ResetCombat(); ResetTempleDuel(); ResetSkills(); ResetMedicine(); ResetFirearms(); ResetTraps(); ResetSneak();
         foreach (WorldArea area in _areas.Values) { area.Scenery.Reset(); area.Doors.Reset(); area.Travel.Reset(); area.Items.Reset(); }
@@ -410,7 +413,8 @@ public sealed partial class WorldSession
                 DependenciesHash(a.Map), a.Travel.Location, a.Doors.Capture(), a.Items.Capture(), a.Items.CaptureUses(), a.Scenery.Capture(), a.Items.CaptureConsumed(),
                 a.Items.CaptureGround() is { Length: > 0 } ground ? ground : null,
                 a.Items.Stored is { Length: > 0 } stored ? stored : null)).ToArray(), _templeProgress?.Capture(),CaptureEntries(),
-            CaptureCombat(), Character.Capture(), CaptureTempleDuel(), CaptureSkills(), CaptureFirearms(), SavedElder, _elderInventory, CaptureTraps(), CaptureSneak());
+            CaptureCombat(), Character.Capture(), CaptureTempleDuel(), CaptureSkills(), CaptureFirearms(), SavedElder, _elderInventory, CaptureTraps(), CaptureSneak(),
+            CameronState.IsDefault ? null : CameronState);
     }
     private void RestoreElderDialogue(SavedElderState? saved)
     {
@@ -475,6 +479,7 @@ public sealed partial class WorldSession
             || checkpoint.Version < 6 && checkpoint.Temple != null
             || checkpoint.Version < 8 && checkpoint.Entries != null
             || checkpoint.Version < 9 && checkpoint.Entries?.ArroyoGlobals != null
+            || checkpoint.Version < 14 && checkpoint.Cameron != null
             || checkpoint.InitialMap != initialMap || checkpoint.Areas is not { Length: > 0 and <= 16 })
             throw new InvalidDataException("Checkpoint version, profile or catalog is incompatible.");
         var allowed = allowedMaps.ToHashSet();
@@ -521,6 +526,7 @@ public sealed partial class WorldSession
         candidate.RestoreTempleProgress(checkpoint.Temple);
         candidate.RestoreEntries(checkpoint);
         candidate.RestoreElderDialogue(checkpoint.Elder);
+        candidate.SetCameronDialogue(checkpoint.Cameron);
         candidate.RestoreElderInventory(checkpoint);
         candidate.RestoreCombat(checkpoint.Combat, checkpoint.Duel?.Outcome == TempleDuelOutcome.Killed);
         foreach (var (area, rows) in bodyLoot) area.Items.RestoreBodyLoot(rows);

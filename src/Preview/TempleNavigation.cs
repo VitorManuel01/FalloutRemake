@@ -103,6 +103,7 @@ public partial class TemplePreview
     {
         if (_walker == null) return;
         CancelFriendlyInteraction();
+        if (_pendingSkillUse.HasValue && !_walkMode) CancelSkilldexTargeting();
         ClearRouteHover();
         _walkMode = !_walkMode;
         _navigationOverlay!.Visible = _walkMode && _showNavigationGrid;
