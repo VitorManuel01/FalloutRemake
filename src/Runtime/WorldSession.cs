@@ -342,6 +342,7 @@ public sealed partial class WorldSession
         var scenery = new ScenerySession(); doors.IsSceneryReplaced = scenery.Replaces;
         doors.ProjectObject = source => EffectiveObject(id, source); doors.ProjectDoor = key => TempleGate(id, key);
         doors.AllowTempleExitUse = key => id == 3 && CanUseTempleExit(key);
+        doors.HazardHexesAt = elevation => ArmedTrapHexes(id, elevation);
         var items = new ItemTransferSession(map) { CorpseHex = key => _defeated.TryGetValue((id, key), out DefeatedCritter? dead) ? dead.Hex : null };
         items.Changed += ReleaseHands;
         doors.ExperienceGained += GainExperience;

@@ -85,7 +85,7 @@ public sealed partial class CombatSession : ICombatSession
 
     /// <param name="gameTime">The game clock (CE ticks) when the fight opens; it gates criticals and runs 5 s per round.</param>
     public CombatSession(IEnumerable<CombatantState> combatants, HexNavigation navigation, ICombatRandom random, string? initiatorId = null,
-        long gameTime = CriticalRules.GameStartTicks, CombatCoverProfile? cover = null)
+        long gameTime = CriticalRules.GameStartTicks, CombatCoverProfile? cover = null, Func<int, bool>? isHazard = null)
     {
         ArgumentNullException.ThrowIfNull(combatants); ArgumentNullException.ThrowIfNull(navigation);
         _random = random ?? throw new ArgumentNullException(nameof(random));
@@ -101,7 +101,7 @@ public sealed partial class CombatSession : ICombatSession
         if (_combatants.GroupBy(c => c.Hex).Any(g => g.Count() > 1)) throw new InvalidDataException("Two combatants share a hex.");
         if (_combatants.Select(c => c.Team).Distinct().Count() < 2) throw new InvalidDataException("A fight needs two teams.");
         if (initiatorId != null && _combatants.All(c => c.Id != initiatorId)) throw new InvalidDataException("Unknown initiator.");
-        Movement = new CombatMovement(navigation, _combatants);
+        Movement = new CombatMovement(navigation, _combatants, isHazard);
         _cover = cover == null ? null : new CombatCoverPolicy(cover, navigation);
         LineOfFire = new CombatLineOfFire(navigation, _combatants, _cover == null ? null : _cover.BlocksShot);
         // _combat_sequence_init sets attacker and defender against each other; every other creature that noticed the player

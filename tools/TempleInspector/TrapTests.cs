@@ -180,6 +180,87 @@ internal static class TrapTests
             hurt.AdvanceTime(10, new CombatTests.Scripted(1, 5, 5, 3, 2, 3, 5, 4, 4));
             Assert(hurt.Survivors.Single() is { Key: "map3:near-ant", HitPoints: 2 } v && v.Hex == second && hurt.Defeated.Count == 0, "One spear: 2 HP left, the walk goes on.");
         });
+        check("discovered armed traps are avoided by exploration routes unless chosen deliberately as destination, and cleared on disarm/spring", () =>
+        {
+            var world = World();
+            Assert(world.Current.Doors.Navigation(0).FindRoute(Along(2), Along(4)).Tiles.SequenceEqual(new[] { Along(2), Trap.Tile, Along(4) }),
+                "Hidden trap must remain transparent to exploration routing.");
+            Step(world, Along(2), 1);
+            Assert(Plate(world) == TrapPlate.Armed, "Trap should now be armed.");
+            HexNavigation nav = world.Current.Doors.Navigation(0);
+            Assert(nav.IsHazard(Trap.Tile), "Armed trap must be marked as hazard.");
+            HexRoute beyond = nav.FindRoute(Along(2), Along(4));
+            Assert(beyond.Status == RouteStatus.Ready && !beyond.Tiles.Contains(Trap.Tile) && beyond.Tiles.Length == 4,
+                "Route past an armed trap must automatically detour around it.");
+            HexRoute deliberate = nav.FindRoute(Along(2), Trap.Tile);
+            Assert(deliberate.Status == RouteStatus.Ready && deliberate.Tiles.SequenceEqual(new[] { Along(2), Trap.Tile }),
+                "Choosing the armed trap hex itself as destination must remain reachable.");
+            HexRoute offTrap = nav.FindRoute(Trap.Tile, Along(4));
+            Assert(offTrap.Status == RouteStatus.Ready && offTrap.Tiles[0] == Trap.Tile, "Actor standing on an armed trap must still be able to step off.");
+
+            // Without any detour around the armed trap, non-trap destinations stay unreachable instead of stepping through it.
+            int[] wallAroundTarget = Enumerable.Range(0, 6).Select(d => FalloutGrid.Neighbor(Along(4), d)!.Value)
+                .Where(h => h != Trap.Tile).ToArray();
+            var chokeMap = WorldCombatTests.Map();
+            var chokeObjects = chokeMap.ObjectLayers[0].Objects.Concat(wallAroundTarget.Select((h, i) => CombatTests.Blocker(h, 3, 0x03000001, $"choke:{i}"))).ToArray();
+            chokeMap = chokeMap with { ObjectLayers = new[] { chokeMap.ObjectLayers[0] with { Objects = chokeObjects, DeclaredCount = chokeObjects.Length } } };
+            var choked = new WorldSession(_ => chokeMap, new[] { 3, 126 }, trapProfile: Profile);
+            choked.Current.Travel.Arrive(new(3, 0, Along(2), 0));
+            choked.EnterTrapHex(new CombatTests.Scripted(1));
+            HexNavigation chokedNav = choked.Current.Doors.Navigation(0);
+            Assert(chokedNav.FindRoute(Along(2), Along(4)).Status == RouteStatus.Unreachable,
+                "Without a detour, destination beyond an armed trap must not route through the trap accidentally.");
+            Assert(chokedNav.FindRoute(Along(2), Trap.Tile).Status == RouteStatus.Ready,
+                "Deliberately choosing the armed trap in a choke point still targets it.");
+
+            world.DisarmTrap(Trap.Sid, new CombatTests.Scripted(1), false);
+            Assert(Plate(world) == TrapPlate.Disarmed && !world.Current.Doors.Navigation(0).IsHazard(Trap.Tile)
+                && world.Current.Doors.Navigation(0).FindRoute(Along(2), Along(4)).Tiles.SequenceEqual(new[] { Along(2), Trap.Tile, Along(4) }),
+                "Disarming the trap restores straight traversal.");
+        });
+        check("combat pathing (player and AI) and wandering NPCs avoid discovered armed traps unless the player deliberately targets the trap", () =>
+        {
+            var world = World();
+            Step(world, Along(2), 1);
+            Assert(Plate(world) == TrapPlate.Armed, "Armed trap before fight.");
+            var fight = world.BeginCombat(WorldCombatTests.NearAnt(world), WorldCombatTests.Spear(), new Low());
+            CombatantState player = fight.Get("player");
+            int[]? detour = fight.Movement.Path(player, Along(4));
+            Assert(detour != null && !detour.Contains(Trap.Tile) && detour.Length == 3,
+                "Combat move past an armed trap must detour around it.");
+            int[]? deliberate = fight.Movement.Path(player, Trap.Tile);
+            Assert(deliberate != null && deliberate.SequenceEqual(new[] { Trap.Tile }),
+                "Combat move targeting the armed trap deliberately must reach it.");
+            int[]? ranged = fight.Movement.Path(player, h => h == Trap.Tile || h == Along(4));
+            Assert(ranged != null && !ranged.Contains(Trap.Tile),
+                "Generic combat goal predicates must not accidentally land on an armed trap.");
+            Assert(!fight.Movement.Follows(player, new[] { Trap.Tile, Along(4) }),
+                "Explicit multi-step combat path must not cross an armed trap mid-route.");
+
+            // AI combatant navigating past an armed trap routes around it rather than stepping on it.
+            int aiStart = Along(4);
+            var aiPlayer = new CombatantState("p", "p", null, 0, true, Along(1), 0, DerivedCombatStats.ForCharacter(Special.Neutral), CombatWeapon.Unarmed(), 30);
+            var aiFoe = new CombatantState("npc", "npc", 0x0100017E, 1, false, aiStart, 0, DerivedCombatStats.ForCharacter(Special.Neutral), CombatWeapon.Unarmed(), 20)
+                { Ai = AiTests.Rat() };
+            var aiNav = new HexNavigation(Array.Empty<MapObject>(), 0, hazardHexes: new[] { Trap.Tile });
+            var aiSession = new CombatSession(new[] { aiFoe, aiPlayer }, aiNav, new Low(), "npc");
+            CombatAi.TakeTurn(aiSession);
+            Assert(!aiSession.Log.OfType<CombatantMoved>().Any(m => m.CombatantId == "npc" && m.Path.Contains(Trap.Tile)),
+                "Combat AI must route around discovered armed traps.");
+
+            // Wandering NPCs avoid a trap once discovered (whether noticed by the player or by an NPC).
+            int near = WanderTile(99, 103), first = OriginalPathfinder.TileInDirection(near, 3, 1), second = OriginalPathfinder.TileInDirection(near, 3, 2);
+            TempleTrapProfile One(MapDocument map) => TempleTrapProfile.For(new TempleTrap(1, 172, "scripts/atsrtrp0.int", first, 0, 1, 4, Along(9)));
+            var wanderWorld = new WorldSession(_ => WorldCombatTests.Map(), new[] { 3, 126 }, trapProfile: One);
+            wanderWorld.Current.Travel.Arrive(new(3, 0, OriginalPathfinder.TileInDirection(first, 1, 1), 0));
+            Assert(wanderWorld.EnterTrapHex(new Low()).Events.Any(e => e.Kind == TrapEventKind.Noticed), "Trap discovered.");
+            wanderWorld.Current.Travel.Arrive(new(3, 0, Start, 0));
+            // Ant attempts rotation 3 distance 2 -> straight path crosses `first`, so OriginalPathfinder detours around `first`.
+            wanderWorld.AdvanceTime(10, new CombatTests.Scripted(1, 5, 5, 3, 2, 5));
+            Assert(wanderWorld.Defeated.Count == 0 && wanderWorld.WanderTrapEvents.Count == 0
+                && wanderWorld.Survivors.Single() is { Key: "map3:near-ant" } ant && ant.Hex == second,
+                "Wandering NPC must detour around the discovered armed trap instead of triggering it.");
+        });
     }
 
     sealed class Low : ICombatRandom { public int Between(int min, int max) => min; }

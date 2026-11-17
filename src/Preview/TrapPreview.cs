@@ -19,7 +19,7 @@ namespace FalloutRemake.Preview;
 public partial class TemplePreview
 {
     private bool _trapsInChecks;
-    private SeededCombatRandom? _trapRandom;
+    private ICombatRandom? _trapRandom;
     private Node3D? _trapPlates;
     private string _trapPlateState = "";
     // Maps whose trap programs match neither audited program (Vanilla, RPU): their traps stay off, the HUD says so.
@@ -59,8 +59,16 @@ public partial class TemplePreview
         if (result.Events.Length == 0) return false;
         if (result.Stop) _walker!.Halt(hex);
         NavigationStatus(string.Join(" · ", result.Events.Select(TrapText)) + $" · {_campaign.HitPoints}/{_campaign.MaxHitPoints} HP");
-        RefreshTrapPlates(); RefreshDoorAction();
+        RefreshTrapPlates(); RefreshDoorAction(); RefreshTrapNavigation();
         return result.Stop;
+    }
+
+    private void RefreshTrapNavigation()
+    {
+        if (_doors == null || _walker == null) return;
+        _navigationStale = true;
+        if (!_walker.Moving) RebuildWalkerNavigation();
+        ClearRouteHover();
     }
 
     // A combatant's step on a trap (sprtrp0.msg 102/103 and 104/105 for others), in the fight's log.
@@ -80,7 +88,7 @@ public partial class TemplePreview
         int hits = _campaign.WanderTrapEvents.Count(e => e.Event.Kind == TrapEventKind.Hit), seen = _campaign.WanderTrapEvents.Count(e => e.Event.Kind == TrapEventKind.Noticed);
         NavigationStatus(hits > 0 ? $"Uma criatura acionou uma armadilha de lança ({hits} {(hits == 1 ? "lança" : "lanças")})"
             : seen > 0 ? "Uma criatura parou diante de uma placa saliente" : "Uma criatura acionou uma armadilha e escapou da lança");
-        RefreshTrapPlates(); ApplyCombatCorpses();
+        RefreshTrapPlates(); ApplyCombatCorpses(); RefreshTrapNavigation();
     }
 
     // sprtrp0.msg / generic.msg, in the preview's language.
@@ -119,7 +127,7 @@ public partial class TemplePreview
             return;
         }
         NavigationStatus(string.Join(" · ", result.Events.Select(TrapText)) + $" · {_campaign.HitPoints}/{_campaign.MaxHitPoints} HP");
-        RefreshTrapPlates(); RefreshDoorAction();
+        RefreshTrapPlates(); RefreshDoorAction(); RefreshTrapNavigation();
     }
 
     // The plates the scripts create on found (0x020005B7), disarmed (0x020005B8) and sprung (0x020005B9) traps of this elevation.
@@ -154,7 +162,7 @@ public partial class TemplePreview
     private async Task CheckTraps()
     {
         bool checking = _checkingNavigation, traps = _trapsInChecks; _checkingNavigation = true; _trapsInChecks = true;
-        SeededCombatRandom? random = _trapRandom;
+        ICombatRandom? random = _trapRandom;
         try
         {
             ResetWalker();
@@ -168,8 +176,29 @@ public partial class TemplePreview
             // A d10 of 1 notices it; a d100 of 1 disarms it (no critical die before day 1).
             TrapResult noticed = _campaign.EnterTrapHex(new FixedRandom(1));
             if (!noticed.Stop || noticed.Events.All(e => e.Kind != TrapEventKind.Noticed)) throw new InvalidDataException("The trap beside the player was not noticed.");
-            RefreshTrapPlates();
+            RefreshTrapPlates(); RefreshTrapNavigation();
             if (_trapPlates?.GetChildCount() is not > 0) throw new InvalidDataException("The armed plate is not shown.");
+            if (!_navigation!.IsHazard(trap.Tile)) throw new InvalidDataException("Noticed armed trap was not marked in navigation.");
+            HexRoute deliberate = _navigation.FindRoute(_walker!.CurrentHex, trap.Tile);
+            if (deliberate.Status != RouteStatus.Ready || deliberate.Tiles[^1] != trap.Tile)
+                throw new InvalidDataException("Deliberate route onto noticed trap failed.");
+            int pastTrap = Enumerable.Range(0, 6).Select(d => FalloutGrid.Neighbor(trap.Tile, d)).OfType<int>()
+                .First(h => h != _walker.CurrentHex && _navigation.Walkable(h) && !_navigation.IsExit(h) && !_navigation.IsHazard(h) && _reachable!.Distance(h) >= 0);
+            HexRoute safe = _navigation.FindRoute(_walker.CurrentHex, pastTrap);
+            if (safe.Status != RouteStatus.Ready || safe.Tiles.Contains(trap.Tile))
+                throw new InvalidDataException("Route past noticed armed trap did not avoid it.");
+            // Real walk simulation: moving onto a hex near a hidden trap halts via StepOnTraps and refreshes _navigation/_reachable cleanly.
+            if (!_walkMode) ToggleWalkMode();
+            HexRoute liveSafe = RequestWalk(pastTrap);
+            if (liveSafe.Status != RouteStatus.Ready || liveSafe.Tiles.Contains(trap.Tile))
+                throw new InvalidDataException("RequestWalk past noticed armed trap did not avoid it.");
+            StopWalking();
+            PreviewGroundRoute(pastTrap);
+            if (_hoverStatus != RouteStatus.Ready || _hoverPath.Contains(trap.Tile))
+                throw new InvalidDataException("Hover preview past noticed armed trap did not avoid it.");
+            PreviewGroundRoute(trap.Tile);
+            if (_hoverStatus != RouteStatus.Ready || _hoverPath[^1] != trap.Tile)
+                throw new InvalidDataException("Hover preview targeting noticed armed trap deliberately failed.");
             int xp = _campaign.Experience;
             var disarm = _campaign.DisarmTrap(trap.Sid, new FixedRandom(1), false);
             if (disarm.Events.Single().Kind != TrapEventKind.Disarmed || _campaign.Experience != xp + 25) throw new InvalidDataException("The disarm did not give 25 XP.");
@@ -178,6 +207,28 @@ public partial class TemplePreview
             if (!_hud.NavigationStatusText.Contains("armadilha", StringComparison.OrdinalIgnoreCase) && !_hud.NavigationStatusText.StartsWith("Desarmar", StringComparison.Ordinal)) throw new InvalidDataException("The disarm button does not answer: " + _hud.NavigationStatusText);
             var saved = CheckpointFile.Decode(CheckpointFile.Encode(_campaign.Capture("catalog")));
             if (saved.Traps?.Any(t => t.Sid == trap.Sid && t.Noticed && t.Disarmed) != true) throw new InvalidDataException("The disarmed trap is not in the checkpoint.");
+
+            // Verify live AdvanceWalker -> StepOnTraps -> halt -> RefreshTrapNavigation -> detour route from elevation 1 entry.
+            ResetWalker();
+            int entryHex = IsRpu ? 29096 : 29097;
+            _campaign.Current.Travel.Arrive(new(3, 1, entryHex, 0));
+            ChangeElevation(1);
+            TempleTrap entryTrap = _campaign.Traps.OrderBy(t => FalloutGrid.Distance(entryHex, t.Trap.Tile)).First().Trap;
+            _trapRandom = new FixedRandom(1);
+            if (!_walkMode) ToggleWalkMode();
+            if (RequestWalk(entryTrap.Tile).Status != RouteStatus.Ready) throw new InvalidDataException("Walk to elevation-1 entry trap failed.");
+            for (int step = 0; step < 20 && _walker!.Moving; step++)
+            {
+                _checkingNavigation = false; AdvanceWalker(.25); _checkingNavigation = true;
+            }
+            if (_walker!.Moving || _walker.CurrentHex == entryTrap.Tile || !_navigation!.IsHazard(entryTrap.Tile))
+                throw new InvalidDataException("Live walk did not halt and mark discovered trap as hazard.");
+            int pastEntryTrap = Enumerable.Range(0, 6).Select(d => FalloutGrid.Neighbor(entryTrap.Tile, d)).OfType<int>()
+                .First(h => h != _walker.CurrentHex && _navigation.Walkable(h) && !_navigation.IsExit(h) && !_navigation.IsHazard(h) && _reachable!.Distance(h) >= 0);
+            HexRoute liveDetour = RequestWalk(pastEntryTrap);
+            if (liveDetour.Status != RouteStatus.Ready || liveDetour.Tiles.Contains(entryTrap.Tile))
+                throw new InvalidDataException("Live walk past halted discovered trap did not detour around it.");
+            StopWalking();
             await Task.CompletedTask;
             int seen = noticed.Events.Count(e => e.Kind == TrapEventKind.Noticed);
             string rules = string.Join("/", all.Select(t => t.Trap.Rules).Distinct());

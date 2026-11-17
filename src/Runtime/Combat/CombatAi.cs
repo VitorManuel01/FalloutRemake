@@ -125,7 +125,7 @@ public static class CombatAi
         int Distance(CombatantState other) => FalloutGrid.Distance(actor.Hex, other.Hex);
         bool Perceives(CombatantState other) =>
             CritterSight.WithinPerception(actor.Hex, actor.Rotation, false, actor.Perception, other.Hex, inCombat: true, session.SneakOf(other));
-        bool Blocked(int hex) => !Movement.Passable(hex, actor);
+        bool Blocked(int hex) => !Movement.Passable(hex, actor) || Movement.IsHazard(hex);
         // _curr_crit_list: the combatants still in the fight's list.
         IEnumerable<CombatantState> InList => session.Combatants.Where(c => c.InFight);
 
@@ -327,7 +327,7 @@ public static class CombatAi
         bool NonCritterBlocks(int hex)
         {
             if (!Movement.CritterAt(hex, actor)) return Blocked(hex);
-            return !Movement.PassableIgnoringCritters(hex, actor);
+            return Movement.IsHazard(hex) || !Movement.PassableIgnoringCritters(hex, actor);
         }
 
         // animateMoveObjectToTile: the route to the hex, minus its last step when something stands there, at most the AP given

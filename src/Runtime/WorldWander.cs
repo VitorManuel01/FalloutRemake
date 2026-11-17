@@ -59,7 +59,7 @@ public sealed partial class WorldSession
         HexNavigation navigation = Current.Doors.NavigationForNpc(critter.Header.Elevation, critter.Key);
         bool sameLevel = Location.Elevation == critter.Header.Elevation;
         int[]? steps = OriginalPathfinder.FindPath(critter.Header.Tile, target, t => !navigation.Walkable(t)
-            || sameLevel && (t == Location.Hex || reserved?.Contains(t) == true));
+            || navigation.IsHazard(t) || sameLevel && (t == Location.Hex || reserved?.Contains(t) == true));
         if (steps == null) return false;
         Prototype? prototype = Current.Map.Prototypes.FirstOrDefault(p => p.Pid == critter.Header.Pid);
         if (prototype == null) return false;

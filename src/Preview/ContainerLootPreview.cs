@@ -23,7 +23,7 @@ public partial class TemplePreview
         ? ClosestContainerApproach(owner, _reachable, _navigation!) : null;
     private static int? ClosestContainerApproach(MapObject owner, HexReachability reach, HexNavigation navigation) =>
         Enumerable.Range(0, 6).Select(d => FalloutGrid.Neighbor(owner.Header.Tile, d)).Append(owner.Header.Tile)
-            .Where(t => t.HasValue && reach.Distance(t.Value) >= 0 && !navigation.IsExit(t.Value))
+            .Where(t => t.HasValue && reach.Distance(t.Value) >= 0 && !navigation.IsExit(t.Value) && !navigation.IsHazard(t.Value))
             .OrderBy(t => reach.Distance(t!.Value)).ThenBy(t => t).FirstOrDefault();
     private void OpenLoot()
     {

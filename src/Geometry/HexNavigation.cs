@@ -18,9 +18,11 @@ public sealed class HexNavigation
     private readonly Dictionary<int, List<HexBlocker>> _blockers = new();
     private readonly Dictionary<int, List<HexBlocker>> _shotBlockers = new();
     private readonly HashSet<int> _exits = new();
+    private readonly HashSet<int> _hazards = new();
     public int Elevation { get; }
     public int BlockedHexCount => _blockers.Count;
     public int ExitHexCount => _exits.Count;
+    public int HazardHexCount => _hazards.Count;
     public int DoorFlagDisagreements { get; private set; }
     public ExitTraversalPolicy ExitPolicy { get; }
 
@@ -29,12 +31,15 @@ public sealed class HexNavigation
 
     // Accept roots only. Inventory records are never placed in the world.
     public HexNavigation(IEnumerable<MapObject> roots, int elevation, Func<MapObject, ObjectTraversalState>? stateFor = null,
-        ExitTraversalPolicy exitPolicy = ExitTraversalPolicy.StopAtExits)
+        ExitTraversalPolicy exitPolicy = ExitTraversalPolicy.StopAtExits, IEnumerable<int>? hazardHexes = null)
     {
         if (elevation is < 0 or > 2) throw new ArgumentOutOfRangeException(nameof(elevation));
         if (!Enum.IsDefined(exitPolicy)) throw new ArgumentOutOfRangeException(nameof(exitPolicy));
         ExitPolicy = exitPolicy;
         Elevation = elevation;
+        if (hazardHexes != null)
+            foreach (int hex in hazardHexes)
+                if (Valid(hex)) _hazards.Add(hex);
         foreach (MapObject obj in roots)
         {
             ObjectHeader h = obj.Header;
@@ -79,6 +84,7 @@ public sealed class HexNavigation
     public static bool Valid(int tile) => tile is >= 0 and < 40000;
     public bool Walkable(int tile) => Valid(tile) && !_blockers.ContainsKey(tile);
     public bool IsExit(int tile) => _exits.Contains(tile);
+    public bool IsHazard(int tile) => _hazards.Contains(tile);
     public IReadOnlyList<HexBlocker> BlockersAt(int tile) =>
         _blockers.TryGetValue(tile, out List<HexBlocker>? list) ? list.AsReadOnly() : Array.Empty<HexBlocker>();
 
@@ -92,6 +98,8 @@ public sealed class HexNavigation
         {
             // Player routes stop for explicit travel. NPC-only graphs may cross the same markers without travelling.
             if (ExitPolicy == ExitTraversalPolicy.StopAtExits && IsExit(current)) continue;
+            // Discovered armed traps can be chosen deliberately as the destination, never crossed accidentally.
+            if (current != start && IsHazard(current)) continue;
             for (int direction = 0; direction < 6; direction++)
             {
                 if (FalloutGrid.Neighbor(current, direction) is not int next || !Walkable(next) || parent[next] != -1) continue;

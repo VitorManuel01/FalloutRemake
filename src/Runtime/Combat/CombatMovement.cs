@@ -16,13 +16,17 @@ public sealed class CombatMovement
     private readonly HexNavigation _navigation;
     private readonly IReadOnlyList<CombatantState> _combatants;
     private readonly HashSet<string> _combatantKeys;
+    private readonly Func<int, bool> _isHazard;
 
-    public CombatMovement(HexNavigation navigation, IReadOnlyList<CombatantState> combatants)
+    public CombatMovement(HexNavigation navigation, IReadOnlyList<CombatantState> combatants, Func<int, bool>? isHazard = null)
     {
         _navigation = navigation ?? throw new ArgumentNullException(nameof(navigation));
         _combatants = combatants ?? throw new ArgumentNullException(nameof(combatants));
         _combatantKeys = combatants.Select(c => c.Id).ToHashSet(StringComparer.Ordinal);
+        _isHazard = isHazard ?? navigation.IsHazard;
     }
+
+    public bool IsHazard(int hex) => _isHazard(hex);
 
     public bool Passable(int hex, CombatantState mover) =>
         HexNavigation.Valid(hex) && !_navigation.IsExit(hex)
@@ -38,25 +42,29 @@ public sealed class CombatMovement
     public bool PassableIgnoringCritters(int hex, CombatantState mover) =>
         HexNavigation.Valid(hex) && !_navigation.IsExit(hex) && _navigation.BlockersAt(hex).All(b => b.FidType == 1 || _combatantKeys.Contains(b.Key));
 
-    /// <summary>Whether the hexes form a walk from the mover's hex, one neighbor at a time, over passable hexes.</summary>
+    /// <summary>Whether the hexes form a walk from the mover's hex, one neighbor at a time, over passable hexes without crossing hazards mid-route.</summary>
     public bool Follows(CombatantState mover, int[] path)
     {
         ArgumentNullException.ThrowIfNull(mover); ArgumentNullException.ThrowIfNull(path);
         if (path.Length == 0 || _navigation.Elevation != mover.Elevation) return false;
         int previous = mover.Hex;
-        foreach (int hex in path)
+        for (int i = 0; i < path.Length; i++)
         {
+            int hex = path[i];
             if (FalloutGrid.Distance(previous, hex) != 1 || !Passable(hex, mover)) return false;
+            if (i < path.Length - 1 && IsHazard(hex)) return false;
             previous = hex;
         }
         return true;
     }
 
-    /// <summary>Shortest path from the mover to the target, excluding the start hex; null when no path exists.</summary>
-    public int[]? Path(CombatantState mover, int target) => Path(mover, t => t == target);
+    /// <summary>Shortest path from the mover to the explicit target, excluding the start hex; avoids hazards except as the chosen target.</summary>
+    public int[]? Path(CombatantState mover, int target) => Path(mover, t => t == target, allowHazardDestination: true);
 
-    /// <summary>Shortest path to the first hex accepted by <paramref name="goal"/> (e.g. any hex within weapon reach).</summary>
-    public int[]? Path(CombatantState mover, Func<int, bool> goal)
+    /// <summary>Shortest path to the first hex accepted by <paramref name="goal"/> (e.g. any hex within weapon reach), avoiding hazards.</summary>
+    public int[]? Path(CombatantState mover, Func<int, bool> goal) => Path(mover, goal, allowHazardDestination: false);
+
+    private int[]? Path(CombatantState mover, Func<int, bool> goal, bool allowHazardDestination)
     {
         ArgumentNullException.ThrowIfNull(mover); ArgumentNullException.ThrowIfNull(goal);
         if (_navigation.Elevation != mover.Elevation) return null;
@@ -67,6 +75,8 @@ public sealed class CombatMovement
             for (int direction = 0; direction < 6; direction++)
             {
                 if (FalloutGrid.Neighbor(current, direction) is not int next || parent.ContainsKey(next) || !Passable(next, mover)) continue;
+                bool hazard = IsHazard(next);
+                if (hazard && (!allowHazardDestination || !goal(next))) continue;
                 parent[next] = current;
                 if (goal(next))
                 {
@@ -74,7 +84,7 @@ public sealed class CombatMovement
                     for (int step = current; step != mover.Hex; step = parent[step]) path.Add(step);
                     path.Reverse(); return path.ToArray();
                 }
-                queue.Enqueue(next);
+                if (!hazard) queue.Enqueue(next);
             }
         return null;
     }

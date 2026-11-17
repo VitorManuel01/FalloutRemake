@@ -226,7 +226,7 @@ public partial class TemplePreview
         if (FalloutGrid.Distance(_walker.CurrentHex, obj.Source.Header.Tile) == 1) return _walker.CurrentHex;
         var reach = _navigation.ReachableFrom(_walker.CurrentHex);
         return Enumerable.Range(0, 6).Select(d => FalloutGrid.Neighbor(obj.Source.Header.Tile, d))
-            .Where(t => t.HasValue && reach.Distance(t.Value) >= 0 && !_navigation.IsExit(t.Value))
+            .Where(t => t.HasValue && reach.Distance(t.Value) >= 0 && !_navigation.IsExit(t.Value) && !_navigation.IsHazard(t.Value))
             .OrderBy(t => reach.Distance(t!.Value)).ThenBy(t => t).FirstOrDefault();
     }
 }

@@ -143,7 +143,9 @@ public partial class TemplePreview
         }
         string hint = _hoverStatus switch
         {
-            RouteStatus.Ready => $"{(exit ? "Saída" : "Prévia")} · {_hoverPath.Length - 1} passos · clique para caminhar",
+            RouteStatus.Ready => _navigation.IsHazard(target)
+                ? $"Armadilha descoberta · {_hoverPath.Length - 1} passos · clique para pisar deliberadamente"
+                : $"{(exit ? "Saída" : "Prévia")} · {_hoverPath.Length - 1} passos · clique para caminhar",
             RouteStatus.AlreadyThere => "O personagem já está neste hex",
             RouteStatus.Blocked => $"Bloqueado · {BlockerLabel(target)}",
             _ => "Sem caminho com as portas e bloqueadores atuais"

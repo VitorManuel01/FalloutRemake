@@ -36,6 +36,7 @@ public sealed class DoorSession
     internal Func<MapObject, MapObject>? ProjectObject { get; set; }
     internal Func<string, DoorState?>? ProjectDoor { get; set; }
     internal Func<string, bool>? AllowTempleExitUse { get; set; }
+    internal Func<int, IEnumerable<int>>? HazardHexesAt { get; set; }
     public TempleDoorSnapshot? TempleDoor => _temple?.Snapshot;
     /// <summary>Raised with the XP a lock gives (the Temple door's script, pcAddExperience): the world adds Swift Learner's share.</summary>
     public event Action<int>? ExperienceGained;
@@ -131,7 +132,8 @@ public sealed class DoorSession
         IsSceneryReplaced?.Invoke(obj.Key) == true ? new(obj.Header.Flags | HexNavigation.Hidden, null)
             : Get(obj.Key) is DoorState state ? new(state.Flags, state.OpenFlags)
             : new(obj.Header.Flags, obj.State.TryGetValue("openFlags", out int open) ? open : null),
-        excludeActor == null ? ExitTraversalPolicy.StopAtExits : ExitTraversalPolicy.ContinueAcrossExits);
+        excludeActor == null ? ExitTraversalPolicy.StopAtExits : ExitTraversalPolicy.ContinueAcrossExits,
+        HazardHexesAt?.Invoke(elevation));
 
     public DoorUseStatus CanToggle(string key, int actorHex, int elevation, bool moving)
         => CanInteract(key, actorHex, elevation, moving, false);

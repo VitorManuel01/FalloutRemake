@@ -48,6 +48,24 @@ public sealed partial class WorldSession
     private SavedTrap TrapState(int map, TempleTrap trap) => _trapStates.GetValueOrDefault((map, trap.Sid)) ?? new SavedTrap(map, trap.Sid);
     private static bool Inactive(SavedTrap state) => state.Sprung || state.Disarmed;
 
+    internal IEnumerable<int> ArmedTrapHexes(int map, int elevation)
+    {
+        Dictionary<(int Map, int Sid), SavedTrap> states = _fightTraps != null && map == _activeFightMap ? _fightTraps : _trapStates;
+        foreach (TempleTrap trap in TrapsOf(map))
+            if (trap.Elevation == elevation && Plate(states.GetValueOrDefault((map, trap.Sid)) ?? new SavedTrap(map, trap.Sid)) == TrapPlate.Armed)
+                yield return trap.Tile;
+    }
+
+    internal bool IsArmedTrap(int map, int elevation, int hex)
+    {
+        Dictionary<(int Map, int Sid), SavedTrap> states = _fightTraps != null && map == _activeFightMap ? _fightTraps : _trapStates;
+        foreach (TempleTrap trap in TrapsOf(map))
+            if (trap.Elevation == elevation && trap.Tile == hex
+                && Plate(states.GetValueOrDefault((map, trap.Sid)) ?? new SavedTrap(map, trap.Sid)) == TrapPlate.Armed)
+                return true;
+        return false;
+    }
+
     /// <summary>The current map's traps with what lies on their tile.</summary>
     public IReadOnlyList<(TempleTrap Trap, TrapPlate Plate)> Traps => TrapsOf(CurrentMap)
         .Select(t => (t, Plate((_fightTraps ?? _trapStates).GetValueOrDefault((CurrentMap, t.Sid)) ?? new SavedTrap(CurrentMap, t.Sid)))).ToArray();

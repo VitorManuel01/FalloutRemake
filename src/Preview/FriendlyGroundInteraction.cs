@@ -61,7 +61,7 @@ public partial class TemplePreview
         if (FalloutGrid.Distance(_walker.CurrentHex, target.Item.Place.Hex) <= 1) { ExecuteFriendlyGroundInteraction(target); return; }
         var reach = _navigation.ReachableFrom(_walker.CurrentHex);
         int? at = Enumerable.Range(0, 6).Select(d => FalloutGrid.Neighbor(target.Item.Place.Hex, d)).Append(target.Item.Place.Hex)
-            .Where(t => t.HasValue && reach.Distance(t.Value) >= 0 && !_navigation.IsExit(t.Value))
+            .Where(t => t.HasValue && reach.Distance(t.Value) >= 0 && !_navigation.IsExit(t.Value) && !_navigation.IsHazard(t.Value))
             .OrderBy(t => reach.Distance(t!.Value)).ThenBy(t => t).FirstOrDefault();
         if (at == null) { NavigationStatus("Não há caminho até esse item."); return; }
         var route = RequestWalk(at.Value);

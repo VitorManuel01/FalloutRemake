@@ -20,7 +20,7 @@ public partial class TemplePreview
     }
     private static int? ClosestDoorApproach(PreviewObject door, HexReachability reach, HexNavigation navigation) =>
         Enumerable.Range(0, 6).Select(d => FalloutGrid.Neighbor(door.Source.Header.Tile, d))
-            .Where(t => t.HasValue && reach.Distance(t.Value) >= 0 && !navigation.IsExit(t.Value))
+            .Where(t => t.HasValue && reach.Distance(t.Value) >= 0 && !navigation.IsExit(t.Value) && !navigation.IsHazard(t.Value))
             .OrderBy(t => reach.Distance(t!.Value)).ThenBy(t => t).FirstOrDefault();
     private void PreviewDoorRoute(PreviewObject door)
     {
