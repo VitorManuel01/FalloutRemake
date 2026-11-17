@@ -67,6 +67,13 @@ public partial class TemplePreview
             Assert(_campaign.Held(Hand.Left) == null && _campaign.Held(Hand.Right)?.ItemKey == starter.Source.Key, "Moving a unique item between hands duplicated it.");
             await Drag((Control)_bag.FindChild("InventoryDropright", true, false), (Control)_bag.FindChild("BagSpriteList", true, false));
             Assert(_campaign.Held(Hand.Right) == null && _campaign.Carried.Count(_campaign.IsStartingItem) == 1, "Returning to the bag lost/duplicated the item.");
+            await Drag(Row(_bag, starterKey), (Control)_bag.FindChild("InventoryDropground", true, false));
+            Assert(_campaign.GroundItems.Length == 1 && !_campaign.Carried.Any(_campaign.IsStartingItem), "Dropping on InventoryDropground did not place the item on the ground.");
+            CloseBag(); RefreshInteractionHighlights(true);
+            Assert(_interactionGold?.HighlightedIds.Any(id => id.StartsWith("ground:", StringComparison.Ordinal)) == true, "Dropped ground item was not highlighted in gold with ALT.");
+            ClearInteractionHighlights();
+            Assert(PickUpGroundItem() && _campaign.GroundItems.Length == 0 && _campaign.Carried.Count(_campaign.IsStartingItem) == 1, "Picking up from the ground did not restore the dropped item to the bag.");
+            OpenBag(); await Frames();
             var before = CheckpointFile.Encode(_campaign.Capture(_mapCatalog.Source.Sha256));
             await Drag(Row(_bag, starterKey), (Control)_bag.FindChild("InventoryDroparmor", true, false));
             Assert(before.SequenceEqual(CheckpointFile.Encode(_campaign.Capture(_mapCatalog.Source.Sha256))), "A weapon was accepted as armor.");

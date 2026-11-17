@@ -49,6 +49,7 @@ public partial class TemplePreview
             if (_capture != null) await Capture(Path.ChangeExtension(_capture, "friendly-world.png"));
             GD.Print("FRIENDLY_POINTER_ALT_OK: right mouse only exits, M toggles, movement pointer hidden, selection helpers absent, physical Alt key highlights real door and full container then clears without changing world.");
             await CheckFriendlyInteractions();
+            await CheckSkilldexLockpick();
             await CheckAnimationGates();
             await CheckCalledShot();
             GD.Print("FRIENDLY_WORLD_TEST_OK");

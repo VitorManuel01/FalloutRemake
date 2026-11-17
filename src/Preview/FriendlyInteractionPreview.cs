@@ -17,16 +17,47 @@ public partial class TemplePreview
     private int _friendlyMap = -1, _friendlyElevation = -1;
     private readonly Dictionary<string, ulong> _friendlyLookTimes = new();
     private PendingFriendlyInteraction? _friendlyPending;
+    private int? _pendingSkillUse;
     private Label? _friendlyHint;
     private TextureRect? _friendlyIcon;
-    private sealed record PendingFriendlyInteraction(Guid Session, int Map, int Elevation, string Key, int TargetHex, bool AfterStop = false);
+    private sealed record PendingFriendlyInteraction(Guid Session, int Map, int Elevation, string Key, int TargetHex, bool AfterStop = false, int? Skill = null);
 
     private PreviewObject? FriendlyHoveredObject => _friendlyHovered;
-    private bool FriendlyHandReady => !_walkMode && !InCombat && !InspectorOpen
+    private bool FriendlyHandReady => !_walkMode && !InCombat && !InspectorOpen && !_pendingSkillUse.HasValue
         && _friendlyHoverTime >= FriendlyHoverDelay && (_friendlyGround != null || _friendlyHovered != null && FriendlyCanInteract(_friendlyHovered));
-    private string FriendlyInteractionHint => !FriendlyHandReady ? "" : _friendlyGround != null ? "Recolher item" : _friendlyHovered!.Kind == PreviewKind.Door
-        ? _doors!.Get(_friendlyHovered.Source.Key) is { IsLocked: true } ? "Porta trancada · arrombar"
-            : _doors.Get(_friendlyHovered.Source.Key)?.IsOpen == true ? "Fechar porta" : "Abrir porta"
+    private string SkillTargetHint()
+    {
+        if (_pendingSkillUse != CharacterSkill.Lockpick || _walkMode || InCombat || InspectorOpen || _hud.MouseOverPanel || _friendlyHovered == null) return "";
+        if (_friendlyHovered.Kind != PreviewKind.Door) return "Sem fechadura para arrombar";
+        return LockpickStatus(_friendlyHovered.Source.Key) == DoorUseStatus.ScriptRequired
+            ? "Porta sem fechadura"
+            : _doors!.Get(_friendlyHovered.Source.Key)?.IsLocked == true ? "Arrombar porta trancada" : "Usar Arrombar na porta";
+    }
+    private void CancelSkilldexTargeting(bool notify = false)
+    {
+        if (!_pendingSkillUse.HasValue) return;
+        _pendingSkillUse = null;
+        _friendlyHoverTime = 0;
+        _friendlyHint?.Hide(); _friendlyIcon?.Hide();
+        if (notify) NavigationStatus("Uso de Arrombar cancelado.");
+        RefreshWorldCursor();
+    }
+    private void BeginSkilldexTargeting(int skill)
+    {
+        CloseModularWindow();
+        if (_campaign == null || _walker == null || CombatRefuses("usar perícias")) return;
+        CancelFriendlyInteraction();
+        ClearRouteHover();
+        if (_walkMode) ToggleWalkMode();
+        _pendingSkillUse = skill;
+        UpdateFriendlyHover(GetViewport().GetMousePosition(), 0);
+        RefreshWorldCursor();
+        NavigationStatus("Selecione o objeto trancado para arrombar. · botão direito ou Esc cancela");
+    }
+    private string FriendlyInteractionHint => _pendingSkillUse.HasValue ? SkillTargetHint()
+        : !FriendlyHandReady ? "" : _friendlyGround != null ? $"Recolher {GroundName(_friendlyGround.SourceMap, _friendlyGround.Item)}" : _friendlyHovered!.Kind == PreviewKind.Door
+            ? _doors!.Get(_friendlyHovered.Source.Key) is { IsLocked: true } ? "Porta trancada · tentar abrir"
+                : _doors.Get(_friendlyHovered.Source.Key)?.IsOpen == true ? "Fechar porta" : "Abrir porta"
         : FriendlyHasSpeech(_friendlyHovered) ? "Conversar" : _friendlyHovered.Source.Header.Pid >> 24 == 1 ? "Recolher itens" : "Abrir recipiente";
 
     private bool FriendlyIsCorpse(PreviewObject obj) => obj.Kind == PreviewKind.Critter
@@ -113,10 +144,18 @@ public partial class TemplePreview
                 MouseFilter = Control.MouseFilterEnum.Ignore, ZIndex = 150, Size = new(44, 44) };
             _hud.AddChild(_friendlyIcon);
         }
-        string iconId = "vanilla:art/intrface/" + (_friendlyHovered != null && FriendlyHasSpeech(_friendlyHovered) ? "talkn" : "usegetn");
-        _friendlyIcon!.Texture = ClassicInterfaceAssets.GetAsset(iconId).Texture; _friendlyIcon.SetMeta("asset_id", iconId);
         _friendlyHint.Text = text;
         Vector2 bounds = GetViewport().GetVisibleRect().Size;
+        if (_pendingSkillUse.HasValue)
+        {
+            _friendlyIcon?.Hide();
+            _friendlyHint.Position = new(Math.Clamp(screen.X + 22, 0, Math.Max(0, bounds.X - 240)),
+                Math.Clamp(screen.Y + 18, 0, Math.Max(0, bounds.Y - 40)));
+            _friendlyHint.Show();
+            return;
+        }
+        string iconId = "vanilla:art/intrface/" + (_friendlyHovered != null && FriendlyHasSpeech(_friendlyHovered) ? "talkn" : "usegetn");
+        _friendlyIcon!.Texture = ClassicInterfaceAssets.GetAsset(iconId).Texture; _friendlyIcon.SetMeta("asset_id", iconId);
         _friendlyIcon.Position = new(Math.Clamp(screen.X + 20, 0, Math.Max(0, bounds.X - 270)),
             Math.Clamp(screen.Y + 18, 0, Math.Max(0, bounds.Y - 54)));
         _friendlyHint.Position = _friendlyIcon.Position + new Vector2(48, 10);
@@ -141,6 +180,7 @@ public partial class TemplePreview
     private bool TryFriendlyClick(Vector2 screen)
     {
         if (_walkMode || InCombat || InspectorOpen || _hud.MouseOverPanelAt(screen)) return false;
+        if (_pendingSkillUse == CharacterSkill.Lockpick) return TrySkilldexTargetClick(screen);
         if (FriendlyGroundAtScreen(screen) is { } ground)
         {
             bool groundReady = FriendlyHandReady && _friendlyGround?.Identity == ground.Identity;
@@ -160,24 +200,57 @@ public partial class TemplePreview
         return true;
     }
 
-    private void BeginFriendlyInteraction(PreviewObject obj)
+    private bool TrySkilldexTargetClick(Vector2 screen)
+    {
+        if (_campaign == null || _walker == null || _navigation == null) { CancelSkilldexTargeting(); return true; }
+        if (FriendlyGroundAtScreen(screen) != null)
+        {
+            CancelSkilldexTargeting();
+            _hud.Navigation(_walker != null, _walkMode, "Este item no chão não possui fechadura para arrombar.");
+            _hud.Modular.AppendLog("exploration", "Este item no chão não possui fechadura para arrombar.", repeat: true);
+            return true;
+        }
+        var obj = InteractionObjectAtScreen(screen);
+        if (obj == null)
+        {
+            _hud.Navigation(_walker != null, _walkMode, "Clique em uma porta trancada para usar Arrombar · botão direito ou Esc cancela.");
+            _hud.Modular.AppendLog("exploration", "Clique em um objeto trancado para usar Arrombar.", repeat: true);
+            return true;
+        }
+        CancelSkilldexTargeting();
+        CancelFriendlyInteraction();
+        SelectObject(obj); ObserveFriendlyObject(obj);
+        if (obj.Kind != PreviewKind.Door)
+        {
+            _hud.Navigation(_walker != null, _walkMode, "Este objeto não possui fechadura para arrombar.");
+            _hud.Modular.AppendLog("exploration", "Este objeto não possui fechadura para arrombar.", repeat: true);
+            return true;
+        }
+        DoorUseStatus status = LockpickStatus(obj.Source.Key);
+        if (status != DoorUseStatus.Ready && status != DoorUseStatus.TooFar)
+        { UseLockpick(obj.Source.Key); return true; }
+        BeginFriendlyInteraction(obj, CharacterSkill.Lockpick);
+        return true;
+    }
+
+    private void BeginFriendlyInteraction(PreviewObject obj, int? skill = null)
     {
         if (_campaign == null || _walker == null || _navigation == null || InCombat || InspectorOpen) return;
         if (_walker.Moving)
         {
             StopWalking();
             if (_walker.Moving)
-            { _friendlyPending = new(_campaign.SessionToken, _campaign.CurrentMap, _elevation, obj.Source.Key, -1, AfterStop: true); return; }
+            { _friendlyPending = new(_campaign.SessionToken, _campaign.CurrentMap, _elevation, obj.Source.Key, -1, AfterStop: true, Skill: skill); return; }
         }
         int? destination = obj.Kind == PreviewKind.Door
-            ? DoorStatus(obj.Source.Key) == DoorUseStatus.TooFar
+            ? (skill == CharacterSkill.Lockpick ? LockpickStatus(obj.Source.Key) : DoorStatus(obj.Source.Key)) == DoorUseStatus.TooFar
                 ? ClosestDoorApproach(obj, _navigation.ReachableFrom(_walker.CurrentHex), _navigation) : _walker.CurrentHex
             : FriendlyHasSpeech(obj) ? FriendlyTalkApproach(obj) : ContainerApproach(obj.Source);
         if (!destination.HasValue) { NavigationStatus("Não há caminho até esse objeto."); return; }
-        if (destination.Value == _walker.CurrentHex) { ExecuteFriendlyInteraction(obj); return; }
+        if (destination.Value == _walker.CurrentHex) { ExecuteFriendlyInteraction(obj, skill); return; }
         var route = RequestWalk(destination.Value);
         if (route.Status != RouteStatus.Ready) return;
-        _friendlyPending = new(_campaign.SessionToken, _campaign.CurrentMap, _elevation, obj.Source.Key, destination.Value);
+        _friendlyPending = new(_campaign.SessionToken, _campaign.CurrentMap, _elevation, obj.Source.Key, destination.Value, Skill: skill);
     }
 
     private void CompleteFriendlyApproach()
@@ -191,27 +264,23 @@ public partial class TemplePreview
         if (pending.AfterStop)
         {
             CancelFriendlyInteraction();
-            if (obj != null && FriendlyCanInteract(obj)) BeginFriendlyInteraction(obj);
+            if (obj != null && FriendlyCanInteract(obj)) BeginFriendlyInteraction(obj, pending.Skill);
             return;
         }
         if (obj?.Kind == PreviewKind.Door && IsDoorAnimating(obj.Source.Key)) return;
         CancelFriendlyInteraction();
         if (_walker.CurrentHex != pending.TargetHex || obj == null || !FriendlyCanInteract(obj)) return;
-        ExecuteFriendlyInteraction(obj);
+        ExecuteFriendlyInteraction(obj, pending.Skill);
     }
 
-    private void ExecuteFriendlyInteraction(PreviewObject obj)
+    private void ExecuteFriendlyInteraction(PreviewObject obj, int? skill = null)
     {
         if (_campaign == null || _walker?.Moving != false || !FriendlyCanInteract(obj) || InCombat || InspectorOpen) return;
         SelectObject(obj);
         if (obj.Kind == PreviewKind.Door)
         {
-            if (_doors!.Get(obj.Source.Key)?.IsLocked == true)
-            {
-                UseLockpick(obj.Source.Key);
-                if (_doors.Get(obj.Source.Key)?.IsLocked != false) return;
-            }
-            if (!IsDoorAnimating(obj.Source.Key)) UseDoor(obj.Source.Key);
+            if (skill == CharacterSkill.Lockpick) UseLockpick(obj.Source.Key);
+            else if (!IsDoorAnimating(obj.Source.Key)) UseDoor(obj.Source.Key);
         }
         else if (FriendlyHasSpeech(obj))
         {

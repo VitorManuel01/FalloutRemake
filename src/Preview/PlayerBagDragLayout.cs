@@ -34,6 +34,12 @@ public partial class PlayerBagWindow
             drop.DragData = () => SlotItem(slot) is { } item ? Payload(slot, RowKey(item)) : default;
             drop.Accepts = data => CanDropInventory(data, slot); drop.Dropped = data => DropInventory(data, slot);
         }
+        var groundDrop = new InventoryDragSurface { Name = "InventoryDropground", TooltipText = "Arraste um item para jogar no chão" };
+        _native.AddChild(groundDrop); _native.Place(groundDrop, new(297, 256, 66, 52));
+        groundDrop.Accepts = data => CanDropInventory(data, "ground"); groundDrop.Dropped = data => DropInventory(data, "ground");
+        var outsideDrop = new InventoryDragSurface { Name = "InventoryDropOutside", TooltipText = "Arraste para fora do inventário para jogar no chão" };
+        AddChild(outsideDrop); MoveChild(outsideDrop, 0); outsideDrop.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+        outsideDrop.Accepts = data => CanDropInventory(data, "ground"); outsideDrop.Dropped = data => DropInventory(data, "ground");
         _bodyPreview = new CharacterModelPreview { Name = "InventoryCharacterPreview", Size = new(62, 99), Position = new(173, 36) }; _native.AddChild(_bodyPreview);
         _inventoryMonitor = new RichTextLabel { Name = "InventoryMonitor", BbcodeEnabled = false, ScrollActive = false,
             MouseFilter = Control.MouseFilterEnum.Ignore, ClipContents = true };
@@ -53,9 +59,26 @@ public partial class PlayerBagWindow
         item = null;
         return InventoryDragData.Read(data, _dragContext, out source, out string key) && IsInsideTree() && Visible && _lines.TryGetValue(key, out item);
     }
+    private int BagAvailableQuantity(CarriedItem item)
+    {
+        int equipped = (_equipped?.Invoke(Hand.Left) is { } l && RowKey(l) == RowKey(item) ? 1 : 0)
+            + (_equipped?.Invoke(Hand.Right) is { } r && RowKey(r) == RowKey(item) ? 1 : 0)
+            + (_worn?.Invoke(item) == true ? 1 : 0);
+        return Math.Max(0, item.Quantity - equipped);
+    }
+    private void RequestDrop(CarriedItem item, int available)
+    {
+        string key = RowKey(item);
+        Texture2D? icon = _items.GetRoot()?.GetChildren().FirstOrDefault(r => r.GetMetadata(0).AsString() == key)?.GetIcon(0);
+        if (available > 1)
+            InventoryQuantityPopup.Open(this, available, () => Visible && _lines.ContainsKey(key),
+                q => _canDrop?.Invoke(item, q) ?? ItemTakeStatus.Unsupported, q => DropRequested?.Invoke(item, q), icon);
+        else if (_canDrop?.Invoke(item, 1) == ItemTakeStatus.Ready) DropRequested?.Invoke(item, 1);
+    }
     private bool CanDropInventory(Variant data, string target)
     {
         if (!ReadDrag(data, out string source, out var item) || source == target) return false;
+        if (target == "ground") return _canDrop?.Invoke(item!, 1) == ItemTakeStatus.Ready;
         if (target == "bag") return source == "armor" ? _canWear?.Invoke(item!) == HandStatus.Ready
             : source is "left" or "right" && _canWield?.Invoke(item!, source == "left" ? Hand.Left : Hand.Right) == HandStatus.Ready;
         return target == "armor" ? _canWear?.Invoke(item!) == HandStatus.Ready
@@ -64,6 +87,13 @@ public partial class PlayerBagWindow
     private void DropInventory(Variant data, string target)
     {
         if (!CanDropInventory(data, target) || !ReadDrag(data, out string source, out var item)) return;
+        if (target == "ground")
+        {
+            if (source is "left" or "right" && item!.Quantity > 1) PutAwayRequested?.Invoke(source == "left" ? Hand.Left : Hand.Right);
+            else if (source == "armor" && item!.Quantity > 1) TakeOffRequested?.Invoke();
+            RequestDrop(item!, source == "bag" ? Math.Max(1, BagAvailableQuantity(item!)) : 1);
+            return;
+        }
         if (target == "bag") { if (source == "armor") TakeOffRequested?.Invoke(); else PutAwayRequested?.Invoke(source == "left" ? Hand.Left : Hand.Right); }
         else if (target == "armor") WearRequested?.Invoke(item!);
         else WieldRequested?.Invoke(item!, target == "left" ? Hand.Left : Hand.Right);

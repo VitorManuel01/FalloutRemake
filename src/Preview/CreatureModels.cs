@@ -84,7 +84,13 @@ public partial class TemplePreview
     private readonly Dictionary<string, PackedScene?> _actorScenes = new();
     private readonly Dictionary<string, ActorRig> _creatureModels = new();
     private ActorRig? _playerRig;
+    private BoxShape3D? _humanCritterShape;
     private StandardMaterial3D? _fallenOverlay;
+
+    private float CritterHeight(int pid) =>
+        CreatureFiles.TryGetValue(pid, out ActorModel? spec) && Mathf.IsEqualApprox(spec.Scale, HumanScale)
+            ? 1.92f
+            : Dimensions(PreviewKind.Critter).Y;
 
     private PackedScene? ActorScene(string path)
     {
@@ -172,6 +178,13 @@ public partial class TemplePreview
         // The body stands at the capsule's half height: the model's feet go on the floor.
         _creatureModels[obj.Source.Key] = AttachActor(spec, scene, body, -body.Position.Y, CreatureYaw(FalloutGrid.Facing(obj.Source.Header.Rotation)));
         body.GetChild<MeshInstance3D>(0).Visible = false;
+        if (Mathf.IsEqualApprox(spec.Scale, HumanScale) && body.GetChildOrNull<CollisionShape3D>(1) is { } collision)
+        {
+            const float humanHeight = 1.92f;
+            _humanCritterShape ??= _resources.Own(new BoxShape3D { Size = new Vector3(.68f, humanHeight, .68f) });
+            collision.Shape = _humanCritterShape;
+            collision.Position = new Vector3(0, humanHeight / 2f - body.Position.Y, 0);
+        }
     }
 
     // The player marker (capsule and floor ring) gives way to the model.
@@ -423,6 +436,11 @@ public partial class TemplePreview
     // A static model lies on its back, darkened. The body stays selectable on its hex.
     private bool ApplyCreatureCorpse(StaticBody3D body)
     {
+        if (body.GetChildOrNull<CollisionShape3D>(1) is { } collision && _shapes.TryGetValue(PreviewKind.Critter, out BoxShape3D? corpseShape))
+        {
+            collision.Shape = corpseShape;
+            collision.Position = Vector3.Zero;
+        }
         if (body.GetNodeOrNull<Node3D>("CreatureModel") is not { } model) return false;
         ActorRig? rig = _creatureModels.Values.FirstOrDefault(r => r.Node == body);
         if (rig?.Player is { } player && IsInstanceValid(player) && rig.Spec.Death.Where(c => player.HasAnimation(c)).ToArray() is { Length: > 0 } deaths)

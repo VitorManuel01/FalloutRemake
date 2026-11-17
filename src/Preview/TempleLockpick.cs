@@ -25,20 +25,34 @@ public partial class TemplePreview
         ClearRouteHover();
         DoorUseStatus status = LockpickStatus(key);
         if (status != DoorUseStatus.Ready)
-        { NavigationStatus(DoorHint(status)); RefreshDoorAction(); return new LockpickResult(status); }
+        {
+            string hint = status == DoorUseStatus.ScriptRequired ? "Esta porta não possui fechadura para arrombar." : DoorHint(status);
+            if (status is DoorUseStatus.ScriptRequired or DoorUseStatus.Jammed)
+            { _hud.Navigation(_walker != null, _walkMode, hint); _hud.Modular.AppendLog("exploration", status == DoorUseStatus.Jammed ? "A fechadura está emperrada." : hint, repeat: true); }
+            else NavigationStatus(hint);
+            RefreshDoorAction(); return new LockpickResult(status);
+        }
         LockpickResult result = _doors!.UseLockpick(key, _walker!.CurrentHex, _elevation, _walker.Moving, _skills.Resolve);
         if (_selected != null) SelectObject(_selected);
         RefreshDoorAction();
         if (result.Status != DoorUseStatus.Ready) { NavigationStatus(DoorHint(result.Status)); return result; }
         string message = result.Outcome switch
         {
-            SkillRollOutcome.Success or SkillRollOutcome.CriticalSuccess => _doors.Get(key)!.IsLocked ? "Porta retrancada" : "Porta destrancada · U para abrir",
+            SkillRollOutcome.Success or SkillRollOutcome.CriticalSuccess => _doors.Get(key)!.IsLocked ? "Porta retrancada" : "Porta destrancada · clique para abrir",
             SkillRollOutcome.CriticalFailure => "Falha crítica · fechadura emperrada",
             _ => "Falha no arrombamento"
         };
         SkillCheckResult check = _skills.LastCheck!;
-        NavigationStatus($"{message} · d100 {check.Percentile} / alvo {check.SkillValue + check.Modifier}"
+        string xp = result.ExperienceAwarded > 0 ? $" (+{result.ExperienceAwarded} XP)" : "";
+        string log = result.Outcome switch
+        {
+            SkillRollOutcome.Success or SkillRollOutcome.CriticalSuccess => (_doors.Get(key)!.IsLocked ? "Porta retrancada." : "Porta destrancada.") + xp,
+            SkillRollOutcome.CriticalFailure => "Falha crítica: fechadura emperrada.",
+            _ => "Falha ao tentar arrombar a fechadura."
+        };
+        _hud.Navigation(_walker != null, _walkMode, $"{message} · d100 {check.Percentile} / alvo {check.SkillValue + check.Modifier}"
             + (result.ExperienceAwarded > 0 ? $" · +{result.ExperienceAwarded} XP" : ""));
+        _hud.Modular.AppendLog("exploration", log, repeat: true);
         return result;
     }
 

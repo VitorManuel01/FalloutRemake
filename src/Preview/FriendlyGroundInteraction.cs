@@ -30,15 +30,32 @@ public partial class TemplePreview
             // Ground items have their own runtime layer, not a forged original MAP root/collider.
             Vector2 center = _camera.UnprojectPosition(node.GlobalPosition);
             Rect2 box = new(center, Vector2.Zero);
-            foreach (float x in new[] { -.65f, .65f }) foreach (float z in new[] { -.18f, .18f })
+            foreach (float x in new[] { -.55f, .55f }) foreach (float z in new[] { -.35f, .35f })
                 box = box.Expand(_camera.UnprojectPosition(node.GlobalPosition + new Vector3(x, .1f, z)));
             if (!box.Grow(5).HasPoint(screen)) continue;
-            using var ray = PhysicsRayQueryParameters3D.Create(_camera.ProjectRayOrigin(center), node.GlobalPosition + Vector3.Up * .05f, 1);
-            using var hit = GetWorld3D().DirectSpaceState.IntersectRay(ray);
-            if (hit.TryGetValue("position", out Variant obstruction) && obstruction.AsVector3().DistanceTo(node.GlobalPosition) > .25f) continue;
+            if (GroundItemObstructed(center, node.GlobalPosition)) continue;
             return new(map, item, node);
         }
         return null;
+    }
+
+    // Only scenery or walls hide a ground item: a thrown spear usually lands under the creature it hit (alive or dead),
+    // and the player's own body may stand beside it, so creature, item and unknown colliders are skipped.
+    private bool GroundItemObstructed(Vector2 center, Vector3 target)
+    {
+        var exclude = new Godot.Collections.Array<Rid>();
+        Vector3 origin = _camera.ProjectRayOrigin(center), end = target + Vector3.Up * .05f;
+        for (int i = 0; i < 6; i++)
+        {
+            using var ray = PhysicsRayQueryParameters3D.Create(origin, end, 1, exclude);
+            using var hit = GetWorld3D().DirectSpaceState.IntersectRay(ray);
+            if (!hit.TryGetValue("position", out Variant position) || position.AsVector3().DistanceTo(target) <= .25f) return false;
+            if (hit.TryGetValue("collider", out Variant collider) && collider.AsGodotObject() is CollisionObject3D body
+                && (!_lookup.TryGetValue(body.GetInstanceId(), out PreviewObject? obj) || obj.Kind is PreviewKind.Critter or PreviewKind.Item))
+            { exclude.Add(body.GetRid()); continue; }
+            return true;
+        }
+        return false;
     }
 
     private void ObserveFriendlyGround(FriendlyGroundTarget target)
@@ -87,11 +104,7 @@ public partial class TemplePreview
         // The original runtime validates quantity, custody, map, reach and carry weight again at commit.
         var current = _campaign.GroundItems.FirstOrDefault(g => g.SourceMap == target.SourceMap && g.Item == target.Item).Item;
         if (current == null) return;
-        ItemTakeStatus status = _campaign.PickUp(target.SourceMap, current, false);
-        string name = GroundName(target.SourceMap, current);
-        NavigationStatus(status == ItemTakeStatus.Ready ? $"{name} recolhido para a bolsa."
-            : status == ItemTakeStatus.OverCapacity ? $"{name} pesa demais para a carga atual." : "Não foi possível recolher esse item agora.");
-        RefreshGroundItems(); RefreshBag(); RefreshDoorAction(); RefreshModularHud();
+        PickUpGround(target.SourceMap, current);
         _friendlyGround = null; _friendlyHoverTime = 0; _friendlyObservedThisHover = false;
     }
 }

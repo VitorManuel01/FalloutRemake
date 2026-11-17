@@ -16,6 +16,7 @@ public partial class TemplePreview
     private readonly Dictionary<Guid, Node3D> _placedUseNodes = new();
     private BoxMesh? _placedUseMesh;
     private StandardMaterial3D? _placedUseMaterial;
+    private bool _explosiveRehearsalMode;
 
     // Runtime GUIDs have their own layer: never register them as imported MAP roots or navigation bodies.
     private void RefreshPlacedUses()
@@ -36,7 +37,10 @@ public partial class TemplePreview
             node.SetMeta("active_pid", ExplosiveUseProposal.ActivePid); node.SetMeta("remaining_ticks", use.RemainingTicks);
             node.AddChild(new MeshInstance3D { Mesh = _placedUseMesh, MaterialOverride = _placedUseMaterial });
             int seconds = (use.RemainingTicks + ExplosiveTimer.TicksPerSecond - 1) / ExplosiveTimer.TicksPerSecond;
-            var caption = new Label3D { Name = "UseLabel", Text = use.RemainingTicks == 0 ? "PENDENTE\naguarda resolução" : $"POSICIONADO\n{seconds} s · pausado",
+            string labelText = use.RemainingTicks == 0 ? "PENDENTE\naguarda resolução"
+                : _explosiveRehearsalMode ? $"POSICIONADO\n{seconds} s · pausado"
+                : $"EXPLOSIVO ARMADO\n{seconds} s";
+            var caption = new Label3D { Name = "UseLabel", Text = labelText,
                 Position = new Vector3(0, 1.8f, 0), FontSize = 32, PixelSize = .012f, Modulate = new Color("ffd496"),
                 Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, NoDepthTest = true };
             node.AddChild(caption); RegisterWorldLabel(caption);
@@ -54,6 +58,7 @@ public partial class TemplePreview
     private async Task CheckPlacedUsePreview()
     {
         _checkingNavigation = true;
+        _explosiveRehearsalMode = true;
         bool scenery = _hud.Filters["scenery"];
         bool grid = _showNavigationGrid;
         try
@@ -134,9 +139,51 @@ public partial class TemplePreview
             foreach (WorldArea area in _campaign.Areas) MapLayoutWriter.Verify(area.Map);
             GD.Print("TEMPLE_EXPLOSIVE_PREVIEW_AUDIT_OK: actual walk, controlled lockpick, real explosive collection, partial checkpoint, due target and read-only projection verified before the applied-effect audit; original source records retained, no general combat.");
             GD.Print("PLACED_USE_PREVIEW_OK: real collected pot 358/item 364; GUID/transform, identity separation, nonblocking geometry, filter, timer, checkpoint, elevation isolation, due label and consumed visual removal through validated barrier effect; controlled placement UI, no real-time clock.");
+
+            // Live mode check: equip Plastic Explosives in hand -> click bottom HUD bar -> SET TIMER -> world clock countdown -> automatic barrier detonation.
+            _explosiveRehearsalMode = false;
+            ResetWalker();
+            _campaign.Current.Travel.Arrive(new(3, 1, placement, 0));
+            ChangeElevation(1);
+            _campaign.Current.Items.Restore(new[] { new TakenItem(owner.Key, item.Key, 1) });
+            ulong seed = 1;
+            while (new Runtime.Combat.SeededCombatRandom(seed).Between(1, 100) > _campaign.Sheet.Skill(CharacterSkill.Traps)) seed++;
+            _combatSeed = seed;
+            CarriedItem liveExplosive = _campaign.Carried.Single(c => c.Source.Key == item.Key);
+            if (_campaign.Wield(liveExplosive, Hand.Left, false) != HandStatus.Ready || !_campaign.HoldsUsableItem(Hand.Left))
+                throw new InvalidDataException("Could not wield Plastic Explosives in the left hand.");
+            RefreshModularHud();
+            if (((Label)_hud.Modular.FindChild("HudAttackName", true, false)).Text != "USAR")
+                throw new InvalidDataException("HUD attack panel did not display USAR for equipped Plastic Explosives.");
+            ((BaseButton)_hud.Modular.FindChild("HudSwapHand", true, false)).EmitSignal(BaseButton.SignalName.Pressed);
+            if (_explosivePreparation?.Visible != true || _explosivePreparation.FindChild("ExplosiveTimerCanvas", true, false) == null)
+                throw new InvalidDataException("Clicking the HUD attack panel with Plastic Explosives equipped did not open SET TIMER.");
+            for (int i = 0; i < 5; i++)
+                ((BaseButton)_explosivePreparation.FindChild("TimerMinus", true, false)).EmitSignal(BaseButton.SignalName.Pressed);
+            if (_explosivePreparation.SelectedSeconds != 10)
+                throw new InvalidDataException($"SET TIMER minus buttons did not reach 10s (got {_explosivePreparation.SelectedSeconds}s).");
+            ((BaseButton)_explosivePreparation.FindChild("TimerDoneAction", true, false)).EmitSignal(BaseButton.SignalName.Pressed);
+            if (_placedUseNodes.Count != 1 || _campaign.Held(Hand.Left) != null)
+                throw new InvalidDataException("Confirming SET TIMER did not place the armed explosive on the ground and clear the hand.");
+            RefreshInteractionHighlights(true);
+            if (_interactionGold?.HighlightedIds.Any(id => id.StartsWith("use:", StringComparison.Ordinal)) != true)
+                throw new InvalidDataException("Placed armed explosive was not highlighted in gold with ALT.");
+            ClearInteractionHighlights();
+            int safeHex = Enumerable.Range(1, 39999).First(t => _reachable!.Distance(t) >= 0 && !_navigation!.IsExit(t) && FalloutGrid.Distance(t, placement) >= 4);
+            _campaign.Current.Travel.Arrive(new(3, 1, safeHex, 0));
+            ApplyGameTime(50);
+            if (_placedUseNodes.Count != 1 || _campaign.ItemUses.Single().Allocation.RemainingTicks != 50)
+                throw new InvalidDataException("Real-time world clock did not advance the armed explosive timer.");
+            ApplyGameTime(50);
+            if (_placedUseNodes.Count != 0 || _replacementNodes.Count != 1 || !_navigation!.Walkable(14322)
+                || _campaign.Location.Elevation != 1 || _campaign.Location.Hex != safeHex)
+                throw new InvalidDataException("Armed explosive did not automatically detonate and open the Temple barrier when the world clock reached zero.");
+            GD.Print("LIVE_EXPLOSIVE_HUD_CLOCK_OK: equipped in hand -> HUD USAR -> SET TIMER 0:10 -> ALT gold outline -> world clock countdown -> automatic detonation opened barrier.");
+            _combatSeed = null;
         }
         finally
         {
+            _explosiveRehearsalMode = false;
             _hud.Filters["scenery"] = scenery; ResetWalker(); SetNavigationGrid(grid); _checkingNavigation = false;
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         }

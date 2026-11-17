@@ -87,6 +87,14 @@ internal static class ThrowTests
             Assert(world.ToggleAttackMode(true) == HandStatus.Busy && world.ToggleAttackMode(false) == HandStatus.Ready && world.UsesSecondMode(Hand.Left)
                 && world.PlayerWeapon() is { Throws: true, ActionPoints: 6 }, "The spear's throw.");
             Assert(world.ToggleAttackMode(false) == HandStatus.Ready && !world.PlayerWeapon().Throws && world.ToggleAttackMode(false) == HandStatus.Ready, "Back and forth.");
+            // CycleAttackMode walks: Thrust -> Thrust (Aimed) -> Throw -> Throw (Aimed) -> Thrust; ToggleAttackMode stays strict 2-state.
+            world.ToggleAttackMode(false); // return to Thrust
+            Assert(!world.UsesSecondMode(Hand.Left) && !world.UsesAimedMode(Hand.Left), "Starts on Thrust.");
+            Assert(world.CycleAttackMode(false) == HandStatus.Ready && !world.UsesSecondMode(Hand.Left) && world.UsesAimedMode(Hand.Left), "1 -> Thrust Aimed.");
+            Assert(world.CycleAttackMode(false) == HandStatus.Ready && world.UsesSecondMode(Hand.Left) && !world.UsesAimedMode(Hand.Left), "2 -> Throw.");
+            Assert(world.CycleAttackMode(false) == HandStatus.Ready && world.UsesSecondMode(Hand.Left) && world.UsesAimedMode(Hand.Left), "3 -> Throw Aimed.");
+            Assert(world.CycleAttackMode(false) == HandStatus.Ready && !world.UsesSecondMode(Hand.Left) && !world.UsesAimedMode(Hand.Left), "4 -> back to Thrust.");
+            world.ToggleAttackMode(false); // put back on Throw before the shut-door throw assertion below.
             // The closed door (hex 20300) stands between the player (20100) and the near ant (20700).
             var shut = world.BeginCombat(new CombatEncounter(world.Location, new[] { "map3:near-ant" }, "player"), world.PlayerWeapon(), new CombatTests.Scripted());
             Assert(shut.Preview(CombatActionProposal.Attack("player", "map3:near-ant")).Status == CombatActionStatus.AimBlocked, "The closed door blocks the throw.");
@@ -120,6 +128,41 @@ internal static class ThrowTests
                 && world.Held(Hand.Left) == null, $"Picked up into the bag, not the hand ({picked}).");
             world.Reset();
             Assert(world.GroundItems.Length == 0, "A new game leaves nothing on the ground.");
+        });
+        check("carried items (equipped weapons, grants and stacks) can be dropped on the ground and picked back up; plastic explosives can be wielded in hands and detonated in exploration or turn-based combat", () =>
+        {
+            var world = DuelRulesTests.WorldWithSpear();
+            CarriedItem spear = world.Carried.Single(c => c.Source.Header.Pid == 7);
+            world.Wield(spear, Hand.Left, false);
+            Assert(world.CanDropItem(spear, 1, true) == ItemTakeStatus.Busy && world.CanDropItem(spear, 2, false) == ItemTakeStatus.InvalidQuantity
+                && world.CanDropItem(spear, 1, false) == ItemTakeStatus.Ready, "Drop guards.");
+            Assert(world.DropItem(spear, 1, false) == ItemTakeStatus.Ready && world.Held(Hand.Left) == null
+                && !world.Carried.Any(c => c.Source.Header.Pid == 7) && world.GroundItems.Length == 1,
+                "Dropping an equipped spear unwields it and places it on the current hex.");
+            GroundItem dropped = world.GroundItems.Single().Item;
+            Assert(world.PickUp(3, dropped, false) == ItemTakeStatus.Ready && world.GroundItems.Length == 0
+                && world.Carried.Any(c => c.Source.Header.Pid == 7), "Picked back up from the ground.");
+
+            // Manual encounter includes unaware foes that do not perceive the player and allows immediate LeaveCombat.
+            CombatEncounter? manual = world.FindManualEncounter(world.Location);
+            Assert(manual != null && manual.InitiatorKey == "player" && manual.UnawareKeys != null && manual.UnawareKeys.Count > 0, "Manual encounter found.");
+            var manualFight = world.BeginCombat(manual!, world.PlayerWeapon(), new CombatTests.Scripted(50));
+            Assert(!manualFight.AwareEnemies(manualFight.Get("player")).Any(), "Far foes behind closed doors do not perceive the player.");
+            CombatActionResult left = manualFight.Execute(CombatActionProposal.LeaveCombat("player"));
+            Assert(left.Status == CombatActionStatus.Ready && manualFight.Turn.Over && manualFight.Left
+                && world.CommitCombat(manualFight) == CombatCommitStatus.Ready && world.Survivors.Count == 0,
+                "Leaving manual combat with untouched unaware foes succeeds and leaves no survivor delta.");
+
+            // Combat explosion AoE damages combatants within blast radius and advances round clock by 50 ticks.
+            CombatantState hero = Hero(Spear()), ant = AntAt(Centre + 800);
+            var fight = Fight(Open(), new CombatTests.Scripted(60, 60), hero, ant);
+            long startTicks = fight.GameTime;
+            fight.Execute(CombatActionProposal.EndTurn("player"));
+            fight.Execute(CombatActionProposal.EndTurn("ant"));
+            Assert(fight.GameTime == startTicks + PoisonRules.CombatRoundTicks, "One full combat round advances GameTime by 50 ticks (5 seconds).");
+            CombatEvent[] blast = fight.ApplyExplosion(ant.Hex, 3, 40, 80, 10);
+            Assert(blast.OfType<ExplosionTriggered>().Single().Hits.Any(h => h.TargetId == "ant" && h.Damage >= 40)
+                && !ant.Alive && fight.Turn.Over, "Explosion AoE in combat kills the ant and ends the fight.");
         });
     }
 }

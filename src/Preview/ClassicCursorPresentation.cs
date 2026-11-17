@@ -10,6 +10,7 @@ public partial class ClassicCursorPresentation : Node
     public int FrameIndex { get; private set; }
     public bool WorldHidden { get; private set; }
     public bool WorldInteract { get; private set; }
+    public bool WorldSkillTarget { get; private set; }
     private double _time;
     private bool _graphical;
     public override void _Ready()
@@ -21,6 +22,8 @@ public partial class ClassicCursorPresentation : Node
         Input.SetCustomMouseCursor(arrow.Texture, Input.CursorShape.Arrow, hotspot);
         var hand = ClassicInterfaceAssets.GetAsset("vanilla:art/intrface/hand");
         Input.SetCustomMouseCursor(hand.Texture, Input.CursorShape.PointingHand, Hotspot(hand.StableId, hand.NativeSize));
+        var cross = ClassicInterfaceAssets.GetAsset("vanilla:art/intrface/crossuse");
+        Input.SetCustomMouseCursor(cross.Texture, Input.CursorShape.Cross, Hotspot(cross.StableId, cross.NativeSize));
     }
     private static Vector2 Hotspot(string id, Vector2 size)
     {
@@ -34,12 +37,13 @@ public partial class ClassicCursorPresentation : Node
         if (_graphical) Input.SetDefaultCursorShape(busy ? Input.CursorShape.Wait : Input.CursorShape.Arrow);
         if (busy) RefreshWait();
     }
-    public void SetWorldState(bool hidden, bool interact)
+    public void SetWorldState(bool hidden, bool interact, bool skillTarget = false)
     {
-        WorldHidden = hidden; WorldInteract = interact;
+        WorldHidden = hidden; WorldInteract = interact; WorldSkillTarget = skillTarget;
         if (!_graphical || Busy) return;
         Input.MouseMode = hidden ? Input.MouseModeEnum.Hidden : Input.MouseModeEnum.Visible;
-        Input.SetDefaultCursorShape(interact ? Input.CursorShape.PointingHand : Input.CursorShape.Arrow);
+        Input.SetDefaultCursorShape(skillTarget ? Input.CursorShape.Cross
+            : interact ? Input.CursorShape.PointingHand : Input.CursorShape.Arrow);
     }
     public override void _Process(double delta)
     {
@@ -60,6 +64,6 @@ public partial class ClassicCursorPresentation : Node
     {
         if (!_graphical) return;
         Input.SetCustomMouseCursor(null, Input.CursorShape.Arrow); Input.SetCustomMouseCursor(null, Input.CursorShape.PointingHand);
-        Input.SetCustomMouseCursor(null, Input.CursorShape.Wait); Input.SetDefaultCursorShape(Input.CursorShape.Arrow);
+        Input.SetCustomMouseCursor(null, Input.CursorShape.Cross); Input.SetCustomMouseCursor(null, Input.CursorShape.Wait); Input.SetDefaultCursorShape(Input.CursorShape.Arrow);
     }
 }

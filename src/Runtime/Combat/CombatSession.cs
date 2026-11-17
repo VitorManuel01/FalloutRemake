@@ -85,7 +85,7 @@ public sealed partial class CombatSession : ICombatSession
 
     /// <param name="gameTime">The game clock (CE ticks) when the fight opens; it gates criticals and runs 5 s per round.</param>
     public CombatSession(IEnumerable<CombatantState> combatants, HexNavigation navigation, ICombatRandom random, string? initiatorId = null,
-        long gameTime = CriticalRules.GameStartTicks, CombatCoverProfile? cover = null, Func<int, bool>? isHazard = null)
+        long gameTime = CriticalRules.GameStartTicks, CombatCoverProfile? cover = null, IReadOnlySet<string>? unawareFoes = null, Func<int, bool>? isHazard = null)
     {
         ArgumentNullException.ThrowIfNull(combatants); ArgumentNullException.ThrowIfNull(navigation);
         _random = random ?? throw new ArgumentNullException(nameof(random));
@@ -110,6 +110,7 @@ public sealed partial class CombatSession : ICombatSession
         if (player != null)
             foreach (CombatantState foe in _combatants.Where(c => !c.IsPlayer && c.Team != player.Team))
             {
+                if (unawareFoes != null && unawareFoes.Contains(foe.Id)) continue;
                 foe.WhoHitMe = player.Id;
                 if (foe.Id == initiatorId) player.WhoHitMe = foe.Id; else foe.Engaging = true;
             }
@@ -139,6 +140,7 @@ public sealed partial class CombatSession : ICombatSession
     /// disengaging creatures want to stop.
     /// </summary>
     public IEnumerable<CombatantState> AwareEnemies(CombatantState player) => _combatants.Where(c => c.InFight && c.Team != player.Team && !c.KnockedOut
+        && (c.WhoHitMe != null || c.Engaging)
         && !c.Fleeing && !c.Disengaging && (c.Rejoining || CritterSight.WithinPerception(c.Hex, c.Rotation, false, c.Perception, player.Hex, inCombat: true, SneakOf(player))));
 
     /// <summary>
@@ -822,8 +824,58 @@ public sealed partial class CombatSession : ICombatSession
     }
     public const string PoisonKiller = "poison", TrapKiller = "trap";
 
+    /// <summary>
+    /// Detonates a placed explosive at <paramref name="centerHex"/> during the fight (CE _queue_do_explosion / _action_explode):
+    /// every living combatant within <paramref name="radius"/> hexes takes explosion damage (40..80 + Demolition Expert bonus)
+    /// reduced by its Explosion DT and DR.
+    /// </summary>
+    public CombatEvent[] ApplyExplosion(int centerHex, int radius, int minDamage, int maxDamage, int bonusDamage = 0)
+    {
+        if (_over) return Array.Empty<CombatEvent>();
+        int start = _log.Count;
+        var hits = new List<ExplosionHit>();
+        CombatWeapon blast = CombatWeapon.Unarmed(DamageType.Explosion);
+        foreach (CombatantState victim in _combatants.Where(c => c.InFight && c.Alive && FalloutGrid.Distance(centerHex, c.Hex) <= radius).ToArray())
+        {
+            int roll = _random.Between(minDamage, maxDamage) + bonusDamage;
+            int threshold = victim.Stats.Threshold(DamageType.Explosion);
+            int resistance = victim.Stats.Resistance(DamageType.Explosion);
+            int damage = DamageCalculator.Apply(roll, blast, threshold, resistance);
+            victim.HitPoints = Math.Max(0, victim.HitPoints - damage);
+            hits.Add(new ExplosionHit(victim.Id, roll, damage, victim.HitPoints));
+        }
+        _log.Add(new ExplosionTriggered(centerHex, radius, hits.ToArray()));
+        foreach (ExplosionHit hit in hits)
+        {
+            CombatantState victim = Get(hit.TargetId);
+            if (!victim.Alive)
+            {
+                _log.Add(new CombatantDied(victim.Id, TrapKiller, 0));
+                CheckOver();
+            }
+        }
+        if (!_over && Active is { Alive: false } deadActor) EndTurn(deadActor);
+        return _log.Skip(start).ToArray();
+    }
+
+    /// <summary>Spends AP on using an item directly from the active hand in combat (4 AP without Quick Pockets, or 0 if InventoryOpen).</summary>
+    public bool SpendItemUseActionPoints()
+    {
+        if (_over || Active is not { IsPlayer: true } player) return false;
+        int cost = InventoryOpen ? 0 : InventoryCost(player);
+        if (player.ActionPoints < cost) return false;
+        player.ActionPoints -= cost;
+        return true;
+    }
+
     private void StartTurn(CombatantState combatant)
     {
+        if (!combatant.IsPlayer && combatant.WhoHitMe == null && _combatants.FirstOrDefault(c => c.IsPlayer && c.Alive) is { } player
+            && CritterSight.WithinPerception(combatant.Hex, combatant.Rotation, false, combatant.Perception, player.Hex, inCombat: true, SneakOf(player)))
+        {
+            combatant.WhoHitMe = player.Id;
+            combatant.Engaging = true;
+        }
         // _combat_set_move_all already refilled them; one rejoining after a knockout gets them now (_combat_add_noncoms).
         combatant.ActionPoints = combatant.Stats.MaxActionPoints; combatant.Acting = true;
         _log.Add(new TurnStarted(_round, combatant.Id, combatant.ActionPoints));

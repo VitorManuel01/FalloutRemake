@@ -40,14 +40,20 @@ public partial class TemplePreview
         }
         foreach (var node in _groundNodes)
             if (IsInstanceValid(node) && node.IsVisibleInTree()) gold["ground:" + node.GetInstanceId()] = node;
+        foreach (var node in _placedUseNodes.Values)
+            if (IsInstanceValid(node) && node.IsVisibleInTree()) gold["use:" + node.GetInstanceId()] = node;
         _interactionDull.ShowTargets(dull, false, Vector2.Zero);
         _interactionGold.ShowTargets(gold, false, Vector2.Zero);
         _interactionRed.ShowTargets(red, false, Vector2.Zero);
         _interactablesHighlighted = true;
     }
-    private void RefreshWorldCursor()
+    private void RefreshWorldCursor() => RefreshWorldCursor(GetViewport().GetMousePosition());
+
+    private void RefreshWorldCursor(Vector2 screen)
     {
-        bool world = !InspectorOpen && !_hud.MouseOverPanel;
-        _classicCursor.SetWorldState(world && (_walkMode || _combatTargets.ReticleVisible), world && FriendlyHandReady);
+        bool world = !InspectorOpen && !_hud.MouseOverPanelAt(screen);
+        bool skillTarget = world && !_walkMode && !InCombat && _pendingSkillUse.HasValue;
+        _classicCursor.SetWorldState(world && (_walkMode || _combatTargets.ReticleVisible),
+            world && !skillTarget && (FriendlyHandReady || InCombat && !_walkMode && _combatGroundHover), skillTarget);
     }
 }

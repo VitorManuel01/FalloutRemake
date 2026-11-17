@@ -49,11 +49,71 @@ public partial class TemplePreview
         Press("HudCharacter"); Assert(_skillSheet?.Visible == true, "CHA did not open the live character sheet."); CloseSkillSheet();
         Press("HudInventory"); Assert(_bag?.Visible == true, "INV did not open the player inventory."); CloseBag();
         Hand originalHand = _campaign.ActiveHand;
-        Press("HudAttackMode"); Assert(_campaign.ActiveHand != originalHand, "The red attack button did not cycle the available bare-handed attack.");
-        Press("HudAttackMode"); Assert(_campaign.ActiveHand == originalHand, "The red attack button did not restore the original bare-handed attack.");
-        Press("HudSwapHand"); Assert(_campaign.ActiveHand != originalHand, "Swap did not change the live active hand.");
-        Press("HudSwapHand"); Assert(_campaign.ActiveHand == originalHand, "Second swap did not restore the hand.");
-        GD.Print("MODULAR_HUD_ACTIONS_OK: INV/Menu/MAP/CHA/PIP/hand/Skilldex use live callbacks and modal input blocking.");
+        Press("HudAttackMode"); Assert(_campaign.ActiveHand != originalHand, "The red attack button did not swap the active hand.");
+        Press("HudAttackMode"); Assert(_campaign.ActiveHand == originalHand, "The red attack button did not restore the original active hand.");
+
+        void RightClickPanel()
+        {
+            var panel = (Control)_hud.FindChild("HudSwapHand", true, false);
+            using var rightPress = new InputEventMouseButton { Pressed = true, ButtonIndex = MouseButton.Right, Position = panel.GetGlobalRect().GetCenter() };
+            panel.EmitSignal(Control.SignalName.GuiInput, rightPress);
+        }
+        var reticle = (Control)_hud.FindChild("HudAimedReticle", true, false);
+        var apLabel = (Label)_hud.FindChild("HudActionPoints", true, false);
+        int basePunchAp = _campaign.PlayerWeapon().ActionPoints;
+        RightClickPanel();
+        Assert(_campaign.UsesAimedMode(_campaign.ActiveHand) && reticle.Visible && apLabel.Text == $"AP {basePunchAp + 1}",
+            "Right-clicking the lower attack area did not switch bare-handed attack to aimed VATS mode.");
+        RightClickPanel();
+        Assert(!_campaign.UsesAimedMode(_campaign.ActiveHand) && !reticle.Visible && apLabel.Text == $"AP {basePunchAp}",
+            "Second right-click did not return bare-handed attack to normal mode.");
+
+        // Equip Spear on Left hand (starting bag already holds PID 7) and verify: red button strictly swaps hands, right-click attack panel cycles 4 modes (Thrust -> Thrust Aimed -> Throw -> Throw Aimed).
+        CarriedItem carriedSpear = _campaign.Carried.First(c => c.Source.Header.Pid == 7);
+        Assert(_campaign.Wield(carriedSpear, Hand.Left, false) == HandStatus.Ready, "Failed to wield carried Spear.");
+        RefreshModularHud();
+        Press("HudAttackMode");
+        Assert(_campaign.ActiveHand == Hand.Right && !_campaign.UsesSecondMode(Hand.Left) && !_campaign.UsesAimedMode(Hand.Left),
+            "Red button changed weapon mode instead of strictly swapping hands.");
+        Press("HudAttackMode");
+        Assert(_campaign.ActiveHand == Hand.Left && !_campaign.UsesSecondMode(Hand.Left) && !_campaign.UsesAimedMode(Hand.Left),
+            "Red button did not swap back cleanly to Left hand.");
+        RightClickPanel();
+        Assert(!_campaign.UsesSecondMode(Hand.Left) && _campaign.UsesAimedMode(Hand.Left) && reticle.Visible && apLabel.Text == "AP 5",
+            "Right-click 1 on Spear did not activate Thrust Aimed (AP 5).");
+        RightClickPanel();
+        Assert(_campaign.UsesSecondMode(Hand.Left) && !_campaign.UsesAimedMode(Hand.Left) && !reticle.Visible && apLabel.Text == "AP 6",
+            "Right-click 2 on Spear did not cycle to Throw (AP 6).");
+        RightClickPanel();
+        Assert(_campaign.UsesSecondMode(Hand.Left) && _campaign.UsesAimedMode(Hand.Left) && reticle.Visible && apLabel.Text == "AP 7",
+            "Right-click 3 on Spear did not activate Throw Aimed (AP 7).");
+        RightClickPanel();
+        Assert(!_campaign.UsesSecondMode(Hand.Left) && !_campaign.UsesAimedMode(Hand.Left) && !reticle.Visible && apLabel.Text == "AP 4",
+            "Right-click 4 on Spear did not cycle back to Thrust (AP 4).");
+        Assert(_campaign.Unwield(Hand.Left, false) == HandStatus.Ready, "Cleanup unwield Spear failed.");
+        RefreshModularHud();
+
+        Press("HudSwapHand"); Assert(InCombat && !_walkMode && _hud.Modular.HatchOpen, "Clicking the bottom attack panel did not activate combat and target selection mode.");
+        // Verify aimed mode via right-click opens VATS (CalledShotWindow) on plain enemy left-click without holding Ctrl.
+        RightClickPanel();
+        CombatantState firstFoe = _combat!.Combatants.First(c => !c.IsPlayer);
+        StaticBody3D foeBody = _bodies[firstFoe.Id];
+        Vector3 savedFocus = _focus;
+        SetCameraFollow(false); _focus = new Vector3(foeBody.GlobalPosition.X, 0, foeBody.GlobalPosition.Z); UpdateCamera();
+        Vector2 foeScreen = _camera.UnprojectPosition(foeBody.GlobalPosition);
+        Assert(!_hud.MouseOverPanelAt(foeScreen) && EnemyAtScreen(foeScreen)?.Id == firstFoe.Id,
+            "Centered enemy was not targetable for VATS aimed click test.");
+        using (var enemyClick = new InputEventMouseButton { Pressed = true, ButtonIndex = MouseButton.Left, Position = foeScreen })
+            _UnhandledInput(enemyClick);
+        Assert(_calledShot?.Visible == true, $"Clicking an enemy in Aimed mode did not open VATS (CalledShotWindow) for {firstFoe.Id}.");
+        CloseCalledShot();
+        _focus = savedFocus; UpdateCamera();
+        RightClickPanel();
+        await ToSignal(GetTree().CreateTimer(.6), SceneTreeTimer.SignalName.Timeout);
+        Press("HudEndCombat"); Assert(!InCombat, "Clicking CMBT did not exit manual combat when no enemy perceives the player.");
+        await ToSignal(GetTree().CreateTimer(.6), SceneTreeTimer.SignalName.Timeout);
+        Assert(!_hud.Modular.HatchOpen, "Closing manual combat did not close the hatch.");
+        GD.Print("MODULAR_HUD_ACTIONS_OK: INV/Menu/MAP/CHA/PIP/hand/mode/Skilldex use live callbacks and modal input blocking.");
         byte[] before = CheckpointFile.Encode(_campaign.Capture(_mapCatalog.Source.Sha256));
         var location = _campaign.Location;
         try

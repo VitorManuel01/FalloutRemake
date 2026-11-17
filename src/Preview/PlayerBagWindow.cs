@@ -18,7 +18,8 @@ public partial class PlayerBagWindow : AcceptDialog
     private readonly Button _returnOne = new() { Name = "ReturnOneAction", Text = "Devolver 1", Disabled = true },
         _returnStack = new() { Name = "ReturnStackAction", Text = "Devolver esta pilha", Disabled = true },
         _returnOrigin = new() { Name = "ReturnOriginAction", Text = "Devolver tudo à origem", Disabled = true },
-        _approach = new() { Name = "BagOriginApproachAction", Text = "Voltar ao recipiente", Disabled = true };
+        _approach = new() { Name = "BagOriginApproachAction", Text = "Voltar ao recipiente", Disabled = true },
+        _dropItem = new() { Name = "DropItemAction", Text = "Jogar no chão", Disabled = true };
     private readonly RichTextLabel _returnStatus = new() { BbcodeEnabled = false, CustomMinimumSize = new Vector2(860, 64) };
     private readonly Dictionary<string, CarriedItem> _lines = new();
     private readonly QuantityTransfer _quantity = new() { Name = "ReturnQuantity", Visible = false };
@@ -51,9 +52,11 @@ public partial class PlayerBagWindow : AcceptDialog
     private Func<int, string>? _mapName;
     private Func<CarriedItem, int, ItemTakeStatus>? _canReturn;
     private Func<CarriedItem, ItemTakeStatus>? _canReturnAll;
+    private Func<CarriedItem, int, ItemTakeStatus>? _canDrop;
     private Func<CarriedItem, ItemOriginPlan?>? _originRoute;
     public Action<CarriedItem, int>? ReturnRequested;
     public Action<CarriedItem>? ReturnAllRequested;
+    public Action<CarriedItem, int>? DropRequested;
     public Action<CarriedItem>? ApproachRequested;
     public CarriedItem? SelectedItem { get; private set; }
     public long TotalQuantity { get; private set; }
@@ -89,6 +92,8 @@ public partial class PlayerBagWindow : AcceptDialog
         _takeOff.Pressed += () => { if (!_takeOff.Disabled && SelectedItem != null && _worn?.Invoke(SelectedItem) == true) TakeOffRequested?.Invoke(); };
         actions.AddChild(_prepareExplosive);
         actions.AddChild(_barrierApproach);
+        actions.AddChild(_dropItem);
+        _dropItem.Pressed += () => { if (!_dropItem.Disabled && SelectedItem != null) RequestDrop(SelectedItem, SelectedItem.Quantity); };
         _useDrug.Pressed += () => { if (!_useDrug.Disabled && SelectedItem != null) UseDrugRequested?.Invoke(SelectedItem); };
         _barrierApproach.Pressed += () => { if (!_barrierApproach.Disabled && SelectedItem != null) BarrierApproachRequested?.Invoke(SelectedItem); };
         _prepareExplosive.Pressed += () => { if (!_prepareExplosive.Disabled && SelectedItem != null) PrepareExplosiveRequested?.Invoke(SelectedItem); };
@@ -108,6 +113,7 @@ public partial class PlayerBagWindow : AcceptDialog
     {
         ClassicInterfaceSkin.Apply(this, "inventory", new Rect2());
         _native = new ClassicNativeDialogCanvas(this, "inventory"); AddChild(_native); oldScroll.Hide();
+        _native.Ready += () => _native.MouseFilter = Control.MouseFilterEnum.Stop;
         _native.Place(_items, new(46, 35, 64, 288), 8);
         _items.ColumnTitlesVisible = false;
         _items.SetColumnExpand(0, true); _items.SetColumnClipContent(0, true);
@@ -151,9 +157,10 @@ public partial class PlayerBagWindow : AcceptDialog
         Func<ExplosiveProposalStatus, string>? preparationHint = null, Func<CarriedItem, bool>? canApproachBarrier = null,
         Func<CarriedItem, ItemTakeStatus>? canReturnAll = null, Func<CarriedItem, DrugUseStatus>? canUseDrug = null, string? carrier = null,
         Func<CarriedItem, Hand?>? heldIn = null, Func<CarriedItem, Hand, HandStatus>? canWield = null,
-        Func<CarriedItem, bool>? worn = null, Func<CarriedItem, HandStatus>? canWear = null)
+        Func<CarriedItem, bool>? worn = null, Func<CarriedItem, HandStatus>? canWear = null,
+        Func<CarriedItem, int, ItemTakeStatus>? canDrop = null)
     {
-        _heldIn = heldIn; _canWield = canWield; _worn = worn; _canWear = canWear;
+        _heldIn = heldIn; _canWield = canWield; _worn = worn; _canWear = canWear; _canDrop = canDrop;
         string? selected = SelectedItem == null ? null : RowKey(SelectedItem);
         _text = text; _mapName = mapName; _canReturn = canReturn; _originRoute = originRoute; _canPrepareExplosive = canPrepareExplosive;
         _preparationHint = preparationHint; _canApproachBarrier = canApproachBarrier; _canReturnAll = canReturnAll; _canUseDrug = canUseDrug;
@@ -178,7 +185,7 @@ public partial class PlayerBagWindow : AcceptDialog
         }
         SelectedItem = null; _art.Texture = null; _art.Visible = false;
         _detail.Text = items.Length == 0 ? "Recolha itens de recipientes com J. Itens recolhidos acompanham você ao trocar de área." : "Selecione um item para consultar a descrição.";
-        _returnOne.Disabled = _returnStack.Disabled = _returnOrigin.Disabled = _approach.Disabled = true; _returnOrigin.TooltipText = "";
+        _returnOne.Disabled = _returnStack.Disabled = _returnOrigin.Disabled = _approach.Disabled = _dropItem.Disabled = true; _returnOrigin.TooltipText = "";
         _returnStatus.Text = ""; _quantity.Configure(0, "Devolver quantidade", null);
         _prepareExplosive.Visible = false; _prepareExplosive.Disabled = true;
         _useDrug.Visible = false; _useDrug.Disabled = true;
@@ -266,5 +273,8 @@ public partial class PlayerBagWindow : AcceptDialog
             _returnStatus.Text += $"\nRota: {plan.WalkingSteps} passos e {plan.Transitions} {(plan.Transitions == 1 ? "passagem" : "passagens")}. Vá até {_mapName!(destination.Map)} e use Enter. Abra B depois para continuar.";
         if (status == ItemTakeStatus.TooFar && _approach.Disabled) _returnStatus.Text = "Sem caminho até o recipiente com os bloqueios atuais.";
         _quantity.Configure(item.Quantity, "Devolver quantidade", qty => _canReturn?.Invoke(item, qty) ?? ItemTakeStatus.Unsupported);
+        ItemTakeStatus dropStatus = _canDrop?.Invoke(item, 1) ?? ItemTakeStatus.Unsupported;
+        _dropItem.Disabled = dropStatus != ItemTakeStatus.Ready;
+        _dropItem.TooltipText = dropStatus == ItemTakeStatus.Ready ? "Jogar no chão no hex atual (J ou clique para recolher)" : ContainerLootWindow.Hint(dropStatus);
     }
 }

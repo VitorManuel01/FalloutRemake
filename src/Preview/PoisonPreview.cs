@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using FalloutRemake.Runtime;
 using FalloutRemake.Runtime.Combat;
 using Godot;
@@ -38,7 +39,9 @@ public partial class TemplePreview
         }
         ShowWanderers(step.Wandered);
         ShowWanderTraps();
-        if (step.HitPointsLost == 0) return;
+        if (_campaign.ItemUses.Any(u => u.Allocation.Phase == ItemUsePhase.Placed))
+            AdvanceLiveExplosiveTime(ticks);
+        if (_campaign == null || step.HitPointsLost == 0) return;
         RefreshDoorAction();
         NavigationStatus($"O veneno tira {step.HitPointsLost} HP · {_campaign.HitPoints}/{_campaign.MaxHitPoints} HP"
             + (step.Poison.Active ? $" · envenenado ({step.Poison.Level})" : " · você se sente melhor"));
