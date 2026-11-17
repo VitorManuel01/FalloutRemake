@@ -139,3 +139,9 @@ Observação padrão, mão após 0,5 s, clique com aproximação e interação, 
 Os modelos locais de potes e ossadas do Claude também estão copiados/importados na worktree Codex, com mapeamento existente preservado e hashes por arquivo. [Integração e validação](containers-claude-integration.md).
 
 PlayerBagWindow e ContainerLootWindow usam sprites, slots e gestos nativos de drag/drop; a HUD mantém a chapa modernizada e exibe o item ativo. Depósito em recipiente comum acessível tem ledger de origem separado, extensão opcional Stored no v14 e validação de peso/identidade/alocações. 581 grupos sintéticos; cenário de mouse real, quantidade, cancelamento e save/load. [Contratos, assets e evidências](inventory-drag-and-transfer.md).
+
+---
+
+## 7. Backlog de Planejamento Futuro (16/11/2026)
+
+As melhorias de gameplay, UI, áudio, IA, persistência e separação estrita entre **Lógica de Combate**, **Estado de Sessão** e **Apresentação Visual/Animações** registradas para as próximas etapas (ainda **não implementadas**) constam em [Backlog de Melhorias e Evolução do Gameplay](BACKLOG_MELHORIAS_2026-11-16.md) (33 itens agrupados em 6 blocos + diretriz arquitetural).
