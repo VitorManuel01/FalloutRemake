@@ -76,3 +76,13 @@ Para preservar a janela de contexto, reduzir latência e evitar degradação de 
 5. **Transição de Tarefas e Higiene:** Ao concluir um marco ou mudar substancialmente de assunto/frente, proponha ativamente o uso de `/compact` ou a abertura de uma nova sessão.
 6. **Comunicação Direta:** Mantenha respostas curtas e objetivas por padrão, preservando apenas as evidências técnicas essenciais (caminhos, símbolos e resultados de testes).
 
+## 8. Sincronização e Integração Completa entre Worktrees (Regra Crítica)
+
+Por solicitação do usuário em 17/11/2026, o agente responsável por sincronizar ou integrar worktrees (merge, fast-forward, atualização a partir do `main`, preparo de um worktree novo) **deve fazer isso de maneira completa**.
+
+- O `.gitignore` serve **somente** para impedir que certos arquivos sejam enviados ao repositório remoto (push). Ele **não** define o que um worktree precisa para funcionar.
+- Junto com o código, sincronize também os arquivos ignorados que o projeto usa: `Assets/` inteiro (modelos `.glb`/`.gltf`/`.bin`, texturas, `.import`, `clips.json`, catálogos), `.local/` com as configurações e dados locais necessários (ex.: `preview-settings.json`) e quaisquer outros recursos fora do Git dos quais o código dependa. Não deixe nada de fora só por estar no `.gitignore`.
+- Copie sem sobrescrever arquivos mais novos do destino (ex.: `robocopy <origem> <destino> /E /XC /XN /XO`). Copiar não é alterar: a regra da Seção 5 sobre `.glb`/`.import` continua valendo para a fonte.
+- Não é preciso copiar `.godot/` (cache regenerável) nem logs ou capturas antigas de validação em `.local/`. Após copiar, reimporte com `--headless --import`.
+- **Verificação obrigatória:** compare as listas de arquivos ignorados entre origem e destino e confirme que nenhum caminho `res://Assets/...` referenciado em `src/` está ausente. Depois, rode os testes headless dos recursos afetados (ex.: `--fo4-actors-test`, `--interface-assets-test`). Só então declare a sincronização concluída.
+

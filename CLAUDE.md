@@ -45,8 +45,8 @@ commitado). Enquanto ele não chega a este branch, siga também estes pontos:
 
 ## Ambiente local (fora do Git)
 
-- `Assets/`, `.local/` e `.godot/` são ignorados pelo Git. Neste worktree foram
-  copiados do checkout principal apenas os arquivos necessários:
+- `Assets/`, `.local/` e `.godot/` são ignorados pelo Git, mas devem ser sincronizados
+  por completo a partir do checkout principal (Seção 8 de `AGENTS.md`). Destaques:
   - `Assets/TempleOfTrials/Godot_Modular_glTF/` — kit modular v2 do Temple
     (`.gltf` + `.bin` + `textures/` compartilhadas). Origem:
     `D:\Dev\FalloutRemake\Assets\TempleOfTrials\` (fonte Blender e relatório em
