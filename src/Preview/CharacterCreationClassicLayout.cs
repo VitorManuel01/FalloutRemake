@@ -23,6 +23,8 @@ public partial class CharacterCreationWindow
     private TextureRect _creationCardArt = null!;
     private PlayerCharacter? _creationDraft;
     private string _creationDescriptionFamily = "derived-stat", _creationDescriptionIndex = "0";
+    private static readonly string[] CreationConditionKeys = { "hit-points", "poison", "radiation", "eye-damage", "right-arm", "left-arm", "right-leg", "left-leg" };
+    private static readonly Color CreationDim = new("164600");
     private static JsonElement _creationCards;
     public CharacterModelPreview ModelPreview { get; private set; } = null!;
     private Label _appearanceStatus = null!;
@@ -69,7 +71,7 @@ public partial class CharacterCreationWindow
         {
             int condition = i;
             _creationConditions[i] = CreationText($"CreationCondition{i}", "", new(194, 44 + 13 * i, 121, 12));
-            CreationHit($"CreationDescribeCondition{i}", new(192, 43 + 13 * i, 125, 13), () => DescribeCreation("status", new[] { "hit-points", "poison", "radiation", "eye-damage", "right-arm", "left-arm", "right-leg", "left-leg" }[condition]));
+            CreationHit($"CreationDescribeCondition{i}", new(192, 43 + 13 * i, 125, 13), () => DescribeCreation("status", CreationConditionKeys[condition]));
         }
         for (int i = 0; i < 10; i++)
         {
@@ -202,7 +204,7 @@ public partial class CharacterCreationWindow
         for (int i = 0; i < CharacterSkill.Count; i++) { _tags[i].Text = _texts.Skill(i); _creationSkillValues[i].Text = character.Skill(i) + "%"; }
         _creationConditions[0].Text = $"{CreationEditor(300, "Hit Points")} {character.BaseMaxHitPoints}/{character.BaseMaxHitPoints}";
         string[] conditions = { "Poisoned", "Radiated", "Eye Damage", "Crippled Right Arm", "Crippled Left Arm", "Crippled Right Leg", "Crippled Left Leg" };
-        for (int i = 0; i < conditions.Length; i++) { _creationConditions[i + 1].Text = CreationEditor(312 + i, conditions[i]); _creationConditions[i + 1].AddThemeColorOverride("font_color", new Color("164600")); }
+        for (int i = 0; i < conditions.Length; i++) { _creationConditions[i + 1].Text = CreationEditor(312 + i, conditions[i]); }
         var stats = DerivedCombatStats.ForPlayer(character);
         (int Id, string Name, string Value)[] derived = {
             (302,"Armor Class",stats.ArmorClass.ToString()),(301,"Action Points",stats.MaxActionPoints.ToString()),(311,"Carry Weight",character.CarryWeight.ToString()),
@@ -241,19 +243,32 @@ public partial class CharacterCreationWindow
             case "skill": _creationCardTitle.Text = _texts.Skill(index); _creationCardText.Text = _texts.SkillDescription(index); break;
             case "trait": _creationCardTitle.Text = _texts.Trait(index); _creationCardText.Text = _texts.TraitDescription(index); break;
             case "status":
-                string[] keys = { "hit-points", "poison", "radiation", "eye-damage", "right-arm", "left-arm", "right-leg", "left-leg" };
-                int condition = Array.IndexOf(keys, _creationDescriptionIndex);
+                int condition = Array.IndexOf(CreationConditionKeys, _creationDescriptionIndex);
                 _creationCardTitle.Text = condition >= 0 ? _creationConditions[condition].Text : _creationDescriptionIndex;
                 _creationCardText.Text = condition == 0 ? _texts.StatDescription(7) : condition > 0 ? _texts.Editor(399 + condition) : ""; break;
             default:
                 int[] ids = { 9, 8, 12, 11, 24, 32, 31, 13, 14, 15 };
                 _creationCardTitle.Text = _texts.Stat(ids[Math.Clamp(index, 0, ids.Length - 1)]); _creationCardText.Text = _texts.StatDescription(ids[Math.Clamp(index, 0, ids.Length - 1)]); break;
         }
+        ApplyCreationInfoHighlight();
         if (_creationCards.ValueKind == JsonValueKind.Undefined)
         { using var json = JsonDocument.Parse(FileAccess.GetFileAsString("res://ui/classic-cards/bindings.json")); _creationCards = json.RootElement.GetProperty("families").Clone(); }
         string? id = _creationCards.TryGetProperty(_creationDescriptionFamily, out var group) && group.TryGetProperty(_creationDescriptionIndex, out var asset) ? asset.GetString() : null;
         _creationCardArt.Visible = id != null;
         if (id != null) { _creationCardArt.Texture = ClassicInterfaceAssets.GetAsset(id).Texture; _creationCardArt.SetMeta("asset_id", id); }
         _creationCardText.Size = new(id == null ? 270 : 132, 119);
+    }
+    // Backlog #11/#12 também na criação: a condição/atributo secundário descrito no cartão fica levemente realçado.
+    private void ApplyCreationInfoHighlight()
+    {
+        int condition = _creationDescriptionFamily == "status" ? Array.IndexOf(CreationConditionKeys, _creationDescriptionIndex) : -1;
+        int derived = _creationDescriptionFamily == "derived-stat" && int.TryParse(_creationDescriptionIndex, out int d) ? d : -1;
+        for (int i = 0; i < _creationConditions.Length; i++)
+        {
+            Color baseColor = i == 0 ? ClassicUiFonts.Green : CreationDim; // Personagem novo: só Hit Points aceso.
+            _creationConditions[i]?.AddThemeColorOverride("font_color", i == condition ? baseColor.Lightened(0.4f) : baseColor);
+        }
+        for (int i = 0; i < _creationDerived.Length; i++)
+            _creationDerived[i]?.AddThemeColorOverride("font_color", i == derived ? ClassicUiFonts.Green.Lightened(0.4f) : ClassicUiFonts.Green);
     }
 }
