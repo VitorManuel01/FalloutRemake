@@ -388,6 +388,7 @@ public partial class TemplePreview : Node3D
 				Modulate = new Color("b6edb4"), Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, NoDepthTest = true });
 		}
 		BuildNatureModels();
+		BuildArroyoTerrain();
 		BuildArroyoScenery();
 		ApplyCombatCover();
 		ClearSelection();

@@ -35,6 +35,46 @@ PYNIFLY_DIR = Path(r"C:\Users\VITOR\AppData\Roaming\Blender Foundation\Blender\5
 
 CREATURES_OUT = PROJECT_ROOT / "Assets" / "Creatures"
 ARROYO_OUT = PROJECT_ROOT / "Assets" / "Arroyo"
+ARROYO_TERRAIN_OUT = ARROYO_OUT / "Terrain"
+
+# Seamless Mojave / Zion PBR ground texture triplets for shaded Arroyo exterior terrain (Maps 4, 5, 35)
+ARROYO_TERRAIN_TEXTURES: list[tuple[str, str, str, str]] = [
+    (
+        "ArroyoTerrain_Desert",
+        "textures/fnv/landscape/dirtwasteland01.dds",
+        "textures/fnv/landscape/dirtwasteland01_n.dds",
+        "textures/fnv/landscape/dirtwasteland01_s.dds",
+    ),
+    (
+        "ArroyoTerrain_Path",
+        "textures/fnv/landscape/dirtpebblescanyon01.dds",
+        "textures/fnv/landscape/dirtpebblescanyon01_n.dds",
+        "textures/fnv/landscape/dirtpebblescanyon01_s.dds",
+    ),
+    (
+        "ArroyoTerrain_Garden",
+        "textures/fnv/landscape/muddirtwasteland01.dds",
+        "textures/fnv/landscape/muddirtwasteland01_n.dds",
+        "textures/fnv/landscape/muddirtwasteland01_s.dds",
+    ),
+    (
+        "ArroyoTerrain_Rocky",
+        "textures/fnv/nvdlc02/landscape/terrain/nvdlc02_rockyground.dds",
+        "textures/fnv/nvdlc02/landscape/terrain/nvdlc02_rockyground_n.dds",
+        "textures/fnv/nvdlc02/landscape/terrain/nvdlc02_rockyground_s.dds",
+    ),
+    (
+        "ArroyoTerrain_Chasm",
+        "textures/fnv/nvdlc02/landscape/cliffs/nvdlc02canyoncliffrock.dds",
+        "textures/fnv/nvdlc02/landscape/cliffs/nvdlc02canyoncliffrock_n.dds",
+        "textures/fnv/nvdlc02/landscape/cliffs/nvdlc02canyoncliffrock_s.dds",
+    ),
+]
+
+# Carved Vault Dweller stone head monument for Arroyo Village central plaza (head1..3.frm)
+ARROYO_MONUMENT_SPECS: list[tuple[str, str, str]] = [
+    ("ArroyoMonumentHead", "meshes/fnv/architecture/statues/head03shade.nif", "landscape_rock"),
+]
 
 # Static FO4 / FNV34 Arroyo scenery props -> (output_stem, nif_path_in_ba2, category_hint)
 ARROYO_SCENERY_SPECS: list[tuple[str, str, str]] = [
@@ -232,7 +272,7 @@ def _extract_all() -> None:
                         tex_out.append(str(t_disk))
         return {"nif": str(nif_disk), "materials": mats_out, "textures": tex_out}
 
-    manifest: dict[str, Any] = {"creatures": {}, "scenery": {}, "fnv_sporeplant": {}}
+    manifest: dict[str, Any] = {"creatures": {}, "scenery": {}, "monuments": {}, "terrain_textures": {}, "fnv_sporeplant": {}}
 
     # 1) FO4 Creatures
     for cname, spec in FO4_CREATURE_SPECS.items():
@@ -259,6 +299,26 @@ def _extract_all() -> None:
         info["source_nif"] = nif_rel
         manifest["scenery"][stem] = info
         print(f"[extract] Scenery {stem}: nif={bool(info['nif'])}, mats={len(info['materials'])}, tex={len(info['textures'])}")
+
+    # 2b) Arroyo carved monument statues
+    for stem, nif_rel, cat in ARROYO_MONUMENT_SPECS:
+        info = extract_nif_with_deps(nif_rel)
+        info["category"] = cat
+        info["source_nif"] = nif_rel
+        manifest["monuments"][stem] = info
+        print(f"[extract] Monument {stem}: nif={bool(info['nif'])}, mats={len(info['materials'])}, tex={len(info['textures'])}")
+
+    # 2c) Seamless Mojave PBR terrain textures
+    for stem, diff_rel, norm_rel, spec_rel in ARROYO_TERRAIN_TEXTURES:
+        d_disk = extract_ba2(diff_rel)
+        n_disk = extract_ba2(norm_rel)
+        s_disk = extract_ba2(spec_rel)
+        manifest["terrain_textures"][stem] = {
+            "diffuse": str(d_disk) if d_disk else None,
+            "normal": str(n_disk) if n_disk else None,
+            "specular": str(s_disk) if s_disk else None,
+        }
+        print(f"[extract] Terrain {stem}: d={bool(d_disk)}, n={bool(n_disk)}, s={bool(s_disk)}")
 
     # 3) FNV SporePlant from BSA
     bsa_cache: dict[str, dict[str, tuple[int, int, bool]]] = {}
@@ -350,6 +410,9 @@ def _run_blender(only: str) -> None:
         _clear_scene,
         _enable_pynifly,
         _is_auxiliary_object,
+        _load_or_find_image,
+        _generate_opengl_normal_image,
+        _generate_orm_image_from_smooth_spec,
         _rebuild_material_as_gltf_pbr,
     )
     from src.config_loader import PipelineConfig  # type: ignore
@@ -1117,7 +1180,8 @@ def _run_blender(only: str) -> None:
             excl, _ = _is_auxiliary_object(obj, {"exclude_collision_meshes": True, "exclude_editor_markers": True, "exclude_connect_points": True, "exclude_cameras_and_lights": True})
             low_name = obj.name.lower()
             is_gore_cap = low_name.startswith(("bodycap", "headcap", "legcap", "armcap", "gore"))
-            if excl or is_gore_cap or obj.type != "MESH":
+            is_shade_helper = low_name.endswith(":1") and "head03shade" in low_name
+            if excl or is_gore_cap or is_shade_helper or obj.type != "MESH":
                 bpy.data.objects.remove(obj, do_unlink=True)
                 continue
             # Bake world transform into flat root object
@@ -1146,6 +1210,79 @@ def _run_blender(only: str) -> None:
         )
         print(f"[blender] Scenery {out_glb.name}: {out_glb.stat().st_size // 1024} KB ({len(visual_meshes)} meshes)")
 
+    def _export_terrain_textures() -> None:
+        import numpy as np  # type: ignore
+
+        ARROYO_TERRAIN_OUT.mkdir(parents=True, exist_ok=True)
+        terrain_map = manifest.get("terrain_textures") or {}
+        norm_cache: dict[str, Any] = {}
+        orm_cache: dict[str, Any] = {}
+
+        def _save_png(img: Any, out_path: Path, color_space: str, max_size: int = 512) -> None:
+            _ = len(img.pixels)
+            w, h = img.size[:]
+            if w <= 0 or h <= 0:
+                raise RuntimeError(f"Empty DDS image: {img.filepath}")
+            raw = np.empty(w * h * 4, dtype=np.float32)
+            img.pixels.foreach_get(raw)
+            tmp = bpy.data.images.new(name=f"_exp_{out_path.stem}", width=w, height=h, alpha=False)
+            tmp.colorspace_settings.name = color_space
+            tmp.pixels.foreach_set(raw)
+            if w > max_size or h > max_size:
+                scale = min(max_size / float(w), max_size / float(h))
+                tmp.scale(max(1, int(round(w * scale))), max(1, int(round(h * scale))))
+            tmp.filepath_raw = str(out_path)
+            tmp.file_format = "PNG"
+            tmp.save()
+            bpy.data.images.remove(tmp, do_unlink=True)
+
+        for stem, info in terrain_map.items():
+            d_path = info.get("diffuse")
+            n_path = info.get("normal")
+            s_path = info.get("specular")
+            if not d_path or not Path(d_path).exists():
+                print(f"[SKIP] Missing diffuse for {stem}")
+                continue
+            _clear_scene()
+            d_img = _load_or_find_image(d_path)
+            _save_png(d_img, ARROYO_TERRAIN_OUT / f"{stem}_albedo.png", "sRGB")
+
+            if n_path and Path(n_path).exists():
+                n_raw = _load_or_find_image(n_path)
+                n_gl, _ = _generate_opengl_normal_image(
+                    n_raw,
+                    str(PBR_TEX_DIR),
+                    stem,
+                    norm_cache,
+                    flip_green=True,
+                    max_texture_size=1024,
+                )
+                _save_png(n_gl, ARROYO_TERRAIN_OUT / f"{stem}_normal.png", "Non-Color")
+
+            if s_path and Path(s_path).exists():
+                s_raw = _load_or_find_image(s_path)
+                _ = len(s_raw.pixels)
+                sw, sh = s_raw.size[:]
+                if sw > 0 and sh > 0:
+                    s_arr = np.empty(sw * sh * 4, dtype=np.float32)
+                    s_raw.pixels.foreach_get(s_arr)
+                    s_px = s_arr.reshape((sh, sw, 4))
+                    # FO4/FNV34 _s.dds stores specular/gloss in R/G; invert gently for natural matte desert terrain (0.74..0.96).
+                    gloss = np.clip(0.5 * (s_px[:, :, 0] + s_px[:, :, 1]), 0.0, 1.0)
+                    rough = np.clip(0.96 - gloss * 0.24, 0.72, 0.96)
+                    ao = np.clip(0.86 + 0.14 * s_px[:, :, 0], 0.78, 1.0)
+                    orm = np.ones((sh, sw, 4), dtype=np.float32)
+                    orm[:, :, 0] = ao
+                    orm[:, :, 1] = rough
+                    orm[:, :, 2] = 0.0
+                    orm_img = bpy.data.images.new(name=f"_orm_{stem}", width=sw, height=sh, alpha=False)
+                    orm_img.colorspace_settings.name = "Non-Color"
+                    orm_img.pixels.foreach_set(orm.ravel())
+                    _save_png(orm_img, ARROYO_TERRAIN_OUT / f"{stem}_orm.png", "Non-Color")
+                    bpy.data.images.remove(orm_img, do_unlink=True)
+
+            print(f"[blender] Terrain PBR set exported: {stem} ({d_img.size[0]}x{d_img.size[1]})")
+
     if only in ("all", "creatures"):
         for cname, cinfo in manifest["creatures"].items():
             _export_fo4_creature(cname, cinfo)
@@ -1160,13 +1297,23 @@ def _run_blender(only: str) -> None:
             except Exception as e:
                 print(f"[ERR] Scenery {stem}: {e}")
 
+    if only in ("all", "monument"):
+        for stem, sinfo in (manifest.get("monuments") or {}).items():
+            try:
+                _export_static_scenery(stem, sinfo)
+            except Exception as e:
+                print(f"[ERR] Monument {stem}: {e}")
+
+    if only in ("all", "terrain"):
+        _export_terrain_textures()
+
 
 def main() -> None:
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
     ap = argparse.ArgumentParser()
     ap.add_argument("--extract", action="store_true")
     ap.add_argument("--blender", action="store_true")
-    ap.add_argument("--only", choices=["all", "creatures", "scenery", "sporeplant"], default="all")
+    ap.add_argument("--only", choices=["all", "creatures", "scenery", "sporeplant", "monument", "terrain"], default="all")
     args = ap.parse_args(argv)
     if args.extract:
         _extract_all()

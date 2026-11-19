@@ -87,10 +87,22 @@ public partial class TemplePreview
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 
         AssertPrl04(_campaign!.CurrentMap == 4, "Failed to load Arroyo Village (Map 4).");
-        AssertPrl04(_arroyoStructureCount >= 6, $"Expected >= 6 tribal yurt structures in arvillag.map, got {_arroyoStructureCount}.");
+        AssertPrl04(_arroyoTerrain != null && _arroyoTerrain.Visible && _floor != null && !_floor.Visible,
+            "Shaded 3D PBR terrain did not replace flat floor grid in arvillag.map.");
+        AssertPrl04(_arroyoStructureNodes.Any(n => n.Name == "ArroyoVaultDwellerMonument"),
+            "Vault Dweller carved stone head monument missing in arvillag.map.");
+        AssertPrl04(_arroyoStructureCount >= 7, $"Expected >= 7 structures (6 yurts + Vault Dweller monument) in arvillag.map, got {_arroyoStructureCount}.");
         AssertPrl04(_arroyoPropCount >= 200, $"Expected >= 200 Arroyo props in arvillag.map, got {_arroyoPropCount}.");
         AssertPrl04(_arroyoLights.Count >= 8, $"Expected >= 8 campfire lights in arvillag.map, got {_arroyoLights.Count}.");
         AssertPrl04(_arroyoMissingCount == 0, $"Arroyo Village has {_arroyoMissingCount} missing 3D assets.");
+
+        // Verify [O] Original Floor toggle yields cleanly from shaded PBR terrain and restores it
+        SetOriginalFloor(true);
+        AssertPrl04(!_arroyoTerrain!.Visible && _originalFloor != null && _originalFloor.Visible,
+            "Original Floor toggle [O] did not hide Arroyo PBR terrain.");
+        SetOriginalFloor(false);
+        AssertPrl04(_arroyoTerrain.Visible && !_floor!.Visible,
+            "Disabling Original Floor [O] did not restore Arroyo PBR terrain.");
 
         // Verify Village Well & Campfire props keep original picking IDs
         PreviewObject well = _layout!.Objects.Single(o => o.Source.Header.Pid == 33554815);
@@ -141,6 +153,8 @@ public partial class TemplePreview
         LoadArroyoExteriorPreviewMap(5);
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         AssertPrl04(_campaign!.CurrentMap == 5, "Failed to load Arroyo Bridge (Map 5).");
+        AssertPrl04(_arroyoTerrain != null && _arroyoTerrain.Visible && _arroyoTerrainPlan is { ChasmTileCount: >= 100, SunkenVertexCount: >= 50 },
+            $"Great Bridge 3D canyon gorge terrain did not build sunken relief: chasm={_arroyoTerrainPlan?.ChasmTileCount ?? 0}, sunken={_arroyoTerrainPlan?.SunkenVertexCount ?? 0}.");
         AssertPrl04(_arroyoStructureNodes.Any(n => n.Name == "ArroyoGreatBridge_Span"), "Great Bridge suspension span structure missing in arbridge.map.");
         AssertPrl04(_arroyoStructureCount >= 3, $"Expected >= 3 structures (2 yurts + Great Bridge) in arbridge.map, got {_arroyoStructureCount}.");
         AssertPrl04(_arroyoMissingCount == 0, $"Arroyo Bridge has {_arroyoMissingCount} missing 3D assets.");

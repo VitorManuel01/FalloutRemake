@@ -106,6 +106,10 @@ public static class ArroyoSceneryCatalog
         return idx is >= 934 and <= 941;
     }
 
+    /// <summary>True for the three carved Vault Dweller Stone Head pieces (<c>head1..3.frm</c>) in Arroyo Village.</summary>
+    public static bool IsVaultDwellerMonument(MapObject obj) =>
+        ObjectTypeOf(obj) == 2 && obj.Header.Pid is 33555369 or 33555370 or 33555371;
+
     /// <summary>
     /// Resolves a single-object Arroyo 3D model for <paramref name="obj"/> on Maps 4, 5 or 35.
     /// Returns <see langword="null"/> for objects owned by <see cref="NaturePresentation"/> or by multi-hex clusters.
@@ -114,7 +118,7 @@ public static class ArroyoSceneryCatalog
     {
         if (!IsArroyoExteriorMap(mapId)) return null;
         if (NaturePresentation.Resolve(mapId, obj) != null) return null;
-        if (IsYurtWall(obj) || IsYurtAccessory(obj) || IsBridgeRailing(obj) || IsBridgeCanyon(obj)) return null;
+        if (IsYurtWall(obj) || IsYurtAccessory(obj) || IsBridgeRailing(obj) || IsBridgeCanyon(obj) || IsVaultDwellerMonument(obj)) return null;
 
         int type = ObjectTypeOf(obj);
         int pid = obj.Header.Pid;
@@ -184,10 +188,6 @@ public static class ArroyoSceneryCatalog
         // Desert scrub & weeds (including weed06.frm PID 33554539 on arbridge.map)
         if (pid is 33554534 or 33554535 or 33554536 or 33554537 or 33554539 or 33554557 or 33554558 or 33554559)
             return new(MojaveDir + "Plants/Shrubs/CreosoteBushSM.glb", 0.88f, ArroyoSceneryCategory.Plant, "Arbusto do deserto");
-
-        // Arroyo Village central Vault Dweller carved stone monument (head1..3.frm)
-        if (pid is 33555369 or 33555370 or 33555371)
-            return new(MojaveDir + "Rocks/RockCanyon01.glb", 2.35f, ArroyoSceneryCategory.TribalProp, "Monumento do Vault Dweller");
 
         // Trees (Arroyo Village, Garden and Bridge; NaturePresentation covers TREE7..9 only on Map 126)
         if (pid == 33554749) // tree2.frm stump
@@ -261,6 +261,27 @@ public static class ArroyoSceneryCatalog
                 YawRadians: MathF.PI * 0.25f, // face doorway toward isometric south-east plaza
                 RepeatSegments: 1,
                 MemberKeys: memberKeys.ToArray()));
+        }
+
+        // 1b) Arroyo Village central Vault Dweller carved stone head monument (head1..3.frm)
+        if (mapId == VillageMapId)
+        {
+            var heads = objects.Where(o => !o.Hidden && IsVaultDwellerMonument(o.Source)).ToArray();
+            if (heads.Length > 0)
+            {
+                var center = new GroundPoint(heads.Average(o => o.Position.X), heads.Average(o => o.Position.Z));
+                result.Add(new ArroyoStructureCluster(
+                    Id: "ArroyoVaultDwellerMonument",
+                    Category: ArroyoSceneryCategory.TribalProp,
+                    AssetPath: ArroyoDir + "ArroyoMonumentHead.glb",
+                    DisplayLabel: "Monumento do Vault Dweller",
+                    Center: center,
+                    Width: 2.85f,
+                    Length: 2.85f,
+                    YawRadians: -0.52f,
+                    RepeatSegments: 1,
+                    MemberKeys: heads.Select(o => o.Source.Key).ToArray()));
+            }
         }
 
         // 2) Great Suspension Bridge (arbridge.map): span from railing start to end across the chasm + flank cliffs.

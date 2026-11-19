@@ -187,7 +187,10 @@ public partial class TemplePreview
                 var basis = new Basis(Vector3.Up, cluster.YawRadians).Scaled(Vector3.One * scale);
                 var model = asset.Scene.Instantiate<Node3D>();
                 model.Name = "StructureMesh";
-                model.Transform = new Transform3D(basis, Point(cluster.Center, 0f) - basis * anchor);
+                float groundY = cluster.Category == ArroyoSceneryCategory.Cliff
+                    ? (_arroyoTerrainPlan?.SampleHeight(cluster.Center) ?? 0f) - 0.35f
+                    : 0f;
+                model.Transform = new Transform3D(basis, Point(cluster.Center, groundY) - basis * anchor);
                 container.AddChild(model);
             }
             _arroyoStructureCount++;
@@ -237,7 +240,11 @@ public partial class TemplePreview
                 GroundPoint visualPos = spec.Category is ArroyoSceneryCategory.Fence or ArroyoSceneryCategory.FenceGate
                     ? new GroundPoint(obj.Position.X, obj.Position.Z + ArroyoSceneryCatalog.FenceVisualZOffset(obj.Source))
                     : obj.Position;
-                var placement = new Transform3D(basis, Point(visualPos, flatLift) - basis * anchor);
+                float groundY = flatLift + (spec.Category is ArroyoSceneryCategory.Tree or ArroyoSceneryCategory.Cactus
+                    or ArroyoSceneryCategory.Plant or ArroyoSceneryCategory.Rock or ArroyoSceneryCategory.Cliff
+                    ? (_arroyoTerrainPlan?.SampleHeight(visualPos) ?? 0f)
+                    : 0f);
+                var placement = new Transform3D(basis, Point(visualPos, groundY) - basis * anchor);
                 placements.Add(new ArroyoInstance(obj.Source.Key, placement, obj.Kind));
                 _arroyoLabels[obj.Source.Key] = spec.DisplayLabel;
                 body.SetMeta("arroyo_prop", Path.GetFileNameWithoutExtension(spec.AssetPath));

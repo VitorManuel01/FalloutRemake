@@ -98,6 +98,16 @@ internal static class Prl04Tests
             ArroyoStructureCluster[] yurts = ArroyoSceneryCatalog.BuildStructures(4, yurtObjs);
             Assert(yurts.Length == 1 && yurts[0].Category == ArroyoSceneryCategory.Yurt && yurts[0].MemberKeys.Length == 12);
 
+            // Cluster Vault Dweller carved stone head monument (head1..3.frm) in Map 4
+            var heads = new[]
+            {
+                new PreviewObject(MakeObj(250, 33555369, (2 << 24) | 948, 23704), PreviewKind.Scenery, FalloutGrid.HexCenter(23704), false),
+                new PreviewObject(MakeObj(251, 33555370, (2 << 24) | 949, 23709), PreviewKind.Scenery, FalloutGrid.HexCenter(23709), false),
+                new PreviewObject(MakeObj(252, 33555371, (2 << 24) | 950, 23700), PreviewKind.Scenery, FalloutGrid.HexCenter(23700), false),
+            };
+            ArroyoStructureCluster[] monument = ArroyoSceneryCatalog.BuildStructures(4, heads);
+            Assert(monument.Length == 1 && monument[0].Id == "ArroyoVaultDwellerMonument" && monument[0].MemberKeys.Length == 3);
+
             // Cluster Great Bridge railing span in Map 5 (arbridge.map)
             var bridgeRails = Enumerable.Range(0, 12).Select(i =>
             {
@@ -107,6 +117,52 @@ internal static class Prl04Tests
             }).ToArray();
             ArroyoStructureCluster[] bridge = ArroyoSceneryCatalog.BuildStructures(5, bridgeRails);
             Assert(bridge.Length == 1 && bridge[0].Category == ArroyoSceneryCategory.Bridge && bridge[0].RepeatSegments >= 2);
+        });
+
+        check("PRL-04 ArroyoTerrainBuilder stitches seamless shared vertices, classifies biomes and carves Map 5 canyon chasm relief", () =>
+        {
+            Assert(ArroyoTerrainBuilder.ClassifyTileArt("edg5000.frm") == ArroyoTerrainLayer.Desert);
+            Assert(ArroyoTerrainBuilder.ClassifyTileArt("road02.frm") == ArroyoTerrainLayer.Path);
+            Assert(ArroyoTerrainBuilder.ClassifyTileArt("gar2001.frm") == ArroyoTerrainLayer.Garden);
+            Assert(ArroyoTerrainBuilder.ClassifyTileArt("mnta00.frm") == ArroyoTerrainLayer.Rocky);
+            Assert(ArroyoTerrainBuilder.ClassifyTileArt("head00.frm") == ArroyoTerrainLayer.Rocky);
+            Assert(ArroyoTerrainBuilder.ClassifyTileArt("brda01.frm") == ArroyoTerrainLayer.Chasm);
+
+            // Build a 6x6 Map 5 patch where the inner 4x4 is chasm (brda00) surrounded by a desert mesa rim (edg500)
+            var floors = new System.Collections.Generic.List<PreviewFloor>();
+            for (int r = 50; r < 56; r++)
+            {
+                for (int c = 50; c < 56; c++)
+                {
+                    int sq = r * 100 + c;
+                    bool chasm = r is >= 51 and <= 54 && c is >= 51 and <= 54;
+                    ushort raw = chasm ? (ushort)2 : (ushort)1;
+                    floors.Add(new PreviewFloor(sq, raw, FalloutGrid.SquareCenter(sq)));
+                }
+            }
+            ArroyoTerrainPlan plan = ArroyoTerrainBuilder.Build(
+                5,
+                floors,
+                new GroundPoint(0, 0),
+                id => id == 2 ? "brda00.frm" : "edg500.frm");
+
+            Assert(plan.TileCount == 36 && plan.ChasmTileCount == 16);
+            // 6x6 stitched cells share (7x7 = 49) vertices and emit 36*2*3 = 216 triangle indices
+            Assert(plan.Positions.Length == 49 * 3 && plan.Indices.Length == 36 * 6);
+            // Inner 3x3 chasm vertices sink below 0 while every mesa rim vertex stays flush at Y = 0
+            Assert(plan.SunkenVertexCount == 9);
+            float minY = float.MaxValue, maxY = float.MinValue;
+            for (int i = 1; i < plan.Positions.Length; i += 3)
+            {
+                minY = MathF.Min(minY, plan.Positions[i]);
+                maxY = MathF.Max(maxY, plan.Positions[i]);
+            }
+            Assert(maxY == 0f && MathF.Abs(minY - ArroyoTerrainBuilder.ChasmDeepDepth) < 0.01f);
+            // Splatmap marks chasm center strongly in alpha channel and SampleHeight reports sunken gorge elevation
+            int centerGx = 99 - 52, centerGz = 52;
+            Assert(plan.SplatRgba[(centerGz * 100 + centerGx) * 4 + 3] >= 200);
+            Assert(plan.SampleHeight(FalloutGrid.SquareCenter(52 * 100 + 52)) < -2.0f);
+            Assert(plan.SampleHeight(FalloutGrid.SquareCenter(50 * 100 + 50)) == 0f);
         });
     }
 
