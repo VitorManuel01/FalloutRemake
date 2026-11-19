@@ -36,10 +36,16 @@ public partial class SkillSheetWindow
     private readonly bool[] _conditionActive = new bool[8];
     private string _folder = "perks";
     private bool _showingSkill = true;
+    private Button _selectedSkillMinus = null!, _selectedSkillPlus = null!;
     private static JsonElement _cardBindings;
-    private static readonly Color SheetGreen = ClassicUiFonts.Green, SheetDim = new("164600"), PaperInk = new("211708");
+    private static readonly Color SheetGreen = ClassicUiFonts.Green, SheetDim = new("164600"),
+        SheetHighlight = new("e8ffb8"), SheetDimHighlight = new("5ca83c"), PaperInk = new("211708");
     public string SelectedFolder => _folder;
     public int SelectedSkill => _selectedSkill;
+    public int SelectedConditionIndex => _selectedCondition;
+    public int SelectedDerivedIndex => _selectedDerived;
+    public Color ConditionFontColor(int index) => _conditions[index].GetThemeColor("font_color");
+    public Color DerivedFontColor(int index) => _derived[index].GetThemeColor("font_color");
     public string FolderText => string.Join("\n", Enumerable.Range(0, _folderList.ItemCount).Select(i => _folderList.GetItemText(i)
         + (_folder == "kills" && i < _killCountValues.Count ? $" {_killCountValues[i]}" : "")));
     public string DescriptionText => _cardDescription.Text;
@@ -83,25 +89,33 @@ public partial class SkillSheetWindow
 
         Text("SheetSkillsTitle", "SKILLS", new(430, 3, 191, 23), ClassicUiFonts.Gold, 103);
         AddPortrait();
+        var (stepNormal, stepHover, stepPressed, stepDisabled) = BuildStepperStyles();
         for (int i = 0; i < CharacterSkill.Count; i++)
         {
             int skill = i; float y = 35 + i * 10.3f;
-            var row = PlainButton($"SheetSelectSkill{i}", "", new(423, y - 1, 183, 11), () => SelectSkill(skill));
-            row.MouseEntered += () => SelectSkill(skill);
-            Place(_values[i], new(425, y, 139, 11));
+            PlainButton($"SheetSelectSkill{i}", "", new(423, y - 1, 168, 11), () => SelectSkill(skill));
+            Place(_values[i], new(425, y, 126, 11));
             _values[i].MouseFilter = Control.MouseFilterEnum.Ignore;
-            _skillPercent[i] = Text($"SheetSkillPercent{i}", "", new(564, y, 40, 11));
+            _skillPercent[i] = Text($"SheetSkillPercent{i}", "", new(552, y, 38, 11));
             _skillPercent[i].HorizontalAlignment = HorizontalAlignment.Right;
-            Place(_minus[i], new(607, y - 1, 13, 12)); Place(_plus[i], new(621, y - 1, 13, 12));
-            foreach (var button in new[] { _minus[i], _plus[i] })
-            {
-                foreach (string state in new[] { "normal", "hover", "pressed", "disabled", "focus" }) button.AddThemeStyleboxOverride(state, new StyleBoxEmpty());
-                button.AddThemeColorOverride("font_color", ClassicUiFonts.Gold);
-                button.AddThemeColorOverride("font_hover_color", new Color("d0b44c"));
-            }
+            Place(_minus[i], new(593, y - 2, 20, 14)); Place(_plus[i], new(615, y - 2, 20, 14));
+            _minus[i].TooltipText = "Diminuir perícia selecionada";
+            _plus[i].TooltipText = "Aumentar perícia selecionada";
+            StyleStepperButton(_minus[i], stepNormal, stepHover, stepPressed, stepDisabled);
+            StyleStepperButton(_plus[i], stepNormal, stepHover, stepPressed, stepDisabled);
         }
         Text("SheetPointsTitle", "SKILL POINTS", new(349, 231, 161, 24), ClassicUiFonts.Gold, 103);
         _skillPoints = _classic.Counter("SheetSkillPointsCounter", new(523, 230, 31, 22), 0, 2);
+        _selectedSkillMinus = new Button { Name = "SheetSkillMinusCurrent", Text = "−", TooltipText = "Diminuir a perícia em foco" };
+        _selectedSkillPlus = new Button { Name = "SheetSkillPlusCurrent", Text = "+", TooltipText = "Aumentar a perícia em foco" };
+        _selectedSkillMinus.Pressed += () => Subtract(_selectedSkill);
+        _selectedSkillPlus.Pressed += () => Add(_selectedSkill);
+        Place(_selectedSkillMinus, new(558, 229, 32, 24));
+        Place(_selectedSkillPlus, new(594, 229, 32, 24));
+        ClassicUiFonts.Apply(_selectedSkillMinus, 103);
+        ClassicUiFonts.Apply(_selectedSkillPlus, 103);
+        StyleStepperButton(_selectedSkillMinus, stepNormal, stepHover, stepPressed, stepDisabled);
+        StyleStepperButton(_selectedSkillPlus, stepNormal, stepHover, stepPressed, stepDisabled);
         _folderArt = Artwork("SheetFolderArtwork", "vanilla:art/intrface/perksfdr", new(12, 327, 318, 33));
         PlainButton("SheetPerksTab", "PERKS", new(19, 332, 98, 25), () => SelectFolder("perks"), 103);
         PlainButton("SheetKarmaTab", "KARMA", new(118, 332, 98, 25), () => SelectFolder("karma"), 103);
@@ -199,20 +213,52 @@ public partial class SkillSheetWindow
             _minus[i].Visible = _plus[i].Visible = i == _selectedSkill;
             _values[i].TooltipText = $"{_texts.SkillDescription(i)}\nCusto: {SkillSpendingRules.Cost(sheet.Skill(i))} ponto(s).";
         }
+        if (_selectedSkillMinus != null && _selectedSkillPlus != null)
+        {
+            _selectedSkillMinus.Disabled = _minus[_selectedSkill].Disabled;
+            _selectedSkillPlus.Disabled = _plus[_selectedSkill].Disabled;
+        }
         _skillPoints.SetValue(_spending.Unspent);
         ApplyInfoSelectionHighlight();
         RefreshFolder(); if (_showingSkill) ShowSkillCard();
+    }
+    private static (StyleBoxFlat Normal, StyleBoxFlat Hover, StyleBoxFlat Pressed, StyleBoxFlat Disabled) BuildStepperStyles()
+    {
+        StyleBoxFlat Box(string bg, string border) => new()
+        {
+            BgColor = new Color(bg), BorderColor = new Color(border),
+            BorderWidthLeft = 1, BorderWidthTop = 1, BorderWidthRight = 1, BorderWidthBottom = 1,
+            CornerRadiusTopLeft = 2, CornerRadiusTopRight = 2, CornerRadiusBottomLeft = 2, CornerRadiusBottomRight = 2,
+            ContentMarginLeft = 1, ContentMarginRight = 1, ContentMarginTop = 0, ContentMarginBottom = 0
+        };
+        return (Box("1c2414", "6e853c"), Box("2d3d1e", "d0b44c"), Box("4a3b14", "ffe17d"), Box("0d140a", "164600"));
+    }
+    private static void StyleStepperButton(Button button, StyleBoxFlat normal, StyleBoxFlat hover, StyleBoxFlat pressed, StyleBoxFlat disabled)
+    {
+        button.MouseDefaultCursorShape = Control.CursorShape.PointingHand;
+        button.FocusMode = Control.FocusModeEnum.None;
+        button.AddThemeStyleboxOverride("normal", normal);
+        button.AddThemeStyleboxOverride("hover", hover);
+        button.AddThemeStyleboxOverride("pressed", pressed);
+        button.AddThemeStyleboxOverride("disabled", disabled);
+        button.AddThemeStyleboxOverride("focus", hover);
+        button.AddThemeColorOverride("font_color", ClassicUiFonts.Gold);
+        button.AddThemeColorOverride("font_hover_color", new Color("fff0a8"));
+        button.AddThemeColorOverride("font_pressed_color", Colors.White);
+        button.AddThemeColorOverride("font_disabled_color", new Color("2a3a1e"));
     }
     private void ApplyInfoSelectionHighlight()
     {
         _conditionActive[0] = true; // Hit Points sempre aceso.
         for (int i = 0; i < _conditions.Length; i++)
         {
-            Color baseColor = _conditionActive[i] ? SheetGreen : SheetDim;
-            _conditions[i].AddThemeColorOverride("font_color", i == _selectedCondition ? baseColor.Lightened(0.4f) : baseColor);
+            Color color = i == _selectedCondition
+                ? (_conditionActive[i] ? SheetHighlight : SheetDimHighlight)
+                : (_conditionActive[i] ? SheetGreen : SheetDim);
+            _conditions[i].AddThemeColorOverride("font_color", color);
         }
         for (int i = 0; i < _derived.Length; i++)
-            _derived[i].AddThemeColorOverride("font_color", i == _selectedDerived ? SheetGreen.Lightened(0.4f) : SheetGreen);
+            _derived[i].AddThemeColorOverride("font_color", i == _selectedDerived ? SheetHighlight : SheetGreen);
     }
     private string Editor(int id, string fallback) => _texts?.Editor(id) is { Length: > 0 } value ? value : fallback;
     public void SelectSkill(int skill)
@@ -234,21 +280,22 @@ public partial class SkillSheetWindow
     private void SelectStat(int stat)
     {
         if (_texts == null) return;
+        _selectedCondition = _selectedDerived = -1; ApplyInfoSelectionHighlight();
         _showingSkill = false; _cardTitle.Text = _texts.Stat(stat); _cardFormula.Text = "";
         _cardDescription.Text = _texts.StatDescription(stat);
         SetCard(CardFor("special", stat.ToString()));
     }
-    private void SelectDerived(int derived)
+    public void SelectDerived(int derived)
     {
-        if (_texts == null) return;
+        if (_texts == null || derived < 0 || derived >= _derived.Length) return;
         int[] statIds = { 9, 8, 12, 11, 24, 32, 31, 13, 14, 15 };
         _selectedDerived = derived; _selectedCondition = -1; ApplyInfoSelectionHighlight();
         _showingSkill = false; _cardTitle.Text = _texts.Stat(statIds[derived]); _cardFormula.Text = "";
         _cardDescription.Text = _texts.StatDescription(statIds[derived]); SetCard(CardFor("derived-stat", derived.ToString()));
     }
-    private void SelectCondition(int condition)
+    public void SelectCondition(int condition)
     {
-        if (_texts == null) return;
+        if (_texts == null || condition < 0 || condition >= _conditions.Length) return;
         string[] keys = { "hit-points", "poison", "radiation", "eye-damage", "right-arm", "left-arm", "right-leg", "left-leg" };
         _selectedCondition = condition; _selectedDerived = -1; ApplyInfoSelectionHighlight();
         _showingSkill = false; _cardTitle.Text = _conditions[condition].Text; _cardFormula.Text = "";
@@ -258,6 +305,7 @@ public partial class SkillSheetWindow
     private void SelectProgress(int progress)
     {
         if (_texts == null) return;
+        _selectedCondition = _selectedDerived = -1; ApplyInfoSelectionHighlight();
         _showingSkill = false; _cardFormula.Text = "";
         _cardTitle.Text = progress == 0 ? "Level" : progress == 1 ? "Experience" : Editor(122, "Next Level");
         _cardDescription.Text = progress == 2 ? Editor(123, "") : _texts.PcStatDescription(progress + 1);
@@ -266,6 +314,7 @@ public partial class SkillSheetWindow
     public void SelectFolder(string folder)
     {
         if (folder is not ("perks" or "karma" or "kills")) return;
+        _selectedCondition = _selectedDerived = -1; ApplyInfoSelectionHighlight();
         _folder = folder; _showingSkill = false; RefreshFolder();
         _cardTitle.Text = Editor(folder == "perks" ? 124 : folder == "karma" ? 125 : 126, folder == "perks" ? "Perks" : folder == "karma" ? "Karma" : "Kills");
         _cardFormula.Text = "";
@@ -314,6 +363,7 @@ public partial class SkillSheetWindow
     private void SelectFolderEntry(int index)
     {
         if (index < 0 || index >= _folderEntries.Count) return;
+        _selectedCondition = _selectedDerived = -1; ApplyInfoSelectionHighlight();
         _showingSkill = false; var item = _folderEntries[index];
         _cardTitle.Text = item.Title; _cardFormula.Text = ""; _cardDescription.Text = item.Description; SetCard(item.Card);
     }

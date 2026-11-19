@@ -103,7 +103,7 @@ public sealed partial class WorldSession
     /// The character with the skill points spent on level-ups and the worn armor's perk: what combat, lockpicking and the
     /// sheet use.
     /// </summary>
-    public PlayerCharacter Sheet => Character.WithSkillRaises(_skillRaises).Wearing(WornPerk()).WithPerks(_perks);
+    public PlayerCharacter Sheet => Character.WithSkillRaises(_skillRaises).Wearing(WornPerk()).WithPerks(_perks).WithDrugBonus(_drugBonus);
 
     /// <summary>
     /// CE pcAddExperience: each new level adds its skill points to the unspent pool, which never exceeds 99. XP only grows

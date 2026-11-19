@@ -29,7 +29,10 @@ public sealed class CombatantState
     public int Hex { get; internal set; }
     /// <summary>Facing (0 NE … 5 NW): the MAP rotation, then the last step walked or the last target struck, as CE animations leave it.</summary>
     public int Rotation { get; internal set; }
-    public int HitPoints { get; internal set; }
+    public int HitPoints { get => _hitPoints; internal set => _hitPoints = Invulnerable && value < _hitPoints ? _hitPoints : value; }
+    private int _hitPoints;
+    /// <summary>Bloco F #16 (debug god mode, never set in normal play): no source of damage lowers this combatant's HP.</summary>
+    internal bool Invulnerable { get; set; }
     public int ActionPoints { get; internal set; }
     /// <summary>
     /// CE critterGetStat(STAT_ARMOR_CLASS): whenever it is not this combatant's turn, its current AP count as AC. Every

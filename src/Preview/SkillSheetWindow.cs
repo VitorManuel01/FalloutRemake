@@ -33,7 +33,8 @@ public partial class SkillSheetWindow : AcceptDialog
         for (int i = 0; i < CharacterSkill.Count; i++)
         {
             int skill = i;
-            _minus[i].Pressed += () => Subtract(skill); _plus[i].Pressed += () => Add(skill);
+            _minus[i].Pressed += () => { _selectedSkill = skill; Subtract(skill); };
+            _plus[i].Pressed += () => { _selectedSkill = skill; Add(skill); };
         }
         Confirmed += () => { if (_spending != null) DoneRequested?.Invoke(_spending); };
         ConfigureClassicSheetLayout(cancel);

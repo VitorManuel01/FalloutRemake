@@ -196,7 +196,7 @@ public partial class PlayerBagWindow : AcceptDialog
     }
     public static string DrugHint(DrugUseStatus status) => status switch
     {
-        DrugUseStatus.Ready => "Tomar uma unidade agora: cura de 8 a 18 HP (sem custo de AP fora do combate). O que passar do máximo se perde.",
+        DrugUseStatus.Ready => "Tomar uma unidade agora: cura de 8 a 18 HP e PE −1 por 6 horas de jogo (sem custo de AP fora do combate). O que passar do máximo se perde.",
         DrugUseStatus.Busy => "Pare de andar para usar o item.",
         DrugUseStatus.InCombat => "Em combate, use H (4 AP).",
         DrugUseStatus.NoItem => "Você já não carrega esta unidade.",

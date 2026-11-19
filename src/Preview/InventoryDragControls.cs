@@ -27,10 +27,16 @@ public partial class InventoryDragSurface : Control
     public Func<Variant, bool>? Accepts;
     public Action<Variant>? Dropped;
     public Action? Selected;
+    /// <summary>Right button on the item: the original inventory's action menu (look / use / drop / cancel), at the screen point.</summary>
+    public Action<Vector2>? ActionMenu;
     public Texture2D? Icon;
     public override void _Ready() { MouseFilter = MouseFilterEnum.Stop; MouseDefaultCursorShape = CursorShape.PointingHand; }
     public override void _GuiInput(InputEvent input)
-    { if (input is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left }) Selected?.Invoke(); }
+    {
+        if (input is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left }) Selected?.Invoke();
+        else if (input is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Right } right && ActionMenu != null)
+        { Selected?.Invoke(); ActionMenu(right.GlobalPosition); AcceptEvent(); }
+    }
     public override Variant _GetDragData(Vector2 position)
     {
         Variant data = DragData?.Invoke() ?? default;
@@ -72,6 +78,7 @@ public partial class InventorySpriteList : ScrollContainer
     public Func<Variant, bool>? Accepts;
     public Action<Variant>? Dropped;
     public Action<string>? Selected;
+    public Action<string, Vector2>? ActionMenu;
     private VBoxContainer _rows = null!;
     public override void _Ready()
     {
@@ -89,6 +96,7 @@ public partial class InventorySpriteList : ScrollContainer
             var surface = new InventoryDragSurface { Name = "InventorySprite", CustomMinimumSize = new(0, 55),
                 TooltipText = item.Name + (item.Quantity > 1 ? $" ×{item.Quantity}" : ""), Icon = item.Icon,
                 DragData = () => DragData?.Invoke(item.Key) ?? default, Selected = () => Selected?.Invoke(item.Key),
+                ActionMenu = at => ActionMenu?.Invoke(item.Key, at),
                 Accepts = data => Accepts?.Invoke(data) == true, Dropped = data => Dropped?.Invoke(data) };
             surface.SetMeta("item_key", item.Key); _rows.AddChild(surface);
             // Ignore the texture's native minimum before assigning it; otherwise a long weapon keeps its

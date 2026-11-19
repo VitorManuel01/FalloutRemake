@@ -40,6 +40,9 @@ public sealed partial class CombatSession
         _cover == null || !attacker.Weapon.IsRanged || attacker.Elevation != target.Elevation ? CoverResult.None
             : _cover.Evaluate(fromHex ?? attacker.Hex, target.Hex, attacker.Elevation);
 
+    internal CoverResult EvaluateCoverBetween(int attackerHex, int targetHex, int elevation) =>
+        _cover == null ? CoverResult.None : _cover.Evaluate(attackerHex, targetHex, elevation);
+
     internal ToHitBreakdown DetermineToHit(CombatantState attacker, CombatantState target, HitLocation location = HitLocation.Uncalled,
         int? fromHex = null, bool useDistance = true, int crittersOnLine = 0) =>
         CombatResolver.ToHit(attacker, target, location, fromHex, useDistance, crittersOnLine, CoverAt(attacker, target, fromHex).Kind);

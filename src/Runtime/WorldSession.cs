@@ -415,7 +415,7 @@ public sealed partial class WorldSession
                 a.Items.CaptureGround() is { Length: > 0 } ground ? ground : null,
                 a.Items.Stored is { Length: > 0 } stored ? stored : null)).ToArray(), _templeProgress?.Capture(),CaptureEntries(),
             CaptureCombat(), Character.Capture(), CaptureTempleDuel(), CaptureSkills(), CaptureFirearms(), SavedElder, _elderInventory, CaptureTraps(), CaptureSneak(),
-            CameronState.IsDefault ? null : CameronState);
+            CameronState.IsDefault ? null : CameronState, CaptureWander(), CaptureDrugs());
     }
     private void RestoreElderDialogue(SavedElderState? saved)
     {
@@ -548,6 +548,8 @@ public sealed partial class WorldSession
         candidate.ValidateElderInventory();
         foreach (SavedArea saved in checkpoint.Areas) candidate._areas[saved.Map].Travel.Arrive(saved.Location);
         candidate.CurrentMap = checkpoint.CurrentMap;
+        candidate.RestoreWander(checkpoint.Wander);
+        candidate.RestoreDrugs(checkpoint.Drugs);
         return candidate;
     }
     private void ValidateUses()

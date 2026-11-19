@@ -44,8 +44,62 @@ public partial class PlayerBagWindow
         _inventoryMonitor = new RichTextLabel { Name = "InventoryMonitor", BbcodeEnabled = false, ScrollActive = false,
             MouseFilter = Control.MouseFilterEnum.Ignore, ClipContents = true };
         _native.AddChild(_inventoryMonitor); _native.Place(_inventoryMonitor, new(297, 43, 143, 191), 8);
+        // Dropping an item on the character uses it on them, as the original inventory does with drugs.
+        var bodyDrop = new InventoryDragSurface { Name = "InventoryDropBody", TooltipText = "Arraste um item consumível para usar no personagem" };
+        _native.AddChild(bodyDrop); _native.Place(bodyDrop, new(173, 36, 62, 99));
+        bodyDrop.Accepts = data => ReadDrag(data, out string source, out var item) && source is "bag" or "left" or "right" && _canUseOnSelf?.Invoke(item!) == true;
+        bodyDrop.Dropped = data => { if (bodyDrop.Accepts!(data) && ReadDrag(data, out _, out var item)) UseOnSelfRequested?.Invoke(item!); };
+        _sprites.ActionMenu = (key, at) => { if (_lines.TryGetValue(key, out var item)) OpenActionMenu(item, at); };
+        for (int i = 0; i < 2; i++)
+        {
+            string slot = i == 0 ? "left" : "right";
+            _equipmentDrops[i].ActionMenu = at => { if (SlotItem(slot) is { } held && _lines.TryGetValue(RowKey(held), out var item)) OpenActionMenu(item, at); };
+        }
         ClassicUiFonts.Apply(_inventoryMonitor, 101); _inventoryMonitor.AddThemeColorOverride("default_color", ClassicUiFonts.Green);
     }
+    private Func<CarriedItem, bool>? _canUseOnSelf;
+    public Action<CarriedItem>? UseOnSelfRequested;
+    public bool ActionMenuOpen => _actionMenu?.Visible == true;
+    private PopupMenu? _actionMenu;
+    public const int ActionLook = 0, ActionUse = 1, ActionDrop = 2, ActionCancel = 3;
+
+    /// <summary>What "use" means here: whether the item can be taken by the player now, and taking it.</summary>
+    public void ConfigureUseOnSelf(Func<CarriedItem, bool> canUse, Action<CarriedItem> use) { _canUseOnSelf = canUse; UseOnSelfRequested = use; }
+
+    /// <summary>The original inventory's action menu for an item (CE inventory action cursor: look, use, drop, cancel).</summary>
+    public void OpenActionMenu(CarriedItem item, Vector2 at)
+    {
+        if (_actionMenu == null)
+        {
+            _actionMenu = new PopupMenu { Name = "InventoryActionMenu" };
+            AddChild(_actionMenu);
+        }
+        _actionMenu.Clear();
+        _actionMenu.AddItem("Olhar", ActionLook);
+        _actionMenu.AddItem("Usar", ActionUse);
+        _actionMenu.SetItemDisabled(_actionMenu.GetItemIndex(ActionUse), _canUseOnSelf?.Invoke(item) != true);
+        _actionMenu.AddItem("Largar", ActionDrop);
+        _actionMenu.SetItemDisabled(_actionMenu.GetItemIndex(ActionDrop), _canDrop?.Invoke(item, 1) != ItemTakeStatus.Ready);
+        _actionMenu.AddItem("Cancelar", ActionCancel);
+        foreach (var connection in _actionMenu.GetSignalConnectionList(PopupMenu.SignalName.IdPressed))
+            _actionMenu.Disconnect(PopupMenu.SignalName.IdPressed, connection["callable"].AsCallable());
+        _actionMenu.IdPressed += id => ChooseAction(item, (int)id);
+        _actionMenu.Position = (Vector2I)at;
+        _actionMenu.Popup();
+    }
+
+    /// <summary>Runs an action-menu choice (also what the checks call).</summary>
+    public void ChooseAction(CarriedItem item, int action)
+    {
+        _actionMenu?.Hide();
+        switch (action)
+        {
+            case ActionLook: Select(item); break;
+            case ActionUse: if (_canUseOnSelf?.Invoke(item) == true) UseOnSelfRequested?.Invoke(item); break;
+            case ActionDrop: RequestDrop(item, Math.Max(1, BagAvailableQuantity(item))); break;
+        }
+    }
+
     public void SetPresentation(PlayerCharacter character, string monitor, Func<Hand, CarriedItem?> equipped, Func<CarriedItem?> armor)
     {
         _equipped = equipped; _armor = armor;

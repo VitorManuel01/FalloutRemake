@@ -16,7 +16,55 @@ public partial class TemplePreview
     // Use this before committing another combat action, together with the existing queued-tween busy gate.
     // Querying the actual clip also covers attacks whose length exceeds the old fixed .85 second delay.
     private bool PlayerAttackAnimating => _playerRig?.Player is { } player && IsInstanceValid(player)
-        && player.IsPlaying() && player.CurrentAnimation.ToString().StartsWith("Attack_", StringComparison.Ordinal);
+        && player.IsPlaying() && (player.CurrentAnimation.ToString().StartsWith("Attack_", StringComparison.Ordinal)
+            || player.CurrentAnimation.ToString() == CoverFirearmShootClip);
+
+    private string? PickAttackClip(ActorRig rig, bool preferHeavy = false)
+    {
+        if (rig.Player is not { } player || !IsInstanceValid(player)) return null;
+        if (WeaponForRig(rig) is { AttackType: FalloutRemake.Import.WeaponAttackType.Ranged, Throws: false })
+        {
+            string? rangedClip = ActiveCombatCoverKind(rig) != FalloutRemake.Geometry.CoverKind.None
+                ? (player.HasAnimation(CoverFirearmShootClip) ? CoverFirearmShootClip : null)
+                : (player.HasAnimation("Attack_Firearm_1") ? "Attack_Firearm_1"
+                    : player.HasAnimation(CoverFirearmShootClip) ? CoverFirearmShootClip : null);
+            if (rangedClip != null)
+            {
+                rig.LastAttackClip = rangedClip;
+                return rangedClip;
+            }
+        }
+        string[] attacks = (rig == _playerRig && PlayerArmed ? rig.Spec.SpearAttacks : null) ?? rig.Spec.Attacks;
+        if (rig == _playerRig && PlayerArmed && SpearInLeftHand && attacks.Any(c => player.HasAnimation(c + "_L")))
+            attacks = attacks.Select(c => c + "_L").ToArray();
+        attacks = attacks.Where(c => player.HasAnimation(c)).ToArray();
+        if (attacks.Length == 0) return null;
+
+        if (!preferHeavy)
+        {
+            string[] nonHeavy = attacks.Where(c => !c.Contains("Power", StringComparison.Ordinal)).ToArray();
+            if (nonHeavy.Length >= 2) attacks = nonHeavy;
+        }
+
+        string chosen;
+        if (preferHeavy && attacks.FirstOrDefault(c => c.Contains("Power", StringComparison.Ordinal)) is { } heavy)
+        {
+            chosen = heavy;
+        }
+        else if (attacks.Length == 1)
+        {
+            chosen = attacks[0];
+        }
+        else
+        {
+            string[] candidates = attacks.Where(c => c != rig.LastAttackClip).ToArray();
+            if (candidates.Length == 0) candidates = attacks;
+            uint idx = ++rig.AttackVarietyCounter;
+            chosen = candidates[(int)(idx % candidates.Length)];
+        }
+        rig.LastAttackClip = chosen;
+        return chosen;
+    }
 
     private string? AttackClip(ActorRig rig, Node3D node, string targetId)
     {
@@ -29,5 +77,5 @@ public partial class TemplePreview
     }
 
     private float CreatureAttackAnimationSeconds(Node3D node, string targetId) => RigOf(node) is { Player: { } player } rig
-        && AttackClip(rig, node, targetId) is { } clip ? (float)player.GetAnimation(clip).Length : 0;
+        && AttackClip(rig, node, targetId) is { } clip ? (float)(player.GetAnimation(clip).Length / EffectiveAnimationSpeed) : 0;
 }

@@ -66,15 +66,34 @@ public sealed partial class WorldSession
     public long TempleRevision { get; private set; }
     public SavedTempleProgress? TempleProgress => _templeProgress?.Capture();
     public TempleTrialPath? TempleTrial => _templeProgress?.Path;
-    public TempleNpcRouteInfo InspectTempleNpcRoute()
+    public TempleNpcRouteInfo InspectTempleNpcRoute(bool allowDetour = false)
     {
         if (_templeProgress == null || CurrentMap != 3 || Location.Elevation != 2) return new(TempleWorldStatus.Unavailable,Array.Empty<int>());
         var state = _templeProgress.Departure;
         if (state.Phase == NpcDeparturePhase.Hidden) return new(TempleWorldStatus.Complete,Array.Empty<int>());
         if (state.Phase == NpcDeparturePhase.GateDelay) return new(TempleWorldStatus.NotWalking,Array.Empty<int>());
-        int[] tiles = _templeProgress.Profile.Route(state.Phase).Skip(state.RouteIndex).ToArray();
         string? target = state.Phase == NpcDeparturePhase.ToGate ? _templeProgress.Profile.GateKey : null;
         var nav = Current.Doors.NavigationForNpc(2,_templeProgress.Profile.ActorKey);
+        int[] tiles;
+        if (state.DetourHex is int detourHex)
+        {
+            int goal = _templeProgress.Profile.Route(state.Phase)[^1];
+            HexRoute detour = nav.FindRoute(detourHex, goal, h => h == Location.Hex);
+            tiles = detour.Status == RouteStatus.Ready ? detour.Tiles : nav.FindRoute(detourHex, goal).Tiles;
+            if (tiles.Length < 2) return new(TempleWorldStatus.Occupied, new[] { detourHex }, detourHex, target);
+        }
+        else
+        {
+            tiles = _templeProgress.Profile.Route(state.Phase).Skip(state.RouteIndex).ToArray();
+            if (allowDetour && tiles.Skip(1).Any(h => h == Location.Hex || !nav.Walkable(h)))
+            {
+                int currentHex = _templeProgress.Profile.Location(state).Hex;
+                int goal = _templeProgress.Profile.Route(state.Phase)[^1];
+                HexRoute detour = nav.FindRoute(currentHex, goal, h => h == Location.Hex);
+                if (detour.Status == RouteStatus.Ready && detour.Tiles.Length >= 2)
+                    tiles = detour.Tiles;
+            }
+        }
         foreach (int hex in tiles.Skip(1))
         {
             if (hex == Location.Hex) return new(TempleWorldStatus.Occupied,tiles,hex,target);
@@ -131,15 +150,66 @@ public sealed partial class WorldSession
         if (_templeProgress == null || CurrentMap != 3 || Location.Elevation != 2) return TempleWorldStatus.Unavailable;
         return moving ? TempleWorldStatus.Busy : TempleWorldStatus.Ready;
     }
-    public TempleWorldStatus StepTempleNpc(Guid token, long revision, bool moving)
+    public TempleWorldStatus StepTempleNpc(Guid token, long revision, bool moving, bool allowDetour = false)
     {
-        var guard = TempleActionGuard(token, revision, moving); if (guard != TempleWorldStatus.Ready) return guard;
-        var current = _templeProgress!; var candidate = current.Profile.Restore(current.Departure);
-        if (candidate.NextHex is int next && !Current.Doors.NavigationForNpc(2, current.Profile.ActorKey).Walkable(next)) return TempleWorldStatus.Blocked;
-        var result = candidate.Step(candidate.SessionToken, candidate.Revision, Location);
-        if (result != NpcDepartureStatus.Ready) return result switch
-        { NpcDepartureStatus.Occupied => TempleWorldStatus.Occupied, NpcDepartureStatus.Complete => TempleWorldStatus.Complete, _ => TempleWorldStatus.NotWalking };
-        _templeProgress = new(current.Profile, candidate.Capture(), current.InitialGateOpen, current.Path); TempleRevision++;
+        var guard = TempleActionGuard(token, revision, allowDetour ? false : moving); if (guard != TempleWorldStatus.Ready) return guard;
+        var current = _templeProgress!; var state = current.Departure;
+        if (state.Phase == NpcDeparturePhase.Hidden) return TempleWorldStatus.Complete;
+        if (state.Phase is not (NpcDeparturePhase.ToGate or NpcDeparturePhase.ToMiddle or NpcDeparturePhase.ToExit))
+            return TempleWorldStatus.NotWalking;
+
+        var npcNav = Current.Doors.NavigationForNpc(2, current.Profile.ActorKey);
+        int[] canonRoute = current.Profile.Route(state.Phase);
+        int? playerBlock = (CurrentMap == 3 && Location.Elevation == 2) ? Location.Hex : null;
+
+        if (state.DetourHex == null)
+        {
+            int canonNext = canonRoute[state.RouteIndex + 1];
+            bool playerBlockingNext = playerBlock.HasValue && playerBlock.Value == canonNext;
+            if (!playerBlockingNext && npcNav.Walkable(canonNext))
+            {
+                var candidate = current.Profile.Restore(state);
+                var result = candidate.Step(candidate.SessionToken, candidate.Revision, Location);
+                if (result != NpcDepartureStatus.Ready) return result switch
+                { NpcDepartureStatus.Occupied => TempleWorldStatus.Occupied, NpcDepartureStatus.Complete => TempleWorldStatus.Complete, _ => TempleWorldStatus.NotWalking };
+                _templeProgress = new(current.Profile, candidate.Capture(), current.InitialGateOpen, current.Path); TempleRevision++;
+                return TempleWorldStatus.Ready;
+            }
+            if (!allowDetour)
+                return playerBlockingNext ? TempleWorldStatus.Occupied : TempleWorldStatus.Blocked;
+        }
+
+        int currentHex = current.Profile.Location(state).Hex;
+        int goalHex = canonRoute[^1];
+        HexRoute detour = npcNav.FindRoute(currentHex, goalHex, playerBlock is int pHex ? h => h == pHex : null);
+        if (detour.Status != RouteStatus.Ready || detour.Tiles.Length < 2)
+        {
+            return playerBlock.HasValue && FalloutGrid.Distance(currentHex, playerBlock.Value) <= 1
+                ? TempleWorldStatus.Occupied
+                : TempleWorldStatus.Blocked;
+        }
+
+        int nextHex = detour.Tiles[1];
+        int rot = Enumerable.Range(0, 6).Single(d => FalloutGrid.Neighbor(currentHex, d) == nextHex);
+        NpcDepartureSnapshot nextSnapshot;
+        if (nextHex == goalHex)
+        {
+            nextSnapshot = state.Phase switch
+            {
+                NpcDeparturePhase.ToGate => new(1, current.Profile.Fingerprint, NpcDeparturePhase.GateDelay, 0, TempleNpcDepartureProfile.DelayTicks),
+                NpcDeparturePhase.ToMiddle => new(1, current.Profile.Fingerprint, NpcDeparturePhase.ToExit, 0, 0),
+                _ => new(1, current.Profile.Fingerprint, NpcDeparturePhase.Hidden, 0, 0)
+            };
+        }
+        else
+        {
+            int rejoin = Array.IndexOf(canonRoute, nextHex);
+            nextSnapshot = rejoin > state.RouteIndex && rejoin < canonRoute.Length - 1
+                ? state with { RouteIndex = rejoin, DetourHex = null, DetourRotation = null }
+                : state with { DetourHex = nextHex, DetourRotation = rot };
+        }
+        current.Profile.Validate(nextSnapshot);
+        _templeProgress = new(current.Profile, nextSnapshot, current.InitialGateOpen, current.Path); TempleRevision++;
         return TempleWorldStatus.Ready;
     }
     public TempleWorldAdvance AdvanceTempleNpcTime(int ticks, Guid token, long revision, bool moving)

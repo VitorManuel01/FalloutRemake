@@ -65,6 +65,7 @@ public partial class TemplePreview
         if (status != TempleWorldStatus.Ready) { NavigationStatus(DuelHint(status)); return; }
         ClearRouteHover(); ClearRouteVisual(); ClearSelection();
         _combat = _campaign.BeginTempleDuel(profile!, new SeededCombatRandom(_combatSeed ?? (ulong)DateTime.UtcNow.Ticks));
+        AttachThrownClassifier(_combat);
         // Bare hands: the chosen hand's blow (Strong Punch, Strong Kick…), named as CE names it.
         _combatWeapon = _combat.Get("player").Weapon;
         _duelFightView = _combat;

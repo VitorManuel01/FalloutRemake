@@ -27,6 +27,8 @@ public sealed partial class WorldSession
 
     /// <summary>CE/sfall option: the Pip-Boy (and rest) from the start, without the vault suit. Off as in the original; not saved.</summary>
     public bool PipBoyFromStart { get; set; }
+    /// <summary>Pip-Boy is locked in the Temple of Trials until arriving in Arroyo (past Cameron) unless PipBoyFromStart is enabled.</summary>
+    public bool HasPipBoy => PipBoyFromStart || _arroyoReward != null || _enteredMaps.Contains(4);
     /// <summary>maps.txt can_rest_here of a map's elevation (CE default: allowed); set by whoever reads the catalog.</summary>
     public Func<int, int, bool>? CanRestOn { get; set; }
 
@@ -35,7 +37,7 @@ public sealed partial class WorldSession
 
     public RestStatus CanRest(bool moving)
     {
-        if (!PipBoyFromStart) return RestStatus.NoPipBoy;
+        if (!HasPipBoy) return RestStatus.NoPipBoy;
         if (InCombat) return RestStatus.InCombat;
         if (moving) return RestStatus.Busy;
         return HostileNearby() ? RestStatus.EnemiesNearby : RestStatus.Ready;

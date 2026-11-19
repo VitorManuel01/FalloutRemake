@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using FalloutRemake.Import;
 using FalloutRemake.Runtime.Combat;
@@ -11,12 +13,15 @@ public sealed record DrugUseResult(DrugUseStatus Status, int Rolled = 0, int Hea
 
 /// <summary>
 /// Healing Powder (PID 273) as read from its original PRO: immediate random 8–18 current HP (stat −2 → stat 35) and
-/// PE −1, restored after 360 game minutes. Only the HP part is applied: the project has no game clock to expire the
-/// PE penalty yet. The prototype is pinned to its source fingerprint, like the explosive profile.
+/// PE −1 (stat 1, amount −1), and 360 game minutes later PE +1 (first delayed amounts 0, 0, +1). Both parts apply: the
+/// PE change is a drug bonus stat on the sheet, its reversal a timed event on the game clock (WorldSession drug effects).
+/// The prototype is pinned to its source fingerprint, like the explosive profile.
 /// </summary>
 public static class HealingDrugProfile
 {
     public const int Pid = 273, MinimumHealing = 8, MaximumHealing = 18;
+    /// <summary>The PRO's third effect: PE (stat 1) −1 now, +1 after 360 game minutes.</summary>
+    public const int PenaltyStat = 1, PenaltyAmount = -1, RestoreAmount = 1, RestoreMinutes = 360;
     public const string SourcePrototypeHash = "144249197661F7B116EB3B6A4958326EA7D7920438D818FA9979F569D344FA51";
 
     /// <summary>Trusted identity: the fingerprint pins the PRO bytes whose effect <see cref="Matches"/> confirms.</summary>
@@ -27,9 +32,11 @@ public static class HealingDrugProfile
     public static bool Matches(DrugPrototypeData drug)
     {
         ArgumentNullException.ThrowIfNull(drug);
-        int[] stats = drug.Stats, amounts = drug.Immediate;
+        int[] stats = drug.Stats, amounts = drug.Immediate, first = drug.First, second = drug.Second;
         return drug.Pid == Pid && stats[0] == DrugPrototypeData.RandomStat && stats[1] == DrugPrototypeData.CurrentHitPoints
-            && amounts[0] == MinimumHealing && amounts[1] == MaximumHealing;
+            && amounts[0] == MinimumHealing && amounts[1] == MaximumHealing
+            && stats[2] == PenaltyStat && amounts[2] == PenaltyAmount && drug.FirstDelayMinutes == RestoreMinutes
+            && first[0] == 0 && first[1] == 0 && first[2] == RestoreAmount && drug.SecondDelayMinutes == 0 && second.All(v => v == 0);
     }
 
     /// <summary>CE _perform_drug_effect with stat −2: randomBetween(amount[0], amount[1]).</summary>
@@ -50,7 +57,62 @@ public sealed partial class WorldSession
         if (_areas[item.Map].Items.ConsumeCarried(item.OwnerKey, item.Source.Key, 1) != ItemUseStatus.Ready) return new(DrugUseStatus.NoItem);
         int rolled = HealingDrugProfile.RollHealing(random), healed = Math.Min(rolled, _playerDamage);
         _playerDamage -= healed;
+        TakeHealingPowderPenalty(_gameTime);
         return new(DrugUseStatus.Ready, rolled, healed, HitPoints);
+    }
+
+    // CE drug bonus stats on the player's SPECIAL and the queued drug events that change them later (queue DRUG events).
+    private readonly int[] _drugBonus = new int[7];
+    private readonly List<SavedDrugEvent> _drugEvents = new();
+    private const int TicksPerMinute = 600;
+
+    /// <summary>The SPECIAL bonus stats drugs hold now (SPECIAL order).</summary>
+    public IReadOnlyList<int> DrugBonus => _drugBonus.ToArray();
+    /// <summary>Drug effects still to come, in due order: at <see cref="SavedDrugEvent.DueTick"/> the stat changes by the amount.</summary>
+    public IReadOnlyList<SavedDrugEvent> DrugEvents => _drugEvents.OrderBy(e => e.DueTick).ThenBy(e => e.Stat).ToArray();
+
+    /// <summary>
+    /// CE item_d_take_drug → _perform_drug_effect for the powder's third effect: PE −1 now (a bonus stat) and its +1 queued
+    /// 360 minutes after <paramref name="takenAt"/>. The amounts are the pinned PRO's (HealingDrugProfile.Matches).
+    /// </summary>
+    private void TakeHealingPowderPenalty(long takenAt)
+    {
+        _drugBonus[HealingDrugProfile.PenaltyStat] += HealingDrugProfile.PenaltyAmount;
+        _drugEvents.Add(new SavedDrugEvent(HealingDrugProfile.Pid, HealingDrugProfile.PenaltyStat, HealingDrugProfile.RestoreAmount,
+            takenAt + (long)HealingDrugProfile.RestoreMinutes * TicksPerMinute));
+    }
+
+    /// <summary>Applies the drug events due by <paramref name="now"/> (CE queue processing as game time passes).</summary>
+    private void ProcessDrugEvents(long now)
+    {
+        foreach (SavedDrugEvent due in _drugEvents.Where(e => e.DueTick <= now).OrderBy(e => e.DueTick).ToArray())
+        {
+            _drugBonus[due.Stat] += due.Amount;
+            _drugEvents.Remove(due);
+        }
+    }
+
+    private void ResetDrugs() { Array.Clear(_drugBonus); _drugEvents.Clear(); }
+
+    private SavedDrugs? CaptureDrugs() => _drugBonus.All(b => b == 0) && _drugEvents.Count == 0 ? null
+        : new SavedDrugs(_drugBonus.ToArray(), DrugEvents.ToArray());
+
+    /// <summary>
+    /// Checkpoint drug state: only Healing Powder effects exist, so every bonus must be the PE penalty its pending reversals
+    /// will undo (−1 per dose), each due within 360 minutes of the save's clock.
+    /// </summary>
+    private void RestoreDrugs(SavedDrugs? saved)
+    {
+        ResetDrugs();
+        if (saved == null) return;
+        if (saved.Bonus is not { Length: 7 } || saved.Events == null || saved.Events.Any(e => e == null))
+            throw new InvalidDataException("Checkpoint drug state is malformed.");
+        long latest = _gameTime + 360L * TicksPerMinute;
+        if (saved.Events.Any(e => e.Pid != HealingDrugProfile.Pid || e.Stat != 1 || e.Amount != 1 || e.DueTick <= _gameTime || e.DueTick > latest)
+            || saved.Bonus.Where((b, i) => i != 1 && b != 0).Any() || saved.Bonus[1] != -saved.Events.Length)
+            throw new InvalidDataException("Checkpoint drug state does not match Healing Powder's timed PE penalty.");
+        saved.Bonus.CopyTo(_drugBonus, 0);
+        _drugEvents.AddRange(saved.Events);
     }
     /// <summary>Whether <see cref="UseDrug"/> would take the item now; changes nothing.</summary>
     public DrugUseStatus CanUseDrug(CarriedItem item, bool moving)

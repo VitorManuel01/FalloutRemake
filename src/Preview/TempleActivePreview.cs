@@ -99,8 +99,18 @@ public partial class TemplePreview
             body.Position = Point(obj.Position,Dimensions(obj.Kind).Y / 2);
             ConfigureActiveTempleBody(obj,body);
         }
-        _navigation = _doors!.Navigation(2); _walker = new HexWalker(_navigation,playerHex);
-        ClearRouteVisual(); _committedRoute = Array.Empty<int>(); ApplyDoorVisuals(); ApplyFilters(); RefreshReachability(); UpdateWalkerPosition();
+        _navigation = _doors!.Navigation(2);
+        if (_walker != null && _walker.Moving)
+        {
+            _walker.UpdateNavigation(_navigation);
+            if (!_walker.Moving) { ClearRouteVisual(); _committedRoute = Array.Empty<int>(); }
+        }
+        else
+        {
+            _walker = new HexWalker(_navigation, playerHex);
+            ClearRouteVisual(); _committedRoute = Array.Empty<int>();
+        }
+        ApplyDoorVisuals(); ApplyFilters(); RefreshReachability(); UpdateWalkerPosition();
         _walkMode = walking;
         var chosen = _layout.Objects.FirstOrDefault(o => o.Source.Key == selected && VisibleObject(o));
         if (chosen != null) SelectObject(chosen); else ClearSelection();

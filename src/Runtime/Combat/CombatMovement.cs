@@ -24,19 +24,27 @@ public sealed class CombatMovement
         _combatants = combatants ?? throw new ArgumentNullException(nameof(combatants));
         _combatantKeys = combatants.Select(c => c.Id).ToHashSet(StringComparer.Ordinal);
         _isHazard = isHazard ?? navigation.IsHazard;
+        Bystanders = new CombatBystanders(navigation);
     }
+
+    internal HexNavigation Navigation => _navigation;
+    /// <summary>Map critters outside the fight that walked while it runs (backlog #19).</summary>
+    internal CombatBystanders Bystanders { get; }
+    internal void RegisterCombatant(string id) => _combatantKeys.Add(id);
 
     public bool IsHazard(int hex) => _isHazard(hex);
 
     public bool Passable(int hex, CombatantState mover) =>
         HexNavigation.Valid(hex) && !_navigation.IsExit(hex)
-        && _navigation.BlockersAt(hex).All(b => _combatantKeys.Contains(b.Key))
+        && _navigation.BlockersAt(hex).All(b => _combatantKeys.Contains(b.Key) || Bystanders.Moved(b.Key))
+        && !Bystanders.CritterAt(hex, _combatantKeys)
         && !_combatants.Any(c => c != mover && c.Alive && c.Elevation == mover.Elevation && c.Hex == hex);
 
     /// <summary>A critter (combatant or a map critter outside the fight) standing on the hex, which CE _obj_ai_blocking_at may step past.</summary>
     public bool CritterAt(int hex, CombatantState mover) =>
         _combatants.Any(c => c != mover && c.Alive && c.Elevation == mover.Elevation && c.Hex == hex)
-        || _navigation.BlockersAt(hex).Any(b => b.FidType == 1 && !_combatantKeys.Contains(b.Key));
+        || _navigation.BlockersAt(hex).Any(b => b.FidType == 1 && !_combatantKeys.Contains(b.Key) && !Bystanders.Moved(b.Key))
+        || Bystanders.CritterAt(hex, _combatantKeys);
 
     /// <summary>Passable once every critter on the hex is ignored: only walls, scenery, closed doors and exit grids count.</summary>
     public bool PassableIgnoringCritters(int hex, CombatantState mover) =>

@@ -16,6 +16,7 @@ public partial class CharacterCreationWindow
     private readonly Label[] _creationStatNames = new Label[7], _creationSkillValues = new Label[CharacterSkill.Count],
         _creationConditions = new Label[8], _creationDerived = new Label[10];
     private readonly Label[] _creationRightTraitNames = new Label[8];
+    private readonly Button[] _creationRightTraitHits = new Button[8];
     private HudDigitCounter _creationPoints = null!, _creationTags = null!;
     private MechanicalHudButton _classicCreationStart = null!;
     private Label _creationCardTitle = null!;
@@ -71,13 +72,13 @@ public partial class CharacterCreationWindow
         {
             int condition = i;
             _creationConditions[i] = CreationText($"CreationCondition{i}", "", new(194, 44 + 13 * i, 121, 12));
-            CreationHit($"CreationDescribeCondition{i}", new(192, 43 + 13 * i, 125, 13), () => DescribeCreation("status", CreationConditionKeys[condition]));
+            CreationClickHit($"CreationDescribeCondition{i}", new(192, 43 + 13 * i, 125, 13), () => DescribeCreation("status", CreationConditionKeys[condition]));
         }
         for (int i = 0; i < 10; i++)
         {
             int derived = i;
             _creationDerived[i] = CreationText($"CreationDerived{i}", "", new(194, 178 + 12.1f * i, 121, 12));
-            CreationHit($"CreationDescribeDerived{i}", new(192, 177 + 12.1f * i, 125, 13), () => DescribeCreation("derived-stat", derived.ToString()));
+            CreationClickHit($"CreationDescribeDerived{i}", new(192, 177 + 12.1f * i, 125, 13), () => DescribeCreation("derived-stat", derived.ToString()));
         }
         AddCreationPortrait();
         _creationCanvas.Stencil("CreationSkillsTitle", "SKILLS", new(427, 3, 199, 24));
@@ -100,8 +101,23 @@ public partial class CharacterCreationWindow
             _traits[i].AddThemeConstantOverride("h_separation", 7);
             if (i >= 8)
             {
+                // The right column draws its names left of the buttons, as the original does; they follow the button's
+                // states (hover, selected, focus, unavailable) and toggle it on click, as the left column's names do.
                 _creationRightTraitNames[i - 8] = CreationText($"CreationTraitName{i}", "", new(177, 353 + i % 8 * 13, 117, 11));
-                CreationHit($"CreationTraitDescription{i}", new(176, 352 + i % 8 * 13, 119, 12), () => DescribeCreation("trait", trait.ToString()));
+                CheckBox box = _traits[i];
+                var hit = new Button { Name = $"CreationTraitDescription{i}", Position = new(176, 352 + i % 8 * 13), Size = new(119, 12),
+                    Flat = true, FocusMode = Control.FocusModeEnum.None, MouseDefaultCursorShape = Control.CursorShape.PointingHand };
+                foreach (string state in new[] { "normal", "hover", "pressed", "disabled", "focus" }) hit.AddThemeStyleboxOverride(state, new StyleBoxEmpty());
+                _creationCanvas.AddChild(hit);
+                _creationRightTraitHits[i - 8] = hit;
+                hit.MouseEntered += () => { DescribeCreation("trait", trait.ToString()); RefreshRightTraitName(trait); };
+                hit.MouseExited += () => RefreshRightTraitName(trait);
+                hit.Pressed += () => { if (!box.Disabled) { box.ButtonPressed = !box.ButtonPressed; box.GrabFocus(); } };
+                box.MouseEntered += () => RefreshRightTraitName(trait);
+                box.MouseExited += () => RefreshRightTraitName(trait);
+                box.FocusEntered += () => RefreshRightTraitName(trait);
+                box.FocusExited += () => RefreshRightTraitName(trait);
+                box.Toggled += _ => RefreshRightTraitName(trait);
             }
             _traits[i].MouseEntered += () => DescribeCreation("trait", trait.ToString());
         }
@@ -154,12 +170,31 @@ public partial class CharacterCreationWindow
         button.SetMeta("asset_id", "vanilla:art/intrface/" + normal); button.SetMeta("pressed_asset_id", "vanilla:art/intrface/" + pressed);
         _creationCanvas.AddChild(button); button.Pressed += action; return button;
     }
-    private void CreationHit(string name, Rect2 rect, Action action)
+    // A right-column trait name takes the colour its button would give it, in Button's own order of states.
+    internal Color RightTraitNameColor(int trait)
+    {
+        CheckBox box = _traits[trait];
+        bool hovered = box.IsHovered() || _creationRightTraitHits[trait - 8]?.IsHovered() == true;
+        string state = box.Disabled ? "font_disabled_color"
+            : box.ButtonPressed && hovered ? "font_hover_pressed_color"
+            : box.ButtonPressed ? "font_pressed_color"
+            : hovered ? "font_hover_color"
+            : box.HasFocus() ? "font_focus_color"
+            : "font_color";
+        return box.GetThemeColor(state);
+    }
+    private void RefreshRightTraitName(int trait)
+    {
+        if (_creationRightTraitNames[trait - 8] is { } name) name.AddThemeColorOverride("font_color", RightTraitNameColor(trait));
+    }
+    private void CreationHit(string name, Rect2 rect, Action action, bool onHover = true)
     {
         var button = new Button { Name = name, Position = rect.Position, Size = rect.Size, Flat = true, MouseDefaultCursorShape = Control.CursorShape.PointingHand };
         foreach (string state in new[] { "normal", "hover", "pressed", "disabled", "focus" }) button.AddThemeStyleboxOverride(state, new StyleBoxEmpty());
-        _creationCanvas.AddChild(button); button.Pressed += action; button.MouseEntered += action;
+        _creationCanvas.AddChild(button); button.Pressed += action;
+        if (onHover) button.MouseEntered += action;
     }
+    private void CreationClickHit(string name, Rect2 rect, Action action) => CreationHit(name, rect, action, onHover: false);
     private void AddCreationPortrait()
     {
         var source = ClassicInterfaceAssets.GetAsset("vanilla:art/intrface/edtredt"); Vector2 ratio = source.Texture.GetSize() / source.NativeSize;
@@ -198,8 +233,8 @@ public partial class CharacterCreationWindow
         for (int i = 8; i < _traits.Length; i++)
         {
             _creationRightTraitNames[i - 8].Text = _texts.Trait(i);
-            _creationRightTraitNames[i - 8].AddThemeColorOverride("font_color", _traits[i].Disabled ? new Color("164600") : ClassicUiFonts.Green);
             _traits[i].Text = ""; _traits[i].Size = new(17, 11);
+            RefreshRightTraitName(i);
         }
         for (int i = 0; i < CharacterSkill.Count; i++) { _tags[i].Text = _texts.Skill(i); _creationSkillValues[i].Text = character.Skill(i) + "%"; }
         _creationConditions[0].Text = $"{CreationEditor(300, "Hit Points")} {character.BaseMaxHitPoints}/{character.BaseMaxHitPoints}";
@@ -261,14 +296,18 @@ public partial class CharacterCreationWindow
     // Backlog #11/#12 também na criação: a condição/atributo secundário descrito no cartão fica levemente realçado.
     private void ApplyCreationInfoHighlight()
     {
+        var greenHighlight = new Color("e8ffb8");
+        var dimHighlight = new Color("5ca83c");
         int condition = _creationDescriptionFamily == "status" ? Array.IndexOf(CreationConditionKeys, _creationDescriptionIndex) : -1;
         int derived = _creationDescriptionFamily == "derived-stat" && int.TryParse(_creationDescriptionIndex, out int d) ? d : -1;
         for (int i = 0; i < _creationConditions.Length; i++)
         {
-            Color baseColor = i == 0 ? ClassicUiFonts.Green : CreationDim; // Personagem novo: só Hit Points aceso.
-            _creationConditions[i]?.AddThemeColorOverride("font_color", i == condition ? baseColor.Lightened(0.4f) : baseColor);
+            Color color = i == condition
+                ? (i == 0 ? greenHighlight : dimHighlight)
+                : (i == 0 ? ClassicUiFonts.Green : CreationDim); // Personagem novo: só Hit Points aceso.
+            _creationConditions[i]?.AddThemeColorOverride("font_color", color);
         }
         for (int i = 0; i < _creationDerived.Length; i++)
-            _creationDerived[i]?.AddThemeColorOverride("font_color", i == derived ? ClassicUiFonts.Green.Lightened(0.4f) : ClassicUiFonts.Green);
+            _creationDerived[i]?.AddThemeColorOverride("font_color", i == derived ? greenHighlight : ClassicUiFonts.Green);
     }
 }

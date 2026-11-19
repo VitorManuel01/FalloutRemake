@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using FalloutRemake.Geometry;
+using FalloutRemake.Import;
 using FalloutRemake.Runtime;
 using FalloutRemake.Runtime.Combat;
 using Godot;
@@ -35,28 +36,42 @@ public partial class TemplePreview
     private const float CatchUpSeconds = .9f;
     private const string CreatureDirectory = "res://Assets/Creatures/", CharacterDirectory = "res://Assets/Characters/";
     private const string SpearModel = "res://Assets/Weapons/fallout_spear_handpainted.glb";
+    private const string HumanFo4AnimsModel = CharacterDirectory + "Human_FO4_Anims.glb";
+    // Bloco F (test swap): the Wasteland Spears mod's 1HMSpear attacks (tools/Export-WastelandSpearAnims.py). Attacks only:
+    // draw, holster, idle and walk stay the game's own.
+    internal const string WastelandSpearAnimsModel = CharacterDirectory + "WastelandSpear_FO4_Anims.glb";
+    internal static readonly string[] SpearAttackClips =
+        { "Attack_Spear_1", "Attack_Spear_2", "Attack_Spear_3", "Attack_Spear_Power", "Attack_Spear_1_L", "Attack_Spear_2_L", "Attack_Spear_3_L", "Attack_Spear_Power_L" };
+    private const string AntFo4AnimsModel = CreatureDirectory + "GiantAnt_FO4_Anims.glb";
+    private const string ScorpionFo4AnimsModel = CreatureDirectory + "Radscorpion_FO4_Anims.glb";
 
     /// <summary>An actor's model and clip names (first one present wins; the death clips play in sequence: the ant's
-    /// Death1 is a spasm that ends standing, its Death2 the collapse); spear clips for an armed human.</summary>
+    /// Death1 is a spasm that ends standing, Death2/Death3/Death4 are collapses); spear clips for an armed human.</summary>
     private sealed record ActorModel(string Path, string[] Idle, string[] CombatIdle, string[] Walk, string[] Attacks, string[] Death,
         string[]? SpearIdle = null, string[]? SpearAttacks = null, string[]? SpearWalk = null, float Scale = CreatureScale);
     private static readonly ActorModel AntModel = new(CreatureDirectory + "GiantAnt.glb", new[] { "Idle" }, new[] { "IdleCombat", "Idle" },
-        new[] { "WalkForward" }, new[] { "Attack1", "Attack2", "Attack3" }, new[] { "Death1", "Death2" });
+        new[] { "WalkForward" }, new[] { "Attack1", "Attack2", "Attack3", "Attack4", "Attack5" }, new[] { "Death1", "Death2", "Death3", "Death4" });
     private static readonly ActorModel ScorpionModel = new(CreatureDirectory + "Radscorpion.glb", new[] { "Idle" }, new[] { "Combat_Idle", "Idle" },
-        new[] { "WalkForward" }, new[] { "Attack1", "Attack2", "Attack3" }, new[] { "Death1" });
+        new[] { "WalkForward" }, new[] { "Attack1", "Attack2", "Attack3", "Attack4", "Attack5" }, new[] { "Death1", "Death2", "Death3" });
     // The humans' only walk cycle holds a rifle up: its upper body is replaced by the idle pose (unarmed) or the spear
     // idle pose (spear in hand), keeping the legs and hips of the cycle.
-    private const string UnarmedWalk = "Walk_Unarmed", SpearWalk = "Walk_Spear";
+    private const string UnarmedWalk = "Walk_Unarmed", SpearWalk = "Walk_Spear",
+        AntNaturalCollapse = "Death_Collapse_Natural", AntNaturalCollapse3 = "Death3_Collapse_Natural",
+        SneakIdleClip = "Sneak_Idle", SneakWalkClip = "Walk_Sneak",
+        CoverHalfIdleClip = "Cover_Half_Crouch_Idle", CoverTallIdleClip = "Cover_Tall_Wall_Back_Idle", CoverFirearmShootClip = "Cover_Firearm_Lean_Shoot";
+    private int _deathVarietyCounter;
     private static ActorModel HumanModel(string file) => new(file.StartsWith("res://", StringComparison.Ordinal) ? file : CharacterDirectory + file, new[] { "Idle" }, new[] { "Combat_Unarmed_Idle", "Idle" },
-        new[] { UnarmedWalk, "WalkForward" }, new[] { "Attack_Unarmed_1", "Attack_Unarmed_Power" }, new[] { "Death1" },
-        new[] { "Combat_Spear_Idle", "Combat_Unarmed_Idle" }, new[] { "Attack_Spear_1", "Attack_Spear_Power" }, new[] { SpearWalk, UnarmedWalk, "WalkForward" }, HumanScale);
+        new[] { UnarmedWalk, "WalkForward" }, new[] { "Attack_Unarmed_1", "Attack_Unarmed_2", "Attack_Unarmed_3", "Attack_Unarmed_Power" },
+        new[] { "Death1", "Death2", "Death3", "DeathBack01", "DeathChest01" },
+        new[] { "Combat_Spear_Idle", "Combat_Unarmed_Idle" }, new[] { "Attack_Spear_1", "Attack_Spear_2", "Attack_Spear_3", "Attack_Spear_Power" },
+        new[] { SpearWalk, UnarmedWalk, "WalkForward" }, HumanScale);
     private static readonly Dictionary<int, ActorModel> CreatureFiles = new()
     {
         [GiantAntPid] = AntModel, [WorldSession.RadscorpionPid] = ScorpionModel, [CameronPid] = HumanModel("Cameron.glb")
     };
     private ActorModel PlayerModel => HumanModel(CharacterAppearanceCatalog.For(_campaign?.Character).Model!);
     private static readonly string[] LoopClips = { "Idle", "IdleCombat", "Combat_Idle", "Combat_Unarmed_Idle", "Combat_Spear_Idle", "WalkForward", "RunForward",
-        "Dialogue_Idle", UnarmedWalk, SpearWalk, "Combat_Spear_Idle_L", SpearWalk + "_L" };
+        "Dialogue_Idle", UnarmedWalk, SpearWalk, "Combat_Spear_Idle_L", SpearWalk + "_L", SneakIdleClip, SneakWalkClip, CoverHalfIdleClip, CoverTallIdleClip };
 
     /// <summary>A model on its node: its clips, the node position last seen and the catch-up offset still to walk.</summary>
     private sealed class ActorRig(ActorModel spec, Node3D node, Node3D model, AnimationPlayer? player)
@@ -68,8 +83,17 @@ public partial class TemplePreview
         public Vector3 Last { get; set; } = node.Position;
         public Vector3 Lag { get; set; }
         public float Yaw { get; set; } = model.Rotation.Y;
+        public float BaseYaw { get; set; } = model.Rotation.Y;
         public float Moving { get; set; }
         public float Floor { get; init; }
+        public Vector3 ReactionOffset { get; set; }
+        public Vector3 ReactionVelocity { get; set; }
+        public Vector3 ReactionTilt { get; set; }
+        public Vector3 ReactionTiltVelocity { get; set; }
+        public string? LastAttackClip { get; set; }
+        public uint AttackVarietyCounter { get; set; }
+        public int LastDeathVariant { get; set; } = -1;
+        public bool CorpseApplied { get; set; }
         public Node3D? Spear { get; set; }
         // FO4 pipeline models: one spear per place (right/left hand, back on either side), the hand the spear is
         // wielded in (null: not wielded) and the draw/holster clip in progress with the moment it moves the spear.
@@ -78,6 +102,8 @@ public partial class TemplePreview
         public bool SpearKnown { get; set; }
         public (string Clip, float SwapAt, Hand Hand, bool Draw)? Swap { get; set; }
         public Dictionary<string, Dictionary<string, float>> Events { get; set; } = new();
+        /// <summary>The model's own spear attack clips before any library replaced them (restored when the mod swap is turned off).</summary>
+        public Dictionary<string, Animation> OwnSpearAttacks { get; set; } = new();
         // Shown for at least a frame: a death from then on is played, before it (a rebuild or a load) it is already over.
         public bool Settled { get; set; }
     }
@@ -86,6 +112,10 @@ public partial class TemplePreview
     private ActorRig? _playerRig;
     private BoxShape3D? _humanCritterShape;
     private StandardMaterial3D? _fallenOverlay;
+    private Dictionary<string, Animation>? _humanFo4Animations;
+    private Dictionary<string, Dictionary<string, float>>? _humanFo4Events;
+    private readonly Dictionary<string, Dictionary<string, Dictionary<string, float>>> _creatureFo4Events = new(StringComparer.Ordinal);
+    private bool _humanFo4Loaded;
 
     private float CritterHeight(int pid) =>
         CreatureFiles.TryGetValue(pid, out ActorModel? spec) && Mathf.IsEqualApprox(spec.Scale, HumanScale)
@@ -104,10 +134,28 @@ public partial class TemplePreview
             {
                 if (root.FindChildren("*", nameof(AnimationPlayer), true, false).OfType<AnimationPlayer>().FirstOrDefault() is { } player)
                 {
-                    if (root.FindChildren("*", nameof(Skeleton3D), true, false).OfType<Skeleton3D>().FirstOrDefault() is { } skeleton)
+                    Skeleton3D? skeleton = root.FindChildren("*", nameof(Skeleton3D), true, false).OfType<Skeleton3D>().FirstOrDefault();
+                    if (skeleton != null)
                     {
                         DeriveWalk(player, skeleton, UnarmedWalk, "Idle");
                         DeriveWalk(player, skeleton, SpearWalk, "Combat_Spear_Idle");
+                    }
+                    if (path.EndsWith("GiantAnt.glb", StringComparison.Ordinal))
+                    {
+                        MergeExternalCreatureClips(player, skeleton, AntFo4AnimsModel);
+                        if (player.HasAnimation("Death2"))
+                            DeriveStretchedClip(player, AntNaturalCollapse, "Death2", 0.72f);
+                        if (player.HasAnimation("Death3"))
+                            DeriveStretchedClip(player, AntNaturalCollapse3, "Death3", 0.75f);
+                        if (player.HasAnimation("Death1"))
+                        {
+                            foreach (string collapseClip in new[] { "Death2", AntNaturalCollapse, "Death3", AntNaturalCollapse3, "Death4" })
+                                if (player.HasAnimation(collapseClip)) player.SetBlendTime("Death1", collapseClip, 0.22);
+                        }
+                    }
+                    else if (path.EndsWith("Radscorpion.glb", StringComparison.Ordinal))
+                    {
+                        MergeExternalCreatureClips(player, skeleton, ScorpionFo4AnimsModel);
                     }
                     foreach (string clip in LoopClips.Where(c => player.HasAnimation(c))) player.GetAnimation(clip).LoopMode = Animation.LoopModeEnum.Linear;
                 }
@@ -145,6 +193,23 @@ public partial class TemplePreview
         player.GetAnimationLibrary(player.FindAnimationLibrary(player.GetAnimation("WalkForward"))).AddAnimation(name, walk);
     }
 
+    // Stretches a short collapse clip (Giant Ant Death2 = 0.333s) into a smoother natural fall (~0.72s) without editing source GLBs.
+    private static void DeriveStretchedClip(AnimationPlayer player, string name, string sourceClip, float targetSeconds)
+    {
+        if (player.HasAnimation(name) || !player.HasAnimation(sourceClip)) return;
+        Animation src = player.GetAnimation(sourceClip);
+        if (src.Length <= 0.01f) return;
+        float ratio = targetSeconds / (float)src.Length;
+        Animation copy = (Animation)src.Duplicate(true);
+        copy.Length = targetSeconds;
+        for (int track = 0; track < copy.GetTrackCount(); track++)
+        {
+            for (int key = copy.TrackGetKeyCount(track) - 1; key >= 0; key--)
+                copy.TrackSetKeyTime(track, key, copy.TrackGetKeyTime(track, key) * ratio);
+        }
+        player.GetAnimationLibrary(player.FindAnimationLibrary(src)).AddAnimation(name, copy);
+    }
+
     private PackedScene? CreatureScene(int pid) => CreatureFiles.TryGetValue(pid, out ActorModel? spec) ? ActorScene(spec.Path) : null;
 
     // The model's head is its -Z (the source art's forward).
@@ -167,8 +232,251 @@ public partial class TemplePreview
         foreach (string name in new[] { "Spear_hand", "Spear_hand_L", "Spear_back", "Spear_back_L" })
             if (model.FindChild(name, true, false) is Node3D s) { s.Visible = false; spears[name] = s; }
         if (spears.Count > 0) { rig.Spears = spears; rig.Spear = spears.GetValueOrDefault("Spear_hand"); rig.Events = ClipEvents(spec.Path); }
+        if (player != null && Mathf.IsEqualApprox(spec.Scale, HumanScale))
+        {
+            rig.OwnSpearAttacks = SpearAttackClips.Where(c => player.HasAnimation(c)).ToDictionary(c => c, c => player.GetAnimation(c), StringComparer.Ordinal);
+            EnsureHumanFo4Clips(model, player);
+            MergeClipEvents(rig.Events, _humanFo4Events);
+            if (player.HasAnimation(CoverFirearmShootClip) && !rig.Events.ContainsKey(CoverFirearmShootClip))
+                rig.Events[CoverFirearmShootClip] = new Dictionary<string, float> { ["HitFrame"] = 0.05f };
+        }
+        else if (player != null && (spec == AntModel || spec == ScorpionModel))
+        {
+            string animModel = spec == AntModel ? AntFo4AnimsModel : ScorpionFo4AnimsModel;
+            MergeClipEvents(rig.Events, CreatureFo4EventsFor(animModel));
+            if (spec == AntModel && player.HasAnimation("Death1"))
+            {
+                foreach (string collapseClip in new[] { "Death2", AntNaturalCollapse, "Death3", AntNaturalCollapse3, "Death4" })
+                    if (player.HasAnimation(collapseClip)) player.SetBlendTime("Death1", collapseClip, 0.22);
+            }
+        }
         if (player != null) PlayClip(player, spec.Idle);
         return rig;
+    }
+
+    private static void MergeClipEvents(Dictionary<string, Dictionary<string, float>> target, Dictionary<string, Dictionary<string, float>>? source)
+    {
+        if (source == null) return;
+        foreach (var (clipName, ev) in source)
+            target[clipName] = new Dictionary<string, float>(ev);
+    }
+
+    private Dictionary<string, Dictionary<string, float>> CreatureFo4EventsFor(string animGlbPath)
+    {
+        if (_creatureFo4Events.TryGetValue(animGlbPath, out var cached)) return cached;
+        return _creatureFo4Events[animGlbPath] = LoadAnimLibEvents(animGlbPath);
+    }
+
+    private static Dictionary<string, Dictionary<string, float>> LoadAnimLibEvents(string animGlbPath)
+    {
+        var events = new Dictionary<string, Dictionary<string, float>>(StringComparer.Ordinal);
+        string metaPath = animGlbPath[..^Path.GetExtension(animGlbPath).Length] + ".animlib.json";
+        if (!Godot.FileAccess.FileExists(metaPath)) return events;
+        using var doc = System.Text.Json.JsonDocument.Parse(Godot.FileAccess.GetFileAsString(metaPath));
+        if (!doc.RootElement.TryGetProperty("clips", out var clipsObj)) return events;
+        foreach (var clipProp in clipsObj.EnumerateObject())
+        {
+            if (!clipProp.Value.TryGetProperty("events", out var eventsArr)) continue;
+            var map = new Dictionary<string, float>(StringComparer.Ordinal);
+            foreach (var ev in eventsArr.EnumerateArray())
+            {
+                if (!ev.TryGetProperty("name", out var nameEl) || !ev.TryGetProperty("time_sec", out var timeEl)) continue;
+                string evName = nameEl.GetString() ?? "";
+                float t = (float)timeEl.GetDouble();
+                // Havok annotations differ in case between sources ("HitFrame", "hitframe", "PreHitFrame").
+                string? known = evName.ToLowerInvariant() switch
+                {
+                    "hitframe" => "HitFrame", "prehitframe" => "preHitFrame", "attachhand" => "AttachHand", "attachback" => "AttachBack", _ => null
+                };
+                if (known != null)
+                    map[known] = t;
+                else if (evName.StartsWith("weaponFire", StringComparison.Ordinal) && !map.ContainsKey("HitFrame"))
+                    map["HitFrame"] = Math.Max(0.05f, t);
+            }
+            if (map.Count > 0) events[clipProp.Name] = map;
+        }
+        return events;
+    }
+
+    private static Dictionary<string, Animation> ReadAnimationsFromGlb(string animGlbPath)
+    {
+        var clips = new Dictionary<string, Animation>(StringComparer.Ordinal);
+        if (ResourceLoader.Exists(animGlbPath) && ResourceLoader.Load<PackedScene>(animGlbPath) is { } animScene)
+        {
+            Node animRoot = animScene.Instantiate();
+            try
+            {
+                if (animRoot.FindChildren("*", nameof(AnimationPlayer), true, false).OfType<AnimationPlayer>().FirstOrDefault() is { } srcPlayer)
+                {
+                    foreach (StringName animName in srcPlayer.GetAnimationList())
+                    {
+                        string key = animName.ToString();
+                        int slash = key.LastIndexOf('/');
+                        string clipName = slash >= 0 ? key[(slash + 1)..] : key;
+                        clips[clipName] = (Animation)srcPlayer.GetAnimation(animName).Duplicate(true);
+                    }
+                }
+            }
+            finally { animRoot.Free(); }
+        }
+        else
+        {
+            GD.PushWarning($"CREATURE_MODEL_UNAVAILABLE: {animGlbPath}");
+        }
+        return clips;
+    }
+
+    private static string ResolveSkeletonTrackPrefix(AnimationPlayer player, Skeleton3D skeleton, string referenceClip)
+    {
+        string skeletonPath = player.GetNodeOrNull(player.RootNode) is { } rootNode
+            ? rootNode.GetPathTo(skeleton).ToString()
+            : skeleton.Name.ToString();
+        if (player.HasAnimation(referenceClip))
+        {
+            Animation refAnim = player.GetAnimation(referenceClip);
+            for (int t = 0; t < refAnim.GetTrackCount(); t++)
+            {
+                string raw = refAnim.TrackGetPath(t).ToString();
+                int colon = raw.LastIndexOf(':');
+                if (colon > 0) { skeletonPath = raw[..colon]; break; }
+            }
+        }
+        return skeletonPath;
+    }
+
+    private static Animation CloneRemappedAnimation(Animation template, string clipName, string skeletonPath, Skeleton3D? skeleton)
+    {
+        var cloned = (Animation)template.Duplicate(true);
+        cloned.LoopMode = LoopClips.Contains(clipName) ? Animation.LoopModeEnum.Linear : Animation.LoopModeEnum.None;
+        for (int t = cloned.GetTrackCount() - 1; t >= 0; t--)
+        {
+            string raw = cloned.TrackGetPath(t).ToString();
+            int colon = raw.LastIndexOf(':');
+            if (colon <= 0) continue;
+            string boneName = raw[(colon + 1)..];
+            if (skeleton != null && skeleton.FindBone(boneName) < 0)
+            {
+                cloned.RemoveTrack(t);
+                continue;
+            }
+            if (raw[..colon] != skeletonPath)
+                cloned.TrackSetPath(t, new NodePath($"{skeletonPath}:{boneName}"));
+        }
+        return cloned;
+    }
+
+    private static void MergeExternalCreatureClips(AnimationPlayer targetPlayer, Skeleton3D? targetSkeleton, string externalGlbPath)
+    {
+        if (targetSkeleton == null || !targetPlayer.HasAnimation("Idle")) return;
+        Dictionary<string, Animation> imported = ReadAnimationsFromGlb(externalGlbPath);
+        if (imported.Count == 0) return;
+
+        string refClip = targetPlayer.HasAnimation("WalkForward") ? "WalkForward" : "Idle";
+        string skeletonPath = ResolveSkeletonTrackPrefix(targetPlayer, targetSkeleton, refClip);
+        StringName libName = targetPlayer.FindAnimationLibrary(targetPlayer.GetAnimation("Idle"));
+        AnimationLibrary lib = targetPlayer.GetAnimationLibrary(libName);
+
+        foreach (var (clipName, template) in imported)
+        {
+            Animation remapped = CloneRemappedAnimation(template, clipName, skeletonPath, targetSkeleton);
+            if (lib.HasAnimation(clipName)) lib.RemoveAnimation(clipName);
+            lib.AddAnimation(clipName, remapped);
+        }
+    }
+
+    private void LoadHumanFo4Animations()
+    {
+        if (_humanFo4Loaded) return;
+        _humanFo4Loaded = true;
+        _humanFo4Animations = ReadAnimationsFromGlb(HumanFo4AnimsModel);
+        _humanFo4Events = LoadAnimLibEvents(HumanFo4AnimsModel);
+        if (!WastelandSpearAttacks) return;
+        // The mod's attacks replace the spear attack clips (and their events); everything else keeps the FO4 library's.
+        Dictionary<string, Animation> mod = ReadAnimationsFromGlb(WastelandSpearAnimsModel);
+        Dictionary<string, Dictionary<string, float>> modEvents = LoadAnimLibEvents(WastelandSpearAnimsModel);
+        foreach (string clip in SpearAttackClips)
+        {
+            if (!mod.TryGetValue(clip, out Animation? animation)) continue;
+            _humanFo4Animations[clip] = animation;
+            if (modEvents.TryGetValue(clip, out var ev)) _humanFo4Events[clip] = ev; else _humanFo4Events.Remove(clip);
+        }
+    }
+
+    /// <summary>Spear attacks from the Wasteland Spears mod instead of the FO4 2HM/authored ones (test swap, a preference).</summary>
+    internal bool WastelandSpearAttacks { get; private set; }
+
+    /// <summary>Switches the spear attack clips on every human actor already in the scene, and on those attached later.</summary>
+    internal void SetWastelandSpearAttacks(bool on)
+    {
+        if (WastelandSpearAttacks == on && _humanFo4Loaded) return;
+        WastelandSpearAttacks = on;
+        _humanFo4Loaded = false;
+        foreach (ActorRig rig in _creatureModels.Values.Append(_playerRig).OfType<ActorRig>())
+        {
+            if (rig.Player == null || !Mathf.IsEqualApprox(rig.Spec.Scale, HumanScale)) continue;
+            ReplaceSpearAttacks(rig);
+            Dictionary<string, Dictionary<string, float>> own = ClipEvents(rig.Spec.Path);
+            foreach (string clip in SpearAttackClips)
+            {
+                rig.Events.Remove(clip);
+                if (own.TryGetValue(clip, out var ev)) rig.Events[clip] = new Dictionary<string, float>(ev);
+            }
+            MergeClipEvents(rig.Events, _humanFo4Events);
+        }
+    }
+
+    // Only the spear attack clips change: from the loaded library (FO4, or the mod when the swap is on), else the model's own
+    // (Attack_Spear_1 comes from each NPC's GLB). Every other clip keeps its instance.
+    private void ReplaceSpearAttacks(ActorRig rig)
+    {
+        LoadHumanFo4Animations();
+        AnimationPlayer player = rig.Player!;
+        Skeleton3D? skeleton = rig.Model.FindChildren("*", nameof(Skeleton3D), true, false).OfType<Skeleton3D>().FirstOrDefault();
+        string? walkBase = player.HasAnimation(UnarmedWalk) ? UnarmedWalk : player.HasAnimation("WalkForward") ? "WalkForward" : null;
+        if (skeleton == null || walkBase == null || !player.HasAnimation("Idle")) return;
+        string skeletonPath = ResolveSkeletonTrackPrefix(player, skeleton, walkBase);
+        AnimationLibrary lib = player.GetAnimationLibrary(player.FindAnimationLibrary(player.GetAnimation("Idle")));
+        foreach (string clip in SpearAttackClips)
+        {
+            if (lib.HasAnimation(clip)) lib.RemoveAnimation(clip);
+            if (_humanFo4Animations?.TryGetValue(clip, out Animation? template) == true) lib.AddAnimation(clip, CloneRemappedAnimation(template!, clip, skeletonPath, skeleton));
+            else if (rig.OwnSpearAttacks.TryGetValue(clip, out Animation? kept)) lib.AddAnimation(clip, kept);
+        }
+    }
+
+    // Loads authentic Fallout 4 HKX clips from Human_FO4_Anims.glb onto a shallow-duplicated AnimationLibrary
+    // per actor instance so shared PresetMale*.glb scenes retain their 21 authored clips for CharacterModelPreview checks.
+    private void EnsureHumanFo4Clips(Node3D model, AnimationPlayer player)
+    {
+        LoadHumanFo4Animations();
+        if (_humanFo4Animations == null || _humanFo4Animations.Count == 0) return;
+
+        Skeleton3D? skeleton = model.FindChildren("*", nameof(Skeleton3D), true, false).OfType<Skeleton3D>().FirstOrDefault();
+        if (skeleton == null || !player.HasAnimation("Idle")) return;
+        string? walkBase = player.HasAnimation(UnarmedWalk) ? UnarmedWalk : player.HasAnimation("WalkForward") ? "WalkForward" : null;
+        if (walkBase == null) return;
+
+        Animation idleSrc = player.GetAnimation("Idle");
+        StringName libName = player.FindAnimationLibrary(idleSrc);
+        AnimationLibrary origLib = player.GetAnimationLibrary(libName);
+        if (!origLib.HasAnimation("Hit_Chest_Front"))
+        {
+            var customLib = new AnimationLibrary();
+            foreach (StringName animName in origLib.GetAnimationList())
+                customLib.AddAnimation(animName, origLib.GetAnimation(animName));
+            player.RemoveAnimationLibrary(libName);
+            player.AddAnimationLibrary(libName, customLib);
+            origLib = customLib;
+        }
+
+        string skeletonPath = ResolveSkeletonTrackPrefix(player, skeleton, walkBase);
+
+        foreach (var (clipName, template) in _humanFo4Animations)
+        {
+            Animation cloned = CloneRemappedAnimation(template, clipName, skeletonPath, skeleton);
+            if (origLib.HasAnimation(clipName)) origLib.RemoveAnimation(clipName);
+            origLib.AddAnimation(clipName, cloned);
+        }
     }
 
     private void ConfigureCreatureModel(PreviewObject obj, StaticBody3D body)
@@ -193,10 +501,12 @@ public partial class TemplePreview
         SetPlayerRunning(false);
         _playerRig = null;
         if (!ArchitectureActive || _walkerNode == null || ActorScene(PlayerModel.Path) is not { } scene) return;
-        _playerRig = AttachActor(PlayerModel, scene, _walkerNode, 0, 0);
+        float initialYaw = _travel != null ? CreatureYaw(FalloutGrid.Facing(_travel.Location.Rotation)) : 0f;
+        _playerRig = AttachActor(PlayerModel, scene, _walkerNode, 0, initialYaw);
         // The original draws no marker under the player: capsule and ring both go.
         _walkerNode.GetChild<MeshInstance3D>(0).Visible = false;
         _walkerNode.GetChild<MeshInstance3D>(1).Visible = false;
+        UpdatePlayerSpear();
     }
 
     private static void PlayClip(AnimationPlayer player, IEnumerable<string> clips, double blend = .2)
@@ -206,17 +516,48 @@ public partial class TemplePreview
     }
 
     private ActorRig? RigOf(Node3D node) => node == _walkerNode ? _playerRig : _creatureModels.Values.FirstOrDefault(r => r.Node == node);
-    private bool PlayerArmed => _campaign?.PlayerWeapon().Pid == SpearPid;
+    private Hand EffectivePlayerHand => _combat?.Combatants.FirstOrDefault(c => c.IsPlayer) is { } fighter
+        ? (fighter.RightHandActive ? Hand.Right : Hand.Left)
+        : (_campaign?.ActiveHand ?? Hand.Left);
+    private CombatWeapon? EffectivePlayerWeapon => _combat?.Combatants.FirstOrDefault(c => c.IsPlayer)?.Weapon ?? _campaign?.PlayerWeapon();
+    private bool PlayerArmed => EffectivePlayerWeapon?.Pid == SpearPid;
     // The spear in the game's left-hand slot is held in the model's left hand (the "_L" clips, mirrored).
-    private bool SpearInLeftHand => _campaign?.ActiveHand == Hand.Left;
+    private bool SpearInLeftHand => EffectivePlayerHand == Hand.Left;
+    private bool PlayerInCombatStance => InCombat || _manualTargetMode || _posingActors;
 
     // Spear clips for the hand that wields it: "<clip>_L" first for the left hand, the authored one as fallback.
     private static IEnumerable<string> Handed(IEnumerable<string> clips, bool left) =>
         left ? clips.SelectMany(c => c.Contains("Spear") ? new[] { c + "_L", c } : new[] { c }) : clips;
 
-    // A clip that runs to its end before the actor walks or idles again: strikes and drawing/holstering the spear.
+    // A clip that runs to its end before the actor walks or idles again: strikes, reactions and drawing/holstering the spear.
     private static bool OneShot(ActorRig rig, string clip) =>
-        rig.Spec.Attacks.Contains(clip) || clip.StartsWith("Attack_") || clip.StartsWith("Equip_Spear") || clip.StartsWith("Unequip_Spear");
+        rig.Spec.Attacks.Contains(clip) || clip.StartsWith("Attack_", StringComparison.Ordinal)
+        || clip.StartsWith("Equip_Spear", StringComparison.Ordinal) || clip.StartsWith("Unequip_Spear", StringComparison.Ordinal)
+        || clip == CoverFirearmShootClip
+        || clip.StartsWith("Hit_", StringComparison.Ordinal)
+        || clip.StartsWith("Block_", StringComparison.Ordinal)
+        || clip.StartsWith("Dodge_", StringComparison.Ordinal)
+        || clip is "Hit_React" or "HitReact" or "Hit_Reaction" or "Block" or "Parry" or "Hit_Block" or "Dodge" or "Evade";
+
+    private CombatWeapon? WeaponForRig(ActorRig rig)
+    {
+        if (rig == _playerRig) return _combat?.Combatants.FirstOrDefault(c => c.IsPlayer)?.Weapon ?? _combatWeapon;
+        return _combat?.Combatants.FirstOrDefault(c => !c.IsPlayer && _bodies.GetValueOrDefault(c.Id) == rig.Node)?.Weapon;
+    }
+
+    private CoverKind ActiveCombatCoverKind(ActorRig rig)
+    {
+        if (_combat is not { CoverEnabled: true } || _combat.Turn.Over) return CoverKind.None;
+        CombatantState? self = rig == _playerRig
+            ? _combat.Combatants.FirstOrDefault(c => c.IsPlayer && c.Alive)
+            : _combat.Combatants.FirstOrDefault(c => !c.IsPlayer && c.Alive && _bodies.GetValueOrDefault(c.Id) == rig.Node);
+        if (self == null) return CoverKind.None;
+        CombatantState? threat = _combat.Combatants
+            .Where(o => o.Alive && o.InFight && o.Team != self.Team)
+            .OrderBy(o => FalloutGrid.Distance(o.Hex, self.Hex))
+            .FirstOrDefault();
+        return threat == null ? CoverKind.None : _combat.EvaluateCoverBetween(threat.Hex, self.Hex, self.Elevation).Kind;
+    }
 
     // <model>.clips.json, written next to the model by export_game_glb.py: {"events": {clip: {AttachHand: s, ...}}}.
     private static Dictionary<string, Dictionary<string, float>> ClipEvents(string modelPath)
@@ -231,21 +572,64 @@ public partial class TemplePreview
         return events;
     }
 
-    // A strike: the attacker turns to its target and plays one of its attack clips, chosen by attacker and target.
-    // Returns the clip's length, or 0 when the actor has no attack clip (the provisional lunge is used instead).
-    private float CreatureAttack(Node3D node, string targetId)
+    public enum DeathPresentationKind { Normal, HeavyOrCritical, RangedOrExplosion, Poison, Trap }
+
+    private (string? Clip, double DurationSeconds, double HitFrameSeconds) PrepareAttackAnimation(Node3D node, bool preferHeavy = false)
     {
-        if (RigOf(node) is not { Player: { } player } rig || !IsInstanceValid(player)) return 0;
-        if (AttackClip(rig, node, targetId) is not { } clip) return 0;
+        if (RigOf(node) is not { Player: { } player } rig || !IsInstanceValid(player)) return (null, 0, 0);
+        if (PickAttackClip(rig, preferHeavy) is not { } clip) return (null, 0, 0);
+        double speed = EffectiveAnimationSpeed;
+        double rawDuration = player.GetAnimation(clip).Length;
+        double rawHit = rig.Events.GetValueOrDefault(clip) is { } clipEvents && clipEvents.TryGetValue("HitFrame", out float hf) && hf > 0
+            ? hf
+            : (clip.Contains("Spear", StringComparison.Ordinal) ? 0.30
+                : clip.Contains("Unarmed", StringComparison.Ordinal) ? 0.50
+                : Math.Min(0.40, rawDuration * 0.38));
+        double duration = rawDuration / speed;
+        return (clip, duration, Math.Clamp(rawHit / speed, 0.05, Math.Max(0.05, duration)));
+    }
+
+    private void PlayPreparedAttackAnimation(Node3D node, string targetId, string clip)
+    {
+        if (RigOf(node) is not { Player: { } player } rig || !IsInstanceValid(player) || !player.HasAnimation(clip)) return;
+        if (rig == _playerRig && PlayerArmed && rig.Swap is { Draw: true })
+        {
+            rig.Swap = null;
+            UpdatePlayerSpear();
+        }
         Node3D? target = targetId == "player" ? _walkerNode : _bodies.GetValueOrDefault(targetId);
         if (target != null && IsInstanceValid(target))
         {
             Vector3 toward = target.GlobalPosition - node.GlobalPosition;
             if (new Vector2(toward.X, toward.Z).Length() > .05f) rig.Yaw = CreatureYaw(new GroundPoint(toward.X, toward.Z));
         }
-        player.SpeedScale = 1; player.Play(clip, .1);
-        return (float)player.GetAnimation(clip).Length;
+        player.SpeedScale = (float)EffectiveAnimationSpeed;
+        player.Play(clip, .1);
+        if (clip == CoverFirearmShootClip && ActiveCombatCoverKind(rig) != CoverKind.None && target != null && IsInstanceValid(target))
+        {
+            Vector3 forward = target.GlobalPosition - node.GlobalPosition;
+            forward.Y = 0;
+            if (forward.LengthSquared() > 1e-4f)
+            {
+                Vector3 right = new(-forward.Z, 0f, forward.X);
+                Vector3 localLean = rig.Model.GlobalTransform.Basis.Inverse() * right.Normalized() * 0.16f;
+                localLean.Y = 0;
+                rig.ReactionVelocity += localLean * 4.5f;
+            }
+        }
     }
+
+    private (string? Clip, double DurationSeconds, double HitFrameSeconds) StartAttackAnimation(Node3D node, string targetId, bool preferHeavy = false)
+    {
+        var prepared = PrepareAttackAnimation(node, preferHeavy);
+        if (prepared.Clip != null) PlayPreparedAttackAnimation(node, targetId, prepared.Clip);
+        return prepared;
+    }
+
+    // A strike: the attacker turns to its target and plays one of its attack clips, chosen without immediate repetition.
+    // Returns the clip's length, or 0 when the actor has no attack clip (the provisional lunge is used instead).
+    private float CreatureAttack(Node3D node, string targetId) =>
+        (float)StartAttackAnimation(node, targetId).DurationSeconds;
 
     private bool HasAttackClips(Node3D node) => RigOf(node) is { Player: { } player } rig && IsInstanceValid(player)
         && rig.Spec.Attacks.Concat(rig.Spec.SpearAttacks ?? Array.Empty<string>()).Any(c => player.HasAnimation(c));
@@ -258,7 +642,16 @@ public partial class TemplePreview
         foreach (var (key, rig) in _creatureModels.ToArray())
         {
             if (!IsInstanceValid(rig.Model) || !_bodies.TryGetValue(key, out StaticBody3D? body) || !IsInstanceValid(body)) { _creatureModels.Remove(key); continue; }
-            UpdateRig(rig, dt, body.HasMeta("defeated"));
+            CombatantState? fighter = _combat?.Combatants.FirstOrDefault(c => !c.IsPlayer && c.Id == key);
+            if (fighter is { Alive: false } && !_pendingCorpseDeaths.Contains(key) && !body.HasMeta("defeated"))
+                ApplyCorpseOrFallback(body, instant: !AnimateCombat, DeathPresentationKind.Normal, null);
+            bool defeated = body.HasMeta("defeated") || rig.CorpseApplied;
+            if (!defeated && _pendingCorpseDeaths.Contains(key))
+            {
+                rig.Moving = 0;
+                rig.Yaw = rig.BaseYaw;
+            }
+            UpdateRig(rig, dt, defeated);
         }
         if (_playerRig != null)
         {
@@ -282,35 +675,48 @@ public partial class TemplePreview
             Vector3 move = rig.Lag.Normalized() * step;
             rig.Lag -= move; travel += move;
         }
-        rig.Model.Position = new Vector3(-rig.Lag.X, rig.Floor, -rig.Lag.Z);
+        AdvancePhysicalReaction(rig, dt);
+        rig.Model.Position = new Vector3(-rig.Lag.X + rig.ReactionOffset.X, rig.Floor + rig.ReactionOffset.Y, -rig.Lag.Z + rig.ReactionOffset.Z);
         // Moving: a short hold keeps the walk cycle between tween steps instead of flickering to idle.
         rig.Moving = travel.Length() > 1e-4f && !defeated ? .15f : Mathf.Max(0, rig.Moving - dt);
         if (travel.Length() > 1e-4f && !defeated) rig.Yaw = CreatureYaw(new GroundPoint(travel.X, travel.Z));
         // Standing in a fight: face the nearest live opponent.
         else if (!defeated && rig.Moving <= 0 && CombatFoe(rig.Node) is { } foe && new Vector2(foe.X, foe.Z).Length() > .05f)
             rig.Yaw = CreatureYaw(new GroundPoint(foe.X, foe.Z));
-        float yaw = rig.Model.Rotation.Y, turn = Mathf.Wrap(rig.Yaw - yaw, -Mathf.Pi, Mathf.Pi);
-        rig.Model.Rotation = new Vector3(rig.Model.Rotation.X, yaw + Mathf.Clamp(turn, -TurnRate * dt, TurnRate * dt), rig.Model.Rotation.Z);
+        if (!defeated)
+        {
+            float turn = Mathf.Wrap(rig.Yaw - rig.BaseYaw, -Mathf.Pi, Mathf.Pi);
+            rig.BaseYaw = Mathf.Wrap(rig.BaseYaw + Mathf.Clamp(turn, -TurnRate * dt, TurnRate * dt), -Mathf.Pi, Mathf.Pi);
+        }
+        if (!defeated || (rig.Player != null && IsInstanceValid(rig.Player)))
+            rig.Model.Rotation = new Vector3(rig.ReactionTilt.X, rig.BaseYaw + rig.ReactionTilt.Y, rig.ReactionTilt.Z);
         if (defeated || rig.Player is not { } player || !IsInstanceValid(player)) return;
         bool attacking = player.IsPlaying() && OneShot(rig, player.CurrentAnimation.ToString());
-        bool armed = rig == _playerRig && PlayerArmed, left = armed && SpearInLeftHand;
+        bool combatStance = PlayerInCombatStance;
+        bool armed = rig == _playerRig && PlayerArmed && combatStance, left = armed && SpearInLeftHand;
+        bool sneaking = rig == _playerRig && _campaign?.Sneaking == true && !InCombat && !combatStance;
         // A strike (or drawing/holstering the spear) runs to its end before the actor walks again.
         if (rig.Moving > 0 && !attacking)
         {
             bool running = rig == _playerRig && PlayerRunning && player.HasAnimation("RunForward");
             if (running) PlayClip(player, new[] { "RunForward" });
+            else if (sneaking && player.HasAnimation(SneakWalkClip)) PlayClip(player, new[] { SneakWalkClip });
             else PlayClip(player, Handed((armed ? rig.Spec.SpearWalk : null) ?? rig.Spec.Walk, left));
             // The stride follows the ground speed.
             player.SpeedScale = Mathf.Clamp(travel.Length() / Mathf.Max(dt, 1e-3f) / (WalkPace * (running ? RunSpeedMultiplier : 1)), .6f, 1.8f);
         }
         else if (!attacking)
         {
-            player.SpeedScale = 1;
-            // A model with its own spear clips keeps the spear stance while wielding it, in or out of a fight.
-            bool spearStance = armed && (InCombat || rig.Spears != null);
-            PlayClip(player, Handed(spearStance ? rig.Spec.SpearIdle! : !InCombat ? rig.Spec.Idle : rig.Spec.CombatIdle, left));
+            player.SpeedScale = InCombat ? (float)EffectiveAnimationSpeed : 1f;
+            // In combat (or pose preview) with spear wielded, keep combat spear idle; in exploration keep relaxed idle with spear on back.
+            bool spearStance = armed && (combatStance || rig.Spears != null);
+            CoverKind coverKind = InCombat && Mathf.IsEqualApprox(rig.Spec.Scale, HumanScale) && !armed ? ActiveCombatCoverKind(rig) : CoverKind.None;
+            if (coverKind == CoverKind.Half && player.HasAnimation(CoverHalfIdleClip)) PlayClip(player, new[] { CoverHalfIdleClip });
+            else if (coverKind is CoverKind.Full or CoverKind.Corner && player.HasAnimation(CoverTallIdleClip)) PlayClip(player, new[] { CoverTallIdleClip });
+            else if (sneaking && player.HasAnimation(SneakIdleClip)) PlayClip(player, new[] { SneakIdleClip });
+            else PlayClip(player, Handed(spearStance ? rig.Spec.SpearIdle! : !InCombat ? rig.Spec.Idle : rig.Spec.CombatIdle, left));
         }
-        else player.SpeedScale = 1;
+        else player.SpeedScale = InCombat ? (float)EffectiveAnimationSpeed : 1f;
     }
 
     // Ground offset from a combatant's node to its nearest live opponent (another team), or null outside a fight.
@@ -318,24 +724,31 @@ public partial class TemplePreview
     {
         if (_combat == null) return null;
         Node3D? Host(CombatantState c) => c.IsPlayer ? _walkerNode : _bodies.GetValueOrDefault(c.Id);
-        if (_combat.Combatants.FirstOrDefault(c => Host(c) == node) is not { } self) return null;
+        if (_combat.Combatants.FirstOrDefault(c => Host(c) == node) is not { } self || !self.Alive) return null;
         return _combat.Combatants.Where(c => c.Alive && c.Team != self.Team && Host(c) is { } h && IsInstanceValid(h))
             .Select(c => (Vector3?)(Host(c)!.GlobalPosition - node.GlobalPosition)).OrderBy(d => d!.Value.LengthSquared()).FirstOrDefault();
     }
 
-    // The spear (PID 7) in the player model's right hand while it is wielded.
+    // The spear (PID 7) in the player model's hand during combat, or strapped on the back during peaceful exploration.
     private void UpdatePlayerSpear()
     {
         if (_playerRig == null) return;
         bool armed = PlayerArmed;
-        if (_playerRig.Spears != null) { UpdateHandedSpear(_playerRig, armed ? SpearInLeftHand ? Hand.Left : Hand.Right : null); return; }
-        if (_playerRig.Spear != null && IsInstanceValid(_playerRig.Spear)) { _playerRig.Spear.Visible = armed; return; }
+        bool holdForFinalStrike = armed && PlayerAttackAnimating && _playerRig.Wielded != null;
+        if (_playerRig.Spears != null)
+        {
+            Hand? want = armed && PlayerInCombatStance ? EffectivePlayerHand
+                : (holdForFinalStrike ? _playerRig.Wielded : null);
+            UpdateHandedSpear(_playerRig, want);
+            return;
+        }
+        if (_playerRig.Spear != null && IsInstanceValid(_playerRig.Spear)) { _playerRig.Spear.Visible = armed && (PlayerInCombatStance || holdForFinalStrike); return; }
         if (armed) AttachSpear();
     }
 
-    // Drawing (Equip_Spear) and holstering (Unequip_Spear) when the wielded hand changes: the spear goes from the back
-    // to the hand at the clip's AttachHand moment (and back at AttachBack); switching hands with a spear in each shows
-    // the other one at once. Without the clips the spear simply appears in (or leaves) the hand.
+    // Drawing (Equip_Spear) and holstering (Unequip_Spear) when combat stance or the wielded hand changes:
+    // the spear moves between back and hand at AttachHand / AttachBack. In peaceful exploration while equipped,
+    // the spear remains visibly carried on the back (Spear_back / Spear_back_L).
     private void UpdateHandedSpear(ActorRig rig, Hand? want)
     {
         if (rig.Player is not { } player || !IsInstanceValid(player)) return;
@@ -354,10 +767,18 @@ public partial class TemplePreview
                 bool drawing = want != null;
                 float at = rig.Events.GetValueOrDefault(clip)?.GetValueOrDefault(drawing ? "AttachHand" : "AttachBack") ?? 0;
                 rig.Swap = (clip, at, (want ?? from)!.Value, drawing);
-                player.SpeedScale = 1; player.Play(clip, .1);
+                player.SpeedScale = InCombat || _manualTargetMode ? (float)EffectiveAnimationSpeed : 1f;
+                player.Play(clip, .1);
+                char code = EffectivePlayerWeapon?.SoundCode ?? ' ';
+                if (drawing && !_posingActors && AnimateCombat)
+                    PlaySfx(CombatSound(CombatSfxResolver.WeaponReady(code, SfxExists), CombatSoundCue.WeaponReady, code));
+                else if (!drawing && !_posingActors && AnimateCombat)
+                    PlaySfx(CombatSound(null, CombatSoundCue.WeaponHolster, code));
             }
         }
-        string? show = rig.Wielded is { } w ? "Spear_hand" + Sfx(w) : null;
+        string? show = rig.Wielded is { } w
+            ? "Spear_hand" + Sfx(w)
+            : (rig == _playerRig && PlayerArmed && !PlayerInCombatStance ? "Spear_back" + Sfx(EffectivePlayerHand) : null);
         if (rig.Swap is { } swap)
         {
             bool running = player.IsPlaying() && player.CurrentAnimation == swap.Clip;
@@ -434,7 +855,7 @@ public partial class TemplePreview
 
     // A fallen creature dies on its own clip and stays on its last frame; on a rebuild or a load it is already down.
     // A static model lies on its back, darkened. The body stays selectable on its hex.
-    private bool ApplyCreatureCorpse(StaticBody3D body)
+    private bool ApplyCreatureCorpse(StaticBody3D body, bool instant = false, DeathPresentationKind kind = DeathPresentationKind.Normal, Vector3? hitFrom = null)
     {
         if (body.GetChildOrNull<CollisionShape3D>(1) is { } collision && _shapes.TryGetValue(PreviewKind.Critter, out BoxShape3D? corpseShape))
         {
@@ -446,17 +867,48 @@ public partial class TemplePreview
         if (rig?.Player is { } player && IsInstanceValid(player) && rig.Spec.Death.Where(c => player.HasAnimation(c)).ToArray() is { Length: > 0 } deaths)
         {
             rig.Lag = Vector3.Zero;
-            if (!deaths.Contains(player.CurrentAnimation.ToString()))
+            rig.Moving = 0;
+            rig.Yaw = rig.BaseYaw;
+            string current = player.CurrentAnimation.ToString();
+            string assigned = player.AssignedAnimation.ToString();
+            bool alreadyDying = rig.CorpseApplied || deaths.Contains(current) || current == AntNaturalCollapse || current == AntNaturalCollapse3
+                || deaths.Contains(assigned) || assigned == AntNaturalCollapse || assigned == AntNaturalCollapse3;
+            if (!alreadyDying)
             {
-                // A death seen happening plays (the last blow ends the fight too); a rebuilt or loaded corpse is already down.
-                player.SpeedScale = 1; player.ClearQueue(); player.Play(deaths[0], .1);
-                foreach (string next in deaths.Skip(1)) player.Queue(next);
-                if (!rig.Settled || !AnimateCombat)
+                rig.CorpseApplied = true;
+                if (instant || !rig.Settled || !AnimateCombat)
                 {
-                    player.ClearQueue(); player.Play(deaths[^1], 0); player.Seek(player.GetAnimation(deaths[^1]).Length, true); player.Pause();
+                    rig.ReactionOffset = Vector3.Zero;
+                    rig.ReactionVelocity = Vector3.Zero;
+                    rig.ReactionTilt = Vector3.Zero;
+                    rig.ReactionTiltVelocity = Vector3.Zero;
+                    int hash = Math.Abs(body.Name.ToString().GetHashCode());
+                    string restClip;
+                    if (rig.Spec == AntModel)
+                    {
+                        string[] antPool = AntCollapsePool(player, deaths);
+                        restClip = antPool[hash % antPool.Length];
+                    }
+                    else
+                    {
+                        restClip = deaths[hash % deaths.Length];
+                    }
+                    player.SpeedScale = 1; player.ClearQueue(); player.Play(restClip, 0);
+                    player.Seek(player.GetAnimation(restClip).Length, true); player.Pause();
+                }
+                else
+                {
+                    PlayLiveDeathClip(rig, body, player, deaths, kind, hitFrom);
                 }
             }
             return true;
+        }
+        if (rig != null)
+        {
+            rig.Lag = Vector3.Zero;
+            rig.Moving = 0;
+            rig.Yaw = rig.BaseYaw;
+            rig.CorpseApplied = true;
         }
         float height = model.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>().Where(m => m.Visible)
             .Select(m => m.GetAabb().End.Y).DefaultIfEmpty(0).Max() * (rig?.Spec.Scale ?? CreatureScale);
@@ -466,6 +918,111 @@ public partial class TemplePreview
             Transparency = BaseMaterial3D.TransparencyEnum.Alpha, ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded });
         foreach (MeshInstance3D part in model.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>()) part.MaterialOverlay = _fallenOverlay;
         return true;
+    }
+
+    private static string[] AntCollapsePool(AnimationPlayer player, string[] deaths)
+    {
+        string[] pool = new[] { AntNaturalCollapse, AntNaturalCollapse3, "Death4" }
+            .Where(c => player.HasAnimation(c)).ToArray();
+        return pool.Length > 0 ? pool : new[] { deaths[^1] };
+    }
+
+    private void PlayLiveDeathClip(ActorRig rig, StaticBody3D body, AnimationPlayer player, string[] deaths,
+        DeathPresentationKind kind, Vector3? hitFrom)
+    {
+        player.SpeedScale = (float)EffectiveAnimationSpeed;
+        player.ClearQueue();
+        int variant = ++_deathVarietyCounter;
+        if (hitFrom is { } origin)
+        {
+            Vector3 push = body.GlobalPosition - origin;
+            push.Y = 0;
+            if (push.LengthSquared() > 1e-5f)
+            {
+                Vector3 localPush = body.GlobalTransform.Basis.Inverse() * push.Normalized();
+                localPush.Y = 0;
+                if (localPush.LengthSquared() > 1e-5f)
+                {
+                    float mag = kind is DeathPresentationKind.HeavyOrCritical or DeathPresentationKind.RangedOrExplosion ? 0.22f : 0.14f;
+                    rig.ReactionOffset = localPush.Normalized() * mag;
+                    rig.ReactionVelocity = localPush.Normalized() * (mag * 3.0f);
+                }
+            }
+        }
+
+        if (rig.Spec == AntModel)
+        {
+            string[] collapsePool = AntCollapsePool(player, deaths);
+            int collapseIdx = kind switch
+            {
+                DeathPresentationKind.HeavyOrCritical or DeathPresentationKind.RangedOrExplosion when collapsePool.Length > 2 => 2,
+                DeathPresentationKind.Poison when collapsePool.Length > 1 => 1,
+                _ => variant % collapsePool.Length
+            };
+            if (collapsePool.Length > 1 && collapseIdx == rig.LastDeathVariant)
+                collapseIdx = (collapseIdx + 1) % collapsePool.Length;
+            rig.LastDeathVariant = collapseIdx;
+            string collapse = collapsePool[collapseIdx];
+
+            bool useSpasmFirst = (kind == DeathPresentationKind.Poison || (kind == DeathPresentationKind.Normal && (variant & 1) == 0))
+                && player.HasAnimation("Death1");
+            if (useSpasmFirst)
+            {
+                player.SetBlendTime("Death1", collapse, 0.22);
+                player.Play("Death1", 0.14);
+                player.Queue(collapse);
+            }
+            else
+            {
+                player.Play(collapse, 0.16);
+            }
+            return;
+        }
+
+        if (rig.Spec == ScorpionModel && deaths.Length > 1)
+        {
+            int idx = kind is DeathPresentationKind.HeavyOrCritical or DeathPresentationKind.RangedOrExplosion
+                ? (rig.LastDeathVariant == 1 && deaths.Length > 2 ? 2 : 1)
+                : variant % deaths.Length;
+            if (idx == rig.LastDeathVariant)
+                idx = (idx + 1) % deaths.Length;
+            rig.LastDeathVariant = idx;
+            player.Play(deaths[Math.Clamp(idx, 0, deaths.Length - 1)], 0.14);
+            return;
+        }
+
+        if (Mathf.IsEqualApprox(rig.Spec.Scale, HumanScale))
+        {
+            string[] available = deaths.Where(d => player.HasAnimation(d)).ToArray();
+            string? chosen = null;
+            if (kind is DeathPresentationKind.HeavyOrCritical or DeathPresentationKind.RangedOrExplosion
+                && Array.IndexOf(available, "DeathBack01") >= 0
+                && rig.LastDeathVariant != Array.IndexOf(available, "DeathBack01"))
+            {
+                chosen = "DeathBack01";
+            }
+            else if (kind == DeathPresentationKind.Poison
+                && Array.IndexOf(available, "DeathChest01") >= 0
+                && rig.LastDeathVariant != Array.IndexOf(available, "DeathChest01"))
+            {
+                chosen = "DeathChest01";
+            }
+            else
+            {
+                string[] pool = available.Length > 1
+                    ? available.Where((_, i) => i != rig.LastDeathVariant).ToArray()
+                    : available;
+                if (pool.Length == 0) pool = available;
+                chosen = pool[variant % pool.Length];
+            }
+            rig.LastDeathVariant = Math.Max(0, Array.IndexOf(available, chosen));
+            player.Play(chosen, 0.14);
+            return;
+        }
+
+        string chosenFallback = deaths[variant % deaths.Length];
+        rig.LastDeathVariant = variant % deaths.Length;
+        player.Play(chosenFallback, 0.15);
     }
 
     private void CheckCreatureModels(int elevation)

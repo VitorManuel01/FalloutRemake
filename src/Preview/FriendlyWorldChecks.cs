@@ -34,7 +34,9 @@ public partial class TemplePreview
             byte[] before = CheckpointFile.Encode(_campaign!.Capture(_mapCatalog!.Source.Sha256));
             using var alt = new InputEventKey { PhysicalKeycode = Key.Alt, Keycode = Key.Alt, Pressed = true };
             Input.ParseInputEvent(alt); await Frames(); RefreshInteractionHighlights();
-            Assert(_interactablesHighlighted && _interactionDull!.HighlightedIds.Contains(door.Source.Key), "Holding Alt failed to outline the real door.");
+            Assert(_interactablesHighlighted && _interactionObjectives!.HighlightedIds.Contains(door.Source.Key)
+                && !_interactionGold!.HighlightedIds.Contains(door.Source.Key) && !_interactionDull!.HighlightedIds.Contains(door.Source.Key),
+                "Holding Alt failed to outline the real door as an exploration objective.");
             var pot = _layout.Objects.Single(o => o.Source.Offset == HealingPotOffset);
             Assert(_interactionGold!.HighlightedIds.Contains(pot.Source.Key), "A container with items lacks its gold outline.");
             _focus = (Point(door.Position, 0) + Point(pot.Position, 0)) / 2; _camera.Size = 20; UpdateCamera();
@@ -42,7 +44,8 @@ public partial class TemplePreview
             if (_capture != null) await Capture(Path.ChangeExtension(_capture, "friendly-alt.png"));
             using var releaseAlt = new InputEventKey { PhysicalKeycode = Key.Alt, Keycode = Key.Alt, Pressed = false };
             Input.ParseInputEvent(releaseAlt); await Frames(); RefreshInteractionHighlights();
-            Assert(!_interactablesHighlighted && _interactionDull!.HighlightedIds.Count == 0 && _interactionGold!.HighlightedIds.Count == 0,
+            Assert(!_interactablesHighlighted && _interactionDull!.HighlightedIds.Count == 0 && _interactionGold!.HighlightedIds.Count == 0
+                && _interactionObjectives!.HighlightedIds.Count == 0,
                 "Releasing Alt retained outlines.");
             Assert(before.SequenceEqual(CheckpointFile.Encode(_campaign.Capture(_mapCatalog.Source.Sha256))), "Highlighting changed gameplay state.");
             _focus = _walkerNode!.Position; _camera.Size = 18; UpdateCamera();

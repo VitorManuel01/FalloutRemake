@@ -38,6 +38,28 @@ public partial class TemplePreview
         if (_capture != null) await Capture(_capture);
         foreach (string action in new[] { "HudMenu", "HudMap", "HudPip", "HudSkilldex" })
         {
+            if (action == "HudPip")
+            {
+                bool hadPipFromStart = _pipBoyFromStart;
+                _pipBoyFromStart = false;
+                RefreshModularHud();
+                Press("HudPip");
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                Assert(_modularWindow == null && _hud.NavigationStatusText.Contains("Arroyo", StringComparison.OrdinalIgnoreCase),
+                    "#6 regression: HudPip opened Pip-Boy inside Temple before Arroyo progression.");
+                _pipBoyFromStart = true;
+                RefreshModularHud();
+                Press(action);
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                Assert(_modularWindow?.Visible == true && InspectorOpen, action + " did not open when PipBoyFromStart override was enabled.");
+                if (_capture != null) await Capture(Path.ChangeExtension(_capture, action + ".png"));
+                Assert(_modularWindow!.Size.Y <= GetViewport().GetVisibleRect().Size.Y, action + $" exceeds viewport height: {_modularWindow.Size}.");
+                CloseModularWindow();
+                _pipBoyFromStart = hadPipFromStart;
+                RefreshModularHud();
+                continue;
+            }
             Press(action);
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);

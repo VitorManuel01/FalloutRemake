@@ -38,10 +38,13 @@ internal static class WorldDrugTests
         Assert(fight.Active!.IsPlayer && fight.Get("player").HitPoints == 26, "Hurt setup.");
         return fight;
     }
-    // From Hurt: the player ends its turn, the ant misses (99), the spear kills it (1, 11).
+    // From Hurt: the player ends its turn, the ant misses (99), the spear kills it (1, 11). After a dose the player's PE -1 lowers
+    // its Sequence at once, so the ant leads the next round and takes one more turn first (a second 99 in the script).
     internal static void Win(CombatSession fight)
     {
-        fight.Execute(CombatActionProposal.EndTurn("player")); ProvisionalMeleeBehavior.TakeTurn(fight); fight.Execute(CombatActionProposal.Attack("player", "map3:near-ant"));
+        fight.Execute(CombatActionProposal.EndTurn("player"));
+        for (int guard = 0; guard < 4 && fight.Active?.IsPlayer == false; guard++) ProvisionalMeleeBehavior.TakeTurn(fight);
+        fight.Execute(CombatActionProposal.Attack("player", "map3:near-ant"));
         Assert(fight.Turn.Over, "Won.");
     }
 
@@ -49,7 +52,7 @@ internal static class WorldDrugTests
     {
         check("Healing Powder in a fight costs 4 AP, rolls 8-18 clamped at the maximum and is used up only when the won fight is applied", () =>
         {
-            var world = World(); var fight = Hurt(world, 9, 99, 1, 11);
+            var world = World(); var fight = Hurt(world, 9, 99, 99, 1, 11);
             var hero = fight.Get("player");
             Assert(hero.HealingDoses == 2 && fight.Preview(CombatActionProposal.UseHealing("player")) is { Status: CombatActionStatus.Ready, ActionPointCost: 4, ActionPointsAfter: 3 }, "Preview.");
             var used = fight.Execute(CombatActionProposal.UseHealing("player")).Events.OfType<HealingUsed>().Single();
@@ -63,7 +66,7 @@ internal static class WorldDrugTests
         });
         check("a fight whose doses are no longer carried is refused whole, and a player without powder has no dose to take", () =>
         {
-            var world = World(1); var fight = Hurt(world, 12, 99, 1, 11);
+            var world = World(1); var fight = Hurt(world, 12, 99, 99, 1, 11);
             fight.Execute(CombatActionProposal.UseHealing("player")); Win(fight);
             world.Current.Items.Restore(Array.Empty<TakenItem>());
             Assert(world.CommitCombat(fight) == CombatCommitStatus.InvalidFight && !world.HasCombatOutcome && world.CombatExperience == 0, "Refused whole.");

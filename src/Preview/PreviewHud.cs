@@ -20,6 +20,8 @@ public partial class PreviewHud : CanvasLayer
     private readonly Button _skillSheet = new() { Name = "SkillSheetAction", Text = "Ficha [H]", TooltipText = "Ficha do personagem em jogo · gastar os pontos de perícia dos níveis" };
     private readonly Button _originalFloor = new() { Name = "OriginalFloorAction", Text = "Piso original [O]", ToggleMode = true,
         TooltipText = "Comparar com o piso da instalação local" };
+    private readonly OptionButton _combatSpeedPreset = new() { Name = "CombatSpeedPresetAction", CustomMinimumSize = new Vector2(0, 28),
+        TooltipText = "Ritmo visual do combate e câmera (Moderno, Clássico ou Personalizado)" };
     private readonly Button _revealActor = new() { Name = "WallOcclusionAction", Text = "Auto [V]", ToggleMode = true, ButtonPressed = true,
         TooltipText = "Ocultar paredes que encobrem o personagem. Os bloqueios permanecem." };
     private readonly Label _selectionTitle = new();
@@ -60,12 +62,14 @@ public partial class PreviewHud : CanvasLayer
     private PanelContainer? _navigationPanel;
     private readonly List<Control> _inspectionPanels = new();
     public ModularHud25D Modular { get; } = new();
+    public CombatInitiativeBar InitiativeBar { get; } = new();
     public bool InspectionVisible { get; private set; }
     public void SetInspectionVisible(bool visible)
     {
         InspectionVisible = visible;
         foreach (Control panel in _inspectionPanels) panel.Visible = visible;
         _combatBar.Visible = visible && Modular.HatchOpen;
+        InitiativeBar.SetTopOffset(visible ? 78 : 12);
     }
     public Action? WalkModeRequested, ResetWalkerRequested;
     public Action? DoorUseRequested;
@@ -79,6 +83,7 @@ public partial class PreviewHud : CanvasLayer
     public Action? SaveRequested, LoadRequested;
     public Action? CharacterFocusRequested, CharacterSheetRequested, SkillSheetRequested;
     public Action<bool>? OriginalFloorRequested;
+    public Action<int>? CombatSpeedPresetRequested;
     public Action? StopRequested;
     public Action<bool>? RevealActorRequested;
     public Action? InventoryRequested;
@@ -105,6 +110,7 @@ public partial class PreviewHud : CanvasLayer
     };
     public bool MouseOverPanel => MouseOverPanelAt(GetViewport().GetMousePosition());
     public bool MouseOverPanelAt(Vector2 screen) => Modular.ContainsScreenPoint(screen)
+        || (InitiativeBar.Visible && InitiativeBar.GetGlobalRect().HasPoint(screen))
         || (InspectionVisible && (screen.X > GetViewport().GetVisibleRect().Size.X - 306 || screen.Y < 78
         || (_navigationPanel?.GetGlobalRect().HasPoint(screen) ?? false)));
 
@@ -158,6 +164,11 @@ public partial class PreviewHud : CanvasLayer
         _originalFloor.Toggled += enabled => OriginalFloorRequested?.Invoke(enabled); column.AddChild(_originalFloor);
         AddNatureControls(column);
         AddArchitectureControls(column);
+        _combatSpeedPreset.AddItem("Combate: Moderno", 0);
+        _combatSpeedPreset.AddItem("Combate: Clássico", 1);
+        _combatSpeedPreset.AddItem("Combate: Personalizado", 2);
+        _combatSpeedPreset.ItemSelected += index => CombatSpeedPresetRequested?.Invoke((int)index);
+        column.AddChild(_combatSpeedPreset);
         AddFilter(column, "floor", "Piso", "68766d");
         _revealActor.Toggled += enabled => RevealActorRequested?.Invoke(enabled);
         AddFilter(column, "wall", "Paredes", "b6a17d").AddChild(_revealActor);
@@ -223,6 +234,7 @@ public partial class PreviewHud : CanvasLayer
             HorizontalAlignment = HorizontalAlignment.Center, Modulate = new Color("9fb2a8") };
         help.ClipText = true; help.AddThemeFontSizeOverride("font_size", 12); footer.AddChild(help);
         _inspectionPanels.AddRange(new Control[] { header, side, _navigationPanel, footer });
+        root.AddChild(InitiativeBar);
         root.AddChild(Modular);
         Modular.LayoutChanged += LayoutInspectionPanels;
         GetViewport().SizeChanged += LayoutInspectionPanels;
@@ -240,6 +252,7 @@ public partial class PreviewHud : CanvasLayer
     public void Area(string text) { _area.Text = text; Modular.AppendLog("area", text); }
     public void CameraFollow(bool following) => _focusCharacter.Text = following ? "Seguindo [C]" : "Personagem [C]";
     public void OriginalFloor(bool enabled) => _originalFloor.SetPressedNoSignal(enabled);
+    public void SetCombatSpeedPreset(int index) => _combatSpeedPreset.Select(Math.Clamp(index, 0, 2));
     public void RevealActor(bool enabled) => _revealActor.SetPressedNoSignal(enabled);
     public void StopAction(bool moving, bool stopping)
     { _stop.Disabled = !moving || stopping; _stop.Text = stopping ? "Parando…" : "Parar [Esc]"; }

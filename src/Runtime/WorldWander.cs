@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using FalloutRemake.Geometry;
 using FalloutRemake.Import;
@@ -24,12 +25,58 @@ public sealed partial class WorldSession
     public IReadOnlyDictionary<string, int> WanderTimers => _wanderTimers;
     private void ResetWandering() { _wanderTimers.Clear(); _wanderMap = -1; }
 
+    // Backlog #30: the queued wander events are part of the save, so a load resumes them instead of rolling new first timers.
+    private SavedWander? CaptureWander() => _wanderMap != CurrentMap || _wanderMap < 0 ? null
+        : new SavedWander(_wanderMap, _wanderTimers.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => new SavedWanderTimer(p.Key, p.Value)).ToArray());
+    private void RestoreWander(SavedWander? saved)
+    {
+        ResetWandering();
+        if (saved == null) return;
+        int longest = Math.Max(WanderFirstMax, WanderNextMax) * PoisonRules.TicksPerSecond;
+        var wanderers = WanderingCritters().Select(o => o.Key).ToHashSet(StringComparer.Ordinal);
+        if (saved.Map != CurrentMap || saved.Timers == null || saved.Timers.Any(t => t == null || t.Key == null || !wanderers.Contains(t.Key) || t.Ticks < 1 || t.Ticks > longest)
+            || saved.Timers.Select(t => t.Key).Distinct(StringComparer.Ordinal).Count() != saved.Timers.Length)
+            throw new InvalidDataException("Checkpoint wander events do not match the current map's wandering critters.");
+        _wanderMap = saved.Map;
+        foreach (SavedWanderTimer timer in saved.Timers) _wanderTimers[timer.Key] = timer.Ticks;
+    }
+
     private IEnumerable<MapObject> WanderingCritters() => Current.Map.ObjectLayers.SelectMany(l => l.Objects)
         .Where(o => EncounterPids.Contains(o.Header.Pid) && HexNavigation.Valid(o.Header.Tile) && (o.Header.Flags & HexNavigation.Hidden) == 0
             && !IsDefeated(CurrentMap, o.Key));
 
+    /// <summary>
+    /// Backlog #19 (modern rule): while set, a fight hands its game time to the world as turns pass (CombatSession.WorldElapsed),
+    /// so the creatures outside it keep wandering and may join it when they perceive it. Null keeps the original behavior, where
+    /// zclrat and zclscorp skip their walk while combat_is_initialized. A preference of the run, not saved.
+    /// </summary>
+    public ICombatRandom? LiveWorldRandom { get; set; }
+
+    // The open fight's share of game time: the creatures outside it walk (the fighters and the hexes they hold stay off-limits),
+    // and the fight learns where each one now stands.
+    private IReadOnlyDictionary<string, int[]> AdvanceWorldDuringCombat(CombatSession session, int ticks)
+    {
+        _wanderTrapEvents.Clear();
+        var walked = new Dictionary<string, int[]>(StringComparer.Ordinal);
+        if (LiveWorldRandom == null || ticks <= 0 || !ReferenceEquals(session, _activeFight) || CurrentMap != _activeFightMap) return walked;
+        var fighters = session.Combatants.Select(c => c.Id).ToHashSet(StringComparer.Ordinal);
+        var reserved = session.Combatants.Where(c => c.Alive).Select(c => c.Hex).ToHashSet();
+        var roots = Current.Map.ObjectLayers.SelectMany(l => l.Objects).ToDictionary(o => o.Key, StringComparer.Ordinal);
+        var before = WanderingCritters().Where(o => !fighters.Contains(o.Key))
+            .ToDictionary(o => o.Key, o => EffectiveObject(CurrentMap, o).Header.Tile, StringComparer.Ordinal);
+        string[] moved = Wander(ticks, LiveWorldRandom, reserved, fighters);
+        foreach (string key in moved)
+            session.RelocateBystander(key, before.GetValueOrDefault(key, -1),
+                IsDefeated(CurrentMap, key) ? -1 : EffectiveObject(CurrentMap, roots[key]).Header.Tile);
+        foreach (string key in moved) walked[key] = _wanderPaths.TryGetValue(key, out List<int>? path) ? path.ToArray() : Array.Empty<int>();
+        return walked;
+    }
+
+    // The hexes each wanderer walked during the last Wander call, in order (all its walks in that span, traps' stops included).
+    private readonly Dictionary<string, List<int>> _wanderPaths = new(StringComparer.Ordinal);
+
     // Ticks one at a time, firing due events in MAP order, as the CE queue runs them one tick apart.
-    private string[] Wander(int ticks, ICombatRandom random, IReadOnlyCollection<int>? reserved)
+    private string[] Wander(int ticks, ICombatRandom random, IReadOnlyCollection<int>? reserved, IReadOnlySet<string>? fighters = null)
     {
         if (_wanderMap != CurrentMap)
         {
@@ -37,9 +84,10 @@ public sealed partial class WorldSession
             foreach (MapObject critter in WanderingCritters()) _wanderTimers[critter.Key] = random.Between(WanderFirstMin, WanderFirstMax) * PoisonRules.TicksPerSecond;
         }
         var moved = new List<string>();
+        _wanderPaths.Clear();
         var roots = Current.Map.ObjectLayers.SelectMany(l => l.Objects).ToDictionary(o => o.Key, StringComparer.Ordinal);
         for (int tick = 0; tick < ticks; tick++)
-            foreach (string key in roots.Keys.Where(_wanderTimers.ContainsKey).ToArray())
+            foreach (string key in roots.Keys.Where(k => _wanderTimers.ContainsKey(k) && fighters?.Contains(k) != true).ToArray())
             {
                 if (IsDefeated(CurrentMap, key)) { _wanderTimers.Remove(key); continue; }
                 if (--_wanderTimers[key] > 0) continue;
@@ -71,6 +119,8 @@ public sealed partial class WorldSession
         var (stopAt, damage, events) = WanderTraps(path, critter.Header.Elevation, CritterPrototypeData.Read(prototype), hp, random);
         foreach (TrapEvent trapEvent in events) _wanderTrapEvents.Add((critter.Key, trapEvent));
         int end = path[stopAt], facing = steps[stopAt];
+        if (!_wanderPaths.TryGetValue(critter.Key, out List<int>? walked)) _wanderPaths[critter.Key] = walked = new List<int>();
+        walked.AddRange(path.Take(stopAt + 1));
         hp -= damage;
         if (hp <= 0)
         {

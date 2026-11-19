@@ -235,13 +235,17 @@ public static class CombatAi
                         if (!actor.Weapon.IsItem || !SwitchToNatural()) return;
                         break;
                     case CombatActionStatus.AimBlocked:
-                        if (MoveStepsCloser(target, actor.ActionPoints) == -1) return;
+                        if (TryRepositionForBlockedShot(target)) break;
+                        int beforeBlocked = actor.Hex;
+                        if (MoveStepsCloser(target, actor.ActionPoints) == -1 || actor.Hex == beforeBlocked) return;
                         break;
                     case CombatActionStatus.OutOfRange:
                         if (Accuracy(target, useDistance: false) < ai.MinToHit) { RunAway(target, "cannot possibly hit"); return; }
-                        if (MoveStepsCloser(target, actor.ActionPoints) == -1) return;
+                        int beforeOutOfRange = actor.Hex;
+                        if (MoveStepsCloser(target, actor.ActionPoints) == -1 || actor.Hex == beforeOutOfRange) return;
                         break;
                     case CombatActionStatus.Ready:
+                        TryStepToPreAttackCover(target);
                         if (Accuracy(target) < ai.MinToHit)
                         {
                             if (Accuracy(target, useDistance: false) < ai.MinToHit) { RunAway(target, "cannot possibly hit"); return; }
@@ -260,15 +264,163 @@ public static class CombatAi
                                     if (index == steps) use = steps;
                                 }
                             }
-                            if (MoveStepsCloser(target, use) == -1) { RunAway(target, "cannot get closer"); return; }
+                            int beforeMinHit = actor.Hex;
+                            if (MoveStepsCloser(target, use) == -1 || actor.Hex == beforeMinHit) { RunAway(target, "cannot get closer"); return; }
                         }
-                        if (!Attack(target) || actor.ActionPoints < actor.Weapon.ActionPoints) return;
+                        if (!Attack(target) || actor.ActionPoints < CombatSession.AttackCost(actor, HitLocation.Uncalled))
+                        {
+                            TrySeekPostAttackCover(target);
+                            return;
+                        }
                         break;
                     default:
                         // Not enough AP (the natural attack is the only one), or a target the rules refuse.
+                        TrySeekPostAttackCover(target);
                         return;
                 }
             }
+            TrySeekPostAttackCover(target);
+        }
+
+        int CoverRank(CoverKind kind) => kind switch
+        {
+            CoverKind.Corner => 3,
+            CoverKind.Half => 2,
+            CoverKind.Full => 1,
+            _ => 0
+        };
+
+        bool CanAttackClearFrom(int fromHex, CombatantState target) =>
+            FalloutGrid.Distance(fromHex, target.Hex) <= CombatSession.Range(actor)
+            && !session.LineOfFire.BlockedFrom(actor, fromHex, target, out _)
+            && !session.DetermineToHit(actor, target, fromHex: fromHex).CoverBlocksShot;
+
+        int PathApCost(int steps) => Math.Max(0, steps * actor.ActionPointsPerHex - actor.FreeMove);
+
+        Dictionary<int, int[]> BfsReachablePaths(int maxSteps)
+        {
+            var result = new Dictionary<int, int[]>();
+            if (maxSteps <= 0) return result;
+            var parent = new Dictionary<int, int> { [actor.Hex] = actor.Hex };
+            var depth = new Dictionary<int, int> { [actor.Hex] = 0 };
+            var queue = new Queue<int>();
+            queue.Enqueue(actor.Hex);
+            while (queue.TryDequeue(out int current))
+            {
+                int d = depth[current];
+                if (d >= maxSteps) continue;
+                for (int dir = 0; dir < 6; dir++)
+                {
+                    if (FalloutGrid.Neighbor(current, dir) is not int next || parent.ContainsKey(next) || Blocked(next))
+                        continue;
+                    parent[next] = current;
+                    depth[next] = d + 1;
+                    var path = new int[d + 1];
+                    int cursor = next;
+                    for (int i = d; i >= 0; i--)
+                    {
+                        path[i] = cursor;
+                        cursor = parent[cursor];
+                    }
+                    result[next] = path;
+                    queue.Enqueue(next);
+                }
+            }
+            return result;
+        }
+
+        bool TryRepositionForBlockedShot(CombatantState target)
+        {
+            if (CombatSession.Range(actor) <= 1 || ai.Distance == AiPacket.Stay || actor.ActionPoints <= 0) return false;
+            int maxSteps = actor.StepsAffordable(actor.ActionPoints);
+            if (maxSteps <= 0) return false;
+            int attackCost = CombatSession.AttackCost(actor, HitLocation.Uncalled);
+            var reachable = BfsReachablePaths(maxSteps);
+            var best = reachable
+                .Where(p => CanAttackClearFrom(p.Key, target) && Accuracy(target, fromHex: p.Key) >= ai.MinToHit)
+                .Select(p =>
+                {
+                    int remainingAp = actor.ActionPoints - PathApCost(p.Value.Length);
+                    bool canAttack = remainingAp >= attackCost;
+                    int coverScore = session.CoverEnabled
+                        ? CoverRank(session.EvaluateCoverBetween(target.Hex, p.Key, actor.Elevation).Kind)
+                        : 0;
+                    int hitChance = Accuracy(target, fromHex: p.Key);
+                    return (Hex: p.Key, Path: p.Value, CanAttack: canAttack, CoverScore: coverScore, Steps: p.Value.Length, HitChance: hitChance);
+                })
+                .OrderByDescending(c => c.CanAttack)
+                .ThenByDescending(c => c.CoverScore)
+                .ThenBy(c => c.Steps)
+                .ThenByDescending(c => c.HitChance)
+                .ThenBy(c => c.Hex)
+                .FirstOrDefault();
+            if (best.Path == null || best.Path.Length == 0) return false;
+            if (session.Execute(CombatActionProposal.MoveAlong(actor.Id, best.Path)).Status != CombatActionStatus.Ready) return false;
+            if (actor.Weapon.Burst && session.BurstEndangersFriends(actor, target)) UseMode(false);
+            return true;
+        }
+
+        void TryStepToPreAttackCover(CombatantState target)
+        {
+            if (!session.CoverEnabled || !actor.Weapon.IsRanged || ai.Distance == AiPacket.Stay || actor.ActionPoints <= 0) return;
+            if (session.EvaluateCoverBetween(target.Hex, actor.Hex, actor.Elevation).Kind != CoverKind.None) return;
+            int attackCost = CombatSession.AttackCost(actor, HitLocation.Uncalled);
+            int attacksNow = actor.ActionPoints / attackCost;
+            if (attacksNow <= 0) return;
+            int spareAp = actor.ActionPoints - attacksNow * attackCost;
+            int maxSteps = Math.Min(3, actor.StepsAffordable(spareAp));
+            if (maxSteps <= 0) return;
+            var reachable = BfsReachablePaths(maxSteps);
+            var best = reachable
+                .Where(p => CanAttackClearFrom(p.Key, target) && Accuracy(target, fromHex: p.Key) >= ai.MinToHit)
+                .Select(p =>
+                {
+                    CoverKind cover = session.EvaluateCoverBetween(target.Hex, p.Key, actor.Elevation).Kind;
+                    int rank = cover is CoverKind.Half or CoverKind.Corner ? CoverRank(cover) : 0;
+                    return (Hex: p.Key, Path: p.Value, Rank: rank, Steps: p.Value.Length, HitChance: Accuracy(target, fromHex: p.Key));
+                })
+                .Where(c => c.Rank > 0)
+                .OrderByDescending(c => c.Rank)
+                .ThenBy(c => c.Steps)
+                .ThenByDescending(c => c.HitChance)
+                .ThenBy(c => c.Hex)
+                .FirstOrDefault();
+            if (best.Path == null || best.Path.Length == 0) return;
+            session.Execute(CombatActionProposal.MoveAlong(actor.Id, best.Path));
+            if (actor.Weapon.Burst && session.BurstEndangersFriends(actor, target)) UseMode(false);
+        }
+
+        void TrySeekPostAttackCover(CombatantState target)
+        {
+            if (!session.CoverEnabled || !target.Alive || !actor.Weapon.IsRanged || ai.Distance == AiPacket.Stay) return;
+            if (actor.ActionPoints <= 0 || actor.ActionPoints >= CombatSession.AttackCost(actor, HitLocation.Uncalled)) return;
+            if (session.EvaluateCoverBetween(target.Hex, actor.Hex, actor.Elevation).Kind != CoverKind.None) return;
+            int maxSteps = actor.StepsAffordable(actor.ActionPoints);
+            if (maxSteps <= 0) return;
+            var reachable = BfsReachablePaths(maxSteps);
+            bool needReload = actor.Weapon.UsesAmmo && actor.Weapon.Rounds <= 0;
+            var best = reachable
+                .Select(p =>
+                {
+                    CoverKind cover = session.EvaluateCoverBetween(target.Hex, p.Key, actor.Elevation).Kind;
+                    int pref = cover switch
+                    {
+                        CoverKind.Corner => 4,
+                        CoverKind.Half => 3,
+                        CoverKind.Full => needReload ? 5 : 2,
+                        _ => 0
+                    };
+                    bool inRange = FalloutGrid.Distance(p.Key, target.Hex) <= CombatSession.Range(actor);
+                    return (Hex: p.Key, Path: p.Value, Pref: pref, InRange: inRange, Steps: p.Value.Length);
+                })
+                .Where(c => c.Pref > 0)
+                .OrderByDescending(c => c.InRange)
+                .ThenByDescending(c => c.Pref)
+                .ThenBy(c => c.Steps)
+                .ThenBy(c => c.Hex)
+                .FirstOrDefault();
+            if (best.Path != null && best.Path.Length > 0)
+                session.Execute(CombatActionProposal.MoveAlong(actor.Id, best.Path));
         }
 
         int Accuracy(CombatantState target, bool useDistance = true, int? fromHex = null) =>
@@ -307,6 +459,9 @@ public static class CombatAi
             if (ai.Distance == AiPacket.StayClose && Player is { } player && target != player
                 && Distance(player) > 5 && FalloutGrid.Distance(target.Hex, player.Hex) > 5 && Distance(player) + actionPoints > 5) return -1;
             if (Distance(target) <= 1) return -1;
+            CombatantState[] allies = InList.Where(c => c != actor && c.Team == actor.Team && c.Alive).ToArray();
+            if (allies.Length > 0 && TryFlankingRoute(target, allies, actionPoints))
+                return 0;
             int goal = target.Hex;
             if (PathTo(goal) == null)
             {
@@ -321,6 +476,46 @@ public static class CombatAi
             }
             Walk(goal, actionPoints);
             return 0;
+        }
+
+        bool TryFlankingRoute(CombatantState target, CombatantState[] allies, int actionPoints)
+        {
+            int[]? chosen = null;
+            int maxMeleeRing = CombatSession.Range(actor) > 1 ? Math.Min(CombatSession.Range(actor), 4) : 1;
+            var candidates = new List<(int Hex, int[] Path, int AdjacentAllies, bool ClearLos, int CoverScore)>();
+            for (int ring = 1; ring <= Math.Max(maxMeleeRing, 2); ring++)
+            {
+                int tx = target.Hex % 200, ty = target.Hex / 200;
+                for (int dy = -ring; dy <= ring; dy++)
+                    for (int dx = -ring; dx <= ring; dx++)
+                    {
+                        if (tx + dx is < 0 or >= 200 || ty + dy is < 0 or >= 200) continue;
+                        int candidate = (ty + dy) * 200 + tx + dx;
+                        if (candidate == actor.Hex || FalloutGrid.Distance(target.Hex, candidate) != ring || Blocked(candidate)) continue;
+                        if (PathTo(candidate, checkDestination: true) is not { Length: > 0 } path) continue;
+                        int adjacentAllies = allies.Count(a => FalloutGrid.Distance(a.Hex, candidate) <= 1);
+                        bool clearLos = CombatSession.Range(actor) <= 1 || CanAttackClearFrom(candidate, target);
+                        int coverScore = CombatSession.Range(actor) > 1 && session.CoverEnabled
+                            ? CoverRank(session.EvaluateCoverBetween(target.Hex, candidate, actor.Elevation).Kind)
+                            : 0;
+                        candidates.Add((candidate, path, adjacentAllies, clearLos, coverScore));
+                    }
+                if (candidates.Count > 0) break;
+            }
+            if (candidates.Count > 0)
+            {
+                chosen = candidates
+                    .OrderByDescending(c => c.ClearLos)
+                    .ThenBy(c => c.Path.Length)
+                    .ThenBy(c => c.AdjacentAllies)
+                    .ThenByDescending(c => c.CoverScore)
+                    .ThenBy(c => c.Hex)
+                    .First().Path;
+            }
+            if (chosen == null || chosen.Length == 0) return false;
+            int length = Math.Min(Math.Min(chosen.Length, actionPoints), actor.StepsAffordable(chosen.Length));
+            if (length <= 0) return false;
+            return session.Execute(CombatActionProposal.MoveAlong(actor.Id, chosen[..length])).Status == CombatActionStatus.Ready;
         }
 
         // Anything but a critter on the hex: a wall, scenery, a closed door or an exit grid.
@@ -349,7 +544,11 @@ public static class CombatAi
             if (from == null) return;
             if (Distance(from) >= ai.MaxDistance) { actor.Disengaging = true; return; }
             if (!actor.Fleeing) { actor.Fleeing = true; session.Report(new CombatantFleeing(actor.Id, reason)); }
+            int hexBefore = actor.Hex;
             if (Away(from, actor.ActionPoints) is int destination) Walk(destination, actor.ActionPoints);
+            if (actor.Hex == hexBefore && !Perceives(from)
+                && !CritterSight.WithinPerception(from.Hex, from.Rotation, false, from.Perception, actor.Hex, inCombat: true, session.SneakOf(actor)))
+                actor.Disengaging = true;
         }
 
         // _ai_move_away: only when within the distance; walks at most that many hexes.

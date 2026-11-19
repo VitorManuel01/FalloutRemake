@@ -11,8 +11,14 @@ namespace FalloutRemake.Runtime;
 
 public enum NpcDeparturePhase { ToGate, GateDelay, ToMiddle, ToExit, Hidden }
 public enum NpcDepartureStatus { Ready, Stale, Occupied, NotWalking, NotWaiting, Invalid, Complete, LimitReached }
-public sealed record NpcDepartureSnapshot([property: JsonRequired] int Version, [property: JsonRequired] string Profile,
-    [property: JsonRequired] NpcDeparturePhase Phase, [property: JsonRequired] int RouteIndex, [property: JsonRequired] int RemainingTicks);
+public sealed record NpcDepartureSnapshot(
+    [property: JsonRequired] int Version,
+    [property: JsonRequired] string Profile,
+    [property: JsonRequired] NpcDeparturePhase Phase,
+    [property: JsonRequired] int RouteIndex,
+    [property: JsonRequired] int RemainingTicks,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? DetourHex = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? DetourRotation = null);
 public sealed record NpcDepartureAdvance(NpcDepartureStatus Status, int AppliedTicks = 0, int UnusedTicks = 0);
 
 /// <summary>Source-bound, single-hex departure projection. Owns no active world or general INT execution.</summary>
@@ -107,10 +113,22 @@ public sealed class TempleNpcDepartureProfile
         if (walking ? state.RouteIndex < 0 || state.RouteIndex >= Route(state.Phase).Length - 1 || state.RemainingTicks != 0
             : state.RouteIndex != 0 || (state.Phase == NpcDeparturePhase.GateDelay ? state.RemainingTicks is < 1 or > DelayTicks : state.RemainingTicks != 0))
             throw new InvalidDataException("NPC departure phase, position or event is inconsistent.");
+        if (!walking && (state.DetourHex != null || state.DetourRotation != null))
+            throw new InvalidDataException("NPC detour position is only valid while walking.");
+        if (state.DetourHex.HasValue != state.DetourRotation.HasValue)
+            throw new InvalidDataException("NPC detour hex and rotation must appear together.");
+        if (state.DetourHex is int detourHex)
+        {
+            if (!HexNavigation.Valid(detourHex) || state.DetourRotation is < 0 or > 5
+                || !BuildNavigation(_actor, state.Phase != NpcDeparturePhase.ToGate, forNpc: true).Walkable(detourHex))
+                throw new InvalidDataException("NPC detour position is outside walkable geometry.");
+        }
     }
     public ActorLocation Location(NpcDepartureSnapshot state)
     {
         Validate(state);
+        if (state.DetourHex is int detourHex)
+            return new(3, 2, detourHex, state.DetourRotation!.Value);
         int[] route; int index;
         if (state.Phase == NpcDeparturePhase.Hidden) { route = _routes[2]; index = route.Length - 1; }
         else if (state.Phase == NpcDeparturePhase.GateDelay) { route = _routes[0]; index = route.Length - 1; }

@@ -26,7 +26,7 @@ public partial class TemplePreview
         var stamp = (campaign.TempleToken,campaign.TempleRevision,campaign.Location,_elevation,_showNpcRoute,_hud.Filters["critter"]);
         if (_npcRouteStamp == stamp) return;
         _npcRouteStamp = stamp;
-        var route = campaign.InspectTempleNpcRoute();
+        var route = campaign.InspectTempleNpcRoute(allowDetour: _templeAutomatic);
         bool available = _elevation == 2 && campaign.CurrentMap == 3 && route.Tiles.Length > 1 && _hud.Filters["critter"];
         string hint = route.BlockedHex is int blocked ? $"Percurso do NPC · bloqueado no hex {blocked}. Libere esse ponto antes de continuar."
             : available ? $"Percurso do NPC · {route.Tiles.Length - 1} passos até a próxima parada."
@@ -54,7 +54,7 @@ public partial class TemplePreview
     private void FrameNpcRoute()
     {
         if (_campaign == null || _layout == null || InspectorOpen || _elevation != 2) return;
-        var route = _campaign.InspectTempleNpcRoute(); if (route.Tiles.Length < 2) return;
+        var route = _campaign.InspectTempleNpcRoute(allowDetour: _templeAutomatic); if (route.Tiles.Length < 2) return;
         Vector3 oldFocus = _focus; float oldSize = _camera.Size;
         try
         {

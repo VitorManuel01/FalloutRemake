@@ -23,15 +23,24 @@ public partial class TemplePreview
                 .OrderBy(o => o.Source.Offset).FirstOrDefault() ?? nearest;
         return nearest;
     }
-    private void ApproachContainerFromClick(PreviewObject container)
+    private void ApproachContainerFromClick(PreviewObject container, bool run = false)
     {
         ClearRouteHover(); SelectObject(container);
         if (_walker == null) return;
-        if (_walker.Moving) { NavigationStatus("Aguarde o percurso terminar ou use Parar [Esc]."); return; }
-        int? target = ContainerApproach(container.Source);
-        if (!target.HasValue) { NavigationStatus("Sem caminho até o recipiente com os bloqueios atuais."); return; }
-        if (target.Value == _walker.CurrentHex) { NavigationStatus("Recipiente ao alcance · J para consultar e recolher"); return; }
-        RequestWalk(target.Value);
+        if (!_walker.Moving)
+        {
+            int? target = ContainerApproach(container.Source);
+            if (!target.HasValue) { NavigationStatus("Sem caminho até o recipiente com os bloqueios atuais."); return; }
+            if (target.Value == _walker.CurrentHex) { NavigationStatus("Recipiente ao alcance · J para consultar e recolher"); return; }
+            RequestWalk(target.Value, preserveRun: run);
+            return;
+        }
+        int originHex = _walker.Progress > 0 ? _walker.NextHex : _walker.CurrentHex;
+        int? movingTarget = _navigation != null && container.Source.Header.Elevation == _elevation
+            ? ClosestContainerApproach(container.Source, _navigation.ReachableFrom(originHex), _navigation)
+            : null;
+        if (!movingTarget.HasValue) { NavigationStatus("Sem caminho até o recipiente com os bloqueios atuais."); return; }
+        RequestWalk(movingTarget.Value, preserveRun: run);
     }
     private void PreviewContainerRoute(PreviewObject container)
     {

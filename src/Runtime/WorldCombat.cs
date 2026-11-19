@@ -72,6 +72,7 @@ public sealed partial class WorldSession
         if (lost > 0 && lost >= HitPoints) return new(lost, true, next, Array.Empty<string>());
         _poison = next; _playerDamage += lost;
         _gameTime = Math.Min(_gameTime + ticks, CriticalRules.GameEndTicks - 1);
+        ProcessDrugEvents(_gameTime);
         AdvanceSneak(sneakRandom ?? random);
         string[] moved = random == null ? Array.Empty<string>() : Wander(ticks, random, reserved);
         return new(lost, false, _poison, moved);
@@ -130,10 +131,11 @@ public sealed partial class WorldSession
             if (IsDefeated(CurrentMap, foe.Id)) return CombatCommitStatus.AlreadyDefeated;
             if (!foe.Alive) dead.Add(new DefeatedCritter(CurrentMap, foe.Id, source.Header.Pid, foe.Elevation, foe.Hex,
                 fight.Log.OfType<CombatantDied>().Any(d => d.CombatantId == foe.Id && d.KillerId == CombatSession.TrapKiller)));
-            // Alive after the fight: left behind by the player's Enter, or gone from the fight on its own (disengaged).
-            else if (fight.Left || foe.Disengaged)
+            // Alive after the fight: left behind by the player's Enter, gone from the fight on its own (disengaged),
+            // never engaged in this manual fight, or incapacitated (KnockedOut) when the last conscious threat fell.
+            else if (fight.Left || foe.Disengaged || (foe.WhoHitMe == null && !foe.Engaging) || (foe.Conditions & DamageFlags.KnockedOut) != 0)
             {
-                if (foe.WhoHitMe != null || foe.Engaging || foe.Disengaged || _survivors.ContainsKey((CurrentMap, foe.Id))
+                if (foe.WhoHitMe != null || foe.Engaging || _survivors.ContainsKey((CurrentMap, foe.Id))
                     || foe.Hex != source.Header.Tile || foe.Rotation != source.Header.Rotation
                     || foe.HitPoints != foe.Stats.MaxHitPoints || (foe.Conditions & DamageFlags.Crippled) != 0)
                     standing.Add(new SurvivingCritter(CurrentMap, foe.Id, source.Header.Pid, foe.Elevation, foe.Hex, foe.HitPoints, foe.Rotation,
@@ -144,9 +146,11 @@ public sealed partial class WorldSession
         int awarded = fight.Log.OfType<CombatantDied>().Sum(d => d.Experience);
         if (awarded != fight.Turn.ExperienceAwarded || awarded < 0) return CombatCommitStatus.InvalidFight;
         // Doses taken in the fight use up carried Healing Powder units, checked before anything is applied.
-        int doses = fight.Log.OfType<HealingUsed>().Count(h => h.CombatantId == players[0].Id);
+        HealingUsed[] taken = fight.Log.OfType<HealingUsed>().Where(h => h.CombatantId == players[0].Id).ToArray();
+        int doses = taken.Length;
         CarriedItem[] powders = HealingCarried();
         if (doses > powders.Sum(p => p.Quantity)) return CombatCommitStatus.InvalidFight;
+
         foreach (CarriedItem powder in powders)
         {
             int take = Math.Min(doses, powder.Quantity);
@@ -160,6 +164,9 @@ public sealed partial class WorldSession
         _playerDamage = players[0].Stats.MaxHitPoints - players[0].HitPoints;
         _poison = players[0].Poison;
         _gameTime = fight.GameTime; _playerCrippled = players[0].Conditions; KeepHand(players[0]);
+        // The doses' timed effects start when each was taken; those already due by the fight's end apply now.
+        foreach (HealingUsed dose in taken) TakeHealingPowderPenalty(Math.Max(dose.GameTime, CriticalRules.GameStartTicks));
+        ProcessDrugEvents(_gameTime);
         CommitFightFirearms(fight, players[0], fightLoads);
         CommitFightTraps(fightTraps); KeepFightSneak(fight);
         return CombatCommitStatus.Ready;
@@ -174,7 +181,7 @@ public sealed partial class WorldSession
     private void ResetCombat()
     {
         _defeated.Clear(); _survivors.Clear(); _combatExperience = 0; _playerDamage = 0; _poison = PoisonState.None; _activeFight = null; ResetWandering();
-        _gameTime = CriticalRules.GameStartTicks; _playerCrippled = DamageFlags.None; ResetHands();
+        _gameTime = CriticalRules.GameStartTicks; _playerCrippled = DamageFlags.None; ResetHands(); ResetDrugs();
     }
 
     private SavedCombat CaptureCombat() => new(Defeated.ToArray(), _combatExperience, PlayerHitPoints, _survivors.Count == 0 ? null : Survivors.ToArray(),
@@ -393,9 +400,65 @@ public sealed partial class WorldSession
         if (InCombat) throw new InvalidOperationException("A fight is already open.");
         int combatMap = CurrentMap, combatElevation = Location.Elevation;
         var session = new CombatSession(combatants, Current.Doors.Navigation(combatElevation), random, encounter.InitiatorKey, _gameTime,
-            cover: CoverForCombat(), unawareFoes: encounter.UnawareKeys, isHazard: hex => IsArmedTrap(combatMap, combatElevation, hex));
-        _activeFight = session; _activeFightMap = CurrentMap; session.Thrown = OnThrown; _fightLoads = new(_loads);
+            cover: CoverForCombat(), unawareFoes: encounter.UnawareKeys, isHazard: hex => IsArmedTrap(combatMap, combatElevation, hex),
+            smartEndRules: true, joinPerceivingHostiles: TryJoinNearbyEncounterCritters);
+        _activeFight = session; _activeFightMap = CurrentMap; session.Thrown = OnThrown;
+        session.SetPlayerDrugState(Sheet.EffectiveUnclamped, _drugEvents);
+        if (LiveWorldRandom != null) session.WorldElapsed = AdvanceWorldDuringCombat;
+        session.ThrownObstacleClassifier = blocker => ClassifyThrownObstacle(combatMap, blocker); _fightLoads = new(_loads);
         BeginFightTraps(session, random); BeginFightSneak(session);
         return session;
+    }
+
+    internal ThrownImpactKind ClassifyThrownObstacle(int mapId, HexBlocker blocker)
+    {
+        if (blocker.IsDoor) return ThrownImpactKind.ThinMetalWall;
+        if (_areas.TryGetValue(mapId, out WorldArea? area))
+        {
+            MapObject? obj = area.Map.ObjectLayers.SelectMany(l => l.Objects).FirstOrDefault(o => o.Key == blocker.Key);
+            if (obj != null)
+            {
+                if (obj.Header.Pid is 0x02000640 or 0x02000641) return ThrownImpactKind.ThinMetalWall;
+                if (obj.Header.Pid == 0x020003A4) return ThrownImpactKind.ThickStoneWall;
+                if ((obj.Header.Pid >> 24) == 2 && obj.Subtype == 0) return ThrownImpactKind.ThinMetalWall;
+            }
+        }
+        if (blocker.Key.Contains("door", StringComparison.OrdinalIgnoreCase)
+            || blocker.Key.Contains("arch", StringComparison.OrdinalIgnoreCase)
+            || blocker.Key.Contains("pipe", StringComparison.OrdinalIgnoreCase)
+            || blocker.Key.Contains("metal", StringComparison.OrdinalIgnoreCase)
+            || blocker.Key.Contains("grate", StringComparison.OrdinalIgnoreCase)
+            || blocker.Key.Contains("fence", StringComparison.OrdinalIgnoreCase))
+            return ThrownImpactKind.ThinMetalWall;
+        return blocker.FidType == 3 ? ThrownImpactKind.ThickStoneWall : ThrownImpactKind.SceneryObstacle;
+    }
+
+    private void TryJoinNearbyEncounterCritters(CombatSession session)
+    {
+        if (session.Turn.Over || !ReferenceEquals(session, _activeFight) || CurrentMap != _activeFightMap) return;
+        if (session.Combatants.FirstOrDefault(c => c.IsPlayer && c.Alive) is not { } playerCombatant) return;
+        ObjectLayer? layer = Current.Map.ObjectLayers.FirstOrDefault(l => l.Elevation == playerCombatant.Elevation);
+        if (layer == null) return;
+        HexNavigation navigation = Current.Doors.Navigation(playerCombatant.Elevation);
+        var existing = session.Combatants.Select(c => c.Id).ToHashSet(StringComparer.Ordinal);
+        var occupied = session.Combatants.Where(c => c.Alive).Select(c => c.Hex).ToHashSet();
+
+        foreach (MapObject foe in layer.Objects.Select(o => EffectiveObject(CurrentMap, o))
+                     .Where(o => EncounterPids.Contains(o.Header.Pid) && !existing.Contains(o.Key) && HexNavigation.Valid(o.Header.Tile)
+                         && (o.Header.Flags & HexNavigation.Hidden) == 0 && !IsDefeated(CurrentMap, o.Key)
+                         && o.State.GetValueOrDefault("team", 1) != 0 && !occupied.Contains(o.Header.Tile))
+                     .OrderBy(o => FalloutGrid.Distance(playerCombatant.Hex, o.Header.Tile)).ThenBy(o => o.Key, StringComparer.Ordinal))
+        {
+            Prototype? prototype = Current.Map.Prototypes.FirstOrDefault(p => p.Pid == foe.Header.Pid);
+            if (prototype == null) continue;
+            CritterPrototypeData protoData = CritterPrototypeData.Read(prototype);
+            if (!CritterSight.Sees(foe, CritterSight.Perception(protoData), playerCombatant.Hex, navigation, session.PlayerSneak)) continue;
+            var arms = CritterArms(CurrentMap, foe);
+            CombatantState newcomer = CombatantState.FromMapCritter(foe, protoData, $"PID {foe.Header.Pid:X8}",
+                arms?.Weapon, foe.Header.Pid == RadscorpionPid, Packet(ScriptPackets.GetValueOrDefault(foe.Header.Pid, -1)), arms?.Second, arms?.Ammunition);
+            if (_survivors.TryGetValue((CurrentMap, foe.Key), out SurvivingCritter? standing)) newcomer.SetConditions(standing.Crippled);
+            if (session.Movement.Path(newcomer, h => FalloutGrid.Distance(h, playerCombatant.Hex) <= Math.Max(1, CombatSession.Range(newcomer))) == null) continue;
+            if (session.TryJoinCombatant(newcomer)) occupied.Add(newcomer.Hex);
+        }
     }
 }

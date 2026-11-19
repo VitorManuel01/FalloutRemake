@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using FalloutRemake.Geometry;
@@ -20,6 +21,7 @@ public partial class TemplePreview
         hud.CycleAttackModeRequested = CycleWeaponAttackMode;
         hud.EndTurnRequested = EndCombatTurn; hud.EndCombatRequested = LeaveCombat;
         hud.MenuRequested = OpenHudMenu; hud.MapRequested = OpenHudMap; hud.PipRequested = OpenHudPip; hud.SkilldexRequested = OpenHudSkilldex;
+        _hud.InitiativeBar.CombatantClicked = FocusCombatantById;
     }
     private void ActivateHudPrimarySlot()
     {
@@ -86,7 +88,7 @@ public partial class TemplePreview
         void Entry(int row, string id, string text, Action action, bool enabled = true) =>
             canvas.Button(id, text, new(17, 19 + row * 41, 182, 33), HudCommand(action), enabled);
         Entry(0, "HudSave", "SAVE GAME", () => OpenHudCheckpoint(false), _campaign != null && !InCombat && _walker?.Moving != true);
-        Entry(1, "HudLoad", "LOAD GAME", () => OpenHudCheckpoint(true), _campaign != null && File.Exists(CheckpointPath));
+        Entry(1, "HudLoad", "LOAD GAME", () => OpenHudCheckpoint(true), _campaign != null && Slots.AnyOccupied);
         Entry(2, "HudOptions", "PREFERENCES", OpenHudOptions);
         Entry(3, "HudQuit", "EXIT GAME", () => _ = Shutdown(0));
         Entry(4, "HudResume", "DONE", () => { });
@@ -114,6 +116,32 @@ public partial class TemplePreview
         canvas.AddChild(bounds); bounds.Toggled += value => _hud.Modular.SetPresentation(_hud.Modular.UserScale, _hud.Modular.Expanded, value);
         canvas.Monitor("HudOptionsSummary", "HUD modernizada\n\nOs ajustes afetam a apresentação desta execução.", new(66, 205, 98, 114), 10);
         canvas.Label("OptionsOrigin", "A interface principal mantém seus componentes modernizados.", new(38, 56, 325, 37), 11);
+        canvas.Label("CombatPresetTitle", "Ritmo de combate", new(182, 102, 190, 18));
+        var combatPreset = new OptionButton { Name = "CombatPresetOption", Position = new(182, 122), Size = new(190, 24) };
+        combatPreset.AddItem("Moderno", 0);
+        combatPreset.AddItem("Clássico", 1);
+        combatPreset.AddItem("Personalizado", 2);
+        canvas.AddChild(combatPreset);
+        combatPreset.ItemSelected += index => OnHudCombatPresetSelected((int)index);
+        canvas.Label("CombatAnimSpeedTitle", $"Velocidade de animação: {_combatPresentation.AnimationSpeed:0.00}×", new(182, 156, 190, 18));
+        var animSlider = new HSlider { Name = "CombatAnimSpeedSlider", Position = new(182, 176), Size = new(190, 20), MinValue = CombatPresentationSettings.MinSpeed, MaxValue = CombatPresentationSettings.MaxSpeed, Step = .05, Value = _combatPresentation.AnimationSpeed };
+        canvas.AddChild(animSlider);
+        animSlider.ValueChanged += value => OnHudCombatSliderChanged(anim: value);
+        canvas.Label("CombatCameraSpeedTitle", $"Velocidade da câmera: {_combatPresentation.CameraSpeed:0.00}×", new(182, 208, 190, 18));
+        var cameraSlider = new HSlider { Name = "CombatCameraSpeedSlider", Position = new(182, 228), Size = new(190, 20), MinValue = CombatPresentationSettings.MinSpeed, MaxValue = CombatPresentationSettings.MaxSpeed, Step = .05, Value = _combatPresentation.CameraSpeed };
+        canvas.AddChild(cameraSlider);
+        cameraSlider.ValueChanged += value => OnHudCombatSliderChanged(cam: value);
+        canvas.Label("CombatTransitionTitle", $"Duração de transições: {_combatPresentation.TransitionScale:0.00}×", new(182, 260, 190, 18));
+        var transitionSlider = new HSlider { Name = "CombatTransitionSlider", Position = new(182, 280), Size = new(190, 20), MinValue = CombatPresentationSettings.MinTransition, MaxValue = CombatPresentationSettings.MaxTransition, Step = .05, Value = _combatPresentation.TransitionScale };
+        canvas.AddChild(transitionSlider);
+        transitionSlider.ValueChanged += value => OnHudCombatSliderChanged(trans: value);
+        RefreshCombatSpeedControls();
+        var spears = new CheckButton { Name = "HudWastelandSpears", Text = "Ataques de lança: Wasteland Spears (teste)", Position = new(395, 370), Size = new(240, 26), ButtonPressed = WastelandSpearAttacks };
+        spears.TooltipText = "Troca só os ataques de lança pelos do mod Wasteland Spears; sacar, guardar, parado e andar continuam os do jogo.";
+        canvas.AddChild(spears); spears.Toggled += value => ChangeWastelandSpearAttacks(value);
+        var sounds = new CheckButton { Name = "HudFo4CombatSounds", Text = "Sons de combate do Fallout 4", Position = new(395, 392), Size = new(240, 24), ButtonPressed = Fo4CombatSoundsOn };
+        sounds.TooltipText = "Lança/corpo a corpo, formiga e radscorpion com sons do Fallout 4; armas de fogo, interface e vozes humanas continuam clássicos.";
+        canvas.AddChild(sounds); sounds.Toggled += value => ChangeFo4CombatSounds(value);
         canvas.Button("HudDataDirectory", "Escolher dados", new(74, 415, 182, 33), HudCommand(() => _hud.OpenRequested?.Invoke()));
         canvas.Button("HudOptionsClose", "Concluído", new(398, 415, 182, 33), HudCommand(() => { }));
         canvas.Button("HudNewGame", "NEW GAME", new(74, 365, 182, 33), HudCommand(OpenCharacterWindow), _campaign != null && !InCombat);
@@ -133,6 +161,12 @@ public partial class TemplePreview
     private void OpenHudPip()
     {
         if (_campaign == null) return;
+        PrepareRest();
+        if (!_campaign.HasPipBoy)
+        {
+            NavigationStatus("Pip-Boy indisponível no Templo dos Ensaios · você o receberá ao concluir a prova de Cameron e chegar a Arroyo.");
+            return;
+        }
         var canvas = NativeHudWindow("PIP", "pipboy", 1.5f); if (canvas == null) return;
         string temple = _campaign.ArroyoReward != null ? "Templo dos Ensaios: concluído."
             : _campaign.TempleProgress != null ? "Cameron: passagem aceita; saída em andamento." : "Templo dos Ensaios: encontre a saída para Arroyo.";
@@ -164,7 +198,8 @@ public partial class TemplePreview
             name = (_characterTexts?.Skill(skill) ?? name).ToUpperInvariant();
             var button = canvas.Button(id, name, new(15, y, 90, 32), HudCommand(action), enabled, "skilldex.normal", "skilldex.pressed", hint);
         }
-        Skill(0, "HudSneak", "Furtividade", CharacterSkill.Sneak, () => { }, false, "Uso ativo ainda indisponível.");
+        Skill(0, "HudSneak", "Furtividade", CharacterSkill.Sneak, ToggleSneakMode, !InCombat,
+            _campaign.Sneaking ? "Desativar modo Furtividade." : "Ativar modo Furtividade.");
         Skill(1, "HudLockpick", "Arrombar", CharacterSkill.Lockpick, () => BeginSkilldexTargeting(CharacterSkill.Lockpick), available, "Selecionar um objeto trancado no mapa para usar Arrombar.");
         Skill(2, "HudSteal", "Furtar", CharacterSkill.Steal, () => { }, false, "Uso ativo ainda indisponível.");
         Skill(3, "HudTraps", "Armadilhas", CharacterSkill.Traps, DisarmNearbyTrap, available);
@@ -181,9 +216,51 @@ public partial class TemplePreview
         canvas.Label("CheckpointTitle", load ? "CARREGAR PARTIDA" : "SALVAR PARTIDA", new(36, 20, 270, 23), 12);
         canvas.Cover(new(360, 54, 235, 140));
         canvas.Label("CheckpointPreview", "Sem prévia gravada", new(377, 107, 200, 30), 12);
-        canvas.Monitor("CheckpointSlot", "01  Partida atual\n\n" + _campaign.Character.Name + "\n" + (File.Exists(CheckpointPath) ? "Checkpoint disponível" : "Novo checkpoint"), new(37, 64, 249, 363), 12);
-        canvas.Monitor("CheckpointSummary", "Um checkpoint da sessão.\n" + (load ? "Carrega o arquivo existente." : "Salva o progresso atual."), new(392, 255, 167, 43), 10);
-        canvas.Button("HudCheckpointConfirm", load ? "Carregar" : "Salvar", new(381, 344, 92, 27), HudCommand(load ? LoadCheckpoint : SaveCheckpoint), !InCombat);
+        // Backlog #9: the quick slot and the manual slots; saving offers an editable name, prefilled for the chosen slot.
+        CheckpointSlots slots = Slots;
+        IReadOnlyList<CheckpointSlot> all = slots.All();
+        int chosen = load ? all.FirstOrDefault(s => s.Occupied)?.Index ?? CheckpointSlots.QuickIndex
+            : all.FirstOrDefault(s => !s.Quick && !s.Occupied)?.Index ?? 1;
+        var rows = new List<Button>();
+        RichTextLabel summary = canvas.Monitor("CheckpointSummary", "", new(392, 214, 167, 84), 10);
+        LineEdit? name = null;
+        if (!load)
+        {
+            canvas.Label("CheckpointNameTitle", "Nome do save", new(37, 366, 249, 16), 10);
+            name = new LineEdit { Name = "CheckpointName", Position = new(37, 384), Size = new(249, 24), MaxLength = CheckpointSlots.MaxNameLength };
+            canvas.AddChild(name);
+        }
+        WorldCheckpoint? current = !load && _mapCatalog != null ? _campaign.Capture(_mapCatalog.Source.Sha256) : null;
+        void Choose(int index)
+        {
+            chosen = index;
+            CheckpointSlot slot = all[index];
+            for (int i = 0; i < rows.Count; i++)
+                rows[i].AddThemeColorOverride("font_color", i == index ? new Color("e8ffb8") : all[i].Occupied || !load ? ClassicUiFonts.Green : new Color("1f6a00"));
+            summary.Text = slot.Occupied
+                ? $"{slot.Info!.Name}\n{slot.Info.Character}\nmapa {slot.Info.Map} · XP {slot.Info.Experience}\n{slot.Info.SavedUtc.ToLocalTime():dd/MM/yyyy HH:mm}"
+                : load ? "Slot vazio." : "Slot vazio · novo save.";
+            if (name != null && current != null) name.Text = slots.SuggestedName(index, current, _campaign.Character.Name, DateTime.UtcNow);
+        }
+        foreach (CheckpointSlot slot in all)
+        {
+            string label = (slot.Quick ? "QS" : $"{slot.Index:00}") + "  " + (slot.Occupied ? slot.Info!.Name : "[vazio]");
+            var row = new Button { Name = $"CheckpointSlot{slot.Index:00}", Text = label, Flat = true, ClipText = true, Alignment = HorizontalAlignment.Left,
+                Position = new(37, 64 + slot.Index * 27), Size = new(249, 24), FocusMode = Control.FocusModeEnum.None,
+                Disabled = load ? !slot.Occupied : slot.Quick, MouseDefaultCursorShape = Control.CursorShape.PointingHand };
+            foreach (string state in new[] { "normal", "hover", "pressed", "disabled", "focus" }) row.AddThemeStyleboxOverride(state, new StyleBoxEmpty());
+            row.AddThemeColorOverride("font_disabled_color", new Color("1f6a00"));
+            int index = slot.Index;
+            row.Pressed += () => Choose(index);
+            canvas.AddChild(row); rows.Add(row);
+        }
+        Choose(chosen);
+        void Confirm()
+        {
+            if (load) { if (slots.Get(chosen).Occupied) LoadFromSlot(chosen); }
+            else SaveToSlot(chosen, name?.Text);
+        }
+        canvas.Button("HudCheckpointConfirm", load ? "Carregar" : "Salvar", new(381, 344, 92, 27), HudCommand(Confirm), !InCombat);
         canvas.Button("HudCheckpointCancel", "Cancelar", new(486, 344, 92, 27), HudCommand(() => { }));
     }
 }

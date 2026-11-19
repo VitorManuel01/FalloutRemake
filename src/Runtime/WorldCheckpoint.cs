@@ -15,7 +15,22 @@ public sealed record SavedArea(int Map, string SourceHash, string DependenciesHa
 public sealed record WorldCheckpoint(int Version, string Profile, string CatalogHash, int InitialMap, int CurrentMap, SavedArea[] Areas, SavedTempleProgress? Temple = null, SavedWorldEntries? Entries = null,
     SavedCombat? Combat = null, SavedCharacter? Character = null, SavedTempleDuel? Duel = null, SavedSkills? Skills = null, SavedFirearms? Firearms = null, SavedElderState? Elder = null,
     SavedElderInventory? ElderInventory = null, SavedTrap[]? Traps = null, SavedSneak? Sneak = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SavedCameronDialogue? Cameron = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SavedCameronDialogue? Cameron = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SavedWander? Wander = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SavedDrugs? Drugs = null);
+/// <summary>
+/// Drug state (optional, inside v14): the SPECIAL bonus stats drugs hold and the drug events still queued (CE DRUG queue
+/// events), so a load neither drops a penalty nor replays one. Absent when no drug is acting.
+/// </summary>
+public sealed record SavedDrugs([property: JsonRequired] int[] Bonus, [property: JsonRequired] SavedDrugEvent[] Events);
+/// <summary>At <see cref="DueTick"/> (game ticks) the SPECIAL stat <see cref="Stat"/> changes by <see cref="Amount"/>, from drug <see cref="Pid"/>.</summary>
+public sealed record SavedDrugEvent([property: JsonRequired] int Pid, [property: JsonRequired] int Stat, [property: JsonRequired] int Amount, [property: JsonRequired] long DueTick);
+/// <summary>
+/// Backlog #30 (optional, inside v14): the current map's queued wander events (zclrat/zclscorp timed_event_p_proc), ticks
+/// until each critter's next one; absent before time first runs on the map. Without it a load re-rolled the first timers.
+/// </summary>
+public sealed record SavedWander([property: JsonRequired] int Map, [property: JsonRequired] SavedWanderTimer[] Timers);
+public sealed record SavedWanderTimer([property: JsonRequired] string Key, [property: JsonRequired] int Ticks);
 /// <summary>v11 adds <see cref="SavedArea.Consumed"/> (drugs taken from collected items). v10: outcome of won fights. Experience must equal the PRO experience of the defeated critters.</summary>
 /// <summary>Survivors (optional, inside v13): critters left standing when the player ended a fight, where they stand.</summary>
 /// <summary>

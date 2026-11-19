@@ -25,8 +25,23 @@ public sealed partial class CombatSession : ICombatSession
     private int _index, _round = 1, _experience;
     private bool _over;
     private int? _winner;
+    private readonly bool _smartEndRules;
+    private readonly Action<CombatSession>? _joinPerceivingHostiles;
+    private bool _hostileEngagementOccurred;
+    private bool _refreshingJoiners;
+    private int _worldTicksGiven;
+    /// <summary>
+    /// Backlog #19 (live world): the world outside the fight receives its share of each round's game time as turns pass; it
+    /// returns the map critters that walked meanwhile. Without it the world waits, as zclrat and zclscorp do in the original
+    /// (their timed_event_p_proc skips the walk while combat_is_initialized).
+    /// </summary>
+    internal Func<CombatSession, int, IReadOnlyDictionary<string, int[]>>? WorldElapsed { get; set; }
     internal CombatMovement Movement { get; }
     internal CombatLineOfFire LineOfFire { get; }
+    internal Func<HexBlocker, ThrownImpactKind>? ThrownObstacleClassifier { get; set; }
+    private ThrownImpactKind _strayImpact;
+    private string? _strayObstacleKey;
+    private int? _strayObstacleHex;
     /// <summary>
     /// The world's answer when the player throws the weapon in its active hand: it moves the unit to the ground at the landing
     /// hex and returns the blows the hands now give (the next unit of a stack stays in the hand, else the bare hand's blow).
@@ -85,12 +100,15 @@ public sealed partial class CombatSession : ICombatSession
 
     /// <param name="gameTime">The game clock (CE ticks) when the fight opens; it gates criticals and runs 5 s per round.</param>
     public CombatSession(IEnumerable<CombatantState> combatants, HexNavigation navigation, ICombatRandom random, string? initiatorId = null,
-        long gameTime = CriticalRules.GameStartTicks, CombatCoverProfile? cover = null, IReadOnlySet<string>? unawareFoes = null, Func<int, bool>? isHazard = null)
+        long gameTime = CriticalRules.GameStartTicks, CombatCoverProfile? cover = null, IReadOnlySet<string>? unawareFoes = null, Func<int, bool>? isHazard = null,
+        bool smartEndRules = false, Action<CombatSession>? joinPerceivingHostiles = null)
     {
         ArgumentNullException.ThrowIfNull(combatants); ArgumentNullException.ThrowIfNull(navigation);
         _random = random ?? throw new ArgumentNullException(nameof(random));
         if (gameTime is < CriticalRules.GameStartTicks or >= CriticalRules.GameEndTicks) throw new ArgumentOutOfRangeException(nameof(gameTime));
         GameTime = gameTime;
+        _smartEndRules = smartEndRules;
+        _joinPerceivingHostiles = joinPerceivingHostiles;
         _combatants = combatants.ToList();
         if (_combatants.Count < 2 || _combatants.Select(c => c.Id).Distinct(StringComparer.Ordinal).Count() != _combatants.Count)
             throw new InvalidDataException("A fight needs at least two combatants with distinct ids.");
@@ -103,7 +121,7 @@ public sealed partial class CombatSession : ICombatSession
         if (initiatorId != null && _combatants.All(c => c.Id != initiatorId)) throw new InvalidDataException("Unknown initiator.");
         Movement = new CombatMovement(navigation, _combatants, isHazard);
         _cover = cover == null ? null : new CombatCoverPolicy(cover, navigation);
-        LineOfFire = new CombatLineOfFire(navigation, _combatants, _cover == null ? null : _cover.BlocksShot);
+        LineOfFire = new CombatLineOfFire(navigation, _combatants, _cover == null ? null : _cover.BlocksShot) { Bystanders = Movement.Bystanders };
         // _combat_sequence_init sets attacker and defender against each other; every other creature that noticed the player
         // ran attack_complex in combat, which marks it engaging with the player as its danger (opAttackComplex).
         CombatantState? player = _combatants.FirstOrDefault(c => c.IsPlayer);
@@ -114,6 +132,7 @@ public sealed partial class CombatSession : ICombatSession
                 foe.WhoHitMe = player.Id;
                 if (foe.Id == initiatorId) player.WhoHitMe = foe.Id; else foe.Engaging = true;
             }
+        _hostileEngagementOccurred = _combatants.Any(c => !c.IsPlayer && (c.WhoHitMe != null || c.Engaging));
         _order = CombatInitiative.Order(_combatants, initiatorId);
         RefillActionPoints();
         _log.Add(new CombatStarted((string[])_order.Clone()));
@@ -122,7 +141,7 @@ public sealed partial class CombatSession : ICombatSession
 
     public IReadOnlyList<CombatantState> Combatants => _combatants.AsReadOnly();
     public IReadOnlyList<CombatEvent> Log => _log.AsReadOnly();
-    public CombatantState? Active => _over ? null : Get(_order[_index]);
+    public CombatantState? Active => _over || (uint)_index >= (uint)_order.Length ? null : Get(_order[_index]);
     public CombatTurnState Turn => new(_round, Active?.Id, (string[])_order.Clone(), _over, _winner, _experience);
     public CombatantState Get(string id) => _combatants.FirstOrDefault(c => c.Id == id)
         ?? throw new KeyNotFoundException($"Unknown combatant {id}.");
@@ -314,6 +333,10 @@ public sealed partial class CombatSession : ICombatSession
                     CheckOver();
                     if (!_over) EndTurn(actor);
                 }
+                else if (actor.IsPlayer)
+                {
+                    RefreshPerceptionAndJoiners();
+                }
                 break;
             case CombatActionKind.SwitchHand:
                 (actor.Weapon, actor.AlternateWeapon) = (actor.AlternateWeapon!, actor.Weapon);
@@ -325,7 +348,14 @@ public sealed partial class CombatSession : ICombatSession
                 // CE critterAdjustHitPoints clamps at the maximum: the excess of the roll is lost.
                 int rolled = HealingDrugProfile.RollHealing(_random), healed = Math.Min(rolled, actor.Stats.MaxHitPoints - actor.HitPoints);
                 actor.HitPoints += healed;
-                _log.Add(new HealingUsed(actor.Id, rolled, healed, actor.HitPoints, preview.ActionPointCost));
+                _log.Add(new HealingUsed(actor.Id, rolled, healed, actor.HitPoints, preview.ActionPointCost, GameTime));
+                // _perform_drug_effect: the PE penalty acts at once (critterSetBonusStat updates derived stats); its +1 is queued.
+                if (actor.IsPlayer)
+                {
+                    ChangePlayerSpecial(actor, HealingDrugProfile.PenaltyStat, HealingDrugProfile.PenaltyAmount);
+                    _playerDrugEvents.Add(new SavedDrugEvent(HealingDrugProfile.Pid, HealingDrugProfile.PenaltyStat, HealingDrugProfile.RestoreAmount,
+                        GameTime + (long)HealingDrugProfile.RestoreMinutes * 600));
+                }
                 break;
             case CombatActionKind.Attack:
                 CombatantState target = Get(proposal.TargetId!);
@@ -347,6 +377,10 @@ public sealed partial class CombatSession : ICombatSession
     // One shot or blow (attackCompute's randomRoll path); returns the rounds it fires and the critical failure's flags.
     private int Single(CombatantState actor, CombatantState target, CombatActionPreview preview, HitLocation location, out DamageFlags failed)
     {
+        _strayImpact = ThrownImpactKind.Ground;
+        _strayObstacleKey = null;
+        _strayObstacleHex = null;
+        int? thrownPid = actor.Weapon.Pid;
         int chance = preview.ToHit!.Chance, roll = _random.Between(1, 100), margin = chance - roll;
         bool hit = CombatResolver.Hits(chance, roll), critical = false, failure = false;
         // randomTranslateRoll: from game day 1 a second d100 may upgrade the hit (margin / 10 + Critical Chance - the
@@ -383,6 +417,7 @@ public sealed partial class CombatSession : ICombatSession
             int resistance = bypass ? DamageCalculator.Resistance(target, actor.Weapon, true) : preview.Damage!.Resistance;
             damageRoll = _random.Between(preview.Damage!.MinRoll, preview.Damage.MaxRoll);
             damage = DamageCalculator.Apply(damageRoll, actor.Weapon, threshold, resistance, multiplier, DamageCalculator.RollBonus(actor), DamageCalculator.AfterBonus(actor, target));
+            damage = CheatDamage(actor, target, damage);
             target.HitPoints = Math.Max(0, target.HitPoints - damage);
             // DAM_DEAD from the table kills whatever HP are left (_damage_object then critterKill).
             if ((flags & DamageFlags.Dead) != 0) target.HitPoints = 0;
@@ -403,7 +438,7 @@ public sealed partial class CombatSession : ICombatSession
         if (actor.Weapon.IsRanged && !hit && !failure) StrayShot(actor, target, location);
         // _action_ranged: unless the throw failed critically, the weapon flies to the struck defender or the miss's
         // landing hex and stays there.
-        if (actor.Weapon.Throws && !failure) Throw(actor, hit ? target.Hex : _landing);
+        if (actor.Weapon.Throws && !failure) Throw(actor, target, hit, thrownPid);
         failed = failure ? CriticalMiss(actor, criticalRoll, needed) : DamageFlags.None;
         return 1;
     }
@@ -431,7 +466,7 @@ public sealed partial class CombatSession : ICombatSession
         if (hit)
         {
             var (multiplier, flags) = critical ? CriticalStrike(actor, target, criticalRoll, needed, HitLocation.Torso) : (DamageCalculator.NormalHitMultiplier, DamageFlags.None);
-            damage = RoundsDamage(actor, target, mainHits, multiplier, (flags & DamageFlags.Bypass) != 0);
+            damage = CheatDamage(actor, target, RoundsDamage(actor, target, mainHits, multiplier, (flags & DamageFlags.Bypass) != 0));
             target.HitPoints = Math.Max(0, target.HitPoints - damage);
             if ((flags & DamageFlags.Dead) != 0) target.HitPoints = 0;
             _log.Add(new AttackResolved(actor.Id, target.Id, preview.ToHit.Chance, roll, true, 0, damage, target.HitPoints, preview.ActionPointCost, HitLocation.Uncalled, weak));
@@ -585,6 +620,62 @@ public sealed partial class CombatSession : ICombatSession
         return total + DamageCalculator.AfterBonus(actor, victim);
     }
 
+    // The player's SPECIAL before the 1–10 clamp and the drug events still queued (WorldCombat hands both over at the start).
+    private int[]? _playerSpecialRaw;
+    private readonly List<SavedDrugEvent> _playerDrugEvents = new();
+
+    /// <summary>The player's unclamped effective SPECIAL and pending drug events, so drug changes during the fight act as in CE.</summary>
+    internal void SetPlayerDrugState(int[] unclampedSpecial, IEnumerable<SavedDrugEvent> pending)
+    {
+        if (unclampedSpecial is not { Length: 7 }) throw new ArgumentException("SPECIAL has seven stats.", nameof(unclampedSpecial));
+        _playerSpecialRaw = unclampedSpecial.ToArray();
+        _playerDrugEvents.Clear(); _playerDrugEvents.AddRange(pending);
+    }
+    /// <summary>Drug events still queued for the player in this fight.</summary>
+    public IReadOnlyList<SavedDrugEvent> PlayerDrugEvents => _playerDrugEvents.ToArray();
+
+    // critterSetBonusStat on a SPECIAL stat: the value clamps to 1–10 and the derived stats follow (Sequence is 2 x PE).
+    private void ChangePlayerSpecial(CombatantState player, int stat, int amount)
+    {
+        _playerSpecialRaw ??= player.Stats.Special.ToArray();
+        _playerSpecialRaw[stat] += amount;
+        int[] before = player.Stats.Special.ToArray(), after = before.ToArray();
+        after[stat] = Math.Clamp(_playerSpecialRaw[stat], 1, 10);
+        int sequence = player.Stats.Sequence + (stat == 1 ? 2 * (after[1] - before[1]) : 0);
+        player.Stats = player.Stats with { Special = Special.From(after), Sequence = sequence };
+    }
+
+    /// <summary>
+    /// Bloco F #16: development cheats for manual testing, off unless a debug panel turns them on (never saved). God mode
+    /// keeps the player's HP (CombatantState.Invulnerable, every damage source); one-hit kill makes each hit the player lands
+    /// on a foe lethal.
+    /// </summary>
+    public CombatCheats Cheats
+    {
+        get => _cheats;
+        set
+        {
+            _cheats = value ?? CombatCheats.None;
+            foreach (CombatantState c in _combatants.Where(c => c.IsPlayer)) c.Invulnerable = _cheats.PlayerInvulnerable;
+        }
+    }
+    private CombatCheats _cheats = CombatCheats.None;
+    private int CheatDamage(CombatantState actor, CombatantState target, int damage) =>
+        _cheats.PlayerOneHitKill && actor.IsPlayer && target.Team != actor.Team ? Math.Max(damage, target.HitPoints) : damage;
+
+    /// <summary>Bloco F #16 (debug): every foe of the player still standing in this fight dies now, with its XP, as if the player killed it.</summary>
+    public CombatEvent[] CheatKillHostiles()
+    {
+        int start = _log.Count;
+        if (_over || _combatants.FirstOrDefault(c => c.IsPlayer && c.Alive) is not { } player) return Array.Empty<CombatEvent>();
+        foreach (CombatantState foe in _combatants.Where(c => !c.IsPlayer && c.Alive && c.Team != player.Team).ToArray())
+        {
+            foe.HitPoints = 0;
+            Killed(player, foe);
+        }
+        return _log.Skip(start).ToArray();
+    }
+
     // A combatant left without HP dies once: XP to the player for an enemy (CombatantDied), then the fight may end.
     private void Killed(CombatantState actor, CombatantState victim)
     {
@@ -645,11 +736,35 @@ public sealed partial class CombatSession : ICombatSession
     {
         _landing = OriginalStraightPath.TileBeyond(actor.Hex, target.Hex, Range(actor));
         CombatLineOfFire.Obstacle? struck = LineOfFire.Beyond(target, _landing);
-        if (struck == null) return;
+        if (struck == null)
+        {
+            _strayImpact = ThrownImpactKind.Ground;
+            _strayObstacleKey = null;
+            _strayObstacleHex = null;
+            return;
+        }
         _landing = struck.Hex;
-        if (struck.Combatant is not { Alive: true } victim) return;
+        if (struck.Combatant is not { Alive: true } victim)
+        {
+            _strayImpact = struck.Source != null ? ClassifyThrownObstacle(struck.Source) : ThrownImpactKind.SceneryObstacle;
+            _strayObstacleKey = struck.Source?.Key;
+            _strayObstacleHex = struck.Hex;
+            return;
+        }
         CoverResult cover = CoverAt(actor, victim);
-        if (cover.Kind == CoverKind.Full) { _landing = _cover!.SourceHex(cover.Sources[0]); return; }
+        if (cover.Kind == CoverKind.Full)
+        {
+            _landing = _cover!.SourceHex(cover.Sources[0]);
+            string coverKey = cover.Sources[0];
+            HexBlocker? coverBlocker = Movement.Navigation.ShotBlockersAt(_landing).FirstOrDefault(b => b.Key == coverKey);
+            _strayImpact = coverBlocker != null ? ClassifyThrownObstacle(coverBlocker) : ThrownImpactKind.ThickStoneWall;
+            _strayObstacleKey = coverKey;
+            _strayObstacleHex = _landing;
+            return;
+        }
+        _strayImpact = ThrownImpactKind.CritterHit;
+        _strayObstacleKey = victim.Id;
+        _strayObstacleHex = victim.Hex;
         DamageEstimate estimate = DamageCalculator.Estimate(actor, victim);
         int damageRoll = _random.Between(estimate.MinRoll, estimate.MaxRoll);
         int damage = DamageCalculator.Apply(damageRoll, actor.Weapon, estimate.Threshold, estimate.Resistance, DamageCalculator.NormalHitMultiplier,
@@ -666,13 +781,45 @@ public sealed partial class CombatSession : ICombatSession
         }
     }
 
-    // The thrown weapon leaves the hand; the world places it and says what the hands hold now.
-    private void Throw(CombatantState actor, int landing)
+    private ThrownImpactKind ClassifyThrownObstacle(HexBlocker blocker)
     {
+        if (ThrownObstacleClassifier != null) return ThrownObstacleClassifier(blocker);
+        if (blocker.IsDoor
+            || blocker.Key.Contains("door", StringComparison.OrdinalIgnoreCase)
+            || blocker.Key.Contains("arch", StringComparison.OrdinalIgnoreCase)
+            || blocker.Key.Contains("pipe", StringComparison.OrdinalIgnoreCase)
+            || blocker.Key.Contains("metal", StringComparison.OrdinalIgnoreCase)
+            || blocker.Key.Contains("grate", StringComparison.OrdinalIgnoreCase)
+            || blocker.Key.Contains("fence", StringComparison.OrdinalIgnoreCase))
+            return ThrownImpactKind.ThinMetalWall;
+        return blocker.FidType == 3 ? ThrownImpactKind.ThickStoneWall : ThrownImpactKind.SceneryObstacle;
+    }
+
+    private bool IsRecoverableLandingHex(CombatantState actor, int hex) =>
+        HexNavigation.Valid(hex) && (Movement.PassableIgnoringCritters(hex, actor)
+            || Enumerable.Range(0, 6).Any(d => FalloutGrid.Neighbor(hex, d) is int n && Movement.PassableIgnoringCritters(n, actor)));
+
+    private int EnsureRecoverableLandingHex(CombatantState actor, int fromHex, int candidateLanding)
+    {
+        if (IsRecoverableLandingHex(actor, candidateLanding)) return candidateLanding;
+        var line = new List<int>();
+        OriginalStraightPath.FirstBlocked(fromHex, candidateLanding, tile => { line.Add(tile); return false; }, nodeStep: 32);
+        for (int i = line.Count - 1; i >= 0; i--)
+            if (IsRecoverableLandingHex(actor, line[i])) return line[i];
+        return fromHex;
+    }
+
+    // The thrown weapon leaves the hand; the world places it and says what the hands hold now.
+    private void Throw(CombatantState actor, CombatantState target, bool hit, int? weaponPid)
+    {
+        int landing = EnsureRecoverableLandingHex(actor, actor.Hex, hit ? target.Hex : _landing);
+        ThrownImpactKind impact = hit ? ThrownImpactKind.CritterHit : _strayImpact;
+        string? obstacleKey = hit ? target.Id : _strayObstacleKey;
+        int? obstacleHex = hit ? target.Hex : _strayObstacleHex;
         string weapon = actor.Weapon.Name;
         if (actor.IsPlayer && Thrown?.Invoke(actor, landing) is var (active, other)) { actor.Weapon = active; actor.AlternateWeapon = other; }
         else actor.Weapon = CombatWeapon.UnarmedFor(actor.Stats, 1, kick: actor.RightHandActive);
-        _log.Add(new WeaponThrown(actor.Id, weapon, landing));
+        _log.Add(new WeaponThrown(actor.Id, weapon, landing, actor.Hex, target.Hex, impact, obstacleKey, obstacleHex, weaponPid));
     }
 
     /// <summary>
@@ -745,6 +892,7 @@ public sealed partial class CombatSession : ICombatSession
     /// </summary>
     private void AfterAttack(CombatantState attacker, CombatantState defender, int damage)
     {
+        _hostileEngagementOccurred = true;
         if (attacker.IsPlayer) attacker.WhoHitMe = defender.Id;
         if (attacker.Team != defender.Team)
         {
@@ -760,6 +908,7 @@ public sealed partial class CombatSession : ICombatSession
                 && !CritterSight.WithinPerception(onlooker.Hex, onlooker.Rotation, false, onlooker.Perception, Get(killer).Hex, inCombat: true, SneakOf(Get(killer))))
                 onlooker.FriendlyDead = defender.Id;
         }
+        RefreshPerceptionAndJoiners();
     }
 
     // _set_new_results: the lasting flags stay on the critter; a knockout (re)schedules the wake-up event.
@@ -799,6 +948,13 @@ public sealed partial class CombatSession : ICombatSession
     private void RoundElapsed()
     {
         GameTime += PoisonRules.CombatRoundTicks;
+        // Drug events due by now change the player's SPECIAL (CE DRUG queue events keep running through a fight).
+        if (_combatants.FirstOrDefault(c => c.IsPlayer) is { } drugged)
+            foreach (SavedDrugEvent due in _playerDrugEvents.Where(e => e.DueTick <= GameTime).OrderBy(e => e.DueTick).ToArray())
+            {
+                ChangePlayerSpecial(drugged, due.Stat, due.Amount);
+                _playerDrugEvents.Remove(due);
+            }
         // The sneak events due by now roll Sneak again (sneakEventProcess from the queue).
         while (PlayerSneak.Active && SneakNext <= GameTime && _combatants.FirstOrDefault(c => c.IsPlayer) is { } dude)
         {
@@ -848,12 +1004,14 @@ public sealed partial class CombatSession : ICombatSession
         foreach (ExplosionHit hit in hits)
         {
             CombatantState victim = Get(hit.TargetId);
+            if (!victim.IsPlayer) _hostileEngagementOccurred = true;
             if (!victim.Alive)
             {
                 _log.Add(new CombatantDied(victim.Id, TrapKiller, 0));
                 CheckOver();
             }
         }
+        if (!_over) RefreshPerceptionAndJoiners();
         if (!_over && Active is { Alive: false } deadActor) EndTurn(deadActor);
         return _log.Skip(start).ToArray();
     }
@@ -886,6 +1044,7 @@ public sealed partial class CombatSession : ICombatSession
         // The unspent AP stay, and so count as AC, until the next round refills them.
         combatant.Acting = false;
         _log.Add(new TurnEnded(combatant.Id, combatant.ActionPoints, combatant.BonusArmorClass));
+        ElapseWorldShare(roundEnd: false);
         BeginNextTurn(first: false);
     }
 
@@ -906,14 +1065,20 @@ public sealed partial class CombatSession : ICombatSession
             {
                 next.SetConditions(next.Conditions & ~DamageFlags.LoseTurn);
                 _log.Add(new TurnLost(next.Id, reason, next.BonusArmorClass));
+                ElapseWorldShare(roundEnd: false);
                 continue;
             }
             // actemvil combat_p_proc, COMBAT_SUBTYPE_TURN: below half of max HP, the duelist ends the fight.
             if (next.YieldsBelowHalf && next.HitPoints < next.Stats.MaxHitPoints / 2)
             {
-                next.Yielded = true; _log.Add(new CombatantYielded(next.Id, next.HitPoints));
+                next.Yielded = true; _hostileEngagementOccurred = true; _log.Add(new CombatantYielded(next.Id, next.HitPoints));
                 CheckOver(); if (_over) return;
                 continue;
+            }
+            if (!next.IsPlayer && next.WhoHitMe == null && !next.Engaging)
+            {
+                RefreshPerceptionAndJoiners();
+                if (next.WhoHitMe == null && !next.Engaging) continue;
             }
             StartTurn(next);
             next.FreeMove = next.IsPlayer ? 2 * next.Stats.Perks.Rank(FalloutRemake.Runtime.Perk.BonusMove) : 0;
@@ -922,10 +1087,77 @@ public sealed partial class CombatSession : ICombatSession
         }
     }
 
+    /// <summary>A map critter outside the fight walked (backlog #19): the fight's movement and shots see it where it now stands.</summary>
+    internal void RelocateBystander(string key, int fromHex, int toHex) => Movement.Bystanders.Relocate(key, fromHex, toHex);
+
+    // Backlog #19: each turn slot that passes hands the world its proportional share of the round's 5 s; the round's end hands
+    // the rest, so a full round gives the world exactly CombatRoundTicks, as the fight's own clock (RoundElapsed) counts it.
+    private void ElapseWorldShare(bool roundEnd)
+    {
+        if (WorldElapsed == null || _over) return;
+        int slots = Math.Max(1, _order.Length);
+        int cumulative = roundEnd ? PoisonRules.CombatRoundTicks
+            : (int)((long)PoisonRules.CombatRoundTicks * Math.Min(_index + 1, slots) / slots);
+        int ticks = cumulative - _worldTicksGiven;
+        if (ticks <= 0) return;
+        _worldTicksGiven = cumulative;
+        IReadOnlyDictionary<string, int[]> walked = WorldElapsed(this, ticks);
+        if (walked.Count == 0) return;
+        _log.Add(new WorldTimeElapsed(ticks, walked.Keys.ToArray(), walked));
+        // A creature that walked into sight of the fight may join it now (as a late joiner) under the usual perception rules.
+        RefreshPerceptionAndJoiners();
+    }
+
+    /// <summary>Dynamically adds a living combatant on the same elevation to the ongoing fight (backlog #29).</summary>
+    public bool TryJoinCombatant(CombatantState newcomer)
+    {
+        ArgumentNullException.ThrowIfNull(newcomer);
+        if (_over || !newcomer.Alive || newcomer.Elevation != Movement.Navigation.Elevation) return false;
+        if (_combatants.Any(c => c.Id == newcomer.Id || (c.Alive && c.Hex == newcomer.Hex))) return false;
+        if (_combatants.FirstOrDefault(c => c.IsPlayer && c.Alive) is { } player)
+        {
+            newcomer.WhoHitMe ??= player.Id;
+            newcomer.Engaging = true;
+        }
+        newcomer.Rejoining = true;
+        newcomer.ActionPoints = newcomer.Stats.MaxActionPoints;
+        _combatants.Add(newcomer);
+        Movement.RegisterCombatant(newcomer.Id);
+        LineOfFire.RegisterCombatant(newcomer.Id);
+        _hostileEngagementOccurred = true;
+        _log.Add(new CombatantJoined(newcomer.Id, newcomer.Hex));
+        return true;
+    }
+
+    private void RefreshPerceptionAndJoiners()
+    {
+        if (_refreshingJoiners || _over) return;
+        _refreshingJoiners = true;
+        try
+        {
+            if (_combatants.FirstOrDefault(c => c.IsPlayer && c.Alive) is not { } player) return;
+            foreach (CombatantState c in _combatants.Where(c => c.InFight && !c.IsPlayer && c.WhoHitMe == null && !c.Engaging))
+            {
+                if (!CritterSight.WithinPerception(c.Hex, c.Rotation, false, c.Perception, player.Hex, inCombat: true, SneakOf(player))) continue;
+                CombatLineOfFire.Obstacle? line = LineOfFire.First(c.Hex, player.Hex, c, c, applyCover: false);
+                if (line != null && line.Combatant != player) continue;
+                if (Movement.Path(c, h => FalloutGrid.Distance(h, player.Hex) <= Math.Max(1, Range(c))) == null) continue;
+                c.WhoHitMe = player.Id;
+                c.Engaging = true;
+                _hostileEngagementOccurred = true;
+            }
+            _joinPerceivingHostiles?.Invoke(this);
+        }
+        finally { _refreshingJoiners = false; }
+    }
+
     // _combat_sequence: last round's late joiners take their sorted place; the round's time passes; whoever woke now waits
     // outside the order and acts after everyone else this round (_combat_add_noncoms at the next sequence).
     private void NextRound()
     {
+        ElapseWorldShare(roundEnd: true);
+        _worldTicksGiven = 0;
+        RefreshPerceptionAndJoiners();
         foreach (CombatantState combatant in _combatants) combatant.Rejoining = false;
         // Disengaging creatures leave the list for good (want_to_join refuses them); _combat_should_end then ends a fight
         // with no enemy of the player left in it.
@@ -953,6 +1185,24 @@ public sealed partial class CombatSession : ICombatSession
 
     private void CheckOver()
     {
+        if (!_over) RefreshPerceptionAndJoiners();
+        if (_smartEndRules && _hostileEngagementOccurred && _combatants.FirstOrDefault(c => c.IsPlayer && c.Alive) is { } livePlayer)
+        {
+            bool hasActiveThreat = _combatants.Any(c => c.InFight && c.Team != livePlayer.Team
+                && (c.WhoHitMe != null || c.Engaging)
+                && !c.KnockedOut
+                && !(c.Fleeing
+                    && !CritterSight.WithinPerception(c.Hex, c.Rotation, false, c.Perception, livePlayer.Hex, inCombat: true, SneakOf(livePlayer))
+                    && !CritterSight.WithinPerception(livePlayer.Hex, livePlayer.Rotation, false, livePlayer.Perception, c.Hex, inCombat: true, default)));
+            if (!hasActiveThreat)
+            {
+                foreach (CombatantState c in _combatants.Where(c => c.InFight && c.Team != livePlayer.Team).ToArray())
+                {
+                    if (c.WhoHitMe != null || c.Engaging) _log.Add(new CombatantDisengaged(c.Id, c.HitPoints));
+                    c.Disengaged = true;
+                }
+            }
+        }
         int[] teams = _combatants.Where(c => c.InFight).Select(c => c.Team).Distinct().ToArray();
         if (teams.Length > 1) return;
         _over = true; _winner = teams.Length == 1 ? teams[0] : null;

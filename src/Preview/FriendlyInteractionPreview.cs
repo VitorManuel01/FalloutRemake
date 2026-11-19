@@ -191,6 +191,14 @@ public partial class TemplePreview
         }
         var obj = InteractionObjectAtScreen(screen);
         if (obj == null) { CancelFriendlyInteraction(); Pick(screen); return true; }
+        if (obj.Kind == PreviewKind.Exit && VisibleObject(obj)
+            && _campaign?.PreviewExitAt(_elevation, obj.Source.Header.Tile).Status is ExitStatus.Ready or ExitStatus.ExternalMap)
+        {
+            CancelFriendlyInteraction();
+            SelectObject(obj);
+            RequestWalk(obj.Source.Header.Tile);
+            return true;
+        }
         bool ready = FriendlyHandReady && _friendlyHovered?.Source.Key == obj.Source.Key;
         if (ready && _walker?.Moving == true && _friendlyPending?.Key == obj.Source.Key) return true;
         CancelFriendlyInteraction();

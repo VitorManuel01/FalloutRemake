@@ -18,7 +18,7 @@ public partial class PreviewHud
 
     private void AddCombatBar(Control root)
     {
-        _combatBar.AnchorLeft = .5f; _combatBar.AnchorRight = .5f; _combatBar.OffsetLeft = -330; _combatBar.OffsetRight = 330; _combatBar.OffsetTop = 84;
+        _combatBar.AnchorLeft = .5f; _combatBar.AnchorRight = .5f; _combatBar.OffsetLeft = -330; _combatBar.OffsetRight = 330; _combatBar.OffsetTop = 176;
         _combatBar.AddThemeStyleboxOverride("panel", Box("2a1512f0", 10)); root.AddChild(_combatBar);
         var column = new VBoxContainer(); column.AddThemeConstantOverride("separation", 4); _combatBar.AddChild(column);
         var header = new HBoxContainer(); column.AddChild(header);
@@ -39,5 +39,10 @@ public partial class PreviewHud
         if (!playerTurn) _combatPreview.Text = "A criatura está agindo…";
     }
     public void CombatPreview(string text) { _combatPreview.Text = text; Modular.TooltipText = text; }
-    public void CombatLog(string text, string? monitor = null) { _combatLog.Text = text; Modular.AppendLog("combat", monitor ?? text, repeat: true); }
+    public void CombatLog(string text, string? monitor = null, string? detailed = null)
+    {
+        _combatLog.Text = text;
+        Modular.AppendLog("combat", monitor ?? text, repeat: true);
+        Modular.AppendDetailedLog(detailed ?? text);
+    }
 }

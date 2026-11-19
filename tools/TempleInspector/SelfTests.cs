@@ -264,6 +264,11 @@ internal static class SelfTests
             WorldTests.Run(Check);
             CheckpointTests.Run(Check);
             CameronDialogueTests.Run(Check);
+            BlocoACombatTests.Run(Check);
+            BlocoBTests.Run(Check);
+            BlocoCTests.Run(Check);
+            BlocoDTests.Run(Check);
+            BlocoFTests.Run(Check);
             Console.WriteLine($"{passed} synthetic test groups passed.");
             return 0;
         }

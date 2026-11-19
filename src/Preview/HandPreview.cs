@@ -48,6 +48,7 @@ public partial class TemplePreview
         if (status == HandStatus.Ready && _combat != null) { _combatWeapon = NamedWeapon(_combat.Get("player").Weapon); ApplyCombatEvents(_combat.Log.Skip(logged).ToArray()); }
         NavigationStatus(status == HandStatus.Ready ? $"{HandBlowName(hand)} na mão {(hand == Hand.Left ? "esquerda" : "direita")}{StrengthWarning(hand)} · {HandsLine()}"
             : PlayerBagWindow.HandHint(status));
+        if (!_posingActors) UpdatePlayerSpear();
         RefreshBag(); RefreshDoorAction();
     }
 
@@ -66,6 +67,7 @@ public partial class TemplePreview
         // In a fight the change shows in the combat log (WeaponsChanged) and the HUD names the new blow.
         if (status == HandStatus.Ready && _combat != null) { _combatWeapon = NamedWeapon(_combat.Get("player").Weapon); ApplyCombatEvents(_combat.Log.Skip(logged).ToArray()); }
         NavigationStatus(status == HandStatus.Ready ? $"Item guardado na bolsa · {HandsLine()}" : PlayerBagWindow.HandHint(status));
+        if (!_posingActors) UpdatePlayerSpear();
         RefreshBag(); RefreshDoorAction();
     }
 
@@ -98,6 +100,7 @@ public partial class TemplePreview
         if (_campaign.HoldsUsableItem(_campaign.ActiveHand))
         {
             NavigationStatus($"Mão {(_campaign.ActiveHand == Hand.Left ? "esquerda" : "direita")} ativa · {HandBlowName(_campaign.ActiveHand)} (usar na barra inferior) · {HandsLine()}");
+            if (!_posingActors) UpdatePlayerSpear();
             RefreshDoorAction(); RefreshModularHud();
             return;
         }
@@ -105,6 +108,7 @@ public partial class TemplePreview
         int meleeDamage = weapon.AddsMeleeDamage ? _campaign.PlayerStats().MeleeDamage : 0;
         NavigationStatus($"Mão {(_campaign.ActiveHand == Hand.Left ? "esquerda" : "direita")} ativa · {HandBlowName(_campaign.ActiveHand)} ({weapon.ActionPoints} AP, dano "
             + $"{weapon.BonusDamage + weapon.MinDamage}–{weapon.BonusDamage + weapon.MaxDamage + meleeDamage}) · {HandsLine()}");
+        if (!_posingActors) UpdatePlayerSpear();
         RefreshDoorAction(); RefreshModularHud();
     }
 }

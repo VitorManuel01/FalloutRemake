@@ -50,7 +50,7 @@ public static class AcmDecoder
         int cols = 1 << levels;
         int blockSize = cols * rows;
         var block = new int[blockSize];
-        var wrap = new int[2 * levels];
+        var wrap = new int[Math.Max(2, 2 * cols - 2)];
         byte[] pcm = new byte[checked(totalSamples * 2)];
 
         var bits = new BitReader(data[14..]);
@@ -59,7 +59,7 @@ public static class AcmDecoder
         while (writtenSamples < totalSamples)
         {
             _ = bits.Read(4); // Amplitude table power (entries scale linearly by `val`).
-            short val = unchecked((short)bits.Read(16));
+            int val = bits.Read(16); // Unsigned, as libacm and ffmpeg read it: a signed read flips loud blocks.
             Array.Clear(block);
 
             for (int col = 0; col < cols; col++)
@@ -80,7 +80,7 @@ public static class AcmDecoder
         return new DecodedAudio(sampleRate, outChannels, totalSamples, pcm);
     }
 
-    private static void DecodeColumn(ref BitReader bits, int[] block, int col, int cols, int rows, short val)
+    private static void DecodeColumn(ref BitReader bits, int[] block, int col, int cols, int rows, int val)
     {
         int ind = bits.Read(5);
         if (ind == 0) return;
@@ -126,7 +126,7 @@ public static class AcmDecoder
         }
     }
 
-    private static void FillRunLength(ref BitReader bits, int[] block, int col, int cols, int rows, short val, int ind)
+    private static void FillRunLength(ref BitReader bits, int[] block, int col, int cols, int rows, int val, int ind)
     {
         bool twoZeroCode = (ind - 17) % 3 == 0;
         int r = 0;
@@ -157,7 +157,7 @@ public static class AcmDecoder
         }
     }
 
-    private static void FillPackedTriples(ref BitReader bits, int[] block, int col, int cols, int rows, short val, int width, int limit, sbyte[] table)
+    private static void FillPackedTriples(ref BitReader bits, int[] block, int col, int cols, int rows, int val, int width, int limit, sbyte[] table)
     {
         for (int r = 0; r < rows; r += 3)
         {
@@ -170,33 +170,53 @@ public static class AcmDecoder
         }
     }
 
+    // Inverse subband transform, as libacm's juggle_block (also fallout2-ce's sound decoder): the block is cols x rows samples,
+    // row-major. Rows go in chunks of (2048 >> levels) - 2; each chunk is filtered at sub_len = cols/2, cols/4, ... 1
+    // interleaved columns, every column carrying two wrap values from the previous block, and the first pass biases each
+    // sample by one. The wrap buffer (2*cols - 2 values) persists across blocks.
     private static void SubbandSynthesis(int[] wrap, int[] block, int levels, int rows, int cols)
     {
-        int total = rows * cols;
-        for (int k = 0; k < levels; k++)
+        int stepSubcount = levels > 9 ? 1 : (2048 >> levels) - 2;
+        int todo = rows, blockOff = 0;
+        while (true)
         {
-            int step = 1 << (levels - 1 - k);
-            int pairs = (total / step) / 2;
-            int wOff = 2 * k;
-            int r0 = wrap[wOff], r1 = wrap[wOff + 1];
-            int idx = 0;
-
-            for (int p = 0; p < pairs; p++)
+            int wrapOff = 0;
+            int subCount = Math.Min(stepSubcount, todo) * 2;
+            int subLen = cols / 2;
+            Juggle(wrap, wrapOff, block, blockOff, subLen, subCount);
+            wrapOff += subLen * 2;
+            for (int i = 0, p = blockOff; i < subCount; i++, p += subLen) block[p]++;
+            while (subLen > 1)
             {
-                int r2 = block[idx];
-                block[idx] = r1 * 2 + (r0 + r2);
-                idx += step;
+                subLen /= 2; subCount *= 2;
+                Juggle(wrap, wrapOff, block, blockOff, subLen, subCount);
+                wrapOff += subLen * 2;
+            }
+            if (todo <= stepSubcount) break;
+            todo -= stepSubcount;
+            blockOff += stepSubcount << levels;
+        }
+    }
 
-                int r3 = block[idx];
-                block[idx] = r2 * 2 - (r1 + r3);
-                idx += step;
-
+    private static void Juggle(int[] wrap, int wrapOff, int[] block, int blockOff, int subLen, int subCount)
+    {
+        for (int i = 0; i < subLen; i++)
+        {
+            int p = blockOff + i;
+            int r0 = wrap[wrapOff], r1 = wrap[wrapOff + 1];
+            for (int j = 0; j < subCount / 2; j++)
+            {
+                int r2 = block[p];
+                block[p] = r1 * 2 + (r0 + r2);
+                p += subLen;
+                int r3 = block[p];
+                block[p] = r2 * 2 - (r1 + r3);
+                p += subLen;
                 r0 = r2;
                 r1 = r3;
             }
-
-            wrap[wOff] = r0;
-            wrap[wOff + 1] = r1;
+            wrap[wrapOff++] = r0;
+            wrap[wrapOff++] = r1;
         }
     }
 

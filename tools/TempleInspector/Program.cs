@@ -14,6 +14,7 @@ try
         Console.Error.WriteLine("Reports: --profile-report, --door-adapter-test, --item-transfer-report, --temple-chest-report, --temple-dialogue-report, --temple-state-report, --arroyo-entry-report, --arroyo-elder-report, --temple-aftermath-report, --temple-npc-departure-report, --item-origin-route-report, --item-art-report, --temple-collection-report, --temple-barrier-report, --explosive-profile-report, --item-use-checkpoint-report, --barrier-effect-report, --barrier-commit-report, --combat-report, --critical-report, --combat-ai-report, --critter-sight-report, --temple-run-report, --drug-report, --temple-trap-report");
         return 2;
     }
+    if (args.Length >= 3 && args[2] == "--acm-report") return AcmReport.Run(args[1], args.Length >= 4 ? args[3] : null);
     if (args.Length >= 3 && args[2] == "--profile-report")
     {
         var profile = DataProfile.AutoDetect;

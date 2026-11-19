@@ -9,6 +9,7 @@ public partial class MechanicalHudHatch : Control
     public static readonly Vector2 ReferenceSize = new(439, 432);
     public Vector2 RefSize => ReferenceSize;
     public Action? EndTurnRequested, EndCombatRequested;
+    public float TransitionDurationScale { get; set; } = 1f;
     public bool IsOpen { get; private set; }
     public bool AnimationComplete { get; private set; } = true;
     public string IndicatorState { get; private set; } = "off";
@@ -93,11 +94,12 @@ public partial class MechanicalHudHatch : Control
         IndicatorState = "red"; _frame.Texture = _redFrame;
         UpdateButtons(); StateChanged?.Invoke();
         Vector2 travel = new(227, 227);
+        double scale = Math.Clamp(TransitionDurationScale, 0.25f, 2.0f);
         // The opposing diagonal leaves expose the fixed inner panel; the frame and its lights never move.
         _motion = CreateTween().SetParallel().SetTrans(Tween.TransitionType.Cubic).SetEase(Tween.EaseType.InOut);
-        _motion.TweenProperty(_upper, "position", IsOpen ? _upperClosed - travel : _upperClosed, .42);
-        _motion.TweenProperty(_lower, "position", IsOpen ? _lowerClosed + travel : _lowerClosed, .42);
-        _motion.Chain().TweenInterval(.06);
+        _motion.TweenProperty(_upper, "position", IsOpen ? _upperClosed - travel : _upperClosed, .42 * scale);
+        _motion.TweenProperty(_lower, "position", IsOpen ? _lowerClosed + travel : _lowerClosed, .42 * scale);
+        _motion.Chain().TweenInterval(.06 * scale);
         _motion.Chain().TweenCallback(Callable.From(() =>
         {
             AnimationComplete = true;

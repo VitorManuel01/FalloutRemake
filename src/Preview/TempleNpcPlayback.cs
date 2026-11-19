@@ -20,11 +20,12 @@ public partial class TemplePreview
             _templeClockRevision = _campaign?.TempleRevision ?? 0;
         }
     }
+    private bool PauseForTestWalk => _test && !_blocoBTest && _walker?.Moving != false;
     private void SetTemplePlayback(bool enabled)
     {
         SynchronizeTemplePlayback();
         if (enabled && (_campaign?.TempleProgress == null || _campaign.CurrentMap != 3 || _campaign.Location.Elevation != 2 || _elevation != 2
-            || _walker?.Moving != false || InspectorOpen || _campaign.TempleProgress.Departure.Phase == NpcDeparturePhase.Hidden))
+            || PauseForTestWalk || InspectorOpen || _campaign.TempleProgress.Departure.Phase == NpcDeparturePhase.Hidden))
         { RefreshActiveTempleHud(); return; }
         _templeAutomatic = enabled; _skipTempleFrame = enabled; _templeClock.Reset(); _lastPlaybackRefusal = null;
         _templeClockToken = _campaign?.TempleToken ?? Guid.Empty; _templeClockRevision = _campaign?.TempleRevision ?? 0;
@@ -35,7 +36,7 @@ public partial class TemplePreview
         SynchronizeTemplePlayback();
         if (!_templeAutomatic || _checkingNavigation) return;
         if (_skipTempleFrame) { _skipTempleFrame = false; _templeClock.Reset(); return; }
-        if (_campaign!.CurrentMap != 3 || _campaign.Location.Elevation != 2 || _elevation != 2 || _walker?.Moving != false || InspectorOpen)
+        if (_campaign!.CurrentMap != 3 || _campaign.Location.Elevation != 2 || _elevation != 2 || PauseForTestWalk || InspectorOpen)
         { _templeClock.Reset(); return; }
         if (_campaign.TempleRevision != _templeClockRevision) { SetTemplePlayback(false); return; }
         _templeClock.Add(seconds); long before = _campaign.TempleRevision;
@@ -53,7 +54,7 @@ public partial class TemplePreview
             else
             {
                 if (!_templeClock.TakeStep()) break;
-                result = _campaign.StepTempleNpc(_campaign.TempleToken,_campaign.TempleRevision,false);
+                result = _campaign.StepTempleNpc(_campaign.TempleToken,_campaign.TempleRevision,false, allowDetour: true);
             }
             if (result != TempleWorldStatus.Ready) { _templeClock.Reset(); break; }
         }

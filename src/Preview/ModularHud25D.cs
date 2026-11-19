@@ -14,14 +14,19 @@ public partial class ModularHud25D : Control
     private readonly TextureRect[] _leds = new TextureRect[10];
     private readonly Texture2D[,] _ledTextures = new Texture2D[10, 2];
     private readonly Queue<string> _history = new();
+    private readonly Queue<string> _detailedHistory = new();
     private readonly Dictionary<string, string> _lastMessages = new();
     private TextureRect _left = null!, _middle = null!, _rightChassis = null!, _beltLeft = null!, _beltRight = null!;
     private AtlasTexture _leftBeltAtlas = null!, _rightBeltAtlas = null!;
     private HudDigitCounter _hp = null!, _ac = null!;
     private Label _attack = null!, _ap = null!, _hand = null!;
+    private MechanicalHudButton _pipButton = null!;
     private TextureRect _equippedItem = null!;
     private HudAimedReticle _aimedReticle = null!;
     private RichTextLabel _log = null!;
+    private Button _logExpandToggle = null!;
+    private PanelContainer _expandedLogPanel = null!;
+    private RichTextLabel _expandedLog = null!;
     private Control _crt = null!;
     private HudCalibrationOverlay _bounds = null!;
     private int _currentAp = -1;
@@ -33,11 +38,14 @@ public partial class ModularHud25D : Control
     public float UserScale { get; private set; } = 1;
     public bool Expanded { get; private set; }
     public bool DebugBounds { get; private set; }
+    public bool LogExpanded { get; private set; }
     public string LogText => _log.Text;
+    public string ExpandedLogText => _expandedLog.Text;
     public int LitActionPoints => Math.Clamp(_currentAp, 0, 10);
     public float PanelHeight => Calibration == null ? 0 : Calibration.ReferenceSize.Y * _art.Scale.Y - Math.Min(0, Calibration.ScreenOffset.Y);
     public Rect2 ScreenRect => _art.GetGlobalRect();
-    public bool ContainsScreenPoint(Vector2 point) => ScreenRect.HasPoint(point);
+    public bool ContainsScreenPoint(Vector2 point) => ScreenRect.HasPoint(point)
+        || (_expandedLogPanel != null && _expandedLogPanel.Visible && _expandedLogPanel.GetGlobalRect().HasPoint(point));
     private static Texture2D Tex(string path) => GD.Load<Texture2D>("res://ui/hud25d/selected/" + path);
     private void Right(Control control) => _right[control] = control.Position;
     private Texture2D ChassisRegion(Rect2 region) => _resources.Own(new AtlasTexture
@@ -91,6 +99,26 @@ public partial class ModularHud25D : Control
             ScrollFollowing = true, BbcodeEnabled = false, SelectionEnabled = true, MouseFilter = MouseFilterEnum.Stop };
         _log.AddThemeFontSizeOverride("normal_font_size", c.LogFontSize);
         _log.AddThemeColorOverride("default_color", new Color("66ee55")); _art.AddChild(_log);
+        _logExpandToggle = new Button { Name = "HudLogExpandToggle", Text = "[+] LOG", Size = new(140, 42),
+            FocusMode = FocusModeEnum.None, MouseDefaultCursorShape = CursorShape.PointingHand,
+            TooltipText = "Expandir log detalhado de combate (rolagens, dano bruto/final, DT/DR, críticos)" };
+        _logExpandToggle.AddThemeFontSizeOverride("font_size", 22);
+        _logExpandToggle.AddThemeColorOverride("font_color", new Color("8cf778"));
+        _logExpandToggle.AddThemeColorOverride("font_hover_color", Colors.White);
+        var toggleNormal = _resources.Own(new StyleBoxFlat
+        {
+            BgColor = new Color("0b190df0"), BorderColor = new Color("357830"),
+            BorderWidthLeft = 1, BorderWidthTop = 1, BorderWidthRight = 1, BorderWidthBottom = 1,
+            CornerRadiusTopLeft = 3, CornerRadiusTopRight = 3, CornerRadiusBottomLeft = 3, CornerRadiusBottomRight = 3,
+            ContentMarginLeft = 4, ContentMarginRight = 4, ContentMarginTop = 1, ContentMarginBottom = 1
+        });
+        var toggleHover = _resources.Own((StyleBoxFlat)toggleNormal.Duplicate());
+        toggleHover.BgColor = new Color("163519fa"); toggleHover.BorderColor = new Color("66ee55");
+        _logExpandToggle.AddThemeStyleboxOverride("normal", toggleNormal);
+        _logExpandToggle.AddThemeStyleboxOverride("hover", toggleHover);
+        _logExpandToggle.AddThemeStyleboxOverride("pressed", toggleHover);
+        _logExpandToggle.Pressed += () => SetLogExpanded(!LogExpanded);
+        _art.AddChild(_logExpandToggle);
         var crt = new ColorRect { Name = "CrtScanlines", Position = c.LogText.Position, Size = c.LogText.Size,
             Color = Colors.Transparent, MouseFilter = MouseFilterEnum.Ignore, Visible = c.CrtEffect };
         var shader = _resources.Own(new Shader { Code = "shader_type canvas_item; void fragment(){float line=step(0.65,fract(FRAGCOORD.y/3.0)); COLOR=vec4(0.0,0.02,0.0,line*0.07);}" });
@@ -100,7 +128,7 @@ public partial class ModularHud25D : Control
         Button("HudAttackMode", c.WeaponModeButton, Tex("buttons/botão_vermelho_USE_THIS.png"), "Trocar mão ativa · X", () => AttackModeRequested?.Invoke());
         Button("HudMap", c.MapButton, Tex("buttons/map_normal_USE_THIS.png"), "Mapa local", () => MapRequested?.Invoke());
         Button("HudCharacter", c.CharacterButton, Tex("buttons/cha_normal_USE_THIS.png"), "Ficha do personagem · H", () => CharacterRequested?.Invoke());
-        Button("HudPip", c.PipButton, Tex("buttons/pip_normal_USE_THIS.png"), "Pip-Boy · diário da sessão", () => PipRequested?.Invoke());
+        _pipButton = Button("HudPip", c.PipButton, Tex("buttons/pip_normal_USE_THIS.png"), "Pip-Boy · diário da sessão", () => PipRequested?.Invoke());
         var attackPanel = Button("HudSwapHand", c.AttackPanel, Tex("attack/plate_USE_THIS.png"), "Clique esquerdo: atacar ou usar item · clique direito: trocar modo (inclui VATS/mirado)", () => SwapHandRequested?.Invoke());
         attackPanel.GuiInput += @event =>
         {
@@ -132,7 +160,48 @@ public partial class ModularHud25D : Control
         Button("HudSkilldexRed", c.RightRedButton, Tex("buttons/botão_vermelho_USE_THIS.png"), "Skilldex · usar perícias", () => SkilldexRequested?.Invoke());
         Button("HudSkilldex", c.SkilldexButton, ChassisRegion(new(c.SkilldexButton.Position + source.Position, c.SkilldexButton.Size)), "Skilldex · usar perícias", () => SkilldexRequested?.Invoke());
         _bounds = new HudCalibrationOverlay { Name = "CalibrationBounds", Target = _art, MouseFilter = MouseFilterEnum.Ignore }; _art.AddChild(_bounds);
+
+        _expandedLogPanel = new PanelContainer { Name = "HudExpandedLogPanel", Visible = false, MouseFilter = MouseFilterEnum.Stop };
+        _expandedLogPanel.AddThemeStyleboxOverride("panel", _resources.Own(new StyleBoxFlat
+        {
+            BgColor = new Color("071108f2"), BorderColor = new Color("357830"),
+            BorderWidthLeft = 2, BorderWidthTop = 2, BorderWidthRight = 2, BorderWidthBottom = 2,
+            CornerRadiusTopLeft = 6, CornerRadiusTopRight = 6, CornerRadiusBottomLeft = 6, CornerRadiusBottomRight = 6,
+            ContentMarginLeft = 10, ContentMarginRight = 10, ContentMarginTop = 8, ContentMarginBottom = 8
+        }));
+        var expandedBox = new VBoxContainer(); expandedBox.AddThemeConstantOverride("separation", 6); _expandedLogPanel.AddChild(expandedBox);
+        var expandedHeader = new HBoxContainer(); expandedBox.AddChild(expandedHeader);
+        var expandedTitle = new Label { Text = "LOG DETALHADO DE COMBATE · ROLAGENS, CRÍTICOS & DT/DR", SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        expandedTitle.AddThemeFontSizeOverride("font_size", 12);
+        expandedTitle.AddThemeColorOverride("font_color", new Color("d8b46a"));
+        expandedHeader.AddChild(expandedTitle);
+        var expandedClose = new Button { Text = "Fechar", FocusMode = FocusModeEnum.None, MouseDefaultCursorShape = CursorShape.PointingHand };
+        expandedClose.AddThemeFontSizeOverride("font_size", 11);
+        expandedClose.Pressed += () => SetLogExpanded(false);
+        expandedHeader.AddChild(expandedClose);
+        _expandedLog = new RichTextLabel { Name = "HudExpandedLogText", SizeFlagsVertical = SizeFlags.ExpandFill,
+            ScrollFollowing = true, BbcodeEnabled = false, SelectionEnabled = true, MouseFilter = MouseFilterEnum.Stop };
+        _expandedLog.AddThemeFontSizeOverride("normal_font_size", 13);
+        _expandedLog.AddThemeColorOverride("default_color", new Color("84f570"));
+        expandedBox.AddChild(_expandedLog);
+        AddChild(_expandedLogPanel);
+
         GetViewport().SizeChanged += Layout;
+        Layout();
+    }
+    public void SetPipBoyAvailable(bool available)
+    {
+        if (_pipButton == null) return;
+        _pipButton.Modulate = available ? Colors.White : new Color(.55f, .55f, .55f);
+        _pipButton.TooltipText = available
+            ? "Pip-Boy · diário da sessão"
+            : "Pip-Boy indisponível no Templo dos Ensaios · concluindo a prova de Cameron ao chegar em Arroyo ele é desbloqueado";
+    }
+    public void SetLogExpanded(bool expanded)
+    {
+        LogExpanded = expanded;
+        if (_expandedLogPanel != null) _expandedLogPanel.Visible = expanded;
+        if (_logExpandToggle != null) _logExpandToggle.Text = expanded ? "[-] LOG" : "[+] LOG";
         Layout();
     }
     public void SetPresentation(float userScale, bool expanded, bool debugBounds = false)
@@ -159,6 +228,12 @@ public partial class ModularHud25D : Control
         _middle.Size = new(c.ChassisStretchWidth + extra, c.ReferenceSize.Y);
         _rightChassis.Position = new(c.ChassisLeftWidth + c.ChassisStretchWidth + extra, 0);
         _log.Size = c.LogText.Size + new Vector2(extra, 0); _crt.Size = _log.Size;
+        if (_logExpandToggle != null)
+        {
+            float toggleW = Math.Clamp(_log.Size.X * 0.24f, 120, 164);
+            _logExpandToggle.Size = new(toggleW, 40);
+            _logExpandToggle.Position = new(_log.Position.X + _log.Size.X - toggleW - 6, _log.Position.Y + 4);
+        }
         _beltLeft.Visible = Expanded && leftStrap > 1; _beltRight.Visible = Expanded && rightStrap > 1;
         // Crop the straps at narrow aspect ratios; keep both the approved pixels and all control sizes unchanged.
         _leftBeltAtlas.Region = new(300 - Math.Max(1, leftStrap), 0, Math.Max(1, leftStrap), 211);
@@ -168,6 +243,15 @@ public partial class ModularHud25D : Control
         _art.Size = new(width, c.ReferenceSize.Y); _art.Scale = Vector2.One * scale;
         _art.Position = new((screen.X - (width + rightStrap - leftStrap) * scale) / 2 + c.ScreenOffset.X,
             screen.Y - c.ReferenceSize.Y * scale + c.ScreenOffset.Y);
+        if (_expandedLogPanel != null)
+        {
+            float panelW = Math.Clamp(_log.Size.X * scale + 200, 360, Math.Max(360, screen.X - 24));
+            float panelH = Math.Clamp(230, 140, Math.Max(140, _art.Position.Y - 16));
+            float panelX = Math.Clamp(_art.Position.X + _log.Position.X * scale - 20, 12, Math.Max(12, screen.X - panelW - 12));
+            float panelY = Math.Max(8, _art.Position.Y - panelH - 6);
+            _expandedLogPanel.Position = new(panelX, panelY);
+            _expandedLogPanel.Size = new(panelW, panelH);
+        }
         _bounds.Size = _art.Size; _bounds.Visible = DebugBounds; _bounds.QueueRedraw();
         LayoutChanged?.Invoke();
     }
@@ -192,6 +276,18 @@ public partial class ModularHud25D : Control
         if (string.IsNullOrWhiteSpace(message) || (!repeat && _lastMessages.TryGetValue(channel, out string? last) && last == message)) return;
         _lastMessages[channel] = message; _history.Enqueue(message); while (_history.Count > 80) _history.Dequeue();
         _log.Text = string.Join("\n", _history);
+    }
+    public void AppendDetailedLog(string detailedMessage)
+    {
+        if (string.IsNullOrWhiteSpace(detailedMessage)) return;
+        _detailedHistory.Enqueue(detailedMessage);
+        while (_detailedHistory.Count > 120) _detailedHistory.Dequeue();
+        if (_expandedLog != null) _expandedLog.Text = string.Join("\n", _detailedHistory);
+    }
+    public void ClearDetailedLog()
+    {
+        _detailedHistory.Clear();
+        if (_expandedLog != null) _expandedLog.Text = "";
     }
     public override void _ExitTree() { GetViewport().SizeChanged -= Layout; _resources.Dispose(); }
 }

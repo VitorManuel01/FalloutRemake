@@ -13,29 +13,37 @@ public partial class TemplePreview
 {
     private string CheckpointPath => ProjectSettings.GlobalizePath(_test
         ? "res://.local/checkpoints/preview-test.json" : "res://.local/checkpoints/preview.json");
+    // Backlog #9: the quick slot is the historic single checkpoint; manual slots sit beside it (CheckpointSlots).
+    private CheckpointSlots Slots => new(CheckpointPath, ProjectSettings.GlobalizePath(_test
+        ? "res://.local/checkpoints/preview-test-slots" : "res://.local/checkpoints/slots"));
     private void RefreshCheckpointActions() => _hud.CheckpointActions(_campaign != null && _walker?.Moving != true, File.Exists(CheckpointPath));
-    private void SaveCheckpoint()
+    /// <summary>Quick save (K / F6): the quick slot.</summary>
+    private void SaveCheckpoint() => SaveToSlot(CheckpointSlots.QuickIndex, null);
+    /// <summary>Quick load (R / F7): the quick slot.</summary>
+    private void LoadCheckpoint() => LoadFromSlot(CheckpointSlots.QuickIndex);
+    private bool SaveToSlot(int index, string? name)
     {
-        if (_campaign == null || _mapCatalog == null) return;
-        if (_walker?.Moving == true) { NavigationStatus("Aguarde terminar o percurso para salvar."); return; }
-        if (CombatRefuses("salvar")) return;
+        if (_campaign == null || _mapCatalog == null) return false;
+        if (_walker?.Moving == true) { NavigationStatus("Aguarde terminar o percurso para salvar."); return false; }
+        if (CombatRefuses("salvar")) return false;
         SetTemplePlayback(false);
         try
         {
-            CheckpointFile.Write(CheckpointPath, _campaign.Capture(_mapCatalog.Source.Sha256));
-            NavigationStatus("Checkpoint salvo · R para continuar desta posição");
+            CheckpointSlot slot = Slots.Save(index, _campaign.Capture(_mapCatalog.Source.Sha256), name, _campaign.Character.Name, DateTime.UtcNow);
+            NavigationStatus(slot.Quick ? "Quick save gravado · R / F7 para continuar desta posição" : $"Partida salva no slot {index:00} · {slot.Info!.Name}");
+            return true;
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
-        { NavigationStatus("Não foi possível salvar o checkpoint."); GD.Print("CHECKPOINT_SAVE_FAILED: " + error.Message); }
+        { NavigationStatus("Não foi possível salvar o checkpoint."); GD.Print("CHECKPOINT_SAVE_FAILED: " + error.Message); return false; }
     }
-    private void LoadCheckpoint()
+    private void LoadFromSlot(int index)
     {
         if (_campaign == null || _directory == null) return;
         DiscardCombat();
         _skipTempleFrame = true;
         try
         {
-            WorldCheckpoint saved = CheckpointFile.Read(CheckpointPath);
+            WorldCheckpoint saved = Slots.Read(index);
             var data = new GameData(_directory);
             var catalog = new MapCatalog(data.Read("data/maps.txt"));
             var runtimePrototypes = new PrototypeCatalog(new ResourceCatalog(data.Read));
@@ -49,7 +57,7 @@ public partial class TemplePreview
             var selected = _layout!.Objects.FirstOrDefault(o => o.Source.Key == selectedKey && VisibleObject(o));
             if (selected != null) SelectObject(selected);
             _focus = Point(FalloutGrid.HexCenter(_travel.Location.Hex) - _layout!.Origin, 0); _camera.Size = 32; UpdateCamera();
-            NavigationStatus($"Checkpoint carregado · mapa {_campaign.CurrentMap} · XP {_campaign.Experience}");
+            NavigationStatus($"{(index == CheckpointSlots.QuickIndex ? "Quick save" : $"Slot {index:00}")} carregado · mapa {_campaign.CurrentMap} · XP {_campaign.Experience}");
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
         { NavigationStatus("Checkpoint indisponível ou incompatível · sessão atual preservada"); GD.Print("CHECKPOINT_REJECTED: " + error.Message); }

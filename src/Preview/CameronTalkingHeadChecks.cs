@@ -105,6 +105,10 @@ public partial class TemplePreview
             Assert(_speechWindow!.CurrentVoiceKey == "CAM1", $"Expected CAM1 voice on Node001, got {_speechWindow.CurrentVoiceKey}.");
             Assert(_speechWindow.LastAudioSampleCount == 256266 && _speechWindow.LastAudioPeak > 1000 && _speechWindow.HasActiveLipSync,
                 "CAM1 ACM audio or LIP sync did not decode cleanly.");
+            // Backlog #4: the first three ACM blocks of CAM1 decode exactly as ffmpeg's interplayacm decoder does (libacm's
+            // subband synthesis); the former decoder skipped most of it and sounded robotic.
+            Assert(_speechWindow.LastAudioPrefixSha256 == "fb778bd0d0b1ea014cfc89b88b7c24594a98638f3b244e14bf4a015a0ee95ed3",
+                $"CAM1 does not decode as the reference ACM decoder ({_speechWindow.LastAudioPrefixSha256}).");
 
             // Allow ~0.45s so CAM1 lip-sync advances into non-zero mouth frames and verify lip movement.
             bool sawOpenMouth = false;

@@ -172,6 +172,7 @@ public partial class TemplePreview
                             if (!CommitLiveAcceptedSpeech())
                             { dialog.Notice("A situação mudou. Feche e tente novamente."); return; }
                             CloseSpeechConsultation(); RefreshActiveTempleProjection();
+                            SetTemplePlayback(true);
                             NavigationStatus("Speech aceito na partida · Cameron abriu o portão e iniciou a saída · K para salvar");
                         }
                         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)

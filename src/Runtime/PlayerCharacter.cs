@@ -229,19 +229,37 @@ public sealed class PlayerCharacter
         return sheet;
     }
 
-    // CE traitGetStatModifier for SPECIAL; critterGetStat adds the bonus stats (the armor perk's) and, for the dude, one
-    // point for each Gain perk, then clamps SPECIAL to 1–10.
+    /// <summary>SPECIAL bonus stats from drugs (CE critterSetBonusStat by _perform_drug_effect), in SPECIAL order. Never saved with the character.</summary>
+    public IReadOnlyList<int> DrugBonus { get; private set; } = new int[7];
+
+    /// <summary>This sheet with these drug bonus stats on its SPECIAL.</summary>
+    public PlayerCharacter WithDrugBonus(IReadOnlyList<int> bonus)
+    {
+        ArgumentNullException.ThrowIfNull(bonus);
+        if (bonus.Count != 7) throw new ArgumentException("A drug bonus has one value per SPECIAL stat.", nameof(bonus));
+        if (bonus.SequenceEqual(DrugBonus)) return this;
+        var sheet = (PlayerCharacter)MemberwiseClone();
+        sheet._creation = Creation; sheet.DrugBonus = bonus.ToArray();
+        return sheet;
+    }
+
+    // CE traitGetStatModifier for SPECIAL; critterGetStat adds the bonus stats (the armor perk's and drugs') and, for the
+    // dude, one point for each Gain perk, then clamps SPECIAL to 1–10.
     public Special Effective => Adjusted(Armor.Strength, gains: true);
 
-    private Special Adjusted(int strengthBonus, bool gains = false, int level = int.MaxValue)
+    /// <summary>The effective SPECIAL before CE's 1–10 clamp (SPECIAL order), so later bonus changes clamp as critterGetStat does.</summary>
+    public int[] EffectiveUnclamped => Adjusted(Armor.Strength, gains: true, clamp: false).ToArray();
+
+    private Special Adjusted(int strengthBonus, bool gains = false, int level = int.MaxValue, bool clamp = true)
     {
         int gifted = HasAt(CharacterTrait.Gifted, level) ? 1 : 0;
         int Gain(int perk) => gains && Perks.Has(perk) ? 1 : 0;
-        int Clamp(int v) => Math.Clamp(v, 1, 10);
-        return new(Clamp(Base.Strength + gifted + (HasAt(CharacterTrait.Bruiser, level) ? 2 : 0) + strengthBonus + Gain(Perk.GainStrength)),
-            Clamp(Base.Perception + gifted + Gain(Perk.GainPerception)), Clamp(Base.Endurance + gifted + Gain(Perk.GainEndurance)),
-            Clamp(Base.Charisma + gifted + Gain(Perk.GainCharisma)), Clamp(Base.Intelligence + gifted + Gain(Perk.GainIntelligence)),
-            Clamp(Base.Agility + gifted + (HasAt(CharacterTrait.SmallFrame, level) ? 1 : 0) + Gain(Perk.GainAgility)), Clamp(Base.Luck + gifted + Gain(Perk.GainLuck)));
+        int Drug(int stat) => gains ? DrugBonus[stat] : 0;
+        int Clamp(int v) => clamp ? Math.Clamp(v, 1, 10) : v;
+        return new(Clamp(Base.Strength + gifted + (HasAt(CharacterTrait.Bruiser, level) ? 2 : 0) + strengthBonus + Gain(Perk.GainStrength) + Drug(0)),
+            Clamp(Base.Perception + gifted + Gain(Perk.GainPerception) + Drug(1)), Clamp(Base.Endurance + gifted + Gain(Perk.GainEndurance) + Drug(2)),
+            Clamp(Base.Charisma + gifted + Gain(Perk.GainCharisma) + Drug(3)), Clamp(Base.Intelligence + gifted + Gain(Perk.GainIntelligence) + Drug(4)),
+            Clamp(Base.Agility + gifted + (HasAt(CharacterTrait.SmallFrame, level) ? 1 : 0) + Gain(Perk.GainAgility) + Drug(5)), Clamp(Base.Luck + gifted + Gain(Perk.GainLuck) + Drug(6)));
     }
 
     // CE critterUpdateDerivedStats from the SPECIAL critterGetStat gives, then traitGetStatModifier, plus the perks' bonus

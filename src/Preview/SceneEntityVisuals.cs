@@ -82,8 +82,8 @@ public partial class TemplePreview
             EntityPart(body, "ContainerLatch", EntityBox("latch", new(.12f, .16f, .04f)), new(0, .31f - anchor, -.31f), "263c40");
             var contents = EntityPart(body, "ContentsIndicator", EntityBox("contents", new(.19f, .13f, .19f)), new(0, .53f - anchor, 0), "ffe1a3");
             var label = new Label3D { Name = "ContainerCaption", Position = new(0, 1.8f - anchor, 0), FontSize = 36, PixelSize = .012f,
-                Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, NoDepthTest = true };
-            body.AddChild(label); RegisterWorldLabel(label); _containerVisuals.Add(obj.Source.Key, new(body, main, lid, hinge, contents, label));
+                Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, NoDepthTest = true, Visible = false };
+            body.AddChild(label); _containerVisuals.Add(obj.Source.Key, new(body, main, lid, hinge, contents, label));
         }
     }
     private void RefreshContainerVisuals(bool force = false)
@@ -99,7 +99,9 @@ public partial class TemplePreview
             visual.Contents.Visible = remaining > 0 && !visual.Body.HasMeta("prop_model"); visual.Hinge.RotationDegrees = new(remaining == 0 && !special ? 55 : 0, 0, 0);
             PoseChestModel(key, remaining == 0 && !special);
             visual.Label.Text = special ? remaining > 0 ? $"ESPECIAL · {remaining}" : "ESPECIAL · VAZIO" : remaining > 0 ? $"ITENS · {remaining}" : "VAZIO";
-            visual.Label.Modulate = new Color(color); visual.Body.SetMeta("container_remaining", remaining);
+            visual.Label.Modulate = new Color(color);
+            visual.Label.Visible = false; // Backlog #7: não exibir texto flutuante acima dos contêineres na cena 3D.
+            visual.Body.SetMeta("container_remaining", remaining);
             visual.Body.SetMeta("container_special", special);
         }
         if (_selected != null && _containerVisuals.ContainsKey(_selected.Source.Key)) SelectObject(_selected);
@@ -129,8 +131,9 @@ public partial class TemplePreview
     {
         FinishDoorAnimations();
         bool checking = _checkingNavigation;
+        _inReadabilityWalk = true;
         try { _checkingNavigation = false; AdvanceWalker(1000); }
-        finally { _checkingNavigation = checking; }
+        finally { _checkingNavigation = checking; _inReadabilityWalk = false; }
         if (_walker!.Moving || FindHudButton("SaveAction").Disabled || !FindHudButton("StopWalkingAction").Disabled || _routeVisual!.Visible)
             throw new InvalidDataException("Completed walk left stale movement actions.");
     }
@@ -154,9 +157,9 @@ public partial class TemplePreview
             if (!_hud.SelectionDetails.Contains("Fonte de luz")) throw new InvalidDataException("Light identification missing from inspector.");
             var pot = _layout.Objects.Single(o => o.Source.Offset == HealingPotOffset);
             var container = _containerVisuals[pot.Source.Key];
-            // With a kit model the caption carries the contents (the floating cue would sit on the vase).
-            if (container.Label.Text != "ITENS · 1" || !container.Contents.Visible && !container.Body.HasMeta("prop_model") || container.Body.GetMeta("container_remaining").AsInt64() != 1)
-                throw new InvalidDataException("Original container contents not distinguished visually.");
+            // Backlog #7: no floating text above containers in 3D, while inspector & locator keep exact state.
+            if (container.Label.Visible || container.Label.Text != "ITENS · 1" || !container.Contents.Visible && !container.Body.HasMeta("prop_model") || container.Body.GetMeta("container_remaining").AsInt64() != 1)
+                throw new InvalidDataException("Original container contents not distinguished visually or unwanted floating label visible.");
             if (!before.SequenceEqual(CheckpointFile.Encode(_campaign.Capture(_mapCatalog.Source.Sha256)))) throw new InvalidDataException("Entity presentation changed world state.");
             RequestWalk(24508); CompleteReadabilityWalk(); UseDoor(_layout.Objects.Single(o => o.Source.Offset == FirstDoorOffset).Source.Key);
             RequestWalk(ContainerApproach(pot.Source)!.Value); CompleteReadabilityWalk();

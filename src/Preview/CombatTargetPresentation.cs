@@ -17,12 +17,16 @@ public partial class CombatTargetPresentation : CanvasLayer
     public IReadOnlyCollection<string> HighlightedIds => _ids;
     public bool ReticleVisible => _reticle.Visible;
     public Vector2 ReticlePosition { get; private set; }
+    public string ReticleBadgeText { get; private set; } = "";
     private readonly HashSet<string> _ids = new();
     private readonly Dictionary<MeshInstance3D, uint> _originalLayers = new();
     private readonly Camera3D _maskCamera = new() { Name = "SilhouetteCamera", CullMask = OutlineLayer };
     private readonly TextureRect _outline = new() { Name = "EnemySilhouetteOutline", MouseFilter = Control.MouseFilterEnum.Ignore,
         ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.Scale, Visible = false };
     private readonly AttackReticle _reticle = new() { Name = "AttackReticle", Visible = false };
+    private readonly PanelContainer _reticleBadge = new() { Name = "ReticleHitBadge", Visible = false, MouseFilter = Control.MouseFilterEnum.Ignore };
+    private readonly Label _badgeOdds = new() { MouseFilter = Control.MouseFilterEnum.Ignore };
+    private readonly Label _badgeDetails = new() { MouseFilter = Control.MouseFilterEnum.Ignore };
     private readonly ResourceScope _resources = new();
     private bool _hidMouse;
 
@@ -69,7 +73,50 @@ public partial class CombatTargetPresentation : CanvasLayer
         outlineMaterial.SetShaderParameter("outline_color", OutlineColor);
         _outline.Material = outlineMaterial;
         _outline.Texture = MaskViewport.GetTexture();
-        AddChild(_outline); AddChild(_reticle);
+        _reticleBadge.AddThemeStyleboxOverride("panel", _resources.Own(new StyleBoxFlat
+        {
+            BgColor = new Color("0b140ee8"),
+            BorderColor = new Color("3cf800"),
+            BorderWidthLeft = 1,
+            BorderWidthTop = 1,
+            BorderWidthRight = 1,
+            BorderWidthBottom = 1,
+            CornerRadiusTopLeft = 4,
+            CornerRadiusTopRight = 4,
+            CornerRadiusBottomLeft = 4,
+            CornerRadiusBottomRight = 4,
+            ContentMarginLeft = 7,
+            ContentMarginRight = 7,
+            ContentMarginTop = 4,
+            ContentMarginBottom = 4
+        }));
+        var badgeCol = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        badgeCol.AddThemeConstantOverride("separation", 1);
+        _reticleBadge.AddChild(badgeCol);
+        _badgeOdds.AddThemeFontSizeOverride("font_size", 14);
+        _badgeOdds.AddThemeColorOverride("font_color", new Color("7cf854"));
+        badgeCol.AddChild(_badgeOdds);
+        _badgeDetails.AddThemeFontSizeOverride("font_size", 11);
+        _badgeDetails.AddThemeColorOverride("font_color", new Color("d5e2d9"));
+        badgeCol.AddChild(_badgeDetails);
+        AddChild(_outline); AddChild(_reticle); AddChild(_reticleBadge);
+    }
+
+    public void SetReticleBadge(string? headline, string? details, Color chanceColor)
+    {
+        if (string.IsNullOrWhiteSpace(headline))
+        {
+            ReticleBadgeText = "";
+            _reticleBadge.Visible = false;
+            return;
+        }
+        _badgeOdds.Text = headline;
+        _badgeOdds.AddThemeColorOverride("font_color", chanceColor);
+        _badgeDetails.Text = details ?? "";
+        _badgeDetails.Visible = !string.IsNullOrEmpty(details);
+        ReticleBadgeText = string.IsNullOrEmpty(details) ? headline : $"{headline}\n{details}";
+        _reticleBadge.Visible = _reticle.Visible;
+        PositionReticleBadge(_reticle.Position + new Vector2(16, 16));
     }
 
     public void ShowTargets(IReadOnlyDictionary<string, Node3D> targets, bool reticle, Vector2 screen)
@@ -79,7 +126,9 @@ public partial class CombatTargetPresentation : CanvasLayer
         foreach (var (id, root) in targets)
         {
             if (!GodotObject.IsInstanceValid(root) || !root.IsVisibleInTree()) continue;
-            foreach (MeshInstance3D mesh in root.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>())
+            IEnumerable<MeshInstance3D> meshes = root.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>();
+            if (root is MeshInstance3D directMesh) meshes = meshes.Prepend(directMesh);
+            foreach (MeshInstance3D mesh in meshes)
             {
                 if (mesh.Mesh == null || !mesh.IsVisibleInTree() || MeshAllowed?.Invoke(mesh) == false) continue;
                 uint original = _originalLayers.GetValueOrDefault(mesh, mesh.Layers);
@@ -119,17 +168,30 @@ public partial class CombatTargetPresentation : CanvasLayer
     {
         _reticle.Visible = visible; ReticlePosition = screen;
         _reticle.Position = screen - new Vector2(16, 16);
+        _reticleBadge.Visible = visible && ReticleBadgeText.Length > 0;
+        if (_reticleBadge.Visible) PositionReticleBadge(screen);
         if (visible && Input.MouseMode == Input.MouseModeEnum.Visible)
         { Input.MouseMode = Input.MouseModeEnum.Hidden; _hidMouse = true; }
         else if (!visible && _hidMouse)
         { if (Input.MouseMode == Input.MouseModeEnum.Hidden) Input.MouseMode = Input.MouseModeEnum.Visible; _hidMouse = false; }
     }
 
+    private void PositionReticleBadge(Vector2 screen)
+    {
+        Vector2 vp = GetViewport().GetVisibleRect().Size;
+        Vector2 badgeSize = _reticleBadge.GetCombinedMinimumSize();
+        float x = screen.X + 22f;
+        if (x + badgeSize.X > vp.X - 8f) x = Math.Max(8f, screen.X - badgeSize.X - 20f);
+        float y = Math.Clamp(screen.Y - badgeSize.Y * 0.5f, 8f, Math.Max(8f, vp.Y - badgeSize.Y - 8f));
+        _reticleBadge.Position = new Vector2(x, y);
+    }
+
     public void Clear()
     {
         foreach (var (mesh, layers) in _originalLayers)
             if (GodotObject.IsInstanceValid(mesh)) mesh.Layers = layers;
-        _originalLayers.Clear(); _ids.Clear(); SetReticle(false, Vector2.Zero); _outline.Visible = false;
+        _originalLayers.Clear(); _ids.Clear(); ReticleBadgeText = ""; _reticleBadge.Visible = false;
+        SetReticle(false, Vector2.Zero); _outline.Visible = false;
         MaskViewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled;
     }
     public override void _ExitTree() { Clear(); _resources.Dispose(); }

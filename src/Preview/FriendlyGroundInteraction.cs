@@ -28,20 +28,21 @@ public partial class TemplePreview
                 && g.Item.Place.Map == _campaign.CurrentMap && g.Item.Place.Elevation == _elevation && g.Item.Place.Hex == hex).Item;
             if (item == null) continue;
             // Ground items have their own runtime layer, not a forged original MAP root/collider.
-            Vector2 center = _camera.UnprojectPosition(node.GlobalPosition);
+            Vector3 anchor = node.GetNodeOrNull<Node3D>("Spear3DModel") is { } spearModel ? spearModel.GlobalPosition : node.GlobalPosition;
+            Vector2 center = _camera.UnprojectPosition(anchor);
             Rect2 box = new(center, Vector2.Zero);
             foreach (float x in new[] { -.55f, .55f }) foreach (float z in new[] { -.35f, .35f })
-                box = box.Expand(_camera.UnprojectPosition(node.GlobalPosition + new Vector3(x, .1f, z)));
+                box = box.Expand(_camera.UnprojectPosition(anchor + new Vector3(x, .1f, z)));
             if (!box.Grow(5).HasPoint(screen)) continue;
-            if (GroundItemObstructed(center, node.GlobalPosition)) continue;
+            if (GroundItemObstructed(center, anchor, hex)) continue;
             return new(map, item, node);
         }
         return null;
     }
 
     // Only scenery or walls hide a ground item: a thrown spear usually lands under the creature it hit (alive or dead),
-    // and the player's own body may stand beside it, so creature, item and unknown colliders are skipped.
-    private bool GroundItemObstructed(Vector2 center, Vector3 target)
+    // and the player's own body may stand beside it, so creature, item, and same-hex embedded obstacles are skipped.
+    private bool GroundItemObstructed(Vector2 center, Vector3 target, int itemHex = -1)
     {
         var exclude = new Godot.Collections.Array<Rid>();
         Vector3 origin = _camera.ProjectRayOrigin(center), end = target + Vector3.Up * .05f;
@@ -51,7 +52,9 @@ public partial class TemplePreview
             using var hit = GetWorld3D().DirectSpaceState.IntersectRay(ray);
             if (!hit.TryGetValue("position", out Variant position) || position.AsVector3().DistanceTo(target) <= .25f) return false;
             if (hit.TryGetValue("collider", out Variant collider) && collider.AsGodotObject() is CollisionObject3D body
-                && (!_lookup.TryGetValue(body.GetInstanceId(), out PreviewObject? obj) || obj.Kind is PreviewKind.Critter or PreviewKind.Item))
+                && (!_lookup.TryGetValue(body.GetInstanceId(), out PreviewObject? obj)
+                    || obj.Kind is PreviewKind.Critter or PreviewKind.Item
+                    || (itemHex >= 0 && obj.Source.Header.Tile == itemHex)))
             { exclude.Add(body.GetRid()); continue; }
             return true;
         }

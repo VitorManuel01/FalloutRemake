@@ -25,6 +25,8 @@ public partial class TemplePreview
         if (aimed && !attack.Contains("mirado") && !attack.Contains("MIRA")) attack += " (mirado)";
         bool combatOpen = _combat != null || _manualTargetMode;
         bool playerTurn = _combat?.Active?.IsPlayer == true || _manualTargetMode;
+        PrepareRest();
+        _hud.Modular.SetPipBoyAvailable(_campaign.HasPipBoy);
         _hud.Modular.SetSession(fighter?.HitPoints ?? _campaign.HitPoints,
             fighter?.EffectiveArmorClass ?? stats.ArmorClass, fighter?.ActionPoints ?? stats.MaxActionPoints,
             fighter?.Stats.MaxActionPoints ?? stats.MaxActionPoints, attack, cost,

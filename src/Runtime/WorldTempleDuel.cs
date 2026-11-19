@@ -110,6 +110,9 @@ public sealed partial class WorldSession
             cameron.Weapon, cameron.HitPoints, cameron.Experience) { YieldsBelowHalf = true, KillType = cameron.KillType, Ai = Packet(CameronPacket) };
         var session = new CombatSession(new[] { player, cameron }, Current.Doors.Navigation(2), random, cameron.Id, _gameTime,
             cover: CoverForCombat(), isHazard: hex => IsArmedTrap(3, 2, hex));
+        session.Thrown = OnThrown;
+        session.SetPlayerDrugState(Sheet.EffectiveUnclamped, _drugEvents);
+        session.ThrownObstacleClassifier = blocker => ClassifyThrownObstacle(3, blocker);
         _activeFight = session; _activeFightMap = 3; _duelFight = session; BeginFightSneak(session);
         return session;
     }

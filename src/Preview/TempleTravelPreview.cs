@@ -13,10 +13,12 @@ namespace FalloutRemake.Preview;
 public partial class TemplePreview
 {
     private TempleTravel? _travel;
+    private int _suppressAutoExitHex = -1;
+    private bool _inReadabilityWalk;
     private ExitOption CurrentExit() => _walker == null || _campaign == null ? new(ExitStatus.NoExit) : _campaign.InspectExit(_walker.Moving);
     private string ExitHint(ExitOption option) => option.Status switch
     {
-        ExitStatus.Ready => $"Saída → {DestinationName(option.Destination!)} · Enter para passar",
+        ExitStatus.Ready => $"Saída → {DestinationName(option.Destination!)} · passagem automática ao pisar",
         ExitStatus.ExternalMap => $"Saída → {DestinationName(option.Destination!)} · destino ainda não validado",
         ExitStatus.ReloadRequired => "Saída requer recarregar a área; ainda indisponível",
         ExitStatus.UnavailableMap => "Área de destino indisponível neste protótipo; sessão preservada",
@@ -44,6 +46,19 @@ public partial class TemplePreview
         BindCurrentArea();
         ActorLocation destination = _travel!.Location;
         ChangeElevation(destination.Elevation);
+        _suppressAutoExitHex = _walker?.CurrentHex ?? -1;
+        if (_walkerNode != null && _layout != null)
+            _walkerNode.Position = Point(FalloutGrid.HexCenter(destination.Hex) - _layout.Origin, 0);
+        if (_playerRig != null && _walkerNode != null)
+        {
+            float destYaw = CreatureYaw(FalloutGrid.Facing(destination.Rotation));
+            _playerRig.Yaw = _playerRig.BaseYaw = destYaw;
+            _playerRig.Last = _walkerNode.Position;
+            _playerRig.Lag = Vector3.Zero;
+            _playerRig.Moving = 0;
+            _playerRig.Model.Position = new Vector3(0, _playerRig.Floor, 0);
+            _playerRig.Model.Rotation = new Vector3(0, destYaw, 0);
+        }
         if (walking) ToggleWalkMode();
         _focus = Point(FalloutGrid.HexCenter(destination.Hex) - _layout!.Origin, 0); _camera.Size = 32; UpdateCamera();
         SetCameraFollow(following);

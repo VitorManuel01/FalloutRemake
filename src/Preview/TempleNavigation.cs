@@ -38,7 +38,7 @@ public partial class TemplePreview
         int start = _travel.Location.Hex;
         if (!_navigation.Walkable(start)) { NavigationStatus("Entrada bloqueada nos dados; marcador não criado."); return; }
         _walker = new HexWalker(_navigation, start);
-        _walkerNode = new Node3D { Name = "NavigationMarker" }; _world.AddChild(_walkerNode);
+        _walkerNode = new Node3D { Name = "NavigationMarker", Position = Point(_walker.Position - _layout.Origin, 0) }; _world.AddChild(_walkerNode);
         _walkerNode.AddChild(new MeshInstance3D
         {
             Position = new Vector3(0, .6f, 0), Mesh = resources.Own(new CapsuleMesh { Radius = .27f, Height = 1.1f }),
@@ -55,6 +55,13 @@ public partial class TemplePreview
                 ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded }) }; _world.AddChild(_routeVisual);
         BuildRouteHover(resources);
         RefreshReachability(); UpdateWalkerPosition();
+        if (_playerRig != null && _walkerNode != null)
+        {
+            _playerRig.Last = _walkerNode.Position;
+            _playerRig.Lag = Vector3.Zero;
+            _playerRig.Moving = 0;
+            _playerRig.Model.Position = new Vector3(0, _playerRig.Floor, 0);
+        }
         _trapPlates = null; RefreshTrapPlates();
         ApplyDoorVisuals(); RefreshDoorAction();
         NavigationStatus($"Personagem no hex {start} · M para caminhar · {_reachable!.Count} hexes alcançáveis");
@@ -117,6 +124,9 @@ public partial class TemplePreview
     private void ResetWalker()
     {
         if (_campaign == null) return;
+        _suppressAutoExitHex = -1;
+        _thrownGroundVisuals.Clear();
+        _lastThrownFlight = null;
         DiscardCombat();
         SetCameraFollow(false);
         _campaign.Reset(); _skills.Reset(); BindCurrentArea(); RefreshDoorAction();
@@ -124,24 +134,33 @@ public partial class TemplePreview
         NavigationStatus($"Marcador reiniciado · {_reachable!.Count} hexes alcançáveis");
     }
 
-    private void WalkAtScreen(Vector2 screen)
+    private void WalkAtScreen(Vector2 screen, bool run = false)
     {
         if (_layout == null || _walker == null) return;
         PreviewObject? picked = InteractionObjectAtScreen(screen);
-        if (picked is { Kind: PreviewKind.Door } door) { ApproachDoor(door); return; }
-        if (picked != null && IsContainer(picked)) { ApproachContainerFromClick(picked); return; }
-        RequestWalk(GroundHexAtScreen(screen) ?? -1);
+        if (picked is { Kind: PreviewKind.Door } door) { ApproachDoor(door, run); return; }
+        if (picked != null && IsContainer(picked)) { ApproachContainerFromClick(picked, run); return; }
+        RequestWalk(GroundHexAtScreen(screen) ?? -1, preserveRun: run);
     }
 
-    private HexRoute RequestWalk(int target)
+    private HexRoute RequestWalk(int target, bool preserveRun = false)
     {
         CancelFriendlyInteraction();
         if (_walker == null || _navigation == null) return new(RouteStatus.OutsideGrid, Array.Empty<int>());
         if (CombatRefuses("caminhar livremente")) return new(RouteStatus.Busy, Array.Empty<int>());
         ClearRouteHover();
         RebuildWalkerNavigation();
-        HexRoute route = _walker!.WalkTo(target);
-        if (route.Status is RouteStatus.Ready or RouteStatus.AlreadyThere) SetPlayerRunning(false);
+        HexRoute route = _walker!.Moving && !WalkWaitsForOpeningDoor() ? _walker.RedirectTo(target) : _walker.WalkTo(target);
+        if (route.Status == RouteStatus.Ready)
+        {
+            _suppressAutoExitHex = -1;
+            SetPlayerRunning(preserveRun);
+        }
+        else if (route.Status == RouteStatus.AlreadyThere)
+        {
+            SetPlayerRunning(false);
+            ClearRouteVisual();
+        }
         string message = route.Status switch
         {
             RouteStatus.Ready => $"Caminhando até hex {target} · {route.Tiles.Length - 1} passos",
@@ -199,6 +218,12 @@ public partial class TemplePreview
             if (_navigationStale) RebuildWalkerNavigation(); else RefreshReachability();
             if (_selected?.Kind == PreviewKind.Door) SelectObject(_selected);
             RefreshDoorAction();
+            if (!_checkingNavigation && !_inReadabilityWalk && !InCombat && !InspectorOpen && _navigation!.IsExit(_walker.CurrentHex)
+                && _walker.CurrentHex != _suppressAutoExitHex && CurrentExit().Status == ExitStatus.Ready)
+            {
+                UseExit();
+                return;
+            }
             NavigationStatus(_navigation!.IsExit(_walker.CurrentHex)
                 ? ExitHint(CurrentExit())
                 : stopping ? $"Caminhada interrompida no hex {_walker.CurrentHex} · escolha outro destino"
@@ -217,6 +242,7 @@ public partial class TemplePreview
                 if (StepOnTraps(hex)) break;
             }
             if (_walker != null && _travel != null && _elevation == _travel.Location.Elevation) _travel.MoveTo(_walker.CurrentHex);
+            if (_walker != null && _suppressAutoExitHex >= 0 && _walker.CurrentHex != _suppressAutoExitHex) _suppressAutoExitHex = -1;
         }
         if (_walkerNode != null && _walker != null && _layout != null) _walkerNode.Position = Point(_walker.Position - _layout.Origin, 0);
         RefreshNpcRouteView();

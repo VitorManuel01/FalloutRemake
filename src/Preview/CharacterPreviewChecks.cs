@@ -57,6 +57,21 @@ public partial class TemplePreview
             window.SetSpecial(5, 10);
             window.SetTrait(CharacterTrait.SmallFrame, true); window.SetTrait(CharacterTrait.Finesse, true);
             if (window.TraitEnabled(CharacterTrait.Gifted)) throw new InvalidDataException("A third trait was offered.");
+            // OPTIONAL TRAITS: the right column's names (drawn apart from their buttons) look and click like the left column's.
+            {
+                T Node<T>(string name) where T : Node => window.FindChild(name, true, false) as T ?? throw new InvalidDataException($"Missing creation node {name}.");
+                window.SetTrait(CharacterTrait.Finesse, false);
+                Node<BaseButton>($"CreationTraitDescription{(int)CharacterTrait.ChemResistant}").EmitSignal(BaseButton.SignalName.Pressed);
+                CheckBox smallFrame = Node<CheckBox>($"Trait{(int)CharacterTrait.SmallFrame}"), kamikaze = Node<CheckBox>($"Trait{(int)CharacterTrait.Kamikaze}");
+                if (!Node<CheckBox>($"Trait{(int)CharacterTrait.ChemResistant}").ButtonPressed)
+                    throw new InvalidDataException("Clicking a right-column trait name did not select it, as a left-column name does.");
+                Color chosen = Node<Label>($"CreationTraitName{(int)CharacterTrait.ChemResistant}").GetThemeColor("font_color");
+                Color unavailable = Node<Label>($"CreationTraitName{(int)CharacterTrait.Gifted}").GetThemeColor("font_color");
+                if (chosen != smallFrame.GetThemeColor("font_pressed_color") || !kamikaze.Disabled || unavailable != kamikaze.GetThemeColor("font_disabled_color"))
+                    throw new InvalidDataException($"Right-column trait names do not match the left column (chosen {chosen} vs {smallFrame.GetThemeColor("font_pressed_color")}, "
+                        + $"unavailable {unavailable} vs {kamikaze.GetThemeColor("font_disabled_color")}).");
+                window.SetTrait(CharacterTrait.ChemResistant, false); window.SetTrait(CharacterTrait.Finesse, true);
+            }
             window.SetTag(CharacterSkill.Lockpick, true); window.SetTag(CharacterSkill.Sneak, true);
             if (window.CanStart || !window.ProblemText.Contains("3")) throw new InvalidDataException("Two tags were accepted.");
             window.SetTag(CharacterSkill.Speech, true);

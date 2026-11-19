@@ -88,7 +88,9 @@ public sealed class HexNavigation
     public IReadOnlyList<HexBlocker> BlockersAt(int tile) =>
         _blockers.TryGetValue(tile, out List<HexBlocker>? list) ? list.AsReadOnly() : Array.Empty<HexBlocker>();
 
-    public HexReachability ReachableFrom(int start)
+    public HexReachability ReachableFrom(int start) => ReachableFrom(start, null);
+
+    public HexReachability ReachableFrom(int start, Func<int, bool>? extraBlocked)
     {
         var parent = new int[40000]; Array.Fill(parent, -1);
         var distance = new int[40000]; Array.Fill(distance, -1);
@@ -102,19 +104,23 @@ public sealed class HexNavigation
             if (current != start && IsHazard(current)) continue;
             for (int direction = 0; direction < 6; direction++)
             {
-                if (FalloutGrid.Neighbor(current, direction) is not int next || !Walkable(next) || parent[next] != -1) continue;
+                if (FalloutGrid.Neighbor(current, direction) is not int next || !Walkable(next)
+                    || (extraBlocked != null && extraBlocked(next)) || parent[next] != -1) continue;
                 parent[next] = current; distance[next] = distance[current] + 1; queue.Enqueue(next);
             }
         }
         return new HexReachability(start, parent, distance);
     }
 
-    public HexRoute FindRoute(int from, int to)
+    public HexRoute FindRoute(int from, int to) => FindRoute(from, to, null);
+
+    public HexRoute FindRoute(int from, int to, Func<int, bool>? extraBlocked)
     {
         if (!Valid(from) || !Valid(to)) return new(RouteStatus.OutsideGrid, Array.Empty<int>());
-        if (!Walkable(from) || !Walkable(to)) return new(RouteStatus.Blocked, Array.Empty<int>());
+        if (!Walkable(from) || !Walkable(to) || (from != to && extraBlocked != null && extraBlocked(to)))
+            return new(RouteStatus.Blocked, Array.Empty<int>());
         if (from == to) return new(RouteStatus.AlreadyThere, new[] { from });
-        int[] route = ReachableFrom(from).PathTo(to);
+        int[] route = ReachableFrom(from, extraBlocked).PathTo(to);
         return new(route.Length == 0 ? RouteStatus.Unreachable : RouteStatus.Ready, route);
     }
 }
@@ -139,7 +145,7 @@ public sealed class HexReachability
 /// <summary>Visual marker with continuous interpolation and discrete, validated hex steps.</summary>
 public sealed class HexWalker
 {
-    private readonly HexNavigation _navigation;
+    private HexNavigation _navigation;
     private int[] _route = Array.Empty<int>();
     private int _index;
     public int CurrentHex { get; private set; }
@@ -163,12 +169,78 @@ public sealed class HexWalker
         if (!navigation.Walkable(start)) throw new ArgumentException("Marker start is blocked or outside the grid.", nameof(start));
         _navigation = navigation; CurrentHex = start;
     }
+    public void UpdateNavigation(HexNavigation navigation)
+    {
+        ArgumentNullException.ThrowIfNull(navigation);
+        _navigation = navigation;
+        if (!Moving) return;
+        if (!_navigation.Walkable(NextHex))
+        {
+            Halt(CurrentHex);
+            return;
+        }
+        int dest = _route[^1];
+        if (RemainingRoute.Skip(1).Any(h => !_navigation.Walkable(h)))
+        {
+            if (Progress > 0)
+            {
+                HexRoute reroute = _navigation.FindRoute(NextHex, dest);
+                if (reroute.Status == RouteStatus.Ready) { _route = new[] { CurrentHex }.Concat(reroute.Tiles).ToArray(); _index = 0; }
+                else RequestStop();
+            }
+            else
+            {
+                HexRoute reroute = _navigation.FindRoute(CurrentHex, dest);
+                if (reroute.Status == RouteStatus.Ready) { _route = (int[])reroute.Tiles.Clone(); _index = 0; }
+                else _route = Array.Empty<int>();
+            }
+        }
+    }
+
     public HexRoute WalkTo(int target)
     {
         if (Moving) return new(RouteStatus.Busy, Array.Empty<int>());
         HexRoute result = _navigation.FindRoute(CurrentHex, target);
         if (result.Status == RouteStatus.Ready) { _route = (int[])result.Tiles.Clone(); _index = 0; Progress = 0; StopRequested = false; }
         return result;
+    }
+
+    public HexRoute RedirectTo(int target)
+    {
+        if (!Moving) return WalkTo(target);
+        if (Progress > 0)
+        {
+            if (target == NextHex)
+            {
+                _route = new[] { CurrentHex, NextHex };
+                _index = 0;
+                StopRequested = false;
+                return new(RouteStatus.Ready, (int[])_route.Clone());
+            }
+            HexRoute tail = _navigation.FindRoute(NextHex, target);
+            if (tail.Status != RouteStatus.Ready) return tail;
+            _route = new[] { CurrentHex }.Concat(tail.Tiles).ToArray();
+            _index = 0;
+            StopRequested = false;
+            return new(RouteStatus.Ready, (int[])_route.Clone());
+        }
+        HexRoute direct = _navigation.FindRoute(CurrentHex, target);
+        if (direct.Status == RouteStatus.AlreadyThere)
+        {
+            _route = Array.Empty<int>();
+            _index = 0;
+            Progress = 0;
+            StopRequested = false;
+            return direct;
+        }
+        if (direct.Status == RouteStatus.Ready)
+        {
+            _route = (int[])direct.Tiles.Clone();
+            _index = 0;
+            Progress = 0;
+            StopRequested = false;
+        }
+        return direct;
     }
     public bool RequestStop()
     {

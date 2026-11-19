@@ -34,12 +34,19 @@ public sealed class CombatLineOfFire
         _sourceBlocksShot = sourceBlocksShot;
     }
 
+    internal void RegisterCombatant(string id) => _keys.Add(id);
+    /// <summary>Map critters outside the fight that walked while it runs (backlog #19); shared with the fight's movement.</summary>
+    internal CombatBystanders? Bystanders { get; set; }
+
+    private IEnumerable<HexBlocker> Live(IEnumerable<HexBlocker> fixedBlockers, int hex) => Bystanders == null ? fixedBlockers
+        : fixedBlockers.Where(b => !Bystanders.Moved(b.Key)).Concat(Bystanders.BlockersAt(hex, _keys));
+
     /// <summary>The first shot obstacle on <paramref name="hex"/> other than <paramref name="exclude"/> and the previous obstacle.</summary>
     public Obstacle? At(int hex, object? exclude, object? previous, bool applyCover = true)
     {
         CombatantState? critter = _combatants.FirstOrDefault(c => c.Alive && c.Hex == hex && !ReferenceEquals(c, exclude) && !ReferenceEquals(c, previous));
         if (critter != null) return new Obstacle(hex, critter, null);
-        HexBlocker? source = _navigation.ShotBlockersAt(hex).FirstOrDefault(b => !_keys.Contains(b.Key) && !ReferenceEquals(b, previous)
+        HexBlocker? source = Live(_navigation.ShotBlockersAt(hex), hex).FirstOrDefault(b => !_keys.Contains(b.Key) && !ReferenceEquals(b, previous)
             && (!applyCover || _sourceBlocksShot?.Invoke(b) != false));
         return source == null ? null : new Obstacle(hex, null, source);
     }
@@ -60,8 +67,15 @@ public sealed class CombatLineOfFire
     public bool Blocked(CombatantState attacker, CombatantState target, out int crittersOnLine)
     {
         ArgumentNullException.ThrowIfNull(attacker); ArgumentNullException.ThrowIfNull(target);
+        return BlockedFrom(attacker, attacker.Hex, target, out crittersOnLine);
+    }
+
+    /// <summary>Evaluates CE _combat_is_shot_blocked as if <paramref name="attacker"/> stood at <paramref name="fromHex"/>.</summary>
+    public bool BlockedFrom(CombatantState attacker, int fromHex, CombatantState target, out int crittersOnLine)
+    {
+        ArgumentNullException.ThrowIfNull(attacker); ArgumentNullException.ThrowIfNull(target);
         crittersOnLine = 0;
-        int current = attacker.Hex; object? previous = attacker;
+        int current = fromHex; object? previous = attacker;
         for (int guard = 0; guard < 400 && current != target.Hex; guard++)
         {
             Obstacle? obstacle = First(current, target.Hex, attacker, previous, applyCover: attacker.Weapon.IsRanged);
@@ -85,7 +99,7 @@ public sealed class CombatLineOfFire
         if (obstacle != null) return obstacle;
         CombatantState? critter = _combatants.FirstOrDefault(c => c.Alive && c.Hex == landing && c != defender);
         if (critter != null) return new Obstacle(landing, critter, null);
-        HexBlocker? source = _navigation.BlockersAt(landing).FirstOrDefault(b => !_keys.Contains(b.Key) && _sourceBlocksShot?.Invoke(b) != false);
+        HexBlocker? source = Live(_navigation.BlockersAt(landing), landing).FirstOrDefault(b => !_keys.Contains(b.Key) && _sourceBlocksShot?.Invoke(b) != false);
         return source == null ? null : new Obstacle(landing, null, source);
     }
 }

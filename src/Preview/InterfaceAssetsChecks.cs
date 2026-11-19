@@ -58,7 +58,13 @@ public partial class TemplePreview
         OpenHudMap(); await Frames(); var map = (LocalMapView)_hud.FindChild("HudLocalMap", true, false);
         ((BaseButton)_hud.FindChild("HudMapDetail", true, false)).EmitSignal(BaseButton.SignalName.Pressed); Assert(!map.Detailed, "Native map high/low control failed.");
         await Shot("map"); CloseModularWindow();
+        bool hadPipFromStart = _pipBoyFromStart;
+        _pipBoyFromStart = false;
+        OpenHudPip(); await Frames();
+        Assert(_modularWindow == null, "#6 regression: OpenHudPip succeeded inside Temple without Arroyo/PipBoyFromStart.");
+        _pipBoyFromStart = true;
         OpenHudPip(); await Frames(); Assert(((RichTextLabel)_hud.FindChild("HudPipMonitor", true, false)).Text.Contains(_campaign!.Character.Name), "Pip-Boy does not show the live character."); await Shot("pipboy"); CloseModularWindow();
+        _pipBoyFromStart = hadPipFromStart;
         OpenHudSkilldex(); await Frames();
         Assert(_hud.FindChild("HudSneakValue", true, false) is HudDigitCounter { DigitCount: 3, DisplayText.Length: 3 }, "Skilldex lost its approved digit sprites / leading zero.");
         Assert(((Label)_hud.FindChild("HudSkilldexTitle", true, false)).HasMeta("font_asset_id"), "Skilldex header lost the original stencil font.");

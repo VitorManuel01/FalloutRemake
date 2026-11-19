@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using FalloutRemake.Geometry;
@@ -9,12 +10,205 @@ namespace FalloutRemake.Preview;
 
 public partial class TemplePreview
 {
+    public sealed record ThrownGroundVisualState(int OriginHex, int TargetHex, int LandingHex, ThrownImpactKind Impact, string? ObstacleKey, int? ObstacleHex);
+    public sealed record ThrownFlightTelemetry(bool Used3DSpear, Vector3 StartPos, Vector3 MidArcPos, Vector3 ImpactPos, Vector3 EndPos, ThrownImpactKind Impact, string RestingPose, int ArcSamples);
+
     private Node3D? _groundLayer;
+    private Node3D? _flyingSpearLayer;
     private readonly List<Node3D> _groundNodes = new();
+    private readonly Dictionary<(int Map, string ItemKey, int Hex), ThrownGroundVisualState> _thrownGroundVisuals = new();
+    private ThrownFlightTelemetry? _lastThrownFlight;
     private BoxMesh? _groundMesh;
     private StandardMaterial3D? _groundMaterial;
 
-    // Thrown items lying on this map and elevation: a long bar with its name, in their own layer (never MAP roots).
+    private static Aabb LocalSceneAabb(Node root, Transform3D? parent = null)
+    {
+        Transform3D current = parent ?? Transform3D.Identity;
+        if (root is Node3D n && parent != null) current *= n.Transform;
+        var total = default(Aabb);
+        bool has = false;
+        if (root is MeshInstance3D { Mesh: { } mesh })
+        {
+            total = current * mesh.GetAabb();
+            has = true;
+        }
+        foreach (Node child in root.GetChildren())
+        {
+            Aabb childBox = LocalSceneAabb(child, current);
+            if (childBox.Size.LengthSquared() > 0)
+            {
+                total = has ? total.Merge(childBox) : childBox;
+                has = true;
+            }
+        }
+        return total;
+    }
+
+    private Node3D? CreateWorldSpearModelInstance()
+    {
+        if (ActorScene(SpearModel) is not { } scene) return null;
+        var spear = scene.Instantiate<Node3D>();
+        var holder = new Node3D { Name = "Spear3DModel" };
+        Aabb box = LocalSceneAabb(spear);
+        Vector3 size = box.Size;
+        if (!size.IsFinite() || size.LengthSquared() <= 1e-6f)
+        {
+            spear.QueueFree();
+            holder.QueueFree();
+            return null;
+        }
+        int axis = size.X >= size.Y && size.X >= size.Z ? 0 : size.Y >= size.Z ? 1 : 2;
+        float length = axis == 0 ? size.X : axis == 1 ? size.Y : size.Z;
+        float scale = 1.55f / Math.Max(length, 0.01f);
+        Basis toZ = axis == 2 ? Basis.Identity
+            : axis == 0 ? new Basis(Vector3.Up, -Mathf.Pi / 2)
+            : new Basis(Vector3.Right, Mathf.Pi / 2);
+        spear.Transform = new Transform3D(toZ.Scaled(Vector3.One * scale), toZ * (-box.GetCenter() * scale));
+        holder.AddChild(spear);
+        return holder;
+    }
+
+    private Vector3 ThrowDirectionXZ(int originHex, int targetHex)
+    {
+        if (_layout == null || !HexNavigation.Valid(originHex) || !HexNavigation.Valid(targetHex) || originHex == targetHex)
+            return new Vector3(0.8f, 0f, 0.6f).Normalized();
+        GroundPoint a = FalloutGrid.HexCenter(originHex), b = FalloutGrid.HexCenter(targetHex);
+        Vector3 d = new((float)(b.X - a.X), 0f, (float)(b.Z - a.Z));
+        return d.LengthSquared() > 1e-6f ? d.Normalized() : new Vector3(0.8f, 0f, 0.6f).Normalized();
+    }
+
+    private static string ResolveRestingPose(ThrownImpactKind impact) => impact switch
+    {
+        ThrownImpactKind.ThinMetalWall => "embedded_metal",
+        ThrownImpactKind.ThickStoneWall => "ricochet_stone_floor",
+        _ => "ground_flat"
+    };
+
+    private Vector3 SpearEndWorldPosition(Vector3 groundPos, ThrownGroundVisualState? state)
+    {
+        ThrownImpactKind impact = state?.Impact ?? ThrownImpactKind.Ground;
+        Vector3 dir = state != null ? ThrowDirectionXZ(state.OriginHex, state.ObstacleHex ?? state.TargetHex) : new Vector3(0.8f, 0f, 0.6f).Normalized();
+        return impact switch
+        {
+            ThrownImpactKind.ThinMetalWall => groundPos + new Vector3(dir.X * 0.14f, 0.68f, dir.Z * 0.14f),
+            ThrownImpactKind.ThickStoneWall => groundPos + new Vector3(-dir.X * 0.68f, 0f, -dir.Z * 0.68f),
+            _ => groundPos
+        };
+    }
+
+    private void RecordThrownGroundVisual(WeaponThrown thrown)
+    {
+        if (_campaign == null) return;
+        foreach (var (sourceMap, item) in _campaign.GroundItems)
+        {
+            if (item.Place.Map == _campaign.CurrentMap && item.Place.Elevation == _elevation && item.Place.Hex == thrown.LandingHex
+                && _campaign.GroundSource(sourceMap, item)?.Header.Pid == SpearPid)
+            {
+                _thrownGroundVisuals[(item.Place.Map, item.ItemKey, item.Place.Hex)] = new(
+                    thrown.OriginHex, thrown.TargetHex, thrown.LandingHex, thrown.Impact, thrown.ObstacleKey, thrown.ObstacleHex);
+            }
+        }
+    }
+
+    private void SpawnThrownSpearFlight(WeaponThrown thrown, double releaseDelay)
+    {
+        if (_layout == null || _campaign == null) return;
+        bool isSpear = thrown.WeaponPid == SpearPid || thrown.Weapon.Contains("lança", StringComparison.OrdinalIgnoreCase)
+            || thrown.Weapon.Contains("spear", StringComparison.OrdinalIgnoreCase);
+        Vector3 start = HexNavigation.Valid(thrown.OriginHex)
+            ? Point(FalloutGrid.HexCenter(thrown.OriginHex) - _layout.Origin, 1.15f)
+            : (_walkerNode?.GlobalPosition ?? Vector3.Zero) + Vector3.Up * 1.15f;
+        int impactHex = thrown.ObstacleHex is int obs && HexNavigation.Valid(obs) ? obs : thrown.LandingHex;
+        float impactHeight = thrown.Impact switch
+        {
+            ThrownImpactKind.CritterHit => 0.85f,
+            ThrownImpactKind.ThinMetalWall => 0.74f,
+            ThrownImpactKind.ThickStoneWall => 0.78f,
+            ThrownImpactKind.SceneryObstacle => 0.55f,
+            _ => 0.08f
+        };
+        Vector3 dir = ThrowDirectionXZ(thrown.OriginHex, impactHex != 0 ? impactHex : thrown.TargetHex);
+        Vector3 groundPos = Point(FalloutGrid.HexCenter(thrown.LandingHex) - _layout.Origin, .06f);
+        Vector3 impactPos = Point(FalloutGrid.HexCenter(impactHex) - _layout.Origin, impactHeight);
+        if (thrown.Impact == ThrownImpactKind.ThickStoneWall)
+            impactPos -= dir * 0.25f;
+        Vector3 midArcPos = (start + impactPos) * 0.5f + Vector3.Up * Math.Clamp(start.DistanceTo(impactPos) * 0.14f + 0.45f, 0.45f, 1.35f);
+        var visualState = new ThrownGroundVisualState(thrown.OriginHex, thrown.TargetHex, thrown.LandingHex, thrown.Impact, thrown.ObstacleKey, thrown.ObstacleHex);
+        Vector3 endPos = SpearEndWorldPosition(groundPos, visualState);
+        string restingPose = ResolveRestingPose(thrown.Impact);
+
+        Node3D? groundNode = _groundNodes.LastOrDefault(n => IsInstanceValid(n) && n.GetMeta("hex").AsInt32() == thrown.LandingHex);
+        Node3D? groundSpear = groundNode?.GetNodeOrNull<Node3D>("Spear3DModel");
+        bool has3D = isSpear && (groundSpear != null || ActorScene(SpearModel) != null);
+
+        const int arcSamples = 8;
+        _lastThrownFlight = new ThrownFlightTelemetry(has3D, start, midArcPos, impactPos, endPos, thrown.Impact, restingPose, arcSamples);
+        if (!has3D || !AnimateCombat) return;
+
+        Node3D? flying = CreateWorldSpearModelInstance();
+        if (flying == null) return;
+        flying.Name = "FlyingSpearProjectile3D";
+        if (_flyingSpearLayer == null || !IsInstanceValid(_flyingSpearLayer))
+        {
+            _flyingSpearLayer = new Node3D { Name = "FlyingProjectiles" };
+            _world.AddChild(_flyingSpearLayer);
+        }
+        _flyingSpearLayer.AddChild(flying);
+        flying.Visible = false;
+        if (groundSpear != null) groundSpear.Visible = false;
+
+        double flightDuration = Math.Clamp(start.DistanceTo(impactPos) / 14.0, 0.18, 0.48) / EffectiveAnimationSpeed;
+        double bounceDuration = thrown.Impact is ThrownImpactKind.ThickStoneWall or ThrownImpactKind.CritterHit or ThrownImpactKind.SceneryObstacle
+            ? 0.16 / EffectiveAnimationSpeed : 0.08 / EffectiveAnimationSpeed;
+
+        void UpdateArc(float t)
+        {
+            if (!GodotObject.IsInstanceValid(flying)) return;
+            float u = 1f - t;
+            Vector3 pos = u * u * start + 2f * u * t * midArcPos + t * t * impactPos;
+            Vector3 tangent = (2f * u * (midArcPos - start) + 2f * t * (impactPos - midArcPos)).Normalized();
+            flying.GlobalPosition = pos;
+            if (tangent.LengthSquared() > 1e-4f)
+                flying.LookAt(pos + tangent, Vector3.Up);
+        }
+
+        Tween tween = flying.CreateTween();
+        if (releaseDelay > 0.001) tween.TweenInterval(releaseDelay);
+        tween.TweenCallback(Callable.From(() =>
+        {
+            if (!GodotObject.IsInstanceValid(flying)) return;
+            flying.Visible = true;
+            UpdateArc(0f);
+        }));
+        tween.TweenMethod(Callable.From<float>(UpdateArc), 0f, 1f, flightDuration);
+        if (thrown.Impact == ThrownImpactKind.ThickStoneWall)
+        {
+            Vector3 bouncePeak = (impactPos + endPos) * 0.5f + Vector3.Up * 0.35f;
+            tween.TweenMethod(Callable.From<float>(t =>
+            {
+                if (!GodotObject.IsInstanceValid(flying)) return;
+                float u = 1f - t;
+                flying.GlobalPosition = u * u * impactPos + 2f * u * t * bouncePeak + t * t * endPos;
+                flying.RotateY((float)(bounceDuration * 8.0 * t));
+            }), 0f, 1f, bounceDuration);
+        }
+        else if (thrown.Impact != ThrownImpactKind.ThinMetalWall)
+        {
+            tween.TweenProperty(flying, "global_position", endPos, bounceDuration);
+        }
+        else
+        {
+            tween.TweenInterval(bounceDuration);
+        }
+        tween.TweenCallback(Callable.From(() =>
+        {
+            if (GodotObject.IsInstanceValid(groundSpear)) groundSpear!.Visible = true;
+            if (GodotObject.IsInstanceValid(flying)) flying.QueueFree();
+        }));
+        Busy(releaseDelay + flightDuration + bounceDuration);
+    }
+
+    // Thrown items lying on this map and elevation: 3D spear model (with impact-aware resting pose) or fallback bar.
     private void RefreshGroundItems()
     {
         if (_groundLayer != null) { _world.RemoveChild(_groundLayer); _groundLayer.QueueFree(); }
@@ -23,11 +217,45 @@ public partial class TemplePreview
         if (_campaign == null || _layout == null) return;
         _groundMesh ??= _resources.Own(new BoxMesh { Size = new Vector3(1.1f, .07f, .09f) });
         _groundMaterial ??= _resources.Own(new StandardMaterial3D { AlbedoColor = new Color("c9a46b"), Roughness = .8f });
+        var activeKeys = _campaign.GroundItems.Select(g => (g.Item.Place.Map, g.Item.ItemKey, g.Item.Place.Hex)).ToHashSet();
+        foreach (var stale in _thrownGroundVisuals.Keys.Where(k => !activeKeys.Contains(k)).ToArray())
+            _thrownGroundVisuals.Remove(stale);
+
         foreach (var (sourceMap, item) in _campaign.GroundItems.Where(g => g.Item.Place.Map == _campaign.CurrentMap && g.Item.Place.Elevation == _elevation))
         {
             var node = new Node3D { Name = $"Ground_{item.ItemKey.Replace(':', '_')}_{item.Place.Hex}", Position = Point(FalloutGrid.HexCenter(item.Place.Hex) - _layout.Origin, .06f) };
             node.SetMeta("source_map", sourceMap); node.SetMeta("item_key", item.ItemKey); node.SetMeta("hex", item.Place.Hex);
-            node.AddChild(new MeshInstance3D { Mesh = _groundMesh, MaterialOverride = _groundMaterial, RotationDegrees = new Vector3(0, 35, 0) });
+            bool isSpear = _campaign.GroundSource(sourceMap, item)?.Header.Pid == SpearPid;
+            Node3D? spear3d = isSpear ? CreateWorldSpearModelInstance() : null;
+            var fallback = new MeshInstance3D { Name = "FallbackBar", Mesh = _groundMesh, MaterialOverride = _groundMaterial, RotationDegrees = new Vector3(0, 35, 0), Visible = spear3d == null };
+            node.AddChild(fallback);
+            if (spear3d != null)
+            {
+                _thrownGroundVisuals.TryGetValue((item.Place.Map, item.ItemKey, item.Place.Hex), out ThrownGroundVisualState? state);
+                ThrownImpactKind impact = state?.Impact ?? ThrownImpactKind.Ground;
+                string restingPose = ResolveRestingPose(impact);
+                Vector3 dir = state != null ? ThrowDirectionXZ(state.OriginHex, state.ObstacleHex ?? state.TargetHex) : new Vector3(0.8f, 0f, 0.6f).Normalized();
+                float baseYaw = Mathf.Atan2(-dir.X, -dir.Z);
+                if (impact == ThrownImpactKind.ThinMetalWall)
+                {
+                    spear3d.Position = new Vector3(dir.X * 0.14f, 0.68f, dir.Z * 0.14f);
+                    spear3d.Rotation = new Vector3(Mathf.DegToRad(-22f), baseYaw, 0f);
+                }
+                else if (impact == ThrownImpactKind.ThickStoneWall)
+                {
+                    spear3d.Position = new Vector3(-dir.X * 0.68f, 0f, -dir.Z * 0.68f);
+                    spear3d.Rotation = new Vector3(0f, baseYaw + Mathf.DegToRad(145f), 0f);
+                }
+                else
+                {
+                    spear3d.Position = Vector3.Zero;
+                    spear3d.Rotation = new Vector3(0f, baseYaw + Mathf.DegToRad(18f), 0f);
+                }
+                node.AddChild(spear3d);
+                node.SetMeta("uses_3d_spear", true);
+                node.SetMeta("impact_kind", impact.ToString());
+                node.SetMeta("resting_pose", restingPose);
+            }
             var caption = new Label3D { Name = "GroundLabel", Text = $"{GroundName(sourceMap, item)}{(item.Quantity > 1 ? $" ×{item.Quantity}" : "")}\nclique para recolher",
                 Position = new Vector3(0, 1.2f, 0), FontSize = 30, PixelSize = .012f, Modulate = new Color("f2d9a8"),
                 Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, NoDepthTest = true };

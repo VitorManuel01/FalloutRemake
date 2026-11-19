@@ -57,6 +57,7 @@ public partial class TemplePreview
         dialog.ApproachRequested = ApproachBagOrigin;
         dialog.PrepareExplosiveRequested = OpenExplosivePreparation;
         dialog.UseDrugRequested = item => { if (_bag == dialog && _campaign?.SessionToken == sessionToken) UseDrugFromBag(item); };
+        dialog.ConfigureUseOnSelf(CanUseOnSelf, item => { if (_bag == dialog && _campaign?.SessionToken == sessionToken) UseOnSelf(item); });
         dialog.BarrierApproachRequested = ApproachBarrierForPlacement;
         dialog.WieldRequested = (item, hand) => { if (_bag == dialog && _campaign?.SessionToken == sessionToken) WieldFromBag(item, hand); };
         dialog.PutAwayRequested = hand => { if (_bag == dialog && _campaign?.SessionToken == sessionToken) PutAwayFromBag(hand); };
@@ -103,6 +104,23 @@ public partial class TemplePreview
         }
         return _campaign.Character.Name + "\n\n" + string.Join("\n", Enumerable.Range(0, 7).Select(i => $"{abbreviations[i]} {values[i]}  {protections[i]}"))
             + "\n\n" + HandText(Hand.Left) + "\n\n" + HandText(Hand.Right) + $"\n\nTotal Wt: {CarryWeightText.Load(_campaign.CarriedWeight, _campaign.CarryCapacity)}";
+    }
+    // The inventory's "use" on the player (action menu or dropping the item on the character): a supported drug is taken
+    // through the world outside combat (no AP, CE) and through the fight's UseHealing in combat (CE item_d_take_drug from
+    // the inventory, whose opening already paid its AP).
+    private bool CanUseOnSelf(CarriedItem item)
+    {
+        if (_campaign == null) return false;
+        if (_combat == null) return _campaign.CanUseDrug(item, _walker?.Moving == true) == DrugUseStatus.Ready;
+        return _combat.Active is { IsPlayer: true } && !CombatAnimationBlocksInput
+            && HealingDrugProfile.Supported(_campaign.InventoryPrototype(item.Map, item.Source))
+            && _combat.Preview(CombatActionProposal.UseHealing("player")).Status == CombatActionStatus.Ready;
+    }
+    private void UseOnSelf(CarriedItem item)
+    {
+        if (!CanUseOnSelf(item)) return;
+        if (_combat != null) { UseCombatHealing(); RefreshBag(); return; }
+        UseDrugFromBag(item);
     }
     // Outside combat a drug costs no AP (CE); the roll uses the fight seed in automated checks, the clock otherwise.
     private void UseDrugFromBag(CarriedItem item)

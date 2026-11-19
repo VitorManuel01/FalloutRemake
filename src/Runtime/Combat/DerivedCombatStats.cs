@@ -198,10 +198,14 @@ public sealed record CombatWeapon(string Name, int? Pid, WeaponAttackType Attack
         {
             CriticalFailureType = weapon.CriticalFailureType, TwoHanded = weapon.TwoHanded, AnimationCode = weapon.AnimationCode,
             AmmoCapacity = Math.Max(0, weapon.AmmoCapacity), Caliber = weapon.Caliber, AmmoPid = ammo?.Pid ?? weapon.AmmoPid, Rounds = rounds,
+            SoundCode = weapon.SoundCode is >= 33 and <= 126 ? (char)weapon.SoundCode : ' ',
             WeaponPerk = weapon.Perk, Penetrates = weapon.Perk == FalloutRemake.Runtime.Perk.WeaponPenetrate,
             BurstRounds = mode == WeaponAttackMode.Burst ? Math.Max(1, weapon.BurstRounds) : 0
         };
     }
+
+    /// <summary>ASCII sound code byte from WeaponPrototypeData (offset 121, e.g. 'N' for Spear, 'A' for Knife); ' ' when unarmed.</summary>
+    public char SoundCode { get; init; } = ' ';
 
     /// <summary>CE ammoGetCapacity of the weapon: 0 when it takes no ammunition.</summary>
     public int AmmoCapacity { get; init; }

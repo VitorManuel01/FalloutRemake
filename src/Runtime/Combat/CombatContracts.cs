@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using FalloutRemake.Geometry;
 
 namespace FalloutRemake.Runtime.Combat;
@@ -80,8 +81,19 @@ public sealed record InventoryOpened(string CombatantId, int ActionPointsSpent) 
 public sealed record InventoryClosed(string CombatantId) : CombatEvent;
 /// <summary>Inside the open inventory the player changed what its hands hold: the blows of the active and the other hand.</summary>
 public sealed record WeaponsChanged(string CombatantId, string Blow, string OtherHand) : CombatEvent;
+public enum ThrownImpactKind { Ground, CritterHit, ThickStoneWall, ThinMetalWall, SceneryObstacle }
+
 /// <summary>A thrown weapon left the attacker's hand and lies on <paramref name="LandingHex"/> (CE _action_ranged).</summary>
-public sealed record WeaponThrown(string AttackerId, string Weapon, int LandingHex) : CombatEvent;
+public sealed record WeaponThrown(
+    string AttackerId,
+    string Weapon,
+    int LandingHex,
+    int OriginHex = 0,
+    int TargetHex = 0,
+    ThrownImpactKind Impact = ThrownImpactKind.Ground,
+    string? ObstacleKey = null,
+    int? ObstacleHex = null,
+    int? WeaponPid = null) : CombatEvent;
 /// <summary>A spear trap reached by a combatant's step (spatial_p_proc): noticed, dodged or hit, and where its spear lands.</summary>
 public sealed record TrapTriggered(string CombatantId, int Sid, TrapEventKind Kind, int Damage, int? SpearLanding) : CombatEvent;
 public sealed record ExplosionHit(string TargetId, int DamageRoll, int Damage, int HitPoints);
@@ -111,7 +123,17 @@ public sealed record CombatantFleeing(string CombatantId, string Reason) : Comba
 /// <summary>A creature left the fight at a round's end (CE disengaging maneuver); it stays on the map where it stands.</summary>
 public sealed record CombatantDisengaged(string CombatantId, int HitPoints) : CombatEvent;
 /// <summary>A healing dose taken: the rolled amount, the HP actually restored (capped at the maximum) and the HP after.</summary>
-public sealed record HealingUsed(string CombatantId, int Rolled, int Healed, int HitPoints, int ActionPointsSpent) : CombatEvent;
+/// <summary>A dose taken in the fight; <see cref="GameTime"/> is the fight's clock then (its timed drug effects start there).</summary>
+public sealed record HealingUsed(string CombatantId, int Rolled, int Healed, int HitPoints, int ActionPointsSpent, long GameTime = 0) : CombatEvent;
+/// <summary>A combatant entered an active fight dynamically (e.g. a nearby hostile perceived the battle).</summary>
+public sealed record CombatantJoined(string CombatantId, int Hex) : CombatEvent;
+/// <summary>Bloco F #16: development cheats of a fight (debug panel only).</summary>
+public sealed record CombatCheats(bool PlayerInvulnerable = false, bool PlayerOneHitKill = false)
+{
+    public static CombatCheats None { get; } = new();
+}
+/// <summary>Backlog #19: the share of a round handed to the world; each wanderer's walked hexes, in order (<see cref="Paths"/>).</summary>
+public sealed record WorldTimeElapsed(int Ticks, string[] Wandered, IReadOnlyDictionary<string, int[]> Paths) : CombatEvent;
 /// <summary>A combatant that yields at the start of its turn (Cameron's combat_p_proc): it leaves the fight alive, awarding no XP.</summary>
 public sealed record CombatantYielded(string CombatantId, int HitPoints) : CombatEvent;
 public sealed record CombatantDied(string CombatantId, string KillerId, int Experience) : CombatEvent;

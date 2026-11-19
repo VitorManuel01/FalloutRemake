@@ -32,7 +32,6 @@ public partial class TemplePreview
     private string _combatHoverKey = "";
     private const double EnemyTurnDelay = .45, StepSeconds = .32, LungeSeconds = .11;
     private ulong _combatBusyUntil;
-    private bool _combatFinishPending;
     private readonly Dictionary<Node3D, Tween> _combatTweens = new();
     // Automated checks resolve visuals instantly so positions are exact on the same frame.
     private bool _forceCombatAnimation;
@@ -62,11 +61,10 @@ public partial class TemplePreview
         if (_combat == null) { CheckEncounter(); return; }
         if (Time.GetTicksMsec() < _combatBusyUntil) return;
         CompleteCombatGroundPickup();
-        if (_combatFinishPending) { FinishCombat(); return; }
         if (_combat.Active is { IsPlayer: false })
         {
             _combatAiTimer += delta;
-            if (_combatAiTimer >= EnemyTurnDelay) { _combatAiTimer = 0; RunEnemyTurn(); }
+            if (_combatAiTimer >= ScaledEnemyTurnDelay) { _combatAiTimer = 0; RunEnemyTurn(); }
         }
         else CombatHoverAtScreen(GetViewport().GetMousePosition());
     }
@@ -92,10 +90,51 @@ public partial class TemplePreview
         CancelSkilldexTargeting(); ClearRouteHover(); ClearRouteVisual(); ClearSelection();
         _combatWeapon = NamedWeapon(_campaign!.PlayerWeapon());
         _combat = _campaign.BeginCombat(encounter, _combatWeapon, new SeededCombatRandom(_combatSeed ?? (ulong)DateTime.UtcNow.Ticks));
+        AttachThrownClassifier(_combat);
         _combatGameTime = _combat.GameTime;
         OpenCombatView(manual
             ? $"Modo de combate ativo ({_combatWeapon.Name}) · selecione um alvo para atacar ou use CMBT / Enter para sair do combate"
             : $"{CombatName(encounter.InitiatorKey)} percebeu você · combate iniciado");
+    }
+
+    internal void AttachThrownClassifier(CombatSession? session)
+    {
+        if (session == null) return;
+        Func<HexBlocker, ThrownImpactKind>? inner = session.ThrownObstacleClassifier;
+        session.ThrownObstacleClassifier = blocker =>
+        {
+            if (blocker.IsDoor) return ThrownImpactKind.ThinMetalWall;
+            if (_layout?.Objects.FirstOrDefault(o => o.Source.Key == blocker.Key)?.Source is { } source)
+            {
+                if (PipePids.Contains(source.Header.Pid)) return ThrownImpactKind.ThinMetalWall;
+                if (source.Header.Pid == SealedWallPid) return ThrownImpactKind.ThickStoneWall;
+                if (blocker.FidType == 3)
+                {
+                    string art = ArtName("art/walls/walls.lst", source.Header.Fid & 0xFFF);
+                    if (TempleArchitecture.ArtShape(art) is WallArtShape.ArchHalfX or WallArtShape.ArchHalfZ
+                        || art.Contains("metal", StringComparison.OrdinalIgnoreCase)
+                        || art.Contains("iron", StringComparison.OrdinalIgnoreCase)
+                        || art.Contains("fence", StringComparison.OrdinalIgnoreCase)
+                        || art.Contains("grate", StringComparison.OrdinalIgnoreCase))
+                        return ThrownImpactKind.ThinMetalWall;
+                    return ThrownImpactKind.ThickStoneWall;
+                }
+                if (blocker.FidType == 2)
+                {
+                    string art = ArtName("art/scenery/scenery.lst", source.Header.Fid & 0xFFF);
+                    if (art.Contains("pipe", StringComparison.OrdinalIgnoreCase)
+                        || art.Contains("metal", StringComparison.OrdinalIgnoreCase)
+                        || art.Contains("grate", StringComparison.OrdinalIgnoreCase)
+                        || art.Contains("door", StringComparison.OrdinalIgnoreCase))
+                        return ThrownImpactKind.ThinMetalWall;
+                    if (art.Contains("rock", StringComparison.OrdinalIgnoreCase)
+                        || art.Contains("stone", StringComparison.OrdinalIgnoreCase)
+                        || art.Contains("boulder", StringComparison.OrdinalIgnoreCase))
+                        return ThrownImpactKind.ThickStoneWall;
+                }
+            }
+            return inner?.Invoke(blocker) ?? (blocker.FidType == 3 ? ThrownImpactKind.ThickStoneWall : ThrownImpactKind.SceneryObstacle);
+        };
     }
 
     private void StartManualCombat()
@@ -123,6 +162,8 @@ public partial class TemplePreview
         _manualTargetMode = true;
         _walkMode = false; SetPlayerRunning(false); CancelFriendlyInteraction(); CancelSkilldexTargeting();
         ClearRouteHover(); ClearRouteVisual(); ClearSelection();
+        UpdatePlayerSpear();
+        if (AnimateCombat) PlaySfx(CombatSfxResolver.CombatStart);
         RefreshModularHud(); RefreshWorldCursor();
         NavigationStatus($"Modo de combate ativo ({HandBlowName(_campaign.ActiveHand)}) · use CMBT / Enter para sair do combate.");
     }
@@ -130,10 +171,13 @@ public partial class TemplePreview
     // HUD and the first status line of a fight opened by an encounter or by Cameron's challenge.
     private void OpenCombatView(string message)
     {
+        ApplyDebugCheats();
         _walkMode = false; SetPlayerRunning(false); CancelFriendlyInteraction(); CancelSkilldexTargeting();
         if (_navigationOverlay != null) _navigationOverlay.Hide();
-        _combatAiTimer = 0; _combatHoverKey = ""; _combatBusyUntil = 0; _combatFinishPending = false; _combatTweens.Clear(); _combatGroundPending = null; _combatGroundHover = false;
+        _combatAiTimer = 0; _combatHoverKey = ""; _combatBusyUntil = 0; KillCombatTweens(); _combatGroundPending = null; _combatGroundHover = false;
         ClearCombatTargetPresentation();
+        UpdatePlayerSpear();
+        if (AnimateCombat) PlaySfx(CombatSfxResolver.CombatStart);
         RefreshCombatView();
         NavigationStatus(message);
         GD.Print($"COMBAT_STARTED: {string.Join(",", _combat!.Turn.Order)} at hex {_campaign!.Location.Hex}");
@@ -237,6 +281,15 @@ public partial class TemplePreview
             key = "attack:" + foe.Id + ":" + player.ActionPoints + ":" + player.Hex + ":" + (aimed ? "aim" : "std");
             if (key == _combatHoverKey) return;
             CombatActionPreview attack = _combat.Preview(CombatActionProposal.Attack(player.Id, foe.Id, aimed ? HitLocation.Torso : HitLocation.Uncalled));
+            RefreshCombatCoverIndicators(hoveredTargetId: foe.Id);
+            Color chanceColor = attack.ToHit!.Chance >= 70 ? new Color("66ee55")
+                : attack.ToHit.Chance >= 45 ? new Color("ffe169") : new Color("f47264");
+            string badgeHeadline = $"{CombatName(foe.Id)} · {attack.ToHit.Chance}% · {attack.ActionPointCost} AP{(aimed ? " (VATS)" : "")}";
+            string badgeDetails = $"HP {foe.HitPoints}/{foe.Stats.MaxHitPoints} · Dano {attack.Damage!.MinDamage}–{attack.Damage.MaxDamage}"
+                + (attack.ToHit.CoverPenalty > 0 ? $" · Cob. −{attack.ToHit.CoverPenalty}%" : "")
+                + (attack.ToHit.ProneTarget > 0 ? " · Caído +40%" : "")
+                + (attack.Status != CombatActionStatus.Ready ? $" · {Refusal(attack.Status)}" : "");
+            _combatTargets.SetReticleBadge(badgeHeadline, badgeDetails, chanceColor);
             text = AttackSummary(attack, foe)
                 + $"\nAcerto: perícia {attack.ToHit!.Skill} − AC {attack.ToHit.TargetArmorClass}{(attack.ToHit.DistanceModifier != 0 ? $" {attack.ToHit.DistanceModifier:+0;−0} distância" : "")}{(attack.ToHit.StrengthPenalty > 0 ? $" − {attack.ToHit.StrengthPenalty} força" : "")}{(attack.ToHit.ProneTarget > 0 ? $" + {attack.ToHit.ProneTarget} alvo caído" : "")}{(attack.ToHit.CoverPenalty > 0 ? $" − {attack.ToHit.CoverPenalty} cobertura" : "")} = {attack.ToHit.Raw}"
                 + $" · DT {attack.Damage!.Threshold} · DR {attack.Damage.Resistance}%"
@@ -257,6 +310,7 @@ public partial class TemplePreview
             key = "move:" + hex + ":" + player.ActionPoints + ":" + player.Hex;
             if (key == _combatHoverKey) return;
             CombatActionPreview move = _combat.Preview(CombatActionProposal.Move(player.Id, hex));
+            RefreshCombatCoverIndicators(hoveredMoveHex: hex);
             // The movement cursor: the move's AP cost on the hex, crossed out when the move is refused.
             bool movable = move.Status == CombatActionStatus.Ready;
             SetHexCursor(hex, movable ? CursorReady : CursorRefused, !movable, move.Status is CombatActionStatus.Ready or CombatActionStatus.NotEnoughActionPoints ? $"{move.ActionPointCost}" : null);
@@ -264,7 +318,7 @@ public partial class TemplePreview
                 : move.Status == CombatActionStatus.NotEnoughActionPoints ? $"Mover até hex {hex}: {move.ActionPointCost} AP · você tem {player.ActionPoints}"
                 : $"Hex {hex}: {Refusal(move.Status)}";
         }
-        else { SetHexCursor(null, CursorReady, false); SetCombatHoverTarget(null, screen); key = "none"; if (key == _combatHoverKey) return; text = "Observação · M para mover; clique no inimigo para atacar (Ctrl+clique para mirar)."; }
+        else { SetHexCursor(null, CursorReady, false); SetCombatHoverTarget(null, screen); RefreshCombatCoverIndicators(); key = "none"; if (key == _combatHoverKey) return; text = "Observação · M para mover; clique no inimigo para atacar (Ctrl+clique para mirar)."; }
         _combatHoverKey = key; _hud.CombatPreview(text);
     }
 
@@ -335,7 +389,7 @@ public partial class TemplePreview
             ApplyCombatResult(_combat.Execute(CombatActionProposal.Attack(shooter.Id, foe.Id, location)));
         };
         dialog.Refresh(CombatName(foe.Id), _combatWeapon.Name, location => _combat.Preview(CombatActionProposal.Attack(player.Id, foe.Id, location)), Refusal);
-        dialog.PopupCentered(new Vector2I(560, 320));
+        dialog.PopupCenteredClamped(new Vector2I(740, 420), .92f);
     }
 
     private void CloseCalledShot()
@@ -358,6 +412,8 @@ public partial class TemplePreview
         if (_manualTargetMode && _combat == null)
         {
             _manualTargetMode = false;
+            UpdatePlayerSpear();
+            if (AnimateCombat) PlaySfx(CombatSfxResolver.CombatEnd);
             RefreshModularHud(); RefreshWorldCursor();
             NavigationStatus("Você saiu do modo de combate.");
             return;
@@ -429,44 +485,119 @@ public partial class TemplePreview
         ApplyCombatEvents(result.Events);
     }
 
+    private int CombatantGender(CombatantState combatant) =>
+        combatant.IsPlayer ? _campaign?.Character.Gender ?? 0 : 0;
+
+    private static DeathPresentationKind ResolveDeathKind(DamageFlags flags, bool critical, CombatWeapon weapon, string? killerId)
+    {
+        if (killerId == CombatSession.PoisonKiller) return DeathPresentationKind.Poison;
+        if (killerId == CombatSession.TrapKiller) return DeathPresentationKind.Trap;
+        if (critical || (flags & (DamageFlags.Dead | DamageFlags.KnockedOut)) != 0) return DeathPresentationKind.HeavyOrCritical;
+        if (weapon.Throws || weapon.UsesAmmo || weapon.DamageType == DamageType.Explosion) return DeathPresentationKind.RangedOrExplosion;
+        return DeathPresentationKind.Normal;
+    }
+
+    private void KillCombatTweens()
+    {
+        foreach (Tween tween in _combatTweens.Values)
+            if (tween.IsValid()) tween.Kill();
+        _combatTweens.Clear();
+    }
+
     private void ApplyCombatEvents(IEnumerable<CombatEvent> events)
     {
         if (_combat == null || _layout == null) return;
+        CombatEvent[] batch = events as CombatEvent[] ?? events.ToArray();
         var lines = new List<string>();
         var monitor = new List<string>();
+        var detailedLines = new List<string>();
+        var actorOffsets = new Dictionary<string, double>(StringComparer.Ordinal);
+        var crits = new Dictionary<string, CriticalHit>(StringComparer.Ordinal);
+        var handledDeaths = new HashSet<string>(StringComparer.Ordinal);
+        double lastAttackDelay = 0;
         bool ended = false;
+        var wanderWalks = new HashSet<string>(StringComparer.Ordinal);
         _combatTweens.Clear();
-        foreach (CombatEvent e in events)
+        foreach (CombatEvent e in batch)
         {
             if (PlayerCombatMessage(e) is { Length: > 0 } message) monitor.Add(message);
             switch (e)
             {
+                case CombatantJoined joined:
+                    if (_bodies.TryGetValue(joined.CombatantId, out StaticBody3D? joinBody) && GodotObject.IsInstanceValid(joinBody))
+                    {
+                        // A wanderer that walked into the fight this batch keeps its walk; it ends on the hex it joins from.
+                        if (!wanderWalks.Contains(joined.CombatantId))
+                            joinBody.Position = Point(FalloutGrid.HexCenter(joined.Hex) - _layout.Origin, Dimensions(PreviewKind.Critter).Y / 2);
+                        joinBody.SetMeta("hex", joined.Hex);
+                    }
+                    lines.Add($"{CombatName(joined.CombatantId)} entrou no combate"); break;
+                case WorldTimeElapsed elapsed:
+                    // Backlog #19: creatures outside the fight walked during its turns; their bodies follow the world state.
+                    WalkWanderers(elapsed, wanderWalks); break;
                 case CombatantMoved moved:
                     PlaceCombatant(_combat.Get(moved.CombatantId), moved.Path);
+                    if (AnimateCombat)
+                        actorOffsets[moved.CombatantId] = actorOffsets.GetValueOrDefault(moved.CombatantId) + moved.Path.Length * ScaledCombatStepSeconds;
                     lines.Add($"{CombatName(moved.CombatantId)} andou {moved.Path.Length} hex(es) · {moved.ActionPointsSpent} AP"); break;
+                case CriticalHit critical:
+                    crits[$"{critical.AttackerId}->{critical.TargetId}"] = critical;
+                    string effects = Conditions(critical.Flags);
+                    lines.Add($"Crítico{(critical.Massive ? " maciço" : "")}! {critical.Roll} até {critical.Needed} · efeito {critical.EffectRoll} · dano {Multiplier(critical.Multiplier)}"
+                        + ((critical.Flags & DamageFlags.Bypass) != 0 ? " · ignora 80% da armadura" : "") + (effects.Length > 0 ? $" · {CombatName(critical.TargetId)}: {effects}" : "")); break;
                 case AttackResolved attack:
-                    Lunge(_combat.Get(attack.AttackerId), _combat.Get(attack.TargetId));
+                    CombatantState attacker = _combat.Get(attack.AttackerId);
+                    CombatantState target = _combat.Get(attack.TargetId);
+                    CombatWeapon usedWeapon = attacker.IsPlayer ? _combatWeapon : attacker.Weapon;
+                    bool threwWeapon = batch.OfType<WeaponThrown>().Any(w => w.AttackerId == attack.AttackerId);
+                    bool isBurst = batch.OfType<BurstFired>().Any(b => b.AttackerId == attack.AttackerId && b.TargetId == attack.TargetId);
+                    CriticalHit? attackCrit = crits.GetValueOrDefault($"{attack.AttackerId}->{attack.TargetId}");
+                    bool fatal = attack.TargetHitPoints <= 0 && !target.IsPlayer;
+                    if (fatal) handledDeaths.Add(attack.TargetId);
+                    lastAttackDelay = LungeAndStrike(attacker, target, attack, usedWeapon, attackCrit, threwWeapon, isBurst, actorOffsets);
                     if (attack.UnderStrength) lines.Add("Você não tem força suficiente para usar esta arma direito.");
                     lines.Add($"{CombatName(attack.AttackerId)} ataca {CombatName(attack.TargetId)}{Aimed(attack.Location, attack.AttackerId == "player")}: {attack.Roll} em {attack.Chance}% · "
                         + (attack.Hit ? $"acerto, {attack.Damage} de dano ({attack.TargetHitPoints} HP)" : "erro")); break;
                 case InventoryOpened opened:
                     lines.Add($"Você abre a bolsa · {opened.ActionPointsSpent} AP"); break;
                 case WeaponsChanged changed:
+                    UpdatePlayerSpear();
                     lines.Add($"Nas mãos: {changed.Blow} (ativa) · {changed.OtherHand}"); break;
                 case WeaponThrown thrown:
-                    if (thrown.AttackerId == "player") { _combatWeapon = NamedWeapon(_combat.Get("player").Weapon); RefreshGroundItems(); RefreshDoorAction(); }
-                    lines.Add($"{CombatName(thrown.AttackerId)} arremessou {(thrown.AttackerId == "player" ? "a arma" : "")}: caiu no hex {thrown.LandingHex}"
+                    if (thrown.AttackerId == "player") { _combatWeapon = NamedWeapon(_combat.Get("player").Weapon); UpdatePlayerSpear(); }
+                    RecordThrownGroundVisual(thrown);
+                    RefreshGroundItems();
+                    SpawnThrownSpearFlight(thrown, lastAttackDelay);
+                    if (thrown.AttackerId == "player") RefreshDoorAction();
+                    string impactDetail = thrown.Impact switch
+                    {
+                        ThrownImpactKind.ThinMetalWall => $"fincou na estrutura metálica no hex {thrown.LandingHex}",
+                        ThrownImpactKind.ThickStoneWall => $"ricocheteou na parede de pedra e caiu no hex {thrown.LandingHex}",
+                        _ => $"caiu no hex {thrown.LandingHex}"
+                    };
+                    lines.Add($"{CombatName(thrown.AttackerId)} arremessou {(thrown.AttackerId == "player" ? "a arma" : "")}: {impactDetail}"
                         + (thrown.AttackerId == "player" ? " · clique nela para recolher" : "")); break;
                 case StrayHit stray:
+                    if (stray.TargetHitPoints <= 0 && !stray.TargetId.Equals("player", StringComparison.Ordinal))
+                        handledDeaths.Add(stray.TargetId);
+                    ScheduleExtraImpact(stray.AttackerId, stray.TargetId, stray.Damage, stray.TargetHitPoints, Math.Max(0.15, lastAttackDelay));
                     lines.Add($"O arremesso perdido atinge {CombatName(stray.TargetId)}: {stray.Damage} de dano ({stray.TargetHitPoints} HP)"); break;
                 case AmmoSpent spent:
                     if (spent.CombatantId == "player") _combatWeapon = NamedWeapon(_combat.Get("player").Weapon);
                     lines.Add($"{CombatName(spent.CombatantId)} gastou {spent.Rounds} bala(s) · {spent.Left} no pente"); break;
                 case WeaponReloaded reloaded:
-                    if (reloaded.CombatantId == "player") _combatWeapon = NamedWeapon(_combat.Get("player").Weapon);
+                    CombatantState reloader = _combat.Get(reloaded.CombatantId);
+                    if (reloaded.CombatantId == "player") _combatWeapon = NamedWeapon(reloader.Weapon);
+                    if (AnimateCombat) PlaySfx(CombatSfxResolver.WeaponReload(reloader.Weapon.SoundCode, SfxExists));
                     lines.Add($"{CombatName(reloaded.CombatantId)} recarregou {reloaded.RoundsLoaded} bala(s) · {reloaded.Rounds} no pente"
                         + (reloaded.ActionPointsSpent > 0 ? $" · {reloaded.ActionPointsSpent} AP" : "")); break;
                 case BurstFired burst:
+                    foreach (BurstHit hit in burst.Others)
+                    {
+                        if (hit.HitPoints <= 0 && !hit.TargetId.Equals("player", StringComparison.Ordinal))
+                            handledDeaths.Add(hit.TargetId);
+                        ScheduleExtraImpact(burst.AttackerId, hit.TargetId, hit.Damage, hit.HitPoints, Math.Max(0.15, lastAttackDelay));
+                    }
                     lines.Add($"Rajada de {burst.RoundsFired}: {burst.Roll} em {burst.Chance}% · {burst.MainHits} bala(s) em {CombatName(burst.TargetId)}"
                         + string.Concat(burst.Others.Select(o => $" · {o.Rounds} em {CombatName(o.TargetId)} ({o.Damage} de dano, {o.HitPoints} HP)"))); break;
                 case AttackModeChanged mode:
@@ -474,6 +605,7 @@ public partial class TemplePreview
                 case ArmorChanged armor:
                     lines.Add(armor.Armor == null ? $"Você tira a armadura · CA {armor.ArmorClass}" : $"Você veste a armadura · CA {armor.ArmorClass}"); break;
                 case HandSwitched hand:
+                    UpdatePlayerSpear();
                     lines.Add($"Você troca para {hand.Blow} (0 AP)"); break;
                 case CombatantFleeing fleeing:
                     lines.Add($"{CombatName(fleeing.CombatantId)} foge"); break;
@@ -485,6 +617,18 @@ public partial class TemplePreview
                 case CombatantYielded yielded:
                     lines.Add($"{CombatName(yielded.CombatantId)} se rende com {yielded.HitPoints} HP"); break;
                 case CombatantDied died:
+                    if (!died.CombatantId.Equals("player", StringComparison.Ordinal) && !handledDeaths.Contains(died.CombatantId)
+                        && _bodies.TryGetValue(died.CombatantId, out StaticBody3D? deadBody) && GodotObject.IsInstanceValid(deadBody))
+                    {
+                        handledDeaths.Add(died.CombatantId);
+                        CombatantState fallen = _combat.Get(died.CombatantId);
+                        DeathPresentationKind deathKind = died.KillerId == CombatSession.PoisonKiller ? DeathPresentationKind.Poison
+                            : died.KillerId == CombatSession.TrapKiller ? DeathPresentationKind.Trap
+                            : DeathPresentationKind.Normal;
+                        if (AnimateCombat) PlaySfx(CombatSound(CombatSfxResolver.CritterDeath(fallen.Pid, CombatantGender(fallen), false, NextSfxVariant(), SfxExists), CombatSoundCue.CreatureDeath, critterPid: fallen.Pid));
+                        deadBody.SetMeta("defeated", true);
+                        ApplyCorpseOrFallback(deadBody, instant: !AnimateCombat, deathKind, null);
+                    }
                     lines.Add($"{CombatName(died.CombatantId)} morreu" + (died.KillerId == CombatSession.PoisonKiller ? " envenenado" : died.KillerId == CombatSession.TrapKiller ? " atravessado por uma lança" : "")
                         + (died.Experience > 0 ? $" · +{died.Experience} XP" : "")); break;
                 case TrapTriggered trap:
@@ -494,10 +638,6 @@ public partial class TemplePreview
                         : $"Ferroada: Sorte {sting.LuckRoll} até {sting.Needed} · você resistiu ao veneno"); break;
                 case PoisonDamage poisoned:
                     lines.Add($"Veneno: −{poisoned.Lost} HP ({poisoned.HitPoints} HP) · nível {poisoned.Level}"); break;
-                case CriticalHit critical:
-                    string effects = Conditions(critical.Flags);
-                    lines.Add($"Crítico{(critical.Massive ? " maciço" : "")}! {critical.Roll} até {critical.Needed} · efeito {critical.EffectRoll} · dano {Multiplier(critical.Multiplier)}"
-                        + ((critical.Flags & DamageFlags.Bypass) != 0 ? " · ignora 80% da armadura" : "") + (effects.Length > 0 ? $" · {CombatName(critical.TargetId)}: {effects}" : "")); break;
                 case CriticalFailure failure when failure.Flags != DamageFlags.None:
                     string fumble = Conditions(failure.Flags);
                     lines.Add($"Falha crítica de {CombatName(failure.AttackerId)}: {failure.Roll} até {failure.Needed}" + (fumble.Length > 0 ? $" · {fumble}" : "")
@@ -532,9 +672,106 @@ public partial class TemplePreview
             }
         }
         _combatHoverKey = "";
-        if (lines.Count > 0) _hud.CombatLog(string.Join("\n", lines), string.Join("\n", monitor));
-        if (ended && AnimateCombat && Time.GetTicksMsec() < _combatBusyUntil) { _combatFinishPending = true; RefreshCombatView(); }
-        else if (ended) FinishCombat(); else RefreshCombatView();
+        foreach (CombatEvent e in batch)
+            if (FormatExpandedCombatEvent(e, _combat, crits) is { Length: > 0 } det)
+                detailedLines.Add(det);
+        if (lines.Count > 0)
+            _hud.CombatLog(string.Join("\n", lines), string.Join("\n", monitor),
+                detailedLines.Count > 0 ? string.Join("\n", detailedLines) : null);
+        // Decoupled state vs presentation: exit turn mode the moment the fight ends logically while deaths/SFX finish seamlessly.
+        if (ended) FinishCombat(); else RefreshCombatView();
+    }
+
+    private string? FormatExpandedCombatEvent(CombatEvent ev, CombatSession? session, Dictionary<string, CriticalHit> crits)
+    {
+        if (session == null) return null;
+        string roundTag = $"[R{session.Turn.Round}]";
+        switch (ev)
+        {
+            case AttackResolved attack:
+                CombatantState attacker = session.Get(attack.AttackerId);
+                CombatantState target = session.Get(attack.TargetId);
+                CombatWeapon weapon = attacker.IsPlayer ? _combatWeapon : attacker.Weapon;
+                string aimText = Aimed(attack.Location, attack.AttackerId == "player");
+                if (!attack.Hit)
+                    return $"{roundTag} {CombatName(attack.AttackerId)} -> {CombatName(attack.TargetId)}{aimText} ({weapon.Name}): ERRO (rolagem {attack.Roll} > chance {attack.Chance}%) · {attack.ActionPointsSpent} AP";
+                crits.TryGetValue($"{attack.AttackerId}->{attack.TargetId}", out CriticalHit? crit);
+                int dt = target.Stats.Threshold(weapon.DamageType);
+                int dr = target.Stats.Resistance(weapon.DamageType);
+                string critPart = crit != null
+                    ? $" · CRÍTICO {Multiplier(crit.Multiplier)} (rol {crit.Roll}/{crit.Needed}, efeito {crit.EffectRoll}{((crit.Flags & DamageFlags.Bypass) != 0 ? ", ignora 80% armadura" : "")}{(Conditions(crit.Flags) is { Length: > 0 } fx ? $", {fx}" : "")})"
+                    : "";
+                return $"{roundTag} {CombatName(attack.AttackerId)} -> {CombatName(attack.TargetId)}{aimText} ({weapon.Name}): ACERTO (rol {attack.Roll} <= {attack.Chance}%) · bruto {attack.DamageRoll} -> final {attack.Damage} (DT {dt} / DR {dr}%){critPart} · HP {attack.TargetHitPoints}/{target.Stats.MaxHitPoints} · {attack.ActionPointsSpent} AP";
+            case CriticalFailure failure when failure.Flags != DamageFlags.None:
+                return $"{roundTag} {CombatName(failure.AttackerId)}: FALHA CRÍTICA (rol {failure.Roll}/{failure.Needed}, efeito {failure.EffectRoll}) · {Conditions(failure.Flags)}{(failure.SelfDamage > 0 ? $" · autodano bruto {failure.SelfDamageRoll} -> final {failure.SelfDamage} (HP {failure.HitPoints})" : "")}";
+            case BurstFired burst:
+                return $"{roundTag} {CombatName(burst.AttackerId)} -> {CombatName(burst.TargetId)} (Rajada {burst.RoundsFired} tiros): rol {burst.Roll} vs {burst.Chance}% · {burst.MainHits} acertos no alvo"
+                    + (burst.Others.Length > 0 ? " · " + string.Join(", ", burst.Others.Select(o => $"{CombatName(o.TargetId)}: {o.Rounds} tiro(s), {o.Damage} dano (HP {o.HitPoints})")) : "");
+            case PoisonChecked sting:
+                return sting.Poisoned
+                    ? $"{roundTag} {CombatName(sting.TargetId)}: VENENO (Sorte {sting.LuckRoll} > {sting.Needed}) · bruto {sting.Rolled}, após res. {sting.Absorbed} · nível {sting.Level}"
+                    : $"{roundTag} {CombatName(sting.TargetId)}: resistiu ao veneno (Sorte {sting.LuckRoll} <= {sting.Needed})";
+            case PoisonDamage pd:
+                return $"{roundTag} {CombatName(pd.CombatantId)}: veneno causou {pd.Lost} de dano (HP {pd.HitPoints}, nível {pd.Level})";
+            case ExplosionTriggered blast:
+                return blast.Hits.Length == 0
+                    ? $"{roundTag} Explosão no hex {blast.CenterHex} (raio {blast.Radius}): sem atingidos"
+                    : $"{roundTag} Explosão no hex {blast.CenterHex} (raio {blast.Radius}): " + string.Join("; ", blast.Hits.Select(h => $"{CombatName(h.TargetId)} bruto {h.DamageRoll} -> {h.Damage} dano (HP {h.HitPoints})"));
+            case HealingUsed heal:
+                return $"{roundTag} {CombatName(heal.CombatantId)}: Healing Powder rolou {heal.Rolled}, curou +{heal.Healed} HP (HP {heal.HitPoints}) · {heal.ActionPointsSpent} AP";
+            case CombatantDied died:
+                return $"{roundTag} {CombatName(died.CombatantId)} morreu" + (died.Experience > 0 ? $" (+{died.Experience} XP)" : "");
+            case CombatantMoved moved:
+                return $"{roundTag} {CombatName(moved.CombatantId)} moveu {moved.Path.Length} hex(es) ({moved.From} -> {moved.To}) · {moved.ActionPointsSpent} AP";
+            default:
+                return null;
+        }
+    }
+
+    private void ApplyCorpseOrFallback(StaticBody3D body, bool instant, DeathPresentationKind kind, Vector3? hitFrom)
+    {
+        if (_combatTweens.Remove(body, out Tween? deadTween) && deadTween.IsValid())
+            deadTween.Kill();
+        body.SetMeta("defeated", true);
+        if (ApplyCreatureCorpse(body, instant, kind, hitFrom)) return;
+        var main = body.GetChild<MeshInstance3D>(0);
+        main.RotationDegrees = new Vector3(0, 0, 90);
+        main.Position = new Vector3(0, .25f - body.Position.Y, 0);
+        main.MaterialOverride = EntityMaterial("5b3a33");
+    }
+
+    private void ScheduleExtraImpact(string attackerId, string targetId, int damage, int targetHpAfter, double impactDelay)
+    {
+        if (_combat == null || targetId.Equals("player", StringComparison.Ordinal)) return;
+        CombatantState attacker = _combat.Get(attackerId);
+        CombatantState target = _combat.Get(targetId);
+        if (!_bodies.TryGetValue(targetId, out StaticBody3D? body) || !GodotObject.IsInstanceValid(body)) return;
+        bool fatal = targetHpAfter <= 0;
+        if (fatal && AnimateCombat) _pendingCorpseDeaths.Add(targetId);
+        Vector3 attackerPos = CombatNode(attacker)?.GlobalPosition ?? CombatPoint(attacker, attacker.Hex);
+        if (!AnimateCombat)
+        {
+            if (fatal) { _pendingCorpseDeaths.Remove(targetId); ApplyCorpseOrFallback(body, instant: true, DeathPresentationKind.RangedOrExplosion, attackerPos); }
+            return;
+        }
+        int? targetPid = target.Pid;
+        int targetGender = CombatantGender(target);
+        int maxHp = target.Stats.MaxHitPoints;
+        int variant = NextSfxVariant();
+        SchedulePresentation(impactDelay, () =>
+        {
+            if (!GodotObject.IsInstanceValid(body)) return;
+            if (fatal)
+            {
+                _pendingCorpseDeaths.Remove(targetId);
+                PlaySfx(CombatSound(CombatSfxResolver.CritterDeath(targetPid, targetGender, true, variant, SfxExists), CombatSoundCue.CreatureDeath, critterPid: targetPid));
+                ApplyCorpseOrFallback(body, instant: false, DeathPresentationKind.RangedOrExplosion, attackerPos);
+            }
+            else
+            {
+                TriggerHitReaction(body, attackerPos, damage, maxHp, HitLocation.Torso, WeaponAttackType.Ranged, false, DamageFlags.None);
+            }
+        });
     }
 
     private Node3D? CombatNode(CombatantState combatant) => combatant.IsPlayer ? _walkerNode : _bodies.GetValueOrDefault(combatant.Id);
@@ -549,40 +786,189 @@ public partial class TemplePreview
     }
     private void Busy(double seconds) => _combatBusyUntil = Math.Max(_combatBusyUntil, Time.GetTicksMsec()) + (ulong)(seconds * 1000);
 
+    // Backlog #19: creatures outside the fight walked during its turns. The world state moves their bodies at once; with
+    // animation on they walk there hex by hex instead (the rig plays its walk cycle while its body travels), without
+    // holding the fight: the turns go on while they walk, and a joiner's own moves queue after its walk.
+    private void WalkWanderers(WorldTimeElapsed elapsed, HashSet<string> walked)
+    {
+        var starts = new Dictionary<string, Vector3>(StringComparer.Ordinal);
+        if (AnimateCombat)
+            foreach (string key in elapsed.Wandered)
+                if (_bodies.TryGetValue(key, out StaticBody3D? body) && GodotObject.IsInstanceValid(body)) starts[key] = body.Position;
+        ShowWanderers(elapsed.Wandered); ShowWanderTraps();
+        foreach (var (key, start) in starts)
+        {
+            if (!elapsed.Paths.TryGetValue(key, out int[]? path) || path.Length == 0) continue;
+            StaticBody3D body = _bodies[key];
+            Vector3 end = body.Position;
+            body.Position = start;
+            Tween tween = CombatTween(body);
+            float height = Dimensions(PreviewKind.Critter).Y / 2;
+            foreach (int hex in path) tween.TweenProperty(body, "position", Point(FalloutGrid.HexCenter(hex) - _layout!.Origin, height), ScaledCombatStepSeconds);
+            tween.TweenProperty(body, "position", end, 0);
+            walked.Add(key);
+        }
+    }
+
     private void PlaceCombatant(CombatantState combatant, int[] path)
     {
         if (combatant.IsPlayer) { _travel?.MoveTo(combatant.Hex); RefreshNpcRouteView(); }
         if (CombatNode(combatant) is not { } node) return;
         if (!AnimateCombat) { node.Position = CombatPoint(combatant, combatant.Hex); return; }
+        double step = ScaledCombatStepSeconds;
         Tween tween = CombatTween(node);
-        foreach (int hex in path) tween.TweenProperty(node, "position", CombatPoint(combatant, hex), StepSeconds);
-        Busy(path.Length * StepSeconds);
+        foreach (int hex in path) tween.TweenProperty(node, "position", CombatPoint(combatant, hex), step);
+        Busy(path.Length * step);
     }
 
-    private void Lunge(CombatantState attacker, CombatantState target)
+    private double LungeAndStrike(CombatantState attacker, CombatantState target, AttackResolved attack, CombatWeapon weapon,
+        CriticalHit? crit, bool threwWeapon, bool isBurst, Dictionary<string, double> actorOffsets)
     {
-        if (!AnimateCombat || CombatNode(attacker) is not { } node) return;
-        Vector3 home = CombatPoint(attacker, attacker.Hex), toward = CombatPoint(attacker, target.Hex) - home;
-        if (toward.LengthSquared() < 1e-6f) return;
-        Tween tween = CombatTween(node);
-        // A skinned actor strikes in place with its own clip; the provisional shapes lunge toward the target.
-        if (HasAttackClips(node))
+        if (CombatNode(attacker) is not { } node) return 0;
+        bool fatal = attack.TargetHitPoints <= 0 && !target.IsPlayer;
+        bool heavy = crit != null || attack.Location != HitLocation.Uncalled;
+        DeathPresentationKind deathKind = ResolveDeathKind(crit?.Flags ?? DamageFlags.None, crit != null, weapon, attacker.Id);
+        Vector3 attackerWorldPos = CombatPoint(attacker, attacker.Hex);
+        Node3D? targetNode = CombatNode(target);
+
+        if (!AnimateCombat)
         {
-            tween.TweenCallback(Callable.From(() => CreatureAttack(node, target.Id)));
-            double duration = Math.Max(.1, CreatureAttackAnimationSeconds(node, target.Id));
+            if (fatal && targetNode is StaticBody3D corpseBody && GodotObject.IsInstanceValid(corpseBody))
+            {
+                _pendingCorpseDeaths.Remove(target.Id);
+                ApplyCorpseOrFallback(corpseBody, instant: true, deathKind, attackerWorldPos);
+            }
+            return 0;
+        }
+
+        double startDelay = actorOffsets.GetValueOrDefault(attacker.Id);
+        double hitFrameSeconds;
+        Tween tween = CombatTween(node);
+        bool preferHeavy = heavy || (weapon.Throws && threwWeapon);
+        if (HasAttackClips(node) && PrepareAttackAnimation(node, preferHeavy) is { Clip: { } clip, DurationSeconds: var clipSeconds, HitFrameSeconds: var hf })
+        {
+            hitFrameSeconds = hf;
+            double duration = Math.Max(.1, clipSeconds);
+            if (startDelay <= 0.001) PlayPreparedAttackAnimation(node, target.Id, clip);
+            else tween.TweenCallback(Callable.From(() => PlayPreparedAttackAnimation(node, target.Id, clip)));
             tween.TweenInterval(duration);
+            actorOffsets[attacker.Id] = startDelay + duration;
             Busy(duration + .1);
+        }
+        else
+        {
+            double lunge = ScaledCombatLungeSeconds;
+            hitFrameSeconds = lunge;
+            Vector3 home = CombatPoint(attacker, attacker.Hex), toward = CombatPoint(attacker, target.Hex) - home;
+            if (toward.LengthSquared() >= 1e-6f)
+            {
+                tween.TweenProperty(node, "position", home + toward.Normalized() * .35f, lunge);
+                tween.TweenProperty(node, "position", home, lunge * 1.4);
+                actorOffsets[attacker.Id] = startDelay + lunge * 2.4;
+                Busy(lunge * 2.4 + .15);
+            }
+        }
+
+        if (fatal) _pendingCorpseDeaths.Add(target.Id);
+
+        int variant = NextSfxVariant();
+        bool secondary = isBurst || threwWeapon || weapon.Throws || weapon.Burst;
+        bool throws = threwWeapon || weapon.Throws;
+        var (attackSfx, flightSfx) = CombatSfxResolver.WeaponAttack(weapon.SoundCode, secondary, throws, attacker.Pid, CombatantGender(attacker), variant, SfxExists);
+        var (impactSfx, reactionSfx) = CombatSfxResolver.AttackImpact(weapon.SoundCode, secondary, attack.Hit, target.Pid, CombatantGender(target), variant, SfxExists);
+        string? deathSfx = fatal ? CombatSfxResolver.CritterDeath(target.Pid, CombatantGender(target), heavy, variant, SfxExists) : null;
+        // Bloco F audio review: the Fallout 4 set replaces what it covers (melee handling, ant and radscorpion cries).
+        bool creatureAttacker = Fo4CombatSounds.Category(CombatSoundCue.CreatureAttack, critterPid: attacker.Pid) != null;
+        attackSfx = CombatSound(attackSfx, creatureAttacker ? CombatSoundCue.CreatureAttack : CombatSoundCue.WeaponSwing, weapon.SoundCode, attacker.Pid);
+        if (throws) flightSfx = CombatSound(flightSfx, CombatSoundCue.ThrowFlight);
+        if (attack.Hit) impactSfx = CombatSound(impactSfx, CombatSoundCue.WeaponHit, weapon.SoundCode);
+        reactionSfx = CombatSound(reactionSfx, CombatSoundCue.CreatureHurt, critterPid: target.Pid);
+        if (fatal) deathSfx = CombatSound(deathSfx, CombatSoundCue.CreatureDeath, critterPid: target.Pid);
+
+        SchedulePresentation(startDelay, () =>
+        {
+            PlaySfx(attackSfx);
+            if (flightSfx != null && !string.Equals(flightSfx, attackSfx, StringComparison.OrdinalIgnoreCase))
+                PlaySfx(flightSfx);
+        });
+
+        int? targetMaxHp = target.Stats.MaxHitPoints;
+        HitLocation hitLocation = attack.Location;
+        WeaponAttackType attackType = weapon.AttackType;
+        DamageFlags critFlags = crit?.Flags ?? DamageFlags.None;
+        bool wasCrit = crit != null;
+        bool hit = attack.Hit;
+        int damage = attack.Damage;
+        int roll = attack.Roll;
+        int chance = attack.Chance;
+        string targetId = target.Id;
+
+        double impactAt = startDelay + hitFrameSeconds;
+        SchedulePresentation(impactAt, () =>
+        {
+            PlaySfx(impactSfx);
+            if (fatal)
+            {
+                _pendingCorpseDeaths.Remove(targetId);
+                PlaySfx(deathSfx);
+                if (targetNode is StaticBody3D body && GodotObject.IsInstanceValid(body))
+                    ApplyCorpseOrFallback(body, instant: false, deathKind, attackerWorldPos);
+                return;
+            }
+            PlaySfx(reactionSfx);
+            if (targetNode == null || !IsInstanceValid(targetNode)) return;
+            if (hit) TriggerHitReaction(targetNode, attackerWorldPos, damage, targetMaxHp.Value, hitLocation, attackType, wasCrit, critFlags);
+            else TriggerMissReaction(targetNode, attackerWorldPos, target, attackType, roll, chance);
+        });
+
+        return impactAt;
+    }
+
+    private string? _initiativePortraitId;
+    private Texture2D? _initiativePortraitTexture;
+
+    private Texture2D? PlayerPortraitTexture()
+    {
+        CharacterAppearance app = CharacterAppearanceCatalog.For(_campaign?.Character);
+        if (_initiativePortraitId == app.Id && _initiativePortraitTexture != null)
+            return _initiativePortraitTexture;
+        _initiativePortraitId = app.Id;
+        _initiativePortraitTexture = CharacterPresentationAssets.Portrait(app.Label) is { } namedPortrait
+            ? _resources.Own(namedPortrait)
+            : null;
+        if (_initiativePortraitTexture == null && app.Portrait != null && app.PortraitRegion is { Length: 4 } r && ResourceLoader.Exists(app.Portrait))
+        {
+            var imgTex = GD.Load<Texture2D>(app.Portrait);
+            if (imgTex != null)
+                _initiativePortraitTexture = _resources.Own(new AtlasTexture { Atlas = imgTex, Region = new(r[0], r[1], r[2], r[3]), FilterClip = true });
+        }
+        return _initiativePortraitTexture;
+    }
+
+    private void FocusCombatantById(string id)
+    {
+        if (_combat == null) return;
+        if (id == "player" && _walkerNode != null && IsInstanceValid(_walkerNode))
+        {
+            SetCameraFollow(true);
+            _focus = new Vector3(_walkerNode.Position.X, .4f, _walkerNode.Position.Z);
+            UpdateCamera();
             return;
         }
-        tween.TweenProperty(node, "position", home + toward.Normalized() * .35f, LungeSeconds);
-        tween.TweenProperty(node, "position", home, LungeSeconds * 1.4);
-        Busy(LungeSeconds * 2.4 + .15);
+        if (_bodies.TryGetValue(id, out StaticBody3D? body) && IsInstanceValid(body))
+        {
+            SetCameraFollow(false);
+            _focus = new Vector3(body.Position.X, Dimensions(PreviewKind.Critter).Y * .35f, body.Position.Z);
+            UpdateCamera();
+        }
     }
 
     private void RefreshCombatView()
     {
         RefreshModularHud();
-        if (_combat == null) { _hud.Combat(false, "", "", false); return; }
+        _hud.InitiativeBar.Refresh(_combat, CombatName, PlayerPortraitTexture());
+        if (_combat == null) { _hud.Combat(false, "", "", false); ClearCombatCoverIndicators(); return; }
+        RefreshCombatCoverIndicators();
         CombatantState player = _combat.Get("player");
         CombatTurnState turn = _combat.Turn;
         string State(CombatantState c) => Conditions(c.Conditions) is { Length: > 0 } words ? $" · {words}" : "";
@@ -603,20 +989,23 @@ public partial class TemplePreview
         CloseCalledShot();
         CombatSession fight = _combat!;
         int levelBefore = _campaign!.Level;
-        _combat = null; ClearCombatTargetPresentation(); _encounterCheckedHex = -1; _combatFinishPending = false; _combatTweens.Clear(); _combatGroundPending = null; _combatGroundHover = false;
+        _combat = null; _combatBusyUntil = 0; ClearCombatTargetPresentation(); ClearCombatCoverIndicators(); _encounterCheckedHex = -1; KillCombatTweens(); _combatGroundPending = null; _combatGroundHover = false;
         CombatCommitStatus status = _campaign!.CommitCombat(fight);
         _hud.Combat(false, "", "", false);
+        _hud.InitiativeBar.Refresh(null, CombatName, null);
+        if (AnimateCombat) PlaySfx(CombatSfxResolver.CombatEnd);
         RefreshModularHud();
         if (status == CombatCommitStatus.PlayerDefeated)
         {
+            ClearPresentationQueue(flushPendingDeaths: true);
             ResetWalker();
             NavigationStatus("Você foi derrotado · a prévia voltou ao início do Templo.");
             GD.Print("COMBAT_LOST");
             return;
         }
-        if (status != CombatCommitStatus.Ready) { ResetWalker(); NavigationStatus($"Resultado do combate recusado ({status}) · prévia reiniciada."); return; }
-        // The corpse and the freed hex come from WorldSession projections; rebuilding keeps every other system unchanged.
-        BuildWorld();
+        if (status != CombatCommitStatus.Ready) { ClearPresentationQueue(flushPendingDeaths: true); ResetWalker(); NavigationStatus($"Resultado do combate recusado ({status}) · prévia reiniciada."); return; }
+        // In-place synchronization preserves _world, playing death animations and SFX without frame hitch or ghost walk.
+        SyncWorldAfterCombat();
         CombatantState player = fight.Get("player");
         if (fight.Left)
         {
@@ -626,9 +1015,102 @@ public partial class TemplePreview
             return;
         }
         string? duel = DuelOutcomeText(fight);
+        if (_campaign.TempleDuel == TempleDuelOutcome.Yielded && (!_test || _blocoBTest))
+            SetTemplePlayback(true);
         NavigationStatus(duel != null ? $"{duel} · {_campaign.HitPoints}/{_campaign.MaxHitPoints} HP{LevelUpText(levelBefore)}"
             : $"Vitória · +{fight.Turn.ExperienceAwarded} XP · {_campaign.HitPoints}/{_campaign.MaxHitPoints} HP{LevelUpText(levelBefore)} · salve com K para guardar o resultado");
         GD.Print($"COMBAT_WON: {fight.Turn.ExperienceAwarded} XP, player {player.HitPoints} HP, round {fight.Turn.Round}");
+    }
+
+    private void SyncWorldAfterCombat()
+    {
+        if (_campaign == null || _layout == null || _map == null || _doors == null || _travel == null)
+        {
+            BuildWorld();
+            return;
+        }
+        CloseBag(); CloseInventory(); CloseLoot();
+        _layout = ProjectTempleLayout(_layout);
+        foreach (PreviewObject obj in _layout.Objects)
+        {
+            if (!_bodies.TryGetValue(obj.Source.Key, out StaticBody3D? body) || !IsInstanceValid(body))
+            {
+                BuildWorld();
+                return;
+            }
+            _lookup[body.GetInstanceId()] = obj;
+            body.SetMeta("hex", obj.Source.Header.Tile);
+            body.Position = Point(obj.Position, Dimensions(obj.Kind).Y / 2);
+            ConfigureActiveTempleBody(obj, body);
+            if (obj.Kind == PreviewKind.Critter)
+            {
+                bool defeated = _campaign.IsDefeated(_campaign.CurrentMap, obj.Source.Key);
+                if (_creatureModels.TryGetValue(obj.Source.Key, out ActorRig? rig) && IsInstanceValid(rig.Model))
+                {
+                    rig.Last = body.Position;
+                    rig.Lag = Vector3.Zero;
+                    if (!defeated)
+                    {
+                        rig.Yaw = CreatureYaw(FalloutGrid.Facing(obj.Source.Header.Rotation));
+                        rig.BaseYaw = rig.Yaw;
+                    }
+                }
+                if (defeated)
+                {
+                    body.SetMeta("defeated", true);
+                    if (_pendingCorpseDeaths.Contains(obj.Source.Key))
+                    {
+                        if (body.GetChildOrNull<CollisionShape3D>(1) is { } col && _shapes.TryGetValue(PreviewKind.Critter, out BoxShape3D? corpseShape))
+                        {
+                            col.Shape = corpseShape;
+                            col.Position = Vector3.Zero;
+                        }
+                    }
+                    else
+                    {
+                        ApplyCorpseOrFallback(body, instant: !AnimateCombat, DeathPresentationKind.Normal, null);
+                    }
+                }
+            }
+        }
+        _navigation = _doors.Navigation(_elevation);
+        int playerHex = _travel.Location.Hex;
+        if (_elevation != _travel.Location.Elevation || !_navigation.Walkable(playerHex) || _walkerNode == null || !IsInstanceValid(_walkerNode))
+        {
+            BuildWorld();
+            return;
+        }
+        _walker = new HexWalker(_navigation, playerHex);
+        _walkerNode.Position = Point(_walker.Position - _layout.Origin, 0);
+        if (_playerRig != null && IsInstanceValid(_playerRig.Model))
+        {
+            _playerRig.Last = _walkerNode.Position;
+            _playerRig.Lag = Vector3.Zero;
+            _playerRig.Moving = 0;
+        }
+        ClearRouteHover();
+        ClearRouteVisual();
+        _committedRoute = Array.Empty<int>();
+        _navigationStale = false;
+        ApplyDoorVisuals();
+        ApplyCombatCover();
+        ApplyFilters();
+        RefreshReachability();
+        UpdateWalkerPosition();
+        RefreshPlacedUses();
+        RefreshGroundItems();
+        RefreshTrapPlates();
+        RefreshContainerVisuals(true);
+        BuildAppliedSceneryVisuals();
+        if (_selected != null)
+        {
+            PreviewObject? reselected = _layout.Objects.FirstOrDefault(o => o.Source.Key == _selected.Source.Key && VisibleObject(o));
+            if (reselected != null) SelectObject(reselected);
+            else ClearSelection();
+        }
+        RefreshActiveTempleHud();
+        RefreshDoorAction();
+        UpdatePlayerSpear();
     }
 
     // CE shows message 600 per level gained; unspent skill points and perks wait for a character screen.
@@ -644,9 +1126,13 @@ public partial class TemplePreview
     {
         _manualTargetMode = false;
         CloseCalledShot();
-        if (_combat == null) { RefreshModularHud(); return; }
+        ClearPresentationQueue(flushPendingDeaths: true);
+        KillCombatTweens();
+        if (_combat == null) { UpdatePlayerSpear(); RefreshModularHud(); return; }
         _campaign?.AbandonCombat();
-        _combat = null; ClearCombatTargetPresentation(); _encounterCheckedHex = -1; _combatFinishPending = false; _combatTweens.Clear(); _combatGroundPending = null; _combatGroundHover = false; _hud.Combat(false, "", "", false);
+        _combat = null; _combatBusyUntil = 0; ClearCombatTargetPresentation(); ClearCombatCoverIndicators(); _encounterCheckedHex = -1; _combatGroundPending = null; _combatGroundHover = false; _hud.Combat(false, "", "", false);
+        _hud.InitiativeBar.Refresh(null, CombatName, null);
+        UpdatePlayerSpear();
         RefreshModularHud();
     }
 
@@ -753,7 +1239,6 @@ public partial class TemplePreview
                 if (_combatTweens.Values.Any(t => t.IsValid() && t.IsRunning())) throw new InvalidDataException("Animated creature exceeded the bounded tween wait.");
                 if (node.Position.DistanceTo(CombatPoint(mover, mover.Hex)) > .01f) throw new InvalidDataException("Animated creature did not end on its logical hex.");
                 _forceCombatAnimation = false;
-                if (_combatFinishPending) UpdateCombat(0);
             }
             int rounds = 0; bool healed = false;
             for (int guard = 0; guard < 300 && InCombat; guard++)

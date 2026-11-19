@@ -34,6 +34,10 @@ public partial class TemplePreview : Node3D
 	private static readonly float CameraPitch = Mathf.Atan(.4804f);
 	private int _elevation;
 	private bool _test;
+	private bool _blocoATest;
+	private bool _blocoBTest;
+	private bool _blocoCTest;
+	private bool _blocoDTest;
 	private bool _sceneReviewTest;
 	private string? _capture;
 	private string? _directory;
@@ -83,6 +87,7 @@ public partial class TemplePreview : Node3D
 			}
 			AddChild(_camera); _camera.Current = true;
 			AddChild(_hud); AddChild(_world);
+			InitCombatPresentationLayer();
 			_combatTargets.SourceCamera = _camera; AddChild(_combatTargets);
 			AddChild(_classicCursor);
 			_environment = _resources.Own(new Godot.Environment
@@ -125,6 +130,7 @@ public partial class TemplePreview : Node3D
 			_hud.ContainerLocateRequested = LocateContainer;
 			_hud.CombatEndTurnRequested = EndCombatTurn;
 			_hud.CombatLeaveRequested = LeaveCombat;
+			_hud.CombatSpeedPresetRequested = OnHudCombatPresetSelected;
 			ConnectModularHudActions();
 			string[] args = OS.GetCmdlineUserArgs();
 			for (int i = 0; i < args.Length; i++)
@@ -148,14 +154,25 @@ public partial class TemplePreview : Node3D
 				else if (args[i] == "--nature-test") { _test = true; _natureTest = true; }
 				else if (args[i] == "--explosive-preparation-test") { _test = true; _explosivePreparationTest = true; }
 				else if (args[i] == "--scene-review-test") { _test = true; _sceneReviewTest = true; }
+				else if (args[i] == "--bloco-a-test") { _test = true; _blocoATest = true; }
+				else if (args[i] == "--bloco-b-test") { _test = true; _blocoBTest = true; }
+				else if (args[i] == "--bloco-c-test") { _test = true; _blocoCTest = true; }
+				else if (args[i] == "--bloco-d-test") { _test = true; _blocoDTest = true; }
+				else if (args[i] == "--bloco-f-test") { _test = true; _blocoFTest = true; }
+				else if (args[i] == "--wasteland-spears") _wastelandSpearsArgument = true;
+				else if (args[i] == "--debug-cheats") _debugCheatsEnabled = true;
+				else if (args[i] == "--e2e-test") { _test = true; _e2eTest = true; }
+				else if (args[i] == "--bloco-e-test") { _test = true; _blocoETest = true; }
 				else if (args[i] == "--visual-preferences-smoke") { _test = true; _preferencesStartupTest = true; }
 				else throw new ArgumentException($"Argumento desconhecido: {args[i]}");
 			}
 			// Scripted checks predate combat and walk past ants; CheckCombat turns encounters on for itself.
-            if (_test && !_modularHudTest && !_combatTargetTest && !_interfaceAssetsTest && !_fo4ActorsTest && !_inventoryDragTest && !_customAppearanceTest && !_friendlyInteractionTest && !_talkingHeadTest) _hud.SetInspectionVisible(true);
+            if (_test && !_modularHudTest && !_combatTargetTest && !_interfaceAssetsTest && !_fo4ActorsTest && !_inventoryDragTest && !_customAppearanceTest && !_friendlyInteractionTest && !_talkingHeadTest && !_blocoATest && !_blocoBTest && !_blocoCTest && !_blocoDTest && !_blocoETest && !_blocoFTest && !_e2eTest) _hud.SetInspectionVisible(true);
 			_combatEncounters = !_test;
 			string? preferencesNotice = RestoreVisualPreferences();
+			RestoreAnimationPreferences();
 			RestoreCombatPreferences();
+			RestoreCombatPresentationSettings();
 			_directory ??= RestoreGameDataDirectory();
 			_classicCursor.SetBusy(true);
 			await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
@@ -195,6 +212,13 @@ public partial class TemplePreview : Node3D
 				if (_natureTest) { await CheckNatureModels(); await Shutdown(0); return; }
 				if (_explosivePreparationTest) { await CheckPlacedUsePreview(); await Shutdown(0); return; }
 				if (_sceneReviewTest) { await CheckEntityReadability(); await Shutdown(0); return; }
+				if (_blocoATest) { await CheckBlocoA(); await Shutdown(0); return; }
+				if (_blocoBTest) { await CheckBlocoB(); await Shutdown(0); return; }
+				if (_blocoCTest) { await CheckBlocoC(); await Shutdown(0); return; }
+				if (_blocoDTest) { await CheckBlocoD(); await Shutdown(0); return; }
+				if (_blocoFTest) { await CheckBlocoF(); await Shutdown(0); return; }
+				if (_e2eTest) { await Shutdown(await RunEndToEnd()); return; }
+				if (_blocoETest) { await CheckBlocoE(); await Shutdown(0); return; }
 				if (_test) await CheckPreview();
 				if (_test) await CheckTempleArchitecture();
 				if (_test) await CheckNavigation();
@@ -269,6 +293,9 @@ public partial class TemplePreview : Node3D
 			premade: path => CharacterFile.Read(data.Read(path)), aiPackets: _aiPackets = AiPacketCatalog.Read(data.Read("data/ai.txt").Bytes),
 			trapProfile: map => TrapProfile(map, data.Read));
 		_campaign = campaign; _mapCatalog = catalog; _directory = directory;
+		// Backlog #19: in play the world keeps running during fights; scripted checks keep the original frozen world.
+		campaign.LiveWorldRandom = _test ? null : _wanderRandom;
+		_sfxPlayer.ConfigureData(directory);
 		_floorArt = new FloorArtCatalog(data.Read); _artLists = new ResourceCatalog(data.Read);
 		_inventoryArt = new InventoryArtCatalog(data.Read); _unavailableItemArt.Clear();
 		LoadObjectText(data); LoadCharacters(data);
@@ -293,6 +320,7 @@ public partial class TemplePreview : Node3D
 	private void BuildWorld()
 	{
 		if (_map == null) return;
+		ClearPresentationQueue(flushPendingDeaths: false);
 		CancelSkilldexTargeting();
 		ClearCombatTargetPresentation();
 		CloseModularWindow();
@@ -300,7 +328,7 @@ public partial class TemplePreview : Node3D
 		_worldLabels.Clear();
 		ResetNpcRouteView();
 		using var resources = new ResourceScope();
-		_placedUseLayer = null; _placedUseNodes.Clear(); _groundLayer = null; _groundNodes.Clear();
+		_placedUseLayer = null; _placedUseNodes.Clear(); _groundLayer = null; _groundNodes.Clear(); _flyingSpearLayer = null; _coverIndicatorsLayer = null;
 		_replacementNodes.Clear();
 		_containerVisuals.Clear(); _containerVisualRevision = -1;
 		RemoveChild(_world); _world.QueueFree(); _world = new Node3D { Name = "SourceMap" }; AddChild(_world);
@@ -437,6 +465,7 @@ public partial class TemplePreview : Node3D
 		RefreshDoorAnimationGates();
 		AdvanceTemplePlayback(delta);
 		AdvanceWalker(delta);
+		AdvancePresentationQueue(delta);
 		UpdateCreatureFacing(delta);
 		// Automated checks run game time themselves (poison, wandering, criticals): the clock is part of the checkpoint, so
 		// frames between two captures must not move it.
@@ -448,7 +477,7 @@ public partial class TemplePreview : Node3D
 		Vector3 down = new(Mathf.Sin(_yaw), 0, Mathf.Cos(_yaw));
 		if (x != 0 || z != 0) SetCameraFollow(false);
 		if (_followActor && !_checkingNavigation && _walkerNode != null && _walker != null) _focus = _walkerNode.Position;
-		_focus += (right * x + down * z) * (float)delta * _camera.Size * .55f;
+		_focus += (right * x + down * z) * (float)delta * _camera.Size * .55f * (float)EffectiveCameraSpeed;
 		UpdateCamera();
 		UpdateWallOcclusion();
 		RefreshCombatTargets();
@@ -493,8 +522,11 @@ public partial class TemplePreview : Node3D
 			if (key.PhysicalKeycode == Key.U) UseSelectedDoor();
 			if (key.PhysicalKeycode == Key.L) UseSelectedLockpick();
 			if (key.PhysicalKeycode is Key.Enter or Key.KpEnter) UseExit();
-			if (key.PhysicalKeycode == Key.K) SaveCheckpoint();
-			if (key.PhysicalKeycode == Key.R) LoadCheckpoint();
+			if (key.PhysicalKeycode is Key.K or Key.F6) SaveCheckpoint();
+			if (key.PhysicalKeycode is Key.R or Key.F7) LoadCheckpoint();
+			if (key.PhysicalKeycode == Key.F10) ToggleDebugPanel();
+			if (key.PhysicalKeycode == Key.F4) OpenHudCheckpoint(false);
+			if (key.PhysicalKeycode == Key.F5) OpenHudCheckpoint(true);
 			if (key.PhysicalKeycode == Key.C) FocusCharacter();
 			if (key.PhysicalKeycode == Key.N) OpenCharacterWindow();
 			if (key.PhysicalKeycode == Key.H) OpenSkillSheet();
@@ -658,7 +690,7 @@ public partial class TemplePreview : Node3D
 	}
 	private async void Fail(Exception error)
 	{
-		GD.PushError(error.Message); _hud.Status("Não foi possível abrir os dados. Use ‘Abrir dados’ para escolher outra pasta.");
+		GD.PushError(_test ? error.ToString() : error.Message); _hud.Status("Não foi possível abrir os dados. Use ‘Abrir dados’ para escolher outra pasta.");
 		_hud.Select("Dados indisponíveis", error.Message);
 		if (_test || _capture != null) await Shutdown(1);
 	}

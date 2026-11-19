@@ -149,6 +149,9 @@ public partial class TempleSpeechWindow : AcceptDialog
     public int LastAudioSampleCount { get; private set; }
     public double LastAudioDurationSeconds { get; private set; }
     public int LastAudioPeak { get; private set; }
+    /// <summary>SHA-256 of the first <see cref="AudioPrefixSamples"/> decoded samples (checks compare it with a reference decode).</summary>
+    public string LastAudioPrefixSha256 { get; private set; } = "";
+    public const int AudioPrefixSamples = 6144;
     public bool HasActiveLipSync { get; private set; }
     public int CurrentMouthFrame => _talkingHead.CurrentMouthFrame;
     public CameronHeadMood CurrentMood => _talkingHead.CurrentMood;
@@ -477,6 +480,8 @@ public partial class TempleSpeechWindow : AcceptDialog
             LastAudioSampleCount = cached.Audio.TotalSamples;
             LastAudioDurationSeconds = cached.Audio.DurationSeconds;
             LastAudioPeak = ComputePeakPcm16(cached.Audio.Pcm16LittleEndian);
+            byte[] pcm = cached.Audio.Pcm16LittleEndian;
+            LastAudioPrefixSha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(pcm.AsSpan(0, Math.Min(pcm.Length, AudioPrefixSamples * 2)))).ToLowerInvariant();
             _currentAudioDuration = cached.Audio.DurationSeconds;
         }
         else

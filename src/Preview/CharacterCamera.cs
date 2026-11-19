@@ -16,7 +16,7 @@ public partial class TemplePreview
     private void DragCamera(Vector2 relative)
     {
         SetCameraFollow(false);
-        float scale = _camera.Size / GetViewport().GetVisibleRect().Size.Y;
+        float scale = (_camera.Size / GetViewport().GetVisibleRect().Size.Y) * (float)EffectiveCameraSpeed;
         _focus -= (new Vector3(Mathf.Cos(_yaw), 0, -Mathf.Sin(_yaw)) * relative.X
             + new Vector3(Mathf.Sin(_yaw), 0, Mathf.Cos(_yaw)) * relative.Y * 1.4f) * scale;
         UpdateCamera();

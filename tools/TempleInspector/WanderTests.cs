@@ -45,10 +45,17 @@ internal static class WanderTests
             Assert(random.Left == 0 && second.Wandered.SequenceEqual(new[] { "map3:far-ant" }) && world.Survivors.Single(v => v.Key == "map3:near-ant").Hex == target
                 && world.Survivors.Single(v => v.Key == "map3:far-ant") is { Rotation: 5 } f && f.Hex == farGoal && !world.Survivors.Any(v => v.Key == "map3:walled-ant")
                 && world.WanderTimers.Values.All(t => t == 30), "Reserved and walled goals refuse the walk; the timer still restarts.");
-            // The wanderers are part of the checkpoint; a reset or a load restarts the timers as map_enter does.
+            // The wanderers and their queued events are part of the checkpoint (backlog #30: CE saves its event queue, so a load
+            // resumes the timers instead of replaying map_enter); a reset restarts them as map_enter does.
             WorldCheckpoint saved = CheckpointFile.Decode(CheckpointFile.Encode(world.Capture("catalog")));
             var restored = WorldSession.Restore(_ => WorldCombatTests.Map(), new[] { 3, 126 }, saved, "catalog");
-            Assert(restored.Survivors.Count == 2 && restored.WanderTimers.Count == 0, "Restored positions, fresh timers.");
+            Assert(restored.Survivors.Count == 2 && restored.WanderTimers.OrderBy(p => p.Key).SequenceEqual(world.WanderTimers.OrderBy(p => p.Key)),
+                "Restored positions and queued wander events.");
+            // A checkpoint whose events name a critter that is not wandering on the map is refused.
+            bool refused = false;
+            try { WorldSession.Restore(_ => WorldCombatTests.Map(), new[] { 3, 126 }, saved with { Wander = saved.Wander! with { Timers = saved.Wander.Timers.Append(new SavedWanderTimer("map3:nobody", 10)).ToArray() } }, "catalog"); }
+            catch (InvalidDataException) { refused = true; }
+            Assert(refused, "A checkpoint with a foreign wander event was accepted.");
             world.Reset();
             Assert(world.Survivors.Count == 0 && world.WanderTimers.Count == 0, "Reset.");
         });

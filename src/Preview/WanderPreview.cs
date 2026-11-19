@@ -41,10 +41,17 @@ public partial class TemplePreview
 
     private void RebuildWalkerNavigation()
     {
-        if (!_navigationStale || _doors == null || _walker == null || _walker.Moving) return;
+        if (!_navigationStale || _doors == null || _walker == null) return;
         _navigationStale = false;
+        _navigation = _doors.Navigation(_elevation);
+        if (_walker.Moving)
+        {
+            _walker.UpdateNavigation(_navigation);
+            RefreshReachability();
+            return;
+        }
         int current = _walker.CurrentHex;
-        _navigation = _doors.Navigation(_elevation); _walker = new HexWalker(_navigation, current);
+        _walker = new HexWalker(_navigation, current);
         RefreshReachability(); UpdateWalkerPosition();
     }
 }

@@ -18,6 +18,7 @@ public partial class TemplePreview
     private void SetCombatHoverTarget(string? id, Vector2 screen)
     {
         if (id != null && id != _hoveredCombatEnemy) _hud.Modular.AppendLog("look", $"Você vê {CombatName(id)}.");
+        if (id == null) _combatTargets.SetReticleBadge(null, null, Colors.White);
         _hoveredCombatEnemy = id; _attackReticleScreen = screen; RefreshCombatTargets();
     }
     private void RefreshCombatTargets()
@@ -27,7 +28,7 @@ public partial class TemplePreview
         var highlighted = new Dictionary<string, Node3D>();
         ulong now = Time.GetTicksMsec();
         bool canAim = !_walkMode && _combat.Active?.IsPlayer == true && !CombatAnimationBlocksInput;
-        if (!canAim) _hoveredCombatEnemy = null;
+        if (!canAim) { _hoveredCombatEnemy = null; _combatTargets.SetReticleBadge(null, null, Colors.White); }
         foreach (var fighter in _combat.Combatants)
         {
             if (fighter.IsPlayer || !fighter.Alive || !_bodies.TryGetValue(fighter.Id, out var body)) continue;

@@ -97,17 +97,21 @@ public partial class TemplePreview
             && _lookup.TryGetValue(body.GetInstanceId(), out PreviewObject? obj) ? obj : null;
     }
     private PreviewObject? TryPickDoor(Vector2 screen) => WorldObjectAtScreen(screen) is { Kind: PreviewKind.Door } door ? door : null;
-    private void ApproachDoor(PreviewObject door)
+    private void ApproachDoor(PreviewObject door, bool run = false)
     {
         ClearRouteHover();
         SelectObject(door);
         if (_walker == null || _navigation == null) return;
-        DoorUseStatus status = DoorApproachStatus(door);
-        if (status != DoorUseStatus.TooFar) { NavigationStatus(DoorHint(status)); return; }
-        HexReachability reached = _navigation.ReachableFrom(_walker.CurrentHex);
+        if (!_walker.Moving)
+        {
+            DoorUseStatus status = DoorApproachStatus(door);
+            if (status != DoorUseStatus.TooFar) { NavigationStatus(DoorHint(status)); return; }
+        }
+        int originHex = _walker.Moving && _walker.Progress > 0 ? _walker.NextHex : _walker.CurrentHex;
+        HexReachability reached = _navigation.ReachableFrom(originHex);
         int? candidate = ClosestDoorApproach(door, reached, _navigation);
         if (!candidate.HasValue) { NavigationStatus("Não há caminho até o lado desta porta."); return; }
-        RequestWalk(candidate.Value);
+        RequestWalk(candidate.Value, preserveRun: run);
     }
 
     private void FinishDoorAnimation(string key)
