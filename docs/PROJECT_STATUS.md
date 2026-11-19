@@ -1,8 +1,8 @@
 # Status do Projeto — FalloutRemake
 
-> **Data da Auditoria:** 07/11/2026
-> **Branch da Auditoria:** `integration/work`
-> **Bases Examinadas:** `29ae3fa` + armadilhas RPU de `778109d`; ver [integração](integration-rpu-traps-2026-11-07.md)
+> **Data da Auditoria:** 19/11/2026
+> **Branch da Auditoria:** `main`
+> **Bases Examinadas:** `68cf042` (8 worktrees sincronizadas: Blocos A–F, Talking Head do Cameron `258dd7c`, realce `CHAR` `8555c9c`/`93d4ca7`, consumíveis e Healing Powder 6h)
 > **Referência Operacional Obrigatória:** [AGENTS.md](../AGENTS.md)
 
 ---
@@ -30,10 +30,10 @@ O código em `src/` adota uma divisão estrita entre a lógica de domínio e a c
 
 ```text
 src/
-├── Import/    (29 arquivos) -> C# Puro (.NET 8). Decodificação de formatos clássicos (DAT, MAP, PRO, INT, GAM, MSG, FRM, GCD, AI).
-├── Geometry/  (11 arquivos) -> C# Puro (.NET 8). Matemática de grid hex (40.000 hexes), BFS, pathfinder CE, linha reta CE, oclusão de paredes, enquadramento.
-├── Runtime/   (67 arquivos) -> C# Puro (.NET 8). Máquina de estados (WorldSession), combate por turnos CE, ficha/perks/descanso/medicina, checkpoints v1-v14, variáveis transacionais.
-└── Preview/   (114 arquivos)-> Godot 4 Presentation. TemplePreview + janelas HUD e runners de teste in-engine.
+├── Import/    (36 arquivos) -> C# Puro (.NET 8). Decodificação de formatos clássicos (DAT, MAP, PRO, INT, GAM, MSG, FRM, ACM, LIP, GCD, AI) e resolução de SFX FO4.
+├── Geometry/  (17 arquivos) -> C# Puro (.NET 8). Matemática de grid hex (40.000 hexes), BFS, pathfinder CE, linha reta CE, oclusão de paredes, enquadramento e cobertura composta.
+├── Runtime/   (83 arquivos) -> C# Puro (.NET 8). Máquina de estados (WorldSession), combate por turnos CE desacoplado, mundo vivo, ficha/perks/descanso/medicina/drogas, checkpoints v1-v14 + slots manuais.
+└── Preview/  (193 arquivos) -> Godot 4 Presentation. TemplePreview + janelas HUD/HRP, Talking Head, barra de iniciativa, fila de apresentação/áudio e runners de teste in-engine.
 ```
 
 O projeto de console [tools/TempleInspector/TempleInspector.csproj](../tools/TempleInspector/TempleInspector.csproj) referencia exclusivamente `Import`, `Geometry` e `Runtime`, executando testes sintéticos sem qualquer dependência ou inicialização do Godot.
@@ -93,7 +93,7 @@ O projeto atual **não é uma fatia vertical jogável de RPG comercial**. Trata-
 ### A. Testes Sintéticos Unitários (`tools/TempleInspector`)
 * **Comando:** `dotnet run --project "tools/TempleInspector/TempleInspector.csproj" -- --self-test`
 * **Tempo:** Varia conforme o ambiente; os manifestos de validação registram a duração medida. Portável, sem Godot e sem arquivos externos.
-* **O que comprova:** **581 grupos de teste** executados sobre fixtures sintéticas em memória (`Fixture`), cobrindo parsers binários, validação estrutural round-trip e detecção de corrupção via `MapLayoutWriter.Verify` ([StructuralTests.cs](../tools/TempleInspector/StructuralTests.cs#L22,L149)), regras do grid hex e pathfinder CE, combate por turnos, armas de fogo, criação/progressão de personagem, diálogos de Cameron e da Anciã (`Node001`, `Node004`, `Node015`, `Node007` e `Node016`, incluindo persistência da conversa repetida e dos ramos de missão/lembrete) e migração de checkpoints `v1` a `v14`.
+* **O que comprova:** **619 grupos de teste** executados sobre fixtures sintéticas em memória (`Fixture`), cobrindo parsers binários, decodificação ACM/LIP, validação estrutural round-trip e detecção de corrupção via `MapLayoutWriter.Verify` ([StructuralTests.cs](../tools/TempleInspector/StructuralTests.cs#L22,L149)), regras do grid hex e pathfinder CE (incluindo desvio de armadilhas), combate por turnos desacoplado e IA tática, mundo vivo durante combate, armas de fogo, arremesso com classificação de parede e recuperação, drogas temporizadas (`Healing Powder` `-1 PE` por `360` min), criação/progressão de personagem, diálogos de Cameron e da Anciã (`Node001`, `Node004`, `Node015`, `Node007` e `Node016`, incluindo persistência da conversa repetida e dos ramos de missão/lembrete) e migração de checkpoints `v1` a `v14` + save slots (`CheckpointSlots`) + estado `Wander`.
 * **O que NÃO comprova:** Não acessa os arquivos originais da instalação clássica (portanto, a suíte sintética isolada **não comprova** por si só a identidade byte a byte dos mapas reais em disco), não executa nós do Godot, não testa áudio, física ou compatibilidade de shaders.
 
 ### B. Relatórios de Conformidade de Dados
@@ -103,7 +103,7 @@ O projeto atual **não é uma fatia vertical jogável de RPG comercial**. Trata-
 
 ### C. Validação Integrada Headless (`tools/Validate-Temple.ps1`)
 * **Comando:** `powershell -File tools/Validate-Temple.ps1 -GodotExe "<godot-console.exe>" -DataDirectory "<fallout2>"`
-* **O que comprova:** O validador reúne compilação C#, suíte sintética, relatórios JSON e execução in-engine headless de Nature, preview e cobertura em 26 etapas. Última execução integral: `39347a6`, com 540 grupos e 26/26 em Vanilla e RPU. O incremento da [candidata do tronco](cov-001-trunk-proxy-draft.md) foi validado com 544 grupos; a [continuidade por componentes e segmentos](cov-001-trunk-segments.md), com 550 grupos; o [contrato composto isolado](cov-001-compound-contract.md), com 558 grupos; o [vínculo com fontes ativas](cov-001-compound-binding.md), com 567 grupos e seis verificações direcionadas de auditoria/runtime/HUD nos dois perfis. Logs são verificados contra exceções e mensagens de erro do Godot.
+* **O que comprova:** O validador reúne compilação C#, suíte sintética, relatórios JSON e execução in-engine headless de Nature, preview e cobertura em 26 etapas. Execução integral mais recente em `68cf042` (`19/11/2026`): **26/26 passos** aprovados com `619` grupos sintéticos, além de **16 suítes headless** (`--bloco-a-test`..`--bloco-f-test`, `--e2e-test` com 7 cenários, `--talking-head-test`, `--modular-hud-test`, `--interface-assets-test`, `--interface-layout-test`, `--fo4-actors-test`, `--custom-appearance-test`, `--inventory-drag-test`, `--friendly-interaction-test` e `--combat-target-test`). Logs são verificados contra exceções e mensagens de erro do Godot. *(Observação: 7 linhas apenas de indentação revertidas posteriormente em `TemplePreview.cs` foram seguidas de `dotnet build` limpo e reexecução de `619` grupos sintéticos.)*
 * **O que NÃO comprova (Limitações Críticas):**
   - **NÃO comprova fidelidade visual ou ausência de falhas gráficas:** Por rodar em modo `--headless`, nenhum pipeline de rasterização ou apresentação na tela é testado.
   - **NÃO comprova ausência de vazamentos de memória:** Nenhum profiler de heap ou análise estrita de alocação de longo prazo é executado; apenas confirma que o processo encerra sem quebra de execução.
@@ -142,6 +142,7 @@ PlayerBagWindow e ContainerLootWindow usam sprites, slots e gestos nativos de dr
 
 ---
 
-## 7. Backlog de Planejamento Futuro (16/11/2026)
+## 7. Backlog Concluído (`16/11`–`19/11`) e Roteiro da Próxima Frente
 
-As melhorias de gameplay, UI, áudio, IA, persistência e separação estrita entre **Lógica de Combate**, **Estado de Sessão** e **Apresentação Visual/Animações** registradas para as próximas etapas (ainda **não implementadas**) constam em [Backlog de Melhorias e Evolução do Gameplay](BACKLOG_MELHORIAS_2026-11-16.md) (33 itens agrupados em 6 blocos + diretriz arquitetural).
+- **Concluído e integrado em `68cf042`:** Os **33 itens (Blocos A–F)** + revisão de SFX do Fallout 4, opção *Wasteland Spears*, uso de consumíveis no inventário clássico e penalidade temporária do `Healing Powder` (`PE -1` por `360` min), além do **Talking Head do Cameron** (ACM corrigido + `.lip`, `258dd7c`), realce de seleção na ficha `CHAR`/criação (`8555c9c`, `93d4ca7`) e desvio de armadilhas descobertas (`65af4e6`). Ver [Backlog de Melhorias e Evolução do Gameplay](BACKLOG_MELHORIAS_2026-11-16.md).
+- **Próxima Frente Planejada (`PRL-01` a `PRL-05` + Trilha Tática):** Fechamento completo do Prólogo em Arroyo (`maps/arvillag.map`, `maps/argarden.map`, `maps/arbridge.map`), ativação de `Repair`/`Steal`/`Science` no Skilldex, **Barter**, cenário/atores externos (`Brahmin`, `Spore Plant`, `Dog`) e esqueleto do **Mapa-Múndi**, em paralelo a `SAV-002` (*Movement Undo*), `COV-001` alto, `REA-001` (Overwatch) e base de `CMP-001`. Ver [Roteiro da Próxima Frente — Prólogo Arroyo, Barter & Mapa-Múndi](roadmap/prologo-arroyo-roadmap.md).
