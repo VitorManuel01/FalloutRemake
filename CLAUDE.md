@@ -10,7 +10,7 @@ complementa com o contexto deste worktree; não cria exceções.
 - Diretório de trabalho: `D:\Dev\FalloutRemakeClaude`, branch `agent/claude-work`.
 - Não editar `D:\Dev\FalloutRemake` (checkout principal do usuário, com trabalho
   não commitado) nem os outros worktrees (`D:\Dev\FalloutRemakeCodex`,
-  `D:\Dev\FalloutRemakeArgon`, `D:\Dev\FalloutRemakeIntegracao`). Ler deles é permitido.
+  `D:\Dev\FalloutRemakeGemini`, `D:\Dev\FalloutRemakeIntegracao`). Ler deles é permitido.
 - Inspecione `git status --short` antes de editar e distinga alterações
   preexistentes das suas.
 - Commit, push ou merge somente quando o usuário pedir.

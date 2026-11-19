@@ -32,8 +32,8 @@ While this project is developed under the **"Vibe Coding"** paradigm (intent-dri
    │      (OpenAI Codex)       │              │     (Anthropic Claude)    │              │      (Google Gemini)      │
    ├───────────────────────────┤              ├───────────────────────────┤              ├───────────────────────────┤
    │ Worktree:                 │              │ Worktree:                 │              │ Worktree:                 │
-   │ D:\Dev\FalloutRemakeCodex │              │ D:\Dev\FalloutRemakeClaude│              │ D:\Dev\FalloutRemakeArgon │
-   │ Branch: agent/codex-work  │              │ Branch: agent/claude-work │              │ Branch: agent/argon-work  │
+   │ D:\Dev\FalloutRemakeCodex │              │ D:\Dev\FalloutRemakeClaude│              │ D:\Dev\FalloutRemakeGemini│
+   │ Branch: agent/codex-work  │              │ Branch: agent/claude-work │              │ Branch: agent/gemini-work │
    │ Focus: Domain logic, RPG  │              │ Focus: Combat core,       │              │ Focus: Asset pipeline,    │
    │ rules, dialogs & session  │              │ called shots & combat AI  │              │ conversions & automation  │
    └─────────────┬─────────────┘              └─────────────┬─────────────┘              └─────────────┬─────────────┘
@@ -61,7 +61,7 @@ While this project is developed under the **"Vibe Coding"** paradigm (intent-dri
 ### Core Workflow Pillars:
 
 1. **Physical Isolation via Git Worktrees:**
-   - Each AI harness operates in a dedicated, isolated filesystem directory (`D:\Dev\FalloutRemakeCodex`, `FalloutRemakeClaude`, `FalloutRemakeArgon`), all connected to the same underlying Git repository.
+   - Each AI harness operates in a dedicated, isolated filesystem directory (`D:\Dev\FalloutRemakeCodex`, `FalloutRemakeClaude`, `FalloutRemakeGemini`), all connected to the same underlying Git repository.
    - This prevents file locking collisions, avoids dirty working-tree overwrites, and allows multiple models to develop, run tests, and compile concurrently.
 
 2. **Cross-Vendor Shared Memory (MCP + Living Documentation):**

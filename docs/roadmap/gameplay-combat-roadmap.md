@@ -8,7 +8,7 @@
 > **Base de Código Verificada:** Commit `fe99d18` (`codex/arroyo-elder-entry-audit`)  
 > **Repositório Principal:** `D:\Dev\FalloutRemake`  
 > **Acervo Externo de Assets:** `D:\FalloutRemakeAssets`  
-> **Ambientes de Desenvolvimento Isolados:** `D:\Dev\FalloutRemakeArgon`, `D:\Dev\FalloutRemakeCodex`, `D:\Dev\FalloutRemakeClaude`, `D:\Dev\FalloutRemakeIntegracao`  
+> **Ambientes de Desenvolvimento Isolados:** `D:\Dev\FalloutRemakeGemini`, `D:\Dev\FalloutRemakeCodex`, `D:\Dev\FalloutRemakeClaude`, `D:\Dev\FalloutRemakeIntegracao`  
 > **Documentos Complementares:**
 > - [combat-functional-specification.md](file:///D:/Dev/FalloutRemake/docs/roadmap/combat-functional-specification.md)
 > - [companions-and-tactical-ai.md](file:///D:/Dev/FalloutRemake/docs/roadmap/companions-and-tactical-ai.md)

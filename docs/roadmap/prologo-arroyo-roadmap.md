@@ -92,5 +92,5 @@ Estes itens permanecem independentes da narrativa de Arroyo e podem avançar sem
 | :--- | :--- | :--- |
 | **`Claude`** (`D:/Dev/FalloutRemakeClaude`) | `PRL-01` + `PRL-02` | `TempleInspector` (auditorias `.int`), `WorldEntries`, `WorldSession`, quests de Arroyo, `Skilldex` (`Repair`/`Steal`/`Science`) |
 | **`Codex`** (`D:/Dev/FalloutRemakeCodex`) | `PRL-03` + `PRL-05` *(ou Trilha Tática `SAV-002`/`REA-001`)* | `Runtime/Barter*`, `Runtime/WorldMap*`, `CombatSession` (se tática) |
-| **`Argon`** (`D:/Dev/FalloutRemakeArgon`) | `PRL-04` + UIs de `PRL-03`/`PRL-05` | `Preview/` (cenário Arroyo/Bridge/Garden, atores Brahmin/Spore Plant/Dog, janela Barter/WorldMap, áudio ambiente) |
+| **`Gemini`** (`D:/Dev/FalloutRemakeGemini`) | `PRL-04` + UIs de `PRL-03`/`PRL-05` | `Preview/` (cenário Arroyo/Bridge/Garden, atores Brahmin/Spore Plant/Dog, janela Barter/WorldMap, áudio ambiente) |
 | **`Integracao`** (`D:/Dev/FalloutRemakeIntegracao`) | Fechamento de marcos | Merge, `--self-test`, `Validate-Temple.ps1`, `--e2e-test` estendido, sincronização completa das 8 worktrees, `PROJECT_STATUS.md` e Notion |

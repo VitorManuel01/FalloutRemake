@@ -27,7 +27,7 @@ O repositório principal reside em `D:\Dev\FalloutRemake` e atua como a base est
 | Diretório Físico | Identificação / Propósito | Branch Vinculada | Commit Base de Criação |
 | :--- | :--- | :--- | :---: |
 | `D:\Dev\FalloutRemake` | **Projeto Principal (Base de Referência)** | `codex/arroyo-elder-entry-audit` | `7d805ca` |
-| `D:\Dev\FalloutRemakeArgon` | **Área de Trabalho do Argon** | `agent/argon-work` | `ad1f9b5` |
+| `D:\Dev\FalloutRemakeGemini` | **Área de Trabalho do Gemini** | `agent/gemini-work` | `ad1f9b5` |
 | `D:\Dev\FalloutRemakeCodex` | **Área de Trabalho do Codex** | `agent/codex-work` | `a66f31c` |
 | `D:\Dev\FalloutRemakeClaude` | **Área de Trabalho do Claude** | `agent/claude-work` | `86fef77` |
 | `D:\Dev\FalloutRemakeIntegracao` | **Área Compartilhada de Integração** | `integration/work` | `ad1f9b5` |

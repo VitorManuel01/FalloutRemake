@@ -32,8 +32,8 @@ Embora este projeto tenha sido desenvolvido sob a filosofia de **"Vibe Coding"**
    │      (OpenAI Codex)       │              │     (Anthropic Claude)    │              │      (Google Gemini)      │
    ├───────────────────────────┤              ├───────────────────────────┤              ├───────────────────────────┤
    │ Worktree:                 │              │ Worktree:                 │              │ Worktree:                 │
-   │ D:\Dev\FalloutRemakeCodex │              │ D:\Dev\FalloutRemakeClaude│              │ D:\Dev\FalloutRemakeArgon │
-   │ Branch: agent/codex-work  │              │ Branch: agent/claude-work │              │ Branch: agent/argon-work  │
+   │ D:\Dev\FalloutRemakeCodex │              │ D:\Dev\FalloutRemakeClaude│              │ D:\Dev\FalloutRemakeGemini│
+   │ Branch: agent/codex-work  │              │ Branch: agent/claude-work │              │ Branch: agent/gemini-work │
    │ Foco: Domínio, diálogos,  │              │ Foco: Núcleo de combate,  │              │ Foco: Pipeline de assets, │
    │ regras de RPG e sessão    │              │ chamadas de mira e IA CE  │              │ conversões e automação    │
    └─────────────┬─────────────┘              └─────────────┬─────────────┘              └─────────────┬─────────────┘
@@ -61,7 +61,7 @@ Embora este projeto tenha sido desenvolvido sob a filosofia de **"Vibe Coding"**
 ### Pilares desse Workflow Profissional:
 
 1. **Isolamento Físico via Git Worktrees:**
-   - Cada harness de IA trabalha em uma pasta de trabalho física separada (`D:\Dev\FalloutRemakeCodex`, `FalloutRemakeClaude`, `FalloutRemakeArgon`), conectadas ao mesmo repositório Git local.
+   - Cada harness de IA trabalha em uma pasta de trabalho física separada (`D:\Dev\FalloutRemakeCodex`, `FalloutRemakeClaude`, `FalloutRemakeGemini`), conectadas ao mesmo repositório Git local.
    - Isso elimina qualquer colisão de arquivos de trava (*lockfiles*), impede que um agente sobrescreva a árvore de trabalho de outro e permite que múltiplos modelos trabalhem e compilem em paralelo simultaneamente.
 
 2. **Memória Compartilhada e Sem Alucinações (MCP + Docs Canônicos):**

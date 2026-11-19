@@ -11,7 +11,7 @@
 
 ## 1. Visão Geral e Modelo de Paralelismo
 
-O backlog do **FalloutRemake** é decomposto em **Pacotes de Trabalho (Work Packages)** altamente delimitados e testáveis. A arquitetura desacoplada do projeto (onde a lógica de domínio reside em C# puro e a apresentação gráfica reside no Godot) permite que múltiplos agentes de IA (**Gemini Argon**, **Claude** e **Codex**) trabalhem simultaneamente em suas respectivas Git worktrees (`D:\Dev\FalloutRemakeArgon`, `D:\Dev\FalloutRemakeCodex`, `D:\Dev\FalloutRemakeClaude`, `D:\Dev\FalloutRemakeIntegracao`) sem colisões de escrita.
+O backlog do **FalloutRemake** é decomposto em **Pacotes de Trabalho (Work Packages)** altamente delimitados e testáveis. A arquitetura desacoplada do projeto (onde a lógica de domínio reside em C# puro e a apresentação gráfica reside no Godot) permite que múltiplos agentes de IA (**Gemini Argon**, **Claude** e **Codex**) trabalhem simultaneamente em suas respectivas Git worktrees (`D:\Dev\FalloutRemakeGemini`, `D:\Dev\FalloutRemakeCodex`, `D:\Dev\FalloutRemakeClaude`, `D:\Dev\FalloutRemakeIntegracao`) sem colisões de escrita.
 
 ### Classificação de Paralelismo das Tarefas:
 - **Independente:** Pode iniciar imediatamente sem aguardar nenhuma outra tarefa.
