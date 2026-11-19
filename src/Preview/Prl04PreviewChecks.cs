@@ -32,13 +32,16 @@ public partial class TemplePreview
         {
             await CheckPrl04AmbientAudio();
             await CheckPrl04VillageAndCreatures();
+            await CheckPrl04ArroyoNpcsAndTalkingHeads();
             await CheckPrl04BridgeAndGarden();
             await CheckPrl04BarterUi();
             await CheckPrl04WorldMapUi();
-            GD.Print("PRL04_ALL_OK: Arroyo exterior 3D scenery (Village/Bridge/Garden), FO4/FNV creatures (Brahmin/SporePlant/Dog), classic Barter & WorldMap UIs, and ACM ambient audio verified.");
+            GD.Print("PRL04_ALL_OK: Arroyo exterior 3D scenery (Village/Bridge/Garden), FO4/FNV creatures & human NPCs (Elder/Hakunin/Mynoc/villagers), vanilla Talking Heads, classic Barter & WorldMap UIs, and ACM ambient audio verified.");
         }
         finally
         {
+            CloseNpcDialogueWindow();
+            CloseElderConsultation();
             CloseBarterWindow();
             CloseWorldMapWindow();
             _ambientAudioEnabled = prevAmbient;
@@ -147,6 +150,76 @@ public partial class TemplePreview
         GD.Print($"PRL04_VILLAGE_OK: arvillag.map {_arroyoStructureCount} yurts, {_arroyoPropCount} props, {_arroyoLights.Count} campfires, {brahmins.Length} Brahmin rigs, {spores.Length} SporePlant rigs verified.");
     }
 
+    private async Task CheckPrl04ArroyoNpcsAndTalkingHeads()
+    {
+        // Currently on Map 4 (arvillag.map): verify EVERY human villager has a 144-bone FO4 tribal rig (0 pink capsules)
+        PreviewObject[] villageHumans = _layout!.Objects
+            .Where(o => !o.Hidden && o.Kind == PreviewKind.Critter && ArroyoNpcCatalog.IsArroyoHumanPid(o.Source.Header.Pid))
+            .ToArray();
+        AssertPrl04(villageHumans.Length >= 15, $"Expected >= 15 human NPCs in arvillag.map, got {villageHumans.Length}.");
+        foreach (PreviewObject h in villageHumans)
+        {
+            AssertPrl04(_creatureModels.TryGetValue(h.Source.Key, out ActorRig? rig) && rig != null,
+                $"Arroyo Village human {h.Source.Key} (PID 0x{h.Source.Header.Pid:X8}) still has provisional capsule.");
+            Skeleton3D? skel = rig!.Model.FindChildren("*", nameof(Skeleton3D), true, false).OfType<Skeleton3D>().FirstOrDefault();
+            AssertPrl04(skel != null && skel.GetBoneCount() >= 100, $"Arroyo human {h.Source.Key} invalid skeleton.");
+        }
+
+        // 1) Vanilla Arroyo Elder Talking Head (art/heads/elder*.frm + tent.frm + sound/speech/elder/aeld1.acm + .lip)
+        var data = new GameData(_directory!);
+        var sources = new TalkingHeadModSources(data);
+        var elderProfile = ArroyoElderConsultationProfile.Create(_map!, data.Read);
+        var elderRawMsg = MessageTextFile.Read(data.Read($"text/{_objectText!.Language}/dialog/ahelder.msg"));
+        var elderText = new ArroyoElderText(elderProfile, elderRawMsg, _objectText.Language);
+        var elderDraft = new ArroyoElderConsultation(elderProfile, repeat: false, questMode: false);
+
+        var elderDialog = new ArroyoElderWindow { Size = new(800, 570), Theme = _hud.GetChild<Control>(0).Theme };
+        _hud.AddChild(elderDialog);
+        try
+        {
+            elderDialog.ConfigureMedia(sources, elderRawMsg);
+            elderDialog.Refresh(elderDraft, elderText);
+            elderDialog.PopupCenteredClamped(new(800, 570), 0.92f);
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            AssertPrl04(elderDialog.HasTalkingHead, "Arroyo Elder Talking Head failed to load from vanilla master.dat.");
+            AssertPrl04(elderDialog.CurrentVoiceKey == "aeld1" && elderDialog.LastAudioSampleCount > 10000 && elderDialog.HasActiveLipSync,
+                $"Arroyo Elder voice/lip failed: key={elderDialog.CurrentVoiceKey}, samples={elderDialog.LastAudioSampleCount}, lip={elderDialog.HasActiveLipSync}");
+            if (_capture != null) await Capture(Path.ChangeExtension(_capture, "prl04-elder-talking-head.png"));
+        }
+        finally
+        {
+            elderDialog.StopVoice();
+            elderDialog.Hide();
+            elderDialog.QueueFree();
+        }
+
+        // 2) Vanilla Hakunin Talking Head + branching dialogue + REVIEW + BARTER transition
+        PreviewObject hakunin = villageHumans.Single(o => o.Source.Header.Pid == ArroyoNpcCatalog.HakuninPid);
+        NpcDialogueWindow? hakWin = OpenNpcDialogue(hakunin);
+        AssertPrl04(hakWin != null, "Failed to open Hakunin NpcDialogueWindow.");
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        AssertPrl04(hakWin!.HasTalkingHead && !hakWin.ClassicHeaderVisible && hakWin.ReadableLayout,
+            "Hakunin Talking Head did not activate cleanly.");
+        AssertPrl04(hakWin.CurrentVoiceKey == "hak001" && hakWin.LastAudioSampleCount > 10000 && hakWin.HasActiveLipSync,
+            $"Hakunin voice/lip failed: key={hakWin.CurrentVoiceKey}, samples={hakWin.LastAudioSampleCount}, lip={hakWin.HasActiveLipSync}");
+        if (_capture != null) await Capture(Path.ChangeExtension(_capture, "prl04-hakunin-talking-head.png"));
+
+        AssertPrl04(hakWin.SelectOption(0), "Could not advance Hakunin dialogue to Node002.");
+        AssertPrl04(hakWin.CurrentVoiceKey == "hak002", $"Expected Hakunin voice hak002 on Node002, got {hakWin.CurrentVoiceKey}");
+        hakWin.ToggleReview();
+        AssertPrl04(hakWin.ReviewVisible, "NpcDialogueWindow REVIEW overlay did not open.");
+        hakWin.ToggleReview();
+        hakWin.PressBarter();
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        AssertPrl04(_npcDialogueWindow == null && _barterWindow != null && _barterWindow.Visible,
+            "Hakunin BARTER button did not transition cleanly into BarterWindow.");
+        CloseBarterWindow();
+
+        GD.Print($"PRL04_NPCS_OK: {villageHumans.Length} Arroyo Village human 3D rigs verified; vanilla Elder (aeld1) & Hakunin (hak001/hak002) Talking Heads + .acm/.lip + REVIEW + BARTER verified.");
+    }
+
     private async Task CheckPrl04BridgeAndGarden()
     {
         // Map 5: Great Bridge (arbridge.map)
@@ -166,6 +239,19 @@ public partial class TemplePreview
             _focus = firstSeg.GlobalPosition; _camera.Size = 26f; UpdateCamera();
             await Capture(Path.ChangeExtension(_capture, "prl04-bridge.png"));
         }
+
+        // Verify Mynoc + bridge warriors have 3D human rigs with spears, and test Mynoc classic (non-head) dialogue
+        PreviewObject mynoc = _layout!.Objects.Single(o => o.Source.Header.Pid == ArroyoNpcCatalog.MynocPid);
+        AssertPrl04(_creatureModels.TryGetValue(mynoc.Source.Key, out ActorRig? mynocRig) && mynocRig?.Spear?.Visible == true,
+            "Mynoc bridge guard missing 3D rig or visible spear.");
+        NpcDialogueWindow? mynocWin = OpenNpcDialogue(mynoc);
+        AssertPrl04(mynocWin != null, "Failed to open Mynoc classic dialogue window.");
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        AssertPrl04(!mynocWin!.HasTalkingHead && mynocWin.ClassicHeaderVisible && mynocWin.ReadableLayout && mynocWin.OptionCount >= 3,
+            "Mynoc classic dialogue window did not render header/options cleanly.");
+        if (_capture != null) await Capture(Path.ChangeExtension(_capture, "prl04-mynoc-dialogue.png"));
+        CloseNpcDialogueWindow();
 
         // Map 35: Arroyo Wilderness / Garden (argarden.map) + Dog (Smoke)
         LoadArroyoExteriorPreviewMap(35);

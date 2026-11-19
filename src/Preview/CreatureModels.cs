@@ -133,6 +133,7 @@ public partial class TemplePreview
         BrahminPid => 1.55f,
         SporePlantPid => 1.55f,
         DogPid => 0.95f,
+        _ when ArroyoNpcCatalog.IsArroyoHumanPid(pid) => 1.92f,
         _ => CreatureFiles.TryGetValue(pid, out ActorModel? spec) && Mathf.IsEqualApprox(spec.Scale, HumanScale)
             ? 1.92f
             : Dimensions(PreviewKind.Critter).Y
@@ -499,12 +500,57 @@ public partial class TemplePreview
         }
     }
 
+    private readonly Dictionary<string, ActorModel> _arroyoHumanModels = new(StringComparer.OrdinalIgnoreCase);
+
+    private string? ScriptNameFor(MapObject obj)
+    {
+        if (obj.Header.ScriptIndex <= 0 || _artLists == null) return null;
+        try { return _artLists.ListEntry("scripts/scripts.lst", obj.Header.ScriptIndex, ""); }
+        catch (InvalidDataException) { return null; }
+    }
+
+    private ArroyoNpcSpec? ResolveArroyoNpc(PreviewObject obj) =>
+        _campaign != null && obj.Kind == PreviewKind.Critter
+            ? ArroyoNpcCatalog.Resolve(_campaign.CurrentMap, obj.Source, ScriptNameFor(obj.Source))
+            : null;
+
+    private ActorModel? ResolveCritterActorModel(PreviewObject obj, out ArroyoNpcSpec? arroyoNpc)
+    {
+        arroyoNpc = null;
+        if (CreatureFiles.TryGetValue(obj.Source.Header.Pid, out ActorModel? direct))
+            return direct;
+        arroyoNpc = ResolveArroyoNpc(obj);
+        if (arroyoNpc == null) return null;
+        string cacheKey = arroyoNpc.ModelPath + (arroyoNpc.CarriesSpear ? "|spear" : "");
+        if (!_arroyoHumanModels.TryGetValue(cacheKey, out ActorModel? model))
+        {
+            ActorModel baseHuman = HumanModel(arroyoNpc.ModelPath);
+            model = arroyoNpc.CarriesSpear
+                ? baseHuman with { Idle = new[] { "Combat_Spear_Idle", "Idle" } }
+                : baseHuman;
+            _arroyoHumanModels[cacheKey] = model;
+        }
+        return model;
+    }
+
     private void ConfigureCreatureModel(PreviewObject obj, StaticBody3D body)
     {
-        if (!ArchitectureActive || obj.Kind != PreviewKind.Critter || !CreatureFiles.TryGetValue(obj.Source.Header.Pid, out ActorModel? spec)
+        if (!ArchitectureActive || obj.Kind != PreviewKind.Critter
+            || ResolveCritterActorModel(obj, out ArroyoNpcSpec? arroyoNpc) is not { } spec
             || ActorScene(spec.Path) is not { } scene) return;
         // The body stands at the capsule's half height: the model's feet go on the floor.
-        _creatureModels[obj.Source.Key] = AttachActor(spec, scene, body, -body.Position.Y, CreatureYaw(FalloutGrid.Facing(obj.Source.Header.Rotation)));
+        ActorRig rig = AttachActor(spec, scene, body, -body.Position.Y, CreatureYaw(FalloutGrid.Facing(obj.Source.Header.Rotation)));
+        if (arroyoNpc != null)
+        {
+            body.SetMeta("arroyo_npc_role", arroyoNpc.Role.ToString());
+            body.SetMeta("arroyo_npc_name", arroyoNpc.DisplayName);
+            if (arroyoNpc.CarriesSpear && rig.Spears != null && rig.Spears.TryGetValue("Spear_hand", out Node3D? handSpear) && IsInstanceValid(handSpear))
+            {
+                handSpear.Visible = true;
+                rig.Spear = handSpear;
+            }
+        }
+        _creatureModels[obj.Source.Key] = rig;
         body.GetChild<MeshInstance3D>(0).Visible = false;
         if (Mathf.IsEqualApprox(spec.Scale, HumanScale) && body.GetChildOrNull<CollisionShape3D>(1) is { } collision)
         {

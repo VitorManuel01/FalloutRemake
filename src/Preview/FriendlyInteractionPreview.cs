@@ -81,7 +81,8 @@ public partial class TemplePreview
         && !FriendlyIsCorpse(obj)
         && (_campaign.CurrentMap == 3 && _elevation == 2 && obj.Source.Offset == CameronOffset && _campaign.TempleProgress == null
                 && (_map?.Source.Sha256 == TempleBarrierEffectProposal.MapHash || IsRpu)
-            || _campaign.CurrentMap == 4 && _elevation == 0 && ArroyoElderSource.Match(_campaign.Current.Map)?.Key == obj.Source.Key);
+            || _campaign.CurrentMap == 4 && _elevation == 0 && ArroyoElderSource.Match(_campaign.Current.Map)?.Key == obj.Source.Key
+            || ArroyoNpcCatalog.IsArroyoNpcMap(_campaign.CurrentMap) && _elevation == 0 && ResolveArroyoNpc(obj) != null);
 
     private IEnumerable<PreviewObject> FriendlyInteractables() => _layout?.Objects.Where(FriendlyCanInteract)
         ?? Enumerable.Empty<PreviewObject>();
@@ -292,7 +293,9 @@ public partial class TemplePreview
         }
         else if (FriendlyHasSpeech(obj))
         {
-            if (_campaign.CurrentMap == 4) OpenElderConsultation(); else OpenSpeechConsultation();
+            if (_campaign.CurrentMap == 4 && ArroyoElderSource.Match(_campaign.Current.Map)?.Key == obj.Source.Key) OpenElderConsultation();
+            else if (ArroyoNpcCatalog.IsArroyoNpcMap(_campaign.CurrentMap) && ResolveArroyoNpc(obj) != null) OpenNpcDialogue(obj);
+            else OpenSpeechConsultation();
         }
         else OpenLoot();
     }

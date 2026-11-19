@@ -164,6 +164,35 @@ internal static class Prl04Tests
             Assert(plan.SampleHeight(FalloutGrid.SquareCenter(52 * 100 + 52)) < -2.0f);
             Assert(plan.SampleHeight(FalloutGrid.SquareCenter(50 * 100 + 50)) == 0f);
         });
+
+        check("PRL-04 ArroyoNpcCatalog casts Arroyo humans (Elder/Hakunin/Mynoc/villagers), spears and vanilla Talking Heads", () =>
+        {
+            MapObject template = WorldTests.Map(3, 4).ObjectLayers[0].Objects[0];
+            MapObject MakeCritter(int offset, int pid) => template with
+            {
+                Key = "npc:" + offset,
+                Offset = offset,
+                Inventory = Array.Empty<InventoryEntry>(),
+                Header = template.Header with { Pid = pid }
+            };
+
+            ArroyoNpcSpec? elder = ArroyoNpcCatalog.Resolve(4, MakeCritter(1, ArroyoNpcCatalog.ElderPid), "ahelder.int");
+            ArroyoNpcSpec? hakunin = ArroyoNpcCatalog.Resolve(4, MakeCritter(2, ArroyoNpcCatalog.HakuninPid), "ahhakun.int");
+            ArroyoNpcSpec? mynoc = ArroyoNpcCatalog.Resolve(5, MakeCritter(3, ArroyoNpcCatalog.MynocPid), "acmynoc.int");
+            ArroyoNpcSpec? nagor = ArroyoNpcCatalog.Resolve(4, MakeCritter(4, ArroyoNpcCatalog.VillagerMalePid), "acnagor.int");
+            ArroyoNpcSpec? morlis = ArroyoNpcCatalog.Resolve(4, MakeCritter(5, ArroyoNpcCatalog.VillagerFemalePid), "acmorlis.int");
+            ArroyoNpcSpec? klint = ArroyoNpcCatalog.Resolve(126, MakeCritter(6, ArroyoNpcCatalog.VillagerMalePid), "acklint.int");
+
+            Assert(elder is { Role: ArroyoNpcRole.Elder, TalkingHeadPrefix: "elder", SpeechFolder: "elder", IsFemale: true });
+            Assert(hakunin is { Role: ArroyoNpcRole.Hakunin, TalkingHeadPrefix: "hakun", SpeechFolder: "hakun", SupportsBarter: true });
+            Assert(mynoc is { Role: ArroyoNpcRole.Mynoc, CarriesSpear: true, TalkingHeadPrefix: null, DialogMsgFile: "acmynoc.msg" });
+            Assert(nagor is { Role: ArroyoNpcRole.Nagor, DialogMsgFile: "acnagor.msg" });
+            Assert(morlis is { Role: ArroyoNpcRole.Morlis, IsFemale: true, DialogMsgFile: "acmorlis.msg" });
+            Assert(klint is { Role: ArroyoNpcRole.Klint, CarriesSpear: true, DialogMsgFile: "acklint.msg" });
+            // Must not claim non-human critters or Map 3 Temple actors
+            Assert(ArroyoNpcCatalog.Resolve(4, MakeCritter(7, CombatSfxResolver.BrahminPid), "acbrahmn.int") == null);
+            Assert(ArroyoNpcCatalog.Resolve(3, MakeCritter(8, ArroyoNpcCatalog.VillagerMalePid), "acvillgr.int") == null);
+        });
     }
 
     private static void WriteEmptyDat(string path)

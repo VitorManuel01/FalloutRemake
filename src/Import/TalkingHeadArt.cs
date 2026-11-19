@@ -90,10 +90,10 @@ public static class TalkingHeadArt
     public static TalkingHeadAssets? LoadHead(TalkingHeadModSources sources, string headPrefix, string backgroundFrm)
     {
         if (!sources.TryReadBase("color.pal", out byte[]? palette) || palette == null) return null;
-        if (!sources.TryReadBase(backgroundFrm, out byte[]? bgRaw) || bgRaw == null) return null;
+        if (!sources.TryReadAny(backgroundFrm, out byte[]? bgRaw) || bgRaw == null) return null;
 
         DecodedFrmAnimation? Optional(string suffix) =>
-            sources.TryReadMod($"art/heads/{headPrefix}{suffix}.frm", out byte[]? raw) && raw != null
+            sources.TryReadAny($"art/heads/{headPrefix}{suffix}.frm", out byte[]? raw) && raw != null
                 ? DecodeFrm(raw, palette)
                 : null;
 
@@ -225,22 +225,28 @@ public sealed class TalkingHeadModSources
         return false;
     }
 
-    public bool TryReadSpeechAudio(string voiceKey, out DecodedAudio? audio, out LipSyncData? lip)
+    public bool TryReadAny(string virtualPath, out byte[]? bytes) =>
+        TryReadMod(virtualPath, out bytes) || TryReadBase(virtualPath, out bytes);
+
+    public bool TryReadSpeechAudio(string voiceKey, out DecodedAudio? audio, out LipSyncData? lip) =>
+        TryReadSpeechAudio("cam", voiceKey, out audio, out lip);
+
+    public bool TryReadSpeechAudio(string speechFolder, string voiceKey, out DecodedAudio? audio, out LipSyncData? lip)
     {
         audio = null;
         lip = null;
-        if (string.IsNullOrWhiteSpace(voiceKey)) return false;
+        if (string.IsNullOrWhiteSpace(speechFolder) || string.IsNullOrWhiteSpace(voiceKey)) return false;
 
+        string folder = speechFolder.Trim().Trim('/').ToLowerInvariant();
         string key = voiceKey.Trim().ToLowerInvariant();
-        string acmPath = $"sound/speech/cam/{key}.acm";
-        if (!TryReadMod(acmPath, out byte[]? acmBytes) || acmBytes == null)
-            if (!TryReadBase(acmPath, out acmBytes) || acmBytes == null)
-                return false;
+        string acmPath = $"sound/speech/{folder}/{key}.acm";
+        if (!TryReadAny(acmPath, out byte[]? acmBytes) || acmBytes == null)
+            return false;
 
         audio = AcmDecoder.Decode(acmBytes, forceMono: true);
 
-        string lipPath = $"sound/speech/cam/{key}.lip";
-        if ((TryReadMod(lipPath, out byte[]? lipBytes) && lipBytes != null) || (TryReadBase(lipPath, out lipBytes) && lipBytes != null))
+        string lipPath = $"sound/speech/{folder}/{key}.lip";
+        if (TryReadAny(lipPath, out byte[]? lipBytes) && lipBytes != null)
             lip = LipSyncData.Decode(lipBytes);
 
         return true;

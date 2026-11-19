@@ -329,7 +329,7 @@ public partial class TemplePreview : Node3D
 		ClearCombatTargetPresentation();
 		CloseModularWindow();
 		CloseBarrierEffectReview(); CloseUseClock(); CloseExplosivePreparation(); CloseLoot(); CloseBag(); CloseInventory();
-		CloseBarterWindow(); CloseWorldMapWindow();
+		CloseBarterWindow(); CloseWorldMapWindow(); CloseNpcDialogueWindow();
 		_worldLabels.Clear();
 		ResetNpcRouteView();
 		using var resources = new ResourceScope();
