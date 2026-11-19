@@ -1,0 +1,481 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using FalloutRemake.Geometry;
+using FalloutRemake.Import;
+using FalloutRemake.Runtime;
+using Godot;
+
+namespace FalloutRemake.Preview;
+
+/// <summary>PRL-02 in the live village: Repair on the well through the Skilldex and Jordan's Melee training dialogue.</summary>
+public partial class TemplePreview
+{
+    private bool _prologueTest;
+    private ClassicDialogueWindow? _villageDialogue;
+
+    private static string SkillVerb(int skill) => skill switch
+    {
+        CharacterSkill.Repair => "Reparos", CharacterSkill.Science => "Ciência", CharacterSkill.Steal => "Furtar", _ => "Arrombar",
+    };
+    private bool SkillTargetSupported(PreviewObject obj, int skill) => _campaign != null && skill switch
+    {
+        CharacterSkill.Repair => _campaign.SupportsSkillOn(skill, obj.Source.Key),
+        CharacterSkill.Science => obj.Kind is not (PreviewKind.Wall or PreviewKind.Exit or PreviewKind.Marker) && _campaign.SupportsScriptedSkill(skill, obj.Source.Key),
+        CharacterSkill.Steal => obj.Kind == PreviewKind.Critter && !FriendlyIsCorpse(obj) && _campaign.SupportsScriptedSkill(skill, obj.Source.Key),
+        _ => false,
+    };
+    private string ScriptedSkillHint(PreviewObject? hovered, int skill)
+    {
+        if (hovered == null) return "";
+        if (!SkillTargetSupported(hovered, skill)) return skill == CharacterSkill.Steal ? "Nada para furtar aqui" : "Nada para examinar aqui";
+        string name = OriginalText(hovered.Source)?.Name ?? "objeto";
+        return skill == CharacterSkill.Steal ? $"Furtar de {name}" : $"Usar Ciência em {name}";
+    }
+    private bool TryScriptedSkillClick(Vector2 screen, int skill)
+    {
+        bool ground = FriendlyGroundAtScreen(screen) != null;
+        var target = ground ? null : InteractionObjectAtScreen(screen);
+        if (target == null && !ground)
+        {
+            _hud.Navigation(_walker != null, _walkMode, $"Clique em um alvo para usar {SkillVerb(skill)} · botão direito ou Esc cancela.");
+            return true;
+        }
+        CancelSkilldexTargeting(); CancelFriendlyInteraction();
+        if (target == null || !SkillTargetSupported(target, skill))
+        {
+            string text = skill == CharacterSkill.Steal ? "Nada para furtar aqui." : "Nada para examinar aqui.";
+            _hud.Navigation(_walker != null, _walkMode, text); _hud.Modular.AppendLog("exploration", text, repeat: true);
+            return true;
+        }
+        SelectObject(target); ObserveFriendlyObject(target);
+        BeginFriendlyInteraction(target, skill);
+        return true;
+    }
+    private static string SkillRefusal(SkillScriptStatus status, string verb) => status switch
+    {
+        SkillScriptStatus.TooFar => $"Aproxime-se do alvo para usar {verb}.",
+        SkillScriptStatus.Busy => "Aguarde o personagem terminar de caminhar.",
+        SkillScriptStatus.InCombat => $"Não é possível usar {verb} em combate.",
+        SkillScriptStatus.UnverifiedSource => $"Script do alvo não verificado nestes dados; {verb} indisponível.",
+        SkillScriptStatus.Dead => "O alvo está morto.",
+        SkillScriptStatus.Reserved => "O inventário da Anciã pertence à missão; furto indisponível neste subconjunto.",
+        SkillScriptStatus.Unsupported => $"Trecho do script fora do subconjunto suportado; {verb} cancelado sem efeito.",
+        _ => $"Nada acontece com {verb}.",
+    };
+    private void UseScienceOn(PreviewObject obj)
+    {
+        if (_campaign == null || _walker == null) return;
+        var result = _campaign.UseScience(obj.Source.Key, _walker.Moving);
+        if (result.Status != SkillScriptStatus.Ready) { NavigationStatus(SkillRefusal(result.Status, "Ciência")); return; }
+        foreach (string line in result.Lines) _hud.Modular.AppendLog("exploration", line, repeat: true);
+        if (result.Lines.Length > 0) NavigationStatus(result.Lines[^1]);
+        BindCharacter();
+    }
+    private void OpenStealWindow(PreviewObject npc)
+    {
+        if (_campaign == null || _walker == null || InspectorOpen) return;
+        var world = _campaign;
+        var begin = world.BeginSteal(npc.Source.Key, _walker.Moving);
+        foreach (string line in begin.Lines) _hud.Modular.AppendLog("exploration", line, repeat: true);
+        if (begin.Status != SkillScriptStatus.Ready)
+        {
+            NavigationStatus(begin.Status is SkillScriptStatus.Overridden or SkillScriptStatus.NoSteal
+                ? (begin.Lines.LastOrDefault() is { Length: > 0 } line ? line : "Não há nada para furtar aqui.") : SkillRefusal(begin.Status, "Furtar"));
+            BindCharacter(); return;
+        }
+        CloseVillageDialogue();
+        ClearRouteHover(); GetTree().Root.GuiEmbedSubwindows = true;
+        string name = OriginalText(npc.Source)?.Name ?? "alvo";
+        var dialog = new ClassicDialogueWindow { Title = $"Furtar · {name}", Theme = _hud.GetChild<Control>(0).Theme };
+        _villageDialogue = dialog; _hud.AddChild(dialog);
+        StealItemView[] items = world.StealItems ?? Array.Empty<StealItemView>();
+        string status = items.Length == 0 ? "Nada que possa ser levado." : "Cada item levado arrisca ser flagrado (regra do fallout2-ce).";
+        void Show() => dialog.ShowNode($"Inventário de {name}", status,
+            items.Select(i => $"Levar {i.Name}" + (i.Quantity > 1 ? $" (x{i.Quantity})" : "")).Append("[Encerrar]").ToArray());
+        void Finish()
+        {
+            if (_villageDialogue != dialog) return;
+            var end = world.EndSteal();
+            foreach (string line in end.Lines) _hud.Modular.AppendLog("exploration", line, repeat: true);
+            CloseVillageDialogue(); BindCharacter(); RefreshBag();
+            NavigationStatus(end.Caught ? $"Você foi flagrado por {name}." : end.Experience > 0 ? $"Furto concluído · +{end.Experience} XP" : "Furto encerrado.");
+        }
+        dialog.Canceled += Finish; dialog.CloseRequested += Finish;
+        dialog.OptionChosen += index =>
+        {
+            if (_villageDialogue != dialog) return;
+            if (index >= items.Length) { Finish(); return; }
+            var move = world.StealItem(items[index].Key, items[index].Quantity);
+            status = move.Message.Length > 0 ? move.Message : move.Status switch
+            {
+                StealMoveStatus.OverCapacity => "Você não consegue carregar isso.", _ => "Item indisponível.",
+            };
+            if (move.Status == StealMoveStatus.Caught) { Finish(); return; }
+            items = world.StealItems ?? Array.Empty<StealItemView>();
+            Show();
+        };
+        Show();
+        dialog.PopupCentered(new Vector2I(600, 320));
+    }
+
+    private string RepairTargetHint(PreviewObject? hovered)
+    {
+        if (hovered == null) return "";
+        if (!SkillTargetSupported(hovered, CharacterSkill.Repair)) return "Nada para reparar aqui";
+        return _campaign!.WellRepaired ? "O poço já foi consertado" : "Usar Reparos no poço";
+    }
+
+    private void UseRepairOn(PreviewObject obj)
+    {
+        if (_campaign == null || _walker == null) return;
+        var result = _campaign.UseSkillOn(CharacterSkill.Repair, obj.Source.Key, _walker.Moving);
+        string text = result.Status switch
+        {
+            PrologueSkillUseStatus.Ready => $"Você consertou o poço da aldeia. (+{result.Experience} XP)",
+            PrologueSkillUseStatus.AlreadyDone => "O poço já foi consertado.",
+            PrologueSkillUseStatus.TooFar => "Aproxime-se do poço para usar Reparos.",
+            PrologueSkillUseStatus.Busy => "Aguarde o personagem terminar de caminhar.",
+            PrologueSkillUseStatus.InCombat => "Não é possível usar Reparos em combate.",
+            PrologueSkillUseStatus.UnverifiedSource => "Scripts da aldeia não verificados nestes dados; Reparos indisponível.",
+            _ => "Nada para reparar aqui.",
+        };
+        _hud.Navigation(_walker != null, _walkMode, result.Status == PrologueSkillUseStatus.Ready ? $"{text} · sem rolagem (aswell.int)" : text);
+        _hud.Modular.AppendLog("exploration", text, repeat: true);
+        if (result.Status == PrologueSkillUseStatus.Ready) BindCharacter();
+    }
+
+    private bool IsJordan(PreviewObject obj) => _campaign?.CurrentMap == 4 && obj.Kind == PreviewKind.Critter && _campaign.Jordan?.Key == obj.Source.Key;
+
+    private MessageTextFile? JordanText()
+    {
+        try { return MessageTextFile.Read(new GameData(_directory!).Read($"text/{_objectText?.Language ?? "english"}/dialog/acjordan.msg")); }
+        catch (Exception error) when (error is IOException or InvalidDataException or KeyNotFoundException) { return null; }
+    }
+
+    /// <summary>acjordan talk_p_proc: a float (102) when the guard refuses, else Node002 (103: 104 Sure / 105 No thanks).</summary>
+    private void OpenJordanDialogue()
+    {
+        if (_campaign == null || InspectorOpen) return;
+        var text = JordanText();
+        string Line(int id, string fallback) => text?.Entries.TryGetValue(id, out var line) == true ? line.Text : fallback;
+        JordanTrainingStatus status = _campaign.CanTrainWithJordan(_walker?.Moving == true);
+        if (status != JordanTrainingStatus.Ready)
+        {
+            string message = status switch
+            {
+                JordanTrainingStatus.Refused or JordanTrainingStatus.AlreadyTrained => $"Jordan: \"{Line(102, "Good luck! Our village depends on you.")}\"",
+                JordanTrainingStatus.UnverifiedSource => "Scripts da aldeia não verificados nestes dados; diálogo de Jordan indisponível.",
+                JordanTrainingStatus.InCombat => "Não é possível conversar em combate.",
+                _ => "Jordan não pode conversar agora.",
+            };
+            NavigationStatus(message); _hud.Modular.AppendLog("dialogue", message, repeat: true);
+            return;
+        }
+        CloseVillageDialogue();
+        ClearRouteHover(); GetTree().Root.GuiEmbedSubwindows = true;
+        var dialog = new ClassicDialogueWindow { Title = "Jordan", Theme = _hud.GetChild<Control>(0).Theme };
+        _villageDialogue = dialog; _hud.AddChild(dialog);
+        dialog.Canceled += CloseVillageDialogue; dialog.CloseRequested += CloseVillageDialogue;
+        bool trained = false;
+        dialog.OptionChosen += index =>
+        {
+            if (_villageDialogue != dialog || _campaign == null) return;
+            if (trained || index == 1) { CloseVillageDialogue(); return; }
+            JordanTrainingStatus result = _campaign.TrainWithJordan(_walker?.Moving == true);
+            if (result != JordanTrainingStatus.Ready) { CloseVillageDialogue(); NavigationStatus("Jordan não pode treinar você agora."); return; }
+            trained = true; BindCharacter();
+            string log = $"{Line(106, "This will take a little while.")} (8 horas depois: +10% em Armas brancas)";
+            _hud.Modular.AppendLog("dialogue", log, repeat: true); NavigationStatus(log);
+            dialog.ShowNode("Jordan", Line(107, "You're a swift student."), new[] { Line(108, "Thanks, Jordan.") });
+        };
+        dialog.ShowNode("Jordan", Line(103, "I can show you a few tricks."), new[] { Line(104, "Sure."), Line(105, "No, thanks.") });
+        dialog.PopupCentered(new Vector2I(600, 300));
+    }
+
+    /// <summary>A scripted NPC (Morlis, Nagor, Mynoc): its own talk_p_proc and nodes through the bounded INT interpreter.</summary>
+    private void OpenScriptDialogue(PreviewObject npc)
+    {
+        if (_campaign == null || InspectorOpen) return;
+        var world = _campaign;
+        ScriptTalkStatus status = world.CanBeginScriptTalk(npc.Source.Key, _walker?.Moving == true);
+        if (status != ScriptTalkStatus.Ready)
+        {
+            NavigationStatus(status switch
+            {
+                ScriptTalkStatus.UnverifiedSource => "Scripts de diálogo não verificados nestes dados; conversa indisponível.",
+                ScriptTalkStatus.InCombat => "Não é possível conversar em combate.",
+                ScriptTalkStatus.Busy => "Aguarde o personagem terminar de caminhar.",
+                _ => "Este personagem não pode conversar agora.",
+            });
+            return;
+        }
+        int xp = world.Experience;
+        ScriptTalkView view = world.BeginScriptTalk(npc.Source.Key, false)!;
+        CloseVillageDialogue();
+        if (!view.Open) { FinishScriptDialogue(view, xp); return; }
+        ClearRouteHover(); GetTree().Root.GuiEmbedSubwindows = true;
+        var dialog = new ClassicDialogueWindow { Title = view.Speaker, Theme = _hud.GetChild<Control>(0).Theme };
+        _villageDialogue = dialog; _hud.AddChild(dialog);
+        void Abandon()
+        {
+            if (_villageDialogue != dialog) return;
+            if (world.ActiveScriptTalk != null) { world.AbandonScriptTalk(); NavigationStatus("Conversa interrompida · nada do que foi dito foi aplicado."); }
+            CloseVillageDialogue();
+        }
+        dialog.Canceled += Abandon; dialog.CloseRequested += Abandon;
+        void Show(ScriptTalkView node)
+        {
+            foreach (string line in node.Lines) _hud.Modular.AppendLog("dialogue", line, repeat: true);
+            dialog.ShowNode(node.Speaker, node.Reply, node.Stop == IntDialogueStop.AwaitingMessage ? new[] { "[Mais]" } : node.Options);
+        }
+        dialog.OptionChosen += index =>
+        {
+            if (_villageDialogue != dialog || _campaign != world) return;
+            ScriptTalkView? next = world.ChooseScriptTalk(index);
+            if (next == null || !next.Open) { CloseVillageDialogue(); if (next != null) FinishScriptDialogue(next, xp); return; }
+            Show(next);
+        };
+        Show(view);
+        dialog.PopupCentered(new Vector2I(640, 320));
+    }
+
+    private void FinishScriptDialogue(ScriptTalkView view, int xpBefore)
+    {
+        foreach (string line in view.Lines) _hud.Modular.AppendLog("dialogue", line, repeat: true);
+        if (view.Stop == IntDialogueStop.Unsupported)
+        {
+            string text = $"Diálogo interrompido: trecho do script fora do subconjunto suportado ({view.Problem}). Nada foi aplicado.";
+            NavigationStatus(text); _hud.Modular.AppendLog("dialogue", text, repeat: true); return;
+        }
+        int gained = _campaign!.Experience - xpBefore;
+        if (view.Lines.Length > 0 && gained == 0 && string.IsNullOrEmpty(view.Reply)) NavigationStatus($"{view.Speaker}: \"{view.Lines[^1]}\"");
+        else if (gained > 0) NavigationStatus($"Conversa com {view.Speaker} concluída · +{gained} XP");
+        BindCharacter();
+    }
+
+    /// <summary>acdog critter_p_proc at the walker's hex: Smoke joins in argarden, and runs home on another map.</summary>
+    private void StepSmoke()
+    {
+        if (_campaign?.UpdateSmoke() is not { } smoke) return;
+        string text = smoke.Status == SmokeStatus.Following ? $"Smoke: \"{smoke.Text}\" · o cão de Nagor agora segue você." : smoke.Text;
+        _hud.Modular.AppendLog("exploration", text, repeat: true);
+        NavigationStatus(text);
+        ApplyFilters();
+    }
+
+    /// <summary>The village quest lines for the Pip-Boy, from the world's own state (no invented quest flags).</summary>
+    private string ArroyoQuestLog()
+    {
+        if (_campaign == null) return "";
+        var lines = new System.Collections.Generic.List<string>();
+        int dog = _campaign.ScriptVariable(IntVariableScope.GameGlobal, ArroyoSmokeProfile.DogGlobal);
+        if (dog != 0) lines.Add(dog switch
+        {
+            1 => "Nagor: encontre Smoke nos campos de caça (argarden).",
+            2 => _campaign.Smoke == SmokeStatus.Following ? "Smoke está com você · leve-o de volta a Nagor." : "Smoke voltou · fale com Nagor.",
+            5 => "Nagor: Smoke foi resgatado.",
+            4 => "Smoke morreu.",
+            _ => "Nagor: missão do Smoke registrada.",
+        });
+        int spear = _campaign.ScriptVariable(IntVariableScope.GameGlobal, 183);
+        if (spear != 0) lines.Add(spear switch
+        {
+            2 => "Mynoc: consiga a pederneira de Morlis para afiar sua lança.",
+            1 => "Morlis: ela quer três Healing Powder pela pederneira.",
+            3 => "Mynoc: lança afiada recebida.",
+            _ => "Mynoc: lança registrada.",
+        });
+        int plants = _campaign.ScriptVariable(IntVariableScope.GameGlobal, 9);
+        if (plants == 4) lines.Add("Hakunin: livre o jardim das Spore Plants.");
+        else if (plants == 7) lines.Add("Hakunin: as Spore Plants foram destruídas · volte a ele.");
+        if (_campaign.WellRepaired) lines.Add("Poço da aldeia consertado.");
+        if (_campaign.JordanTrained) lines.Add("Jordan: treino de armas brancas concluído.");
+        return string.Join("\n", lines);
+    }
+
+    /// <summary>What the death scripts displayed (acsporpl: "You have rid the garden…" and the XP line).</summary>
+    private void ShowDeathScriptLines()
+    {
+        foreach (string line in _campaign?.TakeDeathLines() ?? Array.Empty<string>()) _hud.Modular.AppendLog("combat", line, repeat: true);
+    }
+
+    private void CloseVillageDialogue()
+    {
+        var dialog = _villageDialogue; _villageDialogue = null;
+        if (dialog != null && IsInstanceValid(dialog)) { dialog.Hide(); dialog.QueueFree(); }
+    }
+
+    /// <summary>--prologue-test: the live preview crosses arvillag → argarden → arvillag → arbridge (world-map exit) → arvillag, repairs the well and trains with Jordan.</summary>
+    private async Task CheckArroyoPrologue()
+    {
+        void Assert(bool ok, string reason) { if (!ok) throw new InvalidDataException(reason); }
+        async Task Frames(int count = 2) { for (int i = 0; i < count; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
+        _checkingNavigation = true;
+        try
+        {
+            Assert(_campaign!.CurrentMap == 4, "Prologue test must start in arvillag.");
+            if (!_walkMode) ToggleWalkMode();
+            foreach (int to in new[] { 35, 4, 5 })
+            {
+                int from = _campaign.CurrentMap, exit = ClosestExitTo(to);
+                RequestWalk(exit); _walker!.Advance(2000); UpdateWalkerPosition(); UseExit();
+                await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame); await Frames();
+                Assert(_campaign.CurrentMap == to && _map!.Prefix.Header.MapIndex == to && _lookup.Count > 0 && _travel!.Location.Map == to,
+                    $"Travel {from} -> {to} did not bind the destination (current {_campaign.CurrentMap}).");
+                if (_capture != null) await Capture(Path.ChangeExtension(_capture, $"prologue-map{to}.png"));
+            }
+            int bridgeArrival = _walker!.CurrentHex;
+            int edge = ClosestExitTo(TempleTravel.WorldMapDestination);
+            RequestWalk(edge); _walker!.Advance(2000); UpdateWalkerPosition();
+            Assert(_campaign.InspectExit(false).Status == ExitStatus.WorldMap, "arbridge world-map exit not reported.");
+            UseExit();
+            Assert(_campaign.CurrentMap == 5, "World-map exit moved the actor.");
+            // Standing on an exit grid hex the walker cannot route away (exits end routes): step back to the arrival hex.
+            _campaign.Current.Travel.Arrive(new(5, 0, bridgeArrival, 0)); BindCurrentArea(); ChangeElevation(0); await Frames();
+            int home = ClosestExitTo(4);
+            RequestWalk(home); _walker.Advance(2000); UpdateWalkerPosition(); UseExit(); await Frames();
+            Assert(_campaign.CurrentMap == 4, "Return to arvillag failed.");
+
+            // Skilldex → Reparos on the well, through the targeting path the player uses.
+            var wellBinding = _campaign.Current.Map.ScriptBindings.Single(b => b.Program.Path == ArroyoQuestProfile.WellProgram);
+            PreviewObject well = _layout!.Objects.Single(o => o.Source.Header.Sid == wellBinding.Sid);
+            int xp = _campaign.Experience;
+            OpenHudSkilldex(); await Frames();
+            var repair = _hud.FindChild("HudRepair", true, false) as BaseButton;
+            Assert(repair != null && !repair.Disabled, "Skilldex Repair button is not enabled.");
+            repair!.EmitSignal(BaseButton.SignalName.Pressed); await Frames(1);
+            Assert(!InspectorOpen && _pendingSkillUse == CharacterSkill.Repair && RepairTargetHint(well) == "Usar Reparos no poço", "Repair targeting did not recognise the well.");
+            CancelSkilldexTargeting();
+            BeginFriendlyInteraction(well, CharacterSkill.Repair);
+            _walker.Advance(2000); UpdateWalkerPosition();
+            CompleteFriendlyApproach();
+            Assert(_campaign.WellRepaired && _campaign.Experience == xp + ArroyoQuestProfile.WellExperience, $"Well repair through the Skilldex failed (xp {_campaign.Experience}).");
+            UseRepairOn(well);
+            Assert(_campaign.Experience == xp + ArroyoQuestProfile.WellExperience, "Repairing the well twice granted XP again.");
+
+            // Jordan's offer and training.
+            int melee = _campaign.Sheet.Skill(CharacterSkill.MeleeWeapons);
+            OpenJordanDialogue(); await Frames();
+            Assert(_villageDialogue != null && _villageDialogue.Options.Count == 2, "Jordan's Node002 offer did not open.");
+            _villageDialogue.Choose(0); await Frames();
+            Assert(_campaign.JordanTrained && _campaign.Sheet.Skill(CharacterSkill.MeleeWeapons) == melee + 10 && _villageDialogue?.Options.Count == 1,
+                "Jordan's training did not apply +10 Melee.");
+            _villageDialogue!.Choose(0); await Frames();
+            Assert(_villageDialogue == null, "Jordan's farewell did not close the dialogue.");
+            // Nagor through the INT interpreter and the dialogue window: "What do you need help with?" → the Smoke quest (GVAR 191 = 1).
+            var nagorBinding = _campaign.Current.Map.ScriptBindings.Single(b => b.Program.Path == "scripts/acnagor.int");
+            PreviewObject nagor = _layout!.Objects.Single(o => o.Source.Header.Sid == nagorBinding.Sid);
+            Assert(FriendlyHasSpeech(nagor), "Nagor is not offered as a speaker.");
+            OpenScriptDialogue(nagor); await Frames();
+            Assert(_villageDialogue != null && _villageDialogue.Options.Count == 2, "Nagor's first node did not open.");
+            foreach (int choice in new[] { 1, 0, 0 }) { _villageDialogue!.Choose(choice); await Frames(); }
+            Assert(_villageDialogue == null && _campaign.ActiveScriptTalk == null && _campaign.ScriptVariable(IntVariableScope.GameGlobal, 191) == 1,
+                $"Nagor's quest was not recorded (GVAR 191 = {_campaign.ScriptVariable(IntVariableScope.GameGlobal, 191)}).");
+            // Escape mid-talk discards the conversation.
+            OpenScriptDialogue(nagor); await Frames();
+            var mid = _villageDialogue!; mid.EmitSignal(AcceptDialog.SignalName.Canceled); await Frames();
+            Assert(_villageDialogue == null && _campaign.ActiveScriptTalk == null, "Abandoning a talk left it open.");
+            GD.Print($"PROLOGUE_DIALOGUE_OK: Nagor via INT interpreter (GVAR_ARROYO_DOG = 1), abandon discards.");
+
+            // Smoke: visible in argarden after the quest, joins when the walker gets close, runs home, Nagor pays 100 XP.
+            RequestWalk(ClosestExitTo(35)); _walker!.Advance(2000); UpdateWalkerPosition(); UseExit(); await Frames();
+            Assert(_campaign.CurrentMap == 35 && _campaign.Smoke == SmokeStatus.Waiting, $"argarden or Smoke unavailable ({_campaign.Smoke}).");
+            PreviewObject smoke = _layout!.Objects.Single(o => o.Source.Key == _campaign.SmokeKey);
+            Assert(VisibleObject(smoke), "Smoke is not drawn while waiting in argarden.");
+            int dogHex = smoke.Source.Header.Tile;
+            var reach = _navigation!.ReachableFrom(_walker!.CurrentHex);
+            int beside = Enumerable.Range(0, 6).Select(d => FalloutGrid.Neighbor(dogHex, d)).OfType<int>()
+                .Where(t => reach.Distance(t) >= 0).OrderBy(reach.Distance).First();
+            RequestWalk(beside); _walker.Advance(2000); UpdateWalkerPosition(); await Frames();
+            Assert(_campaign.Smoke == SmokeStatus.Following && !VisibleObject(smoke) && ArroyoQuestLog().Contains("Smoke está com você"),
+                $"Smoke did not join on approach ({_campaign.Smoke}).");
+            // argarden's herbs (placed by map_enter on the first entry): drawn on the floor and picked up through the ground path.
+            var herbs = _campaign.GroundItems.Where(g => g.Item.Place.Map == 35
+                && _campaign.GroundSource(g.SourceMap, g.Item)?.Header.Pid is ArgardenHerbProfile.BrocPid or ArgardenHerbProfile.XanderPid).ToArray();
+            Assert(herbs.Length >= 2 && herbs.All(h => _groundNodes.Any(n => IsInstanceValid(n) && n.GetMeta("item_key").AsString() == h.Item.ItemKey
+                && n.GetMeta("hex").AsInt32() == h.Item.Place.Hex)), $"argarden's herbs are missing or not drawn ({herbs.Length}).");
+            var herbReach = _navigation!.ReachableFrom(_walker!.CurrentHex);
+            var herb = herbs.OrderBy(h => Enumerable.Range(0, 6).Select(d => FalloutGrid.Neighbor(h.Item.Place.Hex, d)).OfType<int>().Append(h.Item.Place.Hex)
+                .Select(t => herbReach.Distance(t)).Where(d => d >= 0).DefaultIfEmpty(int.MaxValue).Min()).First();
+            var herbNode = _groundNodes.First(n => IsInstanceValid(n) && n.GetMeta("item_key").AsString() == herb.Item.ItemKey && n.GetMeta("hex").AsInt32() == herb.Item.Place.Hex);
+            int herbPid = _campaign.GroundSource(herb.SourceMap, herb.Item)!.Header.Pid;
+            int carriedBefore = _campaign.Carried.Where(c => c.Source.Header.Pid == herbPid).Sum(c => c.Quantity);
+            BeginFriendlyGroundInteraction(new FriendlyGroundTarget(herb.SourceMap, herb.Item, herbNode));
+            _walker.Advance(2000); UpdateWalkerPosition(); CompleteFriendlyGroundApproach(); await Frames();
+            Assert(_campaign.Carried.Where(c => c.Source.Header.Pid == herbPid).Sum(c => c.Quantity) == carriedBefore + herb.Item.Quantity,
+                "Picking up an argarden herb failed.");
+            GD.Print($"PROLOGUE_HERBS_OK: {herbs.Length} herb rows drawn in argarden; PID {herbPid} picked up through the ground path.");
+            RequestWalk(ClosestExitTo(4)); _walker.Advance(2000); UpdateWalkerPosition(); UseExit(); await Frames();
+            Assert(_campaign.CurrentMap == 4 && _campaign.Smoke == SmokeStatus.Home, $"Smoke did not go home ({_campaign.Smoke}).");
+            int beforeReward = _campaign.Experience;
+            OpenScriptDialogue(nagor); await Frames();
+            Assert(_villageDialogue != null && _villageDialogue.ReplyText.Contains("Smoke"), "Nagor did not thank for Smoke.");
+            _villageDialogue.Choose(0); await Frames();
+            Assert(_campaign.Experience == beforeReward + 100 && _campaign.ScriptVariable(IntVariableScope.GameGlobal, ArroyoSmokeProfile.DogGlobal) == 5,
+                $"Nagor's reward missing (xp {_campaign.Experience - beforeReward}).");
+            // Hakunin gives the Spore Plant quest (GVAR 9 = 4); Lucas answers through the same window.
+            PreviewObject Npc(string script) => _layout!.Objects.Single(o => o.Source.Header.Sid
+                == _campaign.Current.Map.ScriptBindings.Single(b => b.Program.Path == script).Sid);
+            OpenScriptDialogue(Npc("scripts/ahhakun.int")); await Frames();
+            foreach (int choice in new[] { 0, 0, 2, 0 }) { Assert(_villageDialogue != null, "Hakunin's dialogue closed early."); _villageDialogue!.Choose(choice); await Frames(); }
+            Assert(_villageDialogue == null && _campaign.ScriptVariable(IntVariableScope.GameGlobal, 9) == 4 && ArroyoQuestLog().Contains("Spore Plants"),
+                $"Hakunin's quest was not recorded (GVAR 9 = {_campaign.ScriptVariable(IntVariableScope.GameGlobal, 9)}).");
+            OpenScriptDialogue(Npc("scripts/acfist.int")); await Frames();
+            Assert(_villageDialogue != null && _villageDialogue.Options.Count > 0, "Lucas did not open a dialogue.");
+            _villageDialogue!.EmitSignal(AcceptDialog.SignalName.Canceled); await Frames();
+            Assert(_villageDialogue == null && _campaign.ActiveScriptTalk == null, "Closing Lucas left the talk open.");
+            // Spore Plants: walking beside one opens a real fight (it never walks; reach 2); the fight ends through the
+            // Preview's own commit (FinishCombat) and acsporpl's destroy_p_proc pays 100 XP after the second.
+            bool encounters = _combatEncounters; _combatEncounters = true;
+            try
+            {
+                for (int round = 0; round < 2; round++)
+                {
+                    PreviewObject? plant = _layout!.Objects.Where(o => o.Source.Header.Pid == WorldSession.SporePlantPid && !_campaign.IsDefeated(4, o.Source.Key))
+                        .OrderBy(o => o.Source.Header.Tile).FirstOrDefault();
+                    Assert(plant != null, "A Spore Plant is missing from arvillag.");
+                    var plantReach = _navigation!.ReachableFrom(_walker!.CurrentHex);
+                    int plantSide = Enumerable.Range(0, 6).Select(d => FalloutGrid.Neighbor(plant!.Source.Header.Tile, d)).OfType<int>()
+                        .Where(t => plantReach.Distance(t) >= 0).OrderBy(plantReach.Distance).First();
+                    RequestWalk(plantSide);
+                    for (int i = 0; i < 400 && _combat == null; i++) { _walker.Advance(0.1); UpdateWalkerPosition(); CheckEncounter(); await Frames(1); }
+                    Assert(_combat != null && _combat.Combatants.Any(c => c.Pid == WorldSession.SporePlantPid && c.Immobile && c.Weapon.Range == 2),
+                        "Approaching a Spore Plant did not open a fight with an immobile, long-limbed plant.");
+                    DebugKillHostiles();
+                    for (int i = 0; i < 400 && _combat != null; i++) { await Frames(1); if (!CombatAnimationBlocksInput && _combat?.Turn.Over == true) FinishCombat(); }
+                    Assert(_combat == null && _campaign.IsDefeated(4, plant!.Source.Key), "The plant fight did not commit.");
+                }
+            }
+            finally { _combatEncounters = encounters; }
+            Assert(_campaign.ScriptVariable(IntVariableScope.GameGlobal, 9) == 7 && _campaign.ScriptVariable(IntVariableScope.Map, 1, 4) == 2
+                && ArroyoQuestLog().Contains("destruídas"), "acsporpl's counter or quest flag did not follow the deaths.");
+            int beforePowder = _campaign.Carried.Where(c => c.Source.Header.Pid == 273).Sum(c => c.Quantity);
+            OpenScriptDialogue(Npc("scripts/ahhakun.int")); await Frames();
+            for (int i = 0; i < 6 && _villageDialogue != null; i++) { _villageDialogue.Choose(0); await Frames(); }
+            Assert(_campaign.ScriptVariable(IntVariableScope.GameGlobal, 8) == 2
+                && _campaign.Carried.Where(c => c.Source.Header.Pid == 273).Sum(c => c.Quantity) == beforePowder + 2, "Hakunin's reward was not given.");
+            // Skilldex Science on a plant (its own line) and Steal from Lucas through the targeting path.
+            OpenHudSkilldex(); await Frames();
+            var scienceButton = _hud.FindChild("HudScience", true, false) as BaseButton;
+            var stealButton = _hud.FindChild("HudSteal", true, false) as BaseButton;
+            Assert(scienceButton is { Disabled: false } && stealButton is { Disabled: false }, "Skilldex Science/Steal are not enabled.");
+            CloseModularWindow();
+            int stealXp = _campaign.Experience;
+            PreviewObject lucas = Npc("scripts/acfist.int");
+            BeginFriendlyInteraction(lucas, CharacterSkill.Steal);
+            _walker!.Advance(2000); UpdateWalkerPosition(); CompleteFriendlyApproach(); await Frames();
+            Assert(_villageDialogue != null && _villageDialogue.Options.Count >= 1, "Steal window did not open for Lucas.");
+            _villageDialogue!.Choose(_villageDialogue.Options.Count - 1); await Frames();
+            Assert(_villageDialogue == null && _campaign.StealTarget == null && _campaign.Experience == stealXp, "Closing an empty theft changed the world.");
+            GD.Print("PROLOGUE_SKILLS_OK: Skilldex Science and Steal enabled; theft window opens on Lucas and closes without effect.");
+            GD.Print("PROLOGUE_PLANTS_OK: both Spore Plants fought in arvillag (immobile, reach 2), GVAR 9 = 7, Hakunin gave 2 Healing Powder.");
+            GD.Print("PROLOGUE_VILLAGERS_OK: Hakunin's Spore Plant quest (GVAR 9 = 4) and Lucas through the INT interpreter.");
+            GD.Print("PROLOGUE_SMOKE_OK: argarden dog shown after the quest, joins within 6 hexes, goes home, Nagor +100 XP (GVAR 191 = 5).");
+            GD.Print($"PROLOGUE_PREVIEW_OK: arvillag↔argarden↔arbridge travel bound, world-map exit reported without travel, well +{ArroyoQuestProfile.WellExperience} XP once via Skilldex Repair, Jordan +10 Melee ({melee}→{melee + 10}).");
+        }
+        finally { CloseVillageDialogue(); _checkingNavigation = false; }
+    }
+}

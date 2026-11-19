@@ -240,6 +240,7 @@ public partial class TemplePreview
                 if (_walker == null || _travel == null || hex == _travel.Location.Hex) continue;
                 _travel.MoveTo(hex);
                 if (StepOnTraps(hex)) break;
+                StepSmoke();
             }
             if (_walker != null && _travel != null && _elevation == _travel.Location.Elevation) _travel.MoveTo(_walker.CurrentHex);
             if (_walker != null && _suppressAutoExitHex >= 0 && _walker.CurrentHex != _suppressAutoExitHex) _suppressAutoExitHex = -1;

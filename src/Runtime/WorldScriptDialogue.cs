@@ -1,0 +1,580 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json.Serialization;
+using FalloutRemake.Import;
+
+namespace FalloutRemake.Runtime;
+
+public sealed record SavedScriptVar([property: JsonRequired] int Index, [property: JsonRequired] int Value);
+public sealed record SavedScriptMapVar([property: JsonRequired] int Map, [property: JsonRequired] int Index, [property: JsonRequired] int Value);
+public sealed record SavedScriptLocals([property: JsonRequired] int Map, [property: JsonRequired] int Sid, [property: JsonRequired] int[] Values);
+/// <summary>A script grant the dude holds: from an NPC's own inventory, or created by the script (<see cref="Created"/>).</summary>
+public sealed record SavedScriptItem([property: JsonRequired] int Map, [property: JsonRequired] string Npc, [property: JsonRequired] int Pid,
+    [property: JsonRequired] int Quantity, [property: JsonRequired] bool Created,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Key = null);
+/// <summary>Items the dude handed to an NPC (they only answer that NPC's later obj_is_carrying_obj_pid).</summary>
+public sealed record SavedNpcReceived([property: JsonRequired] int Map, [property: JsonRequired] string Npc, [property: JsonRequired] int Pid, [property: JsonRequired] int Quantity);
+public sealed record SavedScriptTaken([property: JsonRequired] int Map, [property: JsonRequired] ConsumedItem[] Rows);
+/// <summary>
+/// PRL-02 (optional, inside v14): what dialogue scripts changed. Variables are the values written over the MAP / vault13.gam
+/// sources; items are re-granted or re-taken on load; XP and script skill points are derived sources, never replayed.
+/// </summary>
+public sealed record SavedScriptWorld([property: JsonRequired] string Profile, [property: JsonRequired] SavedScriptVar[] Globals,
+    [property: JsonRequired] SavedScriptMapVar[] MapVariables, [property: JsonRequired] SavedScriptLocals[] Locals,
+    [property: JsonRequired] SavedScriptItem[] Granted, [property: JsonRequired] SavedScriptTaken[] Taken, [property: JsonRequired] SavedNpcReceived[] Received,
+    [property: JsonRequired] int Experience, [property: JsonRequired] int[] SkillPoints, [property: JsonRequired] int[] KnownAreas);
+
+public sealed record ScriptTalkView(IntDialogueStop Stop, string Speaker, string Reply, string[] Options, string[] Lines, string? Problem = null)
+{
+    public bool Open => Stop is IntDialogueStop.AwaitingChoice or IntDialogueStop.AwaitingMessage;
+}
+public enum ScriptTalkStatus { Ready, NoScript, UnverifiedSource, Busy, InCombat, Dead, AlreadyTalking }
+
+/// <summary>
+/// The audited dialogue programs PRL-02 runs through <see cref="IntDialogueMachine"/> (vanilla hashes only), their MSG
+/// lists, the vault13.gam defaults and the object names. Read once; never executed outside a WorldSession talk.
+/// </summary>
+public sealed class ScriptDialogueProfile
+{
+    public static readonly IReadOnlyDictionary<string, (int Size, string Sha256)> Programs = new Dictionary<string, (int, string)>
+    {
+        ["scripts/acmorlis.int"] = (12660, "692C5ACF945E40107EB33AAD17D647335C0A0B39EFA87BE83DE0274EE1D11706"),
+        ["scripts/acnagor.int"] = (15738, "5602A6733AFBAADF3B2318BAC5C9B9A6A84D2E8BE70DF6464E3ECC47A1C65415"),
+        ["scripts/acmynoc.int"] = (15788, "BFD42AAE1871F60D938195EA8D97FFBBA80536239630539E0C149F8549C4B4E0"),
+        ["scripts/ahhakun.int"] = (23272, "36A9FB79A2E73AA0A80198815FA2824356F834A30B799476B32ACE8DB94D32A9"),
+        ["scripts/acfist.int"] = (11822, "29CA40A691A23C82E9B26E717C2210E27E56C7ED7B7C9CA8457BD4437B6B025C"),
+    };
+    /// <summary>NPC scripts the Skilldex may run (use_skill_on_p_proc / pickup_p_proc) without making them speakers.</summary>
+    public static readonly IReadOnlyDictionary<string, (int Size, string Sha256)> SkillPrograms = new Dictionary<string, (int, string)>
+    {
+        ["scripts/acvillgr.int"] = (12064, "760DA688E4E04C1A9C436735A6AD690AAB8633BA28F7D15276F3C7C38B3A93A4"),
+        ["scripts/acwarior.int"] = (11060, "09A4C2714B5EA17E1473BE31C61953F4933650A94BC4FDEEDFD6F519D8C30048"),
+        ["scripts/aceric.int"] = (5382, "90537E8B211497C88E618AFB0801846B602FB68F37AFFCB09F50B06EBE16F72B"),
+        ["scripts/acjordan.int"] = (9684, "DDAAB445E2CC45217661108F61DA311342A5E34D452941E4AEA6B5BB40B5B209"),
+        ["scripts/acbrahmn.int"] = (3550, "EE98BCAEB451024738C6DB73C1EB5DFD4F6CB09E00C932343B57244DD1CEB7A1"),
+        ["scripts/acsporpl.int"] = (3850, "4771F60791A0F246BCAEDBBEB5B63EC3135EDF00776456D0A476C0F16F211D76"),
+        ["scripts/aswell.int"] = (2682, "86F1BFCB26082A5B8B4BAEBDE2451C86529730DA2043B46CFF3AD9A194FDBDA2"),
+    };
+    private readonly Dictionary<string, IntProgram> _programs;
+    private readonly Dictionary<string, IntProgram> _skillPrograms = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Func<int, string>? _skillMessage;
+    private readonly Func<int, string?> _listPath;
+    private readonly Func<string, MessageTextFile?> _messages;
+    private readonly Dictionary<int, MessageTextFile?> _lists = new();
+    public IReadOnlyDictionary<int, int> GlobalDefaults { get; }
+    public Func<int, int?> DeclaredLocals { get; }
+    /// <summary>acdog.int passed <see cref="ArroyoSmokeProfile.Verify"/> (or a synthetic test says so): Smoke may join.</summary>
+    public bool SmokeVerified { get; init; }
+    /// <summary>acsporpl.int passed <see cref="ArroyoSporePlantProfile.Verify"/>: plant deaths run its destroy_p_proc.</summary>
+    public bool SporePlantsVerified { get; init; }
+    /// <summary>argarden.int passed <see cref="ArgardenHerbProfile.Verify"/>: entering argarden places its herbs.</summary>
+    public bool ArgardenVerified { get; init; }
+    public Func<MapObject, string> NameOf { get; }
+    public string Fingerprint { get; }
+    public ScriptDialogueProfile(IReadOnlyDictionary<string, IntProgram> programs, IReadOnlyDictionary<int, int> globals,
+        Func<int, string?> listPath, Func<string, MessageTextFile?> messages, Func<MapObject, string> nameOf, Func<int, int?> declaredLocals,
+        Func<int, string>? skillMessage = null)
+    {
+        DeclaredLocals = declaredLocals; _skillMessage = skillMessage;
+        _programs = new(programs, StringComparer.OrdinalIgnoreCase); GlobalDefaults = globals; _listPath = listPath; _messages = messages; NameOf = nameOf;
+        Fingerprint = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join("|",
+            _programs.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => p.Key + ":" + p.Value.Source.Sha256)) + "|script-dialogue-v1")));
+    }
+    public IntProgram? Program(string path) => _programs.GetValueOrDefault(path);
+    /// <summary>A verified program whose use_skill_on_p_proc / pickup_p_proc the Skilldex runs (dialogue programs included).</summary>
+    public IntProgram? SkillProgram(string path) => _programs.GetValueOrDefault(path) ?? _skillPrograms.GetValueOrDefault(path);
+    /// <summary>skill.msg (CE skillUse defaults: 552 Science, 553 Repair; 570–573 stealing; 29 steal XP).</summary>
+    public string SkillMessage(int id) => _skillMessage?.Invoke(id) ?? $"[skill {id}]";
+    /// <summary>inventry.msg (CE gInventoryMessageList: 50 nothing to steal, 29 the steal XP line).</summary>
+    public string InventoryMessage(int id) => _inventoryMessage?.Invoke(id) ?? $"[inventory {id}]";
+    private Func<int, string>? _inventoryMessage;
+    public ScriptDialogueProfile WithSkillPrograms(IReadOnlyDictionary<string, IntProgram> programs, Func<int, string>? skillMessage = null,
+        Func<int, string>? inventoryMessage = null)
+    {
+        var profile = new ScriptDialogueProfile(_programs, GlobalDefaults, _listPath, _messages, NameOf, DeclaredLocals, skillMessage)
+            { SmokeVerified = SmokeVerified, SporePlantsVerified = SporePlantsVerified, ArgardenVerified = ArgardenVerified, _inventoryMessage = inventoryMessage };
+        foreach (var (path, program) in programs) profile._skillPrograms[path] = program;
+        return profile;
+    }
+    public string Message(int list, int id)
+    {
+        if (!_lists.TryGetValue(list, out var file)) _lists[list] = file = _listPath(list) is { } path ? _messages(path) : null;
+        return file?.Entries.TryGetValue(id, out var line) == true ? line.Text : $"[msg {list}:{id}]";
+    }
+    /// <summary>Reads and hash-checks the audited programs; message list N is scripts.lst line N - 1 (CE scriptsGetMessageList).</summary>
+    public static ScriptDialogueProfile Create(GameData data)
+    {
+        var programs = new Dictionary<string, IntProgram>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (path, (size, hash)) in Programs)
+        {
+            IntProgram program = IntProgram.Read(data.Read(path));
+            if (program.Source.Size != size || program.Source.Sha256 != hash) throw new InvalidDataException($"Unknown dialogue script profile {path}.");
+            programs[path] = program;
+        }
+        var globals = GameGlobalFile.Read(data.Read("data/vault13.gam")).Entries.ToDictionary(e => e.Index, e => e.Value);
+        var list = data.Read("scripts/scripts.lst");
+        var text = new PrototypeTextCatalog(data.Read, data.FindPaths("pro_"));
+        string? ListPath(int number)
+        {
+            try { return ScriptListMetadata.Read(list, number - 1).ProgramPath; }
+            catch (InvalidDataException) { return null; }
+        }
+        MessageTextFile? Messages(string program)
+        {
+            try { return MessageTextFile.Read(data.Read($"text/{text.Language}/dialog/{Path.GetFileNameWithoutExtension(program)}.msg")); }
+            catch (Exception error) when (error is IOException or InvalidDataException or KeyNotFoundException) { return null; }
+        }
+        var catalog = new PrototypeCatalog(new ResourceCatalog(data.Read));
+        string Name(MapObject obj)
+        {
+            try { return text.Resolve(catalog.Get(obj.Header.Pid))?.Name ?? "?"; }
+            catch (Exception error) when (error is IOException or InvalidDataException or KeyNotFoundException) { return "?"; }
+        }
+        int? Locals(int index)
+        {
+            try { return ScriptListMetadata.Read(list, index).DeclaredLocals; }
+            catch (InvalidDataException) { return null; }
+        }
+        bool smoke = false;
+        try { ArroyoSmokeProfile.Verify(IntProgram.Read(data.Read(ArroyoSmokeProfile.Program))); smoke = true; }
+        catch (Exception error) when (error is IOException or InvalidDataException or KeyNotFoundException) { }
+        bool plants = false;
+        try { ArroyoSporePlantProfile.Verify(IntProgram.Read(data.Read(ArroyoSporePlantProfile.Program))); plants = true; }
+        catch (Exception error) when (error is IOException or InvalidDataException or KeyNotFoundException) { }
+        var skillPrograms = new Dictionary<string, IntProgram>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (path, (size, hash)) in SkillPrograms)
+        {
+            IntProgram program = IntProgram.Read(data.Read(path));
+            if (program.Source.Size != size || program.Source.Sha256 != hash) throw new InvalidDataException($"Unknown skill script profile {path}.");
+            skillPrograms[path] = program;
+        }
+        MessageTextFile? skillText = null;
+        try { skillText = MessageTextFile.Read(data.Read($"text/{text.Language}/game/skill.msg")); }
+        catch (Exception error) when (error is IOException or InvalidDataException or KeyNotFoundException) { }
+        string SkillLine(int id) => skillText?.Entries.TryGetValue(id, out var line) == true ? line.Text : $"[skill {id}]";
+        MessageTextFile? inventoryText = null;
+        try { inventoryText = MessageTextFile.Read(data.Read($"text/{text.Language}/game/inventry.msg")); }
+        catch (Exception error) when (error is IOException or InvalidDataException or KeyNotFoundException) { }
+        string InventoryLine(int id) => inventoryText?.Entries.TryGetValue(id, out var line) == true ? line.Text : $"[inventory {id}]";
+        bool garden = false;
+        try { ArgardenHerbProfile.Verify(IntProgram.Read(data.Read(ArgardenHerbProfile.Program))); garden = true; }
+        catch (Exception error) when (error is IOException or InvalidDataException or KeyNotFoundException) { }
+        return new ScriptDialogueProfile(programs, globals, ListPath, Messages, Name, Locals) { SmokeVerified = smoke, SporePlantsVerified = plants, ArgardenVerified = garden }
+            .WithSkillPrograms(skillPrograms, SkillLine, InventoryLine);
+    }
+}
+
+public sealed partial class WorldSession
+{
+    private Func<ScriptDialogueProfile>? _scriptProfileSource;
+    private ScriptDialogueProfile? _scriptProfile;
+    private bool _scriptProfileFailed;
+    private readonly Dictionary<int, int> _scriptGlobals = new();
+    private readonly Dictionary<(int Map, int Index), int> _scriptMapVars = new();
+    private readonly Dictionary<(int Map, int Sid), int[]> _scriptLocals = new();
+    private readonly Dictionary<(int Map, string Npc, int Pid), int> _npcReceived = new();
+    private readonly HashSet<int> _knownAreas = new();
+    private int _scriptExperience;
+    private int[] _scriptSkillPoints = new int[CharacterSkill.Count];
+    private ScriptTalk? _talk;
+    /// <summary>Percentile source for roll_vs_skill and random() in dialogue (tests inject one).</summary>
+    public Func<int, int, int> ScriptRandom { get; set; } = (min, max) => Random.Shared.Next(min, max + 1);
+    public IReadOnlyCollection<int> KnownAreas => _knownAreas;
+    public int ScriptExperience => _scriptExperience;
+
+    /// <summary>Installs the dialogue-script profile (read lazily on the first talk); without it scripted NPCs are mute.</summary>
+    public void UseScriptDialogue(Func<ScriptDialogueProfile> profile) { _scriptProfileSource = profile; _scriptProfile = null; _scriptProfileFailed = false; }
+    private ScriptDialogueProfile? ScriptProfile()
+    {
+        if (_scriptProfile != null || _scriptProfileFailed || _scriptProfileSource == null) return _scriptProfile;
+        try { _scriptProfile = _scriptProfileSource(); }
+        catch (Exception error) when (error is IOException or InvalidDataException or KeyNotFoundException or ArgumentException) { _scriptProfileFailed = true; }
+        return _scriptProfile;
+    }
+
+    public int ScriptVariable(IntVariableScope scope, int index, int map = -1, int sid = -1) => scope switch
+    {
+        IntVariableScope.GameGlobal => GlobalValue(index),
+        IntVariableScope.Map => _scriptMapVars.TryGetValue((map, index), out int m) ? m : _areas[map].Map.Prefix.GlobalVariables.ElementAtOrDefault(index),
+        _ => LocalBlock(map, sid)?.ElementAtOrDefault(index) ?? 0,
+    };
+    private int GlobalValue(int index)
+    {
+        if (_scriptGlobals.TryGetValue(index, out int v)) return v;
+        if (_arroyoGlobals is { } g)
+        {
+            if (index == 0) return g.Karma;
+            if (index == 47) return g.ArroyoReputation;
+            if (index is >= 37 and <= 45) return index == g.KarmaTierGlobal ? 1 : 0;
+        }
+        return ScriptProfile()?.GlobalDefaults.GetValueOrDefault(index) ?? 0;
+    }
+    private int[]? LocalBlock(int map, int sid)
+    {
+        if (_scriptLocals.TryGetValue((map, sid), out var saved)) return saved;
+        if (!_areas.TryGetValue(map, out var area)) return null;
+        MapScript? script = area.Map.ActiveScripts.FirstOrDefault(s => s.Sid == sid);
+        // A MAP never visited stores no block (offset -1, count 0): CE allocates scripts.lst's declared locals, all zero.
+        if (script is { LocalVariablesOffset: -1, LocalVariablesCount: 0 })
+            return area.Map.ScriptBindings.FirstOrDefault(b => b.Sid == sid) is { } binding && ScriptProfile()?.DeclaredLocals(binding.Index) is int count and >= 0 and <= 64
+                ? new int[count] : null;
+        if (script == null || script.LocalVariablesCount < 0 || script.LocalVariablesOffset < 0
+            || script.LocalVariablesOffset + script.LocalVariablesCount > area.Map.Prefix.LocalVariables.Length) return null;
+        return area.Map.Prefix.LocalVariables.Skip(script.LocalVariablesOffset).Take(script.LocalVariablesCount).ToArray();
+    }
+
+    private (MapObject Npc, IntProgram Program)? ScriptedNpc(string key)
+    {
+        if (ScriptProfile() is not { } profile) return null;
+        MapObject? npc = Current.Map.AllObjects.FirstOrDefault(o => o.Key == key && o.Header.Pid >> 24 == 1);
+        if (npc == null || npc.Header.Sid == -1) return null;
+        var binding = Current.Map.ScriptBindings.FirstOrDefault(b => b.Sid == npc.Header.Sid);
+        return binding != null && profile.Program(binding.Program.Path) is { } program && binding.Program.Sha256 == program.Source.Sha256 ? (npc, program) : null;
+    }
+    /// <summary>The NPC's dialogue runs on its audited INT (Morlis, Nagor, Mynoc in this profile).</summary>
+    public bool HasScriptedDialogue(string npcKey) => ScriptedNpc(npcKey) != null;
+    public ScriptTalkView? ActiveScriptTalk => _talk?.View();
+
+    public ScriptTalkStatus CanBeginScriptTalk(string npcKey, bool moving)
+    {
+        if (_talk != null) return ScriptTalkStatus.AlreadyTalking;
+        if (moving) return ScriptTalkStatus.Busy;
+        if (InCombat) return ScriptTalkStatus.InCombat;
+        if (_scriptProfileSource == null) return ScriptTalkStatus.NoScript;
+        if (ScriptProfile() == null) return ScriptTalkStatus.UnverifiedSource;
+        if (ScriptedNpc(npcKey) == null) return ScriptTalkStatus.NoScript;
+        return _defeated.ContainsKey((CurrentMap, npcKey)) ? ScriptTalkStatus.Dead : ScriptTalkStatus.Ready;
+    }
+
+    /// <summary>Runs talk_p_proc. Effects stay staged until the script halts; an unsupported opcode discards them all.</summary>
+    public ScriptTalkView? BeginScriptTalk(string npcKey, bool moving)
+    {
+        if (CanBeginScriptTalk(npcKey, moving) != ScriptTalkStatus.Ready) return null;
+        var (npc, program) = ScriptedNpc(npcKey)!.Value;
+        var talk = new ScriptTalk(this, ScriptProfile()!, npc, program);
+        _talk = talk;
+        talk.Machine.Start("talk_p_proc");
+        return Settle(talk);
+    }
+    public ScriptTalkView? ChooseScriptTalk(int index)
+    {
+        if (_talk is not { } talk) return null;
+        talk.Machine.Choose(index);
+        return Settle(talk);
+    }
+    /// <summary>Leaving mid-conversation (Esc) discards everything the conversation staged.</summary>
+    public void AbandonScriptTalk() => _talk = null;
+
+    private ScriptTalkView Settle(ScriptTalk talk)
+    {
+        var view = talk.View();
+        if (talk.Machine.Stop == IntDialogueStop.Halted)
+        {
+            _talk = null;
+            string? problem = talk.Commit();
+            if (problem != null) return view with { Stop = IntDialogueStop.Unsupported, Problem = problem };
+        }
+        else if (talk.Machine.Stop == IntDialogueStop.Unsupported) _talk = null;
+        return view;
+    }
+
+    private void ResetScriptWorld()
+    {
+        _talk = null; _scriptGlobals.Clear(); _scriptMapVars.Clear(); _scriptLocals.Clear(); _npcReceived.Clear(); _knownAreas.Clear();
+        _scriptExperience = 0; _scriptSkillPoints = new int[CharacterSkill.Count];
+    }
+    private SavedScriptWorld? CaptureScriptWorld()
+    {
+        var granted = new List<SavedScriptItem>(); var taken = new List<SavedScriptTaken>();
+        foreach (var area in Areas)
+        {
+            int map = area.Map.Prefix.Header.MapIndex;
+            foreach (var (owner, pid, quantity, created, key) in area.Items.ScriptGrantRows())
+                granted.Add(new(map, owner, pid, quantity, created, owner.StartsWith(ItemTransferSession.SpawnOwnerPrefix, StringComparison.Ordinal) ? key : null));
+            if (area.Items.CaptureScriptTaken() is { Length: > 0 } rows) taken.Add(new(map, rows));
+        }
+        if (_scriptGlobals.Count == 0 && _scriptMapVars.Count == 0 && _scriptLocals.Count == 0 && granted.Count == 0 && taken.Count == 0
+            && _npcReceived.Count == 0 && _scriptExperience == 0 && _scriptSkillPoints.All(p => p == 0) && _knownAreas.Count == 0) return null;
+        return new(ScriptProfile()?.Fingerprint ?? "", _scriptGlobals.OrderBy(p => p.Key).Select(p => new SavedScriptVar(p.Key, p.Value)).ToArray(),
+            _scriptMapVars.OrderBy(p => p.Key).Select(p => new SavedScriptMapVar(p.Key.Map, p.Key.Index, p.Value)).ToArray(),
+            _scriptLocals.OrderBy(p => p.Key).Select(p => new SavedScriptLocals(p.Key.Map, p.Key.Sid, p.Value.ToArray())).ToArray(),
+            granted.OrderBy(g => g.Map).ThenBy(g => g.Npc, StringComparer.Ordinal).ThenBy(g => g.Pid).ThenBy(g => g.Created).ToArray(), taken.ToArray(),
+            _npcReceived.OrderBy(p => p.Key.Map).ThenBy(p => p.Key.Npc, StringComparer.Ordinal).ThenBy(p => p.Key.Pid)
+                .Select(p => new SavedNpcReceived(p.Key.Map, p.Key.Npc, p.Key.Pid, p.Value)).ToArray(),
+            _scriptExperience, _scriptSkillPoints.ToArray(), _knownAreas.OrderBy(a => a).ToArray());
+    }
+    private static string CreatedKey(int map, MapObject npc, int pid) => $"grant:script:{map}:{npc.Key}:{pid}";
+    // Early: variables, XP and skill points (the level and HP bounds read them). Items wait for the area ledgers.
+    private void RestoreScriptState(SavedScriptWorld? saved)
+    {
+        ResetScriptWorld();
+        if (saved == null) return;
+        if (ScriptProfile() is not { } profile || saved.Profile != profile.Fingerprint)
+            throw new InvalidDataException("Checkpoint dialogue-script state requires the verified dialogue profile.");
+        if (saved.Globals == null || saved.MapVariables == null || saved.Locals == null || saved.Granted == null || saved.Taken == null || saved.Received == null
+            || saved.SkillPoints is not { Length: CharacterSkill.Count } points || points.Any(p => p is < 0 or > 300) || saved.Experience is < 0 or > 100000
+            || saved.KnownAreas == null || saved.KnownAreas.Distinct().Count() != saved.KnownAreas.Length)
+            throw new InvalidDataException("Checkpoint dialogue-script state is malformed.");
+        foreach (var g in saved.Globals) if (!_scriptGlobals.TryAdd(g.Index, g.Value) || g.Index < 0) throw new InvalidDataException("Duplicate script global.");
+        foreach (var m in saved.MapVariables)
+            if (!_areas.TryGetValue(m.Map, out var area) || m.Index < 0 || m.Index >= area.Map.Prefix.GlobalVariables.Length || !_scriptMapVars.TryAdd((m.Map, m.Index), m.Value))
+                throw new InvalidDataException("Checkpoint map variable is outside its map.");
+        foreach (var l in saved.Locals)
+            if (l.Values == null || LocalBlock(l.Map, l.Sid) is not { } block || block.Length != l.Values.Length || !_scriptLocals.TryAdd((l.Map, l.Sid), l.Values.ToArray()))
+                throw new InvalidDataException("Checkpoint script locals do not match their MAP script.");
+        foreach (var r in saved.Received)
+            if (r.Npc == null || r.Quantity <= 0 || !_npcReceived.TryAdd((r.Map, r.Npc, r.Pid), r.Quantity)) throw new InvalidDataException("Checkpoint NPC item row is invalid.");
+        _scriptExperience = saved.Experience; _scriptSkillPoints = points.ToArray();
+        foreach (int a in saved.KnownAreas) _knownAreas.Add(a);
+    }
+    private void RestoreScriptItems(SavedScriptWorld? saved)
+    {
+        if (saved == null) return;
+        foreach (var g in saved.Granted)
+        {
+            if (g.Key != null)
+            {
+                // A MAP script's floor item (argarden's herbs): the grant alone; its ground rows follow with the area.
+                if (!_areas.TryGetValue(g.Map, out var floor) || g.Npc != ItemTransferSession.SpawnOwnerPrefix + g.Map || g.Quantity <= 0
+                    || g.Key != $"grant:script:{g.Map}:spawn:{g.Pid}" || ItemPrototype(g.Map, g.Pid) is not { Type: 0 } floorProto)
+                    throw new InvalidDataException("Checkpoint script floor item is invalid.");
+                floor.Items.SpawnScriptItem(SpawnedItem(g.Key, g.Map, floorProto), floorProto, g.Quantity, null);
+                continue;
+            }
+            if (g.Npc == null || g.Quantity <= 0 || !_areas.TryGetValue(g.Map, out var area)
+                || area.Map.AllObjects.FirstOrDefault(o => o.Key == g.Npc && o.Header.Pid >> 24 == 1) is not { } npc
+                || ItemPrototype(g.Map, g.Pid) is not { Type: 0 } proto)
+                throw new InvalidDataException("Checkpoint script grant has no source NPC or item prototype.");
+            MapObject source = g.Created ? CreatedItem(g.Map, npc, proto) : area.Items.OwnerInventoryItem(npc.Key, g.Pid)
+                ?? throw new InvalidDataException("Checkpoint script grant names an item the NPC never had.");
+            area.Items.GrantScriptItem(npc.Key, source, proto, g.Quantity);
+        }
+        foreach (var t in saved.Taken)
+        {
+            if (!_areas.TryGetValue(t.Map, out var area) || t.Rows is not { Length: > 0 }) throw new InvalidDataException("Checkpoint script-taken rows are invalid.");
+            area.Items.RestoreScriptTaken(t.Rows);
+        }
+    }
+    internal static MapObject SpawnedItem(string key, int map, Prototype proto) => new(key, -1, 0, 0, 0,
+        new ObjectHeader(-1, -1, 0, 0, 0, 0, 0, 0, proto.Fid, 0, 0, proto.Pid, 0, 0, 0, 0, -1, -1),
+        0, 0, 0, proto.Subtype, new Dictionary<string, int>(), Array.Empty<InventoryEntry>());
+    private static MapObject CreatedItem(int map, MapObject npc, Prototype proto) => new(CreatedKey(map, npc, proto.Pid), -1, 0, 0, npc.ContainerElevation,
+        new ObjectHeader(-1, -1, 0, 0, 0, 0, 0, 0, proto.Fid, 0, npc.Header.Elevation, proto.Pid, 0, 0, 0, 0, -1, -1),
+        0, 0, 0, proto.Subtype, new Dictionary<string, int>(), Array.Empty<InventoryEntry>());
+
+    /// <summary>One conversation: the machine plus everything it staged, applied only by <see cref="Commit"/>.</summary>
+    private sealed class ScriptTalk : IIntScriptHost
+    {
+        private readonly WorldSession _world;
+        private readonly ScriptDialogueProfile _profile;
+        private readonly MapObject _npc;
+        private readonly int _map;
+        public IntDialogueMachine Machine { get; }
+        private readonly Dictionary<int, int> _globals = new();
+        private readonly Dictionary<int, int> _mapVars = new();
+        private int[]? _locals;
+        private readonly Dictionary<int, int> _dudeDelta = new(), _npcDelta = new();
+        private readonly List<(int Pid, IntObjectKind? From)> _limbo = new();
+        private readonly List<(int Pid, IntObjectKind? From, IntObjectKind To)> _moves = new();
+        private int _xp, _ticks; private readonly int[] _skills = new int[CharacterSkill.Count];
+        private readonly HashSet<int> _areas = new();
+        private readonly List<string> _lines = new();
+        public ScriptTalk(WorldSession world, ScriptDialogueProfile profile, MapObject npc, IntProgram program, int skill = -1)
+        {
+            _world = world; _profile = profile; _npc = npc; _map = world.CurrentMap; SkillBeingUsed = skill;
+            Machine = new IntDialogueMachine(program, this);
+        }
+        public int SkillBeingUsed { get; }
+        public bool Overridden { get; private set; }
+        public void Override() => Overridden = true;
+        public string[] Lines => _lines.Concat(Machine.Transcript).ToArray();
+        public ScriptTalkView View() => new(Machine.Stop, Machine.Speaker ?? _profile.NameOf(_npc), Machine.Reply,
+            Machine.Options.Select(o => o.Text).ToArray(), _lines.Concat(Machine.Transcript).Distinct().ToArray(),
+            Machine.Stop == IntDialogueStop.Unsupported ? $"{Machine.UnsupportedReason} (0x{Machine.UnsupportedOpcode:X4} @ {Machine.UnsupportedOffset})" : null);
+
+        public int Variable(IntVariableScope scope, int index) => scope switch
+        {
+            IntVariableScope.GameGlobal => _globals.TryGetValue(index, out int g) ? g : _world.GlobalValue(index),
+            IntVariableScope.Map => _mapVars.TryGetValue(index, out int m) ? m
+                : index >= 0 && index < _world._areas[_map].Map.Prefix.GlobalVariables.Length ? _world.ScriptVariable(IntVariableScope.Map, index, _map)
+                : throw new InvalidDataException("Map variable outside the MAP block."),
+            _ => Locals() is { } l && index >= 0 && index < l.Length ? l[index] : throw new InvalidDataException("Script local outside its block."),
+        };
+        private int[]? Locals() => _locals ??= _world.LocalBlock(_map, _npc.Header.Sid)?.ToArray();
+        public void SetVariable(IntVariableScope scope, int index, int value)
+        {
+            if (scope == IntVariableScope.GameGlobal) { if (index < 0) throw new InvalidDataException("Negative GVAR."); _globals[index] = value; }
+            else if (scope == IntVariableScope.Map) { Variable(scope, index); _mapVars[index] = value; }
+            else { Variable(scope, index); _locals![index] = value; }
+        }
+        public int CritterStat(IntObjectKind who, int stat)
+        {
+            if (who == IntObjectKind.Dude)
+            {
+                var sheet = _world.Sheet;
+                if (stat is >= 0 and <= 6) return sheet.Effective.ToArray()[stat];
+                return stat switch
+                {
+                    7 => _world.MaxHitPoints, 8 => sheet.MaxActionPoints, 33 => sheet.Age, 34 => sheet.Gender,
+                    35 => Math.Min(_world.MaxHitPoints, _world.HitPoints + _healed),
+                    _ => throw new InvalidDataException($"Dude stat {stat} outside the dialogue subset."),
+                };
+            }
+            var critter = NpcData();
+            if (stat is >= 0 and <= 6 || stat == 34) return critter.BaseStat(stat) + critter.BonusStat(stat);
+            throw new InvalidDataException($"NPC stat {stat} outside the dialogue subset.");
+        }
+        private CritterPrototypeData NpcData() => _world._areas[_map].Map.Prototypes.FirstOrDefault(p => p.Pid == _npc.Header.Pid) is { } p
+            ? CritterPrototypeData.Read(p) : throw new InvalidDataException("NPC prototype unavailable.");
+        public int Skill(IntObjectKind who, int skill)
+        {
+            if (who != IntObjectKind.Dude) throw new InvalidDataException("NPC skills are outside the dialogue subset.");
+            int points = _skills[skill];
+            var sheet = _world.Sheet;
+            return points == 0 ? sheet.Skill(skill) : sheet.WithScriptSkillPoints(sheet.ScriptSkillPoints.Select((p, i) => p + (i == skill ? points : 0)).ToArray()).Skill(skill);
+        }
+        public int HasTrait(int type, IntObjectKind who, int trait)
+        {
+            if (who != IntObjectKind.Dude) throw new InvalidDataException("NPC traits are outside the dialogue subset.");
+            if (type == 2) return trait is >= 0 and <= 15 && _world.Character.Has((CharacterTrait)trait) ? 1 : 0;
+            if (type == 0) return _world._perks.Rank(trait);
+            throw new InvalidDataException($"has_trait type {type} outside the dialogue subset.");
+        }
+        public int Carrying(IntObjectKind who, int pid) => who == IntObjectKind.Dude
+            ? _world.Carried.Where(c => c.Source.Header.Pid == pid).Sum(c => c.Quantity) + _dudeDelta.GetValueOrDefault(pid)
+            : _world._areas[_map].Items.OwnerRemaining(_npc.Key, pid) + _world._npcReceived.GetValueOrDefault((_map, _npc.Key, pid)) + _npcDelta.GetValueOrDefault(pid);
+        public int RemoveItems(IntObjectKind who, int pid, int quantity)
+        {
+            int count = Math.Min(Math.Max(quantity, 0), Carrying(who, pid));
+            var delta = who == IntObjectKind.Dude ? _dudeDelta : _npcDelta;
+            delta[pid] = delta.GetValueOrDefault(pid) - count;
+            for (int i = 0; i < count; i++) _limbo.Add((pid, who));
+            return count;
+        }
+        public void AddItems(IntObjectKind who, IntObject item, int quantity)
+        {
+            // CE itemAdd(owner, object, quantity): an object fresh from create_object_sid becomes a stack of that quantity.
+            if (item.Holder == null && _limbo.FindIndex(l => l.Pid == item.Pid && l.From == null) is int created and >= 0)
+            {
+                if (quantity <= 0 || quantity > 1000) throw new InvalidDataException("add_mult_objs_to_inven quantity outside the subset.");
+                _limbo.RemoveAt(created);
+                var target = who == IntObjectKind.Dude ? _dudeDelta : _npcDelta;
+                target[item.Pid] = target.GetValueOrDefault(item.Pid) + quantity;
+                for (int n = 0; n < quantity; n++) _moves.Add((item.Pid, null, who));
+                return;
+            }
+            for (int n = 0; n < quantity; n++)
+            {
+                int index = _limbo.FindIndex(l => l.Pid == item.Pid);
+                if (index < 0) throw new InvalidDataException("add_obj_to_inven of an item still held elsewhere.");
+                var from = _limbo[index].From; _limbo.RemoveAt(index);
+                var delta = who == IntObjectKind.Dude ? _dudeDelta : _npcDelta;
+                delta[item.Pid] = delta.GetValueOrDefault(item.Pid) + 1;
+                _moves.Add((item.Pid, from, who));
+            }
+        }
+        public void DestroyItem(IntObject item) { } // removed units left in limbo are destroyed when the talk commits
+        public void CreateItem(int pid)
+        {
+            if (_world.ItemPrototype(_map, pid) is not { Type: 0 }) throw new InvalidDataException($"Created item PID {pid} has no item prototype.");
+            _limbo.Add((pid, null));
+        }
+        public void GiveExperience(int amount) { if (amount < 0 || amount > 10000) throw new InvalidDataException("XP outside the dialogue subset."); _xp += amount; }
+        public int RollVsSkill(IntObjectKind who, int skill, int modifier)
+        {
+            if (who != IntObjectKind.Dude) throw new InvalidDataException("NPC skill rolls are outside the dialogue subset.");
+            // CE skillRoll; criticals follow the project's first-day policy (none), as the lockpick preview.
+            var check = PercentileSkillCheck.Roll(Math.Clamp(Skill(who, skill), 0, 300), Math.Clamp(modifier, -300, 300), _world.Sheet.CriticalChance, false,
+                () => _world.ScriptRandom(1, 100));
+            return (int)check.Outcome;
+        }
+        public void AdvanceTime(int ticks) { if (ticks < 0 || ticks > 864000 * 30) throw new InvalidDataException("Time advance outside the dialogue subset."); _ticks += ticks; }
+        public void ModifySkill(IntObjectKind who, int skill, int amount)
+        {
+            if (who != IntObjectKind.Dude || skill is < 0 or >= CharacterSkill.Count) throw new InvalidDataException("critter_mod_skill outside the dude.");
+            int points = _world.Character.IsTagged(skill) ? amount / 2 : amount;
+            if (_world._scriptSkillPoints[skill] + _skills[skill] + points < 0) throw new InvalidDataException("critter_mod_skill below the creation sheet.");
+            _skills[skill] += points;
+        }
+        private int _healed, _poisonDelta;
+        public int Poison(IntObjectKind who) => who == IntObjectKind.Dude ? _world.Poison.Add(_poisonDelta).Level
+            : throw new InvalidDataException("NPC poison is outside the dialogue subset.");
+        /// <summary>critterAdjustPoison: only a cure (negative amount, no resistance) is in the subset; a dose needs combat rules.</summary>
+        public void AdjustPoison(IntObjectKind who, int amount)
+        {
+            if (who != IntObjectKind.Dude || amount > 0) throw new InvalidDataException("poison outside a cure of the dude.");
+            _poisonDelta += amount;
+        }
+        /// <summary>critter_heal on the dude: HP rise up to the maximum (CE critterAdjustHitPoints).</summary>
+        public void Heal(IntObjectKind who, int amount)
+        {
+            if (who != IntObjectKind.Dude || amount < 0) throw new InvalidDataException("critter_heal outside healing the dude.");
+            _healed = Math.Min(_world.MaxHitPoints - _world.HitPoints, _healed + amount);
+        }
+        public int GameTime => (int)Math.Min(int.MaxValue, _world.GameTime + _ticks);
+        public int CurrentMap => _map;
+        public int Random(int min, int max) => max < min ? min : _world.ScriptRandom(min, max);
+        public string Message(int list, int id) => _profile.Message(list, id);
+        public string Name(IntObjectKind who) => who == IntObjectKind.Dude ? _world.Character.Name : _profile.NameOf(_npc);
+        public void Display(string text) => _lines.Add(text);
+        public void Float(IntObjectKind who, string text) { }
+        // CE wmAreaVisitedState: 0 unknown, 1 known (mark_area_known MARK_STATE_KNOWN), 2 visited. Only "known" is staged here.
+        public void MarkAreaKnown(int type, int area, int state)
+        {
+            if (type != 0 || state is < 0 or > 1) throw new InvalidDataException("mark_area_known outside town areas.");
+            if (state == 1) _areas.Add(area);
+        }
+        public int AreaKnown(int area) => _world._knownAreas.Contains(area) || _areas.Contains(area) ? 1 : 0;
+
+        /// <summary>Applies the staged effects atomically; returns a problem (and applies nothing) if an item cannot move.</summary>
+        public string? Commit()
+        {
+            var area = _world._areas[_map];
+            // Dude losses come first from script grants, then from collected items, in key order.
+            var lost = _moves.Where(m => m.From == IntObjectKind.Dude && m.To != IntObjectKind.Dude).GroupBy(m => m.Pid).ToDictionary(g => g.Key, g => g.Count());
+            foreach (var l in _limbo.Where(l => l.From == IntObjectKind.Dude)) lost[l.Pid] = lost.GetValueOrDefault(l.Pid) + 1;
+            var plan = new List<(WorldArea Area, string Key, int Quantity)>();
+            foreach (var (pid, count) in lost)
+            {
+                int left = count;
+                foreach (var carried in _world.Areas.SelectMany(a => a.Items.Carried.Where(c => c.Source.Header.Pid == pid).Select(c => (Area: a, Item: c)))
+                    .OrderBy(c => c.Area.Items.IsScriptGrant(c.Item.Source.Key) ? 0 : 1).ThenBy(c => c.Item.Source.Key, StringComparer.Ordinal))
+                {
+                    if (left == 0) break;
+                    int take = Math.Min(left, carried.Item.Quantity); plan.Add((carried.Area, carried.Item.Source.Key, take)); left -= take;
+                }
+                if (left != 0) return $"O jogador não carrega {count} unidade(s) do PID {pid}.";
+            }
+            var gains = _moves.Where(m => m.To == IntObjectKind.Dude && m.From != IntObjectKind.Dude).GroupBy(m => (m.Pid, Created: m.From == null))
+                .ToDictionary(g => g.Key, g => g.Count());
+            var grants = new List<(MapObject Source, Prototype Proto, int Quantity)>();
+            foreach (var ((pid, created), count) in gains)
+            {
+                if (_world.ItemPrototype(_map, pid) is not { Type: 0 } proto) return $"PID {pid} sem protótipo de item.";
+                MapObject? source = created ? CreatedItem(_map, _npc, proto) : area.Items.OwnerInventoryItem(_npc.Key, pid);
+                if (source == null || !created && area.Items.OwnerRemaining(_npc.Key, pid) < count) return $"{_profile.NameOf(_npc)} não tem o PID {pid} no inventário original.";
+                grants.Add((source, proto, count));
+            }
+            foreach (var (a, key, quantity) in plan) if (!a.Items.TakeForScript(key, quantity)) return "Um item do jogador não pôde ser entregue.";
+            foreach (var (source, proto, quantity) in grants) area.Items.GrantScriptItem(_npc.Key, source, proto, quantity);
+            foreach (var m in _moves.Where(m => m.To == IntObjectKind.Self && m.From != IntObjectKind.Self).GroupBy(m => m.Pid))
+                _world._npcReceived[(_map, _npc.Key, m.Key)] = _world._npcReceived.GetValueOrDefault((_map, _npc.Key, m.Key)) + m.Count();
+            foreach (var (k, v) in _globals) _world._scriptGlobals[k] = v;
+            foreach (var (k, v) in _mapVars) _world._scriptMapVars[(_map, k)] = v;
+            if (_locals != null && !_locals.SequenceEqual(_world.LocalBlock(_map, _npc.Header.Sid) ?? Array.Empty<int>()))
+                _world._scriptLocals[(_map, _npc.Header.Sid)] = _locals;
+            for (int s = 0; s < _skills.Length; s++) _world._scriptSkillPoints[s] += _skills[s];
+            foreach (int a in _areas) _world._knownAreas.Add(a);
+            if (_healed > 0) _world._playerDamage = Math.Max(0, _world._playerDamage - _healed);
+            if (_poisonDelta < 0) _world._poison = _world._poison.Add(_poisonDelta);
+            if (_ticks > 0) _world.AdvanceTime(_ticks);
+            if (_xp > 0) { _world._scriptExperience += _xp; _world.GainExperience(_xp); }
+            _world.TempleRevision++;
+            return null;
+        }
+    }
+}

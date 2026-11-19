@@ -71,7 +71,7 @@ public sealed partial class ItemTransferSession
         .ThenBy(g => g.Place.Hex).ToArray();
     private int GroundQuantity(string itemKey) => _ground.Where(g => g.ItemKey == itemKey).Sum(g => g.Quantity);
     private int UsedQuantity(string itemKey) => _uses.Values.Where(u => u.ItemKey == itemKey).Sum(u => u.Quantity) + (_consumed.GetValueOrDefault(itemKey)?.Quantity ?? 0)
-        + (_custody.GetValueOrDefault(itemKey)?.Quantity ?? 0) + GroundQuantity(itemKey) + StoredQuantity(itemKey);
+        + (_custody.GetValueOrDefault(itemKey)?.Quantity ?? 0) + GroundQuantity(itemKey) + StoredQuantity(itemKey) + ScriptTakenQuantity(itemKey);
     /// <summary>Carried units leave for the ground at <paramref name="place"/> (a throw or drop); rows at the same place merge.</summary>
     internal ItemUseStatus Drop(string ownerKey, string itemKey, ActorLocation place, int quantity = 1)
     {
@@ -150,7 +150,7 @@ public sealed partial class ItemTransferSession
             _uses.Values.Where(u => u.ItemKey == itemKey && u.Phase == ItemUsePhase.Consumed).Sum(u => u.Quantity) + (_consumed.GetValueOrDefault(itemKey)?.Quantity ?? 0),
             (_custody.GetValueOrDefault(itemKey)?.Quantity ?? 0) + StoredQuantity(itemKey), GroundQuantity(itemKey));
     }
-    public void Reset() { _taken.Clear(); _uses.Clear(); _consumed.Clear(); _custody.Clear(); _ground.Clear(); _stored.Clear(); _grants.Clear(); Revision++; }
+    public void Reset() { _taken.Clear(); _uses.Clear(); _consumed.Clear(); _custody.Clear(); _ground.Clear(); _stored.Clear(); _grants.Clear(); _scriptGrants.Clear(); _scriptTaken.Clear(); Revision++; }
     internal Prototype? PrototypeOf(MapObject item) => _prototypes.GetValueOrDefault(item.Header.Pid)
         ?? (_grants.TryGetValue(item.Key, out var grant) ? grant.Prototype : null);
     /// <summary>Uses up carried units of one collected source item; the caller has already checked what the item does.</summary>

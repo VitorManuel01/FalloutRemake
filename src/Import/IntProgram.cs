@@ -26,6 +26,8 @@ public sealed class IntProgram
     public IReadOnlyList<IntInstruction> Instructions { get; }
     public byte[] CopySourceBytes() => (byte[])_bytes.Clone();
     public string IdentifierAt(int offset) => ReadIdentifier(_bytes, IdentifiersOffset, StaticStringsOffset, offset);
+    /// <summary>A 0x9001 string operand: the same length-prefixed table layout, between the static strings and the code.</summary>
+    public string StringAt(int offset) => ReadIdentifier(_bytes, StaticStringsOffset, CodeOffset, offset);
     private static string ReadIdentifier(byte[] bytes, int tableStart, int tableEnd, int offset)
     {
         if (offset < 4 || offset >= tableEnd - tableStart) throw new InvalidDataException("INT identifier outside its table.");

@@ -269,6 +269,10 @@ internal static class SelfTests
             BlocoCTests.Run(Check);
             BlocoDTests.Run(Check);
             BlocoFTests.Run(Check);
+            PrologueTests.Run(Check);
+            ScriptDialogueTests.Run(Check);
+            SporePlantTests.Run(Check);
+            ArgardenHerbTests.Run(Check);
             Console.WriteLine($"{passed} synthetic test groups passed.");
             return 0;
         }

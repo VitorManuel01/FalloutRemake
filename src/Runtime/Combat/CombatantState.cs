@@ -83,6 +83,11 @@ public sealed class CombatantState
     public bool Disengaging { get; internal set; }
     /// <summary>Left the fight at a round's end; alive, it stays where it stands.</summary>
     public bool Disengaged { get; internal set; }
+    /// <summary>
+    /// A critter that cannot walk: its art has no walk animation (Spore Plant, maplnt*.frm without "ab"; CE animation
+    /// registration then fails, so the creature never moves). It still turns and attacks within reach.
+    /// </summary>
+    public bool Immobile { get; internal set; }
     /// <summary>A friend's corpse it saw fall without seeing the killer (CE aiInfoGetFriendlyDead): it keeps 10 hexes away.</summary>
     public string? FriendlyDead { get; internal set; }
     /// <summary>CE combat.damageLastTurn: damage taken since the fight began (only the dude's resets each turn).</summary>
@@ -126,6 +131,7 @@ public sealed class CombatantState
     /// Map critter: current HP from its serialized instance ("hp"), team and XP from the PRO/instance, its held weapon (the
     /// other mode and carried ammunition with it) or its natural attack.
     /// </summary>
+    public const int LongLimbs = 0x2000;
     public static CombatantState FromMapCritter(MapObject source, CritterPrototypeData prototype, string name, CombatWeapon? weapon = null, bool poisonsOnHit = false,
         AiPacket? ai = null, CombatWeapon? secondMode = null, IReadOnlyList<CombatAmmo>? ammunition = null)
     {
@@ -137,6 +143,8 @@ public sealed class CombatantState
         if (hp < 1 || hp > stats.MaxHitPoints) throw new InvalidDataException($"Critter {source.Key} has {hp} HP outside 1..{stats.MaxHitPoints}.");
         if (team == 0) throw new InvalidDataException("Team 0 is reserved for the player's side.");
         CombatWeapon natural = CombatWeapon.Unarmed(prototype.DamageType is int type and >= 0 and <= 6 ? (DamageType)type : DamageType.Normal);
+        // CE weaponGetRange: a bare-handed critter reaches 2 hexes with CRITTER_LONG_LIMBS (0x2000), else 1.
+        if ((prototype.Flags & LongLimbs) != 0) natural = natural with { Range = 2 };
         return new(source.Key, name, prototype.Pid, team, false, source.Header.Tile, source.Header.Elevation, stats, weapon ?? natural,
             hp, prototype.Experience) { Rotation = source.Header.Rotation, PoisonsOnHit = poisonsOnHit, KillType = prototype.KillType, Ai = ai,
             NaturalWeapon = weapon == null ? null : natural, SecondMode = weapon == null ? null : secondMode, Ammunition = ammunition ?? Array.Empty<CombatAmmo>() };

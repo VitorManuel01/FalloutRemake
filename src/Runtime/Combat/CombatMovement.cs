@@ -77,6 +77,7 @@ public sealed class CombatMovement
         ArgumentNullException.ThrowIfNull(mover); ArgumentNullException.ThrowIfNull(goal);
         if (_navigation.Elevation != mover.Elevation) return null;
         if (goal(mover.Hex)) return Array.Empty<int>();
+        if (mover.Immobile) return null;
         var parent = new Dictionary<int, int> { [mover.Hex] = mover.Hex };
         var queue = new Queue<int>(); queue.Enqueue(mover.Hex);
         while (queue.TryDequeue(out int current))

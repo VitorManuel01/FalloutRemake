@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using FalloutRemake.Geometry;
+using FalloutRemake.Import;
 using FalloutRemake.Runtime;
 using Godot;
 
@@ -172,14 +173,17 @@ public partial class TemplePreview
             : _campaign.TempleProgress != null ? "Cameron: passagem aceita; saída em andamento." : "Templo dos Ensaios: encontre a saída para Arroyo.";
         string elder = _campaign.ElderQuestGranted ? "Anciã: encontre o G.E.C.K."
             : _campaign.TalkedToElder != 0 ? "Anciã: conversa registrada." : "Anciã: conversa ainda não registrada.";
-        string status = $"{_campaign.Character.Name}\nNível {_campaign.Level}    XP {_campaign.Experience}\n\n{temple}\n\n{elder}";
-        if (_campaign.ArroyoGlobals is { } globals) status += $"\n\nKarma {globals.Karma}\nArroyo {globals.ArroyoReputation}";
+        string village = ArroyoQuestLog();
+        string status = $"{_campaign.Character.Name}\nNível {_campaign.Level}    XP {_campaign.Experience}\n\n{temple}\n\n{elder}" + (village.Length > 0 ? "\n\n" + village : "");
+        // Dialogue scripts may change karma (Nagor's Node009): read GVAR 0 / 47 through the script layer.
+        if (_campaign.ArroyoGlobals != null)
+            status += $"\n\nKarma {_campaign.ScriptVariable(IntVariableScope.GameGlobal, 0)}\nArroyo {_campaign.ScriptVariable(IntVariableScope.GameGlobal, 47)}";
         var monitor = canvas.Monitor("HudPipMonitor", status, new(267, 53, 337, 344), 12);
         string clock = RestClock(); int extra = clock.IndexOf(" · HP", StringComparison.Ordinal);
         canvas.Label("HudPipClock", extra < 0 ? clock : clock[..extra], new(15, 14, 182, 24), 9);
         canvas.Hotspot("HudPipStatus", new(48, 333, 143, 28), "Status", () => monitor.Text = status);
         canvas.Hotspot("HudPipAutomaps", new(48, 387, 143, 28), "Mapas locais", HudCommand(OpenHudMap));
-        canvas.Hotspot("HudPipArchives", new(48, 413, 143, 28), "Diário da sessão", () => monitor.Text = temple + "\n\n" + elder);
+        canvas.Hotspot("HudPipArchives", new(48, 413, 143, 28), "Diário da sessão", () => monitor.Text = temple + "\n\n" + elder + (village.Length > 0 ? "\n\n" + village : ""));
         canvas.Hotspot("HudPipClose", new(48, 442, 143, 28), "Fechar Pip-Boy", HudCommand(() => { }));
         canvas.Button("HudPipRest", "Descansar", new(268, 405, 155, 28), HudCommand(OpenRestWindow), !InCombat);
         canvas.Button("HudPipTimers", "Temporizadores", new(438, 405, 166, 28), HudCommand(OpenUseClock), !InCombat);
@@ -201,12 +205,12 @@ public partial class TemplePreview
         Skill(0, "HudSneak", "Furtividade", CharacterSkill.Sneak, ToggleSneakMode, !InCombat,
             _campaign.Sneaking ? "Desativar modo Furtividade." : "Ativar modo Furtividade.");
         Skill(1, "HudLockpick", "Arrombar", CharacterSkill.Lockpick, () => BeginSkilldexTargeting(CharacterSkill.Lockpick), available, "Selecionar um objeto trancado no mapa para usar Arrombar.");
-        Skill(2, "HudSteal", "Furtar", CharacterSkill.Steal, () => { }, false, "Uso ativo ainda indisponível.");
+        Skill(2, "HudSteal", "Furtar", CharacterSkill.Steal, () => BeginSkilldexTargeting(CharacterSkill.Steal), available, "Selecionar uma criatura no mapa para usar Furtar.");
         Skill(3, "HudTraps", "Armadilhas", CharacterSkill.Traps, DisarmNearbyTrap, available);
         Skill(4, "HudFirstAid", "Prim. socorros", CharacterSkill.FirstAid, OpenMedicalWindow, available);
         Skill(5, "HudDoctor", "Médico", CharacterSkill.Doctor, OpenMedicalWindow, available);
-        Skill(6, "HudScience", "Ciência", CharacterSkill.Science, () => { }, false, "Uso ativo ainda indisponível.");
-        Skill(7, "HudRepair", "Reparos", CharacterSkill.Repair, () => { }, false, "Uso ativo ainda indisponível.");
+        Skill(6, "HudScience", "Ciência", CharacterSkill.Science, () => BeginSkilldexTargeting(CharacterSkill.Science), available, "Selecionar um objeto no mapa para usar Ciência.");
+        Skill(7, "HudRepair", "Reparos", CharacterSkill.Repair, () => BeginSkilldexTargeting(CharacterSkill.Repair), available, "Selecionar um objeto no mapa para usar Reparos.");
         canvas.StencilledHotspotButton("HudSkilldexClose", new(38, 331, 120, 27), "CANCEL", HudCommand(() => { }), redButtonPosition: new(10, 6));
     }
     private void OpenHudCheckpoint(bool load)

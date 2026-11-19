@@ -40,6 +40,7 @@ Dados obtidos diretamente da instalação clássica via `TempleInspector --arroy
   - Generalizar [WorldEntries.cs](../../src/Runtime/WorldEntries.cs), [TempleTravel.cs](../../src/Runtime/TempleTravel.cs) e [WorldSession.cs](../../src/Runtime/WorldSession.cs) para travessia bidirecional contínua por hex de saída entre `Map 3 ↔ Map 126 ↔ Map 4 ↔ Map 35` e `Map 4 ↔ Map 5`.
   - Garantir persistência no `WorldCheckpoint` para todos os 5 mapas ativos (GVARs, LVARs, inventários, cadáveres, errantes e timers de drogas/veneno) sem duplicar recompensas de entrada.
 - **Critério de saída:** Relatórios JSON de auditoria + testes sintéticos em `TempleInspector` cobrindo idas e voltas entre os 5 mapas e save/load completo.
+- **Andamento (19/11, worktree Claude, não integrado):** auditoria `--prologue-script-report`, travessia viva entre os 5 mapas, `ExitStatus.WorldMap` em arbridge e save/load cobertos por testes. Ver [prl-01-02-arroyo-audit.md](prl-01-02-arroyo-audit.md).
 
 ### [`PRL-02`] Aldeões, Quests de Arroyo & Skilldex Completo (`Runtime` / `Preview`)
 - **Escopo:**
@@ -54,6 +55,7 @@ Dados obtidos diretamente da instalação clássica via `TempleInspector --arroy
   - **Skilldex:** conectar os botões ainda desabilitados em `OpenHudSkilldex()` ([ModularHudActions.cs](../../src/Preview/ModularHudActions.cs#L153-L176)), priorizando `HudRepair` (poço), `HudSteal` (furto em NPCs/contêineres) e `HudScience`. *(Observação: `HudSneak` já está conectado desde o Bloco B.)*
   - **Motor de Diálogo:** generalizar a base de [TalkingHeadView.cs](../../src/Preview/TalkingHeadView.cs) e [TempleSpeechWindow.cs](../../src/Preview/TempleSpeechWindow.cs) para múltiplos NPCs (Talking Head quando houver arte/ACM/LIP e janela clássica de diálogo nos demais).
 - **Critério de saída:** Todas as quests do prólogo concluíveis via sessão viva, validadas por testes sintéticos de script/estado e testes headless por NPC/quest.
+- **Andamento (19/11, worktree Claude, não integrado):** poço (`Repair`, 100 XP) e treino de Jordan (+10 Armas brancas) concluíveis na sessão viva; Skilldex `Reparos` ativo; `ClassicDialogueWindow` como semente do motor. motor de diálogo por INT limitado roda Morlis, Nagor e Mynoc (cadeia da pederneira/lança afiada verificada nos dados reais); resgate do Smoke concluível (cão entra no grupo em argarden, volta à vila, Nagor paga 100 XP); Hakunin dá a missão das plantas e Lucas treina Desarmado pelo mesmo motor; as Spore Plants são combatidas na vila (imóveis, alcance 2) e Hakunin paga 2 Healing Powder. Skilldex `Ciência` e `Furtar` ativos com as regras do fallout2-ce. Ervas de argarden (colhíveis, renascem a cada 24 h), preparo de pós por Hakunin e troca de 3 pós com Morlis concluíveis. Seguem pendentes o *planting*, os geckos de argarden e combate com aldeões — ver [prl-01-02-arroyo-audit.md](prl-01-02-arroyo-audit.md).
 
 ### [`PRL-03`] Sistema de Barter & Economia Básica (`Runtime` / `Preview`)
 - **Escopo:**

@@ -159,6 +159,7 @@ public sealed partial class WorldSession
             doses -= take;
         }
         foreach (DefeatedCritter critter in dead) { _defeated.Add((critter.Map, critter.Key), critter); _survivors.Remove((critter.Map, critter.Key)); }
+        RunDeathScripts(dead.Select(d => (d.Map, d.Key)));
         foreach (SurvivingCritter critter in standing) _survivors[(critter.Map, critter.Key)] = critter;
         _combatExperience += awarded; GainExperience(awarded);
         _playerDamage = players[0].Stats.MaxHitPoints - players[0].HitPoints;
@@ -255,14 +256,17 @@ public sealed partial class WorldSession
     }
 
     // Hostile temple creatures: Giant Ant (PID 382) and Radscorpion (PID 5). Dumar keeps his Speech role.
-    public static readonly IReadOnlySet<int> EncounterPids = new HashSet<int> { 0x0100017E, 0x01000005 };
+    public static readonly IReadOnlySet<int> EncounterPids = new HashSet<int> { 0x0100017E, 0x01000005, SporePlantPid };
+    /// <summary>PRL-02: arvillag's Spore Plants (acsporpl attacks on sight; AI packet 5). Their art has no walk animation.</summary>
+    public const int SporePlantPid = 0x01000010;
+    public static readonly IReadOnlySet<int> ImmobilePids = new HashSet<int> { SporePlantPid };
     /// <summary>The radscorpion's zclscorp combat_p_proc may poison the dude on each hit (PoisonRules).</summary>
     public const int RadscorpionPid = 0x01000005;
     /// <summary>
     /// AI packets the creatures' map_enter_p_proc sets (critter_add_trait OBJECT_AI_PACKET): zclrat Rat 7, zclscorp Scorpion 8,
     /// and actemvil gives Cameron Dumar 143 (--combat-ai-report checks the bytecode).
     /// </summary>
-    public static readonly IReadOnlyDictionary<int, int> ScriptPackets = new Dictionary<int, int> { [0x0100017E] = 7, [0x01000005] = 8 };
+    public static readonly IReadOnlyDictionary<int, int> ScriptPackets = new Dictionary<int, int> { [0x0100017E] = 7, [0x01000005] = 8, [SporePlantPid] = 5 };
     public const int CameronPacket = 143;
     private AiPacket? Packet(int number) => number >= 0 && _aiPackets?.TryGetValue(number, out AiPacket? packet) == true ? packet
         : _aiPackets == null || number < 0 ? null : throw new InvalidDataException($"ai.txt has no packet {number}.");
@@ -287,6 +291,12 @@ public sealed partial class WorldSession
         {
             Prototype? prototype = Current.Map.Prototypes.FirstOrDefault(p => p.Pid == foe.Header.Pid);
             if (prototype == null || !CritterSight.Sees(foe, CritterSight.Perception(CritterPrototypeData.Read(prototype)), player.Hex, navigation, Sneak)) continue;
+            // A creature that cannot walk starts the fight only with the player inside its reach (it could never close in).
+            if (ImmobilePids.Contains(foe.Header.Pid))
+            {
+                if (FalloutGrid.Distance(player.Hex, foe.Header.Tile) <= ((CritterPrototypeData.Read(prototype).Flags & CombatantState.LongLimbs) != 0 ? 2 : 1)) noticing.Add(foe.Key);
+                continue;
+            }
             var probe = new[]
             {
                 new CombatantState("player", "player", null, 0, true, player.Hex, player.Elevation, DerivedCombatStats.ForCharacter(Special.Neutral), CombatWeapon.Unarmed(), 1),
@@ -356,6 +366,7 @@ public sealed partial class WorldSession
                     _survivors.Remove((center.Map, foe.Key));
                     if (center.Map == CurrentMap) _wanderTimers.Remove(foe.Key);
                     _defeated[(center.Map, foe.Key)] = new DefeatedCritter(center.Map, foe.Key, foe.Header.Pid, center.Elevation, foe.Header.Tile, Trapped: true);
+                    RunDeathScripts(new[] { (center.Map, foe.Key) });
                 }
                 else if (damage > 0)
                 {
@@ -395,6 +406,7 @@ public sealed partial class WorldSession
             CombatantState foe = CombatantState.FromMapCritter(EffectiveObject(CurrentMap, source), CritterPrototypeData.Read(prototype), $"PID {source.Header.Pid:X8}",
                 arms?.Weapon, source.Header.Pid == RadscorpionPid, Packet(ScriptPackets.GetValueOrDefault(source.Header.Pid, -1)), arms?.Second, arms?.Ammunition);
             if (_survivors.TryGetValue((CurrentMap, key), out SurvivingCritter? standing)) foe.SetConditions(standing.Crippled);
+            foe.Immobile = ImmobilePids.Contains(source.Header.Pid);
             combatants.Add(foe);
         }
         if (InCombat) throw new InvalidOperationException("A fight is already open.");

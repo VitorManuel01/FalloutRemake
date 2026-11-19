@@ -24,6 +24,7 @@ public partial class TemplePreview
         ExitStatus.UnavailableMap => "Área de destino indisponível neste protótipo; sessão preservada",
         ExitStatus.BlockedDestination => "Destino da saída bloqueado ou ausente; passagem recusada",
         ExitStatus.Busy => "Aguarde o personagem terminar de caminhar",
+        ExitStatus.WorldMap => "Saída para o Mapa-Múndi · viagem pelo Ermo ainda indisponível; sessão preservada",
         ExitStatus.NoExit => "Caminhe até uma saída para passar",
         _ => "Destino da saída inconsistente; passagem recusada"
     };
@@ -44,6 +45,7 @@ public partial class TemplePreview
         option = _campaign!.UseExit(_walker!.Moving);
         if (option.Status != ExitStatus.Ready) { NavigationStatus(ExitHint(option)); return; }
         BindCurrentArea();
+        StepSmoke();
         ActorLocation destination = _travel!.Location;
         ChangeElevation(destination.Elevation);
         _suppressAutoExitHex = _walker?.CurrentHex ?? -1;

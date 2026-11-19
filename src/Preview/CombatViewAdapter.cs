@@ -1006,6 +1006,7 @@ public partial class TemplePreview
         if (status != CombatCommitStatus.Ready) { ClearPresentationQueue(flushPendingDeaths: true); ResetWalker(); NavigationStatus($"Resultado do combate recusado ({status}) · prévia reiniciada."); return; }
         // In-place synchronization preserves _world, playing death animations and SFX without frame hitch or ghost walk.
         SyncWorldAfterCombat();
+        ShowDeathScriptLines();
         CombatantState player = fight.Get("player");
         if (fight.Left)
         {

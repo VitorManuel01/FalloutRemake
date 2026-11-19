@@ -17,7 +17,9 @@ public sealed record WorldCheckpoint(int Version, string Profile, string Catalog
     SavedElderInventory? ElderInventory = null, SavedTrap[]? Traps = null, SavedSneak? Sneak = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SavedCameronDialogue? Cameron = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SavedWander? Wander = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SavedDrugs? Drugs = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SavedDrugs? Drugs = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SavedArroyoQuests? Quests = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SavedScriptWorld? Script = null);
 /// <summary>
 /// Drug state (optional, inside v14): the SPECIAL bonus stats drugs hold and the drug events still queued (CE DRUG queue
 /// events), so a load neither drops a penalty nor replays one. Absent when no drug is acting.

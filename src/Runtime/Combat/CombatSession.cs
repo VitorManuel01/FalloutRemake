@@ -226,6 +226,7 @@ public sealed partial class CombatSession : ICombatSession
             case CombatActionKind.Move:
                 if (proposal.TargetHex is not int hex || !HexNavigation.Valid(hex)) return CombatActionPreview.Refused(CombatActionStatus.InvalidTarget, ap);
                 if (hex == actor.Hex) return CombatActionPreview.Refused(CombatActionStatus.AlreadyThere, ap);
+                if (actor.Immobile) return CombatActionPreview.Refused(CombatActionStatus.Unreachable, ap);
                 int[]? path = proposal.Path == null ? Movement.Path(actor, hex) : Movement.Follows(actor, proposal.Path) ? proposal.Path : null;
                 if (path == null) return CombatActionPreview.Refused(CombatActionStatus.Unreachable, ap);
                 // The Bonus Move perk's free hexes pay first (animation's actionPointsRequired - _combat_free_move).

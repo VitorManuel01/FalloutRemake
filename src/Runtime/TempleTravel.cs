@@ -9,12 +9,13 @@ using FalloutRemake.Import;
 namespace FalloutRemake.Runtime;
 
 public sealed record ActorLocation([property: JsonRequired] int Map, [property: JsonRequired] int Elevation, [property: JsonRequired] int Hex, [property: JsonRequired] int Rotation);
-public enum ExitStatus { Ready, NoExit, Busy, Invalid, Ambiguous, ExternalMap, ReloadRequired, BlockedDestination, UnavailableMap }
+public enum ExitStatus { Ready, NoExit, Busy, Invalid, Ambiguous, ExternalMap, ReloadRequired, BlockedDestination, UnavailableMap, WorldMap }
 public sealed record ExitOption(ExitStatus Status, ActorLocation? Destination = null, IReadOnlyList<string>? SourceKeys = null);
 
 /// <summary>Explicit same-MAP elevation travel, separate from the inspection camera and immutable source.</summary>
 public sealed class TempleTravel
 {
+    public const int WorldMapDestination = -2;
     private readonly MapDocument _map;
     private readonly DoorSession _doors;
     private readonly MapObject[] _roots;
@@ -59,6 +60,12 @@ public sealed class TempleTravel
             && o.Header.Pid is >= 0x05000010 and <= 0x05000017 && (o.Header.Flags & HexNavigation.Hidden) == 0).ToArray();
         if (exits.Length == 0) return new(ExitStatus.NoExit);
         if (!_doors.Navigation(elevation).Walkable(hex)) return new(ExitStatus.Invalid);
+        // CE exit grids with destination map -2 leave for the world map (arbridge's east edge); the tile is unused (-1).
+        // The world map itself is PRL-05: this only reports the exit, it never moves the actor.
+        int[] worldExits = exits.Select(e => e.State.TryGetValue("destinationMap", out int m) ? m : 0).ToArray();
+        if (worldExits.All(m => m == WorldMapDestination) && exits.All(e => ((e.Header.Fid >> 24) & 15) == 5))
+            return new(ExitStatus.WorldMap, null, Array.AsReadOnly(exits.Select(o => o.Key).ToArray()));
+        if (worldExits.Contains(WorldMapDestination)) return new(ExitStatus.Ambiguous);
         var destinations = new List<ActorLocation>();
         foreach (MapObject exit in exits)
         {

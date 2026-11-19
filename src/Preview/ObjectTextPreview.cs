@@ -22,7 +22,11 @@ public partial class TemplePreview
     {
         int type = obj.Header.Pid >> 24;
         if (_objectText == null || _unavailableTextTypes.Contains(type)) return null;
-        try { return _objectText.Resolve(_map!.Prototypes.Single(p => p.Pid == obj.Header.Pid)); }
+        // Items a script created (argarden's herbs, Mynoc's spear) are not MAP dependencies: their grant carries the PRO.
+        Prototype? prototype = _map!.Prototypes.SingleOrDefault(p => p.Pid == obj.Header.Pid)
+            ?? (_campaign == null ? null : _campaign.InventoryPrototype(_campaign.CurrentMap, obj));
+        if (prototype == null) return null;
+        try { return _objectText.Resolve(prototype); }
         catch (Exception error) when (error is IOException or InvalidDataException)
         { _unavailableTextTypes.Add(type); Godot.GD.Print("OBJECT_TEXT_UNAVAILABLE: " + error.Message); return null; }
     }

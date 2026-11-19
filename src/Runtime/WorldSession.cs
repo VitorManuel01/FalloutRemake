@@ -28,7 +28,7 @@ public sealed partial class WorldSession
     public ActorLocation Location => Current.Travel.Location;
     public int Experience => BaseExperience + _swiftExperience;
     // Every XP source but Swift Learner's share.
-    private int BaseExperience => _areas.Values.Sum(a => a.Doors.TempleDoor?.Experience ?? 0) + (_arroyoReward?.Experience ?? 0) + _combatExperience + _perks.Experience + _medicalExperience + TrapExperience;
+    private int BaseExperience => _areas.Values.Sum(a => a.Doors.TempleDoor?.Experience ?? 0) + (_arroyoReward?.Experience ?? 0) + _combatExperience + _perks.Experience + _medicalExperience + TrapExperience + QuestExperience + _scriptExperience;
     public IReadOnlyList<WorldArea> Areas => _areas.OrderBy(p => p.Key).Select(p => p.Value).ToArray();
     public CarriedItem[] Carried => Areas.SelectMany(a => a.Items.Carried).ToArray();
     public WorldItemUse[] ItemUses => Areas.SelectMany(a => a.Items.CaptureUses().Select(u => new WorldItemUse(a.Map.Prefix.Header.MapIndex, u))).ToArray();
@@ -325,9 +325,10 @@ public sealed partial class WorldSession
         Func<MapDocument, TempleNpcDepartureProfile>? templeProfile = null, Func<MapDocument,ArroyoRewardProfile>? arroyoProfile = null,
         Func<MapDocument, ArroyoElderStateProfile>? elderProfile = null,
         Func<string, CharacterFile>? premade = null, IReadOnlyDictionary<int, AiPacket>? aiPackets = null,
-        Func<MapDocument, ArroyoElderQuestProfile>? elderQuestProfile = null, Func<MapDocument, TempleTrapProfile>? trapProfile = null)
+        Func<MapDocument, ArroyoElderQuestProfile>? elderQuestProfile = null, Func<MapDocument, TempleTrapProfile>? trapProfile = null,
+        Func<MapDocument, ArroyoQuestProfile>? questProfile = null, Func<ScriptDialogueProfile>? scriptProfile = null)
     {
-        _trapProfile = trapProfile;
+        _trapProfile = trapProfile; _questProfile = questProfile; _scriptProfileSource = scriptProfile;
         _load = load; _premade = premade; _aiPackets = aiPackets; _runtimePrototype = runtimePrototype; _templeProfile = templeProfile; _arroyoProfile = arroyoProfile; _elderProfile = elderProfile; _elderQuestProfile = elderQuestProfile; _allowed = allowedMaps.ToHashSet(); InitialMap = initialMap;
         if (!_allowed.Contains(initialMap)) throw new ArgumentException("Initial map must belong to the supported area profile.");
         EnsureArea(initialMap); CurrentMap = initialMap;
@@ -391,6 +392,7 @@ public sealed partial class WorldSession
         // Leaving the map ends the Sneak mode (_queue_leaving_map).
         target.Travel.Arrive(destination); CurrentMap = destination.Map; ResetSneak();
         _enteredMaps.Add(destination.Map);
+        RunArgardenEnter();
         if (reward is { } entry) { _arroyoReward = entry.Reward; _arroyoGlobals = entry.Globals; GainExperience(entry.Reward.Experience); }
         return option;
     }
@@ -399,7 +401,7 @@ public sealed partial class WorldSession
         ResetCombatCover();
         CameronState = new SavedCameronDialogue();
         _templeProgress = null; _elderDialogue = null; _elderRepeatDialogue = null; _elderQuestDialogue = null; _elderQuestRepeatDialogue = null; _elderInventory = null; TempleToken = Guid.NewGuid(); TempleRevision = 0;
-        _enteredMaps.Clear(); _enteredMaps.Add(InitialMap); _arroyoReward = null; _arroyoGlobals = null; ResetCombat(); ResetTempleDuel(); ResetSkills(); ResetMedicine(); ResetFirearms(); ResetTraps(); ResetSneak();
+        _enteredMaps.Clear(); _enteredMaps.Add(InitialMap); _arroyoReward = null; _arroyoGlobals = null; ResetCombat(); ResetTempleDuel(); ResetSkills(); ResetMedicine(); ResetFirearms(); ResetTraps(); ResetSneak(); ResetQuests(); ResetScriptWorld();
         foreach (WorldArea area in _areas.Values) { area.Scenery.Reset(); area.Doors.Reset(); area.Travel.Reset(); area.Items.Reset(); }
         TakeStartingInventory();
         CurrentMap = InitialMap;
@@ -415,7 +417,7 @@ public sealed partial class WorldSession
                 a.Items.CaptureGround() is { Length: > 0 } ground ? ground : null,
                 a.Items.Stored is { Length: > 0 } stored ? stored : null)).ToArray(), _templeProgress?.Capture(),CaptureEntries(),
             CaptureCombat(), Character.Capture(), CaptureTempleDuel(), CaptureSkills(), CaptureFirearms(), SavedElder, _elderInventory, CaptureTraps(), CaptureSneak(),
-            CameronState.IsDefault ? null : CameronState, CaptureWander(), CaptureDrugs());
+            CameronState.IsDefault ? null : CameronState, CaptureWander(), CaptureDrugs(), CaptureQuests(), CaptureScriptWorld());
     }
     private void RestoreElderDialogue(SavedElderState? saved)
     {
@@ -460,7 +462,8 @@ public sealed partial class WorldSession
         Func<MapDocument, TempleNpcDepartureProfile>? templeProfile = null, Func<MapDocument,ArroyoRewardProfile>? arroyoProfile = null,
         Func<MapDocument, ArroyoElderStateProfile>? elderProfile = null,
         Func<string, CharacterFile>? premade = null, IReadOnlyDictionary<int, AiPacket>? aiPackets = null,
-        Func<MapDocument, ArroyoElderQuestProfile>? elderQuestProfile = null, Func<MapDocument, TempleTrapProfile>? trapProfile = null)
+        Func<MapDocument, ArroyoElderQuestProfile>? elderQuestProfile = null, Func<MapDocument, TempleTrapProfile>? trapProfile = null,
+        Func<MapDocument, ArroyoQuestProfile>? questProfile = null, Func<ScriptDialogueProfile>? scriptProfile = null)
     {
         if (checkpoint == null || !(checkpoint.Version == 1 && checkpoint.Profile == "neutral-v1" || checkpoint.Version == 2 && checkpoint.Profile == "neutral-v2"
             || checkpoint.Version == 3 && checkpoint.Profile == "neutral-v3" || checkpoint.Version == 4 && checkpoint.Profile == "neutral-v4"
@@ -480,7 +483,7 @@ public sealed partial class WorldSession
             || checkpoint.Version < 6 && checkpoint.Temple != null
             || checkpoint.Version < 8 && checkpoint.Entries != null
             || checkpoint.Version < 9 && checkpoint.Entries?.ArroyoGlobals != null
-            || checkpoint.Version < 14 && checkpoint.Cameron != null
+            || checkpoint.Version < 14 && checkpoint.Cameron != null || checkpoint.Version < 14 && checkpoint.Quests != null || checkpoint.Version < 14 && checkpoint.Script != null
             || checkpoint.InitialMap != initialMap || checkpoint.Areas is not { Length: > 0 and <= 16 })
             throw new InvalidDataException("Checkpoint version, profile or catalog is incompatible.");
         var allowed = allowedMaps.ToHashSet();
@@ -488,7 +491,7 @@ public sealed partial class WorldSession
             || checkpoint.Areas.Select(a => a.Map).Distinct().Count() != checkpoint.Areas.Length
             || !checkpoint.Areas.Any(a => a.Map == initialMap) || !checkpoint.Areas.Any(a => a.Map == checkpoint.CurrentMap))
             throw new InvalidDataException("Checkpoint area set is invalid.");
-        var candidate = new WorldSession(load, allowed, initialMap, runtimePrototype, templeProfile,arroyoProfile, elderProfile, premade, aiPackets, elderQuestProfile, trapProfile);
+        var candidate = new WorldSession(load, allowed, initialMap, runtimePrototype, templeProfile,arroyoProfile, elderProfile, premade, aiPackets, elderQuestProfile, trapProfile, questProfile, scriptProfile);
         // The character decides the level's HP bound checked by the combat block, so it comes first.
         try { candidate.Character = checkpoint.Character == null ? PlayerCharacter.Neutral : PlayerCharacter.Restore(checkpoint.Character, premade); }
         catch (Exception error) when (error is IOException or ArgumentException or KeyNotFoundException)
@@ -526,11 +529,15 @@ public sealed partial class WorldSession
         foreach (var scene in scenes) scene.Area.Scenery.ApplyPrepared(ScenerySession.Prepare(scene.Records));
         candidate.RestoreTempleProgress(checkpoint.Temple);
         candidate.RestoreEntries(checkpoint);
+        candidate.RestoreQuests(checkpoint.Quests);
+        candidate.RestoreScriptState(checkpoint.Script);
         candidate.RestoreElderDialogue(checkpoint.Elder);
         candidate.SetCameronDialogue(checkpoint.Cameron);
         candidate.RestoreElderInventory(checkpoint);
         candidate.RestoreCombat(checkpoint.Combat, checkpoint.Duel?.Outcome == TempleDuelOutcome.Killed);
         foreach (var (area, rows) in bodyLoot) area.Items.RestoreBodyLoot(rows);
+        // Script grants and takes act on carried items, which body loot completes; dropped or stored grants follow.
+        candidate.RestoreScriptItems(checkpoint.Script);
         // Thrown units may come from body loot, so they follow it; the challenge chest's custody comes next.
         foreach (SavedArea saved in checkpoint.Areas)
             if (saved.Ground != null) candidate._areas[saved.Map].Items.RestoreGround(saved.Ground, allowed.Contains);
@@ -544,6 +551,7 @@ public sealed partial class WorldSession
         candidate.RestoreSkills(checkpoint.Skills);
         candidate.RestoreMedicalUses(checkpoint.Skills?.FirstAidUses, checkpoint.Skills?.DoctorUses);
         candidate.ValidateTempleExit();
+        candidate.ValidatePlantDeaths();
         candidate.ValidateUses();
         candidate.ValidateElderInventory();
         foreach (SavedArea saved in checkpoint.Areas) candidate._areas[saved.Map].Travel.Arrive(saved.Location);

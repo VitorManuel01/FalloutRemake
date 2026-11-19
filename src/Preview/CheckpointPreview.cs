@@ -47,10 +47,11 @@ public partial class TemplePreview
             var data = new GameData(_directory);
             var catalog = new MapCatalog(data.Read("data/maps.txt"));
             var runtimePrototypes = new PrototypeCatalog(new ResourceCatalog(data.Read));
-            WorldSession restored = WorldSession.Restore(id => catalog.Load(data, id), new[] { 3, 4, 126 }, saved, catalog.Source.Sha256, initialMap: _campaign.InitialMap, runtimePrototype: runtimePrototypes.Get,
+            WorldSession restored = WorldSession.Restore(id => catalog.Load(data, id), ArroyoPrologue.Maps, saved, catalog.Source.Sha256, initialMap: _campaign.InitialMap, runtimePrototype: runtimePrototypes.Get,
                 templeProfile: map => TempleNpcDepartureProfile.Create(map,data.Read),arroyoProfile: map => ArroyoRewardProfile.Create(map,data.Read),
                 elderProfile: map => ArroyoElderStateProfile.Create(map,data.Read),
-                premade: path => CharacterFile.Read(data.Read(path)), aiPackets: _aiPackets, trapProfile: map => TrapProfile(map, data.Read));
+                premade: path => CharacterFile.Read(data.Read(path)), aiPackets: _aiPackets, trapProfile: map => TrapProfile(map, data.Read),
+                questProfile: map => ArroyoQuestProfile.Create(map, data.Read), scriptProfile: () => ScriptDialogueProfile.Create(data));
             bool walking = _walkMode; string? selectedKey = _selected?.Source.Key;
             _campaign = restored; _mapCatalog = catalog; BindCharacter(); BindCurrentArea();
             ChangeElevation(_travel!.Location.Elevation); if (walking != _walkMode) ToggleWalkMode();

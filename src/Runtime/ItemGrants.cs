@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using FalloutRemake.Geometry;
 using FalloutRemake.Import;
 
 namespace FalloutRemake.Runtime;
@@ -12,7 +13,7 @@ public sealed partial class ItemTransferSession
     private sealed record Grant(string OwnerKey, MapObject Source, Prototype Prototype, int Quantity);
     private readonly Dictionary<string, Grant> _grants = new(StringComparer.Ordinal);
 
-    internal bool HasElderGrant(string ownerKey, string capsKey, string flaskKey) => _grants.Count == 2
+    internal bool HasElderGrant(string ownerKey, string capsKey, string flaskKey) => _grants.Count - _scriptGrants.Count == 2
         && GrantMatches(ownerKey, capsKey, ArroyoElderQuestProfile.ElderCapsAmount)
         && GrantMatches(ownerKey, flaskKey, ArroyoElderQuestProfile.FlaskQuantity);
 
@@ -24,7 +25,7 @@ public sealed partial class ItemTransferSession
     internal void GrantElderItems(string ownerKey, MapObject caps, MapObject flask, Prototype capsPrototype, Prototype flaskPrototype)
     {
         // The caller validates quest/source fingerprints and weight before entering this atomic mutation.
-        if (_grants.Count != 0 || _taken.ContainsKey(caps.Key) || _taken.ContainsKey(flask.Key) || caps.Key == flask.Key
+        if (_grants.Count != _scriptGrants.Count || _taken.ContainsKey(caps.Key) || _taken.ContainsKey(flask.Key) || caps.Key == flask.Key
             || !_owners.TryGetValue(ownerKey, out var owner)
             || !owner.Inventory.Any(e => e.Object == caps && e.Quantity == ArroyoElderQuestProfile.ElderCapsAmount)
             || caps.Header.Pid != ArroyoElderQuestProfile.CapsPid || flask.Header.Pid != ArroyoElderQuestProfile.FlaskPid
@@ -39,5 +40,98 @@ public sealed partial class ItemTransferSession
             _taken.Add(grant.Source.Key, new(ownerKey, grant.Source.Key, grant.Quantity));
         }
         Revision++;
+    }
+
+    // PRL-02 dialogue scripts: items an NPC hands over (its own MAP inventory entry) or creates (create_object_sid), and
+    // carried units a script takes away. Both live in the script ledger (SavedScriptWorld), which re-applies them on load.
+    private readonly HashSet<string> _scriptGrants = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, ConsumedItem> _scriptTaken = new(StringComparer.Ordinal);
+    private int ScriptTakenQuantity(string itemKey) => _scriptTaken.GetValueOrDefault(itemKey)?.Quantity ?? 0;
+    internal bool IsScriptGrant(string key) => _scriptGrants.Contains(key);
+    internal int GrantedQuantity(string key) => _grants.TryGetValue(key, out var grant) ? grant.Quantity : 0;
+    internal MapObject? OwnerInventoryItem(string ownerKey, int pid) => _owners.GetValueOrDefault(ownerKey)?.Inventory
+        .Where(e => e.Object.Header.Pid == pid).Select(e => e.Object).FirstOrDefault();
+    internal int OwnerRemaining(string ownerKey, int pid) => _owners.GetValueOrDefault(ownerKey)?.Inventory.Where(e => e.Object.Header.Pid == pid)
+        .Sum(e => e.Quantity - (_taken.GetValueOrDefault(e.Object.Key)?.Quantity ?? 0)) ?? 0;
+    /// <summary>Adds units to a script grant (an NPC's own inventory item, or a created item with an offset of -1).</summary>
+    internal void GrantScriptItem(string ownerKey, MapObject source, Prototype prototype, int quantity)
+    {
+        if (quantity <= 0 || !_owners.ContainsKey(ownerKey)) throw new InvalidDataException("Script item grant owner or quantity is invalid.");
+        bool created = source.Offset == -1 && source.Key.StartsWith("grant:script:", StringComparison.Ordinal);
+        bool owned = _owners[ownerKey].Inventory.Any(e => e.Object == source);
+        if (created == owned || prototype.Pid != source.Header.Pid || prototype.Type != 0) throw new InvalidDataException("Script item grant source is invalid.");
+        int total = quantity + (_grants.TryGetValue(source.Key, out var existing) ? existing.Quantity : 0);
+        if (existing != null && (existing.OwnerKey != ownerKey || !_scriptGrants.Contains(source.Key))) throw new InvalidDataException("Script grant collides with another grant.");
+        if (owned && total > _owners[ownerKey].Inventory.Where(e => e.Object == source).Sum(e => e.Quantity))
+            throw new InvalidDataException("Script grant exceeds the NPC's inventory.");
+        if (existing == null && _taken.ContainsKey(source.Key)) throw new InvalidDataException("Script grant source was already taken.");
+        _grants[source.Key] = new Grant(ownerKey, source, prototype, total);
+        _taken[source.Key] = new(ownerKey, source.Key, total);
+        _scriptGrants.Add(source.Key); Revision++;
+    }
+    /// <summary>Takes carried units away for a script: a script grant shrinks; a collected item gets a script-taken row.</summary>
+    internal bool TakeForScript(string itemKey, int quantity)
+    {
+        if (quantity <= 0 || !_taken.TryGetValue(itemKey, out var row) || CarriedQuantity(itemKey) < quantity) return false;
+        if (_scriptGrants.Contains(itemKey))
+        {
+            var grant = _grants[itemKey]; int left = grant.Quantity - quantity;
+            if (left < UsedQuantity(itemKey)) return false;
+            if (left == 0) { _grants.Remove(itemKey); _taken.Remove(itemKey); _scriptGrants.Remove(itemKey); }
+            else { _grants[itemKey] = grant with { Quantity = left }; _taken[itemKey] = row with { Quantity = left }; }
+        }
+        else _scriptTaken[itemKey] = new(row.OwnerKey, itemKey, quantity + ScriptTakenQuantity(itemKey));
+        Revision++; return true;
+    }
+    internal (string Owner, int Pid, int Quantity, bool Created, string Key)[] ScriptGrantRows() => _scriptGrants.Select(k => _grants[k])
+        .Select(g => (g.OwnerKey, g.Source.Header.Pid, g.Quantity, g.Source.Offset == -1, g.Source.Key)).ToArray();
+    /// <summary>Owner of items a MAP script created on the floor (argarden's herbs): no container, the MAP itself.</summary>
+    internal const string SpawnOwnerPrefix = "spawn:";
+    /// <summary>
+    /// An item a MAP script created and moved to a floor hex (create_object_sid + move_to): a script grant whose units all
+    /// lie on the ground, so it is picked up like any dropped item. <paramref name="place"/> null restores the grant alone
+    /// (the ground rows come back with the area's ground block).
+    /// </summary>
+    internal void SpawnScriptItem(MapObject source, Prototype prototype, int quantity, ActorLocation? place)
+    {
+        string owner = SpawnOwnerPrefix + MapId;
+        _grants.TryGetValue(source.Key, out var existing);
+        if (quantity <= 0 || source.Offset != -1 || !source.Key.StartsWith("grant:script:", StringComparison.Ordinal)
+            || existing != null && (existing.OwnerKey != owner || place == null) || prototype.Pid != source.Header.Pid || prototype.Type != 0
+            || place is { } p && (!HexNavigation.Valid(p.Hex) || p.Map != MapId))
+            throw new InvalidDataException("Script floor item is invalid or already exists.");
+        // One stack per PID, as CE stacks identical items; each placement is its own ground row (rows at one hex merge).
+        int total = quantity + (existing?.Quantity ?? 0);
+        _grants[source.Key] = new Grant(owner, existing?.Source ?? source, prototype, total);
+        _taken[source.Key] = new(owner, source.Key, total);
+        _scriptGrants.Add(source.Key);
+        if (place != null)
+        {
+            var spot = place with { Rotation = 0 };
+            int index = _ground.FindIndex(g => g.ItemKey == source.Key && g.Place == spot);
+            if (index >= 0) _ground[index] = _ground[index] with { Quantity = checked(_ground[index].Quantity + quantity) };
+            else _ground.Add(new GroundItem(owner, source.Key, quantity, spot));
+        }
+        Revision++;
+    }
+    internal int GroundUnitsAt(int pid, int elevation, int hex) => _ground.Where(g => g.Place.Hex == hex && g.Place.Elevation == elevation
+        && (_grants.TryGetValue(g.ItemKey, out var grant) ? grant.Source.Header.Pid : _owners.GetValueOrDefault(g.OwnerKey)?.Inventory
+            .FirstOrDefault(e => e.Object.Key == g.ItemKey)?.Object.Header.Pid) == pid).Sum(g => g.Quantity);
+    internal ConsumedItem[] CaptureScriptTaken() => _scriptTaken.Values.OrderBy(c => c.ItemKey, StringComparer.Ordinal).ToArray();
+    internal void RestoreScriptTaken(ConsumedItem[] rows)
+    {
+        _scriptTaken.Clear();
+        foreach (var row in rows)
+        {
+            if (row?.OwnerKey == null || row.ItemKey == null || row.Quantity <= 0 || _taken.GetValueOrDefault(row.ItemKey)?.OwnerKey != row.OwnerKey
+                || _scriptGrants.Contains(row.ItemKey) || !_scriptTaken.TryAdd(row.ItemKey, row) || CarriedQuantity(row.ItemKey) < 0)
+                throw new InvalidDataException("Script-taken item source or quantity is invalid.");
+        }
+        Revision++;
+    }
+    internal void ClearScriptItems()
+    {
+        foreach (string key in _scriptGrants) { _grants.Remove(key); _taken.Remove(key); }
+        _scriptGrants.Clear(); _scriptTaken.Clear(); Revision++;
     }
 }

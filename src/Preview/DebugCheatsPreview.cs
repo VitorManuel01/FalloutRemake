@@ -66,6 +66,7 @@ public partial class TemplePreview
         if (_combat != null) { ApplyCombatEvents(_combat.CheatKillHostiles()); NavigationStatus("Debug: hostis da luta mortos"); return; }
         string[] killed = _campaign.DebugKillHostilesOnMap();
         SyncWorldAfterCombat();
+        ShowDeathScriptLines();
         NavigationStatus($"Debug: {killed.Length} hostil(is) da área morto(s)");
     }
 

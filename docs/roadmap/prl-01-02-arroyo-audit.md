@@ -1,0 +1,97 @@
+# PRL-01 + PRL-02 — Auditoria `.int` de Arroyo e primeira fatia jogável
+
+> **Data:** 19/11/2026 · **Worktree:** `D:/Dev/FalloutRemakeClaude` (`agent/claude-work`, base `e6ea06c`)
+> **Dados:** instalação vanilla `Fallout 2 English` (`arvillag.map` `0EDCDFF2…`). O perfil RPU **não** foi auditado para as quests.
+> **Roteiro:** [prologo-arroyo-roadmap.md](prologo-arroyo-roadmap.md)
+
+## 1. Ferramentas de auditoria (fato verificado)
+
+| Comando `TempleInspector --data-dir <dados> …` | O que prova |
+| :--- | :--- |
+| `--prologue-script-report` ([ArroyoPrologueScriptAudit.cs](../../tools/TempleInspector/ArroyoPrologueScriptAudit.cs)) | Para os mapas 3, 126, 4, 35 e 5: ExitGrids agrupados, objetos com script, e para cada `.int` os procedimentos, GVAR/MVAR/LVAR lidos e escritos, argumentos literais dos opcodes de quest (XP, perícias, itens, saídas) e falas resolvidas do `.msg`. Estático, sem execução. |
+| `--prologue-travel-report` ([PrologueTravelReport.cs](../../tools/TempleInspector/PrologueTravelReport.cs)) | Uma `WorldSession` viva atravessa todas as saídas reais `4→35→4→5→(Mapa-Múndi)→4→126→3→126→4`, conserta o poço, treina com Jordan e sobrevive a save/load. |
+
+Os nomes de opcodes seguem o registro do `interpreter_extra` do fallout2-ce (**inferência técnica**); a ordem dos operandos foi conferida contra spans já homologados (`ArroyoElderAudit`, `ArroyoRewardProfile`).
+
+## 2. Grafo de saídas do prólogo (fato verificado nos `.map`)
+
+| Origem | Hexes | Destino (mapa/elev/hex) |
+| :--- | ---: | :--- |
+| `arcaves` (3) elev 0 | 24 | `artemple` 126/0/16486 |
+| `arcaves` (3) elev 2 | 3 | `arvillag` 4/0/20517 (saída do Templo) |
+| `artemple` (126) | 3 · 15 | `arcaves` 3/0/28707 · `arvillag` 4/0/11683 |
+| `arvillag` (4) | 3 · 25 · 21 · 39 | `arcaves` 3/2/14128 · `artemple` 126/0/21503 · `argarden` 35/0/21068 · `arbridge` 5/0/16886 |
+| `argarden` (35) | 20 | `arvillag` 4/0/12104 |
+| `arbridge` (5) | 30 · 31 | `arvillag` 4/0/28905 · **Mapa-Múndi** (`destinationMap = -2`, tile `-1`) |
+
+## 3. O que já roda na sessão (fato verificado: código + testes)
+
+- **Travessia multi-mapa:** `ArroyoPrologue.Maps = {3,126,4,35,5}` ([ArroyoQuests.cs](../../src/Runtime/ArroyoQuests.cs)) é o perfil de áreas da sessão viva e do carregamento ([TemplePreview.cs](../../src/Preview/TemplePreview.cs), [CheckpointPreview.cs](../../src/Preview/CheckpointPreview.cs)). A travessia já era genérica por ExitGrid (`WorldSession.UseExit`); a recompensa de entrada continua concedida uma única vez.
+- **Saída para o Mapa-Múndi:** `ExitStatus.WorldMap` ([TempleTravel.cs](../../src/Runtime/TempleTravel.cs)) — reportada, nunca percorrida (a viagem é `PRL-05`).
+- **Poço (`aswell.int`, `use_skill_on_p_proc` @2326):** `action_being_used == SKILL_REPAIR (13)` e `LVAR 0 == 0` → `give_exp_points(100)`, `MVAR 4 = 1`, `LVAR 0 = 1`. **Sem rolagem.** `WorldSession.UseSkillOn` exige estar adjacente.
+- **Jordan (`acjordan.int`):** guarda em `talk_p_proc` @7226 — recusa (`Node001`, fala 102) se `IN < 4`, `LVAR 7 == 1` ou `Melee < 36`; senão `Node002` (103: "Sure"/"No, thanks"). `Node003` @9514: `game_time_advance(8h)`, `critter_mod_skill(dude, MELEE, 10)`, `LVAR 7 = 1`. Os pontos entram como `PlayerCharacter.ScriptSkillPoints` (CE `skillAddForce`; metade numa perícia marcada, que os dobra — **inferência** do CE).
+- **Persistência:** `SavedArroyoQuests` opcional dentro do v14 (`WorldCheckpoint.Quests`), vinculado à impressão digital do perfil; XP recalculado a partir do estado, nunca duplicado.
+- **Perfil verificado por hash e spans:** `ArroyoQuestProfile.Create` recusa qualquer `.int`/`.map` diferente; sem ele, poço e Jordan ficam `UnverifiedSource`.
+- **Preview:** Skilldex → **Reparos** habilitado com cursor de alvo (aproxima e aplica no poço); diálogo de Jordan na nova [ClassicDialogueWindow.cs](../../src/Preview/ClassicDialogueWindow.cs) (semente do motor genérico).
+
+**Testes:** 7 grupos novos em [PrologueTests.cs](../../tools/TempleInspector/PrologueTests.cs) (626 no total); `--prologue-test` headless (`PROLOGUE_PREVIEW_OK`) incluído em `Validate-Temple.ps1`.
+
+## 3b. Motor de diálogo por INT (segunda fatia)
+
+- **[IntDialogueMachine.cs](../../src/Runtime/IntDialogueMachine.cs):** interpretador **limitado** do INT original — pilha de dados, pilha de retorno e `push_base`/`pop_to_base` com a semântica do fallout2-ce; só opcodes em lista branca (aritmética, desvios, variáveis, `gsay_*`/`giq_option`, perícias, itens de inventário, XP, tempo). Qualquer outro opcode encerra como `Unsupported` com o offset, e **nada** é aplicado. Suspende onde o CE espera o jogador (`gsay_end`, `gsay_message`). As globais do script são reinicializadas a cada conversa a partir do cabeçalho (**inferência**: o CE não as salva).
+- **[WorldScriptDialogue.cs](../../src/Runtime/WorldScriptDialogue.cs):** hospedeiro com efeitos encenados e commit atômico ao fim da conversa; Esc no meio descarta tudo. Persistência em `WorldCheckpoint.Script` (`SavedScriptWorld`, opcional dentro do v14): GVAR/MVAR/LVAR escritos, itens concedidos ou tomados (reaplicados no load, nunca reexecutados), XP e pontos de perícia derivados, áreas conhecidas.
+- **Perfil:** `ScriptDialogueProfile` aceita só `acmorlis`, `acnagor` e `acmynoc` com os hashes vanilla auditados; LVARs de um mapa nunca visitado nascem zerados no tamanho declarado no `scripts.lst` (como o CE); lista de mensagens N = linha N−1 do `scripts.lst`.
+- **Itens de script:** o NPC entrega um item do **próprio inventário do MAP** (Morlis → Flint) ou cria um item (`create_object_sid` → Sharpened Spear, PID 280); o jogador entrega itens carregados (lança, pederneira). Extensão do livro de itens em [ItemGrants.cs](../../src/Runtime/ItemGrants.cs) (`GrantScriptItem`, `TakeForScript`), sem alterar as linhas `Consumed`/`Taken` já homologadas.
+- **Cadeia verificada nos dados reais** (`--prologue-dialogue-report`, `PROLOGUE_DIALOGUE_CHAIN_OK`): Mynoc pede a pederneira se o jogador carrega uma lança e tem Percepção > 5 (`GVAR_ARROYO_SPEAR = 2`) → Morlis (Diálogo > 50 abre a opção; `roll_vs_skill`) entrega o Flint e **50 XP** → Mynoc consome lança + pederneira e entrega a Sharpened Spear (`GVAR 183 = 3`) → Nagor entrega a missão do Smoke (`GVAR_ARROYO_DOG = 1`); save/load byte a byte idêntico.
+- **Preview:** Morlis, Nagor e Mynoc conversam pela `ClassicDialogueWindow`; `--prologue-test` também valida Nagor (`PROLOGUE_DIALOGUE_OK`) e o abandono com Esc.
+- **Testes:** 3 grupos em [ScriptDialogueTests.cs](../../tools/TempleInspector/ScriptDialogueTests.cs) com um programa INT montado à mão (629 no total).
+
+## 3c. Resgate do Smoke (terceira fatia)
+
+- **[WorldSmoke.cs](../../src/Runtime/WorldSmoke.cs)** reproduz três spans verificados de `acdog.int` (hash `E9837926…`): `map_enter_p_proc` mostra o cão só com `GVAR 191 != 0`; `critter_p_proc` em argarden, a menos de 6 hexes e com `LVAR 0 == 0`, faz `LVAR 0 = 1`, `party_add`, fala 14:905 ("Woof! Woof!") e `GVAR 191 = 2`; em qualquer outro mapa um cão que segue o jogador sai do grupo (`LVAR 0 = 2`). O estado fica nas variáveis do próprio script (`SavedScriptWorld`), sem campo novo no save.
+- **Nagor `Node009`** (pelo interpretador): com `GVAR 191 == 2` → `GVAR 191 = 5`, karma +5 e **100 XP** uma única vez (`LVAR 7`). Não exige o cão por perto (fato do bytecode).
+- **Cadeia real** (`--prologue-dialogue-report`): Nagor → argarden (cão junta-se) → vila (cão volta) → Nagor paga 100 XP; XP total de diálogos 150; save/load idêntico.
+- **Preview:** o cão aparece em argarden depois da missão e some ao se juntar; o passo do jogador dispara a verificação; o Pip-Boy lista as missões da vila (Smoke, lança, poço, Jordan) e lê karma/reputação pela camada de script. `--prologue-test` valida tudo (`PROLOGUE_SMOKE_OK`).
+- **Inferências / limites:** o cão não é desenhado seguindo o jogador nem junto de Nagor na vila — a apresentação do ator `Dog` é do pacote `PRL-04`. A troca de time (`critter_add_trait` team 0/1) não é modelada, porque não há combate com aldeões. A morte do cão (`destroy_p_proc`, `GVAR 191 = 4`) exige combate em argarden, que ainda não existe.
+
+## 3d. Hakunin e Lucas (quarta fatia)
+
+- **Perfil:** `ahhakun.int` (`36A9FB79…`) e `acfist.int` (`29CA40A6…`) entram no `ScriptDialogueProfile`; os dois conversam pela `ClassicDialogueWindow`.
+- **Novos opcodes no subconjunto** (só no jogador): `get_poison`, `poison` com valor negativo (cura, `critterAdjustPoison` sem resistência — uma dose continua `Unsupported`), `critter_heal` (até o máximo) e `get_critter_stat(dude, 8)` = PA máximos. É o que os nós de cura de Hakunin (`Node993/014/015/026`: HP cheio e veneno zerado) e a triagem de Lucas (`Node004a`) usam.
+- **Hakunin:** a conversa real dá a missão das plantas (`GVAR_KILL_EVIL_PLANTS = 4`, opção "Did you just ask me to weed your garden?" e variantes); a conversa seguinte reconhece a missão ativa. **A conclusão depende de matar as Spore Plants** (`acsporpl destroy_p_proc` → `GVAR 9 = 7` e 100 XP só na última), e o combate fora do Templo ainda não existe; a recompensa (`Node018`: `GVAR_KNOWLEDGE_HEALING_POWDER = 2` e 2 Healing Powder criados) está no bytecode, mas não é alcançável no jogo ainda.
+- **Lucas** (o script de desarmado é dele, não de Feargus): `Node011/012` faz `critter_mod_skill(dude, UNARMED, 40 − atual)` / `(55 − atual)` e passa 24 h — eleva Desarmado até 40 ou 55, conforme a triagem por AG/PA/Desarmado do `Node004a`. Fato verificado: na ficha do relatório (Desarmado 54) o treino deu exatamente 1 ponto (→ 55). A conversa seguinte só flutua "I have taught you all I can".
+- **Cadeia real** estendida (`PROLOGUE_DIALOGUE_CHAIN_OK`): exige também `GVAR 9 = 4` e Desarmado ≥ 55. **Headless:** `PROLOGUE_VILLAGERS_OK`. **Testes:** 631 grupos (novo: cura/veneno/PA e recusa de dose).
+
+## 3e. Combate contra as Spore Plants e recompensa de Hakunin (quinta fatia)
+
+- **Auditoria** (`--spore-plant-report`): PRO `00000016.pro` (`BC969666…`) — 40 HP, 7 PA, 85 XP, pacote de IA 5 "Spore Plant", flags `0x61E0` (inclui `CRITTER_LONG_LIMBS` 0x2000). A arte `maplnt*.frm` **não tem animação de andar** (`…ab.frm` ausente). Formiga e radscorpion **não** têm Long Limbs (flags 96 e 64).
+- **Combate** ([WorldCombat.cs](../../src/Runtime/WorldCombat.cs), [CombatantState.cs](../../src/Runtime/Combat/CombatantState.cs)): a planta entra em `EncounterPids` com o pacote 5; a arma natural de qualquer criatura com Long Limbs alcança 2 hexes (CE `weaponGetRange`; o comentário já previa, o código usava 1). `CombatantState.Immobile` — criatura cuja arte não anda — nunca recebe caminho nem executa `Move` (**inferência**: no CE o registro da animação de andar falha). Uma criatura imóvel só abre o encontro com o jogador dentro do alcance dela, pela mesma regra do projeto de não abrir lutas que nunca terminariam.
+- **`acsporpl destroy_p_proc`** ([WorldSporePlants.cs](../../src/Runtime/WorldSporePlants.cs), hash `4771F607…`, spans @2702/@3344): cada morte (combate, explosão ou o "matar hostis" de debug) faz `MVAR 1 += 1`; na segunda (`MVAR 1 == 2`, literal do bytecode) exibe 18:150 ("You have rid the garden of all the plants of dark soul."), `GVAR 9 = 7`, karma + 0 e **100 XP**. O load recusa um contador que não bata com as plantas mortas.
+- **Hakunin** (`GVAR 9 == 7`): o motor de diálogo entrega **2 Healing Powder** criados e `GVAR_KNOWLEDGE_HEALING_POWDER = 2`; depois ele passa a oferecer cura e preparo de pó. Para isso `add_mult_objs_to_inven` de um objeto recém-criado vira uma pilha da quantidade pedida (CE `itemAdd`).
+- **Mão:** itens criados por script (a Sharpened Spear, PID 280) passaram a ser empunháveis — a mão consulta o PRO da concessão quando o mapa não o lista.
+- **Cadeia real** (`PROLOGUE_DIALOGUE_CHAIN_OK`): com a lança afiada, as duas plantas morrem sem se mover (85 + 85 + 100 XP) e Hakunin paga. **Headless** (`PROLOGUE_PLANTS_OK`): aproximar abre a luta real (a planta percebe a 2 hexes), o fim passa pelo `FinishCombat` do Preview. **Testes:** 634 grupos.
+- **Limite:** a apresentação 3D da planta em combate usa o que o Preview já tem para criaturas sem modelo dedicado (ator de `PRL-04`).
+
+## 3f. Skilldex Ciência e Furtar (sexta fatia)
+
+- **Regras (fallout2-ce, código público consultado):** `skillUse` — Ciência sem script = mensagem 552 de `skill.msg`, sem rolagem; Furtar abre `inventoryOpenStealing`. `skillsPerformStealing`: modificador `1 − cliques`; sem o perk Pickpocket, `−4 × tamanho` do item e `−25` se o alvo está de frente (`_is_hit_from_front`, já em `SneakRules.HitFromFront`); chance = modificador + Furtar, teto 95; rolagem do ladrão com a chance de crítico dele; crítico → nunca flagrado, falha crítica → flagrado, senão rolagem de flagrante com o Furtar do alvo − modificador. XP ao fechar sem flagrante: 10 + 20 + 30… com teto `300 − Furtar`. Flagrado: a janela fecha e roda o `pickup_p_proc` do alvo. As armas na mão e a armadura do alvo não aparecem.
+- **Ordem do CE:** o `use_skill_on_p_proc` do alvo roda primeiro pelo interpretador (novos opcodes `action_being_used`, `script_overrides`, `source_obj`); com `script_overrides` o padrão é pulado — Ciência nas plantas/brâmanes rola e mostra a fala do script; Furtar em plantas, brâmanes, formigas e escorpiões é recusado. `acvillgr` rola Furtar e tira 3 de karma no sucesso, sem bloquear. Só então `CRITTER_NO_STEAL` (mensagem 50 de `inventry.msg`).
+- **Escopo verificado:** scripts de perícia por hash (`acvillgr`, `acwarior`, `aceric`, `acjordan`, `acbrahmn`, `acsporpl`, `aswell`, mais os de diálogo). O inventário da Anciã fica fora (é da missão dela). Colocar itens no alvo (*planting*) não está no subconjunto. Itens furtados entram no ledger de concessões (save/load sem reexecutar).
+- **Preview:** botões **Ciência** e **Furtar** ativos com cursor de alvo e aproximação; o furto usa uma janela simples (lista do inventário do alvo + "[Encerrar]"), não a tela de saque clássica. **Real:** `--prologue-dialogue-report "Science@acsporpl;Steal@acfist;…"`. **Headless:** `PROLOGUE_SKILLS_OK`. **Testes:** 637.
+
+## 3g. Ervas de argarden e troca de pós com Morlis (sétima fatia)
+
+- **[WorldArgarden.cs](../../src/Runtime/WorldArgarden.cs)** (hash `078C6840…`, spans @3402/@3574/@7126/@7516): na 1ª entrada e após 24 h de jogo, `Make_Plants` cria 2–4 Broc Flower (272) e 2–4 Xander Root (271) em `tile_num_in_dir(MVAR 5, random(0,5), random(0,10))`, com MVAR 5 ciclando 18682 → 23323 → 28695; mantém uma Broc no hex 24298. Ficam no chão como itens de script (uma pilha por PID; salvas como concessões). Geckos (`Make_Geckos`) e luz ficam fora.
+- **Real** (`--prologue-dialogue-report trade`, `PROLOGUE_HERB_CHAIN_OK`): ervas recolhidas → Hakunin `Node023` prepara `min(Broc, Xander)` pós → Morlis `Node007` troca 3 Healing Powder por uma pederneira criada; save/load idêntico.
+- **Testes:** 2 grupos em [ArgardenHerbTests.cs](../../tools/TempleInspector/ArgardenHerbTests.cs) (1ª entrada, guarda do 24298, nada antes de 24 h, renascimento depois, recolha e save/load; 639 no total). **Headless:** `PROLOGUE_HERBS_OK` — as ervas aparecem no chão de argarden e são recolhidas pelo caminho normal do Preview.
+- **Correção:** o Preview nomeava objetos só pelos PRO do mapa e quebrava ao desenhar itens criados por script (ervas; PIDs 271/272 não são dependências de argarden); agora usa o PRO da concessão.
+
+## 4. Fatos auditados ainda não integrados (próximas fatias)
+
+| Script | Evidência (offsets em `.local/prl/prologue-script-audit.json`) | Pendência |
+| :--- | :--- | :--- |
+| `ahhakun.int` (Hakunin) | `Node023`: Xander Root (271) + Broc Flower (272) → Healing Powder | Ervas colhíveis em argarden (`Make_Plants`) |
+| `acmorlis.int` (Morlis) | `Node007`: troca 3 Healing Powder (273) por um Flint criado | Caminho roda no motor; sem teste de ponta a ponta (exige 3 pós) |
+| `argarden.int` | `Make_Geckos` cria geckos (PIDs 16777296/7) e `Kill_Brat`; combate em argarden | Combate fora do Templo; apresentação do cão seguindo (`PRL-04`) |
+
+**Furtar / Ciência:** ativos (seção 3f). Flagrante não inicia combate com aldeões (o `pickup_p_proc` roda, mas a hostilidade em combate fora do Templo só existe para criaturas).

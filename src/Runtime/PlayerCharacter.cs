@@ -87,11 +87,12 @@ public sealed class PlayerCharacter
         if (raises.Count != CharacterSkill.Count || raises.Any(r => r is < 0 or > MaxSkill)) throw new ArgumentOutOfRangeException(nameof(raises));
         if (raises.SequenceEqual(_raises)) return this;
         PlayerCharacter sheet = Creation;
-        if (raises.All(r => r == 0)) return sheet;
+        // Script-given points (Jordan's training) belong to the world, not to the raises: they stay on the new sheet.
+        if (raises.All(r => r == 0)) return sheet.WithScriptSkillPoints(ScriptSkillPoints);
         var raised = new PlayerCharacter(Kind, Name, Base, _traits, _tags, _skillPoints, Age, Gender, Premade)
             { Creation = sheet, AppearanceId = AppearanceId };
         for (int i = 0; i < raises.Count; i++) raised._raises[i] = raises[i];
-        return raised;
+        return raised.WithScriptSkillPoints(ScriptSkillPoints);
     }
     /// <summary>The character as created or loaded from its GCD, without level-up raises.</summary>
     public PlayerCharacter Creation { get => _creation ?? this; private init => _creation = value; }
@@ -243,6 +244,20 @@ public sealed class PlayerCharacter
         return sheet;
     }
 
+    /// <summary>Skill points scripts forced on the dude (critter_mod_skill → CE skillAddForce), per skill. Never saved with the character.</summary>
+    public IReadOnlyList<int> ScriptSkillPoints { get; private set; } = new int[CharacterSkill.Count];
+
+    /// <summary>This sheet with these script-given skill points, which count (and double when tagged) like spent points.</summary>
+    public PlayerCharacter WithScriptSkillPoints(IReadOnlyList<int> points)
+    {
+        ArgumentNullException.ThrowIfNull(points);
+        if (points.Count != CharacterSkill.Count || points.Any(p => p < 0)) throw new ArgumentException("Script skill points are one non-negative value per skill.", nameof(points));
+        if (points.SequenceEqual(ScriptSkillPoints)) return this;
+        var sheet = (PlayerCharacter)MemberwiseClone();
+        sheet._creation = Creation; sheet.ScriptSkillPoints = points.ToArray();
+        return sheet;
+    }
+
     // CE traitGetStatModifier for SPECIAL; critterGetStat adds the bonus stats (the armor perk's and drugs') and, for the
     // dude, one point for each Gain perk, then clamps SPECIAL to 1–10.
     public Special Effective => Adjusted(Armor.Strength, gains: true);
@@ -286,7 +301,7 @@ public sealed class PlayerCharacter
     public int Skill(int index)
     {
         if (index is < 0 or >= CharacterSkill.Count) throw new ArgumentOutOfRangeException(nameof(index));
-        var rule = CharacterSkill.Rules[index]; int[] stats = Effective.ToArray(); int points = _skillPoints[index] + _raises[index];
+        var rule = CharacterSkill.Rules[index]; int[] stats = Effective.ToArray(); int points = _skillPoints[index] + _raises[index] + ScriptSkillPoints[index];
         int value = rule.Default + rule.Multiplier * (stats[rule.Stat1] + (rule.Stat2 < 0 ? 0 : stats[rule.Stat2])) + points;
         // skillGetValue: a tagged skill doubles its points and adds 20, except Tag!'s fourth skill, which only doubles them.
         if (IsTagged(index)) value += points + (_tags.Contains(index) ? 20 : 0);

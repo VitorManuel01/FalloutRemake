@@ -12,6 +12,8 @@ public sealed record Prototype(int Pid, int Type, int? Subtype, int Fid, int? Sc
     public int ExtendedFlags => Type is 0 or 2 ? BinaryPrimitives.ReadInt32BigEndian(RawBytes.AsSpan(24, 4)) : 0;
     // Serialized base weight; loaded ammunition and runtime modifiers are separate rules.
     public int? BaseWeight => Type == 0 ? BinaryPrimitives.ReadInt32BigEndian(RawBytes.AsSpan(44, 4)) : null;
+    /// <summary>Item size (common item header offset 40; CE itemGetSize), used by the steal modifier.</summary>
+    public int? BaseSize => Type == 0 ? BinaryPrimitives.ReadInt32BigEndian(RawBytes.AsSpan(40, 4)) : null;
     public int? InventoryFid => Type == 0 ? BinaryPrimitives.ReadInt32BigEndian(RawBytes.AsSpan(52, 4)) : null;
 }
 
