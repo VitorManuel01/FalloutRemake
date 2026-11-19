@@ -180,6 +180,61 @@ public sealed class GameData
         throw new FileNotFoundException($"Game resource not found: {normalized}");
     }
 
+    /// <summary>
+    /// Reads a classic Fallout 2 music ACM track (<c>sound/music/&lt;track&gt;.acm</c>), checking the root
+    /// installation's <c>sound/music/</c> directory (where vanilla/RPU installs place music outside <c>data/</c>)
+    /// before falling back to <see cref="Read(string)"/> across <c>data/</c> and DAT archives.
+    /// </summary>
+    public GameResource ReadMusic(string trackNameOrPath)
+    {
+        string normalized = NormalizeMusicPath(trackNameOrPath);
+        string? loose = FindLoose(Root, normalized);
+        if (loose != null)
+        {
+            using var stream = File.OpenRead(loose);
+            if (stream.Length > DatArchive.MaxResourceBytes) throw new InvalidDataException("Music resource exceeds 64 MiB.");
+            byte[] bytes = new byte[(int)stream.Length];
+            stream.ReadExactly(bytes);
+            return new GameResource(normalized, loose, bytes);
+        }
+        return Read(normalized);
+    }
+
+    /// <summary>True when <paramref name="trackNameOrPath"/> exists either under <c>&lt;Root&gt;/sound/music/</c> or in DAT/data sources.</summary>
+    public bool HasMusic(string? trackNameOrPath)
+    {
+        if (string.IsNullOrWhiteSpace(trackNameOrPath)) return false;
+        string normalized;
+        try { normalized = NormalizeMusicPath(trackNameOrPath); }
+        catch (InvalidDataException) { return false; }
+        if (FindLoose(Root, normalized) != null) return true;
+        foreach (Source source in _sources)
+        {
+            if (source.Archive != null)
+            {
+                if (source.Archive.Entries.ContainsKey(normalized)) return true;
+            }
+            else if (FindLoose(source.Path, normalized) != null) return true;
+        }
+        return false;
+    }
+
+    public static string NormalizeMusicPath(string trackNameOrPath)
+    {
+        if (string.IsNullOrWhiteSpace(trackNameOrPath)) throw new InvalidDataException("Music track name is empty.");
+        string trimmed = trackNameOrPath.Trim().Replace('\\', '/');
+        if (!trimmed.Contains('/'))
+        {
+            if (!trimmed.EndsWith(".acm", StringComparison.OrdinalIgnoreCase)) trimmed += ".acm";
+            trimmed = "sound/music/" + trimmed;
+        }
+        else if (!trimmed.EndsWith(".acm", StringComparison.OrdinalIgnoreCase))
+        {
+            trimmed += ".acm";
+        }
+        return DatArchive.NormalizePath(trimmed);
+    }
+
     public IReadOnlyList<string> FindPaths(string fragment) => _sources
         .SelectMany(s => s.Archive != null ? s.Archive.Entries.Keys.AsEnumerable() :
             Directory.EnumerateFiles(s.Path, "*", SearchOption.AllDirectories).Select(p => DatArchive.NormalizePath(Path.GetRelativePath(s.Path, p))))

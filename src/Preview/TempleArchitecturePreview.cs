@@ -358,14 +358,55 @@ public partial class TemplePreview
         // joints would show them), and the surrounding cave fill (cav4009/cav4010) reads as the void around the temple.
         // Squares cut out for the pit would cap it; they go below its 9.75-unit bottom.
         var pit = (_pitModel != null ? _pit?.CutSquares : null)?.ToHashSet() ?? new HashSet<int>();
+        bool arroyoExterior = _campaign != null && ArroyoSceneryCatalog.IsArroyoExteriorMap(_campaign.CurrentMap) && cells.Length == 0;
         if (_floor?.Multimesh is { } cellsMesh)
             for (int i = 0; i < _layout.Floors.Length; i++)
             {
+                if (arroyoExterior)
+                {
+                    cellsMesh.SetInstanceColor(i, ArroyoExteriorFloorColor(_layout.Floors[i]));
+                    continue;
+                }
                 bool temple = IsTempleFloor(_layout.Floors[i]);
                 if (temple) cellsMesh.SetInstanceTransform(i, new Transform3D(Basis.Identity, Point(_layout.Floors[i].Position, -.35f)));
                 if (pit.Contains(_layout.Floors[i].Square)) { cellsMesh.SetInstanceTransform(i, new Transform3D(Basis.Identity, Point(_layout.Floors[i].Position, PitSink))); _pitSunkSquares++; }
                 cellsMesh.SetInstanceColor(i, temple ? new Color(.02f, .018f, .016f) : new Color(.012f, .014f, .016f));
             }
+    }
+
+    private Color ArroyoExteriorFloorColor(PreviewFloor floor)
+    {
+        string art = ArtName("art/tiles/tiles.lst", (int)(floor.Raw & 0xFFF));
+        float jitter = (((floor.Square * 37 + (int)(floor.Raw & 0xFFF) * 17) & 7) - 3) * 0.0055f;
+        // Authentic Fallout 2 tile art prefixes verified across arvillag.map (4), arbridge.map (5) and argarden.map (35):
+        // edg* = Arroyo desert earth, brda*/brdb* = Great Bridge canyon chasm, gar2* = tilled crop soil,
+        // road*/capb* = worn dirt paths, head* = Vault Dweller monument terrace, mnt* = rocky mountain outcrops.
+        Color baseColor =
+            art.StartsWith("brda", StringComparison.OrdinalIgnoreCase) || art.StartsWith("brdb", StringComparison.OrdinalIgnoreCase)
+            || art.StartsWith("blk", StringComparison.OrdinalIgnoreCase)
+                ? new Color(0.085f, 0.068f, 0.055f)
+            : art.StartsWith("gar2", StringComparison.OrdinalIgnoreCase)
+                ? new Color(0.24f, 0.18f, 0.12f)
+            : art.StartsWith("edg", StringComparison.OrdinalIgnoreCase)
+                ? new Color(0.35f, 0.28f, 0.20f)
+            : art.StartsWith("road", StringComparison.OrdinalIgnoreCase) || art.StartsWith("capb", StringComparison.OrdinalIgnoreCase)
+                ? new Color(0.41f, 0.34f, 0.25f)
+            : art.StartsWith("arfl", StringComparison.OrdinalIgnoreCase)
+                ? new Color(0.32f, 0.25f, 0.17f)
+            : art.StartsWith("head", StringComparison.OrdinalIgnoreCase)
+                ? new Color(0.38f, 0.34f, 0.28f)
+            : art.StartsWith("mnt", StringComparison.OrdinalIgnoreCase) || art.StartsWith("cav", StringComparison.OrdinalIgnoreCase)
+              || art.StartsWith("roc", StringComparison.OrdinalIgnoreCase) || art.StartsWith("stn", StringComparison.OrdinalIgnoreCase)
+                ? new Color(0.29f, 0.24f, 0.19f)
+            : art.StartsWith("grs", StringComparison.OrdinalIgnoreCase) || art.StartsWith("weed", StringComparison.OrdinalIgnoreCase)
+                ? new Color(0.31f, 0.30f, 0.19f)
+            : art.StartsWith("wtr", StringComparison.OrdinalIgnoreCase) || art.StartsWith("riv", StringComparison.OrdinalIgnoreCase)
+                ? new Color(0.18f, 0.27f, 0.30f)
+            : new Color(0.36f, 0.29f, 0.21f);
+        return new Color(
+            Math.Clamp(baseColor.R + jitter, 0.04f, 0.85f),
+            Math.Clamp(baseColor.G + jitter * 0.9f, 0.04f, 0.85f),
+            Math.Clamp(baseColor.B + jitter * 0.7f, 0.03f, 0.85f));
     }
 
     private void BuildTorches(ResourceScope resources)
@@ -467,6 +508,20 @@ public partial class TemplePreview
     {
         if (_environment == null || _sun == null) return;
         bool kit = ArchitectureActive;
+        bool arroyoExterior = kit && _campaign != null && ArroyoSceneryCatalog.IsArroyoExteriorMap(_campaign.CurrentMap);
+        if (arroyoExterior)
+        {
+            // Arroyo outdoor desert daylight (Maps 4, 5, 35): warm Mojave sun, clear ground/shadow readability.
+            _environment.BackgroundColor = new Color("473d31");
+            _environment.AmbientLightColor = new Color("edd9b8");
+            _environment.AmbientLightEnergy = .92f;
+            _environment.TonemapMode = Godot.Environment.ToneMapper.Agx;
+            _environment.SsaoEnabled = true; _environment.SsaoRadius = .7f; _environment.SsaoIntensity = 1.15f;
+            _environment.GlowEnabled = true; _environment.GlowIntensity = .35f; _environment.GlowBloom = .04f;
+            _sun.LightColor = new Color("ffebc2");
+            _sun.LightEnergy = 1.65f;
+            return;
+        }
         // Kit: dark stone over a black void, warm torches and a cool fill kept bright enough to read every corridor.
         _environment.BackgroundColor = new Color(kit ? "040506" : "101918");
         _environment.AmbientLightColor = new Color(kit ? "8a97a6" : "b2c4b7");

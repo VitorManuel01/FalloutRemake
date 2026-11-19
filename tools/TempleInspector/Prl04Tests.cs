@@ -1,0 +1,126 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Text;
+using FalloutRemake.Geometry;
+using FalloutRemake.Import;
+
+internal static class Prl04Tests
+{
+    public static void Run(Action<string, Action> check)
+    {
+        check("PRL-04 MapCatalog parses music and ambient_sfx (including space-separated Map 003 quirk) without breaking equality", () =>
+        {
+            string txt =
+                "[Map 000]\nlookup_name=Plain\nmap_name=plain\n" +
+                "[Map 001]\nlookup_name=Arroyo Caves\nmap_name=arcaves\nmusic=13CARVRN\nambient_sfx=water:40, animal:15 animal:10, pebble:5\n" +
+                "[Map 002]\nlookup_name=Arroyo Village\nmap_name=arvillag\nmusic=17arroyo\nambient_sfx=gntlwin1:25, gntlwind:25, dogbark:20, gustwind:5\n";
+            var catalog = new MapCatalog(new GameResource("data/maps.txt", "synthetic", Encoding.Latin1.GetBytes(txt)));
+            Assert(catalog.Get(0) == new MapCatalogEntry(0, "Plain", "maps/plain.map"));
+            Assert(catalog.Get(1).Music == "13carvrn" && catalog.Get(1).AmbientSfx?.Count == 4);
+            Assert(catalog.Get(2).Music == "17arroyo" && catalog.Get(2).AmbientSfx?.Count == 4);
+            Assert(AmbientAudioCatalog.MusicTrackForMap(2, catalog) == "17arroyo");
+            Assert(AmbientAudioCatalog.MusicTrackForMap(4) == AmbientAudioCatalog.ArroyoMusic);
+            Assert(AmbientAudioCatalog.MusicTrackForMap(3) == AmbientAudioCatalog.CavesMusic);
+        });
+
+        check("PRL-04 AmbientAudioCatalog picks weighted ambient SFX and resolves terrain footsteps and new creature prefixes", () =>
+        {
+            var pool = new[] { new MapAmbientSfx("gntlwind", 50), new MapAmbientSfx("dogbark", 50) };
+            Assert(AmbientAudioCatalog.PickAmbientSfx(pool, 0.1) == "sound/sfx/gntlwind.acm");
+            Assert(AmbientAudioCatalog.PickAmbientSfx(pool, 0.9) == "sound/sfx/dogbark.acm");
+            Assert(AmbientAudioCatalog.PickAmbientSfx(pool, 0.1, p => p.Contains("dogbark")) == "sound/sfx/dogbark.acm");
+
+            var (step0, pitch0, _) = AmbientAudioCatalog.Footstep(TerrainAudioSurface.WoodBridge, 0, _ => true);
+            var (step1, pitch1, _) = AmbientAudioCatalog.Footstep(TerrainAudioSurface.Stone, 1, _ => true);
+            Assert(step0 == "sound/sfx/footstep.acm" && step1 == "sound/sfx/footste1.acm" && pitch0 < pitch1);
+
+            Assert(CombatSfxResolver.CritterPrefix(CombatSfxResolver.BrahminPid) == "mabrom");
+            Assert(CombatSfxResolver.CritterPrefix(CombatSfxResolver.DogPid) == "maddog");
+            Assert(CombatSfxResolver.CritterPrefix(CombatSfxResolver.SporePlantPid) == "mathng");
+        });
+
+        check("PRL-04 GameData resolves loose root sound/music/*.acm without altering DAT source priority", () =>
+        {
+            string dir = Path.Combine(Path.GetFullPath("work"), "prl04-music-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                Directory.CreateDirectory(Path.Combine(dir, "sound", "music"));
+                WriteEmptyDat(Path.Combine(dir, "master.dat"));
+                WriteEmptyDat(Path.Combine(dir, "critter.dat"));
+                byte[] acmStub = { 0x97, 0x28, 0x03, 0x01, 0x10, 0x00, 0x00, 0x00 };
+                File.WriteAllBytes(Path.Combine(dir, "sound", "music", "17arroyo.acm"), acmStub);
+
+                var data = new GameData(dir);
+                Assert(data.HasMusic("17arroyo") && data.HasMusic("sound/music/17arroyo.acm") && !data.HasMusic("nonexistent"));
+                Assert(data.ReadMusic("17arroyo").Bytes.SequenceEqual(acmStub));
+                Assert(GameData.NormalizeMusicPath("03WRLDMP") == "sound/music/03wrldmp.acm");
+            }
+            finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
+        });
+
+        check("PRL-04 ArroyoSceneryCatalog maps exterior landmarks, respects NaturePresentation, and clusters yurts and Great Bridge", () =>
+        {
+            MapObject template = WorldTests.Map(3, 4).ObjectLayers[0].Objects[0];
+            MapObject MakeObj(int offset, int pid, int fid, int tile, int? subtype = 5) => template with
+            {
+                Key = "syn:" + offset,
+                Offset = offset,
+                Subtype = subtype,
+                Inventory = Array.Empty<InventoryEntry>(),
+                Header = template.Header with { Tile = tile, Pid = pid, Fid = fid, Sid = -1, ScriptIndex = -1 }
+            };
+
+            // Well, campfire, wooden fence, gate, corn, cactus, skull pole, cart in Arroyo Village (Map 4)
+            Assert(ArroyoSceneryCatalog.ResolveSingle(4, MakeObj(1, 33554815, 33554817, 22524))?.Category == ArroyoSceneryCategory.Well);
+            Assert(ArroyoSceneryCatalog.ResolveSingle(4, MakeObj(2, 33555044, 33555054, 20516)) is { Category: ArroyoSceneryCategory.Campfire, EmitWarmLight: true });
+            Assert(ArroyoSceneryCatalog.ResolveSingle(4, MakeObj(3, 50331799, 50331977, 14060, null))?.Category == ArroyoSceneryCategory.Fence);
+            Assert(ArroyoSceneryCatalog.ResolveSingle(4, MakeObj(4, 33554519, 33554557, 15663, 0))?.Category == ArroyoSceneryCategory.FenceGate);
+            Assert(ArroyoSceneryCatalog.ResolveSingle(4, MakeObj(5, 33554801, 33554802, 18080))?.Category == ArroyoSceneryCategory.Crop);
+            Assert(ArroyoSceneryCatalog.ResolveSingle(4, MakeObj(6, 33555372, 33555383, 22891))?.Category == ArroyoSceneryCategory.TribalProp);
+
+            // Must NOT override NaturePresentation rocks on Map 4 or Temple caves (Map 3)
+            Assert(ArroyoSceneryCatalog.ResolveSingle(4, MakeObj(7, 33554524, 33554611, 20000)) == null);
+            Assert(ArroyoSceneryCatalog.ResolveSingle(3, MakeObj(8, 33555044, 33555054, 20000)) == null);
+
+            // Cluster 1 yurt from combined ybk1* (965..970) and yar1* (1219..1224) wall segments
+            var yurtObjs = Enumerable.Range(0, 6).Select(i =>
+            {
+                int tile = (70 + i / 3) * 200 + (108 + i % 3);
+                MapObject src = MakeObj(100 + i, 50332572 + i, (3 << 24) | (965 + i), tile, null);
+                return new PreviewObject(src, PreviewKind.Wall, FalloutGrid.HexCenter(tile), false);
+            }).Concat(Enumerable.Range(0, 6).Select(i =>
+            {
+                int tile = (72 + i / 3) * 200 + (109 + i % 3);
+                MapObject src = MakeObj(200 + i, 50332825 + i, (3 << 24) | (1219 + i), tile, null);
+                return new PreviewObject(src, PreviewKind.Wall, FalloutGrid.HexCenter(tile), false);
+            })).ToArray();
+            ArroyoStructureCluster[] yurts = ArroyoSceneryCatalog.BuildStructures(4, yurtObjs);
+            Assert(yurts.Length == 1 && yurts[0].Category == ArroyoSceneryCategory.Yurt && yurts[0].MemberKeys.Length == 12);
+
+            // Cluster Great Bridge railing span in Map 5 (arbridge.map)
+            var bridgeRails = Enumerable.Range(0, 12).Select(i =>
+            {
+                int tile = (102 + i * 2) * 200 + 107;
+                MapObject src = MakeObj(300 + i, 50332849 + i, (3 << 24) | (1243 + i), tile, null);
+                return new PreviewObject(src, PreviewKind.Wall, FalloutGrid.HexCenter(tile), false);
+            }).ToArray();
+            ArroyoStructureCluster[] bridge = ArroyoSceneryCatalog.BuildStructures(5, bridgeRails);
+            Assert(bridge.Length == 1 && bridge[0].Category == ArroyoSceneryCategory.Bridge && bridge[0].RepeatSegments >= 2);
+        });
+    }
+
+    private static void WriteEmptyDat(string path)
+    {
+        using var fs = File.Create(path);
+        using var bw = new BinaryWriter(fs);
+        bw.Write(0); // file count
+        bw.Write(4); // tree size
+        bw.Write(12); // file size
+    }
+
+    private static void Assert(bool condition)
+    {
+        if (!condition) throw new InvalidOperationException("PRL-04 synthetic test assertion failed.");
+    }
+}

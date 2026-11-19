@@ -11,6 +11,25 @@ public partial class TemplePreview
 {
     private StandardMaterial3D? _subtleExitMaterial;
 
+    private static void SuppressVisualLayerSafely(VisualInstance3D visual)
+    {
+        // Godot 4.7.x (issue #121989): zeroing Layers while inside the scenario near Light3D nodes can leave stale
+        // light->geometry pairings in RendererSceneCull. Detach first while Layers != 0, then reattach at same index.
+        Node? parent = visual.GetParent();
+        if (parent != null && visual.IsInsideTree() && visual.Layers != 0)
+        {
+            int idx = visual.GetIndex();
+            parent.RemoveChild(visual);
+            visual.Layers = 0;
+            visual.Hide();
+            parent.AddChild(visual);
+            parent.MoveChild(visual, idx);
+            return;
+        }
+        visual.Layers = 0;
+        visual.Hide();
+    }
+
     /// <summary>Suppress presentation helpers only; source bodies, picking shapes and traversal data stay intact.</summary>
     private void ApplyWorldVisualCleanup()
     {
@@ -24,7 +43,7 @@ public partial class TemplePreview
                 && Math.Abs(cylinder.TopRadius - .63f) < .0001f && Math.Abs(cylinder.Height - .15f) < .0001f)
             {
                 beacon.SetMeta("presentation_helper", "entry");
-                beacon.Layers = 0; beacon.Hide();
+                SuppressVisualLayerSafely(beacon);
             }
         }
         foreach (PreviewObject obj in _layout.Objects)
@@ -39,7 +58,7 @@ public partial class TemplePreview
             if (brownStandIn || replacedDoorStandIn || technicalMarker)
             {
                 mesh.SetMeta("presentation_helper_hidden", true);
-                mesh.Layers = 0; mesh.Hide();
+                SuppressVisualLayerSafely(mesh);
             }
             if (obj.Kind != PreviewKind.Exit) continue;
             _subtleExitMaterial ??= _resources.Own(new StandardMaterial3D
@@ -62,8 +81,8 @@ public partial class TemplePreview
     /// <summary>Selection remains available to the inspector; it no longer paints a yellow ring or facing arrow.</summary>
     private void RefreshWorldVisualCleanup()
     {
-        if (_highlight != null) { _highlight.Layers = 0; _highlight.Hide(); }
-        if (_arrow != null) { _arrow.Layers = 0; _arrow.Hide(); }
+        if (_highlight != null) SuppressVisualLayerSafely(_highlight);
+        if (_arrow != null) SuppressVisualLayerSafely(_arrow);
         // Movement has one red ground cursor, including when its target is a doorway, container or exit.
         if (_walkMode && _hoverTargetMaterial != null && _hoverTarget?.Visible == true)
             _hoverTargetMaterial.AlbedoColor = new Color(_hoverStatus is RouteStatus.Blocked or RouteStatus.Unreachable ? "a3261d" : "e8402f");

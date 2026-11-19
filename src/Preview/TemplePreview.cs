@@ -38,6 +38,7 @@ public partial class TemplePreview : Node3D
 	private bool _blocoBTest;
 	private bool _blocoCTest;
 	private bool _blocoDTest;
+	private bool _prl04Test;
 	private bool _sceneReviewTest;
 	private string? _capture;
 	private string? _directory;
@@ -159,6 +160,7 @@ public partial class TemplePreview : Node3D
 				else if (args[i] == "--bloco-c-test") { _test = true; _blocoCTest = true; }
 				else if (args[i] == "--bloco-d-test") { _test = true; _blocoDTest = true; }
 				else if (args[i] == "--bloco-f-test") { _test = true; _blocoFTest = true; }
+				else if (args[i] == "--prl04-test") { _test = true; _prl04Test = true; }
 				else if (args[i] == "--wasteland-spears") _wastelandSpearsArgument = true;
 				else if (args[i] == "--debug-cheats") _debugCheatsEnabled = true;
 				else if (args[i] == "--e2e-test") { _test = true; _e2eTest = true; }
@@ -167,7 +169,7 @@ public partial class TemplePreview : Node3D
 				else throw new ArgumentException($"Argumento desconhecido: {args[i]}");
 			}
 			// Scripted checks predate combat and walk past ants; CheckCombat turns encounters on for itself.
-            if (_test && !_modularHudTest && !_combatTargetTest && !_interfaceAssetsTest && !_fo4ActorsTest && !_inventoryDragTest && !_customAppearanceTest && !_friendlyInteractionTest && !_talkingHeadTest && !_blocoATest && !_blocoBTest && !_blocoCTest && !_blocoDTest && !_blocoETest && !_blocoFTest && !_e2eTest) _hud.SetInspectionVisible(true);
+            if (_test && !_modularHudTest && !_combatTargetTest && !_interfaceAssetsTest && !_fo4ActorsTest && !_inventoryDragTest && !_customAppearanceTest && !_friendlyInteractionTest && !_talkingHeadTest && !_blocoATest && !_blocoBTest && !_blocoCTest && !_blocoDTest && !_blocoETest && !_blocoFTest && !_e2eTest && !_prl04Test) _hud.SetInspectionVisible(true);
 			_combatEncounters = !_test;
 			string? preferencesNotice = RestoreVisualPreferences();
 			RestoreAnimationPreferences();
@@ -217,6 +219,7 @@ public partial class TemplePreview : Node3D
 				if (_blocoCTest) { await CheckBlocoC(); await Shutdown(0); return; }
 				if (_blocoDTest) { await CheckBlocoD(); await Shutdown(0); return; }
 				if (_blocoFTest) { await CheckBlocoF(); await Shutdown(0); return; }
+				if (_prl04Test) { await CheckPrl04(); await Shutdown(0); return; }
 				if (_e2eTest) { await Shutdown(await RunEndToEnd()); return; }
 				if (_blocoETest) { await CheckBlocoE(); await Shutdown(0); return; }
 				if (_test) await CheckPreview();
@@ -309,6 +312,7 @@ public partial class TemplePreview : Node3D
 		WorldArea area = _campaign!.Current;
 		_map = area.Map; _doors = area.Doors; _travel = area.Travel;
 		_hud.Area(_mapCatalog!.Get(_campaign.CurrentMap).Name.ToUpperInvariant());
+		SyncMapAmbientAudio(_campaign.CurrentMap);
 		BindStatus();
 	}
 	private void BindStatus()
@@ -325,12 +329,14 @@ public partial class TemplePreview : Node3D
 		ClearCombatTargetPresentation();
 		CloseModularWindow();
 		CloseBarrierEffectReview(); CloseUseClock(); CloseExplosivePreparation(); CloseLoot(); CloseBag(); CloseInventory();
+		CloseBarterWindow(); CloseWorldMapWindow();
 		_worldLabels.Clear();
 		ResetNpcRouteView();
 		using var resources = new ResourceScope();
 		_placedUseLayer = null; _placedUseNodes.Clear(); _groundLayer = null; _groundNodes.Clear(); _flyingSpearLayer = null; _coverIndicatorsLayer = null;
 		_replacementNodes.Clear();
 		_containerVisuals.Clear(); _containerVisualRevision = -1;
+		CleanupWorldBeforeRebuild();
 		RemoveChild(_world); _world.QueueFree(); _world = new Node3D { Name = "SourceMap" }; AddChild(_world);
 		_lookup.Clear(); _bodies.Clear(); _creatureModels.Clear(); _playerRig = null; _selected = null;
 		_layout = PreviewLayout.Create(_map, _elevation);
@@ -382,6 +388,7 @@ public partial class TemplePreview : Node3D
 				Modulate = new Color("b6edb4"), Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, NoDepthTest = true });
 		}
 		BuildNatureModels();
+		BuildArroyoScenery();
 		ApplyCombatCover();
 		ClearSelection();
 		ApplyFilters();
@@ -470,6 +477,7 @@ public partial class TemplePreview : Node3D
 		// Automated checks run game time themselves (poison, wandering, criticals): the clock is part of the checkpoint, so
 		// frames between two captures must not move it.
 		if (!_test) AdvanceGameTime(delta);
+		AdvanceAmbientAudio(delta);
 		if (!_checkingNavigation) UpdateCombat(delta);
 		float x = (Input.IsPhysicalKeyPressed(Key.D) ? 1 : 0) - (Input.IsPhysicalKeyPressed(Key.A) ? 1 : 0);
 		float z = (Input.IsPhysicalKeyPressed(Key.S) ? 1 : 0) - (Input.IsPhysicalKeyPressed(Key.W) ? 1 : 0);

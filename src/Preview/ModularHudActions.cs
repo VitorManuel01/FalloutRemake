@@ -142,6 +142,9 @@ public partial class TemplePreview
         var sounds = new CheckButton { Name = "HudFo4CombatSounds", Text = "Sons de combate do Fallout 4", Position = new(395, 392), Size = new(240, 24), ButtonPressed = Fo4CombatSoundsOn };
         sounds.TooltipText = "Lança/corpo a corpo, formiga e radscorpion com sons do Fallout 4; armas de fogo, interface e vozes humanas continuam clássicos.";
         canvas.AddChild(sounds); sounds.Toggled += value => ChangeFo4CombatSounds(value);
+        var ambient = new CheckButton { Name = "HudAmbientAudio", Text = "Trilha e áudio ambiente ACM", Position = new(182, 310), Size = new(196, 24), ButtonPressed = AmbientAudioOn };
+        ambient.TooltipText = "Ativa música ACM clássica por mapa (Arroyo, Cavernas, Mapa-Múndi), vento/ambiente e passos externos.";
+        canvas.AddChild(ambient); ambient.Toggled += SetAmbientAudioEnabled;
         canvas.Button("HudDataDirectory", "Escolher dados", new(74, 415, 182, 33), HudCommand(() => _hud.OpenRequested?.Invoke()));
         canvas.Button("HudOptionsClose", "Concluído", new(398, 415, 182, 33), HudCommand(() => { }));
         canvas.Button("HudNewGame", "NEW GAME", new(74, 365, 182, 33), HudCommand(OpenCharacterWindow), _campaign != null && !InCombat);
@@ -155,7 +158,11 @@ public partial class TemplePreview
         var view = new LocalMapView { Name = "HudLocalMap", Position = new(42, 60), Size = new(385, 350) };
         canvas.AddChild(view); view.Configure(_layout, player, _campaign.Location.Elevation == _elevation);
         canvas.Hotspot("HudMapDetail", new(470, 343, 32, 73), "Detalhes: alto / baixo", () => view.SetDetail(!view.Detailed));
-        canvas.Hotspot("HudMapScanner", new(94, 442, 120, 28), "Scanner de movimento ainda indisponível", () => { }, false);
+        bool exterior = _campaign.CurrentMap is 4 or 5 or 35 or 126;
+        if (exterior)
+            canvas.Button("HudWorldMapOpen", "MAPA-MÚNDI", new(94, 440, 128, 30), HudCommand(() => OpenWorldMapWindow()));
+        else
+            canvas.Hotspot("HudMapScanner", new(94, 442, 120, 28), "Scanner de movimento ainda indisponível", () => { }, false);
         canvas.Hotspot("HudMapClose", new(266, 442, 114, 28), "Fechar mapa", HudCommand(() => { }));
     }
     private void OpenHudPip()

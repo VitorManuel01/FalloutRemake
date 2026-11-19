@@ -36,6 +36,14 @@ public partial class TemplePreview
     private void UseExit()
     {
         if (CombatRefuses("sair da área")) return;
+        // Crossing a World Map exit grid (destinationMap == -1, e.g. west edge of arbridge.map Map 5) opens WorldMapWindow.
+        if (_walker != null && _layout != null && _layout.Objects.Any(o => o.Kind == PreviewKind.Exit
+                && o.Source.Header.Tile == _walker.CurrentHex
+                && o.Source.State.GetValueOrDefault("destinationMap", -99) == -1))
+        {
+            OpenWorldMapWindow();
+            return;
+        }
         ExitOption option = CurrentExit();
         if (option.Status != ExitStatus.Ready) { NavigationStatus(ExitHint(option)); return; }
         bool walking = _walkMode;

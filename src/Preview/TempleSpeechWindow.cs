@@ -158,6 +158,8 @@ public partial class TempleSpeechWindow : AcceptDialog
     public int LiveOptionCount => _optionButtons.Count;
     public bool ReviewVisible => _reviewPanel.Visible;
     public bool IsVoicePlaying => _audioActive;
+    /// <summary>Optional handler wired by the dialogue host (PRL-03 Barter UI). When null, Cameron's trial refusal stays active.</summary>
+    public Action? BarterRequested;
 
     public Action? ChooseRequested, RestartRequested, SaveRequested, LoadRequested, DepartureRequested, ApplyRequested;
     public Action<int>? LiveOptionRequested;
@@ -656,6 +658,11 @@ public partial class TempleSpeechWindow : AcceptDialog
 
     private void OnBarterPressed()
     {
+        if (BarterRequested != null)
+        {
+            BarterRequested.Invoke();
+            return;
+        }
         _status.Text = "Cameron não negocia durante o desafio do Templo.";
     }
 

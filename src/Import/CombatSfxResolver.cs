@@ -14,17 +14,23 @@ public static class CombatSfxResolver
     public const string DefaultReload = "sound/sfx/ammo.acm";
     public const int GiantAntPid = 0x0100017E;
     public const int RadscorpionPid = 0x01000005;
+    public const int DogPid = 0x01000009;
+    public const int BrahminPid = 0x0100000A;
+    public const int SporePlantPid = 0x01000010;
 
     private static readonly string[] AntDeathSuffixes = { "bl", "be", "bf", "bi", "ba" };
     private static readonly string[] ScorpionDeathSuffixes = { "bl", "be", "bh", "bk", "ba" };
     private static readonly string[] HumanNormalDeathSuffixes = { "ba", "bb", "bd", "be" };
     private static readonly string[] HumanHeavyDeathSuffixes = { "bf", "bg", "bh", "bi", "bj", "bk", "bl", "bm" };
 
-    /// <summary>Returns the classic critter audio prefix (<c>maantt</c>, <c>mascrp</c>, <c>hfxxxx</c>, <c>hmxxxx</c>).</summary>
+    /// <summary>Returns the classic critter audio prefix (<c>maantt</c>, <c>mascrp</c>, <c>mabrom</c>, <c>maddog</c>, <c>mathng</c>, <c>hfxxxx</c>, <c>hmxxxx</c>).</summary>
     public static string CritterPrefix(int? pid, int gender = 0) => pid switch
     {
         GiantAntPid => "maantt",
         RadscorpionPid => "mascrp",
+        BrahminPid => "mabrom",
+        DogPid => "maddog",
+        SporePlantPid => "mathng",
         _ => gender == 1 ? "hfxxxx" : "hmxxxx"
     };
 
