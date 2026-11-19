@@ -538,7 +538,8 @@ public partial class TemplePreview
         if (!ArchitectureActive || obj.Kind != PreviewKind.Critter
             || ResolveCritterActorModel(obj, out ArroyoNpcSpec? arroyoNpc) is not { } spec
             || ActorScene(spec.Path) is not { } scene) return;
-        // The body stands at the capsule's half height: the model's feet go on the floor.
+        // The body stands at the capsule's half height: the model's feet go on the floor, and the parent body stays unrotated.
+        body.Rotation = Vector3.Zero;
         ActorRig rig = AttachActor(spec, scene, body, -body.Position.Y, CreatureYaw(FalloutGrid.Facing(obj.Source.Header.Rotation)));
         if (arroyoNpc != null)
         {
@@ -728,21 +729,31 @@ public partial class TemplePreview
 
     private void UpdateRig(ActorRig rig, float dt, bool defeated)
     {
-        Vector3 jump = rig.Node.Position - rig.Last; jump.Y = 0;
-        rig.Last = rig.Node.Position;
+        bool cameronDeparting = IsTempleDepartureActor(rig.Node);
+        Vector3 targetPos = TryGetTempleDepartureVisualTarget(rig.Node, out Vector3 departureTarget)
+            ? departureTarget
+            : rig.Node.Position;
+        Vector3 jump = targetPos - rig.Last; jump.Y = 0;
+        rig.Last = targetPos;
+        bool actorRunning = (rig == _playerRig && PlayerRunning) || cameronDeparting;
+        float basePace = WalkPace * (actorRunning ? RunSpeedMultiplier : 1f);
+        float smoothLimit = Mathf.Max(.3f, basePace * Mathf.Max(dt, 0f) * 1.8f);
         // A hex or two at once is walked from where the model stood; a longer jump is a relocation.
-        if (jump.Length() > .3f) rig.Lag = jump.Length() <= CatchUpLimit && !defeated ? rig.Lag + jump : Vector3.Zero;
-        Vector3 travel = jump.Length() <= .3f ? jump : Vector3.Zero;
+        if (jump.Length() > smoothLimit) rig.Lag = jump.Length() <= CatchUpLimit && !defeated ? rig.Lag + jump : Vector3.Zero;
+        Vector3 travel = jump.Length() <= smoothLimit ? jump : Vector3.Zero;
         rig.Settled = true;
         if (rig.Lag.LengthSquared() > 1e-6f)
         {
-            float pace = Mathf.Max(WalkPace * (rig == _playerRig && PlayerRunning ? RunSpeedMultiplier : 1), rig.Lag.Length() / CatchUpSeconds);
+            float pace = cameronDeparting
+                ? Mathf.Max(5.0f, rig.Lag.Length() / .25f)
+                : Mathf.Max(basePace, rig.Lag.Length() / CatchUpSeconds);
             float step = Mathf.Min(rig.Lag.Length(), pace * dt);
             Vector3 move = rig.Lag.Normalized() * step;
             rig.Lag -= move; travel += move;
         }
         AdvancePhysicalReaction(rig, dt);
-        rig.Model.Position = new Vector3(-rig.Lag.X + rig.ReactionOffset.X, rig.Floor + rig.ReactionOffset.Y, -rig.Lag.Z + rig.ReactionOffset.Z);
+        Vector3 lead = targetPos - rig.Node.Position;
+        rig.Model.Position = new Vector3(lead.X - rig.Lag.X + rig.ReactionOffset.X, rig.Floor + rig.ReactionOffset.Y, lead.Z - rig.Lag.Z + rig.ReactionOffset.Z);
         // Moving: a short hold keeps the walk cycle between tween steps instead of flickering to idle.
         rig.Moving = travel.Length() > 1e-4f && !defeated ? .15f : Mathf.Max(0, rig.Moving - dt);
         if (travel.Length() > 1e-4f && !defeated) rig.Yaw = CreatureYaw(new GroundPoint(travel.X, travel.Z));
@@ -764,7 +775,7 @@ public partial class TemplePreview
         // A strike (or drawing/holstering the spear) runs to its end before the actor walks again.
         if (rig.Moving > 0 && !attacking)
         {
-            bool running = rig == _playerRig && PlayerRunning && player.HasAnimation("RunForward");
+            bool running = actorRunning && player.HasAnimation("RunForward");
             if (running) PlayClip(player, new[] { "RunForward" });
             else if (sneaking && player.HasAnimation(SneakWalkClip)) PlayClip(player, new[] { SneakWalkClip });
             else PlayClip(player, Handed((armed ? rig.Spec.SpearWalk : null) ?? rig.Spec.Walk, left));

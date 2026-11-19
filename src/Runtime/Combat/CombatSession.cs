@@ -1059,6 +1059,14 @@ public sealed partial class CombatSession : ICombatSession
                 } while (!Get(_order[_index]).InFight);
             first = false;
             CombatantState next = Get(_order[_index]);
+            // actemvil combat_p_proc, COMBAT_SUBTYPE_TURN: below half of max HP, the duelist ends the fight
+            // even if a heavy blow also inflicted LoseTurn or KnockedOut on the hit that dropped them below half.
+            if (next.YieldsBelowHalf && next.HitPoints < next.Stats.MaxHitPoints / 2)
+            {
+                next.Yielded = true; _hostileEngagementOccurred = true; _log.Add(new CombatantYielded(next.Id, next.HitPoints));
+                CheckOver(); if (_over) return;
+                continue;
+            }
             // _combat_turn: knocked out, or its turn lost, it does nothing at all (no script either); the lost turn is used up.
             // None of its AP get spent, so they all keep counting as AC.
             if ((next.Conditions & (DamageFlags.KnockedOut | DamageFlags.LoseTurn)) is var reason and not DamageFlags.None)
@@ -1066,13 +1074,6 @@ public sealed partial class CombatSession : ICombatSession
                 next.SetConditions(next.Conditions & ~DamageFlags.LoseTurn);
                 _log.Add(new TurnLost(next.Id, reason, next.BonusArmorClass));
                 ElapseWorldShare(roundEnd: false);
-                continue;
-            }
-            // actemvil combat_p_proc, COMBAT_SUBTYPE_TURN: below half of max HP, the duelist ends the fight.
-            if (next.YieldsBelowHalf && next.HitPoints < next.Stats.MaxHitPoints / 2)
-            {
-                next.Yielded = true; _hostileEngagementOccurred = true; _log.Add(new CombatantYielded(next.Id, next.HitPoints));
-                CheckOver(); if (_over) return;
                 continue;
             }
             if (!next.IsPlayer && next.WhoHitMe == null && !next.Engaging)

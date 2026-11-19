@@ -38,7 +38,7 @@ public partial class TemplePreview
             : current ? _templeAutomatic ? "\nAutomático · K pausa e salva" : "\nAvanço manual · K salva a partida" : "\nSequência pausada · volte à elevação 2 do templo";
         if (_campaign?.CurrentMap == 4 && _campaign.ArroyoGlobals is { } entry)
             text += $"\nArroyo · karma {entry.Karma} · reputação {entry.ArroyoReputation}";
-        if (present && _campaign!.CurrentMap == 3) _hud.Status(phase == NpcDeparturePhase.Hidden ? "NPC concluiu a saída · passagem para Arroyo disponível" : $"{trial} · acompanhe a saída do NPC");
+        if (present && _campaign!.CurrentMap == 3) _hud.Status(phase == NpcDeparturePhase.Hidden ? "NPC concluiu a saída · passagem para Arroyo disponível" : $"{trial} · acompanhe a saída do NPC", monitor: false);
         _hud.TempleProgress(present,text,phase is NpcDeparturePhase.ToGate or NpcDeparturePhase.ToMiddle or NpcDeparturePhase.ToExit,
             phase == NpcDeparturePhase.GateDelay,enabled && !_templeAutomatic,current && phase != NpcDeparturePhase.Hidden && !InspectorOpen,phase == NpcDeparturePhase.Hidden);
         _hud.TemplePlayback(_templeAutomatic,enabled && phase != NpcDeparturePhase.Hidden);
@@ -110,7 +110,7 @@ public partial class TemplePreview
             _walker = new HexWalker(_navigation, playerHex);
             ClearRouteVisual(); _committedRoute = Array.Empty<int>();
         }
-        ApplyDoorVisuals(); ApplyFilters(); RefreshReachability(); UpdateWalkerPosition();
+        ApplyDoorVisuals(animate: _templeAutomatic); ApplyFilters(); RefreshReachability(); UpdateWalkerPosition();
         _walkMode = walking;
         var chosen = _layout.Objects.FirstOrDefault(o => o.Source.Key == selected && VisibleObject(o));
         if (chosen != null) SelectObject(chosen); else ClearSelection();
@@ -119,9 +119,13 @@ public partial class TemplePreview
     private void ConfigureActiveTempleBody(PreviewObject obj, StaticBody3D body)
     {
         if (_campaign?.CurrentMap != 3 || _campaign.TempleProgress == null || obj.Source.Offset != CameronOffset) return;
-        body.Rotation = new(0,obj.Source.Header.Rotation * Mathf.Pi / 3,0); body.SetMeta("hex",obj.Source.Header.Tile);
-        if (body.FindChild("ActiveNpcCaption",false,false) == null)
-            body.AddChild(new Label3D { Name = "ActiveNpcCaption", Text = "NPC · saída", Position = new(0,1.3f,0), FontSize = 32, PixelSize = .012f,
-                Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, NoDepthTest = true, Modulate = new Color("e8c78d") });
+        // Keep the StaticBody3D unrotated whenever a 3D CreatureModel is attached: UpdateRig drives the child
+        // model's local offset and yaw in world space assuming an unrotated parent body, just like all other critters.
+        body.Rotation = ArchitectureActive || _creatureModels.ContainsKey(obj.Source.Key)
+            ? Vector3.Zero
+            : new Vector3(0, obj.Source.Header.Rotation * Mathf.Pi / 3, 0);
+        body.SetMeta("hex", obj.Source.Header.Tile);
+        if (body.FindChild("ActiveNpcCaption", false, false) is Label3D staleCaption)
+            staleCaption.Visible = false;
     }
 }

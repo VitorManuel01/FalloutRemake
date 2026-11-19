@@ -219,7 +219,35 @@ public partial class TemplePreview
             StartWithCharacter(PlayerCharacter.Neutral);
             _debugCheatsEnabled = false;
             using (var f10 = new InputEventKey { Pressed = true, PhysicalKeycode = Key.F10 }) _UnhandledInput(f10);
-            AssertF(_hud.FindChild("DebugCheatsPanel", true, false) == null, "#16: the debug panel opened without --debug-cheats.");
+            AssertF(_hud.FindChild("DebugCheatsPanel", true, false) == null, "#16: the debug panel opened while debug cheats were disabled.");
+
+            // Preferences toggle enables Debug / Cheats mode, shows the panel, and cleanly disables/clears it when turned off.
+            OpenHudOptions();
+            await FramesF(2);
+            var debugOpt = _modularWindow?.FindChild("HudDebugCheats", true, false) as CheckButton
+                ?? throw new InvalidDataException("#16: HudDebugCheats toggle missing from Preferences.");
+            var inspectionOpt = (Control)_modularWindow!.FindChild("HudInspection", true, false);
+            var boundsOpt = (Control)_modularWindow.FindChild("HudBounds", true, false);
+            var newGameOpt = (Control)_modularWindow.FindChild("HudNewGame", true, false);
+            Rect2 debugRect = debugOpt.GetGlobalRect();
+            AssertF(!debugRect.Intersects(inspectionOpt.GetGlobalRect())
+                && !debugRect.Intersects(boundsOpt.GetGlobalRect())
+                && !debugRect.Intersects(newGameOpt.GetGlobalRect()),
+                $"#16: HudDebugCheats overlaps neighboring Preferences controls (debug={debugRect}, bounds={boundsOpt.GetGlobalRect()}).");
+            AssertF(!debugOpt.ButtonPressed, "#16: HudDebugCheats should start off by default.");
+            debugOpt.ButtonPressed = true;
+            await FramesF(1);
+            AssertF(_debugCheatsEnabled && _hud.FindChild("DebugCheatsPanel", true, false) is Control { Visible: true },
+                "#16: Enabling HudDebugCheats in Preferences did not activate debug mode and open the panel.");
+            debugOpt.ButtonPressed = false;
+            await FramesF(1);
+            AssertF(!_debugCheatsEnabled && _debugCheats == CombatCheats.None && _debugPanel == null,
+                "#16: Disabling HudDebugCheats in Preferences did not deactivate debug mode and close the panel.");
+            CloseModularWindow();
+            await FramesF(1);
+            using (var f10 = new InputEventKey { Pressed = true, PhysicalKeycode = Key.F10 }) _UnhandledInput(f10);
+            AssertF(_hud.FindChild("DebugCheatsPanel", true, false) == null, "#16: F10 opened the debug panel after disabling in Preferences.");
+
             _debugCheatsEnabled = true;
             using (var f10 = new InputEventKey { Pressed = true, PhysicalKeycode = Key.F10 }) _UnhandledInput(f10);
             AssertF(_hud.FindChild("DebugCheatsPanel", true, false) is Control { Visible: true }, "#16: F10 did not open the debug panel.");
@@ -254,6 +282,7 @@ public partial class TemplePreview
         }
         finally
         {
+            CloseModularWindow();
             _debugCheats = CombatCheats.None; _debugCheatsEnabled = enabled;
             if (_debugPanel != null && IsInstanceValid(_debugPanel)) _debugPanel.QueueFree();
             _debugPanel = null; _debugItems = null;

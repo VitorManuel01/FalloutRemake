@@ -173,7 +173,7 @@ public partial class TemplePreview
                             { dialog.Notice("A situação mudou. Feche e tente novamente."); return; }
                             CloseSpeechConsultation(); RefreshActiveTempleProjection();
                             SetTemplePlayback(true);
-                            NavigationStatus("Speech aceito na partida · Cameron abriu o portão e iniciou a saída · K para salvar");
+                            NavigationStatus("Cameron cedeu passagem pelo Templo. · K para salvar");
                         }
                         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
                         { dialog.Notice("Os dados locais não estão disponíveis para concluir o Speech."); GD.Print("SPEECH_APPLY_UNAVAILABLE: " + error.Message); }

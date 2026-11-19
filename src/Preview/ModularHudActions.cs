@@ -142,9 +142,14 @@ public partial class TemplePreview
         var sounds = new CheckButton { Name = "HudFo4CombatSounds", Text = "Sons de combate do Fallout 4", Position = new(395, 392), Size = new(240, 24), ButtonPressed = Fo4CombatSoundsOn };
         sounds.TooltipText = "Lança/corpo a corpo, formiga e radscorpion com sons do Fallout 4; armas de fogo, interface e vozes humanas continuam clássicos.";
         canvas.AddChild(sounds); sounds.Toggled += value => ChangeFo4CombatSounds(value);
-        var ambient = new CheckButton { Name = "HudAmbientAudio", Text = "Trilha e áudio ambiente ACM", Position = new(182, 310), Size = new(196, 24), ButtonPressed = AmbientAudioOn };
+        var ambient = new CheckButton { Name = "HudAmbientAudio", Text = "Áudio ambiente ACM", Position = new(182, 306), Size = new(196, 24), CustomMinimumSize = new(196, 24), ClipText = true, ButtonPressed = AmbientAudioOn };
+        ambient.AddThemeFontSizeOverride("font_size", 12);
         ambient.TooltipText = "Ativa música ACM clássica por mapa (Arroyo, Cavernas, Mapa-Múndi), vento/ambiente e passos externos.";
         canvas.AddChild(ambient); ambient.Toggled += SetAmbientAudioEnabled;
+        var debugCheats = new CheckButton { Name = "HudDebugCheats", Text = "Debug / Cheats (F10)", Position = new(182, 334), Size = new(196, 24), CustomMinimumSize = new(196, 24), ClipText = true, ButtonPressed = _debugCheatsEnabled };
+        debugCheats.AddThemeFontSizeOverride("font_size", 12);
+        debugCheats.TooltipText = "Ativa o painel de desenvolvimento (Modo Deus, Golpe Fatal, Matar Hostis e Dar Item). F10 alterna o painel; nunca é salvo no checkpoint.";
+        canvas.AddChild(debugCheats); debugCheats.Toggled += SetDebugCheatsEnabled;
         canvas.Button("HudDataDirectory", "Escolher dados", new(74, 415, 182, 33), HudCommand(() => _hud.OpenRequested?.Invoke()));
         canvas.Button("HudOptionsClose", "Concluído", new(398, 415, 182, 33), HudCommand(() => { }));
         canvas.Button("HudNewGame", "NEW GAME", new(74, 365, 182, 33), HudCommand(OpenCharacterWindow), _campaign != null && !InCombat);

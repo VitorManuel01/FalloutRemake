@@ -8,8 +8,8 @@ namespace FalloutRemake.Preview;
 
 public partial class TemplePreview
 {
-    // Bloco F #16: development cheats, isolated from play. The panel exists only with --debug-cheats (F10 toggles it);
-    // without the flag no key, menu or HUD element reaches them. Cheats are never saved.
+    // Bloco F #16: development cheats, isolated from normal saves. Enabled via Preferences (HudDebugCheats) or
+    // --debug-cheats (F10 toggles the panel); when disabled, F10 does nothing and active combat cheats are cleared.
     private bool _debugCheatsEnabled;
     private CombatCheats _debugCheats = CombatCheats.None;
     private PanelContainer? _debugPanel;
@@ -17,10 +17,50 @@ public partial class TemplePreview
 
     private void ApplyDebugCheats() { if (_combat != null) _combat.Cheats = _debugCheats; }
 
+    private void SetDebugCheatsEnabled(bool enabled)
+    {
+        if (_debugCheatsEnabled == enabled) return;
+        _debugCheatsEnabled = enabled;
+        if (enabled)
+        {
+            ShowDebugPanel();
+            NavigationStatus("Modo Debug / Cheats ativado · F10 alterna o painel");
+        }
+        else
+        {
+            _debugCheats = CombatCheats.None;
+            ApplyDebugCheats();
+            if (_debugPanel != null && IsInstanceValid(_debugPanel))
+            {
+                _debugPanel.QueueFree();
+                _debugPanel = null;
+                _debugItems = null;
+            }
+            NavigationStatus("Modo Debug / Cheats desativado");
+        }
+    }
+
+    private void ShowDebugPanel()
+    {
+        if (!_debugCheatsEnabled) return;
+        if (_debugPanel != null && IsInstanceValid(_debugPanel))
+        {
+            _debugPanel.Visible = true;
+            RefreshDebugItems();
+            return;
+        }
+        EnsureDebugPanel();
+    }
+
     private void ToggleDebugPanel()
     {
         if (!_debugCheatsEnabled) return;
         if (_debugPanel != null && IsInstanceValid(_debugPanel)) { _debugPanel.Visible = !_debugPanel.Visible; if (_debugPanel.Visible) RefreshDebugItems(); return; }
+        EnsureDebugPanel();
+    }
+
+    private void EnsureDebugPanel()
+    {
         _debugPanel = new PanelContainer { Name = "DebugCheatsPanel", Position = new(16, 120), MouseFilter = Control.MouseFilterEnum.Stop };
         var box = new VBoxContainer { Name = "DebugCheatsBox" };
         _debugPanel.AddChild(box);
