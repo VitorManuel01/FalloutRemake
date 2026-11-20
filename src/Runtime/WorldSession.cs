@@ -392,7 +392,7 @@ public sealed partial class WorldSession
         // Leaving the map ends the Sneak mode (_queue_leaving_map).
         target.Travel.Arrive(destination); CurrentMap = destination.Map; ResetSneak();
         _enteredMaps.Add(destination.Map);
-        RunArgardenEnter();
+        RunArgardenEnter(); RunSmokeEnter();
         if (reward is { } entry) { _arroyoReward = entry.Reward; _arroyoGlobals = entry.Globals; GainExperience(entry.Reward.Experience); }
         return option;
     }
@@ -516,8 +516,10 @@ public sealed partial class WorldSession
                 throw new InvalidDataException("Checkpoint item state does not match its schema version.");
             // Items taken from bodies wait for the corpses, which the combat block restores below.
             TakenItem[] taken = saved.Taken ?? Array.Empty<TakenItem>();
-            bodyLoot.Add((area, taken.Where(t => t?.OwnerKey != null && area.Items.IsBody(t.OwnerKey)).ToArray()));
-            area.Items.Restore(taken.Where(t => t?.OwnerKey == null || !area.Items.IsBody(t.OwnerKey)).ToArray(), saved.Uses ?? Array.Empty<ItemUseAllocation>(),
+            // Script-created bodies (argarden's spawned critters) are installed with the script state, later still.
+            bool Body(TakenItem t) => t?.OwnerKey != null && (area.Items.IsBody(t.OwnerKey) || t.OwnerKey.StartsWith(SpawnedKeyPrefix(saved.Map), StringComparison.Ordinal));
+            bodyLoot.Add((area, taken.Where(Body).ToArray()));
+            area.Items.Restore(taken.Where(t => !Body(t)).ToArray(), saved.Uses ?? Array.Empty<ItemUseAllocation>(),
                 saved.Consumed ?? Array.Empty<ConsumedItem>(), p => HealingDrugProfile.Supported(p) || MedicalKits.Supported(p) || IsAmmo(p));
             bool killed = checkpoint.Duel?.Outcome == TempleDuelOutcome.Killed;
             area.Doors.Restore(saved.Session, checkpoint.Version >= 5, checkpoint.Version >= 7 && (checkpoint.Temple != null || killed), killed);

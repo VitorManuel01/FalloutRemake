@@ -30,6 +30,8 @@ public sealed record SavedScriptWorld([property: JsonRequired] string Profile, [
 {
     /// <summary>Critters a MAP script created (argarden's geckos), in creation order; absent when none.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public SavedSpawnedCritter[]? Critters { get; init; }
+    /// <summary>Objects verified scripts hid or destroyed (Smoke, Nagor gone); absent when none.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public SavedHiddenObject[]? Hidden { get; init; }
 }
 
 public sealed record ScriptTalkView(IntDialogueStop Stop, string Speaker, string Reply, string[] Options, string[] Lines, string? Problem = null)
@@ -79,6 +81,8 @@ public sealed class ScriptDialogueProfile
     public bool ArgardenVerified { get; init; }
     /// <summary>argarden's Make_Geckos and acgecko.int passed <see cref="ArroyoGeckoProfile.Verify"/>: entering argarden creates its geckos.</summary>
     public bool GeckosVerified { get; init; }
+    /// <summary>argarden's Kill_Brat, acdog's destroy_p_proc and acnagor's departure passed <see cref="ArroyoBratProfile.Verify"/>.</summary>
+    public bool BratVerified { get; init; }
     public Func<MapObject, string> NameOf { get; }
     public string Fingerprint { get; }
     public ScriptDialogueProfile(IReadOnlyDictionary<string, IntProgram> programs, IReadOnlyDictionary<int, int> globals,
@@ -103,7 +107,7 @@ public sealed class ScriptDialogueProfile
     {
         var profile = new ScriptDialogueProfile(_programs, GlobalDefaults, _listPath, _messages, NameOf, DeclaredLocals, skillMessage)
             { SmokeVerified = SmokeVerified, SporePlantsVerified = SporePlantsVerified, ArgardenVerified = ArgardenVerified, GeckosVerified = GeckosVerified,
-              _inventoryMessage = inventoryMessage };
+              BratVerified = BratVerified, _inventoryMessage = inventoryMessage };
         foreach (var (path, program) in programs) profile._skillPrograms[path] = program;
         return profile;
     }
@@ -178,7 +182,18 @@ public sealed class ScriptDialogueProfile
             geckos = string.Equals(ScriptListMetadata.Read(list, ArroyoGeckoProfile.Sid - 1).ProgramPath, ArroyoGeckoProfile.Program, StringComparison.OrdinalIgnoreCase);
         }
         catch (Exception error) when (error is IOException or InvalidDataException or KeyNotFoundException) { }
-        return new ScriptDialogueProfile(programs, globals, ListPath, Messages, Name, Locals) { SmokeVerified = smoke, SporePlantsVerified = plants, ArgardenVerified = garden, GeckosVerified = geckos }
+        bool brat = false;
+        try
+        {
+            if (programs.GetValueOrDefault(ArroyoBratProfile.NagorProgram) is { } nagor)
+            {
+                ArroyoBratProfile.Verify(IntProgram.Read(data.Read(ArgardenHerbProfile.Program)), IntProgram.Read(data.Read(ArroyoSmokeProfile.Program)), nagor);
+                brat = smoke && garden;
+            }
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or KeyNotFoundException) { }
+        return new ScriptDialogueProfile(programs, globals, ListPath, Messages, Name, Locals)
+            { SmokeVerified = smoke, SporePlantsVerified = plants, ArgardenVerified = garden, GeckosVerified = geckos, BratVerified = brat }
             .WithSkillPrograms(skillPrograms, SkillLine, InventoryLine);
     }
 }
@@ -301,7 +316,7 @@ public sealed partial class WorldSession
     {
         _talk = null; _scriptGlobals.Clear(); _scriptMapVars.Clear(); _scriptLocals.Clear(); _npcReceived.Clear(); _knownAreas.Clear();
         _scriptExperience = 0; _scriptSkillPoints = new int[CharacterSkill.Count];
-        ResetSpawnedCritters();
+        ResetSpawnedCritters(); _scriptHidden.Clear();
     }
     private SavedScriptWorld? CaptureScriptWorld()
     {
@@ -314,21 +329,22 @@ public sealed partial class WorldSession
             if (area.Items.CaptureScriptTaken() is { Length: > 0 } rows) taken.Add(new(map, rows));
         }
         if (_scriptGlobals.Count == 0 && _scriptMapVars.Count == 0 && _scriptLocals.Count == 0 && granted.Count == 0 && taken.Count == 0
-            && _npcReceived.Count == 0 && _scriptExperience == 0 && _scriptSkillPoints.All(p => p == 0) && _knownAreas.Count == 0 && _spawnedCritters.Count == 0) return null;
+            && _npcReceived.Count == 0 && _scriptExperience == 0 && _scriptSkillPoints.All(p => p == 0) && _knownAreas.Count == 0 && _spawnedCritters.Count == 0
+            && _scriptHidden.Count == 0) return null;
         return new(ScriptProfile()?.Fingerprint ?? "", _scriptGlobals.OrderBy(p => p.Key).Select(p => new SavedScriptVar(p.Key, p.Value)).ToArray(),
             _scriptMapVars.OrderBy(p => p.Key).Select(p => new SavedScriptMapVar(p.Key.Map, p.Key.Index, p.Value)).ToArray(),
             _scriptLocals.OrderBy(p => p.Key).Select(p => new SavedScriptLocals(p.Key.Map, p.Key.Sid, p.Value.ToArray())).ToArray(),
             granted.OrderBy(g => g.Map).ThenBy(g => g.Npc, StringComparer.Ordinal).ThenBy(g => g.Pid).ThenBy(g => g.Created).ToArray(), taken.ToArray(),
             _npcReceived.OrderBy(p => p.Key.Map).ThenBy(p => p.Key.Npc, StringComparer.Ordinal).ThenBy(p => p.Key.Pid)
                 .Select(p => new SavedNpcReceived(p.Key.Map, p.Key.Npc, p.Key.Pid, p.Value)).ToArray(),
-            _scriptExperience, _scriptSkillPoints.ToArray(), _knownAreas.OrderBy(a => a).ToArray()) { Critters = CaptureSpawnedCritters() };
+            _scriptExperience, _scriptSkillPoints.ToArray(), _knownAreas.OrderBy(a => a).ToArray()) { Critters = CaptureSpawnedCritters(), Hidden = CaptureHiddenObjects() };
     }
     private static string CreatedKey(int map, MapObject npc, int pid) => $"grant:script:{map}:{npc.Key}:{pid}";
     // Early: variables, XP and skill points (the level and HP bounds read them). Items wait for the area ledgers.
     private void RestoreScriptState(SavedScriptWorld? saved)
     {
         ResetScriptWorld();
-        if (saved == null) return;
+        if (saved == null) { RestoreHiddenObjects(null); return; }
         if (ScriptProfile() is not { } profile || saved.Profile != profile.Fingerprint)
             throw new InvalidDataException("Checkpoint dialogue-script state requires the verified dialogue profile.");
         if (saved.Globals == null || saved.MapVariables == null || saved.Locals == null || saved.Granted == null || saved.Taken == null || saved.Received == null
@@ -347,6 +363,7 @@ public sealed partial class WorldSession
         _scriptExperience = saved.Experience; _scriptSkillPoints = points.ToArray();
         foreach (int a in saved.KnownAreas) _knownAreas.Add(a);
         RestoreSpawnedCritters(saved.Critters);
+        RestoreHiddenObjects(saved.Hidden);
     }
     private void RestoreScriptItems(SavedScriptWorld? saved)
     {

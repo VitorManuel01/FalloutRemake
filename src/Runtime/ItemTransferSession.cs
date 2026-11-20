@@ -55,7 +55,24 @@ public sealed partial class ItemTransferSession
             if (owner.Inventory.Any(e => e.Quantity <= 0) || owner.Inventory.Select(e => e.Object.Key).Distinct().Count() != owner.Inventory.Length)
                 throw new InvalidDataException("Invalid direct container inventory.");
     }
-    public IReadOnlyList<MapObject> Containers => _owners.Values.Where(o => !_bodies.Contains(o.Key) && !_startingKits.Contains(o.Key)).OrderBy(o => o.Offset).ToArray();
+    /// <summary>
+    /// The bodies of critters a script created (keys under <paramref name="prefix"/>) replace the previous ones: their created
+    /// items are looted from the corpse like a MAP critter's inventory. Item rows already taken keep their keys.
+    /// </summary>
+    internal void InstallSpawnedBodies(string prefix, IEnumerable<MapObject> bodies, IEnumerable<Prototype> items)
+    {
+        bool changed = false;
+        foreach (string key in _owners.Keys.Where(k => k.StartsWith(prefix, StringComparison.Ordinal)).ToArray()) { _owners.Remove(key); _bodies.Remove(key); changed = true; }
+        foreach (MapObject body in bodies)
+        {
+            if (!body.Key.StartsWith(prefix, StringComparison.Ordinal) || body.Header.Pid >> 24 != 1 || body.Inventory.Any(e => e.Quantity <= 0)
+                || body.Inventory.Select(e => e.Object.Key).Distinct().Count() != body.Inventory.Length) throw new InvalidDataException("Invalid script-created body.");
+            _owners[body.Key] = body; _bodies.Add(body.Key); changed = true;
+        }
+        foreach (Prototype proto in items) _prototypes.TryAdd(proto.Pid, proto);
+        if (changed) Revision++;
+    }
+    public IReadOnlyList<MapObject> Containers =>_owners.Values.Where(o => !_bodies.Contains(o.Key) && !_startingKits.Contains(o.Key)).OrderBy(o => o.Offset).ToArray();
     public bool IsBody(string key) => _bodies.Contains(key);
     /// <summary>A container, or a critter with items at the hex where it lies dead.</summary>
     public MapObject? Owner(string key) => !_owners.TryGetValue(key, out MapObject? owner) || _startingKits.Contains(key) ? null

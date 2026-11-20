@@ -48,6 +48,25 @@ public static class ArroyoHostilityReport
             || plantEnd.Caught || plantEnd.Experience != 30 || world.Areas.Sum(a => a.Items.Stored.Count(r => r.DestinationOwnerKey == villager.Key)) != 0)
             throw new InvalidOperationException($"Planting diverged: {plant.Status} {planted} {retake.Status} {plantEnd.Experience}.");
 
+        // 1b. Caught by another villager (acvillgr): no attack (GVAR 7 is 0), it runs random(3,10) hexes away and LVAR 5 = 1.
+        MapObject fleer = BoundAll(world, "scripts/acvillgr.int").Last();
+        StandFacing(world, fleer);
+        world.BeginSteal(fleer.Key, false);
+        dice.Clear(); foreach (int v in new[] { 100, 100, 1, 100 }) dice.Enqueue(v);
+        var fleeLoot = world.StealItems ?? Array.Empty<StealItemView>();
+        StealMove spotted = fleeLoot.Length == 0 ? world.PlantItem(world.PlantItems!.OrderBy(p => p.Weight ?? long.MaxValue).First().Item, 1) : world.StealItem(fleeLoot[0].Key, 1);
+        var spottedEnd = world.EndSteal();
+        int fleeBefore = world.ScriptVariable(IntVariableScope.ScriptLocal, ArroyoHostilityProfile.CaughtVariable, 4, fleer.Header.Sid);
+        bool noAttack = world.FindEncounter(world.Location) == null;
+        string[] fled = world.UpdateVillageFlight();
+        int fleeAfter = world.ScriptVariable(IntVariableScope.ScriptLocal, ArroyoHostilityProfile.CaughtVariable, 4, fleer.Header.Sid);
+        int ranTo = world.EffectiveObject(4, fleer).Header.Tile;
+        if (spotted.Status != StealMoveStatus.Caught || !spottedEnd.Caught || fleeBefore != ArroyoHostilityProfile.Caught || !noAttack
+            || !fled.SequenceEqual(new[] { fleer.Key }) || fleeAfter != ArroyoHostilityProfile.Calm || ranTo == fleer.Header.Tile
+            || FalloutGrid.Distance(ranTo, fleer.Header.Tile) is < ArroyoHostilityProfile.FleeMin or > ArroyoHostilityProfile.FleeMax
+            || world.UpdateVillageFlight().Length != 0)
+            throw new InvalidOperationException($"Villager flight diverged: {spotted.Status} LVAR5 {fleeBefore}->{fleeAfter}, attack {!noAttack}, fled {string.Join(",", fled)}, {fleer.Header.Tile}->{ranTo}.");
+
         // 2. Caught stealing from a warrior: pickup_p_proc sets LVAR 5 = 2; he attacks on sight, the village stands passive.
         // The spear stays planted on the villager; the dude takes something from a village container to plant on the warrior.
         MapObject warrior = Bound(world, "scripts/acwarior.int");
@@ -114,16 +133,81 @@ public static class ArroyoHostilityReport
             catalog.Source.Sha256, 3, aiPackets: packets, runtimePrototype: prototypes.Get, scriptProfile: () => profile);
         bool equal = CheckpointFile.Encode(restored.Capture(catalog.Source.Sha256)).SequenceEqual(CheckpointFile.Encode(world.Capture(catalog.Source.Sha256)));
         if (!equal || restored.SpawnedCritters.Count != geckos.Length) throw new InvalidOperationException("The hostility save did not restore equal.");
+        var refusal = Refusal(Load, catalog, profile, packets, prototypes);
         return new
         {
             Status = "ARROYO_HOSTILITY_OK",
             Rules = rules,
+            Flight = new { Villager = fleer.Key, Caught = spotted, From = fleer.Header.Tile, To = ranTo, Lvar5 = new[] { fleeBefore, fleeAfter } },
+            Refusal = refusal,
             Planting = new { Villager = villager.Key, Plant = plant, Retake = retake, End = plantEnd, LeftOn = survivor.Key, Left = left, LeftEnd = leftEnd },
             Theft = new { Warrior = warrior.Key, Begin = theft, Caught = caught, End = theftEnd },
             VillageFight = new { Foes = encounter.FoeKeys.Length, PassiveAtStart = passiveAtStart, JoinedHostile = joinedHostile, Actions = actions, Killed = killed,
                 Enemy = enemy, Karma = new[] { karma0, karma1 }, Status = village.ToString(), Lines = deathLines },
             Geckos = new { Spawned = geckos, Little = little, Tough = tough, Passive = geckoPassive, Actions = geckoActions, Killed = geckoKilled,
                 Status = geckoStatus.ToString(), ToughAfter = toughAfter, Herbs = world.GroundItems.Count(g => g.SourceMap == 35) },
+            RestoredEqual = equal,
+        };
+    }
+
+    /// <summary>
+    /// A fresh village: an explosive blast kills a villager (destroy_p_proc runs; its damage_p_proc sees the explosion, not
+    /// the dude, so GVAR 7 stays 0); the dude refuses Nagor (Node002a: GVAR 191 = 3) and Nagor leaves; argarden's Kill_Brat
+    /// destroys Smoke (acdog destroy_p_proc: GVAR 191 = 4, MVAR 7 = 1) and leaves the boy and the gecko dead; the spear is
+    /// looted from the boy and the save restores the scene.
+    /// </summary>
+    private static object Refusal(Func<int, MapDocument> load, MapCatalog catalog, ScriptDialogueProfile profile, IReadOnlyDictionary<int, AiPacket> packets, PrototypeCatalog prototypes)
+    {
+        if (!profile.BratVerified) throw new InvalidOperationException("Kill_Brat / acdog destroy_p_proc / acnagor departure did not verify.");
+        var world = new WorldSession(load, ArroyoPrologue.Maps, 3, aiPackets: packets, runtimePrototype: prototypes.Get, scriptProfile: () => profile);
+        world.StartNewGame(PlayerCharacter.Create("Escolhido", new Special(5, 6, 5, 7, 5, 7, 5), Array.Empty<CharacterTrait>(), new[] { 4, 14, 13 }, 25, 0));
+        var random = new Random(23);
+        world.ScriptRandom = (min, max) => random.Next(min, max + 1);
+        Travel(world, 126); Travel(world, 4);
+        // The blast: centred on the villager farthest from the dude.
+        MapObject target = BoundAll(world, "scripts/acvillgr.int").OrderByDescending(o => FalloutGrid.Distance(o.Header.Tile, world.Location.Hex)).First();
+        int karma0 = world.ScriptVariable(IntVariableScope.GameGlobal, 0);
+        var blast = world.ApplyExplosion(new ActorLocation(4, target.Header.Elevation, target.Header.Tile, 0), 0, 80, 80, 0, new SeededCombatRandom(1), out bool died);
+        int karma1 = world.ScriptVariable(IntVariableScope.GameGlobal, 0), enemy = world.ScriptVariable(IntVariableScope.GameGlobal, ArroyoHostilityProfile.EnemyGlobal);
+        if (died || !world.IsDefeated(4, target.Key) || !blast.Hits.Any(h => h.TargetId == target.Key && h.HitPoints == 0) || enemy != 0)
+            throw new InvalidOperationException($"Explosion on a villager diverged: dead {world.IsDefeated(4, target.Key)}, GVAR7 {enemy}, hits {string.Join(",", blast.Hits.Select(h => h.TargetId + ":" + h.Damage))}.");
+        // Nagor: option 0 ("no time"), then option 1 ("You do that.", Node002a).
+        var binding = world.Current.Map.ScriptBindings.Single(b => b.Program.Path == ArroyoBratProfile.NagorProgram);
+        MapObject nagor = world.Current.Map.AllObjects.Single(o => o.Header.Sid == binding.Sid);
+        var talk = world.BeginScriptTalk(nagor.Key, false) ?? throw new InvalidOperationException("Nagor did not talk.");
+        var replies = new List<string> { talk.Reply };
+        foreach (int choice in new[] { 0, 1 }) { if (!talk.Open) break; talk = world.ChooseScriptTalk(choice); replies.Add(talk.Reply); }
+        if (world.ActiveScriptTalk != null) world.AbandonScriptTalk();
+        int refused = world.ScriptVariable(IntVariableScope.GameGlobal, ArroyoBratProfile.DogGlobal);
+        string? left = world.UpdateNagorDeparture();
+        if (refused != ArroyoBratProfile.Refused || left != nagor.Key || !world.HidesObject(4, nagor.Key) || world.UpdateNagorDeparture() != null)
+            throw new InvalidOperationException($"Nagor refusal diverged: GVAR191 {refused}, left {left}; {string.Join(" / ", replies)}.");
+        // argarden: Kill_Brat.
+        Travel(world, 35);
+        string smoke = world.SmokeKey ?? throw new InvalidOperationException("Smoke is not in argarden.");
+        var scene = world.SpawnedCritters.Where(c => c.Unscripted).ToArray();
+        int dog = world.ScriptVariable(IntVariableScope.GameGlobal, ArroyoBratProfile.DogGlobal);
+        int mvar6 = world.ScriptVariable(IntVariableScope.Map, ArroyoBratProfile.SceneVariable, 35), mvar7 = world.ScriptVariable(IntVariableScope.Map, ArroyoBratProfile.DogDeadVariable, 35);
+        if (dog != ArroyoBratProfile.DogDead || mvar6 != 1 || mvar7 != 1 || !world.ScriptDestroyed(35, smoke) || world.Smoke != SmokeStatus.Dead
+            || !scene.Select(c => c.Pid).SequenceEqual(ArroyoBratProfile.CreatedPids.Take(2)) || !scene.All(c => world.Defeated.Any(d => d.Key == c.Key && d.ByScript))
+            || scene[0].Items?.SequenceEqual(new[] { ArroyoBratProfile.SpearPid }) != true)
+            throw new InvalidOperationException($"Kill_Brat diverged: GVAR191 {dog}, MVAR6 {mvar6}, MVAR7 {mvar7}, scene {string.Join(",", scene.Select(c => $"{c.Pid:X8}@{c.Tile}"))}.");
+        var boy = scene[0];
+        var nav = world.Current.Doors.Navigation(0);
+        int stand = Enumerable.Range(0, 6).Select(d => FalloutGrid.Neighbor(boy.Tile, d)).OfType<int>().First(nav.Walkable);
+        world.Current.Travel.Arrive(new(35, 0, stand, 0));
+        var spear = world.Current.Items.Contents(boy.Key).Single();
+        var take = world.TakeItem(boy.Key, spear.Source.Key, 1, false);
+        if (take != ItemTakeStatus.Ready || !world.Carried.Any(c => c.Source.Key == spear.Source.Key)) throw new InvalidOperationException($"Looting the boy spear: {take}.");
+        var restored = WorldSession.Restore(load, ArroyoPrologue.Maps, CheckpointFile.Decode(CheckpointFile.Encode(world.Capture(catalog.Source.Sha256))),
+            catalog.Source.Sha256, 3, aiPackets: packets, runtimePrototype: prototypes.Get, scriptProfile: () => profile);
+        bool equal = CheckpointFile.Encode(restored.Capture(catalog.Source.Sha256)).SequenceEqual(CheckpointFile.Encode(world.Capture(catalog.Source.Sha256)));
+        if (!equal || !restored.ScriptDestroyed(35, smoke) || !restored.HidesObject(4, nagor.Key)) throw new InvalidOperationException("The refusal save did not restore equal.");
+        return new
+        {
+            Explosion = new { Villager = target.Key, Hits = blast.Hits, Karma = new[] { karma0, karma1 }, Enemy = enemy },
+            Nagor = new { nagor.Key, Replies = replies, DogGlobal = refused, Left = left },
+            KillBrat = new { Smoke = smoke, DogGlobal = dog, Mvar6 = mvar6, Mvar7 = mvar7, Scene = scene, Spear = spear.Source.Key, Take = take.ToString() },
             RestoredEqual = equal,
         };
     }
@@ -147,6 +231,12 @@ public static class ArroyoHostilityReport
         }
         if (!fight.Turn.Over) throw new InvalidOperationException("The fight did not end.");
         return (actions, fight.Combatants.Count(c => !c.IsPlayer && !c.Alive));
+    }
+    private static MapObject[] BoundAll(WorldSession world, string program)
+    {
+        var sids = world.Current.Map.ScriptBindings.Where(b => b.Program.Path == program).Select(b => b.Sid).ToHashSet();
+        return world.Current.Map.AllObjects.Where(o => sids.Contains(o.Header.Sid) && o.Header.Pid >> 24 == 1 && !world.IsDefeated(world.CurrentMap, o.Key)
+            && (o.Header.Flags & HexNavigation.Hidden) == 0).OrderBy(o => o.Header.Tile).ToArray();
     }
     private static MapObject Bound(WorldSession world, string program)
     {

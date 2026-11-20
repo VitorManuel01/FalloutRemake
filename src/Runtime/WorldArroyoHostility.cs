@@ -13,8 +13,8 @@ namespace FalloutRemake.Runtime;
 /// <list type="bullet">
 /// <item><see cref="AttacksWhenCaught"/>: <c>if (LVAR 5 == 2 and obj_can_see_obj(self, dude)) { set_local_var(5, 1); attack(dude) }</c>
 /// — pickup_p_proc writes LVAR 5 = 2 when the dude is caught stealing (acwarior, acfist, aceric, acmorlis, acnagor, acmynoc, acjordan).</item>
-/// <item><see cref="FleesWhenWronged"/>: acvillgr runs from the dude while LVAR 5 == 2 or LVAR 6 == 1 and it sees him; only
-/// otherwise its GVAR 7 branch attacks.</item>
+/// <item><see cref="FleesWhenWronged"/>: acvillgr runs from the dude while LVAR 5 == 2 or LVAR 6 == 1 and it sees him
+/// (set_local_var(5, 1), then a run of random(3,10) hexes away from him); its GVAR 7 branch follows the flight (no else).</item>
 /// <item>every rule attacks while GVAR 7 (the village is hostile) is 1 — damage_p_proc sets it when the dude hurts one of them.
 /// ahhakun checks it only outside map 127.</item>
 /// </list>
@@ -25,7 +25,7 @@ public sealed record ArroyoHostilityRule(string Program, bool AttacksWhenCaught,
 public static class ArroyoHostilityProfile
 {
     public const int CaughtVariable = 5, WrongedVariable = 6, EnemyGlobal = 7, Caught = 2, Calm = 1;
-    private const int Any = int.MinValue;
+    internal const int Any = int.MinValue;
     private static readonly (ushort, int?)[] Attack =
         { (0x80BF, null), (0xC001, 0), (0xC001, 1), (0xC001, 0), (0xC001, 0), (0xC001, 30000), (0xC001, 0), (0xC001, 0), (0x80D0, null) };
     private static readonly (ushort, int?)[] EnemyBranch =
@@ -41,7 +41,20 @@ public static class ArroyoHostilityProfile
         (0x802B, null), (0xC001, Any), (0xC001, CaughtVariable), (0x80C1, null), (0xC001, Caught), (0x8033, null), (0xC001, WrongedVariable),
         (0x80C1, null), (0xC001, 1), (0x8033, null), (0x803F, null), (0x80BC, null), (0x80BF, null), (0x80DC, null), (0x803E, null), (0x802F, null),
         (0xC001, CaughtVariable), (0xC001, Calm), (0x80C2, null),
+        // if (tile_distance_objs(self, dude) < 8 || obj_can_see_obj(self, dude)) if (anim_busy(self) == 0) {
+        //   g10 = rotation_to_tile(dude tile, self tile); animate_move_obj_to_tile(self, tile_num_in_direction(self tile, g10, random(3,10)), run);
+        //   g10 = (g10 + 1) % 6; while (anim_busy(self) == 0 && g10 != rotation_to_tile(dude tile, self tile)) { debug_msg; the same run; g10 = (g10 + 1) % 6 } }
+        (0xC001,4080),(0x80BC,null),(0x80BF,null),(0x80D3,null),(0xC001,8),(0x8037,null),(0x80BC,null),(0x80BF,null),(0x80DC,null),(0x803F,null),
+        (0x802F,null),(0xC001,4080),(0x80BC,null),(0x80E7,null),(0xC001,0),(0x8033,null),(0x802F,null),(0x80BF,null),(0x80D4,null),(0x80BC,null),
+        (0x80D4,null),(0x814C,null),(0xC001,10),(0x8013,null),(0x80BC,null),(0x80BC,null),(0x80D4,null),(0xC001,10),(0x8012,null),(0xC001,3),
+        (0xC001,10),(0x80B4,null),(0x80D5,null),(0xC001,1),(0x80CE,null),(0xC001,10),(0x8012,null),(0xC001,1),(0x8039,null),(0xC001,6),
+        (0x803D,null),(0xC001,10),(0x8013,null),(0xC001,4080),(0x80BC,null),(0x80E7,null),(0xC001,0),(0x8033,null),(0xC001,10),(0x8012,null),
+        (0x80BF,null),(0x80D4,null),(0x80BC,null),(0x80D4,null),(0x814C,null),(0x8034,null),(0x803E,null),(0x8030,null),(0x9001,Any),(0xC001,10),
+        (0x8012,null),(0x8039,null),(0x8154,null),(0x80BC,null),(0x80BC,null),(0x80D4,null),(0xC001,10),(0x8012,null),(0xC001,3),(0xC001,10),
+        (0x80B4,null),(0x80D5,null),(0xC001,1),(0x80CE,null),(0xC001,10),(0x8012,null),(0xC001,1),(0x8039,null),(0xC001,6),(0x803D,null),
+        (0xC001,10),(0x8013,null),(0xC001,3948),(0x8004,null),
     };
+    public const int FleeMin = 3, FleeMax = 10;
     // ahhakun: if (cur_map_index == 127) { …the temple… } else <EnemyBranch>
     private static readonly (ushort, int?)[] HakuninBranch = { (0x802B, null), (0xC001, Any), (0x8101, null), (0xC001, 127), (0x8033, null), (0x802F, null) };
     // map_enter_p_proc: critter_add_trait(self_obj, TRAIT_OBJECT, OBJECT_AI_PACKET, P); critter_add_trait(self_obj, TRAIT_OBJECT, OBJECT_TEAM_NUM, T)
@@ -107,12 +120,12 @@ public sealed partial class WorldSession
     /// <summary>Its critter_p_proc would attack the dude now (sight is checked by the caller, as FindEncounter does).</summary>
     private bool ScriptHostile(int map, MapObject critter)
     {
-        if (SpawnedCritter(map, critter.Key) is { } spawned) return spawned.Pid == ArroyoGeckoProfile.ToughPid || spawned.Provoked;
+        if (SpawnedCritter(map, critter.Key) is { } spawned) return !spawned.Unscripted && (spawned.Pid == ArroyoGeckoProfile.ToughPid || spawned.Provoked);
         if (HostilityRule(map, critter) is not { Rule: var rule }) return false;
         int[] locals = LocalBlock(map, critter.Header.Sid) ?? Array.Empty<int>();
-        int caught = locals.ElementAtOrDefault(ArroyoHostilityProfile.CaughtVariable), wronged = locals.ElementAtOrDefault(ArroyoHostilityProfile.WrongedVariable);
+        int caught = locals.ElementAtOrDefault(ArroyoHostilityProfile.CaughtVariable);
         if (rule.AttacksWhenCaught && caught == ArroyoHostilityProfile.Caught) return true;
-        if (rule.FleesWhenWronged && (caught == ArroyoHostilityProfile.Caught || wronged == 1)) return false;
+        // acvillgr's flight (UpdateVillageFlight) has no else: its GVAR 7 attack runs after it all the same.
         return rule.SkipMap != map && GlobalValue(ArroyoHostilityProfile.EnemyGlobal) == 1;
     }
 
@@ -135,7 +148,7 @@ public sealed partial class WorldSession
     /// <summary>The instance the fight reads: the script's map_enter team and AI packet, a spawned gecko's own values.</summary>
     private (MapObject Source, AiPacket? Packet)? ScriptCombatSource(int map, MapObject source)
     {
-        if (SpawnedCritter(map, source.Key) != null) return (source, Packet(ArroyoGeckoProfile.Packet));
+        if (SpawnedCritter(map, source.Key) is { } spawned) return (source, spawned.Unscripted ? null : Packet(ArroyoGeckoProfile.Packet));
         if (HostilityRule(map, source) is not { Rule: var rule }) return null;
         var state = new Dictionary<string, int>(source.State) { ["team"] = rule.Team, ["aiPacket"] = rule.Packet };
         return (source with { State = state }, Packet(rule.Packet));
@@ -175,12 +188,54 @@ public sealed partial class WorldSession
         foreach (string key in hit.Where(k => k != "player"))
         {
             if (!roots.TryGetValue(key, out MapObject? critter)) continue;
-            if (SpawnedCritter(CurrentMap, key) is { Provoked: false } gecko) { SetSpawnedCritter(gecko with { Provoked = true }); continue; }
+            if (SpawnedCritter(CurrentMap, key) is { Provoked: false, Unscripted: false } gecko) { SetSpawnedCritter(gecko with { Provoked = true }); continue; }
             if (HostilityRule(CurrentMap, critter) is { Program: var program } && program.Procedures.Any(p => p.Name == "damage_p_proc"))
                 RunCritterProc(critter, program, "damage_p_proc");
         }
         foreach (CombatantState c in session.Combatants.Where(c => c.Passive && c.Alive))
             if (c.WhoHitMe != null || roots.TryGetValue(c.Id, out MapObject? source) && ScriptHostile(CurrentMap, EffectiveObject(CurrentMap, source))) c.Passive = false;
+    }
+
+    /// <summary>
+    /// acvillgr critter_p_proc's flight for the current position (CE runs it every few ticks; the walker calls it per hex): a
+    /// villager that caught the dude (LVAR 5 == 2) or was hurt by him (LVAR 6 == 1) and sees him sets LVAR 5 = 1 and runs
+    /// random(3,10) hexes away, from the direction dude→villager on, turning one direction at a time while no run can start
+    /// (anim_busy stays 0 when CE finds no path). The run itself is not animated here: the villager stands at its end.
+    /// Returns the keys of the villagers that ran.
+    /// </summary>
+    public string[] UpdateVillageFlight()
+    {
+        if (InCombat || _talk != null || _steal != null || Current.Map.ObjectLayers.FirstOrDefault(l => l.Elevation == Location.Elevation) is not { } layer) return Array.Empty<string>();
+        HexNavigation navigation = Current.Doors.Navigation(Location.Elevation);
+        var fled = new List<string>();
+        foreach (MapObject villager in layer.Objects.Select(o => EffectiveObject(CurrentMap, o)).Where(o => HexNavigation.Valid(o.Header.Tile)
+                     && (o.Header.Flags & HexNavigation.Hidden) == 0 && !IsDefeated(CurrentMap, o.Key)).OrderBy(o => o.Key, StringComparer.Ordinal).ToArray())
+        {
+            if (HostilityRule(CurrentMap, villager) is not { Rule.FleesWhenWronged: true } || LocalBlock(CurrentMap, villager.Header.Sid)?.ToArray() is not { } locals
+                || locals.ElementAtOrDefault(ArroyoHostilityProfile.CaughtVariable) != ArroyoHostilityProfile.Caught && locals.ElementAtOrDefault(ArroyoHostilityProfile.WrongedVariable) != 1
+                || Current.Map.Prototypes.FirstOrDefault(p => p.Pid == villager.Header.Pid) is not { } prototype
+                || !CritterSight.Sees(villager, CritterSight.Perception(CritterPrototypeData.Read(prototype)), Location.Hex, navigation, Sneak)) continue;
+            locals[ArroyoHostilityProfile.CaughtVariable] = ArroyoHostilityProfile.Calm;
+            _scriptLocals[(CurrentMap, villager.Header.Sid)] = locals; TempleRevision++;
+            var occupied = layer.Objects.Select(o => EffectiveObject(CurrentMap, o)).Where(o => o.Key != villager.Key && o.Header.Pid >> 24 == 1 && !IsDefeated(CurrentMap, o.Key)
+                && (o.Header.Flags & (HexNavigation.Hidden | HexNavigation.NoBlock)) == 0).Select(o => o.Header.Tile).Append(Location.Hex).ToHashSet();
+            bool Blocked(int t) => !navigation.Walkable(t) || navigation.IsHazard(t) || occupied.Contains(t);
+            int away = OriginalStraightPath.RotationTo(Location.Hex, villager.Header.Tile), direction = away;
+            do
+            {
+                int target = OriginalPathfinder.TileInDirection(villager.Header.Tile, direction, ScriptRandom(ArroyoHostilityProfile.FleeMin, ArroyoHostilityProfile.FleeMax));
+                if (target != villager.Header.Tile && OriginalPathfinder.FindPath(villager.Header.Tile, target, Blocked) is { Length: > 0 } steps)
+                {
+                    int hp = villager.State.TryGetValue("hp", out int stored) ? stored : DerivedCombatStats.FromCritter(CritterPrototypeData.Read(prototype)).MaxHitPoints;
+                    DamageFlags crippled = _survivors.TryGetValue((CurrentMap, villager.Key), out SurvivingCritter? before) ? before.Crippled : DamageFlags.None;
+                    _survivors[(CurrentMap, villager.Key)] = new SurvivingCritter(CurrentMap, villager.Key, villager.Header.Pid, villager.Header.Elevation, target, hp, steps[^1], crippled);
+                    fled.Add(villager.Key);
+                    break;
+                }
+                direction = (direction + 1) % 6;
+            } while (direction != away);
+        }
+        return fled.ToArray();
     }
 
     /// <summary>Runs one procedure of a verified critter script through the bounded interpreter; effects apply only when it halts.</summary>

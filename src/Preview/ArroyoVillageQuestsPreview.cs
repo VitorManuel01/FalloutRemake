@@ -106,7 +106,7 @@ public partial class TemplePreview
             CloseVillageDialogue(); BindCharacter(); RefreshBag();
             NavigationStatus(end.Caught ? $"Você foi flagrado por {name}." : end.Experience > 0 ? $"Furto concluído · +{end.Experience} XP" : "Furto encerrado.");
             // Caught: the target's critter_p_proc may attack now (pickup_p_proc set its LVAR 5); look again without a step.
-            if (end.Caught) _encounterCheckedHex = -1;
+            if (end.Caught) { _encounterCheckedHex = -1; StepSmoke(); } // a villager who caught the dude runs at once
         }
         dialog.Canceled += Finish; dialog.CloseRequested += Finish;
         dialog.OptionChosen += index =>
@@ -263,10 +263,27 @@ public partial class TemplePreview
         BindCharacter();
     }
 
-    /// <summary>acdog critter_p_proc at the walker's hex: Smoke joins in argarden, and runs home on another map.</summary>
+    /// <summary>
+    /// The village critter_p_procs at the walker's hex: acvillgr's flight after a caught theft or a blow, Nagor leaving after
+    /// his quest is refused, and acdog (Smoke joins in argarden, and runs home on another map).
+    /// </summary>
     private void StepSmoke()
     {
-        if (_campaign?.UpdateSmoke() is not { } smoke) return;
+        if (_campaign == null) return;
+        string[] fled = _campaign.UpdateVillageFlight();
+        if (fled.Length > 0)
+        {
+            string flight = fled.Length == 1 ? "Um aldeão foge de você." : $"{fled.Length} aldeões fogem de você.";
+            _hud.Modular.AppendLog("exploration", flight, repeat: true); NavigationStatus(flight);
+            ShowWanderers(fled);
+        }
+        if (_campaign.UpdateNagorDeparture() != null)
+        {
+            const string departure = "Nagor corre para fora da vila atrás de Smoke.";
+            _hud.Modular.AppendLog("exploration", departure, repeat: true); NavigationStatus(departure);
+            ApplyFilters();
+        }
+        if (_campaign.UpdateSmoke() is not { } smoke) return;
         string text = smoke.Status == SmokeStatus.Following ? $"Smoke: \"{smoke.Text}\" · o cão de Nagor agora segue você." : smoke.Text;
         _hud.Modular.AppendLog("exploration", text, repeat: true);
         NavigationStatus(text);
@@ -284,6 +301,7 @@ public partial class TemplePreview
             1 => "Nagor: encontre Smoke nos campos de caça (argarden).",
             2 => _campaign.Smoke == SmokeStatus.Following ? "Smoke está com você · leve-o de volta a Nagor." : "Smoke voltou · fale com Nagor.",
             5 => "Nagor: Smoke foi resgatado.",
+            3 => "Você recusou ajudar Nagor · ele foi sozinho atrás de Smoke.",
             4 => "Smoke morreu.",
             _ => "Nagor: missão do Smoke registrada.",
         });

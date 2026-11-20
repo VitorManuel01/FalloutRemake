@@ -83,8 +83,12 @@ public sealed partial class WorldSession
             };
         }
     }
-    /// <summary>The garden dog is drawn only while it waits there (hidden before the quest, gone with the player after).</summary>
-    public bool HidesObject(int map, string key) => map == ArroyoSmokeProfile.GardenMap && key == SmokeKey && Smoke != SmokeStatus.Waiting;
+    /// <summary>
+    /// The garden dog is drawn only while it waits there (hidden before the quest, gone with the player after); an object a
+    /// verified script hid or destroyed (Nagor gone, a dog Kill_Brat destroyed) is not drawn either.
+    /// </summary>
+    public bool HidesObject(int map, string key) => ScriptHidden(map, key)
+        || map == ArroyoSmokeProfile.GardenMap && key == SmokeKey && Smoke != SmokeStatus.Waiting;
 
     /// <summary>acdog critter_p_proc for the current position (CE runs it every few ticks; the walker calls it per hex).</summary>
     public SmokeEvent? UpdateSmoke()

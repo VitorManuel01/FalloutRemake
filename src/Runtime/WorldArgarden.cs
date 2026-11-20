@@ -88,6 +88,7 @@ public sealed partial class WorldSession
         }
         if (_areas[map].Items.GroundUnitsAt(ArgardenHerbProfile.BrocPid, 0, ArgardenHerbProfile.GuardHex) == 0)
             Spawn(_areas[map], ArgardenHerbProfile.BrocPid, ArgardenHerbProfile.GuardHex);
+        RunKillBratEnter();
     }
     private int NextCycleTile()
     {
