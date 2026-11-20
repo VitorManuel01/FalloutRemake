@@ -406,6 +406,9 @@ public sealed partial class WorldSession
         TakeStartingInventory();
         CurrentMap = InitialMap;
     }
+    private static bool CanRestoreConsumedItem(Prototype? prototype) =>
+        HealingDrugProfile.Supported(prototype) || MedicalKits.Supported(prototype) || IsAmmo(prototype);
+
     private static string DependenciesHash(MapDocument map) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
         string.Join("\n", map.Dependencies.OrderBy(d => d.Path, StringComparer.Ordinal).Select(d => $"{d.Path}|{d.Size}|{d.Sha256}")))));
     public WorldCheckpoint Capture(string catalogHash)
@@ -517,8 +520,11 @@ public sealed partial class WorldSession
             // Items taken from bodies wait for the corpses, which the combat block restores below.
             TakenItem[] taken = saved.Taken ?? Array.Empty<TakenItem>();
             bodyLoot.Add((area, taken.Where(t => t?.OwnerKey != null && area.Items.IsBody(t.OwnerKey)).ToArray()));
-            area.Items.Restore(taken.Where(t => t?.OwnerKey == null || !area.Items.IsBody(t.OwnerKey)).ToArray(), saved.Uses ?? Array.Empty<ItemUseAllocation>(),
-                saved.Consumed ?? Array.Empty<ConsumedItem>(), p => HealingDrugProfile.Supported(p) || MedicalKits.Supported(p) || IsAmmo(p));
+            var nativeTaken = taken.Where(t => t?.OwnerKey == null || !area.Items.IsBody(t.OwnerKey)).ToArray();
+            var nativeKeys = nativeTaken.Where(t => t?.ItemKey != null).Select(t => t.ItemKey).ToHashSet(StringComparer.Ordinal);
+            area.Items.Restore(nativeTaken, saved.Uses ?? Array.Empty<ItemUseAllocation>(),
+                (saved.Consumed ?? Array.Empty<ConsumedItem>()).Where(c => c?.ItemKey != null && nativeKeys.Contains(c.ItemKey)).ToArray(),
+                CanRestoreConsumedItem);
             bool killed = checkpoint.Duel?.Outcome == TempleDuelOutcome.Killed;
             area.Doors.Restore(saved.Session, checkpoint.Version >= 5, checkpoint.Version >= 7 && (checkpoint.Temple != null || killed), killed);
         }
@@ -538,6 +544,12 @@ public sealed partial class WorldSession
         foreach (var (area, rows) in bodyLoot) area.Items.RestoreBodyLoot(rows);
         // Script grants and takes act on carried items, which body loot completes; dropped or stored grants follow.
         candidate.RestoreScriptItems(checkpoint.Script);
+        foreach (SavedArea saved in checkpoint.Areas.Where(a => a.Consumed != null))
+        {
+            var items = candidate._areas[saved.Map].Items;
+            var native = items.CaptureConsumed().Select(c => c.ItemKey).ToHashSet(StringComparer.Ordinal);
+            items.RestoreScriptConsumed(saved.Consumed!.Where(c => c?.ItemKey == null || !native.Contains(c.ItemKey)), CanRestoreConsumedItem);
+        }
         // Thrown units may come from body loot, so they follow it; the challenge chest's custody comes next.
         foreach (SavedArea saved in checkpoint.Areas)
             if (saved.Ground != null) candidate._areas[saved.Map].Items.RestoreGround(saved.Ground, allowed.Contains);

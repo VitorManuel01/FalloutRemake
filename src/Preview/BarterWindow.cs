@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using FalloutRemake.Runtime;
 using Godot;
 
 namespace FalloutRemake.Preview;
@@ -116,7 +117,7 @@ public partial class BarterWindow : AcceptDialog
     private readonly Button _offerButton = new() { Name = "BarterOfferButton", Position = new Vector2(20, DeckTop + 136), Size = new Vector2(58, 48), TooltipText = "Confirmar proposta (OFFER)" };
     private readonly Button _talkButton = new() { Name = "BarterTalkButton", Position = new Vector2(562, DeckTop + 136), Size = new Vector2(58, 48), TooltipText = "Voltar ao diálogo (TALK)" };
 
-    private IBarterUiSession? _session;
+    private BarterUiSession? _session;
     private SelectionZone _zone = SelectionZone.None;
     private string _selectedKey = "";
     private BarterEvaluation? _lastEval;
@@ -126,9 +127,9 @@ public partial class BarterWindow : AcceptDialog
     public Action<BarterEvaluation>? TradeCompleted;
 
     public bool HasClassicBarterArt => _barterDeck.Texture != null;
-    public int PlayerOfferTotal => _lastEval?.PlayerOfferValue ?? 0;
-    public int MerchantOfferTotal => _lastEval?.MerchantOfferValue ?? 0;
-    public BarterTradeStatus LastStatus => _lastEval?.Status ?? BarterTradeStatus.EmptyOffer;
+    public long PlayerOfferTotal => _lastEval?.PlayerOfferValue ?? 0;
+    public long MerchantOfferTotal => _lastEval?.MerchantOfferValue ?? 0;
+    public BarterTradeStatus LastStatus { get; private set; } = BarterTradeStatus.EmptyOffer;
     public string StatusText => _statusLabel.Text;
     public int PlayerInventoryCount => _session?.PlayerInventory.Sum(i => i.Quantity) ?? 0;
     public int MerchantInventoryCount => _session?.MerchantInventory.Sum(i => i.Quantity) ?? 0;
@@ -234,7 +235,7 @@ public partial class BarterWindow : AcceptDialog
         CallDeferred(nameof(LayoutStage));
     }
 
-    public void Bind(IBarterUiSession session)
+    internal void Bind(BarterUiSession session)
     {
         _session = session;
         _zone = SelectionZone.None;
@@ -247,8 +248,9 @@ public partial class BarterWindow : AcceptDialog
         if (_session == null) return;
         UiSfxRequested?.Invoke(FalloutRemake.Import.AmbientAudioCatalog.UiBarterConfirm);
         BarterEvaluation result = _session.ConfirmOffer();
-        _lastEval = result;
+
         RefreshAll(overrideMessage: result.Message);
+        LastStatus = result.Status;
         if (result.Status == BarterTradeStatus.Ready)
             TradeCompleted?.Invoke(result);
     }
@@ -323,6 +325,7 @@ public partial class BarterWindow : AcceptDialog
         if (_session == null) return;
         _lastEval = _session.Evaluate();
         BarterEvaluation eval = _lastEval;
+        LastStatus = eval.Status;
 
         _headerLabel.Text = $"ESCAMBO · {_session.MerchantName.ToUpperInvariant()}";
         string salesmanTag = eval.HasSalesmanPerk ? " + Salesman (+20)" : "";
@@ -363,18 +366,20 @@ public partial class BarterWindow : AcceptDialog
         control.Clear();
         foreach (BarterItemEntry item in items)
         {
-            int unitVal = isMerchantSide ? _session!.UnitBuyValue(item) : _session!.UnitSellValue(item);
-            string label = item.Quantity > 1 ? $"{item.Name} x{item.Quantity} (${unitVal})" : $"{item.Name} (${unitVal})";
+            long unitVal = isMerchantSide ? _session!.UnitBuyValue(item) : _session!.UnitSellValue(item);
+            bool approximate = isMerchantSide && !item.IsCaps;
+            string price = approximate ? $"≈ ${unitVal}" : $"${unitVal}";
+            string label = item.Quantity > 1 ? $"{item.Name} x{item.Quantity} ({price})" : $"{item.Name} ({price})";
             int idx = control.AddItem(label, item.Icon);
-            control.SetItemTooltip(idx, $"{item.Name} · Valor unitário: ${unitVal} · Peso: {item.UnitWeight} lbs · Qtd: {item.Quantity}");
+            control.SetItemTooltip(idx, $"{item.Name} · Valor unitário: {price} · Peso: {item.UnitWeight} lbs · Qtd: {item.Quantity}");
         }
     }
 
     private void ShowItem(BarterItemEntry item, bool isMerchantSide)
     {
         _itemArt.Texture = item.Icon;
-        int unitVal = isMerchantSide ? _session!.UnitBuyValue(item) : _session!.UnitSellValue(item);
-        string side = isMerchantSide ? $"Preço de {_session!.MerchantName}" : "Valor da sua oferta";
+        long unitVal = isMerchantSide ? _session!.UnitBuyValue(item) : _session!.UnitSellValue(item);
+        string side = isMerchantSide && !item.IsCaps ? "Preço unitário estimado" : "Valor unitário";
         _itemDetails.Text = $"{item.Name} (x{item.Quantity})\n{side}: ${unitVal} cada (base ${item.BaseCost}) · Peso: {item.UnitWeight} lbs\n{item.Description}";
     }
 

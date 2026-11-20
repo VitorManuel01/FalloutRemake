@@ -157,7 +157,8 @@ public sealed partial class ItemTransferSession
     internal ItemUseStatus ConsumeCarried(string ownerKey, string itemKey, int quantity)
     {
         if (quantity <= 0) return ItemUseStatus.InvalidState;
-        if (Eligibility(ownerKey, itemKey, out _, out _) != ItemTakeStatus.Ready || _taken.GetValueOrDefault(itemKey)?.OwnerKey != ownerKey) return ItemUseStatus.NoItem;
+        if (_taken.GetValueOrDefault(itemKey)?.OwnerKey != ownerKey
+            || !IsScriptGrant(itemKey) && Eligibility(ownerKey, itemKey, out _, out _) != ItemTakeStatus.Ready) return ItemUseStatus.NoItem;
         if (CarriedQuantity(itemKey) < quantity) return ItemUseStatus.Empty;
         _consumed[itemKey] = new(ownerKey, itemKey, quantity + (_consumed.GetValueOrDefault(itemKey)?.Quantity ?? 0)); Revision++; return ItemUseStatus.Ready;
     }
@@ -194,7 +195,9 @@ public sealed partial class ItemTransferSession
     }
     public ItemTakeStatus CanTake(string ownerKey, string itemKey, int quantity, ActorLocation actor, HexNavigation navigation, bool moving)
     {
-        if (_grants.ContainsKey(itemKey) || _startingKits.Contains(ownerKey)) return ItemTakeStatus.Unavailable;
+        if (_startingKits.Contains(ownerKey)
+            || _grants.TryGetValue(itemKey, out var grant) && (!IsScriptGrant(itemKey) || grant.Source.Offset < 0))
+            return ItemTakeStatus.Unavailable;
         ItemTakeStatus status = Eligibility(ownerKey, itemKey, out MapObject? owner, out InventoryEntry? entry);
         if (status != ItemTakeStatus.Ready) return status;
         int remaining = entry!.Quantity - (_taken.GetValueOrDefault(itemKey)?.Quantity ?? 0);
@@ -235,7 +238,13 @@ public sealed partial class ItemTransferSession
     public ItemTakeStatus Take(string ownerKey, string itemKey, int quantity, ActorLocation actor, HexNavigation navigation, bool moving)
     {
         ItemTakeStatus status = CanTake(ownerKey, itemKey, quantity, actor, navigation, moving);
-        if (status == ItemTakeStatus.Ready) { _taken[itemKey] = new(ownerKey, itemKey, quantity + (_taken.GetValueOrDefault(itemKey)?.Quantity ?? 0)); Revision++; }
+        if (status == ItemTakeStatus.Ready)
+        {
+            var taken = new TakenItem(ownerKey, itemKey, quantity + (_taken.GetValueOrDefault(itemKey)?.Quantity ?? 0));
+            _taken[itemKey] = taken;
+            IncludeGrantedStockInCorpseLoot(taken);
+            Revision++;
+        }
         return status;
     }
     public ItemTakeStatus CanTakeAll(string ownerKey, ActorLocation actor, HexNavigation navigation, bool moving)
@@ -257,8 +266,11 @@ public sealed partial class ItemTransferSession
         if (status != ItemTakeStatus.Ready) return status;
         // Build the complete replacement before publishing any item transfer.
         var candidate = new Dictionary<string, TakenItem>(_taken, StringComparer.Ordinal);
-        foreach (ContainerItem line in Contents(ownerKey).Where(i => i.Quantity > 0))
+        var remaining = Contents(ownerKey).Where(item => item.Quantity > 0).ToArray();
+        foreach (ContainerItem line in remaining)
             candidate[line.Source.Key] = new(ownerKey, line.Source.Key, checked(line.Quantity + (_taken.GetValueOrDefault(line.Source.Key)?.Quantity ?? 0)));
+        foreach (ContainerItem line in remaining)
+            IncludeGrantedStockInCorpseLoot(candidate[line.Source.Key]);
         _taken = candidate; Revision++; return ItemTakeStatus.Ready;
     }
     public ItemTakeStatus CanReturnAll(string ownerKey, ActorLocation actor, HexNavigation navigation, bool moving)

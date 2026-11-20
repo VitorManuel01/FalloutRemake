@@ -13,7 +13,10 @@ public partial class ClassicDialogueWindow : AcceptDialog
     private readonly Label _speaker = new() { Name = "DialogueSpeaker" };
     private readonly RichTextLabel _reply = new() { Name = "DialogueReply", BbcodeEnabled = false, FitContent = true, ScrollActive = false };
     private readonly VBoxContainer _options = new() { Name = "DialogueOptions" };
+    private readonly Button _barter = new() { Name = "DialogueBarter", Text = "BARTER", Visible = false };
     public event Action<int>? OptionChosen;
+    public Action? BarterRequested { get; set; }
+    public void SetBarterAvailable(bool available) => _barter.Visible = available;
     public IReadOnlyList<string> Options => _optionTexts;
     public string ReplyText => _reply.Text;
     private readonly List<string> _optionTexts = new();
@@ -26,6 +29,8 @@ public partial class ClassicDialogueWindow : AcceptDialog
         _speaker.AddThemeFontSizeOverride("font_size", 16);
         _reply.CustomMinimumSize = new(540, 80);
         layout.AddChild(_speaker); layout.AddChild(_reply); layout.AddChild(new HSeparator()); layout.AddChild(_options);
+        _barter.Pressed += () => BarterRequested?.Invoke();
+        layout.AddChild(_barter);
         AddChild(layout);
         GetOkButton().Hide();
     }

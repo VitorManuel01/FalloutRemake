@@ -57,12 +57,13 @@ public sealed class PreviewNpcDialogueSession : INpcDialogueSession
 
     public ArroyoNpcSpec Npc { get; }
     public string ExamineText { get; }
-    public bool SupportsBarter => Npc.SupportsBarter;
+    public bool SupportsBarter { get; }
     public IReadOnlyList<NpcDialogueTranscriptEntry> Transcript => _transcript;
 
-    public PreviewNpcDialogueSession(ArroyoNpcSpec npc, MessageTextFile? messages)
+    public PreviewNpcDialogueSession(ArroyoNpcSpec npc, MessageTextFile? messages, bool supportsBarter)
     {
         Npc = npc ?? throw new ArgumentNullException(nameof(npc));
+        SupportsBarter = supportsBarter;
         _messages = messages;
         ExamineText = FirstText(messages, new[] { 150, 102, 100, 101 }, $"{npc.DisplayName} · {npc.Subtitle}");
         (_startNodeId, _nodes) = BuildGraph(npc.Role);

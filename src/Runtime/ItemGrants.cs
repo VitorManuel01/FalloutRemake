@@ -47,12 +47,27 @@ public sealed partial class ItemTransferSession
     private readonly HashSet<string> _scriptGrants = new(StringComparer.Ordinal);
     private readonly Dictionary<string, ConsumedItem> _scriptTaken = new(StringComparer.Ordinal);
     private int ScriptTakenQuantity(string itemKey) => _scriptTaken.GetValueOrDefault(itemKey)?.Quantity ?? 0;
+    internal bool IsGrant(string key) => _grants.ContainsKey(key);
     internal bool IsScriptGrant(string key) => _scriptGrants.Contains(key);
     internal int GrantedQuantity(string key) => _grants.TryGetValue(key, out var grant) ? grant.Quantity : 0;
     internal MapObject? OwnerInventoryItem(string ownerKey, int pid) => _owners.GetValueOrDefault(ownerKey)?.Inventory
         .Where(e => e.Object.Header.Pid == pid).Select(e => e.Object).FirstOrDefault();
     internal int OwnerRemaining(string ownerKey, int pid) => _owners.GetValueOrDefault(ownerKey)?.Inventory.Where(e => e.Object.Header.Pid == pid)
         .Sum(e => e.Quantity - (_taken.GetValueOrDefault(e.Object.Key)?.Quantity ?? 0)) ?? 0;
+    private void IncludeGrantedStockInCorpseLoot(TakenItem taken)
+    {
+        if (IsScriptGrant(taken.ItemKey))
+            _grants[taken.ItemKey] = _grants[taken.ItemKey] with { Quantity = taken.Quantity };
+    }
+
+    internal bool CanGrantBarterItem(string ownerKey, MapObject item, int quantity)
+    {
+        InventoryEntry? entry = _owners.GetValueOrDefault(ownerKey)?.Inventory.FirstOrDefault(row => row.Object == item);
+        if (entry == null || quantity <= 0) return false;
+        var taken = _taken.GetValueOrDefault(item.Key);
+        return (taken == null || taken.OwnerKey == ownerKey && IsScriptGrant(item.Key))
+            && quantity <= entry.Quantity - (taken?.Quantity ?? 0);
+    }
     /// <summary>Adds units to a script grant (an NPC's own inventory item, or a created item with an offset of -1).</summary>
     internal void GrantScriptItem(string ownerKey, MapObject source, Prototype prototype, int quantity)
     {
@@ -129,6 +144,17 @@ public sealed partial class ItemTransferSession
         }
         Revision++;
     }
+    internal void RestoreScriptConsumed(IEnumerable<ConsumedItem> rows, Func<Prototype?, bool> consumable)
+    {
+        foreach (var row in rows)
+        {
+            if (row?.ItemKey == null || !IsScriptGrant(row.ItemKey) || !_grants.TryGetValue(row.ItemKey, out var grant)
+                || row.OwnerKey != grant.OwnerKey || row.Quantity <= 0 || row.Quantity > CarriedQuantity(row.ItemKey)
+                || !consumable(grant.Prototype) || !_consumed.TryAdd(row.ItemKey, row))
+                throw new InvalidDataException("Consumed script item source or quantity is invalid.");
+        }
+    }
+
     internal void ClearScriptItems()
     {
         foreach (string key in _scriptGrants) { _grants.Remove(key); _taken.Remove(key); }

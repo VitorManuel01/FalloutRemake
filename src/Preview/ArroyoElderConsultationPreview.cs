@@ -160,9 +160,8 @@ public partial class TemplePreview
             };
             dialog.BarterRequested=()=>
             {
-                if (!Active()) return;
-                CloseElderConsultation();
-                OpenBarterWindow(null,"Anciã de Arroyo");
+                if (!Active() || ArroyoElderSource.Match(world.Current.Map) is not { } elder) return;
+                if (OpenBarterWindow(elder.Key, "Anciã de Arroyo", dialog) != null) dialog.StopVoice();
             };
             void Close() {if (_elderWindow==dialog) CloseElderConsultation();}
             dialog.Confirmed+=Close; dialog.Canceled+=Close; dialog.CloseRequested+=Close;

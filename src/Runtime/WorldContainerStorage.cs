@@ -109,8 +109,17 @@ public sealed partial class WorldSession
     private void RestoreStorage(WorldCheckpoint checkpoint)
     {
         foreach (var area in checkpoint.Areas.Where(a => a.Stored != null))
-            _areas[area.Map].Items.RestoreStored(area.Stored!, s => (ValidStorageDestination(s.DestinationMap, s.DestinationOwnerKey) || PlantDestination(s.DestinationMap, s.DestinationOwnerKey))
-                && !(s.DestinationMap == area.Map && s.DestinationOwnerKey == s.OwnerKey));
+        {
+            var items = _areas[area.Map].Items;
+            items.RestoreStored(area.Stored!, row =>
+            {
+                bool npc = PlantDestination(row.DestinationMap, row.DestinationOwnerKey)
+                    || RpuBarterDestination(row.DestinationMap, row.DestinationOwnerKey);
+                bool sameOwner = row.DestinationMap == area.Map && row.DestinationOwnerKey == row.OwnerKey;
+                return (npc || ValidStorageDestination(row.DestinationMap, row.DestinationOwnerKey))
+                    && (!sameOwner || npc && items.IsGrant(row.ItemKey));
+            });
+        }
     }
     private bool HasStoredIn(string owner) => Areas.Any(a => a.Items.Stored.Any(s => s.DestinationMap == CurrentMap && s.DestinationOwnerKey == owner));
     private ItemTakeStatus CanTakeAllWithStorage(string owner, bool moving)
