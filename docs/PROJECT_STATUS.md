@@ -1,8 +1,8 @@
 # Status do Projeto — FalloutRemake
 
-> **Data da Auditoria:** 19/11/2026
+> **Data da Auditoria:** 20/11/2026
 > **Branch da Auditoria:** `main`
-> **Bases Examinadas:** `68cf042` (8 worktrees sincronizadas: Blocos A–F, Talking Head do Cameron `258dd7c`, realce `CHAR` `8555c9c`/`93d4ca7`, consumíveis e Healing Powder 6h)
+> **Bases Examinadas:** `f856cf7` (8 worktrees sincronizadas: unificação PRL-01/02 do Claude `bb4dde7` + PRL-04/Overhaul de Arroyo do Gemini `20549ed`, 651 grupos sintéticos, 28/28 passos no `Validate-Temple.ps1`)
 > **Referência Operacional Obrigatória:** [AGENTS.md](../AGENTS.md)
 
 ---
@@ -142,7 +142,11 @@ PlayerBagWindow e ContainerLootWindow usam sprites, slots e gestos nativos de dr
 
 ---
 
-## 7. Backlog Concluído (`16/11`–`19/11`) e Roteiro da Próxima Frente
+## 7. Backlog Concluído (`16/11`–`20/11`) e Roteiro da Próxima Frente
 
 - **Concluído e integrado em `68cf042`:** Os **33 itens (Blocos A–F)** + revisão de SFX do Fallout 4, opção *Wasteland Spears*, uso de consumíveis no inventário clássico e penalidade temporária do `Healing Powder` (`PE -1` por `360` min), além do **Talking Head do Cameron** (ACM corrigido + `.lip`, `258dd7c`), realce de seleção na ficha `CHAR`/criação (`8555c9c`, `93d4ca7`) e desvio de armadilhas descobertas (`65af4e6`). Ver [Backlog de Melhorias e Evolução do Gameplay](BACKLOG_MELHORIAS_2026-11-16.md).
-- **Próxima Frente Planejada (`PRL-01` a `PRL-05` + Trilha Tática):** Fechamento completo do Prólogo em Arroyo (`maps/arvillag.map`, `maps/argarden.map`, `maps/arbridge.map`), ativação de `Repair`/`Steal`/`Science` no Skilldex, **Barter**, cenário/atores externos (`Brahmin`, `Spore Plant`, `Dog`) e esqueleto do **Mapa-Múndi**, em paralelo a `SAV-002` (*Movement Undo*), `COV-001` alto, `REA-001` (Overwatch) e base de `CMP-001`. Ver [Roteiro da Próxima Frente — Prólogo Arroyo, Barter & Mapa-Múndi](roadmap/prologo-arroyo-roadmap.md).
+- **Concluído e integrado em `f856cf7` (Prólogo de Arroyo `PRL-01`/`PRL-02` + `PRL-04` + Overhaul de Arroyo):**
+  - **PRL-01/PRL-02 (`bb4dde7`):** Travessia do prólogo (`maps/arvillag.map`, `maps/argarden.map`, `maps/arbridge.map`, `maps/artemple.map`), saída `ExitStatus.WorldMap`, interpretador de diálogo `.int` (`IntDialogueMachine`, `WorldScriptDialogue`), missões de Arroyo (`Smoke`, `Spore Plants` imóveis de alcance 2, poço via `Repair`, treino do Jordan, lança de Mynoc/Morlis), `Skilldex` ativo para `Repair`/`Science`/`Steal` (com plantio e hostilidade da aldeia após flagrante), ervas e geckos em `argarden`. Validado por `--prologue-test` e 5 novos relatórios CLI.
+  - **PRL-04 + Overhaul de Arroyo (`20549ed`):** Terreno 3D PBR sombreado (`arvillag`/`arbridge`/`argarden`), criaturas 3D FO4/FNV (`Brahmin`, `SporePlant`, `Dog`), 15 NPCs humanos 3D de Arroyo, Talking Heads vanilla (Anciã e Hakunin com ACM/LIP), janelas clássicas `NpcDialogueWindow`, `BarterWindow` e `WorldMapWindow` (aberta ao cruzar saída `WorldMap`), áudio ambiente ACM (`17arroyo`/`13carvrn`/`03wrldmp` + vento/latido/passos), limites de câmera/caminhada pelos `Scroll Blocker` originais (`MapScrollBounds`), zoom `[8..24]`, trava `Q/E` com toggle em `PREFERENCES`, `OriginalMapRenderer` (`Render-OriginalMap.ps1`), caverna/cachoeira de saída do Templo, tendas abertas alinhadas sem clipping com remoção apenas de `TentRoof`, Santuário 3D da Cabeça do Chosen One, carrinho de madeira + pá e sons FO4 de soco desarmado (`unarmed_swing`/`unarmed_hit`). Validado por `--prl04-test`, `--bloco-f-test` e captura D3D12 em desktop isolado.
+  - **Validação integrada (`f856cf7`):** **651 grupos sintéticos**, **28/28 etapas no `Validate-Temple.ps1`** (incluindo `--prologue-test` e `--prl04-test`), `--bloco-f-test`, `--fo4-actors-test`, `--interface-assets-test`, `--friendly-interaction-test` e sincronização completa de `Assets/` (2.297 arquivos, 0 ausentes) nas 8 worktrees.
+- **Próxima Frente Planejada:** `PRL-03` (Barter real ligado a inventários/scripts de mercadores de Arroyo), `PRL-05` (encerramento/QA integrada do prólogo + Klamath), em paralelo à Trilha Tática (`SAV-002` *Movement Undo*, `COV-001` alto, `REA-001` Overwatch e base de `CMP-001`). Ver [Roteiro da Próxima Frente — Prólogo Arroyo, Barter & Mapa-Múndi](roadmap/prologo-arroyo-roadmap.md).
