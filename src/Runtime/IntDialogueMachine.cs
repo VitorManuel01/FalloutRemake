@@ -86,6 +86,9 @@ public sealed class IntDialogueMachine
     /// <summary>The message number of the reply (gsay_reply / gsay_message), or -1 for a literal string: its .msg row holds the voice key.</summary>
     public int ReplyMessage { get; private set; } = -1;
     public IReadOnlyList<IntDialogueOptionView> Options => _options;
+    /// <summary>start_gdialog's head number (-1 without a Talking Head) and the speaker's LVAR 0 read there.</summary>
+    public int Head { get; private set; } = -1;
+    public int? HeadReaction { get; private set; }
     public int UnsupportedOffset { get; private set; } = -1;
     public ushort UnsupportedOpcode { get; private set; }
     public string? UnsupportedReason { get; private set; }
@@ -132,7 +135,7 @@ public sealed class IntDialogueMachine
     {
         IntProcedure proc = _program.Procedures.FirstOrDefault(p => p.Name == procedure && (p.Flags & 4) == 0)
             ?? throw new InvalidDataException($"Procedure {procedure} is missing.");
-        _data.Clear(); _return.Clear(); _options.Clear(); Transcript.Clear(); Reply = ""; ReplyMessage = -1; _inDialogue = false;
+        _data.Clear(); _return.Clear(); _options.Clear(); Transcript.Clear(); Reply = ""; ReplyMessage = -1; _inDialogue = false; Head = -1; HeadReaction = null;
         _return.Add(new(HaltAddress)); _pc = proc.BodyOffset; _base = 0; _steps = 0;
         return Run();
     }
@@ -365,8 +368,12 @@ public sealed class IntDialogueMachine
             case 0x8136: case 0x8137: PopInt(); return true; // gfade_out / gfade_in: presentation only.
             case 0x80DE:
             {
-                PopInt(); PopInt(); PopInt(); PopWho(); PopInt(); // start_gdialog(list, self, mood, head, backdrop)
-                Speaker = _host.Name(IntObjectKind.Self); return true;
+                // start_gdialog(list, self, mood, head, backdrop). With a head, CE (opStartGameDialog) reads the speaker's
+                // reaction value, its LVAR 0 (reactionGetValue), at this point for the head's first mood.
+                int backdrop = PopInt(), head = PopInt(); PopInt(); PopWho(); PopInt();
+                Speaker = _host.Name(IntObjectKind.Self);
+                Head = head; HeadReaction = head == -1 ? null : _host.Variable(IntVariableScope.ScriptLocal, 0);
+                return true;
             }
             case 0x811C: _inDialogue = true; _options.Clear(); Reply = ""; ReplyMessage = -1; return true;
             case 0x811D:

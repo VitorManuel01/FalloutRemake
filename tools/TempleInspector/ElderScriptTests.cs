@@ -62,5 +62,41 @@ internal static class ElderScriptTests
             Assert(restored.ScriptVariable(IntVariableScope.ScriptLocal, 0, 4, ScriptDialogueTests.NpcSid) == world.ScriptVariable(IntVariableScope.ScriptLocal, 0, 4, ScriptDialogueTests.NpcSid));
         });
     }
+    // talk_p_proc: LVAR 0 = reaction; start_gdialog(11, self, 4, head, 19); gsay_reply; a GOOD (49) and a BAD (51) option.
+    private static IntProgram HeadProgram(int reaction, int head)
+    {
+        var a = new ScriptDialogueTests.Asm();
+        a.Proc("talk_p_proc").Int(0).Int(reaction).Op(0x80C2)
+            .Int(11).Op(0x80BC).Int(4).Int(head).Int(19).Op(0x80DE).Op(0x811C)
+            .Int(11).Int(103).Op(0x811E)
+            .Int(4).Int(11).Int(104).Int(1).Int(TalkingHeadMoodRules.GoodReaction).Op(0x8121)
+            .Int(4).Int(11).Int(105).Int(1).Int(TalkingHeadMoodRules.BadReaction).Op(0x8121)
+            .Op(0x811D).Op(0x80DF).End();
+        a.Proc("Bye").End();
+        return a.Build(0);
+    }
+    internal static void RunMoods(Action<string, Action> check)
+    {
+        check("PRL-02 Talking Head mood (CE game_dialog): start_gdialog reads the speaker's LVAR 0 (> 10 good, > -10 neutral, else bad); options carry their giq_option reaction; each choice moves one step", () =>
+        {
+            Assert(TalkingHeadMoodRules.Initial(11) == CameronHeadMood.Good && TalkingHeadMoodRules.Initial(10) == CameronHeadMood.Neutral
+                && TalkingHeadMoodRules.Initial(-9) == CameronHeadMood.Neutral && TalkingHeadMoodRules.Initial(-10) == CameronHeadMood.Bad);
+            Assert(TalkingHeadMoodRules.AfterChoice(CameronHeadMood.Bad, 49) == CameronHeadMood.Neutral && TalkingHeadMoodRules.AfterChoice(CameronHeadMood.Neutral, 49) == CameronHeadMood.Good
+                && TalkingHeadMoodRules.AfterChoice(CameronHeadMood.Good, 49) == CameronHeadMood.Good && TalkingHeadMoodRules.AfterChoice(CameronHeadMood.Good, 51) == CameronHeadMood.Neutral
+                && TalkingHeadMoodRules.AfterChoice(CameronHeadMood.Neutral, 51) == CameronHeadMood.Bad && TalkingHeadMoodRules.AfterChoice(CameronHeadMood.Bad, 50) == CameronHeadMood.Bad);
+            foreach (var (reaction, head, expected) in new[] { (30, 3, (int?)30), (-40, 3, (int?)-40), (30, -1, (int?)null) })
+            {
+                var program = HeadProgram(reaction, head);
+                var village = ScriptDialogueTests.Village(program);
+                var profile = new ScriptDialogueProfile(new Dictionary<string, IntProgram> { [ScriptDialogueTests.Path] = program }, new Dictionary<int, int>(), _ => null, _ => null, _ => "Elder", _ => 8);
+                MapDocument Load(int id) => id == 4 ? village : WorldTests.Map(id, 4);
+                var world = new WorldSession(Load, new[] { 3, 4 }, 4, scriptProfile: () => profile);
+                var view = world.BeginScriptTalk("map4:npc", false)!;
+                Assert(view.Stop == IntDialogueStop.AwaitingChoice && view.HeadReaction == expected
+                    && view.OptionReactions.SequenceEqual(new[] { TalkingHeadMoodRules.GoodReaction, TalkingHeadMoodRules.BadReaction }));
+                world.AbandonScriptTalk();
+            }
+        });
+    }
     private static void Assert(bool condition) { if (!condition) throw new Exception("Elder script assertion failed."); }
 }

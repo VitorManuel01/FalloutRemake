@@ -36,6 +36,10 @@ public sealed record SavedScriptWorld([property: JsonRequired] string Profile, [
 
 public sealed record ScriptTalkView(IntDialogueStop Stop, string Speaker, string Reply, string[] Options, string[] Lines, string? Problem = null, int ReplyMessage = -1)
 {
+    /// <summary>Each option's giq_option reaction (CE GameDialogReaction: 49 good, 50 neutral, 51 bad).</summary>
+    public int[] OptionReactions { get; init; } = Array.Empty<int>();
+    /// <summary>The speaker's reaction value (LVAR 0) when start_gdialog opened a Talking Head; null without one.</summary>
+    public int? HeadReaction { get; init; }
     public bool Open => Stop is IntDialogueStop.AwaitingChoice or IntDialogueStop.AwaitingMessage;
 }
 public enum ScriptTalkStatus { Ready, NoScript, UnverifiedSource, Busy, InCombat, Dead, AlreadyTalking }
@@ -486,7 +490,8 @@ public sealed partial class WorldSession
         public ScriptTalkView View() => new(Machine.Stop, Machine.Speaker ?? _profile.NameOf(_npc), Machine.Reply,
             Machine.Options.Select(o => o.Text).ToArray(), _lines.Concat(Machine.Transcript).Distinct().ToArray(),
             Machine.Stop == IntDialogueStop.Unsupported ? $"{Machine.UnsupportedReason} (0x{Machine.UnsupportedOpcode:X4} @ {Machine.UnsupportedOffset})" : null,
-            Machine.Stop is IntDialogueStop.AwaitingChoice or IntDialogueStop.AwaitingMessage ? Machine.ReplyMessage : -1);
+            Machine.Stop is IntDialogueStop.AwaitingChoice or IntDialogueStop.AwaitingMessage ? Machine.ReplyMessage : -1)
+            { OptionReactions = Machine.Options.Select(o => o.Reaction).ToArray(), HeadReaction = Machine.HeadReaction };
 
         public int Variable(IntVariableScope scope, int index) => scope switch
         {

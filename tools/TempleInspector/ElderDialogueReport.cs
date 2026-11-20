@@ -44,6 +44,11 @@ public static class ElderDialogueReport
         int Global(WorldSession w, int i) => w.ScriptVariable(IntVariableScope.GameGlobal, i);
         int Caps(WorldSession w) => w.Carried.Where(c => c.Source.Header.Pid == 41).Sum(c => c.Quantity);
         int caps0 = Caps(world);
+        var opening = world.BeginScriptTalk(elder, false)!; world.AbandonScriptTalk();
+        var mood = opening.HeadReaction is int headReaction ? TalkingHeadMoodRules.Initial(headReaction) : (CameronHeadMood?)null;
+        // Node001: "trying to get me killed?" BAD (51), "Of course." GOOD (49), "think about it" NEUTRAL (50).
+        if (opening.HeadReaction == null || !opening.OptionReactions.SequenceEqual(new[] { 51, 49, 50 }))
+            throw new InvalidOperationException($"Elder Talking Head opening diverged: LVAR0 {opening.HeadReaction}, reactions {string.Join(",", opening.OptionReactions)}.");
         var first = Talk(world, elder, 1, 2, 0);
         int caps1 = Caps(world);
         bool canteen = world.Carried.Any(c => c.Source.Header.Pid == 267);
@@ -101,6 +106,7 @@ public static class ElderDialogueReport
         {
             Status = "ELDER_DIALOGUE_OK",
             Elder = elder,
+            Head = new { Lvar0 = opening.HeadReaction, Mood = mood?.ToString(), Reactions = opening.OptionReactions },
             First = new { Steps = first, Caps = new[] { caps0, caps1 }, Canteen = canteen },
             Repeat = new { Steps = repeat, KlamathKnown = world.KnownAreas.Contains(2) },
             AfterNinetyDays = late,

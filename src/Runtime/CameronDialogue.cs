@@ -37,6 +37,24 @@ public enum CameronHeadMood
     Bad
 }
 
+/// <summary>
+/// The Talking Head's mood in CE game_dialog: start_gdialog opens it from the speaker's reaction value (LVAR 0) through
+/// reactionTranslateValue (above 10 good, above -10 neutral, else bad); each chosen option's giq_option reaction then moves
+/// it one step (_gdProcessChoice → _talk_to_critter_reacts: 49 GOOD up, 51 BAD down, 50 none).
+/// </summary>
+public static class TalkingHeadMoodRules
+{
+    public const int GoodReaction = 49, NeutralReaction = 50, BadReaction = 51;
+    public static CameronHeadMood Initial(int reactionValue) => reactionValue > 10 ? CameronHeadMood.Good
+        : reactionValue > -10 ? CameronHeadMood.Neutral : CameronHeadMood.Bad;
+    public static CameronHeadMood AfterChoice(CameronHeadMood mood, int optionReaction) => optionReaction switch
+    {
+        GoodReaction => mood == CameronHeadMood.Bad ? CameronHeadMood.Neutral : CameronHeadMood.Good,
+        BadReaction => mood == CameronHeadMood.Good ? CameronHeadMood.Neutral : CameronHeadMood.Bad,
+        _ => mood,
+    };
+}
+
 public enum CameronOutcome
 {
     None,

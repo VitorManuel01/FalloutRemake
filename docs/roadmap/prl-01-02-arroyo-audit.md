@@ -145,7 +145,13 @@ Os nomes de opcodes seguem o registro do `interpreter_extra` do fallout2-ce (**i
 - **Talking Heads ([ScriptNpcDialogueSession.cs](../../src/Preview/ScriptNpcDialogueSession.cs)):** só a Anciã (cabeça 3, fundo 19) e o Hakunin (cabeças 10 e 12) chamam `start_gdialog` com cabeça. Os outros NPCs passam -1.
   - Um NPC com script verificado e talking head no catálogo abre na `NpcDialogueWindow` do Gemini, agora movida pela própria conversa INT. A voz de cada fala sai da chave `{audio}` da linha do `.msg` (o motor passou a expor `ReplyMessage`).
   - A janela clássica continua para Morlis, Nagor, Mynoc e Lucas.
-  - A cabeça fica no humor neutro: as expressões por reação do CE não são modeladas. O botão de troca fica desligado (o `gdialog_barter` é do PRL-03).
+  - **Expressão da cabeça (`TalkingHeadMoodRules`, `game_dialog.cc` do CE):**
+    - Ao abrir, o `start_gdialog` com cabeça lê a `LVAR 0` do personagem (`reactionGetValue`) e a traduz por `reactionTranslateValue`: acima de 10 boa, acima de -10 neutra, abaixo disso ruim.
+    - Cada opção escolhida desloca a expressão um passo pela reação do `giq_option` (`_gdProcessChoice` → `_talk_to_critter_reacts`). No CE, 49 é GOOD e sobe, 51 é BAD e desce, 50 não muda.
+    - O `TalkingHeadView` toca as transições entre bom, neutro e ruim. As animações "muito bom" e "muito ruim", usadas quando a expressão já está no extremo, não são tocadas.
+    - Na Anciã real, a `LVAR 0` vale 35 na abertura, então a cabeça começa boa. As reações do `Node001` são 51/49/50.
+    - A cor das opções com o perk Empathy também não é modelada.
+  - O botão de troca fica desligado (o `gdialog_barter` é do PRL-03).
 - **Relatório real** (`--elder-dialogue-report`, `ELDER_DIALOGUE_OK`):
   - Primeira conversa: `Node001` → `Node015` → `Node016`, com +152 caps e o cantil (`LVAR 7 = 1`, GVAR 531 = 1, 452 = 2, 619 = 1).
   - Conversa repetida: `Node004` → `Node009` → Klamath (marcada como conhecida) → GECK → Vault 13 → `Node016`.
@@ -153,7 +159,7 @@ Os nomes de opcodes seguem o registro do `interpreter_extra` do fallout2-ce (**i
   - Com a reação levada a `LVAR 1 = -1`, entra o `Node003`.
   - Uma corrida real do Templo chega a Arroyo e grava a missão pela consulta destacada. O save restaurado continua no `Node004`, sem `Node015` e sem segunda entrega.
   - Cada save restaura igual.
-- **Headless:** `PROLOGUE_ELDER_OK` (a Anciã no talking head, com a entrega do `Node015`), e o Hakunin passa a falar pelo talking head em `PROLOGUE_VILLAGERS_OK` e `PROLOGUE_PLANTS_OK`. **Testes:** 2 grupos em [ElderScriptTests.cs](../../tools/TempleInspector/ElderScriptTests.cs) (caps e fingerprint), 655 no total.
+- **Headless:** `PROLOGUE_ELDER_OK` (a Anciã no talking head, com a entrega do `Node015`), e o Hakunin passa a falar pelo talking head em `PROLOGUE_VILLAGERS_OK` e `PROLOGUE_PLANTS_OK`. **Testes:** 3 grupos em [ElderScriptTests.cs](../../tools/TempleInspector/ElderScriptTests.cs) (caps, fingerprint e expressão da cabeça), 656 no total.
 
 ## 4. Fatos auditados ainda não integrados (próximas fatias)
 

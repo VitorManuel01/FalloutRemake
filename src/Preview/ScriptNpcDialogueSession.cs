@@ -11,7 +11,8 @@ namespace FalloutRemake.Preview;
 /// <see cref="NpcDialogueWindow"/> driven by an NPC's own audited INT (<see cref="WorldSession.BeginScriptTalk"/>): every
 /// reply and option is the script's, nothing is applied before it halts, and the voice of a reply is the <c>{audio}</c>
 /// key of its <c>.msg</c> row (the Elder's and Hakunin's Talking Heads). gsay_message's line shows a single [Mais].
-/// The head keeps a neutral mood: CE's reaction-driven fidgets are not modelled.
+/// The head's mood follows CE (<see cref="TalkingHeadMoodRules"/>): the speaker's LVAR 0 at start_gdialog, then one step
+/// per chosen option's reaction; <see cref="TalkingHeadView"/> plays the transition between moods.
 /// </summary>
 public sealed class ScriptNpcDialogueSession : INpcDialogueSession
 {
@@ -21,6 +22,8 @@ public sealed class ScriptNpcDialogueSession : INpcDialogueSession
     private readonly Action<ScriptTalkView> _finished;
     private ScriptTalkView _view;
     private int _node;
+    private CameronHeadMood _mood;
+    public CameronHeadMood Mood => _mood;
 
     public ArroyoNpcSpec Npc { get; }
     public string ExamineText { get; }
@@ -31,10 +34,11 @@ public sealed class ScriptNpcDialogueSession : INpcDialogueSession
     {
         _world = world; Npc = npc; _messages = messages; _finished = finished; _view = first;
         ExamineText = npc.Subtitle;
+        _mood = first.HeadReaction is int value ? TalkingHeadMoodRules.Initial(value) : CameronHeadMood.Neutral;
         Record();
     }
 
-    public NpcDialogueNodeView Current => new($"int:{_node}", _view.Reply, Voice(_view.ReplyMessage), CameronHeadMood.Neutral,
+    public NpcDialogueNodeView Current => new($"int:{_node}", _view.Reply, Voice(_view.ReplyMessage), _mood,
         _view.Stop == IntDialogueStop.AwaitingMessage ? new[] { new NpcDialogueOption(0, "[Mais]") }
             : _view.Options.Select((o, i) => new NpcDialogueOption(i, o)).ToArray(),
         Closed: !_view.Open);
@@ -45,6 +49,7 @@ public sealed class ScriptNpcDialogueSession : INpcDialogueSession
         bool more = _view.Stop == IntDialogueStop.AwaitingMessage;
         if (!more && (optionIndex < 0 || optionIndex >= _view.Options.Length)) return false;
         if (!more) _transcript.Add(new NpcDialogueTranscriptEntry("Escolhido", _view.Options[optionIndex]));
+        if (!more && optionIndex < _view.OptionReactions.Length) _mood = TalkingHeadMoodRules.AfterChoice(_mood, _view.OptionReactions[optionIndex]);
         ScriptTalkView? next = _world.ChooseScriptTalk(more ? 0 : optionIndex);
         if (next == null) return false;
         _view = next; _node++;

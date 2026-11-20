@@ -485,11 +485,16 @@ public partial class TemplePreview
                 OpenScriptDialogue(Npc(ScriptDialogueProfile.ElderProgram)); await Frames();
                 Assert(_npcDialogueWindow != null && _npcDialogueSession is ScriptNpcDialogueSession elderTalk && elderTalk.Current.Options.Count == 3,
                     "The Elder did not open Node001 in her Talking Head.");
-                foreach (int choice in new[] { 1, 2, 0 }) { Assert(_npcDialogueWindow != null, "The Elder's dialogue closed early."); _npcDialogueWindow!.SelectOption(choice); await Frames(); }
+                var opening = (ScriptNpcDialogueSession)_npcDialogueSession!;
+                CameronHeadMood moodBefore = opening.Mood;
+                _npcDialogueWindow!.SelectOption(1); await Frames(); // "Of course." is a GOOD (49) option: one step up
+                Assert(opening.Mood == TalkingHeadMoodRules.AfterChoice(moodBefore, TalkingHeadMoodRules.GoodReaction),
+                    $"The Elder's head mood did not follow the GOOD option ({moodBefore} -> {opening.Mood}).");
+                foreach (int choice in new[] { 2, 0 }) { Assert(_npcDialogueWindow != null, "The Elder's dialogue closed early."); _npcDialogueWindow!.SelectOption(choice); await Frames(); }
                 Assert(_npcDialogueWindow == null && _campaign.ActiveScriptTalk == null && _campaign.ScriptVariable(IntVariableScope.GameGlobal, 531) == 1
                     && _campaign.Carried.Where(c => c.Source.Header.Pid == 41).Sum(c => c.Quantity) == capsBefore + 152 && _campaign.Carried.Any(c => c.Source.Header.Pid == 267),
                     "The Elder's Node015 delivery did not reach the dude.");
-                GD.Print("PROLOGUE_ELDER_OK: the Elder's ahelder.int in her Talking Head; Node015 gave her 152 caps and Vic's canteen (GVAR 531 = 1).");
+                GD.Print("PROLOGUE_ELDER_OK: the Elder's ahelder.int in her Talking Head (mood from LVAR 0 and the option reactions); Node015 gave her 152 caps and Vic's canteen (GVAR 531 = 1).");
             }
             OpenScriptDialogue(Npc("scripts/acfist.int")); await Frames();
             Assert(_villageDialogue != null && _villageDialogue.Options.Count > 0, "Lucas did not open a dialogue.");
