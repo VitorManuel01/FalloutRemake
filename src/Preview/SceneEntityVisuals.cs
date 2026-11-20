@@ -107,7 +107,7 @@ public partial class TemplePreview
         if (_selected != null && _containerVisuals.ContainsKey(_selected.Source.Key)) SelectObject(_selected);
         RefreshContainerLocator();
     }
-    private string EntityDescription(PreviewObject obj) => NatureDescription(obj) ?? (_doors?.InitialTempleGateKey == obj.Source.Key
+    private string EntityDescription(PreviewObject obj) => NatureDescription(obj) ?? ArroyoSceneryDescription(obj) ?? (_doors?.InitialTempleGateKey == obj.Source.Key
         ? _campaign?.TempleProgress != null ? "Porta final do templo · controlada pela saída do NPC após Speech. A sequência pode ser salva com K."
             : "Porta final do templo · pode ser aberta e fechada antes do desafio. Consulte o NPC para o ramo Speech; o duelo ainda está indisponível."
         : EntityPresentation.Role(obj.Source) switch

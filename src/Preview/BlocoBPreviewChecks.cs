@@ -254,14 +254,70 @@ public partial class TemplePreview
             Assert(_speechWindow == null && _campaign.TempleProgress?.Departure.Phase == NpcDeparturePhase.ToGate && _templeAutomatic,
                 "#13: Live AcceptSpeech did not start Cameron's automatic departure.");
 
+            StaticBody3D camBody = _bodies[cameron.Source.Key];
+            Assert(!camBody.GetChildren().OfType<Label3D>().Any(l => l.Visible),
+                "#13: Cameron departure showed an unwanted floating Label3D (e.g. 'NPC · saída').");
+            if (_creatureModels.ContainsKey(cameron.Source.Key))
+                Assert(camBody.Rotation.IsEqualApprox(Vector3.Zero),
+                    $"#13: Cameron parent StaticBody3D rotated ({camBody.Rotation}) while 3D CreatureModel is attached.");
+
             int[] canonRoute = _campaign.InspectTempleNpcRoute(allowDetour: false).Tiles;
             int blockerHex = canonRoute[Math.Min(8, canonRoute.Length - 3)];
             Assert(RequestWalk(blockerHex, preserveRun: true).Status == RouteStatus.Ready, "#13: Player failed to walk to canonical blockerHex.");
             await WaitUntil(() => !_walker!.Moving);
             Assert(_walker!.CurrentHex == blockerHex && _templeAutomatic,
-                "#13: Walking to block Cameron cleared automatic playback.");
+                $"#13: Walking to block Cameron cleared automatic playback (walkerHex={_walker!.CurrentHex}, blockerHex={blockerHex}, auto={_templeAutomatic}, phase={_campaign.TempleProgress?.Departure.Phase}).");
 
             bool sawDetour = false;
+            if (_creatureModels.TryGetValue(cameron.Source.Key, out ActorRig? camRig) && IsInstanceValid(camRig.Model))
+            {
+                Vector3 prevModelWorld = camRig.Model.GlobalPosition;
+                Vector3 prevBodyPos = camBody.Position;
+                bool sawSubStepMotion = false, sawRunForward = false, sawAlignedFacing = false;
+                const double smoothDt = 1.0 / 60.0;
+                for (int frame = 0; frame < 60 && _campaign.TempleProgress!.Departure.Phase != NpcDeparturePhase.Hidden; frame++)
+                {
+                    AdvanceTemplePlayback(smoothDt);
+                    UpdateCreatureFacing(smoothDt);
+                    Assert(camBody.Rotation.IsEqualApprox(Vector3.Zero),
+                        $"#13: Cameron parent StaticBody3D rotated mid-departure ({camBody.Rotation}).");
+                    Assert(!camBody.GetChildren().OfType<Label3D>().Any(l => l.Visible),
+                        "#13: Floating Label3D reappeared on Cameron during departure.");
+                    PreviewObject stepCam = _layout!.Objects.Single(o => o.Source.Offset == CameronOffset);
+                    Assert(stepCam.Source.Header.Tile != blockerHex,
+                        $"#13: Cameron stepped onto player's blocking hex {blockerHex} during 60Hz departure.");
+                    if (_campaign.TempleProgress!.Departure.DetourHex != null) sawDetour = true;
+                    Vector3 curModelWorld = camRig.Model.GlobalPosition;
+                    Vector3 deltaPos = curModelWorld - prevModelWorld;
+                    deltaPos.Y = 0;
+                    float dist = deltaPos.Length();
+                    Assert(dist <= 0.22f,
+                        $"#13: Cameron 3D model teleported {dist:0.000} units in a single 60Hz frame (frame {frame}).");
+                    if (camBody.Position.IsEqualApprox(prevBodyPos) && dist > 0.02f)
+                        sawSubStepMotion = true;
+                    if (camRig.Player is { } camPlayer && camPlayer.IsPlaying() && camPlayer.CurrentAnimation == "RunForward")
+                        sawRunForward = true;
+                    if (frame >= 18 && dist > 0.02f)
+                    {
+                        Vector3 forward = -camRig.Model.GlobalTransform.Basis.Z;
+                        forward.Y = 0;
+                        if (forward.LengthSquared() > 1e-8f && forward.Normalized().Dot(deltaPos.Normalized()) > 0.7f)
+                            sawAlignedFacing = true;
+                    }
+                    prevModelWorld = curModelWorld;
+                    prevBodyPos = camBody.Position;
+                }
+                Assert(sawSubStepMotion, "#13: Cameron 3D model did not interpolate smoothly between discrete hex steps.");
+                Assert(sawRunForward, $"#13: Cameron did not play RunForward while departing (clip={camRig.Player?.CurrentAnimation}).");
+                Assert(sawAlignedFacing, "#13: Cameron 3D model facing disagreed with travel direction during departure.");
+                if (_capture != null)
+                {
+                    _focus = camRig.Model.GlobalPosition; _camera.Size = 14; UpdateCamera();
+                    await Frames(1);
+                    await Capture(Path.ChangeExtension(_capture, "cameron-departure-run.png"));
+                }
+            }
+
             for (int tick = 0; tick < 240 && _campaign.TempleProgress!.Departure.Phase != NpcDeparturePhase.Hidden; tick++)
             {
                 await Frames(1);
@@ -269,6 +325,8 @@ public partial class TemplePreview
                 PreviewObject currentCam = _layout!.Objects.Single(o => o.Source.Offset == CameronOffset);
                 Assert(currentCam.Source.Header.Tile != blockerHex,
                     $"#13: Cameron stepped onto player's blocking hex {blockerHex}.");
+                Assert(!camBody.GetChildren().OfType<Label3D>().Any(l => l.Visible),
+                    "#13: Floating Label3D appeared on Cameron during detour departure.");
                 if (_campaign.TempleProgress!.Departure.DetourHex != null) sawDetour = true;
             }
 

@@ -15,7 +15,7 @@ public partial class TemplePreview : Node3D
 	private MapDocument? _map;
 	private PreviewLayout? _layout;
 	private readonly PreviewHud _hud = new();
-	private readonly Camera3D _camera = new() { Projection = Camera3D.ProjectionType.Orthogonal, Near = 0.1f, Far = 700, Size = 32 };
+	private readonly Camera3D _camera = new() { Projection = Camera3D.ProjectionType.Orthogonal, Near = 0.1f, Far = 700, Size = DefaultGameplayZoom };
 	private Node3D _world = new();
 	private MultiMeshInstance3D? _floor;
 	private MeshInstance3D? _highlight;
@@ -30,7 +30,15 @@ public partial class TemplePreview : Node3D
 	private Vector3 _focus;
 	// The original's view: hex rows step (16, 12) screen pixels and two hex columns (48, -12), which an orthographic
 	// camera reproduces at yaw -30 degrees, looking down 25.7 degrees (hexes 32 pixels wide, rows 12 apart).
-	private float _yaw = Mathf.DegToRad(-30);
+	// 1.0 orthographic unit = exactly 32.0 original Fallout 2 pixels, so Size=24 reproduces classic 1280x768/1366x768 framing
+	// while MinGameplayZoom=8 allows smooth modern isometric close-ups.
+	private const float MinGameplayZoom = 8f;
+	private const float MaxGameplayZoom = 24f;
+	private const float DefaultGameplayZoom = 23f;
+	private static readonly float DefaultIsometricYaw = Mathf.DegToRad(-30);
+	private float _yaw = DefaultIsometricYaw;
+	private bool _cameraRotationEnabled;
+	private MapScrollBounds? _scrollBounds;
 	private static readonly float CameraPitch = Mathf.Atan(.4804f);
 	private int _elevation;
 	private bool _test;
@@ -38,6 +46,7 @@ public partial class TemplePreview : Node3D
 	private bool _blocoBTest;
 	private bool _blocoCTest;
 	private bool _blocoDTest;
+	private bool _prl04Test;
 	private bool _sceneReviewTest;
 	private string? _capture;
 	private string? _directory;
@@ -160,6 +169,7 @@ public partial class TemplePreview : Node3D
 				else if (args[i] == "--bloco-c-test") { _test = true; _blocoCTest = true; }
 				else if (args[i] == "--bloco-d-test") { _test = true; _blocoDTest = true; }
 				else if (args[i] == "--bloco-f-test") { _test = true; _blocoFTest = true; }
+				else if (args[i] == "--prl04-test") { _test = true; _prl04Test = true; }
 				else if (args[i] == "--wasteland-spears") _wastelandSpearsArgument = true;
 				else if (args[i] == "--debug-cheats") _debugCheatsEnabled = true;
 				else if (args[i] == "--e2e-test") { _test = true; _e2eTest = true; }
@@ -168,7 +178,7 @@ public partial class TemplePreview : Node3D
 				else throw new ArgumentException($"Argumento desconhecido: {args[i]}");
 			}
 			// Scripted checks predate combat and walk past ants; CheckCombat turns encounters on for itself.
-            if (_test && !_modularHudTest && !_combatTargetTest && !_interfaceAssetsTest && !_fo4ActorsTest && !_inventoryDragTest && !_customAppearanceTest && !_friendlyInteractionTest && !_talkingHeadTest && !_blocoATest && !_blocoBTest && !_blocoCTest && !_blocoDTest && !_blocoETest && !_blocoFTest && !_e2eTest && !_prologueTest) _hud.SetInspectionVisible(true);
+            if (_test && !_modularHudTest && !_combatTargetTest && !_interfaceAssetsTest && !_fo4ActorsTest && !_inventoryDragTest && !_customAppearanceTest && !_friendlyInteractionTest && !_talkingHeadTest && !_blocoATest && !_blocoBTest && !_blocoCTest && !_blocoDTest && !_blocoETest && !_blocoFTest && !_e2eTest && !_prologueTest && !_prl04Test) _hud.SetInspectionVisible(true);
 			_combatEncounters = !_test;
 			string? preferencesNotice = RestoreVisualPreferences();
 			RestoreAnimationPreferences();
@@ -219,6 +229,7 @@ public partial class TemplePreview : Node3D
 				if (_blocoCTest) { await CheckBlocoC(); await Shutdown(0); return; }
 				if (_blocoDTest) { await CheckBlocoD(); await Shutdown(0); return; }
 				if (_blocoFTest) { await CheckBlocoF(); await Shutdown(0); return; }
+				if (_prl04Test) { await CheckPrl04(); await Shutdown(0); return; }
 				if (_e2eTest) { await Shutdown(await RunEndToEnd()); return; }
 				if (_blocoETest) { await CheckBlocoE(); await Shutdown(0); return; }
 				if (_test) await CheckPreview();
@@ -312,6 +323,7 @@ public partial class TemplePreview : Node3D
 		WorldArea area = _campaign!.Current;
 		_map = area.Map; _doors = area.Doors; _travel = area.Travel;
 		_hud.Area(_mapCatalog!.Get(_campaign.CurrentMap).Name.ToUpperInvariant());
+		SyncMapAmbientAudio(_campaign.CurrentMap);
 		BindStatus();
 	}
 	private void BindStatus()
@@ -328,12 +340,14 @@ public partial class TemplePreview : Node3D
 		ClearCombatTargetPresentation();
 		CloseModularWindow();
 		CloseBarrierEffectReview(); CloseUseClock(); CloseExplosivePreparation(); CloseLoot(); CloseBag(); CloseInventory();
+		CloseBarterWindow(); CloseWorldMapWindow(); CloseNpcDialogueWindow(); CloseVillageDialogue();
 		_worldLabels.Clear();
 		ResetNpcRouteView();
 		using var resources = new ResourceScope();
 		_placedUseLayer = null; _placedUseNodes.Clear(); _groundLayer = null; _groundNodes.Clear(); _flyingSpearLayer = null; _coverIndicatorsLayer = null;
 		_replacementNodes.Clear();
 		_containerVisuals.Clear(); _containerVisualRevision = -1;
+		CleanupWorldBeforeRebuild();
 		RemoveChild(_world); _world.QueueFree(); _world = new Node3D { Name = "SourceMap" }; AddChild(_world);
 		_lookup.Clear(); _bodies.Clear(); _creatureModels.Clear(); _playerRig = null; _selected = null;
 		_layout = PreviewLayout.Create(_map, _elevation);
@@ -385,6 +399,9 @@ public partial class TemplePreview : Node3D
 				Modulate = new Color("b6edb4"), Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, NoDepthTest = true });
 		}
 		BuildNatureModels();
+		_scrollBounds = MapScrollBounds.FromMap(_map, _elevation);
+		BuildArroyoTerrain();
+		BuildArroyoScenery();
 		ApplyCombatCover();
 		ClearSelection();
 		ApplyFilters();
@@ -474,6 +491,8 @@ public partial class TemplePreview : Node3D
 		// Automated checks run game time themselves (poison, wandering, criticals): the clock is part of the checkpoint, so
 		// frames between two captures must not move it.
 		if (!_test) AdvanceGameTime(delta);
+		AdvanceAmbientAudio(delta);
+		UpdateArroyoCampfireFlicker(delta);
 		if (!_checkingNavigation) UpdateCombat(delta);
 		float x = (Input.IsPhysicalKeyPressed(Key.D) ? 1 : 0) - (Input.IsPhysicalKeyPressed(Key.A) ? 1 : 0);
 		float z = (Input.IsPhysicalKeyPressed(Key.S) ? 1 : 0) - (Input.IsPhysicalKeyPressed(Key.W) ? 1 : 0);
@@ -482,6 +501,7 @@ public partial class TemplePreview : Node3D
 		if (x != 0 || z != 0) SetCameraFollow(false);
 		if (_followActor && !_checkingNavigation && _walkerNode != null && _walker != null) _focus = _walkerNode.Position;
 		_focus += (right * x + down * z) * (float)delta * _camera.Size * .55f * (float)EffectiveCameraSpeed;
+		if (!_test && !_checkingNavigation) ClampFocusToScrollBounds();
 		UpdateCamera();
 		UpdateWallOcclusion();
 		RefreshCombatTargets();
@@ -520,8 +540,8 @@ public partial class TemplePreview : Node3D
 		{
 			if (key.PhysicalKeycode == Key.F) GoToEntry();
 			if (key.PhysicalKeycode == Key.Home) FrameAll();
-			if (key.PhysicalKeycode == Key.Q) _yaw -= Mathf.Pi / 6;
-			if (key.PhysicalKeycode == Key.E) _yaw += Mathf.Pi / 6;
+			if (_cameraRotationEnabled && key.PhysicalKeycode == Key.Q) _yaw -= Mathf.Pi / 6;
+			if (_cameraRotationEnabled && key.PhysicalKeycode == Key.E) _yaw += Mathf.Pi / 6;
 			if (key.PhysicalKeycode == Key.M) ToggleWalkMode();
 			if (key.PhysicalKeycode == Key.U) UseSelectedDoor();
 			if (key.PhysicalKeycode == Key.L) UseSelectedLockpick();
@@ -552,18 +572,55 @@ public partial class TemplePreview : Node3D
 		if (input is InputEventMouseButton { Pressed: true } mouse)
 		{
 			if (_hud.MouseOverPanelAt(mouse.Position)) return;
-			if (mouse.ButtonIndex == MouseButton.WheelUp) _camera.Size = Mathf.Clamp(_camera.Size * .86f, 8, 220);
-			if (mouse.ButtonIndex == MouseButton.WheelDown) _camera.Size = Mathf.Clamp(_camera.Size / .86f, 8, 220);
+			if (mouse.ButtonIndex == MouseButton.WheelUp)
+			{
+				_camera.Size = Mathf.Clamp(_camera.Size * .86f, MinGameplayZoom, MaxGameplayZoom);
+				if (!_test && !_checkingNavigation) ClampFocusToScrollBounds();
+				UpdateCamera();
+			}
+			if (mouse.ButtonIndex == MouseButton.WheelDown)
+			{
+				_camera.Size = Mathf.Clamp(_camera.Size / .86f, MinGameplayZoom, MaxGameplayZoom);
+				if (!_test && !_checkingNavigation) ClampFocusToScrollBounds();
+				UpdateCamera();
+			}
 			if (mouse.ButtonIndex == MouseButton.Left) { if (_walkMode) HandleMovementClick(mouse.Position, mouse.DoubleClick); else TryFriendlyClick(mouse.Position); }
 		}
 		if (input is InputEventMouseMotion motion && (motion.ButtonMask & MouseButtonMask.Middle) != 0 && !_hud.MouseOverPanelAt(motion.Position))
 			DragCamera(motion.Relative);
 	}
+	private void SetCameraRotationEnabled(bool enabled)
+	{
+		_cameraRotationEnabled = enabled;
+		if (!enabled) _yaw = DefaultIsometricYaw;
+		if (!_test && !_checkingNavigation) ClampFocusToScrollBounds();
+		UpdateCamera();
+		NavigationStatus(enabled
+			? "Rotação de câmera (Q/E) ativada para teste."
+			: "Rotação de câmera (Q/E) bloqueada na perspectiva isométrica original.");
+	}
+	private bool ShouldEnforcePlayableScrollBounds =>
+		_scrollBounds != null && _campaign != null && _campaign.CurrentMap != 3;
+	private bool IsHexInPlayableBounds(int tile) =>
+		!ShouldEnforcePlayableScrollBounds || _scrollBounds!.ContainsPlayableHex(tile);
+	private void ClampFocusToScrollBounds()
+	{
+		if (_scrollBounds == null || _layout == null) return;
+		Vector2 view = GetViewport().GetVisibleRect().Size;
+		double aspect = view.Y > 1f ? view.X / view.Y : 16.0 / 9.0;
+		double bottomHud = view.Y > 1f && _hud.Modular.Visible
+			? Math.Clamp(_hud.Modular.ScreenRect.Size.Y / view.Y, 0.0, 0.22)
+			: 0.12;
+		GroundPoint clamped = _scrollBounds.ClampCameraFocus(
+			new GroundPoint(_focus.X, _focus.Z), _layout.Origin, _camera.Size, aspect, bottomHud);
+		_focus = new Vector3((float)clamped.X, _focus.Y, (float)clamped.Z);
+	}
 	private void UpdateCamera()
 	{
-		// Offset the world view left to keep the sidebar from covering the focus point.
+		// Offset the world view left only when the inspection sidebar is visible so normal gameplay stays centered.
 		Vector3 right = new(Mathf.Cos(_yaw), 0, -Mathf.Sin(_yaw));
-		Vector3 target = _focus + right * (_camera.Size * 145 / Math.Max(1, GetViewport().GetVisibleRect().Size.Y));
+		float sidebarPx = _hud.InspectionVisible ? 145f : 0f;
+		Vector3 target = _focus + right * (_camera.Size * sidebarPx / Math.Max(1, GetViewport().GetVisibleRect().Size.Y));
 		_camera.Position = target + new Vector3(Mathf.Sin(_yaw) * 128, 128 * Mathf.Tan(CameraPitch), Mathf.Cos(_yaw) * 128);
 		_camera.LookAt(target, Vector3.Up);
 		RefreshWorldLabels();
@@ -573,7 +630,10 @@ public partial class TemplePreview : Node3D
 		if (_map == null) return;
 		SetCameraFollow(false);
 		GroundPoint direction = FalloutGrid.Facing(_map.Prefix.Header.EnteringRotation);
-		_focus = new Vector3((float)direction.X * 6, 0, (float)direction.Z * 6); _camera.Size = 32; UpdateCamera();
+		_focus = new Vector3((float)direction.X * 6, 0, (float)direction.Z * 6);
+		_camera.Size = DefaultGameplayZoom;
+		if (!_test && !_checkingNavigation) ClampFocusToScrollBounds();
+		UpdateCamera();
 	}
 	private void ChangeElevation(int elevation)
 	{
@@ -605,7 +665,10 @@ public partial class TemplePreview : Node3D
 		float minX = (float)_layout.Floors.Min(f => f.Position.X), maxX = (float)_layout.Floors.Max(f => f.Position.X);
 		float minZ = (float)_layout.Floors.Min(f => f.Position.Z), maxZ = (float)_layout.Floors.Max(f => f.Position.Z);
 		_focus = new Vector3((minX + maxX) / 2, 0, (minZ + maxZ) / 2);
-		_camera.Size = Math.Clamp(Math.Max(maxX - minX, maxZ - minZ) * 1.45f, 16, 220); UpdateCamera();
+		float maxZoom = (_hud.InspectionVisible || _test || _checkingNavigation) ? 220f : MaxGameplayZoom;
+		_camera.Size = Math.Clamp(Math.Max(maxX - minX, maxZ - minZ) * 1.45f, 16, maxZoom);
+		if (!_hud.InspectionVisible && !_test && !_checkingNavigation) ClampFocusToScrollBounds();
+		UpdateCamera();
 	}
 	private void Pick(Vector2 screen)
 	{
@@ -765,9 +828,13 @@ public partial class TemplePreview : Node3D
 		float yaw = _yaw;
 		using var clockwise = new InputEventKey { Pressed = true, PhysicalKeycode = Key.E };
 		_UnhandledInput(clockwise);
-		if (Math.Abs(_yaw - yaw - Mathf.Pi / 6) > .0001f) throw new InvalidDataException("Camera rotation input failed.");
+		if (Math.Abs(_yaw - yaw) > .0001f) throw new InvalidDataException("Camera rotation should stay locked by default.");
+		SetCameraRotationEnabled(true);
+		_UnhandledInput(clockwise);
+		if (Math.Abs(_yaw - yaw - Mathf.Pi / 6) > .0001f) throw new InvalidDataException("Camera rotation input failed when enabled.");
 		using var counterclockwise = new InputEventKey { Pressed = true, PhysicalKeycode = Key.Q };
 		_UnhandledInput(counterclockwise);
+		SetCameraRotationEnabled(false);
 		MapLayoutWriter.Verify(_map);
 		ClearSelection(); FocusEntry();
 		GD.Print($"PREVIEW_TEST_OK: elevation 0; {_layout!.Floors.Length} floor cells; {_lookup.Count} source objects; metadata, transforms, camera picking/rotation, filters, elevation switching and source bytes verified.");

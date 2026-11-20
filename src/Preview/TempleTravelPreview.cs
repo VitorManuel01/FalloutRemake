@@ -24,7 +24,7 @@ public partial class TemplePreview
         ExitStatus.UnavailableMap => "Área de destino indisponível neste protótipo; sessão preservada",
         ExitStatus.BlockedDestination => "Destino da saída bloqueado ou ausente; passagem recusada",
         ExitStatus.Busy => "Aguarde o personagem terminar de caminhar",
-        ExitStatus.WorldMap => "Saída para o Mapa-Múndi · viagem pelo Ermo ainda indisponível; sessão preservada",
+        ExitStatus.WorldMap => "Saída para o Mapa-Múndi · abrir mapa do Ermo",
         ExitStatus.NoExit => "Caminhe até uma saída para passar",
         _ => "Destino da saída inconsistente; passagem recusada"
     };
@@ -32,12 +32,18 @@ public partial class TemplePreview
     {
         ExitOption exit = CurrentExit();
         bool visible = _walker != null && !_walker.Moving && _navigation?.IsExit(_walker.CurrentHex) == true;
-        _hud.ExitAction(visible, visible && exit.Status == ExitStatus.Ready, ExitHint(exit));
+        _hud.ExitAction(visible, visible && exit.Status is ExitStatus.Ready or ExitStatus.WorldMap, ExitHint(exit));
     }
     private void UseExit()
     {
         if (CombatRefuses("sair da área")) return;
         ExitOption option = CurrentExit();
+        if (option.Status == ExitStatus.WorldMap)
+        {
+            if (!_prologueTest) OpenWorldMapWindow();
+            else NavigationStatus(ExitHint(option));
+            return;
+        }
         if (option.Status != ExitStatus.Ready) { NavigationStatus(ExitHint(option)); return; }
         bool walking = _walkMode;
         bool following = _followActor;
@@ -62,7 +68,10 @@ public partial class TemplePreview
             _playerRig.Model.Rotation = new Vector3(0, destYaw, 0);
         }
         if (walking) ToggleWalkMode();
-        _focus = Point(FalloutGrid.HexCenter(destination.Hex) - _layout!.Origin, 0); _camera.Size = 32; UpdateCamera();
+        _focus = Point(FalloutGrid.HexCenter(destination.Hex) - _layout!.Origin, 0);
+        _camera.Size = DefaultGameplayZoom;
+        if (!_test && !_checkingNavigation) ClampFocusToScrollBounds();
+        UpdateCamera();
         SetCameraFollow(following);
         int award = _campaign.Experience - xp;
         NavigationStatus(award > 0 ? $"Chegou a {DestinationName(destination)} · recompensa +{award} XP{LevelUpText(level)}"

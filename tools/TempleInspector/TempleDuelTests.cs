@@ -215,6 +215,27 @@ internal static class TempleDuelTests
             var node = JsonNode.Parse(CheckpointFile.Encode(saved))!; node.AsObject().Remove("Duel");
             Reject(() => CheckpointFile.Decode(Encoding.UTF8.GetBytes(node.ToJsonString())), "v12 without Duel decoded.");
         });
+        check("Cameron still yields on his turn below half HP even if a blow inflicted KnockedOut or LoseTurn", () =>
+        {
+            foreach (DamageFlags flag in new[] { DamageFlags.KnockedOut, DamageFlags.LoseTurn })
+            {
+                var (world, profile, _) = Fixture();
+                var fight = world.BeginTempleDuel(profile, new CombatTests.Scripted(99, 99, 99, 1, 3, 1, 3));
+                ProvisionalMeleeBehavior.TakeTurn(fight);
+                fight.Execute(CombatActionProposal.Attack("player", profile.ActorKey));
+                fight.Execute(CombatActionProposal.Attack("player", profile.ActorKey));
+                CombatantState cam = fight.Get(profile.ActorKey);
+                Assert(cam.Alive && cam.HitPoints < cam.Stats.MaxHitPoints / 2, $"Below half HP before {flag}.");
+                if (flag == DamageFlags.KnockedOut)
+                    cam.WakeAt = fight.GameTime + CriticalRules.KnockoutTicks(cam.Stats.Special.Endurance);
+                cam.SetConditions(flag);
+                fight.Execute(CombatActionProposal.EndTurn("player"));
+                Assert(fight.Turn.Over && cam.Yielded && cam.Alive && fight.Log.OfType<CombatantYielded>().Any(),
+                    $"Cameron failed to yield under {flag}.");
+                Assert(world.CommitCombat(fight) == CombatCommitStatus.Ready && world.TempleDuel == TempleDuelOutcome.Yielded,
+                    $"Duel did not commit as Yielded under {flag}.");
+            }
+        });
         check("killing Cameron keeps his corpse, his 100 XP and the locked gate (G369 = 1), and the checkpoint keeps them", () =>
         {
             var narg = PlayerCharacter.FromPremade(CharacterFile.Read(PlayerCharacterTests.Gcd()));

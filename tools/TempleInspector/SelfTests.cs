@@ -274,6 +274,7 @@ internal static class SelfTests
             SporePlantTests.Run(Check);
             ArgardenHerbTests.Run(Check);
             ArroyoHostilityTests.Run(Check);
+            Prl04Tests.Run(Check);
             Console.WriteLine($"{passed} synthetic test groups passed.");
             return 0;
         }

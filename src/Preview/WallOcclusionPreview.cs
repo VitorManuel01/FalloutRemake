@@ -31,6 +31,7 @@ public partial class TemplePreview
         Vector3 to = (_walkerNode?.Position ?? Vector3.Zero) + Vector3.Up * .2f;
         Vector3 from = _camera.ProjectRayOrigin(_camera.UnprojectPosition(to));
         bool active = _revealActor && _walkerNode != null && _elevation == _travel?.Location.Elevation;
+        UpdateArroyoYurtOcclusion();
         if (!_occlusionDirty && from.IsEqualApprox(_lastSightFrom) && to.IsEqualApprox(_lastSightTo)) return;
         _lastSightFrom = from; _lastSightTo = to; _occlusionDirty = false;
         foreach (PreviewObject wall in _walls)
@@ -40,6 +41,7 @@ public partial class TemplePreview
             if (cut) _cutWalls.Add(wall.Source.Key); else _cutWalls.Remove(wall.Source.Key);
         }
         ApplyArchitectureVisibility();
+        UpdateArroyoYurtOcclusion();
     }
     private async Task CheckWallOcclusion()
     {

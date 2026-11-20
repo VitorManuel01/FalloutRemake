@@ -57,9 +57,13 @@ public partial class TemplePreview
     }
     private void ApplyFloorVisibility()
     {
-        if (_floor != null) _floor.Visible = _hud.Filters["floor"] && !_useOriginalFloor;
-        if (_originalFloor != null) _originalFloor.Visible = _hud.Filters["floor"] && _useOriginalFloor;
-        foreach (MultiMeshInstance3D chunk in _architectureFloor) chunk.Visible = _hud.Filters["floor"] && !_useOriginalFloor;
+        bool showFloor = _hud.Filters["floor"];
+        bool arroyoPbr = ArroyoTerrainActive;
+        if (_arroyoTerrain != null && IsInstanceValid(_arroyoTerrain))
+            _arroyoTerrain.Visible = showFloor && arroyoPbr;
+        if (_floor != null) _floor.Visible = showFloor && !_useOriginalFloor && !arroyoPbr;
+        if (_originalFloor != null) _originalFloor.Visible = showFloor && _useOriginalFloor;
+        foreach (MultiMeshInstance3D chunk in _architectureFloor) chunk.Visible = showFloor && !_useOriginalFloor;
     }
     private ArrayMesh FloorArtworkMesh()
     {

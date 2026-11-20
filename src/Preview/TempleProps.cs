@@ -31,6 +31,16 @@ public partial class TemplePreview
     {
         ["arvase1.frm"] = "MS09AncientPot.glb", ["arvase2.frm"] = "gomorrahvase01.glb", ["arbones.frm"] = "BonesRibCagePelvis.glb"
     };
+    // Arroyo Village & Bridge container art (abkshlf1/2 tribal wooden shelves, arvase3/4 Honest Hearts clay pots)
+    // sourced strictly from Assets/Arroyo/Overhaul/ so zero provisional cyan/white container boxes appear outdoors.
+    private const string ArroyoOverhaulContainerDir = "res://Assets/Arroyo/Overhaul/";
+    private static readonly Dictionary<string, (string File, float TargetWidth, float Turn)> ArroyoContainerModels = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["abkshlf1.frm"] = ("ArroyoWoodCrate.glb", 0.96f, 0.2f),
+        ["abkshlf2.frm"] = ("ArroyoWoodBarrel.glb", 0.78f, 0f),
+        ["arvase3.frm"] = ("ArroyoClayPot01.glb", 0.56f, 0f),
+        ["arvase4.frm"] = ("ArroyoClayPot02.glb", 0.64f, 0f)
+    };
     // The sunken basin paves the 4 floor squares it dips into, relative to its anchor square (x east, z south).
     private static readonly (int X, int Z)[] BasinSquares = { (-1, 0), (-1, 1), (0, 0), (0, 1) };
     private readonly Dictionary<string, PackedScene?> _propScenes = new();
@@ -107,9 +117,34 @@ public partial class TemplePreview
         foreach (var (key, visual) in _containerVisuals)
         {
             PreviewObject? item = _lookup.Values.FirstOrDefault(o => o.Source.Key == key);
-            if (item == null || visual.Body.HasMeta("prop_model") || !ContainerModels.TryGetValue(ArtName("art/items/items.lst", item.Source.Header.Fid & 0xFFF), out string? file)
-                || PropSceneAt(ContainerDirectory + file) is not { } scene) continue;
-            AddProp(visual.Body, file, scene, 0, SourceUnitScale, true);
+            if (item == null || visual.Body.HasMeta("prop_model")) continue;
+            string art = ArtName("art/items/items.lst", item.Source.Header.Fid & 0xFFF);
+            if (ContainerModels.TryGetValue(art, out string? file) && PropSceneAt(ContainerDirectory + file) is { } scene)
+            {
+                AddProp(visual.Body, file, scene, 0, SourceUnitScale, true);
+                continue;
+            }
+            if (ArroyoContainerModels.TryGetValue(art, out var arroyoContainer)
+                && PropSceneAt(ArroyoOverhaulContainerDir + arroyoContainer.File) is { } arroyoScene)
+            {
+                // Measure exported meter-space bounds so each tribal shelf/pot sits flush on the ground at authentic scale.
+                Node probe = arroyoScene.Instantiate();
+                float maxHoriz = 1f;
+                try
+                {
+                    Vector3 min = new(float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity), max = -min;
+                    foreach (MeshInstance3D m in probe.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>())
+                    {
+                        if (m.Mesh == null) continue;
+                        Aabb b = m.Mesh.GetAabb();
+                        for (int i = 0; i < 8; i++) { Vector3 pt = b.GetEndpoint(i); min = min.Min(pt); max = max.Max(pt); }
+                    }
+                    if (min.IsFinite() && max.IsFinite()) maxHoriz = MathF.Max(0.05f, MathF.Max(max.X - min.X, max.Z - min.Z));
+                }
+                finally { probe.Free(); }
+                float scale = arroyoContainer.TargetWidth / maxHoriz;
+                AddProp(visual.Body, arroyoContainer.File, arroyoScene, arroyoContainer.Turn, scale, true);
+            }
         }
         RefreshContainerVisuals(true);
     }

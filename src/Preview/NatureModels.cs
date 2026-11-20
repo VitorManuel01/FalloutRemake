@@ -121,6 +121,7 @@ public partial class TemplePreview
             batch.Node.Visible = index > 0;
         }
         _hud.NatureModelsState(_natureEnabled,_natureCount,_natureTreeCount,_natureMissingObjects);
+        ApplyArroyoScenery();
     }
 }
 

@@ -19,6 +19,7 @@ public partial class TemplePreview
         float scale = (_camera.Size / GetViewport().GetVisibleRect().Size.Y) * (float)EffectiveCameraSpeed;
         _focus -= (new Vector3(Mathf.Cos(_yaw), 0, -Mathf.Sin(_yaw)) * relative.X
             + new Vector3(Mathf.Sin(_yaw), 0, Mathf.Cos(_yaw)) * relative.Y * 1.4f) * scale;
+        if (!_test && !_checkingNavigation) ClampFocusToScrollBounds();
         UpdateCamera();
     }
     private void FocusCharacter()
@@ -26,7 +27,9 @@ public partial class TemplePreview
         if (_campaign == null) return;
         if (_elevation != _campaign.Location.Elevation) ChangeElevation(_campaign.Location.Elevation);
         if (_walkerNode == null) return;
-        SetCameraFollow(true); _focus = _walkerNode.Position; _camera.Size = 32; UpdateCamera();
+        SetCameraFollow(true); _focus = _walkerNode.Position; _camera.Size = DefaultGameplayZoom;
+        if (!_test && !_checkingNavigation) ClampFocusToScrollBounds();
+        UpdateCamera();
         NavigationStatus("Câmera seguindo o personagem · WASD ou arrasto para explorar livremente");
     }
     private async Task CheckCharacterCamera()
@@ -38,7 +41,7 @@ public partial class TemplePreview
             var location = _campaign!.Location;
             using var center = new InputEventKey { Pressed = true, PhysicalKeycode = Key.C };
             _UnhandledInput(center);
-            if (_elevation != location.Elevation || _campaign.Location != location || !_followActor || _camera.Size != 32)
+            if (_elevation != location.Elevation || _campaign.Location != location || !_followActor || _camera.Size != DefaultGameplayZoom)
                 throw new InvalidDataException("Character focus teleported actor or failed to return its inspection elevation.");
             int destination = Enumerable.Range(0, 6).Select(d => FalloutGrid.Neighbor(_walker!.CurrentHex, d)!.Value)
                 .First(t => _navigation!.Walkable(t) && !_navigation.IsExit(t));

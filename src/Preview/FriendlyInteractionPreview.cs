@@ -88,7 +88,8 @@ public partial class TemplePreview
         && (_campaign.CurrentMap == 3 && _elevation == 2 && obj.Source.Offset == CameronOffset && _campaign.TempleProgress == null
                 && (_map?.Source.Sha256 == TempleBarrierEffectProposal.MapHash || IsRpu)
             || _campaign.CurrentMap == 4 && _elevation == 0 && ArroyoElderSource.Match(_campaign.Current.Map)?.Key == obj.Source.Key
-            || IsJordan(obj) || _campaign.HasScriptedDialogue(obj.Source.Key));
+            || IsJordan(obj) || _campaign.HasScriptedDialogue(obj.Source.Key)
+            || ArroyoNpcCatalog.IsArroyoNpcMap(_campaign.CurrentMap) && _elevation == 0 && ResolveArroyoNpc(obj) != null);
 
     private IEnumerable<PreviewObject> FriendlyInteractables() => _layout?.Objects.Where(FriendlyCanInteract)
         ?? Enumerable.Empty<PreviewObject>();
@@ -199,7 +200,7 @@ public partial class TemplePreview
         var obj = InteractionObjectAtScreen(screen);
         if (obj == null) { CancelFriendlyInteraction(); Pick(screen); return true; }
         if (obj.Kind == PreviewKind.Exit && VisibleObject(obj)
-            && _campaign?.PreviewExitAt(_elevation, obj.Source.Header.Tile).Status is ExitStatus.Ready or ExitStatus.ExternalMap)
+            && _campaign?.PreviewExitAt(_elevation, obj.Source.Header.Tile).Status is ExitStatus.Ready or ExitStatus.ExternalMap or ExitStatus.WorldMap)
         {
             CancelFriendlyInteraction();
             SelectObject(obj);
@@ -329,7 +330,9 @@ public partial class TemplePreview
         {
             if (IsJordan(obj)) OpenJordanDialogue();
             else if (_campaign.HasScriptedDialogue(obj.Source.Key)) OpenScriptDialogue(obj);
-            else if (_campaign.CurrentMap == 4) OpenElderConsultation(); else OpenSpeechConsultation();
+            else if (_campaign.CurrentMap == 4 && ArroyoElderSource.Match(_campaign.Current.Map)?.Key == obj.Source.Key) OpenElderConsultation();
+            else if (ArroyoNpcCatalog.IsArroyoNpcMap(_campaign.CurrentMap) && ResolveArroyoNpc(obj) != null) OpenNpcDialogue(obj);
+            else OpenSpeechConsultation();
         }
         else OpenLoot();
     }

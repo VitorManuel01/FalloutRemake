@@ -23,6 +23,8 @@ public static class Fo4CombatSounds
         ["spear_hit"] = new[] { "wpn_impact_blade_medium_flesh_01", "wpn_impact_blade_medium_flesh_02" },
         ["spear_ready"] = new[] { "wpn_genericmeleelarge_equipup_01" },
         ["spear_holster"] = new[] { "wpn_genericmelee_equipdown_01" },
+        ["unarmed_swing"] = new[] { "wpn_swing_unarmed_01", "wpn_swing_unarmed_02", "wpn_swing_unarmed_03" },
+        ["unarmed_hit"] = new[] { "wpn_impact_unarmed_flesh_01", "wpn_impact_unarmed_flesh_02", "wpn_impact_unarmed_flesh_03" },
         ["throw_flight"] = new[] { "wpn_melee_swing_b_01", "wpn_melee_swing_b_02" },
         ["ant_attack"] = new[] { "npc_ant_attack_01", "npc_ant_attack_02", "npc_ant_attack_03" },
         ["ant_hurt"] = new[] { "npc_ant_injured_01", "npc_ant_injured_02", "npc_ant_injured_03", "npc_ant_injured_04" },
@@ -40,10 +42,13 @@ public static class Fo4CombatSounds
     {
         bool melee = char.ToLowerInvariant(weaponSoundCode) is '8' or '3' or '4' or '6';
         string? creature = critterPid switch { GiantAntPid => "ant", RadscorpionPid => "scorpion", _ => null };
+        bool unarmed = (weaponSoundCode is ' ' or '\0') && creature == null;
         return cue switch
         {
             CombatSoundCue.WeaponSwing when melee => "spear_swing",
             CombatSoundCue.WeaponHit when melee => "spear_hit",
+            CombatSoundCue.WeaponSwing when unarmed => "unarmed_swing",
+            CombatSoundCue.WeaponHit when unarmed => "unarmed_hit",
             CombatSoundCue.ThrowFlight => "throw_flight",
             CombatSoundCue.WeaponReady when melee => "spear_ready",
             CombatSoundCue.WeaponHolster when melee => "spear_holster",

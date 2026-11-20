@@ -109,12 +109,19 @@ public partial class TemplePreview
             Vector2I[] sizes = { new(1280, 720), new(1440, 900), new(1920, 1080), new(2560, 1440) };
             GetWindow().Size = sizes[(int)choice];
         };
-        var belt = new CheckButton { Name = "HudBeltMode", Text = "Cinto expandido", Position = new(395, 247), Size = new(215, 28), ButtonPressed = _hud.Modular.Expanded };
+        var belt = new CheckButton { Name = "HudBeltMode", Text = "Cinto expandido", Position = new(395, 234), Size = new(220, 24), CustomMinimumSize = new(220, 24), ClipText = true, ButtonPressed = _hud.Modular.Expanded };
+        belt.AddThemeFontSizeOverride("font_size", 12);
         canvas.AddChild(belt); belt.Toggled += value => _hud.Modular.SetPresentation(_hud.Modular.UserScale, value, _hud.Modular.DebugBounds);
-        var inspection = new CheckButton { Name = "HudInspection", Text = "Painéis de inspeção", Position = new(395, 294), Size = new(224, 26), ButtonPressed = _hud.InspectionVisible };
+        var inspection = new CheckButton { Name = "HudInspection", Text = "Painéis de inspeção", Position = new(395, 261), Size = new(220, 24), CustomMinimumSize = new(220, 24), ClipText = true, ButtonPressed = _hud.InspectionVisible };
+        inspection.AddThemeFontSizeOverride("font_size", 12);
         canvas.AddChild(inspection); inspection.Toggled += value => _hud.SetInspectionVisible(value);
-        var bounds = new CheckButton { Name = "HudBounds", Text = "Limites de calibração", Position = new(395, 332), Size = new(224, 26), ButtonPressed = _hud.Modular.DebugBounds };
+        var bounds = new CheckButton { Name = "HudBounds", Text = "Limites de calibração", Position = new(395, 288), Size = new(220, 24), CustomMinimumSize = new(220, 24), ClipText = true, ButtonPressed = _hud.Modular.DebugBounds };
+        bounds.AddThemeFontSizeOverride("font_size", 12);
         canvas.AddChild(bounds); bounds.Toggled += value => _hud.Modular.SetPresentation(_hud.Modular.UserScale, _hud.Modular.Expanded, value);
+        var camRotation = new CheckButton { Name = "HudCameraRotation", Text = "Rotação de câmera (Q/E)", Position = new(395, 315), Size = new(220, 24), CustomMinimumSize = new(220, 24), ClipText = true, ButtonPressed = _cameraRotationEnabled };
+        camRotation.AddThemeFontSizeOverride("font_size", 12);
+        camRotation.TooltipText = "Libera a rotação da câmera com Q/E para teste. Desativado por padrão para preservar a perspectiva isométrica fixa do Fallout 2 original.";
+        canvas.AddChild(camRotation); camRotation.Toggled += SetCameraRotationEnabled;
         canvas.Monitor("HudOptionsSummary", "HUD modernizada\n\nOs ajustes afetam a apresentação desta execução.", new(66, 205, 98, 114), 10);
         canvas.Label("OptionsOrigin", "A interface principal mantém seus componentes modernizados.", new(38, 56, 325, 37), 11);
         canvas.Label("CombatPresetTitle", "Ritmo de combate", new(182, 102, 190, 18));
@@ -137,12 +144,22 @@ public partial class TemplePreview
         canvas.AddChild(transitionSlider);
         transitionSlider.ValueChanged += value => OnHudCombatSliderChanged(trans: value);
         RefreshCombatSpeedControls();
-        var spears = new CheckButton { Name = "HudWastelandSpears", Text = "Ataques de lança: Wasteland Spears (teste)", Position = new(395, 370), Size = new(240, 26), ButtonPressed = WastelandSpearAttacks };
+        var spears = new CheckButton { Name = "HudWastelandSpears", Text = "Lanças: Wasteland Spears", Position = new(395, 344), Size = new(220, 24), CustomMinimumSize = new(220, 24), ClipText = true, ButtonPressed = WastelandSpearAttacks };
+        spears.AddThemeFontSizeOverride("font_size", 12);
         spears.TooltipText = "Troca só os ataques de lança pelos do mod Wasteland Spears; sacar, guardar, parado e andar continuam os do jogo.";
         canvas.AddChild(spears); spears.Toggled += value => ChangeWastelandSpearAttacks(value);
-        var sounds = new CheckButton { Name = "HudFo4CombatSounds", Text = "Sons de combate do Fallout 4", Position = new(395, 392), Size = new(240, 24), ButtonPressed = Fo4CombatSoundsOn };
+        var sounds = new CheckButton { Name = "HudFo4CombatSounds", Text = "Sons de combate (FO4)", Position = new(395, 372), Size = new(220, 24), CustomMinimumSize = new(220, 24), ClipText = true, ButtonPressed = Fo4CombatSoundsOn };
+        sounds.AddThemeFontSizeOverride("font_size", 12);
         sounds.TooltipText = "Lança/corpo a corpo, formiga e radscorpion com sons do Fallout 4; armas de fogo, interface e vozes humanas continuam clássicos.";
         canvas.AddChild(sounds); sounds.Toggled += value => ChangeFo4CombatSounds(value);
+        var ambient = new CheckButton { Name = "HudAmbientAudio", Text = "Áudio ambiente ACM", Position = new(182, 306), Size = new(196, 24), CustomMinimumSize = new(196, 24), ClipText = true, ButtonPressed = AmbientAudioOn };
+        ambient.AddThemeFontSizeOverride("font_size", 12);
+        ambient.TooltipText = "Ativa música ACM clássica por mapa (Arroyo, Cavernas, Mapa-Múndi), vento/ambiente e passos externos.";
+        canvas.AddChild(ambient); ambient.Toggled += SetAmbientAudioEnabled;
+        var debugCheats = new CheckButton { Name = "HudDebugCheats", Text = "Debug / Cheats (F10)", Position = new(182, 334), Size = new(196, 24), CustomMinimumSize = new(196, 24), ClipText = true, ButtonPressed = _debugCheatsEnabled };
+        debugCheats.AddThemeFontSizeOverride("font_size", 12);
+        debugCheats.TooltipText = "Ativa o painel de desenvolvimento (Modo Deus, Golpe Fatal, Matar Hostis e Dar Item). F10 alterna o painel; nunca é salvo no checkpoint.";
+        canvas.AddChild(debugCheats); debugCheats.Toggled += SetDebugCheatsEnabled;
         canvas.Button("HudDataDirectory", "Escolher dados", new(74, 415, 182, 33), HudCommand(() => _hud.OpenRequested?.Invoke()));
         canvas.Button("HudOptionsClose", "Concluído", new(398, 415, 182, 33), HudCommand(() => { }));
         canvas.Button("HudNewGame", "NEW GAME", new(74, 365, 182, 33), HudCommand(OpenCharacterWindow), _campaign != null && !InCombat);
@@ -156,7 +173,11 @@ public partial class TemplePreview
         var view = new LocalMapView { Name = "HudLocalMap", Position = new(42, 60), Size = new(385, 350) };
         canvas.AddChild(view); view.Configure(_layout, player, _campaign.Location.Elevation == _elevation);
         canvas.Hotspot("HudMapDetail", new(470, 343, 32, 73), "Detalhes: alto / baixo", () => view.SetDetail(!view.Detailed));
-        canvas.Hotspot("HudMapScanner", new(94, 442, 120, 28), "Scanner de movimento ainda indisponível", () => { }, false);
+        bool exterior = _campaign.CurrentMap is 4 or 5 or 35 or 126;
+        if (exterior)
+            canvas.Button("HudWorldMapOpen", "MAPA-MÚNDI", new(94, 440, 128, 30), HudCommand(() => OpenWorldMapWindow()));
+        else
+            canvas.Hotspot("HudMapScanner", new(94, 442, 120, 28), "Scanner de movimento ainda indisponível", () => { }, false);
         canvas.Hotspot("HudMapClose", new(266, 442, 114, 28), "Fechar mapa", HudCommand(() => { }));
     }
     private void OpenHudPip()

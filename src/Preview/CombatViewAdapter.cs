@@ -282,10 +282,13 @@ public partial class TemplePreview
             if (key == _combatHoverKey) return;
             CombatActionPreview attack = _combat.Preview(CombatActionProposal.Attack(player.Id, foe.Id, aimed ? HitLocation.Torso : HitLocation.Uncalled));
             RefreshCombatCoverIndicators(hoveredTargetId: foe.Id);
-            Color chanceColor = attack.ToHit!.Chance >= 70 ? new Color("66ee55")
+            bool readyToYield = foe.YieldsBelowHalf && foe.HitPoints < foe.Stats.MaxHitPoints / 2;
+            Color chanceColor = readyToYield ? new Color("ffd166")
+                : attack.ToHit!.Chance >= 70 ? new Color("66ee55")
                 : attack.ToHit.Chance >= 45 ? new Color("ffe169") : new Color("f47264");
-            string badgeHeadline = $"{CombatName(foe.Id)} · {attack.ToHit.Chance}% · {attack.ActionPointCost} AP{(aimed ? " (VATS)" : "")}";
+            string badgeHeadline = $"{CombatName(foe.Id)} · {attack.ToHit!.Chance}% · {attack.ActionPointCost} AP{(aimed ? " (VATS)" : "")}";
             string badgeDetails = $"HP {foe.HitPoints}/{foe.Stats.MaxHitPoints} · Dano {attack.Damage!.MinDamage}–{attack.Damage.MaxDamage}"
+                + (readyToYield ? " · Espaço: rende-se" : "")
                 + (attack.ToHit.CoverPenalty > 0 ? $" · Cob. −{attack.ToHit.CoverPenalty}%" : "")
                 + (attack.ToHit.ProneTarget > 0 ? " · Caído +40%" : "")
                 + (attack.Status != CombatActionStatus.Ready ? $" · {Refusal(attack.Status)}" : "");
@@ -293,6 +296,7 @@ public partial class TemplePreview
             text = AttackSummary(attack, foe)
                 + $"\nAcerto: perícia {attack.ToHit!.Skill} − AC {attack.ToHit.TargetArmorClass}{(attack.ToHit.DistanceModifier != 0 ? $" {attack.ToHit.DistanceModifier:+0;−0} distância" : "")}{(attack.ToHit.StrengthPenalty > 0 ? $" − {attack.ToHit.StrengthPenalty} força" : "")}{(attack.ToHit.ProneTarget > 0 ? $" + {attack.ToHit.ProneTarget} alvo caído" : "")}{(attack.ToHit.CoverPenalty > 0 ? $" − {attack.ToHit.CoverPenalty} cobertura" : "")} = {attack.ToHit.Raw}"
                 + $" · DT {attack.Damage!.Threshold} · DR {attack.Damage.Resistance}%"
+                + (readyToYield ? $"\n{CombatName(foe.Id)} está abaixo da metade do HP — passe o turno [Espaço] para ele se render (continuar atacando pode matá-lo)." : "")
                 + (aimed ? " · VATS ativo: clique no alvo para escolher a parte" : CombatSession.CanAim(player) ? " · clique direito no painel inferior ou Ctrl+clique: mirar (VATS)" : "");
         }
         else if (!_walkMode && FriendlyGroundAtScreen(screen) is { } ground)
@@ -557,7 +561,14 @@ public partial class TemplePreview
                     lastAttackDelay = LungeAndStrike(attacker, target, attack, usedWeapon, attackCrit, threwWeapon, isBurst, actorOffsets);
                     if (attack.UnderStrength) lines.Add("Você não tem força suficiente para usar esta arma direito.");
                     lines.Add($"{CombatName(attack.AttackerId)} ataca {CombatName(attack.TargetId)}{Aimed(attack.Location, attack.AttackerId == "player")}: {attack.Roll} em {attack.Chance}% · "
-                        + (attack.Hit ? $"acerto, {attack.Damage} de dano ({attack.TargetHitPoints} HP)" : "erro")); break;
+                        + (attack.Hit ? $"acerto, {attack.Damage} de dano ({attack.TargetHitPoints} HP)" : "erro"));
+                    if (attack.Hit && target.Alive && !target.Yielded && target.YieldsBelowHalf && attack.TargetHitPoints < target.Stats.MaxHitPoints / 2)
+                    {
+                        string yieldTip = $"{CombatName(target.Id)} está abaixo da metade do HP — passe o turno (Espaço) para ele se render.";
+                        lines.Add(yieldTip);
+                        monitor.Add(yieldTip);
+                    }
+                    break;
                 case InventoryOpened opened:
                     lines.Add($"Você abre a bolsa · {opened.ActionPointsSpent} AP"); break;
                 case WeaponsChanged changed:
@@ -881,7 +892,7 @@ public partial class TemplePreview
         bool creatureAttacker = Fo4CombatSounds.Category(CombatSoundCue.CreatureAttack, critterPid: attacker.Pid) != null;
         attackSfx = CombatSound(attackSfx, creatureAttacker ? CombatSoundCue.CreatureAttack : CombatSoundCue.WeaponSwing, weapon.SoundCode, attacker.Pid);
         if (throws) flightSfx = CombatSound(flightSfx, CombatSoundCue.ThrowFlight);
-        if (attack.Hit) impactSfx = CombatSound(impactSfx, CombatSoundCue.WeaponHit, weapon.SoundCode);
+        if (attack.Hit) impactSfx = CombatSound(impactSfx, CombatSoundCue.WeaponHit, weapon.SoundCode, attacker.Pid);
         reactionSfx = CombatSound(reactionSfx, CombatSoundCue.CreatureHurt, critterPid: target.Pid);
         if (fatal) deathSfx = CombatSound(deathSfx, CombatSoundCue.CreatureDeath, critterPid: target.Pid);
 
@@ -971,15 +982,19 @@ public partial class TemplePreview
         RefreshCombatCoverIndicators();
         CombatantState player = _combat.Get("player");
         CombatTurnState turn = _combat.Turn;
-        string State(CombatantState c) => Conditions(c.Conditions) is { Length: > 0 } words ? $" · {words}" : "";
+        string State(CombatantState c) => (Conditions(c.Conditions) is { Length: > 0 } words ? $" · {words}" : "")
+            + (c.Alive && c.YieldsBelowHalf && c.HitPoints < c.Stats.MaxHitPoints / 2 ? " · pronto para se render" : "");
         string foes = string.Join("   ", _combat.Combatants.Where(c => !c.IsPlayer).Select(c => $"{CombatName(c.Id)}: {(c.Alive ? $"{c.HitPoints}/{c.Stats.MaxHitPoints} HP · AC {c.EffectiveArmorClass}{State(c)}" : "morto")}"));
         bool mine = _combat.Active?.IsPlayer == true;
+        CombatantState? yieldingFoe = mine ? _combat.Combatants.FirstOrDefault(c => !c.IsPlayer && c.Alive && c.YieldsBelowHalf && c.HitPoints < c.Stats.MaxHitPoints / 2) : null;
         _hud.Combat(true, $"COMBATE · Rodada {turn.Round} · {(mine ? "seu turno" : $"turno de {CombatName(turn.ActiveId!)}")}",
             $"Você: {player.HitPoints}/{player.Stats.MaxHitPoints} HP · {player.ActionPoints}/{player.Stats.MaxActionPoints} AP · AC {player.EffectiveArmorClass} · {_combatWeapon.Name}{(player.HealingDoses > 0 ? $" · Healing Powder ×{player.HealingDoses}" : "")}{(player.Poison.Active ? $" · envenenado ({player.Poison.Level})" : "")}{State(player)}\n{foes}", mine);
-        if (mine && _combatHoverKey.Length == 0) _hud.CombatPreview($"Clique no chão para mover ({player.ActionPointsPerHex} AP por hex) ou na criatura para atacar. Espaço encerra o turno; Enter sai do combate longe da percepção das criaturas."
-            + (player.HealingDoses > 0 ? $" H usa Healing Powder ({CombatSession.InventoryCost(player)} AP)." : "")
-            + (player.AlternateWeapon != null ? $" X troca para {player.AlternateWeapon.Name}." : "")
-            + (_combat.InventoryOpen ? " Bolsa aberta: trocar o que está nas mãos não custa mais AP." : $" B abre a bolsa ({CombatSession.InventoryCost(player)} AP)."));
+        if (mine && _combatHoverKey.Length == 0) _hud.CombatPreview(yieldingFoe != null
+            ? $"{CombatName(yieldingFoe.Id)} está abaixo da metade do HP ({yieldingFoe.HitPoints}/{yieldingFoe.Stats.MaxHitPoints}) — pressione Espaço (Fim do Turno) para ele se render. Continuar atacando pode matá-lo."
+            : $"Clique no chão para mover ({player.ActionPointsPerHex} AP por hex) ou na criatura para atacar. Espaço encerra o turno; Enter sai do combate longe da percepção das criaturas."
+                + (player.HealingDoses > 0 ? $" H usa Healing Powder ({CombatSession.InventoryCost(player)} AP)." : "")
+                + (player.AlternateWeapon != null ? $" X troca para {player.AlternateWeapon.Name}." : "")
+                + (_combat.InventoryOpen ? " Bolsa aberta: trocar o que está nas mãos não custa mais AP." : $" B abre a bolsa ({CombatSession.InventoryCost(player)} AP)."));
     }
 
     private void FinishCombat()

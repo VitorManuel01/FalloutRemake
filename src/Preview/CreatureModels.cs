@@ -25,10 +25,11 @@ public partial class TemplePreview
     // Model units to hex units (1 hex = 1 unit), set against the original's proportions: a human stands about 0.6 of
     // the Temple's iron arch and as tall as a pillar's four upper blocks (140 model units -> 1.8 hexes), and an ant is
     // a little shorter than a human is tall (167 units long -> 1.1 hexes); the radscorpion shares the ant's scale.
-    private const float CreatureScale = .0065f, HumanScale = .0128f;
+    private const float CreatureScale = .0065f, HumanScale = .0128f, BrahminScale = .0115f, DogScale = .0108f, SporePlantScale = .0115f;
     // The spear, in model units of the human skeleton: a little shorter than the human (140 units).
     private const float SpearLength = 128f;
-    private const int GiantAntPid = 0x0100017E, CameronPid = 0x01000112, SpearPid = 7;
+    private const int GiantAntPid = 0x0100017E, CameronPid = 0x01000112, SpearPid = 7,
+        DogPid = 0x01000009, BrahminPid = 0x0100000A, SporePlantPid = 0x01000010;
     // Walking pace of the catch-up and of the clips (hexes per second), turn rate (radians per second); jumps longer
     // than CatchUpLimit are real relocations (elevation change, load) and are not walked.
     private const float WalkPace = 2.6f, TurnRate = 9f, CatchUpLimit = 8f;
@@ -44,6 +45,9 @@ public partial class TemplePreview
         { "Attack_Spear_1", "Attack_Spear_2", "Attack_Spear_3", "Attack_Spear_Power", "Attack_Spear_1_L", "Attack_Spear_2_L", "Attack_Spear_3_L", "Attack_Spear_Power_L" };
     private const string AntFo4AnimsModel = CreatureDirectory + "GiantAnt_FO4_Anims.glb";
     private const string ScorpionFo4AnimsModel = CreatureDirectory + "Radscorpion_FO4_Anims.glb";
+    private const string BrahminFo4AnimsModel = CreatureDirectory + "Brahmin_FO4_Anims.glb";
+    private const string DogFo4AnimsModel = CreatureDirectory + "Dog_FO4_Anims.glb";
+    private const string SporePlantFo4AnimsModel = CreatureDirectory + "SporePlant_FO4_Anims.glb";
 
     /// <summary>An actor's model and clip names (first one present wins; the death clips play in sequence: the ant's
     /// Death1 is a spasm that ends standing, Death2/Death3/Death4 are collapses); spear clips for an armed human.</summary>
@@ -53,6 +57,12 @@ public partial class TemplePreview
         new[] { "WalkForward" }, new[] { "Attack1", "Attack2", "Attack3", "Attack4", "Attack5" }, new[] { "Death1", "Death2", "Death3", "Death4" });
     private static readonly ActorModel ScorpionModel = new(CreatureDirectory + "Radscorpion.glb", new[] { "Idle" }, new[] { "Combat_Idle", "Idle" },
         new[] { "WalkForward" }, new[] { "Attack1", "Attack2", "Attack3", "Attack4", "Attack5" }, new[] { "Death1", "Death2", "Death3" });
+    private static readonly ActorModel BrahminModel = new(CreatureDirectory + "Brahmin.glb", new[] { "Idle" }, new[] { "IdleCombat", "Idle" },
+        new[] { "WalkForward", "RunForward" }, new[] { "Attack1", "Attack2", "Attack3" }, new[] { "Death1", "Death2" }, Scale: BrahminScale);
+    private static readonly ActorModel DogModel = new(CreatureDirectory + "Dog.glb", new[] { "Idle" }, new[] { "Combat_Idle", "Idle" },
+        new[] { "WalkForward", "RunForward" }, new[] { "Attack1", "Attack2", "Attack3" }, new[] { "Death1", "Death2" }, Scale: DogScale);
+    private static readonly ActorModel SporePlantModel = new(CreatureDirectory + "SporePlant.glb", new[] { "Idle" }, new[] { "IdleCombat", "Idle" },
+        new[] { "IdleCombat", "Idle" }, new[] { "Attack1", "Attack2" }, new[] { "Death1" }, Scale: SporePlantScale);
     // The humans' only walk cycle holds a rifle up: its upper body is replaced by the idle pose (unarmed) or the spear
     // idle pose (spear in hand), keeping the legs and hips of the cycle.
     private const string UnarmedWalk = "Walk_Unarmed", SpearWalk = "Walk_Spear",
@@ -67,7 +77,8 @@ public partial class TemplePreview
         new[] { SpearWalk, UnarmedWalk, "WalkForward" }, HumanScale);
     private static readonly Dictionary<int, ActorModel> CreatureFiles = new()
     {
-        [GiantAntPid] = AntModel, [WorldSession.RadscorpionPid] = ScorpionModel, [CameronPid] = HumanModel("Cameron.glb")
+        [GiantAntPid] = AntModel, [WorldSession.RadscorpionPid] = ScorpionModel, [CameronPid] = HumanModel("Cameron.glb"),
+        [BrahminPid] = BrahminModel, [DogPid] = DogModel, [SporePlantPid] = SporePlantModel
     };
     private ActorModel PlayerModel => HumanModel(CharacterAppearanceCatalog.For(_campaign?.Character).Model!);
     private static readonly string[] LoopClips = { "Idle", "IdleCombat", "Combat_Idle", "Combat_Unarmed_Idle", "Combat_Spear_Idle", "WalkForward", "RunForward",
@@ -117,10 +128,16 @@ public partial class TemplePreview
     private readonly Dictionary<string, Dictionary<string, Dictionary<string, float>>> _creatureFo4Events = new(StringComparer.Ordinal);
     private bool _humanFo4Loaded;
 
-    private float CritterHeight(int pid) =>
-        CreatureFiles.TryGetValue(pid, out ActorModel? spec) && Mathf.IsEqualApprox(spec.Scale, HumanScale)
+    private float CritterHeight(int pid) => pid switch
+    {
+        BrahminPid => 1.55f,
+        SporePlantPid => 1.55f,
+        DogPid => 0.95f,
+        _ when ArroyoNpcCatalog.IsArroyoHumanPid(pid) => 1.92f,
+        _ => CreatureFiles.TryGetValue(pid, out ActorModel? spec) && Mathf.IsEqualApprox(spec.Scale, HumanScale)
             ? 1.92f
-            : Dimensions(PreviewKind.Critter).Y;
+            : Dimensions(PreviewKind.Critter).Y
+    };
 
     private PackedScene? ActorScene(string path)
     {
@@ -240,9 +257,13 @@ public partial class TemplePreview
             if (player.HasAnimation(CoverFirearmShootClip) && !rig.Events.ContainsKey(CoverFirearmShootClip))
                 rig.Events[CoverFirearmShootClip] = new Dictionary<string, float> { ["HitFrame"] = 0.05f };
         }
-        else if (player != null && (spec == AntModel || spec == ScorpionModel))
+        else if (player != null && (spec == AntModel || spec == ScorpionModel || spec == BrahminModel || spec == DogModel || spec == SporePlantModel))
         {
-            string animModel = spec == AntModel ? AntFo4AnimsModel : ScorpionFo4AnimsModel;
+            string animModel = spec == AntModel ? AntFo4AnimsModel
+                : spec == ScorpionModel ? ScorpionFo4AnimsModel
+                : spec == BrahminModel ? BrahminFo4AnimsModel
+                : spec == DogModel ? DogFo4AnimsModel
+                : SporePlantFo4AnimsModel;
             MergeClipEvents(rig.Events, CreatureFo4EventsFor(animModel));
             if (spec == AntModel && player.HasAnimation("Death1"))
             {
@@ -479,12 +500,58 @@ public partial class TemplePreview
         }
     }
 
+    private readonly Dictionary<string, ActorModel> _arroyoHumanModels = new(StringComparer.OrdinalIgnoreCase);
+
+    private string? ScriptNameFor(MapObject obj)
+    {
+        if (obj.Header.ScriptIndex <= 0 || _artLists == null) return null;
+        try { return _artLists.ListEntry("scripts/scripts.lst", obj.Header.ScriptIndex, ""); }
+        catch (InvalidDataException) { return null; }
+    }
+
+    private ArroyoNpcSpec? ResolveArroyoNpc(PreviewObject obj) =>
+        _campaign != null && obj.Kind == PreviewKind.Critter
+            ? ArroyoNpcCatalog.Resolve(_campaign.CurrentMap, obj.Source, ScriptNameFor(obj.Source))
+            : null;
+
+    private ActorModel? ResolveCritterActorModel(PreviewObject obj, out ArroyoNpcSpec? arroyoNpc)
+    {
+        arroyoNpc = null;
+        if (CreatureFiles.TryGetValue(obj.Source.Header.Pid, out ActorModel? direct))
+            return direct;
+        arroyoNpc = ResolveArroyoNpc(obj);
+        if (arroyoNpc == null) return null;
+        string cacheKey = arroyoNpc.ModelPath + (arroyoNpc.CarriesSpear ? "|spear" : "");
+        if (!_arroyoHumanModels.TryGetValue(cacheKey, out ActorModel? model))
+        {
+            ActorModel baseHuman = HumanModel(arroyoNpc.ModelPath);
+            model = arroyoNpc.CarriesSpear
+                ? baseHuman with { Idle = new[] { "Combat_Spear_Idle", "Idle" } }
+                : baseHuman;
+            _arroyoHumanModels[cacheKey] = model;
+        }
+        return model;
+    }
+
     private void ConfigureCreatureModel(PreviewObject obj, StaticBody3D body)
     {
-        if (!ArchitectureActive || obj.Kind != PreviewKind.Critter || !CreatureFiles.TryGetValue(obj.Source.Header.Pid, out ActorModel? spec)
+        if (!ArchitectureActive || obj.Kind != PreviewKind.Critter
+            || ResolveCritterActorModel(obj, out ArroyoNpcSpec? arroyoNpc) is not { } spec
             || ActorScene(spec.Path) is not { } scene) return;
-        // The body stands at the capsule's half height: the model's feet go on the floor.
-        _creatureModels[obj.Source.Key] = AttachActor(spec, scene, body, -body.Position.Y, CreatureYaw(FalloutGrid.Facing(obj.Source.Header.Rotation)));
+        // The body stands at the capsule's half height: the model's feet go on the floor, and the parent body stays unrotated.
+        body.Rotation = Vector3.Zero;
+        ActorRig rig = AttachActor(spec, scene, body, -body.Position.Y, CreatureYaw(FalloutGrid.Facing(obj.Source.Header.Rotation)));
+        if (arroyoNpc != null)
+        {
+            body.SetMeta("arroyo_npc_role", arroyoNpc.Role.ToString());
+            body.SetMeta("arroyo_npc_name", arroyoNpc.DisplayName);
+            if (arroyoNpc.CarriesSpear && rig.Spears != null && rig.Spears.TryGetValue("Spear_hand", out Node3D? handSpear) && IsInstanceValid(handSpear))
+            {
+                handSpear.Visible = true;
+                rig.Spear = handSpear;
+            }
+        }
+        _creatureModels[obj.Source.Key] = rig;
         body.GetChild<MeshInstance3D>(0).Visible = false;
         if (Mathf.IsEqualApprox(spec.Scale, HumanScale) && body.GetChildOrNull<CollisionShape3D>(1) is { } collision)
         {
@@ -662,21 +729,31 @@ public partial class TemplePreview
 
     private void UpdateRig(ActorRig rig, float dt, bool defeated)
     {
-        Vector3 jump = rig.Node.Position - rig.Last; jump.Y = 0;
-        rig.Last = rig.Node.Position;
+        bool cameronDeparting = IsTempleDepartureActor(rig.Node);
+        Vector3 targetPos = TryGetTempleDepartureVisualTarget(rig.Node, out Vector3 departureTarget)
+            ? departureTarget
+            : rig.Node.Position;
+        Vector3 jump = targetPos - rig.Last; jump.Y = 0;
+        rig.Last = targetPos;
+        bool actorRunning = (rig == _playerRig && PlayerRunning) || cameronDeparting;
+        float basePace = WalkPace * (actorRunning ? RunSpeedMultiplier : 1f);
+        float smoothLimit = Mathf.Max(.3f, basePace * Mathf.Max(dt, 0f) * 1.8f);
         // A hex or two at once is walked from where the model stood; a longer jump is a relocation.
-        if (jump.Length() > .3f) rig.Lag = jump.Length() <= CatchUpLimit && !defeated ? rig.Lag + jump : Vector3.Zero;
-        Vector3 travel = jump.Length() <= .3f ? jump : Vector3.Zero;
+        if (jump.Length() > smoothLimit) rig.Lag = jump.Length() <= CatchUpLimit && !defeated ? rig.Lag + jump : Vector3.Zero;
+        Vector3 travel = jump.Length() <= smoothLimit ? jump : Vector3.Zero;
         rig.Settled = true;
         if (rig.Lag.LengthSquared() > 1e-6f)
         {
-            float pace = Mathf.Max(WalkPace * (rig == _playerRig && PlayerRunning ? RunSpeedMultiplier : 1), rig.Lag.Length() / CatchUpSeconds);
+            float pace = cameronDeparting
+                ? Mathf.Max(5.0f, rig.Lag.Length() / .25f)
+                : Mathf.Max(basePace, rig.Lag.Length() / CatchUpSeconds);
             float step = Mathf.Min(rig.Lag.Length(), pace * dt);
             Vector3 move = rig.Lag.Normalized() * step;
             rig.Lag -= move; travel += move;
         }
         AdvancePhysicalReaction(rig, dt);
-        rig.Model.Position = new Vector3(-rig.Lag.X + rig.ReactionOffset.X, rig.Floor + rig.ReactionOffset.Y, -rig.Lag.Z + rig.ReactionOffset.Z);
+        Vector3 lead = targetPos - rig.Node.Position;
+        rig.Model.Position = new Vector3(lead.X - rig.Lag.X + rig.ReactionOffset.X, rig.Floor + rig.ReactionOffset.Y, lead.Z - rig.Lag.Z + rig.ReactionOffset.Z);
         // Moving: a short hold keeps the walk cycle between tween steps instead of flickering to idle.
         rig.Moving = travel.Length() > 1e-4f && !defeated ? .15f : Mathf.Max(0, rig.Moving - dt);
         if (travel.Length() > 1e-4f && !defeated) rig.Yaw = CreatureYaw(new GroundPoint(travel.X, travel.Z));
@@ -698,7 +775,7 @@ public partial class TemplePreview
         // A strike (or drawing/holstering the spear) runs to its end before the actor walks again.
         if (rig.Moving > 0 && !attacking)
         {
-            bool running = rig == _playerRig && PlayerRunning && player.HasAnimation("RunForward");
+            bool running = actorRunning && player.HasAnimation("RunForward");
             if (running) PlayClip(player, new[] { "RunForward" });
             else if (sneaking && player.HasAnimation(SneakWalkClip)) PlayClip(player, new[] { SneakWalkClip });
             else PlayClip(player, Handed((armed ? rig.Spec.SpearWalk : null) ?? rig.Spec.Walk, left));

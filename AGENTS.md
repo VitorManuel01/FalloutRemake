@@ -86,3 +86,19 @@ Por solicitação do usuário em 17/11/2026, o agente responsável por sincroniz
 - Não é preciso copiar `.godot/` (cache regenerável) nem logs ou capturas antigas de validação em `.local/`. Após copiar, reimporte com `--headless --import`.
 - **Verificação obrigatória:** compare as listas de arquivos ignorados entre origem e destino e confirme que nenhum caminho `res://Assets/...` referenciado em `src/` está ausente. Depois, rode os testes headless dos recursos afetados (ex.: `--fo4-actors-test`, `--interface-assets-test`). Só então declare a sincronização concluída.
 
+## 9. Inspeção Visual de Mapas Originais e Composição em Perspectiva Fixa
+
+Antes de construir, reformular ou corrigir qualquer mapa 3D (Arroyo, Templo, Klamath, etc.), **inspecione visualmente o mapa original de Fallout 2** renderizando-o diretamente dos arquivos `.dat` originais:
+
+```powershell
+# Mapa completo com retângulo de Scroll Blockers (ciano):
+.\tools\Render-OriginalMap.ps1 -Map arvillag -Out .local\original_refs\arvillag.png -Downsample 2 -OverlayScroll -Inspect
+
+# Zoom 1:1 em um marco específico com hexes bloqueados (vermelho) e saídas (amarelo), sem telhados:
+.\tools\Render-OriginalMap.ps1 -Map arvillag -Out .local\original_refs\cave.png -CenterHex 9100 -Viewport 700x480 -NoRoofs -OverlayBlockers -OverlayExits
+```
+
+- **Fidelidade de enquadramento e limites:** Os mapas usam perspectiva isométrica fixa (`yaw = -30°`, `pitch = atan(0.4804)`), zoom-out limitado à escala clássica (`MaxGameplayZoom = 24`, mantendo zoom-in moderno até `8`), câmera e caminhada limitadas pelos `Scroll Blocker` (`PID 0x0500000C`) originais (`MapScrollBounds`), e rotação `Q/E` travada por padrão (alternável em `PREFERENCES` para testes pontuais).
+- **Liberdade de composição periférica:** Por conta do limite de zoom-out e dos `Scroll Blocker`, marcos de borda (como o paredão com caverna de saída do Templo em `arvillag` ou a entrada do Templo em `artemple`) podem usar assets otimizados para ficar perfeitos dentro da perspectiva alcançável pelo jogador, mesmo que partes ocultas fora dos limites da câmera não sejam fechadas em 360°.
+
+

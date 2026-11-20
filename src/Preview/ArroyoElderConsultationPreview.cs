@@ -45,7 +45,9 @@ public partial class TemplePreview
         {
             var data=new GameData(_directory!);
             var profile=ArroyoElderConsultationProfile.Create(_campaign!.Current.Map,data.Read);
-            var text=new ArroyoElderText(profile,MessageTextFile.Read(data.Read($"text/{_objectText!.Language}/dialog/ahelder.msg")),_objectText.Language);
+            var rawMessages=MessageTextFile.Read(data.Read($"text/{_objectText!.Language}/dialog/ahelder.msg"));
+            var text=new ArroyoElderText(profile,rawMessages,_objectText.Language);
+            var talkingSources=new TalkingHeadModSources(data);
             var world=_campaign; var position=world.Location; var token=world.TempleToken;
             bool repeat=_elderRepeatToken==token || world.ElderDialogue!=null || world.ElderQuestDialogue!=null;
             bool questMode=world.ElderQuestDialogue!=null;
@@ -156,9 +158,15 @@ public partial class TemplePreview
                 questMode=!questMode;
                 Restart();
             };
+            dialog.BarterRequested=()=>
+            {
+                if (!Active()) return;
+                CloseElderConsultation();
+                OpenBarterWindow(null,"Anciã de Arroyo");
+            };
             void Close() {if (_elderWindow==dialog) CloseElderConsultation();}
             dialog.Confirmed+=Close; dialog.Canceled+=Close; dialog.CloseRequested+=Close;
-            _hud.AddChild(dialog); Restart(); dialog.PopupCenteredClamped(new(800,570),.92f); RefreshArroyoElderGuidance();
+            _hud.AddChild(dialog); dialog.ConfigureMedia(talkingSources,rawMessages); Restart(); dialog.PopupCenteredClamped(new(800,570),.92f); RefreshArroyoElderGuidance();
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
         {

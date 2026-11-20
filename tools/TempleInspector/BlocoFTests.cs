@@ -188,6 +188,8 @@ internal static class BlocoFTests
             Assert(Fo4CombatSounds.Category(CombatSoundCue.WeaponSwing, '8') == "spear_swing" && Fo4CombatSounds.Category(CombatSoundCue.WeaponHit, '8') == "spear_hit"
                 && Fo4CombatSounds.Category(CombatSoundCue.WeaponReady, '8') == "spear_ready" && Fo4CombatSounds.Category(CombatSoundCue.WeaponHolster, '8') == "spear_holster"
                 && Fo4CombatSounds.Category(CombatSoundCue.ThrowFlight) == "throw_flight", "Spear handling is not mapped to the FO4 melee set.");
+            Assert(Fo4CombatSounds.Category(CombatSoundCue.WeaponSwing, ' ') == "unarmed_swing" && Fo4CombatSounds.Category(CombatSoundCue.WeaponHit, ' ') == "unarmed_hit"
+                && Fo4CombatSounds.Category(CombatSoundCue.WeaponHit, ' ', Ant) == null, "Human unarmed punches/kicks must use dedicated FO4 unarmed punch sounds.");
             Assert(Fo4CombatSounds.Category(CombatSoundCue.CreatureAttack, critterPid: Ant) == "ant_attack" && Fo4CombatSounds.Category(CombatSoundCue.CreatureHurt, critterPid: Ant) == "ant_hurt"
                 && Fo4CombatSounds.Category(CombatSoundCue.CreatureDeath, critterPid: Scorpion) == "scorpion_death", "The Temple creatures are not mapped.");
             Assert(Fo4CombatSounds.Category(CombatSoundCue.WeaponSwing, 'p') == null && Fo4CombatSounds.Category(CombatSoundCue.WeaponHit, 'a') == null
