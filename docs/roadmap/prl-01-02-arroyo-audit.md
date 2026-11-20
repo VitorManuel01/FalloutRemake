@@ -122,6 +122,39 @@ Os nomes de opcodes seguem o registro do `interpreter_extra` do fallout2-ce (**i
   - Os frames de morte do `kill_critter` (62/61) são só apresentação.
   - A explosão não abre combate com os sobreviventes atingidos, como o `_report_explosion` do CE faz. O mesmo vale para as criaturas: o sistema de explosão atual não dá XP e não abre luta.
 
+## 3j. A Anciã no próprio `ahelder.int` e os Talking Heads da vila (décima fatia)
+
+- **A Anciã no motor INT ([WorldScriptDialogue.cs](../../src/Runtime/WorldScriptDialogue.cs)):** o `ahelder.int` vanilla (20658 bytes, hash `7B33E32F…`) virou programa de diálogo **opcional** (`ScriptDialogueProfile.OptionalPrograms`). Com hash diferente, como no RPU, a Anciã continua na consulta destacada, e os outros diálogos não são recusados. O `talk_p_proc` inteiro roda pelo bytecode. No mapa 4, estes são os ramos e nós do prólogo:
+  - **Abertura do `talk_p_proc`:** cálculo de reação (`LVAR 0`–`3`), `Node014` (fala flutuante com `LVAR 5`) e `Node017`–`Node020` (cobrança depois de 90, 180, 270 e 360 dias).
+  - **Por condição do jogador:** `Node002` (Inteligência < 4: só o cantil, `LVAR 8`) e `Node003`/`003a`/`003b` (`LVAR 1 < 0`, persuasão por Diálogo > 45 e Carisma > 7).
+  - **Primeira conversa e conversa repetida:** `Node001` e `Node004`.
+  - **Opção condicional:** `Node005`, só com o Vault 13 conhecido (`metarule 17, 11`).
+  - **Respostas de cada opção:** `Node006`–`Node008` e `Node013`.
+  - **Ramo do Templo e de Klamath:** `Node009`–`Node012`. O `Node011` marca Klamath com `mark_area_known(0, 2, 1)`.
+  - **Entrega:** `Node015` dá as caps e o cantil, e `Node016` encerra.
+  - Os nós `Enc*` são do Enclave, fora do mapa 4.
+- **Caps (`item_caps_total` / `item_caps_adjust`, `IntDialogueMachine`):** seguem o `itemCapsAdjust` do CE (`item.cc`). Uma perda maior que o saldo devolve -1 e não muda nada. Num ganho, as unidades que outro ajuste da mesma conversa tirou chegam primeiro. Assim as 152 caps do próprio inventário da Anciã (offset 126820) passam ao jogador pelo ledger de itens de script, e o cantil (PID 267) é criado pelo `create_object_sid`. Caps dentro de contêineres carregados ficam fora do subconjunto.
+- **`LVAR 10`/`LVAR 11` (fato do bytecode):** o script lê além dos 10 locais declarados em `scripts.lst`. O CE não limita locais por script (`scriptGetLocalVar` lê o pool do MAP em offset + índice), e o `arvillag.map` vem com todos os blocos em -1 (`--map-locals`). Os blocos nascem no primeiro acesso:
+  - os scripts de item e o `start` dos `acvillgr` alocam no `map_enter`;
+  - os demais alocam no primeiro `critter_p_proc`, num rodízio de um crítico por tick (`_script_chk_critters`) cujo contador nunca é zerado.
+  - Em 18 das 21 posições de partida o bloco da Anciã é o último. Aí essas leituras caem fora do pool (-1) e as escritas são descartadas; é o que o runtime modela (`ScriptDialogueProfile.TrailingLocals`). Por isso o `Node009` sempre diz 138 ("What do you need?").
+  - Nas outras 3 posições, a posição seria a `LVAR 0` da Morlis. **Inferência documentada.**
+- **Saves antigos:** a consulta destacada (CONT-007, `SavedElderState`/`SavedElderInventory`) continua intacta para restaurar saves v10–v14.
+  - Na primeira conversa pelo script, os locais 0–9 e os globais que ela gravou (531, 452) viram as variáveis do script (`SeedElderFromLegacy`). Com `LVAR 7 = 1` o `Node015` não roda de novo, e o recibo legado continua dono dos itens entregues ou pendentes.
+  - O fingerprint do perfil ganhou uma base sem os programas opcionais (`BaseFingerprint`), então saves anteriores restauram.
+- **Talking Heads ([ScriptNpcDialogueSession.cs](../../src/Preview/ScriptNpcDialogueSession.cs)):** só a Anciã (cabeça 3, fundo 19) e o Hakunin (cabeças 10 e 12) chamam `start_gdialog` com cabeça. Os outros NPCs passam -1.
+  - Um NPC com script verificado e talking head no catálogo abre na `NpcDialogueWindow` do Gemini, agora movida pela própria conversa INT. A voz de cada fala sai da chave `{audio}` da linha do `.msg` (o motor passou a expor `ReplyMessage`).
+  - A janela clássica continua para Morlis, Nagor, Mynoc e Lucas.
+  - A cabeça fica no humor neutro: as expressões por reação do CE não são modeladas. O botão de troca fica desligado (o `gdialog_barter` é do PRL-03).
+- **Relatório real** (`--elder-dialogue-report`, `ELDER_DIALOGUE_OK`):
+  - Primeira conversa: `Node001` → `Node015` → `Node016`, com +152 caps e o cantil (`LVAR 7 = 1`, GVAR 531 = 1, 452 = 2, 619 = 1).
+  - Conversa repetida: `Node004` → `Node009` → Klamath (marcada como conhecida) → GECK → Vault 13 → `Node016`.
+  - Após 91 dias aparece o `Node017`. Com Inteligência 3, o `Node002` dá o cantil sem caps.
+  - Com a reação levada a `LVAR 1 = -1`, entra o `Node003`.
+  - Uma corrida real do Templo chega a Arroyo e grava a missão pela consulta destacada. O save restaurado continua no `Node004`, sem `Node015` e sem segunda entrega.
+  - Cada save restaura igual.
+- **Headless:** `PROLOGUE_ELDER_OK` (a Anciã no talking head, com a entrega do `Node015`), e o Hakunin passa a falar pelo talking head em `PROLOGUE_VILLAGERS_OK` e `PROLOGUE_PLANTS_OK`. **Testes:** 2 grupos em [ElderScriptTests.cs](../../tools/TempleInspector/ElderScriptTests.cs) (caps e fingerprint), 655 no total.
+
 ## 4. Fatos auditados ainda não integrados (próximas fatias)
 
 | Script | Evidência (offsets em `.local/prl/prologue-script-audit.json`) | Pendência |

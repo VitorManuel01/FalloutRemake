@@ -55,6 +55,10 @@ public interface IIntScriptHost
     void Override();
     /// <summary>metarule 51 (critter_kill_type) of self_obj; hosts without critter data refuse it.</summary>
     int KillType(IntObjectKind who) => throw new System.IO.InvalidDataException("critter_kill_type outside the subset.");
+    /// <summary>item_caps_total: the money (PID 41) the critter carries.</summary>
+    int CapsTotal(IntObjectKind who) => throw new System.IO.InvalidDataException("item_caps_total outside the subset.");
+    /// <summary>item_caps_adjust (CE itemCapsAdjust): 0, or -1 when a loss exceeds the caps held (nothing changes).</summary>
+    int AdjustCaps(IntObjectKind who, int amount) => throw new System.IO.InvalidDataException("item_caps_adjust outside the subset.");
 }
 
 /// <summary>
@@ -79,6 +83,8 @@ public sealed class IntDialogueMachine
     public IntDialogueStop Stop { get; private set; } = IntDialogueStop.Halted;
     public string? Speaker { get; private set; }
     public string Reply { get; private set; } = "";
+    /// <summary>The message number of the reply (gsay_reply / gsay_message), or -1 for a literal string: its .msg row holds the voice key.</summary>
+    public int ReplyMessage { get; private set; } = -1;
     public IReadOnlyList<IntDialogueOptionView> Options => _options;
     public int UnsupportedOffset { get; private set; } = -1;
     public ushort UnsupportedOpcode { get; private set; }
@@ -126,7 +132,7 @@ public sealed class IntDialogueMachine
     {
         IntProcedure proc = _program.Procedures.FirstOrDefault(p => p.Name == procedure && (p.Flags & 4) == 0)
             ?? throw new InvalidDataException($"Procedure {procedure} is missing.");
-        _data.Clear(); _return.Clear(); _options.Clear(); Transcript.Clear(); Reply = ""; _inDialogue = false;
+        _data.Clear(); _return.Clear(); _options.Clear(); Transcript.Clear(); Reply = ""; ReplyMessage = -1; _inDialogue = false;
         _return.Add(new(HaltAddress)); _pc = proc.BodyOffset; _base = 0; _steps = 0;
         return Run();
     }
@@ -134,10 +140,10 @@ public sealed class IntDialogueMachine
     /// <summary>The player's answer: an option at a gsay_end stop, or index 0 (More) at a gsay_message stop.</summary>
     public IntDialogueStop Choose(int index)
     {
-        if (Stop == IntDialogueStop.AwaitingMessage) { if (index != 0) return Stop; Reply = ""; return Run(); }
+        if (Stop == IntDialogueStop.AwaitingMessage) { if (index != 0) return Stop; Reply = ""; ReplyMessage = -1; return Run(); }
         if (Stop != IntDialogueStop.AwaitingChoice || index < 0 || index >= _options.Count) return Stop;
         var option = _options[index];
-        _options.Clear(); Reply = ""; Transcript.Clear();
+        _options.Clear(); Reply = ""; ReplyMessage = -1; Transcript.Clear();
         if (option.Procedure < 0 || option.Procedure >= _program.Procedures.Count) return Fail(_pc, 0, "option procedure outside the program");
         _return.Add(new(DialogueLoopAddress));
         _pc = _program.Procedures[option.Procedure].BodyOffset;
@@ -282,6 +288,8 @@ public sealed class IntDialogueMachine
             case 0x80AA: { int skill = PopInt(); var who = PopWho(); Push(_host.Skill(who, skill)); return true; }
             case 0x80F3: { int trait = PopInt(); var who = PopWho(); int type = PopInt(); Push(_host.HasTrait(type, who, trait)); return true; }
             case 0x80BA: { int pid = PopInt(); var who = PopWho(); Push(_host.Carrying(who, pid)); return true; }
+            case 0x8138: { var who = PopWho(); Push(_host.CapsTotal(who)); return true; }
+            case 0x8139: { int amount = PopInt(); var who = PopWho(); Push(_host.AdjustCaps(who, amount)); return true; }
             case 0x810D:
             {
                 int pid = PopInt(); var who = PopWho();
@@ -360,17 +368,17 @@ public sealed class IntDialogueMachine
                 PopInt(); PopInt(); PopInt(); PopWho(); PopInt(); // start_gdialog(list, self, mood, head, backdrop)
                 Speaker = _host.Name(IntObjectKind.Self); return true;
             }
-            case 0x811C: _inDialogue = true; _options.Clear(); Reply = ""; return true;
+            case 0x811C: _inDialogue = true; _options.Clear(); Reply = ""; ReplyMessage = -1; return true;
             case 0x811D:
                 if (!_inDialogue) { reason = "gsay_end outside gsay_start"; return false; }
                 if (_options.Count == 0) { _inDialogue = false; return true; }
                 _afterDialogue = _pc; Stop = IntDialogueStop.AwaitingChoice; return true;
             case 0x80DF: return true; // end_dialogue
-            case 0x811E: { var msg = Pop(); var list = Pop(); Reply = MessageText(list, msg); return true; }
+            case 0x811E: { var msg = Pop(); var list = Pop(); Reply = MessageText(list, msg); ReplyMessage = msg.Text == null ? msg.Number : -1; return true; }
             case 0x8120:
             {
                 PopInt(); var msg = Pop(); var list = Pop();
-                Reply = MessageText(list, msg); _options.Clear();
+                Reply = MessageText(list, msg); ReplyMessage = msg.Text == null ? msg.Number : -1; _options.Clear();
                 Stop = IntDialogueStop.AwaitingMessage; return true;
             }
             case 0x8121:

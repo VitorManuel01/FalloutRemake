@@ -202,6 +202,33 @@ public partial class TemplePreview
         dialog.PopupCentered(new Vector2I(600, 300));
     }
 
+    /// <summary>A scripted NPC with a Talking Head: <see cref="NpcDialogueWindow"/> over <see cref="ScriptNpcDialogueSession"/>.</summary>
+    private void OpenScriptHeadDialogue(WorldSession world, ArroyoNpcSpec spec, ScriptTalkView first, int xp)
+    {
+        CloseNpcDialogueWindow(); CloseModularWindow(); ClearRouteHover();
+        GetTree().Root.GuiEmbedSubwindows = true;
+        var sources = new TalkingHeadModSources(new GameData(_directory!));
+        sources.TryReadMessageText(_objectText?.Language ?? "english", spec.DialogMsgFile, out MessageTextFile? messages);
+        var session = new ScriptNpcDialogueSession(world, spec, first, messages, finished => FinishScriptDialogue(finished, xp));
+        _npcDialogueSession = session;
+        Vector2 viewport = GetViewport().GetVisibleRect().Size;
+        float scale = Math.Clamp(MathF.Min((viewport.X * 0.88f) / 640f, (viewport.Y * 0.88f) / 480f), 1.0f, 1.8f);
+        var size = new Vector2I((int)(640 * scale), (int)(480 * scale));
+        var dialog = new NpcDialogueWindow { Name = "NpcDialogueWindow", Size = size, Theme = _hud.GetChild<Control>(0).Theme };
+        _npcDialogueWindow = dialog;
+        _hud.AddChild(dialog);
+        dialog.UiSfxRequested = path => PlayUiClickSfx(path);
+        void Close()
+        {
+            if (_npcDialogueWindow != dialog) return;
+            if (world.ActiveScriptTalk != null) { world.AbandonScriptTalk(); NavigationStatus("Conversa interrompida · nada do que foi dito foi aplicado."); }
+            CloseNpcDialogueWindow();
+        }
+        dialog.Confirmed += Close; dialog.Canceled += Close; dialog.CloseRequested += Close;
+        dialog.Bind(session, sources);
+        dialog.PopupCenteredClamped(size, 0.92f);
+    }
+
     /// <summary>A scripted NPC (Morlis, Nagor, Mynoc): its own talk_p_proc and nodes through the bounded INT interpreter.</summary>
     private void OpenScriptDialogue(PreviewObject npc)
     {
@@ -223,6 +250,8 @@ public partial class TemplePreview
         ScriptTalkView view = world.BeginScriptTalk(npc.Source.Key, false)!;
         CloseVillageDialogue();
         if (!view.Open) { FinishScriptDialogue(view, xp); return; }
+        // The Elder and Hakunin speak through their vanilla Talking Heads (voice + .lip), still on their own INT.
+        if (_directory != null && ResolveArroyoNpc(npc) is { TalkingHeadPrefix: not null } spec) { OpenScriptHeadDialogue(world, spec, view, xp); return; }
         ClearRouteHover(); GetTree().Root.GuiEmbedSubwindows = true;
         var dialog = new ClassicDialogueWindow { Title = view.Speaker, Theme = _hud.GetChild<Control>(0).Theme };
         _villageDialogue = dialog; _hud.AddChild(dialog);
@@ -445,9 +474,23 @@ public partial class TemplePreview
             PreviewObject Npc(string script) => _layout!.Objects.Single(o => o.Source.Header.Sid
                 == _campaign.Current.Map.ScriptBindings.Single(b => b.Program.Path == script).Sid);
             OpenScriptDialogue(Npc("scripts/ahhakun.int")); await Frames();
-            foreach (int choice in new[] { 0, 0, 2, 0 }) { Assert(_villageDialogue != null, "Hakunin's dialogue closed early."); _villageDialogue!.Choose(choice); await Frames(); }
-            Assert(_villageDialogue == null && _campaign.ScriptVariable(IntVariableScope.GameGlobal, 9) == 4 && ArroyoQuestLog().Contains("Spore Plants"),
+            Assert(_villageDialogue == null && _npcDialogueWindow != null && _npcDialogueSession is ScriptNpcDialogueSession, "Hakunin did not speak through his Talking Head.");
+            foreach (int choice in new[] { 0, 0, 2, 0 }) { Assert(_npcDialogueWindow != null, "Hakunin's dialogue closed early."); _npcDialogueWindow!.SelectOption(choice); await Frames(); }
+            Assert(_npcDialogueWindow == null && _campaign.ActiveScriptTalk == null && _campaign.ScriptVariable(IntVariableScope.GameGlobal, 9) == 4 && ArroyoQuestLog().Contains("Spore Plants"),
                 $"Hakunin's quest was not recorded (GVAR 9 = {_campaign.ScriptVariable(IntVariableScope.GameGlobal, 9)}).");
+            // The Elder on her own ahelder.int, in her Talking Head: Node001 → Node015 (her 152 caps, Vic's canteen) → Node016.
+            if (_campaign.HasScriptedDialogue(Npc(ScriptDialogueProfile.ElderProgram).Source.Key))
+            {
+                int capsBefore = _campaign.Carried.Where(c => c.Source.Header.Pid == 41).Sum(c => c.Quantity);
+                OpenScriptDialogue(Npc(ScriptDialogueProfile.ElderProgram)); await Frames();
+                Assert(_npcDialogueWindow != null && _npcDialogueSession is ScriptNpcDialogueSession elderTalk && elderTalk.Current.Options.Count == 3,
+                    "The Elder did not open Node001 in her Talking Head.");
+                foreach (int choice in new[] { 1, 2, 0 }) { Assert(_npcDialogueWindow != null, "The Elder's dialogue closed early."); _npcDialogueWindow!.SelectOption(choice); await Frames(); }
+                Assert(_npcDialogueWindow == null && _campaign.ActiveScriptTalk == null && _campaign.ScriptVariable(IntVariableScope.GameGlobal, 531) == 1
+                    && _campaign.Carried.Where(c => c.Source.Header.Pid == 41).Sum(c => c.Quantity) == capsBefore + 152 && _campaign.Carried.Any(c => c.Source.Header.Pid == 267),
+                    "The Elder's Node015 delivery did not reach the dude.");
+                GD.Print("PROLOGUE_ELDER_OK: the Elder's ahelder.int in her Talking Head; Node015 gave her 152 caps and Vic's canteen (GVAR 531 = 1).");
+            }
             OpenScriptDialogue(Npc("scripts/acfist.int")); await Frames();
             Assert(_villageDialogue != null && _villageDialogue.Options.Count > 0, "Lucas did not open a dialogue.");
             _villageDialogue!.EmitSignal(AcceptDialog.SignalName.Canceled); await Frames();
@@ -479,8 +522,8 @@ public partial class TemplePreview
                 && ArroyoQuestLog().Contains("destruídas"), "acsporpl's counter or quest flag did not follow the deaths.");
             int beforePowder = _campaign.Carried.Where(c => c.Source.Header.Pid == 273).Sum(c => c.Quantity);
             OpenScriptDialogue(Npc("scripts/ahhakun.int")); await Frames();
-            for (int i = 0; i < 6 && _villageDialogue != null; i++) { _villageDialogue.Choose(0); await Frames(); }
-            Assert(_campaign.ScriptVariable(IntVariableScope.GameGlobal, 8) == 2
+            for (int i = 0; i < 6 && _npcDialogueWindow != null; i++) { _npcDialogueWindow.SelectOption(0); await Frames(); }
+            Assert(_npcDialogueWindow == null && _campaign.ScriptVariable(IntVariableScope.GameGlobal, 8) == 2
                 && _campaign.Carried.Where(c => c.Source.Header.Pid == 273).Sum(c => c.Quantity) == beforePowder + 2, "Hakunin's reward was not given.");
             // Skilldex Science on a plant (its own line) and Steal from Lucas through the targeting path.
             OpenHudSkilldex(); await Frames();

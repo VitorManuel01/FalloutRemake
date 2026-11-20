@@ -97,9 +97,24 @@ internal static class TempleRunAudit
 
     sealed class Stop(string result, string where) : Exception(where) { public string Result { get; } = result; }
 
-    static RunLog Run(GameData data, MapCatalog catalog, PrototypeCatalog prototypes, ulong seed, bool takeSpear, bool heal, PlayerCharacter character, WalkTiming.Timing pace)
+    /// <summary>One real run (seed 1, the neutral profile, bare hands) up to its Arroyo arrival, with the dialogue scripts verified.</summary>
+    public static WorldSession? ToArroyo(GameData data, Func<FalloutRemake.Runtime.ScriptDialogueProfile> scriptProfile)
     {
-        var world = new WorldSession(id => catalog.Load(data, id), new[] { 3, 4, 126 }, runtimePrototype: prototypes.Get,
+        var catalog = new MapCatalog(data.Read("data/maps.txt"));
+        var prototypes = new PrototypeCatalog(new ResourceCatalog(data.Read));
+        WorldSession? arrived = null;
+        // The first seed whose run (spear and powders) reaches Arroyo by Speech or a yield: the reward the consultation needs.
+        for (ulong seed = 1; seed <= 20 && arrived == null; seed++)
+        {
+            var log = Run(data, catalog, prototypes, seed, true, true, PlayerCharacter.Neutral, WalkTiming.ForGender(data, PlayerCharacter.Neutral.Gender), scriptProfile, w => arrived = w);
+            if (log.Result != "Arroyo" || log.StoppedAt != null) arrived = null;
+        }
+        return arrived;
+    }
+    static RunLog Run(GameData data, MapCatalog catalog, PrototypeCatalog prototypes, ulong seed, bool takeSpear, bool heal, PlayerCharacter character, WalkTiming.Timing pace,
+        Func<FalloutRemake.Runtime.ScriptDialogueProfile>? scriptProfile = null, Action<WorldSession>? arrived = null)
+    {
+        var world = new WorldSession(id => catalog.Load(data, id), new[] { 3, 4, 126 }, runtimePrototype: prototypes.Get, scriptProfile: scriptProfile,
             templeProfile: map => TempleNpcDepartureProfile.Create(map, data.Read), arroyoProfile: map => ArroyoRewardProfile.Create(map, data.Read),
             premade: path => CharacterFile.Read(data.Read(path)), aiPackets: Packets ? AiPacketCatalog.Read(data.Read("data/ai.txt").Bytes) : null);
         world.StartNewGame(character);
@@ -312,6 +327,7 @@ internal static class TempleRunAudit
                     Walk(exitHex);
                     if (world.UseExit(false).Status != ExitStatus.Ready || world.CurrentMap != 4) throw new Stop("Stalled", $"{place}: travel refused");
                     foreach (WorldArea area in world.Areas) MapLayoutWriter.Verify(area.Map);
+                    arrived?.Invoke(world);
                     return new RunLog(character.Name, seed, takeSpear, heal, "Arroyo", "Cameron killed", steps, fights.ToArray(), world.HitPoints, world.MaxHitPoints, world.Experience, world.Level, lowest, found, used, poisonings, poisonDamage, dealt, taken, fumbles, world.GameTime, fled, gone, aimed);
                 }
                 if (world.TempleDuel != TempleDuelOutcome.Yielded) throw new Stop("Stalled", $"{place}: {world.TempleDuel}");
@@ -350,6 +366,7 @@ internal static class TempleRunAudit
             Walk(route.ExitHex!.Value);
             if (world.UseExit(false).Status != ExitStatus.Ready || world.CurrentMap != 4) throw new Stop("Stalled", $"{place}: travel refused");
             foreach (WorldArea area in world.Areas) MapLayoutWriter.Verify(area.Map);
+            arrived?.Invoke(world);
             return new RunLog(character.Name, seed, takeSpear, heal, "Arroyo", null, steps, fights.ToArray(), world.HitPoints, world.MaxHitPoints, world.Experience, world.Level, lowest, found, used, poisonings, poisonDamage, dealt, taken, fumbles, world.GameTime, fled, gone, aimed);
         }
         catch (Stop stop)
