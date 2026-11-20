@@ -123,7 +123,8 @@ public static class CombatSfxResolver
         }
         else
         {
-            impact = FirstExisting(exists, "sound/sfx/wh$1fxx1.acm", "sound/sfx/wh!1fxx1.acm");
+            // Code '1' (wh11fxx1.acm) is Fallout 2's blunt fist/knuckles punch flesh impact (never blade slash '$').
+            impact = FirstExisting(exists, "sound/sfx/wh11fxx1.acm", "sound/sfx/wh21fxx1.acm", "sound/sfx/wh$1fxx1.acm");
         }
 
         string? pain = FirstExisting(exists,

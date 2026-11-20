@@ -15,6 +15,7 @@ try
         return 2;
     }
     if (args.Length >= 3 && args[2] == "--acm-report") return AcmReport.Run(args[1], args.Length >= 4 ? args[3] : null);
+    if (args.Length >= 3 && args[2] == "--render-map") return FalloutRemake.TempleInspector.OriginalMapRenderer.Run(args[1], args.Skip(3).ToArray());
     if (args.Length >= 3 && args[2] == "--profile-report")
     {
         var profile = DataProfile.AutoDetect;

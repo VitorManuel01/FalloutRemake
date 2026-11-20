@@ -68,7 +68,10 @@ public partial class TemplePreview
             _playerRig.Model.Rotation = new Vector3(0, destYaw, 0);
         }
         if (walking) ToggleWalkMode();
-        _focus = Point(FalloutGrid.HexCenter(destination.Hex) - _layout!.Origin, 0); _camera.Size = 32; UpdateCamera();
+        _focus = Point(FalloutGrid.HexCenter(destination.Hex) - _layout!.Origin, 0);
+        _camera.Size = DefaultGameplayZoom;
+        if (!_test && !_checkingNavigation) ClampFocusToScrollBounds();
+        UpdateCamera();
         SetCameraFollow(following);
         int award = _campaign.Experience - xp;
         NavigationStatus(award > 0 ? $"Chegou a {DestinationName(destination)} · recompensa +{award} XP{LevelUpText(level)}"

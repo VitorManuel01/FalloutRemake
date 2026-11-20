@@ -197,17 +197,17 @@ public sealed class HexWalker
         }
     }
 
-    public HexRoute WalkTo(int target)
+    public HexRoute WalkTo(int target, Func<int, bool>? extraBlocked = null)
     {
         if (Moving) return new(RouteStatus.Busy, Array.Empty<int>());
-        HexRoute result = _navigation.FindRoute(CurrentHex, target);
+        HexRoute result = _navigation.FindRoute(CurrentHex, target, extraBlocked);
         if (result.Status == RouteStatus.Ready) { _route = (int[])result.Tiles.Clone(); _index = 0; Progress = 0; StopRequested = false; }
         return result;
     }
 
-    public HexRoute RedirectTo(int target)
+    public HexRoute RedirectTo(int target, Func<int, bool>? extraBlocked = null)
     {
-        if (!Moving) return WalkTo(target);
+        if (!Moving) return WalkTo(target, extraBlocked);
         if (Progress > 0)
         {
             if (target == NextHex)
@@ -217,14 +217,14 @@ public sealed class HexWalker
                 StopRequested = false;
                 return new(RouteStatus.Ready, (int[])_route.Clone());
             }
-            HexRoute tail = _navigation.FindRoute(NextHex, target);
+            HexRoute tail = _navigation.FindRoute(NextHex, target, extraBlocked);
             if (tail.Status != RouteStatus.Ready) return tail;
             _route = new[] { CurrentHex }.Concat(tail.Tiles).ToArray();
             _index = 0;
             StopRequested = false;
             return new(RouteStatus.Ready, (int[])_route.Clone());
         }
-        HexRoute direct = _navigation.FindRoute(CurrentHex, target);
+        HexRoute direct = _navigation.FindRoute(CurrentHex, target, extraBlocked);
         if (direct.Status == RouteStatus.AlreadyThere)
         {
             _route = Array.Empty<int>();

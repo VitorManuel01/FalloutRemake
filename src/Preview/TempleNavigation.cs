@@ -83,7 +83,8 @@ public partial class TemplePreview
         if (_navigation == null || _walker == null || _layout == null) return;
         ClearRouteHover();
         using var resources = new ResourceScope();
-        _reachable = _navigation.ReachableFrom(_walker.CurrentHex);
+        Func<int, bool>? outsideBounds = ShouldEnforcePlayableScrollBounds ? (hex => !IsHexInPlayableBounds(hex)) : null;
+        _reachable = _navigation.ReachableFrom(_walker.CurrentHex, outsideBounds);
         if (_navigationOverlay != null) { _world.RemoveChild(_navigationOverlay); _navigationOverlay.QueueFree(); }
         var cells = new List<(int Hex, Color Color)>();
         for (int tile = 0; tile < 40000; tile++)
@@ -150,7 +151,15 @@ public partial class TemplePreview
         if (CombatRefuses("caminhar livremente")) return new(RouteStatus.Busy, Array.Empty<int>());
         ClearRouteHover();
         RebuildWalkerNavigation();
-        HexRoute route = _walker!.Moving && !WalkWaitsForOpeningDoor() ? _walker.RedirectTo(target) : _walker.WalkTo(target);
+        if (!IsHexInPlayableBounds(target))
+        {
+            NavigationStatus("Esse ponto fica fora dos limites do mapa.");
+            return new(RouteStatus.OutsideGrid, Array.Empty<int>());
+        }
+        Func<int, bool>? outsideBounds = ShouldEnforcePlayableScrollBounds ? (hex => !IsHexInPlayableBounds(hex)) : null;
+        HexRoute route = _walker!.Moving && !WalkWaitsForOpeningDoor()
+            ? _walker.RedirectTo(target, outsideBounds)
+            : _walker.WalkTo(target, outsideBounds);
         if (route.Status == RouteStatus.Ready)
         {
             _suppressAutoExitHex = -1;

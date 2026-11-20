@@ -110,7 +110,7 @@ public partial class TemplePreview
         {
             if (_hud.MouseOverPanelAt(screen)) { ClearRouteHover(); return; }
             int? movingTarget = GroundHexAtScreen(screen);
-            bool blocked = movingTarget.HasValue && _navigation?.Walkable(movingTarget.Value) != true;
+            bool blocked = movingTarget.HasValue && (_navigation?.Walkable(movingTarget.Value) != true || !IsHexInPlayableBounds(movingTarget.Value));
             SetHexCursor(movingTarget, blocked ? CursorRefused : CursorReady, blocked); return;
         }
         if (_pinnedHoverScreen.HasValue)
@@ -130,6 +130,13 @@ public partial class TemplePreview
         if (_hoverHex == target) return;
         ClearRouteHover(); _hoverHex = target;
         if (!HexNavigation.Valid(target)) { _hoverStatus = RouteStatus.OutsideGrid; _hud.RouteHint("Fora da malha do mapa"); return; }
+        if (!IsHexInPlayableBounds(target))
+        {
+            _hoverStatus = RouteStatus.OutsideGrid;
+            SetHexCursor(target, CursorRefused, true);
+            _hud.RouteHint("Fora dos limites do mapa");
+            return;
+        }
         _hoverStatus = !_navigation.Walkable(target) ? RouteStatus.Blocked : _reachable.Distance(target) < 0 ? RouteStatus.Unreachable
             : target == _walker.CurrentHex ? RouteStatus.AlreadyThere : RouteStatus.Ready;
         bool ready = _hoverStatus is RouteStatus.Ready or RouteStatus.AlreadyThere;

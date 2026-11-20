@@ -97,6 +97,58 @@ internal static class Prl04Tests
             })).ToArray();
             ArroyoStructureCluster[] yurts = ArroyoSceneryCatalog.BuildStructures(4, yurtObjs);
             Assert(yurts.Length == 1 && yurts[0].Category == ArroyoSceneryCategory.Yurt && yurts[0].MemberKeys.Length == 12);
+            // yar1* (FID 1219..1230) must use open side-entrance lodge (no wooden door!)
+            Assert(yurts[0].AssetPath.EndsWith("ArroyoLodgeOpenSide.glb", StringComparison.Ordinal));
+            Assert(Math.Abs(yurts[0].YawRadians) < 1e-4f);
+
+            // yar2* (FID 1231..1242) must use open front-right lodge (no wooden door!)
+            var yurtSeObjs = Enumerable.Range(0, 6).Select(i =>
+            {
+                int tile = (70 + i / 3) * 200 + (108 + i % 3);
+                MapObject src = MakeObj(220 + i, 50332572 + i, (3 << 24) | (965 + i), tile, null);
+                return new PreviewObject(src, PreviewKind.Wall, FalloutGrid.HexCenter(tile), false);
+            }).Concat(Enumerable.Range(0, 6).Select(i =>
+            {
+                int tile = (72 + i / 3) * 200 + (109 + i % 3);
+                MapObject src = MakeObj(230 + i, 50332837 + i, (3 << 24) | (1231 + i), tile, null);
+                return new PreviewObject(src, PreviewKind.Wall, FalloutGrid.HexCenter(tile), false);
+            })).ToArray();
+            ArroyoStructureCluster[] yurtsSe = ArroyoSceneryCatalog.BuildStructures(4, yurtSeObjs);
+            Assert(yurtsSe.Length == 1 && yurtsSe[0].AssetPath.Contains("ArroyoLodgeOpenEnd", StringComparison.Ordinal));
+
+            // Wooden handcart (cart1.frm) and loose shovel (PID 289)
+            Assert(ArroyoSceneryCatalog.ResolveSingle(4, MakeObj(240, 33554800, (2 << 24) | 369, 24527))?.AssetPath.EndsWith("ArroyoWoodCart.glb", StringComparison.Ordinal) == true);
+            Assert(ArroyoSceneryCatalog.IsArroyoGroundShovel(MakeObj(241, 289, (0 << 24) | 12, 24728, 5)));
+
+            // Temple of Trials exit cave cliff assembly (mount01/02/07/08) on Map 4
+            var cliffObjs = new[]
+            {
+                new PreviewObject(MakeObj(245, 33555123, (2 << 24) | 701, 7679), PreviewKind.Scenery, FalloutGrid.HexCenter(7679), false),
+                new PreviewObject(MakeObj(246, 33555803, (2 << 24) | 1381, 8501), PreviewKind.Scenery, FalloutGrid.HexCenter(8501), false),
+            };
+            ArroyoStructureCluster[] cliffs = ArroyoSceneryCatalog.BuildStructures(4, cliffObjs);
+            Assert(cliffs.Length == 1 && cliffs[0].Id == "ArroyoTempleExitCliff" && cliffs[0].AssetPath.EndsWith("ArroyoCaveEntrance.glb", StringComparison.Ordinal));
+
+            // MapScrollBounds round-trip screen<->world math, viewport edge clamping & narrow-map centering
+            GroundPoint sample = FalloutGrid.HexCenter(20517);
+            var (sx, sy) = FalloutGrid.OriginalScreen(sample);
+            GroundPoint back = MapScrollBounds.FromOriginalScreen(sx, sy);
+            Assert(Math.Abs(back.X - sample.X) < 1e-6 && Math.Abs(back.Z - sample.Z) < 1e-6);
+
+            var bounds = new MapScrollBounds(3200, 4656, -28, 1220, 387);
+            GroundPoint farNW = bounds.ClampCameraFocus(new GroundPoint(-400, -400), sample, 23.0, 16.0 / 9.0);
+            var (clampedX, clampedY) = FalloutGrid.OriginalScreen(new GroundPoint(farNW.X + sample.X, farNW.Z + sample.Z));
+            double halfH = 23.0 * MapScrollBounds.PixelsPerOrthoUnit * 0.5;
+            double halfW = halfH * (16.0 / 9.0);
+            Assert(Math.Abs((clampedX - halfW) - bounds.VisibleMinX) < 0.01);
+            Assert(Math.Abs((clampedY - halfH) - bounds.VisibleMinY) < 0.01);
+            Assert(bounds.ContainsPlayableHex(20517) && !bounds.ContainsPlayableHex(0));
+
+            // Narrow map (like arbridge) centers horizontally cleanly when viewport is wider than map
+            var narrow = new MapScrollBounds(4016, 4112, 260, 1148, 156);
+            GroundPoint panned = narrow.ClampCameraFocus(new GroundPoint(250, 0), sample, 23.0, 16.0 / 9.0);
+            var (nx, _) = FalloutGrid.OriginalScreen(new GroundPoint(panned.X + sample.X, panned.Z + sample.Z));
+            Assert(Math.Abs(nx - (narrow.VisibleMinX + narrow.VisibleMaxX) * 0.5) < 0.01);
 
             // Cluster Vault Dweller carved stone head monument (head1..3.frm) in Map 4
             var heads = new[]

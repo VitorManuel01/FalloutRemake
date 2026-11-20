@@ -94,10 +94,98 @@ public partial class TemplePreview
             "Shaded 3D PBR terrain did not replace flat floor grid in arvillag.map.");
         AssertPrl04(_arroyoStructureNodes.Any(n => n.Name == "ArroyoVaultDwellerMonument"),
             "Vault Dweller carved stone head monument missing in arvillag.map.");
-        AssertPrl04(_arroyoStructureCount >= 7, $"Expected >= 7 structures (6 yurts + Vault Dweller monument) in arvillag.map, got {_arroyoStructureCount}.");
+        AssertPrl04(_arroyoStructureNodes.Any(n => n.Name == "ArroyoTempleExitCliff"),
+            "Temple of Trials exit cave cliff wall missing in arvillag.map.");
+        AssertPrl04(_arroyoStructureCount >= 8, $"Expected >= 8 structures (6 yurts + Vault Dweller monument + Temple exit cliff) in arvillag.map, got {_arroyoStructureCount}.");
+        AssertPrl04(_arroyoYurtRegions.Count == 6, $"Expected 6 Arroyo Village yurts, got {_arroyoYurtRegions.Count}.");
+        foreach (Node3D yurt in _arroyoStructureNodes.Where(n => n.Name.ToString().StartsWith("ArroyoYurt_", StringComparison.Ordinal)))
+        {
+            string assetPath = yurt.GetMeta("arroyo_asset").AsString();
+            AssertPrl04(!assetPath.Contains("ArroyoLodgeSmall", StringComparison.OrdinalIgnoreCase),
+                $"Yurt {yurt.Name} must not use closed wooden-door tent {assetPath}.");
+            AssertPrl04(assetPath.Contains("ArroyoLodgeOpen", StringComparison.OrdinalIgnoreCase),
+                $"Yurt {yurt.Name} did not bind open-awning fitted tent: {assetPath}.");
+        }
+        foreach (ArroyoYurtRegion reg in _arroyoYurtRegions)
+            AssertPrl04(reg.RoofNode != null && IsInstanceValid(reg.RoofNode), $"Yurt {reg.Container.Name} missing TentRoof child node.");
+
+        // Verify tent roof-only cutaway: walking outside leaves roof visible; entering removes ONLY TentRoof while TentWalls stays standing!
+        ArroyoYurtRegion testYurt = _arroyoYurtRegions[0];
+        Node3D? testWalls = testYurt.Container.FindChild("TentWalls", true, false) as Node3D;
+        AssertPrl04(testWalls != null && IsInstanceValid(testWalls), $"Yurt {testYurt.Container.Name} missing TentWalls child node.");
+        if (_walkerNode != null)
+        {
+            Vector3 savedWalker = _walkerNode.Position;
+            try
+            {
+                _walkerNode.Position = new Vector3((float)testYurt.Center.X + 4.1f, 0f, (float)testYurt.Center.Z);
+                UpdateArroyoYurtOcclusion();
+                AssertPrl04(testYurt.RoofNode!.Visible && testWalls!.Visible,
+                    "Standing outside tent wall unexpectedly hid TentRoof or TentWalls.");
+
+                _walkerNode.Position = new Vector3((float)testYurt.Center.X, 0f, (float)testYurt.Center.Z);
+                UpdateArroyoYurtOcclusion();
+                AssertPrl04(!testYurt.RoofNode!.Visible && testWalls!.Visible && testYurt.Container.Visible,
+                    "Stepping inside tent did not hide ONLY TentRoof while keeping TentWalls visible.");
+            }
+            finally
+            {
+                _walkerNode.Position = savedWalker;
+                UpdateArroyoYurtOcclusion();
+            }
+        }
         AssertPrl04(_arroyoPropCount >= 200, $"Expected >= 200 Arroyo props in arvillag.map, got {_arroyoPropCount}.");
-        AssertPrl04(_arroyoLights.Count >= 8, $"Expected >= 8 campfire lights in arvillag.map, got {_arroyoLights.Count}.");
+        AssertPrl04(_arroyoLights.Count >= 9, $"Expected >= 9 warm campfire/cave torch lights in arvillag.map, got {_arroyoLights.Count}.");
         AssertPrl04(_arroyoMissingCount == 0, $"Arroyo Village has {_arroyoMissingCount} missing 3D assets.");
+
+        // Verify Wooden Handcart (cart1.frm -> ArroyoWoodCart.glb) and Ground Shovel (PID 289 -> ArroyoShovel.glb)
+        PreviewObject cartObj = _layout!.Objects.First(o => o.Source.Header.Pid == 33554800);
+        AssertPrl04(_bodies[cartObj.Source.Key].GetMeta("arroyo_prop").AsString() == "ArroyoWoodCart", "Handcart did not bind ArroyoWoodCart.glb.");
+        PreviewObject shovelObj = _layout.Objects.First(o => o.Source.Header.Pid == 289);
+        AssertPrl04(_bodies[shovelObj.Source.Key].GetMeta("arroyo_prop").AsString() == "ArroyoShovel", "Loose shovel (PID 289) did not bind ArroyoShovel.glb.");
+
+        // Verify original Fallout 2 Scroll Blocker bounds clamp camera pan & forbid walking out of bounds
+        AssertPrl04(_scrollBounds != null && _scrollBounds.BlockerCount == 387,
+            $"Expected 387 Scroll Blockers in arvillag.map, got {_scrollBounds?.BlockerCount ?? 0}.");
+        _focus = new Vector3(-200f, 0f, -200f);
+        _camera.Size = DefaultGameplayZoom;
+        ClampFocusToScrollBounds();
+        AssertPrl04(_focus.X > -50f && _focus.Z > -80f, $"Camera top-left focus failed to clamp inside Scroll Blockers: {_focus}.");
+        AssertPrl04(!IsHexInPlayableBounds(0) && IsHexInPlayableBounds(20517) && IsHexInPlayableBounds(8295),
+            "Playable hex bounds failed (corner 0 should be out, entry 20517 and cave exit 8295 should be inside).");
+
+        // Verify Q/E camera rotation lock by default + PREFERENCES toggle (HudCameraRotation)
+        float baseYaw = _yaw;
+        AssertPrl04(!_cameraRotationEnabled, "Camera rotation (Q/E) must start locked by default.");
+        using (var rotE = new InputEventKey { Pressed = true, PhysicalKeycode = Key.E }) _UnhandledInput(rotE);
+        AssertPrl04(Mathf.IsEqualApprox(_yaw, baseYaw, 0.001f), "Q/E rotated camera while locked by default.");
+        OpenHudOptions();
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        CheckButton? rotToggle = _hud.FindChild("HudCameraRotation", true, false) as CheckButton;
+        AssertPrl04(rotToggle != null && !rotToggle.ButtonPressed, "HudCameraRotation checkbox missing or unexpectedly enabled in PREFERENCES.");
+        rotToggle!.ButtonPressed = true;
+        CloseModularWindow();
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        using (var rotE2 = new InputEventKey { Pressed = true, PhysicalKeycode = Key.E }) _UnhandledInput(rotE2);
+        AssertPrl04(Mathf.IsEqualApprox(_yaw, baseYaw + Mathf.Pi / 6f, 0.001f), "Enabling HudCameraRotation did not unlock Q/E rotation.");
+        SetCameraRotationEnabled(false);
+        AssertPrl04(Mathf.IsEqualApprox(_yaw, DefaultIsometricYaw, 0.001f), "Disabling camera rotation did not restore default isometric yaw.");
+
+        // Verify gameplay mouse-wheel zoom clamp [MinGameplayZoom=8 .. MaxGameplayZoom=24]
+        _camera.Size = 23f;
+        for (int z = 0; z < 10; z++)
+        {
+            using var zoomOut = new InputEventMouseButton { Pressed = true, ButtonIndex = MouseButton.WheelDown, Position = new Vector2(400, 300) };
+            _UnhandledInput(zoomOut);
+        }
+        AssertPrl04(_camera.Size <= MaxGameplayZoom + 0.01f, $"Mouse-wheel zoom-out exceeded original limit {MaxGameplayZoom}: {_camera.Size}.");
+        for (int z = 0; z < 18; z++)
+        {
+            using var zoomIn = new InputEventMouseButton { Pressed = true, ButtonIndex = MouseButton.WheelUp, Position = new Vector2(400, 300) };
+            _UnhandledInput(zoomIn);
+        }
+        AssertPrl04(Mathf.IsEqualApprox(_camera.Size, MinGameplayZoom, 0.05f), $"Mouse-wheel zoom-in did not reach modern close-up limit {MinGameplayZoom}: {_camera.Size}.");
+        _camera.Size = DefaultGameplayZoom;
 
         // Verify [O] Original Floor toggle yields cleanly from shaded PBR terrain and restores it
         SetOriginalFloor(true);
@@ -139,11 +227,58 @@ public partial class TemplePreview
 
         if (_capture != null)
         {
-            _focus = wellBody.Position; _camera.Size = 26f; UpdateCamera();
+            _focus = wellBody.Position; _camera.Size = DefaultGameplayZoom; ClampFocusToScrollBounds(); UpdateCamera();
             await Capture(Path.ChangeExtension(_capture, "prl04-village.png"));
-            _focus = brahmins[0].Node.Position; _camera.Size = 8f; UpdateCamera();
+            // 1) Top-left scroll limit showing Temple of Trials exit cave cliff wall, waterfall, Hakunin garden & tent (User Screenshots 1, 3, 4)
+            _focus = new Vector3(-200f, 0f, -200f); _camera.Size = DefaultGameplayZoom; ClampFocusToScrollBounds(); UpdateCamera();
+            await Capture(Path.ChangeExtension(_capture, "prl04-cave-exit.png"));
+            // 2) Close-up of the Temple exit cave mountain wall & waterfall (User Screenshot 3)
+            _focus = new Vector3(17.5f, 0f, -59.5f); _camera.Size = 15f; UpdateCamera();
+            await Capture(Path.ChangeExtension(_capture, "prl04-cave-close.png"));
+            // 3) Bottom-left scroll limit showing tents, well, wooden handcart & southern treeline (User Screenshot 2)
+            _focus = new Vector3(-200f, 0f, 200f); _camera.Size = DefaultGameplayZoom; ClampFocusToScrollBounds(); UpdateCamera();
+            await Capture(Path.ChangeExtension(_capture, "prl04-bottom-left.png"));
+            // 4) Tents flanking Vault Dweller Head (SE standard + SW exception, User Screenshot 7)
+            if (_arroyoStructureNodes.FirstOrDefault(n => n.Name == "ArroyoVaultDwellerMonument") is { } monumentNode
+                && monumentNode.GetChildCount() > 0)
+            {
+                Vector3 monPos = monumentNode.GetChild<Node3D>(0).GlobalPosition;
+                _focus = monPos + new Vector3(2.5f, 0f, -6.5f); _camera.Size = 20f; UpdateCamera();
+                await Capture(Path.ChangeExtension(_capture, "prl04-tents.png"));
+                _focus = monPos; _camera.Size = 14f; UpdateCamera();
+                await Capture(Path.ChangeExtension(_capture, "prl04-monument.png"));
+            }
+            // 4b) Tent doorway close-up (outside -> roof visible, doorway aligned) + tent interior cutaway (ONLY TentRoof hidden, TentWalls standing!)
+            if (_walkerNode != null && _arroyoYurtRegions.Count > 0)
+            {
+                ArroyoYurtRegion capYurt = _arroyoYurtRegions[0];
+                Vector3 savedWalker = _walkerNode.Position;
+                try
+                {
+                    // Standing right outside the front doorway (DX = -0.43, DZ = +5.6) -> roof ON, doorway clearly open!
+                    _walkerNode.Position = new Vector3((float)capYurt.Center.X - 0.43f, 0f, (float)capYurt.Center.Z + 5.6f);
+                    UpdateArroyoYurtOcclusion();
+                    _focus = new Vector3((float)capYurt.Center.X, 0f, (float)capYurt.Center.Z + 1.5f); _camera.Size = 12f; UpdateCamera();
+                    await Capture(Path.ChangeExtension(_capture, "prl04-tent-doorway.png"));
+
+                    // Stepping inside the tent -> ONLY TentRoof hides while TentWalls stays standing!
+                    _walkerNode.Position = new Vector3((float)capYurt.Center.X, 0f, (float)capYurt.Center.Z + 0.5f);
+                    UpdateArroyoYurtOcclusion();
+                    _focus = new Vector3((float)capYurt.Center.X, 0f, (float)capYurt.Center.Z); _camera.Size = 12f; UpdateCamera();
+                    await Capture(Path.ChangeExtension(_capture, "prl04-tent-inside.png"));
+                }
+                finally
+                {
+                    _walkerNode.Position = savedWalker;
+                    UpdateArroyoYurtOcclusion();
+                }
+            }
+            // 5) Close-up of wooden 2-wheeled handcart + flat wooden shovel (User Screenshot 8)
+            _focus = _bodies[shovelObj.Source.Key].Position; _camera.Size = 8f; UpdateCamera();
+            await Capture(Path.ChangeExtension(_capture, "prl04-cart-close.png"));
+            _focus = brahmins[0].Node.Position; _camera.Size = 10f; UpdateCamera();
             await Capture(Path.ChangeExtension(_capture, "prl04-brahmin.png"));
-            _focus = spores[0].Node.Position; _camera.Size = 7f; UpdateCamera();
+            _focus = spores[0].Node.Position; _camera.Size = 9f; UpdateCamera();
             await Capture(Path.ChangeExtension(_capture, "prl04-sporeplant.png"));
         }
 

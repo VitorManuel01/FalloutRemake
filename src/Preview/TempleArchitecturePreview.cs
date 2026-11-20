@@ -511,15 +511,47 @@ public partial class TemplePreview
         bool arroyoExterior = kit && _campaign != null && ArroyoSceneryCatalog.IsArroyoExteriorMap(_campaign.CurrentMap);
         if (arroyoExterior)
         {
-            // Arroyo outdoor desert daylight (Maps 4, 5, 35): warm Mojave sun, clear ground/shadow readability.
-            _environment.BackgroundColor = new Color("473d31");
-            _environment.AmbientLightColor = new Color("edd9b8");
-            _environment.AmbientLightEnergy = .92f;
-            _environment.TonemapMode = Godot.Environment.ToneMapper.Agx;
-            _environment.SsaoEnabled = true; _environment.SsaoRadius = .7f; _environment.SsaoIntensity = 1.15f;
-            _environment.GlowEnabled = true; _environment.GlowIntensity = .35f; _environment.GlowBloom = .04f;
-            _sun.LightColor = new Color("ffebc2");
-            _sun.LightEnergy = 1.65f;
+            bool isBridge = _campaign!.CurrentMap == ArroyoSceneryCatalog.BridgeMapId;
+            // Wasteland 2/3-inspired golden-afternoon desert sun + cool shadow bounce + grounding SSAO/SSIL + canyon haze.
+            _environment.BackgroundColor = isBridge ? new Color("382a20") : new Color("423326");
+            _environment.AmbientLightColor = new Color("9bb1cb"); // cool desert sky fill for warm-sun vs cool-shadow contrast
+            _environment.AmbientLightEnergy = 0.44f;
+            _environment.TonemapMode = Godot.Environment.ToneMapper.Aces;
+            _environment.TonemapExposure = 1.03f;
+            _environment.TonemapWhite = 6.5f;
+            _environment.SsaoEnabled = true;
+            _environment.SsaoRadius = 1.35f;
+            _environment.SsaoIntensity = 2.25f;
+            _environment.SsaoPower = 1.55f;
+            _environment.SsaoDetail = 0.6f;
+            _environment.SsilEnabled = true;
+            _environment.SsilRadius = 3.2f;
+            _environment.SsilIntensity = 0.48f;
+            _environment.GlowEnabled = true;
+            _environment.GlowIntensity = 0.48f;
+            _environment.GlowBloom = 0.07f;
+            _environment.GlowHdrThreshold = 1.06f;
+            _environment.AdjustmentEnabled = true;
+            _environment.AdjustmentBrightness = 1.02f;
+            _environment.AdjustmentContrast = 1.09f;
+            _environment.AdjustmentSaturation = 1.06f;
+            // Orthographic isometric camera sits far back along the view ray, so depth fog would haze the entire world;
+            // atmospheric canyon haze is applied directly per world-Y inside ArroyoTerrainPreview's shader instead.
+            _environment.FogEnabled = false;
+
+            _sun.RotationDegrees = new Vector3(-42f, -38f, 0f);
+            _sun.LightColor = new Color("ffe1b0");
+            _sun.LightEnergy = 2.45f;
+            _sun.ShadowEnabled = true;
+            _sun.DirectionalShadowMode = DirectionalLight3D.ShadowMode.Parallel4Splits;
+            _sun.DirectionalShadowMaxDistance = 240f;
+            _sun.DirectionalShadowSplit1 = 0.18f;
+            _sun.DirectionalShadowSplit2 = 0.42f;
+            _sun.DirectionalShadowSplit3 = 0.72f;
+            _sun.DirectionalShadowBlendSplits = true;
+            _sun.ShadowBias = 0.03f;
+            _sun.ShadowNormalBias = 1.35f;
+            _sun.ShadowBlur = 1.25f;
             return;
         }
         // Kit: dark stone over a black void, warm torches and a cool fill kept bright enough to read every corridor.
@@ -527,10 +559,20 @@ public partial class TemplePreview
         _environment.AmbientLightColor = new Color(kit ? "8a97a6" : "b2c4b7");
         _environment.AmbientLightEnergy = kit ? .55f : .65f;
         _environment.TonemapMode = kit ? Godot.Environment.ToneMapper.Agx : Godot.Environment.ToneMapper.Filmic;
-        _environment.SsaoEnabled = kit; _environment.SsaoRadius = .7f; _environment.SsaoIntensity = 1.6f;
-        _environment.GlowEnabled = kit; _environment.GlowIntensity = .45f; _environment.GlowBloom = .05f;
+        _environment.TonemapExposure = 1.0f;
+        _environment.TonemapWhite = 1.0f;
+        _environment.SsaoEnabled = kit; _environment.SsaoRadius = .7f; _environment.SsaoIntensity = 1.6f; _environment.SsaoPower = 1.5f; _environment.SsaoDetail = 0.5f;
+        _environment.SsilEnabled = false;
+        _environment.GlowEnabled = kit; _environment.GlowIntensity = .45f; _environment.GlowBloom = .05f; _environment.GlowHdrThreshold = 1.0f;
+        _environment.AdjustmentEnabled = false;
+        _environment.FogEnabled = false;
+        _sun.RotationDegrees = new Vector3(-55f, -25f, 0f);
         _sun.LightColor = new Color(kit ? "a9b8cc" : "f0d8ac");
         _sun.LightEnergy = kit ? .45f : 1.3f;
+        _sun.DirectionalShadowMaxDistance = 180f;
+        _sun.ShadowBias = 0.1f;
+        _sun.ShadowNormalBias = 2.0f;
+        _sun.ShadowBlur = 1.0f;
     }
 
     private void SetArchitecture(bool enabled)

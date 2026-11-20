@@ -892,7 +892,7 @@ public partial class TemplePreview
         bool creatureAttacker = Fo4CombatSounds.Category(CombatSoundCue.CreatureAttack, critterPid: attacker.Pid) != null;
         attackSfx = CombatSound(attackSfx, creatureAttacker ? CombatSoundCue.CreatureAttack : CombatSoundCue.WeaponSwing, weapon.SoundCode, attacker.Pid);
         if (throws) flightSfx = CombatSound(flightSfx, CombatSoundCue.ThrowFlight);
-        if (attack.Hit) impactSfx = CombatSound(impactSfx, CombatSoundCue.WeaponHit, weapon.SoundCode);
+        if (attack.Hit) impactSfx = CombatSound(impactSfx, CombatSoundCue.WeaponHit, weapon.SoundCode, attacker.Pid);
         reactionSfx = CombatSound(reactionSfx, CombatSoundCue.CreatureHurt, critterPid: target.Pid);
         if (fatal) deathSfx = CombatSound(deathSfx, CombatSoundCue.CreatureDeath, critterPid: target.Pid);
 
