@@ -46,6 +46,7 @@ public partial class TemplePreview : Node3D
 	private bool _blocoBTest;
 	private bool _blocoCTest;
 	private bool _blocoDTest;
+	private bool _prl03Test;
 	private bool _prl04Test;
 	private bool _sceneReviewTest;
 	private string? _capture;
@@ -169,6 +170,7 @@ public partial class TemplePreview : Node3D
 				else if (args[i] == "--bloco-c-test") { _test = true; _blocoCTest = true; }
 				else if (args[i] == "--bloco-d-test") { _test = true; _blocoDTest = true; }
 				else if (args[i] == "--bloco-f-test") { _test = true; _blocoFTest = true; }
+				else if (args[i] == "--prl03-test") { _test = true; _prl03Test = true; }
 				else if (args[i] == "--prl04-test") { _test = true; _prl04Test = true; }
 				else if (args[i] == "--wasteland-spears") _wastelandSpearsArgument = true;
 				else if (args[i] == "--debug-cheats") _debugCheatsEnabled = true;
@@ -178,7 +180,7 @@ public partial class TemplePreview : Node3D
 				else throw new ArgumentException($"Argumento desconhecido: {args[i]}");
 			}
 			// Scripted checks predate combat and walk past ants; CheckCombat turns encounters on for itself.
-            if (_test && !_modularHudTest && !_combatTargetTest && !_interfaceAssetsTest && !_fo4ActorsTest && !_inventoryDragTest && !_customAppearanceTest && !_friendlyInteractionTest && !_talkingHeadTest && !_blocoATest && !_blocoBTest && !_blocoCTest && !_blocoDTest && !_blocoETest && !_blocoFTest && !_e2eTest && !_prologueTest && !_prl04Test) _hud.SetInspectionVisible(true);
+            if (_test && !_modularHudTest && !_combatTargetTest && !_interfaceAssetsTest && !_fo4ActorsTest && !_inventoryDragTest && !_customAppearanceTest && !_friendlyInteractionTest && !_talkingHeadTest && !_blocoATest && !_blocoBTest && !_blocoCTest && !_blocoDTest && !_blocoETest && !_blocoFTest && !_e2eTest && !_prologueTest && !_prl03Test && !_prl04Test) _hud.SetInspectionVisible(true);
 			_combatEncounters = !_test;
 			string? preferencesNotice = RestoreVisualPreferences();
 			RestoreAnimationPreferences();
@@ -229,6 +231,7 @@ public partial class TemplePreview : Node3D
 				if (_blocoCTest) { await CheckBlocoC(); await Shutdown(0); return; }
 				if (_blocoDTest) { await CheckBlocoD(); await Shutdown(0); return; }
 				if (_blocoFTest) { await CheckBlocoF(); await Shutdown(0); return; }
+				if (_prl03Test) { await CheckPrl04BarterUi(); await Shutdown(0); return; }
 				if (_prl04Test) { await CheckPrl04(); await Shutdown(0); return; }
 				if (_e2eTest) { await Shutdown(await RunEndToEnd()); return; }
 				if (_blocoETest) { await CheckBlocoE(); await Shutdown(0); return; }

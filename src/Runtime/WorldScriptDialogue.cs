@@ -385,13 +385,15 @@ public sealed partial class WorldSession
         {
             int map = area.Map.Prefix.Header.MapIndex;
             foreach (var (owner, pid, quantity, created, key) in area.Items.ScriptGrantRows())
-                granted.Add(new(map, owner, pid, quantity, created, owner.StartsWith(ItemTransferSession.SpawnOwnerPrefix, StringComparison.Ordinal) ? key : null));
+                granted.Add(new(map, owner, pid, quantity, created, owner.StartsWith(ItemTransferSession.SpawnOwnerPrefix, StringComparison.Ordinal)
+                    || !created && area.Items.OwnerInventoryItem(owner, pid)?.Key != key ? key : null));
             if (area.Items.CaptureScriptTaken() is { Length: > 0 } rows) taken.Add(new(map, rows));
         }
         if (_scriptGlobals.Count == 0 && _scriptMapVars.Count == 0 && _scriptLocals.Count == 0 && granted.Count == 0 && taken.Count == 0
             && _npcReceived.Count == 0 && _scriptExperience == 0 && _scriptSkillPoints.All(p => p == 0) && _knownAreas.Count == 0 && _spawnedCritters.Count == 0
             && _scriptHidden.Count == 0) return null;
-        return new(ScriptProfile()?.Fingerprint ?? "", _scriptGlobals.OrderBy(p => p.Key).Select(p => new SavedScriptVar(p.Key, p.Value)).ToArray(),
+        string fingerprint = ScriptProfile()?.Fingerprint ?? (Areas.Any(area => IsRpuBarterMap(area.Map)) ? RpuBarterCheckpointProfile : "");
+        return new(fingerprint, _scriptGlobals.OrderBy(p => p.Key).Select(p => new SavedScriptVar(p.Key, p.Value)).ToArray(),
             _scriptMapVars.OrderBy(p => p.Key).Select(p => new SavedScriptMapVar(p.Key.Map, p.Key.Index, p.Value)).ToArray(),
             _scriptLocals.OrderBy(p => p.Key).Select(p => new SavedScriptLocals(p.Key.Map, p.Key.Sid, p.Value.ToArray())).ToArray(),
             granted.OrderBy(g => g.Map).ThenBy(g => g.Npc, StringComparer.Ordinal).ThenBy(g => g.Pid).ThenBy(g => g.Created).ToArray(), taken.ToArray(),
@@ -405,6 +407,11 @@ public sealed partial class WorldSession
     {
         ResetScriptWorld();
         if (saved == null) { RestoreHiddenObjects(null); return; }
+        if (saved.Profile == RpuBarterCheckpointProfile)
+        {
+            ValidateRpuBarterCheckpoint(saved);
+            return;
+        }
         if (ScriptProfile() is not { } profile || saved.Profile != profile.Fingerprint && saved.Profile != profile.BaseFingerprint)
             throw new InvalidDataException("Checkpoint dialogue-script state requires the verified dialogue profile.");
         if (saved.Globals == null || saved.MapVariables == null || saved.Locals == null || saved.Granted == null || saved.Taken == null || saved.Received == null
@@ -430,10 +437,10 @@ public sealed partial class WorldSession
         if (saved == null) return;
         foreach (var g in saved.Granted)
         {
-            if (g.Key != null)
+            if (g.Npc?.StartsWith(ItemTransferSession.SpawnOwnerPrefix, StringComparison.Ordinal) == true)
             {
                 // A MAP script's floor item (argarden's herbs): the grant alone; its ground rows follow with the area.
-                if (!_areas.TryGetValue(g.Map, out var floor) || g.Npc != ItemTransferSession.SpawnOwnerPrefix + g.Map || g.Quantity <= 0
+                if (g.Key == null || !_areas.TryGetValue(g.Map, out var floor) || g.Npc != ItemTransferSession.SpawnOwnerPrefix + g.Map || g.Quantity <= 0
                     || g.Key != $"grant:script:{g.Map}:spawn:{g.Pid}" || ItemPrototype(g.Map, g.Pid) is not { Type: 0 } floorProto)
                     throw new InvalidDataException("Checkpoint script floor item is invalid.");
                 floor.Items.SpawnScriptItem(SpawnedItem(g.Key, g.Map, floorProto), floorProto, g.Quantity, null);
@@ -443,7 +450,10 @@ public sealed partial class WorldSession
                 || area.Map.AllObjects.FirstOrDefault(o => o.Key == g.Npc && o.Header.Pid >> 24 == 1) is not { } npc
                 || ItemPrototype(g.Map, g.Pid) is not { Type: 0 } proto)
                 throw new InvalidDataException("Checkpoint script grant has no source NPC or item prototype.");
-            MapObject source = g.Created ? CreatedItem(g.Map, npc, proto) : area.Items.OwnerInventoryItem(npc.Key, g.Pid)
+            if (g.Created && g.Key != null) throw new InvalidDataException("Checkpoint created NPC item has an original source key.");
+            MapObject source = g.Created ? CreatedItem(g.Map, npc, proto) : (g.Key == null
+                ? area.Items.OwnerInventoryItem(npc.Key, g.Pid)
+                : npc.Inventory.FirstOrDefault(row => row.Object.Key == g.Key && row.Object.Header.Pid == g.Pid)?.Object)
                 ?? throw new InvalidDataException("Checkpoint script grant names an item the NPC never had.");
             area.Items.GrantScriptItem(npc.Key, source, proto, g.Quantity);
         }
@@ -483,6 +493,8 @@ public sealed partial class WorldSession
             _trailing = ScriptDialogueProfile.TrailingLocals.Contains(program.Source.Path);
             Machine = new IntDialogueMachine(program, this);
         }
+        public bool AllowsBarter(string npcKey) => _map == _world.CurrentMap && _npc.Key == npcKey && _dudeDelta.Count == 0 && _npcDelta.Count == 0;
+        public int BarterReaction => Variable(IntVariableScope.ScriptLocal, 0);
         public int SkillBeingUsed { get; }
         public bool Overridden { get; private set; }
         public void Override() => Overridden = true;

@@ -41,6 +41,7 @@ public partial class TemplePreview
         finally
         {
             CloseNpcDialogueWindow();
+            CloseVillageDialogue();
             CloseElderConsultation();
             CloseBarterWindow();
             CloseWorldMapWindow();
@@ -329,7 +330,7 @@ public partial class TemplePreview
             elderDialog.QueueFree();
         }
 
-        // 2) Vanilla Hakunin Talking Head + branching dialogue + REVIEW + BARTER transition
+        // 2) Vanilla Hakunin Talking Head + branching dialogue + REVIEW
         PreviewObject hakunin = villageHumans.Single(o => o.Source.Header.Pid == ArroyoNpcCatalog.HakuninPid);
         NpcDialogueWindow? hakWin = OpenNpcDialogue(hakunin);
         AssertPrl04(hakWin != null, "Failed to open Hakunin NpcDialogueWindow.");
@@ -346,13 +347,9 @@ public partial class TemplePreview
         hakWin.ToggleReview();
         AssertPrl04(hakWin.ReviewVisible, "NpcDialogueWindow REVIEW overlay did not open.");
         hakWin.ToggleReview();
-        hakWin.PressBarter();
-        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-        AssertPrl04(_npcDialogueWindow == null && _barterWindow != null && _barterWindow.Visible,
-            "Hakunin BARTER button did not transition cleanly into BarterWindow.");
-        CloseBarterWindow();
+        CloseNpcDialogueWindow();
 
-        GD.Print($"PRL04_NPCS_OK: {villageHumans.Length} Arroyo Village human 3D rigs verified; vanilla Elder (aeld1) & Hakunin (hak001/hak002) Talking Heads + .acm/.lip + REVIEW + BARTER verified.");
+        GD.Print($"PRL04_NPCS_OK: {villageHumans.Length} Arroyo Village human 3D rigs verified; vanilla Elder (aeld1) & Hakunin (hak001/hak002) Talking Heads + .acm/.lip + REVIEW verified.");
     }
 
     private async Task CheckPrl04BridgeAndGarden()
@@ -414,60 +411,109 @@ public partial class TemplePreview
 
     private async Task CheckPrl04BarterUi()
     {
-        // Build deterministic Barter sessions comparing standard Barter vs Salesman perk (+20) and enforcing CarryWeight
-        BarterItemEntry[] playerInv =
+        var data = new GameData(_directory!);
+        if (data.ResolvedProfile == DataProfile.RestorationProject)
         {
-            new("p_caps", PreviewBarterSession.CapsPid, "Money", "Caps", 1, 0, 100, IsCaps: true),
-            new("p_spear", 7, "Spear", "Wooden spear", 80, 4, 1)
-        };
-        BarterItemEntry[] merchantInv =
-        {
-            new("m_powder", 273, "Healing Powder", "Herbal powder", 45, 0, 3),
-            new("m_heavy", 999, "Heavy Scrap", "Very heavy crate", 10, 120, 1)
-        };
-
-        var plain = new PreviewBarterSession("Hakunin", playerInv, merchantInv, playerBarterSkill: 20, hasSalesmanPerk: false, merchantBarterSkill: 40, playerNonTradableWeight: 50, playerCapacity: 100);
-        var salesman = new PreviewBarterSession("Hakunin", playerInv, merchantInv, playerBarterSkill: 20, hasSalesmanPerk: true, merchantBarterSkill: 40, playerNonTradableWeight: 50, playerCapacity: 100);
-        AssertPrl04(salesman.UnitBuyValue(merchantInv[0]) < plain.UnitBuyValue(merchantInv[0]),
-            $"Salesman perk (+20) did not lower merchant asking price: plain={plain.UnitBuyValue(merchantInv[0])}, salesman={salesman.UnitBuyValue(merchantInv[0])}");
-        AssertPrl04(salesman.UnitSellValue(playerInv[0]) == 1 && salesman.UnitBuyValue(playerInv[0]) == 1, "Caps must stay 1:1.");
-
-        BarterWindow? win = OpenBarterWindow(salesman, "Hakunin");
-        AssertPrl04(win != null, "Failed to open BarterWindow.");
+            await CheckRpuBarterUi(data);
+            return;
+        }
+        var catalog = new MapCatalog(data.Read("data/maps.txt"));
+        var prototypes = new PrototypeCatalog(new ResourceCatalog(data.Read));
+        MapDocument Load(int map) => catalog.Load(data, map);
+        ScriptDialogueProfile Profile() => ScriptDialogueProfile.Create(data);
+        var world = new WorldSession(Load, ArroyoPrologue.Maps, initialMap: 4,
+            runtimePrototype: prototypes.Get, scriptProfile: Profile);
+        _campaign = world;
+        BindCurrentArea();
+        ChangeElevation(0);
+        var lucasBinding = world.Current.Map.ScriptBindings.Single(b => b.Program.Path == "scripts/acfist.int");
+        var lucas = _layout!.Objects.Single(o => o.Source.Header.Sid == lucasBinding.Sid);
+        var adjacent = Enumerable.Range(0, 6).Select(direction => FalloutGrid.Neighbor(lucas.Source.Header.Tile, direction))
+            .First(hex => hex.HasValue && _navigation!.Walkable(hex.Value) && !_navigation.IsExit(hex.Value))!.Value;
+        world.Current.Travel.Arrive(new(4, 0, adjacent, 0));
+        BindCurrentArea();
+        ChangeElevation(0);
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+        // Fund the fixture through the same ground ledger as script-created items. The merchant's powder is MAP stock.
+        var caps = prototypes.Get(BarterRules.CapsPid);
+        var cash = WorldSession.SpawnedItem("grant:script:4:spawn:41", 4, caps);
+        world.Current.Items.SpawnScriptItem(cash, caps, 100, world.Location);
+        AssertPrl04(world.PickUp(4, world.GroundItems.Single().Item, false) == ItemTakeStatus.Ready, "Barter funding fixture failed.");
+
+        ExecuteFriendlyInteraction(lucas);
+        var talk = _villageDialogue;
+        var barter = talk?.GetNodeOrNull<Button>("DialogueLayout/DialogueBarter");
+        AssertPrl04(talk != null && barter?.Visible == true, "BARTER is missing from Lucas's active script dialogue.");
+        barter!.EmitSignal(BaseButton.SignalName.Pressed);
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-        AssertPrl04(win!.HasClassicBarterArt, "BarterWindow missing classic barter.frm artwork.");
-        AssertPrl04(win.ReadableLayout, "BarterWindow layout collapsed.");
+        var win = _barterWindow;
+        AssertPrl04(win != null && win.HasClassicBarterArt && win.ReadableLayout && !talk!.Visible,
+            "The active conversation did not open the classic barter window.");
 
-        // 1) Insufficient offer rejected without mutation
-        AssertPrl04(win.SelectMerchantItem("m_powder") && win.MoveSelected(1), "Could not add merchant Healing Powder to offer.");
+        var market = world.InspectBarter(lucas.Source.Key, false)!;
+        var powder = market.Stock.Single(i => i.Source.Header.Pid == 273);
+        AssertPrl04(powder.Quantity == 1 && powder.Cost == 20 && market.Stock.Length == 1, "Lucas's stock differs from the original MAP/PRO.");
+        AssertPrl04(win!.SelectMerchantItem(powder.Key) && win.MoveSelected(1), "Could not offer Lucas's Healing Powder.");
         win.PressOffer();
-        AssertPrl04(win.LastStatus == BarterTradeStatus.InsufficientOffer && win.MerchantOfferCount == 1,
-            $"Insufficient offer was not rejected cleanly: status={win.LastStatus}");
-
-        // 2) OverCapacity offer rejected atomically
-        win.PressClear();
-        AssertPrl04(win.SelectMerchantItem("m_heavy") && win.MoveSelected(1), "Could not add heavy item.");
-        AssertPrl04(win.SelectPlayerItem("p_caps") && win.MoveSelected(50), "Could not offer caps.");
-        win.PressOffer();
-        AssertPrl04(win.LastStatus == BarterTradeStatus.OverCapacity && win.MerchantOfferCount == 1 && win.PlayerOfferCount == 50,
-            $"OverCapacity trade was not rejected atomically: status={win.LastStatus}");
-
-        // 3) Fair trade completes atomically conserving total item quantities
-        win.PressClear();
-        int totalBefore = win.PlayerInventoryCount + win.MerchantInventoryCount;
-        AssertPrl04(win.SelectMerchantItem("m_powder") && win.MoveSelected(1), "Select powder failed.");
-        int needed = win.MerchantOfferTotal;
-        AssertPrl04(needed > 0 && needed <= 100, $"Unexpected powder price: {needed}");
-        AssertPrl04(win.SelectPlayerItem("p_caps") && win.MoveSelected(needed), "Offer exact caps failed.");
+        AssertPrl04(win.LastStatus == BarterTradeStatus.InsufficientOffer && win.MerchantOfferCount == 1
+            && world.Carried.Single().Quantity == 100, "An empty offer changed custody.");
+        int price = checked((int)win.MerchantOfferTotal);
+        AssertPrl04(price is > 0 and < 100, "Unexpected Healing Powder price.");
+        AssertPrl04(win.SelectPlayerItem(market.Player.Single().Key) && win.MoveSelected(price), "Could not add Caps to the offer.");
         if (_capture != null) await Capture(Path.ChangeExtension(_capture, "prl04-barter.png"));
         win.PressOffer();
-        AssertPrl04(win.PlayerOfferCount == 0 && win.MerchantOfferCount == 0, "Offer tables did not clear after trade.");
-        AssertPrl04(win.PlayerInventoryCount + win.MerchantInventoryCount == totalBefore, "Trade duplicated or lost items.");
-        AssertPrl04(salesman.PlayerInventory.Any(i => i.Key == "m_powder" && i.Quantity == 1), "Player did not receive purchased Healing Powder.");
+        AssertPrl04(win.LastStatus == BarterTradeStatus.Ready && win.PlayerOfferCount == 0 && win.MerchantOfferCount == 0
+            && world.Carried.Single(i => i.Source.Key == cash.Key).Quantity == 100 - price, "The accepted offer did not debit the live bag.");
+        AssertPrl04(world.InspectBarter(lucas.Source.Key, false)!.Stock.Single().Quantity == price,
+            "Lucas's stock did not receive the Caps or still holds the powder.");
+        win.PressTalk();
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        AssertPrl04(_barterWindow == null && talk!.Visible && world.ActiveScriptTalk?.Open == true,
+            "TALK did not return to the same active conversation.");
+        talk!.EmitSignal(AcceptDialog.SignalName.Canceled);
 
-        CloseBarterWindow();
-        GD.Print($"PRL04_BARTER_UI_OK: barter.frm loaded, Salesman pricing verified, InsufficientOffer & OverCapacity refused atomically, trade conserved {totalBefore} total units.");
+        WorldSession RoundTrip()
+        {
+            string path = Path.Join(Path.GetDirectoryName(CheckpointPath), $"prl03-barter-test-{Guid.NewGuid():N}.json");
+            try
+            {
+                CheckpointFile.Write(path, world.Capture(catalog.Source.Sha256));
+                return WorldSession.Restore(Load, ArroyoPrologue.Maps, CheckpointFile.Read(path), catalog.Source.Sha256, initialMap: 4,
+                    runtimePrototype: prototypes.Get, scriptProfile: Profile);
+            }
+            finally { File.Delete(path); }
+        }
+        world = RoundTrip();
+        AssertPrl04(world.CommitBarter(market, new[] { new BarterOffer(market.Player.Single().Key, price) },
+            new[] { new BarterOffer(powder.Key, 1) }, false) == BarterTradeStatus.Refused, "A stale market committed after reload.");
+        var bought = world.Carried.Single(i => i.Source.Key == powder.Source.Key);
+        var reopened = world.InspectBarter(lucas.Source.Key, false)!;
+        var playerPowder = reopened.Player.Single(i => i.Source.Key == bought.Source.Key);
+        var depositedCaps = reopened.Stock.Single();
+        const int buyBack = 10;
+        var resale = world.CommitBarter(reopened, new[] { new BarterOffer(playerPowder.Key, 1) },
+            new[] { new BarterOffer(depositedCaps.Key, buyBack) }, false);
+        AssertPrl04(resale == BarterTradeStatus.Ready && world.Carried.Single().Quantity == 100 - price + buyBack,
+            "The original Caps could not be retrieved through a second trade.");
+        world = RoundTrip();
+        var returned = world.InspectBarter(lucas.Source.Key, false)!;
+        var returnedPowder = returned.Stock.Single(i => i.Source.Header.Pid == 273);
+        AssertPrl04(returnedPowder.Source.Key == powder.Source.Key && returnedPowder.Quantity == 1,
+            "Resale did not recover the exact native stock after reload.");
+        int repurchasePrice = checked((int)returned.Pricing.MerchantValue(returnedPowder.Cost, 0));
+        var rebuy = world.CommitBarter(returned, new[] { new BarterOffer(returned.Player.Single().Key, repurchasePrice) },
+            new[] { new BarterOffer(returnedPowder.Key, 1) }, false);
+        AssertPrl04(rebuy == BarterTradeStatus.Ready, $"Could not repurchase the returned native stock: {rebuy}, first price {price}, current price {repurchasePrice}.");
+        bought = world.Carried.Single(i => i.Source.Key == powder.Source.Key);
+        AssertPrl04(world.UseDrug(bought, new FalloutRemake.Runtime.Combat.SeededCombatRandom(1), false).Status == DrugUseStatus.Ready,
+            "The purchased Healing Powder could not be used from the player inventory.");
+        world = RoundTrip();
+        AssertPrl04(world.Carried.All(i => i.Source.Key != powder.Source.Key)
+            && world.InspectBarter(lucas.Source.Key, false)!.Stock.Single().Quantity == price + repurchasePrice - buyBack,
+            "The consumed item or merchant stock did not survive checkpoint reload.");
+
+        GD.Print("PRL04_BARTER_UI_OK: active Lucas dialogue, MAP/PRO stock, refused and accepted Caps offers, return to talk, exact resale and repurchase, and checkpoint after consuming the powder.");
     }
 
     private async Task CheckPrl04WorldMapUi()

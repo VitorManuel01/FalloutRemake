@@ -55,7 +55,7 @@ public partial class TemplePreview
         string lang = _objectText?.Language ?? "english";
         sources.TryReadMessageText(lang, npc.DialogMsgFile, out MessageTextFile? messages);
 
-        var session = new PreviewNpcDialogueSession(npc, messages);
+        var session = new PreviewNpcDialogueSession(npc, messages, CanOpenBarter(obj.Source.Key));
         _npcDialogueSession = session;
 
         Vector2 viewport = GetViewport().GetVisibleRect().Size;
@@ -73,9 +73,7 @@ public partial class TemplePreview
         dialog.UiSfxRequested = path => PlayUiClickSfx(path);
         dialog.BarterRequested = () =>
         {
-            string trader = npc.DisplayName;
-            CloseNpcDialogueWindow();
-            OpenBarterWindow(null, trader);
+            if (OpenBarterWindow(obj.Source.Key, npc.DisplayName, dialog) != null) dialog.StopVoice();
         };
         dialog.Confirmed += CloseNpcDialogueWindow;
         dialog.Canceled += CloseNpcDialogueWindow;

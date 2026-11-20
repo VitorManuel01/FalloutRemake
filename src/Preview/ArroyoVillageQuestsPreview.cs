@@ -262,10 +262,12 @@ public partial class TemplePreview
             CloseVillageDialogue();
         }
         dialog.Canceled += Abandon; dialog.CloseRequested += Abandon;
+        dialog.BarterRequested = () => OpenBarterWindow(npc.Source.Key, view.Speaker, dialog);
         void Show(ScriptTalkView node)
         {
             foreach (string line in node.Lines) _hud.Modular.AppendLog("dialogue", line, repeat: true);
             dialog.ShowNode(node.Speaker, node.Reply, node.Stop == IntDialogueStop.AwaitingMessage ? new[] { "[Mais]" } : node.Options);
+            dialog.SetBarterAvailable(node.Stop == IntDialogueStop.AwaitingChoice && CanOpenBarter(npc.Source.Key));
         }
         dialog.OptionChosen += index =>
         {
