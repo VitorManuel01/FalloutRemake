@@ -92,9 +92,12 @@ public partial class TemplePreview
         var dialog = new ClassicDialogueWindow { Title = $"Furtar · {name}", Theme = _hud.GetChild<Control>(0).Theme };
         _villageDialogue = dialog; _hud.AddChild(dialog);
         StealItemView[] items = world.StealItems ?? Array.Empty<StealItemView>();
-        string status = items.Length == 0 ? "Nada que possa ser levado." : "Cada item levado arrisca ser flagrado (regra do fallout2-ce).";
+        PlantItemView[] plants = world.PlantItems ?? Array.Empty<PlantItemView>();
+        string status = items.Length == 0 ? "Nada que possa ser levado; você ainda pode plantar um item seu."
+            : "Cada item levado ou plantado arrisca ser flagrado (regra do fallout2-ce).";
         void Show() => dialog.ShowNode($"Inventário de {name}", status,
-            items.Select(i => $"Levar {i.Name}" + (i.Quantity > 1 ? $" (x{i.Quantity})" : "")).Append("[Encerrar]").ToArray());
+            items.Select(i => $"Levar {i.Name}" + (i.Quantity > 1 ? $" (x{i.Quantity})" : ""))
+                .Concat(plants.Select(p => $"Plantar {p.Name}" + (p.Quantity > 1 ? $" (x{p.Quantity})" : ""))).Append("[Encerrar]").ToArray());
         void Finish()
         {
             if (_villageDialogue != dialog) return;
@@ -102,19 +105,23 @@ public partial class TemplePreview
             foreach (string line in end.Lines) _hud.Modular.AppendLog("exploration", line, repeat: true);
             CloseVillageDialogue(); BindCharacter(); RefreshBag();
             NavigationStatus(end.Caught ? $"Você foi flagrado por {name}." : end.Experience > 0 ? $"Furto concluído · +{end.Experience} XP" : "Furto encerrado.");
+            // Caught: the target's critter_p_proc may attack now (pickup_p_proc set its LVAR 5); look again without a step.
+            if (end.Caught) _encounterCheckedHex = -1;
         }
         dialog.Canceled += Finish; dialog.CloseRequested += Finish;
         dialog.OptionChosen += index =>
         {
             if (_villageDialogue != dialog) return;
-            if (index >= items.Length) { Finish(); return; }
-            var move = world.StealItem(items[index].Key, items[index].Quantity);
+            if (index >= items.Length + plants.Length) { Finish(); return; }
+            var move = index < items.Length ? world.StealItem(items[index].Key, items[index].Quantity)
+                : world.PlantItem(plants[index - items.Length].Item, plants[index - items.Length].Quantity);
             status = move.Message.Length > 0 ? move.Message : move.Status switch
             {
-                StealMoveStatus.OverCapacity => "Você não consegue carregar isso.", _ => "Item indisponível.",
+                StealMoveStatus.OverCapacity => "Você não consegue carregar isso.", StealMoveStatus.NoRoom => "Não há espaço para esse item.", _ => "Item indisponível.",
             };
             if (move.Status == StealMoveStatus.Caught) { Finish(); return; }
             items = world.StealItems ?? Array.Empty<StealItemView>();
+            plants = world.PlantItems ?? Array.Empty<PlantItemView>();
             Show();
         };
         Show();
@@ -468,9 +475,10 @@ public partial class TemplePreview
             BeginFriendlyInteraction(lucas, CharacterSkill.Steal);
             _walker!.Advance(2000); UpdateWalkerPosition(); CompleteFriendlyApproach(); await Frames();
             Assert(_villageDialogue != null && _villageDialogue.Options.Count >= 1, "Steal window did not open for Lucas.");
+            Assert(_campaign.Carried.Length == 0 || _villageDialogue!.Options.Any(o => o.StartsWith("Plantar ", StringComparison.Ordinal)), "Steal window offers nothing to plant.");
             _villageDialogue!.Choose(_villageDialogue.Options.Count - 1); await Frames();
             Assert(_villageDialogue == null && _campaign.StealTarget == null && _campaign.Experience == stealXp, "Closing an empty theft changed the world.");
-            GD.Print("PROLOGUE_SKILLS_OK: Skilldex Science and Steal enabled; theft window opens on Lucas and closes without effect.");
+            GD.Print("PROLOGUE_SKILLS_OK: Skilldex Science and Steal enabled; theft window opens on Lucas with plant options and closes without effect.");
             GD.Print("PROLOGUE_PLANTS_OK: both Spore Plants fought in arvillag (immobile, reach 2), GVAR 9 = 7, Hakunin gave 2 Healing Powder.");
             GD.Print("PROLOGUE_VILLAGERS_OK: Hakunin's Spore Plant quest (GVAR 9 = 4) and Lucas through the INT interpreter.");
             GD.Print("PROLOGUE_SMOKE_OK: argarden dog shown after the quest, joins within 6 hexes, goes home, Nagor +100 XP (GVAR 191 = 5).");

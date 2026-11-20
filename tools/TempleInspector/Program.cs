@@ -95,6 +95,11 @@ try
             new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
         return 0;
     }
+    if (args.Length == 3 && args[2] == "--arroyo-hostility-report")
+    {
+        Console.WriteLine(JsonSerializer.Serialize(ArroyoHostilityReport.Create(new GameData(args[1])), new JsonSerializerOptions { WriteIndented = true }));
+        return 0;
+    }
     if (args.Length == 3 && args[2] == "--spore-plant-report")
     {
         Console.WriteLine(JsonSerializer.Serialize(FalloutRemake.TempleInspector.SporePlantAudit.Create(new GameData(args[1])), new JsonSerializerOptions { WriteIndented = true }));

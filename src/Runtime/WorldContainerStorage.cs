@@ -109,7 +109,7 @@ public sealed partial class WorldSession
     private void RestoreStorage(WorldCheckpoint checkpoint)
     {
         foreach (var area in checkpoint.Areas.Where(a => a.Stored != null))
-            _areas[area.Map].Items.RestoreStored(area.Stored!, s => ValidStorageDestination(s.DestinationMap, s.DestinationOwnerKey)
+            _areas[area.Map].Items.RestoreStored(area.Stored!, s => (ValidStorageDestination(s.DestinationMap, s.DestinationOwnerKey) || PlantDestination(s.DestinationMap, s.DestinationOwnerKey))
                 && !(s.DestinationMap == area.Map && s.DestinationOwnerKey == s.OwnerKey));
     }
     private bool HasStoredIn(string owner) => Areas.Any(a => a.Items.Stored.Any(s => s.DestinationMap == CurrentMap && s.DestinationOwnerKey == owner));

@@ -13,7 +13,9 @@ public enum SkillScriptStatus { Ready, NoTarget, TooFar, Busy, InCombat, Unverif
 public sealed record SkillScriptResult(SkillScriptStatus Status, string[] Lines, string? Problem = null);
 
 public sealed record StealItemView(string Key, int Pid, string Name, int Quantity, int Size, long? Weight);
-public enum StealMoveStatus { Stolen, Caught, NoItem, OverCapacity, Closed, InvalidQuantity }
+public enum StealMoveStatus { Stolen, Planted, Caught, NoItem, OverCapacity, NoRoom, Closed, InvalidQuantity }
+/// <summary>One of the dude's carried stacks that can be planted on the target (equipped units excluded).</summary>
+public sealed record PlantItemView(CarriedItem Item, string Name, int Quantity, int Size, long? Weight);
 public sealed record StealMove(StealMoveStatus Status, string Message, int Chance = 0, int CatchChance = 0);
 public sealed record StealEnd(int Experience, bool Caught, string[] Lines);
 
@@ -82,6 +84,8 @@ public sealed partial class WorldSession
     }
 
     public StealItemView[]? StealItems => _steal?.Items();
+    /// <summary>What the dude may put into the target during the open theft (CE inventoryOpenStealing, the left list).</summary>
+    public PlantItemView[]? PlantItems => _steal?.Plantable();
     public string? StealTarget => _steal?.Npc.Key;
 
     /// <summary>
@@ -120,6 +124,19 @@ public sealed partial class WorldSession
         return steal.Take(itemKey, quantity);
     }
 
+    /// <summary>One move into the target's inventory (planting): the same roll, then CE itemAttemptAdd's room and weight.</summary>
+    public StealMove PlantItem(CarriedItem item, int quantity = 1)
+    {
+        if (_steal is not { } steal) return new(StealMoveStatus.Closed, "");
+        return steal.Plant(item, quantity);
+    }
+
+    /// <summary>Units the dude planted on a critter of <paramref name="map"/> (stored rows whose destination is that critter).</summary>
+    internal int PlantedQuantity(int map, string critterKey, int pid) => Areas.Sum(a => a.Items.Stored
+        .Where(r => r.DestinationMap == map && r.DestinationOwnerKey == critterKey && a.Items.Source(r.OwnerKey, r.ItemKey)?.Header.Pid == pid).Sum(r => r.Quantity));
+    private bool PlantDestination(int map, string owner) => _areas.TryGetValue(map, out var area)
+        && area.Map.AllObjects.Any(o => o.Key == owner && o.Header.Pid >> 24 == 1) && ScriptProfile() != null;
+
     /// <summary>Closes the theft: XP 10 + 20 + … for each success, capped at 300 - Steal, unless the dude was caught.</summary>
     public StealEnd EndSteal()
     {
@@ -146,6 +163,35 @@ public sealed partial class WorldSession
             int Stat(int i) => _data.BaseStat(i) + _data.BonusStat(i);
             return rule.Default + rule.Multiplier * (Stat(rule.Stat1) + (rule.Stat2 < 0 ? 0 : Stat(rule.Stat2))) + _data.Skill(CharacterSkill.Steal);
         }
+        private string StoredKey(int map, StoredItem row) => $"stored:{map}:{row.ItemKey}";
+        private IEnumerable<(WorldArea Area, StoredItem Row)> PlantedRows() => _world.Areas.SelectMany(a => a.Items.Stored
+            .Where(r => r.DestinationMap == _world.CurrentMap && r.DestinationOwnerKey == Npc.Key).Select(r => (Area: a, Row: r)));
+        private long? TargetWeight()
+        {
+            // objectGetInventoryWeight: what the critter still holds of its own, plus what was planted on it.
+            long total = 0;
+            foreach (var item in Items())
+            {
+                if (item.Weight is not long w) return null;
+                total += w * item.Quantity;
+            }
+            foreach (var hand in Npc.Inventory.Where(e => (e.Object.Header.Flags & 0x07000000) != 0))
+                if (_world.Current.Map.Prototypes.FirstOrDefault(p => p.Pid == hand.Object.Header.Pid) is { BaseWeight: int hw }) total += (long)hw * hand.Quantity;
+            return total;
+        }
+        public PlantItemView[] Plantable()
+        {
+            if (_caught) return Array.Empty<PlantItemView>();
+            var held = new[] { _world.Held(Hand.Left), _world.Held(Hand.Right), _world.Worn }.Where(h => h != null).GroupBy(h => (h!.Map, h.ItemKey))
+                .ToDictionary(g => g.Key, g => g.Count());
+            return _world.Carried.Select(c => (Item: c, Left: c.Quantity - held.GetValueOrDefault((c.Map, c.Source.Key))))
+                .Where(x => x.Left > 0 && _world._areas[x.Item.Map].Items.PrototypeOf(x.Item.Source) is { Type: 0 })
+                .Select(x =>
+                {
+                    var proto = _world._areas[x.Item.Map].Items.PrototypeOf(x.Item.Source)!;
+                    return new PlantItemView(x.Item with { Quantity = x.Left }, _world.ScriptProfile()?.NameOf(x.Item.Source) ?? $"PID {proto.Pid}", x.Left, proto.BaseSize ?? 0, proto.BaseWeight);
+                }).ToArray();
+        }
         public StealItemView[] Items()
         {
             var area = _world.Current;
@@ -159,23 +205,24 @@ public sealed partial class WorldSession
                     var proto = area.Map.Prototypes.First(p => p.Pid == x.Entry.Object.Header.Pid);
                     return new StealItemView(x.Entry.Object.Key, proto.Pid, _world.ScriptProfile()?.NameOf(x.Entry.Object) ?? $"PID {proto.Pid}", x.Left,
                         proto.BaseSize ?? 0, proto.BaseWeight);
-                }).ToArray();
+                })
+                .Concat(PlantedRows().Select(p =>
+                {
+                    var source = p.Area.Items.Source(p.Row.OwnerKey, p.Row.ItemKey)!;
+                    var proto = p.Area.Items.PrototypeOf(source)!;
+                    return new StealItemView(StoredKey(p.Area.Map.Prefix.Header.MapIndex, p.Row), proto.Pid, _world.ScriptProfile()?.NameOf(source) ?? $"PID {proto.Pid}",
+                        p.Row.Quantity, proto.BaseSize ?? 0, proto.BaseWeight);
+                })).ToArray();
         }
-        public StealMove Take(string itemKey, int quantity)
+        /// <summary>skillsPerformStealing: true when the dude is caught; the modifier counts this click.</summary>
+        private (bool Caught, int Chance, int CatchChance) Perform(int size)
         {
-            if (_caught) return new(StealMoveStatus.Closed, "");
-            var item = Items().FirstOrDefault(i => i.Key == itemKey);
-            if (item == null) return new(StealMoveStatus.NoItem, "");
-            if (quantity <= 0 || quantity > item.Quantity) return new(StealMoveStatus.InvalidQuantity, "");
-            // _move_inventory refuses what the dude cannot carry before any roll.
-            if (item.Weight is long weight && _world.CarriedWeight is long carried && carried + weight * quantity > _world.Sheet.CarryWeight)
-                return new(StealMoveStatus.OverCapacity, "");
             _count++; // _gStealCount counts the click before the move
             var sheet = _world.Sheet;
             int modifier = 1 - _count;
             if (!sheet.Perks.Has(Perk.Pickpocket))
             {
-                modifier -= 4 * item.Size;
+                modifier -= 4 * size;
                 if (SneakRules.HitFromFront(_world.Location.Rotation, Npc.Header.Rotation)) modifier -= 25;
             }
             int chance = Math.Min(modifier + sheet.Skill(CharacterSkill.Steal), 95);
@@ -187,20 +234,83 @@ public sealed partial class WorldSession
                 SkillRollOutcome.CriticalFailure => SkillRollOutcome.Success,
                 _ => Roll(catchChance, 0),
             };
+            return (catchRoll is SkillRollOutcome.Success or SkillRollOutcome.CriticalSuccess, chance, catchChance);
+        }
+        /// <summary>
+        /// Planting one stack (CE _move_inventory with isPlanting): the roll first (skill.msg 572 caught / 573 planted), then
+        /// itemAttemptAdd: a non-biped without the barter flag has no room, nor a critter whose carry weight the item exceeds
+        /// (inventry.msg 26). A placed stack is a stored row whose destination is the critter, so it can be stolen back.
+        /// </summary>
+        public StealMove Plant(CarriedItem item, int quantity)
+        {
+            if (_caught) return new(StealMoveStatus.Closed, "");
+            var view = Plantable().FirstOrDefault(p => p.Item.Map == item.Map && p.Item.OwnerKey == item.OwnerKey && p.Item.Source.Key == item.Source.Key);
+            if (view == null) return new(StealMoveStatus.NoItem, "");
+            if (quantity <= 0 || quantity > view.Quantity) return new(StealMoveStatus.InvalidQuantity, "");
             var profile = _world.ScriptProfile();
-            if (catchRoll is SkillRollOutcome.Success or SkillRollOutcome.CriticalSuccess)
+            var (caught, chance, catchChance) = Perform(view.Size);
+            if (caught)
             {
                 _caught = true;
-                string caught = (profile?.SkillMessage(570) ?? "You were caught stealing the %s.").Replace("%s", item.Name);
-                _lines.Add(caught);
-                return new(StealMoveStatus.Caught, caught, chance, catchChance);
+                string line = (profile?.SkillMessage(572) ?? "You are caught planting the %s.").Replace("%s", view.Name);
+                _lines.Add(line);
+                return new(StealMoveStatus.Caught, line, chance, catchChance);
+            }
+            string planted = (profile?.SkillMessage(573) ?? "You plant the %s.").Replace("%s", view.Name);
+            _lines.Add(planted);
+            bool room = _data.BodyType == 0 || (_data.Flags & 0x02) != 0; // BODY_TYPE_BIPED, or CRITTER_BARTER (the sfall fix CE keeps)
+            long? carried = TargetWeight();
+            int carry = _data.BaseStat(12) + _data.BonusStat(12); // STAT_CARRY_WEIGHT
+            var source = _world._areas[item.Map].Items;
+            if (!room || view.Weight is not long weight || carried is not long held || held + weight * quantity > carry
+                || source.Stored.Length >= ItemTransferSession.MaxUses)
+            {
+                string full = profile?.InventoryMessage(26) ?? "There is no space left for that item.";
+                _lines.Add(full);
+                return new(StealMoveStatus.NoRoom, full, chance, catchChance);
+            }
+            // The target's own item (stolen from it in this window) goes back to its inventory; anything else is a stored row on it.
+            if (item.Map == _world.CurrentMap && item.OwnerKey == Npc.Key && source.IsScriptGrant(item.Source.Key))
+            {
+                if (!source.TakeForScript(item.Source.Key, quantity)) return new(StealMoveStatus.NoItem, "", chance, catchChance);
+            }
+            else source.Store(item.OwnerKey, item.Source.Key, quantity, _world.CurrentMap, Npc.Key);
+            _xp += _bonus; _bonus += 10; _world.TempleRevision++;
+            return new(StealMoveStatus.Planted, planted, chance, catchChance);
+        }
+        public StealMove Take(string itemKey, int quantity)
+        {
+            if (_caught) return new(StealMoveStatus.Closed, "");
+            var item = Items().FirstOrDefault(i => i.Key == itemKey);
+            if (item == null) return new(StealMoveStatus.NoItem, "");
+            if (quantity <= 0 || quantity > item.Quantity) return new(StealMoveStatus.InvalidQuantity, "");
+            var profile = _world.ScriptProfile();
+            var (caught, chance, catchChance) = Perform(item.Size);
+            if (caught)
+            {
+                _caught = true;
+                string line = (profile?.SkillMessage(570) ?? "You were caught stealing the %s.").Replace("%s", item.Name);
+                _lines.Add(line);
+                return new(StealMoveStatus.Caught, line, chance, catchChance);
+            }
+            string stolen = (profile?.SkillMessage(571) ?? "You steal the %s.").Replace("%s", item.Name);
+            _lines.Add(stolen);
+            // itemMove after the roll: what the dude cannot carry stays (inventry.msg 25), and earns nothing.
+            if (item.Weight is long weight && _world.CarriedWeight is long carried && carried + weight * quantity > _world.Sheet.CarryWeight)
+            {
+                string heavy = profile?.InventoryMessage(25) ?? "You cannot pick that up. You are at your maximum weight capacity.";
+                _lines.Add(heavy);
+                return new(StealMoveStatus.OverCapacity, heavy, chance, catchChance);
             }
             var area = _world.Current;
-            var source = Npc.Inventory.First(e => e.Object.Key == itemKey).Object;
-            area.Items.GrantScriptItem(Npc.Key, source, area.Map.Prototypes.First(p => p.Pid == source.Header.Pid), quantity);
-            _xp += _bonus; _bonus += 10;
-            string stolen = (profile?.SkillMessage(571) ?? "You steal the %s.").Replace("%s", item.Name);
-            _lines.Add(stolen); _world.TempleRevision++;
+            if (PlantedRows().FirstOrDefault(p => StoredKey(p.Area.Map.Prefix.Header.MapIndex, p.Row) == itemKey) is { Area: not null } planted)
+                planted.Area.Items.Retrieve(planted.Row, quantity);
+            else
+            {
+                var source = Npc.Inventory.First(e => e.Object.Key == itemKey).Object;
+                area.Items.GrantScriptItem(Npc.Key, source, area.Map.Prototypes.First(p => p.Pid == source.Header.Pid), quantity);
+            }
+            _xp += _bonus; _bonus += 10; _world.TempleRevision++;
             return new(StealMoveStatus.Stolen, stolen, chance, catchChance);
         }
         // CE randomRoll(difficulty, criticalSuccessModifier): d100 margin; criticals from a second d100 (no lower clamp).

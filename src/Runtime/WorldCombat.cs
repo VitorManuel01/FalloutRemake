@@ -11,7 +11,9 @@ namespace FalloutRemake.Runtime;
 
 public enum CombatCommitStatus { Ready, NotOver, PlayerDefeated, InvalidFight, StaleSource, AlreadyDefeated }
 /// <summary>Source critters that notice the player at its current location; the nearest one starts the fight.</summary>
-public sealed record CombatEncounter(ActorLocation Player, string[] FoeKeys, string InitiatorKey, IReadOnlySet<string>? UnawareKeys = null);
+/// <param name="PassiveKeys">Critters that join the fight passive (CE puts every critter in it): they act once hit or hostile.</param>
+public sealed record CombatEncounter(ActorLocation Player, string[] FoeKeys, string InitiatorKey, IReadOnlySet<string>? UnawareKeys = null,
+    IReadOnlySet<string>? PassiveKeys = null);
 /// <summary>What a stretch of exploration time did: poison HP lost (or a lethal event, not applied) and the creatures that wandered.</summary>
 public sealed record WorldTimeAdvance(int HitPointsLost, bool Died, PoisonState Poison, string[] Wandered);
 /// <summary>
@@ -108,6 +110,8 @@ public sealed partial class WorldSession
         if (!fight.Turn.Over) return CombatCommitStatus.NotOver;
         var fightLoads = ReferenceEquals(fight, _activeFight) ? _fightLoads : null;
         var fightTraps = ReferenceEquals(fight, _activeFight) ? _fightTraps : null;
+        // The damage_p_proc of the last blows (GVAR 7, provoked geckos) run before the destroy_p_proc of the dead.
+        if (ReferenceEquals(fight, _activeFight) && !ReferenceEquals(fight, _duelFight)) ProcessFightDamage(fight);
         if (ReferenceEquals(fight, _activeFight)) { _activeFight = null; _fightLoads = null; DropFightTraps(); }
         CombatantState[] players = fight.Combatants.Where(c => c.IsPlayer).ToArray();
         if (players.Length != 1) return CombatCommitStatus.InvalidFight;
@@ -206,7 +210,7 @@ public sealed partial class WorldSession
             MapObject? source = area.Map.ObjectLayers.SelectMany(l => l.Objects).FirstOrDefault(o => o.Key == dead.Key);
             Prototype? prototype = area.Map.Prototypes.FirstOrDefault(p => p.Pid == dead.Pid);
             bool cameron = cameronKilled && dead.Map == 3 && (source?.Offset == 425776 || (source?.Header.Elevation == 2 && source?.Header.Tile == 13728 && source?.Header.Pid == 16777490));
-            if (source == null || prototype == null || source.Header.Pid != dead.Pid || !(EncounterPids.Contains(dead.Pid) || cameron)
+            if (source == null || prototype == null || source.Header.Pid != dead.Pid || !(EncounterPids.Contains(dead.Pid) || cameron || ScriptCombatant(dead.Map, source))
                 || source.Header.Elevation != dead.Elevation || !HexNavigation.Valid(dead.Hex) || (source.Header.Flags & HexNavigation.Hidden) != 0)
                 throw new InvalidDataException("Checkpoint corpse does not match an encounter critter of its MAP.");
             HexNavigation navigation = area.Doors.Navigation(dead.Elevation);
@@ -228,7 +232,7 @@ public sealed partial class WorldSession
                 throw new InvalidDataException("Checkpoint survivor is duplicated, already dead or outside the restored areas.");
             MapObject? source = area.Map.ObjectLayers.SelectMany(l => l.Objects).FirstOrDefault(o => o.Key == alive.Key);
             Prototype? prototype = area.Map.Prototypes.FirstOrDefault(p => p.Pid == alive.Pid);
-            if (source == null || prototype == null || source.Header.Pid != alive.Pid || !EncounterPids.Contains(alive.Pid)
+            if (source == null || prototype == null || source.Header.Pid != alive.Pid || !(EncounterPids.Contains(alive.Pid) || ScriptCombatant(alive.Map, source))
                 || source.Header.Elevation != alive.Elevation || (source.Header.Flags & HexNavigation.Hidden) != 0
                 || alive.HitPoints < 1 || alive.HitPoints > DerivedCombatStats.FromCritter(CritterPrototypeData.Read(prototype)).MaxHitPoints)
                 throw new InvalidDataException("Checkpoint survivor does not match an encounter critter of its MAP.");
@@ -285,7 +289,7 @@ public sealed partial class WorldSession
         HexNavigation navigation = Current.Doors.Navigation(player.Elevation);
         var noticing = new List<string>();
         // Survivors of a fight the player left look out from where they stand, facing where they last turned.
-        foreach (MapObject foe in layer.Objects.Select(o => EffectiveObject(CurrentMap, o)).Where(o => EncounterPids.Contains(o.Header.Pid) && HexNavigation.Valid(o.Header.Tile)
+        foreach (MapObject foe in layer.Objects.Select(o => EffectiveObject(CurrentMap, o)).Where(o => HostileCritter(CurrentMap, o) && HexNavigation.Valid(o.Header.Tile)
                      && (o.Header.Flags & HexNavigation.Hidden) == 0 && !IsDefeated(CurrentMap, o.Key) && o.State.GetValueOrDefault("team", 1) != 0)
                      .OrderBy(o => FalloutGrid.Distance(player.Hex, o.Header.Tile)).ThenBy(o => o.Key, StringComparer.Ordinal))
         {
@@ -304,7 +308,9 @@ public sealed partial class WorldSession
             };
             if (new CombatMovement(navigation, probe).Path(probe[0], h => FalloutGrid.Distance(h, foe.Header.Tile) <= 1) != null) noticing.Add(foe.Key);
         }
-        return noticing.Count == 0 ? null : new CombatEncounter(player, noticing.ToArray(), noticing[0]);
+        if (noticing.Count == 0) return null;
+        var passive = PassiveCritters(CurrentMap, player.Elevation, noticing).ToHashSet(StringComparer.Ordinal);
+        return new CombatEncounter(player, noticing.Concat(passive.OrderBy(k => k, StringComparer.Ordinal)).ToArray(), noticing[0], passive, passive);
     }
 
     /// <summary>
@@ -320,7 +326,7 @@ public sealed partial class WorldSession
         HexNavigation navigation = Current.Doors.Navigation(player.Elevation);
         var foes = new List<string>();
         var unaware = new HashSet<string>(StringComparer.Ordinal);
-        foreach (MapObject foe in layer.Objects.Select(o => EffectiveObject(CurrentMap, o)).Where(o => EncounterPids.Contains(o.Header.Pid) && HexNavigation.Valid(o.Header.Tile)
+        foreach (MapObject foe in layer.Objects.Select(o => EffectiveObject(CurrentMap, o)).Where(o => HostileCritter(CurrentMap, o) && HexNavigation.Valid(o.Header.Tile)
                      && (o.Header.Flags & HexNavigation.Hidden) == 0 && !IsDefeated(CurrentMap, o.Key) && o.State.GetValueOrDefault("team", 1) != 0)
                      .OrderBy(o => FalloutGrid.Distance(player.Hex, o.Header.Tile)).ThenBy(o => o.Key, StringComparer.Ordinal))
         {
@@ -330,7 +336,9 @@ public sealed partial class WorldSession
             foes.Add(foe.Key);
             if (!sees) unaware.Add(foe.Key);
         }
-        return foes.Count == 0 ? null : new CombatEncounter(player, foes.ToArray(), "player", unaware);
+        var passive = PassiveCritters(CurrentMap, player.Elevation, foes).ToHashSet(StringComparer.Ordinal);
+        foreach (string key in passive.OrderBy(k => k, StringComparer.Ordinal)) { foes.Add(key); unaware.Add(key); }
+        return foes.Count == 0 ? null : new CombatEncounter(player, foes.ToArray(), "player", unaware, passive);
     }
 
     /// <summary>
@@ -397,16 +405,24 @@ public sealed partial class WorldSession
         var combatants = new List<CombatantState> { new("player", Character.Name, null, 0, true, Location.Hex, Location.Elevation, stats,
             playerWeapon, HitPoints, healingDoses: HealingDoses) { PoisonResistance = Sheet.PoisonResistance, Poison = _poison, Conditions = _playerCrippled,
             AlternateWeapon = HandWeapon(Other(ActiveHand)), RightHandActive = ActiveHand == Hand.Right, Ammunition = CarriedAmmunition() } };
+        var hexes = new HashSet<int> { Location.Hex };
         foreach (string key in encounter.FoeKeys)
         {
             if (!roots.TryGetValue(key, out MapObject? source) || IsDefeated(CurrentMap, key)) throw new InvalidOperationException("Encounter critter is no longer available.");
             Prototype prototype = Current.Map.Prototypes.FirstOrDefault(p => p.Pid == source.Header.Pid)
                 ?? throw new System.IO.InvalidDataException($"Critter prototype {source.Header.Pid:X8} is not part of the map dependencies.");
             var arms = CritterArms(CurrentMap, source);
-            CombatantState foe = CombatantState.FromMapCritter(EffectiveObject(CurrentMap, source), CritterPrototypeData.Read(prototype), $"PID {source.Header.Pid:X8}",
-                arms?.Weapon, source.Header.Pid == RadscorpionPid, Packet(ScriptPackets.GetValueOrDefault(source.Header.Pid, -1)), arms?.Second, arms?.Ammunition);
+            MapObject effective = EffectiveObject(CurrentMap, source);
+            // A critter CE placed on an occupied hex (the critter_attempt_placement fallback) stays out of this fight.
+            if (!hexes.Add(effective.Header.Tile)) continue;
+            var scripted = ScriptCombatSource(CurrentMap, effective);
+            CombatantState foe = CombatantState.FromMapCritter(scripted?.Source ?? effective, CritterPrototypeData.Read(prototype), $"PID {source.Header.Pid:X8}",
+                arms?.Weapon, source.Header.Pid == RadscorpionPid, scripted != null ? scripted.Value.Packet : Packet(ScriptPackets.GetValueOrDefault(source.Header.Pid, -1)),
+                arms?.Second, arms?.Ammunition);
             if (_survivors.TryGetValue((CurrentMap, key), out SurvivingCritter? standing)) foe.SetConditions(standing.Crippled);
             foe.Immobile = ImmobilePids.Contains(source.Header.Pid);
+            foe.Passive = encounter.PassiveKeys?.Contains(key) == true;
+            if (!foe.Passive && encounter.UnawareKeys?.Contains(key) != true) MarkScriptAttack(CurrentMap, effective);
             combatants.Add(foe);
         }
         if (InCombat) throw new InvalidOperationException("A fight is already open.");
@@ -414,7 +430,7 @@ public sealed partial class WorldSession
         var session = new CombatSession(combatants, Current.Doors.Navigation(combatElevation), random, encounter.InitiatorKey, _gameTime,
             cover: CoverForCombat(), unawareFoes: encounter.UnawareKeys, isHazard: hex => IsArmedTrap(combatMap, combatElevation, hex),
             smartEndRules: true, joinPerceivingHostiles: TryJoinNearbyEncounterCritters);
-        _activeFight = session; _activeFightMap = CurrentMap; session.Thrown = OnThrown;
+        _activeFight = session; _activeFightMap = CurrentMap; _fightLogCursor = 0; session.Thrown = OnThrown;
         session.SetPlayerDrugState(Sheet.EffectiveUnclamped, _drugEvents);
         if (LiveWorldRandom != null) session.WorldElapsed = AdvanceWorldDuringCombat;
         session.ThrownObstacleClassifier = blocker => ClassifyThrownObstacle(combatMap, blocker); _fightLoads = new(_loads);
@@ -448,6 +464,7 @@ public sealed partial class WorldSession
     private void TryJoinNearbyEncounterCritters(CombatSession session)
     {
         if (session.Turn.Over || !ReferenceEquals(session, _activeFight) || CurrentMap != _activeFightMap) return;
+        ProcessFightDamage(session);
         if (session.Combatants.FirstOrDefault(c => c.IsPlayer && c.Alive) is not { } playerCombatant) return;
         ObjectLayer? layer = Current.Map.ObjectLayers.FirstOrDefault(l => l.Elevation == playerCombatant.Elevation);
         if (layer == null) return;
@@ -456,7 +473,7 @@ public sealed partial class WorldSession
         var occupied = session.Combatants.Where(c => c.Alive).Select(c => c.Hex).ToHashSet();
 
         foreach (MapObject foe in layer.Objects.Select(o => EffectiveObject(CurrentMap, o))
-                     .Where(o => EncounterPids.Contains(o.Header.Pid) && !existing.Contains(o.Key) && HexNavigation.Valid(o.Header.Tile)
+                     .Where(o => HostileCritter(CurrentMap, o) && !existing.Contains(o.Key) && HexNavigation.Valid(o.Header.Tile)
                          && (o.Header.Flags & HexNavigation.Hidden) == 0 && !IsDefeated(CurrentMap, o.Key)
                          && o.State.GetValueOrDefault("team", 1) != 0 && !occupied.Contains(o.Header.Tile))
                      .OrderBy(o => FalloutGrid.Distance(playerCombatant.Hex, o.Header.Tile)).ThenBy(o => o.Key, StringComparer.Ordinal))
@@ -466,11 +483,13 @@ public sealed partial class WorldSession
             CritterPrototypeData protoData = CritterPrototypeData.Read(prototype);
             if (!CritterSight.Sees(foe, CritterSight.Perception(protoData), playerCombatant.Hex, navigation, session.PlayerSneak)) continue;
             var arms = CritterArms(CurrentMap, foe);
-            CombatantState newcomer = CombatantState.FromMapCritter(foe, protoData, $"PID {foe.Header.Pid:X8}",
-                arms?.Weapon, foe.Header.Pid == RadscorpionPid, Packet(ScriptPackets.GetValueOrDefault(foe.Header.Pid, -1)), arms?.Second, arms?.Ammunition);
+            var scripted = ScriptCombatSource(CurrentMap, foe);
+            CombatantState newcomer = CombatantState.FromMapCritter(scripted?.Source ?? foe, protoData, $"PID {foe.Header.Pid:X8}",
+                arms?.Weapon, foe.Header.Pid == RadscorpionPid, scripted != null ? scripted.Value.Packet : Packet(ScriptPackets.GetValueOrDefault(foe.Header.Pid, -1)),
+                arms?.Second, arms?.Ammunition);
             if (_survivors.TryGetValue((CurrentMap, foe.Key), out SurvivingCritter? standing)) newcomer.SetConditions(standing.Crippled);
             if (session.Movement.Path(newcomer, h => FalloutGrid.Distance(h, playerCombatant.Hex) <= Math.Max(1, CombatSession.Range(newcomer))) == null) continue;
-            if (session.TryJoinCombatant(newcomer)) occupied.Add(newcomer.Hex);
+            if (session.TryJoinCombatant(newcomer)) { occupied.Add(newcomer.Hex); MarkScriptAttack(CurrentMap, foe); }
         }
     }
 }

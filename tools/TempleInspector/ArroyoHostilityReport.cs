@@ -1,0 +1,175 @@
+using FalloutRemake.Geometry;
+using FalloutRemake.Import;
+using FalloutRemake.Runtime;
+using FalloutRemake.Runtime.Combat;
+
+/// <summary>
+/// PRL-02 real-data check of what follows a theft in Arroyo: the critter_p_proc rules each verified NPC follows, a caught
+/// theft from a warrior (pickup_p_proc LVAR 5 = 2) that starts a fight with the village passive around it, the warrior's
+/// damage_p_proc turning the village hostile (GVAR 7), destroy_p_proc karma, argarden's Make_Geckos and a gecko fight,
+/// planting an item on a villager and stealing it back, and a save that restores all of it.
+/// </summary>
+public static class ArroyoHostilityReport
+{
+    public static object Create(GameData data)
+    {
+        var catalog = new MapCatalog(data.Read("data/maps.txt"));
+        var cache = new Dictionary<int, MapDocument>();
+        MapDocument Load(int id) => cache.TryGetValue(id, out var m) ? m : cache[id] = catalog.Load(data, id);
+        var profile = ScriptDialogueProfile.Create(data);
+        if (!profile.GeckosVerified) throw new InvalidOperationException("argarden Make_Geckos / acgecko.int did not verify.");
+        var prototypes = new PrototypeCatalog(new ResourceCatalog(data.Read));
+        var packets = AiPacketCatalog.Read(data.Read("data/ai.txt").Bytes);
+        var rules = ScriptDialogueProfile.Programs.Keys.Concat(ScriptDialogueProfile.SkillPrograms.Keys).OrderBy(p => p, StringComparer.Ordinal)
+            .Select(p => new { Program = p, Rule = profile.SkillProgram(p) is { } program ? ArroyoHostilityProfile.Verify(program) : null }).ToArray();
+        var world = new WorldSession(Load, ArroyoPrologue.Maps, 3, aiPackets: packets, runtimePrototype: prototypes.Get, scriptProfile: () => profile);
+        world.StartNewGame(PlayerCharacter.Create("Escolhido", new Special(5, 6, 5, 7, 5, 7, 5), Array.Empty<CharacterTrait>(), new[] { 4, 14, 13 }, 25, 0));
+        var dice = new Queue<int>();
+        var random = new Random(11);
+        world.ScriptRandom = (min, max) => dice.Count > 0 ? Math.Clamp(dice.Dequeue(), min, max) : random.Next(min, max + 1);
+        Travel(world, 126); Travel(world, 4);
+        var combatRandom = new SeededCombatRandom(5);
+
+        // 1. Plant a carried item on a villager (success), then steal it back in the same window.
+        MapObject villager = Bound(world, "scripts/acvillgr.int");
+        StandBehind(world, villager);
+        int karma0 = world.ScriptVariable(IntVariableScope.GameGlobal, 0);
+        var plantBegin = world.BeginSteal(villager.Key, false);
+        var plantable = world.PlantItems ?? throw new InvalidOperationException($"Theft on the villager did not open: {plantBegin.Status}.");
+        var gift = plantable.OrderBy(p => p.Weight ?? long.MaxValue).First();
+        dice.Clear(); foreach (int v in new[] { 1, 1 }) dice.Enqueue(v); // a critical steal roll: CE never rolls the catch
+        var plant = world.PlantItem(gift.Item, 1);
+        int planted = world.Areas.Sum(a => a.Items.Stored.Count(s => s.DestinationOwnerKey == villager.Key));
+        var back = world.StealItems!.First(i => i.Key.StartsWith("stored:", StringComparison.Ordinal));
+        dice.Clear(); foreach (int v in new[] { 1, 1 }) dice.Enqueue(v);
+        var retake = world.StealItem(back.Key, back.Quantity);
+        var plantEnd = world.EndSteal();
+        if (plant.Status != StealMoveStatus.Planted || planted != 1 || retake.Status != StealMoveStatus.Stolen 
+            || plantEnd.Caught || plantEnd.Experience != 30 || world.Areas.Sum(a => a.Items.Stored.Count(r => r.DestinationOwnerKey == villager.Key)) != 0)
+            throw new InvalidOperationException($"Planting diverged: {plant.Status} {planted} {retake.Status} {plantEnd.Experience}.");
+
+        // 2. Caught stealing from a warrior: pickup_p_proc sets LVAR 5 = 2; he attacks on sight, the village stands passive.
+        // The spear stays planted on the villager; the dude takes something from a village container to plant on the warrior.
+        MapObject warrior = Bound(world, "scripts/acwarior.int");
+        StandFacing(world, warrior);
+        var theft = world.BeginSteal(warrior.Key, false);
+        var loot = world.StealItems ?? Array.Empty<StealItemView>();
+        dice.Clear(); foreach (int v in new[] { 100, 100, 1, 100 }) dice.Enqueue(v); // steal roll fails, the catch roll succeeds
+        // A warrior holds only his spear (hands are out of the window): the dude is caught planting instead.
+        StealMove caught = loot.Length == 0 ? world.PlantItem(world.PlantItems!.OrderBy(p => p.Weight ?? long.MaxValue).First().Item, 1) : world.StealItem(loot[0].Key, 1);
+        var theftEnd = world.EndSteal();
+        int lvar = world.ScriptVariable(IntVariableScope.ScriptLocal, ArroyoHostilityProfile.CaughtVariable, 4, warrior.Header.Sid);
+        if (caught.Status != StealMoveStatus.Caught || !theftEnd.Caught || lvar != ArroyoHostilityProfile.Caught)
+            throw new InvalidOperationException($"Caught theft diverged: {theft.Status} {caught.Status} LVAR5 {lvar}.");
+        var encounter = world.FindEncounter(world.Location) ?? throw new InvalidOperationException("The warrior who caught the dude did not attack.");
+        var fight = world.BeginCombat(encounter, world.PlayerWeapon(), combatRandom);
+        int calm = world.ScriptVariable(IntVariableScope.ScriptLocal, ArroyoHostilityProfile.CaughtVariable, 4, warrior.Header.Sid);
+        int passiveAtStart = fight.Combatants.Count(c => c.Passive);
+        fight.Cheats = new CombatCheats(PlayerInvulnerable: true, PlayerOneHitKill: true);
+        var (actions, killed) = Fight(fight, world);
+        int enemy = world.ScriptVariable(IntVariableScope.GameGlobal, ArroyoHostilityProfile.EnemyGlobal);
+        int joinedHostile = fight.Combatants.Count(c => !c.IsPlayer && !c.Passive && c.Id != warrior.Key);
+        var village = world.CommitCombat(fight);
+        string[] deathLines = world.TakeDeathLines();
+        int karma1 = world.ScriptVariable(IntVariableScope.GameGlobal, 0);
+        if (!encounter.FoeKeys.Contains(warrior.Key) || encounter.PassiveKeys?.Contains(warrior.Key) != false || calm != ArroyoHostilityProfile.Calm || passiveAtStart == 0
+            || enemy != 1 || joinedHostile == 0 || village != CombatCommitStatus.Ready || karma1 >= karma0 || !world.IsDefeated(4, warrior.Key))
+            throw new InvalidOperationException($"Village fight diverged: start passive {passiveAtStart}, LVAR5 {calm}, GVAR7 {enemy}, joined {joinedHostile}, {village}, karma {karma0}->{karma1}.");
+
+        // After the fight the spear is planted on a living villager and left there: the save keeps a stored row on a critter.
+        MapObject survivor = world.Current.Map.AllObjects.Where(o => o.Header.Pid >> 24 == 1 && !world.IsDefeated(4, o.Key) && (o.Header.Flags & HexNavigation.Hidden) == 0
+            && world.Current.Map.ScriptBindings.Any(b => b.Sid == o.Header.Sid && b.Program.Path == "scripts/acvillgr.int")).OrderBy(o => o.Header.Tile).First();
+        StandBehind(world, survivor);
+        world.BeginSteal(survivor.Key, false);
+        dice.Clear(); foreach (int v in new[] { 1, 1 }) dice.Enqueue(v);
+        var left = world.PlantItem(world.PlantItems!.OrderBy(p => p.Weight ?? long.MaxValue).First().Item, 1);
+        var leftEnd = world.EndSteal();
+        if (left.Status != StealMoveStatus.Planted || world.Areas.Sum(a => a.Items.Stored.Count(r => r.DestinationOwnerKey == survivor.Key)) != 1)
+            throw new InvalidOperationException($"Leaving a planted item diverged: {left.Status}.");
+
+        // 3. argarden: Make_Geckos ran with the herbs on the first entry; the Tough Lil Gecko attacks, the Little ones stay passive.
+        Travel(world, 35);
+        var geckos = world.SpawnedCritters.ToArray();
+        int little = world.ScriptVariable(IntVariableScope.Map, ArroyoGeckoProfile.LittleCounter, 35), tough = world.ScriptVariable(IntVariableScope.Map, ArroyoGeckoProfile.ToughCounter, 35);
+        if (geckos.Count(g => g.Pid == ArroyoGeckoProfile.LittlePid) != little || geckos.Count(g => g.Pid == ArroyoGeckoProfile.ToughPid) != tough || little is < 4 or > 7 || tough != 1)
+            throw new InvalidOperationException($"Make_Geckos diverged: {little} little, {tough} tough, {geckos.Length} spawned.");
+        var toughGecko = geckos.First(g => g.Pid == ArroyoGeckoProfile.ToughPid);
+        MapObject toughObject = world.Current.Map.AllObjects.First(o => o.Key == toughGecko.Key);
+        StandFacing(world, toughObject);
+        var geckoEncounter = world.FindEncounter(world.Location) ?? throw new InvalidOperationException("The Tough Lil Gecko did not attack on sight.");
+        var geckoFight = world.BeginCombat(geckoEncounter, world.PlayerWeapon(), combatRandom);
+        geckoFight.Cheats = new CombatCheats(PlayerInvulnerable: true, PlayerOneHitKill: true);
+        int geckoPassive = geckoFight.Combatants.Count(c => c.Passive);
+        var (geckoActions, geckoKilled) = Fight(geckoFight, world);
+        var geckoStatus = world.CommitCombat(geckoFight);
+        int toughAfter = world.ScriptVariable(IntVariableScope.Map, ArroyoGeckoProfile.ToughCounter, 35);
+        if (geckoStatus != CombatCommitStatus.Ready || !world.IsDefeated(35, toughGecko.Key) || toughAfter != 0 || geckoPassive == 0
+            // A Little Gecko shares team 39: one that saw its teammate attacked joins (combatai notify), the others stay passive.
+            || world.ScriptVariable(IntVariableScope.Map, ArroyoGeckoProfile.LittleCounter, 35) != geckos.Count(g => g.Pid == ArroyoGeckoProfile.LittlePid && !world.IsDefeated(35, g.Key)))
+            throw new InvalidOperationException($"Gecko fight diverged: {geckoStatus}, tough counter {toughAfter}, passive {geckoPassive}, dead {string.Join(",", geckos.Where(g => world.IsDefeated(35, g.Key)).Select(g => g.Key + "/" + g.Pid))}; "
+                + string.Join(" | ", geckoFight.Log.Where(e => e is AttackResolved or StrayHit or CombatantDied).Select(e => e.ToString())));
+
+        // 4. The save restores the hostile village, the corpses, the geckos and their counters.
+        var restored = WorldSession.Restore(Load, ArroyoPrologue.Maps, CheckpointFile.Decode(CheckpointFile.Encode(world.Capture(catalog.Source.Sha256))),
+            catalog.Source.Sha256, 3, aiPackets: packets, runtimePrototype: prototypes.Get, scriptProfile: () => profile);
+        bool equal = CheckpointFile.Encode(restored.Capture(catalog.Source.Sha256)).SequenceEqual(CheckpointFile.Encode(world.Capture(catalog.Source.Sha256)));
+        if (!equal || restored.SpawnedCritters.Count != geckos.Length) throw new InvalidOperationException("The hostility save did not restore equal.");
+        return new
+        {
+            Status = "ARROYO_HOSTILITY_OK",
+            Rules = rules,
+            Planting = new { Villager = villager.Key, Plant = plant, Retake = retake, End = plantEnd, LeftOn = survivor.Key, Left = left, LeftEnd = leftEnd },
+            Theft = new { Warrior = warrior.Key, Begin = theft, Caught = caught, End = theftEnd },
+            VillageFight = new { Foes = encounter.FoeKeys.Length, PassiveAtStart = passiveAtStart, JoinedHostile = joinedHostile, Actions = actions, Killed = killed,
+                Enemy = enemy, Karma = new[] { karma0, karma1 }, Status = village.ToString(), Lines = deathLines },
+            Geckos = new { Spawned = geckos, Little = little, Tough = tough, Passive = geckoPassive, Actions = geckoActions, Killed = geckoKilled,
+                Status = geckoStatus.ToString(), ToughAfter = toughAfter, Herbs = world.GroundItems.Count(g => g.SourceMap == 35) },
+            RestoredEqual = equal,
+        };
+    }
+
+    // The player strikes the nearest combatant that is not passive; the AI plays the others.
+    private static (int Actions, int Killed) Fight(CombatSession fight, WorldSession world)
+    {
+        int actions = 0;
+        var nav = world.Current.Doors.Navigation(world.Location.Elevation);
+        while (!fight.Turn.Over && actions++ < 6000)
+        {
+            var actor = fight.Active!;
+            if (!actor.IsPlayer) { CombatAi.TakeTurn(fight); continue; }
+            var target = fight.Combatants.Where(c => !c.IsPlayer && c.Alive && !c.Passive && c.InFight && (c.WhoHitMe != null || c.Engaging)).OrderBy(c => FalloutGrid.Distance(c.Hex, actor.Hex)).FirstOrDefault();
+            if (target == null) { fight.Execute(CombatActionProposal.EndTurn(actor.Id)); continue; }
+            var result = fight.Execute(CombatActionProposal.Attack(actor.Id, target.Id));
+            if (result.Status == CombatActionStatus.OutOfRange
+                && fight.Movement.Path(actor, h => FalloutGrid.Distance(h, target.Hex) <= 1) is { Length: > 0 } path && actor.ActionPoints > 0)
+                result = fight.Execute(CombatActionProposal.Move(actor.Id, path[Math.Min(path.Length, actor.ActionPoints) - 1]));
+            if (result.Status != CombatActionStatus.Ready) fight.Execute(CombatActionProposal.EndTurn(actor.Id));
+        }
+        if (!fight.Turn.Over) throw new InvalidOperationException("The fight did not end.");
+        return (actions, fight.Combatants.Count(c => !c.IsPlayer && !c.Alive));
+    }
+    private static MapObject Bound(WorldSession world, string program)
+    {
+        var sids = world.Current.Map.ScriptBindings.Where(b => b.Program.Path == program).Select(b => b.Sid).ToHashSet();
+        return world.Current.Map.AllObjects.Where(o => sids.Contains(o.Header.Sid) && o.Header.Pid >> 24 == 1 && !world.IsDefeated(world.CurrentMap, o.Key)
+            && (o.Header.Flags & HexNavigation.Hidden) == 0).OrderBy(o => o.Header.Tile).First();
+    }
+    // Behind the target (out of its front cone), or in front (where it sees the dude).
+    private static void StandBehind(WorldSession world, MapObject target) => Stand(world, target, (target.Header.Rotation + 3) % 6);
+    private static void StandFacing(WorldSession world, MapObject target) => Stand(world, target, target.Header.Rotation);
+    private static void Stand(WorldSession world, MapObject target, int preferred)
+    {
+        var nav = world.Current.Doors.Navigation(target.Header.Elevation);
+        int hex = Enumerable.Range(0, 6).Select(d => (preferred + d) % 6).Select(d => FalloutGrid.Neighbor(target.Header.Tile, d)).OfType<int>().First(nav.Walkable);
+        int facing = Enumerable.Range(0, 6).First(r => FalloutGrid.Neighbor(hex, r) == target.Header.Tile);
+        world.Current.Travel.Arrive(new(world.CurrentMap, target.Header.Elevation, hex, facing));
+    }
+    private static void Travel(WorldSession world, int to)
+    {
+        MapObject exit = world.Current.Map.ObjectLayers.SelectMany(l => l.Objects)
+            .Where(o => o.Header.Pid is >= 0x05000010 and <= 0x05000017 && o.State.GetValueOrDefault("destinationMap", int.MinValue) == to
+                && world.Current.Doors.Navigation(o.Header.Elevation).Walkable(o.Header.Tile)).OrderBy(o => o.Header.Tile).First();
+        world.Current.Travel.Arrive(new(world.CurrentMap, exit.Header.Elevation, exit.Header.Tile, 0));
+        if (world.UseExit(false).Status != ExitStatus.Ready) throw new InvalidOperationException($"Travel to {to} failed.");
+    }
+}

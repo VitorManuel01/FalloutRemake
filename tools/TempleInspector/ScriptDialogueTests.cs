@@ -6,11 +6,11 @@ using FalloutRemake.Runtime;
 /// <summary>PRL-02 bounded INT dialogue: a hand-assembled program run through WorldSession talks.</summary>
 internal static class ScriptDialogueTests
 {
-    private const string Path = "scripts/fixture.int";
-    private const int List = 901, NpcSid = 0x04000033, GivenPid = 7, CreatedPid = 280;
+    internal const string Path = "scripts/fixture.int";
+    internal const int List = 901, NpcSid = 0x04000033, GivenPid = 7, CreatedPid = 280;
 
     /// <summary>Minimal INT assembler: labels resolve to offsets; procedures follow the header's initialisation block.</summary>
-    private sealed class Asm
+    internal sealed class Asm
     {
         public readonly List<(ushort Op, int? Value, string? Label)> Code = new();
         public readonly List<(string Name, string Label)> Procs = new();
@@ -101,7 +101,7 @@ internal static class ScriptDialogueTests
     private static ScriptDialogueProfile Profile(IntProgram program) => new(new Dictionary<string, IntProgram> { [Path] = program },
         new Dictionary<int, int> { [200] = 0 }, list => list == List ? Path : null, _ => Messages(), _ => "Tester", _ => 4);
 
-    private static MapDocument Village(IntProgram program)
+    internal static MapDocument Village(IntProgram program)
     {
         var map = WorldTests.Map(4, 3);
         var template = map.ObjectLayers[0].Objects[0];

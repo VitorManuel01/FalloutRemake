@@ -128,7 +128,7 @@ public sealed partial class CombatSession : ICombatSession
         if (player != null)
             foreach (CombatantState foe in _combatants.Where(c => !c.IsPlayer && c.Team != player.Team))
             {
-                if (unawareFoes != null && unawareFoes.Contains(foe.Id)) continue;
+                if (unawareFoes != null && unawareFoes.Contains(foe.Id) || foe.Passive) continue;
                 foe.WhoHitMe = player.Id;
                 if (foe.Id == initiatorId) player.WhoHitMe = foe.Id; else foe.Engaging = true;
             }
@@ -669,7 +669,8 @@ public sealed partial class CombatSession : ICombatSession
     {
         int start = _log.Count;
         if (_over || _combatants.FirstOrDefault(c => c.IsPlayer && c.Alive) is not { } player) return Array.Empty<CombatEvent>();
-        foreach (CombatantState foe in _combatants.Where(c => !c.IsPlayer && c.Alive && c.Team != player.Team).ToArray())
+        // Passive combatants (villagers, unprovoked geckos) are no hostiles: the cheat leaves them standing.
+        foreach (CombatantState foe in _combatants.Where(c => !c.IsPlayer && c.Alive && c.Team != player.Team && !c.Passive).ToArray())
         {
             foe.HitPoints = 0;
             Killed(player, foe);
@@ -901,7 +902,8 @@ public sealed partial class CombatSession : ICombatSession
             else if (defender.WhoHitMe is not string danger || CombatAi.Rating(attacker) > CombatAi.Rating(Get(danger))) defender.WhoHitMe = attacker.Id;
         }
         defender.DamageTaken += damage;
-        foreach (CombatantState onlooker in _combatants.Where(c => c.Alive && !c.Engaging))
+        // A passive critter (a villager, an unprovoked gecko) is no onlooker: only a blow to itself or its script wakes it.
+        foreach (CombatantState onlooker in _combatants.Where(c => c.Alive && !c.Engaging && !(c.Passive && c != defender)))
         {
             if (!CritterSight.WithinPerception(onlooker.Hex, onlooker.Rotation, false, onlooker.Perception, defender.Hex, inCombat: true, SneakOf(defender))) continue;
             onlooker.Engaging = true;
@@ -1029,7 +1031,7 @@ public sealed partial class CombatSession : ICombatSession
 
     private void StartTurn(CombatantState combatant)
     {
-        if (!combatant.IsPlayer && combatant.WhoHitMe == null && _combatants.FirstOrDefault(c => c.IsPlayer && c.Alive) is { } player
+        if (!combatant.IsPlayer && combatant.WhoHitMe == null && !combatant.Passive && _combatants.FirstOrDefault(c => c.IsPlayer && c.Alive) is { } player
             && CritterSight.WithinPerception(combatant.Hex, combatant.Rotation, false, combatant.Perception, player.Hex, inCombat: true, SneakOf(player)))
         {
             combatant.WhoHitMe = player.Id;
@@ -1137,7 +1139,7 @@ public sealed partial class CombatSession : ICombatSession
         try
         {
             if (_combatants.FirstOrDefault(c => c.IsPlayer && c.Alive) is not { } player) return;
-            foreach (CombatantState c in _combatants.Where(c => c.InFight && !c.IsPlayer && c.WhoHitMe == null && !c.Engaging))
+            foreach (CombatantState c in _combatants.Where(c => c.InFight && !c.IsPlayer && c.WhoHitMe == null && !c.Engaging && !c.Passive))
             {
                 if (!CritterSight.WithinPerception(c.Hex, c.Rotation, false, c.Perception, player.Hex, inCombat: true, SneakOf(player))) continue;
                 CombatLineOfFire.Obstacle? line = LineOfFire.First(c.Hex, player.Hex, c, c, applyCover: false);

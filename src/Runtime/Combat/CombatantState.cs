@@ -79,6 +79,8 @@ public sealed class CombatantState
     public string? WhoHitMe { get; internal set; }
     /// <summary>CE maneuvers: engaging (noticed the fight), fleeing (runs every turn), disengaging (leaves at the round's end).</summary>
     public bool Engaging { get; internal set; }
+    /// <summary>In the fight but not against the player (a villager, an unprovoked gecko): it neither wakes on sight nor acts until hit.</summary>
+    public bool Passive { get; set; }
     public bool Fleeing { get; internal set; }
     public bool Disengaging { get; internal set; }
     /// <summary>Left the fight at a round's end; alive, it stays where it stands.</summary>

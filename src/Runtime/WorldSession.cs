@@ -551,7 +551,7 @@ public sealed partial class WorldSession
         candidate.RestoreSkills(checkpoint.Skills);
         candidate.RestoreMedicalUses(checkpoint.Skills?.FirstAidUses, checkpoint.Skills?.DoctorUses);
         candidate.ValidateTempleExit();
-        candidate.ValidatePlantDeaths();
+        candidate.ValidatePlantDeaths(); candidate.ValidateGeckoCounts();
         candidate.ValidateUses();
         candidate.ValidateElderInventory();
         foreach (SavedArea saved in checkpoint.Areas) candidate._areas[saved.Map].Travel.Arrive(saved.Location);

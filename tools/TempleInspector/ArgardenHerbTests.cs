@@ -5,7 +5,7 @@ using FalloutRemake.Runtime;
 internal static class ArgardenHerbTests
 {
     private static Prototype Herb(int pid) => CombatTests.Item(pid, 3, 122, 0, put => { put(44, 1); });
-    private static MapDocument Garden()
+    internal static MapDocument Garden()
     {
         var map = WorldTests.Map(35, 4);
         return map with

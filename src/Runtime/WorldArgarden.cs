@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.Json.Serialization;
 using FalloutRemake.Geometry;
 using FalloutRemake.Import;
 
@@ -11,8 +12,8 @@ namespace FalloutRemake.Runtime;
 /// PRL-02 argarden.int (vanilla hash), the herb part of map_enter_p_proc: on the first entry (MVAR 0 == 0) and again once
 /// 24 game hours passed (MVAR 0 = game_time each time; not on a load), Make_Plants creates 2–4 Broc Flowers (PID 272)
 /// then 2–4 Xander Roots (271), each moved to tile_num_in_dir(MVAR 5, random(0,5), random(0,10)) where MVAR 5 cycles
-/// 18682 → 23323 → 28695; and a Broc Flower is kept at hex 24298. Make_Geckos (critter creation) and the light level are
-/// outside this subset. The herbs lie on the floor as script floor items (SavedScriptWorld).
+/// 18682 → 23323 → 28695; and a Broc Flower is kept at hex 24298. Make_Geckos runs first (<see cref="ArroyoGeckoProfile"/>);
+/// the light level is outside this subset. The herbs lie on the floor as script floor items (SavedScriptWorld).
 /// </summary>
 public static class ArgardenHerbProfile
 {
@@ -74,17 +75,47 @@ public sealed partial class WorldSession
     /// <summary>argarden map_enter_p_proc's herb part for an actual entry (never on a load: metarule 22 is false only then).</summary>
     private void RunArgardenEnter()
     {
-        if (CurrentMap != ArgardenHerbProfile.Map || ScriptProfile() is not { ArgardenVerified: true } || !_areas.TryGetValue(ArgardenHerbProfile.Map, out var garden)
+        if (CurrentMap != ArgardenHerbProfile.Map || ScriptProfile() is not { ArgardenVerified: true } profile || !_areas.TryGetValue(ArgardenHerbProfile.Map, out var garden)
             || garden.Map.Prefix.GlobalVariables.Length <= ArgardenHerbProfile.CycleVariable || garden.Map.MapProgram?.Sha256 != ArgardenHerbProfile.Hash) return;
         int map = ArgardenHerbProfile.Map, now = (int)Math.Min(int.MaxValue, GameTime);
         int stamp = ScriptVariable(IntVariableScope.Map, ArgardenHerbProfile.StampVariable, map);
         if (stamp == 0 || now - stamp >= ArgardenHerbProfile.RespawnTicks)
         {
             _scriptMapVars[(map, ArgardenHerbProfile.StampVariable)] = now;
+            // call Make_Geckos; call Make_Plants (both draw from the same random source, in that order).
+            if (profile.GeckosVerified) MakeGeckos(garden);
             MakePlants(garden);
         }
-        if (garden.Items.GroundUnitsAt(ArgardenHerbProfile.BrocPid, 0, ArgardenHerbProfile.GuardHex) == 0)
-            Spawn(garden, ArgardenHerbProfile.BrocPid, ArgardenHerbProfile.GuardHex);
+        if (_areas[map].Items.GroundUnitsAt(ArgardenHerbProfile.BrocPid, 0, ArgardenHerbProfile.GuardHex) == 0)
+            Spawn(_areas[map], ArgardenHerbProfile.BrocPid, ArgardenHerbProfile.GuardHex);
+    }
+    private int NextCycleTile()
+    {
+        int cycle = ArgardenHerbProfile.Next(ScriptVariable(IntVariableScope.Map, ArgardenHerbProfile.CycleVariable, ArgardenHerbProfile.Map));
+        _scriptMapVars[(ArgardenHerbProfile.Map, ArgardenHerbProfile.CycleVariable)] = cycle;
+        return cycle;
+    }
+    /// <summary>
+    /// Make_Geckos: below 4 Little Geckos (MVAR 1) random(4,7) more, below 7 random(0,3); below 1 Tough Lil Gecko (MVAR 2)
+    /// random(1,1), below 3 random(0,2). Each is created with SID 200 (ACGecko), counted, and placed by
+    /// critter_attempt_placement at tile_num_in_dir(the MVAR 5 cycle, random(0,5), random(0,10)).
+    /// </summary>
+    private void MakeGeckos(WorldArea garden)
+    {
+        int map = ArgardenHerbProfile.Map;
+        foreach (var (pid, counter, low, high) in new[] { (ArroyoGeckoProfile.LittlePid, ArroyoGeckoProfile.LittleCounter, 4, 7), (ArroyoGeckoProfile.ToughPid, ArroyoGeckoProfile.ToughCounter, 1, 3) })
+        {
+            int have = ScriptVariable(IntVariableScope.Map, counter, map);
+            int count = have < low ? (pid == ArroyoGeckoProfile.LittlePid ? ScriptRandom(4, 7) : ScriptRandom(1, 1))
+                : have < high ? ScriptRandom(0, high - low) : 0;
+            for (int i = 0; i < count; i++)
+            {
+                int cycle = NextCycleTile(), tile = 0;
+                while (tile <= 0) { int rotation = ScriptRandom(0, 5), distance = ScriptRandom(0, 10); tile = ArgardenHerbProfile.TileInDirection(cycle, rotation, distance); }
+                _scriptMapVars[(map, counter)] = ScriptVariable(IntVariableScope.Map, counter, map) + 1;
+                PlaceSpawnedCritter(map, pid, tile);
+            }
+        }
     }
     private void MakePlants(WorldArea garden)
     {
@@ -93,8 +124,7 @@ public sealed partial class WorldSession
             int count = ScriptRandom(2, 4);
             for (int i = 0; i < count; i++)
             {
-                int cycle = ArgardenHerbProfile.Next(ScriptVariable(IntVariableScope.Map, ArgardenHerbProfile.CycleVariable, ArgardenHerbProfile.Map));
-                _scriptMapVars[(ArgardenHerbProfile.Map, ArgardenHerbProfile.CycleVariable)] = cycle;
+                int cycle = NextCycleTile();
                 int rotation = ScriptRandom(0, 5), distance = ScriptRandom(0, 10);
                 Spawn(garden, pid, ArgardenHerbProfile.TileInDirection(cycle, rotation, distance));
             }

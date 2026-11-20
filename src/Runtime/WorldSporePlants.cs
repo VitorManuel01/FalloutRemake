@@ -58,11 +58,13 @@ public sealed partial class WorldSession
             && b.Program.Sha256 == ArroyoSporePlantProfile.Hash);
     }
 
-    /// <summary>Runs acsporpl destroy_p_proc for each plant that just died (combat, explosion or the debug kill).</summary>
+    /// <summary>Runs the destroy_p_proc of each critter that just died (combat, explosion or the debug kill): plants, geckos, villagers.</summary>
     private void RunDeathScripts(IEnumerable<(int Map, string Key)> deaths)
     {
         foreach (var (map, key) in deaths)
         {
+            // acgecko and the Arroyo NPC scripts (WorldArgardenGeckos / WorldArroyoHostility) have their own destroy_p_proc.
+            RunGeckoDeath(map, key); RunScriptDeath(map, key);
             if (!IsVerifiedPlant(map, key, out _)) continue;
             int count = ScriptVariable(IntVariableScope.Map, ArroyoSporePlantProfile.CounterVariable, map) + 1;
             _scriptMapVars[(map, ArroyoSporePlantProfile.CounterVariable)] = count;

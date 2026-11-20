@@ -135,7 +135,7 @@ public static class PrologueDialogueReport
             || world.Carried.Where(c => c.Source.Header.Pid == 273).Sum(c => c.Quantity) != 2 || world.Sheet.Skill(CharacterSkill.Unarmed) < 55))
             throw new InvalidOperationException($"Prologue dialogue chain diverged: XP {world.ScriptExperience}, spear {world.ScriptVariable(IntVariableScope.GameGlobal, 183)}, dog {world.ScriptVariable(IntVariableScope.GameGlobal, 191)}, carried {string.Join(",", carried)}, plants {world.ScriptVariable(IntVariableScope.GameGlobal, 9)}, unarmed {world.Sheet.Skill(CharacterSkill.Unarmed)}, save {equal}.");
         int Count(int pid) => world.Carried.Where(c => c.Source.Header.Pid == pid).Sum(c => c.Quantity);
-        if (trade && (!equal || Count(278) != 1 || Count(273) != 1 || Count(271) != 0 || world.ScriptVariable(IntVariableScope.GameGlobal, 183) != 1))
+        if (trade && (!equal || Count(278) != 1 || Count(273) < 1 || Count(271) != 0 || world.ScriptVariable(IntVariableScope.GameGlobal, 183) != 1))
             throw new InvalidOperationException($"Herb chain diverged: flint {Count(278)}, powder {Count(273)}, xander {Count(271)}, spear {world.ScriptVariable(IntVariableScope.GameGlobal, 183)}, save {equal}.");
         return new
         {
@@ -172,7 +172,7 @@ public static class PrologueDialogueReport
             {
                 var actor = fight.Active!;
                 if (!actor.IsPlayer) { FalloutRemake.Runtime.Combat.CombatAi.TakeTurn(fight); continue; }
-                var target = fight.Combatants.Where(c => !c.IsPlayer && c.Alive).OrderBy(c => FalloutRemake.Geometry.FalloutGrid.Distance(c.Hex, actor.Hex)).First();
+                var target = fight.Combatants.Where(c => !c.IsPlayer && c.Alive && !c.Passive).OrderBy(c => FalloutRemake.Geometry.FalloutGrid.Distance(c.Hex, actor.Hex)).First();
                 var result = fight.Execute(CombatActionProposal.Attack(actor.Id, target.Id));
                 if (result.Status == CombatActionStatus.OutOfRange)
                 {

@@ -58,7 +58,7 @@ public sealed partial class WorldSession
         if (InCombat) return Array.Empty<string>();
         var killed = new List<string>();
         foreach (MapObject critter in Current.Map.ObjectLayers.SelectMany(l => l.Objects).Select(o => EffectiveObject(CurrentMap, o))
-                     .Where(o => EncounterPids.Contains(o.Header.Pid) && HexNavigation.Valid(o.Header.Tile) && (o.Header.Flags & HexNavigation.Hidden) == 0
+                     .Where(o => HostileCritter(CurrentMap, o) && HexNavigation.Valid(o.Header.Tile) && (o.Header.Flags & HexNavigation.Hidden) == 0
                          && !IsDefeated(CurrentMap, o.Key) && o.State.GetValueOrDefault("team", 1) != 0)
                      .ToArray())
         {

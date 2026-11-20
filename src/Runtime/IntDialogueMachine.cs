@@ -53,6 +53,8 @@ public interface IIntScriptHost
     int SkillBeingUsed { get; }
     /// <summary>script_overrides: the script handled the action; the engine's default is skipped.</summary>
     void Override();
+    /// <summary>metarule 51 (critter_kill_type) of self_obj; hosts without critter data refuse it.</summary>
+    int KillType(IntObjectKind who) => throw new System.IO.InvalidDataException("critter_kill_type outside the subset.");
 }
 
 /// <summary>
@@ -348,6 +350,8 @@ public sealed class IntDialogueMachine
                 if (rule == 17 && value.Object == null && value.Text == null) { Push(_host.AreaKnown(value.Number)); return true; }
                 // METARULE_INVEN_UNWIELD_WHO on the dude: the hands release the item when the inventory changes (WorldHands).
                 if (rule == 43 && value.Object is { Kind: IntObjectKind.Dude }) { Push(0); return true; }
+                // METARULE_CRITTER_KILL_TYPE (destroy_p_proc's child-killer check): the PRO kill type of self_obj.
+                if (rule == 51 && value.Object is { Kind: IntObjectKind.Self }) { Push(_host.KillType(IntObjectKind.Self)); return true; }
                 reason = $"metarule {rule} outside the dialogue subset"; return false;
             }
             case 0x8136: case 0x8137: PopInt(); return true; // gfade_out / gfade_in: presentation only.
