@@ -53,4 +53,4 @@ Hoje o único membro do grupo no prólogo é o **Smoke**: ele segue o jogador no
   - modo autônomo por aliado (depende do `AI-001`);
   - foco de câmera no turno do aliado;
   - desfazer movimento do aliado;
-  - companheiros humanos (Sulik/Vic em Klamath).
+  - companheiros humanos: o Sulik em Klamath (`kcsulik`). O Vic não entra no grupo lá ([KLA-001](kla-001-klamath-audit.md)).
