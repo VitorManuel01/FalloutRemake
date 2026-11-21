@@ -18,10 +18,12 @@ public sealed record CombatEncounter(ActorLocation Player, string[] FoeKeys, str
 public sealed record WorldTimeAdvance(int HitPointsLost, bool Died, PoisonState Poison, string[] Wandered);
 /// <summary>
 /// A source critter killed in a won fight: its record stays intact; the world projects the corpse. Trapped (optional,
-/// inside v13): a spear trap killed it, which gives no XP.
+/// inside v13): a spear trap killed it, which gives no XP. ByScript (optional): a script's kill_critter killed a critter it
+/// had just created (argarden's Kill_Brat), which gives no XP either.
 /// </summary>
 public sealed record DefeatedCritter([property: JsonRequired] int Map, [property: JsonRequired] string Key, [property: JsonRequired] int Pid,
-    [property: JsonRequired] int Elevation, [property: JsonRequired] int Hex, bool Trapped = false);
+    [property: JsonRequired] int Elevation, [property: JsonRequired] int Hex, bool Trapped = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool ByScript = false);
 /// <summary>
 /// A living source critter standing away from its MAP record (left behind by a fight the player left, or wandered off):
 /// the world projects its hex, HP and facing.
@@ -216,7 +218,9 @@ public sealed partial class WorldSession
             HexNavigation navigation = area.Doors.Navigation(dead.Elevation);
             if (navigation.IsExit(dead.Hex) || navigation.BlockersAt(dead.Hex).Any(b => b.FidType != 1 && !b.IsDoor))
                 throw new InvalidDataException("Checkpoint corpse lies on geometry no critter can stand on.");
-            if (!dead.Trapped) experience += CritterPrototypeData.Read(prototype).Experience;
+            if (dead.ByScript && SpawnedCritter(dead.Map, dead.Key) is not { Unscripted: true })
+                throw new InvalidDataException("Checkpoint script kill does not match a script-created critter.");
+            if (!dead.Trapped && !dead.ByScript) experience += CritterPrototypeData.Read(prototype).Experience;
             _defeated.Add((dead.Map, dead.Key), dead);
         }
         if (experience != saved.Experience) throw new InvalidDataException("Checkpoint combat experience differs from its defeated critters.");
@@ -344,7 +348,9 @@ public sealed partial class WorldSession
     /// <summary>
     /// Detonates a placed explosive at <paramref name="center"/> outside combat (CE _queue_do_explosion / _action_explode):
     /// damages or kills any living encounter critters on that map and elevation within <paramref name="radius"/> hexes, and
-    /// damages the player when standing within the blast radius.
+    /// damages the player when standing within the blast radius. Script critters (Arroyo's villagers, argarden's geckos) are
+    /// hit alike; their deaths run destroy_p_proc. Their damage_p_proc does nothing here: CE's explosion attack has the
+    /// explosion object as attacker (source_obj), never dude_obj, which is what those procs test.
     /// </summary>
     public ExplosionTriggered ApplyExplosion(ActorLocation center, int radius, int minDamage, int maxDamage, int bonusDamage, ICombatRandom random, out bool playerDied)
     {
@@ -355,7 +361,7 @@ public sealed partial class WorldSession
         CombatWeapon blast = CombatWeapon.Unarmed(DamageType.Explosion);
         if (_areas.TryGetValue(center.Map, out WorldArea? area) && area.Map.ObjectLayers.FirstOrDefault(l => l.Elevation == center.Elevation) is { } layer)
         {
-            foreach (MapObject foe in layer.Objects.Select(o => EffectiveObject(center.Map, o)).Where(o => EncounterPids.Contains(o.Header.Pid)
+            foreach (MapObject foe in layer.Objects.Select(o => EffectiveObject(center.Map, o)).Where(o => (EncounterPids.Contains(o.Header.Pid) || ScriptCombatant(center.Map, o))
                          && HexNavigation.Valid(o.Header.Tile) && (o.Header.Flags & HexNavigation.Hidden) == 0 && !IsDefeated(center.Map, o.Key)
                          && FalloutGrid.Distance(center.Hex, o.Header.Tile) <= radius)
                          .OrderBy(o => FalloutGrid.Distance(center.Hex, o.Header.Tile)).ThenBy(o => o.Key, StringComparer.Ordinal))

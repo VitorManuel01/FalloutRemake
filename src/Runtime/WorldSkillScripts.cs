@@ -17,7 +17,8 @@ public enum StealMoveStatus { Stolen, Planted, Caught, NoItem, OverCapacity, NoR
 /// <summary>One of the dude's carried stacks that can be planted on the target (equipped units excluded).</summary>
 public sealed record PlantItemView(CarriedItem Item, string Name, int Quantity, int Size, long? Weight);
 public sealed record StealMove(StealMoveStatus Status, string Message, int Chance = 0, int CatchChance = 0);
-public sealed record StealEnd(int Experience, bool Caught, string[] Lines);
+/// <summary><see cref="Dialogue"/>: the target's pickup_p_proc ran dialogue_system_enter (RPU Morlis): its talk is open.</summary>
+public sealed record StealEnd(int Experience, bool Caught, string[] Lines, ScriptTalkView? Dialogue = null);
 
 /// <summary>
 /// PRL-02 Skilldex Science and Steal, following fallout2-ce (skill.cc skillUse / skillsPerformStealing, inventory.cc
@@ -329,8 +330,10 @@ public sealed partial class WorldSession
                 {
                     var talk = new ScriptTalk(_world, _world.ScriptProfile()!, Npc, _program);
                     talk.Machine.Start("pickup_p_proc");
-                    if (talk.Machine.Stop == IntDialogueStop.Halted) talk.Commit();
+                    bool committed = talk.Machine.Stop == IntDialogueStop.Halted && talk.Commit() == null;
                     _lines.AddRange(talk.Lines);
+                    // CE handles the request after the script returns: gameDialogEnter runs the target's talk_p_proc.
+                    if (committed && talk.DialogueRequested) return new(0, true, _lines.ToArray(), _world.BeginDialogueRequest(Npc.Key));
                 }
                 return new(0, true, _lines.ToArray());
             }

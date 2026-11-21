@@ -179,6 +179,21 @@ try
         foreach (var row in messages.Entries.Values.OrderBy(r => r.Id)) Console.WriteLine($"{row.Id}: {row.Text}");
         return 0;
     }
+    if (args.Length == 3 && args[2] == "--elder-dialogue-report")
+    {
+        Console.WriteLine(JsonSerializer.Serialize(FalloutRemake.TempleInspector.ElderDialogueReport.Create(new GameData(args[1])),
+            new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
+        return 0;
+    }
+    if (args.Length == 4 && args[2] == "--map-locals")
+    {
+        // Each active script's slice of the MAP's local-variable pool (CE scriptGetLocalVar reads offset + index, unchecked).
+        var localData = new GameData(args[1]); var localMap = MapDocument.Read(localData.Read(args[3]), localData.Read);
+        Console.WriteLine($"pool {localMap.Prefix.LocalVariables.Length}");
+        foreach (var s in localMap.ActiveScripts.OrderBy(s => s.LocalVariablesOffset))
+            Console.WriteLine($"sid 0x{s.Sid:X8} index {s.ScriptIndex & 0xFFFFFF} {localMap.ScriptBindings.FirstOrDefault(b => b.Sid == s.Sid)?.Program.Path} offset {s.LocalVariablesOffset} count {s.LocalVariablesCount}");
+        return 0;
+    }
     if (args.Length == 5 && args[2] == "--find-pid")
     {
         // Every object of the MAP with this PID (hex), or the object at "@offset", on the ground or inside an inventory,

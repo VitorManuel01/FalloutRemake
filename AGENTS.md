@@ -101,4 +101,12 @@ Antes de construir, reformular ou corrigir qualquer mapa 3D (Arroyo, Templo, Kla
 - **Fidelidade de enquadramento e limites:** Os mapas usam perspectiva isométrica fixa (`yaw = -30°`, `pitch = atan(0.4804)`), zoom-out limitado à escala clássica (`MaxGameplayZoom = 24`, mantendo zoom-in moderno até `8`), câmera e caminhada limitadas pelos `Scroll Blocker` (`PID 0x0500000C`) originais (`MapScrollBounds`), e rotação `Q/E` travada por padrão (alternável em `PREFERENCES` para testes pontuais).
 - **Liberdade de composição periférica:** Por conta do limite de zoom-out e dos `Scroll Blocker`, marcos de borda (como o paredão com caverna de saída do Templo em `arvillag` ou a entrada do Templo em `artemple`) podem usar assets otimizados para ficar perfeitos dentro da perspectiva alcançável pelo jogador, mesmo que partes ocultas fora dos limites da câmera não sejam fechadas em 360°.
 
+## 10. Fonte de Verdade dos Dados: RPU (Regra Crítica)
 
+Por decisão do usuário em 20/11/2026, o **Restoration Project (RPU)** é a fonte de verdade do conteúdo do jogo. A instalação de referência é `D:\Dev\FalloutReference\Fallout2RestorationProject\fallout2\Fallout 2 English`.
+
+- **Conteúdo segue a RPU:** scripts `.int` (`rpu.dat`), mapas, `.msg`, protótipos e `scripts.lst` vêm da RPU. Onde Vanilla e RPU diferem, vale a RPU. Exemplo: em `scripts.lst`, a Anciã declara `local_vars=12` na RPU e 10 no Vanilla.
+- **Motor segue o fallout2-ce:** as regras de execução continuam sendo as do motor (CE), que já implementa os opcodes do sfall usados pelos scripts RPU (por exemplo `0x81ED` `abs` e os arrays `0x8233`/`0x8239`/`0x8257`). A RPU é conteúdo, não motor: não use a RPU como referência de regra de engine.
+- **Verificação:** hashes, spans, offsets e relatórios reais de qualquer funcionalidade nova são feitos contra a instalação RPU. A validação headless na RPU é obrigatória. O Vanilla continua aceito onde já foi verificado (compatibilidade e bateria existente), mas não decide comportamento.
+- **Mods da RPU:** continua valendo a decisão de 06/11/2026 de não ler os pacotes `talking_heads*` no remake ([rpu-mods-2026-11-06.md](docs/rpu-mods-2026-11-06.md)). Os scripts e textos RPU base são a referência.
+- **PRL-02 na RPU (20/11/2026):** os scripts da vila de Arroyo (diálogos INT, furto, hostilidade, Smoke, ervas, geckos, `Kill_Brat`, Anciã) rodam com as versões RPU no worktree do Claude (`agent/claude-work`), com os relatórios reais passando na RPU e no Vanilla. Detalhes em [prl-01-02-arroyo-audit.md](docs/roadmap/prl-01-02-arroyo-audit.md), seção 3k.

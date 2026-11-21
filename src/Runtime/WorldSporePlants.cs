@@ -27,8 +27,23 @@ public static class ArroyoSporePlantProfile
         (0xC001,100),(0x80A1,null),(0xC001,14),(0xC001,100),(0x8105,null),(0xC001,100),(0x8039,null),(0xC001,14),(0xC001,101),(0x8105,null),
         (0x8039,null),(0x80B8,null),
     };
+    /// <summary>RPU's acsporpl.int (rpu.dat): the same destroy_p_proc (MVAR 1 + 1; at 2 the 18:150 line, GVAR 9 = 7, karma, 100 XP).</summary>
+    public const string RpuHash = "99B5AB75AD8DC8FBB3C535EF0330EF0D11875EB4A2473362EC7FE3BA64684333";
+    public const int RpuSize = 2872;
+    static readonly (ushort, int?)[] RpuDestroy =
+    {
+        (0xC001,1),(0xC001,1),(0x80C3,null),(0xC001,1),(0x8039,null),(0x80C4,null),(0xC001,1572),(0xC001,1),(0x80C3,null),(0xC001,2),
+        (0x8033,null),(0x802F,null),(0xC001,18),(0xC001,150),(0x8105,null),(0x80B8,null),(0xC001,9),(0xC001,7),(0x80C6,null),
+        (0xC001,0),(0xC001,0),(0x80C5,null),(0xC001,0),(0x8039,null),(0x80C6,null),
+    };
     public static void Verify(IntProgram program)
     {
+        if (program.Source is { Path: Program, Size: RpuSize, Sha256: RpuHash })
+        {
+            if (program.Procedures[3] is { Name: "destroy_p_proc", BodyOffset: 758 } && ArroyoHostilityProfile.Match(program, 760, RpuDestroy) != null
+                && ArroyoHostilityProfile.Match(program, 1482, new (ushort, int?)[] { (0xC001,100),(0x80A1,null),(0xC001,14),(0xC001,100),(0x8105,null) }) != null) return;
+            throw new InvalidDataException("RPU acsporpl.int evidence changed.");
+        }
         if (program.Source is not { Path: Program, Size: Size, Sha256: Hash }) throw new InvalidDataException("Unknown acsporpl.int profile.");
         static void Span(IntProgram p, int start, (ushort, int?)[] expected)
         {
@@ -55,7 +70,7 @@ public sealed partial class WorldSession
         plant = area.Map.AllObjects.FirstOrDefault(o => o.Key == key && o.Header.Pid == SporePlantPid);
         var sid = plant?.Header.Sid;
         return plant != null && area.Map.ScriptBindings.Any(b => b.Sid == sid && b.Program.Path == ArroyoSporePlantProfile.Program
-            && b.Program.Sha256 == ArroyoSporePlantProfile.Hash);
+            && b.Program.Sha256 is ArroyoSporePlantProfile.Hash or ArroyoSporePlantProfile.RpuHash);
     }
 
     /// <summary>Runs the destroy_p_proc of each critter that just died (combat, explosion or the debug kill): plants, geckos, villagers.</summary>

@@ -390,9 +390,9 @@ public sealed partial class WorldSession
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or KeyNotFoundException)
         { return option with { Status = ExitStatus.UnavailableMap }; }
         // Leaving the map ends the Sneak mode (_queue_leaving_map).
-        target.Travel.Arrive(destination); CurrentMap = destination.Map; ResetSneak();
+        target.Travel.Arrive(destination); CurrentMap = destination.Map; ResetSneak(); _programGlobals.Clear();
         _enteredMaps.Add(destination.Map);
-        RunArgardenEnter();
+        RunArgardenEnter(); RunSmokeEnter();
         if (reward is { } entry) { _arroyoReward = entry.Reward; _arroyoGlobals = entry.Globals; GainExperience(entry.Reward.Experience); }
         return option;
     }
@@ -520,8 +520,10 @@ public sealed partial class WorldSession
                 throw new InvalidDataException("Checkpoint item state does not match its schema version.");
             // Items taken from bodies wait for the corpses, which the combat block restores below.
             TakenItem[] taken = saved.Taken ?? Array.Empty<TakenItem>();
-            bodyLoot.Add((area, taken.Where(t => t?.OwnerKey != null && area.Items.IsBody(t.OwnerKey)).ToArray()));
-            var nativeTaken = taken.Where(t => t?.OwnerKey == null || !area.Items.IsBody(t.OwnerKey)).ToArray();
+            // Script-created bodies (argarden's spawned critters) are installed with the script state, later still.
+            bool Body(TakenItem t) => t?.OwnerKey != null && (area.Items.IsBody(t.OwnerKey) || t.OwnerKey.StartsWith(SpawnedKeyPrefix(saved.Map), StringComparison.Ordinal));
+            bodyLoot.Add((area, taken.Where(Body).ToArray()));
+            var nativeTaken = taken.Where(t => !Body(t)).ToArray();
             var nativeKeys = nativeTaken.Where(t => t?.ItemKey != null).Select(t => t.ItemKey).ToHashSet(StringComparer.Ordinal);
             area.Items.Restore(nativeTaken, saved.Uses ?? Array.Empty<ItemUseAllocation>(),
                 (saved.Consumed ?? Array.Empty<ConsumedItem>()).Where(c => c?.ItemKey != null && nativeKeys.Contains(c.ItemKey)).ToArray(),

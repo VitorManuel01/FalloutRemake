@@ -22,6 +22,18 @@ public static class ArgardenHerbProfile
     public const int Size = 8154, Map = 35, StampVariable = 0, CycleVariable = 5, BrocPid = 272, XanderPid = 271, GuardHex = 24298;
     public const int RespawnTicks = 24 * 60 * 60 * 10;
     public static readonly int[] Bases = { 18682, 23323, 28695 };
+    /// <summary>
+    /// RPU's argarden.int (rpu.dat), audited from its bytecode: the same map_enter (first entry, Broc guard at 24298, the
+    /// 24 h respawn outside a load, then Kill_Brat), but Make_Plants' MVAR 5 cycle is 18682 → 22920 → 27490 and every
+    /// herb and Little Gecko lands random(0,3) hexes away (Tough Lil Geckos random(0,6)); Vanilla uses random(0,10).
+    /// </summary>
+    public const string RpuHash = "3B81CE9BA191AEBDB48360953F026A04F581C40508F895DC345B28D1F1658A68";
+    public const int RpuSize = 6074;
+    public static readonly int[] RpuBases = { 18682, 22920, 27490 };
+    public static bool IsRpu(IntProgram program) => program.Source is { Path: Program, Size: RpuSize, Sha256: RpuHash };
+    public static bool IsRpuHash(string? sha256) => sha256 == RpuHash;
+    public static int PlantDistance(bool rpu) => rpu ? 3 : 10;
+    public static int GeckoDistance(bool rpu, bool tough) => rpu ? (tough ? 6 : 3) : 10;
     static readonly (ushort, int?)[] FirstEntry =
     {
         (0xC001,3574),(0xC001,0),(0x80C3,null),(0xC001,0),(0x8033,null),(0x802F,null),(0xC001,0),(0x80EA,null),(0x80C4,null),(0xC001,3458),
@@ -45,6 +57,16 @@ public static class ArgardenHerbProfile
     };
     public static void Verify(IntProgram program)
     {
+        if (IsRpu(program))
+        {
+            if (program.Procedures.Select(p => (p.Name, p.BodyOffset)).Skip(2).Take(5).SequenceEqual(new[]
+                    { ("map_enter_p_proc", 542), ("map_update_p_proc", 1824), ("Make_Geckos", 2644), ("Make_Plants", 4796), ("Kill_Brat", 5682) })
+                && ArroyoHostilityProfile.Match(program, 4932, new (ushort, int?)[] { (0xC001,4978),(0xC001,5),(0x80C3,null),(0xC001,0),(0x8033,null),(0x802F,null),
+                    (0xC001,5),(0xC001,18682),(0x80C4,null),(0xC001,5108),(0x8004,null),(0xC001,5024),(0xC001,5),(0x80C3,null),(0xC001,18682),(0x8033,null),
+                    (0x802F,null),(0xC001,5),(0xC001,22920),(0x80C4,null),(0xC001,5108),(0x8004,null) }) != null)
+                return;
+            throw new InvalidDataException("RPU argarden.int evidence changed.");
+        }
         if (program.Source is not { Path: Program, Size: Size, Sha256: Hash }) throw new InvalidDataException("Unknown argarden.int profile.");
         static void Span(IntProgram p, int start, (ushort, int?)[] expected)
         {
@@ -62,6 +84,7 @@ public static class ArgardenHerbProfile
     }
     /// <summary>The MVAR 5 cycle of Make_Plants (an unexpected value is kept, as the script's if-chain does).</summary>
     public static int Next(int tile) => tile switch { 0 => 18682, 18682 => 23323, 23323 => 28695, 28695 => 18682, _ => tile };
+    public static int Next(int tile, bool rpu) => !rpu ? Next(tile) : tile switch { 0 => 18682, 18682 => 22920, 22920 => 27490, 27490 => 18682, _ => tile };
     /// <summary>CE tileGetTileInDirection: one step at a time; a step off the grid keeps the last valid hex.</summary>
     public static int TileInDirection(int tile, int rotation, int distance)
     {
@@ -76,7 +99,8 @@ public sealed partial class WorldSession
     private void RunArgardenEnter()
     {
         if (CurrentMap != ArgardenHerbProfile.Map || ScriptProfile() is not { ArgardenVerified: true } profile || !_areas.TryGetValue(ArgardenHerbProfile.Map, out var garden)
-            || garden.Map.Prefix.GlobalVariables.Length <= ArgardenHerbProfile.CycleVariable || garden.Map.MapProgram?.Sha256 != ArgardenHerbProfile.Hash) return;
+            || garden.Map.Prefix.GlobalVariables.Length <= ArgardenHerbProfile.CycleVariable
+            || garden.Map.MapProgram?.Sha256 is not (ArgardenHerbProfile.Hash or ArgardenHerbProfile.RpuHash)) return;
         int map = ArgardenHerbProfile.Map, now = (int)Math.Min(int.MaxValue, GameTime);
         int stamp = ScriptVariable(IntVariableScope.Map, ArgardenHerbProfile.StampVariable, map);
         if (stamp == 0 || now - stamp >= ArgardenHerbProfile.RespawnTicks)
@@ -88,10 +112,13 @@ public sealed partial class WorldSession
         }
         if (_areas[map].Items.GroundUnitsAt(ArgardenHerbProfile.BrocPid, 0, ArgardenHerbProfile.GuardHex) == 0)
             Spawn(_areas[map], ArgardenHerbProfile.BrocPid, ArgardenHerbProfile.GuardHex);
+        RunKillBratEnter();
     }
+    /// <summary>argarden runs RPU's map script (its own cycle, distances and Kill_Brat).</summary>
+    private bool GardenRpu => _areas.TryGetValue(ArgardenHerbProfile.Map, out var garden) && ArgardenHerbProfile.IsRpuHash(garden.Map.MapProgram?.Sha256);
     private int NextCycleTile()
     {
-        int cycle = ArgardenHerbProfile.Next(ScriptVariable(IntVariableScope.Map, ArgardenHerbProfile.CycleVariable, ArgardenHerbProfile.Map));
+        int cycle = ArgardenHerbProfile.Next(ScriptVariable(IntVariableScope.Map, ArgardenHerbProfile.CycleVariable, ArgardenHerbProfile.Map), GardenRpu);
         _scriptMapVars[(ArgardenHerbProfile.Map, ArgardenHerbProfile.CycleVariable)] = cycle;
         return cycle;
     }
@@ -111,7 +138,8 @@ public sealed partial class WorldSession
             for (int i = 0; i < count; i++)
             {
                 int cycle = NextCycleTile(), tile = 0;
-                while (tile <= 0) { int rotation = ScriptRandom(0, 5), distance = ScriptRandom(0, 10); tile = ArgardenHerbProfile.TileInDirection(cycle, rotation, distance); }
+                int reach = ArgardenHerbProfile.GeckoDistance(GardenRpu, pid == ArroyoGeckoProfile.ToughPid);
+                while (tile <= 0) { int rotation = ScriptRandom(0, 5), distance = ScriptRandom(0, reach); tile = ArgardenHerbProfile.TileInDirection(cycle, rotation, distance); }
                 _scriptMapVars[(map, counter)] = ScriptVariable(IntVariableScope.Map, counter, map) + 1;
                 PlaceSpawnedCritter(map, pid, tile);
             }
@@ -125,7 +153,7 @@ public sealed partial class WorldSession
             for (int i = 0; i < count; i++)
             {
                 int cycle = NextCycleTile();
-                int rotation = ScriptRandom(0, 5), distance = ScriptRandom(0, 10);
+                int rotation = ScriptRandom(0, 5), distance = ScriptRandom(0, ArgardenHerbProfile.PlantDistance(GardenRpu));
                 Spawn(garden, pid, ArgardenHerbProfile.TileInDirection(cycle, rotation, distance));
             }
         }

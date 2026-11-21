@@ -30,10 +30,16 @@ public sealed record SavedScriptWorld([property: JsonRequired] string Profile, [
 {
     /// <summary>Critters a MAP script created (argarden's geckos), in creation order; absent when none.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public SavedSpawnedCritter[]? Critters { get; init; }
+    /// <summary>Objects verified scripts hid or destroyed (Smoke, Nagor gone); absent when none.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public SavedHiddenObject[]? Hidden { get; init; }
 }
 
-public sealed record ScriptTalkView(IntDialogueStop Stop, string Speaker, string Reply, string[] Options, string[] Lines, string? Problem = null)
+public sealed record ScriptTalkView(IntDialogueStop Stop, string Speaker, string Reply, string[] Options, string[] Lines, string? Problem = null, int ReplyMessage = -1)
 {
+    /// <summary>Each option's giq_option reaction (CE GameDialogReaction: 49 good, 50 neutral, 51 bad).</summary>
+    public int[] OptionReactions { get; init; } = Array.Empty<int>();
+    /// <summary>The speaker's reaction value (LVAR 0) when start_gdialog opened a Talking Head; null without one.</summary>
+    public int? HeadReaction { get; init; }
     public bool Open => Stop is IntDialogueStop.AwaitingChoice or IntDialogueStop.AwaitingMessage;
 }
 public enum ScriptTalkStatus { Ready, NoScript, UnverifiedSource, Busy, InCombat, Dead, AlreadyTalking }
@@ -52,6 +58,53 @@ public sealed class ScriptDialogueProfile
         ["scripts/ahhakun.int"] = (23272, "36A9FB79A2E73AA0A80198815FA2824356F834A30B799476B32ACE8DB94D32A9"),
         ["scripts/acfist.int"] = (11822, "29CA40A691A23C82E9B26E717C2210E27E56C7ED7B7C9CA8457BD4437B6B025C"),
     };
+    /// <summary>
+    /// Dialogue programs read only when the installed copy is the audited one (the Elder's ahelder.int): another copy (RPU)
+    /// leaves that NPC on its detached consultation instead of refusing every village dialogue.
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, (int Size, string Sha256)> OptionalPrograms = new Dictionary<string, (int, string)>
+    {
+        [ElderProgram] = (20658, "7B33E32FF41BC24504658C300D3ED8C068D6F1621CAC02F697321EE204A8D27F"),
+    };
+    public const string ElderProgram = "scripts/ahelder.int";
+    /// <summary>
+    /// The Restoration Project's copies (rpu.dat), the content's source of truth (AGENTS.md section 10): each path runs
+    /// when it matches its Vanilla or its RPU entry. RPU recompiled them (new bytecode, sfall opcodes) and changed content
+    /// (Mynoc's Node038–042, Morlis's Node005a–c, Hakunin's reputation, the Elder's 12 declared locals).
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, (int Size, string Sha256)> RpuPrograms = new Dictionary<string, (int, string)>
+    {
+        ["scripts/acmorlis.int"] = (13632, "368813DC7853468A3BD974F808F14D1262D0CDB71EDD3C29B51C841229A51BBB"),
+        ["scripts/acnagor.int"] = (14394, "D6B78C9D5DEF5E474C105A7720A35A068216B7C5B174630BBDE27CAFAAB3D909"),
+        ["scripts/acmynoc.int"] = (15254, "45B3F0DE17697D9DD0FE0FFAACADAA12173A0535D849A1D387A865725655F864"),
+        ["scripts/ahhakun.int"] = (23508, "0711AD28B70C2B3430C4543AACE08C7510C919B8099FAB97DB61580FE2A61459"),
+        ["scripts/acfist.int"] = (9978, "1408E6F4141EE402EF029DF58CBC3E29B68AE134C2E88EBA9E4552DCF5A01A89"),
+    };
+    public static readonly IReadOnlyDictionary<string, (int Size, string Sha256)> RpuOptionalPrograms = new Dictionary<string, (int, string)>
+    {
+        [ElderProgram] = (19156, "D2018BBDA091F36D9EC9433771AFF32C8A85D5E299C0D7824FAE639B5527EA9B"),
+    };
+    public static readonly IReadOnlyDictionary<string, (int Size, string Sha256)> RpuSkillPrograms = new Dictionary<string, (int, string)>
+    {
+        ["scripts/acvillgr.int"] = (8950, "04ED9BBF0895E948F9972871C8A7BF53F049AB17EA8C366428A9873BB5FB996D"),
+        ["scripts/acwarior.int"] = (7462, "2DCFEFF9CB80C7EB17D911C6265CF86CFD0D442D92FA7DBBA80F36B42FF5D8C5"),
+        ["scripts/aceric.int"] = (3440, "A3B64E7588B4E6ADF4E9E31D2552221DB98925427B4FD977170F71DC04A15C5D"),
+        ["scripts/acjordan.int"] = (8352, "0328AD0B730A523B7C0377B2D11CDF91F720E06AE4BEB8F603089E4F8EEF88A3"),
+        ["scripts/acbrahmn.int"] = (1708, "E082CB148866AE860CA50A1F5FD56DEDA23E7305835C335C01A63A87F20BD79B"),
+        ["scripts/acsporpl.int"] = (2872, "99B5AB75AD8DC8FBB3C535EF0330EF0D11875EB4A2473362EC7FE3BA64684333"),
+        ["scripts/aswell.int"] = (808, "4FCB4F900D1FCFE4D7B53EEDA197784EFA0B7D671CF8C9677CD0EAE92134DAA6"),
+    };
+    private static bool Audited(IntProgram program, string path, params IReadOnlyDictionary<string, (int Size, string Sha256)>[] sets) =>
+        sets.Any(set => set.TryGetValue(path, out var known) && known.Size == program.Source.Size && known.Sha256 == program.Source.Sha256);
+    /// <summary>
+    /// Programs (by hash) whose locals run past the scripts.lst count: Vanilla's ahelder.int reads LVAR 10 and 11 with 10
+    /// declared (RPU declares 12, so its copy needs none of this). CE keeps no
+    /// per-script bound (scriptGetLocalVar reads the MAP pool at offset + index); its block is allocated at her first
+    /// critter_p_proc and, for 18 of the 21 places the never-reset round-robin (_script_chk_critters) can start at in
+    /// arvillag, it is the last one, so those reads fall outside the pool (-1) and the writes are dropped (mapSetLocalVar).
+    /// </summary>
+    public static readonly IReadOnlySet<string> TrailingLocals = new HashSet<string>(StringComparer.Ordinal)
+        { "7B33E32FF41BC24504658C300D3ED8C068D6F1621CAC02F697321EE204A8D27F" };
     /// <summary>NPC scripts the Skilldex may run (use_skill_on_p_proc / pickup_p_proc) without making them speakers.</summary>
     public static readonly IReadOnlyDictionary<string, (int Size, string Sha256)> SkillPrograms = new Dictionary<string, (int, string)>
     {
@@ -79,16 +132,22 @@ public sealed class ScriptDialogueProfile
     public bool ArgardenVerified { get; init; }
     /// <summary>argarden's Make_Geckos and acgecko.int passed <see cref="ArroyoGeckoProfile.Verify"/>: entering argarden creates its geckos.</summary>
     public bool GeckosVerified { get; init; }
+    /// <summary>argarden's Kill_Brat, acdog's destroy_p_proc and acnagor's departure passed <see cref="ArroyoBratProfile.Verify"/>.</summary>
+    public bool BratVerified { get; init; }
     public Func<MapObject, string> NameOf { get; }
     public string Fingerprint { get; }
+    /// <summary>The fingerprint without the optional programs: saves made before they joined restore unchanged.</summary>
+    public string BaseFingerprint { get; }
     public ScriptDialogueProfile(IReadOnlyDictionary<string, IntProgram> programs, IReadOnlyDictionary<int, int> globals,
         Func<int, string?> listPath, Func<string, MessageTextFile?> messages, Func<MapObject, string> nameOf, Func<int, int?> declaredLocals,
         Func<int, string>? skillMessage = null)
     {
         DeclaredLocals = declaredLocals; _skillMessage = skillMessage;
         _programs = new(programs, StringComparer.OrdinalIgnoreCase); GlobalDefaults = globals; _listPath = listPath; _messages = messages; NameOf = nameOf;
-        Fingerprint = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join("|",
-            _programs.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => p.Key + ":" + p.Value.Source.Sha256)) + "|script-dialogue-v1")));
+        static string Print(IEnumerable<KeyValuePair<string, IntProgram>> set) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join("|",
+            set.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => p.Key + ":" + p.Value.Source.Sha256)) + "|script-dialogue-v1")));
+        Fingerprint = Print(_programs);
+        BaseFingerprint = Print(_programs.Where(p => !OptionalPrograms.ContainsKey(p.Key)));
     }
     public IntProgram? Program(string path) => _programs.GetValueOrDefault(path);
     /// <summary>A verified program whose use_skill_on_p_proc / pickup_p_proc the Skilldex runs (dialogue programs included).</summary>
@@ -103,7 +162,7 @@ public sealed class ScriptDialogueProfile
     {
         var profile = new ScriptDialogueProfile(_programs, GlobalDefaults, _listPath, _messages, NameOf, DeclaredLocals, skillMessage)
             { SmokeVerified = SmokeVerified, SporePlantsVerified = SporePlantsVerified, ArgardenVerified = ArgardenVerified, GeckosVerified = GeckosVerified,
-              _inventoryMessage = inventoryMessage };
+              BratVerified = BratVerified, _inventoryMessage = inventoryMessage };
         foreach (var (path, program) in programs) profile._skillPrograms[path] = program;
         return profile;
     }
@@ -116,11 +175,20 @@ public sealed class ScriptDialogueProfile
     public static ScriptDialogueProfile Create(GameData data)
     {
         var programs = new Dictionary<string, IntProgram>(StringComparer.OrdinalIgnoreCase);
-        foreach (var (path, (size, hash)) in Programs)
+        foreach (string path in Programs.Keys)
         {
             IntProgram program = IntProgram.Read(data.Read(path));
-            if (program.Source.Size != size || program.Source.Sha256 != hash) throw new InvalidDataException($"Unknown dialogue script profile {path}.");
+            if (!Audited(program, path, Programs, RpuPrograms)) throw new InvalidDataException($"Unknown dialogue script profile {path}.");
             programs[path] = program;
+        }
+        foreach (string path in OptionalPrograms.Keys)
+        {
+            try
+            {
+                IntProgram program = IntProgram.Read(data.Read(path));
+                if (Audited(program, path, OptionalPrograms, RpuOptionalPrograms)) programs[path] = program;
+            }
+            catch (Exception error) when (error is IOException or InvalidDataException or KeyNotFoundException) { }
         }
         var globals = GameGlobalFile.Read(data.Read("data/vault13.gam")).Entries.ToDictionary(e => e.Index, e => e.Value);
         var list = data.Read("scripts/scripts.lst");
@@ -153,10 +221,10 @@ public sealed class ScriptDialogueProfile
         try { ArroyoSporePlantProfile.Verify(IntProgram.Read(data.Read(ArroyoSporePlantProfile.Program))); plants = true; }
         catch (Exception error) when (error is IOException or InvalidDataException or KeyNotFoundException) { }
         var skillPrograms = new Dictionary<string, IntProgram>(StringComparer.OrdinalIgnoreCase);
-        foreach (var (path, (size, hash)) in SkillPrograms)
+        foreach (string path in SkillPrograms.Keys)
         {
             IntProgram program = IntProgram.Read(data.Read(path));
-            if (program.Source.Size != size || program.Source.Sha256 != hash) throw new InvalidDataException($"Unknown skill script profile {path}.");
+            if (!Audited(program, path, SkillPrograms, RpuSkillPrograms)) throw new InvalidDataException($"Unknown skill script profile {path}.");
             skillPrograms[path] = program;
         }
         MessageTextFile? skillText = null;
@@ -178,7 +246,18 @@ public sealed class ScriptDialogueProfile
             geckos = string.Equals(ScriptListMetadata.Read(list, ArroyoGeckoProfile.Sid - 1).ProgramPath, ArroyoGeckoProfile.Program, StringComparison.OrdinalIgnoreCase);
         }
         catch (Exception error) when (error is IOException or InvalidDataException or KeyNotFoundException) { }
-        return new ScriptDialogueProfile(programs, globals, ListPath, Messages, Name, Locals) { SmokeVerified = smoke, SporePlantsVerified = plants, ArgardenVerified = garden, GeckosVerified = geckos }
+        bool brat = false;
+        try
+        {
+            if (programs.GetValueOrDefault(ArroyoBratProfile.NagorProgram) is { } nagor)
+            {
+                ArroyoBratProfile.Verify(IntProgram.Read(data.Read(ArgardenHerbProfile.Program)), IntProgram.Read(data.Read(ArroyoSmokeProfile.Program)), nagor);
+                brat = smoke && garden;
+            }
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or KeyNotFoundException) { }
+        return new ScriptDialogueProfile(programs, globals, ListPath, Messages, Name, Locals)
+            { SmokeVerified = smoke, SporePlantsVerified = plants, ArgardenVerified = garden, GeckosVerified = geckos, BratVerified = brat }
             .WithSkillPrograms(skillPrograms, SkillLine, InventoryLine);
     }
 }
@@ -270,11 +349,40 @@ public sealed partial class WorldSession
     {
         if (CanBeginScriptTalk(npcKey, moving) != ScriptTalkStatus.Ready) return null;
         var (npc, program) = ScriptedNpc(npcKey)!.Value;
+        if (program.Source.Path == ScriptDialogueProfile.ElderProgram) SeedElderFromLegacy(npc);
         var talk = new ScriptTalk(this, ScriptProfile()!, npc, program);
         _talk = talk;
         talk.Machine.Start("talk_p_proc");
         return Settle(talk);
     }
+
+    /// <summary>
+    /// The Elder's detached consultation (saves v10–v14) recorded her ahelder.int locals 0–9 and the globals it wrote
+    /// (531, 452): the first talk through her own script starts from them, so nothing said there is said again. Items its
+    /// receipt delivered or left pending stay on that ledger (LVAR 7 = 1 keeps Node015 from running twice).
+    /// </summary>
+    private void SeedElderFromLegacy(MapObject elder)
+    {
+        if (_scriptLocals.ContainsKey((CurrentMap, elder.Header.Sid))) return;
+        ScriptStateSnapshot? legacy = (ElderQuestState?.Scripts) ?? ElderState?.Scripts;
+        if (legacy == null) return;
+        foreach (var block in legacy.Blocks)
+        {
+            if (block.Indices == null || block.Values == null || block.Indices.Length != block.Values.Length) throw new InvalidDataException("Legacy Elder state is malformed.");
+            if (block.Scope == ScriptVariableScope.ScriptLocal)
+            {
+                int[] locals = LocalBlock(CurrentMap, elder.Header.Sid)?.ToArray() ?? throw new InvalidDataException("Elder locals unavailable.");
+                for (int i = 0; i < block.Indices.Length; i++)
+                    if (block.Indices[i] >= 0 && block.Indices[i] < locals.Length) locals[block.Indices[i]] = block.Values[i];
+                _scriptLocals[(CurrentMap, elder.Header.Sid)] = locals;
+            }
+            else if (block.Scope == ScriptVariableScope.GameGlobal)
+                for (int i = 0; i < block.Indices.Length; i++) _scriptGlobals.TryAdd(block.Indices[i], block.Values[i]);
+        }
+        TempleRevision++;
+    }
+    /// <summary>A script's dialogue_system_enter: the NPC's talk opens as a click would open it (null when it cannot).</summary>
+    internal ScriptTalkView? BeginDialogueRequest(string npcKey) => BeginScriptTalk(npcKey, false);
     public ScriptTalkView? ChooseScriptTalk(int index)
     {
         if (_talk is not { } talk) return null;
@@ -297,11 +405,15 @@ public sealed partial class WorldSession
         return view;
     }
 
+    // Each script instance's own globals (store_global): CE keeps them while the map's scripts stay loaded — not in the
+    // save, reset when the map is left or a game is loaded, as CE reloads the scripts then.
+    private readonly Dictionary<(int Map, int Sid), IReadOnlyList<IntValue>> _programGlobals = new();
     private void ResetScriptWorld()
     {
+        _programGlobals.Clear();
         _talk = null; _scriptGlobals.Clear(); _scriptMapVars.Clear(); _scriptLocals.Clear(); _npcReceived.Clear(); _knownAreas.Clear();
         _scriptExperience = 0; _scriptSkillPoints = new int[CharacterSkill.Count];
-        ResetSpawnedCritters();
+        ResetSpawnedCritters(); _scriptHidden.Clear();
     }
     private SavedScriptWorld? CaptureScriptWorld()
     {
@@ -315,7 +427,8 @@ public sealed partial class WorldSession
             if (area.Items.CaptureScriptTaken() is { Length: > 0 } rows) taken.Add(new(map, rows));
         }
         if (_scriptGlobals.Count == 0 && _scriptMapVars.Count == 0 && _scriptLocals.Count == 0 && granted.Count == 0 && taken.Count == 0
-            && _npcReceived.Count == 0 && _scriptExperience == 0 && _scriptSkillPoints.All(p => p == 0) && _knownAreas.Count == 0 && _spawnedCritters.Count == 0) return null;
+            && _npcReceived.Count == 0 && _scriptExperience == 0 && _scriptSkillPoints.All(p => p == 0) && _knownAreas.Count == 0 && _spawnedCritters.Count == 0
+            && _scriptHidden.Count == 0) return null;
         string fingerprint = ScriptProfile()?.Fingerprint ?? (Areas.Any(area => IsRpuBarterMap(area.Map)) ? RpuBarterCheckpointProfile : "");
         return new(fingerprint, _scriptGlobals.OrderBy(p => p.Key).Select(p => new SavedScriptVar(p.Key, p.Value)).ToArray(),
             _scriptMapVars.OrderBy(p => p.Key).Select(p => new SavedScriptMapVar(p.Key.Map, p.Key.Index, p.Value)).ToArray(),
@@ -323,20 +436,20 @@ public sealed partial class WorldSession
             granted.OrderBy(g => g.Map).ThenBy(g => g.Npc, StringComparer.Ordinal).ThenBy(g => g.Pid).ThenBy(g => g.Created).ToArray(), taken.ToArray(),
             _npcReceived.OrderBy(p => p.Key.Map).ThenBy(p => p.Key.Npc, StringComparer.Ordinal).ThenBy(p => p.Key.Pid)
                 .Select(p => new SavedNpcReceived(p.Key.Map, p.Key.Npc, p.Key.Pid, p.Value)).ToArray(),
-            _scriptExperience, _scriptSkillPoints.ToArray(), _knownAreas.OrderBy(a => a).ToArray()) { Critters = CaptureSpawnedCritters() };
+            _scriptExperience, _scriptSkillPoints.ToArray(), _knownAreas.OrderBy(a => a).ToArray()) { Critters = CaptureSpawnedCritters(), Hidden = CaptureHiddenObjects() };
     }
     private static string CreatedKey(int map, MapObject npc, int pid) => $"grant:script:{map}:{npc.Key}:{pid}";
     // Early: variables, XP and skill points (the level and HP bounds read them). Items wait for the area ledgers.
     private void RestoreScriptState(SavedScriptWorld? saved)
     {
         ResetScriptWorld();
-        if (saved == null) return;
+        if (saved == null) { RestoreHiddenObjects(null); return; }
         if (saved.Profile == RpuBarterCheckpointProfile)
         {
             ValidateRpuBarterCheckpoint(saved);
             return;
         }
-        if (ScriptProfile() is not { } profile || saved.Profile != profile.Fingerprint)
+        if (ScriptProfile() is not { } profile || saved.Profile != profile.Fingerprint && saved.Profile != profile.BaseFingerprint)
             throw new InvalidDataException("Checkpoint dialogue-script state requires the verified dialogue profile.");
         if (saved.Globals == null || saved.MapVariables == null || saved.Locals == null || saved.Granted == null || saved.Taken == null || saved.Received == null
             || saved.SkillPoints is not { Length: CharacterSkill.Count } points || points.Any(p => p is < 0 or > 300) || saved.Experience is < 0 or > 100000
@@ -354,6 +467,7 @@ public sealed partial class WorldSession
         _scriptExperience = saved.Experience; _scriptSkillPoints = points.ToArray();
         foreach (int a in saved.KnownAreas) _knownAreas.Add(a);
         RestoreSpawnedCritters(saved.Critters);
+        RestoreHiddenObjects(saved.Hidden);
     }
     private void RestoreScriptItems(SavedScriptWorld? saved)
     {
@@ -413,7 +527,8 @@ public sealed partial class WorldSession
         public ScriptTalk(WorldSession world, ScriptDialogueProfile profile, MapObject npc, IntProgram program, int skill = -1)
         {
             _world = world; _profile = profile; _npc = npc; _map = world.CurrentMap; SkillBeingUsed = skill;
-            Machine = new IntDialogueMachine(program, this);
+            _trailing = ScriptDialogueProfile.TrailingLocals.Contains(program.Source.Sha256);
+            Machine = new IntDialogueMachine(program, this, world._programGlobals.GetValueOrDefault((_map, npc.Header.Sid)));
         }
         public bool AllowsBarter(string npcKey) => _map == _world.CurrentMap && _npc.Key == npcKey && _dudeDelta.Count == 0 && _npcDelta.Count == 0;
         public int BarterReaction => Variable(IntVariableScope.ScriptLocal, 0);
@@ -423,7 +538,9 @@ public sealed partial class WorldSession
         public string[] Lines => _lines.Concat(Machine.Transcript).ToArray();
         public ScriptTalkView View() => new(Machine.Stop, Machine.Speaker ?? _profile.NameOf(_npc), Machine.Reply,
             Machine.Options.Select(o => o.Text).ToArray(), _lines.Concat(Machine.Transcript).Distinct().ToArray(),
-            Machine.Stop == IntDialogueStop.Unsupported ? $"{Machine.UnsupportedReason} (0x{Machine.UnsupportedOpcode:X4} @ {Machine.UnsupportedOffset})" : null);
+            Machine.Stop == IntDialogueStop.Unsupported ? $"{Machine.UnsupportedReason} (0x{Machine.UnsupportedOpcode:X4} @ {Machine.UnsupportedOffset})" : null,
+            Machine.Stop is IntDialogueStop.AwaitingChoice or IntDialogueStop.AwaitingMessage ? Machine.ReplyMessage : -1)
+            { OptionReactions = Machine.Options.Select(o => o.Reaction).ToArray(), HeadReaction = Machine.HeadReaction };
 
         public int Variable(IntVariableScope scope, int index) => scope switch
         {
@@ -431,13 +548,17 @@ public sealed partial class WorldSession
             IntVariableScope.Map => _mapVars.TryGetValue(index, out int m) ? m
                 : index >= 0 && index < _world._areas[_map].Map.Prefix.GlobalVariables.Length ? _world.ScriptVariable(IntVariableScope.Map, index, _map)
                 : throw new InvalidDataException("Map variable outside the MAP block."),
-            _ => Locals() is { } l && index >= 0 && index < l.Length ? l[index] : throw new InvalidDataException("Script local outside its block."),
+            _ => Locals() is { } l && index >= 0 && index < l.Length ? l[index]
+                : Locals() is { } t && index >= t.Length && index < 64 && _trailing ? -1 // past the MAP pool (see TrailingLocals)
+                : throw new InvalidDataException("Script local outside its block."),
         };
+        private readonly bool _trailing;
         private int[]? Locals() => _locals ??= _world.LocalBlock(_map, _npc.Header.Sid)?.ToArray();
         public void SetVariable(IntVariableScope scope, int index, int value)
         {
             if (scope == IntVariableScope.GameGlobal) { if (index < 0) throw new InvalidDataException("Negative GVAR."); _globals[index] = value; }
             else if (scope == IntVariableScope.Map) { Variable(scope, index); _mapVars[index] = value; }
+            else if (Locals() is { } t && index >= t.Length && index < 64 && _trailing) { } // mapSetLocalVar out of range: dropped
             else { Variable(scope, index); _locals![index] = value; }
         }
         public int CritterStat(IntObjectKind who, int stat)
@@ -510,6 +631,29 @@ public sealed partial class WorldSession
             }
         }
         public void DestroyItem(IntObject item) { } // removed units left in limbo are destroyed when the talk commits
+        private const int CapsPid = 41;
+        public int CapsTotal(IntObjectKind who) => who is IntObjectKind.Dude or IntObjectKind.Self ? Carrying(who, CapsPid)
+            : throw new InvalidDataException("item_caps_total outside the dude and self_obj.");
+        /// <summary>
+        /// CE itemCapsAdjust on money carried directly (caps inside a carried container are outside the subset): a loss takes
+        /// those units off (or nothing, -1, when they are short); a gain receives first the units another adjustment of this
+        /// talk took off (so the Elder's own 152 caps reach the dude), the rest are new caps.
+        /// </summary>
+        public int AdjustCaps(IntObjectKind who, int amount)
+        {
+            if (who is not (IntObjectKind.Dude or IntObjectKind.Self) || Math.Abs((long)amount) > 100000) throw new InvalidDataException("item_caps_adjust outside the subset.");
+            if (amount < 0) { if (CapsTotal(who) < -amount) return -1; RemoveItems(who, CapsPid, -amount); return 0; }
+            var delta = who == IntObjectKind.Dude ? _dudeDelta : _npcDelta;
+            for (int n = 0; n < amount; n++)
+            {
+                int index = _limbo.FindIndex(l => l.Pid == CapsPid && l.From != null && l.From != who);
+                IntObjectKind? from = index >= 0 ? _limbo[index].From : null;
+                if (index >= 0) _limbo.RemoveAt(index);
+                delta[CapsPid] = delta.GetValueOrDefault(CapsPid) + 1;
+                _moves.Add((CapsPid, from, who));
+            }
+            return 0;
+        }
         public void CreateItem(int pid)
         {
             if (_world.ItemPrototype(_map, pid) is not { Type: 0 }) throw new InvalidDataException($"Created item PID {pid} has no item prototype.");
@@ -553,6 +697,8 @@ public sealed partial class WorldSession
         public string Message(int list, int id) => _profile.Message(list, id);
         public string Name(IntObjectKind who) => who == IntObjectKind.Dude ? _world.Character.Name : _profile.NameOf(_npc);
         public void Display(string text) => _lines.Add(text);
+        public bool DialogueRequested { get; private set; }
+        public void RequestDialogue() => DialogueRequested = true;
         public void Float(IntObjectKind who, string text) { }
         // CE wmAreaVisitedState: 0 unknown, 1 known (mark_area_known MARK_STATE_KNOWN), 2 visited. Only "known" is staged here.
         public void MarkAreaKnown(int type, int area, int state)
@@ -596,6 +742,7 @@ public sealed partial class WorldSession
             foreach (var m in _moves.Where(m => m.To == IntObjectKind.Self && m.From != IntObjectKind.Self).GroupBy(m => m.Pid))
                 _world._npcReceived[(_map, _npc.Key, m.Key)] = _world._npcReceived.GetValueOrDefault((_map, _npc.Key, m.Key)) + m.Count();
             foreach (var (k, v) in _globals) _world._scriptGlobals[k] = v;
+            _world._programGlobals[(_map, _npc.Header.Sid)] = Machine.Globals;
             foreach (var (k, v) in _mapVars) _world._scriptMapVars[(_map, k)] = v;
             if (_locals != null && !_locals.SequenceEqual(_world.LocalBlock(_map, _npc.Header.Sid) ?? Array.Empty<int>()))
                 _world._scriptLocals[(_map, _npc.Header.Sid)] = _locals;

@@ -89,17 +89,114 @@ Os nomes de opcodes seguem o registro do `interpreter_extra` do fallout2-ce (**i
 ## 3h. Plantio, hostilidade após o flagrante e geckos de argarden (oitava fatia)
 
 - **Plantio ([WorldSkillScripts.cs](../../src/Runtime/WorldSkillScripts.cs), `PlantItems`/`PlantItem`):** segue `_move_inventory(isPlanting)` + `skillsPerformStealing` + `itemAttemptAdd` do fallout2-ce. A rolagem vem antes de tudo (572 flagrado / 573 plantado, de `skill.msg`). Depois um não bípede sem `CRITTER_BARTER` não tem espaço, e o peso do alvo não pode passar do `STAT_CARRY_WEIGHT` dele (mensagem 26 de `inventry.msg`). O item plantado vira uma linha de depósito com o crítico como destino. Ele pode ser furtado de volta e é salvo: a restauração aceita esse destino. O que foi tirado do próprio alvo nessa janela volta ao inventário dele. Os itens equipados ficam fora da lista. Correção no furto, para seguir a CE: o peso que o jogador carrega é conferido depois da rolagem (mensagem 25) e não antes.
-- **Hostilidade ([WorldArroyoHostility.cs](../../src/Runtime/WorldArroyoHostility.cs)):** a regra de cada NPC sai do bytecode verificado (`ArroyoHostilityProfile.Verify`). Guerreiros, Lucas, Eric, Morlis, Nagor, Mynoc e Jordan seguem `critter_p_proc`: com `LVAR 5 == 2` (que o `pickup_p_proc` grava no flagrante) e vendo o jogador, fazem `LVAR 5 = 1` e atacam. Todos atacam com `GVAR 7 == 1`. O `acvillgr` foge com `LVAR 5 == 2` ou `LVAR 6 == 1`, e a fuga não é modelada: ele só não ataca. Hakunin não ataca no mapa 127. Time e pacote de IA vêm do `map_enter_p_proc` (`critter_add_trait`), por exemplo: guerreiros 1, aldeões 2, Eric 25, Hakunin 4, todos com pacote 1. Na luta entram também os outros críticos verificados, como passivos (`CombatantState.Passive`): não acordam pela visão, não reagem como espectadores e só agem depois de atingidos ou quando o script os torna hostis. Cada golpe do jogador roda o `damage_p_proc` do alvo (`LVAR 6 = 1`, `GVAR 7 = 1`), e então a aldeia inteira entra. Cada morte roda o `destroy_p_proc` (contadores e carma). Para isso o interpretador ganhou `metarule 51` (`critter_kill_type`).
+- **Hostilidade ([WorldArroyoHostility.cs](../../src/Runtime/WorldArroyoHostility.cs)):** a regra de cada NPC sai do bytecode verificado (`ArroyoHostilityProfile.Verify`). Guerreiros, Lucas, Eric, Morlis, Nagor, Mynoc e Jordan seguem `critter_p_proc`: com `LVAR 5 == 2` (que o `pickup_p_proc` grava no flagrante) e vendo o jogador, fazem `LVAR 5 = 1` e atacam. Todos atacam com `GVAR 7 == 1`. O `acvillgr` foge com `LVAR 5 == 2` ou `LVAR 6 == 1` (seção 3i; a leitura de que ele não ataca nesse caso foi corrigida lá). Hakunin não ataca no mapa 127. Time e pacote de IA vêm do `map_enter_p_proc` (`critter_add_trait`), por exemplo: guerreiros 1, aldeões 2, Eric 25, Hakunin 4, todos com pacote 1. Na luta entram também os outros críticos verificados, como passivos (`CombatantState.Passive`): não acordam pela visão, não reagem como espectadores e só agem depois de atingidos ou quando o script os torna hostis. Cada golpe do jogador roda o `damage_p_proc` do alvo (`LVAR 6 = 1`, `GVAR 7 = 1`), e então a aldeia inteira entra. Cada morte roda o `destroy_p_proc` (contadores e carma). Para isso o interpretador ganhou `metarule 51` (`critter_kill_type`).
 - **Geckos ([WorldArgardenGeckos.cs](../../src/Runtime/WorldArgardenGeckos.cs)):** `argarden.int` e `acgecko.int` estão verificados (hash `1373D3C7…`, SID 200 = linha 200 de `scripts.lst`). Na 1ª entrada e a cada 24 h, `Make_Geckos` roda antes de `Make_Plants`: abaixo de 4 Little Geckos (MVAR 1) cria `random(4,7)` deles, abaixo de 7 cria `random(0,3)`; abaixo de 1 Tough Lil Gecko (MVAR 2) cria `random(1,1)`, abaixo de 3 cria `random(0,2)`. A posição vem do mesmo ciclo do MVAR 5. Para um hex ocupado vale `_obj_attempt_placement` da CE, cujo laço sempre vai até a distância 6. O ACGecko usa pacote 49 e time 39. O Tough Lil Gecko ataca ao ver o jogador; o Little só ataca depois de ferido (LVAR 0, guardado como `Provoked`). A morte baixa o MVAR 1 ou 2. Os geckos entram no MAP da área como objetos criados e são salvos em `SavedScriptWorld.Critters` (opcional); a restauração confere chaves, PIDs e contadores contra os vivos. Fora do subconjunto: a pele com o perk Gecko Skinning (73), o passeio aleatório e as falas de `combat_p_proc`.
 - **Relatório real:** `--arroyo-hostility-report` → `ARROYO_HOSTILITY_OK`. Confere as regras das 12 fontes, um plantio com recuperação na mesma janela (+30 XP) e o jogador flagrado ao plantar num guerreiro (`LVAR 5`: 2 → 1). Na luta, 12 passivos ficaram hostis com `GVAR 7`, e o carma caiu de 0 para −40. Em argarden foram criados 4 Little e 1 Tough Lil Gecko; morto o Tough, o MVAR 2 ficou em 0. Um item ficou plantado num aldeão vivo, e o save restaurou tudo igual. As cadeias `PROLOGUE_DIALOGUE_CHAIN_OK` e `PROLOGUE_HERB_CHAIN_OK` continuam passando. Na de ervas, a semente 3 agora rende 2 pós, porque os sorteios dos geckos vêm antes, como no script; a verificação passou a pedir ao menos 1.
 - **Testes:** 5 grupos em [ArroyoHostilityTests.cs](../../tools/TempleInspector/ArroyoHostilityTests.cs), com 644 no total. **Headless:** `PROLOGUE_SKILLS_OK` agora também exige opções "Plantar" na janela de furto. Depois de um flagrante, o Preview volta a procurar encontro sem precisar de passo.
+
+## 3i. Fuga dos aldeões, recusa ao Nagor (`Kill_Brat`), pele de gecko e explosivos (nona fatia)
+
+- **Fuga ([WorldArroyoHostility.cs](../../src/Runtime/WorldArroyoHostility.cs), `UpdateVillageFlight`):** o span de fuga do `critter_p_proc` do `acvillgr` (@3804–4078) passou a fazer parte da verificação. Quando o aldeão flagrou o jogador (`LVAR 5 == 2`) ou foi ferido por ele (`LVAR 6 == 1`) e o vê, faz `LVAR 5 = 1` e corre `random(3,10)` hexes. A direção inicial é `rotation_to_tile(jogador → aldeão)`. Se não houver caminho, ele tenta a direção seguinte: no CE, `anim_busy` continua 0 quando não há rota, e o laço dá no máximo 6 voltas. O ponto final fica salvo como sobrevivente (`SurvivingCritter`), e a corrida em si não é animada. **Correção:** o bloco de fuga não tem `else`, então o ramo `GVAR 7 == 1` roda logo depois dele. Com a aldeia hostil, o `acvillgr` também ataca (`ScriptHostile`). O Preview chama a fuga a cada hex andado e logo depois de um flagrante.
+- **Recusa ao Nagor ([WorldArroyoBrat.cs](../../src/Runtime/WorldArroyoBrat.cs), `ArroyoBratProfile`):** `Node002a` / `Node007a` gravam `GVAR_ARROYO_DOG (191) = 3`. Com esse valor, o `critter_p_proc` do `acnagor` (@4136) leva Nagor correndo até o hex 9114. Lá, `set_obj_visibility(self, 1)` e `move_to(5000, 2)` o tiram da vila. Aqui ele sai assim que existe caminho até 9114; a corrida não é animada.
+- **`Kill_Brat`:** roda no `map_enter_p_proc` de argarden, depois das ervas (@3792), quando `GVAR 191 == 3` e `MVAR 6 == 0`. Primeiro grava `MVAR 6 = 1`.
+  - `kill_critter_type(Dog, 0)` destrói os cães visíveis e vivos. No CE, `objectDestroy` passa por `_obj_remove` e roda o `destroy_p_proc` (`object.cc`): o `acdog` grava `GVAR 191 = 4` e, no mapa 35, `MVAR 7 = 1`.
+  - Depois cria, sem script, um Villager (PID 0x01000003), um Tough Lil Gecko e uma Spear (PID 7). O garoto fica em 23894 e o gecko em 23491; um cão em 23491 só é criado se `MVAR 7` ainda for 0.
+  - Por fim vira o gecko para o garoto (`anim 1000`), põe a lança no garoto e mata os três (`kill_critter 62/62/61`).
+  - Os mortos ficam como `DefeatedCritter.ByScript`, sem XP. A lança é saqueada do corpo (`ItemTransferSession.InstallSpawnedBodies`).
+  - O CE roda o script do mapa antes dos críticos (`map.cc`). Por isso a visibilidade do Smoke vem da entrada anterior: o `map_enter_p_proc` do `acdog` o esconde com `GVAR 191 == 0`. Esse estado fica salvo em `SavedScriptWorld.Hidden`, que é opcional. Um save antigo que entrou em argarden antes da missão restaura o Smoke escondido.
+- **Pele de gecko:** o `destroy_p_proc` do `acgecko` (@2912) cria a Gecko Pelt (PID 276) no corpo quando o jogador tem Gecko Skinning (perk 73). Hoje nenhuma missão concede esse perk (ele vem de Klamath), então o ramo só é exercitado no teste sintético, com o perk injetado.
+- **Explosivos:** `ApplyExplosion` agora atinge também os críticos de script (aldeões e geckos), e as mortes rodam o `destroy_p_proc`. O `damage_p_proc` não liga o `GVAR 7`. No CE, o atacante do ataque de explosão é o objeto da explosão (`attackInit(attack, explosion, …)` em `actions.cc`), e esses procs testam `source_obj == dude_obj`.
+- **Relatório real** (`--arroyo-hostility-report`, `ARROYO_HOSTILITY_OK`):
+  - Um aldeão que flagrou o jogador plantando correu de 22698 para 21708 (`LVAR 5`: 2 → 1), sem atacar.
+  - Num mundo novo, uma explosão de 80 matou um aldeão: carma de 0 para −10, `GVAR 7` em 0.
+  - Recusado, Nagor saiu.
+  - Em argarden, o `Kill_Brat` destruiu o Smoke (`GVAR 191 = 4`, `MVAR 7 = 1`). Deixou o garoto com a lança e o gecko virado para ele (rotação 3), sem criar cão. A lança foi saqueada, e o save restaurou igual.
+  - Continuam passando `PROLOGUE_DIALOGUE_CHAIN_OK`, `PROLOGUE_HERB_CHAIN_OK`, `PROLOGUE_TRAVEL_OK` e `EXPLOSIVE_PROFILE_OK`.
+  - Na luta da aldeia, o carma agora cai de 0 para −13, e não mais −40. Duas mudanças contribuem: os sorteios da fuga consomem números antes da luta, e o `acvillgr` hostil passou a atacar.
+- **Testes:** 2 grupos novos em [ArroyoHostilityTests.cs](../../tools/TempleInspector/ArroyoHostilityTests.cs), 653 no total.
+  - A cena com `MVAR 7 == 0` cria o cão. A lança é saqueada, e o save é recusado sem o perfil verificado.
+  - Sem a recusa não há cena. A pele só aparece com o perk.
+- **Inferências / limites:**
+  - A corrida do aldeão e a do Nagor não são animadas.
+  - O passeio aleatório do `timed_event_p_proc` do `acvillgr` não é modelado.
+  - Os frames de morte do `kill_critter` (62/61) são só apresentação.
+  - A explosão não abre combate com os sobreviventes atingidos, como o `_report_explosion` do CE faz. O mesmo vale para as criaturas: o sistema de explosão atual não dá XP e não abre luta.
+
+## 3j. A Anciã no próprio `ahelder.int` e os Talking Heads da vila (décima fatia)
+
+- **A Anciã no motor INT ([WorldScriptDialogue.cs](../../src/Runtime/WorldScriptDialogue.cs)):** o `ahelder.int` vanilla (20658 bytes, hash `7B33E32F…`) virou programa de diálogo **opcional** (`ScriptDialogueProfile.OptionalPrograms`). Com hash diferente, como no RPU, a Anciã continua na consulta destacada, e os outros diálogos não são recusados. O `talk_p_proc` inteiro roda pelo bytecode. No mapa 4, estes são os ramos e nós do prólogo:
+  - **Abertura do `talk_p_proc`:** cálculo de reação (`LVAR 0`–`3`), `Node014` (fala flutuante com `LVAR 5`) e `Node017`–`Node020` (cobrança depois de 90, 180, 270 e 360 dias).
+  - **Por condição do jogador:** `Node002` (Inteligência < 4: só o cantil, `LVAR 8`) e `Node003`/`003a`/`003b` (`LVAR 1 < 0`, persuasão por Diálogo > 45 e Carisma > 7).
+  - **Primeira conversa e conversa repetida:** `Node001` e `Node004`.
+  - **Opção condicional:** `Node005`, só com o Vault 13 conhecido (`metarule 17, 11`).
+  - **Respostas de cada opção:** `Node006`–`Node008` e `Node013`.
+  - **Ramo do Templo e de Klamath:** `Node009`–`Node012`. O `Node011` marca Klamath com `mark_area_known(0, 2, 1)`.
+  - **Entrega:** `Node015` dá as caps e o cantil, e `Node016` encerra.
+  - Os nós `Enc*` são do Enclave, fora do mapa 4.
+- **Caps (`item_caps_total` / `item_caps_adjust`, `IntDialogueMachine`):** seguem o `itemCapsAdjust` do CE (`item.cc`). Uma perda maior que o saldo devolve -1 e não muda nada. Num ganho, as unidades que outro ajuste da mesma conversa tirou chegam primeiro. Assim as 152 caps do próprio inventário da Anciã (offset 126820) passam ao jogador pelo ledger de itens de script, e o cantil (PID 267) é criado pelo `create_object_sid`. Caps dentro de contêineres carregados ficam fora do subconjunto.
+- **`LVAR 10`/`LVAR 11` (fato do bytecode):** o script lê além dos 10 locais declarados em `scripts.lst`. O CE não limita locais por script (`scriptGetLocalVar` lê o pool do MAP em offset + índice), e o `arvillag.map` vem com todos os blocos em -1 (`--map-locals`). Os blocos nascem no primeiro acesso:
+  - os scripts de item e o `start` dos `acvillgr` alocam no `map_enter`;
+  - os demais alocam no primeiro `critter_p_proc`, num rodízio de um crítico por tick (`_script_chk_critters`) cujo contador nunca é zerado.
+  - Em 18 das 21 posições de partida o bloco da Anciã é o último. Aí essas leituras caem fora do pool (-1) e as escritas são descartadas; é o que o runtime modela (`ScriptDialogueProfile.TrailingLocals`). Por isso o `Node009` sempre diz 138 ("What do you need?").
+  - Nas outras 3 posições, a posição seria a `LVAR 0` da Morlis. **Inferência documentada.**
+- **Saves antigos:** a consulta destacada (CONT-007, `SavedElderState`/`SavedElderInventory`) continua intacta para restaurar saves v10–v14.
+  - Na primeira conversa pelo script, os locais 0–9 e os globais que ela gravou (531, 452) viram as variáveis do script (`SeedElderFromLegacy`). Com `LVAR 7 = 1` o `Node015` não roda de novo, e o recibo legado continua dono dos itens entregues ou pendentes.
+  - O fingerprint do perfil ganhou uma base sem os programas opcionais (`BaseFingerprint`), então saves anteriores restauram.
+- **Talking Heads ([ScriptNpcDialogueSession.cs](../../src/Preview/ScriptNpcDialogueSession.cs)):** só a Anciã (cabeça 3, fundo 19) e o Hakunin (cabeças 10 e 12) chamam `start_gdialog` com cabeça. Os outros NPCs passam -1.
+  - Um NPC com script verificado e talking head no catálogo abre na `NpcDialogueWindow` do Gemini, agora movida pela própria conversa INT. A voz de cada fala sai da chave `{audio}` da linha do `.msg` (o motor passou a expor `ReplyMessage`).
+  - A janela clássica continua para Morlis, Nagor, Mynoc e Lucas.
+  - **Expressão da cabeça (`TalkingHeadMoodRules`, `game_dialog.cc` do CE):**
+    - Ao abrir, o `start_gdialog` com cabeça lê a `LVAR 0` do personagem (`reactionGetValue`) e a traduz por `reactionTranslateValue`: acima de 10 boa, acima de -10 neutra, abaixo disso ruim.
+    - Cada opção escolhida desloca a expressão um passo pela reação do `giq_option` (`_gdProcessChoice` → `_talk_to_critter_reacts`). No CE, 49 é GOOD e sobe, 51 é BAD e desce, 50 não muda.
+    - O `TalkingHeadView` toca as transições entre bom, neutro e ruim. As animações "muito bom" e "muito ruim", usadas quando a expressão já está no extremo, não são tocadas.
+    - Na Anciã real, a `LVAR 0` vale 35 na abertura, então a cabeça começa boa. As reações do `Node001` são 51/49/50.
+    - A cor das opções com o perk Empathy também não é modelada.
+  - O botão de troca fica desligado (o `gdialog_barter` é do PRL-03).
+- **Relatório real** (`--elder-dialogue-report`, `ELDER_DIALOGUE_OK`):
+  - Primeira conversa: `Node001` → `Node015` → `Node016`, com +152 caps e o cantil (`LVAR 7 = 1`, GVAR 531 = 1, 452 = 2, 619 = 1).
+  - Conversa repetida: `Node004` → `Node009` → Klamath (marcada como conhecida) → GECK → Vault 13 → `Node016`.
+  - Após 91 dias aparece o `Node017`. Com Inteligência 3, o `Node002` dá o cantil sem caps.
+  - Com a reação levada a `LVAR 1 = -1`, entra o `Node003`.
+  - Uma corrida real do Templo chega a Arroyo e grava a missão pela consulta destacada. O save restaurado continua no `Node004`, sem `Node015` e sem segunda entrega.
+  - Cada save restaura igual.
+- **Headless:** `PROLOGUE_ELDER_OK` (a Anciã no talking head, com a entrega do `Node015`), e o Hakunin passa a falar pelo talking head em `PROLOGUE_VILLAGERS_OK` e `PROLOGUE_PLANTS_OK`. **Testes:** 3 grupos em [ElderScriptTests.cs](../../tools/TempleInspector/ElderScriptTests.cs) (caps, fingerprint e expressão da cabeça), 656 no total.
+
+## 3k. A vila na RPU, fonte de verdade (décima primeira fatia)
+
+A RPU recompilou os 13 scripts da vila (bytecode menor, sem `checkPartyMembersNearDoor`, com opcodes do sfall) e mexeu em conteúdo. Cada script RPU é aceito pelo hash exato, e o comportamento reproduzido em C# foi relido no bytecode RPU, com spans-chave conferidos. O Vanilla continua aceito onde já estava verificado.
+
+- **Motor (`IntDialogueMachine`):**
+  - Ganhou os opcodes do sfall que a RPU usa, como o CE os implementa (`sfall_opcodes.cc` / `sfall_arrays.cc`): `abs` (`0x81ED`), `bwand`/`bwor` (`0x8040`/`0x8041`) e os arrays `temp_array`/`stack_array`/`scan_array` (`0x8233`/`0x8257`/`0x8239`).
+  - **Correção:** o `push_base` agora retira a contagem de argumentos e posiciona a base abaixo deles (CE `opPushBase`), e toda entrada de procedimento empurra essa contagem (CE `_executeProcedure`). Antes sobrava um 0 na pilha. No Vanilla isso não aparecia, mas a RPU usa o retorno de procedimento dentro de um `if` e saltava para o endereço 0.
+  - Os globais de cada instância de script persistem entre execuções até sair do mapa ou carregar um jogo, como no CE (fora do save).
+  - `dialogue_system_enter` (`0x80F9`) pede o diálogo do próprio NPC (CE `scriptsRequestDialog`).
+  - Uma recusa do motor traz as últimas instruções executadas no motivo.
+- **Perfil (`ScriptDialogueProfile`):** `RpuPrograms`, `RpuSkillPrograms` e `RpuOptionalPrograms`. O ajuste do `LVAR 10`/`11` passa a valer pelo hash, só para a Anciã Vanilla: a RPU declara `local_vars=12`, então o `Node009` diz 137 na primeira vez.
+- **Diferenças da RPU (fatos do bytecode):**
+  - **`acdog`:** esconde o Smoke com `GVAR 191` 0 **ou 3**. A partir do dia 360 grava `GVAR 191 = 6`, salvo se ele foi resgatado (5), e se destrói; o `destroy_p_proc` deixa `GVAR 191 = 4` e `MVAR 7 = 1`.
+  - **`argarden`:** o ciclo do `MVAR 5` é 18682 → 22920 → 27490. Ervas e Little Geckos caem a `random(0,3)` hexes, e Tough Lil Geckos a `random(0,6)`. O `Kill_Brat` **não destrói** o cão: cria o garoto, o gecko e, com `MVAR 7 == 0`, o cão (mortes 63/63/62).
+  - **Hostilidade:**
+    - O ramo do `GVAR 7` exige visão (equivalente ao `FindEncounter`).
+    - Os índices de global no `map_enter` variam.
+    - O Hakunin passa a atacar quem ele flagra (`LVAR 5 == 2`).
+    - A fuga do `acvillgr` é a mesma.
+  - **Morlis:** um flagrante enquanto ela guarda a pederneira (278) não arma ataque. O `pickup_p_proc` liga o global 8 do script e pede diálogo, e a conversa abre no `Node017` ("What do you think you are doing, child?"). `StealEnd.Dialogue` leva essa conversa, e o Preview a abre.
+  - **Sem mudança de lógica:** Spore Plants, poço e Jordan.
+  - **Nagor:** a saída é a mesma, mas no `arvillag` RPU nenhuma rota chega a 9114 a partir do hex dele (15487). Como no CE, a corrida não começa e ele fica na vila. **Não verificado:** se o pathfinding do CE trata portas fechadas de outro modo.
+- **Desconhecido:** o contador de furtos que o Hakunin RPU lê (`MVAR 0` do mapa 4: avisos 12:300 com 1 e 3, e a punição 12:301 com 5) não é incrementado por nenhum script da vila. Deve vir de um script global da RPU fora da auditoria. O ramo roda pelo bytecode, mas só dispara se o contador chegar lá.
+- **Limites:**
+  - O `critter_p_proc` RPU da Morlis vigia a pederneira (`LVAR 9`), e isso não é modelado.
+  - Na RPU as Spore Plants são mais fortes (40 HP): com a lança comum, o jogador da cadeia isolada perde, mas na cadeia completa vence com a lança afiada.
+- **Relatórios reais na RPU e no Vanilla:** `PROLOGUE_DIALOGUE_CHAIN_OK`, `PROLOGUE_HERB_CHAIN_OK`, `ARROYO_HOSTILITY_OK` (na RPU, com o flagrante da Morlis), `ELDER_DIALOGUE_OK`, `PROLOGUE_TRAVEL_OK` e `EXPLOSIVE_PROFILE_OK`.
+  - Na RPU, a corrida real do Templo para a continuação legada da Anciã usa os pré-criados quando o personagem neutro morre nas armadilhas RPU. A consulta legada usa os offsets RPU (10960, 16468).
+- **Testes:** 659 grupos, entre eles `RunRpuMotor` (o retorno num `if`, `abs`, `bwand`/`bwor`, os arrays e os globais persistentes até um load).
 
 ## 4. Fatos auditados ainda não integrados (próximas fatias)
 
 | Script | Evidência (offsets em `.local/prl/prologue-script-audit.json`) | Pendência |
 | :--- | :--- | :--- |
-| `ahhakun.int` (Hakunin) | `Node023`: Xander Root (271) + Broc Flower (272) → Healing Powder | Ervas colhíveis em argarden (`Make_Plants`) |
-| `acmorlis.int` (Morlis) | `Node007`: troca 3 Healing Powder (273) por um Flint criado | Caminho roda no motor; sem teste de ponta a ponta (exige 3 pós) |
-| `argarden.int` | `Kill_Brat` (GVAR 191 == 3); pele de gecko com Gecko Skinning | Apresentação do cão seguindo (`PRL-04`); fuga do `acvillgr` |
+| `acvillgr.int` / `acnagor.int` | Corridas (`animate_move_obj_to_tile`) e passeio do `timed_event_p_proc` | Animação das corridas e do passeio (apresentação, `PRL-04`) |
+| `acdog.int` | Cão seguindo o jogador | Apresentação do cão seguindo (`PRL-04`) |
+| `actions.cc` (CE) | `_report_explosion`: XP das mortes e combate com os sobreviventes atingidos | Vale para criaturas e aldeões; o sistema de explosão atual não faz nenhum dos dois |
 
-**Furtar / Ciência / Plantar:** ativos (seções 3f e 3h). Um flagrante inicia combate com os NPCs cujo `critter_p_proc` ataca (seção 3h). Explosivos ainda não ferem aldeões: `ApplyExplosion` só atinge criaturas de encontro.
+**Furtar / Ciência / Plantar:** ativos (seções 3f e 3h). Um flagrante inicia combate com os NPCs cujo `critter_p_proc` ataca (seção 3h); o `acvillgr` foge (seção 3i). Explosivos ferem e matam aldeões e geckos (seção 3i).
