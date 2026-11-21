@@ -10,6 +10,7 @@ public sealed class CritterPrototypeData
     private readonly int[] _baseStats,_bonusStats,_skills;
     public ResourceIdentity Source {get;}
     public int Pid {get;}
+    public int Fid {get;}
     public int HeadFid {get;}
     public int AiPacket {get;}
     public int Team {get;}
@@ -27,7 +28,7 @@ public sealed class CritterPrototypeData
     private CritterPrototypeData(Prototype prototype,byte[] bytes)
     {
         int At(int offset)=>BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(offset,4));
-        Source=prototype.Resource; Pid=prototype.Pid; HeadFid=At(32); AiPacket=At(36); Team=At(40); Flags=At(44);
+        Source=prototype.Resource; Pid=prototype.Pid; Fid=prototype.Fid; HeadFid=At(32); AiPacket=At(36); Team=At(40); Flags=At(44);
         _baseStats=new int[35]; _bonusStats=new int[35]; _skills=new int[18];
         for (int i=0;i<35;i++) {_baseStats[i]=At(48+4*i);_bonusStats[i]=At(188+4*i);}
         for (int i=0;i<18;i++) _skills[i]=At(328+4*i);

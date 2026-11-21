@@ -26,6 +26,7 @@ public partial class TemplePreview
     private sealed record ArroyoBatch(MultiMeshInstance3D Node, ArroyoInstance[] Instances);
 
     private const string ArroyoOverhaulDir = "res://Assets/Arroyo/Overhaul/";
+    private const string ArroyoVault13Dir = "res://Assets/Arroyo/Vault13/";
 
     private const string CampfireFlameShaderCode = @"
 shader_type spatial;
@@ -239,13 +240,13 @@ void fragment() {
     {
         if (string.IsNullOrEmpty(path)) return null;
         if (_arroyoAssets.TryGetValue(path, out ArroyoAsset? existing)) return existing;
-        if (!ResourceLoader.Exists(path))
+        PackedScene? scene = LoadPackedSceneFast(path);
+        if (scene == null)
         {
             _arroyoAssets[path] = null;
             GD.Print($"ARROYO_ASSET_UNAVAILABLE: {path}");
             return null;
         }
-        var scene = _resources.Own(ResourceLoader.Load<PackedScene>(path));
         Node root = scene.Instantiate();
         var parts = new List<ArroyoPart>();
         Vector3 min = new(float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity), max = -min;
@@ -402,6 +403,7 @@ void fragment() {
                             postNode.Name = $"BridgeAnchorPost_{endIdx}_{(side < 0 ? "L" : "R")}";
                             Vector3 pPos = endCenter + spanRight * (side * 1.55f);
                             postNode.Transform = GroundedTransform(postAsset, pPos, 0.34f, cluster.YawRadians, sinkY: 0.12f, scaleYMult: 0.92f);
+                            ApplyWallCutoutToNode(postNode);
                             container.AddChild(postNode);
                         }
                         if (anchorRock != null)
@@ -410,6 +412,7 @@ void fragment() {
                             rockNode.Name = $"BridgeAnchorRock_{endIdx}_{(side < 0 ? "L" : "R")}";
                             Vector3 rPos = endCenter + spanRight * (side * 2.95f) + spanDir * (sign * 0.45f);
                             rockNode.Transform = GroundedTransform(anchorRock, rPos, 2.85f, cluster.YawRadians + side * 0.9f, sinkY: 0.35f, scaleYMult: 0.65f);
+                            ApplyWallCutoutToNode(rockNode);
                             container.AddChild(rockNode);
                         }
                     }
@@ -453,6 +456,8 @@ void fragment() {
                     DressVaultDwellerMonument(container, cluster.Center, cluster.YawRadians);
                 }
             }
+            if (cluster.Category is ArroyoSceneryCategory.Yurt or ArroyoSceneryCategory.Cliff or ArroyoSceneryCategory.TribalProp)
+                ApplyWallCutoutToNode(container);
             _arroyoStructureCount++;
         }
 
@@ -562,9 +567,11 @@ void fragment() {
                     or ArroyoSceneryCategory.Plant or ArroyoSceneryCategory.Rock or ArroyoSceneryCategory.Cliff
                     ? (_arroyoTerrainPlan?.SampleHeight(visualPos) ?? 0f)
                     : 0f);
-                // Sink cliff walls slightly so rocky bases embed solidly into sloped desert earth
+                // Sink cliff walls slightly so rocky bases embed solidly into sloped desert earth;
+                // embed V13_ArroyoWell timber crank post cleanly so the stone basin sits flush on village dirt.
                 if (spec.Category == ArroyoSceneryCategory.Cliff) groundY -= 0.85f;
                 else if (spec.Category == ArroyoSceneryCategory.Rock) groundY -= 0.08f;
+                else if (spec.Category == ArroyoSceneryCategory.Well) groundY -= 0.16f;
 
                 var placement = new Transform3D(basis, Point(visualPos, groundY) - basis * anchor);
                 placements.Add(new ArroyoInstance(obj.Source.Key, placement, obj.Kind));
@@ -601,6 +608,8 @@ void fragment() {
                     CastShadow = GeometryInstance3D.ShadowCastingSetting.On,
                     LodBias = 0.75f
                 };
+                if (group.Any(p => p.Spec!.Category is ArroyoSceneryCategory.Tree or ArroyoSceneryCategory.Cliff or ArroyoSceneryCategory.Fence or ArroyoSceneryCategory.FenceGate or ArroyoSceneryCategory.Rock or ArroyoSceneryCategory.Well or ArroyoSceneryCategory.TribalProp or ArroyoSceneryCategory.Cactus))
+                    ApplyWallCutoutToMultiMesh(node);
                 _world.AddChild(node);
                 _arroyoBatches.Add(new ArroyoBatch(node, partInstances));
             }
@@ -973,7 +982,7 @@ void fragment() {
 
         void QueueProp(string file, Vector3 pos, float targetWidth, float yaw, float sinkY = 0f, float scaleYMult = 1f)
         {
-            string full = ArroyoOverhaulDir + file;
+            string full = file.StartsWith("res://", StringComparison.OrdinalIgnoreCase) ? file : ArroyoOverhaulDir + file;
             ArroyoAsset? a = LoadArroyoAsset(full);
             if (a == null) return;
             if (!batchedProps.TryGetValue(full, out var list))
@@ -995,12 +1004,13 @@ void fragment() {
                 Vector3 rackPos = cWorld + new Vector3(3.85f, 0f, -1.65f);
                 QueueProp(i % 2 == 0 ? "ArroyoHideRackBighorn.glb" : "ArroyoHideRackGecko.glb", rackPos, 1.75f, 0.12f);
 
-                // Woven baskets + clay pot neatly hugging the solid side away from the entrance
+                // Vault 13 pottery, woven baskets & herbalist mortar hugging the solid wall away from the entrance
                 Vector3 basketPos = opensFrontLeft
                     ? cWorld + new Vector3(1.65f, 0f, 5.05f)   // solid +Z wall on yar1* tents
                     : cWorld + new Vector3(-3.65f, 0f, 2.15f); // solid -X wall on yar2* tents
-                QueueProp("ArroyoBasket02.glb", basketPos, 0.52f, 0.6f);
-                QueueProp("ArroyoClayPot03.glb", basketPos + new Vector3(0.42f, 0f, 0.25f), 0.48f, 1.4f);
+                QueueProp(i % 2 == 0 ? ArroyoVault13Dir + "V13_ClayBucket.glb" : ArroyoVault13Dir + "V13_VaseShort.glb", basketPos, 0.54f, 0.6f);
+                QueueProp(i == 0 ? ArroyoVault13Dir + "V13_MortarPestle.glb" : ArroyoVault13Dir + "V13_VaseTall.glb",
+                    basketPos + new Vector3(0.45f, 0f, 0.25f), i == 0 ? 0.56f : 0.42f, 1.4f);
 
                 if (i % 2 == 1)
                 {
@@ -1086,14 +1096,21 @@ void fragment() {
                 });
                 for (int i = 0; i < transforms.Count; i++)
                     multi.SetInstanceTransform(i, transforms[i] * part.Transform);
-                dressingRoot.AddChild(new MultiMeshInstance3D
+                var dressNode = new MultiMeshInstance3D
                 {
                     Name = "ArroyoDress_" + stem,
                     Multimesh = multi,
                     MaterialOverride = part.Material,
                     CastShadow = GeometryInstance3D.ShadowCastingSetting.On,
                     LodBias = 0.7f
-                });
+                };
+                if (stem.Contains("Rack", StringComparison.OrdinalIgnoreCase)
+                    || stem.Contains("Crate", StringComparison.OrdinalIgnoreCase)
+                    || stem.Contains("Barrel", StringComparison.OrdinalIgnoreCase)
+                    || stem.Contains("Boulder", StringComparison.OrdinalIgnoreCase)
+                    || stem.Contains("Trough", StringComparison.OrdinalIgnoreCase))
+                    ApplyWallCutoutToMultiMesh(dressNode);
+                dressingRoot.AddChild(dressNode);
             }
         }
 

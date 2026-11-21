@@ -92,6 +92,7 @@ public partial class TemplePreview
                     Mesh = part.Mesh, InstanceCount = placements.Count, VisibleInstanceCount = 0 });
                 var node = new MultiMeshInstance3D { Name = "Nature_" + group.Key,Multimesh = mesh,MaterialOverride = part.Material,
                     CastShadow = GeometryInstance3D.ShadowCastingSetting.On, LodBias = .75f };
+                ApplyWallCutoutToMultiMesh(node);
                 _world.AddChild(node);
                 _natureBatches.Add(new(node,placements.Select(p => p with { Transform = p.Transform * part.Transform }).ToArray()));
             }

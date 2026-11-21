@@ -71,8 +71,9 @@ internal static class Prl04Tests
                 Header = template.Header with { Tile = tile, Pid = pid, Fid = fid, Sid = -1, ScriptIndex = -1 }
             };
 
-            // Well, campfire, wooden fence, gate, corn, cactus, skull pole, cart in Arroyo Village (Map 4)
+            // Well (Vanilla well1.frm 0x0200017F & RPU well2.frm 0x020001C2), campfire, wooden fence, gate, corn, cactus, skull pole, cart in Arroyo Village (Map 4)
             Assert(ArroyoSceneryCatalog.ResolveSingle(4, MakeObj(1, 33554815, 33554817, 22524))?.Category == ArroyoSceneryCategory.Well);
+            Assert(ArroyoSceneryCatalog.ResolveSingle(4, MakeObj(101, 33554882, 0x020001CC, 22524))?.Category == ArroyoSceneryCategory.Well);
             Assert(ArroyoSceneryCatalog.ResolveSingle(4, MakeObj(2, 33555044, 33555054, 20516)) is { Category: ArroyoSceneryCategory.Campfire, EmitWarmLight: true });
             Assert(ArroyoSceneryCatalog.ResolveSingle(4, MakeObj(3, 50331799, 50331977, 14060, null))?.Category == ArroyoSceneryCategory.Fence);
             Assert(ArroyoSceneryCatalog.ResolveSingle(4, MakeObj(4, 33554519, 33554557, 15663, 0))?.Category == ArroyoSceneryCategory.FenceGate);

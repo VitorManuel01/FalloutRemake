@@ -59,7 +59,7 @@ public partial class TemplePreview
         // This opt-in QA drives hover/clicks itself; desktop pointer position must not change its captures.
         if (_coverHudTest || _combatTargetTest) return;
         if (_combat == null) { CheckEncounter(); return; }
-        if (Time.GetTicksMsec() < _combatBusyUntil) return;
+        if (Time.GetTicksMsec() < _combatBusyUntil || _presentationQueue.Count > 0) return;
         CompleteCombatGroundPickup();
         if (_combat.Active is { IsPlayer: false })
         {
@@ -655,7 +655,12 @@ public partial class TemplePreview
                         + (failure.SelfDamage > 0 ? $" · −{failure.SelfDamage} HP ({failure.HitPoints} HP)" : "")); break;
                 case TurnLost lost:
                     lines.Add($"{CombatName(lost.CombatantId)} perde o turno ({((lost.Reason & DamageFlags.KnockedOut) != 0 ? "nocauteado" : "turno perdido")})"); break;
+                case CombatantKnockedBack kb:
+                    ApplyKnockbackPresentation(_combat.Get(kb.CombatantId), kb, lastAttackDelay);
+                    lines.Add($"{CombatName(kb.CombatantId)} foi arremessado {kb.Distance} hex(es) para trás"
+                        + (kb.StaysProne ? " e caiu no chão (Prone)" : "")); break;
                 case StoodUp up:
+                    ApplyStandUpPresentation(_combat.Get(up.CombatantId), actorOffsets);
                     lines.Add($"{CombatName(up.CombatantId)} se levanta · {up.ActionPointsSpent} AP"); break;
                 case WokeUp woke:
                     lines.Add($"{CombatName(woke.CombatantId)} recobra a consciência"); break;
@@ -734,6 +739,8 @@ public partial class TemplePreview
                 return $"{roundTag} {CombatName(died.CombatantId)} morreu" + (died.Experience > 0 ? $" (+{died.Experience} XP)" : "");
             case CombatantMoved moved:
                 return $"{roundTag} {CombatName(moved.CombatantId)} moveu {moved.Path.Length} hex(es) ({moved.From} -> {moved.To}) · {moved.ActionPointsSpent} AP";
+            case CombatantKnockedBack kb:
+                return $"{roundTag} {CombatName(kb.CombatantId)} foi arremessado {kb.Distance} hex(es) ({kb.FromHex} -> {kb.ToHex}){(kb.StaysProne ? " · caído (Prone)" : "")}";
             default:
                 return null;
         }
@@ -832,6 +839,52 @@ public partial class TemplePreview
         Busy(path.Length * step);
     }
 
+    private void ApplyKnockbackPresentation(CombatantState target, CombatantKnockedBack kb, double impactDelay)
+    {
+        if (target.IsPlayer) { _travel?.MoveTo(kb.ToHex); RefreshNpcRouteView(); }
+        if (CombatNode(target) is not { } node || !GodotObject.IsInstanceValid(node)) return;
+        if (node is StaticBody3D body) body.SetMeta("hex", kb.ToHex);
+        Vector3 dest = CombatPoint(target, kb.ToHex);
+        if (!AnimateCombat) { node.Position = dest; return; }
+        double slideSeconds = Math.Clamp(kb.Distance * 0.22 / EffectiveAnimationSpeed, 0.16, 0.70);
+        double totalHold = impactDelay + slideSeconds + (kb.StaysProne ? 0.35 : 0.65);
+        Busy(totalHold);
+        SchedulePresentation(impactDelay, () =>
+        {
+            if (!GodotObject.IsInstanceValid(node)) return;
+            Tween slide = node.CreateTween();
+            slide.SetEase(Tween.EaseType.Out);
+            slide.SetTrans(Tween.TransitionType.Quad);
+            slide.TweenProperty(node, "position", dest, slideSeconds);
+            if (RigOf(node) is { Player: { } player } && IsInstanceValid(player) && player.HasAnimation("KnockedDown"))
+            {
+                player.ClearQueue();
+                player.SpeedScale = (float)EffectiveAnimationSpeed;
+                player.Stop();
+                player.Play("KnockedDown", 0.08);
+                if (!kb.StaysProne && player.HasAnimation("GetUp"))
+                    player.Queue("GetUp");
+            }
+        });
+    }
+
+    private void ApplyStandUpPresentation(CombatantState combatant, Dictionary<string, double> actorOffsets)
+    {
+        if (!AnimateCombat || CombatNode(combatant) is not { } node || !GodotObject.IsInstanceValid(node)) return;
+        if (RigOf(node) is not { Player: { } player } || !IsInstanceValid(player) || !player.HasAnimation("GetUp")) return;
+        double startDelay = actorOffsets.GetValueOrDefault(combatant.Id);
+        double duration = Math.Clamp(player.GetAnimation("GetUp").Length / EffectiveAnimationSpeed, 0.35, 1.4);
+        SchedulePresentation(startDelay, () =>
+        {
+            if (!GodotObject.IsInstanceValid(player)) return;
+            player.ClearQueue();
+            player.SpeedScale = (float)EffectiveAnimationSpeed;
+            player.Play("GetUp", 0.10);
+        });
+        actorOffsets[combatant.Id] = startDelay + duration;
+        Busy(duration);
+    }
+
     private double LungeAndStrike(CombatantState attacker, CombatantState target, AttackResolved attack, CombatWeapon weapon,
         CriticalHit? crit, bool threwWeapon, bool isBurst, Dictionary<string, double> actorOffsets)
     {
@@ -856,7 +909,7 @@ public partial class TemplePreview
         double hitFrameSeconds;
         Tween tween = CombatTween(node);
         bool preferHeavy = heavy || (weapon.Throws && threwWeapon);
-        if (HasAttackClips(node) && PrepareAttackAnimation(node, preferHeavy) is { Clip: { } clip, DurationSeconds: var clipSeconds, HitFrameSeconds: var hf })
+        if (HasAttackClips(node) && PrepareAttackAnimation(node, preferHeavy, weapon.Kick) is { Clip: { } clip, DurationSeconds: var clipSeconds, HitFrameSeconds: var hf })
         {
             hitFrameSeconds = hf;
             double duration = Math.Max(.1, clipSeconds);
@@ -893,7 +946,7 @@ public partial class TemplePreview
         attackSfx = CombatSound(attackSfx, creatureAttacker ? CombatSoundCue.CreatureAttack : CombatSoundCue.WeaponSwing, weapon.SoundCode, attacker.Pid);
         if (throws) flightSfx = CombatSound(flightSfx, CombatSoundCue.ThrowFlight);
         if (attack.Hit) impactSfx = CombatSound(impactSfx, CombatSoundCue.WeaponHit, weapon.SoundCode, attacker.Pid);
-        reactionSfx = CombatSound(reactionSfx, CombatSoundCue.CreatureHurt, critterPid: target.Pid);
+        if (attack.Hit) reactionSfx = CombatSound(reactionSfx, CombatSoundCue.CreatureHurt, critterPid: target.Pid);
         if (fatal) deathSfx = CombatSound(deathSfx, CombatSoundCue.CreatureDeath, critterPid: target.Pid);
 
         SchedulePresentation(startDelay, () =>

@@ -93,10 +93,10 @@ internal static class TempleDuelTests
         return fight;
     }
 
-    // Narg against a 21-HP Cameron: Cameron misses three times, three 10-point punches kill him.
+    // Narg against a 21-HP Cameron: Cameron misses three times, three 7-point punches kill him without knocking him out of reach.
     static void Kill(WorldSession world, TempleNpcDepartureProfile profile)
     {
-        var fight = world.BeginTempleDuel(profile, new CombatTests.Scripted(99, 99, 99, 1, 10, 1, 10, 1, 10));
+        var fight = world.BeginTempleDuel(profile, new CombatTests.Scripted(99, 99, 99, 1, 7, 1, 7, 1, 7));
         ProvisionalMeleeBehavior.TakeTurn(fight);
         for (int i = 0; i < 3; i++) fight.Execute(CombatActionProposal.Attack("player", profile.ActorKey));
         Assert(world.CommitCombat(fight) == CombatCommitStatus.Ready && world.TempleDuel == TempleDuelOutcome.Killed, "Cameron killed.");
@@ -240,8 +240,8 @@ internal static class TempleDuelTests
         {
             var narg = PlayerCharacter.FromPremade(CharacterFile.Read(PlayerCharacterTests.Gcd()));
             var (world, profile, map) = Fixture(21, narg);
-            // Cameron misses three times; Narg (9 AP, punch 1-10) lands three 10-point punches: 21 -> 0.
-            var fight = world.BeginTempleDuel(profile, new CombatTests.Scripted(99, 99, 99, 1, 10, 1, 10, 1, 10));
+            // Cameron misses three times; Narg (9 AP, punch 1-10) lands three 7-point punches: 21 -> 0.
+            var fight = world.BeginTempleDuel(profile, new CombatTests.Scripted(99, 99, 99, 1, 7, 1, 7, 1, 7));
             ProvisionalMeleeBehavior.TakeTurn(fight);
             for (int i = 0; i < 3; i++) fight.Execute(CombatActionProposal.Attack("player", profile.ActorKey));
             Assert(fight.Turn.Over && !fight.Get(profile.ActorKey).Alive && fight.Turn.ExperienceAwarded == 100, "Killed.");

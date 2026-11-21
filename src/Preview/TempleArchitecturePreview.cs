@@ -284,6 +284,7 @@ public partial class TemplePreview
         // Same frame as Arco_Vao_4m: the door panels and the arch rim are placed with the arch transform.
         var model = _kitScenes[KitDoor].Instantiate<Node3D>();
         model.Name = $"Door_{door.Source.Header.Id}"; model.Transform = transform;
+        ApplyWallCutoutToNode(model);
         _architecture!.AddChild(model);
         AnimationPlayer? player = model.FindChildren("*", nameof(AnimationPlayer), true, false).OfType<AnimationPlayer>().FirstOrDefault();
         if (player == null || !player.HasAnimation(KitDoorClip)) throw new InvalidDataException($"{KitDoor}.gltf without the {KitDoorClip} clip.");
@@ -329,6 +330,7 @@ public partial class TemplePreview
     private void AddArchitecturePart(string name, string mesh, Transform3D transform, string[] keys)
     {
         var node = new MeshInstance3D { Name = name, Mesh = _kit![mesh], Transform = transform };
+        ApplyWallCutoutToMesh(node);
         _architecture!.AddChild(node); _architectureParts.Add(new(node, keys));
     }
 
@@ -496,8 +498,9 @@ public partial class TemplePreview
     private void ApplyArchitectureVisibility()
     {
         bool walls = _hud.Filters["wall"];
+        // Keep Temple kit walls intact and reveal the player smoothly through the Fallout 2 circular shader cutout!
         foreach (ArchitecturePart part in _architectureParts)
-            part.Node.Visible = walls && !part.Keys.Any(_cutWalls.Contains);
+            part.Node.Visible = walls;
         // A kit door follows its source door (exit filter) like the provisional box it replaces.
         foreach (KitDoorModel kit in _kitDoors.Values) kit.Model.Visible = VisibleObject(kit.Door);
         bool floor = _hud.Filters["floor"] && !_useOriginalFloor;
@@ -512,28 +515,27 @@ public partial class TemplePreview
         if (arroyoExterior)
         {
             bool isBridge = _campaign!.CurrentMap == ArroyoSceneryCatalog.BridgeMapId;
-            // Wasteland 2/3-inspired golden-afternoon desert sun + cool shadow bounce + grounding SSAO/SSIL + canyon haze.
+            // Wasteland 2/3-inspired golden-afternoon desert sun + cool shadow bounce + grounding SSAO + canyon haze.
+            // SSIL disabled and 2 shadow splits (125m) keep Arroyo exterior locked at smooth 60+ FPS during camera pan & walking.
             _environment.BackgroundColor = isBridge ? new Color("382a20") : new Color("423326");
             _environment.AmbientLightColor = new Color("9bb1cb"); // cool desert sky fill for warm-sun vs cool-shadow contrast
-            _environment.AmbientLightEnergy = 0.44f;
+            _environment.AmbientLightEnergy = 0.48f;
             _environment.TonemapMode = Godot.Environment.ToneMapper.Aces;
             _environment.TonemapExposure = 1.03f;
             _environment.TonemapWhite = 6.5f;
             _environment.SsaoEnabled = true;
             _environment.SsaoRadius = 1.35f;
-            _environment.SsaoIntensity = 2.25f;
-            _environment.SsaoPower = 1.55f;
-            _environment.SsaoDetail = 0.6f;
-            _environment.SsilEnabled = true;
-            _environment.SsilRadius = 3.2f;
-            _environment.SsilIntensity = 0.48f;
+            _environment.SsaoIntensity = 2.15f;
+            _environment.SsaoPower = 1.50f;
+            _environment.SsaoDetail = 0.55f;
+            _environment.SsilEnabled = false;
             _environment.GlowEnabled = true;
-            _environment.GlowIntensity = 0.48f;
-            _environment.GlowBloom = 0.07f;
-            _environment.GlowHdrThreshold = 1.06f;
+            _environment.GlowIntensity = 0.45f;
+            _environment.GlowBloom = 0.06f;
+            _environment.GlowHdrThreshold = 1.08f;
             _environment.AdjustmentEnabled = true;
             _environment.AdjustmentBrightness = 1.02f;
-            _environment.AdjustmentContrast = 1.09f;
+            _environment.AdjustmentContrast = 1.08f;
             _environment.AdjustmentSaturation = 1.06f;
             // Orthographic isometric camera sits far back along the view ray, so depth fog would haze the entire world;
             // atmospheric canyon haze is applied directly per world-Y inside ArroyoTerrainPreview's shader instead.
@@ -543,15 +545,13 @@ public partial class TemplePreview
             _sun.LightColor = new Color("ffe1b0");
             _sun.LightEnergy = 2.45f;
             _sun.ShadowEnabled = true;
-            _sun.DirectionalShadowMode = DirectionalLight3D.ShadowMode.Parallel4Splits;
-            _sun.DirectionalShadowMaxDistance = 240f;
-            _sun.DirectionalShadowSplit1 = 0.18f;
-            _sun.DirectionalShadowSplit2 = 0.42f;
-            _sun.DirectionalShadowSplit3 = 0.72f;
+            _sun.DirectionalShadowMode = DirectionalLight3D.ShadowMode.Parallel2Splits;
+            _sun.DirectionalShadowMaxDistance = 125f;
+            _sun.DirectionalShadowSplit1 = 0.35f;
             _sun.DirectionalShadowBlendSplits = true;
             _sun.ShadowBias = 0.03f;
             _sun.ShadowNormalBias = 1.35f;
-            _sun.ShadowBlur = 1.25f;
+            _sun.ShadowBlur = 1.15f;
             return;
         }
         // Kit: dark stone over a black void, warm torches and a cool fill kept bright enough to read every corridor.

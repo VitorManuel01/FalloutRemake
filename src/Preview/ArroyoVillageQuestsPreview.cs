@@ -451,6 +451,13 @@ public partial class TemplePreview
                     for (int i = 0; i < 400 && _combat == null; i++) { _walker.Advance(0.1); UpdateWalkerPosition(); CheckEncounter(); await Frames(1); }
                     Assert(_combat != null && _combat.Combatants.Any(c => c.Pid == WorldSession.SporePlantPid && c.Immobile && c.Weapon.Range == 2),
                         "Approaching a Spore Plant did not open a fight with an immobile, long-limbed plant.");
+                    Assert(_combat!.Combatants.Where(c => c.Pid == WorldSession.SporePlantPid).All(c => c.Immobile),
+                        "A Spore Plant joined arvillag combat without Immobile.");
+                    var plantHexes = _combat.Combatants.Where(c => c.Pid == WorldSession.SporePlantPid).ToDictionary(c => c.Id, c => c.Hex, StringComparer.Ordinal);
+                    if (!_combat.Turn.Over && _combat.Active is { IsPlayer: false, Pid: WorldSession.SporePlantPid })
+                        ApplyCombatEvents(FalloutRemake.Runtime.Combat.CombatAi.TakeTurn(_combat));
+                    Assert(_combat.Combatants.Where(c => c.Pid == WorldSession.SporePlantPid).All(c => c.Immobile && (!plantHexes.TryGetValue(c.Id, out int h) || c.Hex == h)),
+                        "A Spore Plant moved during its combat turn in arvillag.");
                     DebugKillHostiles();
                     for (int i = 0; i < 400 && _combat != null; i++) { await Frames(1); if (!CombatAnimationBlocksInput && _combat?.Turn.Over == true) FinishCombat(); }
                     Assert(_combat == null && _campaign.IsDefeated(4, plant!.Source.Key), "The plant fight did not commit.");

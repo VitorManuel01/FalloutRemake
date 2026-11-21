@@ -90,6 +90,8 @@ public sealed class CombatantState
     /// registration then fails, so the creature never moves). It still turns and attacks within reach.
     /// </summary>
     public bool Immobile { get; internal set; }
+    /// <summary>CE CRITTER_NO_KNOCKBACK (0x4000): immune to melee/unarmed/explosive knockback (e.g. Spore Plants).</summary>
+    public bool NoKnockback { get; init; }
     /// <summary>A friend's corpse it saw fall without seeing the killer (CE aiInfoGetFriendlyDead): it keeps 10 hexes away.</summary>
     public string? FriendlyDead { get; internal set; }
     /// <summary>CE combat.damageLastTurn: damage taken since the fight began (only the dude's resets each turn).</summary>
@@ -127,13 +129,40 @@ public sealed class CombatantState
         if (hitPoints < 1 || hitPoints > stats.MaxHitPoints || experience < 0 || healingDoses < 0) throw new ArgumentOutOfRangeException(nameof(hitPoints));
         Id = id; Name = name; Pid = pid; Team = team; IsPlayer = isPlayer; Hex = hex; Elevation = elevation;
         Stats = stats; Weapon = weapon; HitPoints = hitPoints; Experience = experience; ActionPoints = 0; HealingDoses = healingDoses;
+        Immobile = pid is int p && ImmobilePids.Contains(p);
     }
+
+    /// <summary>
+    /// Fallout 2 critter art base indices (FID &amp; 0xFFF) with no walk animation (*ab.frm) in critter.dat.
+    /// In FO2/RPU (CE), animation registration fails for any walk/flee call on these critters so they stay rooted:
+    /// 0x3A madegg (Egg), 0x41 maplnt (Spore Plant), 0x5A magun2 (Dual Minigun Turret), 0x65 magunn (Plasma Turret), 0x66 mabos2 (Stationary Boss).
+    /// </summary>
+    private static readonly HashSet<int> ImmobileArtIndices = new() { 0x3A, 0x41, 0x5A, 0x65, 0x66 };
+
+    /// <summary>Fallout 2 / RPU critter PIDs whose art has no walk animation (permanently immobile).</summary>
+    public static readonly IReadOnlySet<int> ImmobilePids = new HashSet<int>
+    {
+        0x01000010, // Spore Plant (arvillag / wasteland)
+        0x010001E1, // Spore Plant variant
+        0x01000121, // Egg
+        0x010001DD, // Egg variant
+        0x010001D6, // Dual Minigun Turret
+        0x010001E0, // Plasma Turret
+        0x010001E3, // Stationary Boss
+    };
+
+    /// <summary>True when a critter FID uses a Fallout 2 art base with no walk (*ab.frm) animation.</summary>
+    public static bool IsImmobileArt(int fid) => ((fid >> 24) & 0xFF) == 1 && ImmobileArtIndices.Contains(fid & 0xFFF);
+
+    /// <summary>True when a critter cannot move by PID or by critter art FID (no *ab.frm walk animation in FO2/RPU).</summary>
+    public static bool IsImmobile(int? pid, int fid = 0) =>
+        (pid is int p && ImmobilePids.Contains(p)) || IsImmobileArt(fid);
 
     /// <summary>
     /// Map critter: current HP from its serialized instance ("hp"), team and XP from the PRO/instance, its held weapon (the
     /// other mode and carried ammunition with it) or its natural attack.
     /// </summary>
-    public const int LongLimbs = 0x2000;
+    public const int LongLimbs = 0x2000, NoKnockbackFlag = 0x4000;
     public static CombatantState FromMapCritter(MapObject source, CritterPrototypeData prototype, string name, CombatWeapon? weapon = null, bool poisonsOnHit = false,
         AiPacket? ai = null, CombatWeapon? secondMode = null, IReadOnlyList<CombatAmmo>? ammunition = null)
     {
@@ -149,6 +178,8 @@ public sealed class CombatantState
         if ((prototype.Flags & LongLimbs) != 0) natural = natural with { Range = 2 };
         return new(source.Key, name, prototype.Pid, team, false, source.Header.Tile, source.Header.Elevation, stats, weapon ?? natural,
             hp, prototype.Experience) { Rotation = source.Header.Rotation, PoisonsOnHit = poisonsOnHit, KillType = prototype.KillType, Ai = ai,
+            Immobile = IsImmobile(prototype.Pid, prototype.Fid) || IsImmobile(source.Header.Pid, source.Header.Fid),
+            NoKnockback = (prototype.Flags & NoKnockbackFlag) != 0,
             NaturalWeapon = weapon == null ? null : natural, SecondMode = weapon == null ? null : secondMode, Ammunition = ammunition ?? Array.Empty<CombatAmmo>() };
     }
 }

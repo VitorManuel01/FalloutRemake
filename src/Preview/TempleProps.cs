@@ -79,6 +79,8 @@ public partial class TemplePreview
                 .Select(m => (m.GlobalTransform * m.GetAabb()).Position.Y).DefaultIfEmpty(0).Min();
             model.Position += new Vector3(0, -lowest, 0); // world floor is y = 0
         }
+        if (!name.Contains("Bacia_Rebaixada", StringComparison.OrdinalIgnoreCase))
+            ApplyWallCutoutToNode(model);
         body.SetMeta("prop_model", name);
         _propCount++;
         return model;

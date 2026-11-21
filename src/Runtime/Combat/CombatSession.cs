@@ -424,6 +424,7 @@ public sealed partial class CombatSession : ICombatSession
             if ((flags & DamageFlags.Dead) != 0) target.HitPoints = 0;
             _log.Add(new AttackResolved(actor.Id, target.Id, chance, roll, hit, damageRoll, damage, target.HitPoints, preview.ActionPointCost, location, weak));
             if (target.Alive && flags != DamageFlags.None) ApplyResults(target, flags);
+            if (target.Alive && damage > 0) ApplyKnockback(actor, target, damage);
         }
         else _log.Add(new AttackResolved(actor.Id, target.Id, chance, roll, hit, 0, 0, target.HitPoints, preview.ActionPointCost, location, weak));
         AfterAttack(actor, target, damage);
@@ -921,6 +922,42 @@ public sealed partial class CombatSession : ICombatSession
         critter.SetConditions(critter.Conditions | flags & DamageFlags.Results & ~DamageFlags.Dead);
     }
 
+    /// <summary>
+    /// CE attackComputeDamage (combat.cc:4633-4659) + actionKnockdown (actions.cc:102-154, 400-423):
+    /// unarmed (punch &amp; kick), melee, and explosive hits push a living, mobile defender back by
+    /// <c>damage / (WeaponKnockback ? 5 : 10)</c> hexes along the attack vector, stopping before any obstacle,
+    /// living critter or exit grid. Critical knockdowns stay Prone; non-critical knockbacks fall and recover.
+    /// </summary>
+    private void ApplyKnockback(CombatantState actor, CombatantState target, int damage)
+    {
+        if (target.Immobile || target.NoKnockback) return;
+        bool eligible = actor.Weapon.AddsMeleeDamage || actor.Weapon.DamageType == DamageType.Explosion;
+        if (!eligible) return;
+        bool hasStonewall = false;
+        if (target.IsPlayer && target.Stats.Perks.Has(FalloutRemake.Runtime.Perk.Stonewall))
+        {
+            hasStonewall = true;
+            if (_random.Between(0, 100) < 50) return;
+        }
+        int divisor = actor.Weapon.WeaponPerk == FalloutRemake.Runtime.Perk.WeaponKnockback ? 5 : 10;
+        int distance = Math.Min(6, damage / divisor);
+        if (hasStonewall) distance /= 2;
+        if (distance <= 0) return;
+
+        int direction = OriginalStraightPath.RotationTo(actor.Hex, target.Hex);
+        int fromHex = target.Hex, current = fromHex, moved = 0;
+        for (int step = 0; step < distance; step++)
+        {
+            if (FalloutGrid.Neighbor(current, direction) is not int next || !Movement.Passable(next, target))
+                break;
+            current = next;
+            moved++;
+        }
+        if (moved <= 0) return;
+        target.Hex = current;
+        _log.Add(new CombatantKnockedBack(target.Id, fromHex, current, moved, target.Prone));
+    }
+
     private void StandUp(CombatantState combatant)
     {
         // Quick Recovery gets the dude up for 1 AP.
@@ -1235,7 +1272,7 @@ public static class ProvisionalMeleeBehavior
             CombatActionPreview attack = enemy == null ? CombatActionPreview.Refused(CombatActionStatus.InvalidTarget, actor.ActionPoints)
                 : session.Preview(CombatActionProposal.Attack(actor.Id, enemy.Id));
             if (attack.Status == CombatActionStatus.Ready) result = session.Execute(CombatActionProposal.Attack(actor.Id, enemy!.Id));
-            else if (attack.Status == CombatActionStatus.OutOfRange
+            else if (!actor.Immobile && attack.Status == CombatActionStatus.OutOfRange
                 && session.Movement.Path(actor, h => FalloutGrid.Distance(h, enemy!.Hex) <= actor.Weapon.Range) is { Length: > 0 } path
                 && actor.StepsAffordable(path.Length) is > 0 and int steps)
                 result = session.Execute(CombatActionProposal.Move(actor.Id, path[steps - 1]));

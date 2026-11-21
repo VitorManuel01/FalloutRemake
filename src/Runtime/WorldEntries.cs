@@ -31,7 +31,9 @@ public sealed partial class WorldSession
     private (SavedArroyoReward Reward,SavedArroyoGlobals Globals)? PrepareEntryReward(ActorLocation destination,WorldArea target)
     {
         bool isRpu = Current.Map.Source.Sha256 == TempleBarrierEffectProposal.RpuMapHash;
-        var expectedDestination = isRpu ? new ActorLocation(4, 0, 8895, 2) : new ActorLocation(4, 0, 20517, 0);
+        var expectedDestination = isRpu || UsesRealTempleToVillageCaveExit
+            ? new ActorLocation(4, 0, 8895, 2)
+            : new ActorLocation(4, 0, 20517, 0);
         if (_enteredMaps.Contains(destination.Map) || destination != expectedDestination || CurrentMap != 3
             || InitialMap != 3 || _arroyoProfile == null) return null;
         bool killed = _duelOutcome == TempleDuelOutcome.Killed;

@@ -79,6 +79,7 @@ public partial class TemplePreview
         HandStatus status = _campaign.Wear(item, _walker?.Moving == true);
         if (status == HandStatus.Ready && _combat != null) ApplyCombatEvents(_combat.Log.Skip(logged).ToArray());
         NavigationStatus(status == HandStatus.Ready ? $"Armadura vestida · {HandsLine()}" : PlayerBagWindow.WearHint(status));
+        if (status == HandStatus.Ready) UpdatePlayerOutfit();
         RefreshBag(); RefreshDoorAction();
     }
 
@@ -89,6 +90,7 @@ public partial class TemplePreview
         HandStatus status = _campaign.TakeOff(_walker?.Moving == true);
         if (status == HandStatus.Ready && _combat != null) ApplyCombatEvents(_combat.Log.Skip(logged).ToArray());
         NavigationStatus(status == HandStatus.Ready ? $"Armadura tirada · CA {_campaign.PlayerStats().ArmorClass} · {HandsLine()}" : PlayerBagWindow.WearHint(status));
+        if (status == HandStatus.Ready) UpdatePlayerOutfit();
         RefreshBag(); RefreshDoorAction();
     }
 

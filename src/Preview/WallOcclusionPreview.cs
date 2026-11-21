@@ -31,17 +31,21 @@ public partial class TemplePreview
         Vector3 to = (_walkerNode?.Position ?? Vector3.Zero) + Vector3.Up * .2f;
         Vector3 from = _camera.ProjectRayOrigin(_camera.UnprojectPosition(to));
         bool active = _revealActor && _walkerNode != null && _elevation == _travel?.Location.Elevation;
+        UpdateWallCutoutUniforms(active);
         UpdateArroyoYurtOcclusion();
         if (!_occlusionDirty && from.IsEqualApprox(_lastSightFrom) && to.IsEqualApprox(_lastSightTo)) return;
+        bool forced = _occlusionDirty;
         _lastSightFrom = from; _lastSightTo = to; _occlusionDirty = false;
+        bool cutChanged = forced;
         foreach (PreviewObject wall in _walls)
         {
             bool cut = active && VisibleObject(wall) && WallCovers(from, to, wall);
-            _bodies[wall.Source.Key].GetChild<MeshInstance3D>(0).Visible = !cut;
-            if (cut) _cutWalls.Add(wall.Source.Key); else _cutWalls.Remove(wall.Source.Key);
+            MeshInstance3D wallMesh = _bodies[wall.Source.Key].GetChild<MeshInstance3D>(0);
+            if (wallMesh.Visible == cut) wallMesh.Visible = !cut;
+            bool changed = cut ? _cutWalls.Add(wall.Source.Key) : _cutWalls.Remove(wall.Source.Key);
+            if (changed) cutChanged = true;
         }
-        ApplyArchitectureVisibility();
-        UpdateArroyoYurtOcclusion();
+        if (cutChanged) ApplyArchitectureVisibility();
     }
     private async Task CheckWallOcclusion()
     {
