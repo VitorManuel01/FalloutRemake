@@ -120,7 +120,8 @@ internal static class TrapTests
             Assert(plain.Events.Single() == new TrapEvent(TrapEventKind.Noticed, rpu.Sid) && plain.Stop && plain.State.Noticed, "95 + 0 is not above 95: a plain notice.");
             var lucky = WorldSession.TrapStep(rpu, none, 2, Along(1), dude, new CombatTests.Scripted(96, 5));
             Assert(lucky.Events.Single().Critical, "96: the critical message.");
-            Assert(WorldSession.TrapStep(rpu, none, 2, Along(1), dude, new CombatTests.Scripted(1, 6)).Events.Length == 0, "The d10 still decides: a 6 misses.");
+            var missed = WorldSession.TrapStep(rpu, none, 2, Along(1), dude, new CombatTests.Scripted(1, 6));
+            Assert(missed.Events.Length == 0 && missed.Rolled, "The failed d10 check must report its roll without emitting a trap event.");
             Assert(WorldSession.TrapStep(Trap, none, 2, Along(1), dude, new CombatTests.Scripted(5)).Events.Single() is { Critical: false }, "Vanilla draws no d100.");
             var stepped = WorldSession.TrapStep(rpu, none with { Noticed = true }, 0, Trap.Tile, light, new CombatTests.Scripted(1));
             Assert(stepped.Events.Single() == new TrapEvent(TrapEventKind.Avoided, rpu.Sid) && stepped.Damage == 0 && stepped.State.Sprung, "Light Step and a 1: no spear, the trap spent.");
@@ -138,12 +139,12 @@ internal static class TrapTests
             var other = new CombatantState("a", "a", null, 1, false, Tile(8), 0, DerivedCombatStats.ForCharacter(Special.Neutral), CombatWeapon.Unarmed(), 30);
             var fight = new CombatSession(new[] { mover, other }, new HexNavigation(Array.Empty<MapObject>(), 0), new Low(), "p");
             int steps = 0;
-            fight.Entered = (who, hex) => ++steps == 2 ? (true, 0, new CombatEvent[] { new TrapTriggered(who.Id, 7, TrapEventKind.Noticed, 0, null) }) : (false, 0, Array.Empty<CombatEvent>());
+            fight.Entered = (who, hex) => ++steps == 2 ? (true, 0, new CombatEvent[] { new TrapTriggered(who.Id, 7, TrapEventKind.Noticed, 0, null) }, true) : (false, 0, Array.Empty<CombatEvent>(), false);
             int ap = mover.ActionPoints;
             var moved = fight.Execute(CombatActionProposal.Move("p", Tile(4))).Events;
             Assert(moved.OfType<CombatantMoved>().Single() is { ActionPointsSpent: 2 } m && m.To == m.Path[1] && m.Path.Length == 2 && mover.Hex == m.To && mover.ActionPoints == ap - 2
                 && moved.OfType<TrapTriggered>().Single().Kind == TrapEventKind.Noticed, "Stopped on the second hex for 2 AP, the notice logged after the move.");
-            fight.Entered = (who, hex) => (false, 40, new CombatEvent[] { new TrapTriggered(who.Id, 7, TrapEventKind.Hit, 40, hex) });
+            fight.Entered = (who, hex) => (false, 40, new CombatEvent[] { new TrapTriggered(who.Id, 7, TrapEventKind.Hit, 40, hex) }, true);
             var killed = fight.Execute(CombatActionProposal.Move("p", Tile(5))).Events;
             Assert(killed.OfType<CombatantDied>().Single() == new CombatantDied("p", CombatSession.TrapKiller, 0) && killed.OfType<CombatantMoved>().Single().Path.Length == 1
                 && fight.Turn.Over, "The spear kills it on its first hex; no XP.");

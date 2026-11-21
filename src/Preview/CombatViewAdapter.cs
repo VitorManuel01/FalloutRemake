@@ -57,7 +57,7 @@ public partial class TemplePreview
     private void UpdateCombat(double delta)
     {
         // This opt-in QA drives hover/clicks itself; desktop pointer position must not change its captures.
-        if (_coverHudTest || _combatTargetTest) return;
+        if (_coverHudTest || _combatTargetTest || _movementUndoTest) return;
         if (_combat == null) { CheckEncounter(); return; }
         if (Time.GetTicksMsec() < _combatBusyUntil || _presentationQueue.Count > 0) return;
         CompleteCombatGroundPickup();
@@ -197,6 +197,7 @@ public partial class TemplePreview
         CombatActionStatus.NotEnoughActionPoints => "AP insuficientes", CombatActionStatus.OutOfRange => "fora de alcance",
         CombatActionStatus.Unreachable => "sem caminho livre", CombatActionStatus.NotActive => "não é o seu turno",
         CombatActionStatus.AlreadyThere => "você já está aqui", CombatActionStatus.CombatOver => "o combate terminou",
+        CombatActionStatus.UndoUnavailable => "Nenhum movimento pode ser desfeito neste turno.",
         CombatActionStatus.OtherElevation => "outra elevação", CombatActionStatus.NoItem => "sem Healing Powder na bolsa",
         CombatActionStatus.EnemiesAware => "inimigos ainda percebem você",
         CombatActionStatus.ArmCrippled => "braço aleijado não segura a arma",
@@ -321,6 +322,8 @@ public partial class TemplePreview
             text = move.Status == CombatActionStatus.Ready ? $"Mover até hex {hex}: {move.ActionPointCost} AP · restam {move.ActionPointsAfter}"
                 : move.Status == CombatActionStatus.NotEnoughActionPoints ? $"Mover até hex {hex}: {move.ActionPointCost} AP · você tem {player.ActionPoints}"
                 : $"Hex {hex}: {Refusal(move.Status)}";
+            if (_combat.Preview(CombatActionProposal.UndoMove(player.Id)).Status == CombatActionStatus.Ready)
+                text += " · Z / Back desfaz o último movimento";
         }
         else { SetHexCursor(null, CursorReady, false); SetCombatHoverTarget(null, screen); RefreshCombatCoverIndicators(); key = "none"; if (key == _combatHoverKey) return; text = "Observação · M para mover; clique no inimigo para atacar (Ctrl+clique para mirar)."; }
         _combatHoverKey = key; _hud.CombatPreview(text);
@@ -334,12 +337,19 @@ public partial class TemplePreview
             { LeaveCombat(); return true; }
             return false;
         }
+        if (input is InputEventJoypadButton { Pressed: true, ButtonIndex: JoyButton.Back })
+        { UndoCombatMove(); return true; }
         if (input is InputEventKey { Pressed: true, Echo: false } key)
         {
             if (key.PhysicalKeycode == Key.Space) { EndCombatTurn(); return true; }
             if (key.PhysicalKeycode == Key.H) { UseCombatHealing(); return true; }
             if (key.PhysicalKeycode == Key.X) { SwitchCombatHand(); return true; }
-            if (key.PhysicalKeycode == Key.Z) { ToggleAttackMode(); return true; }
+            if (key.PhysicalKeycode == Key.Z)
+            {
+                if (_walkMode) UndoCombatMove();
+                else ToggleAttackMode();
+                return true;
+            }
             // J beside a thrown item picks it up on the player's turn; otherwise looting waits for the fight's end.
             if (key.PhysicalKeycode == Key.J && PickUpGroundItem()) return true;
             if (key.PhysicalKeycode is Key.Enter or Key.KpEnter) { LeaveCombat(); return true; }
@@ -358,6 +368,17 @@ public partial class TemplePreview
             return true;
         }
         return false;
+    }
+
+    private void UndoCombatMove()
+    {
+        if (CombatAnimationBlocksInput || _calledShot?.Visible == true || _travel == null) return;
+        if (_combat?.Active is not { IsPlayer: true } player) { NavigationStatus("Aguarde: é o turno da criatura."); return; }
+        CompleteCombatGroundPickup();
+        CombatActionResult result = _combat.Execute(CombatActionProposal.UndoMove(player.Id));
+        if (result.Status != CombatActionStatus.Ready) { NavigationStatus(Refusal(result.Status)); return; }
+        ApplyCombatResult(result);
+        RefreshWorldCursor();
     }
 
     private void CombatClickAtScreen(Vector2 screen)
@@ -544,6 +565,12 @@ public partial class TemplePreview
                     if (AnimateCombat)
                         actorOffsets[moved.CombatantId] = actorOffsets.GetValueOrDefault(moved.CombatantId) + moved.Path.Length * ScaledCombatStepSeconds;
                     lines.Add($"{CombatName(moved.CombatantId)} andou {moved.Path.Length} hex(es) · {moved.ActionPointsSpent} AP"); break;
+                case CombatMoveUndone undone:
+                    RestoreCombatPlayerPose(_combat.Get(undone.CombatantId));
+                    lines.Add($"Movimento desfeito · {undone.ActionPointsRestored} AP recuperados"
+                        + (undone.FreeMoveRestored > 0 ? $" · {undone.FreeMoveRestored} de movimento livre" : ""));
+                    monitor.Add(lines[^1]);
+                    break;
                 case CriticalHit critical:
                     crits[$"{critical.AttackerId}->{critical.TargetId}"] = critical;
                     string effects = Conditions(critical.Flags);
@@ -837,6 +864,23 @@ public partial class TemplePreview
         Tween tween = CombatTween(node);
         foreach (int hex in path) tween.TweenProperty(node, "position", CombatPoint(combatant, hex), step);
         Busy(path.Length * step);
+    }
+
+    private void RestoreCombatPlayerPose(CombatantState player)
+    {
+        _travel!.Arrive(_travel.Location with { Hex = player.Hex, Rotation = player.Rotation });
+        RefreshNpcRouteView();
+        SetHexCursor(null, CursorReady, false);
+        if (_walkerNode == null) return;
+        _walkerNode.Position = CombatPoint(player, player.Hex);
+        if (_playerRig is not { } rig || !IsInstanceValid(rig.Model)) return;
+        // The reset is a snap. Do not let the rig interpret it as a new walk.
+        rig.Last = _walkerNode.Position;
+        rig.Lag = Vector3.Zero;
+        rig.Moving = 0;
+        rig.Yaw = rig.BaseYaw = CreatureYaw(FalloutGrid.Facing(player.Rotation));
+        rig.Model.Position = new Vector3(0, rig.Floor, 0);
+        rig.Model.Rotation = new Vector3(0, rig.BaseYaw, 0);
     }
 
     private void ApplyKnockbackPresentation(CombatantState target, CombatantKnockedBack kb, double impactDelay)

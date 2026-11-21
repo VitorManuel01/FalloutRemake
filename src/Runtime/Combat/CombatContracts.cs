@@ -9,7 +9,7 @@ public enum DamageType { Normal, Laser, Fire, Plasma, Electrical, Emp, Explosion
 public enum LifeStatus { Active, Dead }
 /// <summary>CE hit locations; Uncalled is the plain attack, which CE resolves on the torso row.</summary>
 public enum HitLocation { Head, LeftArm, RightArm, Torso, RightLeg, LeftLeg, Eyes, Groin, Uncalled }
-public enum CombatActionKind { Move, Attack, EndTurn, UseHealing, LeaveCombat, SwitchHand, OpenInventory, CloseInventory, Reload }
+public enum CombatActionKind { Move, Attack, EndTurn, UseHealing, LeaveCombat, SwitchHand, OpenInventory, CloseInventory, Reload, UndoMove }
 public enum CombatActionStatus
 {
     Ready, CombatOver, NotActive, UnknownCombatant, InvalidTarget, AlreadyThere, Unreachable,
@@ -23,7 +23,8 @@ public enum CombatActionStatus
     /// <summary>The weapon takes ammunition and holds none (CE COMBAT_BAD_SHOT_NO_AMMO).</summary>
     NoAmmo,
     /// <summary>Reloading a weapon already full, or one that takes no ammunition.</summary>
-    AlreadyLoaded
+    AlreadyLoaded,
+    UndoUnavailable
 }
 
 /// <summary>What a combatant wants to do; previewed and executed through the same rules.</summary>
@@ -31,6 +32,7 @@ public sealed record CombatActionProposal(string ActorId, CombatActionKind Kind,
     HitLocation Location = HitLocation.Uncalled, int[]? Path = null)
 {
     public static CombatActionProposal Move(string actor, int hex) => new(actor, CombatActionKind.Move, TargetHex: hex);
+    public static CombatActionProposal UndoMove(string actor) => new(actor, CombatActionKind.UndoMove);
     /// <summary>A move along given hexes (the CE pathfinder's route for a creature), each one a neighbor of the last.</summary>
     public static CombatActionProposal MoveAlong(string actor, int[] path) => new(actor, CombatActionKind.Move, TargetHex: path.Length > 0 ? path[^1] : null, Path: (int[])path.Clone());
     public static CombatActionProposal Attack(string actor, string target) => new(actor, CombatActionKind.Attack, TargetId: target);
@@ -73,6 +75,7 @@ public abstract record CombatEvent;
 public sealed record CombatStarted(string[] Order) : CombatEvent;
 public sealed record TurnStarted(int Round, string CombatantId, int ActionPoints) : CombatEvent;
 public sealed record CombatantMoved(string CombatantId, int From, int To, int[] Path, int ActionPointsSpent) : CombatEvent;
+public sealed record CombatMoveUndone(string CombatantId, int From, int To, int ActionPointsRestored, int FreeMoveRestored) : CombatEvent;
 /// <param name="UnderStrength">The player struck with a weapon whose minimum Strength exceeds its own (CE _combat_display, combat.msg 107).</param>
 public sealed record AttackResolved(string AttackerId, string TargetId, int Chance, int Roll, bool Hit, int DamageRoll, int Damage,
     int TargetHitPoints, int ActionPointsSpent, HitLocation Location = HitLocation.Uncalled, bool UnderStrength = false) : CombatEvent;

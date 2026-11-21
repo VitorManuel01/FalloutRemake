@@ -123,7 +123,10 @@ public sealed partial class WorldSession
     public ItemTakeStatus PickUp(int sourceMap, GroundItem item, bool moving)
     {
         ItemTakeStatus status = CanPickUp(sourceMap, item, moving);
-        return status == ItemTakeStatus.Ready ? _areas[sourceMap].Items.PickUp(item) : status;
+        if (status != ItemTakeStatus.Ready) return status;
+        status = _areas[sourceMap].Items.PickUp(item);
+        if (status == ItemTakeStatus.Ready) _activeFight?.InvalidateMovementUndo();
+        return status;
     }
 
     public ItemTakeStatus CanDropItem(CarriedItem item, int quantity, bool moving)
@@ -143,7 +146,9 @@ public sealed partial class WorldSession
     {
         ItemTakeStatus status = CanDropItem(item, quantity, moving);
         if (status != ItemTakeStatus.Ready) return status;
-        return _areas[item.Map].Items.Drop(item.OwnerKey, item.Source.Key, Location, quantity) == ItemUseStatus.Ready
-            ? ItemTakeStatus.Ready : ItemTakeStatus.Unavailable;
+        if (_areas[item.Map].Items.Drop(item.OwnerKey, item.Source.Key, Location, quantity) != ItemUseStatus.Ready)
+            return ItemTakeStatus.Unavailable;
+        _activeFight?.InvalidateMovementUndo();
+        return ItemTakeStatus.Ready;
     }
 }

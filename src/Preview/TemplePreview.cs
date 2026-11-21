@@ -158,6 +158,7 @@ public partial class TemplePreview : Node3D
 				else if (args[i] == "--talking-head-test") { _test = true; _talkingHeadTest = true; }
 				else if (args[i] == "--interface-layout-test") { _test = true; _interfaceAssetsTest = true; _interfaceLayoutTest = true; }
 				else if (args[i] == "--combat-target-test") { _test = true; _combatTargetTest = true; }
+				else if (args[i] == "--movement-undo-test") { _test = true; _movementUndoTest = true; }
 				else if (args[i] == "--cov-native-test") { _test = true; _covNativeTest = true; }
 				else if (args[i] == "--cover-tall-audit-test") { _test = true; _coverTallAuditTest = true; }
 				else if (args[i] == "--cover-runtime-test") { _test = true; _coverRuntimeTest = true; }
@@ -220,6 +221,7 @@ public partial class TemplePreview : Node3D
                 if (_friendlyInteractionTest) { await CheckFriendlyWorld(); await Shutdown(0); return; }
 				if (_talkingHeadTest) { await CheckCameronTalkingHead(); await Shutdown(0); return; }
 				if (_combatTargetTest) { await CheckCombatTargets(); await Shutdown(0); return; }
+				if (_movementUndoTest) { await CheckMovementUndo(); await Shutdown(0); return; }
 				if (_covNativeTest) { CheckMeasuredNatureCover(); await Shutdown(0); return; }
 				if (_coverTallAuditTest) { CheckTallNatureCoverAudit(); await Shutdown(0); return; }
 				if (_coverRuntimeTest) { CheckCombatCoverRuntime(); await Shutdown(0); return; }

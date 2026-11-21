@@ -83,7 +83,7 @@ public sealed partial class WorldSession
         ArgumentNullException.ThrowIfNull(random);
         if (InCombat) return new(Array.Empty<TrapEvent>(), false, false);
         var states = new Dictionary<(int Map, int Sid), SavedTrap>(_trapStates);
-        var (events, stop, damage) = Spatial(states, CurrentMap, Location.Elevation, Location.Hex, PlayerMover, random);
+        var (events, stop, damage, _) = Spatial(states, CurrentMap, Location.Elevation, Location.Hex, PlayerMover, random);
         if (damage > 0 && damage >= HitPoints) return new(events, stop, true);
         Adopt(states);
         _playerDamage += damage;
@@ -92,34 +92,35 @@ public sealed partial class WorldSession
 
     // spatial_p_proc of every trap reaching a mover's new hex, with that critter as source_obj, on the given states.
     // A notice stops the mover (reg_anim_func ANIM_CLEAR); it is found whenever the dude does not run, and the dude never
-    // runs here. Returns the events, whether the walk stops, and the spear's damage (applied by the caller).
-    private (TrapEvent[] Events, bool Stop, int Damage) Spatial(Dictionary<(int Map, int Sid), SavedTrap> states, int map, int elevation, int hex,
+    // runs here. The caller applies any spear damage. A failed perception check can roll without generating an event.
+    private (TrapEvent[] Events, bool Stop, int Damage, bool Rolled) Spatial(Dictionary<(int Map, int Sid), SavedTrap> states, int map, int elevation, int hex,
         TrapMover mover, ICombatRandom random)
     {
-        var events = new List<TrapEvent>(); bool stop = false; int damage = 0;
+        var events = new List<TrapEvent>(); bool stop = false, rolled = false; int damage = 0;
         foreach (TempleTrap trap in TrapsOf(map).Where(t => t.Elevation == elevation))
         {
             int distance = FalloutGrid.Distance(trap.Tile, hex);
             if (trap.Tile != hex && (trap.Radius == 0 || distance > trap.Radius)) continue;
             SavedTrap state = states.GetValueOrDefault((map, trap.Sid)) ?? new SavedTrap(map, trap.Sid);
-            var (next, stepEvents, halted, hurt) = TrapStep(trap, state, distance, hex, mover, random);
-            events.AddRange(stepEvents); stop |= halted; damage += hurt; state = next;
+            var (next, stepEvents, halted, hurt, attempted) = TrapStep(trap, state, distance, hex, mover, random);
+            events.AddRange(stepEvents); stop |= halted; damage += hurt; rolled |= attempted; state = next;
             states[(map, trap.Sid)] = state;
         }
-        return (events.ToArray(), stop, damage);
+        return (events.ToArray(), stop, damage, rolled);
     }
 
     private TrapMover PlayerMover => TrapMover.Of(PlayerStats().Special, _perks.Rank(Perk.LightStep) > 0);
 
     /// <summary>One trap's spatial_p_proc for a mover at a distance from it: its new state, what happened, whether the walk
-    /// stops and the spear's damage.</summary>
-    internal static (SavedTrap State, TrapEvent[] Events, bool Stop, int Damage) TrapStep(TempleTrap trap, SavedTrap state, int distance, int hex,
+    /// stops, the spear's damage and whether the step consumed random rolls.</summary>
+    internal static (SavedTrap State, TrapEvent[] Events, bool Stop, int Damage, bool Rolled) TrapStep(TempleTrap trap, SavedTrap state, int distance, int hex,
         TrapMover mover, ICombatRandom random)
     {
         var events = new List<TrapEvent>(); bool stop = false; int damage = 0, perception = mover.Perception;
         // do_check(PE, min(0, PE - 2 x distance)): a d10 against the stat with the modifier (statRoll, no criticals). The
         // RPU's roll_vs_stat draws a d100 first, critical on d100 + (LK - 5) above 95.
-        if (distance <= perception && !state.Noticed && !state.Sprung)
+        bool rolled = distance <= perception && !state.Noticed && !state.Sprung;
+        if (rolled)
         {
             int critical = trap.Rules == TrapRules.Rpu ? random.Between(1, 100) : 0;
             if (random.Between(1, 10) <= perception + Math.Min(0, perception - 2 * distance))
@@ -130,13 +131,14 @@ public sealed partial class WorldSession
         }
         if (distance == 0 && !Inactive(state))
         {
+            rolled = true;
             // RPU: source == dude && has_trait(perk Light Step) && random(0, 1) == 1, every operand evaluated.
             bool avoided = trap.Rules == TrapRules.Rpu && random.Between(0, 1) == 1 && mover.LightStep;
             TrapEvent shot = avoided ? new(TrapEventKind.Avoided, trap.Sid) : CheckHit(trap, hex, mover.Agility, random);
             events.Add(shot); damage += shot.Damage;
             state = state with { Sprung = true };
         }
-        return (state, events.ToArray(), stop, damage);
+        return (state, events.ToArray(), stop, damage, rolled);
     }
 
     private void Adopt(Dictionary<(int Map, int Sid), SavedTrap> states)
@@ -149,11 +151,11 @@ public sealed partial class WorldSession
     private Dictionary<(int Map, int Sid), SavedTrap>? _fightTraps;
 
     // CombatSession.Entered: a combatant's step in the fight runs the traps of its hex with its own PE and AG.
-    private (bool Stop, int Damage, CombatEvent[] Events) OnCombatStep(CombatantState mover, int hex)
+    private (bool Stop, int Damage, CombatEvent[] Events, bool Rolled) OnCombatStep(CombatantState mover, int hex)
     {
-        if (_fightTraps == null) return (false, 0, Array.Empty<CombatEvent>());
-        var (events, stop, damage) = Spatial(_fightTraps, CurrentMap, mover.Elevation, hex, mover.IsPlayer ? PlayerMover : TrapMover.Of(mover.Stats.Special), _fightRandom!);
-        return (stop, damage, events.Select(e => (CombatEvent)new TrapTriggered(mover.Id, e.Sid, e.Kind, e.Damage, e.SpearLanding)).ToArray());
+        if (_fightTraps == null) return (false, 0, Array.Empty<CombatEvent>(), false);
+        var (events, stop, damage, rolled) = Spatial(_fightTraps, CurrentMap, mover.Elevation, hex, mover.IsPlayer ? PlayerMover : TrapMover.Of(mover.Stats.Special), _fightRandom!);
+        return (stop, damage, events.Select(e => (CombatEvent)new TrapTriggered(mover.Id, e.Sid, e.Kind, e.Damage, e.SpearLanding)).ToArray(), rolled);
     }
     private ICombatRandom? _fightRandom;
 
@@ -173,7 +175,7 @@ public sealed partial class WorldSession
         var states = new Dictionary<(int Map, int Sid), SavedTrap>(_trapStates); var events = new List<TrapEvent>(); int damage = 0;
         for (int i = 0; i < steps.Length; i++)
         {
-            var (step, stop, hurt) = Spatial(states, CurrentMap, elevation, steps[i], mover, random);
+            var (step, stop, hurt, _) = Spatial(states, CurrentMap, elevation, steps[i], mover, random);
             events.AddRange(step); damage += hurt;
             if (stop || damage >= hitPoints) { Adopt(states); return (i, damage, events.ToArray()); }
         }

@@ -62,9 +62,9 @@ public sealed partial class CombatSession : ICombatSession
         && actor.Stats.Perks.Has(FalloutRemake.Runtime.Perk.SilentDeath) && !SneakRules.HitFromFront(actor.Rotation, target.Rotation) && target.WhoHitMe != actor.Id;
     /// <summary>
     /// The spatial scripts of each hex a mover enters (CE scriptsExecSpatialProc after every step): whether the walk stops
-    /// there, the damage the mover takes and what to log. Null runs none.
+    /// there, the damage the mover takes, what to log and whether it consumed a random roll. Null runs none.
     /// </summary>
-    internal Func<CombatantState, int, (bool Stop, int Damage, CombatEvent[] Events)>? Entered { get; set; }
+    internal Func<CombatantState, int, (bool Stop, int Damage, CombatEvent[] Events, bool Rolled)>? Entered { get; set; }
     // CE draws the AI's choices (called shots) from the same generator as the attacks.
     internal ICombatRandom Random => _random;
     /// <summary>
@@ -223,6 +223,8 @@ public sealed partial class CombatSession : ICombatSession
         {
             case CombatActionKind.EndTurn:
                 return new(CombatActionStatus.Ready, 0, ap, Array.Empty<int>(), null, null);
+            case CombatActionKind.UndoMove:
+                return PreviewUndoMove(actor);
             case CombatActionKind.Move:
                 if (proposal.TargetHex is not int hex || !HexNavigation.Valid(hex)) return CombatActionPreview.Refused(CombatActionStatus.InvalidTarget, ap);
                 if (hex == actor.Hex) return CombatActionPreview.Refused(CombatActionStatus.AlreadyThere, ap);
@@ -288,6 +290,8 @@ public sealed partial class CombatSession : ICombatSession
         if (preview.Status != CombatActionStatus.Ready) return new(preview.Status, preview, Array.Empty<CombatEvent>());
         int start = _log.Count;
         CombatantState actor = Active!;
+        if (actor.IsPlayer && (proposal.Kind is CombatActionKind.Attack or CombatActionKind.UseHealing or CombatActionKind.Reload
+            || proposal.Kind == CombatActionKind.OpenInventory && !InventoryOpen)) InvalidateMovementUndo();
         // Any other action shuts the open inventory first (CE's inventory is modal).
         if (InventoryOpen && proposal.Kind is not (CombatActionKind.OpenInventory or CombatActionKind.CloseInventory or CombatActionKind.UseHealing))
         { InventoryOpen = false; _log.Add(new InventoryClosed(actor.Id)); }
@@ -301,6 +305,8 @@ public sealed partial class CombatSession : ICombatSession
                 break;
             case CombatActionKind.EndTurn:
                 EndTurn(actor); break;
+            case CombatActionKind.UndoMove:
+                UndoMove(actor); break;
             case CombatActionKind.LeaveCombat:
                 string[] survivors = _combatants.Where(c => c.InFight && c.Team != actor.Team).Select(c => c.Id).ToArray();
                 _log.Add(new CombatLeft(actor.Id, survivors));
@@ -310,12 +316,15 @@ public sealed partial class CombatSession : ICombatSession
                 break;
             case CombatActionKind.Move:
                 int from = actor.Hex;
+                MovementPose before = MovementPose.Capture(actor);
+                if (actor.IsPlayer && !_movementUndoLocked && RevealsOpponent(actor, preview.Path)) InvalidateMovementUndo();
                 // Each hex runs its spatial scripts; a noticed trap stops the walk there, a spear may kill the walker.
                 int[] walked = preview.Path; var spatial = new List<CombatEvent>();
                 if (Entered != null)
                     for (int i = 0; i < preview.Path.Length; i++)
                     {
-                        var (stop, damage, events) = Entered(actor, preview.Path[i]);
+                        var (stop, damage, events, spatialRolled) = Entered(actor, preview.Path[i]);
+                        if (actor.IsPlayer && (stop || damage > 0 || events.Length > 0 || spatialRolled)) InvalidateMovementUndo();
                         spatial.AddRange(events);
                         if (damage > 0) actor.HitPoints = Math.Max(0, actor.HitPoints - damage);
                         if (stop || !actor.Alive) { walked = preview.Path[..(i + 1)]; break; }
@@ -337,6 +346,7 @@ public sealed partial class CombatSession : ICombatSession
                 else if (actor.IsPlayer)
                 {
                     RefreshPerceptionAndJoiners();
+                    if (!_movementUndoLocked && !_over) _movementUndo.Push((before, MovementPose.Capture(actor)));
                 }
                 break;
             case CombatActionKind.SwitchHand:
@@ -1028,6 +1038,7 @@ public sealed partial class CombatSession : ICombatSession
     public CombatEvent[] ApplyExplosion(int centerHex, int radius, int minDamage, int maxDamage, int bonusDamage = 0)
     {
         if (_over) return Array.Empty<CombatEvent>();
+        if (Active is { IsPlayer: true }) InvalidateMovementUndo();
         int start = _log.Count;
         var hits = new List<ExplosionHit>();
         CombatWeapon blast = CombatWeapon.Unarmed(DamageType.Explosion);
@@ -1062,12 +1073,19 @@ public sealed partial class CombatSession : ICombatSession
         if (_over || Active is not { IsPlayer: true } player) return false;
         int cost = InventoryOpen ? 0 : InventoryCost(player);
         if (player.ActionPoints < cost) return false;
+        InvalidateMovementUndo();
         player.ActionPoints -= cost;
         return true;
     }
 
     private void StartTurn(CombatantState combatant)
     {
+        if (combatant.IsPlayer)
+        {
+            _movementUndo.Clear();
+            _knownMovementOpponents.Clear();
+            _movementUndoLocked = false;
+        }
         if (!combatant.IsPlayer && combatant.WhoHitMe == null && !combatant.Passive && _combatants.FirstOrDefault(c => c.IsPlayer && c.Alive) is { } player
             && CritterSight.WithinPerception(combatant.Hex, combatant.Rotation, false, combatant.Perception, player.Hex, inCombat: true, SneakOf(player)))
         {
@@ -1155,6 +1173,7 @@ public sealed partial class CombatSession : ICombatSession
         ArgumentNullException.ThrowIfNull(newcomer);
         if (_over || !newcomer.Alive || newcomer.Elevation != Movement.Navigation.Elevation) return false;
         if (_combatants.Any(c => c.Id == newcomer.Id || (c.Alive && c.Hex == newcomer.Hex))) return false;
+        if (Active is { IsPlayer: true } active && newcomer.Team != active.Team) InvalidateMovementUndo();
         if (_combatants.FirstOrDefault(c => c.IsPlayer && c.Alive) is { } player)
         {
             newcomer.WhoHitMe ??= player.Id;
@@ -1183,6 +1202,7 @@ public sealed partial class CombatSession : ICombatSession
                 CombatLineOfFire.Obstacle? line = LineOfFire.First(c.Hex, player.Hex, c, c, applyCover: false);
                 if (line != null && line.Combatant != player) continue;
                 if (Movement.Path(c, h => FalloutGrid.Distance(h, player.Hex) <= Math.Max(1, Range(c))) == null) continue;
+                if (Active == player && c.Team != player.Team) InvalidateMovementUndo();
                 c.WhoHitMe = player.Id;
                 c.Engaging = true;
                 _hostileEngagementOccurred = true;

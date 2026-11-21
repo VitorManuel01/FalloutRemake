@@ -987,7 +987,10 @@ public partial class TemplePreview
         // Moving: a short hold keeps the walk cycle between tween steps instead of flickering to idle.
         rig.Moving = !immobileRig && travel.Length() > 1e-4f && !defeated ? .15f : Mathf.Max(0, rig.Moving - dt);
         if (travel.Length() > 1e-4f && !defeated) rig.Yaw = CreatureYaw(new GroundPoint(travel.X, travel.Z));
-        // Standing in a fight: face the nearest live opponent.
+        // Keep the player's logical heading at rest, including after an undo.
+        else if (!defeated && rig.Moving <= 0 && rig == _playerRig && _combat is { } fight)
+            rig.Yaw = CreatureYaw(FalloutGrid.Facing(fight.Get("player").Rotation));
+        // Other standing combatants face their nearest live opponent.
         else if (!defeated && rig.Moving <= 0 && CombatFoe(rig.Node) is { } foe && new Vector2(foe.X, foe.Z).Length() > .05f)
             rig.Yaw = CreatureYaw(new GroundPoint(foe.X, foe.Z));
         if (!defeated)
