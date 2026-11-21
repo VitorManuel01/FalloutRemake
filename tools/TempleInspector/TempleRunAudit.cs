@@ -104,12 +104,18 @@ internal static class TempleRunAudit
         var prototypes = new PrototypeCatalog(new ResourceCatalog(data.Read));
         WorldSession? arrived = null;
         // The first seed whose run (spear and powders) reaches Arroyo by Speech or a yield: the reward the consultation needs.
-        for (ulong seed = 1; seed <= 20 && arrived == null; seed++)
-        {
-            var log = Run(data, catalog, prototypes, seed, true, true, PlayerCharacter.Neutral, WalkTiming.ForGender(data, PlayerCharacter.Neutral.Gender), scriptProfile, w => arrived = w);
-            if (log.Result != "Arroyo" || log.StoppedAt != null) arrived = null;
-        }
-        return arrived;
+        var failed = new List<string>();
+        // The neutral profile and the original premades, with and without the kit, until one run gets through (RPU's traps are deadlier).
+        var characters = new[] { PlayerCharacter.Neutral }.Concat(new[] { "combat", "stealth", "diplomat" }
+            .Select(name => PlayerCharacter.FromPremade(CharacterFile.Read(data.Read($"premade/{name}.gcd"))))).ToArray();
+        foreach (PlayerCharacter character in characters)
+            foreach (bool kit in new[] { true, false })
+                for (ulong seed = 1; seed <= 10 && arrived == null; seed++)
+                {
+                    var log = Run(data, catalog, prototypes, seed, kit, kit, character, WalkTiming.ForGender(data, character.Gender), scriptProfile, w => arrived = w);
+                    if (log.Result != "Arroyo" || log.StoppedAt != null) { arrived = null; failed.Add($"{character.Name}/{kit}/{seed}: {log.Result} at {log.StoppedAt}"); }
+                }
+        return arrived ?? throw new InvalidOperationException($"No Temple run reached Arroyo: {string.Join("; ", failed.Take(6))}.");
     }
     static RunLog Run(GameData data, MapCatalog catalog, PrototypeCatalog prototypes, ulong seed, bool takeSpear, bool heal, PlayerCharacter character, WalkTiming.Timing pace,
         Func<FalloutRemake.Runtime.ScriptDialogueProfile>? scriptProfile = null, Action<WorldSession>? arrived = null)

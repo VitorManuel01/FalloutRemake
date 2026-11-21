@@ -21,6 +21,33 @@ public static class ArroyoSmokeProfile
     public const string Program = "scripts/acdog.int";
     public const string Hash = "E9837926CA0AE1BC24B1DA961DD461AA7679DA67552C89619274179ACB07F56D";
     public const int Size = 3124, DogGlobal = 191, JoinDistance = 6, FloatList = 14, FloatMessage = 905, GardenMap = 35;
+    /// <summary>
+    /// RPU's acdog.int (rpu.dat): the same join (map 35, within 6 hexes, LVAR 0 == 0 → party, float 14:905, team 0,
+    /// GVAR 191 = 2), leave (another map: party_remove, team 1, LVAR 0 = 2) and destroy_p_proc (GVAR 191 = 4, MVAR 7 = 1 on
+    /// map 35); its map_enter_p_proc hides the dog while GVAR 191 is 0 or 3 and, from day 360, sets GVAR 191 = 6 unless
+    /// he was rescued (5) and destroys him (which runs destroy_p_proc). Following and wandering are presentation.
+    /// </summary>
+    public const string RpuHash = "62135C38811D1C35144F6DAA92F5A02B94C160A1E143C0CC38C40047277CAC62";
+    public const int RpuSize = 1248, RpuLastDay = 360;
+    static readonly (ushort, int?)[] RpuEnter =
+    {
+        (0xC001,1154),(0x80EA,null),(0xC001,864000),(0x803C,null),(0xC001,360),(0x8036,null),(0x802F,null),(0xC001,1132),(0xC001,191),(0x80C5,null),
+        (0xC001,5),(0x8034,null),(0x802F,null),(0xC001,191),(0xC001,6),(0x80C6,null),(0x80BC,null),(0x80F4,null),
+    };
+    static readonly (ushort, int?)[] RpuVisibility =
+    {
+        (0xC001,1214),(0xC001,191),(0x80C5,null),(0xC001,0),(0x8033,null),(0xC001,191),(0x80C5,null),(0xC001,3),(0x8033,null),(0x803F,null),
+        (0x802F,null),(0x80BC,null),(0xC001,1),(0x80E3,null),
+    };
+    static readonly (ushort, int?)[] RpuJoin =
+    {
+        (0xC001,730),(0x8101,null),(0xC001,35),(0x8033,null),(0xC001,1),(0x80BC,null),(0xC001,666),(0x80F3,null),(0x803E,null),(0x802F,null),
+        (0xC001,582),(0x80BC,null),(0x80BF,null),(0x80D3,null),(0xC001,6),(0x8037,null),(0xC001,0),(0x80C1,null),(0xC001,0),(0x8033,null),
+        (0x803E,null),(0x802F,null),(0xC001,0),(0xC001,1),(0x80C2,null),(0x80BC,null),(0x8124,null),(0x80BC,null),(0xC001,14),(0xC001,905),
+        (0x8105,null),(0xC001,8),(0x810A,null),(0x80BC,null),(0xC001,1),(0xC001,6),(0xC001,0),(0x8102,null),(0x801A,null),(0xC001,191),
+        (0xC001,2),(0x80C6,null),
+    };
+    public static bool IsRpu(IntProgram program) => program.Source is { Path: Program, Size: RpuSize, Sha256: RpuHash };
     static readonly (ushort, int?)[] Join =
     {
         (0xC001,2710),(0x8101,null),(0xC001,35),(0x8033,null),(0xC001,1),(0x80BC,null),(0xC001,666),(0x80F3,null),(0x803E,null),(0x802F,null),
@@ -43,6 +70,13 @@ public static class ArroyoSmokeProfile
     /// <summary>Throws unless acdog.int is the audited program (hash and the three spans the session reproduces).</summary>
     public static void Verify(IntProgram program)
     {
+        if (IsRpu(program))
+        {
+            if (program.Procedures.Select(p => (p.Name, p.BodyOffset)).Skip(2).SequenceEqual(new[] { ("critter_p_proc", 424), ("destroy_p_proc", 994), ("map_enter_p_proc", 1066) })
+                && ArroyoHostilityProfile.Match(program, 426, RpuJoin) != null && ArroyoHostilityProfile.Match(program, 1068, RpuEnter) != null
+                && ArroyoHostilityProfile.Match(program, 1154, RpuVisibility) != null) return;
+            throw new InvalidDataException("RPU acdog.int evidence changed.");
+        }
         if (program.Source is not { Path: Program, Size: Size, Sha256: Hash }) throw new InvalidDataException("Unknown acdog.int profile.");
         static void Span(IntProgram p, int start, (ushort, int?)[] expected)
         {
@@ -61,11 +95,13 @@ public sealed partial class WorldSession
     private (MapObject Dog, ScriptBinding Binding)? SmokeSource()
     {
         if (ScriptProfile() is not { SmokeVerified: true } || !_areas.TryGetValue(ArroyoSmokeProfile.GardenMap, out var garden)) return null;
-        var binding = garden.Map.ScriptBindings.FirstOrDefault(b => b.Program.Path == ArroyoSmokeProfile.Program && b.Program.Sha256 == ArroyoSmokeProfile.Hash);
+        var binding = garden.Map.ScriptBindings.FirstOrDefault(b => b.Program.Path == ArroyoSmokeProfile.Program
+            && b.Program.Sha256 is ArroyoSmokeProfile.Hash or ArroyoSmokeProfile.RpuHash);
         var dog = binding == null ? null : garden.Map.AllObjects.FirstOrDefault(o => o.Header.Sid == binding.Sid && o.Header.Pid >> 24 == 1);
         return dog == null ? null : (dog, binding!);
     }
     public string? SmokeKey => SmokeSource()?.Dog.Key;
+    private bool SmokeRpu => SmokeSource()?.Binding.Program.Sha256 == ArroyoSmokeProfile.RpuHash;
     public SmokeStatus Smoke
     {
         get

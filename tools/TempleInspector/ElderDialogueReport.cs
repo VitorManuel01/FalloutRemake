@@ -90,7 +90,9 @@ public static class ElderDialogueReport
         var nav = legacy.Current.Doors.Navigation(0);
         int stand = Enumerable.Range(0, 6).Select(d => FalloutGrid.Neighbor(source.Header.Tile, d)).OfType<int>().First(h => nav.Walkable(h) && !nav.IsExit(h));
         legacy.Current.Travel.Arrive(new(4, 0, stand, 0));
-        legacy.CommitElderQuestDialogue(new[] { 11836, 17934 });
+        // The consultation's option offsets: Node001 "Of course." (105), then Node015's farewell (162); RPU's copy has its own.
+        bool rpuVillage = legacy.Current.Map.Source.Sha256 == ArroyoRewardProfile.RpuMapHash;
+        legacy.CommitElderQuestDialogue(rpuVillage ? new[] { 10960, 16468 } : new[] { 11836, 17934 });
         int legacyCaps = Caps(legacy);
         var legacyCatalog = new MapCatalog(data.Read("data/maps.txt"));
         var legacySave = WorldSession.Restore(id => legacyCatalog.Load(data, id), new[] { 3, 4, 126 }, CheckpointFile.Decode(CheckpointFile.Encode(legacy.Capture(legacyCatalog.Source.Sha256))),

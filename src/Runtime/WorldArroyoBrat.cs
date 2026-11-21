@@ -73,9 +73,10 @@ public static class ArroyoBratProfile
         (0xC001,5000),(0xC001,2),(0x80B6,null),(0x801A,null),
     };
 
-    /// <summary>Throws unless argarden.int, acdog.int and acnagor.int hold the audited spans.</summary>
+    /// <summary>Throws unless argarden.int, acdog.int and acnagor.int hold the audited spans (Vanilla's, or RPU's).</summary>
     public static void Verify(IntProgram garden, IntProgram dog, IntProgram nagor)
     {
+        if (VerifyRpu(garden, dog, nagor)) return;
         ArgardenHerbProfile.Verify(garden); ArroyoSmokeProfile.Verify(dog);
         if (nagor.Source.Path != NagorProgram) throw new InvalidDataException("Unknown acnagor.int profile.");
         if (garden.Procedures[7] is not { Name: "Kill_Brat", BodyOffset: 7740 } || dog.Procedures[4] is not { Name: "destroy_p_proc", BodyOffset: 2974 }
@@ -84,6 +85,32 @@ public static class ArroyoBratProfile
         foreach (var (program, start, span, name) in new[] { (garden, 3792, Call, "argarden map_enter_p_proc"), (garden, 7742, Scene, "argarden Kill_Brat"),
                      (dog, 2976, DogDeath, "acdog destroy_p_proc"), (nagor, 4136, Departure, "acnagor critter_p_proc") })
             if (ArroyoHostilityProfile.Match(program, start, span) == null) throw new InvalidDataException($"{name} evidence changed at {start}.");
+    }
+    // RPU (rpu.dat, audited from the bytecode): map_enter @1706 the same test and MVAR 6 = 1; Kill_Brat @5682 creates the boy,
+    // the Tough Lil Gecko and the spear, places them, adds a dog while MVAR 7 == 0, turns the gecko, gives the spear and
+    // kills the three (63 / 63 / 62) — it destroys no dog (acdog's own map_enter hides Smoke while GVAR 191 is 3).
+    // acnagor's departure @2166 is Vanilla's (9114, hidden, move_to 5000 elevation 2).
+    private static readonly (ushort, int?)[] RpuCall =
+    {
+        (0xC001,1786),(0xC001,191),(0x80C5,null),(0xC001,3),(0x8033,null),(0xC001,6),(0x80C3,null),(0xC001,0),(0x8033,null),(0x803E,null),
+        (0x802F,null),(0xC001,6),(0xC001,1),(0x80C4,null),
+    };
+    private static readonly (ushort, int?)[] RpuDeparture =
+    {
+        (0xC001,2206),(0xC001,191),(0x80C5,null),(0xC001,3),(0x8033,null),(0x802F,null),(0x80BC,null),(0xC001,9114),(0xC001,1),(0x80CE,null),
+        (0xC001,2254),(0x80BC,null),(0x80D4,null),(0xC001,9114),(0x8033,null),(0x802F,null),(0x80BC,null),(0xC001,1),(0x80E3,null),(0x80BC,null),
+        (0xC001,5000),(0xC001,2),(0x80B6,null),
+    };
+    public static bool VerifyRpu(IntProgram garden, IntProgram dog, IntProgram nagor)
+    {
+        if (!ArgardenHerbProfile.IsRpu(garden) || !ArroyoSmokeProfile.IsRpu(dog)) return false;
+        ArgardenHerbProfile.Verify(garden); ArroyoSmokeProfile.Verify(dog);
+        var killBrat = garden.Procedures.First(p => p.Name == "Kill_Brat");
+        bool destroysDog = garden.Instructions.Any(i => i.Offset >= killBrat.BodyOffset && i.Opcode == 0x80EE);
+        if (nagor.Source.Sha256 != ScriptDialogueProfile.RpuPrograms[NagorProgram].Sha256 || destroysDog
+            || ArroyoHostilityProfile.Match(garden, 1706, RpuCall) == null || ArroyoHostilityProfile.Match(nagor, 2166, RpuDeparture) == null)
+            throw new InvalidDataException("RPU Kill_Brat evidence changed.");
+        return true;
     }
 }
 
@@ -129,6 +156,8 @@ public sealed partial class WorldSession
         MapObject[] dogs = garden.Map.ObjectLayers.SelectMany(l => l.Objects).Select(o => EffectiveObject(map, o))
             .Where(o => o.Header.Pid == ArroyoBratProfile.DogPid && (o.Header.Flags & HexNavigation.Hidden) == 0 && !IsDefeated(map, o.Key)).ToArray();
         string? smoke = SmokeKey;
+        // RPU's Kill_Brat has no kill_critter_type: no dog is destroyed there.
+        if (GardenRpu) dogs = Array.Empty<MapObject>();
         if (dogs.Any(d => d.Key != smoke && (d.Header.Sid != -1 || SpawnedCritter(map, d.Key) == null))) return;
         _scriptMapVars[(map, ArroyoBratProfile.SceneVariable)] = 1;
         foreach (MapObject dog in dogs)
@@ -151,11 +180,23 @@ public sealed partial class WorldSession
         TempleRevision++;
     }
 
-    /// <summary>acdog map_enter_p_proc on an actual argarden entry: set_obj_visibility(self, GVAR 191 == 0) (a destroyed dog stays gone).</summary>
+    /// <summary>
+    /// acdog map_enter_p_proc on an actual argarden entry (a destroyed dog stays gone). Vanilla: set_obj_visibility(self,
+    /// GVAR 191 == 0). RPU: from day 360 GVAR 191 = 6 unless rescued (5), then destroy_object(self), whose destroy_p_proc
+    /// sets GVAR 191 = 4 and MVAR 7 = 1; otherwise hidden while GVAR 191 is 0 or 3.
+    /// </summary>
     private void RunSmokeEnter()
     {
         if (CurrentMap != ArroyoSmokeProfile.GardenMap || SmokeKey is not { } smoke || ScriptDestroyed(CurrentMap, smoke)) return;
-        if (GlobalValue(ArroyoSmokeProfile.DogGlobal) == 0) _scriptHidden[(CurrentMap, smoke)] = false;
+        int dog = GlobalValue(ArroyoSmokeProfile.DogGlobal);
+        if (SmokeRpu && GameTime / 864000 >= ArroyoSmokeProfile.RpuLastDay)
+        {
+            _scriptHidden[(CurrentMap, smoke)] = true;
+            _scriptGlobals[ArroyoSmokeProfile.DogGlobal] = ArroyoBratProfile.DogDead; // 6, then destroy_p_proc's 4
+            _scriptMapVars[(CurrentMap, ArroyoBratProfile.DogDeadVariable)] = 1;
+            TempleRevision++; return;
+        }
+        if (dog == 0 || SmokeRpu && dog == ArroyoBratProfile.Refused) _scriptHidden[(CurrentMap, smoke)] = false;
         else _scriptHidden.Remove((CurrentMap, smoke));
     }
 

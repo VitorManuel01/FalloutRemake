@@ -162,8 +162,28 @@ public static class ArroyoHostilityReport
         var world = new WorldSession(load, ArroyoPrologue.Maps, 3, aiPackets: packets, runtimePrototype: prototypes.Get, scriptProfile: () => profile);
         world.StartNewGame(PlayerCharacter.Create("Escolhido", new Special(5, 6, 5, 7, 5, 7, 5), Array.Empty<CharacterTrait>(), new[] { 4, 14, 13 }, 25, 0));
         var random = new Random(23);
-        world.ScriptRandom = (min, max) => random.Next(min, max + 1);
+        var dice = new Queue<int>();
+        world.ScriptRandom = (min, max) => dice.Count > 0 ? Math.Clamp(dice.Dequeue(), min, max) : random.Next(min, max + 1);
         Travel(world, 126); Travel(world, 4);
+        // RPU Morlis: a caught theft while she keeps the flint (278) runs her pickup_p_proc's dialogue_system_enter with her
+        // script global 8 set, and the talk it opens is Node017 ("What do you think you are doing, child?").
+        object? morlisCaught = null;
+        MapObject morlis = BoundAll(world, "scripts/acmorlis.int").First();
+        bool rpuMorlis = world.Current.Map.ScriptBindings.Any(b => b.Sid == morlis.Header.Sid && b.Program.Sha256 == ScriptDialogueProfile.RpuPrograms["scripts/acmorlis.int"].Sha256);
+        if (rpuMorlis)
+        {
+            StandFacing(world, morlis);
+            world.BeginSteal(morlis.Key, false);
+            var loot = world.StealItems ?? Array.Empty<StealItemView>();
+            dice.Clear(); foreach (int v in new[] { 100, 100, 1, 100 }) dice.Enqueue(v);
+            var move = loot.Length == 0 ? world.PlantItem(world.PlantItems!.First().Item, 1) : world.StealItem(loot[0].Key, 1);
+            var end = world.EndSteal();
+            string reply = end.Dialogue?.Reply ?? "";
+            if (world.ActiveScriptTalk != null) world.AbandonScriptTalk();
+            if (move.Status != StealMoveStatus.Caught || !end.Caught || !reply.StartsWith("What do you think you are doing", StringComparison.Ordinal))
+                throw new InvalidOperationException($"RPU Morlis caught theft diverged: {move.Status}, dialogue '{reply}'.");
+            morlisCaught = new { Morlis = morlis.Key, Move = move.Status.ToString(), Reply = reply };
+        }
         // The blast: centred on the villager farthest from the dude.
         MapObject target = BoundAll(world, "scripts/acvillgr.int").OrderByDescending(o => FalloutGrid.Distance(o.Header.Tile, world.Location.Hex)).First();
         int karma0 = world.ScriptVariable(IntVariableScope.GameGlobal, 0);
@@ -180,16 +200,29 @@ public static class ArroyoHostilityReport
         if (world.ActiveScriptTalk != null) world.AbandonScriptTalk();
         int refused = world.ScriptVariable(IntVariableScope.GameGlobal, ArroyoBratProfile.DogGlobal);
         string? left = world.UpdateNagorDeparture();
-        if (refused != ArroyoBratProfile.Refused || left != nagor.Key || !world.HidesObject(4, nagor.Key) || world.UpdateNagorDeparture() != null)
-            throw new InvalidOperationException($"Nagor refusal diverged: GVAR191 {refused}, left {left}; {string.Join(" / ", replies)}.");
+        // acnagor runs him to 9114 (animate_move_obj_to_tile): he leaves only once a route gets him there. On RPU's
+        // arvillag no route reaches 9114 from his hex, so (as CE's run that never starts) he stays in the village.
+        var nagorNav = world.Current.Doors.NavigationForNpc(nagor.Header.Elevation, nagor.Key);
+        bool reachable = nagor.Header.Tile == ArroyoBratProfile.NagorExitHex
+            || OriginalPathfinder.FindPath(nagor.Header.Tile, ArroyoBratProfile.NagorExitHex, t => !nagorNav.Walkable(t)) != null;
+        if (refused != ArroyoBratProfile.Refused || (reachable ? left != nagor.Key || !world.HidesObject(4, nagor.Key) : left != null || world.HidesObject(4, nagor.Key))
+            || world.UpdateNagorDeparture() != null)
+            throw new InvalidOperationException($"Nagor refusal diverged: GVAR191 {refused}, left {left}, reachable {reachable}; {string.Join(" / ", replies)}.");
         // argarden: Kill_Brat.
         Travel(world, 35);
         string smoke = world.SmokeKey ?? throw new InvalidOperationException("Smoke is not in argarden.");
         var scene = world.SpawnedCritters.Where(c => c.Unscripted).ToArray();
         int dog = world.ScriptVariable(IntVariableScope.GameGlobal, ArroyoBratProfile.DogGlobal);
         int mvar6 = world.ScriptVariable(IntVariableScope.Map, ArroyoBratProfile.SceneVariable, 35), mvar7 = world.ScriptVariable(IntVariableScope.Map, ArroyoBratProfile.DogDeadVariable, 35);
-        if (dog != ArroyoBratProfile.DogDead || mvar6 != 1 || mvar7 != 1 || !world.ScriptDestroyed(35, smoke) || world.Smoke != SmokeStatus.Dead
-            || !scene.Select(c => c.Pid).SequenceEqual(ArroyoBratProfile.CreatedPids.Take(2)) || !scene.All(c => world.Defeated.Any(d => d.Key == c.Key && d.ByScript))
+        // Vanilla: Kill_Brat destroys Smoke (GVAR 191 = 4, MVAR 7 = 1), so no second dog. RPU: it destroys none; acdog hides
+        // Smoke while GVAR 191 == 3, and MVAR 7 still 0 adds the dog's corpse to the scene.
+        bool rpu = world.Current.Map.ScriptBindings.Any(b => b.Program.Path == ArroyoSmokeProfile.Program && b.Program.Sha256 == ArroyoSmokeProfile.RpuHash);
+        bool sceneOk = rpu
+            ? dog == ArroyoBratProfile.Refused && mvar7 == 0 && !world.ScriptDestroyed(35, smoke) && world.ScriptHidden(35, smoke)
+                && scene.Select(c => c.Pid).SequenceEqual(ArroyoBratProfile.CreatedPids)
+            : dog == ArroyoBratProfile.DogDead && mvar7 == 1 && world.ScriptDestroyed(35, smoke) && world.Smoke == SmokeStatus.Dead
+                && scene.Select(c => c.Pid).SequenceEqual(ArroyoBratProfile.CreatedPids.Take(2));
+        if (!sceneOk || mvar6 != 1 || !scene.All(c => world.Defeated.Any(d => d.Key == c.Key && d.ByScript))
             || scene[0].Items?.SequenceEqual(new[] { ArroyoBratProfile.SpearPid }) != true)
             throw new InvalidOperationException($"Kill_Brat diverged: GVAR191 {dog}, MVAR6 {mvar6}, MVAR7 {mvar7}, scene {string.Join(",", scene.Select(c => $"{c.Pid:X8}@{c.Tile}"))}.");
         var boy = scene[0];
@@ -202,11 +235,13 @@ public static class ArroyoHostilityReport
         var restored = WorldSession.Restore(load, ArroyoPrologue.Maps, CheckpointFile.Decode(CheckpointFile.Encode(world.Capture(catalog.Source.Sha256))),
             catalog.Source.Sha256, 3, aiPackets: packets, runtimePrototype: prototypes.Get, scriptProfile: () => profile);
         bool equal = CheckpointFile.Encode(restored.Capture(catalog.Source.Sha256)).SequenceEqual(CheckpointFile.Encode(world.Capture(catalog.Source.Sha256)));
-        if (!equal || !restored.ScriptDestroyed(35, smoke) || !restored.HidesObject(4, nagor.Key)) throw new InvalidOperationException("The refusal save did not restore equal.");
+        if (!equal || restored.ScriptDestroyed(35, smoke) != world.ScriptDestroyed(35, smoke) || restored.HidesObject(4, nagor.Key) != reachable)
+            throw new InvalidOperationException("The refusal save did not restore equal.");
         return new
         {
+            MorlisCaught = morlisCaught,
             Explosion = new { Villager = target.Key, Hits = blast.Hits, Karma = new[] { karma0, karma1 }, Enemy = enemy },
-            Nagor = new { nagor.Key, Replies = replies, DogGlobal = refused, Left = left },
+            Nagor = new { nagor.Key, Replies = replies, DogGlobal = refused, Left = left, RouteTo9114 = reachable },
             KillBrat = new { Smoke = smoke, DogGlobal = dog, Mvar6 = mvar6, Mvar7 = mvar7, Scene = scene, Spear = spear.Source.Key, Take = take.ToString() },
             RestoredEqual = equal,
         };

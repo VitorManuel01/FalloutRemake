@@ -41,9 +41,25 @@ public static class ArroyoGeckoProfile
         if (ArroyoHostilityProfile.Match(program, start, expected) == null) throw new InvalidDataException($"{name} evidence changed at {start}.");
     }
     /// <summary>Checks argarden's Make_Geckos and acgecko's procedures this subset follows.</summary>
+    public const string RpuHash = "382FB0169FDAA5C401D3A25F78F8A1E40E05EA17A7E322ECD18316B0EED149BF";
+    public const int RpuSize = 1274;
+    /// <summary>
+    /// RPU's acgecko.int keeps the subset's rules (start: packet 49, team 39; a Tough Lil Gecko attacks on sight, either
+    /// once LVAR 0 is 1; damage_p_proc from the dude sets it; destroy_p_proc lowers MVAR 1 / 2 and leaves the pelt with
+    /// perk 73), read from its bytecode; argarden's RPU Make_Geckos creates them with the same SID 200.
+    /// </summary>
+    private static void VerifyRpu(IntProgram garden, IntProgram gecko)
+    {
+        if (gecko.Source is not { Path: Program, Size: RpuSize, Sha256: RpuHash }
+            || !gecko.Procedures.Select(p => p.Name).Skip(1).SequenceEqual(new[] { "start", "critter_p_proc", "timed_event_p_proc", "destroy_p_proc", "combat_p_proc", "damage_p_proc" })
+            || ArroyoHostilityProfile.Match(gecko, gecko.Procedures[1].BodyOffset, new (ushort, int?)[] { (0x802B, null), (0x80BC, null), (0xC001, 1), (0xC001, 6), (0xC001, Packet),
+                   (0x8102, null), (0x801A, null), (0x80BC, null), (0xC001, 1), (0xC001, 5), (0xC001, Team), (0x8102, null), (0x801A, null) }) == null)
+            throw new InvalidDataException("RPU acgecko.int evidence changed.");
+    }
     public static void Verify(IntProgram garden, IntProgram gecko)
     {
         ArgardenHerbProfile.Verify(garden);
+        if (ArgardenHerbProfile.IsRpu(garden)) { VerifyRpu(garden, gecko); return; }
         if (gecko.Source is not { Path: Program, Size: Size, Sha256: Hash }) throw new InvalidDataException("Unknown acgecko.int profile.");
         if (garden.Procedures[5] is not { Name: "Make_Geckos", BodyOffset: 4826 }) throw new InvalidDataException("argarden.int Make_Geckos moved.");
         Span(garden, 4864, new (ushort, int?)[] { (0xC001, 5354), (0xC001, 1), (0x80C3, null), (0xC001, 4), (0x8037, null), (0x802F, null), (0xC001, 4), (0xC001, 7), (0x80B4, null) }, "Make_Geckos");

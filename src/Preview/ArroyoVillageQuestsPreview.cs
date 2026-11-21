@@ -107,6 +107,8 @@ public partial class TemplePreview
             NavigationStatus(end.Caught ? $"Você foi flagrado por {name}." : end.Experience > 0 ? $"Furto concluído · +{end.Experience} XP" : "Furto encerrado.");
             // Caught: the target's critter_p_proc may attack now (pickup_p_proc set its LVAR 5); look again without a step.
             if (end.Caught) { _encounterCheckedHex = -1; StepSmoke(); } // a villager who caught the dude runs at once
+            // RPU Morlis: her pickup_p_proc asked for a dialogue (dialogue_system_enter); its talk is already open.
+            if (end.Dialogue != null) OpenScriptDialogue(npc, end.Dialogue);
         }
         dialog.Canceled += Finish; dialog.CloseRequested += Finish;
         dialog.OptionChosen += index =>
@@ -230,11 +232,11 @@ public partial class TemplePreview
     }
 
     /// <summary>A scripted NPC (Morlis, Nagor, Mynoc): its own talk_p_proc and nodes through the bounded INT interpreter.</summary>
-    private void OpenScriptDialogue(PreviewObject npc)
+    private void OpenScriptDialogue(PreviewObject npc, ScriptTalkView? begun = null)
     {
         if (_campaign == null || InspectorOpen) return;
         var world = _campaign;
-        ScriptTalkStatus status = world.CanBeginScriptTalk(npc.Source.Key, _walker?.Moving == true);
+        ScriptTalkStatus status = begun != null ? ScriptTalkStatus.Ready : world.CanBeginScriptTalk(npc.Source.Key, _walker?.Moving == true);
         if (status != ScriptTalkStatus.Ready)
         {
             NavigationStatus(status switch
@@ -247,7 +249,8 @@ public partial class TemplePreview
             return;
         }
         int xp = world.Experience;
-        ScriptTalkView view = world.BeginScriptTalk(npc.Source.Key, false)!;
+        // A talk a script already opened (dialogue_system_enter after a caught theft) continues here.
+        ScriptTalkView view = begun ?? world.BeginScriptTalk(npc.Source.Key, false)!;
         CloseVillageDialogue();
         if (!view.Open) { FinishScriptDialogue(view, xp); return; }
         // The Elder and Hakunin speak through their vanilla Talking Heads (voice + .lip), still on their own INT.

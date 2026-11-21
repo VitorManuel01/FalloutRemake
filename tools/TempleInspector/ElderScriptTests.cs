@@ -52,7 +52,8 @@ internal static class ElderScriptTests
             var withElder = new ScriptDialogueProfile(new Dictionary<string, IntProgram> { [ScriptDialogueTests.Path] = program, [ScriptDialogueProfile.ElderProgram] = program },
                 new Dictionary<int, int>(), _ => null, _ => null, _ => "Elder", _ => 8);
             Assert(withElder.Fingerprint != plain.Fingerprint && withElder.BaseFingerprint == plain.Fingerprint && plain.BaseFingerprint == plain.Fingerprint
-                && ScriptDialogueProfile.TrailingLocals.Contains(ScriptDialogueProfile.ElderProgram));
+                && ScriptDialogueProfile.TrailingLocals.Contains(ScriptDialogueProfile.OptionalPrograms[ScriptDialogueProfile.ElderProgram].Sha256)
+                && !ScriptDialogueProfile.TrailingLocals.Contains(ScriptDialogueProfile.RpuOptionalPrograms[ScriptDialogueProfile.ElderProgram].Sha256));
             var village = ScriptDialogueTests.Village(program);
             MapDocument Load(int id) => id == 4 ? village : WorldTests.Map(id, 4);
             var world = new WorldSession(Load, new[] { 3, 4 }, 4, scriptProfile: () => plain);
@@ -96,6 +97,43 @@ internal static class ElderScriptTests
                     && view.OptionReactions.SequenceEqual(new[] { TalkingHeadMoodRules.GoodReaction, TalkingHeadMoodRules.BadReaction }));
                 world.AbandonScriptTalk();
             }
+        });
+    }
+    // talk_p_proc: if (helper()) LVAR 0 = abs(-5); LVAR 1 = (6 bwand 3) bwor 8; LVAR 4 = temp_array(0, 0); stack_array(0, 7);
+    // stack_array(1, 9); LVAR 2 = scan_array(LVAR 4, 9); LVAR 3 = scan_array(LVAR 4, 5); g0 = g0 + 1; LVAR 5 = g0. helper() returns 1.
+    private static IntProgram RpuMotorProgram()
+    {
+        var a = new ScriptDialogueTests.Asm();
+        a.Proc("talk_p_proc").Ref("skip").Ref("ret").Op(0x800D).Int(0).Int(1).Op(0x8005).Mark("ret").Op(0x802F)
+            .Int(0).Int(5).Op(0x8046).Op(0x81ED).Op(0x80C2).Mark("skip")
+            .Int(1).Int(6).Int(3).Op(0x8040).Int(8).Op(0x8041).Op(0x80C2)
+            .Int(4).Int(0).Int(0).Op(0x8233).Op(0x80C2)
+            .Int(0).Int(7).Op(0x8257).Op(0x801A).Int(1).Int(9).Op(0x8257).Op(0x801A)
+            .Int(2).Int(4).Op(0x80C1).Int(9).Op(0x8239).Op(0x80C2)
+            .Int(3).Int(4).Op(0x80C1).Int(5).Op(0x8239).Op(0x80C2)
+            .Int(0).Op(0x8012).Int(1).Op(0x8039).Int(0).Op(0x8013)
+            .Int(5).Int(0).Op(0x8012).Op(0x80C2).End();
+        a.Proc("helper").Int(1).Op(0x800D).Op(0x8019).Op(0x802A).Op(0x8029).Op(0x800C).Op(0x801C);
+        return a.Build(0);
+    }
+    internal static void RunRpuMotor(Action<string, Action> check)
+    {
+        check("PRL-02 RPU scripts on the interpreter (CE): push_base takes the argument count, so a procedure's return value feeds an if; sfall abs, bwand/bwor and temp/stack/scan arrays; a script's own globals live on between its runs until a load", () =>
+        {
+            var program = RpuMotorProgram();
+            var village = ScriptDialogueTests.Village(program);
+            var profile = new ScriptDialogueProfile(new Dictionary<string, IntProgram> { [ScriptDialogueTests.Path] = program }, new Dictionary<int, int>(), _ => null, _ => null, _ => "Npc", _ => 8);
+            MapDocument Load(int id) => id == 4 ? village : WorldTests.Map(id, 4);
+            var world = new WorldSession(Load, new[] { 3, 4 }, 4, scriptProfile: () => profile);
+            int Local(WorldSession w, int i) => w.ScriptVariable(IntVariableScope.ScriptLocal, i, 4, ScriptDialogueTests.NpcSid);
+            var view = world.BeginScriptTalk("map4:npc", false)!;
+            Assert(view.Stop == IntDialogueStop.Halted && Local(world, 0) == 5 && Local(world, 1) == 10 && Local(world, 2) == 1 && Local(world, 3) == -1 && Local(world, 5) == 1);
+            world.BeginScriptTalk("map4:npc", false);
+            Assert(Local(world, 5) == 2);
+            // CE reloads the scripts with a game: the instance's globals start over (they are not saved).
+            var restored = WorldSession.Restore(Load, new[] { 3, 4 }, CheckpointFile.Decode(CheckpointFile.Encode(world.Capture("catalog"))), "catalog", 4, scriptProfile: () => profile);
+            restored.BeginScriptTalk("map4:npc", false);
+            Assert(restored.ScriptVariable(IntVariableScope.ScriptLocal, 5, 4, ScriptDialogueTests.NpcSid) == 1);
         });
     }
     private static void Assert(bool condition) { if (!condition) throw new Exception("Elder script assertion failed."); }

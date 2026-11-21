@@ -55,12 +55,25 @@ public static class ArroyoHostilityProfile
         (0xC001,10),(0x8013,null),(0xC001,3948),(0x8004,null),
     };
     public const int FleeMin = 3, FleeMax = 10;
+    // RPU (rpu.dat): the GVAR 7 branch also asks for sight — if (global_var(7) == 1 && obj_can_see_obj(self, dude)) attack.
+    private static readonly (ushort, int?)[] EnemyBranchRpu =
+        new (ushort, int?)[] { (0xC001, Any), (0xC001, EnemyGlobal), (0x80C5, null), (0xC001, 1), (0x8033, null), (0x80BC, null), (0x80BF, null), (0x80DC, null),
+            (0x803E, null), (0x802F, null) }.Concat(Attack).ToArray();
+    private static readonly (ushort, int?)[] CaughtHead =
+        { (0xC001, Any), (0xC001, CaughtVariable), (0x80C1, null), (0xC001, Caught), (0x8033, null), (0x80BC, null), (0x80BF, null), (0x80DC, null),
+          (0x803E, null), (0x802F, null), (0xC001, CaughtVariable), (0xC001, Calm), (0x80C2, null) };
+    private static readonly (ushort, int?)[] CaughtBranchRpu = CaughtHead.Concat(Attack).Concat(EnemyBranchRpu).ToArray();
+    // RPU ahhakun: if (cur_map_index == 127) { …the dream… } else if (obj_can_see_obj(self, dude)) { if (GVAR 7 == 1) attack
+    // else …the theft warnings (map 4's MVAR 0: 1, 3 → float 12:300, 5 → float 12:301 and LVAR 5 = 2)…; if (LVAR 5 == 2) { LVAR 5 = 1; attack } }
+    private static readonly (ushort, int?)[] HakuninSightRpu =
+        new (ushort, int?)[] { (0xC001, Any), (0x80BC, null), (0x80BF, null), (0x80DC, null), (0x802F, null), (0xC001, Any), (0xC001, EnemyGlobal), (0x80C5, null),
+            (0xC001, 1), (0x8033, null), (0x802F, null) }.Concat(Attack).ToArray();
     // ahhakun: if (cur_map_index == 127) { …the temple… } else <EnemyBranch>
     private static readonly (ushort, int?)[] HakuninBranch = { (0x802B, null), (0xC001, Any), (0x8101, null), (0xC001, 127), (0x8033, null), (0x802F, null) };
     // map_enter_p_proc: critter_add_trait(self_obj, TRAIT_OBJECT, OBJECT_AI_PACKET, P); critter_add_trait(self_obj, TRAIT_OBJECT, OBJECT_TEAM_NUM, T)
     private static readonly (ushort, int?)[] Traits =
     {
-        (0x802B, null), (0xC001, 0), (0xC001, 25), (0x8013, null), (0x80BC, null), (0xC001, 1), (0xC001, 6), (0xC001, Any), (0x8102, null), (0x801A, null),
+        (0x802B, null), (0xC001, 0), (0xC001, Any), (0x8013, null), (0x80BC, null), (0xC001, 1), (0xC001, 6), (0xC001, Any), (0x8102, null), (0x801A, null),
         (0x80BC, null), (0xC001, 1), (0xC001, 5), (0xC001, Any), (0x8102, null), (0x801A, null),
     };
 
@@ -89,6 +102,26 @@ public static class ArroyoHostilityProfile
             return new(path, false, true, null, packet, team);
         if (Match(program, critter, HakuninBranch) is { } temple && Match(program, temple[1].OperandBits!.Value, EnemyBranch) != null)
             return new(path, false, false, 127, packet, team);
+        return VerifyRpu(program, critter, path, packet, team);
+    }
+
+    /// <summary>
+    /// RPU's shapes (recompiled, sight added to the GVAR 7 branch): the caught branch at the head of critter_p_proc (or after
+    /// RPU Morlis's flint watch); acvillgr's flight head with its sighted GVAR 7 branch after it (the flight itself is
+    /// Vanilla's: rotation_to_tile, random(3,10) runs, one direction per failed start); ahhakun's map 127 dream, then
+    /// sight → GVAR 7 attack, the theft warnings and LVAR 5 == 2 → attack (RPU makes Hakunin attack a caught thief).
+    /// </summary>
+    private static ArroyoHostilityRule? VerifyRpu(IntProgram program, int critter, string path, int packet, int team)
+    {
+        if (!ScriptDialogueProfile.RpuPrograms.Values.Concat(ScriptDialogueProfile.RpuSkillPrograms.Values).Any(v => v.Sha256 == program.Source.Sha256)) return null;
+        var body = program.Instructions.SkipWhile(i => i.Offset < critter).TakeWhile((i, n) => n == 0 || i.Opcode != 0x802B).ToArray();
+        if (body.Length == 0 || body[0].Opcode != 0x802B) return null;
+        if (body.Skip(1).Any(i => Match(program, i.Offset, CaughtBranchRpu) != null)) return new(path, true, false, null, packet, team);
+        if (Match(program, body[1].Offset, FleeBranch.Skip(1).Take(18).ToArray()) is { } flee && Match(program, flee[0].OperandBits!.Value, EnemyBranchRpu) != null)
+            return new(path, false, true, null, packet, team);
+        if (Match(program, critter, HakuninBranch) is { } temple && Match(program, temple[1].OperandBits!.Value, HakuninSightRpu) != null
+            && body.Any(i => Match(program, i.Offset, CaughtHead.Concat(Attack).ToArray()) != null))
+            return new(path, true, false, 127, packet, team);
         return null;
     }
 }

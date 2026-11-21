@@ -390,7 +390,7 @@ public sealed partial class WorldSession
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or KeyNotFoundException)
         { return option with { Status = ExitStatus.UnavailableMap }; }
         // Leaving the map ends the Sneak mode (_queue_leaving_map).
-        target.Travel.Arrive(destination); CurrentMap = destination.Map; ResetSneak();
+        target.Travel.Arrive(destination); CurrentMap = destination.Map; ResetSneak(); _programGlobals.Clear();
         _enteredMaps.Add(destination.Map);
         RunArgardenEnter(); RunSmokeEnter();
         if (reward is { } entry) { _arroyoReward = entry.Reward; _arroyoGlobals = entry.Globals; GainExperience(entry.Reward.Experience); }

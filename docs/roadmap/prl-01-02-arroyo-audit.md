@@ -161,6 +161,36 @@ Os nomes de opcodes seguem o registro do `interpreter_extra` do fallout2-ce (**i
   - Cada save restaura igual.
 - **Headless:** `PROLOGUE_ELDER_OK` (a Anciã no talking head, com a entrega do `Node015`), e o Hakunin passa a falar pelo talking head em `PROLOGUE_VILLAGERS_OK` e `PROLOGUE_PLANTS_OK`. **Testes:** 3 grupos em [ElderScriptTests.cs](../../tools/TempleInspector/ElderScriptTests.cs) (caps, fingerprint e expressão da cabeça), 656 no total.
 
+## 3k. A vila na RPU, fonte de verdade (décima primeira fatia)
+
+A RPU recompilou os 13 scripts da vila (bytecode menor, sem `checkPartyMembersNearDoor`, com opcodes do sfall) e mexeu em conteúdo. Cada script RPU é aceito pelo hash exato, e o comportamento reproduzido em C# foi relido no bytecode RPU, com spans-chave conferidos. O Vanilla continua aceito onde já estava verificado.
+
+- **Motor (`IntDialogueMachine`):**
+  - Ganhou os opcodes do sfall que a RPU usa, como o CE os implementa (`sfall_opcodes.cc` / `sfall_arrays.cc`): `abs` (`0x81ED`), `bwand`/`bwor` (`0x8040`/`0x8041`) e os arrays `temp_array`/`stack_array`/`scan_array` (`0x8233`/`0x8257`/`0x8239`).
+  - **Correção:** o `push_base` agora retira a contagem de argumentos e posiciona a base abaixo deles (CE `opPushBase`), e toda entrada de procedimento empurra essa contagem (CE `_executeProcedure`). Antes sobrava um 0 na pilha. No Vanilla isso não aparecia, mas a RPU usa o retorno de procedimento dentro de um `if` e saltava para o endereço 0.
+  - Os globais de cada instância de script persistem entre execuções até sair do mapa ou carregar um jogo, como no CE (fora do save).
+  - `dialogue_system_enter` (`0x80F9`) pede o diálogo do próprio NPC (CE `scriptsRequestDialog`).
+  - Uma recusa do motor traz as últimas instruções executadas no motivo.
+- **Perfil (`ScriptDialogueProfile`):** `RpuPrograms`, `RpuSkillPrograms` e `RpuOptionalPrograms`. O ajuste do `LVAR 10`/`11` passa a valer pelo hash, só para a Anciã Vanilla: a RPU declara `local_vars=12`, então o `Node009` diz 137 na primeira vez.
+- **Diferenças da RPU (fatos do bytecode):**
+  - **`acdog`:** esconde o Smoke com `GVAR 191` 0 **ou 3**. A partir do dia 360 grava `GVAR 191 = 6`, salvo se ele foi resgatado (5), e se destrói; o `destroy_p_proc` deixa `GVAR 191 = 4` e `MVAR 7 = 1`.
+  - **`argarden`:** o ciclo do `MVAR 5` é 18682 → 22920 → 27490. Ervas e Little Geckos caem a `random(0,3)` hexes, e Tough Lil Geckos a `random(0,6)`. O `Kill_Brat` **não destrói** o cão: cria o garoto, o gecko e, com `MVAR 7 == 0`, o cão (mortes 63/63/62).
+  - **Hostilidade:**
+    - O ramo do `GVAR 7` exige visão (equivalente ao `FindEncounter`).
+    - Os índices de global no `map_enter` variam.
+    - O Hakunin passa a atacar quem ele flagra (`LVAR 5 == 2`).
+    - A fuga do `acvillgr` é a mesma.
+  - **Morlis:** um flagrante enquanto ela guarda a pederneira (278) não arma ataque. O `pickup_p_proc` liga o global 8 do script e pede diálogo, e a conversa abre no `Node017` ("What do you think you are doing, child?"). `StealEnd.Dialogue` leva essa conversa, e o Preview a abre.
+  - **Sem mudança de lógica:** Spore Plants, poço e Jordan.
+  - **Nagor:** a saída é a mesma, mas no `arvillag` RPU nenhuma rota chega a 9114 a partir do hex dele (15487). Como no CE, a corrida não começa e ele fica na vila. **Não verificado:** se o pathfinding do CE trata portas fechadas de outro modo.
+- **Desconhecido:** o contador de furtos que o Hakunin RPU lê (`MVAR 0` do mapa 4: avisos 12:300 com 1 e 3, e a punição 12:301 com 5) não é incrementado por nenhum script da vila. Deve vir de um script global da RPU fora da auditoria. O ramo roda pelo bytecode, mas só dispara se o contador chegar lá.
+- **Limites:**
+  - O `critter_p_proc` RPU da Morlis vigia a pederneira (`LVAR 9`), e isso não é modelado.
+  - Na RPU as Spore Plants são mais fortes (40 HP): com a lança comum, o jogador da cadeia isolada perde, mas na cadeia completa vence com a lança afiada.
+- **Relatórios reais na RPU e no Vanilla:** `PROLOGUE_DIALOGUE_CHAIN_OK`, `PROLOGUE_HERB_CHAIN_OK`, `ARROYO_HOSTILITY_OK` (na RPU, com o flagrante da Morlis), `ELDER_DIALOGUE_OK`, `PROLOGUE_TRAVEL_OK` e `EXPLOSIVE_PROFILE_OK`.
+  - Na RPU, a corrida real do Templo para a continuação legada da Anciã usa os pré-criados quando o personagem neutro morre nas armadilhas RPU. A consulta legada usa os offsets RPU (10960, 16468).
+- **Testes:** 659 grupos, entre eles `RunRpuMotor` (o retorno num `if`, `abs`, `bwand`/`bwor`, os arrays e os globais persistentes até um load).
+
 ## 4. Fatos auditados ainda não integrados (próximas fatias)
 
 | Script | Evidência (offsets em `.local/prl/prologue-script-audit.json`) | Pendência |

@@ -46,6 +46,8 @@ public interface IIntScriptHost
     string Message(int list, int id);
     string Name(IntObjectKind who);
     void Display(string text);
+    /// <summary>dialogue_system_enter (CE scriptsRequestDialog): the speaker's talk_p_proc opens once this script returns.</summary>
+    void RequestDialogue() => throw new System.IO.InvalidDataException("dialogue_system_enter outside the subset.");
     void Float(IntObjectKind who, string text);
     void MarkAreaKnown(int type, int area, int state);
     int AreaKnown(int area);
@@ -77,6 +79,7 @@ public sealed class IntDialogueMachine
     private readonly Dictionary<int, IntInstruction> _code;
     private readonly List<IntValue> _data = new(), _return = new();
     private readonly List<IntValue> _globals = new();
+    private readonly Queue<int> _trail = new();
     private readonly List<IntDialogueOptionView> _options = new();
     private int _pc, _base, _steps, _serial, _afterDialogue = -1;
     private bool _inDialogue;
@@ -88,6 +91,9 @@ public sealed class IntDialogueMachine
     public IReadOnlyList<IntDialogueOptionView> Options => _options;
     /// <summary>start_gdialog's head number (-1 without a Talking Head) and the speaker's LVAR 0 read there.</summary>
     public int Head { get; private set; } = -1;
+    // sfall arrays of this run (temp arrays: CE frees them after the frame; they never outlive a talk here).
+    private readonly Dictionary<int, List<IntValue>> _arrays = new();
+    private int _lastArray;
     public int? HeadReaction { get; private set; }
     public int UnsupportedOffset { get; private set; } = -1;
     public ushort UnsupportedOpcode { get; private set; }
@@ -95,13 +101,17 @@ public sealed class IntDialogueMachine
     /// <summary>Lines shown before the current node: gsay_message texts are their own stop; float/display lines collect here.</summary>
     public List<string> Transcript { get; } = new();
 
-    public IntDialogueMachine(IntProgram program, IIntScriptHost host)
+    public IntDialogueMachine(IntProgram program, IIntScriptHost host, IReadOnlyList<IntValue>? globals = null)
     {
         _program = program ?? throw new ArgumentNullException(nameof(program));
         _host = host ?? throw new ArgumentNullException(nameof(host));
         _code = program.Instructions.ToDictionary(i => i.Offset);
         RunInitialisation();
+        // CE keeps a loaded script's globals between its procedures (they are not in the save): the instance's last values.
+        if (globals != null && globals.Count == _globals.Count) { _globals.Clear(); _globals.AddRange(globals); }
     }
+    /// <summary>The script's own global variables after this run.</summary>
+    public IReadOnlyList<IntValue> Globals => _globals.ToArray();
 
     private void RunInitialisation()
     {
@@ -136,7 +146,8 @@ public sealed class IntDialogueMachine
         IntProcedure proc = _program.Procedures.FirstOrDefault(p => p.Name == procedure && (p.Flags & 4) == 0)
             ?? throw new InvalidDataException($"Procedure {procedure} is missing.");
         _data.Clear(); _return.Clear(); _options.Clear(); Transcript.Clear(); Reply = ""; ReplyMessage = -1; _inDialogue = false; Head = -1; HeadReaction = null;
-        _return.Add(new(HaltAddress)); _pc = proc.BodyOffset; _base = 0; _steps = 0;
+        // CE _executeProcedure pushes the argument count (0) that the procedure's push_base takes back.
+        _return.Add(new(HaltAddress)); _data.Add(IntValue.Zero); _pc = proc.BodyOffset; _base = 0; _steps = 0;
         return Run();
     }
 
@@ -148,14 +159,15 @@ public sealed class IntDialogueMachine
         var option = _options[index];
         _options.Clear(); Reply = ""; ReplyMessage = -1; Transcript.Clear();
         if (option.Procedure < 0 || option.Procedure >= _program.Procedures.Count) return Fail(_pc, 0, "option procedure outside the program");
-        _return.Add(new(DialogueLoopAddress));
+        _return.Add(new(DialogueLoopAddress)); _data.Add(IntValue.Zero); // the option procedure runs as CE _executeProcedure does
         _pc = _program.Procedures[option.Procedure].BodyOffset;
         return Run();
     }
 
     private IntDialogueStop Fail(int offset, ushort opcode, string reason)
     {
-        UnsupportedOffset = offset; UnsupportedOpcode = opcode; UnsupportedReason = reason;
+        UnsupportedOffset = offset; UnsupportedOpcode = opcode;
+        UnsupportedReason = $"{reason} (after {string.Join(" ", _trail.Select(t => t.ToString(System.Globalization.CultureInfo.InvariantCulture)))})";
         return Stop = IntDialogueStop.Unsupported;
     }
     private IntValue Pop()
@@ -196,6 +208,7 @@ public sealed class IntDialogueMachine
             {
                 if (++_steps > StepBudget) return Fail(_pc, 0, "step budget exhausted");
                 if (!_code.TryGetValue(_pc, out var i)) return Fail(_pc, 0, "jump outside the instruction stream");
+                _trail.Enqueue(_pc); if (_trail.Count > 12) _trail.Dequeue(); // the offsets that led here, for a refusal's reason
                 int next = i.Offset + i.Length;
                 _pc = next;
                 switch (i.Opcode)
@@ -234,7 +247,12 @@ public sealed class IntDialogueMachine
                     }
                     case 0x8029: _base = PopReturn().Number; break;
                     case 0x802A: if (_data.Count < _base) return Fail(i.Offset, i.Opcode, "base above the data stack"); _data.RemoveRange(_base, _data.Count - _base); break;
-                    case 0x802B: _return.Add(new(_base)); _base = _data.Count; break;
+                    case 0x802B: // push_base (CE opPushBase): takes the argument count; the frame starts below the arguments
+                    {
+                        int arguments = PopInt();
+                        if (arguments < 0 || arguments > _data.Count) return Fail(i.Offset, i.Opcode, "push_base argument count outside the stack");
+                        _return.Add(new(_base)); _base = _data.Count - arguments; break;
+                    }
                     case 0x802F: { var c = Pop(); int target = PopInt(); if (!c.Truthy) _pc = target; break; }
                     case 0x8031: { int k = PopInt(); var v = Pop(); if (_base + k < 0 || _base + k >= _data.Count) return Fail(i.Offset, i.Opcode, "local outside the frame"); _data[_base + k] = v; break; }
                     case 0x8032: { int k = PopInt(); if (_base + k < 0 || _base + k >= _data.Count) return Fail(i.Offset, i.Opcode, "local outside the frame"); Push(_data[_base + k]); break; }
@@ -258,6 +276,8 @@ public sealed class IntDialogueMachine
                     case 0x803D: { int b = PopInt(), a = PopInt(); if (b == 0) return Fail(i.Offset, i.Opcode, "modulo by zero"); Push(a % b); break; }
                     case 0x803E: { var b = Pop(); var a = Pop(); Push(a.Truthy && b.Truthy ? 1 : 0); break; }
                     case 0x803F: { var b = Pop(); var a = Pop(); Push(a.Truthy || b.Truthy ? 1 : 0); break; }
+                    case 0x8040: { int b = PopInt(), a = PopInt(); Push(a & b); break; } // bwand
+                    case 0x8041: { int b = PopInt(), a = PopInt(); Push(a | b); break; } // bwor
                     case 0x8045: Push(Pop().Truthy ? 0 : 1); break;
                     case 0x8046: Push(unchecked(-PopInt())); break;
                     default:
@@ -292,6 +312,29 @@ public sealed class IntDialogueMachine
             case 0x80F3: { int trait = PopInt(); var who = PopWho(); int type = PopInt(); Push(_host.HasTrait(type, who, trait)); return true; }
             case 0x80BA: { int pid = PopInt(); var who = PopWho(); Push(_host.Carrying(who, pid)); return true; }
             case 0x8138: { var who = PopWho(); Push(_host.CapsTotal(who)); return true; }
+            // sfall opcodes the RPU scripts use, as CE's sfall_opcodes / sfall_arrays implement them.
+            case 0x81ED: { int v = PopInt(); Push(v == int.MinValue ? v : Math.Abs(v)); return true; } // abs (integers)
+            case 0x8233: // temp_array(len, flags): a list array (associative ones are outside the subset)
+            {
+                int flags = PopInt(), len = PopInt();
+                if (len < 0 || len > 100000) { reason = "temp_array outside a list array"; return false; }
+                _arrays[++_lastArray] = Enumerable.Repeat(IntValue.Zero, len).ToList(); Push(_lastArray); return true;
+            }
+            case 0x8257: // stack_array(key, value): the last created array, one slot longer when key reaches its end
+            {
+                var value = Pop(); int key = PopInt();
+                if (_arrays.GetValueOrDefault(_lastArray) is { } list && key >= 0)
+                {
+                    if (key >= list.Count) list.Add(IntValue.Zero);
+                    if (key < list.Count) list[key] = value;
+                }
+                Push(0); return true;
+            }
+            case 0x8239: // scan_array(array, value): the index of the first equal element, -1 when absent
+            {
+                var value = Pop(); int id = PopInt();
+                Push(_arrays.GetValueOrDefault(id) is { } list ? list.FindIndex(e => Same(e, value)) : -1); return true;
+            }
             case 0x8139: { int amount = PopInt(); var who = PopWho(); Push(_host.AdjustCaps(who, amount)); return true; }
             case 0x810D:
             {
@@ -366,6 +409,7 @@ public sealed class IntDialogueMachine
                 reason = $"metarule {rule} outside the dialogue subset"; return false;
             }
             case 0x8136: case 0x8137: PopInt(); return true; // gfade_out / gfade_in: presentation only.
+            case 0x80F9: _host.RequestDialogue(); return true; // dialogue_system_enter
             case 0x80DE:
             {
                 // start_gdialog(list, self, mood, head, backdrop). With a head, CE (opStartGameDialog) reads the speaker's
