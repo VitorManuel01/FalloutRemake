@@ -74,12 +74,25 @@ public partial class TemplePreview
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         ExecuteFriendlyInteraction(_layout!.Objects.Single(o => o.Source.Key == lucas.Key));
 
-        var talk = _npcDialogueWindow;
-        AssertPrl04(talk?.Visible == true && world.ActiveScriptTalk == null, "The RPU Lucas interaction did not open its supported dialogue window.");
-        talk!.PressBarter();
+        // After PRL-02 RPU (f9c222b), RPU acfist.int runs through the verified INT script dialogue (_villageDialogue) with BARTER;
+        // if an unverified RPU profile falls back to _npcDialogueWindow, support that path as well.
+        var scriptTalk = _villageDialogue;
+        var npcTalk = _npcDialogueWindow;
+        if (scriptTalk?.Visible == true && world.ActiveScriptTalk?.Open == true)
+        {
+            var barter = scriptTalk.GetNodeOrNull<Button>("DialogueLayout/DialogueBarter");
+            AssertPrl04(barter?.Visible == true, "BARTER is missing from RPU Lucas's active script dialogue.");
+            barter!.EmitSignal(BaseButton.SignalName.Pressed);
+        }
+        else
+        {
+            AssertPrl04(npcTalk?.Visible == true && world.ActiveScriptTalk == null, "The RPU Lucas interaction did not open its supported dialogue window.");
+            npcTalk!.PressBarter();
+        }
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         var win = _barterWindow;
-        AssertPrl04(win?.Visible == true && win.HasClassicBarterArt && win.ReadableLayout && !talk.Visible,
+        AssertPrl04(win?.Visible == true && win.HasClassicBarterArt && win.ReadableLayout
+            && (scriptTalk != null ? !scriptTalk.Visible : !npcTalk!.Visible),
             "RPU BARTER did not open the classic trade window.");
 
         var market = world.InspectBarter(lucas.Key, false)!;
@@ -99,8 +112,18 @@ public partial class TemplePreview
             $"RPU trade did not update the live bag: {win.LastStatus}, offered {offer.Cost}, ask {market.Pricing.MerchantValue(powder.Cost, 0)}.");
         win.PressTalk();
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-        AssertPrl04(_barterWindow == null && _npcDialogueWindow == talk && talk.Visible, "RPU TALK did not resume the same NPC window.");
-        CloseNpcDialogueWindow();
+        if (scriptTalk != null)
+        {
+            AssertPrl04(_barterWindow == null && _villageDialogue == scriptTalk && scriptTalk.Visible && world.ActiveScriptTalk?.Open == true,
+                "RPU TALK did not resume the same active script dialogue.");
+            scriptTalk.EmitSignal(AcceptDialog.SignalName.Canceled);
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        }
+        else
+        {
+            AssertPrl04(_barterWindow == null && _npcDialogueWindow == npcTalk && npcTalk!.Visible, "RPU TALK did not resume the same NPC window.");
+            CloseNpcDialogueWindow();
+        }
 
         var purchased = world.Capture(catalogHash);
         var restored = Restore(purchased);
@@ -119,9 +142,24 @@ public partial class TemplePreview
             throw new InvalidDataException("RPU barter checkpoint accepted unauthorized state.");
         }
         var persisted = purchased.Script!;
-        RefusesScriptState(persisted with { Globals = new[] { new SavedScriptVar(0, 999) } });
-        RefusesScriptState(persisted with { Granted = new[] { persisted.Granted.Single() with { Quantity = 2 } } });
-        RefusesScriptState(persisted with { Granted = new[] { persisted.Granted.Single() with { Npc = elder.Key, Pid = BarterRules.CapsPid } } });
+        if (persisted.Profile == "rpu-arroyo-barter-v1")
+        {
+            RefusesScriptState(persisted with { Globals = new[] { new SavedScriptVar(0, 999) } });
+            RefusesScriptState(persisted with { Granted = new[] { persisted.Granted.Single() with { Quantity = 2 } } });
+            RefusesScriptState(persisted with { Granted = new[] { persisted.Granted.Single() with { Npc = elder.Key, Pid = BarterRules.CapsPid } } });
+        }
+        else
+        {
+            // Verified RPU dialogue profile (PRL-02 RPU): reject forged profile, invalid globals, over-quantity grants and nonexistent NPC items,
+            // and also verify the legacy barter-only profile ("rpu-arroyo-barter-v1") still rejects scripted globals and Elder Caps.
+            RefusesScriptState(persisted with { Profile = "forged-rpu-profile" });
+            RefusesScriptState(persisted with { Globals = new[] { new SavedScriptVar(-1, 999) } });
+            RefusesScriptState(persisted with { Granted = new[] { persisted.Granted.Single() with { Quantity = 2 } } });
+            RefusesScriptState(persisted with { Granted = new[] { persisted.Granted.Single() with { Npc = elder.Key, Pid = 273 } } });
+            var barterOnly = persisted with { Profile = "rpu-arroyo-barter-v1" };
+            RefusesScriptState(barterOnly with { Globals = new[] { new SavedScriptVar(0, 999) } });
+            RefusesScriptState(barterOnly with { Granted = new[] { persisted.Granted.Single() with { Npc = elder.Key, Pid = BarterRules.CapsPid } } });
+        }
 
         GD.Print("PRL04_BARTER_UI_OK: RPU original Morlis, Mynoc and Lucas stock, Elder Caps reserved, live Lucas barter and return to dialogue, cross-map item custody and consumption after checkpoint, forged receipts rejected.");
     }
