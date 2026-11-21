@@ -348,12 +348,13 @@ public partial class TemplePreview
             string flight = fled.Length == 1 ? "Um aldeão foge de você." : $"{fled.Length} aldeões fogem de você.";
             _hud.Modular.AppendLog("exploration", flight, repeat: true); NavigationStatus(flight);
             ShowWanderers(fled);
+            StartCritterRuns();
         }
         if (_campaign.UpdateNagorDeparture() != null)
         {
             const string departure = "Nagor corre para fora da vila atrás de Smoke.";
             _hud.Modular.AppendLog("exploration", departure, repeat: true); NavigationStatus(departure);
-            ApplyFilters();
+            StartCritterRuns(); ApplyFilters();
         }
         if (_campaign.UpdateSmoke() is not { } smoke) return;
         string text = smoke.Status == SmokeStatus.Following ? $"Smoke: \"{smoke.Text}\" · o cão de Nagor agora segue você." : smoke.Text;
@@ -479,6 +480,31 @@ public partial class TemplePreview
             Assert(_npcDialogueWindow == null && _campaign.ActiveScriptTalk == null, "Abandoning a talk left it open.");
             GD.Print($"PROLOGUE_DIALOGUE_OK: Nagor via INT interpreter (GVAR_ARROYO_DOG = 1), abandon discards.");
 
+            // PRL-04: a scripted run (acvillgr's flight, Nagor leaving) is drawn hex by hex along CE's path at running pace.
+            {
+                int villagerSid = _campaign.Current.Map.ScriptBindings.First(b => b.Program.Path == "scripts/acvillgr.int").Sid;
+                PreviewObject villager = _layout!.Objects.First(o => o.Kind == PreviewKind.Critter && o.Source.Header.Sid == villagerSid && VisibleObject(o));
+                string runnerKey = villager.Source.Key;
+                StaticBody3D runner = _bodies[runnerKey];
+                Vector3 runnerHome = runner.Position;
+                int from = villager.Source.Header.Tile;
+                int[]? steps = Enumerable.Range(0, 6).Select(d => _campaign.CritterMovePath(runnerKey, from, OriginalPathfinder.TileInDirection(from, d, 4)))
+                    .FirstOrDefault(s => s is { Length: >= 3 });
+                Assert(steps != null, "No villager run to draw.");
+                int[] tiles = new CritterRun(4, runnerKey, from, steps!, true, false).Tiles();
+                Vector3 At(int tile) => Point(FalloutGrid.HexCenter(tile) - _layout.Origin, runnerHome.Y);
+                PlayCritterRun(runnerKey, tiles, running: true, leavesAtEnd: false);
+                AdvanceCritterRuns(.05); UpdateCreatureFacing(.05);
+                float firstLeg = At(tiles[0]).DistanceTo(At(tiles[1])), done = runner.Position.DistanceTo(At(tiles[0]));
+                bool rigged = _creatureModels.TryGetValue(runnerKey, out ActorRig? runnerRig);
+                bool stepping = done > 1e-3f && done < firstLeg && CritterRunning(runner) && (!rigged || runnerRig!.Moving > 0);
+                AdvanceCritterRuns(60);
+                Assert(stepping && runner.Position.DistanceTo(At(tiles[^1])) < 1e-3f && !_critterRunPlayback.ContainsKey(runnerKey),
+                    $"The villager run was not drawn along its path ({done:0.000}/{firstLeg:0.000}, rig {rigged}).");
+                runner.Position = runnerHome;
+                GD.Print($"PRL04_CRITTER_RUN_OK: villager {runnerKey} ran {tiles.Length - 1} hexes {from}->{tiles[^1]} along CE's path (rig {rigged}).");
+            }
+
             // Smoke: visible in argarden after the quest, joins when the walker gets close, runs home, Nagor pays 100 XP.
             RequestWalk(ClosestExitTo(35)); _walker!.Advance(2000); UpdateWalkerPosition(); UseExit(); await Frames();
             Assert(_campaign.CurrentMap == 35 && _campaign.Smoke == SmokeStatus.Waiting, $"argarden or Smoke unavailable ({_campaign.Smoke}).");
@@ -489,8 +515,12 @@ public partial class TemplePreview
             int beside = Enumerable.Range(0, 6).Select(d => FalloutGrid.Neighbor(dogHex, d)).OfType<int>()
                 .Where(t => reach.Distance(t) >= 0).OrderBy(reach.Distance).First();
             RequestWalk(beside); _walker.Advance(2000); UpdateWalkerPosition(); await Frames();
-            Assert(_campaign.Smoke == SmokeStatus.Following && !VisibleObject(smoke) && ArroyoQuestLog().Contains("Smoke está com você"),
+            Assert(_campaign.Smoke == SmokeStatus.Following && ArroyoQuestLog().Contains("Smoke está com você"),
                 $"Smoke did not join on approach ({_campaign.Smoke}).");
+            // PRL-04: following, he is drawn (without collision: the world has him in the party) and keeps near the dude.
+            StaticBody3D dogBody = _bodies[smoke.Source.Key];
+            Assert(_smokeFollow?.Key == smoke.Source.Key && VisibleObject(smoke) && dogBody.Visible && dogBody.CollisionLayer == 0,
+                "Smoke is not drawn following the dude.");
             // argarden's herbs (placed by map_enter on the first entry): drawn on the floor and picked up through the ground path.
             var herbs = _campaign.GroundItems.Where(g => g.Item.Place.Map == 35
                 && _campaign.GroundSource(g.SourceMap, g.Item)?.Header.Pid is ArgardenHerbProfile.BrocPid or ArgardenHerbProfile.XanderPid).ToArray();
@@ -507,6 +537,16 @@ public partial class TemplePreview
             Assert(_campaign.Carried.Where(c => c.Source.Header.Pid == herbPid).Sum(c => c.Quantity) == carriedBefore + herb.Item.Quantity,
                 "Picking up an argarden herb failed.");
             GD.Print($"PROLOGUE_HERBS_OK: {herbs.Length} herb rows drawn in argarden; PID {herbPid} picked up through the ground path.");
+            // The dude walked off to the herb: Smoke's next move goes for a hex 1-3 from him (CE's path, a5 = 0).
+            _smokeThink = 1; AdvanceCritterRuns(60); // a move still playing from before the walk ends first
+            int dogFrom = _smokeFollow!.Value.Tile, plans = 0;
+            for (; plans < 40 && !_critterRunPlayback.ContainsKey(smoke.Source.Key); plans++) { _smokeThink = 0; AdvanceCritterRuns(0); }
+            AdvanceCritterRuns(60);
+            int dogGap = FalloutGrid.Distance(_smokeFollow!.Value.Tile, _walker!.CurrentHex);
+            Assert(plans < 40 && dogGap <= 4 && !_critterRunPlayback.ContainsKey(smoke.Source.Key)
+                && dogBody.Position.DistanceTo(Point(FalloutGrid.HexCenter(_smokeFollow.Value.Tile) - _layout!.Origin, dogBody.Position.Y)) < 1e-3f,
+                $"Smoke did not follow the dude ({dogFrom}->{_smokeFollow.Value.Tile}, dude {_walker.CurrentHex}, {plans} plans).");
+            GD.Print($"PRL04_SMOKE_FOLLOW_OK: Smoke {dogFrom}->{_smokeFollow.Value.Tile}, {dogGap} hexes from the dude after {plans + 1} plan(s).");
             RequestWalk(ClosestExitTo(4)); _walker.Advance(2000); UpdateWalkerPosition(); UseExit(); await Frames();
             Assert(_campaign.CurrentMap == 4 && _campaign.Smoke == SmokeStatus.Home, $"Smoke did not go home ({_campaign.Smoke}).");
             int beforeReward = _campaign.Experience;

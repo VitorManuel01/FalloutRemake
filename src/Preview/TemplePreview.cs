@@ -356,7 +356,7 @@ public partial class TemplePreview : Node3D
 		_containerVisuals.Clear(); _containerVisualRevision = -1;
 		CleanupWorldBeforeRebuild();
 		RemoveChild(_world); _world.QueueFree(); _world = new Node3D { Name = "SourceMap" }; AddChild(_world);
-		_lookup.Clear(); _bodies.Clear(); _creatureModels.Clear(); _playerRig = null; _selected = null;
+		_lookup.Clear(); _bodies.Clear(); _creatureModels.Clear(); _playerRig = null; _selected = null; ResetCritterRuns();
 		_layout = PreviewLayout.Create(_map, _elevation);
 		_layout = ProjectTempleLayout(_layout);
 		_walls = _layout.Objects.Where(o => o.Kind == PreviewKind.Wall).ToArray();
@@ -456,7 +456,7 @@ public partial class TemplePreview : Node3D
 	{
 		if (_campaign?.TempleProgress is { Departure.Phase: NpcDeparturePhase.Hidden } progress && obj.Source.Key == progress.Scripts.Blocks[0].Key) return false;
 		if (_campaign?.Current.Scenery.Replaces(obj.Source.Key) == true) return false;
-		if (_campaign?.HidesObject(_campaign.CurrentMap, obj.Source.Key) == true) return false;
+		if (_campaign?.HidesObject(_campaign.CurrentMap, obj.Source.Key) == true && !PresentedOnly(obj.Source.Key)) return false;
 		string filter = obj.Kind switch { PreviewKind.Wall => "wall", PreviewKind.Door or PreviewKind.Exit => "exit",
 			PreviewKind.Critter => "critter", PreviewKind.Marker => "marker", _ => "scenery" };
 		return _hud.Filters[filter] && (!obj.Hidden || _hud.Filters["hidden"]);
@@ -471,7 +471,7 @@ public partial class TemplePreview : Node3D
 		foreach (PreviewObject obj in _layout.Objects)
 		{
 			bool show = VisibleObject(obj); StaticBody3D body = _bodies[obj.Source.Key];
-			body.Visible = show; body.CollisionLayer = show ? 1u : 0u;
+			body.Visible = show; body.CollisionLayer = show && !PresentedOnly(obj.Source.Key) ? 1u : 0u;
 			if (show) visible++;
 		}
 		_hud.Counts($"{_layout.Floors.Length:N0} células de piso\n{visible:N0} / {_layout.Objects.Length:N0} objetos visíveis");
@@ -494,6 +494,7 @@ public partial class TemplePreview : Node3D
 		AdvanceTemplePlayback(delta);
 		AdvanceWalker(delta);
 		AdvancePresentationQueue(delta);
+		AdvanceCritterRuns(delta);
 		UpdateCreatureFacing(delta);
 		// Automated checks run game time themselves (poison, wandering, criticals): the clock is part of the checkpoint, so
 		// frames between two captures must not move it.

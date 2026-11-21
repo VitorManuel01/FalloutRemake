@@ -61,6 +61,11 @@ public static class ArroyoHostilityReport
         string[] fled = world.UpdateVillageFlight();
         int fleeAfter = world.ScriptVariable(IntVariableScope.ScriptLocal, ArroyoHostilityProfile.CaughtVariable, 4, fleer.Header.Sid);
         int ranTo = world.EffectiveObject(4, fleer).Header.Tile;
+        // The run itself is handed to the presentation: CE's path from the villager's hex to where it stands now (flag 1).
+        CritterRun[] fleeRuns = world.TakeCritterRuns();
+        if (fleeRuns.Length != 1 || fleeRuns[0] is not { Running: true, LeavesAtEnd: false } || fleeRuns[0].Key != fleer.Key
+            || fleeRuns[0].From != fleer.Header.Tile || fleeRuns[0].Tiles()[^1] != ranTo || world.TakeCritterRuns().Length != 0)
+            throw new InvalidOperationException($"Villager flight run diverged: {string.Join(" / ", fleeRuns.Select(r => $"{r.Key} {r.From}->{r.Tiles()[^1]} run {r.Running}"))}.");
         if (spotted.Status != StealMoveStatus.Caught || !spottedEnd.Caught || fleeBefore != ArroyoHostilityProfile.Caught || !noAttack
             || !fled.SequenceEqual(new[] { fleer.Key }) || fleeAfter != ArroyoHostilityProfile.Calm || ranTo == fleer.Header.Tile
             || FalloutGrid.Distance(ranTo, fleer.Header.Tile) is < ArroyoHostilityProfile.FleeMin or > ArroyoHostilityProfile.FleeMax
@@ -231,6 +236,7 @@ public static class ArroyoHostilityReport
         if (world.ActiveScriptTalk != null) world.AbandonScriptTalk();
         int refused = world.ScriptVariable(IntVariableScope.GameGlobal, ArroyoBratProfile.DogGlobal);
         string? left = world.UpdateNagorDeparture();
+        CritterRun[] nagorRuns = world.TakeCritterRuns();
         // acnagor runs him to 9114 (animate_move_obj_to_tile): he leaves only once a route gets him there. On RPU's
         // arvillag no route reaches 9114 from his hex, so (as CE's run that never starts) he stays in the village.
         var nagorNav = world.Current.Doors.NavigationForNpc(nagor.Header.Elevation, nagor.Key);
@@ -243,9 +249,22 @@ public static class ArroyoHostilityReport
         if (refused != ArroyoBratProfile.Refused || (reachable ? left != nagor.Key || !world.HidesObject(4, nagor.Key) : left != null || world.HidesObject(4, nagor.Key))
             || world.UpdateNagorDeparture() != null)
             throw new InvalidOperationException($"Nagor refusal diverged: GVAR191 {refused}, left {left}, reachable {reachable}; {string.Join(" / ", replies)}.");
+        // His run (flag 1) is handed to the presentation, which draws him to 9114 before he goes; none when he stays.
+        bool nagorRunOk = !reachable || nagor.Header.Tile == ArroyoBratProfile.NagorExitHex ? nagorRuns.Length == 0
+            : nagorRuns.Length == 1 && nagorRuns[0] is { Running: true, LeavesAtEnd: true } && nagorRuns[0].Key == nagor.Key
+              && nagorRuns[0].From == nagor.Header.Tile && nagorRuns[0].Tiles()[^1] == ArroyoBratProfile.NagorExitHex;
+        if (!nagorRunOk)
+            throw new InvalidOperationException($"Nagor run diverged: {string.Join(" / ", nagorRuns.Select(r => $"{r.From}->{r.Tiles()[^1]}"))}, reachable {reachable}.");
         // argarden: Kill_Brat.
         Travel(world, 35);
         string smoke = world.SmokeKey ?? throw new InvalidOperationException("Smoke is not in argarden.");
+        // acdog's follow move (animate_move_obj_to_tile, CE a5 = 0): toward the dude's own hex the run stops next to him.
+        int smokeTile = world.EffectiveObject(35, world.Current.Map.AllObjects.Single(o => o.Key == smoke)).Header.Tile;
+        int[] toDude = world.CritterMovePath(smoke, smokeTile, world.Location.Hex)
+            ?? throw new InvalidOperationException($"Smoke has no path from {smokeTile} to the dude at {world.Location.Hex}.");
+        int besideDude = new CritterRun(35, smoke, smokeTile, toDude, false, false).Tiles()[^1];
+        if (FalloutGrid.Distance(besideDude, world.Location.Hex) != 1 || world.CritterMovePath(smoke, smokeTile, smokeTile) != null)
+            throw new InvalidOperationException($"Smoke's follow move ends at {besideDude}, dude at {world.Location.Hex}.");
         var scene = world.SpawnedCritters.Where(c => c.Unscripted).ToArray();
         int dog = world.ScriptVariable(IntVariableScope.GameGlobal, ArroyoBratProfile.DogGlobal);
         int mvar6 = world.ScriptVariable(IntVariableScope.Map, ArroyoBratProfile.SceneVariable, 35), mvar7 = world.ScriptVariable(IntVariableScope.Map, ArroyoBratProfile.DogDeadVariable, 35);

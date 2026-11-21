@@ -238,7 +238,8 @@ public sealed partial class WorldSession
     /// acvillgr critter_p_proc's flight for the current position (CE runs it every few ticks; the walker calls it per hex): a
     /// villager that caught the dude (LVAR 5 == 2) or was hurt by him (LVAR 6 == 1) and sees him sets LVAR 5 = 1 and runs
     /// random(3,10) hexes away, from the direction dude→villager on, turning one direction at a time while no run can start
-    /// (anim_busy stays 0 when CE finds no path). The run itself is not animated here: the villager stands at its end.
+    /// (anim_busy stays 0 when CE finds no path). The villager stands at the run's end; the run (flag 1, running) is recorded
+    /// for the presentation (<see cref="TakeCritterRuns"/>).
     /// Returns the keys of the villagers that ran.
     /// </summary>
     public string[] UpdateVillageFlight()
@@ -267,6 +268,7 @@ public sealed partial class WorldSession
                     int hp = villager.State.TryGetValue("hp", out int stored) ? stored : DerivedCombatStats.FromCritter(CritterPrototypeData.Read(prototype)).MaxHitPoints;
                     DamageFlags crippled = _survivors.TryGetValue((CurrentMap, villager.Key), out SurvivingCritter? before) ? before.Crippled : DamageFlags.None;
                     _survivors[(CurrentMap, villager.Key)] = new SurvivingCritter(CurrentMap, villager.Key, villager.Header.Pid, villager.Header.Elevation, target, hp, steps[^1], crippled);
+                    RecordCritterRun(villager.Key, villager.Header.Tile, steps, running: true, leavesAtEnd: false);
                     fled.Add(villager.Key);
                     break;
                 }

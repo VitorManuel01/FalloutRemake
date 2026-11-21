@@ -189,7 +189,7 @@ public sealed partial class WorldSession
     private void ResetCombat()
     {
         _defeated.Clear(); _survivors.Clear(); _combatExperience = 0; _playerDamage = 0; _poison = PoisonState.None; _activeFight = null; ResetWandering();
-        _explosionStruck = null;
+        _explosionStruck = null; _critterRuns.Clear();
         _gameTime = CriticalRules.GameStartTicks; _playerCrippled = DamageFlags.None; ResetHands(); ResetDrugs();
     }
 

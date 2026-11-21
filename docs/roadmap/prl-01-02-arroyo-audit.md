@@ -52,7 +52,7 @@ Os nomes de opcodes seguem o registro do `interpreter_extra` do fallout2-ce (**i
 - **Nagor `Node009`** (pelo interpretador): com `GVAR 191 == 2` → `GVAR 191 = 5`, karma +5 e **100 XP** uma única vez (`LVAR 7`). Não exige o cão por perto (fato do bytecode).
 - **Cadeia real** (`--prologue-dialogue-report`): Nagor → argarden (cão junta-se) → vila (cão volta) → Nagor paga 100 XP; XP total de diálogos 150; save/load idêntico.
 - **Preview:** o cão aparece em argarden depois da missão e some ao se juntar; o passo do jogador dispara a verificação; o Pip-Boy lista as missões da vila (Smoke, lança, poço, Jordan) e lê karma/reputação pela camada de script. `--prologue-test` valida tudo (`PROLOGUE_SMOKE_OK`).
-- **Inferências / limites:** o cão não é desenhado seguindo o jogador nem junto de Nagor na vila — a apresentação do ator `Dog` é do pacote `PRL-04`. A troca de time (`critter_add_trait` team 0/1) não é modelada, porque não há combate com aldeões. A morte do cão (`destroy_p_proc`, `GVAR 191 = 4`) exige combate em argarden, que ainda não existe.
+- **Inferências / limites:** o cão não é desenhado junto de Nagor na vila (o passeio em volta de `Nagor_Tile`). Seguindo o jogador em argarden, ele é desenhado (`PRL-04`, seção 3m). A troca de time (`critter_add_trait` team 0/1) não é modelada, porque não há combate com aldeões. A morte do cão (`destroy_p_proc`, `GVAR 191 = 4`) exige combate em argarden, que ainda não existe.
 
 ## 3d. Hakunin e Lucas (quarta fatia)
 
@@ -96,8 +96,8 @@ Os nomes de opcodes seguem o registro do `interpreter_extra` do fallout2-ce (**i
 
 ## 3i. Fuga dos aldeões, recusa ao Nagor (`Kill_Brat`), pele de gecko e explosivos (nona fatia)
 
-- **Fuga ([WorldArroyoHostility.cs](../../src/Runtime/WorldArroyoHostility.cs), `UpdateVillageFlight`):** o span de fuga do `critter_p_proc` do `acvillgr` (@3804–4078) passou a fazer parte da verificação. Quando o aldeão flagrou o jogador (`LVAR 5 == 2`) ou foi ferido por ele (`LVAR 6 == 1`) e o vê, faz `LVAR 5 = 1` e corre `random(3,10)` hexes. A direção inicial é `rotation_to_tile(jogador → aldeão)`. Se não houver caminho, ele tenta a direção seguinte: no CE, `anim_busy` continua 0 quando não há rota, e o laço dá no máximo 6 voltas. O ponto final fica salvo como sobrevivente (`SurvivingCritter`), e a corrida em si não é animada. **Correção:** o bloco de fuga não tem `else`, então o ramo `GVAR 7 == 1` roda logo depois dele. Com a aldeia hostil, o `acvillgr` também ataca (`ScriptHostile`). O Preview chama a fuga a cada hex andado e logo depois de um flagrante.
-- **Recusa ao Nagor ([WorldArroyoBrat.cs](../../src/Runtime/WorldArroyoBrat.cs), `ArroyoBratProfile`):** `Node002a` / `Node007a` gravam `GVAR_ARROYO_DOG (191) = 3`. Com esse valor, o `critter_p_proc` do `acnagor` (@4136) leva Nagor correndo até o hex 9114. Lá, `set_obj_visibility(self, 1)` e `move_to(5000, 2)` o tiram da vila. Aqui ele sai assim que existe caminho até 9114; a corrida não é animada.
+- **Fuga ([WorldArroyoHostility.cs](../../src/Runtime/WorldArroyoHostility.cs), `UpdateVillageFlight`):** o span de fuga do `critter_p_proc` do `acvillgr` (@3804–4078) passou a fazer parte da verificação. Quando o aldeão flagrou o jogador (`LVAR 5 == 2`) ou foi ferido por ele (`LVAR 6 == 1`) e o vê, faz `LVAR 5 = 1` e corre `random(3,10)` hexes. A direção inicial é `rotation_to_tile(jogador → aldeão)`. Se não houver caminho, ele tenta a direção seguinte: no CE, `anim_busy` continua 0 quando não há rota, e o laço dá no máximo 6 voltas. O ponto final fica salvo como sobrevivente (`SurvivingCritter`). A corrida é desenhada pelo caminho do CE (`PRL-04`, seção 3m). **Correção:** o bloco de fuga não tem `else`, então o ramo `GVAR 7 == 1` roda logo depois dele. Com a aldeia hostil, o `acvillgr` também ataca (`ScriptHostile`). O Preview chama a fuga a cada hex andado e logo depois de um flagrante.
+- **Recusa ao Nagor ([WorldArroyoBrat.cs](../../src/Runtime/WorldArroyoBrat.cs), `ArroyoBratProfile`):** `Node002a` / `Node007a` gravam `GVAR_ARROYO_DOG (191) = 3`. Com esse valor, o `critter_p_proc` do `acnagor` (@4136) leva Nagor correndo até o hex 9114. Lá, `set_obj_visibility(self, 1)` e `move_to(5000, 2)` o tiram da vila. Aqui ele sai assim que existe caminho até 9114, e a corrida é desenhada até lá (`PRL-04`, seção 3m).
 - **`Kill_Brat`:** roda no `map_enter_p_proc` de argarden, depois das ervas (@3792), quando `GVAR 191 == 3` e `MVAR 6 == 0`. Primeiro grava `MVAR 6 = 1`.
   - `kill_critter_type(Dog, 0)` destrói os cães visíveis e vivos. No CE, `objectDestroy` passa por `_obj_remove` e roda o `destroy_p_proc` (`object.cc`): o `acdog` grava `GVAR 191 = 4` e, no mapa 35, `MVAR 7 = 1`.
   - Depois cria, sem script, um Villager (PID 0x01000003), um Tough Lil Gecko e uma Spear (PID 7). O garoto fica em 23894 e o gecko em 23491; um cão em 23491 só é criado se `MVAR 7` ainda for 0.
@@ -214,11 +214,31 @@ A RPU recompilou os 13 scripts da vila (bytecode menor, sem `checkPartyMembersNe
   - Abrir portas no meio da corrida não é modelado. Uma corrida que precisasse disso não é feita, e o relatório falha se algum dado passar a exigi-la.
 - **Testes:** 668 grupos, entre eles o novo de `_report_explosion` (em combate, letal e fora de combate com checkpoint). `ARROYO_HOSTILITY_OK` na RPU e no Vanilla.
 
+
+### 3m. PRL-04: corridas e cão seguindo desenhados (21/11/2026)
+
+- **Corridas (`animate_move_obj_to_tile`, flag 1 = correr):** a fuga do `acvillgr` e a saída do Nagor agora registram o caminho do CE.
+  - O registro é `CritterRun`, feito em `RecordCritterRun` e consumido em `TakeCritterRuns`, no arquivo [WorldCritterRuns.cs](../../src/Runtime/WorldCritterRuns.cs).
+  - O estado do mundo não muda: ele continua no fim da corrida.
+  - O Preview ([CritterRunPreview.cs](../../src/Preview/CritterRunPreview.cs)) desenha o corpo hex a hex, no ritmo de corrida, com o clipe e a direção dados pelo movimento (`UpdateRig`).
+  - Nagor continua desenhado, sem colisão, até chegar a 9114, e então some.
+  - Um combate encerra as corridas onde o mundo já está.
+- **Smoke seguindo (`acdog` `critter_p_proc`, igual no Vanilla e na RPU):**
+  - Em argarden, com `LVAR 0 == 1`, ele vai para um hex a `random(1,3)` do jogador, na direção `random(0,5)`. Corre se o destino estiver a mais de 5 hexes; senão, anda.
+  - A rota é `CritterMovePath`: pathfinder do CE com a5 = 0, então um destino bloqueado não é recusado, mas também não é ocupado.
+  - Ele só planeja de novo quando chega, porque o CE recusa um movimento novo enquanto o anterior toca (`_check_registry`).
+  - Ele é desenhado sem colisão: o mundo o mantém no grupo, fora do mapa.
+  - **Inferência:** o intervalo entre planos (0,5 s) aproxima o `_script_chk_critters` do CE, que roda um script de critter por tick de fundo. O aleatório é só de apresentação e não é salvo.
+- **Verificação:**
+  - `--arroyo-hostility-report` (RPU e Vanilla): a corrida da fuga vai do hex do aldeão até onde ele fica; a do Nagor termina em 9114 e só existe quando há rota (na RPU, nenhuma); o movimento do Smoke em direção ao jogador para ao lado dele.
+  - `--prologue-test`: `PRL04_CRITTER_RUN_OK` (corpo entre o 1º e o 2º hex, clipe em movimento, fim no último hex) e `PRL04_SMOKE_FOLLOW_OK` (cão desenhado sem colisão, até 4 hexes do jogador depois de ele andar).
+- **Limite:** o passeio do `timed_event_p_proc` do `acvillgr` não é feito. Ele muda a posição real do aldeão, e essa posição teria de ser salva no checkpoint.
+
 ## 4. Fatos auditados ainda não integrados (próximas fatias)
 
 | Script | Evidência (offsets em `.local/prl/prologue-script-audit.json`) | Pendência |
 | :--- | :--- | :--- |
-| `acvillgr.int` / `acnagor.int` | Corridas (`animate_move_obj_to_tile`) e passeio do `timed_event_p_proc` | Animação das corridas e do passeio (apresentação, `PRL-04`) |
-| `acdog.int` | Cão seguindo o jogador | Apresentação do cão seguindo (`PRL-04`) |
+| `acvillgr.int` | Passeio do `timed_event_p_proc` | Muda a posição real do aldeão (conversa, visão, furto): precisa salvar a posição no checkpoint (contrato consolidado, aguarda pedido) |
+| `acdog.int` | Passeio em volta de `Nagor_Tile` na vila | O cão de argarden não é levado para arvillag |
 
 **Furtar / Ciência / Plantar:** ativos (seções 3f e 3h). Um flagrante inicia combate com os NPCs cujo `critter_p_proc` ataca (seção 3h); o `acvillgr` foge (seção 3i). Explosivos ferem e matam aldeões e geckos (seção 3i), dão o XP das mortes e abrem combate com o primeiro sobrevivente (seção 3l).
