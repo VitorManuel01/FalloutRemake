@@ -14,7 +14,7 @@ public partial class TemplePreview
         int PrincipalConsistentSamples, int WholeMeshConsistentSamples);
 
     private object CheckTrunkSegments(Vector3[] normalized, IReadOnlyList<TallAuditSource> sources,
-        IReadOnlyDictionary<string, Vector3[]> worldFaces)
+        IReadOnlyDictionary<string, Vector3[]> worldFaces, TallAuditLoadout loadout)
     {
         var components = TriangleComponents.Split(normalized.Select(v => new SightPoint(v.X, v.Y, v.Z)).ToArray());
         int[] expected = { 922, 35, 30, 30, 29, 29, 15, 11, 10, 8, 8, 5, 4 };
@@ -83,7 +83,6 @@ public partial class TemplePreview
         }).ToArray();
         var compound = new CompoundCoverProfile(bindings.Select(source => new CompoundCoverSource(source.SourceKey,
             source.Hex, source.Elevation, CoverHeight.Tall, source.Parts.Select(part => new CoverVolume(part.Center, part.HalfSize)))));
-        object activeBinding = CheckCompoundBinding(compound);
         if (compound.Sources.Count != bindings.Length || compound.VolumeCount != bindings.Length * 4)
             throw new InvalidDataException("Compound contract confused original source count with volume count.");
         int gapWitnesses = 0;
@@ -111,6 +110,7 @@ public partial class TemplePreview
             && Math.Abs(a.Center.Z - b.Center.Z) <= a.HalfSize.Z + b.HalfSize.Z;
         var interfaces = Enumerable.Range(0, segments.Length - 1).Select(i => new
             { From = segments[i].Label, To = segments[i + 1].Label, FootprintsOverlap = FootprintsOverlap(segments[i], segments[i + 1]) }).ToArray();
+        object activeBinding = CheckCompoundBinding(compound, worldFaces, loadout);
         GD.Print($"COV_TRUNK_COMPONENTS_OK: {components.Count} exact-edge components, principal 922 faces with 6 boundary edges; original narrow box principal samples 70/70 in 6 rotations; whole-mesh diagnostic retained.");
         GD.Print($"COV_TRUNK_SEGMENTS_OK: 4 source-grouped candidate parts, 25/25 principal samples per rotation, zero whole-mesh boundary hits; {bindings.Length} original sources; enclosing union rejected; not solid-certified or runtime eligible.");
         GD.Print($"COV_COMPOUND_CONTRACT_OK: {compound.Sources.Count} original sources, {compound.VolumeCount} volumes; {gapWitnesses} source-bound gap/positive witnesses; isolated geometry contract only, no runtime registration.");
@@ -126,8 +126,7 @@ public partial class TemplePreview
             CompoundContract = new { Sources = compound.Sources.Count, Volumes = compound.VolumeCount, GapWitnesses = gapWitnesses,
                 Verified = true, RuntimeIntegrated = false, SolidCertified = false, OriginalSourceKeys = compound.Sources.Select(s => s.SourceKey).ToArray() },
             ActiveSourceBinding = activeBinding,
-            Limitations = "Principal samples are not a closed-solid proof; local A/B footprints are separated at their interface. No part alone spans the existing Tall body interval. No campaign attack or HUD integration.",
-            NextStep = "Design a separate experimental combat adapter with explicit opt-in and preserved CE line blockers; no live Tall producer yet."
+            Limitations = "Principal samples are not a closed-solid proof; local A/B footprints are separated at their interface. No part alone spans the existing Tall body interval. Experimental combat in the audit only."
         };
     }
 

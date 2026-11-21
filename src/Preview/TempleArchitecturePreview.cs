@@ -52,7 +52,7 @@ public partial class TemplePreview
     // Pilar_Tocha's Tocha_Encaixe empty, in kit metres from the module origin (along, front, up).
     private static readonly Vector3 TorchSocket = new(1.0f, .425f, 1.8f);
 
-    private sealed record ArchitecturePart(GeometryInstance3D Node, string[] Keys);
+    private sealed record ArchitecturePart(GeometryInstance3D Node, string[] Keys, ArchitecturePiece? Piece = null);
     private sealed record KitDoorModel(PreviewObject Door, Node3D Model, AnimationPlayer Player)
     {
         public bool? Open { get; set; }
@@ -185,6 +185,7 @@ public partial class TemplePreview
     private void BuildArchitecture()
     {
         _architectureParts.Clear(); _architectureFloor = Array.Empty<MultiMeshInstance3D>(); _wallPlan = null;
+        _validatedTempleWallSource = null;
         _architectureLights = _architectureTorches = _architectureFloorTiles = 0; _architecture = null;
         _kitDoors.Clear(); _pit = null; _pitModel = null; _pitSunkSquares = 0;
         ApplyLightingMode();
@@ -236,7 +237,7 @@ public partial class TemplePreview
                 var scale = new Vector3((float)piece.Length / KitMetres(piece.Module), k, k * (float)piece.ThicknessScale);
                 transform = new Transform3D(new Basis(Vector3.Up, yaw) * Basis.FromScale(scale), Point(piece.Origin, 0));
             }
-            AddArchitecturePart($"{piece.Module}_{piece.Tiles[0]}", KitMesh(piece.Module, false), transform, keys);
+            AddArchitecturePart($"{piece.Module}_{piece.Tiles[0]}", KitMesh(piece.Module, false), transform, keys, piece);
             if (vines && piece.Module is ArchitectureModule.Wall1 or ArchitectureModule.Wall2 or ArchitectureModule.Wall4 or ArchitectureModule.Pillar
                 && _kit!.ContainsKey(KitMesh(piece.Module, true)))
                 AddArchitecturePart($"Vines_{piece.Tiles[0]}", KitMesh(piece.Module, true),
@@ -327,11 +328,11 @@ public partial class TemplePreview
         foreach (string key in _pit.Keys.Concat(_layout.Objects.Where(o => ring.Contains(o.Source.Header.Tile) && IsWallFiller(o)).Select(o => o.Source.Key)))
             foreach (MeshInstance3D proxy in _bodies[key].GetChildren().OfType<MeshInstance3D>()) proxy.Visible = false;
     }
-    private void AddArchitecturePart(string name, string mesh, Transform3D transform, string[] keys)
+    private void AddArchitecturePart(string name, string mesh, Transform3D transform, string[] keys, ArchitecturePiece? piece = null)
     {
         var node = new MeshInstance3D { Name = name, Mesh = _kit![mesh], Transform = transform };
         ApplyWallCutoutToMesh(node);
-        _architecture!.AddChild(node); _architectureParts.Add(new(node, keys));
+        _architecture!.AddChild(node); _architectureParts.Add(new(node, keys, piece));
     }
 
     private void BuildArchitectureFloor(ResourceScope resources)

@@ -19,8 +19,8 @@ public partial class PreviewHud
     public void CoverChoice(bool enabled, int sources, bool canChange)
     {
         _coverChoice.SetPressedNoSignal(enabled); _coverChoice.Disabled = !canChange;
-        _coverChoice.TooltipText = $"Cobertura experimental: {(enabled ? "ligada" : "desligada")} · {sources} pedras medidas neste andar. "
-            + "Meia cobertura: −20 no acerto e +10 AC. A visibilidade dos objetos não muda a proteção. Alterar somente fora de combate.";
+        _coverChoice.TooltipText = $"Cobertura experimental: {(enabled ? "ligada" : "desligada")} · {sources} fontes neste andar. "
+            + "Meia cobertura: −20 no acerto e +10 AC. Quina: −40 no acerto. A visibilidade dos objetos não muda a proteção. Alterar somente fora de combate.";
     }
 }
 
@@ -89,10 +89,15 @@ public partial class TemplePreview
     private void ApplyCombatCover()
     {
         BuildTacticalArchitectureCover();
-        if (_campaign != null && _campaign.Location.Elevation == _elevation)
-            _campaign.ConfigureCombatCover(_combatPreferences.DirectionalCoverEnabled, _campaign.CurrentMap,
-                _campaign.Current.Map.Source.Sha256, _elevation, MeasuredCoverProfile());
+        ConfigureSceneCombatCover(_combatPreferences.DirectionalCoverEnabled);
         RefreshCoverChoice();
+    }
+
+    private bool ConfigureSceneCombatCover(bool enabled)
+    {
+        if (_campaign is not { InCombat: false } world || world.Location.Elevation != _elevation) return false;
+        return world.ConfigureCombatCover(enabled, world.CurrentMap, world.Current.Map.Source.Sha256, _elevation,
+            MeasuredCoverProfile(), enabled ? BindValidatedTempleWall(world) : null);
     }
 
     private void RefreshCoverChoice()
@@ -243,9 +248,9 @@ public partial class TemplePreview
     }
     private void ChangeCoverPreference(bool enabled)
     {
-        if (!CanChangeCover || !_campaign!.ConfigureCombatCover(enabled, _campaign.CurrentMap,
-            _campaign.Current.Map.Source.Sha256, _elevation, MeasuredCoverProfile())) { RefreshCoverChoice(); return; }
+        if (!CanChangeCover || !ConfigureSceneCombatCover(enabled)) { RefreshCoverChoice(); return; }
         _combatPreferences = new(enabled);
+        _encounterCheckedHex = -1;
         if (!_test || _checkingCombatPreferences)
         {
             try { CombatPreferencesFile.Write(CombatPreferencesPath, _combatPreferences); }

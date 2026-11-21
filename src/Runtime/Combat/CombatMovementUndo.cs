@@ -63,7 +63,6 @@ public sealed partial class CombatSession
     private bool PerceivesOpponent(CombatantState player, CombatantState foe, int hex, int rotation)
     {
         if (!CritterSight.WithinPerception(hex, rotation, false, player.Perception, foe.Hex, inCombat: true, default)) return false;
-        var obstruction = LineOfFire.First(hex, foe.Hex, player, player, applyCover: false);
-        return obstruction == null || obstruction.Combatant == foe;
+        return HasClassicAndMeasuredSight(player, hex, foe);
     }
 }

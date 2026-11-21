@@ -74,6 +74,43 @@ internal static class CompoundCoverTests
             Assert(!source.Intersects(new(p.X, .9, p.Z), new(p.X, 1.2, p.Z))
                 && source.Intersects(new(p.X, .1, p.Z), new(p.X, .4, p.Z)), "Part OR lost empty space or real contact.");
         });
+        check("compound ray refinement rejects broad-phase misses and can downgrade full cover to a corner", () =>
+        {
+            int anchor = Step(Target, 0), from = Step(Target, 0, 5);
+            var p = FalloutGrid.HexCenter(anchor);
+            var end = FalloutGrid.HexCenter(Target);
+            var volumes = new[] { new CoverVolume(new(p.X, 1, p.Z), new(.5, 1, .5)) };
+            int confirmations = 0;
+            var exact = new CompoundCoverSource("wall", anchor, 0, CoverHeight.Tall, volumes, (_, rayEnd) =>
+            {
+                confirmations++;
+                return rayEnd.X != end.X || rayEnd.Z != end.Z;
+            });
+            Assert(!exact.Intersects(new(p.X, 3, p.Z), new(end.X, 3, end.Z)) && confirmations == 0,
+                "Triangle confirmation should be skipped outside the bounds.");
+            var bounds = new CompoundCoverSource("wall", anchor, 0, CoverHeight.Tall, volumes);
+            var bounded = new CompoundCoverProfile(new[] { bounds }).Evaluate(from, Target, 0);
+            var refined = new CompoundCoverProfile(new[] { exact }).Evaluate(from, Target, 0);
+            Assert(bounded.Kind == CoverKind.Full && refined.Kind == CoverKind.Corner
+                && refined.Sources.SequenceEqual(new[] { "wall" }) && confirmations >= 2,
+                "Rejecting the center ray must still evaluate the body edges and preserve source identity.");
+        });
+        check("3D sight combines exact walls across each body ray beyond the cover adjacency ring", () =>
+        {
+            int anchor = Step(Target, 0, 3), from = Step(Target, 0, 5);
+            var p = FalloutGrid.HexCenter(anchor);
+            var target = FalloutGrid.HexCenter(Target);
+            var volumes = new[] { new CoverVolume(new(p.X, 1, p.Z), new(.5, 1, .5)) };
+            bool Center(SightPoint end) => end.X == target.X && end.Z == target.Z;
+            var center = new CompoundCoverSource("center-wall", anchor, 0, CoverHeight.Tall, volumes, (_, end) => Center(end));
+            var edges = new CompoundCoverSource("edge-wall", anchor, 0, CoverHeight.Tall, volumes, (_, end) => !Center(end));
+            var nominal = new CompoundCoverSource("box", anchor, 0, CoverHeight.Tall, volumes);
+            var together = new CompoundCoverProfile(new[] { center, edges });
+            Assert(!new CompoundCoverProfile(new[] { center, nominal }).FullyOccludesBody(from, Target, 0),
+                "One hidden body sample or a nominal bounds-only wall must not hide the target.");
+            Assert(together.Evaluate(from, Target, 0).Kind == CoverKind.None && together.FullyOccludesBody(from, Target, 0)
+                && !together.FullyOccludesBody(from, Target, 1), "Exact walls can hide each ray across the segment on their own elevation.");
+        });
         check("compound multi-part and multi-source results retain original distinct sorted provenance without stacking", () =>
         {
             int hex = Step(Target, 0), from = Step(Target, 0, 5); var s = Surface(hex, CoverHeight.Tall);

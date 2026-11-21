@@ -25,13 +25,21 @@ public sealed class CoverVolume
 public sealed class CompoundCoverSource
 {
     public const int MaxVolumes = 32;
+    private readonly Func<SightPoint, SightPoint, bool>? _confirmIntersection;
     public string SourceKey { get; }
     public int Hex { get; }
     public int Elevation { get; }
     public CoverHeight Height { get; }
     public IReadOnlyList<CoverVolume> Volumes { get; }
+    internal bool HasIntersectionConfirmation => _confirmIntersection != null;
 
     public CompoundCoverSource(string sourceKey, int hex, int elevation, CoverHeight height, IEnumerable<CoverVolume> volumes)
+        : this(sourceKey, hex, elevation, height, volumes, confirmIntersection: null)
+    { }
+
+    // A refinement may confirm a ray using a captured geometry snapshot after it reaches a broad-phase volume.
+    internal CompoundCoverSource(string sourceKey, int hex, int elevation, CoverHeight height, IEnumerable<CoverVolume> volumes,
+        Func<SightPoint, SightPoint, bool>? confirmIntersection)
     {
         ArgumentNullException.ThrowIfNull(volumes);
         if (string.IsNullOrWhiteSpace(sourceKey) || !HexNavigation.Valid(hex) || elevation is < 0 or > 2
@@ -44,9 +52,11 @@ public sealed class CompoundCoverSource
             || height == CoverHeight.Tall && max < CombatCoverProfile.EyeHeight)
             throw new ArgumentException("Aggregate bounds do not match the declared reference-body height.", nameof(volumes));
         SourceKey = sourceKey; Hex = hex; Elevation = elevation; Height = height; Volumes = Array.AsReadOnly(rows);
+        _confirmIntersection = confirmIntersection;
     }
 
-    public bool Intersects(SightPoint from, SightPoint to) => Volumes.Any(volume => volume.Intersects(from, to));
+    public bool Intersects(SightPoint from, SightPoint to) => Volumes.Any(volume => volume.Intersects(from, to))
+        && (_confirmIntersection?.Invoke(from, to) ?? true);
     public static CompoundCoverSource FromLegacy(CoverSurface surface)
     {
         ArgumentNullException.ThrowIfNull(surface);
@@ -55,11 +65,12 @@ public sealed class CompoundCoverSource
     }
 }
 
-/// <summary>Isolated compound-geometry contract. Not accepted by WorldSession or CombatSession's current cover policy.</summary>
+/// <summary>Compound geometry for isolated cover evaluation and opt-in combat probes.</summary>
 public sealed class CompoundCoverProfile
 {
     public const int MaxSources = CombatCoverProfile.MaxSurfaces, MaxVolumes = 8192;
     private readonly Dictionary<(int Elevation, int Hex), CompoundCoverSource[]> _byHex;
+    private readonly CompoundCoverSource[] _sightWalls;
     public IReadOnlyList<CompoundCoverSource> Sources { get; }
     public int VolumeCount { get; }
 
@@ -75,6 +86,7 @@ public sealed class CompoundCoverProfile
         Sources = Array.AsReadOnly(rows);
         _byHex = rows.GroupBy(s => (s.Elevation, s.Hex)).ToDictionary(g => g.Key,
             g => g.OrderBy(s => s.SourceKey, StringComparer.Ordinal).ToArray());
+        _sightWalls = rows.Where(source => source.Height == CoverHeight.Tall && source.HasIntersectionConfirmation).ToArray();
     }
 
     public static CompoundCoverProfile FromLegacy(CombatCoverProfile profile)
@@ -83,19 +95,34 @@ public sealed class CompoundCoverProfile
         return new(profile.Surfaces.Select(CompoundCoverSource.FromLegacy));
     }
 
+    // Sight samples the entire segment. Cover's target-adjacency rule and center-ray shot block do not apply here.
+    internal bool FullyOccludesBody(int observerHex, int targetHex, int elevation)
+    {
+        if (_sightWalls.Length == 0 || observerHex == targetHex || !HexNavigation.Valid(observerHex) || !HexNavigation.Valid(targetHex))
+            return false;
+        var (eye, center, left, right) = BodyRays(FalloutGrid.HexCenter(observerHex), FalloutGrid.HexCenter(targetHex));
+        bool Blocked(SightPoint end) => _sightWalls.Any(wall => wall.Elevation == elevation && wall.Intersects(eye, end));
+        return Blocked(center) && Blocked(left) && Blocked(right);
+    }
+
+    private static (SightPoint Eye, SightPoint Center, SightPoint Left, SightPoint Right) BodyRays(GroundPoint from, GroundPoint target)
+    {
+        double dx = from.X - target.X, dz = from.Z - target.Z, length = Math.Sqrt(dx * dx + dz * dz);
+        double sideX = -dz / length * CombatCoverProfile.BodyRadius, sideZ = dx / length * CombatCoverProfile.BodyRadius;
+        return (new(from.X, CombatCoverProfile.EyeHeight, from.Z), new(target.X, CombatCoverProfile.AimHeight, target.Z),
+            new(target.X + sideX, CombatCoverProfile.AimHeight, target.Z + sideZ),
+            new(target.X - sideX, CombatCoverProfile.AimHeight, target.Z - sideZ));
+    }
+
     public CoverResult Evaluate(int attackerHex, int targetHex, int elevation)
     {
         if (!HexNavigation.Valid(attackerHex) || !HexNavigation.Valid(targetHex) || elevation is < 0 or > 2)
             throw new ArgumentOutOfRangeException(nameof(attackerHex));
         if (attackerHex == targetHex) return CoverResult.None;
         GroundPoint from = FalloutGrid.HexCenter(attackerHex), target = FalloutGrid.HexCenter(targetHex);
-        double dx = from.X - target.X, dz = from.Z - target.Z, length = Math.Sqrt(dx * dx + dz * dz);
-        var eye = new SightPoint(from.X, CombatCoverProfile.EyeHeight, from.Z);
-        var aim = new SightPoint(target.X, CombatCoverProfile.AimHeight, target.Z);
+        double dx = from.X - target.X, dz = from.Z - target.Z;
+        var (eye, aim, left, right) = BodyRays(from, target);
         var lower = new SightPoint(target.X, CombatCoverProfile.LowerHeight, target.Z);
-        double sideX = -dz / length * CombatCoverProfile.BodyRadius, sideZ = dx / length * CombatCoverProfile.BodyRadius;
-        var left = new SightPoint(target.X + sideX, CombatCoverProfile.AimHeight, target.Z + sideZ);
-        var right = new SightPoint(target.X - sideX, CombatCoverProfile.AimHeight, target.Z - sideZ);
         CoverKind best = CoverKind.None;
         var keys = new SortedSet<string>(StringComparer.Ordinal);
         static int Rank(CoverKind kind) => kind switch { CoverKind.Full => 3, CoverKind.Corner => 2, CoverKind.Half => 1, _ => 0 };

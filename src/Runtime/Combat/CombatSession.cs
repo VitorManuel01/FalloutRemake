@@ -102,6 +102,20 @@ public sealed partial class CombatSession : ICombatSession
     public CombatSession(IEnumerable<CombatantState> combatants, HexNavigation navigation, ICombatRandom random, string? initiatorId = null,
         long gameTime = CriticalRules.GameStartTicks, CombatCoverProfile? cover = null, IReadOnlySet<string>? unawareFoes = null, Func<int, bool>? isHazard = null,
         bool smartEndRules = false, Action<CombatSession>? joinPerceivingHostiles = null)
+        : this(combatants, navigation, random, initiatorId, gameTime, cover, unawareFoes, isHazard, smartEndRules, joinPerceivingHostiles, compound: null)
+    { }
+
+    internal static CombatSession StartWithExperimentalCompoundCover(WorldSession world, WorldCompoundCoverBinding binding,
+        IEnumerable<CombatantState> combatants, ICombatRandom random, string initiatorId)
+    {
+        var (profile, navigation) = binding.CaptureForExperimentalCombat(world);
+        return new(combatants, navigation, random, initiatorId, world.GameTime, cover: null, unawareFoes: null,
+            isHazard: null, smartEndRules: false, joinPerceivingHostiles: null, compound: profile);
+    }
+
+    internal CombatSession(IEnumerable<CombatantState> combatants, HexNavigation navigation, ICombatRandom random, string? initiatorId,
+        long gameTime, CombatCoverProfile? cover, IReadOnlySet<string>? unawareFoes, Func<int, bool>? isHazard,
+        bool smartEndRules, Action<CombatSession>? joinPerceivingHostiles, CompoundCoverProfile? compound)
     {
         ArgumentNullException.ThrowIfNull(combatants); ArgumentNullException.ThrowIfNull(navigation);
         _random = random ?? throw new ArgumentNullException(nameof(random));
@@ -120,7 +134,7 @@ public sealed partial class CombatSession : ICombatSession
         if (_combatants.Select(c => c.Team).Distinct().Count() < 2) throw new InvalidDataException("A fight needs two teams.");
         if (initiatorId != null && _combatants.All(c => c.Id != initiatorId)) throw new InvalidDataException("Unknown initiator.");
         Movement = new CombatMovement(navigation, _combatants, isHazard);
-        _cover = cover == null ? null : new CombatCoverPolicy(cover, navigation);
+        _cover = cover != null || compound != null ? new CombatCoverPolicy(cover, navigation, compound) : null;
         LineOfFire = new CombatLineOfFire(navigation, _combatants, _cover == null ? null : _cover.BlocksShot) { Bystanders = Movement.Bystanders };
         // _combat_sequence_init sets attacker and defender against each other; every other creature that noticed the player
         // ran attack_complex in combat, which marks it engaging with the player as its danger (opAttackComplex).
@@ -1087,7 +1101,8 @@ public sealed partial class CombatSession : ICombatSession
             _movementUndoLocked = false;
         }
         if (!combatant.IsPlayer && combatant.WhoHitMe == null && !combatant.Passive && _combatants.FirstOrDefault(c => c.IsPlayer && c.Alive) is { } player
-            && CritterSight.WithinPerception(combatant.Hex, combatant.Rotation, false, combatant.Perception, player.Hex, inCombat: true, SneakOf(player)))
+            && CritterSight.WithinPerception(combatant.Hex, combatant.Rotation, false, combatant.Perception, player.Hex, inCombat: true, SneakOf(player))
+            && SightWalls?.FullyOccludesBody(combatant.Hex, player.Hex, combatant.Elevation) != true)
         {
             combatant.WhoHitMe = player.Id;
             combatant.Engaging = true;
@@ -1199,8 +1214,7 @@ public sealed partial class CombatSession : ICombatSession
             foreach (CombatantState c in _combatants.Where(c => c.InFight && !c.IsPlayer && c.WhoHitMe == null && !c.Engaging && !c.Passive))
             {
                 if (!CritterSight.WithinPerception(c.Hex, c.Rotation, false, c.Perception, player.Hex, inCombat: true, SneakOf(player))) continue;
-                CombatLineOfFire.Obstacle? line = LineOfFire.First(c.Hex, player.Hex, c, c, applyCover: false);
-                if (line != null && line.Combatant != player) continue;
+                if (!HasClassicAndMeasuredSight(c, c.Hex, player)) continue;
                 if (Movement.Path(c, h => FalloutGrid.Distance(h, player.Hex) <= Math.Max(1, Range(c))) == null) continue;
                 if (Active == player && c.Team != player.Team) InvalidateMovementUndo();
                 c.WhoHitMe = player.Id;

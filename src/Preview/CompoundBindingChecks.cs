@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using FalloutRemake.Geometry;
@@ -9,7 +10,7 @@ namespace FalloutRemake.Preview;
 
 public partial class TemplePreview
 {
-    private object CheckCompoundBinding(CompoundCoverProfile profile)
+    private object CheckCompoundBinding(CompoundCoverProfile profile, IReadOnlyDictionary<string, Vector3[]> worldFaces, TallAuditLoadout loadout)
     {
         if (_campaign == null || _mapCatalog == null) throw new InvalidDataException("Compound binding audit needs a world.");
         var world = _campaign; int map = world.CurrentMap; string hash = world.Current.Map.Source.Sha256;
@@ -39,6 +40,7 @@ public partial class TemplePreview
             new CompoundCoverSource(first.SourceKey, neighbor, elevation, first.Height, first.Volumes) })));
         Reject(() => WorldCompoundCoverBinding.Create(world, map, hash, elevation, new(new[] {
             new CompoundCoverSource(first.SourceKey, first.Hex, (elevation + 1) % 3, first.Height, first.Volumes) })));
+        object experimentalCombat = CheckMeasuredCompoundCombat(world, binding, worldFaces, loadout);
         if (!before.SequenceEqual(CheckpointFile.Encode(world.Capture(_mapCatalog.Source.Sha256)))
             || enabled != world.DirectionalCoverEnabled || registered != world.CombatCoverSourceCount || !binding.IsCurrent(world))
             throw new InvalidDataException("Binding audit mutated the campaign, cover choice or registered geometry.");
@@ -46,6 +48,7 @@ public partial class TemplePreview
         return new { Verified = true, Map = map, MapHash = hash, Elevation = elevation,
             Sources = binding.CapturedSourceCount, Volumes = binding.CapturedVolumeCount, Inactive = binding.InactiveSourceKeys.Count,
             RejectedPlans = rejected, CheckpointUnchanged = true, RuntimeIntegrated = false,
-            Scope = "Read-only binding to the owning world's current roots and shot/walk blocker stamps; not a combat policy or solid certificate" };
+            Scope = "Read-only binding to the owning world's current roots and shot/walk blocker stamps",
+            ExperimentalCombat = experimentalCombat };
     }
 }

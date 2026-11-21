@@ -43,11 +43,16 @@ public static class CritterSight
     /// Whether the critter, standing at its header tile with its header rotation, sees the dude at <paramref name="playerHex"/>.
     /// <paramref name="navigation"/> supplies the blockers of the critter's elevation as the session projects them.
     /// </summary>
-    public static bool Sees(MapObject critter, int perception, int playerHex, HexNavigation navigation, DudeSneak sneak = default)
+    public static bool Sees(MapObject critter, int perception, int playerHex, HexNavigation navigation, DudeSneak sneak = default) =>
+        Sees(critter, perception, playerHex, navigation, sneak, sightWalls: null);
+
+    internal static bool Sees(MapObject critter, int perception, int playerHex, HexNavigation navigation, DudeSneak sneak,
+        CompoundCoverProfile? sightWalls)
     {
         ArgumentNullException.ThrowIfNull(critter); ArgumentNullException.ThrowIfNull(navigation);
         int tile = critter.Header.Tile;
         return WithinPerception(tile, critter.Header.Rotation, (critter.Header.Flags & HexNavigation.Multihex) != 0, perception, playerHex, false, sneak)
-            && OriginalStraightPath.FirstBlocked(tile, playerHex, t => t == playerHex || navigation.BlockersAt(t).Any(b => b.Key != critter.Key)) == playerHex;
+            && OriginalStraightPath.FirstBlocked(tile, playerHex, t => t == playerHex || navigation.BlockersAt(t).Any(b => b.Key != critter.Key)) == playerHex
+            && sightWalls?.FullyOccludesBody(tile, playerHex, navigation.Elevation) != true;
     }
 }

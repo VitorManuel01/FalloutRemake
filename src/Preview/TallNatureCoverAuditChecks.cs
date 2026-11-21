@@ -15,6 +15,8 @@ namespace FalloutRemake.Preview;
 public partial class TemplePreview
 {
     private bool _coverTallAuditTest;
+    private const int TallAuditSearchRadius = 8;
+    private sealed record TallAuditLoadout(DerivedCombatStats Stats, CombatWeapon Weapon);
     private sealed record TallAuditSource(CoverSurface Surface, int Id, int Pid, int Fid, int Offset,
         int Rotation, string Flags, string Model, string ModelSha256, int TriangleCount);
     private sealed record TallAuditWitness(string SourceKey, int FromHex, int TargetHex, string AabbKind,
@@ -83,12 +85,8 @@ public partial class TemplePreview
                 || _campaign.DirectionalCoverEnabled)
                 throw new InvalidDataException($"Tall audit lost original tree bindings or activated production geometry: {sources.Count}/{expected}.");
 
-            var prototypes = new PrototypeCatalog(new ResourceCatalog(data.Read));
-            var gun = WeaponPrototypeData.Read(prototypes.Get(8));
-            var ammo = AmmoPrototypeData.Read(prototypes.Get(29));
-            var weapon = CombatWeapon.Primary("10mm pistol [isolated tall audit]", gun, ammo, gun.AmmoCapacity);
-            var stats = DerivedCombatStats.ForCharacter(Special.Neutral) with
-                { MaxHitPoints = 500, CombatSkills = Enumerable.Repeat(80, 6).ToArray() };
+            var loadout = ReadTallAuditLoadout(data);
+            var (stats, weapon) = loadout;
             var witnesses = new Dictionary<CoverKind, TallAuditWitness>();
             TallAuditWitness? disagreement = null;
             TallAuditWitness? meshHitWitness = null;
@@ -96,54 +94,36 @@ public partial class TemplePreview
             {
                 // Single original source in the probe profile; unrelated trees remain CE shot blockers.
                 var profile = new CombatCoverProfile(new[] { row.Surface });
-                for (int direction = 0; direction < 6; direction++)
+                foreach (var (from, target) in TallAuditPositions(nav, row.Surface.Hex, weapon.Range))
                 {
-                    int? target = FalloutGrid.Neighbor(row.Surface.Hex, direction);
-                    if (target == null || !nav.Walkable(target.Value) || nav.IsExit(target.Value)) continue;
-                    int x = row.Surface.Hex % 200, y = row.Surface.Hex / 200;
-                    for (int dy = -8; dy <= 8; dy++) for (int dx = -8; dx <= 8; dx++)
-                    {
-                        if (x + dx is < 0 or >= 200 || y + dy is < 0 or >= 200) continue;
-                        int from = (y + dy) * 200 + x + dx;
-                        if (from == target || !nav.Walkable(from) || nav.IsExit(from)
-                            || FalloutGrid.Distance(from, target.Value) > weapon.Range) continue;
-                        CoverKind kind = profile.Evaluate(from, target.Value, 0).Kind;
-                        if (kind is not (CoverKind.Full or CoverKind.Corner)) continue;
-                        if (witnesses.ContainsKey(kind) && disagreement != null && meshHitWitness != null) continue;
-                        GroundPoint a = FalloutGrid.HexCenter(from), b = FalloutGrid.HexCenter(target.Value);
-                        double vx = a.X - b.X, vz = a.Z - b.Z, length = Math.Sqrt(vx * vx + vz * vz);
-                        var eye = new Vector3((float)a.X, (float)CombatCoverProfile.EyeHeight, (float)a.Z);
-                        var aim = new Vector3((float)b.X, (float)CombatCoverProfile.AimHeight, (float)b.Z);
-                        var side = new Vector3((float)(-vz / length * CombatCoverProfile.BodyRadius), 0,
-                            (float)(vx / length * CombatCoverProfile.BodyRadius));
-                        bool Hit(Vector3 end) => TallAuditMeshHit(eye, end, geometry[row.Surface.SourceKey]);
-                        bool center = Hit(aim), left = Hit(aim + side), right = Hit(aim - side);
-                        CoverKind meshKind = center ? CoverKind.Full : left || right ? CoverKind.Corner : CoverKind.None;
-                        var witness = ProbeTallAudit(row.Surface.SourceKey, from, target.Value, kind,
-                            center, left, right, profile, nav, stats, weapon);
-                        witnesses.TryAdd(kind, witness);
-                        if (kind != meshKind) disagreement ??= witness;
-                        if (center || left || right) meshHitWitness ??= witness;
-                    }
+                    CoverKind kind = profile.Evaluate(from, target, 0).Kind;
+                    if (kind is not (CoverKind.Full or CoverKind.Corner)) continue;
+                    if (witnesses.ContainsKey(kind) && disagreement != null && meshHitWitness != null) continue;
+                    var (center, left, right) = TallAuditBodyIntersections(from, target, new[] { geometry[row.Surface.SourceKey] });
+                    CoverKind meshKind = center ? CoverKind.Full : left || right ? CoverKind.Corner : CoverKind.None;
+                    var witness = ProbeTallAudit(row.Surface.SourceKey, from, target, kind,
+                        center, left, right, profile, nav, stats, weapon);
+                    witnesses.TryAdd(kind, witness);
+                    if (kind != meshKind) disagreement ??= witness;
+                    if (center || left || right) meshHitWitness ??= witness;
                 }
                 if (witnesses.Count == 2 && disagreement != null && meshHitWitness != null) break;
             }
             if (witnesses.Count != 2) throw new InvalidDataException("Tall audit did not find walkable Full and Corner AABB witnesses.");
             if (meshHitWitness == null) throw new InvalidDataException("Tall audit did not verify any body-height triangle intersection.");
-            object trunkDraft = CheckTrunkProxyDraft(sources, geometry);
+            object trunkDraft = CheckTrunkProxyDraft(sources, geometry, loadout);
             if (!before.SequenceEqual(CheckpointFile.Encode(_campaign.Capture(_mapCatalog.Source.Sha256))))
                 throw new InvalidDataException("Tall audit changed the isolated campaign checkpoint.");
             MapLayoutWriter.Verify(_map!);
             var report = new
             {
-                Schema = 5, Map = 126, MapHash = _campaign.Current.Map.Source.Sha256, Profile = data.ResolvedProfile.ToString(),
+                Schema = 6, Map = 126, MapHash = _campaign.Current.Map.Source.Sha256, Profile = data.ResolvedProfile.ToString(),
                 Measurement = "Rendered mesh-part AABBs with actual MultiMesh transforms in HexCenter coordinates",
                 MeshComparison = "Double-sided segment/triangle intersections; three fixed reference-body samples; not material opacity or perception",
                 ActivatedInWorldSession = false, CheckpointUnchanged = true, WeaponSuppliedOnlyToProbe = true,
                 ProductionTallSources = 0, Sources = sources, Witnesses = witnesses.Values.ToArray(),
-                AabbMeshDisagreement = disagreement, MeshHitWitness = meshHitWitness, SearchRadius = 8,
-                TrunkProxyDraft = trunkDraft,
-                NextStep = "Design an opt-in combat adapter in isolated fixtures while preserving CE blockers; no live Tall producer yet."
+                AabbMeshDisagreement = disagreement, MeshHitWitness = meshHitWitness, SearchRadius = TallAuditSearchRadius,
+                TrunkProxyDraft = trunkDraft
             };
             string path = ProjectSettings.GlobalizePath("res://.local/cov001-tall-audit-" + _campaign.Current.Map.Source.Sha256[..12] + ".json");
             File.WriteAllText(path, JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }));
@@ -157,12 +137,50 @@ public partial class TemplePreview
         }
     }
 
-    private static bool TallAuditMeshHit(Vector3 from, Vector3 to, Vector3[] faces)
+    private static TallAuditLoadout ReadTallAuditLoadout(GameData data)
     {
-        for (int i = 0; i < faces.Length; i += 3)
-            if (Geometry3D.SegmentIntersectsTriangle(from, to, faces[i], faces[i + 1], faces[i + 2]).VariantType != Variant.Type.Nil
-                || Geometry3D.SegmentIntersectsTriangle(from, to, faces[i + 2], faces[i + 1], faces[i]).VariantType != Variant.Type.Nil) return true;
-        return false;
+        var prototypes = new PrototypeCatalog(new ResourceCatalog(data.Read));
+        var gun = WeaponPrototypeData.Read(prototypes.Get(8));
+        var ammo = AmmoPrototypeData.Read(prototypes.Get(29));
+        var weapon = CombatWeapon.Primary("10mm pistol [isolated tall audit]", gun, ammo, gun.AmmoCapacity);
+        var stats = DerivedCombatStats.ForCharacter(Special.Neutral) with
+            { MaxHitPoints = 500, CombatSkills = Enumerable.Repeat(80, 6).ToArray() };
+        return new(stats, weapon);
+    }
+
+    private static IEnumerable<(int From, int Target)> TallAuditPositions(HexNavigation navigation, int anchor, int range)
+    {
+        int x = anchor % 200, y = anchor / 200;
+        for (int direction = 0; direction < 6; direction++)
+        {
+            if (FalloutGrid.Neighbor(anchor, direction) is not int target || !navigation.Walkable(target) || navigation.IsExit(target)) continue;
+            for (int row = Math.Max(0, y - TallAuditSearchRadius); row <= Math.Min(199, y + TallAuditSearchRadius); row++)
+            for (int col = Math.Max(0, x - TallAuditSearchRadius); col <= Math.Min(199, x + TallAuditSearchRadius); col++)
+            {
+                int from = row * 200 + col;
+                if (from != target && navigation.Walkable(from) && !navigation.IsExit(from) && FalloutGrid.Distance(from, target) <= range)
+                    yield return (from, target);
+            }
+        }
+    }
+
+    private static (bool Center, bool Left, bool Right) TallAuditBodyIntersections(int from, int target, Vector3[][] meshes)
+    {
+        var (eye, aim, left, right) = TallAuditBodyRays(from, target);
+        bool Hit(Vector3 end) => meshes.Any(faces => SegmentHitsMesh(eye, end, faces));
+        return (Hit(aim), Hit(left), Hit(right));
+    }
+
+    private static (Vector3 Eye, Vector3 Aim, Vector3 Left, Vector3 Right) TallAuditBodyRays(int from, int target)
+    {
+        GroundPoint a = FalloutGrid.HexCenter(from), b = FalloutGrid.HexCenter(target);
+        double vx = a.X - b.X, vz = a.Z - b.Z, length = Math.Sqrt(vx * vx + vz * vz);
+        var eye = new Vector3((float)a.X, (float)CombatCoverProfile.EyeHeight, (float)a.Z);
+        var aim = new Vector3((float)b.X, (float)CombatCoverProfile.AimHeight, (float)b.Z);
+        double sideX = -vz / length * CombatCoverProfile.BodyRadius, sideZ = vx / length * CombatCoverProfile.BodyRadius;
+        var left = new Vector3((float)(b.X + sideX), aim.Y, (float)(b.Z + sideZ));
+        var right = new Vector3((float)(b.X - sideX), aim.Y, (float)(b.Z - sideZ));
+        return (eye, aim, left, right);
     }
 
     private static TallAuditWitness ProbeTallAudit(string sourceKey, int from, int targetHex, CoverKind kind,

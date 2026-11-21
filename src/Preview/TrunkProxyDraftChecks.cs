@@ -15,7 +15,7 @@ public partial class TemplePreview
         int BoundaryIntersections, int Samples, int ConsistentParitySamples);
 
     // An authored approximation for review, never an automatic proof of solid wood or a runtime producer.
-    private object CheckTrunkProxyDraft(IReadOnlyList<TallAuditSource> sources, IReadOnlyDictionary<string, Vector3[]> worldFaces)
+    private object CheckTrunkProxyDraft(IReadOnlyList<TallAuditSource> sources, IReadOnlyDictionary<string, Vector3[]> worldFaces, TallAuditLoadout loadout)
     {
         if (sources.Count == 0 || sources.Any(s => s.Model != TrunkDraftModel || s.ModelSha256 != TrunkDraftHash)
             || !_natureAssets.TryGetValue(TrunkDraftModel, out var asset) || asset == null)
@@ -50,7 +50,7 @@ public partial class TemplePreview
             bound.Add(new(source.Surface.SourceKey, source.Surface.Hex, source.Surface.Elevation, CoverHeight.Tall, center, half));
         }
         _ = new CombatCoverProfile(bound); // Validate the existing body/identity contract without registering it anywhere.
-        object segmentedAudit = CheckTrunkSegments(normalized, sources, worldFaces);
+        object segmentedAudit = CheckTrunkSegments(normalized, sources, worldFaces, loadout);
         GD.Print($"COV_TRUNK_PROXY_DRAFT_OK: {bound.Count} source-bound draft boxes; state={state}; 6 rotations, 70 four-direction parity samples each, wider/extended controls rejected; not solid-certified, not runtime eligible.");
         return new
         {

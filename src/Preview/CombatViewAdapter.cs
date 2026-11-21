@@ -57,7 +57,7 @@ public partial class TemplePreview
     private void UpdateCombat(double delta)
     {
         // This opt-in QA drives hover/clicks itself; desktop pointer position must not change its captures.
-        if (_coverHudTest || _combatTargetTest || _movementUndoTest) return;
+        if (_coverHudTest || _coverWallCampaignTest || _combatTargetTest || _movementUndoTest) return;
         if (_combat == null) { CheckEncounter(); return; }
         if (Time.GetTicksMsec() < _combatBusyUntil || _presentationQueue.Count > 0) return;
         CompleteCombatGroundPickup();

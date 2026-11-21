@@ -80,7 +80,9 @@ try {
     Invoke-ValidationStep 'godot-cover-hud' $godotPath @('--headless', '--path', $projectRoot, '--', '--data-dir', $dataPath, '--cover-hud-test') @('COV_HUD_CLASSIC_OK', 'COV_HUD_HALF_OK', 'COV_HUD_ATTACK_OK') -CheckGodotLogs
     Invoke-ValidationStep 'godot-prologue' $godotPath @('--headless', '--path', $projectRoot, '--', '--data-dir', $dataPath, '--prologue-test') @('PROLOGUE_DIALOGUE_OK', 'PROLOGUE_SMOKE_OK', 'PROLOGUE_HERBS_OK', 'PROLOGUE_VILLAGERS_OK', 'PROLOGUE_PLANTS_OK', 'PROLOGUE_SKILLS_OK', 'PROLOGUE_ELDER_OK', 'PROLOGUE_PREVIEW_OK') -CheckGodotLogs
     Invoke-ValidationStep 'godot-prl04' $godotPath @('--headless', '--path', $projectRoot, '--', '--data-dir', $dataPath, '--prl04-test') @('PRL04_AUDIO_OK', 'PRL04_VILLAGE_OK', 'PRL04_NPCS_OK', 'PRL04_BRIDGE_GARDEN_OK', 'PRL04_BARTER_UI_OK', 'PRL04_WORLDMAP_UI_OK', 'PRL04_ALL_OK') -CheckGodotLogs
-    Invoke-ValidationStep 'godot-cover-tall-audit' $godotPath @('--headless', '--path', $projectRoot, '--', '--data-dir', $dataPath, '--cover-tall-audit-test') @('COV_TALL_AUDIT_OK', 'COV_TRUNK_PROXY_DRAFT_OK', 'COV_TRUNK_COMPONENTS_OK', 'COV_TRUNK_SEGMENTS_OK', 'COV_COMPOUND_CONTRACT_OK', 'COV_COMPOUND_BINDING_OK') -CheckGodotLogs
+    Invoke-ValidationStep 'godot-cover-tall-audit' $godotPath @('--headless', '--path', $projectRoot, '--', '--data-dir', $dataPath, '--cover-tall-audit-test') @('COV_TALL_AUDIT_OK', 'COV_TRUNK_PROXY_DRAFT_OK', 'COV_TRUNK_COMPONENTS_OK', 'COV_TRUNK_SEGMENTS_OK', 'COV_COMPOUND_CONTRACT_OK', 'COV_COMPOUND_BINDING_OK', 'COV_COMPOUND_COMBAT_OK') -CheckGodotLogs
+    Invoke-ValidationStep 'godot-cover-wall-corner' $godotPath @('--headless', '--path', $projectRoot, '--', '--data-dir', $dataPath, '--cover-wall-corner-test') @('COV_WALL_CORNER_OK', 'COV_WALL_SWEEP_OK', 'COV_WALL_TRIANGLES_OK', 'COV_WALL_PERCEPTION_OK') -CheckGodotLogs
+    Invoke-ValidationStep 'godot-cover-wall-campaign' $godotPath @('--headless', '--path', $projectRoot, '--', '--data-dir', $dataPath, '--cover-wall-campaign-test') @('COV_WALL_CAMPAIGN_OK') -CheckGodotLogs
     $manifest.Passed = $true
 }
 catch { $manifest.Failure = $_.Exception.Message }

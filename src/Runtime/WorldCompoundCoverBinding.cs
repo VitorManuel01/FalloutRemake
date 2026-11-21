@@ -7,7 +7,7 @@ using FalloutRemake.Import;
 
 namespace FalloutRemake.Runtime;
 
-/// <summary>Read-only, isolated binding. It does not register a policy in WorldSession or CombatSession.</summary>
+/// <summary>Read-only binding of compound sources to the original map and current navigation.</summary>
 public sealed class WorldCompoundCoverBinding
 {
     private sealed record SourceStamp(string Key, ObjectHeader OriginalHeader, ObjectHeader ProjectedHeader, HexBlocker? Shot, HexBlocker? Walk);
@@ -46,12 +46,27 @@ public sealed class WorldCompoundCoverBinding
         && ReferenceEquals(world.Current, _area) && world.Current.Map.Prefix.Header.MapIndex == _map
         && string.Equals(world.Current.Map.Source.Sha256, _hash, StringComparison.Ordinal);
 
-    public bool IsCurrent(WorldSession world)
+    public bool IsCurrent(WorldSession world) => CurrentNavigation(world) != null;
+
+    private HexNavigation? CurrentNavigation(WorldSession world)
     {
-        if (!ContextMatches(world)) return false;
-        try { var capture = CaptureCurrent(); return ContextMatches(world) && _stamps.SequenceEqual(capture.Stamps); }
-        catch (InvalidDataException) { return false; }
+        if (!ContextMatches(world)) return null;
+        try
+        {
+            var capture = CaptureCurrent();
+            return ContextMatches(world) && _stamps.SequenceEqual(capture.Stamps) ? capture.Navigation : null;
+        }
+        catch (InvalidDataException) { return null; }
     }
+
+    internal (CompoundCoverProfile Profile, HexNavigation Navigation)? TryCaptureForCombat(WorldSession world)
+    {
+        if (_registered.Sources.Any(source => source.Height != CoverHeight.Tall)) return null;
+        return CurrentNavigation(world) is { } navigation ? (_active, navigation) : null;
+    }
+
+    internal (CompoundCoverProfile Profile, HexNavigation Navigation) CaptureForExperimentalCombat(WorldSession world) =>
+        TryCaptureForCombat(world) ?? throw new InvalidDataException("Compound cover binding is stale or contains a non-tall source.");
 
     public bool TryEvaluate(WorldSession world, int attackerHex, int targetHex, out CoverResult result)
     {
@@ -61,7 +76,7 @@ public sealed class WorldCompoundCoverBinding
         return true;
     }
 
-    private (CompoundCoverProfile Profile, SourceStamp[] Stamps) CaptureCurrent()
+    private (CompoundCoverProfile Profile, SourceStamp[] Stamps, HexNavigation Navigation) CaptureCurrent()
     {
         // Navigation is obtained here from the owning session, never supplied by a caller holding an old snapshot.
         var nav = _owner.Current.Doors.Navigation(_elevation);
@@ -101,6 +116,6 @@ public sealed class WorldCompoundCoverBinding
                 active.Add(shape);
             }
         }
-        return (new CompoundCoverProfile(active), stamps.ToArray());
+        return (new CompoundCoverProfile(active), stamps.ToArray(), nav);
     }
 }

@@ -290,7 +290,7 @@ public sealed partial class WorldSession
         if (player.Map != CurrentMap) return null;
         ObjectLayer? layer = Current.Map.ObjectLayers.FirstOrDefault(l => l.Elevation == player.Elevation);
         if (layer == null) return null;
-        HexNavigation navigation = Current.Doors.Navigation(player.Elevation);
+        var (navigation, sightWalls) = CaptureCombatCoverNavigation(player.Elevation);
         var noticing = new List<string>();
         // Survivors of a fight the player left look out from where they stand, facing where they last turned.
         foreach (MapObject foe in layer.Objects.Select(o => EffectiveObject(CurrentMap, o)).Where(o => HostileCritter(CurrentMap, o) && HexNavigation.Valid(o.Header.Tile)
@@ -300,7 +300,7 @@ public sealed partial class WorldSession
             Prototype? prototype = Current.Map.Prototypes.FirstOrDefault(p => p.Pid == foe.Header.Pid);
             if (prototype == null) continue;
             CritterPrototypeData protoData = CritterPrototypeData.Read(prototype);
-            if (!CritterSight.Sees(foe, CritterSight.Perception(protoData), player.Hex, navigation, Sneak)) continue;
+            if (!CritterSight.Sees(foe, CritterSight.Perception(protoData), player.Hex, navigation, Sneak, sightWalls)) continue;
             // A creature that cannot walk starts the fight only with the player inside its reach (it could never close in).
             if (CombatantState.IsImmobile(foe.Header.Pid, foe.Header.Fid) || CombatantState.IsImmobile(protoData.Pid, protoData.Fid))
             {
@@ -329,7 +329,7 @@ public sealed partial class WorldSession
         if (player.Map != CurrentMap) return null;
         ObjectLayer? layer = Current.Map.ObjectLayers.FirstOrDefault(l => l.Elevation == player.Elevation);
         if (layer == null) return null;
-        HexNavigation navigation = Current.Doors.Navigation(player.Elevation);
+        var (navigation, sightWalls) = CaptureCombatCoverNavigation(player.Elevation);
         var foes = new List<string>();
         var unaware = new HashSet<string>(StringComparer.Ordinal);
         foreach (MapObject foe in layer.Objects.Select(o => EffectiveObject(CurrentMap, o)).Where(o => HostileCritter(CurrentMap, o) && HexNavigation.Valid(o.Header.Tile)
@@ -338,7 +338,7 @@ public sealed partial class WorldSession
         {
             Prototype? prototype = Current.Map.Prototypes.FirstOrDefault(p => p.Pid == foe.Header.Pid);
             if (prototype == null) continue;
-            bool sees = CritterSight.Sees(foe, CritterSight.Perception(CritterPrototypeData.Read(prototype)), player.Hex, navigation, Sneak);
+            bool sees = CritterSight.Sees(foe, CritterSight.Perception(CritterPrototypeData.Read(prototype)), player.Hex, navigation, Sneak, sightWalls);
             foes.Add(foe.Key);
             if (!sees) unaware.Add(foe.Key);
         }
@@ -435,9 +435,10 @@ public sealed partial class WorldSession
         }
         if (InCombat) throw new InvalidOperationException("A fight is already open.");
         int combatMap = CurrentMap, combatElevation = Location.Elevation;
-        var session = new CombatSession(combatants, Current.Doors.Navigation(combatElevation), random, encounter.InitiatorKey, _gameTime,
+        var (navigation, walls) = CaptureCombatCoverNavigation(combatElevation);
+        var session = new CombatSession(combatants, navigation, random, encounter.InitiatorKey, _gameTime,
             cover: CoverForCombat(), unawareFoes: encounter.UnawareKeys, isHazard: hex => IsArmedTrap(combatMap, combatElevation, hex),
-            smartEndRules: true, joinPerceivingHostiles: TryJoinNearbyEncounterCritters);
+            smartEndRules: true, joinPerceivingHostiles: TryJoinNearbyEncounterCritters, compound: walls);
         _activeFight = session; _activeFightMap = CurrentMap; _fightLogCursor = 0; session.Thrown = OnThrown;
         session.SetPlayerDrugState(Sheet.EffectiveUnclamped, _drugEvents);
         if (LiveWorldRandom != null) session.WorldElapsed = AdvanceWorldDuringCombat;
@@ -489,7 +490,7 @@ public sealed partial class WorldSession
             Prototype? prototype = Current.Map.Prototypes.FirstOrDefault(p => p.Pid == foe.Header.Pid);
             if (prototype == null) continue;
             CritterPrototypeData protoData = CritterPrototypeData.Read(prototype);
-            if (!CritterSight.Sees(foe, CritterSight.Perception(protoData), playerCombatant.Hex, navigation, session.PlayerSneak)) continue;
+            if (!CritterSight.Sees(foe, CritterSight.Perception(protoData), playerCombatant.Hex, navigation, session.PlayerSneak, session.SightWalls)) continue;
             var arms = CritterArms(CurrentMap, foe);
             var scripted = ScriptCombatSource(CurrentMap, foe);
             CombatantState newcomer = CombatantState.FromMapCritter(scripted?.Source ?? foe, protoData, $"PID {foe.Header.Pid:X8}",

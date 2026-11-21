@@ -18,10 +18,27 @@ As suítes completas incluem a etapa adicional `godot-cover`: **24/24 aprovadas 
 
 O runner `Run-QuietGodot.ps1 -Check SceneReview` passou em desktop isolado, mantendo o desktop de entrada `Default` antes/depois. O controle aparece sem sobreposição nas capturas `.local/cover-ui.review-{blocking-light,responsive}.png`; nessa inspeção ele está corretamente indisponível, pois o ator está em outra elevação. Resultado `.local/cover-ui-result.json`. Essas capturas não mostram um ataque mirado com cobertura.
 
-O ensaio headless não comprova uma arma de fogo obtida normalmente nessa campanha. O ataque da WorldSession é comprovado em fixture sintética; no mapa real são comprovados medição, registro e ciclo de preferências/save/load. O produtor atual cadastra **rochas baixas**: cobertura total/quinas continuam disponíveis no domínio para fontes explícitas, sem produtor de paredes altas integrado. Corpo de referência fixo e snapshot da navegação ao iniciar cada luta permanecem limitações. A detecção de encontros em `WorldCombat.FindEncounter` ainda usa `CritterSight.Sees` e a navegação clássica; este incremento não acrescenta percepção 3D sobre pedras baixas.
+O ensaio de origem verificou o ataque da WorldSession em fixture sintética e a medição, o registro e a persistência da preferência no mapa real. Nesse recorte, o produtor cadastrava rochas baixas. A cobertura usa um corpo de referência fixo e captura a navegação ao iniciar cada luta.
 
 Na origem, a suíte completa usou RPU base para evitar o script modificado de Cameron. O conjunto integrado agora inclui a política de `d716f27`: exclui Talking Heads da leitura do remake, preservando a instalação e os perfis limitados. `actemvil.int` e seu MSG voltam a vir de `rpu.dat`. Ver [decisão e evidências](rpu-mods-2026-11-06.md#decisão-posterior-do-usuário-excluir-talking-heads-da-leitura-do-remake). A revisão independente do incremento de origem foi aprovada; validação própria e parecer final da integração constam no registro acima.
 
 ## Continuidade
 
 O ataque controlado no HUD e no runner isolado foi validado na [QA de ataque COV-001](cov-001-hud-attack.md), reunida em [integração própria](integration-cover-hud-2026-11-07.md): tentativa clássica bloqueada sem gasto versus meia cobertura com previsão/resolução/AP/munição coerentes, em Vanilla/RPU. Isso amplia a evidência anterior, sem comprovar aquisição ou custódia da pistola na campanha. Depois, ampliar os produtores altos/quinas e a percepção correspondente. A integração CONT-007 preserva os testes desta frente e acrescenta o recibo v14.
+
+## Paredes medidas na opção da campanha
+
+**Cobertura experimental** usa a confirmação por triângulos em duas peças do Templo. A RPU usa a quina `Corner1` da elevação 1 e o Vanilla usa a ponta `End1` voltada no eixo X da elevação 0. O registro confere o hash do MAP, a raiz original, o andar, a orientação, os limites da peça e o hash dos triângulos importados. Com o kit ativo e esses dados correspondentes, a geometria medida substitui a aproximação da mesma raiz. A política avalia as outras fontes junto da parede medida e usa a linha de tiro CE. [Seleção da peça](../src/Preview/TempleWallCoverPreview.cs) · [Registro na sessão](../src/Runtime/WorldCombatCover.cs)
+
+O teste headless `--cover-wall-campaign-test` usa o botão de cobertura, `WorldSession.BeginCombat`, a mira e o clique do HUD. Com uma pistola e um alvo posicionados para o ensaio, a chance passou de **43% para 5% na RPU** e de **76% para 36% no Vanilla**. Cada clique usou a chance prevista e gastou 5 AP e uma bala. Carregar o checkpoint reconstruiu a fonte e reaplicou a preferência local. A igualdade dos bytes do checkpoint foi verificada após o carregamento. O teste também disparou de uma posição livre de quina e confirmou o desligamento pelo botão. [Ensaio no HUD](../src/Preview/TempleWallCampaignChecks.cs)
+
+## Percepção 3D nas paredes validadas
+
+Com **Cobertura experimental**, `CritterSight.Sees` aplica alcance, direção, Sneak e linha clássica antes dos três raios do corpo de referência. As paredes medidas podem ocultar o alvo quando bloqueiam todos os raios. A interseção é testada ao longo do segmento, inclusive quando a parede fica longe do alvo. A mesma confirmação atende ao início automático e manual, à entrada tardia na luta, ao despertar de combatentes e ao registro de novos inimigos no desfazer movimento. [Detecção](../src/Runtime/CritterSight.cs) · [Raios do corpo](../src/Geometry/CompoundCover.cs)
+
+| Perfil | Três raios bloqueados | Lateral exposta e inimigo percebe o jogador |
+| --- | --- | --- |
+| RPU | `15511 → 17310` | `15916 → 17310` |
+| Vanilla | `12271 → 12870` | `12273 → 12870` |
+
+`--cover-wall-corner-test` verifica a detecção pelos caminhos reais de `WorldSession` com poses isoladas e criaturas dos PROs originais. Nas testemunhas de ocultação total, o CE já vetava a visão. A suíte sintética isolou o veto adicional com a linha CE livre e verificou a entrada tardia, o alcance, a direção, Sneak e as portas clássicas. O relatório de parede **Schema 4** registra os raios e o estado de percepção em `Perception`. [Ensaio no Templo](../src/Preview/TempleWallPerceptionChecks.cs)
