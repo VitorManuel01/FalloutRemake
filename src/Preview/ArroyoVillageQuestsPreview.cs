@@ -184,6 +184,11 @@ public partial class TemplePreview
             return;
         }
         CloseVillageDialogue();
+        if (_directory != null && _layout?.Objects.FirstOrDefault(IsJordan) is { } jordan && ResolveArroyoNpc(jordan) is { } spec)
+        {
+            OpenJordanNpcDialogue(spec, Line);
+            return;
+        }
         ClearRouteHover(); GetTree().Root.GuiEmbedSubwindows = true;
         var dialog = new ClassicDialogueWindow { Title = "Jordan", Theme = _hud.GetChild<Control>(0).Theme };
         _villageDialogue = dialog; _hud.AddChild(dialog);
@@ -204,14 +209,20 @@ public partial class TemplePreview
         dialog.PopupCentered(new Vector2I(600, 300));
     }
 
-    /// <summary>A scripted NPC with a Talking Head: <see cref="NpcDialogueWindow"/> over <see cref="ScriptNpcDialogueSession"/>.</summary>
-    private void OpenScriptHeadDialogue(WorldSession world, ArroyoNpcSpec spec, ScriptTalkView first, int xp)
+    /// <summary>Jordan's offer in the original dialogue screen (<see cref="JordanDialogueSession"/>).</summary>
+    private void OpenJordanNpcDialogue(ArroyoNpcSpec spec, Func<int, string, string> line)
     {
+        var world = _campaign!;
         CloseNpcDialogueWindow(); CloseModularWindow(); ClearRouteHover();
         GetTree().Root.GuiEmbedSubwindows = true;
-        var sources = new TalkingHeadModSources(new GameData(_directory!));
-        sources.TryReadMessageText(_objectText?.Language ?? "english", spec.DialogMsgFile, out MessageTextFile? messages);
-        var session = new ScriptNpcDialogueSession(world, spec, first, messages, finished => FinishScriptDialogue(finished, xp));
+        var session = new JordanDialogueSession(spec, line, () => _campaign == world ? world.TrainWithJordan(_walker?.Moving == true) : JordanTrainingStatus.Busy,
+            status =>
+            {
+                if (status != JordanTrainingStatus.Ready) { NavigationStatus("Jordan não pode treinar você agora."); return; }
+                BindCharacter();
+                string log = $"{line(106, "This will take a little while.")} (8 horas depois: +10% em Armas brancas)";
+                _hud.Modular.AppendLog("dialogue", log, repeat: true); NavigationStatus(log);
+            });
         _npcDialogueSession = session;
         Vector2 viewport = GetViewport().GetVisibleRect().Size;
         float scale = Math.Clamp(MathF.Min((viewport.X * 0.88f) / 640f, (viewport.Y * 0.88f) / 480f), 1.0f, 1.8f);
@@ -220,6 +231,33 @@ public partial class TemplePreview
         _npcDialogueWindow = dialog;
         _hud.AddChild(dialog);
         dialog.UiSfxRequested = path => PlayUiClickSfx(path);
+        void Close() { if (_npcDialogueWindow == dialog) CloseNpcDialogueWindow(); }
+        dialog.Confirmed += Close; dialog.Canceled += Close; dialog.CloseRequested += Close;
+        dialog.Bind(session, new TalkingHeadModSources(new GameData(_directory!)));
+        dialog.PopupCenteredClamped(size, 0.92f);
+    }
+
+    /// <summary>
+    /// A scripted Arroyo NPC in the original dialogue screen (CE gdialog): <see cref="NpcDialogueWindow"/> over
+    /// <see cref="ScriptNpcDialogueSession"/>, with the Talking Head when the NPC has one and the classic header otherwise.
+    /// </summary>
+    private void OpenScriptNpcDialogue(WorldSession world, PreviewObject npc, ArroyoNpcSpec spec, ScriptTalkView first, int xp)
+    {
+        CloseNpcDialogueWindow(); CloseModularWindow(); ClearRouteHover();
+        GetTree().Root.GuiEmbedSubwindows = true;
+        var sources = new TalkingHeadModSources(new GameData(_directory!));
+        sources.TryReadMessageText(_objectText?.Language ?? "english", spec.DialogMsgFile, out MessageTextFile? messages);
+        var session = new ScriptNpcDialogueSession(world, spec, first, messages, finished => FinishScriptDialogue(finished, xp),
+            () => _campaign == world && CanOpenBarter(npc.Source.Key));
+        _npcDialogueSession = session;
+        Vector2 viewport = GetViewport().GetVisibleRect().Size;
+        float scale = Math.Clamp(MathF.Min((viewport.X * 0.88f) / 640f, (viewport.Y * 0.88f) / 480f), 1.0f, 1.8f);
+        var size = new Vector2I((int)(640 * scale), (int)(480 * scale));
+        var dialog = new NpcDialogueWindow { Name = "NpcDialogueWindow", Size = size, Theme = _hud.GetChild<Control>(0).Theme };
+        _npcDialogueWindow = dialog;
+        _hud.AddChild(dialog);
+        dialog.UiSfxRequested = path => PlayUiClickSfx(path);
+        dialog.BarterRequested = () => OpenBarterWindow(npc.Source.Key, spec.DisplayName, dialog);
         void Close()
         {
             if (_npcDialogueWindow != dialog) return;
@@ -253,8 +291,8 @@ public partial class TemplePreview
         ScriptTalkView view = begun ?? world.BeginScriptTalk(npc.Source.Key, false)!;
         CloseVillageDialogue();
         if (!view.Open) { FinishScriptDialogue(view, xp); return; }
-        // The Elder and Hakunin speak through their vanilla Talking Heads (voice + .lip), still on their own INT.
-        if (_directory != null && ResolveArroyoNpc(npc) is { TalkingHeadPrefix: not null } spec) { OpenScriptHeadDialogue(world, spec, view, xp); return; }
+        // Every Arroyo NPC talks in the original dialogue screen; the Elder and Hakunin with their Talking Heads (voice + .lip).
+        if (_directory != null && ResolveArroyoNpc(npc) is { } spec) { OpenScriptNpcDialogue(world, npc, spec, view, xp); return; }
         ClearRouteHover(); GetTree().Root.GuiEmbedSubwindows = true;
         var dialog = new ClassicDialogueWindow { Title = view.Speaker, Theme = _hud.GetChild<Control>(0).Theme };
         _villageDialogue = dialog; _hud.AddChild(dialog);
@@ -418,25 +456,27 @@ public partial class TemplePreview
             // Jordan's offer and training.
             int melee = _campaign.Sheet.Skill(CharacterSkill.MeleeWeapons);
             OpenJordanDialogue(); await Frames();
-            Assert(_villageDialogue != null && _villageDialogue.Options.Count == 2, "Jordan's Node002 offer did not open.");
-            _villageDialogue.Choose(0); await Frames();
-            Assert(_campaign.JordanTrained && _campaign.Sheet.Skill(CharacterSkill.MeleeWeapons) == melee + 10 && _villageDialogue?.Options.Count == 1,
+            Assert(_villageDialogue == null && _npcDialogueWindow is { ClassicHeaderVisible: true, OptionCount: 2 } && _npcDialogueSession is JordanDialogueSession,
+                "Jordan's Node002 offer did not open in the original dialogue screen.");
+            _npcDialogueWindow!.SelectOption(0); await Frames();
+            Assert(_campaign.JordanTrained && _campaign.Sheet.Skill(CharacterSkill.MeleeWeapons) == melee + 10 && _npcDialogueWindow?.OptionCount == 1,
                 "Jordan's training did not apply +10 Melee.");
-            _villageDialogue!.Choose(0); await Frames();
-            Assert(_villageDialogue == null, "Jordan's farewell did not close the dialogue.");
+            _npcDialogueWindow!.SelectOption(0); await Frames();
+            Assert(_npcDialogueWindow == null, "Jordan's farewell did not close the dialogue.");
             // Nagor through the INT interpreter and the dialogue window: "What do you need help with?" → the Smoke quest (GVAR 191 = 1).
             var nagorBinding = _campaign.Current.Map.ScriptBindings.Single(b => b.Program.Path == "scripts/acnagor.int");
             PreviewObject nagor = _layout!.Objects.Single(o => o.Source.Header.Sid == nagorBinding.Sid);
             Assert(FriendlyHasSpeech(nagor), "Nagor is not offered as a speaker.");
             OpenScriptDialogue(nagor); await Frames();
-            Assert(_villageDialogue != null && _villageDialogue.Options.Count == 2, "Nagor's first node did not open.");
-            foreach (int choice in new[] { 1, 0, 0 }) { _villageDialogue!.Choose(choice); await Frames(); }
-            Assert(_villageDialogue == null && _campaign.ActiveScriptTalk == null && _campaign.ScriptVariable(IntVariableScope.GameGlobal, 191) == 1,
+            Assert(_villageDialogue == null && _npcDialogueWindow is { HasTalkingHead: false, ClassicHeaderVisible: true, OptionCount: 2 }
+                && _npcDialogueSession is ScriptNpcDialogueSession, "Nagor's first node did not open in the original dialogue screen.");
+            foreach (int choice in new[] { 1, 0, 0 }) { Assert(_npcDialogueWindow != null, "Nagor's dialogue closed early."); _npcDialogueWindow!.SelectOption(choice); await Frames(); }
+            Assert(_npcDialogueWindow == null && _campaign.ActiveScriptTalk == null && _campaign.ScriptVariable(IntVariableScope.GameGlobal, 191) == 1,
                 $"Nagor's quest was not recorded (GVAR 191 = {_campaign.ScriptVariable(IntVariableScope.GameGlobal, 191)}).");
             // Escape mid-talk discards the conversation.
             OpenScriptDialogue(nagor); await Frames();
-            var mid = _villageDialogue!; mid.EmitSignal(AcceptDialog.SignalName.Canceled); await Frames();
-            Assert(_villageDialogue == null && _campaign.ActiveScriptTalk == null, "Abandoning a talk left it open.");
+            var mid = _npcDialogueWindow!; mid.EmitSignal(AcceptDialog.SignalName.Canceled); await Frames();
+            Assert(_npcDialogueWindow == null && _campaign.ActiveScriptTalk == null, "Abandoning a talk left it open.");
             GD.Print($"PROLOGUE_DIALOGUE_OK: Nagor via INT interpreter (GVAR_ARROYO_DOG = 1), abandon discards.");
 
             // Smoke: visible in argarden after the quest, joins when the walker gets close, runs home, Nagor pays 100 XP.
@@ -471,8 +511,8 @@ public partial class TemplePreview
             Assert(_campaign.CurrentMap == 4 && _campaign.Smoke == SmokeStatus.Home, $"Smoke did not go home ({_campaign.Smoke}).");
             int beforeReward = _campaign.Experience;
             OpenScriptDialogue(nagor); await Frames();
-            Assert(_villageDialogue != null && _villageDialogue.ReplyText.Contains("Smoke"), "Nagor did not thank for Smoke.");
-            _villageDialogue.Choose(0); await Frames();
+            Assert(_npcDialogueWindow != null && _npcDialogueWindow.ReplyText.Contains("Smoke"), "Nagor did not thank for Smoke.");
+            _npcDialogueWindow.SelectOption(0); await Frames();
             Assert(_campaign.Experience == beforeReward + 100 && _campaign.ScriptVariable(IntVariableScope.GameGlobal, ArroyoSmokeProfile.DogGlobal) == 5,
                 $"Nagor's reward missing (xp {_campaign.Experience - beforeReward}).");
             // Hakunin gives the Spore Plant quest (GVAR 9 = 4); Lucas answers through the same window.
@@ -502,9 +542,10 @@ public partial class TemplePreview
                 GD.Print("PROLOGUE_ELDER_OK: the Elder's ahelder.int in her Talking Head (mood from LVAR 0 and the option reactions); Node015 gave her 152 caps and Vic's canteen (GVAR 531 = 1).");
             }
             OpenScriptDialogue(Npc("scripts/acfist.int")); await Frames();
-            Assert(_villageDialogue != null && _villageDialogue.Options.Count > 0, "Lucas did not open a dialogue.");
-            _villageDialogue!.EmitSignal(AcceptDialog.SignalName.Canceled); await Frames();
-            Assert(_villageDialogue == null && _campaign.ActiveScriptTalk == null, "Closing Lucas left the talk open.");
+            Assert(_npcDialogueWindow is { ClassicHeaderVisible: true, OptionCount: > 0 } && _npcDialogueSession is ScriptNpcDialogueSession,
+                "Lucas did not open the original dialogue screen.");
+            _npcDialogueWindow!.EmitSignal(AcceptDialog.SignalName.Canceled); await Frames();
+            Assert(_npcDialogueWindow == null && _campaign.ActiveScriptTalk == null, "Closing Lucas left the talk open.");
             // Spore Plants: walking beside one opens a real fight (it never walks; reach 2); the fight ends through the
             // Preview's own commit (FinishCombat) and acsporpl's destroy_p_proc pays 100 XP after the second.
             bool encounters = _combatEncounters; _combatEncounters = true;

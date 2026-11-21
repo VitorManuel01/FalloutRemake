@@ -13,6 +13,8 @@ namespace FalloutRemake.Preview;
 /// key of its <c>.msg</c> row (the Elder's and Hakunin's Talking Heads). gsay_message's line shows a single [Mais].
 /// The head's mood follows CE (<see cref="TalkingHeadMoodRules"/>): the speaker's LVAR 0 at start_gdialog, then one step
 /// per chosen option's reaction; <see cref="TalkingHeadView"/> plays the transition between moods.
+/// An NPC without a head (Nagor, Morlis, Mynoc, Lucas) uses the same window with its classic header, as CE's gdialog does.
+/// BARTER (CE gdialog's button) is offered while the script waits on a choice and the critter can trade.
 /// </summary>
 public sealed class ScriptNpcDialogueSession : INpcDialogueSession
 {
@@ -27,12 +29,14 @@ public sealed class ScriptNpcDialogueSession : INpcDialogueSession
 
     public ArroyoNpcSpec Npc { get; }
     public string ExamineText { get; }
-    public bool SupportsBarter => false; // gdialog_barter of the INT is outside the dialogue subset (PRL-03)
+    private readonly Func<bool>? _canBarter;
+    public bool SupportsBarter => _view.Open && _view.Stop == IntDialogueStop.AwaitingChoice && _canBarter?.Invoke() == true;
     public IReadOnlyList<NpcDialogueTranscriptEntry> Transcript => _transcript;
 
-    public ScriptNpcDialogueSession(WorldSession world, ArroyoNpcSpec npc, ScriptTalkView first, MessageTextFile? messages, Action<ScriptTalkView> finished)
+    public ScriptNpcDialogueSession(WorldSession world, ArroyoNpcSpec npc, ScriptTalkView first, MessageTextFile? messages, Action<ScriptTalkView> finished,
+        Func<bool>? canBarter = null)
     {
-        _world = world; Npc = npc; _messages = messages; _finished = finished; _view = first;
+        _world = world; Npc = npc; _messages = messages; _finished = finished; _view = first; _canBarter = canBarter;
         ExamineText = npc.Subtitle;
         _mood = first.HeadReaction is int value ? TalkingHeadMoodRules.Initial(value) : CameronHeadMood.Neutral;
         Record();
