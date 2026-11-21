@@ -18,18 +18,22 @@ public sealed partial class WorldSession
 
     private readonly Dictionary<(int Map, string Key), CompanionEquipment> _companionEquipment = new();
 
-    // Recruitment will need to supply verified membership and restore it before restoring item custody.
-    // Until then only the synthetic world uses this entry point.
+    // Until campaign recruitment is wired, only synthetic worlds enroll a human companion.
     internal void JoinCompanionEquipmentTest(string key)
     {
         if (_activeFight != null || CompanionSource(CurrentMap, key) is not { } source
             || IsDefeated(CurrentMap, key) || source.Header.Elevation != Location.Elevation
-            || !Current.Map.Prototypes.Any(p => p.Pid == source.Header.Pid && p.Type == 1))
-            throw new InvalidOperationException("The companion must be a living map critter on the current elevation.");
-        var prototype = CritterPrototypeData.Read(Current.Map.Prototypes.Single(p => p.Pid == source.Header.Pid));
-        if (prototype.KillType is not (0 or 1))
-            throw new InvalidOperationException("Only human companions can use this equipment.");
-        _companionEquipment.Add((CurrentMap, key), new(DerivedCombatStats.FromCritter(prototype).Special.Strength));
+            || HumanCompanionStrength(CurrentMap, source) is not int strength)
+            throw new InvalidOperationException("The companion must be a living human on the current elevation.");
+        _companionEquipment.Add((CurrentMap, key), new(strength));
+    }
+
+    private int? HumanCompanionStrength(int map, MapObject source)
+    {
+        if (_areas[map].Map.Prototypes.FirstOrDefault(p => p.Pid == source.Header.Pid && p.Type == 1) is not { } prototype)
+            return null;
+        var critter = CritterPrototypeData.Read(prototype);
+        return critter.KillType is 0 or 1 ? DerivedCombatStats.FromCritter(critter).Special.Strength : null;
     }
 
     private MapObject? CompanionSource(int map, string key) => _areas.TryGetValue(map, out var area)
@@ -47,12 +51,14 @@ public sealed partial class WorldSession
     }
 
     // These custodies have no physical container and are never exposed by the ordinary loot API.
-    private static string CompanionDestination(string key) => $"party:{key}";
-    private IEnumerable<(WorldArea Area, StoredItem Row, CarriedItem Item)> CompanionStock(string key)
+    private const string CompanionDestinationPrefix = "party:";
+    private static string CompanionDestination(string key) => CompanionDestinationPrefix + key;
+    private IEnumerable<(WorldArea Area, StoredItem Row, CarriedItem Item)> CompanionStock(string key, int? destinationMap = null)
     {
+        int map = destinationMap ?? CurrentMap;
         foreach (WorldArea area in Areas)
         {
-            foreach (StoredItem row in area.Items.Stored.Where(s => s.DestinationMap == CurrentMap && s.DestinationOwnerKey == CompanionDestination(key)))
+            foreach (StoredItem row in area.Items.Stored.Where(s => s.DestinationMap == map && s.DestinationOwnerKey == CompanionDestination(key)))
             {
                 MapObject source = area.Items.Source(row.OwnerKey, row.ItemKey)!;
                 yield return (area, row, new(area.Map.Prefix.Header.MapIndex, row.OwnerKey, source, row.Quantity));
@@ -89,6 +95,8 @@ public sealed partial class WorldSession
         int merged = 0, playerAfter = 0, companionAfter = 0;
         if (box > 0)
         {
+            // The firearm checkpoint tracks boxes by their original inventory source.
+            if (SourceItem(source.Map, source.Source.Key) == null) return ItemTakeStatus.Unsupported;
             int playerRounds = player == null ? 0 : CarriedRounds(player);
             int allyRounds = equipment.AmmoRounds.GetValueOrDefault(id);
             int availableRounds = give ? playerRounds : allyRounds;
@@ -141,13 +149,19 @@ public sealed partial class WorldSession
         if (AvailableEquipment(key) is not { } equipment
             || CompanionStock(key).FirstOrDefault(s => SameStock(s.Item, item)).Item is not { } held) return HandStatus.NoItem;
         if (PrototypeOf(held) is not { Type: 0, Subtype: WeaponPrototypeData.Subtype } prototype) return HandStatus.NotWeapon;
-        WeaponPrototypeData data = WeaponPrototypeData.Read(prototype);
-        if (equipment.Strength < data.MinStrength || data.PrimaryMode is WeaponAttackMode.None or WeaponAttackMode.Throw or WeaponAttackMode.Flame
-            || data.AmmoCapacity > 0 && _areas[held.Map].Items.Balance(held.OwnerKey, held.Source.Key)?.Original != 1
-            || LoadedWeapon(held, data, second: false) == null)
-            return HandStatus.Unsupported;
+        if (CompanionWeaponFor(held, equipment.Strength, prototype) == null) return HandStatus.Unsupported;
         equipment.Weapon = StockIdentity(held);
         return HandStatus.Ready;
+    }
+
+    private CombatWeapon? CompanionWeaponFor(CarriedItem item, int strength, Prototype prototype)
+    {
+        WeaponPrototypeData data = WeaponPrototypeData.Read(prototype);
+        if (strength < data.MinStrength || data.PrimaryMode is WeaponAttackMode.None or WeaponAttackMode.Throw or WeaponAttackMode.Flame
+            || data.AmmoCapacity > 0 && (SourceItem(item.Map, item.Source.Key) == null
+                || _areas[item.Map].Items.Balance(item.OwnerKey, item.Source.Key)?.Original != 1))
+            return null;
+        return LoadedWeapon(item, data, second: false);
     }
 
     private CombatWeapon? EquippedCompanionWeapon(CompanionEquipment equipment, CarriedItem item) =>

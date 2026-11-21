@@ -128,7 +128,8 @@ public sealed partial class WorldSession
                 bool npc = PlantDestination(row.DestinationMap, row.DestinationOwnerKey)
                     || RpuBarterDestination(row.DestinationMap, row.DestinationOwnerKey);
                 bool sameOwner = row.DestinationMap == area.Map && row.DestinationOwnerKey == row.OwnerKey;
-                return (npc || ValidStorageDestination(row.DestinationMap, row.DestinationOwnerKey))
+                return (npc || CompanionStorageDestination(row.DestinationMap, row.DestinationOwnerKey)
+                    || ValidStorageDestination(row.DestinationMap, row.DestinationOwnerKey))
                     && (!sameOwner || npc && items.IsGrant(row.ItemKey));
             });
         }

@@ -15,7 +15,7 @@ internal static class CompanionEquipmentTests
         if (!condition) throw new Exception(message);
     }
 
-    private static WorldSession World(bool heavy = false)
+    private static MapDocument Map(bool heavy = false)
     {
         MapDocument map = WorldFirearmTests.Map();
         byte[] bytes = (byte[])CombatTests.AntPrototype(pid: HumanPid).RawBytes.Clone();
@@ -40,8 +40,23 @@ internal static class CompanionEquipmentTests
             prototypes[Array.IndexOf(prototypes, pistol)] =
                 PrototypeCatalog.Read(new GameResource(pistol.Resource.Path, "synthetic", heavyPistol), pistol.Pid);
         }
-        map = map with { Prototypes = prototypes, ObjectLayers = new[] { map.ObjectLayers[0] with { Objects = objects, DeclaredCount = objects.Length } } };
-        var world = new WorldSession(_ => map, new[] { 3 });
+        return map with { Prototypes = prototypes, ObjectLayers = new[] { map.ObjectLayers[0] with { Objects = objects, DeclaredCount = objects.Length } } };
+    }
+
+    private static WorldSession Restore(WorldCheckpoint checkpoint, bool heavy = false) =>
+        WorldSession.Restore(_ => Map(heavy), new[] { 3 }, checkpoint, "catalog",
+            companionEligible: (map, source) => map.Prefix.Header.MapIndex == 3 && source.Header.Pid == HumanPid && source.Key is Ally or Other);
+
+    private static void Reject(Action action)
+    {
+        try { action(); }
+        catch (InvalidDataException) { return; }
+        throw new Exception("An invalid companion checkpoint was accepted.");
+    }
+
+    private static WorldSession World(bool heavy = false)
+    {
+        var world = new WorldSession(_ => Map(heavy), new[] { 3 });
         world.Current.Travel.Arrive(new(3, 0, 20101, 0));
         world.JoinCompanionEquipmentTest(Ally);
         world.SetFollowerHex(Ally, 20301);
@@ -178,6 +193,7 @@ internal static class CompanionEquipmentTests
             fight.ApplyExplosion(ally.Hex, 0, 50, 50);
             fight.ApplyExplosion(fight.Get(Ant).Hex, 0, 50, 50);
             Assert(!ally.Alive && world.CommitCombat(fight) == CombatCommitStatus.Ready, "The ally fell while the player won.");
+            world = Restore(CheckpointFile.Decode(CheckpointFile.Encode(world.Capture("catalog"))));
             world.Current.Travel.Arrive(world.Location with { Hex = 22200 });
             Assert(world.TakeCompanionItem(Ally, pistol, 1) == ItemTakeStatus.Unavailable, "Recovery requires the player to be at the corpse.");
             world.Current.Travel.Arrive(world.Location with { Hex = ally.Hex });
@@ -187,6 +203,81 @@ internal static class CompanionEquipmentTests
             Assert(world.TakeCompanionItem(Ally, ammo, 1) == ItemTakeStatus.Ready
                 && world.CarriedRounds(world.Carried.Single(c => c.Source.Key == Ammo)) == 22
                 && world.CompanionItems(Ally).Length == 0, "Recover the spare rounds once.");
+        });
+
+        check("CMP-001 checkpoint restores companion custody, rounds, magazine and zero-XP kills", () =>
+        {
+            WorldSession world = World();
+            CarriedItem pistol = Take(world, Gun), ammo = Take(world, Ammo, 3);
+            Assert(world.GiveCompanionItem(Ally, pistol, 1) == ItemTakeStatus.Ready
+                && world.GiveCompanionItem(Ally, ammo, 2) == ItemTakeStatus.Ready
+                && world.EquipCompanionWeapon(Ally, pistol) == HandStatus.Ready, "Set up companion gear and split a source stack.");
+
+            CombatSession fight = Begin(world);
+            StartAllyTurn(fight);
+            Assert(fight.Execute(CombatActionProposal.Reload(Ally)).Status == CombatActionStatus.Ready
+                && fight.Execute(CombatActionProposal.Attack(Ally, Ant)).Status == CombatActionStatus.Ready
+                && world.CommitCombat(fight) == CombatCommitStatus.Ready, "Reload, shoot and commit the fight.");
+
+            byte[] first = CheckpointFile.Encode(world.Capture("catalog"));
+            WorldCheckpoint checkpoint = CheckpointFile.Decode(first);
+            WorldSession restored = Restore(checkpoint);
+            Assert(first.SequenceEqual(CheckpointFile.Encode(restored.Capture("catalog"))), "The same checkpoint is captured after restoration.");
+            Assert(restored.CompanionItems(Ally).Length == 2 && restored.CompanionWeapon(Ally) == new HeldItem(3, Gun)
+                && restored.CarriedRounds(restored.Carried.Single()) == 24
+                && restored.Current.Items.Balance(Pot, Ammo) is { Original: 3, InCustody: 1, Carried: 1, Consumed: 1 }
+                && restored.Experience == 0 && restored.Defeated.Single().PartyKiller == Ally,
+                "The restored world keeps the same custody, player rounds and kill attribution.");
+            CombatSession next = Begin(restored, "map3:far-ant");
+            Assert(next.Get(Ally).Weapon.Rounds == 11 && next.Get(Ally).Ammunition.Single().Rounds == 22
+                && next.Get("player").Ammunition.Single().Rounds == 24, "Another fight opens with the saved equipment and separate ammo.");
+            restored.AbandonCombat();
+            Assert(restored.TakeCompanionItem(Ally, pistol, 1) == ItemTakeStatus.Ready
+                && restored.WeaponLoad(3, pistol.Source).Rounds == 11, "Returning the weapon keeps its saved magazine.");
+        });
+
+        check("CMP-001 checkpoint rejects unknown companions, forged equipment and inconsistent ammo custody", () =>
+        {
+            WorldSession world = World();
+            CarriedItem pistol = Take(world, Gun), ammo = Take(world, Ammo, 2);
+            world.GiveCompanionItem(Ally, pistol, 1);
+            world.GiveCompanionItem(Ally, ammo, 1);
+            world.EquipCompanionWeapon(Ally, pistol);
+            WorldCheckpoint checkpoint = world.Capture("catalog");
+            SavedCompanionEquipment ally = checkpoint.Companions!.Single();
+            SavedCompanionAmmo box = ally.Ammo!.Single();
+            SavedArea area = checkpoint.Areas.Single();
+            var altered = new[]
+            {
+                checkpoint with { Companions = null },
+                checkpoint with { Companions = Array.Empty<SavedCompanionEquipment>() },
+                checkpoint with { Companions = new[] { ally, ally } },
+                checkpoint with { Companions = new[] { ally with { Key = Ant } } },
+                checkpoint with { Companions = new[] { ally with { Weapon = new HeldItem(3, Ammo) } } },
+                checkpoint with { Companions = new[] { ally with { Weapon = new HeldItem(126, Gun) } } },
+                checkpoint with { Companions = new[] { ally with { Ammo = null } } },
+                checkpoint with { Companions = new[] { ally with { Ammo = new[] { box with { Rounds = 0 } } } } },
+                checkpoint with { Companions = new[] { ally with { Ammo = new[] { box with { Rounds = 24 } } } } },
+                checkpoint with { Companions = new[] { ally with { Ammo = new[] { box with { Rounds = 25 } } } } },
+                checkpoint with { Companions = new[] { ally with { Ammo = new[] { box with { Source = new HeldItem(3, Gun) } } } } },
+                checkpoint with { Areas = new[] { area with { Stored = null } } },
+                checkpoint with { Areas = new[] { area with
+                    { Stored = area.Stored!.Select(item => item with { DestinationOwnerKey = $"party:{Other}" }).ToArray() } } },
+            };
+            foreach (WorldCheckpoint invalid in altered) Reject(() => Restore(CheckpointFile.Decode(CheckpointFile.Encode(invalid))));
+            Reject(() => WorldSession.Restore(_ => Map(), new[] { 3 }, checkpoint, "catalog"));
+            Assert(world.CompanionItems(Ally).Length == 2 && world.WeaponLoad(3, pistol.Source).Rounds == 0,
+                "Rejected restores leave the original world intact.");
+
+            WorldSession heavy = World(heavy: true);
+            Take(heavy, Gun);
+            WorldCheckpoint heavySave = heavy.Capture("catalog");
+            Assert(Restore(heavySave, heavy: true).Carried.Single().Source.Key == Gun, "The player can carry the heavier pistol.");
+            Reject(() => Restore(heavySave with
+            {
+                Areas = new[] { heavySave.Areas.Single() with { Stored = new[] { new StoredItem(Pot, Gun, 1, 3, $"party:{Ally}") } } },
+                Companions = new[] { heavySave.Companions!.Single() with { Weapon = new HeldItem(3, Gun) } },
+            }, heavy: true));
         });
     }
 

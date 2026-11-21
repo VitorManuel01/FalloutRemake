@@ -59,4 +59,6 @@ Hoje o único membro do grupo no prólogo é o **Smoke**: ele segue o jogador no
 
 [WorldCompanionEquipment](../../src/Runtime/WorldCompanionEquipment.cs) usa a custódia de itens da sessão de mundo para transferir unidades entre o Escolhido e o aliado. A transferência verifica peso e conserva os cartuchos de caixas parciais. A mão principal exige a Força mínima da arma. O aliado entra no combate com sua arma e suas próprias caixas. O commit aplica o gasto ao pente e à bolsa correspondentes, mantendo a recuperação dos itens no cadáver quando o aliado cai.
 
-[CompanionEquipmentTests](../../tools/TempleInspector/CompanionEquipmentTests.cs) exercita a sessão de mundo e o combate com dados sintéticos. O recrutamento de Sulik e Vic, a interface, outros slots, os loadouts e a persistência do equipamento de companheiros ficam para as próximas fatias. O checkpoint continua disponível no fluxo normal do Smoke.
+[WorldCompanionCheckpoint](../../src/Runtime/WorldCompanionCheckpoint.cs) grava a arma principal e os cartuchos do aliado em um campo opcional do v14. A restauração verifica a identidade pelo mapa e pela regra de recrutamento fornecida pelo chamador, valida a custódia dos itens e confere o saldo de cartuchos por origem. [CompanionEquipmentTests](../../tools/TempleInspector/CompanionEquipmentTests.cs) cobre o save/load do aliado humano sintético, seu equipamento após a morte e a rejeição de bolsas adulteradas.
+
+O recrutamento de Sulik e Vic, a interface de inventário e os demais slots e loadouts ficam para as próximas fatias.

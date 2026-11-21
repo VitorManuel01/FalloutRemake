@@ -428,8 +428,6 @@ public sealed partial class WorldSession
         string.Join("\n", map.Dependencies.OrderBy(d => d.Path, StringComparer.Ordinal).Select(d => $"{d.Path}|{d.Size}|{d.Sha256}")))));
     public WorldCheckpoint Capture(string catalogHash)
     {
-        if (_companionEquipment.Count != 0)
-            throw new InvalidOperationException("Synthetic companion equipment has no checkpoint representation.");
         ValidateScenery(Areas.Select(a => (a, a.Scenery.Capture()))); ValidateUses(); ValidateTempleExit(); ValidateElderInventory();
         return new(14, "neutral-v14", catalogHash, InitialMap, CurrentMap,
             Areas.Select(a => new SavedArea(a.Map.Prefix.Header.MapIndex, a.Map.Source.Sha256,
@@ -437,7 +435,7 @@ public sealed partial class WorldSession
                 a.Items.CaptureGround() is { Length: > 0 } ground ? ground : null,
                 a.Items.Stored is { Length: > 0 } stored ? stored : null)).ToArray(), _templeProgress?.Capture(),CaptureEntries(),
             CaptureCombat(), Character.Capture(), CaptureTempleDuel(), CaptureSkills(), CaptureFirearms(), SavedElder, _elderInventory, CaptureTraps(), CaptureSneak(),
-            CameronState.IsDefault ? null : CameronState, CaptureWander(), CaptureDrugs(), CaptureQuests(), CaptureScriptWorld(), CaptureWorldMap());
+            CameronState.IsDefault ? null : CameronState, CaptureWander(), CaptureDrugs(), CaptureQuests(), CaptureScriptWorld(), CaptureWorldMap(), CaptureCompanionEquipment());
     }
     private void RestoreElderDialogue(SavedElderState? saved)
     {
@@ -483,7 +481,8 @@ public sealed partial class WorldSession
         Func<MapDocument, ArroyoElderStateProfile>? elderProfile = null,
         Func<string, CharacterFile>? premade = null, IReadOnlyDictionary<int, AiPacket>? aiPackets = null,
         Func<MapDocument, ArroyoElderQuestProfile>? elderQuestProfile = null, Func<MapDocument, TempleTrapProfile>? trapProfile = null,
-        Func<MapDocument, ArroyoQuestProfile>? questProfile = null, Func<ScriptDialogueProfile>? scriptProfile = null)
+        Func<MapDocument, ArroyoQuestProfile>? questProfile = null, Func<ScriptDialogueProfile>? scriptProfile = null,
+        Func<MapDocument, MapObject, bool>? companionEligible = null)
     {
         if (checkpoint == null || !(checkpoint.Version == 1 && checkpoint.Profile == "neutral-v1" || checkpoint.Version == 2 && checkpoint.Profile == "neutral-v2"
             || checkpoint.Version == 3 && checkpoint.Profile == "neutral-v3" || checkpoint.Version == 4 && checkpoint.Profile == "neutral-v4"
@@ -504,7 +503,7 @@ public sealed partial class WorldSession
             || checkpoint.Version < 8 && checkpoint.Entries != null
             || checkpoint.Version < 9 && checkpoint.Entries?.ArroyoGlobals != null
             || checkpoint.Version < 14 && checkpoint.Cameron != null || checkpoint.Version < 14 && checkpoint.Quests != null || checkpoint.Version < 14 && checkpoint.Script != null
-            || checkpoint.Version < 14 && checkpoint.WorldMap != null
+            || checkpoint.Version < 14 && (checkpoint.WorldMap != null || checkpoint.Companions != null)
             || checkpoint.InitialMap != initialMap || checkpoint.Areas is not { Length: > 0 and <= 16 })
             throw new InvalidDataException("Checkpoint version, profile or catalog is incompatible.");
         var allowed = allowedMaps.ToHashSet();
@@ -560,6 +559,7 @@ public sealed partial class WorldSession
         candidate.RestoreElderDialogue(checkpoint.Elder);
         candidate.SetCameronDialogue(checkpoint.Cameron);
         candidate.RestoreElderInventory(checkpoint);
+        candidate.RestoreCompanionRoster(checkpoint.Companions, companionEligible);
         candidate.RestoreCombat(checkpoint.Combat, checkpoint.Duel?.Outcome == TempleDuelOutcome.Killed);
         foreach (var (area, rows) in bodyLoot) area.Items.RestoreBodyLoot(rows);
         // Script grants and takes act on carried items, which body loot completes; dropped or stored grants follow.
@@ -576,6 +576,7 @@ public sealed partial class WorldSession
         candidate.RestoreTempleDuel(checkpoint.Duel);
         candidate.RestoreStorage(checkpoint);
         candidate.RestoreFirearms(checkpoint.Firearms);
+        candidate.RestoreCompanionEquipment(checkpoint.Companions);
         candidate.RestoreTraps(checkpoint.Traps);
         candidate.RestoreSneak(checkpoint.Sneak);
         candidate.RestoreHands(checkpoint.Combat?.Hands);
