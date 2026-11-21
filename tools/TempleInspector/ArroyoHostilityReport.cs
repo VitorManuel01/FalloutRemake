@@ -139,10 +139,12 @@ public static class ArroyoHostilityReport
         bool equal = CheckpointFile.Encode(restored.Capture(catalog.Source.Sha256)).SequenceEqual(CheckpointFile.Encode(world.Capture(catalog.Source.Sha256)));
         if (!equal || restored.SpawnedCritters.Count != geckos.Length) throw new InvalidOperationException("The hostility save did not restore equal.");
         var refusal = Refusal(Load, catalog, profile, packets, prototypes);
+        var strolls = Strolls(Load, catalog, profile, packets, prototypes);
         return new
         {
             Status = "ARROYO_HOSTILITY_OK",
             Rules = rules,
+            Strolls = strolls,
             Flight = new { Villager = fleer.Key, Caught = spotted, From = fleer.Header.Tile, To = ranTo, Lvar5 = new[] { fleeBefore, fleeAfter } },
             Refusal = refusal,
             Planting = new { Villager = villager.Key, Plant = plant, Retake = retake, End = plantEnd, LeftOn = survivor.Key, Left = left, LeftEnd = leftEnd },
@@ -153,6 +155,55 @@ public static class ArroyoHostilityReport
                 Status = geckoStatus.ToString(), ToughAfter = toughAfter, Herbs = world.GroundItems.Count(g => g.SourceMap == 35) },
             RestoredEqual = equal,
         };
+    }
+
+    // acvillgr's stroll dice: every roll hits (random(0,100) == 1), the timer is game_ticks(5), directions turn one by one.
+    private sealed class StrollDice(bool hit) : ICombatRandom
+    {
+        private int _direction;
+        public int Between(int min, int max) => (min, max) switch
+        {
+            (0, VillageWanderProfile.RollMax) => hit ? 1 : 0,
+            (0, 5) => _direction++ % 6,
+            _ => min,
+        };
+    }
+
+    /// <summary>
+    /// A fresh village, game time passing (acvillgr critter_p_proc's roll, timed_event_p_proc's stroll): with no hit nobody
+    /// moves; with hits each villager walks (flag 0) along CE's path to a hex 3 away from home (random(3,7) at its minimum; a
+    /// blocked one is not entered, so the walk may end next to it),
+    /// the world keeps it there (a survivor) and the save restores it.
+    /// </summary>
+    private static object Strolls(Func<int, MapDocument> load, MapCatalog catalog, ScriptDialogueProfile profile, IReadOnlyDictionary<int, AiPacket> packets, PrototypeCatalog prototypes)
+    {
+        var program = profile.SkillProgram(VillageWanderProfile.Program) ?? throw new InvalidOperationException("acvillgr.int is not loaded.");
+        if (!VillageWanderProfile.Verify(program)) throw new InvalidOperationException("acvillgr's stroll did not verify.");
+        var world = new WorldSession(load, ArroyoPrologue.Maps, 3, aiPackets: packets, runtimePrototype: prototypes.Get, scriptProfile: () => profile);
+        world.StartNewGame(PlayerCharacter.Create("Escolhido", new Special(5, 6, 5, 7, 5, 7, 5), Array.Empty<CharacterTrait>(), new[] { 4, 14, 13 }, 25, 0));
+        Travel(world, 126); Travel(world, 4);
+        var villagers = BoundAll(world, "scripts/acvillgr.int").Where(v => (v.Header.Flags & HexNavigation.Hidden) == 0).ToArray();
+        var idle = world.AdvanceTime(600, new StrollDice(false));
+        if (idle.Wandered.Length != 0 || world.TakeCritterRuns().Length != 0 || world.Survivors.Count != 0)
+            throw new InvalidOperationException($"Villagers strolled without a hit: {string.Join(",", idle.Wandered)}.");
+        var walked = world.AdvanceTime(60, new StrollDice(true));
+        CritterRun[] runs = world.TakeCritterRuns();
+        foreach (CritterRun run in runs)
+        {
+            MapObject source = villagers.Single(v => v.Key == run.Key);
+            int end = run.Tiles()[^1], stands = world.EffectiveObject(4, source).Header.Tile;
+            if (run.Running || run.LeavesAtEnd || run.From != source.Header.Tile || end != stands || FalloutGrid.Distance(run.From, end) > VillageWanderProfile.StepsMin + 1)
+                throw new InvalidOperationException($"Stroll of {run.Key} diverged: {run.From}->{end} (stands {stands}), running {run.Running}.");
+        }
+        if (runs.Length == 0 || !runs.Select(r => r.Key).OrderBy(k => k, StringComparer.Ordinal).SequenceEqual(walked.Wandered.OrderBy(k => k, StringComparer.Ordinal))
+            || world.Survivors.Count != runs.Length)
+            throw new InvalidOperationException($"Strolls diverged: {runs.Length} runs, {walked.Wandered.Length} wandered, {world.Survivors.Count} survivors of {villagers.Length}.");
+        var restored = WorldSession.Restore(load, ArroyoPrologue.Maps, CheckpointFile.Decode(CheckpointFile.Encode(world.Capture(catalog.Source.Sha256))),
+            catalog.Source.Sha256, 3, aiPackets: packets, runtimePrototype: prototypes.Get, scriptProfile: () => profile);
+        bool equal = CheckpointFile.Encode(restored.Capture(catalog.Source.Sha256)).SequenceEqual(CheckpointFile.Encode(world.Capture(catalog.Source.Sha256)));
+        if (!equal || runs.Any(r => restored.EffectiveObject(4, villagers.Single(v => v.Key == r.Key)).Header.Tile != r.Tiles()[^1]))
+            throw new InvalidOperationException("The strolled village did not restore equal.");
+        return new { Villagers = villagers.Length, Strolled = runs.Length, Hexes = runs.Select(r => $"{r.From}->{r.Tiles()[^1]}").ToArray(), RestoredEqual = equal };
     }
 
     /// <summary>

@@ -38,6 +38,7 @@ public partial class TemplePreview
             return;
         }
         ShowWanderers(step.Wandered);
+        StartCritterRuns();
         ShowWanderTraps();
         if (_campaign.ItemUses.Any(u => u.Allocation.Phase == ItemUsePhase.Placed))
             AdvanceLiveExplosiveTime(ticks);

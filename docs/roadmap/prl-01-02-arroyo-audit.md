@@ -52,7 +52,7 @@ Os nomes de opcodes seguem o registro do `interpreter_extra` do fallout2-ce (**i
 - **Nagor `Node009`** (pelo interpretador): com `GVAR 191 == 2` → `GVAR 191 = 5`, karma +5 e **100 XP** uma única vez (`LVAR 7`). Não exige o cão por perto (fato do bytecode).
 - **Cadeia real** (`--prologue-dialogue-report`): Nagor → argarden (cão junta-se) → vila (cão volta) → Nagor paga 100 XP; XP total de diálogos 150; save/load idêntico.
 - **Preview:** o cão aparece em argarden depois da missão e some ao se juntar; o passo do jogador dispara a verificação; o Pip-Boy lista as missões da vila (Smoke, lança, poço, Jordan) e lê karma/reputação pela camada de script. `--prologue-test` valida tudo (`PROLOGUE_SMOKE_OK`).
-- **Inferências / limites:** o cão não é desenhado junto de Nagor na vila (o passeio em volta de `Nagor_Tile`). Seguindo o jogador em argarden, ele é desenhado (`PRL-04`, seção 3m). A troca de time (`critter_add_trait` team 0/1) não é modelada, porque não há combate com aldeões. A morte do cão (`destroy_p_proc`, `GVAR 191 = 4`) exige combate em argarden, que ainda não existe.
+- **Inferências / limites:** seguindo o jogador em argarden e em casa na vila, em volta de `Nagor_Tile`, o cão é desenhado (`PRL-04`, seção 3m). A troca de time (`critter_add_trait` team 0/1) não é modelada, porque não há combate com aldeões. A morte do cão (`destroy_p_proc`, `GVAR 191 = 4`) exige combate em argarden, que ainda não existe.
 
 ## 3d. Hakunin e Lucas (quarta fatia)
 
@@ -232,13 +232,26 @@ A RPU recompilou os 13 scripts da vila (bytecode menor, sem `checkPartyMembersNe
 - **Verificação:**
   - `--arroyo-hostility-report` (RPU e Vanilla): a corrida da fuga vai do hex do aldeão até onde ele fica; a do Nagor termina em 9114 e só existe quando há rota (na RPU, nenhuma); o movimento do Smoke em direção ao jogador para ao lado dele.
   - `--prologue-test`: `PRL04_CRITTER_RUN_OK` (corpo entre o 1º e o 2º hex, clipe em movimento, fim no último hex) e `PRL04_SMOKE_FOLLOW_OK` (cão desenhado sem colisão, até 4 hexes do jogador depois de ele andar).
-- **Limite:** o passeio do `timed_event_p_proc` do `acvillgr` não é feito. Ele muda a posição real do aldeão, e essa posição teria de ser salva no checkpoint.
+- **Passeio do `acvillgr` ([WorldVillageWander.cs](../../src/Runtime/WorldVillageWander.cs), `VillageWanderProfile`, Vanilla e RPU):**
+  - **Sorteio:** fica no fim do `critter_p_proc`, que roda em toda chamada: `random(0,100) == 1` sem timer pendente → `add_timer_event(game_ticks(random(5,9)))`.
+  - **Passeio:** o `timed_event_p_proc` anda (flag 0) até um hex a `random(3,7)` na direção `random(0,5)`. Quando o aldeão está a 30 hexes ou mais de casa (`LVAR 7`, que o `start` grava com o hex do mapa), o hex é escolhido em volta de casa.
+  - **Verificação:** os dois trechos de bytecode são conferidos, com seus saltos, antes de qualquer aldeão passear.
+  - **Gatilho:** o passeio roda no `AdvanceTime` com o mesmo gerador do passeio do Templo. Fica fora de combate e de diálogo; no CE, `_script_chk_timed_events` também não roda com o diálogo aberto.
+  - **Posição:** o aldeão fica onde parou como sobrevivente (`SurvivingCritter`), que o checkpoint já salva e restaura. O formato do checkpoint não muda.
+  - **Apresentação:** a caminhada passa ao Preview por `TakeCritterRuns`.
+  - **Inferência:** a cadência do `critter_p_proc`. O CE roda um script de critter por tick de fundo, com limite de 60 por segundo; com N scripts de critter no mapa, cada um roda a cada N/6 ticks de jogo.
+  - **Limite:** o timer pendente e a flag do script não são salvos. Um passeio que ainda não começou some numa recarga, mas a posição em que o aldeão ficou é salva.
+- **Smoke em casa na vila (`acdog`, ramo do mapa ≠ argarden, Vanilla e RPU; `SmokeAtHome`):**
+  - Com `LVAR 0 == 2`, o CE levou o cão do grupo para a vila. Lá, com `random(0,49) == 1`, ele vai para um hex a `random(1,3)` de `Nagor_Tile`. O `acnagor` grava esse valor com o próprio hex a cada `critter_p_proc`.
+  - Ele corre se o destino estiver a mais de 5 hexes; senão, anda.
+  - O Preview desenha um corpo próprio para ele, sem colisão, porque o registro continua no argarden. Ao chegar com o jogador, ele aparece ao lado do jogador.
+  - Ele não aparece se um script o tirou de cena (`Kill_Brat`, dia 360 da RPU) ou se o Nagor não está na vila.
+- **Verificação do passeio e do Smoke em casa:**
+  - `--arroyo-hostility-report`, seção `Strolls` (RPU e Vanilla): sem sorteio ninguém anda. Com sorteio, os 5 aldeões andam pelo caminho do CE até perto de casa, ficam lá como sobreviventes e o save restaura igual.
+  - `--prologue-test`: `PRL04_SMOKE_HOME_OK`.
 
 ## 4. Fatos auditados ainda não integrados (próximas fatias)
 
-| Script | Evidência (offsets em `.local/prl/prologue-script-audit.json`) | Pendência |
-| :--- | :--- | :--- |
-| `acvillgr.int` | Passeio do `timed_event_p_proc` | Muda a posição real do aldeão (conversa, visão, furto): precisa salvar a posição no checkpoint (contrato consolidado, aguarda pedido) |
-| `acdog.int` | Passeio em volta de `Nagor_Tile` na vila | O cão de argarden não é levado para arvillag |
+Nenhum fato auditado da vila está pendente: o passeio do `acvillgr` e o Smoke em casa entraram na seção 3m.
 
 **Furtar / Ciência / Plantar:** ativos (seções 3f e 3h). Um flagrante inicia combate com os NPCs cujo `critter_p_proc` ataca (seção 3h); o `acvillgr` foge (seção 3i). Explosivos ferem e matam aldeões e geckos (seção 3i), dão o XP das mortes e abrem combate com o primeiro sobrevivente (seção 3l).

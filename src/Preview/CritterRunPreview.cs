@@ -55,6 +55,7 @@ public partial class TemplePreview
     private void AdvanceCritterRuns(double delta)
     {
         AdvanceSmokeFollow(delta);
+        AdvanceSmokeHome(delta);
         if (_critterRunPlayback.Count == 0) return;
         // A fight or an open dialogue ends the runs where the world already stands (CE cancels the animation).
         bool finish = InCombat || _campaign == null;
@@ -125,8 +126,58 @@ public partial class TemplePreview
         PlayCritterRun(key, tiles, run.Running, false);
     }
 
+    // Smoke drawn at home in arvillag: a body of his own (his record stays argarden's), no collision, roaming around Nagor.
+    private (string Key, int Tile, StaticBody3D Body)? _smokeHome;
+    // He just went home with the dude (the walker's step on another map): CE leaves him where the dude stands.
+    private bool _smokeHomeBesideDude;
+    private const int HomeRoamRoll = 49;
+
+    /// <summary>acdog's roaming at home (<see cref="WorldSession.SmokeAtHome"/>), planned like the follow move.</summary>
+    private void AdvanceSmokeHome(double delta)
+    {
+        (MapObject Dog, int NagorTile)? home = _campaign != null && _layout != null && !InCombat ? _campaign.SmokeAtHome() : null;
+        if (home is not { } at)
+        {
+            if (_smokeHome is not { } gone) return;
+            _critterRunPlayback.Remove(gone.Key); _creatureModels.Remove(gone.Key); _bodies.Remove(gone.Key);
+            if (IsInstanceValid(gone.Body)) gone.Body.QueueFree();
+            _smokeHome = null;
+            return;
+        }
+        float y = Dimensions(PreviewKind.Critter).Y / 2;
+        if (_smokeHome == null)
+        {
+            int start = _smokeHomeBesideDude ? _campaign!.Location.Hex : at.NagorTile;
+            int? beside = Enumerable.Range(0, 6).Select(d => FalloutGrid.Neighbor(start, d)).OfType<int>()
+                .Cast<int?>().FirstOrDefault(t => _campaign!.CritterMovePath(at.Dog, start, t!.Value) is { Length: 1 });
+            if (beside is not int tile) return;
+            var obj = new PreviewObject(at.Dog with { Header = at.Dog.Header with { Tile = tile } }, PreviewKind.Critter,
+                FalloutGrid.HexCenter(tile) - _layout!.Origin, false);
+            Vector3 size = Dimensions(PreviewKind.Critter);
+            var body = new StaticBody3D { Name = "SmokeAtHome", Position = Point(obj.Position, size.Y / 2), CollisionLayer = 0, CollisionMask = 0 };
+            body.SetMeta("source_key", at.Dog.Key);
+            body.AddChild(new MeshInstance3D { Mesh = ObjectMesh(PreviewKind.Critter), MaterialOverride = Material(PreviewKind.Critter) });
+            if (!_shapes.TryGetValue(PreviewKind.Critter, out BoxShape3D? shape)) _shapes[PreviewKind.Critter] = shape = _resources.Own(new BoxShape3D { Size = size });
+            body.AddChild(new CollisionShape3D { Shape = shape });
+            ConfigureCreatureModel(obj, body);
+            _world.AddChild(body); _bodies[at.Dog.Key] = body;
+            _smokeHome = (at.Dog.Key, tile, body); _smokeHomeBesideDude = false; _smokeThink = FollowerThinkSeconds;
+        }
+        var (key, standing, dogBody) = _smokeHome.Value;
+        if (_critterRunPlayback.ContainsKey(key)) return;
+        dogBody.Position = Point(FalloutGrid.HexCenter(standing) - _layout!.Origin, y);
+        if ((_smokeThink -= delta) > 0) return;
+        _smokeThink = FollowerThinkSeconds;
+        if (_presentationRandom.Next(0, HomeRoamRoll + 1) != 1) return;
+        int target = OriginalPathfinder.TileInDirection(at.NagorTile, _presentationRandom.Next(0, 6), _presentationRandom.Next(1, 4));
+        if (_campaign!.CritterMovePath(at.Dog, standing, target) is not { } steps) return;
+        int[] tiles = new CritterRun(_campaign.CurrentMap, key, standing, steps, false, false).Tiles();
+        _smokeHome = (key, tiles[^1], dogBody);
+        PlayCritterRun(key, tiles, FalloutGrid.Distance(standing, target) > 5, false);
+    }
+
     private void ResetCritterRuns()
     {
-        _critterRunPlayback.Clear(); _smokeFollow = null; _smokeThink = 0;
+        _critterRunPlayback.Clear(); _smokeFollow = null; _smokeThink = 0; _smokeHome = null;
     }
 }

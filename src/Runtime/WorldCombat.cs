@@ -79,7 +79,7 @@ public sealed partial class WorldSession
         ProcessDrugEvents(_gameTime);
         AdvanceSneak(sneakRandom ?? random);
         UpdateMorlisFlintWatch();
-        string[] moved = random == null ? Array.Empty<string>() : Wander(ticks, random, reserved);
+        string[] moved = random == null ? Array.Empty<string>() : Wander(ticks, random, reserved).Concat(AdvanceVillageStrolls(ticks, random, reserved)).ToArray();
         return new(lost, false, _poison, moved);
     }
     public IReadOnlyList<DefeatedCritter> Defeated => _defeated.Values.OrderBy(d => d.Map).ThenBy(d => d.Key, StringComparer.Ordinal).ToArray();

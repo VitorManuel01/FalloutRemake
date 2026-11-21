@@ -357,6 +357,7 @@ public partial class TemplePreview
             StartCritterRuns(); ApplyFilters();
         }
         if (_campaign.UpdateSmoke() is not { } smoke) return;
+        if (smoke.Status == SmokeStatus.Home) _smokeHomeBesideDude = true;
         string text = smoke.Status == SmokeStatus.Following ? $"Smoke: \"{smoke.Text}\" · o cão de Nagor agora segue você." : smoke.Text;
         _hud.Modular.AppendLog("exploration", text, repeat: true);
         NavigationStatus(text);
@@ -549,6 +550,19 @@ public partial class TemplePreview
             GD.Print($"PRL04_SMOKE_FOLLOW_OK: Smoke {dogFrom}->{_smokeFollow.Value.Tile}, {dogGap} hexes from the dude after {plans + 1} plan(s).");
             RequestWalk(ClosestExitTo(4)); _walker.Advance(2000); UpdateWalkerPosition(); UseExit(); await Frames();
             Assert(_campaign.CurrentMap == 4 && _campaign.Smoke == SmokeStatus.Home, $"Smoke did not go home ({_campaign.Smoke}).");
+            // PRL-04: at home he is drawn in the village (his record stays argarden's), first by the dude, then roaming by Nagor.
+            if (_smokeHome == null) await Frames();
+            int nagorTile = _campaign.SmokeAtHome()?.NagorTile ?? -1, roams = 0;
+            bool byDude = _smokeHome is { } atHome && FalloutGrid.Distance(atHome.Tile, _walker!.CurrentHex) == 1;
+            Assert(_smokeHome is { } drawn && IsInstanceValid(drawn.Body) && drawn.Body.Visible && drawn.Body.CollisionLayer == 0
+                && (byDude || FalloutGrid.Distance(drawn.Tile, nagorTile) == 1),
+                $"Smoke is not drawn at home ({_smokeHome?.Tile}, dude {_walker?.CurrentHex}, Nagor {nagorTile}).");
+            for (; roams < 2000 && !_critterRunPlayback.ContainsKey(_smokeHome!.Value.Key); roams++) { _smokeThink = 0; AdvanceCritterRuns(0); }
+            AdvanceCritterRuns(60);
+            int byNagor = FalloutGrid.Distance(_smokeHome!.Value.Tile, nagorTile);
+            Assert(roams < 2000 && byNagor <= 4 && !_critterRunPlayback.ContainsKey(_smokeHome.Value.Key),
+                $"Smoke did not roam to Nagor ({_smokeHome.Value.Tile}, Nagor {nagorTile}, {roams} rolls).");
+            GD.Print($"PRL04_SMOKE_HOME_OK: Smoke drawn {(byDude ? "by the dude" : "by Nagor")} in arvillag, then {byNagor} hexes from Nagor_Tile {nagorTile} after {roams + 1} roll(s).");
             int beforeReward = _campaign.Experience;
             OpenScriptDialogue(nagor); await Frames();
             Assert(_npcDialogueWindow != null && _npcDialogueWindow.ReplyText.Contains("Smoke"), "Nagor did not thank for Smoke.");
