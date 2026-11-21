@@ -138,7 +138,9 @@ public static class CombatAi
             }
             CombatantState? target = DangerSource();
             DistancePreferences(target);
+            if (session.Active != actor) return;
             if (target != null) TryAttack(target);
+            if (session.Active != actor) return;
             int disengageDistance = actor.Immobile ? Math.Max(ai.MaxDistance, CombatSession.Range(actor)) : ai.MaxDistance;
             if (target != null && target.Alive && actor.ActionPoints != 0 && Distance(target) > disengageDistance)
             {
@@ -224,7 +226,7 @@ public static class CombatAi
                 // mode is picked again.
                 if (session.BurstEndangersFriends(actor, target)) PickHitMode(target);
             }
-            for (int attempt = 0; attempt < 10; attempt++)
+            for (int attempt = 0; attempt < 10 && session.Active == actor; attempt++)
             {
                 if (!actor.Alive || (actor.Conditions & (DamageFlags.KnockedOut | DamageFlags.LoseTurn)) != 0) break;
                 CombatActionStatus reason = session.Preview(CombatActionProposal.Attack(actor.Id, target.Id)).Status;
@@ -252,6 +254,7 @@ public static class CombatAi
                         break;
                     case CombatActionStatus.Ready:
                         TryStepToPreAttackCover(target);
+                        if (session.Active != actor) return;
                         if (Accuracy(target) < ai.MinToHit)
                         {
                             if (actor.Immobile) return;
@@ -363,7 +366,7 @@ public static class CombatAi
                 .FirstOrDefault();
             if (best.Path == null || best.Path.Length == 0) return false;
             if (session.Execute(CombatActionProposal.MoveAlong(actor.Id, best.Path)).Status != CombatActionStatus.Ready) return false;
-            if (actor.Weapon.Burst && session.BurstEndangersFriends(actor, target)) UseMode(false);
+            if (session.Active == actor && actor.Weapon.Burst && session.BurstEndangersFriends(actor, target)) UseMode(false);
             return true;
         }
 
@@ -435,7 +438,8 @@ public static class CombatAi
 
         // _ai_attack: the plain blow names the torso; _ai_called_shot may aim it.
         bool Attack(CombatantState target) =>
-            session.Execute(CombatActionProposal.Attack(actor.Id, target.Id, CalledShot(target))).Status == CombatActionStatus.Ready;
+            session.Active == actor
+            && session.Execute(CombatActionProposal.Attack(actor.Id, target.Id, CalledShot(target))).Status == CombatActionStatus.Ready;
 
         HitLocation CalledShot(CombatantState target)
         {

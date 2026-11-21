@@ -98,3 +98,85 @@ public sealed class CombatMovement
         return null;
     }
 }
+
+public sealed partial class CombatSession
+{
+    private void Walk(CombatantState actor, int[] path)
+    {
+        MovementPose before = MovementPose.Capture(actor);
+        if (actor.IsPlayer && !_movementUndoLocked && RevealsOpponent(actor, path)) InvalidateMovementUndo();
+        int walked = 0, segmentStart = 0, segmentFrom = actor.Hex, segmentCost = 0;
+        const DamageFlags interruptsTurn = DamageFlags.KnockedOut | DamageFlags.KnockedDown | DamageFlags.LoseTurn;
+        DamageFlags reactionInterruption = DamageFlags.None;
+        var spatial = new List<CombatEvent>();
+
+        void ReportWalk()
+        {
+            if (walked == segmentStart) return;
+            int[] segment = path[segmentStart..walked];
+            _log.Add(new CombatantMoved(actor.Id, segmentFrom, segment[^1], segment, segmentCost));
+            _log.AddRange(spatial);
+            spatial.Clear();
+            segmentStart = walked;
+            segmentFrom = actor.Hex;
+            segmentCost = 0;
+        }
+
+        foreach (int hex in path)
+        {
+            if (!Movement.Passable(hex, actor)) break;
+            int cost = actor.ActionPointsPerHex;
+            int free = Math.Min(cost, actor.FreeMove);
+            int spent = cost - free;
+            if (spent > actor.ActionPoints) break;
+            actor.Rotation = OriginalStraightPath.RotationTo(actor.Hex, hex);
+            actor.Hex = hex;
+            actor.FreeMove -= free;
+            actor.ActionPoints -= spent;
+            segmentCost += spent;
+            walked++;
+
+            bool stop = false;
+            if (Entered != null)
+            {
+                var (trapStopped, damage, events, rolled) = Entered(actor, hex);
+                stop = trapStopped;
+                if (actor.IsPlayer && (stop || damage > 0 || events.Length > 0 || rolled)) InvalidateMovementUndo();
+                spatial.AddRange(events);
+                if (damage > 0) actor.HitPoints = Math.Max(0, actor.HitPoints - damage);
+                if (!actor.Alive)
+                {
+                    ReportWalk();
+                    _log.Add(new CombatantDied(actor.Id, TrapKiller, 0));
+                    CheckOver();
+                    break;
+                }
+            }
+
+            DamageFlags beforeReaction = actor.Conditions;
+            ReactToStep(actor, ReportWalk);
+            reactionInterruption = actor.Conditions & (DamageFlags.CrippledLegs | interruptsTurn) & ~beforeReaction;
+            if (reactionInterruption != DamageFlags.None)
+            {
+                actor.ActionPoints = 0;
+                actor.FreeMove = 0;
+                break;
+            }
+            if (stop || _over || !actor.InFight || actor.Hex != hex) break;
+        }
+
+        ReportWalk();
+        if (_over) return;
+        if (!actor.InFight || (reactionInterruption & interruptsTurn) != 0)
+        {
+            if ((reactionInterruption & DamageFlags.LoseTurn) != 0)
+                actor.SetConditions(actor.Conditions & ~DamageFlags.LoseTurn);
+            EndTurn(actor);
+        }
+        else if (actor.IsPlayer)
+        {
+            RefreshPerceptionAndJoiners();
+            if (walked != 0 && !_movementUndoLocked && !_over) _movementUndo.Push((before, MovementPose.Capture(actor)));
+        }
+    }
+}

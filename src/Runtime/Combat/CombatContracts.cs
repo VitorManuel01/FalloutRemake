@@ -9,7 +9,7 @@ public enum DamageType { Normal, Laser, Fire, Plasma, Electrical, Emp, Explosion
 public enum LifeStatus { Active, Dead }
 /// <summary>CE hit locations; Uncalled is the plain attack, which CE resolves on the torso row.</summary>
 public enum HitLocation { Head, LeftArm, RightArm, Torso, RightLeg, LeftLeg, Eyes, Groin, Uncalled }
-public enum CombatActionKind { Move, Attack, EndTurn, UseHealing, LeaveCombat, SwitchHand, OpenInventory, CloseInventory, Reload, UndoMove }
+public enum CombatActionKind { Move, Attack, EndTurn, UseHealing, LeaveCombat, SwitchHand, OpenInventory, CloseInventory, Reload, UndoMove, Overwatch }
 public enum CombatActionStatus
 {
     Ready, CombatOver, NotActive, UnknownCombatant, InvalidTarget, AlreadyThere, Unreachable,
@@ -24,8 +24,11 @@ public enum CombatActionStatus
     NoAmmo,
     /// <summary>Reloading a weapon already full, or one that takes no ammunition.</summary>
     AlreadyLoaded,
-    UndoUnavailable
+    UndoUnavailable, OverwatchUnavailable
 }
+
+/// <summary>Watch a grid direction (0–5) with the given full cone angle in degrees.</summary>
+public sealed record OverwatchArc(int Direction, int AngleDegrees);
 
 /// <summary>What a combatant wants to do; previewed and executed through the same rules.</summary>
 public sealed record CombatActionProposal(string ActorId, CombatActionKind Kind, int? TargetHex = null, string? TargetId = null,
@@ -39,6 +42,9 @@ public sealed record CombatActionProposal(string ActorId, CombatActionKind Kind,
     /// <summary>An aimed blow (CE called shot): +1 AP; aimed attacks exist only against the player, whose table has every location.</summary>
     public static CombatActionProposal Attack(string actor, string target, HitLocation location) => new(actor, CombatActionKind.Attack, TargetId: target, Location: location);
     public static CombatActionProposal EndTurn(string actor) => new(actor, CombatActionKind.EndTurn);
+    /// <summary>Ends the turn while reserving AP for one single-shot reaction.</summary>
+    public static CombatActionProposal Overwatch(string actor, OverwatchArc arc) => new(actor, CombatActionKind.Overwatch) { WatchArc = arc };
+    public OverwatchArc? WatchArc { get; init; }
     /// <summary>Takes one carried healing dose (Healing Powder) through the inventory.</summary>
     public static CombatActionProposal UseHealing(string actor) => new(actor, CombatActionKind.UseHealing);
     /// <summary>The player's Enter (CE combatAttemptEnd): ends the fight when no enemy still perceives the player.</summary>
@@ -76,6 +82,8 @@ public sealed record CombatStarted(string[] Order) : CombatEvent;
 public sealed record TurnStarted(int Round, string CombatantId, int ActionPoints) : CombatEvent;
 public sealed record CombatantMoved(string CombatantId, int From, int To, int[] Path, int ActionPointsSpent) : CombatEvent;
 public sealed record CombatMoveUndone(string CombatantId, int From, int To, int ActionPointsRestored, int FreeMoveRestored) : CombatEvent;
+public sealed record OverwatchArmed(string CombatantId, OverwatchArc Arc, int ActionPointsReserved) : CombatEvent;
+public sealed record OverwatchTriggered(string CombatantId, string TargetId, int TargetHex) : CombatEvent;
 /// <param name="UnderStrength">The player struck with a weapon whose minimum Strength exceeds its own (CE _combat_display, combat.msg 107).</param>
 public sealed record AttackResolved(string AttackerId, string TargetId, int Chance, int Roll, bool Hit, int DamageRoll, int Damage,
     int TargetHitPoints, int ActionPointsSpent, HitLocation Location = HitLocation.Uncalled, bool UnderStrength = false) : CombatEvent;

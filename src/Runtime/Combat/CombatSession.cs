@@ -237,6 +237,8 @@ public sealed partial class CombatSession : ICombatSession
         {
             case CombatActionKind.EndTurn:
                 return new(CombatActionStatus.Ready, 0, ap, Array.Empty<int>(), null, null);
+            case CombatActionKind.Overwatch:
+                return PreviewOverwatch(actor, proposal.WatchArc);
             case CombatActionKind.UndoMove:
                 return PreviewUndoMove(actor);
             case CombatActionKind.Move:
@@ -275,27 +277,35 @@ public sealed partial class CombatSession : ICombatSession
             case CombatActionKind.Attack:
                 CombatantState? target = _combatants.FirstOrDefault(c => c.Id == proposal.TargetId);
                 if (target == null || target == actor || !target.InFight) return CombatActionPreview.Refused(CombatActionStatus.InvalidTarget, ap);
-                if (target.Elevation != actor.Elevation) return CombatActionPreview.Refused(CombatActionStatus.OtherElevation, ap);
-                if (proposal.Location is < HitLocation.Head or > HitLocation.Uncalled) return CombatActionPreview.Refused(CombatActionStatus.InvalidTarget, ap);
-                int attackCost = AttackCost(actor, proposal.Location);
-                DamageFlags arms = actor.Conditions & DamageFlags.CrippledArms;
-                CombatActionStatus status = actor.IsPlayer && proposal.Location != HitLocation.Uncalled && !CanAim(actor) ? CombatActionStatus.CannotAim
-                    : actor.Weapon.IsItem && (arms == DamageFlags.CrippledArms || arms != 0 && actor.Weapon.TwoHanded) ? CombatActionStatus.ArmCrippled
-                    : CombatResolver.Reach(actor, target) > Range(actor) ? CombatActionStatus.OutOfRange
-                    : attackCost > ap ? CombatActionStatus.NotEnoughActionPoints
-                    : actor.Weapon.UsesAmmo && actor.Weapon.Rounds <= 0 ? CombatActionStatus.NoAmmo : CombatActionStatus.Ready;
-                // _combat_check_bad_shot: a shot, a throw or any blow reaching past the next hex needs a free line of fire.
-                int crowd = 0;
-                if ((actor.Weapon.IsRanged || Range(actor) > 1) && LineOfFire.Blocked(actor, target, out crowd) && status == CombatActionStatus.Ready)
-                    status = CombatActionStatus.AimBlocked;
-                ToHitBreakdown hit = DetermineToHit(actor, target, proposal.Location, crittersOnLine: actor.Weapon.IsRanged ? crowd : 0);
-                if (hit.CoverBlocksShot && status == CombatActionStatus.Ready) status = CombatActionStatus.AimBlocked;
-                // The odds are shown even when the attack is not yet possible, so the HUD can explain the refusal.
-                return new(status, attackCost, ap - attackCost, Array.Empty<int>(),
-                    hit, DamageCalculator.Estimate(actor, target));
+                return PreviewAttack(actor, target, proposal.Location, ap);
             default:
                 return CombatActionPreview.Refused(CombatActionStatus.InvalidTarget, ap);
         }
+    }
+
+    private static bool WeaponBlockedByArms(CombatantState actor)
+    {
+        DamageFlags arms = actor.Conditions & DamageFlags.CrippledArms;
+        return actor.Weapon.IsItem && (arms == DamageFlags.CrippledArms || arms != 0 && actor.Weapon.TwoHanded);
+    }
+
+    private CombatActionPreview PreviewAttack(CombatantState actor, CombatantState target, HitLocation location, int ap)
+    {
+        if (target.Elevation != actor.Elevation) return CombatActionPreview.Refused(CombatActionStatus.OtherElevation, ap);
+        if (location is < HitLocation.Head or > HitLocation.Uncalled) return CombatActionPreview.Refused(CombatActionStatus.InvalidTarget, ap);
+        int attackCost = AttackCost(actor, location);
+        CombatActionStatus status = actor.IsPlayer && location != HitLocation.Uncalled && !CanAim(actor) ? CombatActionStatus.CannotAim
+            : WeaponBlockedByArms(actor) ? CombatActionStatus.ArmCrippled
+            : CombatResolver.Reach(actor, target) > Range(actor) ? CombatActionStatus.OutOfRange
+            : attackCost > ap ? CombatActionStatus.NotEnoughActionPoints
+            : actor.Weapon.UsesAmmo && actor.Weapon.Rounds <= 0 ? CombatActionStatus.NoAmmo : CombatActionStatus.Ready;
+        // _combat_check_bad_shot: a shot, a throw or any blow reaching past the next hex needs a free line of fire.
+        int crowd = 0;
+        if ((actor.Weapon.IsRanged || Range(actor) > 1) && LineOfFire.Blocked(actor, target, out crowd) && status == CombatActionStatus.Ready)
+            status = CombatActionStatus.AimBlocked;
+        ToHitBreakdown hit = DetermineToHit(actor, target, location, crittersOnLine: actor.Weapon.IsRanged ? crowd : 0);
+        if (hit.CoverBlocksShot && status == CombatActionStatus.Ready) status = CombatActionStatus.AimBlocked;
+        return new(status, attackCost, ap - attackCost, Array.Empty<int>(), hit, DamageCalculator.Estimate(actor, target));
     }
 
     public CombatActionResult Execute(CombatActionProposal proposal)
@@ -319,6 +329,9 @@ public sealed partial class CombatSession : ICombatSession
                 break;
             case CombatActionKind.EndTurn:
                 EndTurn(actor); break;
+            case CombatActionKind.Overwatch:
+                ArmOverwatch(actor, proposal.WatchArc!, preview);
+                EndTurn(actor); break;
             case CombatActionKind.UndoMove:
                 UndoMove(actor); break;
             case CombatActionKind.LeaveCombat:
@@ -329,39 +342,7 @@ public sealed partial class CombatSession : ICombatSession
                 _log.Add(new CombatEnded(null, _experience));
                 break;
             case CombatActionKind.Move:
-                int from = actor.Hex;
-                MovementPose before = MovementPose.Capture(actor);
-                if (actor.IsPlayer && !_movementUndoLocked && RevealsOpponent(actor, preview.Path)) InvalidateMovementUndo();
-                // Each hex runs its spatial scripts; a noticed trap stops the walk there, a spear may kill the walker.
-                int[] walked = preview.Path; var spatial = new List<CombatEvent>();
-                if (Entered != null)
-                    for (int i = 0; i < preview.Path.Length; i++)
-                    {
-                        var (stop, damage, events, spatialRolled) = Entered(actor, preview.Path[i]);
-                        if (actor.IsPlayer && (stop || damage > 0 || events.Length > 0 || spatialRolled)) InvalidateMovementUndo();
-                        spatial.AddRange(events);
-                        if (damage > 0) actor.HitPoints = Math.Max(0, actor.HitPoints - damage);
-                        if (stop || !actor.Alive) { walked = preview.Path[..(i + 1)]; break; }
-                    }
-                int moveCost = walked.Length == preview.Path.Length ? preview.ActionPointCost : Math.Max(0, walked.Length * actor.ActionPointsPerHex - actor.FreeMove);
-                // The walk animation leaves the mover facing along its last step.
-                actor.Rotation = OriginalStraightPath.RotationTo(walked.Length > 1 ? walked[^2] : from, walked[^1]);
-                actor.FreeMove = Math.Max(0, actor.FreeMove - walked.Length * actor.ActionPointsPerHex);
-                actor.Hex = walked[^1]; actor.ActionPoints -= moveCost;
-                _log.Add(new CombatantMoved(actor.Id, from, actor.Hex, (int[])walked.Clone(), moveCost));
-                _log.AddRange(spatial);
-                if (!actor.Alive)
-                {
-                    // A spear's critter_dmg: no attacker, no XP; the walker's turn ends here.
-                    _log.Add(new CombatantDied(actor.Id, TrapKiller, 0));
-                    CheckOver();
-                    if (!_over) EndTurn(actor);
-                }
-                else if (actor.IsPlayer)
-                {
-                    RefreshPerceptionAndJoiners();
-                    if (!_movementUndoLocked && !_over) _movementUndo.Push((before, MovementPose.Capture(actor)));
-                }
+                Walk(actor, preview.Path);
                 break;
             case CombatActionKind.SwitchHand:
                 (actor.Weapon, actor.AlternateWeapon) = (actor.AlternateWeapon!, actor.Weapon);
@@ -383,13 +364,8 @@ public sealed partial class CombatSession : ICombatSession
                 }
                 break;
             case CombatActionKind.Attack:
-                CombatantState target = Get(proposal.TargetId!);
-                // _ai_attack and the dude's attack both turn toward the target first (animationRegisterRotateToTile).
-                actor.Rotation = OriginalStraightPath.RotationTo(actor.Hex, target.Hex);
                 actor.ActionPoints -= preview.ActionPointCost;
-                CombatWeapon used = actor.Weapon;
-                int fired = used.Burst ? Burst(actor, target, preview, out DamageFlags failed) : Single(actor, target, preview, proposal.Location, out failed);
-                SpendAmmo(actor, used, fired, failed);
+                ResolveAttack(actor, Get(proposal.TargetId!), preview, proposal.Location);
                 break;
             case CombatActionKind.Reload:
                 Reload(actor, preview.ActionPointCost);
@@ -398,6 +374,14 @@ public sealed partial class CombatSession : ICombatSession
         return new(CombatActionStatus.Ready, preview, _log.Skip(start).ToArray());
     }
 
+    private void ResolveAttack(CombatantState actor, CombatantState target, CombatActionPreview preview, HitLocation location)
+    {
+        // _ai_attack and the dude's attack both turn toward the target first (animationRegisterRotateToTile).
+        actor.Rotation = OriginalStraightPath.RotationTo(actor.Hex, target.Hex);
+        CombatWeapon used = actor.Weapon;
+        int fired = used.Burst ? Burst(actor, target, preview, out DamageFlags failed) : Single(actor, target, preview, location, out failed);
+        SpendAmmo(actor, used, fired, failed);
+    }
 
     // One shot or blow (attackCompute's randomRoll path); returns the rounds it fires and the critical failure's flags.
     private int Single(CombatantState actor, CombatantState target, CombatActionPreview preview, HitLocation location, out DamageFlags failed)
@@ -902,12 +886,13 @@ public sealed partial class CombatSession : ICombatSession
             // Killed by its own blow: no XP, and its turn ends here.
             _log.Add(new CombatantDied(attacker.Id, attacker.Id, 0));
             CheckOver();
-            if (!_over) EndTurn(attacker);
+            if (!_over && Active == attacker) EndTurn(attacker);
             return flags;
         }
         ApplyResults(attacker, flags);
         // _combat_attack: an attacker its own failure knocked down gets up at once, unless the turn is lost.
-        if ((attacker.Conditions & DamageFlags.KnockedDown) != 0 && (attacker.Conditions & DamageFlags.LoseTurn) == 0) StandUp(attacker);
+        if (Active == attacker && (attacker.Conditions & DamageFlags.KnockedDown) != 0
+            && (attacker.Conditions & DamageFlags.LoseTurn) == 0) StandUp(attacker);
         return flags;
     }
 
@@ -995,6 +980,7 @@ public sealed partial class CombatSession : ICombatSession
     // _combat_over gets the prone dude up; the project lets every survivor's knockdown, knockout and lost turn end with the fight.
     private void EndConditions()
     {
+        _overwatch.Clear();
         foreach (CombatantState combatant in _combatants) { combatant.SetConditions(combatant.Conditions & DamageFlags.Crippled); combatant.Rejoining = false; combatant.Acting = false; }
     }
 
@@ -1142,6 +1128,7 @@ public sealed partial class CombatSession : ICombatSession
                 } while (!Get(_order[_index]).InFight);
             first = false;
             CombatantState next = Get(_order[_index]);
+            _overwatch.Remove(next.Id);
             // actemvil combat_p_proc, COMBAT_SUBTYPE_TURN: below half of max HP, the duelist ends the fight
             // even if a heavy blow also inflicted LoseTurn or KnockedOut on the hit that dropped them below half.
             if (next.YieldsBelowHalf && next.HitPoints < next.Stats.MaxHitPoints / 2)
@@ -1255,6 +1242,7 @@ public sealed partial class CombatSession : ICombatSession
         RoundElapsed();
         if (_over) return;
         _round++;
+        _reactedThisRound.Clear();
         _order = CombatInitiative.Order(_combatants.Where(c => !c.Rejoining)).Concat(CombatInitiative.Order(_combatants.Where(c => c.Rejoining))).ToArray();
         _index = 0;
         RefillActionPoints();

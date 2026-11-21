@@ -152,6 +152,7 @@ internal static partial class CombatTests
             Assert(session.Preview(CombatActionProposal.Move("ant", Tile(99, 103))).Status == CombatActionStatus.NotActive, "Only the active combatant moves.");
         });
         RunMovementUndoChecks(check);
+        RunOverwatchChecks(check);
         check("combat COM-003 hit chance follows CE terms (skill, ranged distance and perception, strength, AC with ammo) and the 5–95 clamp", () =>
         {
             var player = Player(Tile(100, 100)); var ant = AntAt(Tile(100, 101));
