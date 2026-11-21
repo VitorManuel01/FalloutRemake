@@ -963,7 +963,7 @@ public partial class TemplePreview
             : rig.Node.Position;
         Vector3 jump = targetPos - rig.Last; jump.Y = 0;
         rig.Last = targetPos;
-        bool actorRunning = (rig == _playerRig && PlayerRunning) || cameronDeparting;
+        bool actorRunning = (rig == _playerRig && PlayerRunning) || cameronDeparting || CritterRunning(rig.Node);
         float basePace = WalkPace * (actorRunning ? RunSpeedMultiplier : 1f);
         float smoothLimit = Mathf.Max(.3f, basePace * Mathf.Max(dt, 0f) * 1.8f);
         // A hex or two at once is walked from where the model stood; a longer jump is a relocation.

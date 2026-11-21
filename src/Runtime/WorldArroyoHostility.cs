@@ -205,10 +205,13 @@ public sealed partial class WorldSession
     {
         if (!ReferenceEquals(session, _activeFight) || session.Log.Count < _fightLogCursor) return;
         var hit = new List<string>();
+        var blasted = new List<string>();
         foreach (CombatEvent e in session.Log.Skip(_fightLogCursor))
         {
             switch (e)
             {
+                // A blast's survivors: _report_explosion's reactionSetValue(-3), no damage_p_proc (the explosion is the source).
+                case ExplosionTriggered x: blasted.AddRange(x.Hits.Where(h => h.HitPoints > 0 && h.TargetId != "player").Select(h => h.TargetId)); break;
                 case AttackResolved { AttackerId: "player", Damage: > 0 } a: hit.Add(a.TargetId); break;
                 case StrayHit { AttackerId: "player", Damage: > 0 } s: hit.Add(s.TargetId); break;
                 case BurstFired { AttackerId: "player" } b:
@@ -218,6 +221,8 @@ public sealed partial class WorldSession
         }
         _fightLogCursor = session.Log.Count;
         var roots = Current.Map.ObjectLayers.SelectMany(l => l.Objects).ToDictionary(o => o.Key, StringComparer.Ordinal);
+        foreach (string key in blasted.Distinct(StringComparer.Ordinal))
+            if (roots.TryGetValue(key, out MapObject? survivor)) ReactToDude(CurrentMap, survivor);
         foreach (string key in hit.Where(k => k != "player"))
         {
             if (!roots.TryGetValue(key, out MapObject? critter)) continue;
@@ -233,7 +238,8 @@ public sealed partial class WorldSession
     /// acvillgr critter_p_proc's flight for the current position (CE runs it every few ticks; the walker calls it per hex): a
     /// villager that caught the dude (LVAR 5 == 2) or was hurt by him (LVAR 6 == 1) and sees him sets LVAR 5 = 1 and runs
     /// random(3,10) hexes away, from the direction dude→villager on, turning one direction at a time while no run can start
-    /// (anim_busy stays 0 when CE finds no path). The run itself is not animated here: the villager stands at its end.
+    /// (anim_busy stays 0 when CE finds no path). The villager stands at the run's end; the run (flag 1, running) is recorded
+    /// for the presentation (<see cref="TakeCritterRuns"/>).
     /// Returns the keys of the villagers that ran.
     /// </summary>
     public string[] UpdateVillageFlight()
@@ -262,6 +268,7 @@ public sealed partial class WorldSession
                     int hp = villager.State.TryGetValue("hp", out int stored) ? stored : DerivedCombatStats.FromCritter(CritterPrototypeData.Read(prototype)).MaxHitPoints;
                     DamageFlags crippled = _survivors.TryGetValue((CurrentMap, villager.Key), out SurvivingCritter? before) ? before.Crippled : DamageFlags.None;
                     _survivors[(CurrentMap, villager.Key)] = new SurvivingCritter(CurrentMap, villager.Key, villager.Header.Pid, villager.Header.Elevation, target, hp, steps[^1], crippled);
+                    RecordCritterRun(villager.Key, villager.Header.Tile, steps, running: true, leavesAtEnd: false);
                     fled.Add(villager.Key);
                     break;
                 }
@@ -275,6 +282,7 @@ public sealed partial class WorldSession
     private bool RunCritterProc(MapObject critter, IntProgram program, string procedure)
     {
         if (ScriptProfile() is not { } profile) return false;
+        UpdateMorlisFlintWatch();
         var talk = new ScriptTalk(this, profile, critter, program);
         talk.Machine.Start(procedure);
         if (talk.Machine.Stop != IntDialogueStop.Halted || talk.Commit() != null) return false;

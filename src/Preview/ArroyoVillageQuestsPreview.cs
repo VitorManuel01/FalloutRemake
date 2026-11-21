@@ -184,6 +184,11 @@ public partial class TemplePreview
             return;
         }
         CloseVillageDialogue();
+        if (_directory != null && _layout?.Objects.FirstOrDefault(IsJordan) is { } jordan && ResolveArroyoNpc(jordan) is { } spec)
+        {
+            OpenJordanNpcDialogue(spec, Line);
+            return;
+        }
         ClearRouteHover(); GetTree().Root.GuiEmbedSubwindows = true;
         var dialog = new ClassicDialogueWindow { Title = "Jordan", Theme = _hud.GetChild<Control>(0).Theme };
         _villageDialogue = dialog; _hud.AddChild(dialog);
@@ -204,14 +209,20 @@ public partial class TemplePreview
         dialog.PopupCentered(new Vector2I(600, 300));
     }
 
-    /// <summary>A scripted NPC with a Talking Head: <see cref="NpcDialogueWindow"/> over <see cref="ScriptNpcDialogueSession"/>.</summary>
-    private void OpenScriptHeadDialogue(WorldSession world, ArroyoNpcSpec spec, ScriptTalkView first, int xp)
+    /// <summary>Jordan's offer in the original dialogue screen (<see cref="JordanDialogueSession"/>).</summary>
+    private void OpenJordanNpcDialogue(ArroyoNpcSpec spec, Func<int, string, string> line)
     {
+        var world = _campaign!;
         CloseNpcDialogueWindow(); CloseModularWindow(); ClearRouteHover();
         GetTree().Root.GuiEmbedSubwindows = true;
-        var sources = new TalkingHeadModSources(new GameData(_directory!));
-        sources.TryReadMessageText(_objectText?.Language ?? "english", spec.DialogMsgFile, out MessageTextFile? messages);
-        var session = new ScriptNpcDialogueSession(world, spec, first, messages, finished => FinishScriptDialogue(finished, xp));
+        var session = new JordanDialogueSession(spec, line, () => _campaign == world ? world.TrainWithJordan(_walker?.Moving == true) : JordanTrainingStatus.Busy,
+            status =>
+            {
+                if (status != JordanTrainingStatus.Ready) { NavigationStatus("Jordan não pode treinar você agora."); return; }
+                BindCharacter();
+                string log = $"{line(106, "This will take a little while.")} (8 horas depois: +10% em Armas brancas)";
+                _hud.Modular.AppendLog("dialogue", log, repeat: true); NavigationStatus(log);
+            });
         _npcDialogueSession = session;
         Vector2 viewport = GetViewport().GetVisibleRect().Size;
         float scale = Math.Clamp(MathF.Min((viewport.X * 0.88f) / 640f, (viewport.Y * 0.88f) / 480f), 1.0f, 1.8f);
@@ -220,6 +231,33 @@ public partial class TemplePreview
         _npcDialogueWindow = dialog;
         _hud.AddChild(dialog);
         dialog.UiSfxRequested = path => PlayUiClickSfx(path);
+        void Close() { if (_npcDialogueWindow == dialog) CloseNpcDialogueWindow(); }
+        dialog.Confirmed += Close; dialog.Canceled += Close; dialog.CloseRequested += Close;
+        dialog.Bind(session, new TalkingHeadModSources(new GameData(_directory!)));
+        dialog.PopupCenteredClamped(size, 0.92f);
+    }
+
+    /// <summary>
+    /// A scripted Arroyo NPC in the original dialogue screen (CE gdialog): <see cref="NpcDialogueWindow"/> over
+    /// <see cref="ScriptNpcDialogueSession"/>, with the Talking Head when the NPC has one and the classic header otherwise.
+    /// </summary>
+    private void OpenScriptNpcDialogue(WorldSession world, PreviewObject npc, ArroyoNpcSpec spec, ScriptTalkView first, int xp)
+    {
+        CloseNpcDialogueWindow(); CloseModularWindow(); ClearRouteHover();
+        GetTree().Root.GuiEmbedSubwindows = true;
+        var sources = new TalkingHeadModSources(new GameData(_directory!));
+        sources.TryReadMessageText(_objectText?.Language ?? "english", spec.DialogMsgFile, out MessageTextFile? messages);
+        var session = new ScriptNpcDialogueSession(world, spec, first, messages, finished => FinishScriptDialogue(finished, xp),
+            () => _campaign == world && CanOpenBarter(npc.Source.Key));
+        _npcDialogueSession = session;
+        Vector2 viewport = GetViewport().GetVisibleRect().Size;
+        float scale = Math.Clamp(MathF.Min((viewport.X * 0.88f) / 640f, (viewport.Y * 0.88f) / 480f), 1.0f, 1.8f);
+        var size = new Vector2I((int)(640 * scale), (int)(480 * scale));
+        var dialog = new NpcDialogueWindow { Name = "NpcDialogueWindow", Size = size, Theme = _hud.GetChild<Control>(0).Theme };
+        _npcDialogueWindow = dialog;
+        _hud.AddChild(dialog);
+        dialog.UiSfxRequested = path => PlayUiClickSfx(path);
+        dialog.BarterRequested = () => OpenBarterWindow(npc.Source.Key, spec.DisplayName, dialog);
         void Close()
         {
             if (_npcDialogueWindow != dialog) return;
@@ -253,8 +291,8 @@ public partial class TemplePreview
         ScriptTalkView view = begun ?? world.BeginScriptTalk(npc.Source.Key, false)!;
         CloseVillageDialogue();
         if (!view.Open) { FinishScriptDialogue(view, xp); return; }
-        // The Elder and Hakunin speak through their vanilla Talking Heads (voice + .lip), still on their own INT.
-        if (_directory != null && ResolveArroyoNpc(npc) is { TalkingHeadPrefix: not null } spec) { OpenScriptHeadDialogue(world, spec, view, xp); return; }
+        // Every Arroyo NPC talks in the original dialogue screen; the Elder and Hakunin with their Talking Heads (voice + .lip).
+        if (_directory != null && ResolveArroyoNpc(npc) is { } spec) { OpenScriptNpcDialogue(world, npc, spec, view, xp); return; }
         ClearRouteHover(); GetTree().Root.GuiEmbedSubwindows = true;
         var dialog = new ClassicDialogueWindow { Title = view.Speaker, Theme = _hud.GetChild<Control>(0).Theme };
         _villageDialogue = dialog; _hud.AddChild(dialog);
@@ -310,14 +348,16 @@ public partial class TemplePreview
             string flight = fled.Length == 1 ? "Um aldeão foge de você." : $"{fled.Length} aldeões fogem de você.";
             _hud.Modular.AppendLog("exploration", flight, repeat: true); NavigationStatus(flight);
             ShowWanderers(fled);
+            StartCritterRuns();
         }
         if (_campaign.UpdateNagorDeparture() != null)
         {
             const string departure = "Nagor corre para fora da vila atrás de Smoke.";
             _hud.Modular.AppendLog("exploration", departure, repeat: true); NavigationStatus(departure);
-            ApplyFilters();
+            StartCritterRuns(); ApplyFilters();
         }
         if (_campaign.UpdateSmoke() is not { } smoke) return;
+        if (smoke.Status == SmokeStatus.Home) _smokeHomeBesideDude = true;
         string text = smoke.Status == SmokeStatus.Following ? $"Smoke: \"{smoke.Text}\" · o cão de Nagor agora segue você." : smoke.Text;
         _hud.Modular.AppendLog("exploration", text, repeat: true);
         NavigationStatus(text);
@@ -418,26 +458,53 @@ public partial class TemplePreview
             // Jordan's offer and training.
             int melee = _campaign.Sheet.Skill(CharacterSkill.MeleeWeapons);
             OpenJordanDialogue(); await Frames();
-            Assert(_villageDialogue != null && _villageDialogue.Options.Count == 2, "Jordan's Node002 offer did not open.");
-            _villageDialogue.Choose(0); await Frames();
-            Assert(_campaign.JordanTrained && _campaign.Sheet.Skill(CharacterSkill.MeleeWeapons) == melee + 10 && _villageDialogue?.Options.Count == 1,
+            Assert(_villageDialogue == null && _npcDialogueWindow is { ClassicHeaderVisible: true, OptionCount: 2 } && _npcDialogueSession is JordanDialogueSession,
+                "Jordan's Node002 offer did not open in the original dialogue screen.");
+            _npcDialogueWindow!.SelectOption(0); await Frames();
+            Assert(_campaign.JordanTrained && _campaign.Sheet.Skill(CharacterSkill.MeleeWeapons) == melee + 10 && _npcDialogueWindow?.OptionCount == 1,
                 "Jordan's training did not apply +10 Melee.");
-            _villageDialogue!.Choose(0); await Frames();
-            Assert(_villageDialogue == null, "Jordan's farewell did not close the dialogue.");
+            _npcDialogueWindow!.SelectOption(0); await Frames();
+            Assert(_npcDialogueWindow == null, "Jordan's farewell did not close the dialogue.");
             // Nagor through the INT interpreter and the dialogue window: "What do you need help with?" → the Smoke quest (GVAR 191 = 1).
             var nagorBinding = _campaign.Current.Map.ScriptBindings.Single(b => b.Program.Path == "scripts/acnagor.int");
             PreviewObject nagor = _layout!.Objects.Single(o => o.Source.Header.Sid == nagorBinding.Sid);
             Assert(FriendlyHasSpeech(nagor), "Nagor is not offered as a speaker.");
             OpenScriptDialogue(nagor); await Frames();
-            Assert(_villageDialogue != null && _villageDialogue.Options.Count == 2, "Nagor's first node did not open.");
-            foreach (int choice in new[] { 1, 0, 0 }) { _villageDialogue!.Choose(choice); await Frames(); }
-            Assert(_villageDialogue == null && _campaign.ActiveScriptTalk == null && _campaign.ScriptVariable(IntVariableScope.GameGlobal, 191) == 1,
+            Assert(_villageDialogue == null && _npcDialogueWindow is { HasTalkingHead: false, ClassicHeaderVisible: true, OptionCount: 2 }
+                && _npcDialogueSession is ScriptNpcDialogueSession, "Nagor's first node did not open in the original dialogue screen.");
+            foreach (int choice in new[] { 1, 0, 0 }) { Assert(_npcDialogueWindow != null, "Nagor's dialogue closed early."); _npcDialogueWindow!.SelectOption(choice); await Frames(); }
+            Assert(_npcDialogueWindow == null && _campaign.ActiveScriptTalk == null && _campaign.ScriptVariable(IntVariableScope.GameGlobal, 191) == 1,
                 $"Nagor's quest was not recorded (GVAR 191 = {_campaign.ScriptVariable(IntVariableScope.GameGlobal, 191)}).");
             // Escape mid-talk discards the conversation.
             OpenScriptDialogue(nagor); await Frames();
-            var mid = _villageDialogue!; mid.EmitSignal(AcceptDialog.SignalName.Canceled); await Frames();
-            Assert(_villageDialogue == null && _campaign.ActiveScriptTalk == null, "Abandoning a talk left it open.");
+            var mid = _npcDialogueWindow!; mid.EmitSignal(AcceptDialog.SignalName.Canceled); await Frames();
+            Assert(_npcDialogueWindow == null && _campaign.ActiveScriptTalk == null, "Abandoning a talk left it open.");
             GD.Print($"PROLOGUE_DIALOGUE_OK: Nagor via INT interpreter (GVAR_ARROYO_DOG = 1), abandon discards.");
+
+            // PRL-04: a scripted run (acvillgr's flight, Nagor leaving) is drawn hex by hex along CE's path at running pace.
+            {
+                int villagerSid = _campaign.Current.Map.ScriptBindings.First(b => b.Program.Path == "scripts/acvillgr.int").Sid;
+                PreviewObject villager = _layout!.Objects.First(o => o.Kind == PreviewKind.Critter && o.Source.Header.Sid == villagerSid && VisibleObject(o));
+                string runnerKey = villager.Source.Key;
+                StaticBody3D runner = _bodies[runnerKey];
+                Vector3 runnerHome = runner.Position;
+                int from = villager.Source.Header.Tile;
+                int[]? steps = Enumerable.Range(0, 6).Select(d => _campaign.CritterMovePath(runnerKey, from, OriginalPathfinder.TileInDirection(from, d, 4)))
+                    .FirstOrDefault(s => s is { Length: >= 3 });
+                Assert(steps != null, "No villager run to draw.");
+                int[] tiles = new CritterRun(4, runnerKey, from, steps!, true, false).Tiles();
+                Vector3 At(int tile) => Point(FalloutGrid.HexCenter(tile) - _layout.Origin, runnerHome.Y);
+                PlayCritterRun(runnerKey, tiles, running: true, leavesAtEnd: false);
+                AdvanceCritterRuns(.05); UpdateCreatureFacing(.05);
+                float firstLeg = At(tiles[0]).DistanceTo(At(tiles[1])), done = runner.Position.DistanceTo(At(tiles[0]));
+                bool rigged = _creatureModels.TryGetValue(runnerKey, out ActorRig? runnerRig);
+                bool stepping = done > 1e-3f && done < firstLeg && CritterRunning(runner) && (!rigged || runnerRig!.Moving > 0);
+                AdvanceCritterRuns(60);
+                Assert(stepping && runner.Position.DistanceTo(At(tiles[^1])) < 1e-3f && !_critterRunPlayback.ContainsKey(runnerKey),
+                    $"The villager run was not drawn along its path ({done:0.000}/{firstLeg:0.000}, rig {rigged}).");
+                runner.Position = runnerHome;
+                GD.Print($"PRL04_CRITTER_RUN_OK: villager {runnerKey} ran {tiles.Length - 1} hexes {from}->{tiles[^1]} along CE's path (rig {rigged}).");
+            }
 
             // Smoke: visible in argarden after the quest, joins when the walker gets close, runs home, Nagor pays 100 XP.
             RequestWalk(ClosestExitTo(35)); _walker!.Advance(2000); UpdateWalkerPosition(); UseExit(); await Frames();
@@ -449,8 +516,12 @@ public partial class TemplePreview
             int beside = Enumerable.Range(0, 6).Select(d => FalloutGrid.Neighbor(dogHex, d)).OfType<int>()
                 .Where(t => reach.Distance(t) >= 0).OrderBy(reach.Distance).First();
             RequestWalk(beside); _walker.Advance(2000); UpdateWalkerPosition(); await Frames();
-            Assert(_campaign.Smoke == SmokeStatus.Following && !VisibleObject(smoke) && ArroyoQuestLog().Contains("Smoke está com você"),
+            Assert(_campaign.Smoke == SmokeStatus.Following && ArroyoQuestLog().Contains("Smoke está com você"),
                 $"Smoke did not join on approach ({_campaign.Smoke}).");
+            // PRL-04: following, he is drawn (without collision: the world has him in the party) and keeps near the dude.
+            StaticBody3D dogBody = _bodies[smoke.Source.Key];
+            Assert(_smokeFollow?.Key == smoke.Source.Key && VisibleObject(smoke) && dogBody.Visible && dogBody.CollisionLayer == 0,
+                "Smoke is not drawn following the dude.");
             // argarden's herbs (placed by map_enter on the first entry): drawn on the floor and picked up through the ground path.
             var herbs = _campaign.GroundItems.Where(g => g.Item.Place.Map == 35
                 && _campaign.GroundSource(g.SourceMap, g.Item)?.Header.Pid is ArgardenHerbProfile.BrocPid or ArgardenHerbProfile.XanderPid).ToArray();
@@ -467,12 +538,35 @@ public partial class TemplePreview
             Assert(_campaign.Carried.Where(c => c.Source.Header.Pid == herbPid).Sum(c => c.Quantity) == carriedBefore + herb.Item.Quantity,
                 "Picking up an argarden herb failed.");
             GD.Print($"PROLOGUE_HERBS_OK: {herbs.Length} herb rows drawn in argarden; PID {herbPid} picked up through the ground path.");
+            // The dude walked off to the herb: Smoke's next move goes for a hex 1-3 from him (CE's path, a5 = 0).
+            _smokeThink = 1; AdvanceCritterRuns(60); // a move still playing from before the walk ends first
+            int dogFrom = _smokeFollow!.Value.Tile, plans = 0;
+            for (; plans < 40 && !_critterRunPlayback.ContainsKey(smoke.Source.Key); plans++) { _smokeThink = 0; AdvanceCritterRuns(0); }
+            AdvanceCritterRuns(60);
+            int dogGap = FalloutGrid.Distance(_smokeFollow!.Value.Tile, _walker!.CurrentHex);
+            Assert(plans < 40 && dogGap <= 4 && !_critterRunPlayback.ContainsKey(smoke.Source.Key)
+                && dogBody.Position.DistanceTo(Point(FalloutGrid.HexCenter(_smokeFollow.Value.Tile) - _layout!.Origin, dogBody.Position.Y)) < 1e-3f,
+                $"Smoke did not follow the dude ({dogFrom}->{_smokeFollow.Value.Tile}, dude {_walker.CurrentHex}, {plans} plans).");
+            GD.Print($"PRL04_SMOKE_FOLLOW_OK: Smoke {dogFrom}->{_smokeFollow.Value.Tile}, {dogGap} hexes from the dude after {plans + 1} plan(s).");
             RequestWalk(ClosestExitTo(4)); _walker.Advance(2000); UpdateWalkerPosition(); UseExit(); await Frames();
             Assert(_campaign.CurrentMap == 4 && _campaign.Smoke == SmokeStatus.Home, $"Smoke did not go home ({_campaign.Smoke}).");
+            // PRL-04: at home he is drawn in the village (his record stays argarden's), first by the dude, then roaming by Nagor.
+            if (_smokeHome == null) await Frames();
+            int nagorTile = _campaign.SmokeAtHome()?.NagorTile ?? -1, roams = 0;
+            bool byDude = _smokeHome is { } atHome && FalloutGrid.Distance(atHome.Tile, _walker!.CurrentHex) == 1;
+            Assert(_smokeHome is { } drawn && IsInstanceValid(drawn.Body) && drawn.Body.Visible && drawn.Body.CollisionLayer == 0
+                && (byDude || FalloutGrid.Distance(drawn.Tile, nagorTile) == 1),
+                $"Smoke is not drawn at home ({_smokeHome?.Tile}, dude {_walker?.CurrentHex}, Nagor {nagorTile}).");
+            for (; roams < 2000 && !_critterRunPlayback.ContainsKey(_smokeHome!.Value.Key); roams++) { _smokeThink = 0; AdvanceCritterRuns(0); }
+            AdvanceCritterRuns(60);
+            int byNagor = FalloutGrid.Distance(_smokeHome!.Value.Tile, nagorTile);
+            Assert(roams < 2000 && byNagor <= 4 && !_critterRunPlayback.ContainsKey(_smokeHome.Value.Key),
+                $"Smoke did not roam to Nagor ({_smokeHome.Value.Tile}, Nagor {nagorTile}, {roams} rolls).");
+            GD.Print($"PRL04_SMOKE_HOME_OK: Smoke drawn {(byDude ? "by the dude" : "by Nagor")} in arvillag, then {byNagor} hexes from Nagor_Tile {nagorTile} after {roams + 1} roll(s).");
             int beforeReward = _campaign.Experience;
             OpenScriptDialogue(nagor); await Frames();
-            Assert(_villageDialogue != null && _villageDialogue.ReplyText.Contains("Smoke"), "Nagor did not thank for Smoke.");
-            _villageDialogue.Choose(0); await Frames();
+            Assert(_npcDialogueWindow != null && _npcDialogueWindow.ReplyText.Contains("Smoke"), "Nagor did not thank for Smoke.");
+            _npcDialogueWindow.SelectOption(0); await Frames();
             Assert(_campaign.Experience == beforeReward + 100 && _campaign.ScriptVariable(IntVariableScope.GameGlobal, ArroyoSmokeProfile.DogGlobal) == 5,
                 $"Nagor's reward missing (xp {_campaign.Experience - beforeReward}).");
             // Hakunin gives the Spore Plant quest (GVAR 9 = 4); Lucas answers through the same window.
@@ -502,9 +596,10 @@ public partial class TemplePreview
                 GD.Print("PROLOGUE_ELDER_OK: the Elder's ahelder.int in her Talking Head (mood from LVAR 0 and the option reactions); Node015 gave her 152 caps and Vic's canteen (GVAR 531 = 1).");
             }
             OpenScriptDialogue(Npc("scripts/acfist.int")); await Frames();
-            Assert(_villageDialogue != null && _villageDialogue.Options.Count > 0, "Lucas did not open a dialogue.");
-            _villageDialogue!.EmitSignal(AcceptDialog.SignalName.Canceled); await Frames();
-            Assert(_villageDialogue == null && _campaign.ActiveScriptTalk == null, "Closing Lucas left the talk open.");
+            Assert(_npcDialogueWindow is { ClassicHeaderVisible: true, OptionCount: > 0 } && _npcDialogueSession is ScriptNpcDialogueSession,
+                "Lucas did not open the original dialogue screen.");
+            _npcDialogueWindow!.EmitSignal(AcceptDialog.SignalName.Canceled); await Frames();
+            Assert(_npcDialogueWindow == null && _campaign.ActiveScriptTalk == null, "Closing Lucas left the talk open.");
             // Spore Plants: walking beside one opens a real fight (it never walks; reach 2); the fight ends through the
             // Preview's own commit (FinishCombat) and acsporpl's destroy_p_proc pays 100 XP after the second.
             bool encounters = _combatEncounters; _combatEncounters = true;

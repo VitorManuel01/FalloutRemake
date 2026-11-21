@@ -1042,12 +1042,13 @@ public sealed partial class CombatSession : ICombatSession
             _log.Add(new WokeUp(sleeper.Id));
         }
     }
-    public const string PoisonKiller = "poison", TrapKiller = "trap";
+    public const string PoisonKiller = "poison", TrapKiller = "trap", ExplosionKiller = "explosion";
 
     /// <summary>
     /// Detonates a placed explosive at <paramref name="centerHex"/> during the fight (CE _queue_do_explosion / _action_explode):
     /// every living combatant within <paramref name="radius"/> hexes takes explosion damage (40..80 + Demolition Expert bonus)
-    /// reduced by its Explosion DT and DR.
+    /// reduced by its Explosion DT and DR. As CE's _report_explosion (the dude is the source), the survivors hold the player as
+    /// their danger and the kills give him their experience (<see cref="ExplosionKiller"/>), none if the blast killed him.
     /// </summary>
     public CombatEvent[] ApplyExplosion(int centerHex, int radius, int minDamage, int maxDamage, int bonusDamage = 0)
     {
@@ -1066,15 +1067,24 @@ public sealed partial class CombatSession : ICombatSession
             hits.Add(new ExplosionHit(victim.Id, roll, damage, victim.HitPoints));
         }
         _log.Add(new ExplosionTriggered(centerHex, radius, hits.ToArray()));
+        // _report_explosion with the dude as source (_queue_do_explosion_ passes gDude): each survivor of another team holds him
+        // as its danger (_critter_set_who_hit_me), and the kills give him their experience unless the blast killed him too.
+        CombatantState? dude = _combatants.FirstOrDefault(c => c.IsPlayer);
+        bool dudeAlive = dude?.Alive == true;
         foreach (ExplosionHit hit in hits)
         {
             CombatantState victim = Get(hit.TargetId);
-            if (!victim.IsPlayer) _hostileEngagementOccurred = true;
-            if (!victim.Alive)
+            if (victim.IsPlayer) { if (!victim.Alive) { _log.Add(new CombatantDied(victim.Id, ExplosionKiller, 0)); CheckOver(); } continue; }
+            _hostileEngagementOccurred = true;
+            if (victim.Alive)
             {
-                _log.Add(new CombatantDied(victim.Id, TrapKiller, 0));
-                CheckOver();
+                if (dude != null && victim.Team != dude.Team) { victim.WhoHitMe = dude.Id; victim.Passive = false; }
+                continue;
             }
+            int experience = dudeAlive ? victim.Experience : 0;
+            _experience += experience;
+            _log.Add(new CombatantDied(victim.Id, ExplosionKiller, experience));
+            CheckOver();
         }
         if (!_over) RefreshPerceptionAndJoiners();
         if (!_over && Active is { Alive: false } deadActor) EndTurn(deadActor);

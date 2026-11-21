@@ -126,6 +126,25 @@ public sealed partial class WorldSession
     public bool HidesObject(int map, string key) => ScriptHidden(map, key)
         || map == ArroyoSmokeProfile.GardenMap && key == SmokeKey && Smoke != SmokeStatus.Waiting;
 
+    /// <summary>
+    /// Smoke at home in arvillag (LVAR 0 == 2): CE carried the party dog out of argarden, and acdog's other branch (Vanilla and
+    /// RPU) has him roam while visible: random(0,49) == 1 → a hex random(1,3) from Nagor_Tile in direction random(0,5), run
+    /// beyond 5 hexes, else walk. acnagor's critter_p_proc sets Nagor_Tile to Nagor's own hex on every call. The record (on
+    /// argarden's elevation) is returned on the dude's elevation, for the presentation to draw. Null when he is not home,
+    /// a script took him off (Kill_Brat, RPU's day 360) or Nagor is not standing in the village.
+    /// </summary>
+    public (MapObject Dog, int NagorTile)? SmokeAtHome()
+    {
+        if (CurrentMap != 4 || Smoke != SmokeStatus.Home || SmokeSource() is not { } source || ScriptHidden(ArroyoSmokeProfile.GardenMap, source.Dog.Key)
+            || GlobalValue(ArroyoSmokeProfile.DogGlobal) == 6 || ScriptProfile() is not { } profile) return null;
+        var sids = Current.Map.ScriptBindings.Where(b => b.Program.Path == ArroyoBratProfile.NagorProgram && profile.Program(b.Program.Path)?.Source.Sha256 == b.Program.Sha256)
+            .Select(b => b.Sid).ToHashSet();
+        MapObject? nagor = Current.Map.AllObjects.Where(o => o.Header.Pid >> 24 == 1 && sids.Contains(o.Header.Sid)).Select(o => EffectiveObject(CurrentMap, o))
+            .FirstOrDefault(o => (o.Header.Flags & HexNavigation.Hidden) == 0 && !IsDefeated(CurrentMap, o.Key) && HexNavigation.Valid(o.Header.Tile));
+        if (nagor == null || nagor.Header.Elevation != Location.Elevation) return null;
+        return (source.Dog with { Header = source.Dog.Header with { Elevation = Location.Elevation } }, nagor.Header.Tile);
+    }
+
     /// <summary>acdog critter_p_proc for the current position (CE runs it every few ticks; the walker calls it per hex).</summary>
     public SmokeEvent? UpdateSmoke()
     {

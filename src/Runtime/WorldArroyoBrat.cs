@@ -126,7 +126,11 @@ public sealed partial class WorldSession
 
     /// <summary>
     /// acnagor critter_p_proc for the current position: with GVAR 191 == 3 Nagor runs to 9114 and, once there, leaves (hidden,
-    /// moved to 5000 on elevation 2). The run is not animated: he leaves as soon as a path to 9114 exists. Returns his key then.
+    /// moved to 5000 on elevation 2). He leaves as soon as a path to 9114 exists; the run itself (flag 1, running) is recorded for
+    /// the presentation (<see cref="TakeCritterRuns"/>). Returns his key then.
+    /// The path is CE's for a biped (unlocked doors do not stop it, <see cref="CritterPathBlocked"/>). A run through a closed
+    /// door would open it (_obj_use_door), which is not modelled: such a run is not taken. No supported data needs one (RPU's
+    /// 9114 lies past a wall of blocker scenery, Vanilla's route has no door; --arroyo-hostility-report checks both).
     /// </summary>
     public string? UpdateNagorDeparture()
     {
@@ -137,9 +141,12 @@ public sealed partial class WorldSession
                      .Where(o => o.Header.Pid >> 24 == 1 && sids.Contains(o.Header.Sid) && (o.Header.Flags & HexNavigation.Hidden) == 0 && !IsDefeated(CurrentMap, o.Key)))
         {
             HexNavigation navigation = Current.Doors.NavigationForNpc(nagor.Header.Elevation, nagor.Key);
+            int[]? run = null;
             if (nagor.Header.Tile != ArroyoBratProfile.NagorExitHex
-                && OriginalPathfinder.FindPath(nagor.Header.Tile, ArroyoBratProfile.NagorExitHex, t => !navigation.Walkable(t)) == null) continue;
+                && (run = OriginalPathfinder.FindPath(nagor.Header.Tile, ArroyoBratProfile.NagorExitHex, CritterPathBlocked(navigation, nagor))) == null) continue;
+            if (DoorsOnRun(navigation, nagor.Header.Tile, run).Length != 0) continue;
             _scriptHidden[(CurrentMap, nagor.Key)] = false; _survivors.Remove((CurrentMap, nagor.Key)); TempleRevision++;
+            RecordCritterRun(nagor.Key, nagor.Header.Tile, run, running: true, leavesAtEnd: true);
             return nagor.Key;
         }
         return null;

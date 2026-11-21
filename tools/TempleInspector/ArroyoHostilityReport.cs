@@ -61,6 +61,11 @@ public static class ArroyoHostilityReport
         string[] fled = world.UpdateVillageFlight();
         int fleeAfter = world.ScriptVariable(IntVariableScope.ScriptLocal, ArroyoHostilityProfile.CaughtVariable, 4, fleer.Header.Sid);
         int ranTo = world.EffectiveObject(4, fleer).Header.Tile;
+        // The run itself is handed to the presentation: CE's path from the villager's hex to where it stands now (flag 1).
+        CritterRun[] fleeRuns = world.TakeCritterRuns();
+        if (fleeRuns.Length != 1 || fleeRuns[0] is not { Running: true, LeavesAtEnd: false } || fleeRuns[0].Key != fleer.Key
+            || fleeRuns[0].From != fleer.Header.Tile || fleeRuns[0].Tiles()[^1] != ranTo || world.TakeCritterRuns().Length != 0)
+            throw new InvalidOperationException($"Villager flight run diverged: {string.Join(" / ", fleeRuns.Select(r => $"{r.Key} {r.From}->{r.Tiles()[^1]} run {r.Running}"))}.");
         if (spotted.Status != StealMoveStatus.Caught || !spottedEnd.Caught || fleeBefore != ArroyoHostilityProfile.Caught || !noAttack
             || !fled.SequenceEqual(new[] { fleer.Key }) || fleeAfter != ArroyoHostilityProfile.Calm || ranTo == fleer.Header.Tile
             || FalloutGrid.Distance(ranTo, fleer.Header.Tile) is < ArroyoHostilityProfile.FleeMin or > ArroyoHostilityProfile.FleeMax
@@ -134,10 +139,12 @@ public static class ArroyoHostilityReport
         bool equal = CheckpointFile.Encode(restored.Capture(catalog.Source.Sha256)).SequenceEqual(CheckpointFile.Encode(world.Capture(catalog.Source.Sha256)));
         if (!equal || restored.SpawnedCritters.Count != geckos.Length) throw new InvalidOperationException("The hostility save did not restore equal.");
         var refusal = Refusal(Load, catalog, profile, packets, prototypes);
+        var strolls = Strolls(Load, catalog, profile, packets, prototypes);
         return new
         {
             Status = "ARROYO_HOSTILITY_OK",
             Rules = rules,
+            Strolls = strolls,
             Flight = new { Villager = fleer.Key, Caught = spotted, From = fleer.Header.Tile, To = ranTo, Lvar5 = new[] { fleeBefore, fleeAfter } },
             Refusal = refusal,
             Planting = new { Villager = villager.Key, Plant = plant, Retake = retake, End = plantEnd, LeftOn = survivor.Key, Left = left, LeftEnd = leftEnd },
@@ -148,6 +155,55 @@ public static class ArroyoHostilityReport
                 Status = geckoStatus.ToString(), ToughAfter = toughAfter, Herbs = world.GroundItems.Count(g => g.SourceMap == 35) },
             RestoredEqual = equal,
         };
+    }
+
+    // acvillgr's stroll dice: every roll hits (random(0,100) == 1), the timer is game_ticks(5), directions turn one by one.
+    private sealed class StrollDice(bool hit) : ICombatRandom
+    {
+        private int _direction;
+        public int Between(int min, int max) => (min, max) switch
+        {
+            (0, VillageWanderProfile.RollMax) => hit ? 1 : 0,
+            (0, 5) => _direction++ % 6,
+            _ => min,
+        };
+    }
+
+    /// <summary>
+    /// A fresh village, game time passing (acvillgr critter_p_proc's roll, timed_event_p_proc's stroll): with no hit nobody
+    /// moves; with hits each villager walks (flag 0) along CE's path to a hex 3 away from home (random(3,7) at its minimum; a
+    /// blocked one is not entered, so the walk may end next to it),
+    /// the world keeps it there (a survivor) and the save restores it.
+    /// </summary>
+    private static object Strolls(Func<int, MapDocument> load, MapCatalog catalog, ScriptDialogueProfile profile, IReadOnlyDictionary<int, AiPacket> packets, PrototypeCatalog prototypes)
+    {
+        var program = profile.SkillProgram(VillageWanderProfile.Program) ?? throw new InvalidOperationException("acvillgr.int is not loaded.");
+        if (!VillageWanderProfile.Verify(program)) throw new InvalidOperationException("acvillgr's stroll did not verify.");
+        var world = new WorldSession(load, ArroyoPrologue.Maps, 3, aiPackets: packets, runtimePrototype: prototypes.Get, scriptProfile: () => profile);
+        world.StartNewGame(PlayerCharacter.Create("Escolhido", new Special(5, 6, 5, 7, 5, 7, 5), Array.Empty<CharacterTrait>(), new[] { 4, 14, 13 }, 25, 0));
+        Travel(world, 126); Travel(world, 4);
+        var villagers = BoundAll(world, "scripts/acvillgr.int").Where(v => (v.Header.Flags & HexNavigation.Hidden) == 0).ToArray();
+        var idle = world.AdvanceTime(600, new StrollDice(false));
+        if (idle.Wandered.Length != 0 || world.TakeCritterRuns().Length != 0 || world.Survivors.Count != 0)
+            throw new InvalidOperationException($"Villagers strolled without a hit: {string.Join(",", idle.Wandered)}.");
+        var walked = world.AdvanceTime(60, new StrollDice(true));
+        CritterRun[] runs = world.TakeCritterRuns();
+        foreach (CritterRun run in runs)
+        {
+            MapObject source = villagers.Single(v => v.Key == run.Key);
+            int end = run.Tiles()[^1], stands = world.EffectiveObject(4, source).Header.Tile;
+            if (run.Running || run.LeavesAtEnd || run.From != source.Header.Tile || end != stands || FalloutGrid.Distance(run.From, end) > VillageWanderProfile.StepsMin + 1)
+                throw new InvalidOperationException($"Stroll of {run.Key} diverged: {run.From}->{end} (stands {stands}), running {run.Running}.");
+        }
+        if (runs.Length == 0 || !runs.Select(r => r.Key).OrderBy(k => k, StringComparer.Ordinal).SequenceEqual(walked.Wandered.OrderBy(k => k, StringComparer.Ordinal))
+            || world.Survivors.Count != runs.Length)
+            throw new InvalidOperationException($"Strolls diverged: {runs.Length} runs, {walked.Wandered.Length} wandered, {world.Survivors.Count} survivors of {villagers.Length}.");
+        var restored = WorldSession.Restore(load, ArroyoPrologue.Maps, CheckpointFile.Decode(CheckpointFile.Encode(world.Capture(catalog.Source.Sha256))),
+            catalog.Source.Sha256, 3, aiPackets: packets, runtimePrototype: prototypes.Get, scriptProfile: () => profile);
+        bool equal = CheckpointFile.Encode(restored.Capture(catalog.Source.Sha256)).SequenceEqual(CheckpointFile.Encode(world.Capture(catalog.Source.Sha256)));
+        if (!equal || runs.Any(r => restored.EffectiveObject(4, villagers.Single(v => v.Key == r.Key)).Header.Tile != r.Tiles()[^1]))
+            throw new InvalidOperationException("The strolled village did not restore equal.");
+        return new { Villagers = villagers.Length, Strolled = runs.Length, Hexes = runs.Select(r => $"{r.From}->{r.Tiles()[^1]}").ToArray(), RestoredEqual = equal };
     }
 
     /// <summary>
@@ -182,15 +238,46 @@ public static class ArroyoHostilityReport
             if (world.ActiveScriptTalk != null) world.AbandonScriptTalk();
             if (move.Status != StealMoveStatus.Caught || !end.Caught || !reply.StartsWith("What do you think you are doing", StringComparison.Ordinal))
                 throw new InvalidOperationException($"RPU Morlis caught theft diverged: {move.Status}, dialogue '{reply}'.");
-            morlisCaught = new { Morlis = morlis.Key, Move = move.Status.ToString(), Reply = reply };
+            // Her flint watch (critter_p_proc head): LVAR 9 = 1 once the flint (278) is gone, back to 0 when it returns.
+            int Watch() => world.ScriptVariable(IntVariableScope.ScriptLocal, MorlisFlintProfile.WatchVariable, 4, morlis.Header.Sid);
+            int watch0 = Watch();
+            var begun = world.BeginSteal(morlis.Key, false);
+            var flint = world.StealItems?.FirstOrDefault(i => i.Pid == MorlisFlintProfile.FlintPid);
+            dice.Clear(); foreach (int v in new[] { 1, 1, 100, 100 }) dice.Enqueue(v);
+            var stolen = flint == null ? null : world.StealItem(flint.Key, 1);
+            world.EndSteal(); world.AdvanceTime(1);
+            int watchGone = Watch();
+            world.BeginSteal(morlis.Key, false);
+            var back = world.PlantItems?.FirstOrDefault(p => p.Item.Source.Header.Pid == MorlisFlintProfile.FlintPid);
+            dice.Clear(); foreach (int v in new[] { 1, 1, 100, 100 }) dice.Enqueue(v);
+            var planted = back == null ? null : world.PlantItem(back.Item, 1);
+            world.EndSteal(); world.AdvanceTime(1);
+            int watchBack = Watch();
+            if (world.ActiveScriptTalk != null) world.AbandonScriptTalk();
+            if (stolen?.Status != StealMoveStatus.Stolen || planted == null || watch0 != 0 || watchGone != 1 || watchBack != 0)
+                throw new InvalidOperationException($"RPU Morlis flint watch diverged: begin {begun.Status}, steal {stolen?.Status}, plant {planted?.Status}, LVAR9 {watch0}/{watchGone}/{watchBack}.");
+            morlisCaught = new { Morlis = morlis.Key, Move = move.Status.ToString(), Reply = reply, FlintWatch = new[] { watch0, watchGone, watchBack }, Plant = planted.Status.ToString() };
         }
         // The blast: centred on the villager farthest from the dude.
         MapObject target = BoundAll(world, "scripts/acvillgr.int").OrderByDescending(o => FalloutGrid.Distance(o.Header.Tile, world.Location.Hex)).First();
-        int karma0 = world.ScriptVariable(IntVariableScope.GameGlobal, 0);
+        int karma0 = world.ScriptVariable(IntVariableScope.GameGlobal, 0), xp0 = world.Experience;
         var blast = world.ApplyExplosion(new ActorLocation(4, target.Header.Elevation, target.Header.Tile, 0), 0, 80, 80, 0, new SeededCombatRandom(1), out bool died);
         int karma1 = world.ScriptVariable(IntVariableScope.GameGlobal, 0), enemy = world.ScriptVariable(IntVariableScope.GameGlobal, ArroyoHostilityProfile.EnemyGlobal);
-        if (died || !world.IsDefeated(4, target.Key) || !blast.Hits.Any(h => h.TargetId == target.Key && h.HitPoints == 0) || enemy != 0)
-            throw new InvalidOperationException($"Explosion on a villager diverged: dead {world.IsDefeated(4, target.Key)}, GVAR7 {enemy}, hits {string.Join(",", blast.Hits.Select(h => h.TargetId + ":" + h.Damage))}.");
+        // _report_explosion (the dude is the source): the kill gives the villager's experience (PRO), nobody is left to fight.
+        int villagerXp = CritterPrototypeData.Read(world.Current.Map.Prototypes.Single(p => p.Pid == target.Header.Pid)).Experience;
+        if (died || !world.IsDefeated(4, target.Key) || !blast.Hits.Any(h => h.TargetId == target.Key && h.HitPoints == 0) || enemy != 0
+            || world.Experience != xp0 + villagerXp || world.ExplosionEncounter() != null)
+            throw new InvalidOperationException($"Explosion on a villager diverged: dead {world.IsDefeated(4, target.Key)}, GVAR7 {enemy}, XP {xp0}->{world.Experience} (+{villagerXp}), hits {string.Join(",", blast.Hits.Select(h => h.TargetId + ":" + h.Damage))}.");
+        // A survivor: reactionSetValue(-3) writes its LVAR 0 (the reaction talk_p_proc reads); no damage_p_proc runs, so GVAR 7
+        // stays 0; the fight _report_explosion requests opens with it attacking the dude.
+        MapObject spared = BoundAll(world, "scripts/acvillgr.int").Where(o => o.Key != target.Key).OrderByDescending(o => FalloutGrid.Distance(o.Header.Tile, world.Location.Hex)).First();
+        int reaction0 = world.ScriptVariable(IntVariableScope.ScriptLocal, 0, 4, spared.Header.Sid);
+        var scratch = world.ApplyExplosion(new ActorLocation(4, spared.Header.Elevation, spared.Header.Tile, 0), 0, 0, 0, 0, new SeededCombatRandom(1), out bool died2);
+        int reaction1 = world.ScriptVariable(IntVariableScope.ScriptLocal, 0, 4, spared.Header.Sid);
+        CombatEncounter? provoked = world.ExplosionEncounter();
+        if (died2 || world.IsDefeated(4, spared.Key) || reaction1 != -3 || world.ScriptVariable(IntVariableScope.GameGlobal, ArroyoHostilityProfile.EnemyGlobal) != 0
+            || provoked?.InitiatorKey != spared.Key || provoked.PassiveKeys?.Contains(spared.Key) == true)
+            throw new InvalidOperationException($"Explosion survivor diverged: LVAR0 {reaction0}->{reaction1}, initiator {provoked?.InitiatorKey}.");
         // Nagor: option 0 ("no time"), then option 1 ("You do that.", Node002a).
         var binding = world.Current.Map.ScriptBindings.Single(b => b.Program.Path == ArroyoBratProfile.NagorProgram);
         MapObject nagor = world.Current.Map.AllObjects.Single(o => o.Header.Sid == binding.Sid);
@@ -200,17 +287,35 @@ public static class ArroyoHostilityReport
         if (world.ActiveScriptTalk != null) world.AbandonScriptTalk();
         int refused = world.ScriptVariable(IntVariableScope.GameGlobal, ArroyoBratProfile.DogGlobal);
         string? left = world.UpdateNagorDeparture();
+        CritterRun[] nagorRuns = world.TakeCritterRuns();
         // acnagor runs him to 9114 (animate_move_obj_to_tile): he leaves only once a route gets him there. On RPU's
         // arvillag no route reaches 9114 from his hex, so (as CE's run that never starts) he stays in the village.
         var nagorNav = world.Current.Doors.NavigationForNpc(nagor.Header.Elevation, nagor.Key);
         bool reachable = nagor.Header.Tile == ArroyoBratProfile.NagorExitHex
             || OriginalPathfinder.FindPath(nagor.Header.Tile, ArroyoBratProfile.NagorExitHex, t => !nagorNav.Walkable(t)) != null;
+        int[]? doorRoute = world.CritterRoute(nagor.Key, ArroyoBratProfile.NagorExitHex, out string[] routeDoors);
+        // CE's pathfinder lets a biped through unlocked doors (canUseDoor): neither dataset's answer depends on a door.
+        if ((doorRoute != null) != reachable || routeDoors.Length != 0)
+            throw new InvalidOperationException($"Nagor's door-aware route differs: plain {reachable}, door-aware {doorRoute?.Length}, doors {string.Join(",", routeDoors)}.");
         if (refused != ArroyoBratProfile.Refused || (reachable ? left != nagor.Key || !world.HidesObject(4, nagor.Key) : left != null || world.HidesObject(4, nagor.Key))
             || world.UpdateNagorDeparture() != null)
             throw new InvalidOperationException($"Nagor refusal diverged: GVAR191 {refused}, left {left}, reachable {reachable}; {string.Join(" / ", replies)}.");
+        // His run (flag 1) is handed to the presentation, which draws him to 9114 before he goes; none when he stays.
+        bool nagorRunOk = !reachable || nagor.Header.Tile == ArroyoBratProfile.NagorExitHex ? nagorRuns.Length == 0
+            : nagorRuns.Length == 1 && nagorRuns[0] is { Running: true, LeavesAtEnd: true } && nagorRuns[0].Key == nagor.Key
+              && nagorRuns[0].From == nagor.Header.Tile && nagorRuns[0].Tiles()[^1] == ArroyoBratProfile.NagorExitHex;
+        if (!nagorRunOk)
+            throw new InvalidOperationException($"Nagor run diverged: {string.Join(" / ", nagorRuns.Select(r => $"{r.From}->{r.Tiles()[^1]}"))}, reachable {reachable}.");
         // argarden: Kill_Brat.
         Travel(world, 35);
         string smoke = world.SmokeKey ?? throw new InvalidOperationException("Smoke is not in argarden.");
+        // acdog's follow move (animate_move_obj_to_tile, CE a5 = 0): toward the dude's own hex the run stops next to him.
+        int smokeTile = world.EffectiveObject(35, world.Current.Map.AllObjects.Single(o => o.Key == smoke)).Header.Tile;
+        int[] toDude = world.CritterMovePath(smoke, smokeTile, world.Location.Hex)
+            ?? throw new InvalidOperationException($"Smoke has no path from {smokeTile} to the dude at {world.Location.Hex}.");
+        int besideDude = new CritterRun(35, smoke, smokeTile, toDude, false, false).Tiles()[^1];
+        if (FalloutGrid.Distance(besideDude, world.Location.Hex) != 1 || world.CritterMovePath(smoke, smokeTile, smokeTile) != null)
+            throw new InvalidOperationException($"Smoke's follow move ends at {besideDude}, dude at {world.Location.Hex}.");
         var scene = world.SpawnedCritters.Where(c => c.Unscripted).ToArray();
         int dog = world.ScriptVariable(IntVariableScope.GameGlobal, ArroyoBratProfile.DogGlobal);
         int mvar6 = world.ScriptVariable(IntVariableScope.Map, ArroyoBratProfile.SceneVariable, 35), mvar7 = world.ScriptVariable(IntVariableScope.Map, ArroyoBratProfile.DogDeadVariable, 35);
@@ -240,7 +345,8 @@ public static class ArroyoHostilityReport
         return new
         {
             MorlisCaught = morlisCaught,
-            Explosion = new { Villager = target.Key, Hits = blast.Hits, Karma = new[] { karma0, karma1 }, Enemy = enemy },
+            Explosion = new { Villager = target.Key, Hits = blast.Hits, Karma = new[] { karma0, karma1 }, Enemy = enemy, Experience = villagerXp,
+                Survivor = new { spared.Key, Hits = scratch.Hits, Reaction = new[] { reaction0, reaction1 }, Initiator = provoked.InitiatorKey, Foes = provoked.FoeKeys.Length } },
             Nagor = new { nagor.Key, Replies = replies, DogGlobal = refused, Left = left, RouteTo9114 = reachable },
             KillBrat = new { Smoke = smoke, DogGlobal = dog, Mvar6 = mvar6, Mvar7 = mvar7, Scene = scene, Spear = spear.Source.Key, Take = take.ToString() },
             RestoredEqual = equal,

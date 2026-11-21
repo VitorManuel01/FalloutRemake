@@ -74,25 +74,14 @@ public partial class TemplePreview
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         ExecuteFriendlyInteraction(_layout!.Objects.Single(o => o.Source.Key == lucas.Key));
 
-        // After PRL-02 RPU (f9c222b), RPU acfist.int runs through the verified INT script dialogue (_villageDialogue) with BARTER;
-        // if an unverified RPU profile falls back to _npcDialogueWindow, support that path as well.
-        var scriptTalk = _villageDialogue;
-        var npcTalk = _npcDialogueWindow;
-        if (scriptTalk?.Visible == true && world.ActiveScriptTalk?.Open == true)
-        {
-            var barter = scriptTalk.GetNodeOrNull<Button>("DialogueLayout/DialogueBarter");
-            AssertPrl04(barter?.Visible == true, "BARTER is missing from RPU Lucas's active script dialogue.");
-            barter!.EmitSignal(BaseButton.SignalName.Pressed);
-        }
-        else
-        {
-            AssertPrl04(npcTalk?.Visible == true && world.ActiveScriptTalk == null, "The RPU Lucas interaction did not open its supported dialogue window.");
-            npcTalk!.PressBarter();
-        }
+        // RPU acfist.int runs through the verified INT dialogue in the original dialogue screen (NpcDialogueWindow), with BARTER.
+        var talk = _npcDialogueWindow;
+        AssertPrl04(talk is { ClassicHeaderVisible: true } && world.ActiveScriptTalk?.Open == true
+            && _npcDialogueSession is ScriptNpcDialogueSession { SupportsBarter: true }, "BARTER is missing from RPU Lucas's active script dialogue.");
+        talk!.PressBarter();
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         var win = _barterWindow;
-        AssertPrl04(win?.Visible == true && win.HasClassicBarterArt && win.ReadableLayout
-            && (scriptTalk != null ? !scriptTalk.Visible : !npcTalk!.Visible),
+        AssertPrl04(win?.Visible == true && win.HasClassicBarterArt && win.ReadableLayout && !talk.Visible,
             "RPU BARTER did not open the classic trade window.");
 
         var market = world.InspectBarter(lucas.Key, false)!;
@@ -112,18 +101,10 @@ public partial class TemplePreview
             $"RPU trade did not update the live bag: {win.LastStatus}, offered {offer.Cost}, ask {market.Pricing.MerchantValue(powder.Cost, 0)}.");
         win.PressTalk();
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-        if (scriptTalk != null)
-        {
-            AssertPrl04(_barterWindow == null && _villageDialogue == scriptTalk && scriptTalk.Visible && world.ActiveScriptTalk?.Open == true,
-                "RPU TALK did not resume the same active script dialogue.");
-            scriptTalk.EmitSignal(AcceptDialog.SignalName.Canceled);
-            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-        }
-        else
-        {
-            AssertPrl04(_barterWindow == null && _npcDialogueWindow == npcTalk && npcTalk!.Visible, "RPU TALK did not resume the same NPC window.");
-            CloseNpcDialogueWindow();
-        }
+        AssertPrl04(_barterWindow == null && _npcDialogueWindow == talk && talk.Visible && world.ActiveScriptTalk?.Open == true,
+            "RPU TALK did not resume the same active script dialogue.");
+        talk.EmitSignal(AcceptDialog.SignalName.Canceled);
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 
         var purchased = world.Capture(catalogHash);
         var restored = Restore(purchased);

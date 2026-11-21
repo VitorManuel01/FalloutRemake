@@ -328,6 +328,7 @@ public sealed partial class WorldSession
                 // inventory.cc: after a caught theft with at least one move, the target's pickup_p_proc runs (source = thief).
                 if (_count > 0 && _program.Procedures.Any(p => p.Name == "pickup_p_proc"))
                 {
+                    _world.UpdateMorlisFlintWatch();
                     var talk = new ScriptTalk(_world, _world.ScriptProfile()!, Npc, _program);
                     talk.Machine.Start("pickup_p_proc");
                     bool committed = talk.Machine.Stop == IntDialogueStop.Halted && talk.Commit() == null;

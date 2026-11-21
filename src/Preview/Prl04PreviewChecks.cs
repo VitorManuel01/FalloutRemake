@@ -543,10 +543,10 @@ public partial class TemplePreview
         AssertPrl04(world.PickUp(4, world.GroundItems.Single().Item, false) == ItemTakeStatus.Ready, "Barter funding fixture failed.");
 
         ExecuteFriendlyInteraction(lucas);
-        var talk = _villageDialogue;
-        var barter = talk?.GetNodeOrNull<Button>("DialogueLayout/DialogueBarter");
-        AssertPrl04(talk != null && barter?.Visible == true, "BARTER is missing from Lucas's active script dialogue.");
-        barter!.EmitSignal(BaseButton.SignalName.Pressed);
+        var talk = _npcDialogueWindow;
+        AssertPrl04(talk is { ClassicHeaderVisible: true } && _npcDialogueSession is ScriptNpcDialogueSession { SupportsBarter: true },
+            "BARTER is missing from Lucas's active script dialogue.");
+        talk!.PressBarter();
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         var win = _barterWindow;
         AssertPrl04(win != null && win.HasClassicBarterArt && win.ReadableLayout && !talk!.Visible,
@@ -570,7 +570,7 @@ public partial class TemplePreview
             "Lucas's stock did not receive the Caps or still holds the powder.");
         win.PressTalk();
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-        AssertPrl04(_barterWindow == null && talk!.Visible && world.ActiveScriptTalk?.Open == true,
+        AssertPrl04(_barterWindow == null && _npcDialogueWindow == talk && talk!.Visible && world.ActiveScriptTalk?.Open == true,
             "TALK did not return to the same active conversation.");
         talk!.EmitSignal(AcceptDialog.SignalName.Canceled);
 

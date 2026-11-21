@@ -78,7 +78,8 @@ public sealed partial class WorldSession
         _gameTime = Math.Min(_gameTime + ticks, CriticalRules.GameEndTicks - 1);
         ProcessDrugEvents(_gameTime);
         AdvanceSneak(sneakRandom ?? random);
-        string[] moved = random == null ? Array.Empty<string>() : Wander(ticks, random, reserved);
+        UpdateMorlisFlintWatch();
+        string[] moved = random == null ? Array.Empty<string>() : Wander(ticks, random, reserved).Concat(AdvanceVillageStrolls(ticks, random, reserved)).ToArray();
         return new(lost, false, _poison, moved);
     }
     public IReadOnlyList<DefeatedCritter> Defeated => _defeated.Values.OrderBy(d => d.Map).ThenBy(d => d.Key, StringComparer.Ordinal).ToArray();
@@ -188,6 +189,7 @@ public sealed partial class WorldSession
     private void ResetCombat()
     {
         _defeated.Clear(); _survivors.Clear(); _combatExperience = 0; _playerDamage = 0; _poison = PoisonState.None; _activeFight = null; ResetWandering();
+        _explosionStruck = null; _critterRuns.Clear();
         _gameTime = CriticalRules.GameStartTicks; _playerCrippled = DamageFlags.None; ResetHands(); ResetDrugs();
     }
 
@@ -353,6 +355,10 @@ public sealed partial class WorldSession
     /// damages the player when standing within the blast radius. Script critters (Arroyo's villagers, argarden's geckos) are
     /// hit alike; their deaths run destroy_p_proc. Their damage_p_proc does nothing here: CE's explosion attack has the
     /// explosion object as attacker (source_obj), never dude_obj, which is what those procs test.
+    /// <para>Then CE's _report_explosion with the dude as source (_queue_do_explosion_ passes gDude): the kills give him their
+    /// experience (none when the blast killed him), each survivor gets him as its danger and, through reactionSetValue, a
+    /// verified script's LVAR 0 (the reaction its talk_p_proc reads) becomes -3; <see cref="ExplosionEncounter"/> is the fight
+    /// it requests.</para>
     /// </summary>
     public ExplosionTriggered ApplyExplosion(ActorLocation center, int radius, int minDamage, int maxDamage, int bonusDamage, ICombatRandom random, out bool playerDied)
     {
@@ -360,6 +366,8 @@ public sealed partial class WorldSession
         ArgumentNullException.ThrowIfNull(random);
         playerDied = false;
         var hits = new List<ExplosionHit>();
+        var killed = new List<(MapObject Critter, Prototype Prototype)>();
+        var struck = new List<MapObject>();
         CombatWeapon blast = CombatWeapon.Unarmed(DamageType.Explosion);
         if (_areas.TryGetValue(center.Map, out WorldArea? area) && area.Map.ObjectLayers.FirstOrDefault(l => l.Elevation == center.Elevation) is { } layer)
         {
@@ -381,12 +389,13 @@ public sealed partial class WorldSession
                 {
                     _survivors.Remove((center.Map, foe.Key));
                     if (center.Map == CurrentMap) _wanderTimers.Remove(foe.Key);
-                    _defeated[(center.Map, foe.Key)] = new DefeatedCritter(center.Map, foe.Key, foe.Header.Pid, center.Elevation, foe.Header.Tile, Trapped: true);
-                    RunDeathScripts(new[] { (center.Map, foe.Key) });
+                    killed.Add((foe, prototype));
                 }
-                else if (damage > 0)
+                else
                 {
-                    _survivors[(center.Map, foe.Key)] = new SurvivingCritter(center.Map, foe.Key, foe.Header.Pid, center.Elevation, foe.Header.Tile, hp, foe.Header.Rotation, crippled);
+                    struck.Add(foe);
+                    if (damage > 0)
+                        _survivors[(center.Map, foe.Key)] = new SurvivingCritter(center.Map, foe.Key, foe.Header.Pid, center.Elevation, foe.Header.Tile, hp, foe.Header.Rotation, crippled);
                 }
             }
         }
@@ -400,7 +409,50 @@ public sealed partial class WorldSession
             if (damage >= HitPoints) playerDied = true;
             else _playerDamage += damage;
         }
+        // _combat_give_exps returns for a dead dude: those corpses then give nothing (kept as Trapped, which awards no XP).
+        int experience = 0;
+        foreach (var (critter, prototype) in killed)
+        {
+            _defeated[(center.Map, critter.Key)] = new DefeatedCritter(center.Map, critter.Key, critter.Header.Pid, center.Elevation, critter.Header.Tile, Trapped: playerDied);
+            if (!playerDied) experience += CritterPrototypeData.Read(prototype).Experience;
+        }
+        if (experience > 0) { _combatExperience += experience; GainExperience(experience); }
+        RunDeathScripts(killed.Select(k => (center.Map, k.Critter.Key)));
+        foreach (MapObject survivor in struck) ReactToDude(center.Map, survivor);
+        _explosionStruck = (center.Map, center.Elevation, struck.Select(s => s.Key).ToArray());
         return new ExplosionTriggered(center.Hex, radius, hits.ToArray());
+    }
+
+    // The survivors of the last out-of-combat blast, in hit order (the first one is CE's anyDefender).
+    private (int Map, int Elevation, string[] Keys)? _explosionStruck;
+
+    /// <summary>reactionSetValue(critter, -3): a verified script's LVAR 0, which its talk_p_proc reads as the reaction.</summary>
+    private void ReactToDude(int map, MapObject critter)
+    {
+        if (HostilityRule(map, critter) == null || LocalBlock(map, critter.Header.Sid)?.ToArray() is not { Length: > 0 } locals) return;
+        locals[0] = -3;
+        _scriptLocals[(map, critter.Header.Sid)] = locals;
+    }
+
+    /// <summary>
+    /// The fight CE's _report_explosion requests after the last <see cref="ApplyExplosion"/> outside combat: the first living
+    /// critter the blast hit attacks the dude (CombatStartData attacker = anyDefender, defender = dude), with every other
+    /// struck survivor holding him as its danger, the hostile critters that see him as <see cref="FindEncounter"/> finds them,
+    /// and the rest of the elevation's script critters passive. Null when nobody survived the blast on the dude's elevation
+    /// (CE's _combat starts only with the attacker on the current elevation) or a fight is already open. It is asked once.
+    /// </summary>
+    public CombatEncounter? ExplosionEncounter()
+    {
+        var struck = _explosionStruck;
+        _explosionStruck = null;
+        if (InCombat || struck is not { } s || s.Map != CurrentMap || s.Elevation != Location.Elevation) return null;
+        string[] alive = s.Keys.Where(k => !IsDefeated(CurrentMap, k)).ToArray();
+        if (alive.Length == 0) return null;
+        CombatEncounter? sighted = FindEncounter(Location);
+        var foes = alive.Concat(sighted?.FoeKeys.Where(k => sighted.PassiveKeys?.Contains(k) != true) ?? Enumerable.Empty<string>())
+            .Distinct(StringComparer.Ordinal).ToList();
+        var passive = PassiveCritters(CurrentMap, Location.Elevation, foes).ToHashSet(StringComparer.Ordinal);
+        return new CombatEncounter(Location, foes.Concat(passive.OrderBy(k => k, StringComparer.Ordinal)).ToArray(), alive[0], passive, passive);
     }
 
     /// <summary>Opens the fight for an encounter found at the actor's current location; the noticing critter acts first (CE).</summary>

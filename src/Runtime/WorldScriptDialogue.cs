@@ -350,6 +350,7 @@ public sealed partial class WorldSession
         if (CanBeginScriptTalk(npcKey, moving) != ScriptTalkStatus.Ready) return null;
         var (npc, program) = ScriptedNpc(npcKey)!.Value;
         if (program.Source.Path == ScriptDialogueProfile.ElderProgram) SeedElderFromLegacy(npc);
+        UpdateMorlisFlintWatch();
         var talk = new ScriptTalk(this, ScriptProfile()!, npc, program);
         _talk = talk;
         talk.Machine.Start("talk_p_proc");
