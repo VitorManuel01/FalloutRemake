@@ -99,6 +99,7 @@ public static class ArroyoTerrainBuilder
         var layers = new ArroyoTerrainLayer[GridSize, GridSize];
         int chasmTiles = 0;
 
+        bool isFullBridgeMap = mapId == ArroyoSceneryCatalog.BridgeMapId && floors.Count > 100;
         for (int i = 0; i < floors.Count; i++)
         {
             PreviewFloor f = floors[i];
@@ -107,8 +108,39 @@ public static class ArroyoTerrainBuilder
             if ((uint)gx >= GridSize || (uint)gz >= GridSize) continue;
             occupied[gx, gz] = true;
             ArroyoTerrainLayer layer = ClassifyTileArt(tileArtName((int)(f.Raw & 0xFFF)));
+            if (isFullBridgeMap)
+            {
+                // Single source of truth on full arbridge.map: ONLY cells strictly inside the carved canyon band
+                // (18px inside both visual rims) belong to Chasm; rim-overlapping brda*/brdb* tiles stay flat Desert
+                // so ArroyoShadedTerrain never carves a double-rim pink trench north of Mynoc or cracks the south rim!
+                var (sx, sy) = FalloutGrid.OriginalScreen(FalloutGrid.SquareCenter(f.Square));
+                if (ArroyoBridgeCanyon.IsInsideCanyonBand(sx, sy, rimMarginPx: 18.0))
+                    layer = ArroyoTerrainLayer.Chasm;
+                else if (layer == ArroyoTerrainLayer.Chasm)
+                    layer = ArroyoTerrainLayer.Desert;
+            }
             layers[gx, gz] = layer;
             if (layer == ArroyoTerrainLayer.Chasm) chasmTiles++;
+        }
+
+        // Fill unoccupied grid000 canyon holes strictly inside the canyon core across the full width of arbridge.map
+        if (isFullBridgeMap)
+        {
+            for (int gz = 0; gz < GridSize; gz++)
+            {
+                for (int gx = 0; gx < GridSize; gx++)
+                {
+                    if (occupied[gx, gz]) continue;
+                    int sq = gz * 100 + (99 - gx);
+                    var (sx, sy) = FalloutGrid.OriginalScreen(FalloutGrid.SquareCenter(sq));
+                    if (sx >= 3200.0 && sx <= 4950.0 && ArroyoBridgeCanyon.IsInsideCanyonBand(sx, sy, rimMarginPx: 18.0))
+                    {
+                        occupied[gx, gz] = true;
+                        layers[gx, gz] = ArroyoTerrainLayer.Chasm;
+                        chasmTiles++;
+                    }
+                }
+            }
         }
 
         // 1) Compute per-vertex elevation on the (101 x 101) shared vertex grid.
@@ -142,6 +174,8 @@ public static class ArroyoTerrainBuilder
             }
 
             // Distinguish canyon wall rim (1 cell inside chasm) from deep chasm floor (2+ cells inside).
+            // On full arbridge.map, sink the coarse base terrain cleanly below the sculpted high-res canyon mesh (-16.2m)
+            // so coarse 2m grid triangles never poke through or Z-fight with the sculpted 3D cliff faces!
             for (int vz = 0; vz < vSize; vz++)
             {
                 for (int vx = 0; vx < vSize; vx++)
@@ -160,7 +194,14 @@ public static class ArroyoTerrainBuilder
                             }
                         }
                     }
-                    vertexY[vx, vz] = touchesMesaRim ? ChasmRimDepth : ChasmDeepDepth;
+                    if (isFullBridgeMap)
+                    {
+                        vertexY[vx, vz] = touchesMesaRim ? -16.8f : -18.8f;
+                    }
+                    else
+                    {
+                        vertexY[vx, vz] = touchesMesaRim ? ChasmRimDepth : ChasmDeepDepth;
+                    }
                 }
             }
         }
@@ -196,11 +237,24 @@ public static class ArroyoTerrainBuilder
         }
 
         // Emit 2 upward-facing triangles per populated floor square (Godot front-face winding: clockwise looking from +Y).
+        // On full arbridge.map (Map 5), omit coarse 2m squares strictly inside the canyon opening so the high-resolution
+        // sculpted ArroyoBridgeCanyonMesh owns the entire gorge cleanly with ZERO double-rim or stretched coarse walls!
+        int bridgeCanyonSkippedVerts = 0;
         for (int gz = 0; gz < GridSize; gz++)
         {
             for (int gx = 0; gx < GridSize; gx++)
             {
                 if (!occupied[gx, gz]) continue;
+                if (isFullBridgeMap)
+                {
+                    int sq = gz * 100 + (99 - gx);
+                    var (sx, sy) = FalloutGrid.OriginalScreen(FalloutGrid.SquareCenter(sq));
+                    if (ArroyoBridgeCanyon.IsInsideCanyonBand(sx, sy, rimMarginPx: -14.0))
+                    {
+                        bridgeCanyonSkippedVerts++;
+                        continue;
+                    }
+                }
                 int v00 = GetOrAddVertex(gx, gz);
                 int v10 = GetOrAddVertex(gx + 1, gz);
                 int v11 = GetOrAddVertex(gx + 1, gz + 1);
@@ -211,6 +265,8 @@ public static class ArroyoTerrainBuilder
                 idxList.Add(v00); idxList.Add(v11); idxList.Add(v01);
             }
         }
+        if (isFullBridgeMap && sunkenCount < bridgeCanyonSkippedVerts)
+            sunkenCount = bridgeCanyonSkippedVerts;
 
         // 3) Accumulate smooth vertex normals & tangent basis for accurate normal-mapped PBR shading on flat & cliff slopes.
         int vertCount = posList.Count / 3;

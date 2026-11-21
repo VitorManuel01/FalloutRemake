@@ -61,10 +61,48 @@ public static class ArroyoSceneryCatalog
     public const int GardenMapId = 35;
 
     private const string OverhaulDir = "res://Assets/Arroyo/Overhaul/";
+    private const string BridgeDir = "res://Assets/Arroyo/Bridge/";
     private const string Vault13Dir = "res://Assets/Arroyo/Vault13/";
     private const string ArroyoDir = "res://Assets/Arroyo/";
     private const string NatureDir = "res://Assets/Nature/";
     private const string ContainersDir = "res://Assets/Containers/";
+
+    private static readonly string[] BridgeGroveTrees =
+    {
+        BridgeDir + "BridgeDeadScrub03.glb",
+        BridgeDir + "BridgeDeadScrub04.glb",
+        OverhaulDir + "ArroyoTreeCanyonB.glb",
+        BridgeDir + "BridgeDeadScrub01.glb",
+        BridgeDir + "BridgeDeadScrub02.glb",
+        OverhaulDir + "ArroyoTreeDeadA.glb"
+    };
+
+    private static readonly string[] BridgeDryGrassTufts =
+    {
+        BridgeDir + "BridgeDryGrass01.glb",
+        BridgeDir + "BridgeDryGrass02.glb",
+        OverhaulDir + "ArroyoGrassCluster01.glb",
+        OverhaulDir + "ArroyoGrassCluster02.glb"
+    };
+
+    private static readonly string[] BridgeGreenBushes =
+    {
+        BridgeDir + "BridgeGreenBush01.glb",
+        BridgeDir + "BridgeGreenBush02.glb"
+    };
+
+    private static readonly string[] BridgeSaguaros =
+    {
+        BridgeDir + "BridgeSaguaro01.glb",
+        BridgeDir + "BridgeSaguaro02.glb"
+    };
+
+    private static readonly string[] BridgeDarkRocks =
+    {
+        BridgeDir + "BridgeDarkRock02.glb",
+        BridgeDir + "BridgeDarkRock01.glb",
+        OverhaulDir + "ArroyoBoulder04.glb"
+    };
 
     private static readonly string[] CorralRails =
     {
@@ -212,6 +250,14 @@ public static class ArroyoSceneryCatalog
         ObjectTypeOf(obj) == 2 && obj.Header.Pid == 33555624;
 
     /// <summary>
+    /// True for Fallout 2 technical border masks (<c>BLACK002/003.frm</c>) and flat scattered-gravel decals
+    /// (<c>eggs5/6/7.frm</c>) whose provisional placeholder cylinders must stay hidden in 3D Arroyo exterior maps.
+    /// </summary>
+    public static bool IsHiddenTechnicalScenery(MapObject obj) =>
+        ObjectTypeOf(obj) == 2
+        && obj.Header.Pid is 33556728 or 33556729 or 33555314 or 33555315 or 33555316;
+
+    /// <summary>
     /// Resolves a single-object Arroyo 3D model for <paramref name="obj"/> on Maps 4, 5 or 35.
     /// Returns <see langword="null"/> for objects owned by <see cref="NaturePresentation"/> or by multi-hex clusters.
     /// </summary>
@@ -276,9 +322,11 @@ public static class ArroyoSceneryCatalog
         // Clay pots, bowls, vases, herbalist mortar & pestle, desert bones
         if (pid == 33554804)
             return new(Vault13Dir + "V13_MortarPestle.glb", 0.62f, ArroyoSceneryCategory.TribalProp, "Almofariz e pilão tribal");
-        if (pid is 33554814 or 33554795 or 33554796)
+        if (pid is 33554814 or 33554795 or 33554796 or 33556483 or 33556493)
         {
-            string pot = ClayPots[DeterministicIndex(obj, ClayPots.Length)];
+            string pot = pid is 33556483 or 33556493
+                ? (pid == 33556493 ? Vault13Dir + "V13_ClayBucket.glb" : Vault13Dir + "V13_VaseShort.glb")
+                : ClayPots[DeterministicIndex(obj, ClayPots.Length)];
             float pw = pot.Contains("VaseTall", StringComparison.Ordinal) ? 0.44f : 0.58f;
             return new(pot, pw, ArroyoSceneryCategory.TribalProp, "Vaso de barro tribal");
         }
@@ -297,25 +345,42 @@ public static class ArroyoSceneryCatalog
             return new(OverhaulDir + "ArroyoGourd.glb", 1.15f, ArroyoSceneryCategory.Crop, "Abóbora / repolho mutante");
         if (pid is 33555375 or 33555376)
         {
-            string herb = pid == 33555376 ? OverhaulDir + "ArroyoDaturaBig.glb" : OverhaulDir + "ArroyoDatura.glb";
-            return new(herb, 1.05f, ArroyoSceneryCategory.Plant, "Erva silvestre de Arroyo");
+            string herb = mapId == BridgeMapId
+                ? BridgeGreenBushes[DeterministicIndex(obj, BridgeGreenBushes.Length)]
+                : (pid == 33555376 ? OverhaulDir + "ArroyoDaturaBig.glb" : OverhaulDir + "ArroyoDatura.glb");
+            return new(herb, mapId == BridgeMapId ? 1.55f : 1.05f, ArroyoSceneryCategory.Plant, "Erva silvestre de Arroyo");
         }
 
-        // Classic West Coast desert cacti (barrel cactus + Vault 13 Saguaro / Organ Pipe / Opuntia)
+        // Classic West Coast desert cacti:
+        //   cac1000.frm (PID 33554496, idx 49) -> Tall Saguaro Cactus (West upper plateau & East mid-cliff ledge on arbridge.map!)
+        //   cac2000.frm (PID 33554497, idx 50) -> Round Barrel Cactus (East plateau, cliff ledges & South canyon base!)
         if (pid == 33554496 && idx == 49)
-            return new(ArroyoDir + "ArroyoCactusBarrel.glb", 0.90f, ArroyoSceneryCategory.Cactus, "Cacto-barril");
-        if (pid == 33554497 && idx == 50)
         {
-            string cactus = DesertCactiTall[DeterministicIndex(obj, DesertCactiTall.Length)];
-            float cw = cactus.Contains("Saguaro", StringComparison.Ordinal) ? 1.15f
+            string cactus = mapId == BridgeMapId
+                ? BridgeSaguaros[DeterministicIndex(obj, BridgeSaguaros.Length)]
+                : DesertCactiTall[DeterministicIndex(obj, DesertCactiTall.Length)];
+            float cw = cactus.Contains("Saguaro", StringComparison.Ordinal) ? 1.18f
                 : cactus.Contains("OrganPipe", StringComparison.Ordinal) ? 1.35f
                 : 1.08f;
-            return new(cactus, cw, ArroyoSceneryCategory.Cactus, "Cacto do deserto");
+            return new(cactus, cw, ArroyoSceneryCategory.Cactus, "Cacto saguaro do deserto");
         }
+        if (pid == 33554497 && idx == 50)
+            return new(mapId == BridgeMapId ? BridgeDir + "BridgeBarrelCactus.glb" : ArroyoDir + "ArroyoCactusBarrel.glb",
+                mapId == BridgeMapId ? 1.05f : 0.92f, ArroyoSceneryCategory.Cactus, "Cacto-barril");
 
-        // Varied desert scrub, creosote bushes, agave, sagebrush & tumbleweeds
-        if (pid is 33554534 or 33554535 or 33554536 or 33554537 or 33554539 or 33554557 or 33554558 or 33554559)
+        // Dark green round desert bushes (bush3.frm, 27x on arbridge.map)
+        if (pid == 33555007)
+            return new(BridgeGreenBushes[DeterministicIndex(obj, BridgeGreenBushes.Length)], 1.48f, ArroyoSceneryCategory.Plant, "Arbusto do deserto");
+
+        // Varied desert scrub & golden-tan dry desert grass tufts (weed01..07, weed24)
+        if (pid is 33554534 or 33554535 or 33554536 or 33554537 or 33554539 or 33554540 or 33554557 or 33554558 or 33554559)
         {
+            if (mapId == BridgeMapId)
+            {
+                string tuft = BridgeDryGrassTufts[DeterministicIndex(obj, BridgeDryGrassTufts.Length)];
+                float gw = tuft.Contains("BridgeDryGrass", StringComparison.Ordinal) ? 1.25f : 1.10f;
+                return new(tuft, gw, ArroyoSceneryCategory.Plant, "Capim seco do deserto");
+            }
             int si = DeterministicIndex(obj, DesertScrub.Length);
             string scrub = DesertScrub[si];
             float w = scrub.Contains("Agave", StringComparison.Ordinal) ? 0.95f
@@ -324,9 +389,30 @@ public static class ArroyoSceneryCatalog
             return new(scrub, w, ArroyoSceneryCategory.Plant, "Arbusto do deserto");
         }
 
-        // Varied Desert Canyon Trees (cedars, canyon trees, dead pines & Mojave yucca — replaces cloned Joshua trees!)
+        // Varied Desert Canyon Trees:
+        // On arbridge.map (Map 5), match Fallout 2's iconic dark leafless/sparse desert scrub groves, gnarled rim dead bush
+        // (tree1.frm), clothesline pole trees (tiles 19285 & 20685) and solitary bare dead south-plateau tree (tre1000.frm)!
         if (pid == 33554749) // tree2.frm stump
             return new(NatureDir + "BlastedForestBurntTreeStump01.glb", 1.15f, ArroyoSceneryCategory.Tree, "Toco de árvore");
+        if (mapId == BridgeMapId && pid == 33554748) // tree1.frm perched right on North canyon rim lip east of Mynoc
+            return new(BridgeDir + "BridgeRimDeadScrub01.glb", 1.85f, ArroyoSceneryCategory.Tree, "Árvore seca da borda do cânion");
+        if (mapId == BridgeMapId && pid == 33554498) // tre1000.frm solitary bare dead tree on South desert plateau
+            return new(BridgeDir + "BridgeDeadScrub01.glb", 1.50f, ArroyoSceneryCategory.Tree, "Árvore morta do deserto");
+        if (mapId == BridgeMapId && obj.Header.Tile is 19285 or 20685) // Exact twin dead trees anchoring the hanging clothesline rope!
+            return new(obj.Header.Tile == 19285 ? BridgeDir + "BridgeDeadScrub01.glb" : BridgeDir + "BridgeDeadScrub02.glb",
+                1.35f, ArroyoSceneryCategory.Tree, "Árvore seca de Arroyo");
+        if (mapId == BridgeMapId && pid is 33555377 or 33555378 or 33555379 or 33554750 or 33554751 or 33554752 or 33554753)
+        {
+            string tree = BridgeGroveTrees[DeterministicIndex(obj, BridgeGroveTrees.Length)];
+            // Calibrate targetWidth to each tree's height/width proportion so groves stand ~3.4..4.6m tall!
+            float tw = tree.Contains("DeadScrub01", StringComparison.Ordinal) ? 1.38f
+                : tree.Contains("DeadScrub02", StringComparison.Ordinal) ? 1.50f
+                : tree.Contains("DeadScrub03", StringComparison.Ordinal) ? 3.25f
+                : tree.Contains("DeadScrub04", StringComparison.Ordinal) ? 3.35f
+                : tree.Contains("TreeCanyonB", StringComparison.Ordinal) ? 2.55f
+                : 3.05f;
+            return new(tree, tw, ArroyoSceneryCategory.Tree, "Árvore seca de Arroyo");
+        }
         if (pid is 33555377 or 33555378 or 33554752) // tree7, tree8, tree5 -> sparse live canyon/cedar trees
         {
             string tree = CanyonTreesLive[DeterministicIndex(obj, CanyonTreesLive.Length)];
@@ -342,17 +428,19 @@ public static class ArroyoSceneryCatalog
             return new(tree, tw, ArroyoSceneryCategory.Tree, "Árvore seca de Arroyo");
         }
 
-        // Desert rubble / trash piles in Wilderness (trash2/3.frm) & weed09 rock
+        // Desert rubble / trash piles in Wilderness (trash2/3.frm) & weed09 / ROCKMB01 rocks
         if (pid is 33554744 or 33554745)
             return new(OverhaulDir + "ArroyoRubblePile02.glb", 1.65f, ArroyoSceneryCategory.Rock, "Entulho do deserto");
-        if (pid == 33554542)
-            return new(OverhaulDir + "ArroyoBoulder04.glb", 1.15f, ArroyoSceneryCategory.Rock, "Pedras do deserto");
+        if (pid is 33554542 or 33556235)
+            return new(mapId == BridgeMapId ? BridgeDir + "BridgeDarkRock02.glb" : OverhaulDir + "ArroyoBoulder04.glb", 1.05f, ArroyoSceneryCategory.Rock, "Pedras do deserto");
 
         // Varied Zion Canyon boulders, desert rocks & mountain walls (Maps 4/5/35 non-NaturePresentation PIDs)
         if (pid is 33554506 or 33554507 or 33554511 or 33554512 or 33554524 or 33554525 or 33554862 or 33554863 or 33554864 or 33554866 or 33554867)
-            return new(CanyonBoulders[DeterministicIndex(obj, CanyonBoulders.Length)], 1.05f, ArroyoSceneryCategory.Rock, "Pedra do deserto");
+            return new(mapId == BridgeMapId ? BridgeDarkRocks[DeterministicIndex(obj, BridgeDarkRocks.Length)] : CanyonBoulders[DeterministicIndex(obj, CanyonBoulders.Length)],
+                mapId == BridgeMapId ? 0.85f : 1.05f, ArroyoSceneryCategory.Rock, "Pedra do deserto");
         if (pid is 33554510 or 33554522 or 33554523 or 33554710 or 33554711 or 33554712 or 33554860 or 33554861 or 33554893 or 33554894 or 33554896 or 33555120)
-            return new(CanyonBoulders[DeterministicIndex(obj, 2)], 1.65f, ArroyoSceneryCategory.Rock, "Formação rochosa");
+            return new(mapId == BridgeMapId ? BridgeDarkRocks[DeterministicIndex(obj, BridgeDarkRocks.Length)] : CanyonBoulders[DeterministicIndex(obj, 2)],
+                mapId == BridgeMapId ? 0.92f : 1.65f, ArroyoSceneryCategory.Rock, "Formação rochosa");
         if (pid is 33555123 or 33555124 or 33555125 or 33555126 or 33555127 or 33555128 or 33555802 or 33555803)
         {
             string cliff = (DeterministicIndex(obj, 2) == 0) ? OverhaulDir + "ArroyoCanyonWall01.glb" : OverhaulDir + "ArroyoCanyonWall02.glb";
@@ -480,61 +568,35 @@ public static class ArroyoSceneryCatalog
             }
         }
 
-        // 2) Great Suspension Bridge (arbridge.map): sturdy timber-and-rope bridge + layered Zion sandstone canyon cliffs.
+        // 2) Great Suspension Bridge (arbridge.map): bespoke 25.9m x 2.6m weathered timber & braided-rope hero bridge
+        // centered strictly on the walkable 2-hex bridge deck (col 105..106, X = rails + 1.30m) spanning Z = 99.1..125.0!
+        // Canyon walls, ledges, petroglyphs, dark crags, pale anchor rocks & clothesline are built by ArroyoBridgeCanyonPreview.
         if (mapId == BridgeMapId)
         {
             var rails = objects.Where(o => !o.Hidden && IsBridgeRailing(o.Source)).ToArray();
             var canyons = objects.Where(o => !o.Hidden && IsBridgeCanyon(o.Source)).ToArray();
+            var clothesline = objects.Where(o => !o.Hidden && o.Source.Header.Pid == 33555354).ToArray();
             if (rails.Length > 0)
             {
-                double minX = rails.Min(o => o.Position.X), maxX = rails.Max(o => o.Position.X);
                 double minZ = rails.Min(o => o.Position.Z), maxZ = rails.Max(o => o.Position.Z);
-                var center = new GroundPoint((minX + maxX) * 0.5, (minZ + maxZ) * 0.5);
-                double dx = maxX - minX, dz = maxZ - minZ;
-                float length = (float)Math.Max(6.5, Hypot(dx, dz) + 2.2);
-                float yaw = MathF.Atan2((float)dx, (float)dz);
-                // Fewer, longer segments (2..3) keep suspension planks, rope handrails & support posts thick and heroic!
-                int segments = Math.Clamp((int)MathF.Round(length / 10.5f), 2, 3);
+                // arail00..25 sit along the West (left) railing (col 107, absX=79.75); walkable bridge centerline is +1.30m East (absX=81.05)!
+                double centerX = rails.Average(o => o.Position.X) + 1.30;
+                double centerZ = (minZ + maxZ) * 0.5 + 0.17;
+                var center = new GroundPoint(centerX, centerZ);
+                float length = MathF.Max(ArroyoBridgeCanyon.BridgeLengthMeters, (float)(maxZ - minZ) + 0.90f);
 
-                var members = rails.Concat(canyons).Select(o => o.Source.Key).Distinct().ToArray();
+                var members = rails.Concat(canyons).Concat(clothesline).Select(o => o.Source.Key).Distinct().ToArray();
                 result.Add(new ArroyoStructureCluster(
                     Id: "ArroyoGreatBridge_Span",
                     Category: ArroyoSceneryCategory.Bridge,
-                    AssetPath: OverhaulDir + "ArroyoRopeBridgeSpan.glb",
+                    AssetPath: BridgeDir + "ArroyoGreatBridge.glb",
                     DisplayLabel: "Grande Ponte de Arroyo",
                     Center: center,
-                    Width: 4.45f,
+                    Width: ArroyoBridgeCanyon.BridgeWidthMeters,
                     Length: length,
-                    YawRadians: yaw,
-                    RepeatSegments: segments,
+                    YawRadians: 0f,
+                    RepeatSegments: 2,
                     MemberKeys: members));
-
-                // Place solid 360-degree closed weathered canyon boulders along the chasm rim anchors
-                // (never hollow 1-sided cliff shells that reveal dark undersides in isometric camera!).
-                string[] cliffBoulders =
-                {
-                    OverhaulDir + "ArroyoBoulder01.glb",
-                    OverhaulDir + "ArroyoBoulder02.glb",
-                    OverhaulDir + "ArroyoBoulder03.glb",
-                    OverhaulDir + "ArroyoBoulder01.glb"
-                };
-                var canyonClusters = ClusterByDistance(canyons, maxDistance: 6.2);
-                for (int c = 0; c < canyonClusters.Count; c++)
-                {
-                    var cg = canyonClusters[c];
-                    var cc = new GroundPoint(cg.Average(o => o.Position.X), cg.Average(o => o.Position.Z));
-                    result.Add(new ArroyoStructureCluster(
-                        Id: $"ArroyoBridgeCliff_{c + 1}",
-                        Category: ArroyoSceneryCategory.Cliff,
-                        AssetPath: cliffBoulders[c % cliffBoulders.Length],
-                        DisplayLabel: "Penhasco da Grande Ponte",
-                        Center: cc,
-                        Width: 6.6f + (c % 2) * 1.4f,
-                        Length: 6.6f + (c % 2) * 1.4f,
-                        YawRadians: yaw + c * 1.15f + 0.3f,
-                        RepeatSegments: 1,
-                        MemberKeys: Array.Empty<string>()));
-                }
             }
         }
 

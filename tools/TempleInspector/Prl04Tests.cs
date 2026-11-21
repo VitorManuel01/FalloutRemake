@@ -170,6 +170,23 @@ internal static class Prl04Tests
             }).ToArray();
             ArroyoStructureCluster[] bridge = ArroyoSceneryCatalog.BuildStructures(5, bridgeRails);
             Assert(bridge.Length == 1 && bridge[0].Category == ArroyoSceneryCategory.Bridge && bridge[0].RepeatSegments >= 2);
+            Assert(bridge[0].AssetPath.EndsWith("ArroyoGreatBridge.glb", StringComparison.Ordinal));
+            Assert(Math.Abs(bridge[0].YawRadians) < 1e-4f && Math.Abs(bridge[0].Center.X - (bridgeRails[0].Position.X + 1.30)) < 0.05);
+
+            // ArroyoBridgeCanyon rim contours, deep abyss relief & exact 0-pixel-drift isometric camera-ray ledge projection
+            Assert(!ArroyoBridgeCanyon.IsInsideCanyonBand(3872, 620)); // Mynoc stands flush on North rim
+            Assert(ArroyoBridgeCanyon.IsInsideCanyonBand(4000, 780));  // Central gorge abyss under bridge
+            Assert(!ArroyoBridgeCanyon.IsInsideCanyonBand(3840, 1124)); // South plateau dead tree flush at Y=0
+            Assert(ArroyoBridgeCanyon.EvaluateCanyonElevation(3960, 760) < -10.0f); // Deep central chasm
+            Assert(ArroyoBridgeCanyon.EvaluateCanyonElevation(3540, 745) is < -2.0f and > -4.5f); // West mid-cliff shelf
+            GroundPoint origin = FalloutGrid.HexCenter(16686);
+            GroundPoint eastSaguaroLocal = FalloutGrid.HexCenter(23500) - origin;
+            var projected = ArroyoBridgeCanyon.ProjectPropToCanyonLedge(eastSaguaroLocal, origin, 33554496);
+            Assert(projected.HasValue && projected.Value.TargetY < -4.0f);
+            var (sxBefore, syBefore) = FalloutGrid.OriginalScreen(FalloutGrid.HexCenter(23500));
+            var (sxAfter, syAfterBase) = FalloutGrid.OriginalScreen(new GroundPoint(projected!.Value.ShiftedLocalPos.X + origin.X, projected.Value.ShiftedLocalPos.Z + origin.Z));
+            double syAfterProjected = syAfterBase - projected.Value.TargetY * Math.Cos(Math.Atan(ArroyoBridgeCanyon.CameraPitchTan)) * MapScrollBounds.PixelsPerOrthoUnit;
+            Assert(Math.Abs(sxAfter - sxBefore) < 0.05 && Math.Abs(syAfterProjected - syBefore) < 0.25);
         });
 
         check("PRL-04 ArroyoTerrainBuilder stitches seamless shared vertices, classifies biomes and carves Map 5 canyon chasm relief", () =>
