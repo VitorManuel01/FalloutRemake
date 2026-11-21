@@ -159,6 +159,7 @@ public partial class TemplePreview : Node3D
 				else if (args[i] == "--interface-layout-test") { _test = true; _interfaceAssetsTest = true; _interfaceLayoutTest = true; }
 				else if (args[i] == "--combat-target-test") { _test = true; _combatTargetTest = true; }
 				else if (args[i] == "--movement-undo-test") { _test = true; _movementUndoTest = true; }
+				else if (args[i] == "--overwatch-hud-test") { _test = true; _overwatchHudTest = true; }
 				else if (args[i] == "--cov-native-test") { _test = true; _covNativeTest = true; }
 				else if (args[i] == "--cover-tall-audit-test") { _test = true; _coverTallAuditTest = true; }
 				else if (args[i] == "--cover-wall-corner-test") { _test = true; _coverWallCornerTest = true; }
@@ -224,6 +225,7 @@ public partial class TemplePreview : Node3D
 				if (_talkingHeadTest) { await CheckCameronTalkingHead(); await Shutdown(0); return; }
 				if (_combatTargetTest) { await CheckCombatTargets(); await Shutdown(0); return; }
 				if (_movementUndoTest) { await CheckMovementUndo(); await Shutdown(0); return; }
+				if (_overwatchHudTest) { await CheckOverwatchHud(); await Shutdown(0); return; }
 				if (_covNativeTest) { CheckMeasuredNatureCover(); await Shutdown(0); return; }
 				if (_coverTallAuditTest) { CheckTallNatureCoverAudit(); await Shutdown(0); return; }
 				if (_coverWallCornerTest) { CheckTempleWallCorner(); await Shutdown(0); return; }
@@ -531,7 +533,7 @@ public partial class TemplePreview : Node3D
 	}
 	public override void _UnhandledInput(InputEvent input)
 	{
-		if (_map == null) return;
+		if (_map == null || _overwatchWindow?.Visible == true) return;
 		if (_campaign?.OnWorldMap == true && _worldMapWindow?.Visible != true
 			&& input is InputEventKey { Pressed: true, Echo: false, PhysicalKeycode: Key.Enter or Key.KpEnter })
 		{

@@ -32,6 +32,7 @@ public partial class TemplePreview
     private string _combatHoverKey = "";
     private const double EnemyTurnDelay = .45, StepSeconds = .32, LungeSeconds = .11;
     private ulong _combatBusyUntil;
+    private bool _finishAfterOverwatch;
     private readonly Dictionary<Node3D, Tween> _combatTweens = new();
     // Automated checks resolve visuals instantly so positions are exact on the same frame.
     private bool _forceCombatAnimation;
@@ -56,8 +57,13 @@ public partial class TemplePreview
 
     private void UpdateCombat(double delta)
     {
+        if (_finishAfterOverwatch)
+        {
+            if (!CombatAnimationBlocksInput) FinishCombat();
+            return;
+        }
         // This opt-in QA drives hover/clicks itself; desktop pointer position must not change its captures.
-        if (_coverHudTest || _coverWallCampaignTest || _combatTargetTest || _movementUndoTest) return;
+        if (_coverHudTest || _coverWallCampaignTest || _combatTargetTest || _movementUndoTest || _overwatchHudTest) return;
         if (_combat == null) { CheckEncounter(); return; }
         if (Time.GetTicksMsec() < _combatBusyUntil || _presentationQueue.Count > 0) return;
         CompleteCombatGroundPickup();
@@ -555,6 +561,8 @@ public partial class TemplePreview
         var crits = new Dictionary<string, CriticalHit>(StringComparer.Ordinal);
         var handledDeaths = new HashSet<string>(StringComparer.Ordinal);
         double lastAttackDelay = 0;
+        OverwatchTriggered? pendingReaction = null;
+        bool hadReaction = false;
         bool ended = false;
         var wanderWalks = new HashSet<string>(StringComparer.Ordinal);
         _combatTweens.Clear();
@@ -580,6 +588,16 @@ public partial class TemplePreview
                     if (AnimateCombat)
                         actorOffsets[moved.CombatantId] = actorOffsets.GetValueOrDefault(moved.CombatantId) + moved.Path.Length * ScaledCombatStepSeconds;
                     lines.Add($"{CombatName(moved.CombatantId)} andou {moved.Path.Length} hex(es) · {moved.ActionPointsSpent} AP"); break;
+                case OverwatchArmed watch:
+                    monitor.Add(OverwatchMessage(watch));
+                    lines.Add(monitor[^1]);
+                    break;
+                case OverwatchTriggered reaction:
+                    pendingReaction = reaction;
+                    hadReaction = true;
+                    monitor.Add(OverwatchMessage(reaction));
+                    lines.Add(monitor[^1]);
+                    break;
                 case CombatMoveUndone undone:
                     RestoreCombatPlayerPose(_combat.Get(undone.CombatantId));
                     lines.Add($"Movimento desfeito · {undone.ActionPointsRestored} AP recuperados"
@@ -600,7 +618,19 @@ public partial class TemplePreview
                     CriticalHit? attackCrit = crits.GetValueOrDefault($"{attack.AttackerId}->{attack.TargetId}");
                     bool fatal = attack.TargetHitPoints <= 0 && !target.IsPlayer;
                     if (fatal) handledDeaths.Add(attack.TargetId);
-                    lastAttackDelay = LungeAndStrike(attacker, target, attack, usedWeapon, attackCrit, threwWeapon, isBurst, actorOffsets);
+                    OverwatchTriggered? reactionShot = pendingReaction;
+                    pendingReaction = null;
+                    double afterStep = reactionShot == null ? 0 : actorOffsets.GetValueOrDefault(target.Id);
+                    lastAttackDelay = LungeAndStrike(attacker, target, attack, usedWeapon, attackCrit, threwWeapon, isBurst, actorOffsets,
+                        afterStep, reactionShot?.TargetHex);
+                    if (reactionShot != null && AnimateCombat && CombatNode(target) is { } movingTarget)
+                    {
+                        // Hold the entered hex until the shot lands before playing any remaining steps.
+                        double hold = Math.Max(0, lastAttackDelay - afterStep) + ScaledCombatStepSeconds / 3;
+                        CombatTween(movingTarget).TweenInterval(hold);
+                        actorOffsets[target.Id] = afterStep + hold;
+                        Busy(ScaledCombatStepSeconds / 3);
+                    }
                     if (attack.UnderStrength) lines.Add("Você não tem força suficiente para usar esta arma direito.");
                     lines.Add($"{CombatName(attack.AttackerId)} ataca {CombatName(attack.TargetId)}{Aimed(attack.Location, attack.AttackerId == "player")}: {attack.Roll} em {attack.Chance}% · "
                         + (attack.Hit ? $"acerto, {attack.Damage} de dano ({attack.TargetHitPoints} HP)" : "erro"));
@@ -738,8 +768,10 @@ public partial class TemplePreview
         if (lines.Count > 0)
             _hud.CombatLog(string.Join("\n", lines), string.Join("\n", monitor),
                 detailedLines.Count > 0 ? string.Join("\n", detailedLines) : null);
-        // Decoupled state vs presentation: exit turn mode the moment the fight ends logically while deaths/SFX finish seamlessly.
-        if (ended) FinishCombat(); else RefreshCombatView();
+        if (!ended) RefreshCombatView();
+        // The reaction starts after the mover's step, so wait for that timeline before clearing its tweens.
+        else if (hadReaction && AnimateCombat && CombatAnimationBlocksInput) _finishAfterOverwatch = true;
+        else FinishCombat();
     }
 
     private string? FormatExpandedCombatEvent(CombatEvent ev, CombatSession? session, Dictionary<string, CriticalHit> crits)
@@ -748,6 +780,10 @@ public partial class TemplePreview
         string roundTag = $"[R{session.Turn.Round}]";
         switch (ev)
         {
+            case OverwatchArmed watch:
+                return $"{roundTag} {OverwatchMessage(watch)}";
+            case OverwatchTriggered reaction:
+                return $"{roundTag} {OverwatchMessage(reaction)} · hex {reaction.TargetHex}";
             case AttackResolved attack:
                 CombatantState attacker = session.Get(attack.AttackerId);
                 CombatantState target = session.Get(attack.TargetId);
@@ -947,7 +983,7 @@ public partial class TemplePreview
     }
 
     private double LungeAndStrike(CombatantState attacker, CombatantState target, AttackResolved attack, CombatWeapon weapon,
-        CriticalHit? crit, bool threwWeapon, bool isBurst, Dictionary<string, double> actorOffsets)
+        CriticalHit? crit, bool threwWeapon, bool isBurst, Dictionary<string, double> actorOffsets, double afterStep = 0, int? targetHex = null)
     {
         if (CombatNode(attacker) is not { } node) return 0;
         bool fatal = attack.TargetHitPoints <= 0 && !target.IsPlayer;
@@ -966,9 +1002,11 @@ public partial class TemplePreview
             return 0;
         }
 
-        double startDelay = actorOffsets.GetValueOrDefault(attacker.Id);
+        double attackerOffset = actorOffsets.GetValueOrDefault(attacker.Id);
+        double startDelay = Math.Max(attackerOffset, afterStep);
         double hitFrameSeconds;
         Tween tween = CombatTween(node);
+        if (startDelay > attackerOffset) tween.TweenInterval(startDelay - attackerOffset);
         bool preferHeavy = heavy || (weapon.Throws && threwWeapon);
         if (HasAttackClips(node) && PrepareAttackAnimation(node, preferHeavy, weapon.Kick) is { Clip: { } clip, DurationSeconds: var clipSeconds, HitFrameSeconds: var hf })
         {
@@ -984,7 +1022,7 @@ public partial class TemplePreview
         {
             double lunge = ScaledCombatLungeSeconds;
             hitFrameSeconds = lunge;
-            Vector3 home = CombatPoint(attacker, attacker.Hex), toward = CombatPoint(attacker, target.Hex) - home;
+            Vector3 home = CombatPoint(attacker, attacker.Hex), toward = CombatPoint(attacker, targetHex ?? target.Hex) - home;
             if (toward.LengthSquared() >= 1e-6f)
             {
                 tween.TweenProperty(node, "position", home + toward.Normalized() * .35f, lunge);
@@ -1120,9 +1158,11 @@ public partial class TemplePreview
 
     private void FinishCombat()
     {
+        _finishAfterOverwatch = false;
         _manualTargetMode = false;
         SetHexCursor(null, CursorReady, false);
         CloseCalledShot();
+        CloseOverwatch();
         CombatSession fight = _combat!;
         int levelBefore = _campaign!.Level;
         _combat = null; _combatBusyUntil = 0; ClearCombatTargetPresentation(); ClearCombatCoverIndicators(); _encounterCheckedHex = -1; KillCombatTweens(); _combatGroundPending = null; _combatGroundHover = false;
@@ -1261,8 +1301,10 @@ public partial class TemplePreview
 
     private void DiscardCombat()
     {
+        _finishAfterOverwatch = false;
         _manualTargetMode = false;
         CloseCalledShot();
+        CloseOverwatch();
         ClearPresentationQueue(flushPendingDeaths: true);
         KillCombatTweens();
         if (_combat == null) { UpdatePlayerSpear(); RefreshModularHud(); return; }

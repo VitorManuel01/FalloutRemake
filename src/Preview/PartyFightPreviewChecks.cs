@@ -45,6 +45,8 @@ public partial class TemplePreview
                 // A delay far past the AI's: UpdateCombat would hand any automated turn to the AI now.
                 UpdateCombat(60); await Frames(4);
                 Assert(_combat.Active == ally && ally.ActionPoints == allyAp, "The AI played Smoke's turn.");
+                var overwatch = (Button)_hud.Modular.FindChild("HudOverwatch", true, false);
+                Assert(overwatch.Disabled && overwatch.TooltipText.Contains("disparo simples"), "Smoke can arm Overwatch without a firearm.");
                 Assert(VisibleObject(smoke) && dogBody.Visible
                     && dogBody.Position.DistanceTo(Point(FalloutGrid.HexCenter(ally.Hex) - _layout!.Origin, dogBody.Position.Y)) < 1e-3f,
                     $"Smoke is not drawn on his combat hex {ally.Hex}.");

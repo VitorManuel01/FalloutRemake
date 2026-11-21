@@ -170,7 +170,7 @@ public partial class CombatInitiativeBar : PanelContainer
             CombatantState c = combat.Get(id);
             _slotIds.Add(id);
             bool active = combat.Turn.ActiveId == id;
-            Button slot = BuildSlotCard(c, resolveName(id), playerPortrait, active);
+            Button slot = BuildSlotCard(c, resolveName(id), playerPortrait, active, combat.ReservedOverwatchActionPoints(c));
             _slotsRow.AddChild(slot);
         }
 
@@ -195,7 +195,7 @@ public partial class CombatInitiativeBar : PanelContainer
 
     public Color ActivePulseBorderColor => _hasActiveSlot ? _activeStyle.BorderColor : Colors.Transparent;
 
-    private Button BuildSlotCard(CombatantState combatant, string displayName, Texture2D? playerPortrait, bool active)
+    private Button BuildSlotCard(CombatantState combatant, string displayName, Texture2D? playerPortrait, bool active, int? reservedAp)
     {
         var button = new Button
         {
@@ -264,6 +264,12 @@ public partial class CombatInitiativeBar : PanelContainer
         badges.AddThemeConstantOverride("separation", 3);
         info.AddChild(badges);
 
+        if (reservedAp is int ap)
+        {
+            string watch = $"Overwatch · {ap} AP reservados";
+            AddConditionBadge(badges, "VIGIA", watch, new Color("bde67c"));
+            button.TooltipText += $" · {watch}";
+        }
         if (combatant.Poison.Active) AddConditionBadge(badges, "VEN", "Envenenado", new Color("48c758"));
         if (combatant.Conditions.HasFlag(DamageFlags.Blind)) AddConditionBadge(badges, "CEG", "Olhos danificados / Cego", new Color("e8b948"));
         if ((combatant.Conditions & (DamageFlags.CrippledArms | DamageFlags.CrippledLegs)) != 0) AddConditionBadge(badges, "ALE", "Membro aleijado", new Color("e07e3c"));

@@ -25,6 +25,12 @@ public partial class ModularHud25D : Control
     private HudAimedReticle _aimedReticle = null!;
     private RichTextLabel _log = null!;
     private Button _logExpandToggle = null!;
+    private readonly Button _overwatch = new()
+    {
+        Name = "HudOverwatch", Text = "Overwatch", Visible = false, Disabled = true,
+        FocusMode = FocusModeEnum.None, MouseDefaultCursorShape = CursorShape.PointingHand
+    };
+    private bool _overwatchAvailable;
     private PanelContainer _expandedLogPanel = null!;
     private RichTextLabel _expandedLog = null!;
     private Control _crt = null!;
@@ -32,7 +38,7 @@ public partial class ModularHud25D : Control
     private int _currentAp = -1;
     public MechanicalHudHatch Hatch { get; } = new();
     public Action? InventoryRequested, MenuRequested, MapRequested, CharacterRequested, PipRequested,
-        SwapHandRequested, SkilldexRequested, AttackModeRequested, CycleAttackModeRequested, EndTurnRequested, EndCombatRequested;
+        SwapHandRequested, SkilldexRequested, AttackModeRequested, CycleAttackModeRequested, EndTurnRequested, EndCombatRequested, OverwatchRequested;
     public event Action? LayoutChanged;
     public bool HatchOpen => Hatch.IsOpen;
     public float UserScale { get; private set; } = 1;
@@ -45,6 +51,7 @@ public partial class ModularHud25D : Control
     public float PanelHeight => Calibration == null ? 0 : Calibration.ReferenceSize.Y * _art.Scale.Y - Math.Min(0, Calibration.ScreenOffset.Y);
     public Rect2 ScreenRect => _art.GetGlobalRect();
     public bool ContainsScreenPoint(Vector2 point) => ScreenRect.HasPoint(point)
+        || (_overwatch.IsVisibleInTree() && _overwatch.GetGlobalRect().HasPoint(point))
         || (_expandedLogPanel != null && _expandedLogPanel.Visible && _expandedLogPanel.GetGlobalRect().HasPoint(point));
     private static Texture2D Tex(string path) => GD.Load<Texture2D>("res://ui/hud25d/selected/" + path);
     private void Right(Control control) => _right[control] = control.Position;
@@ -116,6 +123,12 @@ public partial class ModularHud25D : Control
         toggleHover.BgColor = new Color("163519fa"); toggleHover.BorderColor = new Color("66ee55");
         _logExpandToggle.AddThemeStyleboxOverride("normal", toggleNormal);
         _logExpandToggle.AddThemeStyleboxOverride("hover", toggleHover);
+        _overwatch.AddThemeStyleboxOverride("normal", toggleNormal);
+        _overwatch.AddThemeStyleboxOverride("hover", toggleHover);
+        _overwatch.AddThemeColorOverride("font_color", new Color("b5ed96"));
+        _overwatch.AddThemeFontSizeOverride("font_size", 14);
+        _overwatch.CustomMinimumSize = new(114, 28);
+        _overwatch.Pressed += () => { if (!_overwatch.Disabled) OverwatchRequested?.Invoke(); };
         _logExpandToggle.AddThemeStyleboxOverride("pressed", toggleHover);
         _logExpandToggle.Pressed += () => SetLogExpanded(!LogExpanded);
         _art.AddChild(_logExpandToggle);
@@ -156,6 +169,8 @@ public partial class ModularHud25D : Control
         Hatch.Scale = Vector2.One * Math.Min(c.Hatch.Size.X / Hatch.RefSize.X, c.Hatch.Size.Y / Hatch.RefSize.Y);
         _art.AddChild(Hatch); Right(Hatch);
         Hatch.EndTurnRequested = () => EndTurnRequested?.Invoke(); Hatch.EndCombatRequested = () => EndCombatRequested?.Invoke();
+        Hatch.StateChanged += RefreshOverwatchButton;
+        AddChild(_overwatch);
         // CE interface.cc e97087b: gSkilldexButton at (523,6), red FIDs 6/7, KEY_LOWERCASE_S.
         Button("HudSkilldexRed", c.RightRedButton, Tex("buttons/botão_vermelho_USE_THIS.png"), "Skilldex · usar perícias", () => SkilldexRequested?.Invoke());
         Button("HudSkilldex", c.SkilldexButton, ChassisRegion(new(c.SkilldexButton.Position + source.Position, c.SkilldexButton.Size)), "Skilldex · usar perícias", () => SkilldexRequested?.Invoke());
@@ -243,6 +258,10 @@ public partial class ModularHud25D : Control
         _art.Size = new(width, c.ReferenceSize.Y); _art.Scale = Vector2.One * scale;
         _art.Position = new((screen.X - (width + rightStrap - leftStrap) * scale) / 2 + c.ScreenOffset.X,
             screen.Y - c.ReferenceSize.Y * scale + c.ScreenOffset.Y);
+        Vector2 watchSize = _overwatch.GetCombinedMinimumSize();
+        float watchX = _art.Position.X + (Hatch.Position.X + Hatch.RefSize.X * Hatch.Scale.X / 2) * scale - watchSize.X / 2;
+        _overwatch.Position = new(Math.Clamp(watchX, 8, Math.Max(8, screen.X - watchSize.X - 8)),
+            Math.Max(8, _art.Position.Y - watchSize.Y - 3));
         if (_expandedLogPanel != null)
         {
             float panelW = Math.Clamp(_log.Size.X * scale + 200, 360, Math.Max(360, screen.X - 24));
@@ -268,6 +287,17 @@ public partial class ModularHud25D : Control
             for (int i = 0; i < 10; i++) _leds[i].Texture = _ledTextures[i, i < available ? 1 : 0];
         }
         Hatch.SetCombat(combat, playerTurn);
+    }
+    public void SetOverwatch(bool available, string hint)
+    {
+        _overwatchAvailable = available;
+        _overwatch.TooltipText = hint;
+        RefreshOverwatchButton();
+    }
+    private void RefreshOverwatchButton()
+    {
+        _overwatch.Visible = Hatch.IsOpen && Hatch.AnimationComplete;
+        _overwatch.Disabled = !_overwatch.Visible || !_overwatchAvailable;
     }
     public void SetEquippedItem(Texture2D? texture, string mode)
     { _equippedItem.Texture = texture; if (texture != null) _attack.Text = mode; }

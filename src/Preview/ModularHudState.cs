@@ -27,6 +27,7 @@ public partial class TemplePreview
         bool playerTurn = _combat?.Active?.PlayerControlled == true || _manualTargetMode;
         PrepareRest();
         _hud.Modular.SetPipBoyAvailable(_campaign.HasPipBoy);
+        RefreshOverwatchHud();
         // CMP-001: on a party member's turn the bar shows that member (its HP, AC, AP and own blow); it has no hands or bag.
         if (_combat?.Active is { PartyMember: true } ally)
         {

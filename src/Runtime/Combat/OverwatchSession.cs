@@ -16,6 +16,12 @@ public sealed partial class CombatSession
     private static bool CanWatch(CombatantState actor) => actor.InFight && !actor.Prone
         && (actor.Conditions & DamageFlags.LoseTurn) == 0;
 
+    public int? ReservedOverwatchActionPoints(CombatantState actor) => WatchOf(actor)?.ReservedPoints;
+
+    private Watch? WatchOf(CombatantState actor) =>
+        CanWatch(actor) && _overwatch.TryGetValue(actor.Id, out Watch? watch) && actor.Weapon == watch.Weapon
+        && actor.Hex == watch.OriginHex && !WeaponBlockedByArms(actor) ? watch : null;
+
     private static CombatActionPreview PreviewOverwatch(CombatantState actor, OverwatchArc? arc)
     {
         int ap = actor.ActionPoints;
@@ -59,8 +65,7 @@ public sealed partial class CombatSession
         {
             if (_over || !target.InFight || target.Hex != enteredHex) break;
             CombatantState shooter = Get(id);
-            if (!CanWatch(shooter) || !_overwatch.TryGetValue(id, out Watch? watch)
-                || shooter.Weapon != watch.Weapon || shooter.Hex != watch.OriginHex
+            if (WatchOf(shooter) is not { } watch
                 || !InWatchArc(shooter.Hex, target.Hex, watch.Arc)
                 || !CritterSight.WithinPerception(shooter.Hex, watch.Arc.Direction, false, shooter.Perception,
                     target.Hex, inCombat: true, SneakOf(target))
