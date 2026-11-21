@@ -74,7 +74,7 @@ public static class ArroyoSmokeProfile
         {
             if (program.Procedures.Select(p => (p.Name, p.BodyOffset)).Skip(2).SequenceEqual(new[] { ("critter_p_proc", 424), ("destroy_p_proc", 994), ("map_enter_p_proc", 1066) })
                 && ArroyoHostilityProfile.Match(program, 426, RpuJoin) != null && ArroyoHostilityProfile.Match(program, 1068, RpuEnter) != null
-                && ArroyoHostilityProfile.Match(program, 1154, RpuVisibility) != null) return;
+                && ArroyoHostilityProfile.Match(program, 1154, RpuVisibility) != null && SmokeDeathProfile.Verify(program)) return;
             throw new InvalidDataException("RPU acdog.int evidence changed.");
         }
         if (program.Source is not { Path: Program, Size: Size, Sha256: Hash }) throw new InvalidDataException("Unknown acdog.int profile.");
@@ -87,6 +87,8 @@ public static class ArroyoSmokeProfile
         if (program.Procedures[3].Name != "critter_p_proc" || program.Procedures[5].Name != "map_enter_p_proc")
             throw new InvalidDataException("acdog.int procedures moved.");
         Span(program, 2406, Join); Span(program, 2710, Leave); Span(program, 3048, Visibility);
+        // CMP-001: a Smoke who falls fighting beside the dude runs this destroy_p_proc.
+        if (!SmokeDeathProfile.Verify(program)) throw new InvalidDataException("acdog.int destroy_p_proc evidence changed.");
     }
 }
 
@@ -120,11 +122,12 @@ public sealed partial class WorldSession
         }
     }
     /// <summary>
-    /// The garden dog is drawn only while it waits there (hidden before the quest, gone with the player after); an object a
-    /// verified script hid or destroyed (Nagor gone, a dog Kill_Brat destroyed) is not drawn either.
+    /// The garden dog is drawn only while it waits there (hidden before the quest, gone with the player after) or lies where
+    /// he fell fighting beside the dude (CMP-001); an object a verified script hid or destroyed (Nagor gone, a dog Kill_Brat
+    /// destroyed) is not drawn either.
     /// </summary>
     public bool HidesObject(int map, string key) => ScriptHidden(map, key)
-        || map == ArroyoSmokeProfile.GardenMap && key == SmokeKey && Smoke != SmokeStatus.Waiting;
+        || map == ArroyoSmokeProfile.GardenMap && key == SmokeKey && Smoke != SmokeStatus.Waiting && !IsDefeated(map, key);
 
     /// <summary>
     /// Smoke at home in arvillag (LVAR 0 == 2): CE carried the party dog out of argarden, and acdog's other branch (Vanilla and

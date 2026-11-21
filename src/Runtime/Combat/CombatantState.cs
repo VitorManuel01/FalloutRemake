@@ -16,7 +16,16 @@ public sealed class CombatantState
     public string Name { get; }
     public int? Pid { get; }
     public int Team { get; }
+    /// <summary>The dude: experience, perks, poison, sneak, hands and the inventory are his alone.</summary>
     public bool IsPlayer { get; }
+    /// <summary>
+    /// CMP-001: a party member on the dude's side (team 0) whose turns the player plays by hand (Full Party Control, DEC-011)
+    /// instead of CE's combat_ai. It moves, attacks and ends its turn; the dude's own actions (inventory, hands, aim, undo,
+    /// leaving the fight) stay his.
+    /// </summary>
+    public bool PartyMember { get; init; }
+    /// <summary>The player chooses this combatant's actions: the dude or a party member.</summary>
+    public bool PlayerControlled => IsPlayer || PartyMember;
     public int Elevation { get; }
     /// <summary>Effective stats; the player's change only when it puts on or takes off armor in the open inventory.</summary>
     public DerivedCombatStats Stats { get; internal set; }
@@ -181,6 +190,26 @@ public sealed class CombatantState
             Immobile = IsImmobile(prototype.Pid, prototype.Fid) || IsImmobile(source.Header.Pid, source.Header.Fid),
             NoKnockback = (prototype.Flags & NoKnockbackFlag) != 0,
             NaturalWeapon = weapon == null ? null : natural, SecondMode = weapon == null ? null : secondMode, Ammunition = ammunition ?? Array.Empty<CombatAmmo>() };
+    }
+
+    /// <summary>
+    /// A party member joining the dude's fight (team 0, <see cref="PartyMember"/>): its PRO stats and natural blow, HP from
+    /// its instance ("hp"), standing at <paramref name="hex"/> on the dude's elevation (CE carries followers along with him).
+    /// </summary>
+    public static CombatantState FromPartyMember(MapObject source, CritterPrototypeData prototype, string name, int hex, int elevation)
+    {
+        ArgumentNullException.ThrowIfNull(source); ArgumentNullException.ThrowIfNull(prototype);
+        if (source.Header.Pid != prototype.Pid) throw new InvalidDataException("Critter instance and prototype differ.");
+        var stats = DerivedCombatStats.FromCritter(prototype);
+        int hp = source.State.TryGetValue("hp", out int stored) ? stored : stats.MaxHitPoints;
+        if (hp < 1 || hp > stats.MaxHitPoints) throw new InvalidDataException($"Party member {source.Key} has {hp} HP outside 1..{stats.MaxHitPoints}.");
+        CombatWeapon natural = CombatWeapon.Unarmed(prototype.DamageType is int type and >= 0 and <= 6 ? (DamageType)type : DamageType.Normal);
+        if ((prototype.Flags & LongLimbs) != 0) natural = natural with { Range = 2 };
+        return new(source.Key, name, prototype.Pid, 0, false, hex, elevation, stats, natural, hp, prototype.Experience)
+        {
+            Rotation = source.Header.Rotation, KillType = prototype.KillType, PartyMember = true,
+            Immobile = IsImmobile(prototype.Pid, prototype.Fid), NoKnockback = (prototype.Flags & NoKnockbackFlag) != 0,
+        };
     }
 }
 

@@ -204,6 +204,7 @@ internal static class SelfTests
             WanderTests.Run(Check);
             CriticalTests.Run(Check);
             AiTests.Run(Check);
+            PartySessionTests.Run(Check);
             DuelRulesTests.Run(Check);
             ThrowTests.Run(Check);
             StartingInventoryTests.Run(Check);

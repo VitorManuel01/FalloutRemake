@@ -101,6 +101,11 @@ try
         Console.WriteLine(JsonSerializer.Serialize(ArroyoHostilityReport.Create(new GameData(args[1])), new JsonSerializerOptions { WriteIndented = true }));
         return 0;
     }
+    if (args.Length == 3 && args[2] == "--party-report")
+    {
+        Console.WriteLine(JsonSerializer.Serialize(PartyReport.Create(new GameData(args[1])), new JsonSerializerOptions { WriteIndented = true }));
+        return 0;
+    }
     if (args.Length == 3 && args[2] == "--spore-plant-report")
     {
         Console.WriteLine(JsonSerializer.Serialize(FalloutRemake.TempleInspector.SporePlantAudit.Create(new GameData(args[1])), new JsonSerializerOptions { WriteIndented = true }));

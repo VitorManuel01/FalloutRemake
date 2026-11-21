@@ -208,7 +208,7 @@ public partial class CombatInitiativeBar : PanelContainer
 
         var (normalStyle, hoverStyle) = active
             ? (_activeStyle, _activeHoverStyle)
-            : combatant.IsPlayer ? (_playerStyle, _playerHoverStyle) : (_enemyStyle, _enemyHoverStyle);
+            : combatant.PlayerControlled ? (_playerStyle, _playerHoverStyle) : (_enemyStyle, _enemyHoverStyle);
         button.AddThemeStyleboxOverride("normal", normalStyle);
         button.AddThemeStyleboxOverride("hover", hoverStyle);
         button.AddThemeStyleboxOverride("pressed", hoverStyle);
@@ -248,7 +248,7 @@ public partial class CombatInitiativeBar : PanelContainer
             MouseFilter = MouseFilterEnum.Ignore
         };
         nameLbl.AddThemeFontSizeOverride("font_size", 11);
-        nameLbl.AddThemeColorOverride("font_color", active ? new Color("fff0a8") : combatant.IsPlayer ? new Color("9ff788") : new Color("f0b7ac"));
+        nameLbl.AddThemeColorOverride("font_color", active ? new Color("fff0a8") : combatant.PlayerControlled ? new Color("9ff788") : new Color("f0b7ac"));
         info.AddChild(nameLbl);
 
         var hpLbl = new Label

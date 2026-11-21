@@ -29,7 +29,7 @@ public static class CombatAi
     {
         ArgumentNullException.ThrowIfNull(session);
         CombatantState actor = session.Active ?? throw new InvalidOperationException("The fight is over.");
-        if (actor.IsPlayer) throw new InvalidOperationException("The player's turn is never automated.");
+        if (actor.PlayerControlled) throw new InvalidOperationException("The player's turns (the dude's and his party's) are never automated.");
         if (actor.Ai is not AiPacket ai) return ProvisionalMeleeBehavior.TakeTurn(session);
         int start = session.Log.Count;
         var turn = new Turn(session, actor, ai);

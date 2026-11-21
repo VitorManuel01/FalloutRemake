@@ -1,0 +1,56 @@
+# CMP-001 — Controle direto do grupo (*Full Party Control*)
+
+> **Worktree:** Claude (`agent/claude-work`), 21/11/2026. Não integrado.
+> **Decisão de produto:** [DEC-011](architecture-and-design-decisions.md) (controle manual por padrão). **Desenho:** [companions-and-tactical-ai.md](companions-and-tactical-ai.md).
+
+## 1. O que a 1ª fatia entrega (fato verificado)
+
+Hoje o único membro do grupo no prólogo é o **Smoke**: ele segue o jogador no argarden (`acdog` LVAR 0 == 1 no mapa 35). Em qualquer outro mapa, o próprio `acdog` o tira do grupo.
+
+- **Aliado em combate:** o `CombatantState` ganha `PartyMember` e `PlayerControlled` ([CombatantState.cs](../../src/Runtime/Combat/CombatantState.cs)).
+  - A fábrica `FromPartyMember` monta o combatente a partir do PRO e do HP da instância: time 0 e golpe natural.
+  - A `CombatSession` recusa um membro do grupo fora do time do protagonista.
+- **Turno do jogador:**
+  - `CombatAi.TakeTurn` recusa turnos `PlayerControlled`.
+  - `BeginNextTurn` nunca pula o turno do aliado (sem perigo próprio, um inimigo seria pulado).
+  - `StartTurn`, `RefreshPerceptionAndJoiners` e `TryJoinCombatant` não dão ao aliado o próprio protagonista como perigo.
+- **Ações:** o aliado anda, ataca e encerra o turno. Bolsa, troca de mão, mira, desfazer movimento e sair do combate continuam só do protagonista (os previews recusam).
+- **Entrada na luta** ([WorldParty.cs](../../src/Runtime/WorldParty.cs)):
+  - `BeginCombat` acrescenta `PartyMembers()` no hex em que a apresentação desenha o Smoke (`SetFollowerHex`), se estiver livre e a até 8 hexes.
+  - Senão, usa o hex livre mais próximo do protagonista (busca em largura em hexes caminháveis).
+- **Resultado da luta:**
+  - `CommitCombat` grava o aliado vivo como sobrevivente: HP, membros aleijados e hex, salvos no checkpoint sem mudar o formato.
+  - Se ele morre, vira cadáver e roda o `destroy_p_proc` verificado do `acdog`: `GVAR 191 = 4` e, no mapa 35, `MVAR 7 = 1` (Vanilla offset 2974, RPU 994; muda só o salto).
+  - A restauração aceita o cadáver e o sobrevivente do Smoke. O cadáver não soma XP.
+  - `HidesObject` desenha o cadáver.
+- **Apresentação:**
+  - `CombatViewAdapter`: clique (mover ou atacar) e Espaço valem no turno do aliado. A IA só joga quem não é `PlayerControlled`. Aliados não são alvo.
+  - O painel mostra a linha "Grupo" e "turno de Smoke (você controla)".
+  - A barra modular mostra HP, AC, AP e o golpe do aliado.
+  - Na barra de iniciativa, o aliado aparece com as cores do lado do jogador.
+  - O corpo do Smoke fica visível no hex de combate e, depois da luta, volta a seguir a partir dali ([CritterRunPreview.cs](../../src/Preview/CritterRunPreview.cs)).
+
+## 2. Testes
+
+- **`--self-test`:** dois grupos novos `combat CMP-001` ([PartySessionTests.cs](../../tools/TempleInspector/PartySessionTests.cs)), 681 grupos no total.
+- **`--party-report`** ([PartyReport.cs](../../tools/TempleInspector/PartyReport.cs)), com dados reais, na RPU e no Vanilla (`PARTY_REPORT_OK`):
+  - o Nagor dá a missão e o Smoke se junta;
+  - 1ª luta contra o Tough Lil Gecko, com o Smoke jogado à mão: a IA recusa o turno dele e as ações do protagonista são negadas; ele sobrevive e o save restaura igual;
+  - 2ª luta (manual, ao lado de um Little Gecko): ele morde uma vez e espera até cair. GVAR 191 vai a 4 e MVAR 7 a 1, o cadáver é desenhado, o Smoke não dá XP e o save restaura igual.
+- **`--prologue-test`** (Godot headless), marcador `CMP001_PARTY_FIGHT_OK`:
+  - o gecko ataca no argarden e o Smoke entra na luta, desenhado no hex de combate;
+  - `UpdateCombat` com atraso muito maior que o da IA não joga o turno dele;
+  - Espaço encerra o turno; depois da luta ele é sobrevivente e volta a seguir.
+  - O marcador entrou no passo `godot-prologue` do `Validate-Temple.ps1`.
+- **Regressões:** `--arroyo-hostility-report` e `--prologue-dialogue-report` continuam OK na RPU e no Vanilla.
+
+## 3. Inferências e pendências
+
+- **Inferência:** abates do aliado não dão XP ao protagonista (o FO2 só premia os abates do próprio jogador). O código já se comportava assim (`CombatantDied.Experience`).
+- **Não salvo:** o hex onde o Smoke é desenhado fora de combate. Depois de um load, a próxima luta o põe no hex livre mais próximo.
+- **Próximas fatias:**
+  - inventário individual e loadouts (seção 7 do desenho; o Smoke, um cão, não tem);
+  - modo autônomo por aliado (depende do `AI-001`);
+  - foco de câmera no turno do aliado;
+  - desfazer movimento do aliado;
+  - companheiros humanos (Sulik/Vic em Klamath).
