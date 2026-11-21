@@ -45,26 +45,55 @@ internal static partial class CombatTests
             Assert(fight.Execute(CombatActionProposal.Move(player.Id, middle)).Status == CombatActionStatus.Ready
                 && fight.Execute(undo).Status == CombatActionStatus.Ready, "The next player turn did not reset undo.");
         });
-        check("SAV-002 disables undo on a spatial event or silent roll, item use, damage, or newly perceived opponent", () =>
+        check("movement undo locks on a spatial event, silent roll, damage, revelation or late opponent for either controlled actor", () =>
         {
             int start = Tile(100, 100), step = FalloutGrid.Neighbor(start, 0)!.Value;
+            foreach (bool party in new[] { false, true })
             foreach (string effect in new[] { "trap", "silent roll", "item", "damage", "reveal", "join" })
             {
-                var player = Player(start);
+                if (party && effect == "item") continue;
+                var mover = UndoMover(start, party);
                 int foeHex = start;
                 for (int i = 0; i < (effect == "reveal" ? 15 : 4); i++) foeHex = FalloutGrid.Neighbor(foeHex, 0)!.Value;
                 var ant = AntAt(foeHex);
-                player.Rotation = (OriginalStraightPath.RotationTo(start, ant.Hex) + 3) % 6;
-                var fight = new CombatSession(new[] { player, ant }, Open(), new SeededCombatRandom(1), "player");
-                if (effect == "trap") fight.Entered = (_, _) => (true, 0, new CombatEvent[] { new TrapTriggered(player.Id, 1, FalloutRemake.Runtime.TrapEventKind.Noticed, 0, null) }, true);
+                mover.Rotation = (OriginalStraightPath.RotationTo(start, ant.Hex) + 3) % 6;
+                CombatantState[] fighters = party ? new[] { Player(Tile(85, 100)), mover, ant } : new[] { mover, ant };
+                var fight = new CombatSession(fighters, Open(), new SeededCombatRandom(1), mover.Id);
+                if (effect == "trap") fight.Entered = (_, _) => (true, 0, new CombatEvent[] { new TrapTriggered(mover.Id, 1, FalloutRemake.Runtime.TrapEventKind.Noticed, 0, null) }, true);
                 if (effect == "silent roll") fight.Entered = (_, _) => (false, 0, Array.Empty<CombatEvent>(), true);
-                Assert(fight.Execute(CombatActionProposal.Move(player.Id, step)).Status == CombatActionStatus.Ready, $"Move failed for {effect}.");
+                Assert(fight.Execute(CombatActionProposal.Move(mover.Id, step)).Status == CombatActionStatus.Ready, $"Move failed for {mover.Id}, {effect}.");
                 if (effect == "item") Assert(fight.SpendItemUseActionPoints(), "Item use failed.");
-                if (effect == "damage") fight.ApplyExplosion(player.Hex, 0, 1, 1);
+                if (effect == "damage") fight.ApplyExplosion(mover.Hex, 0, 1, 1);
                 if (effect == "join") Assert(fight.TryJoinCombatant(AntAt(Tile(95, 100), "joined")), "Late join failed.");
-                Assert(fight.Execute(CombatActionProposal.UndoMove(player.Id)).Status == CombatActionStatus.UndoUnavailable
-                    && player.Hex == step, $"Undo survived {effect}.");
+                Assert(fight.Execute(CombatActionProposal.UndoMove(mover.Id)).Status == CombatActionStatus.UndoUnavailable
+                    && mover.Hex == step, $"Undo survived {effect} for {mover.Id}.");
             }
+        });
+        check("CMP-001 movement undo restores only the active ally and resets across handoffs between turns", () =>
+        {
+            int start = Tile(100, 100), step = FalloutGrid.Neighbor(start, 0)!.Value;
+            var dude = Player(Tile(97, 100));
+            var ally = UndoMover(start, party: true);
+            var ant = AntAt(FalloutGrid.Neighbor(step, 0)!.Value);
+            ally.Rotation = 0;
+            var fight = new CombatSession(new[] { dude, ally, ant }, Open(), new Scripted(100), ally.Id);
+            var undo = CombatActionProposal.UndoMove(ally.Id);
+            int ap = ally.ActionPoints, dudeAp = dude.ActionPoints, dudeHex = dude.Hex;
+            Assert(fight.Execute(CombatActionProposal.Move(ally.Id, step)).Status == CombatActionStatus.Ready
+                && fight.Preview(undo).ActionPointsAfter == ap && ally.ActionPoints == ap - 1, "The ally did not get his own refund preview.");
+            Assert(fight.Execute(CombatActionProposal.UndoMove(dude.Id)).Status == CombatActionStatus.NotActive
+                && fight.Execute(undo).Events.Single() == new CombatMoveUndone(ally.Id, step, start, 1, 0)
+                && ally.Hex == start && ally.Rotation == 0 && ally.ActionPoints == ap && dude.ActionPoints == dudeAp && dude.Hex == dudeHex,
+                "Undo altered the other fighter or lost the original pose.");
+            Assert(fight.Execute(CombatActionProposal.Move(ally.Id, step)).Status == CombatActionStatus.Ready
+                && fight.Execute(CombatActionProposal.Attack(ally.Id, ant.Id)).Status == CombatActionStatus.Ready
+                && fight.Execute(undo).Status == CombatActionStatus.UndoUnavailable, "The ally could undo after an attack.");
+            PassTurnTo(fight, dude);
+            Assert(fight.Preview(CombatActionProposal.UndoMove(dude.Id)).Status == CombatActionStatus.UndoUnavailable, "The dude inherited the ally's history.");
+            PassTurnTo(fight, ally);
+            Assert(fight.Preview(undo).Status == CombatActionStatus.UndoUnavailable
+                && fight.Execute(CombatActionProposal.Move(ally.Id, start)).Status == CombatActionStatus.Ready
+                && fight.Execute(undo).Status == CombatActionStatus.Ready, "A fresh ally turn inherited history or a lock.");
         });
         check("SAV-002 can undo when an opponent already visible this turn comes back into view", () =>
         {
@@ -83,5 +112,20 @@ internal static partial class CombatTests
                 && fight.Execute(undo).Status == CombatActionStatus.Ready && player.Hex == start,
                 "An opponent already visible at the start of the turn locked undo.");
         });
+    }
+
+    private static CombatantState UndoMover(int hex, bool party)
+    {
+        if (!party) return Player(hex);
+        var stats = Player(hex).Stats;
+        return new CombatantState("ally", "Companheiro", null, 0, false, hex, 0, stats, CombatWeapon.Unarmed(), stats.MaxHitPoints)
+        { PartyMember = true };
+    }
+
+    private static void PassTurnTo(CombatSession fight, CombatantState next)
+    {
+        for (int i = 0; i < fight.Combatants.Count && fight.Active is { } current && current != next; i++)
+            fight.Execute(CombatActionProposal.EndTurn(current.Id));
+        Assert(fight.Active == next, $"Expected the turn of {next.Id}.");
     }
 }

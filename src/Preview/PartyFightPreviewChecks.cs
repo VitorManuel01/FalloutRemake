@@ -50,6 +50,34 @@ public partial class TemplePreview
                 Assert(VisibleObject(smoke) && dogBody.Visible
                     && dogBody.Position.DistanceTo(Point(FalloutGrid.HexCenter(ally.Hex) - _layout!.Origin, dogBody.Position.Y)) < 1e-3f,
                     $"Smoke is not drawn on his combat hex {ally.Hex}.");
+                var fight = _combat;
+                var undoButton = (Button)_hud.Modular.FindChild("HudUndoMove", true, false);
+                CombatantState dude = fight.Get("player");
+                var dudePose = (dude.Hex, dude.Rotation, dude.ActionPoints, _travel!.Location);
+                int origin = ally.Hex, facing = ally.Rotation;
+                Vector3 bodyOrigin = dogBody.Position;
+                int step = Enumerable.Range(0, 6).Select(d => FalloutGrid.Neighbor(origin, (facing + d) % 6)).OfType<int>()
+                    .First(hex => !fight.Movement.IsHazard(hex) && fight.Preview(CombatActionProposal.Move(ally.Id, hex)).Status == CombatActionStatus.Ready);
+                ulong waitStarted = Time.GetTicksMsec();
+                while (!_hud.Modular.Hatch.AnimationComplete && Time.GetTicksMsec() - waitStarted < 5000) await Frames(1);
+                Assert(undoButton.IsVisibleInTree() && undoButton.Disabled, "A new ally turn exposed an old undo.");
+                for (int move = 0; move < 2; move++)
+                {
+                    ApplyCombatResult(fight.Execute(CombatActionProposal.Move(ally.Id, step)));
+                    Assert(ally.Hex == step && ally.ActionPoints < allyAp && !undoButton.Disabled
+                        && _hud.Modular.ContainsScreenPoint(undoButton.GetGlobalRect().GetCenter()), "Smoke's move did not enable the HUD action.");
+                    if (move == 0)
+                    {
+                        using var key = new InputEventKey { Pressed = true, PhysicalKeycode = Key.Z };
+                        _UnhandledInput(key);
+                    }
+                    else undoButton.EmitSignal(Button.SignalName.Pressed);
+                    Assert(ally.Hex == origin && ally.Rotation == facing && ally.ActionPoints == allyAp && undoButton.Disabled
+                        && dogBody.Position.IsEqualApprox(bodyOrigin) && _hud.Modular.LitActionPoints == Math.Min(allyAp, 10)
+                        && dudePose == (dude.Hex, dude.Rotation, dude.ActionPoints, _travel.Location),
+                        "Undo did not restore Smoke's combat pose and AP independently of the Escolhido.");
+                }
+                GD.Print("CMP001_PARTY_UNDO_OK: Smoke walked and used Z and the HUD to restore his own pose and AP.");
                 EndCombatTurn();
                 Assert(_combat.Active != ally || _combat.Turn.Over, "Space did not end Smoke's turn.");
                 break;

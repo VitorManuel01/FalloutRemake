@@ -64,12 +64,16 @@ public partial class TemplePreview
         _forceCombatAnimation = true;
         int first = Walk();
         Assert(CombatAnimationBlocksInput, "Movement did not engage the animation gate.");
+        var undoButton = (Button)_hud.Modular.FindChild("HudUndoMove", true, false);
+        Assert(undoButton.Disabled, "The HUD offered undo while the walk was animating.");
         KeyPress(Key.Z);
         Assert(player.Hex == first && !fight.Log.OfType<CombatMoveUndone>().Any(), "Undo ran while the walk was animating.");
         ulong waitStarted = Time.GetTicksMsec();
         while (CombatAnimationBlocksInput && Time.GetTicksMsec() - waitStarted < 10000)
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         Assert(!CombatAnimationBlocksInput, "The movement animation gate did not clear.");
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        Assert(!undoButton.Disabled, "The HUD did not enable undo when animation finished.");
         _forceCombatAnimation = false;
         int afterFirst = player.ActionPoints, firstRotation = player.Rotation;
         _ = Walk();
@@ -85,6 +89,8 @@ public partial class TemplePreview
 
         KeyPress(Key.M);
         Assert(!_walkMode, "M did not return to observation mode.");
+        Assert(undoButton.TooltipText.Contains("Back") && !undoButton.TooltipText.Contains('Z'),
+            "The HUD advertised the attack mode key as undo in observation mode.");
         using (var back = new InputEventJoypadButton { Pressed = true, ButtonIndex = JoyButton.Back }) _UnhandledInput(back);
         Assert(player.Hex == origin && player.Rotation == start.Rotation && player.ActionPoints == ap && _travel.Location == start,
             "Back did not undo the previous move or restore the map pose.");
@@ -96,14 +102,41 @@ public partial class TemplePreview
             "Undo did not refresh the AP lights and monitor.");
 
         KeyPress(Key.M);
+        int beforeHudUndo = Walk();
+        var hud = _hud.Modular;
+        var presentation = (hud.UserScale, hud.Expanded, hud.DebugBounds, hud.LogExpanded);
+        try
+        {
+            hud.SetPresentation(.6f, false);
+            hud.SetLogExpanded(true);
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            var log = (Control)hud.FindChild("HudExpandedLogPanel", true, false);
+            Assert(player.Hex == beforeHudUndo && log.IsVisibleInTree() && undoButton.IsVisibleInTree() && !undoButton.Disabled
+                && !log.GetGlobalRect().Intersects(undoButton.GetGlobalRect()), "The expanded log overlapped the undo button.");
+            Vector2 at = undoButton.GetGlobalRect().GetCenter();
+            using var motion = new InputEventMouseMotion { Position = at, GlobalPosition = at };
+            GetTree().Root.PushInput(motion, true);
+            foreach (bool down in new[] { true, false })
+            {
+                using var click = new InputEventMouseButton { Pressed = down, ButtonIndex = MouseButton.Left,
+                    ButtonMask = down ? MouseButtonMask.Left : 0, Position = at, GlobalPosition = at };
+                GetTree().Root.PushInput(click, true);
+            }
+            Assert(player.Hex == origin && player.ActionPoints == ap, "The undo click did not reach the HUD with its log expanded.");
+        }
+        finally
+        {
+            hud.SetPresentation(presentation.UserScale, presentation.Expanded, presentation.DebugBounds);
+            hud.SetLogExpanded(presentation.LogExpanded);
+        }
         int final = Walk();
         ApplyCombatResult(fight.Execute(CombatActionProposal.OpenInventory(player.Id)));
         int lockedAp = player.ActionPoints;
         KeyPress(Key.Z);
         Assert(player.Hex == final && player.ActionPoints == lockedAp
             && _hud.NavigationStatusText == "Nenhum movimento pode ser desfeito neste turno."
-            && fight.Log.OfType<CombatMoveUndone>().Count() == 2, "Undo was not refused after paying for inventory access.");
-        GD.Print("MOVEMENT_UNDO_OK: original Temple encounter, click to walk, Z/Back, exact pose and AP/HUD, animation gate and turn lock.");
+            && fight.Log.OfType<CombatMoveUndone>().Count() == 3, "Undo was not refused after paying for inventory access.");
+        GD.Print("MOVEMENT_UNDO_OK: original Temple encounter, click to walk, Z/Back and HUD with expanded log, exact pose/AP, animation gate and turn lock.");
     }
 
     private static System.Collections.Generic.IEnumerable<int> Neighbors(int hex) =>

@@ -76,7 +76,7 @@ public sealed partial class CombatSession
             reportWalk();
             _overwatch.Remove(id);
             _reactedThisRound.Add(id);
-            if (target.IsPlayer) InvalidateMovementUndo();
+            if (target.PlayerControlled) InvalidateMovementUndo();
             _log.Add(new OverwatchTriggered(id, target.Id, enteredHex));
             var odds = shot.ToHit!;
             ResolveAttack(shooter, target, shot with

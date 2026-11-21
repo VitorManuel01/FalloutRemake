@@ -93,24 +93,29 @@ internal static partial class CombatTests
                 && watcher.Weapon.Rounds == 3, "An ally crossed the cone.");
         });
 
-        check("overwatch misses lock player movement undo for the rest of that turn", () =>
+        check("overwatch misses lock movement undo for the rest of either player-controlled turn", () =>
         {
-            var watcher = OverwatchFighter("watcher", origin, 1, pistol, sequence: 8);
-            var player = Player(Tile(101, 104));
-            var session = new CombatSession(new[] { player, watcher }, Open(), new Scripted(100), watcher.Id);
-            session.Execute(CombatActionProposal.Overwatch(watcher.Id, south));
-            int[] path = { start, trigger, destination };
-            var result = session.Execute(CombatActionProposal.MoveAlong(player.Id, path));
-            Assert(result.Events.OfType<AttackResolved>().Single().Hit == false
-                && session.Active == player && player.Hex == destination, "The player must finish the route after the miss.");
-            var undo = CombatActionProposal.UndoMove(player.Id);
-            Assert(session.Execute(undo).Status == CombatActionStatus.UndoUnavailable
-                && session.Execute(CombatActionProposal.Move(player.Id, trigger)).Status == CombatActionStatus.Ready
-                && session.Preview(undo).Status == CombatActionStatus.UndoUnavailable, "The reaction must lock all undo until the next turn.");
-            session.Execute(CombatActionProposal.EndTurn(player.Id));
-            if (session.Active == watcher) session.Execute(CombatActionProposal.EndTurn(watcher.Id));
-            Assert(session.Execute(CombatActionProposal.Move(player.Id, destination)).Status == CombatActionStatus.Ready
-                && session.Preview(undo).Status == CombatActionStatus.Ready, "The next turn must allow undo again.");
+            foreach (bool party in new[] { false, true })
+            {
+                var watcher = OverwatchFighter("watcher", origin, 1, pistol, sequence: 8);
+                var mover = UndoMover(Tile(101, 104), party);
+                CombatantState[] fighters = party ? new[] { Player(Tile(85, 100)), mover, watcher } : new[] { mover, watcher };
+                var session = new CombatSession(fighters, Open(), new Scripted(100), watcher.Id);
+                session.Execute(CombatActionProposal.Overwatch(watcher.Id, south));
+                PassTurnTo(session, mover);
+                int[] path = { start, trigger, destination };
+                var result = session.Execute(CombatActionProposal.MoveAlong(mover.Id, path));
+                Assert(result.Events.OfType<AttackResolved>().Single().Hit == false
+                    && session.Active == mover && mover.Hex == destination, "The controlled mover must finish the route after the miss.");
+                var undo = CombatActionProposal.UndoMove(mover.Id);
+                Assert(session.Execute(undo).Status == CombatActionStatus.UndoUnavailable
+                    && session.Execute(CombatActionProposal.Move(mover.Id, trigger)).Status == CombatActionStatus.Ready
+                    && session.Preview(undo).Status == CombatActionStatus.UndoUnavailable, "The reaction must lock all undo until the next turn.");
+                session.Execute(CombatActionProposal.EndTurn(mover.Id));
+                PassTurnTo(session, mover);
+                Assert(session.Execute(CombatActionProposal.Move(mover.Id, destination)).Status == CombatActionStatus.Ready
+                    && session.Preview(undo).Status == CombatActionStatus.Ready, "The next turn must allow undo again.");
+            }
         });
 
         check("overwatch respects measured body occlusion even when the classic firing line is clear", () =>

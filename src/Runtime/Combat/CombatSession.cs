@@ -317,7 +317,7 @@ public sealed partial class CombatSession : ICombatSession
         if (preview.Status != CombatActionStatus.Ready) return new(preview.Status, preview, Array.Empty<CombatEvent>());
         int start = _log.Count;
         CombatantState actor = Active!;
-        if (actor.IsPlayer && (proposal.Kind is CombatActionKind.Attack or CombatActionKind.UseHealing or CombatActionKind.Reload
+        if (actor.PlayerControlled && (proposal.Kind is CombatActionKind.Attack or CombatActionKind.UseHealing or CombatActionKind.Reload
             || proposal.Kind == CombatActionKind.OpenInventory && !InventoryOpen)) InvalidateMovementUndo();
         // Any other action shuts the open inventory first (CE's inventory is modal).
         if (InventoryOpen && proposal.Kind is not (CombatActionKind.OpenInventory or CombatActionKind.CloseInventory or CombatActionKind.UseHealing))
@@ -1042,7 +1042,7 @@ public sealed partial class CombatSession : ICombatSession
     public CombatEvent[] ApplyExplosion(int centerHex, int radius, int minDamage, int maxDamage, int bonusDamage = 0)
     {
         if (_over) return Array.Empty<CombatEvent>();
-        if (Active is { IsPlayer: true }) InvalidateMovementUndo();
+        if (Active is { PlayerControlled: true }) InvalidateMovementUndo();
         int start = _log.Count;
         var hits = new List<ExplosionHit>();
         CombatWeapon blast = CombatWeapon.Unarmed(DamageType.Explosion);
@@ -1093,7 +1093,7 @@ public sealed partial class CombatSession : ICombatSession
 
     private void StartTurn(CombatantState combatant)
     {
-        if (combatant.IsPlayer)
+        if (combatant.PlayerControlled)
         {
             _movementUndo.Clear();
             _knownMovementOpponents.Clear();
@@ -1189,7 +1189,7 @@ public sealed partial class CombatSession : ICombatSession
         ArgumentNullException.ThrowIfNull(newcomer);
         if (_over || !newcomer.Alive || newcomer.Elevation != Movement.Navigation.Elevation) return false;
         if (_combatants.Any(c => c.Id == newcomer.Id || (c.Alive && c.Hex == newcomer.Hex))) return false;
-        if (Active is { IsPlayer: true } active && newcomer.Team != active.Team) InvalidateMovementUndo();
+        if (Active is { PlayerControlled: true } active && newcomer.Team != active.Team) InvalidateMovementUndo();
         if (_combatants.FirstOrDefault(c => c.IsPlayer && c.Alive) is { } player && newcomer.Team != player.Team)
         {
             newcomer.WhoHitMe ??= player.Id;
@@ -1217,7 +1217,7 @@ public sealed partial class CombatSession : ICombatSession
                 if (!CritterSight.WithinPerception(c.Hex, c.Rotation, false, c.Perception, player.Hex, inCombat: true, SneakOf(player))) continue;
                 if (!HasClassicAndMeasuredSight(c, c.Hex, player)) continue;
                 if (Movement.Path(c, h => FalloutGrid.Distance(h, player.Hex) <= Math.Max(1, Range(c))) == null) continue;
-                if (Active == player && c.Team != player.Team) InvalidateMovementUndo();
+                if (Active is { PlayerControlled: true }) InvalidateMovementUndo();
                 c.WhoHitMe = player.Id;
                 c.Engaging = true;
                 _hostileEngagementOccurred = true;

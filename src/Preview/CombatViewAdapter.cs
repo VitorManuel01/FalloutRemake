@@ -38,6 +38,8 @@ public partial class TemplePreview
     private bool _forceCombatAnimation;
     private bool AnimateCombat => _forceCombatAnimation || !_checkingNavigation && !_test;
     private bool InCombat => _combat != null;
+    private bool _undoHudInputBlocked;
+    private bool UndoMoveInputBlocked => CombatAnimationBlocksInput || _calledShot?.Visible == true || _travel == null || InspectorOpen;
 
     // The carried weapon keeps its original prototype name; bare hands otherwise (WorldSession.PlayerWeapon).
     private CombatWeapon NamedWeapon(CombatWeapon weapon)
@@ -57,6 +59,7 @@ public partial class TemplePreview
 
     private void UpdateCombat(double delta)
     {
+        if (_combat != null && _undoHudInputBlocked != UndoMoveInputBlocked) RefreshUndoMoveHud();
         if (_finishAfterOverwatch)
         {
             if (!CombatAnimationBlocksInput) FinishCombat();
@@ -366,7 +369,7 @@ public partial class TemplePreview
             if (key.PhysicalKeycode == Key.X) { SwitchCombatHand(); return true; }
             if (key.PhysicalKeycode == Key.Z)
             {
-                if (_walkMode) UndoCombatMove();
+                if (_walkMode || _combat.Active?.PartyMember == true) UndoCombatMove();
                 else ToggleAttackMode();
                 return true;
             }
@@ -392,10 +395,10 @@ public partial class TemplePreview
 
     private void UndoCombatMove()
     {
-        if (CombatAnimationBlocksInput || _calledShot?.Visible == true || _travel == null) return;
-        if (_combat?.Active is not { IsPlayer: true } player) { NavigationStatus(NotDudeTurn()); return; }
+        if (UndoMoveInputBlocked) return;
+        if (_combat?.Active is not { PlayerControlled: true } actor) { NavigationStatus(NotDudeTurn()); return; }
         CompleteCombatGroundPickup();
-        CombatActionResult result = _combat.Execute(CombatActionProposal.UndoMove(player.Id));
+        CombatActionResult result = _combat.Execute(CombatActionProposal.UndoMove(actor.Id));
         if (result.Status != CombatActionStatus.Ready) { NavigationStatus(Refusal(result.Status)); return; }
         ApplyCombatResult(result);
         RefreshWorldCursor();
@@ -599,7 +602,7 @@ public partial class TemplePreview
                     lines.Add(monitor[^1]);
                     break;
                 case CombatMoveUndone undone:
-                    RestoreCombatPlayerPose(_combat.Get(undone.CombatantId));
+                    RestoreCombatPose(_combat.Get(undone.CombatantId));
                     lines.Add($"Movimento desfeito · {undone.ActionPointsRestored} AP recuperados"
                         + (undone.FreeMoveRestored > 0 ? $" · {undone.FreeMoveRestored} de movimento livre" : ""));
                     monitor.Add(lines[^1]);
@@ -919,19 +922,24 @@ public partial class TemplePreview
         Busy(path.Length * step);
     }
 
-    private void RestoreCombatPlayerPose(CombatantState player)
+    private void RestoreCombatPose(CombatantState actor)
     {
-        _travel!.Arrive(_travel.Location with { Hex = player.Hex, Rotation = player.Rotation });
-        RefreshNpcRouteView();
+        if (actor.IsPlayer)
+        {
+            _travel!.Arrive(_travel.Location with { Hex = actor.Hex, Rotation = actor.Rotation });
+            RefreshNpcRouteView();
+        }
         SetHexCursor(null, CursorReady, false);
-        if (_walkerNode == null) return;
-        _walkerNode.Position = CombatPoint(player, player.Hex);
-        if (_playerRig is not { } rig || !IsInstanceValid(rig.Model)) return;
+        if (CombatNode(actor) is not { } node || !IsInstanceValid(node)) return;
+        node.Position = CombatPoint(actor, actor.Hex);
+        if (node is StaticBody3D body) body.SetMeta("hex", actor.Hex);
+        ActorRig? rig = actor.IsPlayer ? _playerRig : _creatureModels.GetValueOrDefault(actor.Id);
+        if (rig == null || !IsInstanceValid(rig.Model)) return;
         // The reset is a snap. Do not let the rig interpret it as a new walk.
-        rig.Last = _walkerNode.Position;
+        rig.Last = node.Position;
         rig.Lag = Vector3.Zero;
         rig.Moving = 0;
-        rig.Yaw = rig.BaseYaw = CreatureYaw(FalloutGrid.Facing(player.Rotation));
+        rig.Yaw = rig.BaseYaw = CreatureYaw(FalloutGrid.Facing(actor.Rotation));
         rig.Model.Position = new Vector3(0, rig.Floor, 0);
         rig.Model.Rotation = new Vector3(0, rig.BaseYaw, 0);
     }

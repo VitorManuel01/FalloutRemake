@@ -14,7 +14,7 @@ Hoje o único membro do grupo no prólogo é o **Smoke**: ele segue o jogador no
   - `CombatAi.TakeTurn` recusa turnos `PlayerControlled`.
   - `BeginNextTurn` nunca pula o turno do aliado (sem perigo próprio, um inimigo seria pulado).
   - `StartTurn`, `RefreshPerceptionAndJoiners` e `TryJoinCombatant` não dão ao aliado o próprio protagonista como perigo.
-- **Ações:** o aliado anda, ataca e encerra o turno. Bolsa, troca de mão, mira, desfazer movimento e sair do combate continuam só do protagonista (os previews recusam).
+- **Ações da primeira entrega:** o aliado anda, ataca e encerra o turno. Bolsa em combate, troca de mão, mira e sair do combate ficam com o protagonista. A seção de desfazer movimento descreve a extensão posterior.
 - **Entrada na luta** ([WorldParty.cs](../../src/Runtime/WorldParty.cs)):
   - `BeginCombat` acrescenta `PartyMembers()` no hex em que a apresentação desenha o Smoke (`SetFollowerHex`), se estiver livre e a até 8 hexes.
   - Senão, usa o hex livre mais próximo do protagonista (busca em largura em hexes caminháveis).
@@ -52,7 +52,6 @@ Hoje o único membro do grupo no prólogo é o **Smoke**: ele segue o jogador no
   - demais slots e loadouts para companheiros recrutáveis (seção 7 do desenho); a custódia, a arma principal e a interface fora de combate foram verificadas com aliados sintéticos;
   - modo autônomo por aliado (depende do `AI-001`);
   - foco de câmera no turno do aliado;
-  - desfazer movimento do aliado;
   - companheiros humanos (Sulik/Vic em Klamath).
 
 ## 4. Inventário individual com aliado humano sintético
@@ -68,3 +67,9 @@ Com um aliado elegível na área e elevação atuais, o botão **Companheiros** 
 O teste Godot headless `--companion-inventory-test` usa dois aliados sintéticos e PROs lidos do RPU. Exercita o seletor, transferências nos dois sentidos, caixas parciais, a mão principal, o bloqueio durante o combate e a reabertura após restaurar um checkpoint v14.
 
 A disponibilidade na campanha depende do recrutamento dos companheiros humanos. Os demais slots e loadouts ficam para fatias futuras.
+
+### Desfazer movimento em combate
+
+No turno do aliado, **Z**, **Back** e o botão **Desfazer** restauram seu último deslocamento, incluindo hex, orientação e AP. O histórico reinicia a cada turno controlado. Ataques, recargas, armadilhas, novas revelações, entradas de inimigos e reações de Overwatch bloqueiam o desfazer no turno.
+
+O `--prologue-test` em Godot headless exercita Z e o botão com Smoke no Jardim, incluindo a posição do modelo e os AP do HUD. Os testes sintéticos cobrem o isolamento entre turnos e o bloqueio por Overwatch mesmo quando o disparo erra.

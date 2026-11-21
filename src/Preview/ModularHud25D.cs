@@ -30,7 +30,12 @@ public partial class ModularHud25D : Control
         Name = "HudOverwatch", Text = "Overwatch", Visible = false, Disabled = true,
         FocusMode = FocusModeEnum.None, MouseDefaultCursorShape = CursorShape.PointingHand
     };
-    private bool _overwatchAvailable;
+    private readonly Button _undoMove = new()
+    {
+        Name = "HudUndoMove", Text = "Desfazer", Visible = false, Disabled = true,
+        FocusMode = FocusModeEnum.None, MouseDefaultCursorShape = CursorShape.PointingHand
+    };
+    private bool _overwatchAvailable, _undoMoveAvailable;
     private PanelContainer _expandedLogPanel = null!;
     private RichTextLabel _expandedLog = null!;
     private Control _crt = null!;
@@ -38,7 +43,8 @@ public partial class ModularHud25D : Control
     private int _currentAp = -1;
     public MechanicalHudHatch Hatch { get; } = new();
     public Action? InventoryRequested, MenuRequested, MapRequested, CharacterRequested, PipRequested,
-        SwapHandRequested, SkilldexRequested, AttackModeRequested, CycleAttackModeRequested, EndTurnRequested, EndCombatRequested, OverwatchRequested;
+        SwapHandRequested, SkilldexRequested, AttackModeRequested, CycleAttackModeRequested, EndTurnRequested, EndCombatRequested,
+        OverwatchRequested, UndoMoveRequested;
     public event Action? LayoutChanged;
     public bool HatchOpen => Hatch.IsOpen;
     public float UserScale { get; private set; } = 1;
@@ -52,6 +58,7 @@ public partial class ModularHud25D : Control
     public Rect2 ScreenRect => _art.GetGlobalRect();
     public bool ContainsScreenPoint(Vector2 point) => ScreenRect.HasPoint(point)
         || (_overwatch.IsVisibleInTree() && _overwatch.GetGlobalRect().HasPoint(point))
+        || (_undoMove.IsVisibleInTree() && _undoMove.GetGlobalRect().HasPoint(point))
         || (_expandedLogPanel != null && _expandedLogPanel.Visible && _expandedLogPanel.GetGlobalRect().HasPoint(point));
     private static Texture2D Tex(string path) => GD.Load<Texture2D>("res://ui/hud25d/selected/" + path);
     private void Right(Control control) => _right[control] = control.Position;
@@ -123,12 +130,16 @@ public partial class ModularHud25D : Control
         toggleHover.BgColor = new Color("163519fa"); toggleHover.BorderColor = new Color("66ee55");
         _logExpandToggle.AddThemeStyleboxOverride("normal", toggleNormal);
         _logExpandToggle.AddThemeStyleboxOverride("hover", toggleHover);
-        _overwatch.AddThemeStyleboxOverride("normal", toggleNormal);
-        _overwatch.AddThemeStyleboxOverride("hover", toggleHover);
-        _overwatch.AddThemeColorOverride("font_color", new Color("b5ed96"));
-        _overwatch.AddThemeFontSizeOverride("font_size", 14);
-        _overwatch.CustomMinimumSize = new(114, 28);
+        foreach (Button button in new[] { _overwatch, _undoMove })
+        {
+            button.AddThemeStyleboxOverride("normal", toggleNormal);
+            button.AddThemeStyleboxOverride("hover", toggleHover);
+            button.AddThemeColorOverride("font_color", new Color("b5ed96"));
+            button.AddThemeFontSizeOverride("font_size", 14);
+            button.CustomMinimumSize = new(114, 28);
+        }
         _overwatch.Pressed += () => { if (!_overwatch.Disabled) OverwatchRequested?.Invoke(); };
+        _undoMove.Pressed += () => { if (!_undoMove.Disabled) UndoMoveRequested?.Invoke(); };
         _logExpandToggle.AddThemeStyleboxOverride("pressed", toggleHover);
         _logExpandToggle.Pressed += () => SetLogExpanded(!LogExpanded);
         _art.AddChild(_logExpandToggle);
@@ -169,8 +180,9 @@ public partial class ModularHud25D : Control
         Hatch.Scale = Vector2.One * Math.Min(c.Hatch.Size.X / Hatch.RefSize.X, c.Hatch.Size.Y / Hatch.RefSize.Y);
         _art.AddChild(Hatch); Right(Hatch);
         Hatch.EndTurnRequested = () => EndTurnRequested?.Invoke(); Hatch.EndCombatRequested = () => EndCombatRequested?.Invoke();
-        Hatch.StateChanged += RefreshOverwatchButton;
+        Hatch.StateChanged += RefreshCombatButtons;
         AddChild(_overwatch);
+        AddChild(_undoMove);
         // CE interface.cc e97087b: gSkilldexButton at (523,6), red FIDs 6/7, KEY_LOWERCASE_S.
         Button("HudSkilldexRed", c.RightRedButton, Tex("buttons/botão_vermelho_USE_THIS.png"), "Skilldex · usar perícias", () => SkilldexRequested?.Invoke());
         Button("HudSkilldex", c.SkilldexButton, ChassisRegion(new(c.SkilldexButton.Position + source.Position, c.SkilldexButton.Size)), "Skilldex · usar perícias", () => SkilldexRequested?.Invoke());
@@ -262,6 +274,10 @@ public partial class ModularHud25D : Control
         float watchX = _art.Position.X + (Hatch.Position.X + Hatch.RefSize.X * Hatch.Scale.X / 2) * scale - watchSize.X / 2;
         _overwatch.Position = new(Math.Clamp(watchX, 8, Math.Max(8, screen.X - watchSize.X - 8)),
             Math.Max(8, _art.Position.Y - watchSize.Y - 3));
+        Vector2 undoSize = _undoMove.GetCombinedMinimumSize();
+        float undoX = _overwatch.Position.X - undoSize.X - 6;
+        Vector2 undoPosition = undoX >= 8 ? new(undoX, _overwatch.Position.Y)
+            : new(_overwatch.Position.X, Math.Max(8, _overwatch.Position.Y - undoSize.Y - 6));
         if (_expandedLogPanel != null)
         {
             float panelW = Math.Clamp(_log.Size.X * scale + 200, 360, Math.Max(360, screen.X - 24));
@@ -270,7 +286,10 @@ public partial class ModularHud25D : Control
             float panelY = Math.Max(8, _art.Position.Y - panelH - 6);
             _expandedLogPanel.Position = new(panelX, panelY);
             _expandedLogPanel.Size = new(panelW, panelH);
+            if (LogExpanded && _expandedLogPanel.GetRect().Intersects(new Rect2(undoPosition, undoSize)))
+                undoPosition.Y = Math.Max(8, _expandedLogPanel.Position.Y - undoSize.Y - 6);
         }
+        _undoMove.Position = undoPosition;
         _bounds.Size = _art.Size; _bounds.Visible = DebugBounds; _bounds.QueueRedraw();
         LayoutChanged?.Invoke();
     }
@@ -292,12 +311,20 @@ public partial class ModularHud25D : Control
     {
         _overwatchAvailable = available;
         _overwatch.TooltipText = hint;
-        RefreshOverwatchButton();
+        RefreshCombatButtons();
     }
-    private void RefreshOverwatchButton()
+    public void SetUndoMove(bool available)
+    {
+        _undoMoveAvailable = available;
+        _undoMove.TooltipText = available ? "Desfazer o último movimento · Back no controle" : "Desfazer indisponível agora.";
+        RefreshCombatButtons();
+    }
+    private void RefreshCombatButtons()
     {
         _overwatch.Visible = Hatch.IsOpen && Hatch.AnimationComplete;
         _overwatch.Disabled = !_overwatch.Visible || !_overwatchAvailable;
+        _undoMove.Visible = _overwatch.Visible;
+        _undoMove.Disabled = !_undoMove.Visible || !_undoMoveAvailable;
     }
     public void SetEquippedItem(Texture2D? texture, string mode)
     { _equippedItem.Texture = texture; if (texture != null) _attack.Text = mode; }

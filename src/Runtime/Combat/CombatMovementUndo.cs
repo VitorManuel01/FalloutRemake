@@ -24,7 +24,7 @@ public sealed partial class CombatSession
 
     private CombatActionPreview PreviewUndoMove(CombatantState actor)
     {
-        if (!actor.IsPlayer || _movementUndoLocked || !_movementUndo.TryPeek(out var move)
+        if (!actor.PlayerControlled || _movementUndoLocked || !_movementUndo.TryPeek(out var move)
             || move.After != MovementPose.Capture(actor) || !Movement.Passable(move.Before.Hex, actor))
             return CombatActionPreview.Refused(CombatActionStatus.UndoUnavailable, actor.ActionPoints);
         return new(CombatActionStatus.Ready, 0, move.Before.ActionPoints, Array.Empty<int>(), null, null);
@@ -40,29 +40,29 @@ public sealed partial class CombatSession
         _log.Add(new CombatMoveUndone(actor.Id, after.Hex, before.Hex, before.ActionPoints - after.ActionPoints, before.FreeMove - after.FreeMove));
     }
 
-    private bool RevealsOpponent(CombatantState player, int[] path)
+    private bool RevealsOpponent(CombatantState mover, int[] path)
     {
         var hidden = new List<CombatantState>();
-        foreach (CombatantState foe in _combatants.Where(foe => foe.InFight && foe.Team != player.Team))
+        foreach (CombatantState foe in _combatants.Where(foe => foe.InFight && foe.Team != mover.Team))
         {
             if (_knownMovementOpponents.Contains(foe.Id)) continue;
-            if (PerceivesOpponent(player, foe, player.Hex, player.Rotation)) _knownMovementOpponents.Add(foe.Id);
+            if (PerceivesOpponent(mover, foe, mover.Hex, mover.Rotation)) _knownMovementOpponents.Add(foe.Id);
             else hidden.Add(foe);
         }
         if (hidden.Count == 0) return false;
-        int previous = player.Hex;
+        int previous = mover.Hex;
         foreach (int hex in path)
         {
             int rotation = OriginalStraightPath.RotationTo(previous, hex);
-            if (hidden.Any(foe => PerceivesOpponent(player, foe, hex, rotation))) return true;
+            if (hidden.Any(foe => PerceivesOpponent(mover, foe, hex, rotation))) return true;
             previous = hex;
         }
         return false;
     }
 
-    private bool PerceivesOpponent(CombatantState player, CombatantState foe, int hex, int rotation)
+    private bool PerceivesOpponent(CombatantState mover, CombatantState foe, int hex, int rotation)
     {
-        if (!CritterSight.WithinPerception(hex, rotation, false, player.Perception, foe.Hex, inCombat: true, default)) return false;
-        return HasClassicAndMeasuredSight(player, hex, foe);
+        if (!CritterSight.WithinPerception(hex, rotation, false, mover.Perception, foe.Hex, inCombat: true, default)) return false;
+        return HasClassicAndMeasuredSight(mover, hex, foe);
     }
 }

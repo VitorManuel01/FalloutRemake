@@ -104,7 +104,7 @@ public sealed partial class CombatSession
     private void Walk(CombatantState actor, int[] path)
     {
         MovementPose before = MovementPose.Capture(actor);
-        if (actor.IsPlayer && !_movementUndoLocked && RevealsOpponent(actor, path)) InvalidateMovementUndo();
+        if (actor.PlayerControlled && !_movementUndoLocked && RevealsOpponent(actor, path)) InvalidateMovementUndo();
         int walked = 0, segmentStart = 0, segmentFrom = actor.Hex, segmentCost = 0;
         const DamageFlags interruptsTurn = DamageFlags.KnockedOut | DamageFlags.KnockedDown | DamageFlags.LoseTurn;
         DamageFlags reactionInterruption = DamageFlags.None;
@@ -141,7 +141,7 @@ public sealed partial class CombatSession
             {
                 var (trapStopped, damage, events, rolled) = Entered(actor, hex);
                 stop = trapStopped;
-                if (actor.IsPlayer && (stop || damage > 0 || events.Length > 0 || rolled)) InvalidateMovementUndo();
+                if (actor.PlayerControlled && (stop || damage > 0 || events.Length > 0 || rolled)) InvalidateMovementUndo();
                 spatial.AddRange(events);
                 if (damage > 0) actor.HitPoints = Math.Max(0, actor.HitPoints - damage);
                 if (!actor.Alive)
@@ -173,9 +173,9 @@ public sealed partial class CombatSession
                 actor.SetConditions(actor.Conditions & ~DamageFlags.LoseTurn);
             EndTurn(actor);
         }
-        else if (actor.IsPlayer)
+        else if (actor.PlayerControlled)
         {
-            RefreshPerceptionAndJoiners();
+            if (actor.IsPlayer) RefreshPerceptionAndJoiners();
             if (walked != 0 && !_movementUndoLocked && !_over) _movementUndo.Push((before, MovementPose.Capture(actor)));
         }
     }

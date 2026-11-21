@@ -28,6 +28,7 @@ public partial class TemplePreview
         PrepareRest();
         _hud.Modular.SetPipBoyAvailable(_campaign.HasPipBoy);
         RefreshOverwatchHud();
+        RefreshUndoMoveHud();
         // CMP-001: on a party member's turn the bar shows that member (its HP, AC, AP and own blow); it has no hands or bag.
         if (_combat?.Active is { PartyMember: true } ally)
         {
@@ -45,5 +46,12 @@ public partial class TemplePreview
         string equippedMode = usable ? "USAR" : weapon.Throws ? "ARREMESSO" : weapon.Burst ? "RAJADA" : weapon.UsesAmmo ? "TIRO" : "GOLPE";
         if (aimed) equippedMode += " · MIRA";
         _hud.Modular.SetEquippedItem(item == null ? null : InventoryTexture(item.Map, item.Source), equippedMode);
+    }
+
+    private void RefreshUndoMoveHud()
+    {
+        _undoHudInputBlocked = UndoMoveInputBlocked;
+        _hud.Modular.SetUndoMove(!_undoHudInputBlocked && _combat?.Active is { PlayerControlled: true } mover
+            && _combat.Preview(CombatActionProposal.UndoMove(mover.Id)).Status == CombatActionStatus.Ready);
     }
 }

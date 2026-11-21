@@ -22,6 +22,7 @@ public partial class TemplePreview
         hud.CycleAttackModeRequested = CycleWeaponAttackMode;
         hud.EndTurnRequested = EndCombatTurn; hud.EndCombatRequested = LeaveCombat;
         hud.OverwatchRequested = OpenOverwatch;
+        hud.UndoMoveRequested = UndoCombatMove;
         hud.MenuRequested = OpenHudMenu; hud.MapRequested = OpenHudMap; hud.PipRequested = OpenHudPip; hud.SkilldexRequested = OpenHudSkilldex;
         _hud.InitiativeBar.CombatantClicked = FocusCombatantById;
     }
