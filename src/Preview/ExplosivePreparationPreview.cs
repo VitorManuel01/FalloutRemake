@@ -12,6 +12,8 @@ namespace FalloutRemake.Preview;
 public partial class TemplePreview
 {
     private bool _explosivePreparationTest;
+    // A blast outside combat left survivors: CheckEncounter opens the fight it requested (WorldSession.ExplosionEncounter).
+    private bool _explosionFightPending;
     private ExplosivePreparationWindow? _explosivePreparation;
     private void CloseExplosivePreparation()
     {
@@ -184,6 +186,8 @@ public partial class TemplePreview
                     : $"Explosivo detonou no hex {center.Hex} · {hitText}";
                 NavigationStatus(msg);
                 _hud.Modular.AppendLog("explosion", msg, repeat: true);
+                // _report_explosion requests a fight with the blast's first survivor; it opens once the walker stands on a whole hex.
+                _explosionFightPending = true;
             }
         }
         RefreshPlacedUses(); RefreshModularHud(); RefreshDoorAction();

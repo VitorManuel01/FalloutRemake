@@ -205,10 +205,13 @@ public sealed partial class WorldSession
     {
         if (!ReferenceEquals(session, _activeFight) || session.Log.Count < _fightLogCursor) return;
         var hit = new List<string>();
+        var blasted = new List<string>();
         foreach (CombatEvent e in session.Log.Skip(_fightLogCursor))
         {
             switch (e)
             {
+                // A blast's survivors: _report_explosion's reactionSetValue(-3), no damage_p_proc (the explosion is the source).
+                case ExplosionTriggered x: blasted.AddRange(x.Hits.Where(h => h.HitPoints > 0 && h.TargetId != "player").Select(h => h.TargetId)); break;
                 case AttackResolved { AttackerId: "player", Damage: > 0 } a: hit.Add(a.TargetId); break;
                 case StrayHit { AttackerId: "player", Damage: > 0 } s: hit.Add(s.TargetId); break;
                 case BurstFired { AttackerId: "player" } b:
@@ -218,6 +221,8 @@ public sealed partial class WorldSession
         }
         _fightLogCursor = session.Log.Count;
         var roots = Current.Map.ObjectLayers.SelectMany(l => l.Objects).ToDictionary(o => o.Key, StringComparer.Ordinal);
+        foreach (string key in blasted.Distinct(StringComparer.Ordinal))
+            if (roots.TryGetValue(key, out MapObject? survivor)) ReactToDude(CurrentMap, survivor);
         foreach (string key in hit.Where(k => k != "player"))
         {
             if (!roots.TryGetValue(key, out MapObject? critter)) continue;
@@ -275,6 +280,7 @@ public sealed partial class WorldSession
     private bool RunCritterProc(MapObject critter, IntProgram program, string procedure)
     {
         if (ScriptProfile() is not { } profile) return false;
+        UpdateMorlisFlintWatch();
         var talk = new ScriptTalk(this, profile, critter, program);
         talk.Machine.Start(procedure);
         if (talk.Machine.Stop != IntDialogueStop.Halted || talk.Commit() != null) return false;

@@ -120,7 +120,7 @@ Os nomes de opcodes seguem o registro do `interpreter_extra` do fallout2-ce (**i
   - A corrida do aldeão e a do Nagor não são animadas.
   - O passeio aleatório do `timed_event_p_proc` do `acvillgr` não é modelado.
   - Os frames de morte do `kill_critter` (62/61) são só apresentação.
-  - A explosão não abre combate com os sobreviventes atingidos, como o `_report_explosion` do CE faz. O mesmo vale para as criaturas: o sistema de explosão atual não dá XP e não abre luta.
+  - ~~A explosão não abre combate nem dá XP~~: resolvido na seção 3l.
 
 ## 3j. A Anciã no próprio `ahelder.int` e os Talking Heads da vila (décima fatia)
 
@@ -182,14 +182,37 @@ A RPU recompilou os 13 scripts da vila (bytecode menor, sem `checkPartyMembersNe
     - A fuga do `acvillgr` é a mesma.
   - **Morlis:** um flagrante enquanto ela guarda a pederneira (278) não arma ataque. O `pickup_p_proc` liga o global 8 do script e pede diálogo, e a conversa abre no `Node017` ("What do you think you are doing, child?"). `StealEnd.Dialogue` leva essa conversa, e o Preview a abre.
   - **Sem mudança de lógica:** Spore Plants, poço e Jordan.
-  - **Nagor:** a saída é a mesma, mas no `arvillag` RPU nenhuma rota chega a 9114 a partir do hex dele (15487). Como no CE, a corrida não começa e ele fica na vila. **Não verificado:** se o pathfinding do CE trata portas fechadas de outro modo.
-- **Desconhecido:** o contador de furtos que o Hakunin RPU lê (`MVAR 0` do mapa 4: avisos 12:300 com 1 e 3, e a punição 12:301 com 5) não é incrementado por nenhum script da vila. Deve vir de um script global da RPU fora da auditoria. O ramo roda pelo bytecode, mas só dispara se o contador chegar lá.
+  - **Nagor:** a saída é a mesma, mas no `arvillag` RPU nenhuma rota chega a 9114 a partir do hex dele (15487). Como no CE, a corrida não começa e ele fica na vila. As portas não mudam isso (seção 3l).
+- **Contador de furtos do Hakunin RPU (`MVAR 0` do mapa 4):** o `critter_p_proc` dele avisa com 1 e com 3 (float 12:300) e pune com 5 (float 12:301, `LVAR 5 = 2`). Em cada caso grava o valor par seguinte (2, 4, 6), e o `destroy_p_proc` grava 6. Ele espera que outro script some 1 a cada furto.
+  - **Fato verificado (busca de padrão em toda a instalação RPU):** nenhum script incrementa o `MVAR 0` (`set_map_var(0, map_var(0) + k)`) nem grava nele um valor literal ímpar. A busca cobriu `mods/rpu.dat`, `master.dat`, `sfall.dat`, os demais `.dat` de `mods/` e `data/scripts`. Fora o `ahhakun`, só gravam esse índice scripts de outras cidades (`abbill`, `abpetson`, `aichest` e outros), cada um no próprio mapa.
+  - Nos dados RPU, portanto, os avisos e a punição nunca disparam. O ramo segue rodando pelo bytecode, como no CE.
+  - **Limite:** um incremento escrito de outra forma (expressão computada ou opcode do sfall) não seria pego por essa busca.
 - **Limites:**
-  - O `critter_p_proc` RPU da Morlis vigia a pederneira (`LVAR 9`), e isso não é modelado.
   - Na RPU as Spore Plants são mais fortes (40 HP): com a lança comum, o jogador da cadeia isolada perde, mas na cadeia completa vence com a lança afiada.
 - **Relatórios reais na RPU e no Vanilla:** `PROLOGUE_DIALOGUE_CHAIN_OK`, `PROLOGUE_HERB_CHAIN_OK`, `ARROYO_HOSTILITY_OK` (na RPU, com o flagrante da Morlis), `ELDER_DIALOGUE_OK`, `PROLOGUE_TRAVEL_OK` e `EXPLOSIVE_PROFILE_OK`.
   - Na RPU, a corrida real do Templo para a continuação legada da Anciã usa os pré-criados quando o personagem neutro morre nas armadilhas RPU. A consulta legada usa os offsets RPU (10960, 16468).
 - **Testes:** 659 grupos, entre eles `RunRpuMotor` (o retorno num `if`, `abs`, `bwand`/`bwor`, os arrays e os globais persistentes até um load).
+
+## 3l. Explosões, pederneira da Morlis e rota do Nagor (décima segunda fatia, RPU)
+
+- **`_report_explosion` (CE `actions.cc`, `e97087b`):** o explosivo plantado detona com o dude como origem. O `_queue_do_explosion_` passa `gDude` ao `actionExplode`.
+  - **XP:** cada morte dá ao jogador o XP do PRO (`critterGetExp`), salvo se a explosão também matou o dude (`_combat_give_exps` retorna nesse caso).
+    - Fora de combate, os cadáveres entram em `DefeatedCritter` com `Trapped: false`, o que mantém a checagem de XP do checkpoint.
+    - Em combate, a morte é `CombatantDied` com `CombatSession.ExplosionKiller`.
+  - **Sobreviventes:** cada um recebe o dude como `whoHitMe` (`_critter_set_who_hit_me`; os times diferem). Pelo `reactionSetValue(-3)`, o LVAR 0 do script verificado passa a -3. Nos aldeões, o LVAR 0 é a reação que o `talk_p_proc` lê. No `acgecko`, o teste é `LVAR 0 == 1`, então -3 não provoca. O `damage_p_proc` não roda, porque a origem do dano é o objeto da explosão; por isso o `GVAR 7` não muda.
+  - **Combate:** fora de combate, `WorldSession.ExplosionEncounter` monta a luta que o CE pede com `scriptsRequestCombat`. Ataca primeiro o primeiro sobrevivente atingido (o `anyDefender`), contra o dude. Os demais atingidos entram engajados, os hostis que o veem entram como no `FindEncounter`, e o resto dos critters de script entra passivo. O Preview abre essa luta quando o andador para num hex inteiro.
+  - **Fatos do relatório RPU:** matar o aldeão dá +100 XP. O sobrevivente vai de LVAR 0 = 0 para -3, o `GVAR 7` fica em 0 e a luta tem 11 combatentes, iniciada por ele.
+- **Pederneira da Morlis (RPU `acmorlis.int`, `MorlisFlintProfile`):** o começo do `critter_p_proc` diz:
+  `if (not obj_is_carrying_obj_pid(self, 278) and LVAR 9 == 0) LVAR 9 = 1; else if (obj_is_carrying_obj_pid(self, 278) and LVAR 9 == 1) LVAR 9 = 0`.
+  - O span é conferido no bytecode, com os saltos.
+  - Roda quando o tempo passa na vila e antes de qualquer procedimento dela (conversa, `pickup_p_proc`, `damage_p_proc`). No CE, o `critter_p_proc` roda continuamente fora de combate.
+  - O `talk_p_proc` e os `Node004`/`Node005`/`Node006` leem o LVAR 9 pelo próprio bytecode.
+  - No relatório RPU, o LVAR 9 vai de 0 para 1 depois de furtar a pederneira e volta a 0 ao plantá-la de volta.
+- **Rota do Nagor (CE `animation.cc`):** o `pathfinderFindPath` deixa um bípede ou robô que não seja gecko atravessar portas destrancadas (`canUseDoor`). No caminho, ele as abre com `_obj_use_door`. `WorldSession.CritterPathBlocked` segue essa regra.
+  - Na RPU, o hex 15487 (7.396 hexes alcançáveis) fica separado do 9114 (30.720) por 331 blockers de cenário PID `0x02000158` (FID `0x02000015`) e pedaços de parede, nenhum deles porta. Mesmo sem o teto de 2000 nós, não há rota.
+  - No Vanilla, a rota existe sem portas.
+  - Abrir portas no meio da corrida não é modelado. Uma corrida que precisasse disso não é feita, e o relatório falha se algum dado passar a exigi-la.
+- **Testes:** 668 grupos, entre eles o novo de `_report_explosion` (em combate, letal e fora de combate com checkpoint). `ARROYO_HOSTILITY_OK` na RPU e no Vanilla.
 
 ## 4. Fatos auditados ainda não integrados (próximas fatias)
 
@@ -197,6 +220,5 @@ A RPU recompilou os 13 scripts da vila (bytecode menor, sem `checkPartyMembersNe
 | :--- | :--- | :--- |
 | `acvillgr.int` / `acnagor.int` | Corridas (`animate_move_obj_to_tile`) e passeio do `timed_event_p_proc` | Animação das corridas e do passeio (apresentação, `PRL-04`) |
 | `acdog.int` | Cão seguindo o jogador | Apresentação do cão seguindo (`PRL-04`) |
-| `actions.cc` (CE) | `_report_explosion`: XP das mortes e combate com os sobreviventes atingidos | Vale para criaturas e aldeões; o sistema de explosão atual não faz nenhum dos dois |
 
-**Furtar / Ciência / Plantar:** ativos (seções 3f e 3h). Um flagrante inicia combate com os NPCs cujo `critter_p_proc` ataca (seção 3h); o `acvillgr` foge (seção 3i). Explosivos ferem e matam aldeões e geckos (seção 3i).
+**Furtar / Ciência / Plantar:** ativos (seções 3f e 3h). Um flagrante inicia combate com os NPCs cujo `critter_p_proc` ataca (seção 3h); o `acvillgr` foge (seção 3i). Explosivos ferem e matam aldeões e geckos (seção 3i), dão o XP das mortes e abrem combate com o primeiro sobrevivente (seção 3l).

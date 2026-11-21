@@ -72,6 +72,12 @@ public partial class TemplePreview
     private void CheckEncounter()
     {
         if (!_combatEncounters || _campaign == null || _walker == null || _travel == null || _elevation != _travel.Location.Elevation || InspectorOpen) return;
+        if (_explosionFightPending)
+        {
+            if (!InCombat && _walker.Moving) { _walker.RequestStop(); if (_walker.Moving) return; }
+            _explosionFightPending = false;
+            if (_campaign.ExplosionEncounter() is { } provoked) { _encounterCheckedHex = _walker.CurrentHex; StartCombat(provoked); return; }
+        }
         int hex = _walker.CurrentHex;
         if (hex == _encounterCheckedHex && !_walker.Moving) return;
         if (_walker.Moving && hex == _encounterCheckedHex) return;
@@ -496,6 +502,7 @@ public partial class TemplePreview
     {
         if (killerId == CombatSession.PoisonKiller) return DeathPresentationKind.Poison;
         if (killerId == CombatSession.TrapKiller) return DeathPresentationKind.Trap;
+        if (killerId == CombatSession.ExplosionKiller) return DeathPresentationKind.RangedOrExplosion;
         if (critical || (flags & (DamageFlags.Dead | DamageFlags.KnockedOut)) != 0) return DeathPresentationKind.HeavyOrCritical;
         if (weapon.Throws || weapon.UsesAmmo || weapon.DamageType == DamageType.Explosion) return DeathPresentationKind.RangedOrExplosion;
         return DeathPresentationKind.Normal;
@@ -635,12 +642,14 @@ public partial class TemplePreview
                         CombatantState fallen = _combat.Get(died.CombatantId);
                         DeathPresentationKind deathKind = died.KillerId == CombatSession.PoisonKiller ? DeathPresentationKind.Poison
                             : died.KillerId == CombatSession.TrapKiller ? DeathPresentationKind.Trap
+                            : died.KillerId == CombatSession.ExplosionKiller ? DeathPresentationKind.RangedOrExplosion
                             : DeathPresentationKind.Normal;
                         if (AnimateCombat) PlaySfx(CombatSound(CombatSfxResolver.CritterDeath(fallen.Pid, CombatantGender(fallen), false, NextSfxVariant(), SfxExists), CombatSoundCue.CreatureDeath, critterPid: fallen.Pid));
                         deadBody.SetMeta("defeated", true);
                         ApplyCorpseOrFallback(deadBody, instant: !AnimateCombat, deathKind, null);
                     }
-                    lines.Add($"{CombatName(died.CombatantId)} morreu" + (died.KillerId == CombatSession.PoisonKiller ? " envenenado" : died.KillerId == CombatSession.TrapKiller ? " atravessado por uma lança" : "")
+                    lines.Add($"{CombatName(died.CombatantId)} morreu" + (died.KillerId == CombatSession.PoisonKiller ? " envenenado" : died.KillerId == CombatSession.TrapKiller ? " atravessado por uma lança"
+                        : died.KillerId == CombatSession.ExplosionKiller ? " na explosão" : "")
                         + (died.Experience > 0 ? $" · +{died.Experience} XP" : "")); break;
                 case TrapTriggered trap:
                     lines.Add(TrapCombatText(trap)); RefreshTrapPlates(); _combatHoverKey = ""; break;

@@ -129,6 +129,45 @@ internal static class ThrowTests
             world.Reset();
             Assert(world.GroundItems.Length == 0, "A new game leaves nothing on the ground.");
         });
+        check("CE _report_explosion (the dude as source): kills give their XP, none when the blast kills him too; survivors hold him as their danger; outside combat the first survivor starts the fight", () =>
+        {
+            // In combat: a passive ant that survives the blast turns on the player; the killed one gives its experience.
+            CombatantState hero = Hero(Spear()), hurt = AntAt(Centre + 1000, "hurt"), slain = AntAt(Centre + 1200, "slain");
+            hurt.Passive = true;
+            var fight = Fight(Open(), new CombatTests.Scripted(1, 80), hero, hurt, slain);
+            Assert(hurt.WhoHitMe == null, "A passive ant holds no danger before the blast.");
+            fight.ApplyExplosion(hurt.Hex, 1, 1, 80);
+            CombatantDied died = fight.Log.OfType<CombatantDied>().Single();
+            Assert(hurt.Alive && !hurt.Passive && hurt.WhoHitMe == "player" && !slain.Alive && died.CombatantId == "slain"
+                && died.KillerId == CombatSession.ExplosionKiller && died.Experience == slain.Experience && slain.Experience > 0
+                && fight.Turn.ExperienceAwarded == slain.Experience && !fight.Turn.Over, $"In-combat blast: {died.KillerId} {died.Experience} XP.");
+            // The blast that kills the dude gives nothing (_combat_give_exps returns for a dead dude).
+            CombatantState doomed = Hero(Spear()), beside = AntAt(Centre + 200, "beside");
+            var lethal = Fight(Open(), new CombatTests.Scripted(400, 400), doomed, beside);
+            lethal.ApplyExplosion(Centre, 1, 400, 400);
+            Assert(!doomed.Alive && !beside.Alive && lethal.Turn.ExperienceAwarded == 0
+                && lethal.Log.OfType<CombatantDied>().All(d => d.Experience == 0 && d.KillerId == CombatSession.ExplosionKiller), "A lethal blast gives no XP.");
+
+            // Outside combat: a survivor requests the fight and attacks first; a kill gives its XP and survives a save.
+            var world = DuelRulesTests.WorldWithSpear();
+            MapObject near = world.Current.Map.AllObjects.Single(o => o.Key == "map3:near-ant");
+            var at = new ActorLocation(3, near.Header.Elevation, near.Header.Tile, 0);
+            var scratch = world.ApplyExplosion(at, 0, 0, 0, 0, new CombatTests.Scripted(0), out bool died0);
+            CombatEncounter? provoked = world.ExplosionEncounter();
+            Assert(!died0 && scratch.Hits.Single() is { TargetId: "map3:near-ant", Damage: 0 } && provoked is { InitiatorKey: "map3:near-ant" }
+                && provoked.FoeKeys[0] == "map3:near-ant" && provoked.UnawareKeys?.Contains("map3:near-ant") != true && world.ExplosionEncounter() == null,
+                "The struck ant requests the fight once.");
+            var opened = world.BeginCombat(provoked!, world.PlayerWeapon(), new CombatTests.Scripted());
+            Assert(opened.Active?.Id == "map3:near-ant" && opened.Get("map3:near-ant").WhoHitMe == "player", "The struck ant acts first, against the player.");
+            world.AbandonCombat();
+            int before = world.Experience;
+            world.ApplyExplosion(at, 0, 400, 400, 0, new CombatTests.Scripted(400), out bool died1);
+            int gained = CritterPrototypeData.Read(world.Current.Map.Prototypes.Single(p => p.Pid == near.Header.Pid)).Experience;
+            Assert(!died1 && world.IsDefeated(3, "map3:near-ant") && world.Defeated.Single().Trapped == false && gained > 0
+                && world.Experience == before + gained && world.CombatExperience == gained && world.ExplosionEncounter() == null, "The blast's kill gives its XP.");
+            var restored = WorldSession.Restore(_ => DuelRulesTests.WorldWithSpearMap(), new[] { 3, 126 }, CheckpointFile.Decode(CheckpointFile.Encode(world.Capture("catalog"))), "catalog");
+            Assert(restored.CombatExperience == gained && restored.IsDefeated(3, "map3:near-ant"), "The explosion kill and its XP load back.");
+        });
         check("carried items (equipped weapons, grants and stacks) can be dropped on the ground and picked back up; plastic explosives can be wielded in hands and detonated in exploration or turn-based combat", () =>
         {
             var world = DuelRulesTests.WorldWithSpear();
