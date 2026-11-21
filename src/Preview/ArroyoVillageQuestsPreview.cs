@@ -548,6 +548,7 @@ public partial class TemplePreview
                 && dogBody.Position.DistanceTo(Point(FalloutGrid.HexCenter(_smokeFollow.Value.Tile) - _layout!.Origin, dogBody.Position.Y)) < 1e-3f,
                 $"Smoke did not follow the dude ({dogFrom}->{_smokeFollow.Value.Tile}, dude {_walker.CurrentHex}, {plans} plans).");
             GD.Print($"PRL04_SMOKE_FOLLOW_OK: Smoke {dogFrom}->{_smokeFollow.Value.Tile}, {dogGap} hexes from the dude after {plans + 1} plan(s).");
+            await CheckPartyFight(smoke, dogBody);
             RequestWalk(ClosestExitTo(4)); _walker.Advance(2000); UpdateWalkerPosition(); UseExit(); await Frames();
             Assert(_campaign.CurrentMap == 4 && _campaign.Smoke == SmokeStatus.Home, $"Smoke did not go home ({_campaign.Smoke}).");
             // PRL-04: at home he is drawn in the village (his record stays argarden's), first by the dude, then roaming by Nagor.

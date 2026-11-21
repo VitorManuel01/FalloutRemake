@@ -133,6 +133,9 @@ public sealed partial class CombatSession : ICombatSession
         if (_combatants.GroupBy(c => c.Hex).Any(g => g.Count() > 1)) throw new InvalidDataException("Two combatants share a hex.");
         if (_combatants.Select(c => c.Team).Distinct().Count() < 2) throw new InvalidDataException("A fight needs two teams.");
         if (initiatorId != null && _combatants.All(c => c.Id != initiatorId)) throw new InvalidDataException("Unknown initiator.");
+        // CMP-001: party members fight on the dude's side.
+        if (_combatants.Any(c => c.PartyMember && (c.IsPlayer || _combatants.FirstOrDefault(p => p.IsPlayer) is not { } dude || c.Team != dude.Team)))
+            throw new InvalidDataException("A party member fights on the player's team.");
         Movement = new CombatMovement(navigation, _combatants, isHazard);
         _cover = cover != null || compound != null ? new CombatCoverPolicy(cover, navigation, compound) : null;
         LineOfFire = new CombatLineOfFire(navigation, _combatants, _cover == null ? null : _cover.BlocksShot) { Bystanders = Movement.Bystanders };
@@ -294,7 +297,7 @@ public sealed partial class CombatSession : ICombatSession
         if (target.Elevation != actor.Elevation) return CombatActionPreview.Refused(CombatActionStatus.OtherElevation, ap);
         if (location is < HitLocation.Head or > HitLocation.Uncalled) return CombatActionPreview.Refused(CombatActionStatus.InvalidTarget, ap);
         int attackCost = AttackCost(actor, location);
-        CombatActionStatus status = actor.IsPlayer && location != HitLocation.Uncalled && !CanAim(actor) ? CombatActionStatus.CannotAim
+        CombatActionStatus status = location != HitLocation.Uncalled && (actor.PartyMember || actor.IsPlayer && !CanAim(actor)) ? CombatActionStatus.CannotAim
             : WeaponBlockedByArms(actor) ? CombatActionStatus.ArmCrippled
             : CombatResolver.Reach(actor, target) > Range(actor) ? CombatActionStatus.OutOfRange
             : attackCost > ap ? CombatActionStatus.NotEnoughActionPoints
@@ -440,7 +443,7 @@ public sealed partial class CombatSession : ICombatSession
         if (hit && actor.PoisonsOnHit && target.IsPlayer) Sting(actor, target);
         if (!target.Alive)
         {
-            int experience = actor.IsPlayer ? target.Experience : 0;
+            int experience = actor.IsPlayer && !target.PartyMember ? target.Experience : 0;
             _experience += experience;
             _log.Add(new CombatantDied(target.Id, actor.Id, experience));
             CheckOver();
@@ -1060,19 +1063,19 @@ public sealed partial class CombatSession : ICombatSession
         foreach (ExplosionHit hit in hits)
         {
             CombatantState victim = Get(hit.TargetId);
-            if (victim.IsPlayer) { if (!victim.Alive) { _log.Add(new CombatantDied(victim.Id, ExplosionKiller, 0)); CheckOver(); } continue; }
+            if (victim.IsPlayer) { if (!victim.Alive) _log.Add(new CombatantDied(victim.Id, ExplosionKiller, 0)); continue; }
             _hostileEngagementOccurred = true;
             if (victim.Alive)
             {
                 if (dude != null && victim.Team != dude.Team) { victim.WhoHitMe = dude.Id; victim.Passive = false; }
                 continue;
             }
-            int experience = dudeAlive ? victim.Experience : 0;
+            int experience = dudeAlive && !victim.PartyMember ? victim.Experience : 0;
             _experience += experience;
             _log.Add(new CombatantDied(victim.Id, ExplosionKiller, experience));
-            CheckOver();
         }
-        if (!_over) RefreshPerceptionAndJoiners();
+        if (hits.Any(h => h.HitPoints == 0)) CheckOver();
+        else if (!_over) RefreshPerceptionAndJoiners();
         if (!_over && Active is { Alive: false } deadActor) EndTurn(deadActor);
         return _log.Skip(start).ToArray();
     }
@@ -1097,7 +1100,7 @@ public sealed partial class CombatSession : ICombatSession
             _movementUndoLocked = false;
         }
         if (!combatant.IsPlayer && combatant.WhoHitMe == null && !combatant.Passive && _combatants.FirstOrDefault(c => c.IsPlayer && c.Alive) is { } player
-            && CritterSight.WithinPerception(combatant.Hex, combatant.Rotation, false, combatant.Perception, player.Hex, inCombat: true, SneakOf(player))
+            && combatant.Team != player.Team && CritterSight.WithinPerception(combatant.Hex, combatant.Rotation, false, combatant.Perception, player.Hex, inCombat: true, SneakOf(player))
             && SightWalls?.FullyOccludesBody(combatant.Hex, player.Hex, combatant.Elevation) != true)
         {
             combatant.WhoHitMe = player.Id;
@@ -1146,7 +1149,8 @@ public sealed partial class CombatSession : ICombatSession
                 ElapseWorldShare(roundEnd: false);
                 continue;
             }
-            if (!next.IsPlayer && next.WhoHitMe == null && !next.Engaging)
+            // A party member the player controls always gets its turn (it needs no danger of its own to act).
+            if (!next.PlayerControlled && next.WhoHitMe == null && !next.Engaging)
             {
                 RefreshPerceptionAndJoiners();
                 if (next.WhoHitMe == null && !next.Engaging) continue;
@@ -1186,7 +1190,7 @@ public sealed partial class CombatSession : ICombatSession
         if (_over || !newcomer.Alive || newcomer.Elevation != Movement.Navigation.Elevation) return false;
         if (_combatants.Any(c => c.Id == newcomer.Id || (c.Alive && c.Hex == newcomer.Hex))) return false;
         if (Active is { IsPlayer: true } active && newcomer.Team != active.Team) InvalidateMovementUndo();
-        if (_combatants.FirstOrDefault(c => c.IsPlayer && c.Alive) is { } player)
+        if (_combatants.FirstOrDefault(c => c.IsPlayer && c.Alive) is { } player && newcomer.Team != player.Team)
         {
             newcomer.WhoHitMe ??= player.Id;
             newcomer.Engaging = true;
@@ -1208,7 +1212,7 @@ public sealed partial class CombatSession : ICombatSession
         try
         {
             if (_combatants.FirstOrDefault(c => c.IsPlayer && c.Alive) is not { } player) return;
-            foreach (CombatantState c in _combatants.Where(c => c.InFight && !c.IsPlayer && c.WhoHitMe == null && !c.Engaging && !c.Passive))
+            foreach (CombatantState c in _combatants.Where(c => c.InFight && c.Team != player.Team && c.WhoHitMe == null && !c.Engaging && !c.Passive))
             {
                 if (!CritterSight.WithinPerception(c.Hex, c.Rotation, false, c.Perception, player.Hex, inCombat: true, SneakOf(player))) continue;
                 if (!HasClassicAndMeasuredSight(c, c.Hex, player)) continue;
@@ -1258,7 +1262,8 @@ public sealed partial class CombatSession : ICombatSession
 
     private void CheckOver()
     {
-        if (!_over) RefreshPerceptionAndJoiners();
+        if (_over) return;
+        RefreshPerceptionAndJoiners();
         if (_smartEndRules && _hostileEngagementOccurred && _combatants.FirstOrDefault(c => c.IsPlayer && c.Alive) is { } livePlayer)
         {
             bool hasActiveThreat = _combatants.Any(c => c.InFight && c.Team != livePlayer.Team
@@ -1276,8 +1281,9 @@ public sealed partial class CombatSession : ICombatSession
                 }
             }
         }
-        int[] teams = _combatants.Where(c => c.InFight).Select(c => c.Team).Distinct().ToArray();
-        if (teams.Length > 1) return;
+        CombatantState? defeatedPlayer = _combatants.FirstOrDefault(c => c.IsPlayer && !c.Alive);
+        int[] teams = _combatants.Where(c => c.InFight && c.Team != defeatedPlayer?.Team).Select(c => c.Team).Distinct().ToArray();
+        if (teams.Length > 1 && defeatedPlayer == null) return;
         _over = true; _winner = teams.Length == 1 ? teams[0] : null;
         EndConditions();
         _log.Add(new CombatEnded(_winner, _experience));

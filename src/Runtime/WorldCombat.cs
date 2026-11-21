@@ -23,7 +23,11 @@ public sealed record WorldTimeAdvance(int HitPointsLost, bool Died, PoisonState 
 /// </summary>
 public sealed record DefeatedCritter([property: JsonRequired] int Map, [property: JsonRequired] string Key, [property: JsonRequired] int Pid,
     [property: JsonRequired] int Elevation, [property: JsonRequired] int Hex, bool Trapped = false,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool ByScript = false);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool ByScript = false)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? PartyKiller { get; init; }
+}
 /// <summary>
 /// A living source critter standing away from its MAP record (left behind by a fight the player left, or wandered off):
 /// the world projects its hex, HP and facing.
@@ -136,8 +140,21 @@ public sealed partial class WorldSession
             if (!roots.TryGetValue(foe.Id, out MapObject? source) || source.Header.Pid != foe.Pid || source.Header.Elevation != foe.Elevation
                 || (source.Header.Pid >> 24) != 1) return CombatCommitStatus.StaleSource;
             if (IsDefeated(CurrentMap, foe.Id)) return CombatCommitStatus.AlreadyDefeated;
-            if (!foe.Alive) dead.Add(new DefeatedCritter(CurrentMap, foe.Id, source.Header.Pid, foe.Elevation, foe.Hex,
-                fight.Log.OfType<CombatantDied>().Any(d => d.CombatantId == foe.Id && d.KillerId == CombatSession.TrapKiller)));
+            if (foe.PartyMember)
+            {
+                if (PartyOutcome(foe, source) is not var (ally, fallen)) return CombatCommitStatus.InvalidFight;
+                if (ally != null) standing.Add(ally); else dead.Add(fallen!);
+                continue;
+            }
+            if (!foe.Alive)
+            {
+                var death = fight.Log.OfType<CombatantDied>().FirstOrDefault(d => d.CombatantId == foe.Id);
+                CombatantState? partyKiller = fight.Combatants.FirstOrDefault(c => c.PartyMember && c.Id == death?.KillerId);
+                if (partyKiller != null && (death!.Experience != 0 || !ValidPartyKiller(CurrentMap, foe.Elevation, partyKiller.Id)))
+                    return CombatCommitStatus.InvalidFight;
+                dead.Add(new DefeatedCritter(CurrentMap, foe.Id, source.Header.Pid, foe.Elevation, foe.Hex,
+                    death?.KillerId == CombatSession.TrapKiller) { PartyKiller = partyKiller?.Id });
+            }
             // Alive after the fight: left behind by the player's Enter, gone from the fight on its own (disengaged),
             // never engaged in this manual fight, or incapacitated (KnockedOut) when the last conscious threat fell.
             else if (fight.Left || foe.Disengaged || (foe.WhoHitMe == null && !foe.Engaging) || (foe.Conditions & DamageFlags.KnockedOut) != 0)
@@ -214,7 +231,8 @@ public sealed partial class WorldSession
             MapObject? source = area.Map.ObjectLayers.SelectMany(l => l.Objects).FirstOrDefault(o => o.Key == dead.Key);
             Prototype? prototype = area.Map.Prototypes.FirstOrDefault(p => p.Pid == dead.Pid);
             bool cameron = cameronKilled && dead.Map == 3 && (source?.Offset == 425776 || (source?.Header.Elevation == 2 && source?.Header.Tile == 13728 && source?.Header.Pid == 16777490));
-            if (source == null || prototype == null || source.Header.Pid != dead.Pid || !(EncounterPids.Contains(dead.Pid) || cameron || ScriptCombatant(dead.Map, source))
+            bool party = source != null && PartyCritter(dead.Map, source);
+            if (source == null || prototype == null || source.Header.Pid != dead.Pid || !(EncounterPids.Contains(dead.Pid) || cameron || ScriptCombatant(dead.Map, source) || party)
                 || source.Header.Elevation != dead.Elevation || !HexNavigation.Valid(dead.Hex) || (source.Header.Flags & HexNavigation.Hidden) != 0)
                 throw new InvalidDataException("Checkpoint corpse does not match an encounter critter of its MAP.");
             HexNavigation navigation = area.Doors.Navigation(dead.Elevation);
@@ -222,7 +240,10 @@ public sealed partial class WorldSession
                 throw new InvalidDataException("Checkpoint corpse lies on geometry no critter can stand on.");
             if (dead.ByScript && SpawnedCritter(dead.Map, dead.Key) is not { Unscripted: true })
                 throw new InvalidDataException("Checkpoint script kill does not match a script-created critter.");
-            if (!dead.Trapped && !dead.ByScript) experience += CritterPrototypeData.Read(prototype).Experience;
+            if (dead.PartyKiller is { } killer && (dead.Trapped || dead.ByScript || party || !ValidPartyKiller(dead.Map, dead.Elevation, killer)))
+                throw new InvalidDataException("Checkpoint party kill does not match a party member on the corpse's elevation.");
+            if (!dead.Trapped && !dead.ByScript && !party && dead.PartyKiller == null)
+                experience += CritterPrototypeData.Read(prototype).Experience;
             _defeated.Add((dead.Map, dead.Key), dead);
         }
         if (experience != saved.Experience) throw new InvalidDataException("Checkpoint combat experience differs from its defeated critters.");
@@ -238,7 +259,7 @@ public sealed partial class WorldSession
                 throw new InvalidDataException("Checkpoint survivor is duplicated, already dead or outside the restored areas.");
             MapObject? source = area.Map.ObjectLayers.SelectMany(l => l.Objects).FirstOrDefault(o => o.Key == alive.Key);
             Prototype? prototype = area.Map.Prototypes.FirstOrDefault(p => p.Pid == alive.Pid);
-            if (source == null || prototype == null || source.Header.Pid != alive.Pid || !(EncounterPids.Contains(alive.Pid) || ScriptCombatant(alive.Map, source))
+            if (source == null || prototype == null || source.Header.Pid != alive.Pid || !(EncounterPids.Contains(alive.Pid) || ScriptCombatant(alive.Map, source) || PartyCritter(alive.Map, source))
                 || source.Header.Elevation != alive.Elevation || (source.Header.Flags & HexNavigation.Hidden) != 0
                 || alive.HitPoints < 1 || alive.HitPoints > DerivedCombatStats.FromCritter(CritterPrototypeData.Read(prototype)).MaxHitPoints)
                 throw new InvalidDataException("Checkpoint survivor does not match an encounter critter of its MAP.");
@@ -414,7 +435,7 @@ public sealed partial class WorldSession
         foreach (var (critter, prototype) in killed)
         {
             _defeated[(center.Map, critter.Key)] = new DefeatedCritter(center.Map, critter.Key, critter.Header.Pid, center.Elevation, critter.Header.Tile, Trapped: playerDied);
-            if (!playerDied) experience += CritterPrototypeData.Read(prototype).Experience;
+            if (!playerDied && !PartyCritter(center.Map, critter)) experience += CritterPrototypeData.Read(prototype).Experience;
         }
         if (experience > 0) { _combatExperience += experience; GainExperience(experience); }
         RunDeathScripts(killed.Select(k => (center.Map, k.Critter.Key)));
@@ -485,6 +506,8 @@ public sealed partial class WorldSession
             if (!foe.Passive && encounter.UnawareKeys?.Contains(key) != true) MarkScriptAttack(CurrentMap, effective);
             combatants.Add(foe);
         }
+        // CMP-001: the party fights beside the dude, played by hand.
+        combatants.AddRange(PartyCombatants(hexes));
         if (InCombat) throw new InvalidOperationException("A fight is already open.");
         int combatMap = CurrentMap, combatElevation = Location.Elevation;
         var (navigation, walls) = CaptureCombatCoverNavigation(combatElevation);

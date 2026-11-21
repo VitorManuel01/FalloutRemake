@@ -86,6 +86,7 @@ Estes itens permanecem independentes da narrativa de Arroyo e podem avançar sem
 2. **`COV-001` — Cobertura de Fontes Altas/Quinas:** concluir o produtor real para árvores/troncos em `artemple.map`/`arvillag.map` + percepção 3D.
 3. **`REA-001` — Overwatch & Ataques de Reação:** reservar AP no fim do turno para disparo reativo no cone vigiado.
 4. **`CMP-001` — Base de Grupo (*Full Party Control*):** estrutura de aliados controláveis manualmente e inventário individual (testável com **Smoke** ou fixture antes de Sulik/Vic em Klamath).
+   - **Andamento (21/11, worktree Claude, não integrado):** 1ª fatia com o Smoke no argarden: aliado do time 0 jogado à mão em combate, resultado e morte (`destroy_p_proc` do `acdog`) persistidos. Inventário individual, modo autônomo e foco de câmera ficam para as próximas fatias. Ver [cmp-001-party-control.md](cmp-001-party-control.md).
 
 ---
 

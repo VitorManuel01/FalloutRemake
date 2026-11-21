@@ -24,9 +24,17 @@ public partial class TemplePreview
         string attack = usable ? HandBlowName(hand) : fighter?.Weapon.Name ?? HandBlowName(hand);
         if (aimed && !attack.Contains("mirado") && !attack.Contains("MIRA")) attack += " (mirado)";
         bool combatOpen = _combat != null || _manualTargetMode;
-        bool playerTurn = _combat?.Active?.IsPlayer == true || _manualTargetMode;
+        bool playerTurn = _combat?.Active?.PlayerControlled == true || _manualTargetMode;
         PrepareRest();
         _hud.Modular.SetPipBoyAvailable(_campaign.HasPipBoy);
+        // CMP-001: on a party member's turn the bar shows that member (its HP, AC, AP and own blow); it has no hands or bag.
+        if (_combat?.Active is { PartyMember: true } ally)
+        {
+            _hud.Modular.SetSession(ally.HitPoints, ally.EffectiveArmorClass, ally.ActionPoints, ally.Stats.MaxActionPoints,
+                $"{CombatName(ally.Id)} · GOLPE", CombatSession.AttackCost(ally, HitLocation.Uncalled), "SEM MÃOS", combatOpen, playerTurn, false);
+            _hud.Modular.SetEquippedItem(null, "GOLPE");
+            return;
+        }
         _hud.Modular.SetSession(fighter?.HitPoints ?? _campaign.HitPoints,
             fighter?.EffectiveArmorClass ?? stats.ArmorClass, fighter?.ActionPoints ?? stats.MaxActionPoints,
             fighter?.Stats.MaxActionPoints ?? stats.MaxActionPoints, attack, cost,

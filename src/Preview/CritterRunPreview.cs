@@ -88,7 +88,11 @@ public partial class TemplePreview
     /// It is drawn without collision (nothing to click on: the world has it off the map or in the party).
     /// </summary>
     private bool PresentedOnly(string key) => _critterRunPlayback.TryGetValue(key, out CritterRunPlayback? run) && run.LeavesAtEnd
-        || _smokeFollow?.Key == key;
+        || _smokeFollow?.Key == key || PartyInFight(key);
+
+    /// <summary>CMP-001: a party member fighting beside the dude (the fight moves its body hex by hex, as any combatant's).</summary>
+    private bool PartyInFight(string key) => _combat?.Combatants.Any(c => c.PartyMember && c.Id == key) == true;
+    private object? _partyPlacedFor;
 
     /// <summary>
     /// acdog critter_p_proc while Smoke follows (LVAR 0 == 1, on argarden, Vanilla and RPU alike): a hex random(1,3) away
@@ -97,6 +101,19 @@ public partial class TemplePreview
     /// </summary>
     private void AdvanceSmokeFollow(double delta)
     {
+        // In a fight Smoke is a combatant (CMP-001): the fight draws him; afterwards he follows on from the hex he ended on,
+        // which the world keeps (a survivor), so the follow starts over from there.
+        if (_campaign?.SmokeKey is { } fighting && PartyInFight(fighting))
+        {
+            _critterRunPlayback.Remove(fighting); _smokeFollow = null;
+            // Once per fight: the body stands on the hex the fight gave him (where he was drawn, or the nearest free one).
+            if (!ReferenceEquals(_partyPlacedFor, _combat) && _layout != null && _bodies.TryGetValue(fighting, out StaticBody3D? placed))
+            {
+                placed.Position = Point(FalloutGrid.HexCenter(_combat!.Get(fighting).Hex) - _layout.Origin, Dimensions(PreviewKind.Critter).Y / 2);
+                _partyPlacedFor = _combat;
+            }
+            return;
+        }
         bool following = _campaign is { CurrentMap: ArroyoSmokeProfile.GardenMap, Smoke: SmokeStatus.Following } && !InCombat
             && _campaign.SmokeKey is { } dogKey && _bodies.ContainsKey(dogKey);
         if (!following)
@@ -110,6 +127,7 @@ public partial class TemplePreview
         {
             MapObject dog = _campaign.EffectiveObject(_campaign.CurrentMap, _campaign.Current.Map.AllObjects.First(o => o.Key == key));
             _smokeFollow = (key, dog.Header.Tile); _smokeThink = 0; ApplyFilters();
+            _campaign.SetFollowerHex(key, dog.Header.Tile);
         }
         if (_critterRunPlayback.ContainsKey(key)) return;
         // Standing: held on his drawn hex (a projection refresh puts the body back where the world keeps him).
@@ -123,6 +141,7 @@ public partial class TemplePreview
         var run = new CritterRun(_campaign.CurrentMap, key, from, steps, FalloutGrid.Distance(from, target) > 5, false);
         int[] tiles = run.Tiles();
         _smokeFollow = (key, tiles[^1]);
+        _campaign.SetFollowerHex(key, tiles[^1]);
         PlayCritterRun(key, tiles, run.Running, false);
     }
 
@@ -178,6 +197,6 @@ public partial class TemplePreview
 
     private void ResetCritterRuns()
     {
-        _critterRunPlayback.Clear(); _smokeFollow = null; _smokeThink = 0; _smokeHome = null;
+        _critterRunPlayback.Clear(); _smokeFollow = null; _smokeThink = 0; _smokeHome = null; _partyPlacedFor = null;
     }
 }

@@ -387,7 +387,7 @@ public static class ArroyoHostilityReport
     }
     // Behind the target (out of its front cone), or in front (where it sees the dude).
     private static void StandBehind(WorldSession world, MapObject target) => Stand(world, target, (target.Header.Rotation + 3) % 6);
-    private static void StandFacing(WorldSession world, MapObject target) => Stand(world, target, target.Header.Rotation);
+    internal static void StandFacing(WorldSession world, MapObject target) => Stand(world, target, target.Header.Rotation);
     private static void Stand(WorldSession world, MapObject target, int preferred)
     {
         var nav = world.Current.Doors.Navigation(target.Header.Elevation);
@@ -395,7 +395,7 @@ public static class ArroyoHostilityReport
         int facing = Enumerable.Range(0, 6).First(r => FalloutGrid.Neighbor(hex, r) == target.Header.Tile);
         world.Current.Travel.Arrive(new(world.CurrentMap, target.Header.Elevation, hex, facing));
     }
-    private static void Travel(WorldSession world, int to)
+    internal static void Travel(WorldSession world, int to)
     {
         MapObject exit = world.Current.Map.ObjectLayers.SelectMany(l => l.Objects)
             .Where(o => o.Header.Pid is >= 0x05000010 and <= 0x05000017 && o.State.GetValueOrDefault("destinationMap", int.MinValue) == to

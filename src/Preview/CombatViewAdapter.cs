@@ -61,7 +61,8 @@ public partial class TemplePreview
         if (_combat == null) { CheckEncounter(); return; }
         if (Time.GetTicksMsec() < _combatBusyUntil || _presentationQueue.Count > 0) return;
         CompleteCombatGroundPickup();
-        if (_combat.Active is { IsPlayer: false })
+        // CMP-001: the dude's and his party's turns wait for the player; everyone else's is the AI's.
+        if (_combat.Active is { PlayerControlled: false })
         {
             _combatAiTimer += delta;
             if (_combatAiTimer >= ScaledEnemyTurnDelay) { _combatAiTimer = 0; RunEnemyTurn(); }
@@ -149,11 +150,11 @@ public partial class TemplePreview
         if (InCombat)
         {
             if (CombatAnimationBlocksInput) return;
-            if (_combat!.Active is not { IsPlayer: true }) { NavigationStatus("Aguarde: é o turno da criatura."); return; }
+            if (_combat!.Active is not { PlayerControlled: true } actor) { NavigationStatus("Aguarde: é o turno da criatura."); return; }
             _walkMode = false;
             CombatHoverAtScreen(GetViewport().GetMousePosition());
             RefreshWorldCursor();
-            NavigationStatus($"Seleção de alvo ativa ({_combatWeapon.Name}) · clique em um alvo para atacar ou em CMBT / Enter para sair do combate.");
+            NavigationStatus($"Seleção de alvo ativa ({ActorWeaponName(actor)}) · clique em um alvo para atacar ou em CMBT / Enter para sair do combate.");
             return;
         }
         if (_walker?.Moving == true) _walker.RequestStop();
@@ -248,7 +249,7 @@ public partial class TemplePreview
     // Screen proximity along the critter's full body height rather than a physics ray:
     // tall kit walls must not swallow a click on a creature behind them, and clicking head/chest hits human NPCs cleanly.
     private CombatantState? EnemyAtScreen(Vector2 screen) => _combat?.Combatants
-        .Where(c => !c.IsPlayer && c.Alive && _bodies.ContainsKey(c.Id))
+        .Where(c => !c.PlayerControlled && c.Alive && _bodies.ContainsKey(c.Id))
         .Select(c => (Foe: c, Distance: EnemyScreenDistance(c, _bodies[c.Id], screen)))
         .Where(p => p.Distance <= 40).OrderBy(p => p.Distance).Select(p => p.Foe).FirstOrDefault();
 
@@ -267,8 +268,15 @@ public partial class TemplePreview
         return screen.DistanceTo(a + ab * t);
     }
 
-    private string AttackSummary(CombatActionPreview preview, CombatantState target) =>
-        $"{_combatWeapon.Name} → {CombatName(target.Id)}: {preview.ToHit!.Chance}% de acerto · dano {preview.Damage!.MinDamage}–{preview.Damage.MaxDamage} · {preview.ActionPointCost} AP"
+    /// <summary>What the active player-controlled combatant strikes with: the dude's named weapon, or a party member's own blow.</summary>
+    private string ActorWeaponName(CombatantState actor) => actor.IsPlayer ? _combatWeapon.Name : $"{CombatName(actor.Id)} ({actor.Weapon.Name})";
+
+    /// <summary>A refusal on a party member's turn names whose turn it is: inventory, hands, aim, undo and leaving are the dude's.</summary>
+    private string NotDudeTurn() => _combat?.Active is { PartyMember: true } ally
+        ? $"Turno de {CombatName(ally.Id)}: essa ação é só do Escolhido." : "Aguarde: é o turno da criatura.";
+
+    private string AttackSummary(CombatActionPreview preview, CombatantState target, CombatantState actor) =>
+        $"{ActorWeaponName(actor)} → {CombatName(target.Id)}: {preview.ToHit!.Chance}% de acerto · dano {preview.Damage!.MinDamage}–{preview.Damage.MaxDamage} · {preview.ActionPointCost} AP"
         + (preview.ToHit.StrengthPenalty > 0 ? $" · Força insuficiente −{preview.ToHit.StrengthPenalty}%" : "")
         + (preview.ToHit.OneHanderModifier != 0 ? $" · One Hander {preview.ToHit.OneHanderModifier:+0;−0}%" : "")
         + CoverSummary(preview.ToHit)
@@ -276,7 +284,7 @@ public partial class TemplePreview
 
     private void CombatHoverAtScreen(Vector2 screen)
     {
-        if (_combat?.Active is not { IsPlayer: true } player || _hud.MouseOverPanelAt(screen) || InspectorOpen || CombatAnimationBlocksInput)
+        if (_combat?.Active is not { PlayerControlled: true } player || _hud.MouseOverPanelAt(screen) || InspectorOpen || CombatAnimationBlocksInput)
         { SetHexCursor(null, CursorReady, false); SetCombatHoverTarget(null, screen); _combatHoverKey = ""; _combatGroundHover = false; return; }
         string key; string text;
         _combatGroundHover = false;
@@ -300,13 +308,13 @@ public partial class TemplePreview
                 + (attack.ToHit.ProneTarget > 0 ? " · Caído +40%" : "")
                 + (attack.Status != CombatActionStatus.Ready ? $" · {Refusal(attack.Status)}" : "");
             _combatTargets.SetReticleBadge(badgeHeadline, badgeDetails, chanceColor);
-            text = AttackSummary(attack, foe)
+            text = AttackSummary(attack, foe, player)
                 + $"\nAcerto: perícia {attack.ToHit!.Skill} − AC {attack.ToHit.TargetArmorClass}{(attack.ToHit.DistanceModifier != 0 ? $" {attack.ToHit.DistanceModifier:+0;−0} distância" : "")}{(attack.ToHit.StrengthPenalty > 0 ? $" − {attack.ToHit.StrengthPenalty} força" : "")}{(attack.ToHit.ProneTarget > 0 ? $" + {attack.ToHit.ProneTarget} alvo caído" : "")}{(attack.ToHit.CoverPenalty > 0 ? $" − {attack.ToHit.CoverPenalty} cobertura" : "")} = {attack.ToHit.Raw}"
                 + $" · DT {attack.Damage!.Threshold} · DR {attack.Damage.Resistance}%"
                 + (readyToYield ? $"\n{CombatName(foe.Id)} está abaixo da metade do HP — passe o turno [Espaço] para ele se render (continuar atacando pode matá-lo)." : "")
-                + (aimed ? " · VATS ativo: clique no alvo para escolher a parte" : CombatSession.CanAim(player) ? " · clique direito no painel inferior ou Ctrl+clique: mirar (VATS)" : "");
+                + (aimed ? " · VATS ativo: clique no alvo para escolher a parte" : player.IsPlayer && CombatSession.CanAim(player) ? " · clique direito no painel inferior ou Ctrl+clique: mirar (VATS)" : "");
         }
-        else if (!_walkMode && FriendlyGroundAtScreen(screen) is { } ground)
+        else if (!_walkMode && player.IsPlayer && FriendlyGroundAtScreen(screen) is { } ground)
         {
             SetHexCursor(null, CursorReady, false);
             SetCombatHoverTarget(null, screen);
@@ -367,7 +375,7 @@ public partial class TemplePreview
         }
         if (input is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } mouse && !_hud.MouseOverPanelAt(mouse.Position))
         {
-            if (!_walkMode && (mouse.CtrlPressed || IsPlayerAimedActive()) && EnemyAtScreen(mouse.Position) is { } aimed) OpenCalledShot(aimed);
+            if (!_walkMode && _combat.Active is { IsPlayer: true } && (mouse.CtrlPressed || IsPlayerAimedActive()) && EnemyAtScreen(mouse.Position) is { } aimed) OpenCalledShot(aimed);
             else if (_walkMode || EnemyAtScreen(mouse.Position) != null) CombatClickAtScreen(mouse.Position);
             else if (FriendlyGroundAtScreen(mouse.Position) is { } ground) CombatPickUpGround(ground);
             else { Pick(mouse.Position); if (_selected != null) ObserveFriendlyObject(_selected); }
@@ -379,7 +387,7 @@ public partial class TemplePreview
     private void UndoCombatMove()
     {
         if (CombatAnimationBlocksInput || _calledShot?.Visible == true || _travel == null) return;
-        if (_combat?.Active is not { IsPlayer: true } player) { NavigationStatus("Aguarde: é o turno da criatura."); return; }
+        if (_combat?.Active is not { IsPlayer: true } player) { NavigationStatus(NotDudeTurn()); return; }
         CompleteCombatGroundPickup();
         CombatActionResult result = _combat.Execute(CombatActionProposal.UndoMove(player.Id));
         if (result.Status != CombatActionStatus.Ready) { NavigationStatus(Refusal(result.Status)); return; }
@@ -390,7 +398,7 @@ public partial class TemplePreview
     private void CombatClickAtScreen(Vector2 screen)
     {
         if (CombatAnimationBlocksInput) return;
-        if (_combat?.Active is not { IsPlayer: true } player) { NavigationStatus("Aguarde: é o turno da criatura."); return; }
+        if (_combat?.Active is not { PlayerControlled: true } player) { NavigationStatus("Aguarde: é o turno da criatura."); return; }
         if ((_walkMode || EnemyAtScreen(screen) == null) && GroundHexAtScreen(screen) is int destination
             && PathWaitsForOpeningDoor(_combat.Preview(CombatActionProposal.Move(player.Id, destination)).Path)) return;
         CombatActionResult result = !_walkMode && EnemyAtScreen(screen) is { } foe
@@ -433,7 +441,7 @@ public partial class TemplePreview
     private void EndCombatTurn()
     {
         if (CombatAnimationBlocksInput) return;
-        if (_combat?.Active is not { IsPlayer: true } player) return;
+        if (_combat?.Active is not { PlayerControlled: true } player) return;
         ApplyCombatResult(_combat.Execute(CombatActionProposal.EndTurn(player.Id)));
     }
 
@@ -450,7 +458,7 @@ public partial class TemplePreview
             return;
         }
         if (CombatAnimationBlocksInput) return;
-        if (_combat?.Active is not { IsPlayer: true } player) { NavigationStatus("Aguarde: é o turno da criatura."); return; }
+        if (_combat?.Active is not { IsPlayer: true } player) { NavigationStatus(NotDudeTurn()); return; }
         if (_campaign!.TempleDuel == TempleDuelOutcome.InProgress) { NavigationStatus("Ação recusada · o desafio de Cameron vai até o fim"); return; }
         CombatActionResult result = _combat.Execute(CombatActionProposal.LeaveCombat(player.Id));
         if (result.Status == CombatActionStatus.EnemiesAware)
@@ -465,7 +473,7 @@ public partial class TemplePreview
     private void SwitchCombatHand()
     {
         if (CombatAnimationBlocksInput) return;
-        if (_combat?.Active is not { IsPlayer: true } player) { NavigationStatus("Aguarde: é o turno da criatura."); return; }
+        if (_combat?.Active is not { IsPlayer: true } player) { NavigationStatus(NotDudeTurn()); return; }
         CombatActionResult result = _combat.Execute(CombatActionProposal.SwitchHand(player.Id));
         if (result.Status != CombatActionStatus.Ready) { NavigationStatus("Ação recusada · a arma carregada não tem outra mão"); return; }
         _combatWeapon = NamedWeapon(player.Weapon);
@@ -479,7 +487,7 @@ public partial class TemplePreview
         if (InCombat && CombatAnimationBlocksInput) return;
         if (_combat != null)
         {
-            if (_combat.Active is not { IsPlayer: true } player) { NavigationStatus("Aguarde: é o turno da criatura."); return; }
+            if (_combat.Active is not { IsPlayer: true } player) { NavigationStatus(NotDudeTurn()); return; }
             CombatActionResult result = _combat.Execute(CombatActionProposal.Reload(player.Id));
             if (result.Status == CombatActionStatus.NoItem) { NavigationStatus("Ação recusada · nenhuma munição do calibre na bolsa"); return; }
             ApplyCombatResult(result); return;
@@ -500,13 +508,13 @@ public partial class TemplePreview
     private void UseCombatHealing()
     {
         if (CombatAnimationBlocksInput) return;
-        if (_combat?.Active is not { IsPlayer: true } player) { NavigationStatus("Aguarde: é o turno da criatura."); return; }
+        if (_combat?.Active is not { IsPlayer: true } player) { NavigationStatus(NotDudeTurn()); return; }
         ApplyCombatResult(_combat.Execute(CombatActionProposal.UseHealing(player.Id)));
     }
 
     private void RunEnemyTurn()
     {
-        if (_combat?.Active is not { IsPlayer: false }) return;
+        if (_combat?.Active is not { PlayerControlled: false }) return;
         ApplyCombatEvents(CombatAi.TakeTurn(_combat));
     }
 
@@ -1090,11 +1098,18 @@ public partial class TemplePreview
         CombatTurnState turn = _combat.Turn;
         string State(CombatantState c) => (Conditions(c.Conditions) is { Length: > 0 } words ? $" · {words}" : "")
             + (c.Alive && c.YieldsBelowHalf && c.HitPoints < c.Stats.MaxHitPoints / 2 ? " · pronto para se render" : "");
-        string foes = string.Join("   ", _combat.Combatants.Where(c => !c.IsPlayer).Select(c => $"{CombatName(c.Id)}: {(c.Alive ? $"{c.HitPoints}/{c.Stats.MaxHitPoints} HP · AC {c.EffectiveArmorClass}{State(c)}" : "morto")}"));
+        string Line(CombatantState c) => $"{CombatName(c.Id)}: {(c.Alive ? $"{c.HitPoints}/{c.Stats.MaxHitPoints} HP · AC {c.EffectiveArmorClass}{State(c)}" : "morto")}";
+        string foes = string.Join("   ", _combat.Combatants.Where(c => !c.PlayerControlled).Select(Line));
+        // CMP-001: the party's line (HP, AP, AC), played by hand on its own turns.
+        string party = string.Join("   ", _combat.Combatants.Where(c => c.PartyMember).Select(c => c.Alive ? $"{Line(c)} · {c.ActionPoints}/{c.Stats.MaxActionPoints} AP" : Line(c)));
         bool mine = _combat.Active?.IsPlayer == true;
-        CombatantState? yieldingFoe = mine ? _combat.Combatants.FirstOrDefault(c => !c.IsPlayer && c.Alive && c.YieldsBelowHalf && c.HitPoints < c.Stats.MaxHitPoints / 2) : null;
-        _hud.Combat(true, $"COMBATE · Rodada {turn.Round} · {(mine ? "seu turno" : $"turno de {CombatName(turn.ActiveId!)}")}",
-            $"Você: {player.HitPoints}/{player.Stats.MaxHitPoints} HP · {player.ActionPoints}/{player.Stats.MaxActionPoints} AP · AC {player.EffectiveArmorClass} · {_combatWeapon.Name}{(player.HealingDoses > 0 ? $" · Healing Powder ×{player.HealingDoses}" : "")}{(player.Poison.Active ? $" · envenenado ({player.Poison.Level})" : "")}{State(player)}\n{foes}", mine);
+        CombatantState? ally = _combat.Active is { PartyMember: true } member ? member : null;
+        CombatantState? yieldingFoe = mine ? _combat.Combatants.FirstOrDefault(c => !c.PlayerControlled && c.Alive && c.YieldsBelowHalf && c.HitPoints < c.Stats.MaxHitPoints / 2) : null;
+        _hud.Combat(true, $"COMBATE · Rodada {turn.Round} · {(mine ? "seu turno" : ally != null ? $"turno de {CombatName(ally.Id)} (você controla)" : $"turno de {CombatName(turn.ActiveId!)}")}",
+            $"Você: {player.HitPoints}/{player.Stats.MaxHitPoints} HP · {player.ActionPoints}/{player.Stats.MaxActionPoints} AP · AC {player.EffectiveArmorClass} · {_combatWeapon.Name}{(player.HealingDoses > 0 ? $" · Healing Powder ×{player.HealingDoses}" : "")}{(player.Poison.Active ? $" · envenenado ({player.Poison.Level})" : "")}{State(player)}"
+            + (party.Length > 0 ? $"\nGrupo: {party}" : "") + $"\n{foes}", mine || ally != null);
+        if (ally != null && _combatHoverKey.Length == 0)
+            _hud.CombatPreview($"Turno de {CombatName(ally.Id)}: clique no chão para mover ({ally.ActionPointsPerHex} AP por hex) ou na criatura para atacar. Espaço encerra o turno dele.");
         if (mine && _combatHoverKey.Length == 0) _hud.CombatPreview(yieldingFoe != null
             ? $"{CombatName(yieldingFoe.Id)} está abaixo da metade do HP ({yieldingFoe.HitPoints}/{yieldingFoe.Stats.MaxHitPoints}) — pressione Espaço (Fim do Turno) para ele se render. Continuar atacando pode matá-lo."
             : $"Clique no chão para mover ({player.ActionPointsPerHex} AP por hex) ou na criatura para atacar. Espaço encerra o turno; Enter sai do combate longe da percepção das criaturas."
