@@ -67,6 +67,9 @@ public partial class PlayerBagWindow : AcceptDialog
     public int? SelectedArtFid => _art.Texture?.GetMeta("inventory_fid").AsInt32();
     public string ReturnStatusText => _returnStatus.Text;
     private ClassicNativeDialogCanvas? _native;
+    private readonly Button _companions = new() { Name = "BagCompanionsAction", Text = "Companheiros", Visible = false };
+    public Action? CompanionsRequested;
+    public void SetCompanionsAvailable(bool available) => _companions.Visible = available;
     private readonly TextureRect _leftHandArt = new(), _rightHandArt = new(), _armorArt = new();
     public bool ReadableLayout => _items.GetGlobalRect().Size.X >= 68 && _items.GetGlobalRect().Size.Y >= 180
         && _detail.GetGlobalRect().Size.X >= 140 && _detail.GetGlobalRect().Size.Y >= 140;
@@ -150,6 +153,9 @@ public partial class PlayerBagWindow : AcceptDialog
         ClassicNativeDialogCanvas.NativeButton(_native, "ClassicBagDone", new(354, 322, 120, 32), "", "Fechar inventário", () => GetOkButton().EmitSignal(BaseButton.SignalName.Pressed));
         _items.ItemActivated += () => { drawer.Show(); Layout(); };
         BuildDragLayout();
+        _native.AddChild(_companions);
+        _native.Place(_companions, new(154, 250, 134, 25), 10);
+        _companions.Pressed += () => { if (_companions.Visible) CompanionsRequested?.Invoke(); };
     }
     public void Refresh(CarriedItem[] items, Func<CarriedItem, PrototypeText?> text, Func<int, string> mapName, long? carriedWeight, int capacity,
         Func<CarriedItem, long?> unitWeight, Func<CarriedItem, int, ItemTakeStatus>? canReturn = null, Func<CarriedItem, ItemOriginPlan?>? originRoute = null,

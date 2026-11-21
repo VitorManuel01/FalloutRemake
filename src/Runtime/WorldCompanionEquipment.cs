@@ -50,6 +50,9 @@ public sealed partial class WorldSession
         return navigation.Walkable(Location.Hex) && !navigation.IsExit(Location.Hex) ? equipment : null;
     }
 
+    public MapObject[] CompanionEquipmentMembers() => _activeFight != null ? Array.Empty<MapObject>()
+        : PartyMembers().Where(m => _companionEquipment.ContainsKey((CurrentMap, m.Key))).ToArray();
+
     // These custodies have no physical container and are never exposed by the ordinary loot API.
     private const string CompanionDestinationPrefix = "party:";
     private static string CompanionDestination(string key) => CompanionDestinationPrefix + key;
@@ -73,10 +76,14 @@ public sealed partial class WorldSession
     private static bool SameStock(CarriedItem a, CarriedItem b) => a.Map == b.Map && a.OwnerKey == b.OwnerKey && a.Source.Key == b.Source.Key;
     private static int Boxes(long rounds, int box) => (int)((rounds + box - 1) / box);
 
-    public ItemTakeStatus GiveCompanionItem(string key, CarriedItem item, int quantity) => MoveCompanionItem(key, item, quantity, give: true);
-    public ItemTakeStatus TakeCompanionItem(string key, CarriedItem item, int quantity) => MoveCompanionItem(key, item, quantity, give: false);
+    public ItemTakeStatus GiveCompanionItem(string key, CarriedItem item, int quantity) =>
+        MoveCompanionItem(key, item, quantity, give: true, apply: true);
+    public ItemTakeStatus TakeCompanionItem(string key, CarriedItem item, int quantity) =>
+        MoveCompanionItem(key, item, quantity, give: false, apply: true);
+    public ItemTakeStatus CanTransferCompanionItem(string key, CarriedItem item, int quantity, bool give) =>
+        MoveCompanionItem(key, item, quantity, give, apply: false);
 
-    private ItemTakeStatus MoveCompanionItem(string key, CarriedItem item, int quantity, bool give)
+    private ItemTakeStatus MoveCompanionItem(string key, CarriedItem item, int quantity, bool give, bool apply)
     {
         ArgumentNullException.ThrowIfNull(item);
         if (_activeFight != null) return ItemTakeStatus.Busy;
@@ -118,6 +125,7 @@ public sealed partial class WorldSession
         if (!unitWeight.HasValue || !destinationWeight.HasValue) return ItemTakeStatus.WeightUnavailable;
         if (destinationWeight.Value > capacity || unitWeight.Value * (quantity - merged) > capacity - destinationWeight.Value)
             return ItemTakeStatus.OverCapacity;
+        if (!apply) return ItemTakeStatus.Ready;
 
         if (box > 0)
         {

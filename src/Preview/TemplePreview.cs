@@ -153,6 +153,7 @@ public partial class TemplePreview : Node3D
 				else if (args[i] == "--interface-assets-test") { _test = true; _interfaceAssetsTest = true; }
 				else if (args[i] == "--fo4-actors-test") { _test = true; _fo4ActorsTest = true; }
 				else if (args[i] == "--inventory-drag-test") { _test = true; _inventoryDragTest = true; }
+				else if (args[i] == "--companion-inventory-test") { _test = true; _companionInventoryTest = true; }
 				else if (args[i] == "--custom-appearance-test") { _test = true; _customAppearanceTest = true; }
 				else if (args[i] == "--friendly-interaction-test") { _test = true; _friendlyInteractionTest = true; }
 				else if (args[i] == "--talking-head-test") { _test = true; _talkingHeadTest = true; }
@@ -186,7 +187,7 @@ public partial class TemplePreview : Node3D
 				else throw new ArgumentException($"Argumento desconhecido: {args[i]}");
 			}
 			// Scripted checks predate combat and walk past ants; CheckCombat turns encounters on for itself.
-			if (_test && !_modularHudTest && !_combatTargetTest && !_interfaceAssetsTest && !_fo4ActorsTest && !_inventoryDragTest && !_customAppearanceTest && !_friendlyInteractionTest && !_talkingHeadTest && !_blocoATest && !_blocoBTest && !_blocoCTest && !_blocoDTest && !_blocoETest && !_blocoFTest && !_e2eTest && !_prologueTest && !_prl03Test && !_prl04Test && !_prl05Test) _hud.SetInspectionVisible(true);
+			if (_test && !_modularHudTest && !_combatTargetTest && !_interfaceAssetsTest && !_fo4ActorsTest && !_inventoryDragTest && !_companionInventoryTest && !_customAppearanceTest && !_friendlyInteractionTest && !_talkingHeadTest && !_blocoATest && !_blocoBTest && !_blocoCTest && !_blocoDTest && !_blocoETest && !_blocoFTest && !_e2eTest && !_prologueTest && !_prl03Test && !_prl04Test && !_prl05Test) _hud.SetInspectionVisible(true);
 			_combatEncounters = !_test;
 			string? preferencesNotice = RestoreVisualPreferences();
 			RestoreAnimationPreferences();
@@ -220,6 +221,7 @@ public partial class TemplePreview : Node3D
 				if (_interfaceAssetsTest) { await CheckInterfaceAssets(); await Shutdown(0); return; }
 				if (_fo4ActorsTest) { await CheckFo4Actors(); await Shutdown(0); return; }
 				if (_inventoryDragTest) { await CheckInventoryDrag(); await Shutdown(0); return; }
+				if (_companionInventoryTest) { await CheckCompanionInventory(); await Shutdown(0); return; }
 				if (_customAppearanceTest) { await CheckCustomAppearances(); await Shutdown(0); return; }
 				if (_friendlyInteractionTest) { await CheckFriendlyWorld(); await Shutdown(0); return; }
 				if (_talkingHeadTest) { await CheckCameronTalkingHead(); await Shutdown(0); return; }

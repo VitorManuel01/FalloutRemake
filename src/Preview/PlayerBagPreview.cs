@@ -64,12 +64,30 @@ public partial class TemplePreview
         dialog.WearRequested = item => { if (_bag == dialog && _campaign?.SessionToken == sessionToken) WearFromBag(item); };
         dialog.TakeOffRequested = () => { if (_bag == dialog && _campaign?.SessionToken == sessionToken) TakeOffFromBag(); };
         dialog.DropRequested = (item, qty) => { if (_bag == dialog && _campaign?.SessionToken == sessionToken) DropFromBag(item, qty); };
+        dialog.CompanionsRequested = () => OpenCompanionInventory(dialog);
         RefreshBag(); dialog.PopupCenteredClamped(new Vector2I(960, 680), .92f);
+    }
+    private void OpenCompanionInventory(PlayerBagWindow owner)
+    {
+        if (_bag != owner || !owner.Visible || _campaign is not { } world || InCombat
+            || world.CompanionEquipmentMembers() is not { Length: > 0 } roster
+            || owner.GetChildren().OfType<CompanionInventoryWindow>().Any(window => window.Visible)) return;
+        var location = world.Location;
+        var size = new Vector2I(820, 490);
+        var dialog = new CompanionInventoryWindow { Name = "CompanionInventoryWindow", Size = size, Theme = owner.Theme };
+        owner.AddChild(dialog);
+        dialog.Configure(world, roster, member => OriginalText(member)?.Name, item => CarriedText(item)?.Name ?? "Item sem nome",
+            item => InventoryTexture(item.Map, item.Source),
+            () => _bag == owner && owner.Visible && _campaign == world && !InCombat
+                && world.CurrentMap == location.Map && world.Location.Elevation == location.Elevation,
+            RefreshBag);
+        dialog.PopupCenteredClamped(size, .92f);
     }
     // The world-collected items first, the new game's starting kit (the Temple spear) after them.
     private void RefreshBag()
     {
         if (_bag == null || _campaign == null) return;
+        _bag.SetCompanionsAvailable(!InCombat && _campaign.CompanionEquipmentMembers().Length > 0);
         _bag.Refresh(_campaign.Carried.OrderBy(_campaign.IsStartingItem).ToArray(), CarriedText, MapDisplayName, _campaign.CarriedWeight, _campaign.CarryCapacity,
         item => _campaign.UnitWeight(item.Map, item.Source),
         (item, qty) => _campaign.CanReturnItem(item.Map, item.OwnerKey, item.Source.Key, qty, _walker?.Moving == true),

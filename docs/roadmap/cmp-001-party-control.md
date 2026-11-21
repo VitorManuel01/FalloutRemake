@@ -49,7 +49,7 @@ Hoje o único membro do grupo no prólogo é o **Smoke**: ele segue o jogador no
 - **Regra do remake:** abates do aliado dão zero XP ao protagonista. O campo opcional `PartyKiller` registra o autor verificado e conserva o total ao recarregar o checkpoint. O relatório `--party-report` testa um abate do Smoke e a restauração.
 - **Não salvo:** o hex onde o Smoke é desenhado fora de combate. Depois de um load, a próxima luta o põe no hex livre mais próximo.
 - **Próximas fatias:**
-  - inventário individual e loadouts para companheiros recrutáveis (seção 7 do desenho); a base de custódia e arma principal foi validada com um humano sintético;
+  - demais slots e loadouts para companheiros recrutáveis (seção 7 do desenho); a custódia, a arma principal e a interface fora de combate foram verificadas com aliados sintéticos;
   - modo autônomo por aliado (depende do `AI-001`);
   - foco de câmera no turno do aliado;
   - desfazer movimento do aliado;
@@ -61,4 +61,10 @@ Hoje o único membro do grupo no prólogo é o **Smoke**: ele segue o jogador no
 
 [WorldCompanionCheckpoint](../../src/Runtime/WorldCompanionCheckpoint.cs) grava a arma principal e os cartuchos do aliado em um campo opcional do v14. A restauração verifica a identidade pelo mapa e pela regra de recrutamento fornecida pelo chamador, valida a custódia dos itens e confere o saldo de cartuchos por origem. [CompanionEquipmentTests](../../tools/TempleInspector/CompanionEquipmentTests.cs) cobre o save/load do aliado humano sintético, seu equipamento após a morte e a rejeição de bolsas adulteradas.
 
-O recrutamento de Sulik e Vic, a interface de inventário e os demais slots e loadouts ficam para as próximas fatias.
+### Interface fora de combate
+
+Com um aliado elegível na área e elevação atuais, o botão **Companheiros** da bolsa abre a seleção de membros e as duas listas de inventário. Entregar e recolher usam a mesma validação de carga do domínio, com confirmação de quantidade para pilhas. A lista do aliado permite equipar a mão principal e atualiza o slot ao recolher a arma de volta.
+
+O teste Godot headless `--companion-inventory-test` usa dois aliados sintéticos e PROs lidos do RPU. Exercita o seletor, transferências nos dois sentidos, caixas parciais, a mão principal, o bloqueio durante o combate e a reabertura após restaurar um checkpoint v14.
+
+A disponibilidade na campanha depende do recrutamento dos companheiros humanos. Os demais slots e loadouts ficam para fatias futuras.
