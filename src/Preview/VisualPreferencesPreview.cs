@@ -48,7 +48,12 @@ public partial class TemplePreview
     private void ChangeOriginalFloor(bool enabled)
     { SetOriginalFloor(enabled); SaveVisualPreferences(_visualPreferences with { UseOriginalFloor = enabled }); }
     private void ChangeRevealActor(bool enabled)
-    { SetRevealActor(enabled); SaveVisualPreferences(_visualPreferences with { RevealActor = enabled }); }
+    {
+        SetRevealActor(enabled);
+        SaveVisualPreferences(_visualPreferences with { RevealActor = enabled });
+        if (!_test && !_checkingPreferences)
+            NavigationStatus(enabled ? "Círculo de visibilidade através de paredes ativado [V]." : "Círculo de visibilidade através de paredes desativado [V].");
+    }
     private void ChangeNatureModels(bool enabled)
     { SetNatureModels(enabled); SaveVisualPreferences(_visualPreferences with { ShowNatureModels = enabled }); }
 

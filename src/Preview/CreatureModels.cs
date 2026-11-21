@@ -35,9 +35,12 @@ public partial class TemplePreview
     private const float WalkPace = 2.6f, TurnRate = 9f, CatchUpLimit = 8f;
     // A catch-up longer than this many seconds at walking pace speeds up, so the model never trails far behind.
     private const float CatchUpSeconds = .9f;
-    private const string CreatureDirectory = "res://Assets/Creatures/", CharacterDirectory = "res://Assets/Characters/";
+    private const string CreatureDirectory = "res://Assets/Creatures/", CharacterDirectory = "res://Assets/Characters/",
+        GarmentDirectory = "res://Assets/Characters/Garments/";
     private const string SpearModel = "res://Assets/Weapons/fallout_spear_handpainted.glb";
     private const string HumanFo4AnimsModel = CharacterDirectory + "Human_FO4_Anims.glb";
+    // Authentic FO4 unarmed kick, knockdown and get-up clips (tools/Export-UnarmedKickAnims.py).
+    internal const string UnarmedKickFo4AnimsModel = CharacterDirectory + "UnarmedKick_FO4_Anims.glb";
     // Bloco F (test swap): the Wasteland Spears mod's 1HMSpear attacks (tools/Export-WastelandSpearAnims.py). Attacks only:
     // draw, holster, idle and walk stay the game's own.
     internal const string WastelandSpearAnimsModel = CharacterDirectory + "WastelandSpear_FO4_Anims.glb";
@@ -117,7 +120,14 @@ public partial class TemplePreview
         public Dictionary<string, Animation> OwnSpearAttacks { get; set; } = new();
         // Shown for at least a frame: a death from then on is played, before it (a rebuild or a load) it is already over.
         public bool Settled { get; set; }
+        public PlayerOutfitKind ActiveOutfit { get; set; } = PlayerOutfitKind.Tribal;
+        public int ActiveOutfitGender { get; set; } = -1;
     }
+
+    internal enum PlayerOutfitKind { Tribal, Vault13Suit, ArmoredVault13Suit, StreetWarrior }
+
+    private PlayerOutfitKind? _playerOutfitOverride;
+    private readonly Dictionary<string, PackedScene?> _garmentScenes = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, PackedScene?> _actorScenes = new();
     private readonly Dictionary<string, ActorRig> _creatureModels = new();
     private ActorRig? _playerRig;
@@ -125,8 +135,66 @@ public partial class TemplePreview
     private StandardMaterial3D? _fallenOverlay;
     private Dictionary<string, Animation>? _humanFo4Animations;
     private Dictionary<string, Dictionary<string, float>>? _humanFo4Events;
+    private readonly Dictionary<string, Dictionary<string, Animation>> _remappedHumanFo4Cache = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _threadedPreloadPaths = new(StringComparer.Ordinal);
+    private bool _arroyoPreloadRequested;
     private readonly Dictionary<string, Dictionary<string, Dictionary<string, float>>> _creatureFo4Events = new(StringComparer.Ordinal);
     private bool _humanFo4Loaded;
+
+    private PackedScene? LoadPackedSceneFast(string path)
+    {
+        if (!ResourceLoader.Exists(path)) return null;
+        if (_threadedPreloadPaths.Remove(path))
+        {
+            ResourceLoader.ThreadLoadStatus status = ResourceLoader.LoadThreadedGetStatus(path);
+            if (status is ResourceLoader.ThreadLoadStatus.Loaded or ResourceLoader.ThreadLoadStatus.InProgress)
+            {
+                if (ResourceLoader.LoadThreadedGet(path) is PackedScene threaded)
+                    return _resources.Own(threaded);
+            }
+        }
+        return _resources.Own(ResourceLoader.Load<PackedScene>(path));
+    }
+
+    private void RequestArroyoBackgroundPreload()
+    {
+        if (_arroyoPreloadRequested || _test || _capture != null || DisplayServer.GetName() == "headless") return;
+        _arroyoPreloadRequested = true;
+        string[] paths =
+        {
+            CreatureDirectory + "Brahmin.glb",
+            CreatureDirectory + "SporePlant.glb",
+            CreatureDirectory + "Dog.glb",
+            ArroyoNpcCatalog.ElderModel,
+            ArroyoNpcCatalog.HakuninModel,
+            ArroyoNpcCatalog.MynocModel,
+            ArroyoNpcCatalog.CameronModel,
+            ArroyoNpcCatalog.MaleVillagerA,
+            ArroyoNpcCatalog.MaleVillagerB,
+            ArroyoNpcCatalog.FemaleVillagerA,
+            ArroyoNpcCatalog.FemaleVillagerB,
+            ArroyoOverhaulDir + "ArroyoLodgeOpen.glb",
+            ArroyoOverhaulDir + "ArroyoLodgeOpenSide.glb",
+            ArroyoOverhaulDir + "ArroyoHeadShrine.glb",
+            ArroyoOverhaulDir + "ArroyoCaveEntrance.glb",
+            ArroyoOverhaulDir + "ArroyoCanyonWall01.glb",
+            ArroyoOverhaulDir + "ArroyoCanyonWall02.glb",
+            ArroyoVault13Dir + "V13_ArroyoWell.glb",
+            GarmentDirectory + "Vault13Suit_Male.glb",
+            GarmentDirectory + "Vault13Suit_Female.glb",
+            GarmentDirectory + "Vault13Suit_Armored_Male.glb",
+            GarmentDirectory + "Vault13Suit_Armored_Female.glb",
+            ArroyoOverhaulDir + "ArroyoBoulder01.glb",
+            ArroyoOverhaulDir + "ArroyoBoulder02.glb",
+            ArroyoOverhaulDir + "ArroyoBoulder03.glb"
+        };
+        foreach (string path in paths)
+        {
+            if (_actorScenes.ContainsKey(path) || _arroyoAssets.ContainsKey(path) || !ResourceLoader.Exists(path)) continue;
+            if (ResourceLoader.LoadThreadedRequest(path) == Error.Ok)
+                _threadedPreloadPaths.Add(path);
+        }
+    }
 
     private float CritterHeight(int pid) => pid switch
     {
@@ -142,7 +210,7 @@ public partial class TemplePreview
     private PackedScene? ActorScene(string path)
     {
         if (_actorScenes.TryGetValue(path, out PackedScene? scene)) return scene;
-        scene = ResourceLoader.Exists(path) ? _resources.Own(ResourceLoader.Load<PackedScene>(path)) : null;
+        scene = LoadPackedSceneFast(path);
         // glTF clips import without looping: the idles and the walk cycle loop (the animations are shared resources).
         if (scene != null)
         {
@@ -411,6 +479,14 @@ public partial class TemplePreview
         _humanFo4Loaded = true;
         _humanFo4Animations = ReadAnimationsFromGlb(HumanFo4AnimsModel);
         _humanFo4Events = LoadAnimLibEvents(HumanFo4AnimsModel);
+        // Merge authentic FO4 unarmed kick, knockdown and get-up clips onto the shared human library.
+        if (ResourceLoader.Exists(UnarmedKickFo4AnimsModel))
+        {
+            foreach (var (clipName, anim) in ReadAnimationsFromGlb(UnarmedKickFo4AnimsModel))
+                _humanFo4Animations[clipName] = anim;
+            foreach (var (clipName, ev) in LoadAnimLibEvents(UnarmedKickFo4AnimsModel))
+                _humanFo4Events[clipName] = ev;
+        }
         if (!WastelandSpearAttacks) return;
         // The mod's attacks replace the spear attack clips (and their events); everything else keeps the FO4 library's.
         Dictionary<string, Animation> mod = ReadAnimationsFromGlb(WastelandSpearAnimsModel);
@@ -432,6 +508,7 @@ public partial class TemplePreview
         if (WastelandSpearAttacks == on && _humanFo4Loaded) return;
         WastelandSpearAttacks = on;
         _humanFo4Loaded = false;
+        _remappedHumanFo4Cache.Clear();
         foreach (ActorRig rig in _creatureModels.Values.Append(_playerRig).OfType<ActorRig>())
         {
             if (rig.Player == null || !Mathf.IsEqualApprox(rig.Spec.Scale, HumanScale)) continue;
@@ -491,12 +568,19 @@ public partial class TemplePreview
         }
 
         string skeletonPath = ResolveSkeletonTrackPrefix(player, skeleton, walkBase);
-
-        foreach (var (clipName, template) in _humanFo4Animations)
+        string cacheKey = $"{skeletonPath}|{skeleton.GetBoneCount()}|{(WastelandSpearAttacks ? 1 : 0)}";
+        if (!_remappedHumanFo4Cache.TryGetValue(cacheKey, out Dictionary<string, Animation>? remappedSet))
         {
-            Animation cloned = CloneRemappedAnimation(template, clipName, skeletonPath, skeleton);
+            remappedSet = new Dictionary<string, Animation>(_humanFo4Animations.Count, StringComparer.Ordinal);
+            foreach (var (clipName, template) in _humanFo4Animations)
+                remappedSet[clipName] = _resources.Own(CloneRemappedAnimation(template, clipName, skeletonPath, skeleton));
+            _remappedHumanFo4Cache[cacheKey] = remappedSet;
+        }
+
+        foreach (var (clipName, sharedAnim) in remappedSet)
+        {
             if (origLib.HasAnimation(clipName)) origLib.RemoveAnimation(clipName);
-            origLib.AddAnimation(clipName, cloned);
+            origLib.AddAnimation(clipName, sharedAnim);
         }
     }
 
@@ -573,7 +657,139 @@ public partial class TemplePreview
         // The original draws no marker under the player: capsule and ring both go.
         _walkerNode.GetChild<MeshInstance3D>(0).Visible = false;
         _walkerNode.GetChild<MeshInstance3D>(1).Visible = false;
+        UpdatePlayerOutfit();
         UpdatePlayerSpear();
+    }
+
+    private PlayerOutfitKind ResolvePlayerOutfitKind()
+    {
+        if (_playerOutfitOverride is { } forced) return forced;
+        if (_campaign == null) return PlayerOutfitKind.Tribal;
+        if (_campaign.WornArmor() is { } worn)
+            return worn.Pid is 74 or 265 ? PlayerOutfitKind.StreetWarrior : PlayerOutfitKind.ArmoredVault13Suit;
+        // Original Fallout 2: the Chosen One wears tribal garb through the Temple of Trials, then emerges from the
+        // cave into Arroyo Village dressed in the sacred Vault 13 Jumpsuit.
+        bool reachedArroyo = ArroyoSceneryCatalog.IsArroyoExteriorMap(_campaign.CurrentMap)
+            || _campaign.Areas.Any(a => ArroyoSceneryCatalog.IsArroyoExteriorMap(a.Map.Prefix.Header.MapIndex));
+        return reachedArroyo ? PlayerOutfitKind.Vault13Suit : PlayerOutfitKind.Tribal;
+    }
+
+    private static string? GarmentAssetPath(PlayerOutfitKind outfit, int gender)
+    {
+        string suffix = gender == 1 ? "Female.glb" : "Male.glb";
+        return outfit switch
+        {
+            PlayerOutfitKind.Vault13Suit => GarmentDirectory + "Vault13Suit_" + suffix,
+            PlayerOutfitKind.ArmoredVault13Suit => GarmentDirectory + "Vault13Suit_Armored_" + suffix,
+            PlayerOutfitKind.StreetWarrior => GarmentDirectory + "StreetWarrior_" + suffix,
+            _ => null
+        };
+    }
+
+    private PackedScene? LoadGarmentScene(string path)
+    {
+        if (_garmentScenes.TryGetValue(path, out PackedScene? cached)) return cached;
+        PackedScene? loaded = LoadPackedSceneFast(path);
+        GD.Print(loaded == null ? $"GARMENT_MODEL_UNAVAILABLE: {path}" : $"GARMENT_MODEL_READY: {path}");
+        return _garmentScenes[path] = loaded;
+    }
+
+    private static bool IsReplaceableBodyOrTribalMesh(string nodeName) =>
+        nodeName.Contains("BaseMaleBody", StringComparison.OrdinalIgnoreCase)
+        || nodeName.Contains("BaseFemaleBody", StringComparison.OrdinalIgnoreCase)
+        || nodeName.StartsWith("Arroyo", StringComparison.OrdinalIgnoreCase);
+
+    private Skin? RebindSkinToSkeleton(Skin? srcSkin, Skeleton3D? srcSkeleton, Skeleton3D dstSkeleton)
+    {
+        if (srcSkin == null) return null;
+        var rebound = _resources.Own(new Skin());
+        int count = srcSkin.GetBindCount();
+        for (int i = 0; i < count; i++)
+        {
+            string boneName = srcSkin.GetBindName(i);
+            if (string.IsNullOrEmpty(boneName) && srcSkeleton != null)
+            {
+                int srcBone = srcSkin.GetBindBone(i);
+                if (srcBone >= 0 && srcBone < srcSkeleton.GetBoneCount())
+                    boneName = srcSkeleton.GetBoneName(srcBone);
+            }
+            if (!string.IsNullOrEmpty(boneName) && dstSkeleton.FindBone(boneName) >= 0)
+                rebound.AddNamedBind(boneName, srcSkin.GetBindPose(i));
+            else
+                rebound.AddBind(Math.Clamp(srcSkin.GetBindBone(i), 0, Math.Max(0, dstSkeleton.GetBoneCount() - 1)), srcSkin.GetBindPose(i));
+        }
+        return rebound;
+    }
+
+    /// <summary>
+    /// Modular runtime garment equip onto the player's shared 144-bone <see cref="Skeleton3D"/> across all 33 playable
+    /// character models (Narg, Mingan, Chitsa and 30 presets), preserving head, hair, beard, hands, spear and animations.
+    /// </summary>
+    internal void UpdatePlayerOutfit()
+    {
+        if (_playerRig == null || !IsInstanceValid(_playerRig.Model)) return;
+        Skeleton3D? skeleton = _playerRig.Model.FindChildren("*", nameof(Skeleton3D), true, false).OfType<Skeleton3D>().FirstOrDefault();
+        if (skeleton == null) return;
+
+        int gender = CharacterAppearanceCatalog.For(_campaign?.Character).Gender;
+        PlayerOutfitKind desired = ResolvePlayerOutfitKind();
+        if (_playerRig.ActiveOutfit == desired && _playerRig.ActiveOutfitGender == gender) return;
+
+        foreach (Node child in skeleton.GetChildren().ToArray())
+        {
+            if (child.Name.ToString().StartsWith("DynamicPlayerOutfit", StringComparison.Ordinal))
+            {
+                skeleton.RemoveChild(child);
+                child.QueueFree();
+            }
+        }
+
+        string? garmentPath = GarmentAssetPath(desired, gender);
+        PackedScene? garmentScene = garmentPath != null ? LoadGarmentScene(garmentPath) : null;
+
+        bool swapped = false;
+        if (garmentScene != null)
+        {
+            Node root = garmentScene.Instantiate();
+            try
+            {
+                Skeleton3D? srcSkel = root.FindChildren("*", nameof(Skeleton3D), true, false).OfType<Skeleton3D>().FirstOrDefault();
+                MeshInstance3D[] srcMeshes = root.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>().ToArray();
+                int idx = 0;
+                foreach (MeshInstance3D src in srcMeshes)
+                {
+                    if (src.Mesh == null) continue;
+                    var inst = new MeshInstance3D
+                    {
+                        Name = $"DynamicPlayerOutfit_{idx++}",
+                        Mesh = src.Mesh,
+                        Skin = RebindSkinToSkeleton(src.Skin, srcSkel, skeleton),
+                        Transform = src.Transform,
+                        CastShadow = GeometryInstance3D.ShadowCastingSetting.On
+                    };
+                    for (int s = 0; s < src.GetSurfaceOverrideMaterialCount(); s++)
+                    {
+                        if (src.GetSurfaceOverrideMaterial(s) is { } ov)
+                            inst.SetSurfaceOverrideMaterial(s, ov);
+                    }
+                    skeleton.AddChild(inst);
+                    inst.Skeleton = new NodePath("..");
+                    swapped = true;
+                }
+            }
+            finally { root.Free(); }
+        }
+
+        foreach (MeshInstance3D mesh in skeleton.GetChildren().OfType<MeshInstance3D>())
+        {
+            if (mesh.Name.ToString().StartsWith("DynamicPlayerOutfit", StringComparison.Ordinal)) continue;
+            if (IsReplaceableBodyOrTribalMesh(mesh.Name.ToString()))
+                mesh.Visible = !swapped;
+        }
+
+        _playerRig.ActiveOutfit = swapped ? desired : PlayerOutfitKind.Tribal;
+        _playerRig.ActiveOutfitGender = gender;
+        _playerRig.Model.SetMeta("player_outfit", _playerRig.ActiveOutfit.ToString());
     }
 
     private static void PlayClip(AnimationPlayer player, IEnumerable<string> clips, double blend = .2)
@@ -601,10 +817,19 @@ public partial class TemplePreview
         rig.Spec.Attacks.Contains(clip) || clip.StartsWith("Attack_", StringComparison.Ordinal)
         || clip.StartsWith("Equip_Spear", StringComparison.Ordinal) || clip.StartsWith("Unequip_Spear", StringComparison.Ordinal)
         || clip == CoverFirearmShootClip
+        || clip is "KnockedDown" or "GetUp"
         || clip.StartsWith("Hit_", StringComparison.Ordinal)
         || clip.StartsWith("Block_", StringComparison.Ordinal)
         || clip.StartsWith("Dodge_", StringComparison.Ordinal)
         || clip is "Hit_React" or "HitReact" or "Hit_Reaction" or "Block" or "Parry" or "Hit_Block" or "Dodge" or "Evade";
+
+    private CombatantState? CombatantForRig(ActorRig rig)
+    {
+        if (_combat == null) return null;
+        return rig == _playerRig
+            ? _combat.Combatants.FirstOrDefault(c => c.IsPlayer)
+            : _combat.Combatants.FirstOrDefault(c => !c.IsPlayer && _bodies.GetValueOrDefault(c.Id) == rig.Node);
+    }
 
     private CombatWeapon? WeaponForRig(ActorRig rig)
     {
@@ -641,15 +866,16 @@ public partial class TemplePreview
 
     public enum DeathPresentationKind { Normal, HeavyOrCritical, RangedOrExplosion, Poison, Trap }
 
-    private (string? Clip, double DurationSeconds, double HitFrameSeconds) PrepareAttackAnimation(Node3D node, bool preferHeavy = false)
+    private (string? Clip, double DurationSeconds, double HitFrameSeconds) PrepareAttackAnimation(Node3D node, bool preferHeavy = false, bool preferKick = false)
     {
         if (RigOf(node) is not { Player: { } player } rig || !IsInstanceValid(player)) return (null, 0, 0);
-        if (PickAttackClip(rig, preferHeavy) is not { } clip) return (null, 0, 0);
+        if (PickAttackClip(rig, preferHeavy, preferKick) is not { } clip) return (null, 0, 0);
         double speed = EffectiveAnimationSpeed;
         double rawDuration = player.GetAnimation(clip).Length;
         double rawHit = rig.Events.GetValueOrDefault(clip) is { } clipEvents && clipEvents.TryGetValue("HitFrame", out float hf) && hf > 0
             ? hf
             : (clip.Contains("Spear", StringComparison.Ordinal) ? 0.30
+                : clip.Contains("Kick", StringComparison.Ordinal) ? 0.42
                 : clip.Contains("Unarmed", StringComparison.Ordinal) ? 0.50
                 : Math.Min(0.40, rawDuration * 0.38));
         double duration = rawDuration / speed;
@@ -671,7 +897,8 @@ public partial class TemplePreview
             if (new Vector2(toward.X, toward.Z).Length() > .05f) rig.Yaw = CreatureYaw(new GroundPoint(toward.X, toward.Z));
         }
         player.SpeedScale = (float)EffectiveAnimationSpeed;
-        player.Play(clip, .1);
+        if (player.CurrentAnimation == clip) player.Stop();
+        player.Play(clip, .08);
         if (clip == CoverFirearmShootClip && ActiveCombatCoverKind(rig) != CoverKind.None && target != null && IsInstanceValid(target))
         {
             Vector3 forward = target.GlobalPosition - node.GlobalPosition;
@@ -729,6 +956,7 @@ public partial class TemplePreview
 
     private void UpdateRig(ActorRig rig, float dt, bool defeated)
     {
+        bool immobileRig = rig.Spec == SporePlantModel;
         bool cameronDeparting = IsTempleDepartureActor(rig.Node);
         Vector3 targetPos = TryGetTempleDepartureVisualTarget(rig.Node, out Vector3 departureTarget)
             ? departureTarget
@@ -739,10 +967,12 @@ public partial class TemplePreview
         float basePace = WalkPace * (actorRunning ? RunSpeedMultiplier : 1f);
         float smoothLimit = Mathf.Max(.3f, basePace * Mathf.Max(dt, 0f) * 1.8f);
         // A hex or two at once is walked from where the model stood; a longer jump is a relocation.
-        if (jump.Length() > smoothLimit) rig.Lag = jump.Length() <= CatchUpLimit && !defeated ? rig.Lag + jump : Vector3.Zero;
-        Vector3 travel = jump.Length() <= smoothLimit ? jump : Vector3.Zero;
+        // Rooted critters (Spore Plants) never glide or accumulate walk lag; they stay fixed on their soil hex.
+        if (immobileRig) rig.Lag = Vector3.Zero;
+        else if (jump.Length() > smoothLimit) rig.Lag = jump.Length() <= CatchUpLimit && !defeated ? rig.Lag + jump : Vector3.Zero;
+        Vector3 travel = immobileRig ? Vector3.Zero : (jump.Length() <= smoothLimit ? jump : Vector3.Zero);
         rig.Settled = true;
-        if (rig.Lag.LengthSquared() > 1e-6f)
+        if (!immobileRig && rig.Lag.LengthSquared() > 1e-6f)
         {
             float pace = cameronDeparting
                 ? Mathf.Max(5.0f, rig.Lag.Length() / .25f)
@@ -755,7 +985,7 @@ public partial class TemplePreview
         Vector3 lead = targetPos - rig.Node.Position;
         rig.Model.Position = new Vector3(lead.X - rig.Lag.X + rig.ReactionOffset.X, rig.Floor + rig.ReactionOffset.Y, lead.Z - rig.Lag.Z + rig.ReactionOffset.Z);
         // Moving: a short hold keeps the walk cycle between tween steps instead of flickering to idle.
-        rig.Moving = travel.Length() > 1e-4f && !defeated ? .15f : Mathf.Max(0, rig.Moving - dt);
+        rig.Moving = !immobileRig && travel.Length() > 1e-4f && !defeated ? .15f : Mathf.Max(0, rig.Moving - dt);
         if (travel.Length() > 1e-4f && !defeated) rig.Yaw = CreatureYaw(new GroundPoint(travel.X, travel.Z));
         // Standing in a fight: face the nearest live opponent.
         else if (!defeated && rig.Moving <= 0 && CombatFoe(rig.Node) is { } foe && new Vector2(foe.X, foe.Z).Length() > .05f)
@@ -768,6 +998,18 @@ public partial class TemplePreview
         if (!defeated || (rig.Player != null && IsInstanceValid(rig.Player)))
             rig.Model.Rotation = new Vector3(rig.ReactionTilt.X, rig.BaseYaw + rig.ReactionTilt.Y, rig.ReactionTilt.Z);
         if (defeated || rig.Player is not { } player || !IsInstanceValid(player)) return;
+        // While a combatant is Prone (KnockedDown / KnockedOut), hold them on the ground at the end of KnockedDown until StoodUp plays GetUp.
+        if (InCombat && CombatantForRig(rig) is { Alive: true, Prone: true } && player.HasAnimation("KnockedDown"))
+        {
+            string cur = player.CurrentAnimation.ToString();
+            string assigned = player.AssignedAnimation.ToString();
+            if (cur != "KnockedDown" && assigned != "KnockedDown")
+            {
+                player.SpeedScale = (float)EffectiveAnimationSpeed;
+                player.Play("KnockedDown", 0.08);
+            }
+            return;
+        }
         bool attacking = player.IsPlaying() && OneShot(rig, player.CurrentAnimation.ToString());
         bool combatStance = PlayerInCombatStance;
         bool armed = rig == _playerRig && PlayerArmed && combatStance, left = armed && SpearInLeftHand;

@@ -131,7 +131,7 @@ public static class CombatAi
 
         public void Run()
         {
-            if (actor.Fleeing || (actor.Conditions & (DamageFlags)ai.HurtTooMuch) != 0 || actor.HitPoints < ai.MinHitPoints)
+            if (!actor.Immobile && (actor.Fleeing || (actor.Conditions & (DamageFlags)ai.HurtTooMuch) != 0 || actor.HitPoints < ai.MinHitPoints))
             {
                 RunAway(null, actor.Fleeing ? "keeps fleeing" : actor.HitPoints < ai.MinHitPoints ? "below min_hp" : "hurt_too_much");
                 return;
@@ -139,24 +139,28 @@ public static class CombatAi
             CombatantState? target = DangerSource();
             DistancePreferences(target);
             if (target != null) TryAttack(target);
-            if (target != null && target.Alive && actor.ActionPoints != 0 && Distance(target) > ai.MaxDistance)
+            int disengageDistance = actor.Immobile ? Math.Max(ai.MaxDistance, CombatSession.Range(actor)) : ai.MaxDistance;
+            if (target != null && target.Alive && actor.ActionPoints != 0 && Distance(target) > disengageDistance)
             {
-                if (Corpse() is { } corpse) { MoveAway(corpse, 10); actor.FriendlyDead = null; }
-                else if (!FindFriend(actor.Perception * 2, 5)) actor.Disengaging = true;
+                if (!actor.Immobile && Corpse() is { } corpse) { MoveAway(corpse, 10); actor.FriendlyDead = null; }
+                else if (actor.Immobile || !FindFriend(actor.Perception * 2, 5)) actor.Disengaging = true;
             }
-            if (target == null && actor.WhoHitMe is string danger && session.Get(danger).Alive && actor.DamageTaken > 0)
+            if (!actor.Immobile && target == null && actor.WhoHitMe is string danger && session.Get(danger).Alive && actor.DamageTaken > 0)
             {
                 if (Corpse() is { } corpse) { MoveAway(corpse, 10); actor.FriendlyDead = null; }
                 else RunAway(null, "hit by someone it cannot see");
             }
-            if (Corpse() is { } dead)
+            if (!actor.Immobile && Corpse() is { } dead)
             {
                 MoveAway(dead, 10);
                 if (Distance(dead) >= 10) actor.FriendlyDead = null;
             }
-            CombatantState? mate = actor.Team != 0 ? Nearest(c => c.Team == actor.Team && c.WhoHitMe != null) : Player;
-            if (target == null && mate != null && Distance(mate) > 5) MoveStepsCloser(mate, Distance(mate) - 5);
-            else if (actor.ActionPoints > 0) DistancePreferences(target);
+            if (!actor.Immobile)
+            {
+                CombatantState? mate = actor.Team != 0 ? Nearest(c => c.Team == actor.Team && c.WhoHitMe != null) : Player;
+                if (target == null && mate != null && Distance(mate) > 5) MoveStepsCloser(mate, Distance(mate) - 5);
+                else if (actor.ActionPoints > 0) DistancePreferences(target);
+            }
         }
 
         CombatantState? Corpse() => actor.FriendlyDead is string id ? session.Get(id) : null;
@@ -191,7 +195,7 @@ public static class CombatAi
 
         void DistancePreferences(CombatantState? target)
         {
-            if (actor.ActionPoints <= 0) return;
+            if (actor.Immobile || actor.ActionPoints <= 0) return;
             switch (ai.Distance)
             {
                 case AiPacket.StayClose:
@@ -235,11 +239,13 @@ public static class CombatAi
                         if (!actor.Weapon.IsItem || !SwitchToNatural()) return;
                         break;
                     case CombatActionStatus.AimBlocked:
+                        if (actor.Immobile) return;
                         if (TryRepositionForBlockedShot(target)) break;
                         int beforeBlocked = actor.Hex;
                         if (MoveStepsCloser(target, actor.ActionPoints) == -1 || actor.Hex == beforeBlocked) return;
                         break;
                     case CombatActionStatus.OutOfRange:
+                        if (actor.Immobile) return;
                         if (Accuracy(target, useDistance: false) < ai.MinToHit) { RunAway(target, "cannot possibly hit"); return; }
                         int beforeOutOfRange = actor.Hex;
                         if (MoveStepsCloser(target, actor.ActionPoints) == -1 || actor.Hex == beforeOutOfRange) return;
@@ -248,6 +254,7 @@ public static class CombatAi
                         TryStepToPreAttackCover(target);
                         if (Accuracy(target) < ai.MinToHit)
                         {
+                            if (actor.Immobile) return;
                             if (Accuracy(target, useDistance: false) < ai.MinToHit) { RunAway(target, "cannot possibly hit"); return; }
                             int use = 0;
                             if (actionPoints > 0)
@@ -331,7 +338,7 @@ public static class CombatAi
 
         bool TryRepositionForBlockedShot(CombatantState target)
         {
-            if (CombatSession.Range(actor) <= 1 || ai.Distance == AiPacket.Stay || actor.ActionPoints <= 0) return false;
+            if (actor.Immobile || CombatSession.Range(actor) <= 1 || ai.Distance == AiPacket.Stay || actor.ActionPoints <= 0) return false;
             int maxSteps = actor.StepsAffordable(actor.ActionPoints);
             if (maxSteps <= 0) return false;
             int attackCost = CombatSession.AttackCost(actor, HitLocation.Uncalled);
@@ -362,7 +369,7 @@ public static class CombatAi
 
         void TryStepToPreAttackCover(CombatantState target)
         {
-            if (!session.CoverEnabled || !actor.Weapon.IsRanged || ai.Distance == AiPacket.Stay || actor.ActionPoints <= 0) return;
+            if (actor.Immobile || !session.CoverEnabled || !actor.Weapon.IsRanged || ai.Distance == AiPacket.Stay || actor.ActionPoints <= 0) return;
             if (session.EvaluateCoverBetween(target.Hex, actor.Hex, actor.Elevation).Kind != CoverKind.None) return;
             int attackCost = CombatSession.AttackCost(actor, HitLocation.Uncalled);
             int attacksNow = actor.ActionPoints / attackCost;
@@ -392,7 +399,7 @@ public static class CombatAi
 
         void TrySeekPostAttackCover(CombatantState target)
         {
-            if (!session.CoverEnabled || !target.Alive || !actor.Weapon.IsRanged || ai.Distance == AiPacket.Stay) return;
+            if (actor.Immobile || !session.CoverEnabled || !target.Alive || !actor.Weapon.IsRanged || ai.Distance == AiPacket.Stay) return;
             if (actor.ActionPoints <= 0 || actor.ActionPoints >= CombatSession.AttackCost(actor, HitLocation.Uncalled)) return;
             if (session.EvaluateCoverBetween(target.Hex, actor.Hex, actor.Elevation).Kind != CoverKind.None) return;
             int maxSteps = actor.StepsAffordable(actor.ActionPoints);
@@ -441,7 +448,7 @@ public static class CombatAi
 
         /// <summary>The CE pathfinder's route (combat costs) toward a hex, the destination's own blocker ignored; null without one.</summary>
         int[]? PathTo(int hex, Func<int, bool>? blocked = null, bool checkDestination = false) =>
-            OriginalPathfinder.FindPath(actor.Hex, hex, blocked ?? Blocked, inCombat: true, checkDestination) is { } rotations ? Hexes(rotations) : null;
+            actor.Immobile ? null : OriginalPathfinder.FindPath(actor.Hex, hex, blocked ?? Blocked, inCombat: true, checkDestination) is { } rotations ? Hexes(rotations) : null;
 
         int[] Hexes(int[] rotations)
         {
@@ -455,7 +462,7 @@ public static class CombatAi
         // goal when even stepping past it finds no route (_obj_ai_blocking_at).
         int MoveStepsCloser(CombatantState target, int actionPoints)
         {
-            if (actionPoints <= 0 || ai.Distance == AiPacket.Stay) return -1;
+            if (actor.Immobile || actionPoints <= 0 || ai.Distance == AiPacket.Stay) return -1;
             if (ai.Distance == AiPacket.StayClose && Player is { } player && target != player
                 && Distance(player) > 5 && FalloutGrid.Distance(target.Hex, player.Hex) > 5 && Distance(player) + actionPoints > 5) return -1;
             if (Distance(target) <= 1) return -1;
@@ -480,6 +487,7 @@ public static class CombatAi
 
         bool TryFlankingRoute(CombatantState target, CombatantState[] allies, int actionPoints)
         {
+            if (actor.Immobile) return false;
             int[]? chosen = null;
             int maxMeleeRing = CombatSession.Range(actor) > 1 ? Math.Min(CombatSession.Range(actor), 4) : 1;
             var candidates = new List<(int Hex, int[] Path, int AdjacentAllies, bool ClearLos, int CoverScore)>();
@@ -529,7 +537,7 @@ public static class CombatAi
         // and as many hexes as the AP pay for (crippled legs).
         void Walk(int goal, int actionPoints)
         {
-            if (PathTo(goal) is not { } path) return;
+            if (actor.Immobile || PathTo(goal) is not { } path) return;
             int length = path.Length;
             if (Blocked(goal)) length--;
             length = Math.Min(Math.Min(length, actionPoints), actor.StepsAffordable(length));
@@ -540,6 +548,7 @@ public static class CombatAi
         // beyond max_dist it disengages instead.
         void RunAway(CombatantState? from, string reason)
         {
+            if (actor.Immobile) return;
             from ??= Player;
             if (from == null) return;
             if (Distance(from) >= ai.MaxDistance) { actor.Disengaging = true; return; }
@@ -554,7 +563,7 @@ public static class CombatAi
         // _ai_move_away: only when within the distance; walks at most that many hexes.
         void MoveAway(CombatantState from, int distance)
         {
-            if (ai.Distance == AiPacket.Stay || Distance(from) > distance) return;
+            if (actor.Immobile || ai.Distance == AiPacket.Stay || Distance(from) > distance) return;
             int actionPoints = Math.Min(actor.ActionPoints, distance);
             if (actionPoints > 0 && Away(from, actionPoints, keepLastTried: true) is int destination) Walk(destination, actionPoints);
         }

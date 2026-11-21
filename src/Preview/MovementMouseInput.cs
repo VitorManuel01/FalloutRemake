@@ -23,5 +23,5 @@ public partial class TemplePreview
         WalkAtScreen(screen, run);
         if (run && _walker?.Moving == true) SetPlayerRunning(true);
     }
-    private bool CombatAnimationBlocksInput => PlayerAttackAnimating || Time.GetTicksMsec() < _combatBusyUntil;
+    private bool CombatAnimationBlocksInput => PlayerAttackAnimating || Time.GetTicksMsec() < _combatBusyUntil || _presentationQueue.Count > 0;
 }

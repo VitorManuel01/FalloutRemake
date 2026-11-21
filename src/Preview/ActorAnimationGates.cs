@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using FalloutRemake.Runtime.Combat;
 using Godot;
 
 namespace FalloutRemake.Preview;
@@ -19,10 +20,11 @@ public partial class TemplePreview
         && player.IsPlaying() && (player.CurrentAnimation.ToString().StartsWith("Attack_", StringComparison.Ordinal)
             || player.CurrentAnimation.ToString() == CoverFirearmShootClip);
 
-    private string? PickAttackClip(ActorRig rig, bool preferHeavy = false)
+    private string? PickAttackClip(ActorRig rig, bool preferHeavy = false, bool preferKick = false)
     {
         if (rig.Player is not { } player || !IsInstanceValid(player)) return null;
-        if (WeaponForRig(rig) is { AttackType: FalloutRemake.Import.WeaponAttackType.Ranged, Throws: false })
+        CombatWeapon? weapon = WeaponForRig(rig);
+        if (weapon is { AttackType: FalloutRemake.Import.WeaponAttackType.Ranged, Throws: false })
         {
             string? rangedClip = ActiveCombatCoverKind(rig) != FalloutRemake.Geometry.CoverKind.None
                 ? (player.HasAnimation(CoverFirearmShootClip) ? CoverFirearmShootClip : null)
@@ -34,10 +36,15 @@ public partial class TemplePreview
                 return rangedClip;
             }
         }
-        string[] attacks = (rig == _playerRig && PlayerArmed ? rig.Spec.SpearAttacks : null) ?? rig.Spec.Attacks;
+        bool useKick = (preferKick || weapon?.Kick == true) && !(rig == _playerRig && PlayerArmed);
+        string[] attacks = useKick
+            ? new[] { "Attack_Kick_1", "Attack_Kick_Power", "Attack_Kick_Door" }
+            : ((rig == _playerRig && PlayerArmed ? rig.Spec.SpearAttacks : null) ?? rig.Spec.Attacks);
         if (rig == _playerRig && PlayerArmed && SpearInLeftHand && attacks.Any(c => player.HasAnimation(c + "_L")))
             attacks = attacks.Select(c => c + "_L").ToArray();
         attacks = attacks.Where(c => player.HasAnimation(c)).ToArray();
+        if (attacks.Length == 0 && useKick)
+            attacks = rig.Spec.Attacks.Where(c => player.HasAnimation(c)).ToArray();
         if (attacks.Length == 0) return null;
 
         if (!preferHeavy)

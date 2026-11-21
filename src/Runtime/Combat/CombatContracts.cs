@@ -157,6 +157,8 @@ public sealed record CriticalFailure(string AttackerId, int Roll, int Needed, in
 public sealed record TurnLost(string CombatantId, DamageFlags Reason, int BonusArmorClass) : CombatEvent;
 /// <summary>A knocked down combatant gets up, spending up to 3 AP (CE _combat_standup).</summary>
 public sealed record StoodUp(string CombatantId, int ActionPointsSpent) : CombatEvent;
+/// <summary>CE attackComputeDamage / actionKnockdown: an unarmed (punch/kick), melee or explosive blow threw the defender back 1+ hexes.</summary>
+public sealed record CombatantKnockedBack(string CombatantId, int FromHex, int ToHex, int Distance, bool StaysProne) : CombatEvent;
 /// <summary>The knockout event fired at a round's end: the combatant lies knocked down and, unless it is the player, rejoins at the end of the next round.</summary>
 public sealed record WokeUp(string CombatantId) : CombatEvent;
 public sealed record TurnEnded(string CombatantId, int UnusedActionPoints, int BonusArmorClass) : CombatEvent;

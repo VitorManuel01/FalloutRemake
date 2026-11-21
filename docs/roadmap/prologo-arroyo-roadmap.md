@@ -69,6 +69,7 @@ Dados obtidos diretamente da instalação clássica via `TempleInspector --arroy
   - Integrar pelo pipeline FO4→Godot os modelos/animações de **`Brahmin`**, **`Spore Plant`** e **`Dog`**.
   - Plugar a trilha ambiente clássica (ACM decodificado) e efeitos sonoros de terreno externo no `GameAudioPlayer`.
 - **Regra obrigatória:** Nunca alterar, remover ou regenerar `.glb` / `.import` já existentes em `Assets/` sem instrução explícita.
+- **Fonte de Assets — Fallout: Vault 13 ([Nexus Mods #85307](https://www.nexusmods.com/fallout4/mods/85307?tab=description)):** Extraído em `D:\FalloutRemakeAssets\Mods\Vault13_FinalBuild\v13final\Data\` e catalogado em [docs/assets/vault13-asset-catalog.md](../assets/vault13-asset-catalog.md). **Tier 1 (Arroyo & Escolhido)** já convertido e integrado (`Assets/Arroyo/Vault13/` + `Assets/Characters/Garments/`: Poço de Arroyo `ShadyS_Well`, Traje Vault 13 normal e armadurado M/F, Street Warrior M/F, vasos/almofariz e flora/cactos clássicos). **TO-DO (Tier 2 — Klamath/Den/NCR/Vault 13):** importar armas clássicas (10mm Pistol/SMG, Rangemaster, Deagle), `FOLON_PigRat`, kits Shady Sands/Junktown/Ranch, veículos e Pip-Boy 2000 conforme os mapas futuros entrarem em produção.
 
 ### [`PRL-05`] Portão para a Fase 3: Esqueleto do Mapa-Múndi (`Import` / `Runtime` / `Preview`)
 - **Escopo:**

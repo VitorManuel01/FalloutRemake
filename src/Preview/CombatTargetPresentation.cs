@@ -11,6 +11,7 @@ public partial class CombatTargetPresentation : CanvasLayer
     public const uint OutlineLayer = 1u << 19;
     public uint MaskLayer { get; set; } = OutlineLayer;
     public Color OutlineColor { get; set; } = new(.95f, .035f, .025f, 1);
+    public float ResolutionScale { get; set; } = 1.0f;
     public Func<MeshInstance3D, bool>? MeshAllowed { get; set; }
     public Camera3D SourceCamera { get; set; } = null!;
     public SubViewport MaskViewport { get; } = new();
@@ -40,7 +41,7 @@ public partial class CombatTargetPresentation : CanvasLayer
         MaskViewport.OwnWorld3D = false;
         MaskViewport.World3D = SourceCamera.GetWorld3D();
         MaskViewport.GuiDisableInput = true;
-        MaskViewport.Msaa3D = Viewport.Msaa.Msaa2X;
+        MaskViewport.Msaa3D = Viewport.Msaa.Disabled;
         MaskViewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled;
         AddChild(MaskViewport); MaskViewport.AddChild(_maskCamera); _maskCamera.Current = true;
         _maskCamera.Environment = _resources.Own(new Godot.Environment
@@ -52,7 +53,7 @@ public partial class CombatTargetPresentation : CanvasLayer
             shader_type canvas_item;
             render_mode unshaded;
             uniform vec4 outline_color : source_color = vec4(0.95, 0.035, 0.025, 1.0);
-            uniform float width_pixels = 1.6;
+            uniform float width_pixels = 1.15;
             void fragment() {
                 vec2 px = TEXTURE_PIXEL_SIZE * width_pixels;
                 float center = texture(TEXTURE, UV).a;
@@ -71,6 +72,7 @@ public partial class CombatTargetPresentation : CanvasLayer
             """ });
         var outlineMaterial = _resources.Own(new ShaderMaterial { Shader = shader });
         outlineMaterial.SetShaderParameter("outline_color", OutlineColor);
+        outlineMaterial.SetShaderParameter("width_pixels", ResolutionScale < 0.9f ? 1.15f : 1.6f);
         _outline.Material = outlineMaterial;
         _outline.Texture = MaskViewport.GetTexture();
         _reticleBadge.AddThemeStyleboxOverride("panel", _resources.Own(new StyleBoxFlat
@@ -153,7 +155,8 @@ public partial class CombatTargetPresentation : CanvasLayer
     {
         if (!IsNodeReady() || !GodotObject.IsInstanceValid(SourceCamera)) return;
         Vector2 size = GetViewport().GetVisibleRect().Size;
-        var pixels = new Vector2I(Math.Max(2, (int)size.X), Math.Max(2, (int)size.Y));
+        float scale = Math.Clamp(ResolutionScale, 0.25f, 1.0f);
+        var pixels = new Vector2I(Math.Max(2, (int)(size.X * scale)), Math.Max(2, (int)(size.Y * scale)));
         if (MaskViewport.Size != pixels) MaskViewport.Size = pixels;
         _outline.Size = size;
         _maskCamera.GlobalTransform = SourceCamera.GlobalTransform;

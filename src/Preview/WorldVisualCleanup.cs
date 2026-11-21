@@ -13,6 +13,7 @@ public partial class TemplePreview
 
     private static void SuppressVisualLayerSafely(VisualInstance3D visual)
     {
+        if (visual.Layers == 0 && !visual.Visible) return;
         // Godot 4.7.x (issue #121989): zeroing Layers while inside the scenario near Light3D nodes can leave stale
         // light->geometry pairings in RendererSceneCull. Detach first while Layers != 0, then reattach at same index.
         Node? parent = visual.GetParent();

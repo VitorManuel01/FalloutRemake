@@ -42,7 +42,9 @@ public sealed partial class WorldSession
     }
 
     private IEnumerable<MapObject> WanderingCritters() => Current.Map.ObjectLayers.SelectMany(l => l.Objects)
-        .Where(o => EncounterPids.Contains(o.Header.Pid) && HexNavigation.Valid(o.Header.Tile) && (o.Header.Flags & HexNavigation.Hidden) == 0
+        .Where(o => EncounterPids.Contains(o.Header.Pid) && !ImmobilePids.Contains(o.Header.Pid)
+            && !CombatantState.IsImmobile(o.Header.Pid, o.Header.Fid)
+            && HexNavigation.Valid(o.Header.Tile) && (o.Header.Flags & HexNavigation.Hidden) == 0
             && !IsDefeated(CurrentMap, o.Key));
 
     /// <summary>
@@ -101,6 +103,7 @@ public sealed partial class WorldSession
 
     private bool WanderStep(MapObject critter, ICombatRandom random, IReadOnlyCollection<int>? reserved)
     {
+        if (ImmobilePids.Contains(critter.Header.Pid) || CombatantState.IsImmobile(critter.Header.Pid, critter.Header.Fid)) return false;
         if (critter.Header.Pid == RadscorpionPid && CurrentMap == 3 && Location.Elevation != critter.Header.Elevation) return false;
         int rotation = random.Between(0, 5), distance = random.Between(WanderStepsMin, WanderStepsMax);
         int target = OriginalPathfinder.TileInDirection(critter.Header.Tile, rotation, distance);
@@ -110,7 +113,7 @@ public sealed partial class WorldSession
             || navigation.IsHazard(t) || sameLevel && (t == Location.Hex || reserved?.Contains(t) == true));
         if (steps == null) return false;
         Prototype? prototype = Current.Map.Prototypes.FirstOrDefault(p => p.Pid == critter.Header.Pid);
-        if (prototype == null) return false;
+        if (prototype == null || CombatantState.IsImmobile(prototype.Pid, prototype.Fid)) return false;
         int hp = critter.State.TryGetValue("hp", out int stored) ? stored : DerivedCombatStats.FromCritter(CritterPrototypeData.Read(prototype)).MaxHitPoints;
         DamageFlags crippled = _survivors.TryGetValue((CurrentMap, critter.Key), out SurvivingCritter? before) ? before.Crippled : DamageFlags.None;
         // The walk runs the spatial scripts of each hex it enters: a noticed trap stops it, a spear hurts or kills the critter.

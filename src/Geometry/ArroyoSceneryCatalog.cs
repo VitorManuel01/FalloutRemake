@@ -61,6 +61,7 @@ public static class ArroyoSceneryCatalog
     public const int GardenMapId = 35;
 
     private const string OverhaulDir = "res://Assets/Arroyo/Overhaul/";
+    private const string Vault13Dir = "res://Assets/Arroyo/Vault13/";
     private const string ArroyoDir = "res://Assets/Arroyo/";
     private const string NatureDir = "res://Assets/Nature/";
     private const string ContainersDir = "res://Assets/Containers/";
@@ -83,16 +84,32 @@ public static class ArroyoSceneryCatalog
     {
         OverhaulDir + "ArroyoTreeDeadA.glb",
         OverhaulDir + "ArroyoTreeCanyonB.glb",
+        Vault13Dir + "V13_JoshuaTree01.glb",
+        Vault13Dir + "V13_JoshuaTree02.glb",
         OverhaulDir + "ArroyoTreeYuccaA.glb",
         OverhaulDir + "ArroyoTreeCedarA.glb"
     };
 
     private static readonly string[] DesertScrub =
     {
+        Vault13Dir + "V13_CreosoteBush01.glb",
+        Vault13Dir + "V13_CreosoteBush02.glb",
+        Vault13Dir + "V13_Agave01.glb",
+        Vault13Dir + "V13_Agave02.glb",
         OverhaulDir + "ArroyoCreosoteSm.glb",
-        OverhaulDir + "ArroyoCreosoteLg.glb",
         OverhaulDir + "ArroyoSagebrush.glb",
         OverhaulDir + "ArroyoTumbleweed.glb"
+    };
+
+    private static readonly string[] DesertCactiTall =
+    {
+        Vault13Dir + "V13_SaguaroCactus01.glb",
+        Vault13Dir + "V13_SaguaroCactus02.glb",
+        Vault13Dir + "V13_SaguaroCactus03.glb",
+        Vault13Dir + "V13_OrganPipeCactus01.glb",
+        Vault13Dir + "V13_OrganPipeCactus02.glb",
+        Vault13Dir + "V13_OpuntiaCactus01.glb",
+        Vault13Dir + "V13_OpuntiaCactus02.glb"
     };
 
     private static readonly string[] CanyonBoulders =
@@ -100,14 +117,18 @@ public static class ArroyoSceneryCatalog
         OverhaulDir + "ArroyoBoulder01.glb",
         OverhaulDir + "ArroyoBoulder02.glb",
         OverhaulDir + "ArroyoBoulder03.glb",
-        OverhaulDir + "ArroyoBoulder04.glb"
+        OverhaulDir + "ArroyoBoulder04.glb",
+        Vault13Dir + "V13_WCRockBoulder01.glb",
+        Vault13Dir + "V13_WCRockBoulder02.glb"
     };
 
     private static readonly string[] ClayPots =
     {
+        Vault13Dir + "V13_ClayBucket.glb",
+        Vault13Dir + "V13_VaseShort.glb",
+        Vault13Dir + "V13_VaseTall.glb",
         OverhaulDir + "ArroyoClayPot01.glb",
-        OverhaulDir + "ArroyoClayPot02.glb",
-        OverhaulDir + "ArroyoClayPot03.glb"
+        OverhaulDir + "ArroyoClayPot02.glb"
     };
 
     public static bool IsArroyoExteriorMap(int mapId) => mapId is VillageMapId or BridgeMapId or GardenMapId;
@@ -172,6 +193,12 @@ public static class ArroyoSceneryCatalog
     public static bool IsVillageTempleExitCliff(int mapId, MapObject obj) =>
         mapId == VillageMapId && ObjectTypeOf(obj) == 2 && obj.Header.Pid is 33555123 or 33555124 or 33555802 or 33555803;
 
+    /// <summary>True for the Arroyo Village well (Vanilla <c>well1.frm</c> 0x0200017F or RPU <c>well2.frm</c> 0x020001C2).</summary>
+    public static bool IsVillageWell(MapObject obj) =>
+        ObjectTypeOf(obj) == 2
+        && ((obj.Header.Pid == 33554815 && (obj.Header.Fid & 0xFFF) == 385)
+            || (obj.Header.Pid == 33554882 && (obj.Header.Fid & 0xFFF) == 460));
+
     /// <summary>True for the loose ground wooden shovel (<c>PID 289</c>, <c>shovel1.frm</c>) beside the handcart in Arroyo.</summary>
     public static bool IsArroyoGroundShovel(MapObject obj) =>
         ObjectTypeOf(obj) == 0 && obj.Header.Pid == 289;
@@ -214,9 +241,9 @@ public static class ArroyoSceneryCatalog
         if (pid == 33554519 && idx == 125)
             return new(OverhaulDir + "ArroyoCorralRail02.glb", 1.75f, ArroyoSceneryCategory.FenceGate, "Portão de madeira do curral", AlignToNeighbors: true);
 
-        // Arroyo Village Well (stone & timber well matching well1.frm; retains "ArroyoWell" metadata key)
-        if (pid == 33554815 && idx == 385)
-            return new(OverhaulDir + "ArroyoVillageWell.glb", 2.40f, ArroyoSceneryCategory.Well, "Poço da aldeia", MetaPropOverride: "ArroyoWell");
+        // Arroyo Village Well (Fallout: Vault 13 ShadyS_Well — matches both Vanilla well1.frm 0x0200017F and RPU well2.frm 0x020001C2; retains "ArroyoWell" metadata key)
+        if (IsVillageWell(obj))
+            return new(Vault13Dir + "V13_ArroyoWell.glb", 2.75f, ArroyoSceneryCategory.Well, "Poço da aldeia", ExtraYawRadians: MathF.PI * 1.35f, MetaPropOverride: "ArroyoWell");
 
         // Fire pits (arvillag / argarden / arbridge) -> charred stone ring + animated flame/ember/smoke FX
         if (pid == 33555044 && idx == 622)
@@ -246,9 +273,15 @@ public static class ArroyoSceneryCatalog
         if (pid == 33554977 && idx == 555)
             return new(OverhaulDir + "ArroyoWoodBridgeDeck.glb", 3.15f, ArroyoSceneryCategory.Bridge, "Passarela de tábuas");
 
-        // Clay pots, bowls, vases, desert bones
-        if (pid is 33554814 or 33554795 or 33554796 or 33554804)
-            return new(ClayPots[DeterministicIndex(obj, ClayPots.Length)], 0.56f, ArroyoSceneryCategory.TribalProp, "Vaso de barro tribal");
+        // Clay pots, bowls, vases, herbalist mortar & pestle, desert bones
+        if (pid == 33554804)
+            return new(Vault13Dir + "V13_MortarPestle.glb", 0.62f, ArroyoSceneryCategory.TribalProp, "Almofariz e pilão tribal");
+        if (pid is 33554814 or 33554795 or 33554796)
+        {
+            string pot = ClayPots[DeterministicIndex(obj, ClayPots.Length)];
+            float pw = pot.Contains("VaseTall", StringComparison.Ordinal) ? 0.44f : 0.58f;
+            return new(pot, pw, ArroyoSceneryCategory.TribalProp, "Vaso de barro tribal");
+        }
         if (pid == 33554517 && idx == 35)
             return new(ContainersDir + "BonesRibCagePelvis.glb", 0.98f, ArroyoSceneryCategory.TribalProp, "Ossos do deserto");
 
@@ -268,18 +301,27 @@ public static class ArroyoSceneryCatalog
             return new(herb, 1.05f, ArroyoSceneryCategory.Plant, "Erva silvestre de Arroyo");
         }
 
-        // Desert cacti
+        // Classic West Coast desert cacti (barrel cactus + Vault 13 Saguaro / Organ Pipe / Opuntia)
         if (pid == 33554496 && idx == 49)
             return new(ArroyoDir + "ArroyoCactusBarrel.glb", 0.90f, ArroyoSceneryCategory.Cactus, "Cacto-barril");
         if (pid == 33554497 && idx == 50)
-            return new(ArroyoDir + "ArroyoCactusPear.glb", 1.02f, ArroyoSceneryCategory.Cactus, "Cacto do deserto");
+        {
+            string cactus = DesertCactiTall[DeterministicIndex(obj, DesertCactiTall.Length)];
+            float cw = cactus.Contains("Saguaro", StringComparison.Ordinal) ? 1.15f
+                : cactus.Contains("OrganPipe", StringComparison.Ordinal) ? 1.35f
+                : 1.08f;
+            return new(cactus, cw, ArroyoSceneryCategory.Cactus, "Cacto do deserto");
+        }
 
-        // Varied desert scrub, creosote bushes, sagebrush & tumbleweeds
+        // Varied desert scrub, creosote bushes, agave, sagebrush & tumbleweeds
         if (pid is 33554534 or 33554535 or 33554536 or 33554537 or 33554539 or 33554557 or 33554558 or 33554559)
         {
             int si = DeterministicIndex(obj, DesertScrub.Length);
-            float w = si == 1 ? 1.25f : (si == 3 ? 0.85f : 1.02f);
-            return new(DesertScrub[si], w, ArroyoSceneryCategory.Plant, "Arbusto do deserto");
+            string scrub = DesertScrub[si];
+            float w = scrub.Contains("Agave", StringComparison.Ordinal) ? 0.95f
+                : scrub.Contains("Tumbleweed", StringComparison.Ordinal) ? 0.85f
+                : 1.12f;
+            return new(scrub, w, ArroyoSceneryCategory.Plant, "Arbusto do deserto");
         }
 
         // Varied Desert Canyon Trees (cedars, canyon trees, dead pines & Mojave yucca — replaces cloned Joshua trees!)
@@ -432,7 +474,7 @@ public static class ArroyoSceneryCatalog
                     Center: center,
                     Width: 7.45f,
                     Length: 7.45f,
-                    YawRadians: -0.52f, // Faces directly toward the fixed -30° isometric camera like Fallout 2 head1..3.frm
+                    YawRadians: 0.08f, // Angled ~34 deg toward SE/bottom-right matching original Fallout 2 head1..3.frm
                     RepeatSegments: 1,
                     MemberKeys: heads.Select(o => o.Source.Key).ToArray()));
             }

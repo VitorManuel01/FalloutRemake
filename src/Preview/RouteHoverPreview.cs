@@ -103,11 +103,17 @@ public partial class TemplePreview
         Vector3 point = origin + direction * distance;
         return FalloutGrid.HexAt(new GroundPoint(point.X + _layout.Origin.X, point.Z + _layout.Origin.Z));
     }
+    private Vector2 _lastRouteHoverScreen = new(-9999f, -9999f);
+    private Vector3 _lastRouteHoverCamPos;
+    private float _lastRouteHoverCamSize;
+    private int _lastRouteHoverHex = -1;
+
     private void RouteHoverAtScreen(Vector2 screen)
     {
-        if (!_walkMode || _walker == null || InspectorOpen) { ClearRouteHover(); return; }
+        if (!_walkMode || _walker == null || InspectorOpen) { ClearRouteHover(); _lastRouteHoverHex = -1; return; }
         if (_walker.Moving)
         {
+            _lastRouteHoverHex = -1;
             if (_hud.MouseOverPanelAt(screen)) { ClearRouteHover(); return; }
             int? movingTarget = GroundHexAtScreen(screen);
             bool blocked = movingTarget.HasValue && (_navigation?.Walkable(movingTarget.Value) != true || !IsHexInPlayableBounds(movingTarget.Value));
@@ -115,8 +121,19 @@ public partial class TemplePreview
         }
         if (_pinnedHoverScreen.HasValue)
         { if (_pinnedHoverScreen.Value.DistanceSquaredTo(screen) <= 16) return; _pinnedHoverScreen = null; }
-        if (_hud.MouseOverPanelAt(screen)) { ClearRouteHover(true); return; }
-        if (!GetViewport().GetVisibleRect().HasPoint(screen)) { ClearRouteHover(); return; }
+        if (_hud.MouseOverPanelAt(screen)) { ClearRouteHover(true); _lastRouteHoverHex = -1; return; }
+        if (!GetViewport().GetVisibleRect().HasPoint(screen)) { ClearRouteHover(); _lastRouteHoverHex = -1; return; }
+        // Avoid redundant 3D physics raycasts every frame when pointer, camera and walker hex are completely stationary.
+        if (!_test && !_checkingNavigation
+            && _lastRouteHoverHex == _walker.CurrentHex
+            && screen.DistanceSquaredTo(_lastRouteHoverScreen) < 0.25f
+            && _camera.Position.IsEqualApprox(_lastRouteHoverCamPos)
+            && Mathf.IsEqualApprox(_camera.Size, _lastRouteHoverCamSize))
+            return;
+        _lastRouteHoverScreen = screen;
+        _lastRouteHoverCamPos = _camera.Position;
+        _lastRouteHoverCamSize = _camera.Size;
+        _lastRouteHoverHex = _walker.CurrentHex;
         PreviewObject? picked = InteractionObjectAtScreen(screen);
         if (picked is { Kind: PreviewKind.Door } door) { PreviewDoorRoute(door); return; }
         if (picked != null && IsContainer(picked)) { PreviewContainerRoute(picked); return; }
@@ -145,8 +162,13 @@ public partial class TemplePreview
         if (ready) _hoverPath = _reachable.PathTo(target);
         if (_hoverPath.Length > 1)
         {
-            using var mesh = CreateRouteMesh(_hoverPath, .18f);
-            _hoverLine!.Mesh = mesh; _hoverLine.Visible = true;
+            // _hoverLine sits on layer 0 (invisible to every camera) solely for automated route checks; skip GPU mesh churn in normal play.
+            if (_test || _checkingNavigation || _hoverLine!.Layers != 0)
+            {
+                using var mesh = CreateRouteMesh(_hoverPath, .18f);
+                _hoverLine!.Mesh = mesh;
+            }
+            _hoverLine!.Visible = true;
         }
         string hint = _hoverStatus switch
         {

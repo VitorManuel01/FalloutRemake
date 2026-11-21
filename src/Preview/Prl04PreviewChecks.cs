@@ -139,6 +139,23 @@ public partial class TemplePreview
         AssertPrl04(_arroyoLights.Count >= 9, $"Expected >= 9 warm campfire/cave torch lights in arvillag.map, got {_arroyoLights.Count}.");
         AssertPrl04(_arroyoMissingCount == 0, $"Arroyo Village has {_arroyoMissingCount} missing 3D assets.");
 
+        // Verify Item #2b (FO4 Kick / KnockedDown / GetUp clips loaded on player rig) & Item #9 (circular wall cutout shader active).
+        AssertPrl04(_playerRig?.Player != null
+            && _playerRig.Player.HasAnimation("Attack_Kick_1")
+            && _playerRig.Player.HasAnimation("Attack_Kick_Power")
+            && _playerRig.Player.HasAnimation("KnockedDown")
+            && _playerRig.Player.HasAnimation("GetUp"),
+            "Player rig missing FO4 kick / KnockedDown / GetUp clips from UnarmedKick_FO4_Anims.glb.");
+        string? kickPick = PickAttackClip(_playerRig!, preferHeavy: false, preferKick: true);
+        AssertPrl04(kickPick != null && kickPick.StartsWith("Attack_Kick_", StringComparison.Ordinal),
+            $"PickAttackClip(preferKick: true) did not select a kick clip: {kickPick}");
+        AssertPrl04(_cutoutMaterials.Count > 0, "Wall cutout shader was not applied to Arroyo occluder meshes.");
+        UpdateWallOcclusion();
+        AssertPrl04(_lastCutoutActive, "Circular wall cutout did not activate while reveal-actor is enabled.");
+        SetRevealActor(false);
+        AssertPrl04(!_lastCutoutActive, "Disabling reveal-actor [V] did not turn off circular wall cutout.");
+        SetRevealActor(true);
+
         // Verify Wooden Handcart (cart1.frm -> ArroyoWoodCart.glb) and Ground Shovel (PID 289 -> ArroyoShovel.glb)
         PreviewObject cartObj = _layout!.Objects.First(o => o.Source.Header.Pid == 33554800);
         AssertPrl04(_bodies[cartObj.Source.Key].GetMeta("arroyo_prop").AsString() == "ArroyoWoodCart", "Handcart did not bind ArroyoWoodCart.glb.");
@@ -196,12 +213,29 @@ public partial class TemplePreview
         AssertPrl04(_arroyoTerrain.Visible && !_floor!.Visible,
             "Disabling Original Floor [O] did not restore Arroyo PBR terrain.");
 
-        // Verify Village Well & Campfire props keep original picking IDs
-        PreviewObject well = _layout!.Objects.Single(o => o.Source.Header.Pid == 33554815);
+        // Verify Village Well (Vault 13 ShadyS_Well; Vanilla 0x0200017F / RPU 0x020001C2) & Campfire props keep original picking IDs
+        PreviewObject well = _layout!.Objects.Single(o => ArroyoSceneryCatalog.IsVillageWell(o.Source));
         StaticBody3D wellBody = _bodies[well.Source.Key];
-        AssertPrl04(wellBody.GetMeta("arroyo_prop").AsString() == "ArroyoWell", "Village Well did not bind ArroyoWell.glb.");
+        AssertPrl04(wellBody.GetMeta("arroyo_prop").AsString() == "ArroyoWell", "Village Well did not bind ArroyoWell metadata.");
         SelectObject(well);
         AssertPrl04(_hud.SelectionDetails.Contains("Poço da aldeia", StringComparison.Ordinal), "Well selection lost Arroyo 3D description.");
+
+        // Verify Chosen One automatically wears the Vault 13 Jumpsuit upon exiting the Temple cave into Arroyo Village,
+        // and cleanly supports modular runtime swap to Armored Vault 13 Suit & Street Warrior leathers!
+        AssertPrl04(_playerRig != null && _playerRig.ActiveOutfit == PlayerOutfitKind.Vault13Suit,
+            $"Chosen One in Arroyo Village must wear Vault13Suit, got {_playerRig?.ActiveOutfit}.");
+        Skeleton3D? playerSkel = _playerRig!.Model.FindChildren("*", nameof(Skeleton3D), true, false).OfType<Skeleton3D>().FirstOrDefault();
+        AssertPrl04(playerSkel != null && playerSkel.FindChild("DynamicPlayerOutfit_0", false, false) is MeshInstance3D,
+            "Vault13Suit modular garment mesh did not attach to player's 144-bone Skeleton3D.");
+        _playerOutfitOverride = PlayerOutfitKind.ArmoredVault13Suit;
+        UpdatePlayerOutfit();
+        AssertPrl04(_playerRig.ActiveOutfit == PlayerOutfitKind.ArmoredVault13Suit, "Failed to swap to ArmoredVault13Suit.");
+        _playerOutfitOverride = PlayerOutfitKind.StreetWarrior;
+        UpdatePlayerOutfit();
+        AssertPrl04(_playerRig.ActiveOutfit == PlayerOutfitKind.StreetWarrior, "Failed to swap to StreetWarrior.");
+        _playerOutfitOverride = null;
+        UpdatePlayerOutfit();
+        AssertPrl04(_playerRig.ActiveOutfit == PlayerOutfitKind.Vault13Suit, "Failed to restore default Vault13Suit.");
 
         // Verify Brahmin (4x) and Spore Plant (2x) FO4/FNV 3D rigs & animations
         ActorRig[] brahmins = _creatureModels.Values.Where(r => r.Spec == BrahminModel).ToArray();
@@ -254,29 +288,96 @@ public partial class TemplePreview
             {
                 ArroyoYurtRegion capYurt = _arroyoYurtRegions[0];
                 Vector3 savedWalker = _walkerNode.Position;
+                void SnapPlayerForCapture(Vector3 pos)
+                {
+                    _walkerNode.Position = pos;
+                    if (_playerRig != null && IsInstanceValid(_playerRig.Model))
+                    {
+                        _playerRig.Last = pos;
+                        _playerRig.Lag = Vector3.Zero;
+                        _playerRig.Model.Position = new Vector3(0f, _playerRig.Floor, 0f);
+                    }
+                }
                 try
                 {
                     // Standing right outside the front doorway (DX = -0.43, DZ = +5.6) -> roof ON, doorway clearly open!
-                    _walkerNode.Position = new Vector3((float)capYurt.Center.X - 0.43f, 0f, (float)capYurt.Center.Z + 5.6f);
+                    SnapPlayerForCapture(new Vector3((float)capYurt.Center.X - 0.43f, 0f, (float)capYurt.Center.Z + 5.6f));
                     UpdateArroyoYurtOcclusion();
                     _focus = new Vector3((float)capYurt.Center.X, 0f, (float)capYurt.Center.Z + 1.5f); _camera.Size = 12f; UpdateCamera();
+                    UpdateWallOcclusion();
                     await Capture(Path.ChangeExtension(_capture, "prl04-tent-doorway.png"));
 
                     // Stepping inside the tent -> ONLY TentRoof hides while TentWalls stays standing!
-                    _walkerNode.Position = new Vector3((float)capYurt.Center.X, 0f, (float)capYurt.Center.Z + 0.5f);
+                    SnapPlayerForCapture(new Vector3((float)capYurt.Center.X, 0f, (float)capYurt.Center.Z + 0.5f));
                     UpdateArroyoYurtOcclusion();
                     _focus = new Vector3((float)capYurt.Center.X, 0f, (float)capYurt.Center.Z); _camera.Size = 12f; UpdateCamera();
+                    UpdateWallOcclusion();
                     await Capture(Path.ChangeExtension(_capture, "prl04-tent-inside.png"));
+
+                    // Item #9 proof A: player standing INSIDE Hakunin's tent right behind the front-south TentWalls (exact user screenshot scenario!)
+                    // -> vertical-segment depth test cuts cleanly through TentWalls from boots to head!
+                    SnapPlayerForCapture(new Vector3((float)capYurt.Center.X - 1.55f, 0f, (float)capYurt.Center.Z + 3.45f));
+                    UpdateArroyoYurtOcclusion();
+                    _focus = _walkerNode.Position + new Vector3(0.3f, 0.3f, 0.5f); _camera.Size = 9.5f; UpdateCamera();
+                    UpdateWallOcclusion();
+                    await Capture(Path.ChangeExtension(_capture, "prl04-tent-wall-cutout.png"));
+
+                    // Item #9 proof B: player standing right behind the solid north tent wall/roof (outside roof cutaway) ->
+                    // Fallout 2 circular/egg visibility cutout punches cleanly through the tent around the Chosen One!
+                    SnapPlayerForCapture(new Vector3((float)capYurt.Center.X + 0.5f, 0f, (float)capYurt.Center.Z - 4.7f));
+                    UpdateArroyoYurtOcclusion();
+                    _focus = _walkerNode.Position + new Vector3(-0.3f, 0f, 1.5f); _camera.Size = 11f; UpdateCamera();
+                    UpdateWallOcclusion();
+                    await Capture(Path.ChangeExtension(_capture, "prl04-wall-cutout.png"));
                 }
                 finally
                 {
-                    _walkerNode.Position = savedWalker;
-                    UpdateArroyoYurtOcclusion();
+                    SnapPlayerForCapture(savedWalker);
+                    UpdateWallOcclusion();
                 }
             }
             // 5) Close-up of wooden 2-wheeled handcart + flat wooden shovel (User Screenshot 8)
             _focus = _bodies[shovelObj.Source.Key].Position; _camera.Size = 8f; UpdateCamera();
             await Capture(Path.ChangeExtension(_capture, "prl04-cart-close.png"));
+
+            // 6) Vault 13 Arroyo Village Well close-up + Chosen One in Vault 13 Jumpsuit (front & back '13') + Armored Vault 13 Suit!
+            _focus = wellBody.Position; _camera.Size = 7.5f; UpdateCamera();
+            await Capture(Path.ChangeExtension(_capture, "prl04-v13-well.png"));
+            if (_walkerNode != null && _playerRig != null)
+            {
+                float savedBaseYaw = _playerRig.BaseYaw;
+                float savedYaw = _playerRig.Yaw;
+                try
+                {
+                    // Back 3/4 view of Chosen One in Vault 13 Jumpsuit showing crisp yellow '13' on back
+                    _playerOutfitOverride = null;
+                    UpdatePlayerOutfit();
+                    _playerRig.Yaw = _playerRig.BaseYaw = _yaw;
+                    _playerRig.Model.Rotation = new Vector3(0f, _playerRig.BaseYaw, 0f);
+                    _focus = _walkerNode.Position + new Vector3(0f, 0.9f, 0f); _camera.Size = 4.6f; UpdateCamera();
+                    await Capture(Path.ChangeExtension(_capture, "prl04-v13-suit-back.png"));
+
+                    // Front 3/4 view of Chosen One in Vault 13 Jumpsuit
+                    _playerRig.Yaw = _playerRig.BaseYaw = _yaw + Mathf.Pi;
+                    _playerRig.Model.Rotation = new Vector3(0f, _playerRig.BaseYaw, 0f);
+                    await Capture(Path.ChangeExtension(_capture, "prl04-v13-suit-front.png"));
+
+                    // Armored Vault 13 Suit (back '13' + front shoulder pauldron & harness!)
+                    _playerOutfitOverride = PlayerOutfitKind.ArmoredVault13Suit;
+                    UpdatePlayerOutfit();
+                    _playerRig.Yaw = _playerRig.BaseYaw = _yaw + Mathf.Pi + 0.35f;
+                    _playerRig.Model.Rotation = new Vector3(0f, _playerRig.BaseYaw, 0f);
+                    await Capture(Path.ChangeExtension(_capture, "prl04-v13-suit-armored.png"));
+                }
+                finally
+                {
+                    _playerOutfitOverride = null;
+                    UpdatePlayerOutfit();
+                    _playerRig.Yaw = savedYaw;
+                    _playerRig.BaseYaw = savedBaseYaw;
+                    _playerRig.Model.Rotation = new Vector3(0f, savedBaseYaw, 0f);
+                }
+            }
             _focus = brahmins[0].Node.Position; _camera.Size = 10f; UpdateCamera();
             await Capture(Path.ChangeExtension(_capture, "prl04-brahmin.png"));
             _focus = spores[0].Node.Position; _camera.Size = 9f; UpdateCamera();

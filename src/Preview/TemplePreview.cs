@@ -323,6 +323,7 @@ public partial class TemplePreview : Node3D
 		BindCharacter();
 		_elevation = _map!.Prefix.Header.EnteringElevation; _hud.Elevation(_elevation);
 		BuildWorld(); FocusEntry();
+		RequestArroyoBackgroundPreload();
 	}
 	private void BindCurrentArea()
 	{
@@ -359,7 +360,7 @@ public partial class TemplePreview : Node3D
 		_layout = PreviewLayout.Create(_map, _elevation);
 		_layout = ProjectTempleLayout(_layout);
 		_walls = _layout.Objects.Where(o => o.Kind == PreviewKind.Wall).ToArray();
-		_cutWalls.Clear(); _occlusionDirty = true;
+		_cutWalls.Clear(); _occlusionDirty = true; _cameraDirty = true; _interactionHighlightKey = "";
 		var mesh = resources.Own(new BoxMesh { Size = new Vector3((float)FalloutGrid.FloorWidth * .985f, .08f, 1.97f) });
 		var floorInstances = resources.Own(new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true,
 			Mesh = mesh, InstanceCount = _layout.Floors.Length });
@@ -627,12 +628,33 @@ public partial class TemplePreview : Node3D
 			new GroundPoint(_focus.X, _focus.Z), _layout.Origin, _camera.Size, aspect, bottomHud);
 		_focus = new Vector3((float)clamped.X, _focus.Y, (float)clamped.Z);
 	}
+	private bool _cameraDirty = true;
+	private Vector3 _lastCamFocus;
+	private float _lastCamYaw, _lastCamSize;
+	private bool _lastCamInspection;
+	private Vector2 _lastCamViewport;
+
 	private void UpdateCamera()
 	{
+		Vector2 viewSize = GetViewport().GetVisibleRect().Size;
+		bool inspection = _hud.InspectionVisible;
+		if (!_cameraDirty
+			&& _focus.IsEqualApprox(_lastCamFocus)
+			&& Mathf.IsEqualApprox(_yaw, _lastCamYaw)
+			&& Mathf.IsEqualApprox(_camera.Size, _lastCamSize)
+			&& inspection == _lastCamInspection
+			&& viewSize.IsEqualApprox(_lastCamViewport))
+			return;
+		_cameraDirty = false;
+		_lastCamFocus = _focus;
+		_lastCamYaw = _yaw;
+		_lastCamSize = _camera.Size;
+		_lastCamInspection = inspection;
+		_lastCamViewport = viewSize;
 		// Offset the world view left only when the inspection sidebar is visible so normal gameplay stays centered.
 		Vector3 right = new(Mathf.Cos(_yaw), 0, -Mathf.Sin(_yaw));
-		float sidebarPx = _hud.InspectionVisible ? 145f : 0f;
-		Vector3 target = _focus + right * (_camera.Size * sidebarPx / Math.Max(1, GetViewport().GetVisibleRect().Size.Y));
+		float sidebarPx = inspection ? 145f : 0f;
+		Vector3 target = _focus + right * (_camera.Size * sidebarPx / Math.Max(1, viewSize.Y));
 		_camera.Position = target + new Vector3(Mathf.Sin(_yaw) * 128, 128 * Mathf.Tan(CameraPitch), Mathf.Cos(_yaw) * 128);
 		_camera.LookAt(target, Vector3.Up);
 		RefreshWorldLabels();
@@ -877,6 +899,9 @@ public partial class TemplePreview : Node3D
 		_placedUseNodes.Clear(); _placedUseLayer = null; _placedUseMesh = null; _placedUseMaterial = null;
 		_groundNodes.Clear(); _groundLayer = null; _groundMesh = null; _groundMaterial = null;
 		_replacementNodes.Clear(); _replacementMesh = null; _replacementMaterial = null;
+		ClearWallCutoutCache();
+		_remappedHumanFo4Cache.Clear();
+		_threadedPreloadPaths.Clear();
 		ClassicInterfaceAssets.Release();
 		ClassicUiFonts.Release();
 		CharacterPresentationAssets.Release();

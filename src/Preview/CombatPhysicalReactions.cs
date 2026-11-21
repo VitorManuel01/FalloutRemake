@@ -118,11 +118,27 @@ public partial class TemplePreview
         rig.ReactionTilt = new Vector3(backPitch, yawTwist, sideRoll);
         rig.ReactionTiltVelocity = new Vector3(backPitch * 3.5f, yawTwist * 3.5f, sideRoll * 3.5f);
 
-        if (hitClip != null && rig.Player is { } hitPlayer && IsInstanceValid(hitPlayer)
-            && !OneShot(rig, hitPlayer.CurrentAnimation.ToString()))
+        bool knockdown = (flags & (DamageFlags.KnockedDown | DamageFlags.KnockedOut)) != 0;
+        if (rig.Player is { } hitPlayer && IsInstanceValid(hitPlayer))
         {
-            hitPlayer.SpeedScale = (float)EffectiveAnimationSpeed;
-            hitPlayer.Play(hitClip, 0.08);
+            string currentAnim = hitPlayer.IsPlaying() ? hitPlayer.CurrentAnimation.ToString() : "";
+            bool busyWithPriorityClip = currentAnim.StartsWith("Attack_", StringComparison.Ordinal)
+                || currentAnim.StartsWith("Equip_Spear", StringComparison.Ordinal)
+                || currentAnim.StartsWith("Unequip_Spear", StringComparison.Ordinal)
+                || currentAnim is CoverFirearmShootClip or "KnockedDown" or "GetUp";
+            if (knockdown && hitPlayer.HasAnimation("KnockedDown"))
+            {
+                hitPlayer.ClearQueue();
+                hitPlayer.SpeedScale = (float)EffectiveAnimationSpeed;
+                if (currentAnim == "KnockedDown") hitPlayer.Stop();
+                hitPlayer.Play("KnockedDown", 0.08);
+            }
+            else if (hitClip != null && !busyWithPriorityClip)
+            {
+                hitPlayer.SpeedScale = (float)EffectiveAnimationSpeed;
+                if (currentAnim == hitClip) hitPlayer.Stop();
+                hitPlayer.Play(hitClip, 0.06);
+            }
         }
     }
 

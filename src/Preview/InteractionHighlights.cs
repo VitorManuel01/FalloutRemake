@@ -13,11 +13,13 @@ public partial class TemplePreview
     private Node3D? _exitHighlightMarkers;
     private int _exitHighlightElevation = -1;
     private bool _interactablesHighlighted;
+    private string _interactionHighlightKey = "";
     private void ClearInteractionHighlights()
     {
         _interactionDull?.Clear(); _interactionGold?.Clear(); _interactionRed?.Clear(); _interactionObjectives?.Clear();
         if (_exitHighlightMarkers != null && IsInstanceValid(_exitHighlightMarkers)) _exitHighlightMarkers.Visible = false;
         _interactablesHighlighted = false;
+        _interactionHighlightKey = "";
     }
     private void EnsureExitHighlightMarkers()
     {
@@ -49,15 +51,31 @@ public partial class TemplePreview
             });
         }
     }
+    private string InteractionHighlightSignature() =>
+        $"{_campaign?.CurrentMap ?? -1}:{_elevation}:{_campaign?.Current.Items.Revision ?? -1}:{_campaign?.Defeated.Count ?? 0}:{_campaign?.Traps.Count ?? 0}:{_groundNodes.Count}:{_placedUseNodes.Count}:{_replacementNodes.Count}:{_campaign?.TempleRevision ?? 0}";
+
     private void RefreshInteractionHighlights(bool? requested = null)
     {
         bool show = requested ?? Input.IsPhysicalKeyPressed(Key.Alt);
         if (!show || InspectorOpen || _layout == null)
         { if (_interactablesHighlighted) ClearInteractionHighlights(); return; }
+
+        // While ALT is held and world interactables haven't changed, ONLY sync the 4 overlay cameras instead of
+        // scanning all 1,800+ map objects and recursing through 144-bone rigs 60 times/second (eliminates ALT freeze!).
+        string signature = InteractionHighlightSignature();
+        if (_interactablesHighlighted && requested == null && signature == _interactionHighlightKey)
+        {
+            _interactionDull?.SyncCamera();
+            _interactionGold?.SyncCamera();
+            _interactionRed?.SyncCamera();
+            _interactionObjectives?.SyncCamera();
+            return;
+        }
+        _interactionHighlightKey = signature;
         CombatTargetPresentation Add(uint layer, Color color)
         {
             var view = new CombatTargetPresentation { SourceCamera = _camera, MaskLayer = layer, OutlineColor = color,
-                MeshAllowed = mesh => mesh.Name != "Arch_Frame" };
+                ResolutionScale = 0.5f, MeshAllowed = mesh => mesh.Name != "Arch_Frame" };
             AddChild(view); return view;
         }
         _interactionDull ??= Add(1u << 16, new(.58f, .51f, .24f, .65f));

@@ -267,7 +267,7 @@ public sealed partial class WorldSession
     public static readonly IReadOnlySet<int> EncounterPids = new HashSet<int> { 0x0100017E, 0x01000005, SporePlantPid };
     /// <summary>PRL-02: arvillag's Spore Plants (acsporpl attacks on sight; AI packet 5). Their art has no walk animation.</summary>
     public const int SporePlantPid = 0x01000010;
-    public static readonly IReadOnlySet<int> ImmobilePids = new HashSet<int> { SporePlantPid };
+    public static readonly IReadOnlySet<int> ImmobilePids = CombatantState.ImmobilePids;
     /// <summary>The radscorpion's zclscorp combat_p_proc may poison the dude on each hit (PoisonRules).</summary>
     public const int RadscorpionPid = 0x01000005;
     /// <summary>
@@ -298,11 +298,13 @@ public sealed partial class WorldSession
                      .OrderBy(o => FalloutGrid.Distance(player.Hex, o.Header.Tile)).ThenBy(o => o.Key, StringComparer.Ordinal))
         {
             Prototype? prototype = Current.Map.Prototypes.FirstOrDefault(p => p.Pid == foe.Header.Pid);
-            if (prototype == null || !CritterSight.Sees(foe, CritterSight.Perception(CritterPrototypeData.Read(prototype)), player.Hex, navigation, Sneak)) continue;
+            if (prototype == null) continue;
+            CritterPrototypeData protoData = CritterPrototypeData.Read(prototype);
+            if (!CritterSight.Sees(foe, CritterSight.Perception(protoData), player.Hex, navigation, Sneak)) continue;
             // A creature that cannot walk starts the fight only with the player inside its reach (it could never close in).
-            if (ImmobilePids.Contains(foe.Header.Pid))
+            if (CombatantState.IsImmobile(foe.Header.Pid, foe.Header.Fid) || CombatantState.IsImmobile(protoData.Pid, protoData.Fid))
             {
-                if (FalloutGrid.Distance(player.Hex, foe.Header.Tile) <= ((CritterPrototypeData.Read(prototype).Flags & CombatantState.LongLimbs) != 0 ? 2 : 1)) noticing.Add(foe.Key);
+                if (FalloutGrid.Distance(player.Hex, foe.Header.Tile) <= ((protoData.Flags & CombatantState.LongLimbs) != 0 ? 2 : 1)) noticing.Add(foe.Key);
                 continue;
             }
             var probe = new[]
@@ -426,7 +428,7 @@ public sealed partial class WorldSession
                 arms?.Weapon, source.Header.Pid == RadscorpionPid, scripted != null ? scripted.Value.Packet : Packet(ScriptPackets.GetValueOrDefault(source.Header.Pid, -1)),
                 arms?.Second, arms?.Ammunition);
             if (_survivors.TryGetValue((CurrentMap, key), out SurvivingCritter? standing)) foe.SetConditions(standing.Crippled);
-            foe.Immobile = ImmobilePids.Contains(source.Header.Pid);
+            foe.Immobile = foe.Immobile || CombatantState.IsImmobile(source.Header.Pid, prototype.Fid);
             foe.Passive = encounter.PassiveKeys?.Contains(key) == true;
             if (!foe.Passive && encounter.UnawareKeys?.Contains(key) != true) MarkScriptAttack(CurrentMap, effective);
             combatants.Add(foe);
@@ -494,6 +496,8 @@ public sealed partial class WorldSession
                 arms?.Weapon, foe.Header.Pid == RadscorpionPid, scripted != null ? scripted.Value.Packet : Packet(ScriptPackets.GetValueOrDefault(foe.Header.Pid, -1)),
                 arms?.Second, arms?.Ammunition);
             if (_survivors.TryGetValue((CurrentMap, foe.Key), out SurvivingCritter? standing)) newcomer.SetConditions(standing.Crippled);
+            newcomer.Immobile = newcomer.Immobile || CombatantState.IsImmobile(foe.Header.Pid, prototype.Fid);
+            if (newcomer.Immobile && FalloutGrid.Distance(newcomer.Hex, playerCombatant.Hex) > Math.Max(1, CombatSession.Range(newcomer))) continue;
             if (session.Movement.Path(newcomer, h => FalloutGrid.Distance(h, playerCombatant.Hex) <= Math.Max(1, CombatSession.Range(newcomer))) == null) continue;
             if (session.TryJoinCombatant(newcomer)) { occupied.Add(newcomer.Hex); MarkScriptAttack(CurrentMap, foe); }
         }

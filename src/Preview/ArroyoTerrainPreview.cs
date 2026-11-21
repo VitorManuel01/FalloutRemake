@@ -322,7 +322,7 @@ void fragment() {
                 aoAnchors.Add((ox, oz, 2.35f, 0.56f));
             else if (ArroyoSceneryCatalog.IsVaultDwellerMonument(obj.Source))
                 aoAnchors.Add((ox, oz, 3.2f, 0.54f));
-            else if (pid == 33554815) // Village Well
+            else if (ArroyoSceneryCatalog.IsVillageWell(obj.Source)) // Village Well (Vanilla 0x0200017F / RPU 0x020001C2)
                 aoAnchors.Add((ox, oz, 2.5f, 0.58f));
             else if (pid == 33555044) // Fire Pit
                 ashAnchors.Add((ox, oz, 1.55f));

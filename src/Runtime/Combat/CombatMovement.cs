@@ -54,7 +54,7 @@ public sealed class CombatMovement
     public bool Follows(CombatantState mover, int[] path)
     {
         ArgumentNullException.ThrowIfNull(mover); ArgumentNullException.ThrowIfNull(path);
-        if (path.Length == 0 || _navigation.Elevation != mover.Elevation) return false;
+        if (mover.Immobile || path.Length == 0 || _navigation.Elevation != mover.Elevation) return false;
         int previous = mover.Hex;
         for (int i = 0; i < path.Length; i++)
         {

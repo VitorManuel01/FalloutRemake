@@ -353,17 +353,30 @@ public sealed partial class WorldSession
         if (id == InitialMap) InstallStartingInventory(area);
         _areas.Add(id, area); return area;
     }
+    private bool UsesRealTempleToVillageCaveExit =>
+        CurrentMap == 3
+        && Current.Map.Source.Sha256 == TempleBarrierEffectProposal.MapHash
+        && Current.Map.ObjectLayers.Sum(l => l.Objects.Length) >= 200;
+
+    // Vanilla maps/arcaves.map points the Temple exit grid at arvillag hex 20517 (village center), whereas the
+    // canonical cave exit (and RPU fix) spawns the Chosen One at hex 8895 rot 2 right outside the Temple exit cave.
+    // Remap in runtime without mutating original .map bytes; synthetic unit fixtures (< 200 objects) stay untouched.
+    private ActorLocation ResolveExternalDestination(ActorLocation raw) =>
+        UsesRealTempleToVillageCaveExit && raw == new ActorLocation(4, 0, 20517, 0)
+            ? new ActorLocation(4, 0, 8895, 2)
+            : raw;
+
     public ExitOption InspectExit(bool moving)
     {
         ExitOption option = Current.Travel.InspectExit(moving);
         if (option.Status != ExitStatus.ExternalMap) return option;
         try
         {
-            ActorLocation destination = option.Destination!;
+            ActorLocation destination = ResolveExternalDestination(option.Destination!);
             WorldArea area = EnsureArea(destination.Map);
             return area.Travel.CanArrive(destination)
-                ? option with { Status = ExitStatus.Ready }
-                : option with { Status = ExitStatus.BlockedDestination };
+                ? option with { Status = ExitStatus.Ready, Destination = destination }
+                : option with { Status = ExitStatus.BlockedDestination, Destination = destination };
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or KeyNotFoundException or ArgumentException)
         { return option with { Status = ExitStatus.UnavailableMap }; }
@@ -373,7 +386,8 @@ public sealed partial class WorldSession
     {
         ExitOption option = Current.Travel.InspectExitAt(elevation, hex);
         if (option.Status != ExitStatus.ExternalMap) return option;
-        ActorLocation destination = option.Destination!;
+        ActorLocation destination = ResolveExternalDestination(option.Destination!);
+        option = option with { Destination = destination };
         if (!_allowed.Contains(destination.Map)) return option with { Status = ExitStatus.UnavailableMap };
         if (!_areas.TryGetValue(destination.Map, out WorldArea? area)) return option;
         return option with { Status = area.Travel.CanArrive(destination) ? ExitStatus.Ready : ExitStatus.BlockedDestination };
