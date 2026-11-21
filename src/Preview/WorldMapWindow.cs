@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using FalloutRemake.Import;
+using FalloutRemake.Runtime;
 using Godot;
 
 namespace FalloutRemake.Preview;
@@ -123,7 +124,7 @@ public partial class WorldMapWindow : AcceptDialog
     private readonly VBoxContainer _townTabs = new() { Name = "WorldMapTownTabs", Position = new Vector2(502, 142), Size = new Vector2(118, 172) };
     private readonly Label _statusLabel = new() { Name = "WorldMapStatus", Position = new Vector2(482, 326), Size = new Vector2(146, 86), AutowrapMode = TextServer.AutowrapMode.WordSmart };
     private readonly Button _townWorldBtn = new() { Name = "WorldMapTownToggle", Position = new Vector2(510, 425), Size = new Vector2(106, 42), TooltipText = "Alternar mapa da cidade / entrar no local" };
-    private readonly Button _closeBtn = new() { Name = "WorldMapClose", Text = "×", Position = new Vector2(610, 4), Size = new Vector2(24, 20), TooltipText = "Fechar Mapa-Múndi (Esc)" };
+    private readonly Button _closeBtn = new() { Name = "WorldMapClose", Text = "×", Position = new Vector2(610, 4), Size = new Vector2(24, 20), TooltipText = "Voltar ao mapa ou parar a marcha (Esc)" };
 
     private readonly List<ImageTexture> _ownedTextures = new();
     private readonly Dictionary<int, ImageTexture> _townTextures = new();
@@ -136,6 +137,10 @@ public partial class WorldMapWindow : AcceptDialog
 
     public Action<string>? UiSfxRequested;
     public Action<WorldMapAreaEntry, WorldMapEntranceEntry>? EntranceSelected;
+    public Action? SaveRequested;
+    public Action? LoadRequested;
+
+    internal void ShowTravelStatus(string text) => RefreshReadouts(text);
     public Action<WorldMapStepResult>? MarchProgressed;
 
     public bool HasClassicChrome => _chromeOverlay.Texture != null;
@@ -200,22 +205,34 @@ public partial class WorldMapWindow : AcceptDialog
         _townWorldBtn.Pressed += ToggleTownView;
         _stage.AddChild(_townWorldBtn);
 
-        _closeBtn.Pressed += () => EmitSignal(SignalName.Canceled);
+        _closeBtn.Pressed += BackOrStop;
         _stage.AddChild(_closeBtn);
 
         _worldCanvas.WorldClicked = OnWorldClicked;
 
         WindowInput += input =>
         {
-            if (input is InputEventKey { Pressed: true, Echo: false, PhysicalKeycode: Key.Escape })
+            if (input is not InputEventKey { Pressed: true, Echo: false } key) return;
+            switch (key.PhysicalKeycode)
             {
-                SetInputAsHandled();
-                if (_mode == ViewMode.Town) SetMode(ViewMode.World);
-                else EmitSignal(SignalName.Canceled);
+                case Key.Escape: SetInputAsHandled(); BackOrStop(); break;
+                case Key.K or Key.F6: SetInputAsHandled(); SaveRequested?.Invoke(); break;
+                case Key.R or Key.F7: SetInputAsHandled(); LoadRequested?.Invoke(); break;
             }
         };
 
         CallDeferred(nameof(LayoutStage));
+    }
+
+    private void BackOrStop()
+    {
+        if (_mode == ViewMode.Town) SetMode(ViewMode.World);
+        else
+        {
+            _session?.StopMarch();
+            RefreshReadouts("Marcha parada.");
+            _worldCanvas.QueueRedraw();
+        }
     }
 
     public override void _Process(double delta)
@@ -223,6 +240,7 @@ public partial class WorldMapWindow : AcceptDialog
         if (!Visible || _session == null || !_session.IsMarching || _mode != ViewMode.World) return;
         WorldMapStepResult step = _session.AdvanceMarch(delta);
         MarchProgressed?.Invoke(step);
+        if (step.Died) return;
         CenterCameraOn(_session.PlayerPosition);
         RefreshReadouts(step.ArrivedArea != null && step.ArrivedAtTarget
             ? $"Chegou a {step.ArrivedArea.Name}. Clique em TOWN/WORLD para escolher a entrada."
@@ -252,8 +270,9 @@ public partial class WorldMapWindow : AcceptDialog
         WorldMapAreaEntry? area = _session.Areas.FirstOrDefault(a => a.AreaId == areaId && a.Discovered);
         if (area == null) return;
         _townFocus = area;
-        if (area.WorldPos.DistanceTo(_session.PlayerPosition) <= area.Radius + 10f)
+        if (_session.CurrentArea?.AreaId == areaId)
         {
+            _session.StopMarch();
             OpenTownEntranceView(area);
         }
         else
@@ -272,6 +291,7 @@ public partial class WorldMapWindow : AcceptDialog
             return new(Vector2.Zero, 0, 0, 0, WorldMapTerrain.Desert, null, false);
         WorldMapStepResult step = _session.AdvanceToTargetImmediate();
         MarchProgressed?.Invoke(step);
+        if (step.Died) return step;
         CenterCameraOn(_session.PlayerPosition);
         if (step.ArrivedArea != null) _townFocus = step.ArrivedArea;
         RefreshReadouts(step.ArrivedArea != null
@@ -289,15 +309,15 @@ public partial class WorldMapWindow : AcceptDialog
             SetMode(ViewMode.World);
             return;
         }
-        WorldMapAreaEntry? area = _session?.CurrentArea ?? _townFocus ?? _session?.Areas.FirstOrDefault(a => a.Discovered);
+        WorldMapAreaEntry? area = _session?.IsMarching == false ? _session.CurrentArea : null;
         if (area == null) return;
         OpenTownEntranceView(area);
     }
 
     public bool SelectEntrance(int mapId)
     {
-        WorldMapAreaEntry? area = _townFocus ?? _session?.CurrentArea ?? _session?.Areas.FirstOrDefault(a => a.Discovered);
-        WorldMapEntranceEntry? entrance = area?.Entrances.FirstOrDefault(e => e.MapId == mapId);
+        WorldMapAreaEntry? area = _mode == ViewMode.Town && _session?.IsMarching == false ? _session.CurrentArea : null;
+        WorldMapEntranceEntry? entrance = area?.Entrances.FirstOrDefault(e => e.MapId == mapId && e.Enabled);
         if (area == null || entrance == null) return false;
         UiSfxRequested?.Invoke(AmbientAudioCatalog.UiWorldMapClick);
         EntranceSelected?.Invoke(area, entrance);

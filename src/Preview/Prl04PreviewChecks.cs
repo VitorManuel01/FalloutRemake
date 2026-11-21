@@ -518,46 +518,134 @@ public partial class TemplePreview
 
     private async Task CheckPrl04WorldMapUi()
     {
-        LoadArroyoExteriorPreviewMap(5);
-        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        var data = new GameData(_directory!);
+        var world = _prl05Test ? _campaign! : CreateWorldMapFixture(data);
+        var baseline = _campaign!;
+        byte[]? oldCheckpoint = File.Exists(CheckpointPath) ? File.ReadAllBytes(CheckpointPath) : null;
+        bool oldChecking = _checkingNavigation, oldAmbient = _ambientAudioEnabled;
+        try
+        {
+            _campaign = world;
+            _ambientAudioEnabled = true;
+            _checkingNavigation = true;
+            BindCurrentArea();
+            ChangeElevation(world.Location.Elevation);
+            if (_prl05Test)
+            {
+                // A sourced consumable exercises the clock without changing the route or character.
+                var grant = world.DebugGrantableItems().First(item => item.Pid == HealingDrugProfile.Pid
+                    && world.DebugGrantItem(item.OwnerKey, item.ItemKey, 1) == ItemTakeStatus.Ready);
+                var used = world.UseDrug(world.Carried.Single(item => item.Source.Key == grant.ItemKey),
+                    new FalloutRemake.Runtime.Combat.SeededCombatRandom(1), false);
+                AssertPrl04(used.Status == DrugUseStatus.Ready, "The full prologue did not schedule its drug event.");
+                await WalkPrologueToArroyoBridge();
+            }
+            AssertPrl04(OpenWorldMapWindow() == null && !world.OnWorldMap, "The HUD admitted travel off an exit.");
 
-        long timeBefore = _campaign!.GameTime;
-        // Take a Healing Powder so its 360-minute PE -1 effect is queued in WorldDrugs, then march Arroyo -> Klamath (> 6 hours)
-        // to prove overland WorldMap marching advances the live WorldSession clock and triggers timed queues!
-        WorldMapWindow? wm = OpenWorldMapWindow();
-        AssertPrl04(wm != null, "Failed to open WorldMapWindow.");
-        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            WorldMapWindow WalkToWorldMapExit()
+            {
+                int exit = ClosestExitTo(TempleTravel.WorldMapDestination);
+                if (!_walkMode) ToggleWalkMode();
+                RequestWalk(exit);
+                _checkingNavigation = false;
+                try { AdvanceWalker(5000); }
+                finally { _checkingNavigation = true; }
+                AssertPrl04(_campaign!.Location.Hex == exit, "Did not walk to the original world map exit.");
+                return _worldMapWindow ?? throw new InvalidDataException("Walking onto the original exit did not open the map.");
+            }
+            var map = WalkToWorldMapExit();
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            AssertPrl04(world.OnWorldMap && !map.DialogCloseOnEscape && map.HasClassicChrome && map.LoadedTileCount == 8 && map.ReadableLayout
+                && _sfxPlayer.CurrentMusicTrack == "sound/music/03wrldmp.acm", "The world map presentation or music did not load.");
+            int tilesBefore = map.ExploredQuadrantCount;
+            long timeBefore = world.GameTime;
+            int healthBefore = world.HitPoints;
+            var carried = world.Carried.Single(item => item.Source.Header.Pid == 7);
+            map.ClickTownTab(2);
+            AssertPrl04(world.WorldMapTarget == PrologueWorldMap.Klamath && world.EnterWorldMapArea(2, 9) == null,
+                "Klamath could be entered from a distance.");
+            world.MarchWorldMap(25);
+            var position = world.WorldMapPosition;
+            int tilesMidRoute = world.WorldMapExplored.Length;
+            long timeMidRoute = world.GameTime;
 
-        AssertPrl04(wm!.HasClassicChrome, "WorldMapWindow missing classic wmapbox.frm chrome.");
-        AssertPrl04(wm.LoadedTileCount == 8, $"Expected 8 decoded WRLDMP00..07.FRM tiles, got {wm.LoadedTileCount}.");
-        AssertPrl04(wm.ReadableLayout, "WorldMapWindow layout collapsed.");
-        AssertPrl04(_sfxPlayer.CurrentMusicTrack == "sound/music/03wrldmp.acm", $"WorldMap did not switch music to 03wrldmp.acm: {_sfxPlayer.CurrentMusicTrack}");
+            SaveCheckpoint();
+            LoadCheckpoint();
+            AssertPrl04(!ReferenceEquals(_campaign, world) && !ReferenceEquals(_worldMapWindow, map),
+                "Loading the mid-route checkpoint kept the previous campaign or world map window.");
+            world = _campaign!;
+            map = _worldMapWindow ?? throw new InvalidDataException("Loading did not reopen the active world map.");
+            AssertPrl04(world.OnWorldMap && world.WorldMapPosition == position && world.WorldMapTarget == PrologueWorldMap.Klamath
+                && world.WorldMapExplored.Length == tilesMidRoute && world.GameTime == timeMidRoute, "The checkpoint lost the active march.");
 
-        int quadsBefore = wm.ExploredQuadrantCount;
-        // Click Klamath tab (Area 2) and march across the wasteland
-        wm.ClickTownTab(2);
-        if (_capture != null) await Capture(Path.ChangeExtension(_capture, "prl04-worldmap-route.png"));
-        WorldMapStepResult step = wm.AdvanceMarchToDestination();
-        long marchedTicks = _campaign.GameTime - timeBefore;
-        AssertPrl04(step.ArrivedAtTarget && step.ArrivedArea?.AreaId == 2, $"March did not reach Klamath: arrived={step.ArrivedArea?.Name}");
-        AssertPrl04(step.HoursElapsed >= 6.0 && marchedTicks > 6L * 36000L,
-            $"March did not advance live WorldSession clock proportionally: hours={step.HoursElapsed:0.0}, dt={marchedTicks}");
-        AssertPrl04(wm.ExploredQuadrantCount > quadsBefore, $"March did not reveal new quadrants: {quadsBefore} -> {wm.ExploredQuadrantCount}");
+            if (_capture != null) await Capture(Path.ChangeExtension(_capture, "prl05-worldmap-route.png"));
+            var arrival = map.AdvanceMarchToDestination();
+            long elapsed = world.GameTime - timeBefore;
+            AssertPrl04(arrival.ArrivedAtTarget && arrival.ArrivedArea?.AreaId == 2 && elapsed > 6L * 36000
+                && world.DrugEvents.Count == 0 && world.DrugBonus[HealingDrugProfile.PenaltyStat] == 0 && (healthBefore == world.MaxHitPoints || world.HitPoints > healthBefore)
+                && map.ExploredQuadrantCount > tilesBefore, "The march did not reveal the route or process time, drugs and healing.");
+            map.ToggleTownView();
+            AssertPrl04(map.CurrentMode == WorldMapWindow.ViewMode.Town && map.SelectEntrance(9), "The Klamath entrance was missing.");
+            AssertPrl04(_campaign == world && !world.OnWorldMap && world.Location == new ActorLocation(9, 0, 25075, 0)
+                && _worldMapWindow == null && world.Carried.Any(item => item.Source.Key == carried.Source.Key),
+                "The Klamath transition lost the campaign, inventory or native entrance.");
+            SaveCheckpoint();
+            LoadCheckpoint();
+            AssertPrl04(!ReferenceEquals(_campaign, world), "Loading the Klamath checkpoint kept the previous campaign.");
+            world = _campaign!;
+            AssertPrl04(!world.OnWorldMap && world.Location == new ActorLocation(9, 0, 25075, 0)
+                && world.EnteredMaps.Contains(9) && world.GameTime == timeBefore + elapsed
+                && (!_prl05Test || world.ArroyoReward?.Experience == 600 && world.EnteredMaps.Contains(35)), "The Klamath checkpoint was not restored.");
 
-        // Toggle TOWN view (Klamath) then return to Arroyo Village (Map 4)
-        wm.ToggleTownView();
-        AssertPrl04(wm.CurrentMode == WorldMapWindow.ViewMode.Town, "TOWN/WORLD toggle did not open town entrance view.");
-        if (_capture != null) await Capture(Path.ChangeExtension(_capture, "prl04-worldmap-town.png"));
-        wm.ToggleTownView();
-        wm.ClickTownTab(0);
-        wm.AdvanceMarchToDestination();
-        wm.ToggleTownView();
-        AssertPrl04(wm.SelectEntrance(4), "Selecting Arroyo Village entrance from WorldMap failed.");
-        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-        AssertPrl04(_worldMapWindow == null && _sfxPlayer.CurrentMusicTrack == "sound/music/17arroyo.acm",
-            $"Returning to Arroyo did not close WorldMap or restore 17arroyo.acm: track={_sfxPlayer.CurrentMusicTrack}");
+            map = WalkToWorldMapExit();
+            map.ClickTownTab(0);
+            AssertPrl04(map.AdvanceMarchToDestination().ArrivedArea?.AreaId == 0, "The return march did not reach Arroyo.");
+            map.ToggleTownView();
+            AssertPrl04(map.SelectEntrance(4) && _campaign == world && world.CurrentMap == 4 && !world.OnWorldMap
+                && world.EnteredMaps.Contains(9) && world.Carried.Any(item => item.Source.Key == carried.Source.Key)
+                && _worldMapWindow == null && _sfxPlayer.CurrentMusicTrack == "sound/music/17arroyo.acm",
+                $"Returning to Arroyo failed at map {world.CurrentMap}, active {world.OnWorldMap}, music {_sfxPlayer.CurrentMusicTrack}.");
+            SaveCheckpoint();
+            LoadCheckpoint();
+            AssertPrl04(!ReferenceEquals(_campaign, world) && _campaign!.CurrentMap == 4
+                && _campaign.EnteredMaps.Contains(9) && !_campaign.OnWorldMap,
+                "The return checkpoint lost Klamath's visit history.");
+            GD.Print($"PRL04_WORLDMAP_UI_OK: {data.ResolvedProfile}, native exits, live travel, mid-route reload, Klamath 9/0/25075, return to Arroyo, +{elapsed} ticks, drug expiry and preserved inventory.");
+        }
+        finally
+        {
+            CloseWorldMapWindow();
+            _checkingNavigation = oldChecking;
+            _ambientAudioEnabled = oldAmbient;
+            _campaign = baseline;
+            BindCurrentArea();
+            ChangeElevation(baseline.Location.Elevation);
+            if (oldCheckpoint != null) File.WriteAllBytes(CheckpointPath, oldCheckpoint);
+            else if (File.Exists(CheckpointPath)) File.Delete(CheckpointPath);
+        }
+    }
 
-        GD.Print($"PRL04_WORLDMAP_UI_OK: wmapbox.frm + {wm.LoadedTileCount} WRLDMP tiles loaded, Arroyo->Klamath march elapsed {step.HoursElapsed:F1}h, quadrants {quadsBefore}->{wm.ExploredQuadrantCount}, GameTime advanced +{marchedTicks} ticks, town view & return verified.");
+    private static WorldSession CreateWorldMapFixture(GameData data)
+    {
+        var catalog = new MapCatalog(data.Read("data/maps.txt"));
+        var prototypes = new PrototypeCatalog(new ResourceCatalog(data.Read));
+        MapDocument Load(int id) => catalog.Load(data, id);
+        var temple = new WorldSession(Load, PrologueWorldMap.CampaignMaps, runtimePrototype: prototypes.Get);
+        var bridge = new WorldSession(Load, PrologueWorldMap.CampaignMaps, initialMap: 5);
+        var powder = temple.DebugGrantableItems().First(item => item.Pid == HealingDrugProfile.Pid
+            && temple.DebugGrantItem(item.OwnerKey, item.ItemKey, 1) == ItemTakeStatus.Ready);
+        var dose = temple.Carried.Single(item => item.Source.Key == powder.ItemKey);
+        AssertPrl04(temple.UseDrug(dose, new FalloutRemake.Runtime.Combat.SeededCombatRandom(1), false).Status == DrugUseStatus.Ready,
+            "Could not schedule the march's drug event.");
+        var saved = temple.Capture(catalog.Source.Sha256);
+        var start = saved with
+        {
+            CurrentMap = 5,
+            Areas = saved.Areas.Append(bridge.Capture(catalog.Source.Sha256).Areas.Single()).ToArray(),
+            Entries = saved.Entries! with { EnteredMaps = new[] { 3, 5 } },
+            Combat = saved.Combat! with { PlayerHitPoints = temple.MaxHitPoints - 12 }
+        };
+        return WorldSession.Restore(Load, PrologueWorldMap.CampaignMaps, start, catalog.Source.Sha256, runtimePrototype: prototypes.Get);
     }
 }

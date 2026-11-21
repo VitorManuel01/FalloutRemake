@@ -53,6 +53,74 @@ internal static class PrologueTests
 
     public static void Run(Action<string, Action> check)
     {
+        check("PRL-05 march duration and fog match across frame batches and a mid-route checkpoint", () =>
+        {
+            WorldSession AtBridge()
+            {
+                var world = World(5);
+                world.Current.Travel.Arrive(new(5, 0, 20126, 0));
+                Assert(world.OpenWorldMap(false) && world.SetWorldMapTarget(PrologueWorldMap.Klamath));
+                return world;
+            }
+
+            var batch = AtBridge();
+            batch.MarchWorldMap(100);
+            var small = AtBridge();
+            for (int i = 0; i < 4; i++) small.MarchWorldMap(10);
+            small = Reload(small, 5);
+            Assert(small.OnWorldMap && small.WorldMapTarget == PrologueWorldMap.Klamath);
+            for (int i = 0; i < 6; i++) small.MarchWorldMap(10);
+            Assert(small.WorldMapPosition == batch.WorldMapPosition && small.GameTime == batch.GameTime
+                && small.WorldMapExplored.SequenceEqual(batch.WorldMapExplored));
+        });
+
+        check("PRL-05 checkpoint refuses an untravelled teleport or missing visibility around the party", () =>
+        {
+            var world = World(5);
+            world.Current.Travel.Arrive(new(5, 0, 20126, 0));
+            Assert(world.OpenWorldMap(false));
+            var saved = world.Capture("catalog");
+            var route = saved.WorldMap!;
+            foreach (var invalid in new[] { route with { Position = PrologueWorldMap.Klamath }, route with { Explored = new[] { 0 } } })
+            {
+                try { WorldSession.Restore(id => Maps[id], ArroyoPrologue.Maps, saved with { WorldMap = invalid }, "catalog", 5); }
+                catch (InvalidDataException) { continue; }
+                throw new InvalidDataException("World map checkpoint accepted invalid state.");
+            }
+        });
+        check("PRL-05 lethal poison stops an overland march before moving or charging the failed step", () =>
+        {
+            var world = World(5);
+            world.Current.Travel.Arrive(new(5, 0, 20126, 0));
+            var saved = world.Capture("catalog");
+            world = WorldSession.Restore(id => Maps[id], ArroyoPrologue.Maps, saved with
+            {
+                Combat = saved.Combat! with { PlayerHitPoints = 1, Poison = new SavedPoison(1, 1) }
+            }, "catalog", 5);
+            long time = world.GameTime;
+            Assert(world.OpenWorldMap(false) && world.SetWorldMapTarget(PrologueWorldMap.Klamath));
+            var outcome = world.MarchWorldMap(10);
+            Assert(outcome.Died && outcome.Ticks == 0 && world.GameTime == time
+                && world.WorldMapPosition == PrologueWorldMap.Arroyo && world.WorldMapTarget == null);
+        });
+        check("PRL-05 resolves a healing interval before poison due later in the same travel step", () =>
+        {
+            const int traveled = 3 * PrologueWorldMap.TicksPerHour - 1;
+            var world = World(5);
+            world.Current.Travel.Arrive(new(5, 0, 20126, 0));
+            world.AdvanceTime(traveled);
+            Assert(world.OpenWorldMap(false) && world.SetWorldMapTarget(PrologueWorldMap.Klamath));
+            var saved = world.Capture("catalog");
+            world = WorldSession.Restore(id => Maps[id], ArroyoPrologue.Maps, saved with
+            {
+                Combat = saved.Combat! with { PlayerHitPoints = 1, Poison = new SavedPoison(1, 2) },
+                WorldMap = saved.WorldMap! with { TravelTicks = traveled }
+            }, "catalog", 5);
+            long before = world.GameTime;
+            var outcome = world.MarchWorldMap(1);
+            Assert(!outcome.Died && outcome.Ticks > 2 && world.HitPoints > 0 && world.Poison.Level == 0
+                && world.GameTime == before + outcome.Ticks && world.WorldMapTravelTicks == traveled + outcome.Ticks);
+        });
         check("PRL-01 prologue travels every audited exit both ways across the five maps and arrives where the exit grid points", () =>
         {
             var world = World();

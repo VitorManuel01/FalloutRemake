@@ -34,7 +34,7 @@ public partial class TemplePreview
             ExitStatus.ReloadRequired => "recarga da área ainda indisponível",
             ExitStatus.BlockedDestination => "destino bloqueado",
             ExitStatus.Ambiguous => "destinos conflitantes",
-            ExitStatus.WorldMap => "Mapa-Múndi ainda indisponível",
+            ExitStatus.WorldMap => "Saída para o Mapa-Múndi",
             _ => "dados de saída indisponíveis"
         };
         return $"Saída → {destination} · {access} · {availability}";

@@ -48,6 +48,7 @@ public partial class TemplePreview : Node3D
 	private bool _blocoDTest;
 	private bool _prl03Test;
 	private bool _prl04Test;
+	private bool _prl05Test;
 	private bool _sceneReviewTest;
 	private string? _capture;
 	private string? _directory;
@@ -172,6 +173,7 @@ public partial class TemplePreview : Node3D
 				else if (args[i] == "--bloco-f-test") { _test = true; _blocoFTest = true; }
 				else if (args[i] == "--prl03-test") { _test = true; _prl03Test = true; }
 				else if (args[i] == "--prl04-test") { _test = true; _prl04Test = true; }
+                else if (args[i] == "--prl05-test") { _test = true; _prl05Test = true; }
 				else if (args[i] == "--wasteland-spears") _wastelandSpearsArgument = true;
 				else if (args[i] == "--debug-cheats") _debugCheatsEnabled = true;
 				else if (args[i] == "--e2e-test") { _test = true; _e2eTest = true; }
@@ -180,7 +182,7 @@ public partial class TemplePreview : Node3D
 				else throw new ArgumentException($"Argumento desconhecido: {args[i]}");
 			}
 			// Scripted checks predate combat and walk past ants; CheckCombat turns encounters on for itself.
-            if (_test && !_modularHudTest && !_combatTargetTest && !_interfaceAssetsTest && !_fo4ActorsTest && !_inventoryDragTest && !_customAppearanceTest && !_friendlyInteractionTest && !_talkingHeadTest && !_blocoATest && !_blocoBTest && !_blocoCTest && !_blocoDTest && !_blocoETest && !_blocoFTest && !_e2eTest && !_prologueTest && !_prl03Test && !_prl04Test) _hud.SetInspectionVisible(true);
+            if (_test && !_modularHudTest && !_combatTargetTest && !_interfaceAssetsTest && !_fo4ActorsTest && !_inventoryDragTest && !_customAppearanceTest && !_friendlyInteractionTest && !_talkingHeadTest && !_blocoATest && !_blocoBTest && !_blocoCTest && !_blocoDTest && !_blocoETest && !_blocoFTest && !_e2eTest && !_prologueTest && !_prl03Test && !_prl04Test && !_prl05Test) _hud.SetInspectionVisible(true);
 			_combatEncounters = !_test;
 			string? preferencesNotice = RestoreVisualPreferences();
 			RestoreAnimationPreferences();
@@ -233,6 +235,7 @@ public partial class TemplePreview : Node3D
 				if (_blocoFTest) { await CheckBlocoF(); await Shutdown(0); return; }
 				if (_prl03Test) { await CheckPrl04BarterUi(); await Shutdown(0); return; }
 				if (_prl04Test) { await CheckPrl04(); await Shutdown(0); return; }
+                if (_prl05Test) { await CheckPrl04WorldMapUi(); await Shutdown(0); return; }
 				if (_e2eTest) { await Shutdown(await RunEndToEnd()); return; }
 				if (_blocoETest) { await CheckBlocoE(); await Shutdown(0); return; }
 				if (_test) await CheckPreview();
@@ -303,7 +306,7 @@ public partial class TemplePreview : Node3D
 		var data = new GameData(directory);
 		var catalog = new MapCatalog(data.Read("data/maps.txt"));
 		var runtimePrototypes = new PrototypeCatalog(new ResourceCatalog(data.Read));
-		var campaign = new WorldSession(id => catalog.Load(data, id), ArroyoPrologue.Maps, initialMap: _covNativeTest || _coverRuntimeTest || _coverHudTest || _prologueTest ? 4 : 3, runtimePrototype: runtimePrototypes.Get,
+		var campaign = new WorldSession(id => catalog.Load(data, id), PrologueWorldMap.CampaignMaps, initialMap: _covNativeTest || _coverRuntimeTest || _coverHudTest || _prologueTest ? 4 : 3, runtimePrototype: runtimePrototypes.Get,
 			templeProfile: map => TempleNpcDepartureProfile.Create(map,data.Read),arroyoProfile: map => ArroyoRewardProfile.Create(map,data.Read),
 			elderProfile: map => ArroyoElderStateProfile.Create(map,data.Read),
 			premade: path => CharacterFile.Read(data.Read(path)), aiPackets: _aiPackets = AiPacketCatalog.Read(data.Read("data/ai.txt").Bytes),
@@ -521,6 +524,12 @@ public partial class TemplePreview : Node3D
 	public override void _UnhandledInput(InputEvent input)
 	{
 		if (_map == null) return;
+        if (_campaign?.OnWorldMap == true && _worldMapWindow?.Visible != true
+            && input is InputEventKey { Pressed: true, Echo: false, PhysicalKeycode: Key.Enter or Key.KpEnter })
+        {
+            OpenWorldMapWindow();
+            return;
+        }
 		if (InspectorOpen)
 		{
 			if (input is InputEventKey { Pressed: true, Echo: false, PhysicalKeycode: Key.I }) CloseInventory();

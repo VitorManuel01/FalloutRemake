@@ -47,7 +47,7 @@ public partial class TemplePreview
             var data = new GameData(_directory);
             var catalog = new MapCatalog(data.Read("data/maps.txt"));
             var runtimePrototypes = new PrototypeCatalog(new ResourceCatalog(data.Read));
-            WorldSession restored = WorldSession.Restore(id => catalog.Load(data, id), ArroyoPrologue.Maps, saved, catalog.Source.Sha256, initialMap: _campaign.InitialMap, runtimePrototype: runtimePrototypes.Get,
+            WorldSession restored = WorldSession.Restore(id => catalog.Load(data, id), PrologueWorldMap.CampaignMaps, saved, catalog.Source.Sha256, initialMap: _campaign.InitialMap, runtimePrototype: runtimePrototypes.Get,
                 templeProfile: map => TempleNpcDepartureProfile.Create(map,data.Read),arroyoProfile: map => ArroyoRewardProfile.Create(map,data.Read),
                 elderProfile: map => ArroyoElderStateProfile.Create(map,data.Read),
                 premade: path => CharacterFile.Read(data.Read(path)), aiPackets: _aiPackets, trapProfile: map => TrapProfile(map, data.Read),
@@ -58,6 +58,7 @@ public partial class TemplePreview
             var selected = _layout!.Objects.FirstOrDefault(o => o.Source.Key == selectedKey && VisibleObject(o));
             if (selected != null) SelectObject(selected);
             _focus = Point(FalloutGrid.HexCenter(_travel.Location.Hex) - _layout!.Origin, 0); _camera.Size = 32; UpdateCamera();
+            if (restored.OnWorldMap) OpenWorldMapWindow();
             NavigationStatus($"{(index == CheckpointSlots.QuickIndex ? "Quick save" : $"Slot {index:00}")} carregado · mapa {_campaign.CurrentMap} · XP {_campaign.Experience}");
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)

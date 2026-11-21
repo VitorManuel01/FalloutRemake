@@ -31,7 +31,7 @@ public partial class TemplePreview
         _sfxPlayer.ConfigureAmbient(pool);
         // Automated regression suites (other than explicit audio checks) skip decoding multi-MB music tracks
         // on startup so existing headless tests stay fast and isolated.
-        if (_test && !_prl04Test) return;
+        if (_test && !_prl04Test && !_prl05Test) return;
         if (!_ambientAudioEnabled) return;
         if (!_sfxPlayer.PlayMusic(track) && track != AmbientAudioCatalog.DesertWindFallback)
             _sfxPlayer.PlayMusic(AmbientAudioCatalog.DesertWindFallback);

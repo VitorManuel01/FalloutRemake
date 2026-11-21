@@ -25,7 +25,7 @@ public sealed class TempleTravel
         _map = map; _doors = doors; _roots = map.ObjectLayers.SelectMany(l => l.Objects).ToArray();
         Location = Entry();
     }
-    private ActorLocation Entry() => new(_map.Prefix.Header.MapIndex, _map.Prefix.Header.EnteringElevation,
+    internal ActorLocation Entry() => new(_map.Prefix.Header.MapIndex, _map.Prefix.Header.EnteringElevation,
         _map.Prefix.Header.EnteringTile, _map.Prefix.Header.EnteringRotation);
     public void Reset() => Location = Entry();
     public bool CanArrive(ActorLocation destination) => destination.Map == _map.Prefix.Header.MapIndex

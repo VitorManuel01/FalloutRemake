@@ -401,7 +401,7 @@ public sealed partial class WorldSession
         ResetCombatCover();
         CameronState = new SavedCameronDialogue();
         _templeProgress = null; _elderDialogue = null; _elderRepeatDialogue = null; _elderQuestDialogue = null; _elderQuestRepeatDialogue = null; _elderInventory = null; TempleToken = Guid.NewGuid(); TempleRevision = 0;
-        _enteredMaps.Clear(); _enteredMaps.Add(InitialMap); _arroyoReward = null; _arroyoGlobals = null; ResetCombat(); ResetTempleDuel(); ResetSkills(); ResetMedicine(); ResetFirearms(); ResetTraps(); ResetSneak(); ResetQuests(); ResetScriptWorld();
+        _enteredMaps.Clear(); _enteredMaps.Add(InitialMap); _arroyoReward = null; _arroyoGlobals = null; ResetCombat(); ResetTempleDuel(); ResetSkills(); ResetMedicine(); ResetFirearms(); ResetTraps(); ResetSneak(); ResetQuests(); ResetScriptWorld(); RestoreWorldMap(null);
         foreach (WorldArea area in _areas.Values) { area.Scenery.Reset(); area.Doors.Reset(); area.Travel.Reset(); area.Items.Reset(); }
         TakeStartingInventory();
         CurrentMap = InitialMap;
@@ -420,7 +420,7 @@ public sealed partial class WorldSession
                 a.Items.CaptureGround() is { Length: > 0 } ground ? ground : null,
                 a.Items.Stored is { Length: > 0 } stored ? stored : null)).ToArray(), _templeProgress?.Capture(),CaptureEntries(),
             CaptureCombat(), Character.Capture(), CaptureTempleDuel(), CaptureSkills(), CaptureFirearms(), SavedElder, _elderInventory, CaptureTraps(), CaptureSneak(),
-            CameronState.IsDefault ? null : CameronState, CaptureWander(), CaptureDrugs(), CaptureQuests(), CaptureScriptWorld());
+            CameronState.IsDefault ? null : CameronState, CaptureWander(), CaptureDrugs(), CaptureQuests(), CaptureScriptWorld(), CaptureWorldMap());
     }
     private void RestoreElderDialogue(SavedElderState? saved)
     {
@@ -487,6 +487,7 @@ public sealed partial class WorldSession
             || checkpoint.Version < 8 && checkpoint.Entries != null
             || checkpoint.Version < 9 && checkpoint.Entries?.ArroyoGlobals != null
             || checkpoint.Version < 14 && checkpoint.Cameron != null || checkpoint.Version < 14 && checkpoint.Quests != null || checkpoint.Version < 14 && checkpoint.Script != null
+            || checkpoint.Version < 14 && checkpoint.WorldMap != null
             || checkpoint.InitialMap != initialMap || checkpoint.Areas is not { Length: > 0 and <= 16 })
             throw new InvalidDataException("Checkpoint version, profile or catalog is incompatible.");
         var allowed = allowedMaps.ToHashSet();
@@ -570,6 +571,7 @@ public sealed partial class WorldSession
         candidate.CurrentMap = checkpoint.CurrentMap;
         candidate.RestoreWander(checkpoint.Wander);
         candidate.RestoreDrugs(checkpoint.Drugs);
+        candidate.RestoreWorldMap(checkpoint.WorldMap);
         return candidate;
     }
     private void ValidateUses()

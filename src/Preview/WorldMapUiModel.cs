@@ -6,16 +6,10 @@ using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 using FalloutRemake.Import;
+using FalloutRemake.Runtime;
 using Godot;
 
 namespace FalloutRemake.Preview;
-
-public enum WorldMapTerrain
-{
-    Desert,
-    Mountain,
-    City
-}
 
 public sealed record WorldMapEntranceEntry(
     int Index,
@@ -42,11 +36,11 @@ public sealed record WorldMapStepResult(
     int QuadrantsRevealed,
     WorldMapTerrain Terrain,
     WorldMapAreaEntry? ArrivedArea,
-    bool ArrivedAtTarget);
+    bool ArrivedAtTarget, bool Died = false);
 
 /// <summary>
 /// UI-facing World Map contract so <see cref="WorldMapWindow"/> renders real Fallout 2 tiles, clock,
-/// fog-of-war quadrants and marching now, and plugs directly into <c>Runtime/WorldMap*</c> when merged.
+/// fog-of-war quadrants and marching held by <see cref="WorldSession"/>.
 /// </summary>
 public interface IWorldMapUiSession
 {
@@ -75,136 +69,70 @@ public interface IWorldMapUiSession
 /// </summary>
 public sealed class PreviewWorldMapSession : IWorldMapUiSession
 {
-    public const int WorldWidth = 1400;
-    public const int WorldHeight = 1500;
-    public const int QuadrantSize = 50;
-    public const int TicksPerHour = 36000;
-    // Fallout 2 default start date: July 25, 2241 08:00 (offset relative to GameTime ticks).
-    public static readonly DateTime ClassicEpoch = new(2241, 7, 25, 8, 0, 0, DateTimeKind.Utc);
+    public const int WorldWidth = PrologueWorldMap.Width;
+    public const int WorldHeight = PrologueWorldMap.Height;
+    public const int QuadrantSize = PrologueWorldMap.Quadrant;
+    public const int TicksPerHour = PrologueWorldMap.TicksPerHour;
 
-    // Classic march speed on the visual canvas (world pixels per real second) and hours per 50px quadrant.
-    private const float VisualPixelsPerSecond = 88f;
-    private const double DesertHoursPerQuadrant = 2.5;
-    private const double MountainHoursPerQuadrant = 4.5;
-
+    public static readonly DateTime ClassicEpoch = new(2241, 7, 25, 0, 0, 0, DateTimeKind.Utc);
+    private const double VisualPixelsPerSecond = 88;
     private readonly List<WorldMapAreaEntry> _areas;
-    private readonly HashSet<(int Col, int Row)> _explored = new();
-    private readonly Func<long> _readGameTime;
-    private readonly Action<int>? _advanceGameTicks;
-    private long _localFallbackTicks;
+    private readonly WorldSession _world;
+    private double _movementBudget;
 
-    public Vector2 PlayerPosition { get; private set; }
-    public Vector2? TargetPosition { get; private set; }
+    public Vector2 PlayerPosition => ToView(_world.WorldMapPosition);
+    public Vector2? TargetPosition => _world.WorldMapTarget is { } target ? ToView(target) : null;
     public bool IsMarching => TargetPosition.HasValue;
-    public double TotalHoursMarched { get; private set; }
-    public long GameTimeTicks => _readGameTime();
+    public double TotalHoursMarched => _world.WorldMapTravelTicks / (double)TicksPerHour;
+    public long GameTimeTicks => _world.GameTime;
     public IReadOnlyList<WorldMapAreaEntry> Areas => _areas;
-    public IReadOnlyCollection<(int Col, int Row)> ExploredQuadrants => _explored;
+    public IReadOnlyCollection<(int Col, int Row)> ExploredQuadrants =>
+        _world.WorldMapExplored.Select(key => (key % (WorldWidth / QuadrantSize), key / (WorldWidth / QuadrantSize))).ToArray();
+    public WorldMapAreaEntry? CurrentArea => _areas.FirstOrDefault(area => area.AreaId == PrologueWorldMap.AreaAt(_world.WorldMapPosition));
 
-    public WorldMapAreaEntry? CurrentArea => _areas
-        .Where(a => a.Discovered && a.WorldPos.DistanceTo(PlayerPosition) <= a.Radius + 10f)
-        .OrderBy(a => a.WorldPos.DistanceTo(PlayerPosition))
-        .FirstOrDefault();
-
-    public PreviewWorldMapSession(
-        IEnumerable<WorldMapAreaEntry> areas,
-        Vector2 startPosition,
-        Func<long>? readGameTime = null,
-        Action<int>? advanceGameTicks = null)
+    public PreviewWorldMapSession(WorldSession world, GameData? data, MapCatalog? catalog)
     {
-        _areas = areas.ToList();
-        PlayerPosition = ClampWorld(startPosition);
-        _readGameTime = readGameTime ?? (() => _localFallbackTicks);
-        _advanceGameTicks = advanceGameTicks;
-        RevealAround(PlayerPosition, radiusQuadrants: 1);
-    }
-
-    public static PreviewWorldMapSession CreateForPrologue(
-        GameData? data,
-        MapCatalog? mapCatalog,
-        Func<long>? readGameTime = null,
-        Action<int>? advanceGameTicks = null)
-    {
-        List<WorldMapAreaEntry> parsed = ParsePrologueAreas(data, mapCatalog);
-        WorldMapAreaEntry arroyo = parsed.FirstOrDefault(a => a.AreaId == 0)
-            ?? new WorldMapAreaEntry(0, "Arroyo", new Vector2(184, 133), 24f, 156, 370, true, true, DefaultArroyoEntrances());
-        return new PreviewWorldMapSession(parsed, arroyo.WorldPos, readGameTime, advanceGameTicks);
-    }
-
-    public void SetTarget(Vector2 worldPos)
-    {
-        Vector2 clamped = ClampWorld(worldPos);
-        if (clamped.DistanceTo(PlayerPosition) < 2f)
+        _world = world;
+        _areas = ParsePrologueAreas(data, catalog);
+        if (_world.EnteredMaps.Contains(PrologueWorldMap.Downtown))
         {
-            TargetPosition = null;
-            return;
+            int index = _areas.FindIndex(area => area.AreaId == PrologueWorldMap.KlamathArea);
+            _areas[index] = _areas[index] with { Visited = true };
         }
-        TargetPosition = clamped;
     }
 
+    private static Vector2 ToView(WorldMapPoint point) => new((float)point.X, (float)point.Y);
+    public void SetTarget(Vector2 position) => _world.SetWorldMapTarget(new(
+        Math.Clamp(position.X, 8, WorldWidth - 8), Math.Clamp(position.Y, 8, WorldHeight - 8)));
     public void SetTargetArea(int areaId)
     {
-        WorldMapAreaEntry? area = _areas.FirstOrDefault(a => a.AreaId == areaId && a.Discovered);
-        if (area != null) SetTarget(area.WorldPos);
+        if (_areas.FirstOrDefault(area => area.AreaId == areaId && area.Discovered) is { } area) SetTarget(area.WorldPos);
     }
-
-    public void StopMarch() => TargetPosition = null;
-
-    public WorldMapTerrain TerrainAt(Vector2 worldPos)
-    {
-        // Northern mountain range lies around the upper coastal belt and northeast pass between Arroyo and Klamath.
-        if (worldPos.Y < 95f || (worldPos.X is > 250f and < 325f && worldPos.Y < 150f))
-            return WorldMapTerrain.Mountain;
-        if (_areas.Any(a => a.Discovered && a.WorldPos.DistanceTo(worldPos) <= a.Radius))
-            return WorldMapTerrain.City;
-        return WorldMapTerrain.Desert;
-    }
+    public void StopMarch() { _movementBudget = 0; _world.StopWorldMapTravel(); }
+    public WorldMapTerrain TerrainAt(Vector2 position) => PrologueWorldMap.TerrainAt(new(position.X, position.Y));
 
     public WorldMapStepResult AdvanceMarch(double realDeltaSeconds)
     {
-        if (!TargetPosition.HasValue || realDeltaSeconds <= 0)
-            return new(PlayerPosition, 0, 0, 0, TerrainAt(PlayerPosition), CurrentArea, false);
-
-        Vector2 target = TargetPosition.Value;
-        Vector2 delta = target - PlayerPosition;
-        float dist = delta.Length();
-        float stepPx = Math.Min(dist, (float)(VisualPixelsPerSecond * realDeltaSeconds));
-        bool arrived = stepPx >= dist - 0.5f;
-        Vector2 next = arrived ? target : PlayerPosition + delta.Normalized() * stepPx;
-
-        WorldMapTerrain terrain = TerrainAt(next);
-        double hoursPerQuad = terrain == WorldMapTerrain.Mountain ? MountainHoursPerQuadrant : DesertHoursPerQuadrant;
-        double hours = (stepPx / QuadrantSize) * hoursPerQuad;
-        int ticks = Math.Max(1, (int)Math.Round(hours * TicksPerHour));
-
-        PlayerPosition = ClampWorld(next);
-        if (arrived) TargetPosition = null;
-
-        int newlyRevealed = RevealAround(PlayerPosition, radiusQuadrants: 1);
-        TotalHoursMarched += hours;
-        if (_advanceGameTicks != null) _advanceGameTicks(ticks);
-        else _localFallbackTicks += ticks;
-
-        // Mark visited if arriving inside a discovered area circle
-        WorldMapAreaEntry? hitArea = CurrentArea;
-        if (hitArea != null && !hitArea.Visited)
+        WorldMapPoint? target = _world.WorldMapTarget;
+        int alreadyRevealed = _world.WorldMapExplored.Length;
+        (int ticks, bool died) = (0, false);
+        if (target.HasValue && double.IsFinite(realDeltaSeconds) && realDeltaSeconds > 0)
         {
-            int idx = _areas.FindIndex(a => a.AreaId == hitArea.AreaId);
-            if (idx >= 0)
-            {
-                hitArea = hitArea with { Visited = true };
-                _areas[idx] = hitArea;
-            }
+            _movementBudget += VisualPixelsPerSecond * Math.Min(realDeltaSeconds, 0.25);
+            int pixels = (int)_movementBudget;
+            _movementBudget -= pixels;
+            (ticks, died) = _world.MarchWorldMap(pixels);
         }
-        return new(PlayerPosition, hours, ticks, newlyRevealed, terrain, hitArea, arrived);
+        return new(PlayerPosition, ticks / (double)TicksPerHour, ticks,
+            _world.WorldMapExplored.Length - alreadyRevealed, TerrainAt(PlayerPosition), CurrentArea, target == _world.WorldMapPosition && !died, died);
     }
-
     public WorldMapStepResult AdvanceToTargetImmediate()
     {
         double totalHours = 0;
         int totalTicks = 0, totalRevealed = 0;
         WorldMapTerrain lastTerrain = TerrainAt(PlayerPosition);
         WorldMapAreaEntry? arrived = CurrentArea;
+        bool reachedTarget = false;
         for (int guard = 0; guard < 200 && IsMarching; guard++)
         {
             WorldMapStepResult step = AdvanceMarch(0.25);
@@ -213,8 +141,10 @@ public sealed class PreviewWorldMapSession : IWorldMapUiSession
             totalRevealed += step.QuadrantsRevealed;
             lastTerrain = step.Terrain;
             arrived = step.ArrivedArea;
+            reachedTarget = step.ArrivedAtTarget;
+            if (step.Died) return step with { HoursElapsed = totalHours, TicksElapsed = totalTicks, QuadrantsRevealed = totalRevealed };
         }
-        return new(PlayerPosition, totalHours, totalTicks, totalRevealed, lastTerrain, arrived, !IsMarching);
+        return new(PlayerPosition, totalHours, totalTicks, totalRevealed, lastTerrain, arrived, reachedTarget);
     }
 
     public static DateTime GameDateTime(long ticks)
@@ -230,25 +160,6 @@ public sealed class PreviewWorldMapSession : IWorldMapUiSession
         return Math.Clamp(dt.Hour, 0, 23);
     }
 
-    private int RevealAround(Vector2 pos, int radiusQuadrants)
-    {
-        int cx = Math.Clamp((int)(pos.X / QuadrantSize), 0, WorldWidth / QuadrantSize - 1);
-        int cy = Math.Clamp((int)(pos.Y / QuadrantSize), 0, WorldHeight / QuadrantSize - 1);
-        int added = 0;
-        for (int dy = -radiusQuadrants; dy <= radiusQuadrants; dy++)
-        {
-            for (int dx = -radiusQuadrants; dx <= radiusQuadrants; dx++)
-            {
-                int qx = cx + dx, qy = cy + dy;
-                if (qx is < 0 or >= WorldWidth / QuadrantSize || qy is < 0 or >= WorldHeight / QuadrantSize) continue;
-                if (_explored.Add((qx, qy))) added++;
-            }
-        }
-        return added;
-    }
-
-    private static Vector2 ClampWorld(Vector2 p) => new(Math.Clamp(p.X, 8f, WorldWidth - 8f), Math.Clamp(p.Y, 8f, WorldHeight - 8f));
-
     private static List<WorldMapAreaEntry> ParsePrologueAreas(GameData? data, MapCatalog? mapCatalog)
     {
         if (data != null)
@@ -261,8 +172,8 @@ public sealed class PreviewWorldMapSession : IWorldMapUiSession
                 var prologue = new List<WorldMapAreaEntry>();
                 foreach (WorldMapAreaEntry a in all)
                 {
-                    if (a.AreaId == 0) prologue.Add(a with { Discovered = true, Visited = true });
-                    else if (a.AreaId == 2) prologue.Add(a with { Discovered = true, Visited = false });
+                    if (a.AreaId == 0) prologue.Add(a with { WorldPos = ToView(PrologueWorldMap.Arroyo), Discovered = true, Visited = true });
+                    else if (a.AreaId == 2) prologue.Add(a with { WorldPos = ToView(PrologueWorldMap.Klamath), Discovered = true, Visited = false });
                 }
                 if (prologue.Count >= 2) return prologue;
             }
@@ -284,7 +195,7 @@ public sealed class PreviewWorldMapSession : IWorldMapUiSession
         new WorldMapEntranceEntry(0, "Arroyo Bridge", 5, new Vector2(350, 275), true),
         new WorldMapEntranceEntry(1, "Arroyo Village", 4, new Vector2(280, 175), true),
         new WorldMapEntranceEntry(2, "Arroyo Temple", 126, new Vector2(200, 90), true),
-        new WorldMapEntranceEntry(3, "Arroyo Wilderness", 35, new Vector2(100, 150), true)
+        new WorldMapEntranceEntry(3, "Arroyo Wilderness", 35, new Vector2(100, 150), false)
     };
 
     private static List<WorldMapAreaEntry> ParseCityTxt(string text, MapCatalog? mapCatalog)
@@ -368,7 +279,7 @@ public sealed class PreviewWorldMapSession : IWorldMapUiSession
                         string lookup = parts[3].Trim();
                         int mapId = mapLookup.TryGetValue(lookup, out int mid) ? mid : -1;
                         if (ex >= 0 && ey >= 0 && mapId >= 0)
-                            entrances.Add(new WorldMapEntranceEntry(idx, lookup, mapId, new Vector2(ex, ey), on || curId == 0 && mapId == 35));
+                            entrances.Add(new WorldMapEntranceEntry(idx, lookup, mapId, new Vector2(ex, ey), on));
                     }
                 }
             }

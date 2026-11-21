@@ -228,7 +228,7 @@ public partial class TemplePreview
             if (_selected?.Kind == PreviewKind.Door) SelectObject(_selected);
             RefreshDoorAction();
             if (!_checkingNavigation && !_inReadabilityWalk && !InCombat && !InspectorOpen && _navigation!.IsExit(_walker.CurrentHex)
-                && _walker.CurrentHex != _suppressAutoExitHex && CurrentExit().Status == ExitStatus.Ready)
+                && _walker.CurrentHex != _suppressAutoExitHex && CurrentExit().Status is ExitStatus.Ready or ExitStatus.WorldMap)
             {
                 UseExit();
                 return;
