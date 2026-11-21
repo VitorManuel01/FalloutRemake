@@ -462,15 +462,33 @@ public partial class TemplePreview
         AssertPrl04(_arroyoTerrain != null && _arroyoTerrain.Visible && _arroyoTerrainPlan is { ChasmTileCount: >= 100, SunkenVertexCount: >= 50 },
             $"Great Bridge 3D canyon gorge terrain did not build sunken relief: chasm={_arroyoTerrainPlan?.ChasmTileCount ?? 0}, sunken={_arroyoTerrainPlan?.SunkenVertexCount ?? 0}.");
         AssertPrl04(_arroyoStructureNodes.Any(n => n.Name == "ArroyoGreatBridge_Span"), "Great Bridge suspension span structure missing in arbridge.map.");
-        AssertPrl04(_arroyoStructureCount >= 3, $"Expected >= 3 structures (2 yurts + Great Bridge) in arbridge.map, got {_arroyoStructureCount}.");
+        AssertPrl04(_arroyoStructureNodes.Any(n => n.Name == "ArroyoBridgeCanyonAssembly"), "Sculpted 3D canyon gorge assembly missing in arbridge.map.");
+        AssertPrl04(_arroyoStructureCount >= 4, $"Expected >= 4 structures (2 yurts + Great Bridge + Canyon assembly) in arbridge.map, got {_arroyoStructureCount}.");
         AssertPrl04(_arroyoMissingCount == 0, $"Arroyo Bridge has {_arroyoMissingCount} missing 3D assets.");
 
         if (_capture != null)
         {
             Node3D bridgeNode = _arroyoStructureNodes.Single(n => n.Name == "ArroyoGreatBridge_Span");
             Node3D firstSeg = bridgeNode.GetChild<Node3D>(bridgeNode.GetChildCount() / 2);
-            _focus = firstSeg.GlobalPosition; _camera.Size = 26f; UpdateCamera();
+            // 1) Upper camp + Great Bridge + North canyon walls & petroglyphs (User Screenshot 1 framing!)
+            GroundPoint upperCenter = MapScrollBounds.FromOriginalScreen(4064.0, 565.0) - _layout!.Origin;
+            _focus = Point(upperCenter, 0f); _camera.Size = 24f; UpdateCamera();
             await Capture(Path.ChangeExtension(_capture, "prl04-bridge.png"));
+
+            // 1b) Upper northern camp & newly populated northern/flank woodland around Village arrival trail!
+            GroundPoint northCenter = MapScrollBounds.FromOriginalScreen(4064.0, 270.0) - _layout.Origin;
+            _focus = Point(northCenter, 0f); _camera.Size = 24f; UpdateCamera();
+            await Capture(Path.ChangeExtension(_capture, "prl04-bridge-north.png"));
+
+            // 2) Full canyon gorge + Great Bridge + protruding sunlit cliff ledges + pale south anchor rocks + South plateau
+            GroundPoint lowerCenter = MapScrollBounds.FromOriginalScreen(4064.0, 865.0) - _layout.Origin;
+            _focus = Point(lowerCenter, 0f); _camera.Size = 24f; UpdateCamera();
+            await Capture(Path.ChangeExtension(_capture, "prl04-bridge-canyon.png"));
+
+            // 3) Close-up of East protruding cliff ledges (saliências) w/ Saguaro, Barrel Cactus, green bush & golden grass!
+            GroundPoint eastLedgeCenter = MapScrollBounds.FromOriginalScreen(4360.0, 795.0) - _layout.Origin;
+            _focus = Point(eastLedgeCenter, 0f); _camera.Size = 13.5f; UpdateCamera();
+            await Capture(Path.ChangeExtension(_capture, "prl04-bridge-close.png"));
         }
 
         // Verify Mynoc + bridge warriors have 3D human rigs with spears, and test Mynoc classic (non-head) dialogue

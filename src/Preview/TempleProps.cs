@@ -39,7 +39,7 @@ public partial class TemplePreview
         ["abkshlf1.frm"] = ("ArroyoWoodCrate.glb", 0.96f, 0.2f),
         ["abkshlf2.frm"] = ("ArroyoWoodBarrel.glb", 0.78f, 0f),
         ["arvase3.frm"] = ("ArroyoClayPot01.glb", 0.56f, 0f),
-        ["arvase4.frm"] = ("ArroyoClayPot02.glb", 0.64f, 0f)
+        ["arvase4.frm"] = ("res://Assets/Arroyo/Vault13/V13_ClayBucket.glb", 0.64f, 0f)
     };
     // The sunken basin paves the 4 floor squares it dips into, relative to its anchor square (x east, z south).
     private static readonly (int X, int Z)[] BasinSquares = { (-1, 0), (-1, 1), (0, 0), (0, 1) };
@@ -127,7 +127,9 @@ public partial class TemplePreview
                 continue;
             }
             if (ArroyoContainerModels.TryGetValue(art, out var arroyoContainer)
-                && PropSceneAt(ArroyoOverhaulContainerDir + arroyoContainer.File) is { } arroyoScene)
+                && PropSceneAt(arroyoContainer.File.StartsWith("res://", StringComparison.OrdinalIgnoreCase)
+                    ? arroyoContainer.File
+                    : ArroyoOverhaulContainerDir + arroyoContainer.File) is { } arroyoScene)
             {
                 // Measure exported meter-space bounds so each tribal shelf/pot sits flush on the ground at authentic scale.
                 Node probe = arroyoScene.Instantiate();

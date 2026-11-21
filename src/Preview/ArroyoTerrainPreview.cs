@@ -550,10 +550,21 @@ void fragment() {
             {
                 wy = plan.VertexHeights[vz * vSize + vx];
             }
-            else if (isBridge && nearChasm[ex, ez])
+            else if (isBridge)
             {
-                // Continue the canyon gorge smoothly beyond the playable boundary!
-                wy = ArroyoTerrainBuilder.ChasmDeepDepth - MathF.Min(2.4f, dist[ex, ez] * 0.16f);
+                var (sx, sy) = FalloutGrid.OriginalScreen(new GroundPoint(wx + plan.Origin.X, wz + plan.Origin.Z));
+                if (ArroyoBridgeCanyon.IsInsideCanyonBand(sx, sy, rimMarginPx: 18.0))
+                {
+                    // Continue the 14m+ canyon gorge seamlessly past BOTH West and East scroll edges!
+                    wy = -18.8f;
+                }
+                else
+                {
+                    // Flat-to-gentle Mojave desert rim beyond North/South edges (never rising near canyon lips)
+                    float d = MathF.Max(0f, dist[ex, ez] - 4.0f);
+                    float hill = MathF.Min(1.6f, d * 0.12f) * (0.65f + 0.35f * MathF.Sin(wx * 0.08f + wz * 0.06f));
+                    wy = hill;
+                }
             }
             else
             {
@@ -581,6 +592,14 @@ void fragment() {
                 int gx = ex - pad;
                 if ((uint)gx < gSize && (uint)gz < gSize && occupied[gx, gz])
                     continue; // Already drawn by primary playable terrain mesh
+                if (isBridge)
+                {
+                    double cxAbs = (gx * FalloutGrid.FloorWidth);
+                    double czAbs = (gz * FalloutGrid.FloorDepth);
+                    var (sx, sy) = FalloutGrid.OriginalScreen(new GroundPoint(cxAbs, czAbs));
+                    if (sx >= 2720.0 && sx <= 5400.0 && ArroyoBridgeCanyon.IsInsideCanyonBand(sx, sy, rimMarginPx: -14.0))
+                        continue; // Cleanly owned by high-res sculpted ArroyoBridgeCanyonMesh!
+                }
                 int v00 = GetVert(ex, ez);
                 int v10 = GetVert(ex + 1, ez);
                 int v11 = GetVert(ex + 1, ez + 1);

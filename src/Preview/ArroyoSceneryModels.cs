@@ -363,7 +363,18 @@ void fragment() {
             float maxHoriz = Math.Max(sizeX, sizeZ);
             Vector3 anchor = asset.Bounds.Position + new Vector3(asset.Bounds.Size.X * 0.5f, 0f, asset.Bounds.Size.Z * 0.5f);
 
-            if (cluster.Category == ArroyoSceneryCategory.Bridge && cluster.RepeatSegments > 1)
+            if (cluster.Category == ArroyoSceneryCategory.Bridge
+                && cluster.AssetPath.EndsWith("ArroyoGreatBridge.glb", StringComparison.OrdinalIgnoreCase))
+            {
+                // Hero bespoke 25.9m x 2.6m Arroyo Great Suspension Bridge built 1:1 in world meters:
+                // planks flush at Y=0.00m, span aligned along +Z from North abutment beside Mynoc to South rim!
+                var bridgeModel = asset.Scene.Instantiate<Node3D>();
+                bridgeModel.Name = "BridgeHeroSpan";
+                Vector3 centerWorld = Point(cluster.Center, 0f);
+                bridgeModel.Transform = new Transform3D(new Basis(Vector3.Up, cluster.YawRadians), centerWorld);
+                container.AddChild(bridgeModel);
+            }
+            else if (cluster.Category == ArroyoSceneryCategory.Bridge && cluster.RepeatSegments > 1)
             {
                 // Heroic suspension bridge span with sturdy wide planks/ropes + timber anchor posts & flank boulders at BOTH ends!
                 float segLength = cluster.Length / cluster.RepeatSegments;
@@ -563,15 +574,37 @@ void fragment() {
                 GroundPoint visualPos = spec.Category is ArroyoSceneryCategory.Fence or ArroyoSceneryCategory.FenceGate
                     ? new GroundPoint(obj.Position.X, obj.Position.Z + ArroyoSceneryCatalog.FenceVisualZOffset(obj.Source))
                     : obj.Position;
-                float groundY = flatLift + (spec.Category is ArroyoSceneryCategory.Tree or ArroyoSceneryCategory.Cactus
-                    or ArroyoSceneryCategory.Plant or ArroyoSceneryCategory.Rock or ArroyoSceneryCategory.Cliff
-                    ? (_arroyoTerrainPlan?.SampleHeight(visualPos) ?? 0f)
-                    : 0f);
+                float groundY;
+                if (mapId == ArroyoSceneryCatalog.BridgeMapId
+                    && spec.Category is ArroyoSceneryCategory.Tree or ArroyoSceneryCategory.Cactus
+                        or ArroyoSceneryCategory.Plant or ArroyoSceneryCategory.Rock or ArroyoSceneryCategory.TribalProp)
+                {
+                    var projected = ArroyoBridgeCanyon.ProjectPropToCanyonLedge(visualPos, _layout.Origin, obj.Source.Header.Pid);
+                    if (projected.HasValue)
+                    {
+                        visualPos = projected.Value.ShiftedLocalPos;
+                        groundY = flatLift + projected.Value.TargetY - 0.08f;
+                    }
+                    else
+                    {
+                        groundY = flatLift;
+                    }
+                }
+                else
+                {
+                    groundY = flatLift + (spec.Category is ArroyoSceneryCategory.Tree or ArroyoSceneryCategory.Cactus
+                        or ArroyoSceneryCategory.Plant or ArroyoSceneryCategory.Rock or ArroyoSceneryCategory.Cliff
+                        ? (_arroyoTerrainPlan?.SampleHeight(visualPos) ?? 0f)
+                        : 0f);
+                }
                 // Sink cliff walls slightly so rocky bases embed solidly into sloped desert earth;
                 // embed V13_ArroyoWell timber crank post cleanly so the stone basin sits flush on village dirt.
                 if (spec.Category == ArroyoSceneryCategory.Cliff) groundY -= 0.85f;
                 else if (spec.Category == ArroyoSceneryCategory.Rock) groundY -= 0.08f;
                 else if (spec.Category == ArroyoSceneryCategory.Well) groundY -= 0.16f;
+                else if (spec.AssetPath.Contains("BridgeDeadScrub01", StringComparison.OrdinalIgnoreCase)
+                    || spec.AssetPath.Contains("BridgeDeadScrub02", StringComparison.OrdinalIgnoreCase)) groundY -= 0.24f;
+                else if (spec.AssetPath.Contains("Grass", StringComparison.OrdinalIgnoreCase)) groundY -= 0.03f;
 
                 var placement = new Transform3D(basis, Point(visualPos, groundY) - basis * anchor);
                 placements.Add(new ArroyoInstance(obj.Source.Key, placement, obj.Kind));
@@ -588,6 +621,7 @@ void fragment() {
 
             if (placements.Count == 0) continue;
             string batchBase = Path.GetFileNameWithoutExtension(group.Key);
+            bool isGrassBatch = batchBase.Contains("Grass", StringComparison.OrdinalIgnoreCase);
             foreach (ArroyoPart part in asset.Parts)
             {
                 ArroyoInstance[] partInstances = placements.Select(p => p with { Transform = p.Transform * part.Transform }).ToArray();
@@ -605,10 +639,10 @@ void fragment() {
                     Name = "Arroyo_" + batchBase,
                     Multimesh = multi,
                     MaterialOverride = part.Material,
-                    CastShadow = GeometryInstance3D.ShadowCastingSetting.On,
+                    CastShadow = isGrassBatch ? GeometryInstance3D.ShadowCastingSetting.Off : GeometryInstance3D.ShadowCastingSetting.On,
                     LodBias = 0.75f
                 };
-                if (group.Any(p => p.Spec!.Category is ArroyoSceneryCategory.Tree or ArroyoSceneryCategory.Cliff or ArroyoSceneryCategory.Fence or ArroyoSceneryCategory.FenceGate or ArroyoSceneryCategory.Rock or ArroyoSceneryCategory.Well or ArroyoSceneryCategory.TribalProp or ArroyoSceneryCategory.Cactus))
+                if (!isGrassBatch && group.Any(p => p.Spec!.Category is ArroyoSceneryCategory.Tree or ArroyoSceneryCategory.Cliff or ArroyoSceneryCategory.Fence or ArroyoSceneryCategory.FenceGate or ArroyoSceneryCategory.Rock or ArroyoSceneryCategory.Well or ArroyoSceneryCategory.TribalProp or ArroyoSceneryCategory.Cactus))
                     ApplyWallCutoutToMultiMesh(node);
                 _world.AddChild(node);
                 _arroyoBatches.Add(new ArroyoBatch(node, partInstances));
@@ -638,16 +672,22 @@ void fragment() {
             }
         }
 
-        // 3) Hide technical blocking wall/scenery boxes (block.frm, FID idx 21: Secret Blocking Hex, Block Hex Auto Inviso,
-        // Exit Grid Map Marker, Light Source stand) in Arroyo exterior maps when 3D scenery is active, keeping colliders intact.
+        // 3) Hide technical blocking boxes (block.frm, FID idx 21), border masks (BLACK002/003.frm) and flat pebble
+        // decals (eggs5/6/7.frm) in Arroyo exterior maps when 3D scenery is active, keeping colliders intact.
         foreach (PreviewObject obj in _layout.Objects.Where(o =>
-                     !o.Hidden && o.Kind is PreviewKind.Wall or PreviewKind.Scenery && (o.Source.Header.Fid & 0xFFF) == 21))
+                     !o.Hidden && ((o.Kind is PreviewKind.Wall or PreviewKind.Scenery && (o.Source.Header.Fid & 0xFFF) == 21)
+                                   || ArroyoSceneryCatalog.IsHiddenTechnicalScenery(o.Source))))
         {
             if (!_bodies.TryGetValue(obj.Source.Key, out StaticBody3D? body)) continue;
             foreach (Node child in body.GetChildren())
                 if (child is VisualInstance3D visual && !_arroyoOriginals.ContainsKey(visual))
                     _arroyoOriginals.Add(visual, visual.Visible);
         }
+
+        // 3b) Map 5 (arbridge.map): build the sculpted 14m-deep 3D canyon gorge, petroglyphs, dark crags,
+        // pale sandstone south anchor boulders, overhanging cliff roots, rim/ledge grass & east clothesline!
+        if (mapId == ArroyoSceneryCatalog.BridgeMapId)
+            BuildArroyoBridgeCanyonAssembly(yurtCenters, resources);
 
         // 4) Purely visual Wasteland 2/3 environmental storytelling vignettes + instanced dry desert grass micro-foliage
         // (Zero collision bodies, strictly keeping walkable center lanes clean!).
@@ -1021,11 +1061,9 @@ void fragment() {
             }
             else if (mapId == ArroyoSceneryCatalog.BridgeMapId)
             {
-                Vector3 propPos = cWorld + new Vector3(3.85f, 0f, -1.2f);
-                QueueProp(i == 0 ? "ArroyoWeaponRack.glb" : "ArroyoHideRackGecko.glb", propPos, 1.45f, 0.35f);
-                QueueProp("ArroyoWoodCrate.glb", propPos + new Vector3(0.25f, 0f, 1.25f), 0.82f, 0.2f);
-                if (i == 0)
-                    QueueProp("ArroyoBrahminSkull.glb", propPos + new Vector3(-0.35f, 0f, -0.85f), 0.50f, -0.4f);
+                // Keep Arroyo Bridge camp silhouettes faithful & uncluttered (subtle clay pot tucked behind back wall only)
+                Vector3 potPos = cWorld + new Vector3(3.65f, 0f, -1.55f);
+                QueueProp(i == 0 ? ArroyoVault13Dir + "V13_ClayBucket.glb" : ArroyoVault13Dir + "V13_VaseShort.glb", potPos, 0.54f, 0.45f);
             }
         }
 
@@ -1048,33 +1086,6 @@ void fragment() {
                 Vector3 bp = Point(firstBrahmin.Position, 0f);
                 QueueProp("ArroyoWaterTrough.glb", bp + new Vector3(-1.85f, 0f, -1.65f), 1.95f, 0.08f);
                 QueueProp("ArroyoWoodBarrel.glb", bp + new Vector3(-2.95f, 0f, -1.65f), 0.76f, 0.5f);
-            }
-        }
-
-        // 4) Map 5 Great Bridge gorge rim boulders & distant background mesas (all solid 360-degree closed rock formations!)
-        if (mapId == ArroyoSceneryCatalog.BridgeMapId && _arroyoTerrainPlan != null)
-        {
-            var bridgeSpan = _arroyoStructureNodes.FirstOrDefault(n => n.Name == "ArroyoGreatBridge_Span");
-            if (bridgeSpan != null && bridgeSpan.GetChildCount() > 0)
-            {
-                Vector3 mid = bridgeSpan.GetChild<Node3D>(0).GlobalPosition;
-                // Solid weathered canyon boulders lining BOTH deep gorge ledges & slopes without ever showing hollow undersides
-                (Vector3 Offset, float Width, float ScaleY, string File)[] gorgeRocks =
-                {
-                    (new(-8.5f, -3.2f, -4.5f),  8.8f, 0.85f, "ArroyoBoulder01.glb"),
-                    (new( 9.5f, -3.4f, -3.5f),  9.2f, 0.88f, "ArroyoBoulder01.glb"),
-                    (new(-9.5f, -3.5f,  5.5f),  8.4f, 0.82f, "ArroyoBoulder02.glb"),
-                    (new( 9.0f, -3.2f,  6.2f),  7.8f, 0.80f, "ArroyoBoulder02.glb"),
-                    (new(-14.5f, -2.0f,  1.2f), 10.5f, 0.90f, "ArroyoBoulder01.glb"),
-                    (new( 15.0f, -2.2f,  1.8f), 11.2f, 0.92f, "ArroyoBoulder01.glb"),
-                    (new( -3.8f, -4.4f, -5.2f),  5.2f, 0.75f, "ArroyoBoulder03.glb"),
-                    (new(  4.4f, -4.5f,  5.6f),  5.6f, 0.78f, "ArroyoBoulder03.glb"),
-                };
-                for (int r = 0; r < gorgeRocks.Length; r++)
-                {
-                    var g = gorgeRocks[r];
-                    QueueProp(g.File, mid + g.Offset, g.Width, r * 1.15f + 0.4f, sinkY: 1.2f, scaleYMult: g.ScaleY);
-                }
             }
         }
 
@@ -1159,6 +1170,11 @@ void fragment() {
             float angle = HashFloat(obj.Source.Header.Tile, obj.Source.Offset, 401) * Mathf.Tau;
             float dist = 0.45f + HashFloat(obj.Source.Header.Tile, obj.Source.Offset, 409) * 0.65f;
             var gp = new GroundPoint(obj.Position.X + MathF.Sin(angle) * dist, obj.Position.Z + MathF.Cos(angle) * dist);
+            if (mapId == ArroyoSceneryCatalog.BridgeMapId)
+            {
+                var (sx, sy) = FalloutGrid.OriginalScreen(new GroundPoint(gp.X + _layout.Origin.X, gp.Z + _layout.Origin.Z));
+                if (ArroyoBridgeCanyon.IsInsideCanyonBand(sx, sy, rimMarginPx: -8.0)) continue;
+            }
             float gy = _arroyoTerrainPlan?.SampleHeight(gp) ?? 0f;
             if (gy < -0.35f) continue; // Keep dry grass on desert/rim ledges, not floating in deep chasm
 
