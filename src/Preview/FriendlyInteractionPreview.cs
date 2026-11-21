@@ -79,9 +79,11 @@ public partial class TemplePreview
         if (obj.Kind == PreviewKind.Door)
             return _doors?.Get(obj.Source.Key) != null && !IsDoorAnimating(obj.Source.Key)
                 && DoorStatus(obj.Source.Key) is not (DoorUseStatus.NoDoor or DoorUseStatus.Unavailable or DoorUseStatus.Inconsistent);
-        return IsContainer(obj) || FriendlyHasSpeech(obj) || FriendlyIsCorpse(obj)
+        return IsLadder(obj) || IsContainer(obj) || FriendlyHasSpeech(obj) || FriendlyIsCorpse(obj)
             && _campaign.Current.Items.IsBody(obj.Source.Key) && Lootable(obj.Source) && FriendlyContainsLoot(obj);
     }
+
+    private bool IsLadder(PreviewObject obj) => _campaign != null && !InCombat && _campaign.Ladders.Any(l => l.Key == obj.Source.Key);
 
     private bool FriendlyHasSpeech(PreviewObject obj) => _campaign != null && obj.Kind == PreviewKind.Critter
         && !FriendlyIsCorpse(obj)
@@ -286,7 +288,7 @@ public partial class TemplePreview
         int? destination = obj.Kind == PreviewKind.Door
             ? (skill == CharacterSkill.Lockpick ? LockpickStatus(obj.Source.Key) : DoorStatus(obj.Source.Key)) == DoorUseStatus.TooFar
                 ? ClosestDoorApproach(obj, _navigation.ReachableFrom(_walker.CurrentHex), _navigation) : _walker.CurrentHex
-            : FriendlyHasSpeech(obj) || skill is CharacterSkill.Repair or CharacterSkill.Science or CharacterSkill.Steal ? FriendlyTalkApproach(obj) : ContainerApproach(obj.Source);
+            : IsLadder(obj) || FriendlyHasSpeech(obj) || skill is CharacterSkill.Repair or CharacterSkill.Science or CharacterSkill.Steal ? FriendlyTalkApproach(obj) : ContainerApproach(obj.Source);
         if (!destination.HasValue) { NavigationStatus("Não há caminho até esse objeto."); return; }
         if (destination.Value == _walker.CurrentHex) { ExecuteFriendlyInteraction(obj, skill); return; }
         var route = RequestWalk(destination.Value);
@@ -326,6 +328,7 @@ public partial class TemplePreview
             if (skill == CharacterSkill.Lockpick) UseLockpick(obj.Source.Key);
             else if (!IsDoorAnimating(obj.Source.Key)) UseDoor(obj.Source.Key);
         }
+        else if (IsLadder(obj)) UseLadder(obj.Source.Key);
         else if (FriendlyHasSpeech(obj))
         {
             if (IsJordan(obj)) OpenJordanDialogue();

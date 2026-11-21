@@ -126,6 +126,28 @@ public sealed class ScriptDialogueProfile
     public Func<int, int?> DeclaredLocals { get; }
     /// <summary>acdog.int passed <see cref="ArroyoSmokeProfile.Verify"/> (or a synthetic test says so): Smoke may join.</summary>
     public bool SmokeVerified { get; init; }
+    /// <summary>Reads an installed INT program on demand (door templates, KLA-001); null in synthetic profiles.</summary>
+    public Func<string, IntProgram>? ReadProgram { get; init; }
+    private readonly Dictionary<string, TemplateDoorScript?> _doorTemplates = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>The template doors of a MAP (TemplateDoorProfile) with the state their map_enter_p_proc leaves, by door key.</summary>
+    public IReadOnlyDictionary<string, TemplateDoorInstance> TemplateDoors(MapDocument map)
+    {
+        var result = new Dictionary<string, TemplateDoorInstance>();
+        if (ReadProgram == null) return result;
+        var bindings = map.ScriptBindings.ToDictionary(b => b.Sid);
+        foreach (MapObject door in map.ObjectLayers.SelectMany(l => l.Objects).Where(o => o.Header.Pid >> 24 == 2 && o.Subtype == 0 && o.Header.Sid != -1))
+        {
+            if (!bindings.TryGetValue(door.Header.Sid, out ScriptBinding? binding)) continue;
+            if (!_doorTemplates.TryGetValue(binding.Program.Path, out TemplateDoorScript? script))
+            {
+                try { script = TemplateDoorProfile.Match(ReadProgram(binding.Program.Path)); }
+                catch (Exception error) when (error is IOException or InvalidDataException or KeyNotFoundException) { script = null; }
+                _doorTemplates[binding.Program.Path] = script;
+            }
+            if (script != null) result[door.Key] = TemplateDoorProfile.Enter(script, map, door.Header.Sid);
+        }
+        return result;
+    }
     /// <summary>acsporpl.int passed <see cref="ArroyoSporePlantProfile.Verify"/>: plant deaths run its destroy_p_proc.</summary>
     public bool SporePlantsVerified { get; init; }
     /// <summary>argarden.int passed <see cref="ArgardenHerbProfile.Verify"/>: entering argarden places its herbs.</summary>
@@ -162,7 +184,7 @@ public sealed class ScriptDialogueProfile
     {
         var profile = new ScriptDialogueProfile(_programs, GlobalDefaults, _listPath, _messages, NameOf, DeclaredLocals, skillMessage)
             { SmokeVerified = SmokeVerified, SporePlantsVerified = SporePlantsVerified, ArgardenVerified = ArgardenVerified, GeckosVerified = GeckosVerified,
-              BratVerified = BratVerified, _inventoryMessage = inventoryMessage };
+              BratVerified = BratVerified, ReadProgram = ReadProgram, _inventoryMessage = inventoryMessage };
         foreach (var (path, program) in programs) profile._skillPrograms[path] = program;
         return profile;
     }
@@ -257,7 +279,8 @@ public sealed class ScriptDialogueProfile
         }
         catch (Exception error) when (error is IOException or InvalidDataException or KeyNotFoundException) { }
         return new ScriptDialogueProfile(programs, globals, ListPath, Messages, Name, Locals)
-            { SmokeVerified = smoke, SporePlantsVerified = plants, ArgardenVerified = garden, GeckosVerified = geckos, BratVerified = brat }
+            { SmokeVerified = smoke, SporePlantsVerified = plants, ArgardenVerified = garden, GeckosVerified = geckos, BratVerified = brat,
+              ReadProgram = path => IntProgram.Read(data.Read(path)) }
             .WithSkillPrograms(skillPrograms, SkillLine, InventoryLine);
     }
 }

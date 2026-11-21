@@ -19,10 +19,12 @@ public sealed class TempleTravel
     private readonly MapDocument _map;
     private readonly DoorSession _doors;
     private readonly MapObject[] _roots;
+    private readonly Dictionary<int, Prototype> _prototypes;
     public ActorLocation Location { get; private set; }
     public TempleTravel(MapDocument map, DoorSession doors)
     {
         _map = map; _doors = doors; _roots = map.ObjectLayers.SelectMany(l => l.Objects).ToArray();
+        _prototypes = map.Prototypes.ToDictionary(p => p.Pid);
         Location = Entry();
     }
     internal ActorLocation Entry() => new(_map.Prefix.Header.MapIndex, _map.Prefix.Header.EnteringElevation,
@@ -61,8 +63,10 @@ public sealed class TempleTravel
         if (exits.Length == 0) return new(ExitStatus.NoExit);
         if (!_doors.Navigation(elevation).Walkable(hex)) return new(ExitStatus.Invalid);
         // CE exit grids with destination map -2 leave for the world map (arbridge's east edge); the tile is unused (-1).
+        // CE mapSetTransition rewrites map 0 to -2, so exit grids aimed at map 0 (kladwtwn's west edge) also open the world map.
         // The world map itself is PRL-05: this only reports the exit, it never moves the actor.
-        int[] worldExits = exits.Select(e => e.State.TryGetValue("destinationMap", out int m) ? m : 0).ToArray();
+        int[] worldExits = exits.Select(e => !e.State.TryGetValue("destinationMap", out int m) ? int.MinValue
+            : m == 0 ? WorldMapDestination : m).ToArray();
         if (worldExits.All(m => m == WorldMapDestination) && exits.All(e => ((e.Header.Fid >> 24) & 15) == 5))
             return new(ExitStatus.WorldMap, null, Array.AsReadOnly(exits.Select(o => o.Key).ToArray()));
         if (worldExits.Contains(WorldMapDestination)) return new(ExitStatus.Ambiguous);
@@ -92,6 +96,52 @@ public sealed class TempleTravel
     public ExitOption UseExit(bool moving)
     {
         ExitOption option = InspectExit(moving);
+        if (option.Status == ExitStatus.Ready) Location = option.Destination!;
+        return option;
+    }
+
+    /// <summary>The unscripted stairs and ladders of this elevation (KLA-001): their keys, for presentation and reports.</summary>
+    public IReadOnlyList<MapObject> Ladders(int elevation) => _roots.Where(o => o.Header.Elevation == elevation && LadderKind(o) != null
+        && (o.Header.Flags & HexNavigation.Hidden) == 0).ToArray();
+
+    private int? LadderKind(MapObject o) => o.Header.Pid >> 24 == 2 && _prototypes.TryGetValue(o.Header.Pid, out Prototype? p)
+        && p.Type == 2 && p.Subtype is 1 or 3 or 4 ? p.Subtype : null;
+
+    /// <summary>
+    /// CE _obj_use on scenery stairs (subtype 1) and ladders (3 up, 4 down) without a use_p_proc: the built tile packs
+    /// tile (bits 0-25), rotation (26-28) and elevation (29-31); -1 means no destination. A ladder whose map is not 0, or
+    /// stairs whose map is positive, set a map transition (with the packed rotation); otherwise the actor moves on this map
+    /// and keeps its rotation. The actor must stand next to the object, on its elevation.
+    /// </summary>
+    public ExitOption InspectLadder(string key, bool moving)
+    {
+        if (moving) return new(ExitStatus.Busy);
+        MapObject? ladder = _roots.FirstOrDefault(o => o.Key == key);
+        if (ladder == null || LadderKind(ladder) is not int kind || (ladder.Header.Flags & HexNavigation.Hidden) != 0
+            || ladder.Header.Elevation != Location.Elevation) return new(ExitStatus.NoExit);
+        var keys = Array.AsReadOnly(new[] { ladder.Key });
+        // A script's use_p_proc may override the default use (CE scriptOverrides); scripted ladders are outside this subset.
+        if (ladder.Header.Sid != -1 || !ladder.State.TryGetValue("destinationBuiltTile", out int built) || built == -1
+            || !ladder.State.TryGetValue("destinationMap", out int map)) return new(ExitStatus.Invalid, null, keys);
+        if (FalloutGrid.Distance(Location.Hex, ladder.Header.Tile) > 1) return new(ExitStatus.NoExit, null, keys);
+        int hex = built & 0x3FFFFFF, rotation = (built >> 26) & 7, elevation = (built >> 29) & 7;
+        if (elevation > 2 || !HexNavigation.Valid(hex) || hex == 0) return new(ExitStatus.Invalid, null, keys);
+        bool transition = kind == 1 ? map > 0 : map != 0;
+        if (transition)
+        {
+            // Negative maps (-1 town map, -2 world map) from a ladder are not modeled.
+            if (map < 0 || rotation > 5) return new(ExitStatus.Invalid, null, keys);
+            var external = new ActorLocation(map, elevation, hex, rotation);
+            return map != _map.Prefix.Header.MapIndex ? new(ExitStatus.ExternalMap, external, keys)
+                : CanArrive(external) && elevation != Location.Elevation ? new(ExitStatus.Ready, external, keys) : new(ExitStatus.ReloadRequired, external, keys);
+        }
+        var destination = new ActorLocation(_map.Prefix.Header.MapIndex, elevation, hex, Location.Rotation);
+        return CanArrive(destination) ? new(ExitStatus.Ready, destination, keys) : new(ExitStatus.BlockedDestination, destination, keys);
+    }
+
+    public ExitOption UseLadder(string key, bool moving)
+    {
+        ExitOption option = InspectLadder(key, moving);
         if (option.Status == ExitStatus.Ready) Location = option.Destination!;
         return option;
     }

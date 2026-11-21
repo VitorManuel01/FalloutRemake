@@ -50,6 +50,7 @@ public static class KlamathAudit
         var text = new PrototypeTextCatalog(data.Read, data.FindPaths("pro_"));
         var rosters = new List<object>();
         var graph = new List<object>();
+        var ladders = new List<object>();
         foreach (int id in ids)
         {
             MapDocument map = catalog.Load(data, id);
@@ -69,6 +70,17 @@ public static class KlamathAudit
                          .GroupBy(o => (o.Header.Elevation, Map: o.State.GetValueOrDefault("destinationMap", int.MinValue))))
                 graph.Add(new { From = id, exit.Key.Elevation, To = exit.Key.Map, Hexes = exit.Count(),
                     Kind = exit.Key.Map == -2 ? "worldmap" : all.Contains(exit.Key.Map) ? "klamath" : "outside" });
+            // Stairs (scenery subtype 1) and ladders (3 bottom, 4 top) carry their own destination: map -1 is the same map,
+            // the built tile packs tile | rotation << 26 | elevation << 29 (CE builtTile layout).
+            foreach (var o in map.ObjectLayers.SelectMany(l => l.Objects))
+            {
+                if (!protos.TryGetValue(o.Header.Pid, out var proto) || proto.Type != 2 || proto.Subtype is not (1 or 3 or 4)) continue;
+                int built = o.State.GetValueOrDefault("destinationBuiltTile", -1), dest = o.State.GetValueOrDefault("destinationMap", -1);
+                ladders.Add(new { From = id, o.Header.Elevation, o.Header.Tile, Name = Name(o.Header.Pid),
+                    Kind = proto.Subtype switch { 1 => "stairs", 3 => "ladder-bottom", _ => "ladder-top" },
+                    ToMap = dest, ToElevation = built == -1 ? (int?)null : (built >> 29) & 7, ToTile = built == -1 ? (int?)null : built & 0x3FFFFFF,
+                    ToRotation = built == -1 ? (int?)null : (built >> 26) & 7, Script = o.Header.Sid != -1 && bindings.TryGetValue(o.Header.Sid, out var lb) ? lb.Program.Path : null });
+            }
         }
 
         // Scripts by what the next slices need (from the literal-argument scan of the shared audit).
@@ -92,7 +104,7 @@ public static class KlamathAudit
         return new
         {
             Status = "KLAMATH_AUDIT_OK", Language = language, MapIds = ids, Refused = refused, Entrances = entrances,
-            ExitGraph = graph, Rosters = rosters,
+            ExitGraph = graph, Ladders = ladders, Rosters = rosters,
             Summary = new { Maps = ids.Length, Scripts = scripts.Count, PrologueScripts = prologue.Count,
                 PartyScripts = party, BarterScripts = barter, OpcodesBeyondPrologue = newOpcodes },
             Maps = maps, Scripts = scripts,
