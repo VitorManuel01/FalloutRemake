@@ -42,17 +42,28 @@ public sealed partial class WorldSession
     /// </summary>
     public IReadOnlyList<MapObject> PartyMembers()
     {
-        if (CurrentMap != ArroyoSmokeProfile.GardenMap || Smoke != SmokeStatus.Following || SmokeSource() is not { } source
-            || IsDefeated(CurrentMap, source.Dog.Key) || ScriptHidden(CurrentMap, source.Dog.Key)) return Array.Empty<MapObject>();
-        MapObject dog = EffectiveObject(CurrentMap, source.Dog);
-        return dog.Header.Elevation == Location.Elevation ? new[] { dog } : Array.Empty<MapObject>();
+        var members = new List<MapObject>();
+        if (CurrentMap == ArroyoSmokeProfile.GardenMap && Smoke == SmokeStatus.Following && SmokeSource() is { } source)
+            Add(source.Dog);
+        foreach (var member in _companionEquipment.Keys.Where(m => m.Map == CurrentMap).OrderBy(m => m.Key, StringComparer.Ordinal))
+            if (CompanionSource(member.Map, member.Key) is { } human) Add(human);
+        return members;
+
+        void Add(MapObject member)
+        {
+            if (IsDefeated(CurrentMap, member.Key) || ScriptHidden(CurrentMap, member.Key)) return;
+            MapObject effective = EffectiveObject(CurrentMap, member);
+            if (effective.Header.Elevation == Location.Elevation) members.Add(effective);
+        }
     }
 
     /// <summary>The verified party critter of a map (Smoke on argarden), for checkpoint corpses and survivors.</summary>
-    private bool PartyCritter(int map, MapObject critter) => map == ArroyoSmokeProfile.GardenMap && critter.Key == SmokeKey;
+    private bool PartyCritter(int map, MapObject critter) =>
+        _companionEquipment.ContainsKey((map, critter.Key)) || map == ArroyoSmokeProfile.GardenMap && critter.Key == SmokeKey;
 
-    private bool ValidPartyKiller(int map, int elevation, string key) => map == ArroyoSmokeProfile.GardenMap
-        && SmokeSource() is { } smoke && smoke.Dog.Key == key && smoke.Dog.Header.Elevation == elevation;
+    private bool ValidPartyKiller(int map, int elevation, string key) =>
+        _companionEquipment.ContainsKey((map, key)) && CompanionSource(map, key)?.Header.Elevation == elevation
+        || map == ArroyoSmokeProfile.GardenMap && SmokeSource() is { } smoke && smoke.Dog.Key == key && smoke.Dog.Header.Elevation == elevation;
 
     /// <summary>The presentation tells where it draws a follower; the next fight places him there when the hex is free.</summary>
     public void SetFollowerHex(string key, int hex)
@@ -92,7 +103,9 @@ public sealed partial class WorldSession
         {
             if (Current.Map.Prototypes.FirstOrDefault(p => p.Pid == member.Header.Pid) is not { } prototype || PartyCombatHex(member, occupied) is not int hex) continue;
             occupied.Add(hex);
-            CombatantState ally = CombatantState.FromPartyMember(member, CritterPrototypeData.Read(prototype), $"PID {member.Header.Pid:X8}", hex, Location.Elevation);
+            var (weapon, ammunition) = CompanionArms(member.Key);
+            CombatantState ally = CombatantState.FromPartyMember(member, CritterPrototypeData.Read(prototype),
+                $"PID {member.Header.Pid:X8}", hex, Location.Elevation, weapon, ammunition);
             if (_survivors.TryGetValue((CurrentMap, member.Key), out SurvivingCritter? hurt)) ally.SetConditions(hurt.Crippled);
             yield return ally;
         }

@@ -238,7 +238,7 @@ public sealed partial class WorldSession
     private bool FightAmmoValid(CombatantState player) => player.Ammunition.All(a => AmmoByKey(a.Key) is { } carried && CarriedRounds(carried) >= a.Rounds);
 
     // And every stack a critter reloaded from still holds the rounds it gave.
-    private bool FoeAmmoValid(CombatSession fight) => fight.Combatants.Where(c => !c.IsPlayer).SelectMany(c => c.Ammunition)
+    private bool FoeAmmoValid(CombatSession fight) => fight.Combatants.Where(c => !c.PlayerControlled).SelectMany(c => c.Ammunition)
         .All(a => OwnedAmmo(a.Key) is { } owned && OwnerRounds(owned.Map, owned.Owner, owned.Source) >= a.Rounds);
 
     // Applying a fight: a critter's reloads empty its own stacks (an emptied box stays as rounds the stack misses until it is
@@ -246,7 +246,7 @@ public sealed partial class WorldSession
     private void CommitFoeFirearms(CombatSession fight, Dictionary<(int Map, string Key), (int AmmoPid, int Rounds)> loads)
     {
         var roots = Current.Map.ObjectLayers.SelectMany(l => l.Objects).ToDictionary(o => o.Key, StringComparer.Ordinal);
-        foreach (CombatantState foe in fight.Combatants.Where(c => !c.IsPlayer))
+        foreach (CombatantState foe in fight.Combatants.Where(c => !c.PlayerControlled))
         {
             foreach (CombatAmmo stack in foe.Ammunition)
                 if (OwnedAmmo(stack.Key) is { } owned && OwnerRounds(owned.Map, owned.Owner, owned.Source) - stack.Rounds is int used and > 0)
@@ -268,6 +268,7 @@ public sealed partial class WorldSession
         var loads = fightLoads ?? new Dictionary<(int Map, string Key), (int AmmoPid, int Rounds)>(_loads);
         SyncFightLoads(fight, loads);
         CommitFoeFirearms(fight, loads);
+        CommitCompanionFirearms(fight, loads);
         _loads.Clear();
         foreach (var pair in loads) _loads[pair.Key] = pair.Value;
     }

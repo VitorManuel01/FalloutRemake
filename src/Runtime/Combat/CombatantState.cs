@@ -196,7 +196,8 @@ public sealed class CombatantState
     /// A party member joining the dude's fight (team 0, <see cref="PartyMember"/>): its PRO stats and natural blow, HP from
     /// its instance ("hp"), standing at <paramref name="hex"/> on the dude's elevation (CE carries followers along with him).
     /// </summary>
-    public static CombatantState FromPartyMember(MapObject source, CritterPrototypeData prototype, string name, int hex, int elevation)
+    public static CombatantState FromPartyMember(MapObject source, CritterPrototypeData prototype, string name, int hex, int elevation,
+        CombatWeapon? weapon = null, IReadOnlyList<CombatAmmo>? ammunition = null)
     {
         ArgumentNullException.ThrowIfNull(source); ArgumentNullException.ThrowIfNull(prototype);
         if (source.Header.Pid != prototype.Pid) throw new InvalidDataException("Critter instance and prototype differ.");
@@ -205,9 +206,9 @@ public sealed class CombatantState
         if (hp < 1 || hp > stats.MaxHitPoints) throw new InvalidDataException($"Party member {source.Key} has {hp} HP outside 1..{stats.MaxHitPoints}.");
         CombatWeapon natural = CombatWeapon.Unarmed(prototype.DamageType is int type and >= 0 and <= 6 ? (DamageType)type : DamageType.Normal);
         if ((prototype.Flags & LongLimbs) != 0) natural = natural with { Range = 2 };
-        return new(source.Key, name, prototype.Pid, 0, false, hex, elevation, stats, natural, hp, prototype.Experience)
+        return new(source.Key, name, prototype.Pid, 0, false, hex, elevation, stats, weapon ?? natural, hp, prototype.Experience)
         {
-            Rotation = source.Header.Rotation, KillType = prototype.KillType, PartyMember = true,
+            Rotation = source.Header.Rotation, KillType = prototype.KillType, PartyMember = true, Ammunition = ammunition ?? Array.Empty<CombatAmmo>(),
             Immobile = IsImmobile(prototype.Pid, prototype.Fid), NoKnockback = (prototype.Flags & NoKnockbackFlag) != 0,
         };
     }

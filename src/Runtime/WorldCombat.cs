@@ -115,6 +115,8 @@ public sealed partial class WorldSession
     {
         ArgumentNullException.ThrowIfNull(fight);
         if (!fight.Turn.Over) return CombatCommitStatus.NotOver;
+        if (!ReferenceEquals(fight, _activeFight) && fight.Combatants.Any(c => _companionEquipment.ContainsKey((CurrentMap, c.Id))))
+            return CombatCommitStatus.InvalidFight;
         var fightLoads = ReferenceEquals(fight, _activeFight) ? _fightLoads : null;
         var fightTraps = ReferenceEquals(fight, _activeFight) ? _fightTraps : null;
         // The damage_p_proc of the last blows (GVAR 7, provoked geckos) run before the destroy_p_proc of the dead.
@@ -481,6 +483,8 @@ public sealed partial class WorldSession
     {
         ArgumentNullException.ThrowIfNull(encounter); ArgumentNullException.ThrowIfNull(playerWeapon);
         if (encounter.Player != Location) throw new InvalidOperationException("The encounter belongs to another actor location.");
+        if (InCombat || _activeFight != null && _companionEquipment.Count != 0)
+            throw new InvalidOperationException("The previous fight is still open or its outcome has not been committed.");
         var roots = Current.Map.ObjectLayers.SelectMany(l => l.Objects).ToDictionary(o => o.Key, StringComparer.Ordinal);
         var stats = PlayerStats();
         var combatants = new List<CombatantState> { new("player", Character.Name, null, 0, true, Location.Hex, Location.Elevation, stats,
@@ -489,7 +493,8 @@ public sealed partial class WorldSession
         var hexes = new HashSet<int> { Location.Hex };
         foreach (string key in encounter.FoeKeys)
         {
-            if (!roots.TryGetValue(key, out MapObject? source) || IsDefeated(CurrentMap, key)) throw new InvalidOperationException("Encounter critter is no longer available.");
+            if (!roots.TryGetValue(key, out MapObject? source) || IsDefeated(CurrentMap, key) || _companionEquipment.ContainsKey((CurrentMap, key)))
+                throw new InvalidOperationException("Encounter critter is no longer available.");
             Prototype prototype = Current.Map.Prototypes.FirstOrDefault(p => p.Pid == source.Header.Pid)
                 ?? throw new System.IO.InvalidDataException($"Critter prototype {source.Header.Pid:X8} is not part of the map dependencies.");
             var arms = CritterArms(CurrentMap, source);
@@ -508,7 +513,6 @@ public sealed partial class WorldSession
         }
         // CMP-001: the party fights beside the dude, played by hand.
         combatants.AddRange(PartyCombatants(hexes));
-        if (InCombat) throw new InvalidOperationException("A fight is already open.");
         int combatMap = CurrentMap, combatElevation = Location.Elevation;
         var (navigation, walls) = CaptureCombatCoverNavigation(combatElevation);
         var session = new CombatSession(combatants, navigation, random, encounter.InitiatorKey, _gameTime,

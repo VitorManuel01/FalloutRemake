@@ -163,7 +163,8 @@ public sealed partial class WorldSession
     }
 
     /// <summary>Attacks the dude when it sees him: the encounter creatures, then the script-driven critters.</summary>
-    private bool HostileCritter(int map, MapObject critter) => EncounterPids.Contains(critter.Header.Pid) || ScriptHostile(map, critter);
+    private bool HostileCritter(int map, MapObject critter) =>
+        !_companionEquipment.ContainsKey((map, critter.Key)) && (EncounterPids.Contains(critter.Header.Pid) || ScriptHostile(map, critter));
 
     /// <summary>Living script critters of the elevation that are not hostile: they enter a fight passive (CE puts every critter in it).</summary>
     private string[] PassiveCritters(int map, int elevation, ICollection<string> taken)
@@ -171,7 +172,8 @@ public sealed partial class WorldSession
         if (!_areas.TryGetValue(map, out var area) || area.Map.ObjectLayers.FirstOrDefault(l => l.Elevation == elevation) is not { } layer) return Array.Empty<string>();
         var hexes = new HashSet<int>();
         var keys = new List<string>();
-        foreach (MapObject o in layer.Objects.Select(o => EffectiveObject(map, o)).Where(o => !taken.Contains(o.Key) && HexNavigation.Valid(o.Header.Tile)
+        foreach (MapObject o in layer.Objects.Select(o => EffectiveObject(map, o)).Where(o => !taken.Contains(o.Key)
+                     && !_companionEquipment.ContainsKey((map, o.Key)) && HexNavigation.Valid(o.Header.Tile)
                      && (o.Header.Flags & HexNavigation.Hidden) == 0 && !IsDefeated(map, o.Key) && ScriptCombatant(map, o) && !ScriptHostile(map, o))
                      .OrderBy(o => o.Key, StringComparer.Ordinal))
             if (hexes.Add(o.Header.Tile)) keys.Add(o.Key);

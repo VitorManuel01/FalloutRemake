@@ -49,8 +49,14 @@ Hoje o único membro do grupo no prólogo é o **Smoke**: ele segue o jogador no
 - **Regra do remake:** abates do aliado dão zero XP ao protagonista. O campo opcional `PartyKiller` registra o autor verificado e conserva o total ao recarregar o checkpoint. O relatório `--party-report` testa um abate do Smoke e a restauração.
 - **Não salvo:** o hex onde o Smoke é desenhado fora de combate. Depois de um load, a próxima luta o põe no hex livre mais próximo.
 - **Próximas fatias:**
-  - inventário individual e loadouts (seção 7 do desenho; o Smoke, um cão, não tem);
+  - inventário individual e loadouts para companheiros recrutáveis (seção 7 do desenho); a base de custódia e arma principal foi validada com um humano sintético;
   - modo autônomo por aliado (depende do `AI-001`);
   - foco de câmera no turno do aliado;
   - desfazer movimento do aliado;
   - companheiros humanos (Sulik/Vic em Klamath).
+
+## 4. Inventário individual com aliado humano sintético
+
+[WorldCompanionEquipment](../../src/Runtime/WorldCompanionEquipment.cs) usa a custódia de itens da sessão de mundo para transferir unidades entre o Escolhido e o aliado. A transferência verifica peso e conserva os cartuchos de caixas parciais. A mão principal exige a Força mínima da arma. O aliado entra no combate com sua arma e suas próprias caixas. O commit aplica o gasto ao pente e à bolsa correspondentes, mantendo a recuperação dos itens no cadáver quando o aliado cai.
+
+[CompanionEquipmentTests](../../tools/TempleInspector/CompanionEquipmentTests.cs) exercita a sessão de mundo e o combate com dados sintéticos. O recrutamento de Sulik e Vic, a interface, outros slots, os loadouts e a persistência do equipamento de companheiros ficam para as próximas fatias. O checkpoint continua disponível no fluxo normal do Smoke.

@@ -412,6 +412,7 @@ public sealed partial class WorldSession
     }
     public void Reset()
     {
+        _companionEquipment.Clear();
         ResetCombatCover();
         CameronState = new SavedCameronDialogue();
         _templeProgress = null; _elderDialogue = null; _elderRepeatDialogue = null; _elderQuestDialogue = null; _elderQuestRepeatDialogue = null; _elderInventory = null; TempleToken = Guid.NewGuid(); TempleRevision = 0;
@@ -427,6 +428,8 @@ public sealed partial class WorldSession
         string.Join("\n", map.Dependencies.OrderBy(d => d.Path, StringComparer.Ordinal).Select(d => $"{d.Path}|{d.Size}|{d.Sha256}")))));
     public WorldCheckpoint Capture(string catalogHash)
     {
+        if (_companionEquipment.Count != 0)
+            throw new InvalidOperationException("Synthetic companion equipment has no checkpoint representation.");
         ValidateScenery(Areas.Select(a => (a, a.Scenery.Capture()))); ValidateUses(); ValidateTempleExit(); ValidateElderInventory();
         return new(14, "neutral-v14", catalogHash, InitialMap, CurrentMap,
             Areas.Select(a => new SavedArea(a.Map.Prefix.Header.MapIndex, a.Map.Source.Sha256,

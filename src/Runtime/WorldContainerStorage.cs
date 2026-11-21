@@ -24,21 +24,33 @@ public sealed partial class ItemTransferSession
         ItemTakeStatus status = ContainerStatus(key);
         return status != ItemTakeStatus.Ready ? status : InteractionStatus(_owners[key], actor, navigation, moving);
     }
-    internal void Store(string owner, string key, int quantity, int map, string destination)
+    internal void Store(string owner, string key, int quantity, int map, string destination, int discarded = 0)
     {
-        if (quantity <= 0 || _taken.GetValueOrDefault(key)?.OwnerKey != owner || CarriedQuantity(key) < quantity)
+        if (quantity <= 0 || discarded < 0 || discarded > quantity
+            || _taken.GetValueOrDefault(key)?.OwnerKey != owner || CarriedQuantity(key) < quantity)
             throw new InvalidDataException("Invalid container deposit allocation.");
         int index = _stored.FindIndex(s => s.ItemKey == key && s.DestinationMap == map && s.DestinationOwnerKey == destination);
-        if (index < 0) _stored.Add(new(owner, key, quantity, map, destination));
-        else _stored[index] = _stored[index] with { Quantity = checked(_stored[index].Quantity + quantity) };
+        int kept = quantity - discarded;
+        if (index < 0 && kept > 0) _stored.Add(new(owner, key, kept, map, destination));
+        if (index >= 0) _stored[index] = _stored[index] with { Quantity = checked(_stored[index].Quantity + kept) };
+        DiscardStoredUnits(owner, key, discarded);
         Revision++;
     }
-    internal void Retrieve(StoredItem row, int quantity)
+    internal void Retrieve(StoredItem row, int quantity, int discarded = 0)
     {
         int index = _stored.IndexOf(row);
-        if (index < 0 || quantity <= 0 || quantity > row.Quantity) throw new InvalidDataException("Stale stored item transfer.");
+        if (index < 0 || quantity <= 0 || quantity > row.Quantity || discarded < 0 || discarded > quantity)
+            throw new InvalidDataException("Stale stored item transfer.");
         if (quantity == row.Quantity) _stored.RemoveAt(index); else _stored[index] = row with { Quantity = row.Quantity - quantity };
+        DiscardStoredUnits(row.OwnerKey, row.ItemKey, discarded);
         Revision++;
+    }
+
+    // Empty ammunition boxes disappear when their rounds are merged or loaded into a weapon.
+    private void DiscardStoredUnits(string owner, string key, int quantity)
+    {
+        if (quantity > 0)
+            _consumed[key] = new(owner, key, quantity + (_consumed.GetValueOrDefault(key)?.Quantity ?? 0));
     }
     internal void RestoreStored(StoredItem[] rows, Func<StoredItem, bool> destinationValid)
     {

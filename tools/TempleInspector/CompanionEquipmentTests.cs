@@ -1,0 +1,197 @@
+using System.Buffers.Binary;
+using FalloutRemake.Import;
+using FalloutRemake.Runtime;
+using FalloutRemake.Runtime.Combat;
+
+internal static class CompanionEquipmentTests
+{
+    private const string Ally = "map3:ally", Other = "map3:other-ally", Pot = "map3:pot";
+    private const string Gun = "map3:pistol", Ammo = "map3:jhp-b", Spear = "map3:spear";
+    private const string Ant = "map3:near-ant";
+    private const int HumanPid = 0x01000A10;
+
+    private static void Assert(bool condition, string message)
+    {
+        if (!condition) throw new Exception(message);
+    }
+
+    private static WorldSession World(bool heavy = false)
+    {
+        MapDocument map = WorldFirearmTests.Map();
+        byte[] bytes = (byte[])CombatTests.AntPrototype(pid: HumanPid).RawBytes.Clone();
+        void Set(int offset, int value) => BinaryPrimitives.WriteInt32BigEndian(bytes.AsSpan(offset, 4), value);
+        Set(48, 3);                 // Strength supports the pistol but not the spear.
+        Set(48 + 4 * 5, 8);        // Agility and bonus AP put reload and a shot in the same turn.
+        Set(48 + 4 * 8, 12);
+        Set(48 + 4 * 13, 25);
+        Set(328, 100);
+        Prototype human = PrototypeCatalog.Read(new GameResource("proto/critters/ally.pro", "synthetic", bytes), HumanPid);
+        var objects = map.ObjectLayers[0].Objects.Concat(new[]
+        {
+            CombatTests.Critter(20301, HumanPid, 6, 0, Ally),
+            CombatTests.Critter(20302, HumanPid, 6, 0, Other)
+        }).ToArray();
+        var prototypes = map.Prototypes.Append(human).ToArray();
+        if (heavy)
+        {
+            Prototype pistol = prototypes.Single(p => p.Pid == 8);
+            byte[] heavyPistol = (byte[])pistol.RawBytes.Clone();
+            BinaryPrimitives.WriteInt32BigEndian(heavyPistol.AsSpan(44, 4), 120);
+            prototypes[Array.IndexOf(prototypes, pistol)] =
+                PrototypeCatalog.Read(new GameResource(pistol.Resource.Path, "synthetic", heavyPistol), pistol.Pid);
+        }
+        map = map with { Prototypes = prototypes, ObjectLayers = new[] { map.ObjectLayers[0] with { Objects = objects, DeclaredCount = objects.Length } } };
+        var world = new WorldSession(_ => map, new[] { 3 });
+        world.Current.Travel.Arrive(new(3, 0, 20101, 0));
+        world.JoinCompanionEquipmentTest(Ally);
+        world.SetFollowerHex(Ally, 20301);
+        Assert(world.Current.Doors.Toggle("map3:door", 20301, 0, false) == DoorUseStatus.Ready, "Open the fixture door.");
+        return world;
+    }
+
+    private static CarriedItem Take(WorldSession world, string key, int quantity = 1)
+    {
+        Assert(world.TakeItem(Pot, key, quantity, false) == ItemTakeStatus.Ready, $"Collect {key}.");
+        return world.Carried.Single(c => c.Source.Key == key);
+    }
+
+    private static CombatSession Begin(WorldSession world, string foe = Ant) =>
+        world.BeginCombat(new(world.Location, new[] { foe }, "player"), world.PlayerWeapon(), new Low());
+
+    private static CombatantState StartAllyTurn(CombatSession fight)
+    {
+        Assert(fight.Execute(CombatActionProposal.EndTurn("player")).Status == CombatActionStatus.Ready, "End the player's turn.");
+        return fight.Active is { Id: Ally } ally ? ally : throw new Exception($"Expected the ally's turn, got {fight.Active?.Id}.");
+    }
+
+    public static void Run(Action<string, Action> check)
+    {
+        check("CMP-001 companion custody validates weight, minimum Strength and ownership before touching hands", () =>
+        {
+            WorldSession heavy = World(heavy: true);
+            CarriedItem tooHeavy = Take(heavy, Gun);
+            Assert(heavy.GiveCompanionItem(Ally, tooHeavy, 1) == ItemTakeStatus.OverCapacity && heavy.CompanionItems(Ally).Length == 0
+                && heavy.Carried.Single() == tooHeavy, "A refused transfer leaves both inventories unchanged.");
+
+            WorldSession world = World();
+            world.JoinCompanionEquipmentTest(Other);
+            CarriedItem spear = Take(world, Spear);
+            CarriedItem pistol = Take(world, Gun);
+            Assert(world.Wield(pistol, Hand.Left, false) == HandStatus.Ready, "Equip the pistol on the player.");
+            Assert(world.GiveCompanionItem(Ally, spear, 1) == ItemTakeStatus.Ready
+                && world.EquipCompanionWeapon(Ally, spear) == HandStatus.Unsupported, "The ally lacks the spear's minimum Strength.");
+            Assert(world.GiveCompanionItem(Ally, pistol, 2) == ItemTakeStatus.InvalidQuantity && world.Held(Hand.Left) != null, "Reject excess units.");
+            Assert(world.GiveCompanionItem(Ally, pistol, 1) == ItemTakeStatus.Ready && world.Held(Hand.Left) == null
+                && world.Carried.Length == 0 && world.CompanionItems(Ally).Length == 2, "Giving the equipped weapon clears the player's hand.");
+            Assert(world.EquipCompanionWeapon(Other, pistol) == HandStatus.NoItem
+                && world.EquipCompanionWeapon(Ally, pistol) == HandStatus.Ready
+                && world.CompanionWeapon(Ally) == new HeldItem(3, Gun), "Only the owner can equip it.");
+            Assert(world.TakeCompanionItem(Other, pistol, 1) == ItemTakeStatus.NoItem
+                && world.TakeCompanionItem(Ally, pistol, 1) == ItemTakeStatus.Ready
+                && world.CompanionWeapon(Ally) == null && world.Carried.Single() == pistol, "Taking it back clears the ally's hand.");
+        });
+
+        check("CMP-001 firing consumes the ally's ammo, saves the magazine to the same weapon and awards no ally kill XP", () =>
+        {
+            WorldSession world = World();
+            CarriedItem pistol = Take(world, Gun), ammo = Take(world, Ammo, 2);
+            world.GiveCompanionItem(Ally, pistol, 1);
+            Assert(world.EquipCompanionWeapon(Ally, pistol) == HandStatus.Ready, "Equip the ally.");
+            CombatSession noAmmo = Begin(world);
+            StartAllyTurn(noAmmo);
+            Assert(noAmmo.Preview(CombatActionProposal.Reload(Ally)).Status == CombatActionStatus.NoItem,
+                "An ally with no ammo cannot borrow player rounds of the right caliber.");
+            world.AbandonCombat();
+
+            Assert(world.GiveCompanionItem(Ally, ammo, 1) == ItemTakeStatus.Ready, "Pass the partially filled box.");
+            CombatSession abandoned = Begin(world);
+            CombatantState abandonedAlly = StartAllyTurn(abandoned);
+            Assert(abandoned.Execute(CombatActionProposal.Reload(Ally)).Status == CombatActionStatus.Ready
+                && abandonedAlly.Ammunition.Single().Rounds == 0, "The reload empties the box during the fight.");
+            world.AbandonCombat();
+            Assert(world.CompanionItems(Ally).Single(c => c.Source.Key == Ammo).Quantity == 1
+                && world.WeaponLoad(3, pistol.Source).Rounds == 0, "Abandoning preserves the box and empty magazine.");
+
+            CombatSession fight = Begin(world);
+            CombatantState ally = StartAllyTurn(fight);
+            Assert(ally.Ammunition.Single().Rounds == 10 && fight.Get("player").Ammunition.Single().Rounds == 24
+                && !ReferenceEquals(ally.Ammunition.Single(), fight.Get("player").Ammunition.Single()), "Separate pools even for the same item source.");
+            Assert(world.TakeCompanionItem(Ally, pistol, 1) == ItemTakeStatus.Busy
+                && world.EquipCompanionWeapon(Ally, pistol) == HandStatus.InCombat, "Custody and equipment stay fixed during a fight.");
+            Assert(fight.Execute(CombatActionProposal.Reload(Ally)).Events.OfType<WeaponReloaded>().Single().RoundsLoaded == 10,
+                "Only the ally's top box reloads the pistol.");
+            var shot = fight.Execute(CombatActionProposal.Attack(Ally, Ant));
+            Assert(shot.Events.OfType<AttackResolved>().SingleOrDefault() is { Hit: true, AttackerId: Ally }
+                && ally.Weapon.Rounds == 9 && fight.Turn.Over, $"The ally shoots and wins ({shot.Status}).");
+            Assert(world.CommitCombat(fight) == CombatCommitStatus.Ready && world.Experience == 0
+                && world.Defeated.Single().PartyKiller == Ally, "Commit the ally's kill with zero player XP.");
+            Assert(world.WeaponLoad(3, pistol.Source).Rounds == 9 && world.CarriedRounds(world.Carried.Single()) == 24
+                && world.CompanionItems(Ally).Single().Source.Key == Gun
+                && world.Current.Items.Balance(Pot, Ammo) is { Original: 3, Carried: 1, Remaining: 1, Consumed: 1, InCustody: 0 },
+                "The empty box is consumed from the ally custody and the loaded gun keeps nine rounds.");
+            Assert(world.CommitCombat(fight) == CombatCommitStatus.InvalidFight, "The same outcome cannot be applied twice.");
+            CombatSession next = Begin(world, "map3:far-ant");
+            Assert(next.Get(Ally).Weapon is { Pid: 8, Rounds: 9 } && next.Get(Ally).Ammunition.Count == 0,
+                "A new fight uses the committed magazine and box quantities.");
+            world.AbandonCombat();
+            Assert(world.TakeCompanionItem(Ally, pistol, 1) == ItemTakeStatus.Ready
+                && world.Wield(pistol, Hand.Left, false) == HandStatus.Ready && world.PlayerWeapon().Rounds == 9,
+                "A loaded gun retains its own magazine on transfer.");
+        });
+
+        check("CMP-001 transfers merge partial ammo boxes and an abandoned shot leaves custody intact", () =>
+        {
+            WorldSession world = World();
+            CarriedItem pistol = Take(world, Gun), ammo = Take(world, Ammo, 2);
+            world.GiveCompanionItem(Ally, ammo, 1);
+            world.Wield(pistol, Hand.Left, false);
+            Assert(world.Reload(Hand.Left, false) == ReloadStatus.Ready && world.CarriedRounds(world.Carried.Single(c => c.Source.Key == Ammo)) == 12,
+                "The player uses twelve of its own twenty-four.");
+            Assert(world.GiveCompanionItem(Ally, ammo, 1) == ItemTakeStatus.Ready
+                && world.GiveCompanionItem(Ally, pistol, 1) == ItemTakeStatus.Ready
+                && world.EquipCompanionWeapon(Ally, pistol) == HandStatus.Ready, "Merge the two partial boxes and transfer the loaded pistol.");
+            Assert(world.CompanionItems(Ally).Single(c => c.Source.Key == Ammo).Quantity == 1
+                && world.Current.Items.Balance(Pot, Ammo) is { Carried: 0, InCustody: 1, Consumed: 1 }, "One box holds the remaining 22 rounds.");
+            CombatSession fight = Begin(world);
+            CombatantState ally = StartAllyTurn(fight);
+            Assert(ally.Ammunition.Single().Rounds == 22 && ally.Weapon.Rounds == 12, "The ally receives all the rounds.");
+            var shot = fight.Execute(CombatActionProposal.Attack(Ally, Ant));
+            Assert(shot.Status == CombatActionStatus.Ready && fight.Turn.Over && ally.Weapon.Rounds == 11, "Spend a round in the fight.");
+            world.AbandonCombat();
+            Assert(world.CommitCombat(fight) == CombatCommitStatus.InvalidFight && world.WeaponLoad(3, pistol.Source).Rounds == 12,
+                "Abandoning the fight discards the ally's shot.");
+            Assert(world.TakeCompanionItem(Ally, ammo, 1) == ItemTakeStatus.Ready
+                && world.CarriedRounds(world.Carried.Single(c => c.Source.Key == Ammo)) == 22, "Returning the box preserves its partial load.");
+        });
+
+        check("CMP-001 a fallen companion keeps their equipment available to recover at the corpse", () =>
+        {
+            WorldSession world = World();
+            CarriedItem pistol = Take(world, Gun), ammo = Take(world, Ammo, 2);
+            world.Wield(pistol, Hand.Left, false);
+            Assert(world.Reload(Hand.Left, false) == ReloadStatus.Ready, "Load the pistol before passing it to the ally.");
+            world.GiveCompanionItem(Ally, pistol, 1);
+            world.GiveCompanionItem(Ally, ammo, 1);
+            world.EquipCompanionWeapon(Ally, pistol);
+            CombatSession fight = Begin(world);
+            CombatantState ally = fight.Get(Ally);
+            fight.ApplyExplosion(ally.Hex, 0, 50, 50);
+            fight.ApplyExplosion(fight.Get(Ant).Hex, 0, 50, 50);
+            Assert(!ally.Alive && world.CommitCombat(fight) == CombatCommitStatus.Ready, "The ally fell while the player won.");
+            world.Current.Travel.Arrive(world.Location with { Hex = 22200 });
+            Assert(world.TakeCompanionItem(Ally, pistol, 1) == ItemTakeStatus.Unavailable, "Recovery requires the player to be at the corpse.");
+            world.Current.Travel.Arrive(world.Location with { Hex = ally.Hex });
+            Assert(world.CompanionItems(Ally).Length == 2
+                && world.TakeCompanionItem(Ally, pistol, 1) == ItemTakeStatus.Ready
+                && world.WeaponLoad(3, pistol.Source).Rounds == 12, "Recover the weapon with its magazine.");
+            Assert(world.TakeCompanionItem(Ally, ammo, 1) == ItemTakeStatus.Ready
+                && world.CarriedRounds(world.Carried.Single(c => c.Source.Key == Ammo)) == 22
+                && world.CompanionItems(Ally).Length == 0, "Recover the spare rounds once.");
+        });
+    }
+
+    private sealed class Low : ICombatRandom
+    {
+        public int Between(int min, int max) => min;
+    }
+}
