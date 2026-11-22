@@ -29,6 +29,11 @@ public partial class SkillSheetWindow : AcceptDialog
     public override void _Ready()
     {
         Title = "Ficha de personagem"; Exclusive = true; Transient = true; Borderless = true; Unresizable = true; GetOkButton().Text = "Pronto";
+        WindowInput += input =>
+        {
+            if (input is InputEventKey { Pressed: true, Echo: false, PhysicalKeycode: Key.C or Key.Escape })
+            { SetInputAsHandled(); EmitSignal(SignalName.Canceled); }
+        };
         var cancel = AddCancelButton("Cancelar");
         for (int i = 0; i < CharacterSkill.Count; i++)
         {

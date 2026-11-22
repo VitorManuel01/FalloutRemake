@@ -88,28 +88,32 @@ public sealed class HexNavigation
     public IReadOnlyList<HexBlocker> BlockersAt(int tile) =>
         _blockers.TryGetValue(tile, out List<HexBlocker>? list) ? list.AsReadOnly() : Array.Empty<HexBlocker>();
 
+    private bool CanExpandFrom(int current, int start)
+    {
+        if (ExitPolicy == ExitTraversalPolicy.StopAtExits && IsExit(current)) return false;
+        if (current != start && IsHazard(current)) return false;
+        return true;
+    }
+
     public HexReachability ReachableFrom(int start) => ReachableFrom(start, null);
 
     public HexReachability ReachableFrom(int start, Func<int, bool>? extraBlocked)
     {
-        var parent = new int[40000]; Array.Fill(parent, -1);
         var distance = new int[40000]; Array.Fill(distance, -1);
-        if (!Walkable(start)) return new HexReachability(start, parent, distance);
-        var queue = new Queue<int>(); queue.Enqueue(start); parent[start] = start; distance[start] = 0;
+        if (!Walkable(start)) return new HexReachability(this, start, distance);
+        var queue = new Queue<int>(); queue.Enqueue(start); distance[start] = 0;
         while (queue.TryDequeue(out int current))
         {
-            // Player routes stop for explicit travel. NPC-only graphs may cross the same markers without travelling.
-            if (ExitPolicy == ExitTraversalPolicy.StopAtExits && IsExit(current)) continue;
-            // Discovered armed traps can be chosen deliberately as the destination, never crossed accidentally.
-            if (current != start && IsHazard(current)) continue;
+            if (!CanExpandFrom(current, start)) continue;
+            int nextDist = distance[current] + 1;
             for (int direction = 0; direction < 6; direction++)
             {
-                if (FalloutGrid.Neighbor(current, direction) is not int next || !Walkable(next)
-                    || (extraBlocked != null && extraBlocked(next)) || parent[next] != -1) continue;
-                parent[next] = current; distance[next] = distance[current] + 1; queue.Enqueue(next);
+                if (FalloutGrid.Neighbor(current, direction) is not int next || distance[next] != -1 || !Walkable(next)
+                    || (extraBlocked != null && extraBlocked(next))) continue;
+                distance[next] = nextDist; queue.Enqueue(next);
             }
         }
-        return new HexReachability(start, parent, distance);
+        return new HexReachability(this, start, distance);
     }
 
     public HexRoute FindRoute(int from, int to) => FindRoute(from, to, null);
@@ -120,25 +124,153 @@ public sealed class HexNavigation
         if (!Walkable(from) || !Walkable(to) || (from != to && extraBlocked != null && extraBlocked(to)))
             return new(RouteStatus.Blocked, Array.Empty<int>());
         if (from == to) return new(RouteStatus.AlreadyThere, new[] { from });
-        int[] route = ReachableFrom(from, extraBlocked).PathTo(to);
-        return new(route.Length == 0 ? RouteStatus.Unreachable : RouteStatus.Ready, route);
+        if (!CanExpandFrom(from, from)) return new(RouteStatus.Unreachable, Array.Empty<int>());
+        // O(1) fast-path for 1-hex moves (avoids full-map BFS on single-step runtime validation).
+        if (FalloutGrid.Distance(from, to) == 1)
+            return new(RouteStatus.Ready, new[] { from, to });
+
+        // Early-exit BFS: stops once all layers up to targetDist have exact distances,
+        // producing the exact same shortest-path DAG as ReachableFrom(from, extraBlocked).
+        var dist = new Dictionary<int, int>(256) { [from] = 0 };
+        var queue = new Queue<int>(256);
+        queue.Enqueue(from);
+        int targetDist = int.MaxValue;
+        while (queue.TryDequeue(out int current))
+        {
+            int curDist = dist[current];
+            if (curDist >= targetDist) break;
+            if (!CanExpandFrom(current, from)) continue;
+            int nextDist = curDist + 1;
+            for (int direction = 0; direction < 6; direction++)
+            {
+                if (FalloutGrid.Neighbor(current, direction) is not int next || dist.ContainsKey(next) || !Walkable(next)
+                    || (extraBlocked != null && extraBlocked(next))) continue;
+                dist[next] = nextDist;
+                if (next == to) targetDist = nextDist;
+                else if (nextDist < targetDist) queue.Enqueue(next);
+            }
+        }
+        if (targetDist == int.MaxValue) return new(RouteStatus.Unreachable, Array.Empty<int>());
+        int[] route = ReconstructStraightestPath(from, to, targetDist, t => dist.GetValueOrDefault(t, -1), t => CanExpandFrom(t, from));
+        return new(RouteStatus.Ready, route);
+    }
+
+    internal int[] ReconstructStraightestPath(int start, int target, int steps, Func<int, int> getDistance) =>
+        ReconstructStraightestPath(start, target, steps, getDistance, t => CanExpandFrom(t, start));
+
+    /// <summary>
+    /// Selects the globally straightest, smoothest optimal-length path through the shortest-path DAG
+    /// (minimizing squared perpendicular deviation from the straight start->target segment plus a tiny turn penalty
+    /// to prevent unnecessary zigzags while strictly preserving exact shortest step count).
+    /// </summary>
+    public static int[] ReconstructStraightestPath(int start, int target, int steps, Func<int, int> getDistance, Func<int, bool> canExpandFrom)
+    {
+        if (steps <= 0) return new[] { start };
+        if (steps == 1) return new[] { start, target };
+
+        // 1. Backward pass from target to collect only tiles belonging to at least one shortest path.
+        var layers = new List<int>[steps + 1];
+        for (int i = 0; i <= steps; i++) layers[i] = new List<int>();
+        var inDag = new HashSet<int> { target };
+        layers[steps].Add(target);
+        for (int d = steps; d >= 1; d--)
+        {
+            foreach (int node in layers[d])
+            {
+                for (int dir = 0; dir < 6; dir++)
+                {
+                    if (FalloutGrid.Neighbor(node, dir) is not int prev) continue;
+                    if (getDistance(prev) != d - 1 || !canExpandFrom(prev)) continue;
+                    if (inDag.Add(prev)) layers[d - 1].Add(prev);
+                }
+            }
+        }
+        for (int d = 0; d <= steps; d++) layers[d].Sort();
+
+        // 2. Precompute straight-line geometry from start to target.
+        GroundPoint a = FalloutGrid.HexCenter(start), b = FalloutGrid.HexCenter(target);
+        double dx = b.X - a.X, dz = b.Z - a.Z;
+        double lenSq = dx * dx + dz * dz;
+        if (lenSq < 1e-9) lenSq = 1.0;
+
+        double PerpPenalty(int tile)
+        {
+            GroundPoint p = FalloutGrid.HexCenter(tile);
+            double cross = (p.X - a.X) * dz - (p.Z - a.Z) * dx;
+            return (cross * cross) / lenSq;
+        }
+
+        // 3. Forward DP over (tile, incomingDir) along the shortest-path DAG.
+        // Turn penalty (0.04) is much smaller than 1-hex off-line deviation (~0.75), so paths hug the
+        // straight line first and avoid unnecessary micro-zigzags on equal-deviation ties.
+        const double TurnPenalty = 0.04;
+        var bestCost = new Dictionary<(int Tile, int Dir), double>(inDag.Count * 2);
+        var bestPrev = new Dictionary<(int Tile, int Dir), (int Tile, int Dir)>(inDag.Count * 2);
+        bestCost[(start, -1)] = 0.0;
+
+        for (int d = 0; d < steps; d++)
+        {
+            foreach (int u in layers[d])
+            {
+                if (!canExpandFrom(u)) continue;
+                for (int dir = 0; dir < 6; dir++)
+                {
+                    if (FalloutGrid.Neighbor(u, dir) is not int v || !inDag.Contains(v) || getDistance(v) != d + 1) continue;
+                    double perp = d + 1 == steps ? 0.0 : PerpPenalty(v);
+                    int minPrevDir = d == 0 ? -1 : 0;
+                    int maxPrevDir = d == 0 ? -1 : 5;
+                    for (int prevDir = minPrevDir; prevDir <= maxPrevDir; prevDir++)
+                    {
+                        if (!bestCost.TryGetValue((u, prevDir), out double uCost)) continue;
+                        double turn = d > 0 && prevDir != dir ? TurnPenalty : 0.0;
+                        double candidate = uCost + perp + turn;
+                        var key = (v, dir);
+                        if (!bestCost.TryGetValue(key, out double cur) || candidate + 1e-9 < cur)
+                        {
+                            bestCost[key] = candidate;
+                            bestPrev[key] = (u, prevDir);
+                        }
+                    }
+                }
+            }
+        }
+
+        // 4. Backtrack optimal path from target.
+        int chosenDir = -1;
+        double minEndCost = double.PositiveInfinity;
+        for (int dir = 0; dir < 6; dir++)
+        {
+            if (bestCost.TryGetValue((target, dir), out double c) && c + 1e-9 < minEndCost)
+            {
+                minEndCost = c;
+                chosenDir = dir;
+            }
+        }
+        var route = new int[steps + 1];
+        int curTile = target, curDir = chosenDir;
+        for (int i = steps; i >= 0; i--)
+        {
+            route[i] = curTile;
+            if (i > 0) (curTile, curDir) = bestPrev[(curTile, curDir)];
+        }
+        return route;
     }
 }
 
 public sealed class HexReachability
 {
-    private readonly int[] _parent, _distance;
+    private readonly HexNavigation _navigation;
+    private readonly int[] _distance;
     public int Start { get; }
     public int Count => _distance.Count(d => d >= 0);
-    internal HexReachability(int start, int[] parent, int[] distance) { Start = start; _parent = parent; _distance = distance; }
+    internal HexReachability(HexNavigation navigation, int start, int[] distance) { _navigation = navigation; Start = start; _distance = distance; }
     public int Distance(int tile) => HexNavigation.Valid(tile) ? _distance[tile] : -1;
     public int[] PathTo(int tile)
     {
         int steps = Distance(tile);
         if (steps < 0) return Array.Empty<int>();
-        var route = new int[steps + 1];
-        for (int i = steps; i >= 0; i--) { route[i] = tile; tile = _parent[tile]; }
-        return route;
+        if (steps == 0) return new[] { Start };
+        return _navigation.ReconstructStraightestPath(Start, tile, steps, Distance);
     }
 }
 
@@ -146,6 +278,7 @@ public sealed class HexReachability
 public sealed class HexWalker
 {
     private HexNavigation _navigation;
+    private Func<int, bool>? _extraBlocked;
     private int[] _route = Array.Empty<int>();
     private int _index;
     public int CurrentHex { get; private set; }
@@ -184,13 +317,13 @@ public sealed class HexWalker
         {
             if (Progress > 0)
             {
-                HexRoute reroute = _navigation.FindRoute(NextHex, dest);
+                HexRoute reroute = _navigation.FindRoute(NextHex, dest, _extraBlocked);
                 if (reroute.Status == RouteStatus.Ready) { _route = new[] { CurrentHex }.Concat(reroute.Tiles).ToArray(); _index = 0; }
                 else RequestStop();
             }
             else
             {
-                HexRoute reroute = _navigation.FindRoute(CurrentHex, dest);
+                HexRoute reroute = _navigation.FindRoute(CurrentHex, dest, _extraBlocked);
                 if (reroute.Status == RouteStatus.Ready) { _route = (int[])reroute.Tiles.Clone(); _index = 0; }
                 else _route = Array.Empty<int>();
             }
@@ -201,7 +334,7 @@ public sealed class HexWalker
     {
         if (Moving) return new(RouteStatus.Busy, Array.Empty<int>());
         HexRoute result = _navigation.FindRoute(CurrentHex, target, extraBlocked);
-        if (result.Status == RouteStatus.Ready) { _route = (int[])result.Tiles.Clone(); _index = 0; Progress = 0; StopRequested = false; }
+        if (result.Status == RouteStatus.Ready) { _extraBlocked = extraBlocked; _route = (int[])result.Tiles.Clone(); _index = 0; Progress = 0; StopRequested = false; }
         return result;
     }
 
@@ -212,6 +345,7 @@ public sealed class HexWalker
         {
             if (target == NextHex)
             {
+                _extraBlocked = extraBlocked;
                 _route = new[] { CurrentHex, NextHex };
                 _index = 0;
                 StopRequested = false;
@@ -219,6 +353,7 @@ public sealed class HexWalker
             }
             HexRoute tail = _navigation.FindRoute(NextHex, target, extraBlocked);
             if (tail.Status != RouteStatus.Ready) return tail;
+            _extraBlocked = extraBlocked;
             _route = new[] { CurrentHex }.Concat(tail.Tiles).ToArray();
             _index = 0;
             StopRequested = false;
@@ -227,6 +362,7 @@ public sealed class HexWalker
         HexRoute direct = _navigation.FindRoute(CurrentHex, target, extraBlocked);
         if (direct.Status == RouteStatus.AlreadyThere)
         {
+            _extraBlocked = extraBlocked;
             _route = Array.Empty<int>();
             _index = 0;
             Progress = 0;
@@ -235,6 +371,7 @@ public sealed class HexWalker
         }
         if (direct.Status == RouteStatus.Ready)
         {
+            _extraBlocked = extraBlocked;
             _route = (int[])direct.Tiles.Clone();
             _index = 0;
             Progress = 0;

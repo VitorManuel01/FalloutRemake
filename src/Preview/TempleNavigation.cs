@@ -142,7 +142,27 @@ public partial class TemplePreview
         PreviewObject? picked = InteractionObjectAtScreen(screen);
         if (picked is { Kind: PreviewKind.Door } door) { ApproachDoor(door, run); return; }
         if (picked != null && IsContainer(picked)) { ApproachContainerFromClick(picked, run); return; }
-        RequestWalk(GroundHexAtScreen(screen) ?? -1, preserveRun: run);
+        int target = GroundHexAtScreen(screen) ?? -1;
+        // If the player clicked directly on a small scenery obstacle (tree, rock, fence post) in walk mode,
+        // smoothly step to the closest reachable adjacent hex instead of stalling on the blocked tile.
+        if (HexNavigation.Valid(target) && _navigation != null && _reachable != null
+            && !_navigation.Walkable(target) && IsHexInPlayableBounds(target)
+            && (_exitZoneMap == null || !_exitZoneMap.ContainsHex(target))
+            && !_layout.Objects.Any(o => o.Kind == PreviewKind.Door && o.Source.Header.Elevation == _elevation && o.Source.Header.Tile == target))
+        {
+            int anchor = _walker.Moving ? _walker.NextHex : _walker.CurrentHex;
+            int bestAdj = -1;
+            int bestDist = int.MaxValue;
+            for (int dir = 0; dir < 6; dir++)
+            {
+                if (FalloutGrid.Neighbor(target, dir) is not int adj) continue;
+                if (adj == anchor || !_navigation.Walkable(adj) || _navigation.IsExit(adj) || !IsHexInPlayableBounds(adj)) continue;
+                int d = _reachable.Distance(adj);
+                if (d >= 0 && d < bestDist) { bestDist = d; bestAdj = adj; }
+            }
+            if (bestAdj >= 0) target = bestAdj;
+        }
+        RequestWalk(target, preserveRun: run);
     }
 
     private HexRoute RequestWalk(int target, bool preserveRun = false)
@@ -208,7 +228,7 @@ public partial class TemplePreview
             RouteStatus.AlreadyThere => $"O marcador já está no hex {target}.",
             RouteStatus.Blocked => $"Hex {target} bloqueado · {BlockerLabel(target)}",
             RouteStatus.Unreachable => "Sem caminho com as portas e bloqueadores atuais.",
-            RouteStatus.Busy => "Aguarde o percurso terminar ou use Parar [Esc].",
+            RouteStatus.Busy => "Aguarde o percurso terminar ou use Parar.",
             _ => "Esse ponto fica fora da malha do mapa."
         };
         NavigationStatus(message);

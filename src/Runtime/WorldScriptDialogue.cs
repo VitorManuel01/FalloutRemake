@@ -52,6 +52,10 @@ public sealed record ScriptTalkView(IntDialogueStop Stop, string Speaker, string
     public string[] OptionProcedureNames { get; init; } = Array.Empty<string>();
     /// <summary>gdialog_barter's modifier when the node that just settled asked for the barter screen (KLA-001); null otherwise.</summary>
     public int? BarterRequest { get; init; }
+    /// <summary>Map object key of the speaking NPC (for world-space overhead float_msg captions).</summary>
+    public string? SpeakerKey { get; init; }
+    /// <summary>Structured float_msg events emitted during this talk step (speaker, text, Fallout 2 color code).</summary>
+    public IntFloatEvent[] Floats { get; init; } = Array.Empty<IntFloatEvent>();
     /// <summary>The map transition a load_map in this talk ran once the talk ended (KLA-001); null without one.</summary>
     public ExitStatus? MapLoad { get; init; }
     public bool Open => Stop is IntDialogueStop.AwaitingChoice or IntDialogueStop.AwaitingMessage;
@@ -639,7 +643,8 @@ public sealed partial class WorldSession
             Machine.Stop is IntDialogueStop.AwaitingChoice or IntDialogueStop.AwaitingMessage ? Machine.ReplyMessage : -1)
             { OptionReactions = Machine.Options.Select(o => o.Reaction).ToArray(), OptionProcedures = Machine.Options.Select(o => o.Procedure).ToArray(),
               OptionProcedureNames = Machine.Options.Select(o => Machine.ProcedureName(o.Procedure)).ToArray(),
-              HeadReaction = Machine.HeadReaction, BarterRequest = BarterRequest };
+              HeadReaction = Machine.HeadReaction, BarterRequest = BarterRequest,
+              SpeakerKey = _npc.Key, Floats = Machine.Floats.ToArray() };
 
         // KLA-001 (Klamath merchants). The barter box a talk may name: the exported variable the box's own script sets to
         // self_obj (kibbox/kisbox/kidbox start and map_enter_p_proc), present only when that box is on this MAP.

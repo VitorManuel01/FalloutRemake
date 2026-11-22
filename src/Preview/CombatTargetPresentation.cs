@@ -133,16 +133,20 @@ public partial class CombatTargetPresentation : CanvasLayer
             foreach (MeshInstance3D mesh in meshes)
             {
                 if (mesh.Mesh == null || !mesh.IsVisibleInTree() || MeshAllowed?.Invoke(mesh) == false) continue;
-                uint original = _originalLayers.GetValueOrDefault(mesh, mesh.Layers);
+                uint original = _originalLayers.ContainsKey(mesh) ? mesh.Layers : mesh.Layers;
                 if ((original & SourceCamera.CullMask) == 0) continue;
                 wanted.Add(mesh); _ids.Add(id);
-                if (!_originalLayers.ContainsKey(mesh)) { _originalLayers.Add(mesh, mesh.Layers); mesh.Layers |= MaskLayer; }
+                if (!_originalLayers.ContainsKey(mesh))
+                {
+                    _originalLayers.Add(mesh, mesh.Layers & MaskLayer);
+                    mesh.Layers |= MaskLayer;
+                }
             }
         }
-        foreach (var (mesh, layers) in _originalLayers.ToArray())
+        foreach (var (mesh, hadMaskBit) in _originalLayers.ToArray())
         {
             if (wanted.Contains(mesh)) continue;
-            if (GodotObject.IsInstanceValid(mesh)) mesh.Layers = layers;
+            if (GodotObject.IsInstanceValid(mesh) && hadMaskBit == 0u) mesh.Layers &= ~MaskLayer;
             _originalLayers.Remove(mesh);
         }
         _outline.Visible = wanted.Count > 0;
@@ -191,8 +195,8 @@ public partial class CombatTargetPresentation : CanvasLayer
 
     public void Clear()
     {
-        foreach (var (mesh, layers) in _originalLayers)
-            if (GodotObject.IsInstanceValid(mesh)) mesh.Layers = layers;
+        foreach (var (mesh, hadMaskBit) in _originalLayers)
+            if (GodotObject.IsInstanceValid(mesh) && hadMaskBit == 0u) mesh.Layers &= ~MaskLayer;
         _originalLayers.Clear(); _ids.Clear(); ReticleBadgeText = ""; _reticleBadge.Visible = false;
         SetReticle(false, Vector2.Zero); _outline.Visible = false;
         MaskViewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled;

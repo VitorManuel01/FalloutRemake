@@ -311,7 +311,11 @@ public partial class TemplePreview
         grant.Pressed += DebugGrantSelected;
         var teleportOpen = new Button { Name = "DebugOpenTeleport", Text = "Teleporte de Mapas (F11)..." };
         teleportOpen.Pressed += ToggleDebugTeleportPanel;
-        foreach (Control c in new Control[] { god, oneHit, kill, _debugItems, grant, teleportOpen }) box.AddChild(c);
+        foreach (Control c in new Control[] { god, oneHit, kill, _debugItems, grant, teleportOpen })
+        {
+            if (c is BaseButton b) b.FocusMode = Control.FocusModeEnum.None;
+            box.AddChild(c);
+        }
         _hud.AddChild(_debugPanel);
         RefreshDebugItems();
     }
@@ -412,7 +416,14 @@ public partial class TemplePreview
         box.AddChild(row);
 
         _hud.AddChild(_debugTeleportPanel);
+        DisablePanelButtonFocus(_debugTeleportPanel);
         RefreshDebugTeleportMaps();
+    }
+
+    private static void DisablePanelButtonFocus(Node node)
+    {
+        if (node is BaseButton b) b.FocusMode = Control.FocusModeEnum.None;
+        foreach (Node child in node.GetChildren()) DisablePanelButtonFocus(child);
     }
 
     private void RefreshDebugTeleportMaps()

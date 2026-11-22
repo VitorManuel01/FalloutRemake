@@ -203,10 +203,10 @@ public partial class TemplePreview
         _checkingNavigation = true;
         try
         {
-            ResetWalker(); using var key = new InputEventKey { Pressed = true, PhysicalKeycode = Key.B };
+            ResetWalker(); using var key = new InputEventKey { Pressed = true, PhysicalKeycode = Key.I };
             _UnhandledInput(key);
             if (_bag == null || _bag.RowCount != StartingStacks || _campaign!.CollectedCount != 0 || _bag.SelectedItem is not { } kit || !_campaign.IsStartingItem(kit))
-                throw new InvalidDataException("The new game's bag (the starting spear only) was not available with B.");
+                throw new InvalidDataException("The new game's bag (the starting spear only) was not available with I.");
             _bag.EmitSignal(Window.SignalName.WindowInput, key);
             ToggleWalkMode(); RequestWalk(24508); _walker!.Advance(1000); UpdateWalkerPosition(); UseDoor(_layout!.Objects.Single(o => o.Source.Offset == FirstDoorOffset).Source.Key);
             var pot = _campaign!.Current.Items.Containers.Single(o => o.Offset == HealingPotOffset); var powder = _campaign.Current.Items.Contents(pot.Key).Single();
@@ -233,7 +233,7 @@ public partial class TemplePreview
             if (_bag == null || _walker.Position != position || _yaw != yaw || _campaign.CollectedCount != count)
                 throw new InvalidDataException("Bag modal changed movement, camera or collected items.");
             _bag.EmitSignal(Window.SignalName.WindowInput, key);
-            if (_bag != null) throw new InvalidDataException("B did not close bag.");
+            if (_bag != null) throw new InvalidDataException("I did not close bag.");
             // The original powder can be taken from the bag only while standing; outside combat it costs no AP and is used up.
             OpenBag(); var use = (Button)_bag!.FindChild("UseDrugAction", true, false);
             if (!use.Visible || !use.Disabled || !use.TooltipText.Contains("andar")) throw new InvalidDataException("Healing Powder use was offered while walking.");

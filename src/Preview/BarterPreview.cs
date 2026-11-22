@@ -69,7 +69,16 @@ public partial class TemplePreview
             RefreshBag();
         };
         dialog.Bind(session);
-        dialog.PopupCenteredClamped(size, 0.92f);
+        var (playerPos, merchantPos) = DialogueActorPositions(npcKey);
+        dialog.ConfigureVisualContext(
+            _camera?.GetWorld3D(),
+            playerPos,
+            merchantPos,
+            _yaw,
+            CameraPitch,
+            _camera?.CullMask ?? 1u,
+            CharacterAppearanceCatalog.For(world.Sheet));
+        PopupAboveHud(dialog, new Vector2(640, 480), 1.6f);
         return dialog;
     }
 }

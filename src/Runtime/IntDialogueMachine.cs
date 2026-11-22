@@ -90,6 +90,8 @@ public interface IIntScriptHost
 /// gsay_end (reply and options) and gsay_message (one line and [More]). Script globals are initialised from the program
 /// header each run, as CE does on load; they are not saved.
 /// </summary>
+public sealed record IntFloatEvent(IntObjectKind Who, string Text, int Color);
+
 public sealed class IntDialogueMachine
 {
     public const int StepBudget = 200_000;
@@ -120,6 +122,7 @@ public sealed class IntDialogueMachine
     public string? UnsupportedReason { get; private set; }
     /// <summary>Lines shown before the current node: gsay_message texts are their own stop; float/display lines collect here.</summary>
     public List<string> Transcript { get; } = new();
+    public List<IntFloatEvent> Floats { get; } = new();
 
     public IntDialogueMachine(IntProgram program, IIntScriptHost host, IReadOnlyList<IntValue>? globals = null)
     {
@@ -418,7 +421,7 @@ public sealed class IntDialogueMachine
             case 0x80A4: Push(new IntValue(0, _host.Name(PopWho()))); return true;
             case 0x80B8: _host.Display(Show(Pop())); return true;
             case 0x8154: Pop(); return true;
-            case 0x810A: { PopInt(); string text = Show(Pop()); var who = PopWho(); _host.Float(who, text); Transcript.Add(text); return true; }
+            case 0x810A: { int color = PopInt(); string text = Show(Pop()); var who = PopWho(); _host.Float(who, text); Transcript.Add(text); if (!string.IsNullOrWhiteSpace(text)) Floats.Add(new(who, text, color)); return true; }
             case 0x80B2: { int state = PopInt(), area = PopInt(), type = PopInt(); _host.MarkAreaKnown(type, area, state); return true; }
             case 0x810B:
             {

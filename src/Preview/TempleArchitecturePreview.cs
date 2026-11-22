@@ -580,7 +580,7 @@ public partial class TemplePreview
     {
         if (enabled == _architectureEnabled) { _hud.Architecture(ArchitectureActive, _kit != null, _kitStatus); return; }
         if (CombatRefuses("trocar a arquitetura")) { _hud.Architecture(ArchitectureActive, _kit != null, _kitStatus); return; }
-        if (_walker?.Moving == true) { _hud.Architecture(ArchitectureActive, _kit != null, _kitStatus); NavigationStatus("Termine ou pare a caminhada [Esc] antes de trocar a arquitetura."); return; }
+        if (_walker?.Moving == true) { _hud.Architecture(ArchitectureActive, _kit != null, _kitStatus); NavigationStatus("Termine ou pare a caminhada antes de trocar a arquitetura."); return; }
         _architectureEnabled = enabled;
         // Sizes of walls/doors differ between modes: rebuild shared shapes and meshes.
         _shapes.Clear(); _meshes.Clear(); _materials.Clear();
@@ -679,12 +679,11 @@ public partial class TemplePreview
         if (_architectureFloor.Any(c => c.Visible)) throw new InvalidDataException("Kit floor overlaps the original floor reference.");
         SetOriginalFloor(false);
         int reach = _reachable!.Count, objects = _lookup.Count;
-        using var key = new InputEventKey { Pressed = true, PhysicalKeycode = Key.P };
-        _UnhandledInput(key);
+        SetArchitecture(false);
         if (ArchitectureActive || _architectureParts.Count != 0 || _layout!.Objects.Where(o => o.Kind == PreviewKind.Wall).Any(w => _bodies[w.Source.Key].GetChild<MeshInstance3D>(0).Mesh == null))
             throw new InvalidDataException("Provisional comparison did not restore the reference shapes.");
         if (_reachable!.Count != reach || _lookup.Count != objects) throw new InvalidDataException("Architecture switch changed navigation or source objects.");
-        _UnhandledInput(key);
+        SetArchitecture(true);
         if (!ArchitectureActive || _architectureParts.Count == 0 || _reachable!.Count != reach) throw new InvalidDataException("Kit architecture did not return.");
         MapLayoutWriter.Verify(_map!);
         if (_capture != null)
@@ -794,7 +793,7 @@ public partial class TemplePreview
 
 public partial class PreviewHud
 {
-    private readonly CheckButton _architecture = new() { Name = "ArchitectureAction", Text = "Arquitetura 3D [P]", ButtonPressed = true, ClipText = true };
+    private readonly CheckButton _architecture = new() { Name = "ArchitectureAction", Text = "Arquitetura 3D", ButtonPressed = true, ClipText = true };
     public Action<bool>? ArchitectureRequested;
     private void AddArchitectureControls(VBoxContainer controls)
     {

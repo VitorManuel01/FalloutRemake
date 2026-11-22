@@ -362,6 +362,7 @@ public partial class TemplePreview : Node3D
 		CloseModularWindow();
 		CloseBarrierEffectReview(); CloseUseClock(); CloseExplosivePreparation(); CloseLoot(); CloseBag(); CloseInventory();
 		CloseBarterWindow(); CloseWorldMapWindow(); CloseNpcDialogueWindow(); CloseVillageDialogue();
+		ClearFloatingSpeech();
 		_worldLabels.Clear();
 		ResetNpcRouteView();
 		using var resources = new ResourceScope();
@@ -504,7 +505,13 @@ public partial class TemplePreview : Node3D
 		RefreshCoverChoice();
 		if (_map == null) return;
 		RefreshContainerVisuals();
-		if (InspectorOpen) { CancelSkilldexTargeting(); ClearCombatTargetPresentation(); ClearInteractionHighlights(); ResetFriendlyInteraction(); RefreshWorldCursor(); return; }
+		if (InspectorOpen)
+		{
+			if (_highlight != null && IsInstanceValid(_highlight)) _highlight.Visible = false;
+			if (_arrow != null && IsInstanceValid(_arrow)) _arrow.Visible = false;
+			UpdateFloatingSpeech(delta);
+			CancelSkilldexTargeting(); ClearCombatTargetPresentation(); ClearInteractionHighlights(); ResetFriendlyInteraction(); RefreshWorldCursor(); return;
+		}
 		RefreshDoorAnimationGates();
 		AdvanceTemplePlayback(delta * 0.62);
 		AdvanceWalker(delta);
@@ -536,8 +543,70 @@ public partial class TemplePreview : Node3D
 			else RouteHoverAtScreen(GetViewport().GetMousePosition());
 		}
 		RefreshWorldVisualCleanup();
+		UpdateFloatingSpeech(delta);
 		RefreshWorldCursor();
 	}
+	private ulong _escapeSeenWhileModalOpenFrame = ulong.MaxValue;
+
+	public override void _Input(InputEvent input)
+	{
+		if (_map == null) return;
+		if (input is not InputEventKey { Pressed: true, Echo: false } key) return;
+		if (key.PhysicalKeycode == Key.Escape && InspectorOpen)
+		{
+			_escapeSeenWhileModalOpenFrame = Engine.GetProcessFrames();
+			return;
+		}
+		if (key.PhysicalKeycode == Key.Space)
+		{
+			if (GetViewport().GuiGetFocusOwner() is LineEdit or TextEdit) return;
+			if (!InspectorOpen)
+			{
+				GetViewport().SetInputAsHandled();
+				if (_combat != null) EndCombatTurn();
+			}
+		}
+	}
+
+	private bool CloseTopmostModalOnEscape()
+	{
+		if (_modularWindow?.Visible == true) { CloseModularWindow(); return true; }
+		if (_overwatchWindow?.Visible == true) { _overwatchWindow.EmitSignal(AcceptDialog.SignalName.Canceled); return true; }
+		if (_calledShot?.Visible == true) { _calledShot.EmitSignal(AcceptDialog.SignalName.Canceled); return true; }
+		if (_barterWindow?.Visible == true) { _barterWindow.PressTalk(); return true; }
+		if (_worldMapWindow?.Visible == true) { _worldMapWindow.EmitSignal(Window.SignalName.CloseRequested); return true; }
+		if (_npcDialogueWindow?.Visible == true)
+		{
+			if (_npcDialogueWindow.ReviewVisible) _npcDialogueWindow.ToggleReview();
+			else _npcDialogueWindow.EmitSignal(Window.SignalName.CloseRequested);
+			return true;
+		}
+		if (_speechWindow?.Visible == true)
+		{
+			if (_speechWindow.ReviewVisible) _speechWindow.ToggleReview();
+			else _speechWindow.EmitSignal(Window.SignalName.CloseRequested);
+			return true;
+		}
+		if (_elderWindow?.Visible == true) { _elderWindow.EmitSignal(AcceptDialog.SignalName.Canceled); return true; }
+		if (_villageDialogue?.Visible == true) { _villageDialogue.EmitSignal(AcceptDialog.SignalName.Canceled); return true; }
+		if (_characterWindow?.Visible == true) { _characterWindow.EmitSignal(AcceptDialog.SignalName.Canceled); return true; }
+		if (_characterSelection?.Visible == true) { _characterSelection.EmitSignal(AcceptDialog.SignalName.Canceled); return true; }
+		if (_skillSheet?.Visible == true) { _skillSheet.EmitSignal(AcceptDialog.SignalName.Canceled); return true; }
+		if (_perkWindow?.Visible == true) { _perkWindow.EmitSignal(AcceptDialog.SignalName.Canceled); return true; }
+		if (_bag?.Visible == true) { _bag.EmitSignal(AcceptDialog.SignalName.Canceled); return true; }
+		if (_loot?.Visible == true) { _loot.EmitSignal(AcceptDialog.SignalName.Canceled); return true; }
+		if (_inventory?.Visible == true) { _inventory.EmitSignal(AcceptDialog.SignalName.Canceled); return true; }
+		if (_restWindow?.Visible == true) { _restWindow.EmitSignal(AcceptDialog.SignalName.Canceled); return true; }
+		if (_medicalWindow?.Visible == true) { _medicalWindow.EmitSignal(AcceptDialog.SignalName.Canceled); return true; }
+		if (_explosivePreparation?.Visible == true) { _explosivePreparation.EmitSignal(AcceptDialog.SignalName.Canceled); return true; }
+		if (_useClock?.Visible == true) { _useClock.EmitSignal(AcceptDialog.SignalName.Canceled); return true; }
+		if (_barrierEffectReview?.Visible == true) { _barrierEffectReview.EmitSignal(AcceptDialog.SignalName.Canceled); return true; }
+		if (_departureWindow?.Visible == true) { _departureWindow.EmitSignal(AcceptDialog.SignalName.Canceled); return true; }
+		if (_debugTeleportPanel?.Visible == true) { _debugTeleportPanel.Visible = false; return true; }
+		if (_debugPanel?.Visible == true) { _debugPanel.Visible = false; return true; }
+		return false;
+	}
+
 	public override void _UnhandledInput(InputEvent input)
 	{
 		if (_map == null || _overwatchWindow?.Visible == true) return;
@@ -549,12 +618,33 @@ public partial class TemplePreview : Node3D
 		}
 		if (InspectorOpen)
 		{
-			if (input is InputEventKey { Pressed: true, Echo: false, PhysicalKeycode: Key.I }) CloseInventory();
-			if (input is InputEventKey { Pressed: true, Echo: false, PhysicalKeycode: Key.J }) CloseLoot();
-			if (input is InputEventKey { Pressed: true, Echo: false, PhysicalKeycode: Key.B }) CloseBag();
-			if (input is InputEventKey { Pressed: true, Echo: false, PhysicalKeycode: Key.N }) CloseCharacterWindow();
-			if (input is InputEventKey { Pressed: true, Echo: false, PhysicalKeycode: Key.H }) CloseSkillSheet();
-			if (input is InputEventKey { Pressed: true, Echo: false, PhysicalKeycode: Key.Y }) ClosePerkWindow();
+			if (input is InputEventKey { Pressed: true, Echo: false } modalKey)
+			{
+				if (modalKey.PhysicalKeycode == Key.Escape) { CloseTopmostModalOnEscape(); return; }
+				if (modalKey.PhysicalKeycode == Key.I)
+				{
+					if (_bag?.Visible == true) CloseBag();
+					else if (_inventory?.Visible == true) CloseInventory();
+				}
+				if (modalKey.PhysicalKeycode == Key.J) CloseLoot();
+				if (modalKey.PhysicalKeycode == Key.C) CloseSkillSheet();
+				if (modalKey.PhysicalKeycode == Key.Y) ClosePerkWindow();
+				if (_modularWindow?.Visible == true && _modularWindow.GetMeta("interface_role", "").AsString() == "skilldex")
+				{
+					if (modalKey.PhysicalKeycode == Key.F) CloseModularWindow();
+					else TryHandleSkilldexShortcut(modalKey.PhysicalKeycode);
+				}
+			}
+			return;
+		}
+		if (input is InputEventKey { Pressed: true, Echo: false, PhysicalKeycode: Key.Escape })
+		{
+			if (Engine.GetProcessFrames() == _escapeSeenWhileModalOpenFrame) return;
+			if (_debugTeleportPanel?.Visible == true) { _debugTeleportPanel.Visible = false; return; }
+			if (_debugPanel?.Visible == true) { _debugPanel.Visible = false; return; }
+			if (_pendingSkillUse.HasValue) { CancelSkilldexTargeting(notify: true); RefreshWorldCursor(); return; }
+			if (_manualTargetMode && _combat == null) { LeaveCombat(); return; }
+			OpenHudMenu();
 			return;
 		}
 		if (input is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Right })
@@ -567,36 +657,28 @@ public partial class TemplePreview : Node3D
 		if (HandleCombatInput(input)) return;
 		if (input is InputEventKey { Pressed: true, Echo: false } key)
 		{
-			if (key.PhysicalKeycode == Key.F) GoToEntry();
+			if (key.PhysicalKeycode == Key.F) OpenHudSkilldex();
 			if (key.PhysicalKeycode == Key.Home) FrameAll();
 			if (_cameraRotationEnabled && key.PhysicalKeycode == Key.Q) _yaw -= Mathf.Pi / 6;
 			if (_cameraRotationEnabled && key.PhysicalKeycode == Key.E) _yaw += Mathf.Pi / 6;
-			if (key.PhysicalKeycode == Key.M) ToggleWalkMode();
 			if (key.PhysicalKeycode == Key.U) UseSelectedDoor();
 			if (key.PhysicalKeycode == Key.L) UseSelectedLockpick();
 			if (key.PhysicalKeycode is Key.Enter or Key.KpEnter) UseExit();
-			if (key.PhysicalKeycode is Key.K or Key.F6) SaveCheckpoint();
-			if (key.PhysicalKeycode is Key.R or Key.F7) LoadCheckpoint();
+			if (key.PhysicalKeycode == Key.F6) SaveCheckpoint();
+			if (key.PhysicalKeycode == Key.F7) LoadCheckpoint();
 			if (key.PhysicalKeycode == Key.F10) ToggleDebugPanel();
 			if (key.PhysicalKeycode == Key.F11) ToggleDebugTeleportPanel();
 			if (key.PhysicalKeycode == Key.F4) OpenHudCheckpoint(false);
 			if (key.PhysicalKeycode == Key.F5) OpenHudCheckpoint(true);
-			if (key.PhysicalKeycode == Key.C) FocusCharacter();
-			if (key.PhysicalKeycode == Key.N) OpenCharacterWindow();
-			if (key.PhysicalKeycode == Key.H) OpenSkillSheet();
+			if (key.PhysicalKeycode == Key.C) OpenSkillSheet();
 			if (key.PhysicalKeycode == Key.Y) OpenPerkWindow();
-			if (key.PhysicalKeycode == Key.O) ChangeOriginalFloor(!_useOriginalFloor);
-			if (key.PhysicalKeycode == Key.Escape) { CancelSkilldexTargeting(notify: true); StopWalking(); }
-			if (key.PhysicalKeycode == Key.V) ChangeRevealActor(!_revealActor);
-			if (key.PhysicalKeycode == Key.I) { if (_hud.InspectionVisible) OpenInventory(); else OpenBag(); }
+			if (key.PhysicalKeycode == Key.I) OpenBag();
 			if (key.PhysicalKeycode == Key.G) ChangeNavigationGrid(!_showNavigationGrid);
 			if (key.PhysicalKeycode == Key.T) FrameRoute();
 			if (key.PhysicalKeycode == Key.J && !PickUpGroundItem()) OpenLoot();
 			if (key.PhysicalKeycode == Key.Z) ToggleAttackMode();
-			if (key.PhysicalKeycode == Key.B) OpenBag();
-			if (key.PhysicalKeycode == Key.P) SetArchitecture(!_architectureEnabled);
 			if (key.PhysicalKeycode == Key.X) SwitchUnarmedHand();
-			if (key.PhysicalKeycode == Key.Key1) ToggleSneakMode();
+			TryHandleSkilldexShortcut(key.PhysicalKeycode);
 			UpdateCamera();
 		}
 		if (input is InputEventMouseButton { Pressed: true } mouse)
@@ -701,7 +783,7 @@ public partial class TemplePreview : Node3D
 		if (_walker?.Moving == true)
 		{
 			_hud.Elevation(_elevation);
-			NavigationStatus("Termine ou pare a caminhada [Esc] antes de mudar a elevação.");
+			NavigationStatus("Termine ou pare a caminhada antes de mudar a elevação.");
 			return false;
 		}
 		ChangeElevation(elevation); return true;

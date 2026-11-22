@@ -116,7 +116,15 @@ public partial class TemplePreview
             _lastRouteHoverHex = -1;
             if (_hud.MouseOverPanelAt(screen)) { ClearRouteHover(); return; }
             int? movingTarget = GroundHexAtScreen(screen);
-            bool blocked = movingTarget.HasValue && (_navigation?.Walkable(movingTarget.Value) != true || !IsHexInPlayableBounds(movingTarget.Value));
+            bool blocked = false;
+            if (movingTarget.HasValue)
+            {
+                int hex = movingTarget.Value;
+                bool exitReachable = _exitZoneMap != null && _reachable != null && _exitZoneMap.ContainsHex(hex)
+                    && _exitZoneMap.ResolveWalkableExitTarget(hex, _navigation!, _reachable).HasValue;
+                blocked = !exitReachable && (_navigation?.Walkable(hex) != true || !IsHexInPlayableBounds(hex)
+                    || (_reachable != null && _reachable.Distance(hex) < 0));
+            }
             SetHexCursor(movingTarget, blocked ? CursorRefused : CursorReady, blocked); return;
         }
         if (_pinnedHoverScreen.HasValue)

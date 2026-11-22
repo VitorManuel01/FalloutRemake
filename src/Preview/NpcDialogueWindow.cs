@@ -22,6 +22,13 @@ public partial class NpcDialogueWindow : AcceptDialog
     private readonly Control _host = new() { Name = "NpcDialogueHost" };
     private readonly Control _stage = new() { Name = "NpcDialogueStage", Size = new Vector2(BaseWidth, BaseHeight) };
     private readonly TalkingHeadView _talkingHead = new() { Name = "NpcTalkingHeadView", Position = new Vector2(126, 17) };
+    private readonly DialogueWorldCutoutView _worldCutout = new()
+    {
+        Name = "NpcWorldCutoutView",
+        Position = new Vector2(126, 17),
+        Size = new Vector2(TalkingHeadArt.HeadViewportWidth, TalkingHeadArt.HeadViewportHeight),
+        Visible = false
+    };
     private readonly PanelContainer _classicHeader = new()
     {
         Name = "NpcClassicHeader",
@@ -86,7 +93,8 @@ public partial class NpcDialogueWindow : AcceptDialog
     public Action<string>? UiSfxRequested;
 
     public bool HasTalkingHead => _talkingHead.HasAssets;
-    public bool ClassicHeaderVisible => _classicHeader.Visible;
+    public bool HasWorldCutout => _worldCutout.HasWorld && _worldCutout.Visible;
+    public bool ClassicHeaderVisible => !HasTalkingHead && (_classicHeader.Visible || _worldCutout.Visible);
     public string ReplyText => _replies.Text;
     public string? CurrentVoiceKey => _currentVoiceKey;
     public int LastAudioSampleCount { get; private set; }
@@ -129,6 +137,7 @@ public partial class NpcDialogueWindow : AcceptDialog
     {
         _host.AddChild(_stage);
         _stage.AddChild(_talkingHead);
+        _stage.AddChild(_worldCutout);
 
         var headerBg = new StyleBoxFlat
         {
@@ -255,7 +264,7 @@ public partial class NpcDialogueWindow : AcceptDialog
         }
         _talkingHead.Configure(headAssets);
         _talkingHead.Visible = headAssets != null;
-        _classicHeader.Visible = headAssets == null;
+        UpdateNonHeadViewport();
 
         if (sources != null && sources.TryReadBase("color.pal", out byte[]? palette) && palette != null)
         {
@@ -269,6 +278,21 @@ public partial class NpcDialogueWindow : AcceptDialog
 
         RefreshFromSession(playVoice: true);
         LayoutStage();
+    }
+
+    /// <summary>Configures the live 3D world cutout inside the CRT frame for NPCs without a Talking Head.</summary>
+    public void ConfigureWorldCutout(World3D? world3D, Vector3 playerPos, Vector3 npcPos, float yaw, float pitch, uint cullMask)
+    {
+        _worldCutout.Configure(world3D, playerPos, npcPos, yaw, pitch, cullMask);
+        UpdateNonHeadViewport();
+    }
+
+    private void UpdateNonHeadViewport()
+    {
+        bool hasHead = _talkingHead.HasAssets;
+        bool useCutout = !hasHead && _worldCutout.HasWorld;
+        _worldCutout.Visible = useCutout;
+        _classicHeader.Visible = !hasHead && !useCutout;
     }
 
     public bool SelectOption(int index)

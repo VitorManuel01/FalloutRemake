@@ -306,10 +306,6 @@ public partial class TemplePreview
                 node.SetMeta("impact_kind", impact.ToString());
                 node.SetMeta("resting_pose", restingPose);
             }
-            var caption = new Label3D { Name = "GroundLabel", Text = $"{GroundName(sourceMap, item)}{(item.Quantity > 1 ? $" ×{item.Quantity}" : "")}\nclique para recolher",
-                Position = new Vector3(0, 1.2f, 0), FontSize = 30, PixelSize = .012f, Modulate = new Color("f2d9a8"),
-                Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, NoDepthTest = true };
-            node.AddChild(caption); RegisterWorldLabel(caption);
             _groundLayer.AddChild(node); _groundNodes.Add(node);
         }
     }

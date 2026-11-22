@@ -10,7 +10,7 @@ namespace FalloutRemake.Preview;
 public partial class TemplePreview
 {
     private InventoryInspector? _inventory;
-    private bool InspectorOpen => _campaign?.OnWorldMap == true || _inventory?.Visible == true || _loot?.Visible == true || _bag?.Visible == true || _explosivePreparation?.Visible == true || _useClock?.Visible == true || _barrierEffectReview?.Visible == true || _speechWindow?.Visible == true || _departureWindow?.Visible == true || _elderWindow?.Visible == true || _npcDialogueWindow?.Visible == true || _characterSelection?.Visible == true || _characterWindow?.Visible == true || _skillSheet?.Visible == true || _perkWindow?.Visible == true || _restWindow?.Visible == true || _medicalWindow?.Visible == true || _modularWindow?.Visible == true || _barterWindow?.Visible == true || _worldMapWindow?.Visible == true;
+    private bool InspectorOpen => _campaign?.OnWorldMap == true || _inventory?.Visible == true || _loot?.Visible == true || _bag?.Visible == true || _explosivePreparation?.Visible == true || _useClock?.Visible == true || _barrierEffectReview?.Visible == true || _speechWindow?.Visible == true || _departureWindow?.Visible == true || _elderWindow?.Visible == true || _npcDialogueWindow?.Visible == true || _villageDialogue?.Visible == true || _characterSelection?.Visible == true || _characterWindow?.Visible == true || _skillSheet?.Visible == true || _perkWindow?.Visible == true || _restWindow?.Visible == true || _medicalWindow?.Visible == true || _modularWindow?.Visible == true || _barterWindow?.Visible == true || _worldMapWindow?.Visible == true || _calledShot?.Visible == true || _overwatchWindow?.Visible == true;
     private void CloseInventory()
     {
         CloseSpeechConsultation();
@@ -42,8 +42,7 @@ public partial class TemplePreview
         if (button.Disabled) throw new InvalidDataException("Inventory owner action unavailable.");
         RequestWalk(24508); _walker!.Advance(.05); UpdateWalkerPosition();
         var walkingPosition = _walker.Position;
-        using var inspect = new InputEventKey { Pressed = true, PhysicalKeycode = Key.I };
-        _UnhandledInput(inspect);
+        button.EmitSignal(Button.SignalName.Pressed);
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         MapObject first = owner.Source.Inventory[0].Object;
@@ -57,14 +56,15 @@ public partial class TemplePreview
             throw new InvalidDataException($"Inventory layout is unreadable or exceeds viewport: {_inventory.Size}.");
         Vector3 camera = _camera.Position;
         using var rotate = new InputEventKey { Pressed = true, PhysicalKeycode = Key.E };
-        _UnhandledInput(rotate); _inventory.EmitSignal(Window.SignalName.WindowInput, inspect);
+        using var inspectKey = new InputEventKey { Pressed = true, PhysicalKeycode = Key.I };
+        _UnhandledInput(rotate); _inventory.EmitSignal(Window.SignalName.WindowInput, inspectKey);
         if (_camera.Position != camera || InspectorOpen) throw new InvalidDataException("Inventory modal did not isolate keys or close with I.");
         button.EmitSignal(Button.SignalName.Pressed);
         if (!InspectorOpen) throw new InvalidDataException("Inventory button failed.");
         if (_capture != null) await Capture(Path.ChangeExtension(_capture, "inventory.png"));
         _inventory!.EmitSignal(AcceptDialog.SignalName.Confirmed);
         var empty = _layout.Objects.First(o => CanInspectInventory(o.Source) && o.Source.Inventory.Length == 0);
-        SelectObject(empty); _UnhandledInput(inspect);
+        SelectObject(empty); button.EmitSignal(Button.SignalName.Pressed);
         if (!InspectorOpen || _inventory!.ItemRows != 0 || !_inventory.DetailText.Contains("não contém"))
             throw new InvalidDataException("Empty inventory inspection failed.");
         CloseInventory(); ClearSelection();

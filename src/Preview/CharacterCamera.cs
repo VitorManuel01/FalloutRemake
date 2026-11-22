@@ -39,8 +39,7 @@ public partial class TemplePreview
         {
             ResetWalker(); ChangeElevation(2);
             var location = _campaign!.Location;
-            using var center = new InputEventKey { Pressed = true, PhysicalKeycode = Key.C };
-            _UnhandledInput(center);
+            FocusCharacter();
             if (_elevation != location.Elevation || _campaign.Location != location || !_followActor || _camera.Size != DefaultGameplayZoom)
                 throw new InvalidDataException("Character focus teleported actor or failed to return its inspection elevation.");
             int destination = Enumerable.Range(0, 6).Select(d => FalloutGrid.Neighbor(_walker!.CurrentHex, d)!.Value)
@@ -55,9 +54,9 @@ public partial class TemplePreview
             // Exercise the same drag handler without depending on the OS cursor position in headless mode.
             DragCamera(new Vector2(30, 10));
             if (_followActor || _campaign.Location != before) throw new InvalidDataException("Manual camera drag changed the actor or retained follow lock.");
-            _UnhandledInput(center); RequestWalk(24508);
+            FocusCharacter(); RequestWalk(24508);
             if (!_walker.Moving) throw new InvalidDataException("Camera route did not start.");
-            _UnhandledInput(center);
+            FocusCharacter();
             if (!_walker.Moving) throw new InvalidDataException("Centering cancelled the current route.");
             using var overview = new InputEventKey { Pressed = true, PhysicalKeycode = Key.Home };
             _UnhandledInput(overview);

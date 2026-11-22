@@ -45,8 +45,7 @@ public partial class TemplePreview
             if (!stop.Disabled) throw new InvalidDataException("Idle stop button should be disabled.");
             RequestWalk(24508); _walker!.Advance(.05); UpdateWalkerPosition();
             var before = _walker.Position; int next = _walker.NextHex;
-            using var escape = new InputEventKey { Pressed = true, PhysicalKeycode = Key.Escape };
-            _UnhandledInput(escape); _UnhandledInput(escape);
+            StopWalking(); StopWalking();
             if (!_walker.StopRequested || !_walker.Moving || _walker.Position != before || !stop.Disabled || !save.Disabled || !_followActor)
                 throw new InvalidDataException("Stop request jumped actor, allowed mid-step save or lost follow.");
             _checkingNavigation = false;

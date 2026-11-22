@@ -377,8 +377,8 @@ public partial class TemplePreview
             if (key.PhysicalKeycode == Key.J && PickUpGroundItem()) return true;
             if (key.PhysicalKeycode is Key.Enter or Key.KpEnter) { LeaveCombat(); return true; }
             // Camera, view and inspection keys stay available; anything that would act in the world waits.
-            if (key.PhysicalKeycode is Key.Q or Key.E or Key.C or Key.Home or Key.V or Key.G or Key.O or Key.F or Key.R) return false;
-            if (key.PhysicalKeycode is Key.M or Key.U or Key.L or Key.K or Key.J or Key.P or Key.Escape or Key.T or Key.N)
+            if (key.PhysicalKeycode is Key.Q or Key.E or Key.C or Key.F or Key.Home or Key.G or Key.I or Key.Escape or Key.F4 or Key.F5 or Key.F6 or Key.F7 or Key.F10 or Key.F11) return false;
+            if (key.PhysicalKeycode is Key.M or Key.U or Key.L or Key.J or Key.T)
             { CombatRefuses("essa ação"); return true; }
             return false;
         }
@@ -1392,8 +1392,8 @@ public partial class TemplePreview
             if (_walker!.Moving || !WorldSession.EncounterPids.Contains(ant.Source.Header.Pid) || _combat.Get("player").Hex != _campaign.Location.Hex
                 || !CritterSight.Sees(ant.Source, perception, _campaign.Location.Hex, _campaign.Current.Doors.Navigation(_campaign.Location.Elevation)))
                 throw new InvalidDataException("Combat started mid-step, unseen or with the wrong initiator.");
-            // Every creature that saw the actor joins (each one's critter_p_proc attacks on sight).
-            string[] foes = _combat.Combatants.Where(c => !c.IsPlayer).Select(c => c.Id).ToArray();
+            // Every creature that saw the actor joins (each one's critter_p_proc attacks on sight), plus any nearby creature pulled in mid-fight.
+            var foes = new HashSet<string>(_combat.Combatants.Where(c => !c.IsPlayer).Select(c => c.Id), StringComparer.Ordinal);
             // Their scripts' AI packets drive them (zclrat Rat 7, zclscorp Scorpion 8).
             if (_combat.Combatants.Where(c => !c.IsPlayer).Any(c => c.Ai?.Number != WorldSession.ScriptPackets[c.Pid!.Value]))
                 throw new InvalidDataException("A creature in the fight lacks its script's ai.txt packet.");
@@ -1430,7 +1430,8 @@ public partial class TemplePreview
             int rounds = 0; bool healed = false;
             for (int guard = 0; guard < 300 && InCombat; guard++)
             {
-                if (_combat!.Active is { IsPlayer: false }) { UpdateCombat(EnemyTurnDelay); continue; }
+                foreach (CombatantState c in _combat!.Combatants) if (!c.IsPlayer) foes.Add(c.Id);
+                if (_combat.Active is { IsPlayer: false }) { UpdateCombat(EnemyTurnDelay); continue; }
                 CombatantState player = _combat.Get("player"), foe = _combat.Combatants.First(c => !c.IsPlayer && c.Alive);
                 if (!healed)
                 {
@@ -1495,7 +1496,7 @@ public partial class TemplePreview
                 throw new InvalidDataException("Loading checkpoint v11 lost the corpse, XP, HP or the used powder.");
             ResetWalker();
             MapLayoutWriter.Verify(_map!);
-            GD.Print($"COMBAT_SLICE_OK: PID 0x{ant.Source.Header.Pid:X8} {ant.Source.Key} saw the actor at hex {hexBefore} ({foes.Length} creature(s) joined, driven by their ai.txt packets), spear put into the left hand from the bag, Healing Powder taken with H for 4 AP and used up on commit, animated creature turn awaited, seeded fight won in {rounds + 1}+ player turns, {reward} XP once, corpse freed its hex, world actions and mid-fight save refused, checkpoint v11 save/reset/load round trip; source bytes verified.");
+            GD.Print($"COMBAT_SLICE_OK: PID 0x{ant.Source.Header.Pid:X8} {ant.Source.Key} saw the actor at hex {hexBefore} ({foes.Count} creature(s) joined, driven by their ai.txt packets), spear put into the left hand from the bag, Healing Powder taken with H for 4 AP and used up on commit, animated creature turn awaited, seeded fight won in {rounds + 1}+ player turns, {reward} XP once, corpse freed its hex, world actions and mid-fight save refused, checkpoint v11 save/reset/load round trip; source bytes verified.");
         }
         finally { _forceCombatAnimation = false; _combatEncounters = encounters; _combatSeed = null; DiscardCombat(); SetNavigationGrid(grid); _checkingNavigation = false; }
     }

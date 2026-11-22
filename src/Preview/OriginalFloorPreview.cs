@@ -96,8 +96,7 @@ public partial class TemplePreview
     private async Task CheckOriginalFloor()
     {
         ResetWalker();
-        using var toggle = new InputEventKey { Pressed = true, PhysicalKeycode = Key.O };
-        _UnhandledInput(toggle);
+        ChangeOriginalFloor(!_useOriginalFloor);
         if (!_useOriginalFloor) throw new InvalidDataException("Original floor toggle failed.");
         foreach (int elevation in new[] { 0, 1, 2 })
         {
@@ -117,7 +116,7 @@ public partial class TemplePreview
         var button = _hud.FindChild("OriginalFloorAction", true, false) as Button ?? throw new InvalidDataException("Floor reference button missing.");
         button.EmitSignal(BaseButton.SignalName.Toggled, false);
         if (_useOriginalFloor || !_floor.Visible || _originalFloor.Visible) throw new InvalidDataException("Floor reference button failed.");
-        _UnhandledInput(toggle);
+        ChangeOriginalFloor(!_useOriginalFloor);
         if (_campaign.Location != location || _reachable.Count != reachable) throw new InvalidDataException("Floor art changed navigation or actor.");
         _hud.Select("Piso original · referência", "Imagens da instalação local, lidas em memória.\n\nIDs e células originais preservados. Paredes e objetos ainda usam formas provisórias.");
         if (_capture != null) await Capture(Path.ChangeExtension(_capture, "floor.png"));

@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using FalloutRemake.Geometry;
+using FalloutRemake.Import;
 using FalloutRemake.Runtime;
+using FalloutRemake.Runtime.Combat;
 using Godot;
 
 namespace FalloutRemake.Preview;
@@ -428,7 +430,7 @@ void fragment() {
     }
 
     private string InteractionHighlightSignature() =>
-        $"{_campaign?.CurrentMap ?? -1}:{_elevation}:{_campaign?.Current.Items.Revision ?? -1}:{_campaign?.Defeated.Count ?? 0}:{_campaign?.Traps.Count ?? 0}:{_groundNodes.Count}:{_placedUseNodes.Count}:{_replacementNodes.Count}:{_campaign?.TempleRevision ?? 0}";
+        $"{_campaign?.CurrentMap ?? -1}:{_elevation}:{_campaign?.Current.Items.Revision ?? -1}:{_campaign?.Defeated.Count ?? 0}:{_campaign?.Traps.Count ?? 0}:{_groundNodes.Count}:{_placedUseNodes.Count}:{_replacementNodes.Count}:{_campaign?.TempleRevision ?? 0}:{(InCombat ? _combat!.Combatants.Count(c => c.InFight) : 0)}:{_campaign?.SpawnedCritters.Count ?? 0}:{_campaign?.ScriptVariable(IntVariableScope.GameGlobal, 7) ?? 0}";
 
     private void RefreshInteractionHighlights(bool? requested = null)
     {
@@ -481,6 +483,38 @@ void fragment() {
             if (IsInstanceValid(node) && node.IsVisibleInTree()) gold["ground:" + node.GetInstanceId()] = node;
         foreach (var node in _placedUseNodes.Values)
             if (IsInstanceValid(node) && node.IsVisibleInTree()) gold["use:" + node.GetInstanceId()] = node;
+        if (_campaign != null)
+        {
+            if (_combat != null)
+            {
+                foreach (CombatantState combatant in _combat.Combatants)
+                {
+                    if (combatant.PlayerControlled || combatant.Team == 0 || !combatant.InFight) continue;
+                    bool hostile = !combatant.Passive;
+                    if (!hostile && _layout.Objects.FirstOrDefault(o => o.Source.Key == combatant.Id) is { } passiveObj)
+                        hostile = _campaign.IsEnemyHighlightTarget(_campaign.CurrentMap, passiveObj.Source);
+                    if (!hostile) continue;
+                    if (_bodies.TryGetValue(combatant.Id, out StaticBody3D? enemyBody) && IsInstanceValid(enemyBody) && enemyBody.IsVisibleInTree())
+                    {
+                        red[combatant.Id] = enemyBody;
+                        dull.Remove(combatant.Id);
+                    }
+                }
+            }
+            else
+            {
+                foreach (PreviewObject obj in _layout.Objects)
+                {
+                    if (obj.Kind != PreviewKind.Critter || obj.Source.Header.Elevation != _elevation) continue;
+                    if (!_campaign.IsEnemyHighlightTarget(_campaign.CurrentMap, obj.Source)) continue;
+                    if (_bodies.TryGetValue(obj.Source.Key, out StaticBody3D? enemyBody) && IsInstanceValid(enemyBody) && enemyBody.IsVisibleInTree())
+                    {
+                        red[obj.Source.Key] = enemyBody;
+                        dull.Remove(obj.Source.Key);
+                    }
+                }
+            }
+        }
         if (_campaign != null)
         {
             if (_trapPlates == null || !IsInstanceValid(_trapPlates) || _trapPlates.GetParent() != _world) RefreshTrapPlates();

@@ -33,12 +33,12 @@ public partial class TemplePreview
             int points = Math.Min(CharacterProgression.MaxUnspentSkillPoints, (level - 1) * _campaign.Character.SkillPointsPerLevel);
             CheckpointFile.Write(CheckpointPath, baseline with { Combat = new SavedCombat(corpses, xp, null), Skills = new SavedSkills(new int[CharacterSkill.Count], points) });
             LoadCheckpoint();
-            if (_campaign.Level != level || _campaign.UnspentSkillPoints != points || !_hud.CharacterText.Contains($"{points} pontos de perícia [H]"))
+            if (_campaign.Level != level || _campaign.UnspentSkillPoints != points || !_hud.CharacterText.Contains($"{points} pontos de perícia [C]"))
                 throw new InvalidDataException("The leveled world did not offer its skill points.");
             int lockpick = _skills.Character.Lockpick;
-            using (var key = new InputEventKey { Pressed = true, PhysicalKeycode = Key.H }) _UnhandledInput(key);
+            using (var key = new InputEventKey { Pressed = true, PhysicalKeycode = Key.C }) _UnhandledInput(key);
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-            SkillSheetWindow sheet = _skillSheet ?? throw new InvalidDataException("H did not open the sheet.");
+            SkillSheetWindow sheet = _skillSheet ?? throw new InvalidDataException("C did not open the sheet.");
             if (sheet.Subtract(CharacterSkill.Lockpick) != SkillSpendStatus.AtMinimum || !sheet.MessageText.Contains("abriu"))
                 throw new InvalidDataException("Minus refunded below the opening value.");
             for (int i = 0; i < 4; i++) sheet.Add(CharacterSkill.Lockpick);

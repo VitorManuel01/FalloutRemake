@@ -81,8 +81,8 @@ public partial class TemplePreview
             SelectObject(_layout.Objects.Single(o => o.Source.Key == second)); UseSelectedLockpick(); UseDoor(second);
             RequestWalk(ClosestExitTo(126)); _walker.Advance(1000); UpdateWalkerPosition(); UseExit();
             ActorLocation savedLocation = _campaign!.Location;
-            using var save = new InputEventKey { Pressed = true, PhysicalKeycode = Key.K };
-            using var load = new InputEventKey { Pressed = true, PhysicalKeycode = Key.R };
+            using var save = new InputEventKey { Pressed = true, PhysicalKeycode = Key.F6 };
+            using var load = new InputEventKey { Pressed = true, PhysicalKeycode = Key.F7 };
             _UnhandledInput(save);
             WorldCheckpoint checkpoint = CheckpointFile.Read(CheckpointPath);
             if (checkpoint.CurrentMap != 126 || checkpoint.Areas.Length != 2) throw new InvalidDataException("Checkpoint failed to capture both areas.");

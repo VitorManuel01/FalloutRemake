@@ -81,6 +81,18 @@ public partial class NativeInterfaceCanvas : Control
         var cover = new ColorRect { Color = new("050e05"), Position = rect.Position, Size = rect.Size, MouseFilter = MouseFilterEnum.Ignore };
         AddChild(cover); return cover;
     }
+    public Panel RecessedPanel(string name, Rect2 rect, string bg = "141913eb", string border = "4a4d36")
+    {
+        var panel = new Panel { Name = name, Position = rect.Position, Size = rect.Size, MouseFilter = MouseFilterEnum.Ignore };
+        panel.AddThemeStyleboxOverride("panel", new StyleBoxFlat
+        {
+            BgColor = new Color(bg),
+            BorderColor = new Color(border),
+            BorderWidthLeft = 1, BorderWidthRight = 1, BorderWidthTop = 1, BorderWidthBottom = 1,
+            CornerRadiusTopLeft = 2, CornerRadiusTopRight = 2, CornerRadiusBottomLeft = 2, CornerRadiusBottomRight = 2
+        });
+        AddChild(panel); return panel;
+    }
     public HudDigitCounter Counter(string name, Rect2 rect, int value, int digits = 3)
     {
         var counter = new HudDigitCounter { Name = name, DigitCount = digits, Position = rect.Position, Size = rect.Size };
@@ -96,7 +108,7 @@ public partial class NativeInterfaceCanvas : Control
         label.VerticalAlignment = VerticalAlignment.Center; label.Size = rect.Size;
         return label;
     }
-    public MechanicalHudButton StencilledHotspotButton(string name, Rect2 rect, string text, Action action, bool enabled = true, Vector2? redButtonPosition = null)
+    public MechanicalHudButton StencilledHotspotButton(string name, Rect2 rect, string text, Action action, bool enabled = true, Vector2? redButtonPosition = null, int fontId = 103)
     {
         var button = Hotspot(name, rect, text, action, enabled);
         button.MoveOnPress = false; button.TintOnPress = false;
@@ -109,26 +121,34 @@ public partial class NativeInterfaceCanvas : Control
         button.ButtonUp += () => red.Texture = normal.Texture;
         button.MouseExited += () => { if (!Input.IsMouseButtonPressed(MouseButton.Left)) red.Texture = normal.Texture; };
         button.FocusExited += () => red.Texture = normal.Texture;
-        var label = Stencil(name + "Caption", text, new(20, 0, Math.Max(1, rect.Size.X - 20), rect.Size.Y));
+        Label label;
+        if (fontId == 103)
+            label = Stencil(name + "Caption", text.ToUpperInvariant(), new(20, 0, Math.Max(1, rect.Size.X - 22), rect.Size.Y));
+        else
+        {
+            label = Label(name + "Caption", text.ToUpperInvariant(), new(20, 0, Math.Max(1, rect.Size.X - 22), rect.Size.Y), ClassicUiFonts.NativeSize(fontId), ClassicUiFonts.Gold);
+            ClassicUiFonts.Apply(label, fontId); label.AutowrapMode = TextServer.AutowrapMode.Off;
+            label.HorizontalAlignment = HorizontalAlignment.Center; label.VerticalAlignment = VerticalAlignment.Center;
+        }
         label.Reparent(button, false); label.Position = new(20, 0);
         button.ButtonDown += () => label.AddThemeColorOverride("font_color", ClassicUiFonts.PressedGold);
         button.ButtonUp += () => label.AddThemeColorOverride("font_color", ClassicUiFonts.Gold);
         return button;
     }
     public MechanicalHudButton Button(string name, string text, Rect2 rect, Action action, bool enabled = true,
-        string normalRole = "button.normal", string pressedRole = "button.pressed", string hint = "")
+        string normalRole = "button.normal", string pressedRole = "button.pressed", string hint = "", int fontId = 103)
     {
         var normal = ClassicInterfaceAssets.Get(normalRole); var pressed = ClassicInterfaceAssets.Get(pressedRole);
         var button = new MechanicalHudButton { Name = name, IgnoreTextureSize = true, TextureNormal = normal.Texture,
             TexturePressed = pressed.Texture, Position = rect.Position, Size = rect.Size,
             StretchMode = TextureButton.StretchModeEnum.Scale, Disabled = !enabled, TooltipText = hint,
-            MouseDefaultCursorShape = CursorShape.PointingHand, TextureFilter = TextureFilterEnum.Nearest };
+            MouseDefaultCursorShape = CursorShape.PointingHand, FocusMode = FocusModeEnum.None, TextureFilter = TextureFilterEnum.Nearest };
         button.SetMeta("asset_id", normal.StableId); button.SetMeta("pressed_asset_id", pressed.StableId);
         button.Modulate = enabled ? Colors.White : new Color(.7f, .7f, .7f);
         AddChild(button); button.Pressed += () => { if (!button.Disabled) action(); };
-        var label = new Label { Text = text, Size = rect.Size, HorizontalAlignment = HorizontalAlignment.Center,
+        var label = new Label { Text = fontId == 103 ? text.ToUpperInvariant() : text, Size = rect.Size, HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center, MouseFilter = MouseFilterEnum.Ignore, ClipText = true };
-        ClassicUiFonts.Apply(label, 103); label.AddThemeColorOverride("font_color", ClassicUiFonts.Gold); button.AddChild(label);
+        ClassicUiFonts.Apply(label, fontId); label.AddThemeColorOverride("font_color", ClassicUiFonts.Gold); button.AddChild(label);
         label.Size = rect.Size;
         button.ButtonDown += () => label.AddThemeColorOverride("font_color", ClassicUiFonts.PressedGold);
         button.ButtonUp += () => label.AddThemeColorOverride("font_color", ClassicUiFonts.Gold);
@@ -140,7 +160,7 @@ public partial class NativeInterfaceCanvas : Control
         var atlas = new AtlasTexture { Atlas = _source.Texture, Region = new(rect.Position * ratio, rect.Size * ratio), FilterClip = true };
         var button = new MechanicalHudButton { Name = name, IgnoreTextureSize = true, TextureNormal = atlas,
             Position = rect.Position, Size = rect.Size, StretchMode = TextureButton.StretchModeEnum.Scale,
-            Disabled = !enabled, TooltipText = hint, MouseDefaultCursorShape = CursorShape.PointingHand, TextureFilter = TextureFilterEnum.Nearest };
+            Disabled = !enabled, TooltipText = hint, MouseDefaultCursorShape = CursorShape.PointingHand, FocusMode = FocusModeEnum.None, TextureFilter = TextureFilterEnum.Nearest };
         button.SetMeta("asset_id", _source.StableId); button.SetMeta("native_region", rect);
         if (!enabled) button.Modulate = new(.45f, .45f, .45f);
         AddChild(button); button.Pressed += () => { if (!button.Disabled) action(); }; return button;

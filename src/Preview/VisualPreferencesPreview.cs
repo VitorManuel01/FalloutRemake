@@ -52,7 +52,7 @@ public partial class TemplePreview
         SetRevealActor(enabled);
         SaveVisualPreferences(_visualPreferences with { RevealActor = enabled });
         if (!_test && !_checkingPreferences)
-            NavigationStatus(enabled ? "Círculo de visibilidade através de paredes ativado [V]." : "Círculo de visibilidade através de paredes desativado [V].");
+            NavigationStatus(enabled ? "Círculo de visibilidade através de paredes ativado." : "Círculo de visibilidade através de paredes desativado.");
     }
     private void ChangeNatureModels(bool enabled)
     { SetNatureModels(enabled); SaveVisualPreferences(_visualPreferences with { ShowNatureModels = enabled }); }
@@ -66,8 +66,9 @@ public partial class TemplePreview
             var location = _campaign!.Location; var doors = _doors!.Capture(); int reach = _reachable!.Count;
             _visualPreferences = VisualPreferences.Defaults;
             SetNavigationGrid(true); SetOriginalFloor(false); SetRevealActor(true); SetNatureModels(true);
-            foreach (Key code in new[] { Key.G, Key.O, Key.V })
-            { using var key = new InputEventKey { Pressed = true, PhysicalKeycode = code }; _UnhandledInput(key); }
+            using (var gKey = new InputEventKey { Pressed = true, PhysicalKeycode = Key.G }) _UnhandledInput(gKey);
+            ChangeOriginalFloor(true);
+            ChangeRevealActor(false);
             var nature = (CheckButton)_hud.FindChild("NatureModelsAction",true,false);
             nature.EmitSignal(BaseButton.SignalName.Toggled,false);
             var expected = new VisualPreferences(false, true, false,false);

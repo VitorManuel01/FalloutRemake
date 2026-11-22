@@ -216,8 +216,8 @@ public partial class WorldMapWindow : AcceptDialog
             switch (key.PhysicalKeycode)
             {
                 case Key.Escape: SetInputAsHandled(); BackOrStop(); break;
-                case Key.K or Key.F6: SetInputAsHandled(); SaveRequested?.Invoke(); break;
-                case Key.R or Key.F7: SetInputAsHandled(); LoadRequested?.Invoke(); break;
+                case Key.F6: SetInputAsHandled(); SaveRequested?.Invoke(); break;
+                case Key.F7: SetInputAsHandled(); LoadRequested?.Invoke(); break;
             }
         };
 
