@@ -100,12 +100,13 @@ public partial class PlayerBagWindow
         }
     }
 
-    public void SetPresentation(PlayerCharacter character, string monitor, Func<Hand, CarriedItem?> equipped, Func<CarriedItem?> armor)
+    public void SetPresentation(PlayerCharacter character, string monitor, Func<Hand, CarriedItem?> equipped, Func<CarriedItem?> armor, PlayerOutfitKind outfit = PlayerOutfitKind.Tribal)
     {
         _equipped = equipped; _armor = armor;
-        _bodyPreview.SetAppearance(CharacterAppearanceCatalog.For(character)); _inventoryMonitor.Text = monitor;
+        _bodyPreview.SetAppearance(CharacterAppearanceCatalog.For(character), outfit); _inventoryMonitor.Text = monitor;
         RefreshDragInventory();
     }
+    public void SetPlayerOutfit(PlayerOutfitKind outfit) => _bodyPreview?.SetOutfit(outfit);
     private CarriedItem? SlotItem(string slot) => slot == "armor" ? _armor?.Invoke() : _equipped?.Invoke(slot == "left" ? Hand.Left : Hand.Right);
     private Variant Payload(string source, string key) => Visible && _lines.ContainsKey(key) ? InventoryDragData.Create(_dragContext, source, key) : default;
     private bool ReadDrag(Variant data, out string source, out CarriedItem? item)

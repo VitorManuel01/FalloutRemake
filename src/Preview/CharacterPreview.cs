@@ -149,7 +149,7 @@ public partial class TemplePreview
                     var prototype = _campaign.Areas.SelectMany(a => a.Map.Prototypes).FirstOrDefault(p => p.Pid == group.Key);
                     string name = prototype == null ? $"PID {group.Key:X8}" : _objectText?.Resolve(prototype)?.Name ?? $"PID {group.Key:X8}";
                     return new CharacterKillEntry(name, group.Count());
-                }).OrderBy(k => k.Name).ToArray()));
+                }).OrderBy(k => k.Name).ToArray()), ResolvePlayerOutfitKind());
         PopupAboveHud(dialog, new Vector2(640, 480), 1.55f);
     }
 

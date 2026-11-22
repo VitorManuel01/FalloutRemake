@@ -247,16 +247,21 @@ public partial class BarterWindow : AcceptDialog
         float yaw,
         float pitch,
         uint cullMask,
-        CharacterAppearance? playerAppearance)
+        CharacterAppearance? playerAppearance,
+        PlayerOutfitKind playerOutfit = PlayerOutfitKind.Tribal)
     {
         if (playerAppearance != null && playerAppearance.Ready)
-            _playerPortrait.SetAppearance(playerAppearance);
+            _playerPortrait.SetAppearance(playerAppearance, playerOutfit);
+        else
+            _playerPortrait.SetOutfit(playerOutfit);
         _worldCutout.Configure(world3D, playerPos, merchantPos, yaw, pitch, cullMask);
         _worldCutout.Visible = _worldCutout.HasWorld;
         // Far-right merchant CRT frames the live 3D merchant actor tightly, just like original Fallout 2.
         _merchantPortrait.Configure(world3D, merchantPos, merchantPos, yaw, pitch, cullMask, orthoSizeOverride: 1.85f, supersample: 2);
         _merchantPortrait.Visible = _merchantPortrait.HasWorld;
     }
+
+    public void SetPlayerOutfit(PlayerOutfitKind outfit) => _playerPortrait.SetOutfit(outfit);
 
     internal void Bind(BarterUiSession session)
     {

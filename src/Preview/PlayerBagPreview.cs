@@ -80,7 +80,7 @@ public partial class TemplePreview
             item => InventoryTexture(item.Map, item.Source),
             () => _bag == owner && owner.Visible && _campaign == world && !InCombat
                 && world.CurrentMap == location.Map && world.Location.Elevation == location.Elevation,
-            RefreshBag);
+            () => { UpdatePlayerOutfit(); RefreshBag(); });
         dialog.PopupCenteredClamped(size, .92f);
     }
     // The world-collected items first, the new game's starting kit (the Temple spear) after them.
@@ -101,7 +101,8 @@ public partial class TemplePreview
         (item, qty) => _campaign.CanDropItem(item, qty, _walker?.Moving == true));
         CarriedItem? HeldItem(Hand hand) => _campaign.Held(hand) is { } held ? _campaign.Carried.FirstOrDefault(i => i.Map == held.Map && i.Source.Key == held.ItemKey) : null;
         _bag.SetPresentation(_campaign.Sheet, InventoryMonitorText(), HeldItem,
-            () => _campaign.Worn is { } worn ? _campaign.Carried.FirstOrDefault(i => i.Map == worn.Map && i.Source.Key == worn.ItemKey) : null);
+            () => _campaign.Worn is { } worn ? _campaign.Carried.FirstOrDefault(i => i.Map == worn.Map && i.Source.Key == worn.ItemKey) : null,
+            ResolvePlayerOutfitKind());
         RefreshModularHud();
     }
     private string InventoryMonitorText()
@@ -173,6 +174,7 @@ public partial class TemplePreview
         if (_campaign == null) return;
         ItemTakeStatus status = _campaign.ReturnItem(item.Map, item.OwnerKey, item.Source.Key, quantity, _walker?.Moving == true);
         NavigationStatus(status == ItemTakeStatus.Ready ? $"Item devolvido ao recipiente · bolsa com {_campaign.CarriedCount} unidades · K para salvar" : ContainerLootWindow.Hint(status));
+        if (status == ItemTakeStatus.Ready) UpdatePlayerOutfit();
         RefreshBag();
         RefreshContainerVisuals();
     }
@@ -182,6 +184,7 @@ public partial class TemplePreview
         long before = _campaign.CarriedCount;
         ItemTakeStatus status = _campaign.ReturnAllItems(item.Map, item.OwnerKey, _walker?.Moving == true);
         NavigationStatus(status == ItemTakeStatus.Ready ? $"Devolvidas {before - _campaign.CarriedCount} unidade(s) à mesma origem · K para salvar" : ContainerLootWindow.Hint(status));
+        if (status == ItemTakeStatus.Ready) UpdatePlayerOutfit();
         RefreshBag(); RefreshContainerVisuals();
     }
     private void DropFromBag(CarriedItem item, int quantity)
@@ -190,6 +193,7 @@ public partial class TemplePreview
         string name = CarriedText(item)?.Name is { } n ? ShortName(n) : $"PID {item.Source.Header.Pid}";
         ItemTakeStatus status = _campaign.DropItem(item, quantity, _walker?.Moving == true);
         if (status == ItemTakeStatus.Ready && _combat != null) _combatWeapon = NamedWeapon(_combat.Get("player").Weapon);
+        if (status == ItemTakeStatus.Ready) UpdatePlayerOutfit();
         NavigationStatus(status == ItemTakeStatus.Ready
             ? $"{name}{(quantity > 1 ? $" ×{quantity}" : "")} jogado no chão (hex {_campaign.Location.Hex}) · J ou clique para recolher"
             : ContainerLootWindow.Hint(status));

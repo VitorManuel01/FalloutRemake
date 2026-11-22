@@ -45,12 +45,18 @@ public partial class SkillSheetWindow : AcceptDialog
         ConfigureClassicSheetLayout(cancel);
     }
 
-    public void Configure(SkillSpending spending, CharacterTexts texts, string header, CharacterSheetPresentation? presentation = null)
+    public void Configure(SkillSpending spending, CharacterTexts texts, string header, CharacterSheetPresentation? presentation = null, PlayerOutfitKind outfit = PlayerOutfitKind.Tribal)
     {
         _spending = spending; _texts = texts; _presentation = presentation; _header.Text = header; _message.Text = "";
-        ((CharacterModelPreview)FindChild("CharacterPortrait", true, false)).SetAppearance(CharacterAppearanceCatalog.For(spending.Sheet));
+        ((CharacterModelPreview)FindChild("CharacterPortrait", true, false)).SetAppearance(CharacterAppearanceCatalog.For(spending.Sheet), outfit);
         for (int i = 0; i < CharacterSkill.Count; i++) _values[i].TooltipText = texts.SkillDescription(i);
         Refresh();
+    }
+
+    public void SetPlayerOutfit(PlayerOutfitKind outfit)
+    {
+        if (FindChild("CharacterPortrait", true, false) is CharacterModelPreview preview)
+            preview.SetOutfit(outfit);
     }
 
     public SkillSpendStatus Add(int skill)

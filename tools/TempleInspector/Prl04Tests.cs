@@ -344,6 +344,86 @@ internal static class Prl04Tests
             Assert(resolved is int rHex && nav.IsExit(rHex) && reach.Distance(rHex) >= 0 && FalloutGrid.Distance(rHex, deeperHex) <= 5);
         });
 
+        check("PRL-04 ExitZoneMap resolves straight-line front exit without looping around open-sided or wide exit strips", () =>
+        {
+            MapDocument map = WorldTests.Map(9, 4);
+            MapObject tpl = map.ObjectLayers[0].Objects[0];
+            var objs = new List<MapObject>();
+            // Open-sided 15-hex-wide multi-row exit band (NO side walls, like Klamath Downtown!):
+            // Front row of exitgrd3 World Map anchors at row 120, cols 90..104; a blocked rock sits at an interior back hex.
+            int nextId = 50000;
+            for (int col = 90; col <= 104; col++)
+            {
+                objs.Add(tpl with
+                {
+                    Key = $"open-exit-{col}",
+                    Offset = nextId++,
+                    Inventory = Array.Empty<InventoryEntry>(),
+                    Header = tpl.Header with { Pid = 0x05000012, Fid = 0x05000013, Tile = 120 * 200 + col, Elevation = 0, Flags = 0 },
+                    State = new Dictionary<string, int> { ["destinationMap"] = -2, ["destinationElevation"] = 0, ["destinationTile"] = -1, ["destinationRotation"] = 0 }
+                });
+            }
+            // Also place a SEPARATE destination exit (Map 10) at row 115 cols 95..99 to verify we NEVER cross a foreign exit!
+            for (int col = 95; col <= 99; col++)
+            {
+                objs.Add(tpl with
+                {
+                    Key = $"foreign-exit-{col}",
+                    Offset = nextId++,
+                    Inventory = Array.Empty<InventoryEntry>(),
+                    Header = tpl.Header with { Pid = 0x05000010, Fid = 0x05000011, Tile = 115 * 200 + col, Elevation = 0, Flags = 0 },
+                    State = new Dictionary<string, int> { ["destinationMap"] = 10, ["destinationElevation"] = 0, ["destinationTile"] = -1, ["destinationRotation"] = 0 }
+                });
+            }
+            int blockedBackHex = 122 * 200 + 97;
+            objs.Add(tpl with
+            {
+                Key = "back-rock",
+                Offset = nextId++,
+                Inventory = Array.Empty<InventoryEntry>(),
+                Header = tpl.Header with { Pid = 0x02000001, Fid = 0x02000001, Tile = blockedBackHex, Elevation = 0, Flags = 0 },
+                State = new Dictionary<string, int>()
+            });
+
+            MapDocument synthetic = map with { ObjectLayers = new[] { map.ObjectLayers[0] with { Objects = objs.ToArray() } } };
+            PreviewLayout layout = PreviewLayout.Create(synthetic, 0);
+            HexNavigation nav = HexNavigation.FromMap(synthetic, 0);
+            ExitZoneMap zoneMap = ExitZoneMap.Build(layout, nav, _ => true);
+
+            // 1) Open-sided back-row click directly behind the middle of the strip (col 97, row 123):
+            //    StopAtExits BFS CAN reach it by looping around col 89 or col 105 (~16+ steps!),
+            //    but ResolveWalkableExitTarget must resolve straight to row 120 col 97 (4 steps, ZERO detour!).
+            int player = 116 * 200 + 97;
+            int backClick = 123 * 200 + 97;
+            HexReachability reach = nav.ReachableFrom(player);
+            Assert(zoneMap.ContainsHex(backClick) && reach.Distance(backClick) >= 12);
+            int? straightTarget = zoneMap.ResolveWalkableExitTarget(backClick, nav, reach);
+            Assert(straightTarget is int st && reach.Distance(st) == 4 && st / 200 == 120);
+
+            // 2) Unwalkable rock inside the painted exit quad (row 122, col 97): must still resolve straight to row 120 (4 steps)!
+            Assert(zoneMap.ContainsHex(blockedBackHex) && !nav.Walkable(blockedBackHex));
+            int? rockTarget = zoneMap.ResolveWalkableExitTarget(blockedBackHex, nav, reach);
+            Assert(rockTarget is int rt && reach.Distance(rt) == 4 && rt / 200 == 120);
+
+            // 3) Clicking far end of the same strip at an angle from close to the front row must walk straight into the band
+            //    instead of skirting parallel along the entire exit strip!
+            int nearEast = 119 * 200 + 104;
+            HexReachability reachNear = nav.ReachableFrom(nearEast);
+            int farWestClick = 120 * 200 + 90;
+            int? angledTarget = zoneMap.ResolveWalkableExitTarget(farWestClick, nav, reachNear);
+            Assert(angledTarget is int at && reachNear.Distance(at) <= 2);
+
+            // 4) Foreign exit isolation: player above Map 10 strip (row 112, col 97) clicking Map -2 strip (row 120, col 97)
+            //    must route AROUND Map 10's exit anchors and NEVER produce a route crossing any Map 10 exit marker!
+            int aboveForeign = 112 * 200 + 97;
+            HexReachability reachAbove = nav.ReachableFrom(aboveForeign);
+            int? aroundForeign = zoneMap.ResolveWalkableExitTarget(120 * 200 + 97, nav, reachAbove);
+            Assert(aroundForeign.HasValue && reachAbove.Distance(aroundForeign.Value) >= 0);
+            int[] pathAround = reachAbove.PathTo(aroundForeign!.Value);
+            Assert(pathAround.All(h => !nav.IsExit(h) || h == aroundForeign.Value));
+            Assert(zoneMap.TryGetZone(aroundForeign.Value, out var afZone) && afZone.DestinationMap == -2);
+        });
+
         check("PRL-04 WorldSession.DebugTeleport loads any catalog map, validates walkable landing hex and preserves session", () =>
         {
             var maps = new Dictionary<int, MapDocument>

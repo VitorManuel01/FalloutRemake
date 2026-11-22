@@ -135,6 +135,6 @@ public partial class TemplePreview
             TempleChestStatus.InCombat => "Em combate · recupere o equipamento depois da luta.",
             _ => "O baú do desafio não guarda nada seu."
         });
-        if (status == TempleChestStatus.Ready) { RefreshContainerVisuals(); GD.Print($"TEMPLE_CHEST_RETRIEVED: {units} stack(s)"); }
+        if (status == TempleChestStatus.Ready) { UpdatePlayerOutfit(); RefreshContainerVisuals(); GD.Print($"TEMPLE_CHEST_RETRIEVED: {units} stack(s)"); }
     }
 }

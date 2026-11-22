@@ -83,9 +83,9 @@ public partial class TemplePreview
         if (_navigation == null || _walker == null || _layout == null) return;
         ClearRouteHover();
         using var resources = new ResourceScope();
+        RebuildExitZoneMap();
         Func<int, bool>? outsideBounds = ShouldEnforcePlayableScrollBounds ? (hex => !IsHexInPlayableBounds(hex)) : null;
         _reachable = _navigation.ReachableFrom(_walker.CurrentHex, outsideBounds);
-        RebuildExitZoneMap();
         if (_navigationOverlay != null) { _world.RemoveChild(_navigationOverlay); _navigationOverlay.QueueFree(); }
         var cells = new List<(int Hex, Color Color)>();
         for (int tile = 0; tile < 40000; tile++)
@@ -172,13 +172,16 @@ public partial class TemplePreview
         if (CombatRefuses("caminhar livremente")) return new(RouteStatus.Busy, Array.Empty<int>());
         ClearRouteHover();
         RebuildWalkerNavigation();
-        // Multi-row Fallout 2 exit bands: clicking any hex inside the grey/brown exit zone (even behind the front
-        // row, on a non-walkable edge hex, or slightly past scroll margins) resolves directly to the closest reachable
-        // hex of that same exit band so the character walks straight in and triggers immediately upon stepping onto it.
-        if (_exitZoneMap != null && _reachable != null && _exitZoneMap.ContainsHex(target)
-            && (_reachable.Distance(target) < 0 || !IsHexInPlayableBounds(target)))
+        Func<int, bool>? outsideBounds = ShouldEnforcePlayableScrollBounds ? (hex => !IsHexInPlayableBounds(hex)) : null;
+        // Multi-row Fallout 2 exit bands: clicking any hex inside the grey/brown exit zone resolves straight to the
+        // first reachable hex of that same exit band along the direct line from the actor's current/next hex, avoiding
+        // StopAtExits detours around open-sided or wide exit strips.
+        if (_exitZoneMap != null && _reachable != null && _exitZoneMap.ContainsHex(target))
         {
-            int? resolvedExit = _exitZoneMap.ResolveWalkableExitTarget(target, _navigation, _reachable);
+            int walkOrigin = _walker.Moving && !WalkWaitsForOpeningDoor() && _walker.Progress > 0
+                ? _walker.NextHex
+                : _walker.CurrentHex;
+            int? resolvedExit = _exitZoneMap.ResolveWalkableExitTarget(target, _navigation, _reachable, outsideBounds, walkOrigin);
             if (resolvedExit.HasValue) target = resolvedExit.Value;
         }
         if (!IsHexInPlayableBounds(target))
@@ -186,7 +189,6 @@ public partial class TemplePreview
             NavigationStatus("Esse ponto fica fora dos limites do mapa.");
             return new(RouteStatus.OutsideGrid, Array.Empty<int>());
         }
-        Func<int, bool>? outsideBounds = ShouldEnforcePlayableScrollBounds ? (hex => !IsHexInPlayableBounds(hex)) : null;
         HexRoute route = _walker!.Moving && !WalkWaitsForOpeningDoor()
             ? _walker.RedirectTo(target, outsideBounds)
             : _walker.WalkTo(target, outsideBounds);

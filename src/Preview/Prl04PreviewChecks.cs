@@ -239,6 +239,86 @@ public partial class TemplePreview
         UpdatePlayerOutfit();
         AssertPrl04(_playerRig.ActiveOutfit == PlayerOutfitKind.Vault13Suit, "Failed to restore default Vault13Suit.");
 
+        // Verify ALL 4 in-game character portraits (SkillSheet mini/large, Inventory, Loot, Barter) mirror outfit swaps!
+        static void AssertPortraitOutfit(CharacterModelPreview portrait, PlayerOutfitKind expected, string label)
+        {
+            AssertPrl04(portrait.Outfit == expected && portrait.GetMeta("player_outfit").AsString() == expected.ToString(),
+                $"{label} portrait did not sync to {expected} (got {portrait.Outfit}).");
+            CharacterModelPreview owner = portrait.MirrorOf ?? portrait;
+            Skeleton3D? skel = owner.FindChildren("*", nameof(Skeleton3D), true, false).OfType<Skeleton3D>().FirstOrDefault();
+            AssertPrl04(skel != null, $"{label} portrait missing Skeleton3D.");
+            bool hasGarment = skel!.FindChild("DynamicPlayerOutfit_0", false, false) is MeshInstance3D;
+            AssertPrl04(expected == PlayerOutfitKind.Tribal ? !hasGarment : hasGarment,
+                $"{label} portrait garment mesh mismatch for {expected} (hasGarment={hasGarment}).");
+        }
+
+        OpenSkillSheet();
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        var sheetPortrait = (CharacterModelPreview)_skillSheet!.FindChild("CharacterPortrait", true, false);
+        AssertPortraitOutfit(sheetPortrait, PlayerOutfitKind.Vault13Suit, "SkillSheet");
+        AssertPortraitOutfit(sheetPortrait.MirrorOf!, PlayerOutfitKind.Vault13Suit, "SkillSheetLarge");
+        if (_capture != null) await Capture(Path.ChangeExtension(_capture, "prl04-portrait-skillsheet-v13.png"));
+        _playerOutfitOverride = PlayerOutfitKind.ArmoredVault13Suit;
+        UpdatePlayerOutfit();
+        AssertPortraitOutfit(sheetPortrait, PlayerOutfitKind.ArmoredVault13Suit, "SkillSheet-Armored");
+        _playerOutfitOverride = PlayerOutfitKind.StreetWarrior;
+        UpdatePlayerOutfit();
+        AssertPortraitOutfit(sheetPortrait, PlayerOutfitKind.StreetWarrior, "SkillSheet-StreetWarrior");
+        _playerOutfitOverride = null;
+        UpdatePlayerOutfit();
+        AssertPortraitOutfit(sheetPortrait, PlayerOutfitKind.Vault13Suit, "SkillSheet-Restored");
+        CloseSkillSheet();
+
+        OpenBag();
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        var bagPortrait = (CharacterModelPreview)_bag!.FindChild("InventoryCharacterPreview", true, false);
+        AssertPortraitOutfit(bagPortrait, PlayerOutfitKind.Vault13Suit, "Inventory");
+        _playerOutfitOverride = PlayerOutfitKind.ArmoredVault13Suit;
+        UpdatePlayerOutfit();
+        AssertPortraitOutfit(bagPortrait, PlayerOutfitKind.ArmoredVault13Suit, "Inventory-Armored");
+        if (_capture != null)
+        {
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            await Capture(Path.ChangeExtension(_capture, "prl04-portrait-inventory-armored.png"));
+        }
+        _playerOutfitOverride = PlayerOutfitKind.StreetWarrior;
+        UpdatePlayerOutfit();
+        AssertPortraitOutfit(bagPortrait, PlayerOutfitKind.StreetWarrior, "Inventory-StreetWarrior");
+        _playerOutfitOverride = null;
+        UpdatePlayerOutfit();
+        AssertPortraitOutfit(bagPortrait, PlayerOutfitKind.Vault13Suit, "Inventory-Restored");
+        CloseBag();
+
+        var lootFixture = new ContainerLootWindow { Size = new Vector2I(900, 560) };
+        _hud.AddChild(lootFixture);
+        lootFixture.SetTransferPresentation(_campaign!.Character, Array.Empty<CarriedItem>(), _ => null, _ => "", (_, _) => ItemTakeStatus.Unsupported, null, PlayerOutfitKind.ArmoredVault13Suit);
+        AssertPortraitOutfit((CharacterModelPreview)lootFixture.FindChild("LootCharacterPreview", true, false), PlayerOutfitKind.ArmoredVault13Suit, "Loot");
+        lootFixture.SetPlayerOutfit(PlayerOutfitKind.StreetWarrior);
+        AssertPortraitOutfit((CharacterModelPreview)lootFixture.FindChild("LootCharacterPreview", true, false), PlayerOutfitKind.StreetWarrior, "Loot-StreetWarrior");
+        lootFixture.QueueFree();
+
+        var barterFixture = new BarterWindow { Size = new Vector2I(640, 480) };
+        _hud.AddChild(barterFixture);
+        barterFixture.ConfigureVisualContext(null, Vector3.Zero, Vector3.Zero, 0, 0, 1u, CharacterAppearanceCatalog.For(_campaign!.Sheet), PlayerOutfitKind.Vault13Suit);
+        AssertPortraitOutfit((CharacterModelPreview)barterFixture.FindChild("BarterPlayerPortrait", true, false), PlayerOutfitKind.Vault13Suit, "Barter");
+        barterFixture.SetPlayerOutfit(PlayerOutfitKind.ArmoredVault13Suit);
+        AssertPortraitOutfit((CharacterModelPreview)barterFixture.FindChild("BarterPlayerPortrait", true, false), PlayerOutfitKind.ArmoredVault13Suit, "Barter-Armored");
+        barterFixture.QueueFree();
+
+        // Verify straight-line exit pathfinding in Arroyo Village (no detour around exit band!)
+        {
+            int oldHex = _walker!.CurrentHex;
+            Func<int, bool>? outside = ShouldEnforcePlayableScrollBounds ? (h => !IsHexInPlayableBounds(h)) : null;
+            int? resolvedTempleExit = _exitZoneMap!.ResolveWalkableExitTarget(9272, _navigation!, _reachable!, outside, originHex: 10885);
+            AssertPrl04(resolvedTempleExit is int rt && _navigation!.FindRoute(10885, rt, outside) is { Status: RouteStatus.Ready } straight
+                && straight.Tiles.Length - 1 <= 7,
+                $"Arroyo Village exit pathfinding regressed into a detour (10885 -> 9272 resolved to {resolvedTempleExit}).");
+            AssertPrl04(_walker.CurrentHex == oldHex, "Exit resolution check mutated walker position.");
+        }
+
         // Verify Brahmin (4x) and Spore Plant (2x) FO4/FNV 3D rigs & animations
         ActorRig[] brahmins = _creatureModels.Values.Where(r => r.Spec == BrahminModel).ToArray();
         ActorRig[] spores = _creatureModels.Values.Where(r => r.Spec == SporePlantModel).ToArray();
@@ -882,6 +962,19 @@ public partial class TemplePreview
             AssertPrl04(_campaign == world && !world.OnWorldMap && world.Location == new ActorLocation(9, 0, 25075, 0)
                 && _worldMapWindow == null && world.Carried.Any(item => item.Source.Key == carried.Source.Key),
                 "The Klamath transition lost the campaign, inventory or native entrance.");
+            // Verify Klamath Downtown open-sided World Map exit resolves straight (~13-14 steps, NOT 49-step loop around exit strip!)
+            {
+                Func<int, bool>? outside = ShouldEnforcePlayableScrollBounds ? (h => !IsHexInPlayableBounds(h)) : null;
+                int worstWmHex = _exitZoneMap!.AllZoneHexes
+                    .Where(h => _exitZoneMap.TryGetZone(h, out var z) && z.IsWorldMap && _reachable!.Distance(h) >= 0)
+                    .OrderByDescending(h => _reachable!.Distance(h))
+                    .First();
+                int rawDetourSteps = _reachable!.Distance(worstWmHex);
+                int? klamathExit = _exitZoneMap.ResolveWalkableExitTarget(worstWmHex, _navigation!, _reachable!, outside);
+                AssertPrl04(rawDetourSteps >= 30 && klamathExit is int ke && _navigation!.FindRoute(25075, ke, outside) is { Status: RouteStatus.Ready } kRoute
+                    && kRoute.Tiles.Length - 1 <= 15,
+                    $"Klamath Downtown exit pathfinding regressed into a detour (25075 -> {worstWmHex}, raw={rawDetourSteps}, resolved={klamathExit}).");
+            }
             SaveCheckpoint();
             LoadCheckpoint();
             AssertPrl04(!ReferenceEquals(_campaign, world), "Loading the Klamath checkpoint kept the previous campaign.");

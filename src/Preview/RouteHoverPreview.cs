@@ -121,7 +121,7 @@ public partial class TemplePreview
             {
                 int hex = movingTarget.Value;
                 bool exitReachable = _exitZoneMap != null && _reachable != null && _exitZoneMap.ContainsHex(hex)
-                    && _exitZoneMap.ResolveWalkableExitTarget(hex, _navigation!, _reachable).HasValue;
+                    && _exitZoneMap.HasReachableExitFor(hex, _navigation!, _reachable);
                 blocked = !exitReachable && (_navigation?.Walkable(hex) != true || !IsHexInPlayableBounds(hex)
                     || (_reachable != null && _reachable.Distance(hex) < 0));
             }
@@ -169,14 +169,14 @@ public partial class TemplePreview
         {
             inExitZone = true;
             exitHintHex = _navigation.IsExit(target) ? target : zoneEntry.AnchorHex;
-            if (_reachable.Distance(target) < 0)
+            Func<int, bool>? outsideBounds = ShouldEnforcePlayableScrollBounds ? (hex => !IsHexInPlayableBounds(hex)) : null;
+            int? resolved = _exitZoneMap.ResolveWalkableExitTarget(target, _navigation, _reachable, outsideBounds);
+            if (resolved.HasValue)
             {
-                int? resolved = _exitZoneMap.ResolveWalkableExitTarget(target, _navigation, _reachable);
-                if (resolved.HasValue)
-                {
-                    routeTarget = resolved.Value;
-                    exitHintHex = resolved.Value;
-                }
+                routeTarget = resolved.Value;
+                exitHintHex = _navigation.IsExit(routeTarget)
+                    ? routeTarget
+                    : (_exitZoneMap.TryGetZone(routeTarget, out ExitZoneMap.ExitZoneEntry resolvedZone) ? resolvedZone.AnchorHex : zoneEntry.AnchorHex);
             }
         }
         _hoverStatus = !_navigation.Walkable(routeTarget) ? RouteStatus.Blocked : _reachable.Distance(routeTarget) < 0 ? RouteStatus.Unreachable

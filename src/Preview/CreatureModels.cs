@@ -143,15 +143,6 @@ public partial class TemplePreview
         public int ActiveOutfitGender { get; set; } = -1;
     }
 
-    internal enum PlayerOutfitKind { Tribal, Vault13Suit, ArmoredVault13Suit, StreetWarrior }
-
-    private sealed record CachedGarmentPart(
-        string SourceName,
-        Mesh Mesh,
-        Skin? NamedSkin,
-        Transform3D Transform,
-        Material?[] SurfaceOverrides);
-
     private PlayerOutfitKind? _playerOutfitOverride;
     private readonly Dictionary<string, PackedScene?> _garmentScenes = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, CachedGarmentPart[]> _garmentParts = new(StringComparer.OrdinalIgnoreCase);
@@ -804,30 +795,21 @@ public partial class TemplePreview
         UpdatePlayerSpear();
     }
 
-    private PlayerOutfitKind ResolvePlayerOutfitKind()
+    internal PlayerOutfitKind ResolvePlayerOutfitKind()
     {
         if (_playerOutfitOverride is { } forced) return forced;
         if (_campaign == null) return PlayerOutfitKind.Tribal;
         if (_campaign.WornArmor() is { } worn)
             return worn.Pid is 74 or 265 ? PlayerOutfitKind.StreetWarrior : PlayerOutfitKind.ArmoredVault13Suit;
-        // Original Fallout 2: the Chosen One wears tribal garb through the Temple of Trials, then emerges from the
-        // cave into Arroyo Village dressed in the sacred Vault 13 Jumpsuit.
-        bool reachedArroyo = ArroyoSceneryCatalog.IsArroyoExteriorMap(_campaign.CurrentMap)
-            || _campaign.Areas.Any(a => ArroyoSceneryCatalog.IsArroyoExteriorMap(a.Map.Prefix.Header.MapIndex));
-        return reachedArroyo ? PlayerOutfitKind.Vault13Suit : PlayerOutfitKind.Tribal;
+        // Original Fallout 2: the Chosen One wears tribal garb through the Temple of Trials (maps 3 & 126), then
+        // emerges from the cave into Arroyo Village (and the rest of the wasteland) dressed in the Vault 13 Jumpsuit.
+        bool leftTemple = _campaign.CurrentMap is not (3 or 126)
+            || _campaign.Areas.Any(a => a.Map.Prefix.Header.MapIndex is not (3 or 126));
+        return leftTemple ? PlayerOutfitKind.Vault13Suit : PlayerOutfitKind.Tribal;
     }
 
-    private static string? GarmentAssetPath(PlayerOutfitKind outfit, int gender)
-    {
-        string suffix = gender == 1 ? "Female.glb" : "Male.glb";
-        return outfit switch
-        {
-            PlayerOutfitKind.Vault13Suit => GarmentDirectory + "Vault13Suit_" + suffix,
-            PlayerOutfitKind.ArmoredVault13Suit => GarmentDirectory + "Vault13Suit_Armored_" + suffix,
-            PlayerOutfitKind.StreetWarrior => GarmentDirectory + "StreetWarrior_" + suffix,
-            _ => null
-        };
-    }
+    private static string? GarmentAssetPath(PlayerOutfitKind outfit, int gender) =>
+        PlayerOutfitVisuals.GarmentAssetPath(outfit, gender);
 
     private PackedScene? LoadGarmentScene(string path)
     {
@@ -841,52 +823,11 @@ public partial class TemplePreview
     {
         if (_garmentParts.TryGetValue(path, out CachedGarmentPart[]? cached)) return cached;
         PackedScene? garmentScene = LoadGarmentScene(path);
-        if (garmentScene == null) return _garmentParts[path] = Array.Empty<CachedGarmentPart>();
-
-        var parts = new List<CachedGarmentPart>();
-        Node root = garmentScene.Instantiate();
-        try
-        {
-            Skeleton3D? srcSkel = root.FindChildren("*", nameof(Skeleton3D), true, false).OfType<Skeleton3D>().FirstOrDefault();
-            MeshInstance3D[] srcMeshes = root.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>().ToArray();
-            foreach (MeshInstance3D src in srcMeshes)
-            {
-                if (src.Mesh == null) continue;
-                Skin? namedSkin = null;
-                if (src.Skin != null)
-                {
-                    namedSkin = _resources.Own(new Skin());
-                    int count = src.Skin.GetBindCount();
-                    for (int i = 0; i < count; i++)
-                    {
-                        string boneName = src.Skin.GetBindName(i);
-                        if (string.IsNullOrEmpty(boneName) && srcSkel != null)
-                        {
-                            int srcBone = src.Skin.GetBindBone(i);
-                            if (srcBone >= 0 && srcBone < srcSkel.GetBoneCount())
-                                boneName = srcSkel.GetBoneName(srcBone);
-                        }
-                        if (!string.IsNullOrEmpty(boneName))
-                            namedSkin.AddNamedBind(boneName, src.Skin.GetBindPose(i));
-                        else
-                            namedSkin.AddBind(Math.Max(0, src.Skin.GetBindBone(i)), src.Skin.GetBindPose(i));
-                    }
-                }
-                int ovCount = src.GetSurfaceOverrideMaterialCount();
-                var overrides = new Material?[ovCount];
-                for (int s = 0; s < ovCount; s++)
-                    overrides[s] = src.GetSurfaceOverrideMaterial(s);
-                parts.Add(new CachedGarmentPart(src.Name.ToString(), src.Mesh, namedSkin, src.Transform, overrides));
-            }
-        }
-        finally { root.Free(); }
-        return _garmentParts[path] = parts.ToArray();
+        return _garmentParts[path] = PlayerOutfitVisuals.ExtractGarmentParts(garmentScene, skin => _resources.Own(skin));
     }
 
     private static bool IsReplaceableBodyOrTribalMesh(string nodeName) =>
-        nodeName.Contains("BaseMaleBody", StringComparison.OrdinalIgnoreCase)
-        || nodeName.Contains("BaseFemaleBody", StringComparison.OrdinalIgnoreCase)
-        || nodeName.StartsWith("Arroyo", StringComparison.OrdinalIgnoreCase);
+        PlayerOutfitVisuals.IsReplaceableBodyOrTribalMesh(nodeName);
 
     private Skin? RebindSkinToSkeleton(Skin? srcSkin, Skeleton3D? srcSkeleton, Skeleton3D dstSkeleton)
     {
@@ -912,62 +853,37 @@ public partial class TemplePreview
 
     /// <summary>
     /// Modular runtime garment equip onto the player's shared 144-bone <see cref="Skeleton3D"/> across all 33 playable
-    /// character models (Narg, Mingan, Chitsa and 30 presets), preserving head, hair, beard, hands, spear and animations.
+    /// character models (Narg, Mingan, Chitsa and 30 presets), preserving head, hair, beard, hands, spear and animations,
+    /// while keeping every open 3D UI portrait synchronized with the active outfit.
     /// </summary>
     internal void UpdatePlayerOutfit()
     {
-        if (_playerRig == null || !IsInstanceValid(_playerRig.Model)) return;
-        Skeleton3D? skeleton = _playerRig.Model.FindChildren("*", nameof(Skeleton3D), true, false).OfType<Skeleton3D>().FirstOrDefault();
-        if (skeleton == null) return;
-
-        int gender = CharacterAppearanceCatalog.For(_campaign?.Character).Gender;
         PlayerOutfitKind desired = ResolvePlayerOutfitKind();
-        if (_playerRig.ActiveOutfit == desired && _playerRig.ActiveOutfitGender == gender) return;
-
-        foreach (Node child in skeleton.GetChildren().ToArray())
+        if (_playerRig != null && IsInstanceValid(_playerRig.Model))
         {
-            if (child.Name.ToString().StartsWith("DynamicPlayerOutfit", StringComparison.Ordinal))
+            Skeleton3D? skeleton = _playerRig.Model.FindChildren("*", nameof(Skeleton3D), true, false).OfType<Skeleton3D>().FirstOrDefault();
+            if (skeleton != null)
             {
-                skeleton.RemoveChild(child);
-                child.QueueFree();
+                int gender = CharacterAppearanceCatalog.For(_campaign?.Character).Gender;
+                if (_playerRig.ActiveOutfit != desired || _playerRig.ActiveOutfitGender != gender)
+                {
+                    string? garmentPath = GarmentAssetPath(desired, gender);
+                    CachedGarmentPart[] parts = garmentPath != null ? LoadGarmentParts(garmentPath) : Array.Empty<CachedGarmentPart>();
+                    _playerRig.ActiveOutfit = PlayerOutfitVisuals.ApplyPartsToSkeleton(skeleton, desired, parts);
+                    _playerRig.ActiveOutfitGender = gender;
+                    _playerRig.Model.SetMeta("player_outfit", _playerRig.ActiveOutfit.ToString());
+                }
             }
         }
+        SyncOpenPortraitOutfits(desired);
+    }
 
-        string? garmentPath = GarmentAssetPath(desired, gender);
-        CachedGarmentPart[] parts = garmentPath != null ? LoadGarmentParts(garmentPath) : Array.Empty<CachedGarmentPart>();
-
-        bool swapped = false;
-        int idx = 0;
-        foreach (CachedGarmentPart part in parts)
-        {
-            var inst = new MeshInstance3D
-            {
-                Name = $"DynamicPlayerOutfit_{idx++}",
-                Mesh = part.Mesh,
-                Skin = part.NamedSkin,
-                Transform = part.Transform,
-                CastShadow = GeometryInstance3D.ShadowCastingSetting.On
-            };
-            for (int s = 0; s < part.SurfaceOverrides.Length; s++)
-            {
-                if (part.SurfaceOverrides[s] is { } ov)
-                    inst.SetSurfaceOverrideMaterial(s, ov);
-            }
-            skeleton.AddChild(inst);
-            inst.Skeleton = new NodePath("..");
-            swapped = true;
-        }
-
-        foreach (MeshInstance3D mesh in skeleton.GetChildren().OfType<MeshInstance3D>())
-        {
-            if (mesh.Name.ToString().StartsWith("DynamicPlayerOutfit", StringComparison.Ordinal)) continue;
-            if (IsReplaceableBodyOrTribalMesh(mesh.Name.ToString()))
-                mesh.Visible = !swapped;
-        }
-
-        _playerRig.ActiveOutfit = swapped ? desired : PlayerOutfitKind.Tribal;
-        _playerRig.ActiveOutfitGender = gender;
-        _playerRig.Model.SetMeta("player_outfit", _playerRig.ActiveOutfit.ToString());
+    private void SyncOpenPortraitOutfits(PlayerOutfitKind outfit)
+    {
+        if (_skillSheet != null && IsInstanceValid(_skillSheet)) _skillSheet.SetPlayerOutfit(outfit);
+        if (_bag != null && IsInstanceValid(_bag)) _bag.SetPlayerOutfit(outfit);
+        if (_loot != null && IsInstanceValid(_loot)) _loot.SetPlayerOutfit(outfit);
+        if (_barterWindow != null && IsInstanceValid(_barterWindow)) _barterWindow.SetPlayerOutfit(outfit);
     }
 
     private static void PlayClip(AnimationPlayer player, IEnumerable<string> clips, double blend = .2)

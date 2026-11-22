@@ -66,6 +66,7 @@ public partial class TemplePreview
         {
             NavigationStatus(evaluation.Message);
             BindCharacter();
+            UpdatePlayerOutfit();
             RefreshBag();
         };
         dialog.Bind(session);
@@ -77,7 +78,8 @@ public partial class TemplePreview
             _yaw,
             CameraPitch,
             _camera?.CullMask ?? 1u,
-            CharacterAppearanceCatalog.For(world.Sheet));
+            CharacterAppearanceCatalog.For(world.Sheet),
+            ResolvePlayerOutfitKind());
         PopupAboveHud(dialog, new Vector2(640, 480), 1.6f);
         return dialog;
     }

@@ -53,13 +53,13 @@ public partial class ContainerLootWindow
         _all.Size = new(39, 41);
     }
     public void SetTransferPresentation(PlayerCharacter character, CarriedItem[] carried, Func<CarriedItem, Texture2D?> artwork,
-        Func<CarriedItem, string> name, Func<CarriedItem, int, ItemTakeStatus> canDeposit, Texture2D? ownerArt)
+        Func<CarriedItem, string> name, Func<CarriedItem, int, ItemTakeStatus> canDeposit, Texture2D? ownerArt, PlayerOutfitKind outfit = PlayerOutfitKind.Tribal)
     {
         _transferContext = Guid.NewGuid().ToString(); _carriedRows = carried; _canDeposit = canDeposit;
         _approachHotspot.Disabled = _approach.Disabled;
         var unavailable = _lines.Values.Where(i => i.Quantity > 0).Select(i => _canTake!(i.Key, 1)).FirstOrDefault(s => s != ItemTakeStatus.Ready);
         _transferStatus.Text = unavailable == ItemTakeStatus.Ready ? "" : StatusHint(unavailable);
-        _looterPreview.SetAppearance(CharacterAppearanceCatalog.For(character)); _containerPortrait.Texture = ownerArt;
+        _looterPreview.SetAppearance(CharacterAppearanceCatalog.For(character), outfit); _containerPortrait.Texture = ownerArt;
         if (ownerArt != null)
         {
             Vector2 logical = ownerArt.HasMeta("logical_size") ? ownerArt.GetMeta("logical_size").AsVector2() : ownerArt.GetSize();
@@ -70,6 +70,7 @@ public partial class ContainerLootWindow
         _containerSprites.Refresh(_lines.Values.Select(i => new InventorySpriteRow(i.Key, _text?.Invoke(i.Source)?.Name ?? "Item", i.Quantity,
             _items.GetRoot()?.GetChildren().FirstOrDefault(r => r.GetMetadata(0).AsString() == i.Key)?.GetIcon(0))));
     }
+    public void SetPlayerOutfit(PlayerOutfitKind outfit) => _looterPreview?.SetOutfit(outfit);
     private bool CanTransfer(Variant data, string target)
     {
         if (!IsInsideTree() || !Visible || !InventoryDragData.Read(data, _transferContext, out string source, out string key) || source == target) return false;
