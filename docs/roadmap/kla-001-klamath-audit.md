@@ -345,9 +345,18 @@ Os diálogos dos mercadores estão na seção 8. O escambo depende do reabasteci
   - **Limite verificado:** o checkpoint de combate só guarda mortes de criaturas de encontro do MAP, e Klamath não tem combate (o COM-004 é o do Templo). Por isso um mercador ainda não morre em jogo, e a morte dele não é salva. A regra está pronta para quando houver combate em Klamath.
 - **Correção no load:** carregar um save repetia o reabastecimento que o construtor já tinha feito, somando estoque. Agora o `ResetScriptWorld` limpa o estoque das caixas e os inventários movidos antes do restore, e o `Reset()` roda o reabastecimento de novo.
 
-**Ainda diferente (desconhecido ou fora do escopo):**
-- **Trancamento:** a caixa tem script, então o razão responde `ScriptRequired` e o jogador não a abre direto. O LVAR 0 (trancada) e o arrombamento pelo `use_skill_on_p_proc` da caixa não são modelados.
-- **Sobra vendida pelo jogador:** no CE ela seria destruída no reabastecimento; aqui fica na caixa. Destruir exigiria gravar consumo de itens que não são drogas, e o restore do consumo hoje só aceita drogas, kits e munição.
+**Pendências fechadas (pedido do usuário, 22/11/2026, depois da integração 71e2025):**
+- **Trancamento da caixa — não se aplica ao jogador (fato verificado, RPU):** as três caixas (`kibbox` 15349, `kisbox` 15951, `kidbox` 14747) ficam fora da área jogável, numa faixa além da borda do mapa. A partir da entrada do dude, com todas as portas abertas e sem contar as criaturas, nenhum dos 6 vizinhos de nenhuma delas é alcançável, entre os 9675 hexes da cidade.
+  - O LVAR 0 (tranca), o `use_p_proc` e o arrombamento do script da caixa nunca encontram o jogador.
+  - Os bens só saem pelo escambo ou pelo corpo do mercador. O razão continua respondendo `ScriptRequired` para a caixa, o que é fiel.
+  - O código também segue o modelo de porta: Lockpick −20, 45 XP uma vez (LVAR 5) e emperra numa falha crítica. Ele chegou a ser escrito, mas foi descartado por não ter caminho de jogo.
+- **Sobra destruída no reabastecimento:** quando o alvo sorteado fica abaixo do que a caixa tem, o excesso sai de qualquer unidade daquele PID. O CE empilha itens idênticos, então quais unidades saem é invisível. A ordem usada aqui é:
+  - primeiro as unidades do próprio reabastecimento;
+  - depois as que o jogador vendeu ali. A linha guardada sai do razão como tomada por script (`TakeForScript`), e o checkpoint não muda de formato;
+  - por último os bens próprios do mercador que uma conversa moveu para lá. RPU: os PIDs 29 e 299 da Sajag estão na lista do `kisbox`. Ficam num registro novo, `SavedScriptWorld.Destroyed` (opcional), descontado do mercado, do corpo e das concessões.
+  - Uma caixa cujo mercador morreu não é reabastecida: os bens estão no corpo.
+  - **Relatório (RPU):** o dude compra 5 unidades do PID 284 do Dunton por 76 caps e vende à Maida. Depois de 2 dias, reentra no Downtown com todo `random()` no mínimo. A caixa do Buckner fica com 2 (as 4 próprias e 3 das vendidas destruídas). A caixa da Sajag, depois de uma conversa, vai de 5 unidades de 29/299 para 0. O save/load mantém tudo, e o corpo da Sajag não traz de volta o que foi destruído.
+- **Morte do mercador salvável — continua bloqueada:** depende de combate em Klamath. Hoje nenhum caminho de jogo fere um mercador: a luta só começa com criaturas de encontro ou hostis por script, e os mercadores de Klamath não são nenhum dos dois. Aceitar no checkpoint uma morte que o jogo não produz enfraqueceria a validação. Fica para a fatia de hostilidade e combate de Klamath.
 
 **Desconhecido / próximas fatias:**
 - **4b:** rodar o `map_enter_p_proc` das caixas (reabastecimento, arrays sfall, `create_object`, `critter_inven_obj`). Só então abrir o escambo de Klamath com o estoque real, mover o inventário próprio do NPC para a caixa e lidar com o `destroy_p_proc` (caixa → corpo).

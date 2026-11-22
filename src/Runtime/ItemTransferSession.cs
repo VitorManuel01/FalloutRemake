@@ -82,7 +82,8 @@ public sealed partial class ItemTransferSession
     public ContainerItem[] Contents(string ownerKey)
     {
         if (!_owners.TryGetValue(ownerKey, out MapObject? owner)) return Array.Empty<ContainerItem>();
-        ContainerItem[] Own(MapObject holder) => holder.Inventory.Select(e => new ContainerItem(e.Object, e.Quantity - (_taken.GetValueOrDefault(e.Object.Key)?.Quantity ?? 0))).ToArray();
+        ContainerItem[] Own(MapObject holder) => holder.Inventory.Select(e => new ContainerItem(e.Object,
+            e.Quantity - (_taken.GetValueOrDefault(e.Object.Key)?.Quantity ?? 0) - DestroyedQuantity(e.Object.Key))).ToArray();
         IEnumerable<ContainerItem> Stock(string box) => _boxStock.Values.Where(s => s.OwnerKey == box && s.Quantity > 0)
             .OrderBy(s => s.Source.Key, StringComparer.Ordinal).Select(s => new ContainerItem(s.Source, s.Quantity));
         // KLA-001: a dead Klamath merchant's corpse holds what its box held (CE destroy_p_proc: box -> self_obj), and the box
@@ -176,12 +177,12 @@ public sealed partial class ItemTransferSession
     {
         InventoryEntry? entry = _owners.GetValueOrDefault(ownerKey)?.Inventory.SingleOrDefault(e => e.Object.Key == itemKey);
         if (entry == null) return null;
-        return new(entry.Quantity, entry.Quantity - (_taken.GetValueOrDefault(itemKey)?.Quantity ?? 0), CarriedQuantity(itemKey),
+        return new(entry.Quantity, entry.Quantity - (_taken.GetValueOrDefault(itemKey)?.Quantity ?? 0) - DestroyedQuantity(itemKey), CarriedQuantity(itemKey),
             _uses.Values.Where(u => u.ItemKey == itemKey && u.Phase == ItemUsePhase.Placed).Sum(u => u.Quantity),
             _uses.Values.Where(u => u.ItemKey == itemKey && u.Phase == ItemUsePhase.Consumed).Sum(u => u.Quantity) + (_consumed.GetValueOrDefault(itemKey)?.Quantity ?? 0),
             (_custody.GetValueOrDefault(itemKey)?.Quantity ?? 0) + StoredQuantity(itemKey), GroundQuantity(itemKey));
     }
-    public void Reset() { _taken.Clear(); _uses.Clear(); _consumed.Clear(); _custody.Clear(); _ground.Clear(); _stored.Clear(); _grants.Clear(); _scriptGrants.Clear(); _scriptTaken.Clear(); _boxStock.Clear(); _movedInventories.Clear(); Revision++; }
+    public void Reset() { _taken.Clear(); _uses.Clear(); _consumed.Clear(); _custody.Clear(); _ground.Clear(); _stored.Clear(); _grants.Clear(); _scriptGrants.Clear(); _scriptTaken.Clear(); _boxStock.Clear(); _movedInventories.Clear(); _destroyedGoods.Clear(); Revision++; }
     internal Prototype? PrototypeOf(MapObject item) => _prototypes.GetValueOrDefault(item.Header.Pid)
         ?? (_grants.TryGetValue(item.Key, out var grant) ? grant.Prototype : _boxStock.TryGetValue(item.Key, out var stock) ? stock.Prototype : null);
     /// <summary>Uses up carried units of one collected source item; the caller has already checked what the item does.</summary>
@@ -231,7 +232,7 @@ public sealed partial class ItemTransferSession
             return ItemTakeStatus.Unavailable;
         ItemTakeStatus status = Eligibility(ownerKey, itemKey, out MapObject? owner, out InventoryEntry? entry);
         if (status != ItemTakeStatus.Ready) return status;
-        int remaining = entry!.Quantity - (_taken.GetValueOrDefault(itemKey)?.Quantity ?? 0);
+        int remaining = entry!.Quantity - (_taken.GetValueOrDefault(itemKey)?.Quantity ?? 0) - DestroyedQuantity(itemKey);
         if (remaining == 0) return ItemTakeStatus.Empty;
         if (quantity <= 0 || quantity > remaining) return ItemTakeStatus.InvalidQuantity;
         return InteractionStatus(owner!, actor, navigation, moving);

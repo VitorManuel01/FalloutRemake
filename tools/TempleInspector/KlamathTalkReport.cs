@@ -268,7 +268,7 @@ public static class KlamathTalkReport
         }).ToArray();
         // KLA-001 4b: the restock a new Downtown session runs, then a real trade with each merchant: a guided talk up to its
         // gdialog_barter procedure, the barter screen's market (box goods included), buying one box item, selling it back.
-        var trades = new List<object>(); object? corpseCheck = null;
+        var trades = new List<object>(); object? corpseCheck = null, boxPlacement = null, surplusCheck = null;
         object? restocked = null;
         if (audited == 5)
         {
@@ -349,6 +349,142 @@ public static class KlamathTalkReport
             }
             if (trades.Count(t => (bool)t.GetType().GetProperty("Reached")!.GetValue(t)!) == 0) throw new InvalidOperationException("No merchant barter was reached.");
 
+            // KLA-001: the three boxes stand outside the playable area: from the dude's entry no neighbour hex of any of them is
+            // reachable, even with every door open and the critters ignored. Their lock (LVAR 0) never meets the player, and
+            // their goods leave only by barter or by the merchant's corpse.
+            {
+                var map = Load(PrologueWorldMap.Downtown);
+                var probe = Fresh(PrologueWorldMap.Downtown);
+                var everyDoorOpen = new HexNavigation(map.AllObjects.Where(o => o.Header.Pid >> 24 != 1), 0, o => probe.Current.Doors.Get(o.Key) is DoorState d
+                    ? new(d.Flags | DoorSession.OpenDoorMask, d.OpenFlags | 1)
+                    : new ObjectTraversalState(o.Header.Flags, o.State.TryGetValue("openFlags", out int f) ? f : null));
+                var reach = everyDoorOpen.ReachableFrom(probe.Location.Hex);
+                var placed = KlamathMerchants.BoxPrograms.Select(pair => KlamathMerchants.Box(map, pair.Key)!)
+                    .Select(b => new { b.Header.Tile, Reachable = Enumerable.Range(0, 6).Select(r => FalloutGrid.Neighbor(b.Header.Tile, r)).OfType<int>()
+                        .Count(t => reach.Distance(t) >= 0) }).ToArray();
+                if (placed.Any(b => b.Reachable != 0) || reach.Count < 1000)
+                    throw new InvalidOperationException("A Klamath box is reachable from the town: " + string.Join(", ", placed.Select(b => $"{b.Tile}:{b.Reachable}")));
+                // The merchants' own MAP goods against their box's list: a talk moves them there, so the surplus may destroy them.
+                var goods = new[] { "scripts/kcmaida.int", "scripts/kcsajag.int", "scripts/kcdunton.int" }.Select(program =>
+                {
+                    var bound = map.ScriptBindings.Where(b => b.Program.Path == program).Select(b => b.Sid).ToHashSet();
+                    var npc = map.AllObjects.First(o => o.Header.Pid >> 24 == 1 && bound.Contains(o.Header.Sid));
+                    var merchantBox = probe.MerchantBox(map, npc)!;
+                    var listed = KlamathBoxRestock.Match(IntProgram.Read(data.Read(map.ScriptBindings.First(b => b.Sid == merchantBox.Header.Sid).Program.Path)))!
+                        .Items.Select(i => i.Pid).ToHashSet();
+                    return new { Program = program, Goods = npc.Inventory.Select(e => new { e.Object.Header.Pid, e.Quantity }).ToArray(),
+                        Listed = npc.Inventory.Where(e => listed.Contains(e.Object.Header.Pid)).Select(e => e.Object.Header.Pid).ToArray() };
+                }).ToArray();
+                if (!goods.Single(g => g.Program == "scripts/kcsajag.int").Listed.Order().SequenceEqual(new[] { 29, 299 }) || goods.Count(g => g.Listed.Length != 0) != 1)
+                    throw new InvalidOperationException("The merchants' own goods on their box's list changed: " + System.Text.Json.JsonSerializer.Serialize(goods));
+                boxPlacement = new { Boxes = placed, TownHexes = reach.Count, MerchantGoods = goods };
+            }
+
+            // The restock's surplus destroys goods the player sold and the merchant's own: five units of PID 284 bought from Dunton
+            // and sold to Maida exceed Buckner's box (2..4); a talk with Sajag moves his PIDs 29 and 299 to his box. With every
+            // random() at its minimum, two days on the restock leaves Buckner's box 2 of them (none of its own) and Sajag's
+            // box none of 29 and 299 (target 0): the surplus took the box's own units first, then the sold, then Sajag's.
+            {
+                var map = Load(PrologueWorldMap.Downtown);
+                MapObject Merchant(string program)
+                {
+                    var bound = map.ScriptBindings.Where(b => b.Program.Path == program).Select(b => b.Sid).ToHashSet();
+                    return map.AllObjects.First(o => o.Header.Pid >> 24 == 1 && bound.Contains(o.Header.Sid));
+                }
+                ScriptTalkView? ToBarter(WorldSession world, string program, string procedure, MapObject npc)
+                {
+                    var code = profile.Program(program)!;
+                    var distance = StaticDistance(code, procedure);
+                    if (!WalkNextTo(world, world.EffectiveObject(PrologueWorldMap.Downtown, npc).Header.Tile)) return null;
+                    ScriptTalkView? view = null; var route = new List<string>();
+                    for (int talk = 0; talk < 3 && view?.BarterRequest == null; talk++)
+                    {
+                        view = world.BeginScriptTalk(npc.Key, false);
+                        for (int step = 0; view is { Open: true } && view.BarterRequest == null && step < 16; step++)
+                        {
+                            int pick = view.Stop == IntDialogueStop.AwaitingMessage || view.OptionProcedures.Length == 0 ? 0
+                                : Enumerable.Range(0, view.OptionProcedures.Length).OrderBy(i => route.Count(r => r == code.Procedures[view.OptionProcedures[i]].Name))
+                                    .ThenBy(i => distance.GetValueOrDefault(view.OptionProcedures[i], int.MaxValue)).First();
+                            if (view.Stop == IntDialogueStop.AwaitingChoice && pick < view.OptionProcedures.Length) route.Add(code.Procedures[view.OptionProcedures[pick]].Name);
+                            view = world.ChooseScriptTalk(pick);
+                        }
+                    }
+                    return view is { Open: true, BarterRequest: not null } ? view : null;
+                }
+                void EndTalk(WorldSession world, ScriptTalkView view, string program)
+                {
+                    var code = profile.Program(program)!;
+                    var distance = StaticDistance(code, "Node999");
+                    var route = new List<string>();
+                    for (int step = 0; view.Open && step < 30; step++)
+                    {
+                        int pick = view.Stop == IntDialogueStop.AwaitingMessage || view.OptionProcedures.Length == 0 ? 0
+                            : Enumerable.Range(0, view.OptionProcedures.Length).OrderBy(i => route.Count(r => r == code.Procedures[view.OptionProcedures[i]].Name))
+                                .ThenBy(i => distance.GetValueOrDefault(view.OptionProcedures[i], int.MaxValue)).First();
+                        if (view.Stop == IntDialogueStop.AwaitingChoice && pick < view.OptionProcedures.Length) route.Add(code.Procedures[view.OptionProcedures[pick]].Name);
+                        view = world.ChooseScriptTalk(pick)!;
+                    }
+                    if (view.Open) throw new InvalidOperationException($"{program}'s talk did not end: {string.Join(" ", route)}.");
+                }
+                const int pid = 284, sold = 5;
+                var world = Funded(PrologueWorldMap.Downtown);
+                var dunton = Merchant("scripts/kcdunton.int");
+                var duntonView = ToBarter(world, "scripts/kcdunton.int", "duntonbarter", dunton) ?? throw new InvalidOperationException("Dunton's barter was not reached.");
+                var market = world.InspectBarter(dunton.Key, false)!;
+                var line = market.Stock.First(l => l.Source.Header.Pid == pid);
+                var caps = market.Player.Where(l => l.Source.Header.Pid == 41).ToArray();
+                // The fewest caps Dunton takes for the five units (an overpayment would be lost, as in the CE barter screen).
+                int price = Enumerable.Range(1, caps.Sum(c => c.Quantity)).FirstOrDefault(c => BarterRules.Evaluate(new[] { (41, caps[0].Cost, caps[0].Weight, c) },
+                    new[] { (pid, line.Cost, line.Weight, sold) }, market.Pricing, market.Weight, market.Capacity).Status == BarterTradeStatus.Ready);
+                if (price == 0) throw new InvalidOperationException($"{caps.Sum(c => c.Quantity)} caps do not buy {sold} units of PID {pid} from Dunton.");
+                var payment = new List<BarterOffer>();
+                for (int i = 0, due = price; due > 0; i++) { int part = Math.Min(due, caps[i].Quantity); payment.Add(new BarterOffer(caps[i].Key, part)); due -= part; }
+                var bought = world.CommitBarter(market, payment, new[] { new BarterOffer(line.Key, sold) }, false);
+                if (bought != BarterTradeStatus.Ready) throw new InvalidOperationException($"Buying from Dunton: {bought}.");
+                EndTalk(world, duntonView, "scripts/kcdunton.int");
+                var maida = Merchant("scripts/kcmaida.int");
+                var box = world.MerchantBox(map, maida)!;
+                var stockKey = $"grant:script:{PrologueWorldMap.Downtown}:{box.Key}:{pid}";
+                int Units(WorldSession w) => w.ContainerContents(box.Key).Where(l => l.Source.Header.Pid == pid).Sum(l => l.Quantity);
+                int Carried(WorldSession w) => w.Carried.Where(c => c.Source.Header.Pid == pid).Sum(c => c.Quantity);
+                int stock = world.Current.Items.BoxStockQuantity(stockKey);
+                var maidaView = ToBarter(world, "scripts/kcmaida.int", "maida_barter", maida) ?? throw new InvalidOperationException("Maida's barter was not reached.");
+                var sell = world.InspectBarter(maida.Key, false)!;
+                var mine = sell.Player.First(l => l.Source.Header.Pid == pid);
+                var gave = world.CommitBarter(sell, new[] { new BarterOffer(mine.Key, sold) }, Array.Empty<BarterOffer>(), false);
+                if (gave != BarterTradeStatus.Ready || Units(world) != stock + sold || Carried(world) != 0)
+                    throw new InvalidOperationException($"Selling to Maida: {gave}, box {Units(world)} (stock {stock} + {sold}), carried {Carried(world)}.");
+                EndTalk(world, maidaView, "scripts/kcmaida.int");
+                var sajag = Merchant("scripts/kcsajag.int");
+                var sajagBox = world.MerchantBox(map, sajag)!;
+                int Sajags(WorldSession w) => w.ContainerContents(sajagBox.Key).Where(l => l.Source.Header.Pid is 29 or 299).Sum(l => l.Quantity);
+                int sajagsBefore = Sajags(world);
+                if (!WalkNextTo(world, world.EffectiveObject(PrologueWorldMap.Downtown, sajag).Header.Tile)) throw new InvalidOperationException("Sajag is out of reach.");
+                EndTalk(world, world.BeginScriptTalk(sajag.Key, false)!, "scripts/kcsajag.int");
+                if (Sajags(world) != sajagsBefore + 2) throw new InvalidOperationException("Sajag's talk did not move his goods to his box.");
+                Saved(world, "goods sold to Buckner's box and Sajag's in his");
+                int NextRestock(WorldSession w, MapObject b) => w.ScriptVariable(IntVariableScope.ScriptLocal, KlamathBoxRestock.NextRestockLocal, PrologueWorldMap.Downtown, b.Header.Sid);
+                int next = Math.Max(NextRestock(world, box), NextRestock(world, sajagBox));
+                world.AdvanceTime(next - (int)world.GameTime + 1);
+                world.ScriptRandom = (min, _) => min;
+                if (world.DebugTeleport(PrologueWorldMap.Mall) == null || world.DebugTeleport(PrologueWorldMap.Downtown) == null)
+                    throw new InvalidOperationException("Could not re-enter Downtown.");
+                int left = Units(world), own = world.Current.Items.BoxStockQuantity(stockKey);
+                if (left != 2 || own != 0 || Carried(world) != 0 || Sajags(world) != 0 || NextRestock(world, box) <= next || NextRestock(world, sajagBox) <= next)
+                    throw new InvalidOperationException($"After the restock Buckner's box holds {left} (restock's own {own}), the dude {Carried(world)}, Sajag's box {Sajags(world)}.");
+                var reloaded = WorldSession.Restore(Load, PrologueWorldMap.CampaignMaps, CheckpointFile.Decode(CheckpointFile.Encode(world.Capture(catalog.Source.Sha256))),
+                    catalog.Source.Sha256, PrologueWorldMap.Downtown, runtimePrototype: prototypes.Get, scriptProfile: () => profile);
+                if (Units(reloaded) != left || Carried(reloaded) != 0 || reloaded.Current.Items.BoxStockQuantity(stockKey) != 0 || Sajags(reloaded) != 0)
+                    throw new InvalidOperationException("Save/load changed the restocked boxes.");
+                saves++;
+                // Sajag's corpse would hold his box: neither destroyed good comes back there.
+                reloaded.DebugDefeat(sajag.Key);
+                if (reloaded.ContainerContents(sajag.Key).Any(l => l.Source.Header.Pid is 29 or 299 && l.Quantity > 0))
+                    throw new InvalidOperationException("A destroyed good came back in Sajag's corpse.");
+                surplusCheck = new { Pid = pid, Price = price, RestockOwnBefore = stock, Sold = sold, AfterRestock = left, DestroyedSold = sold - left,
+                    DestroyedOwn = stock, SajagGoodsBefore = sajagsBefore + 2, SajagGoodsAfter = 0 };
+            }
+
             // The CE moves around the talk and the death, on Sajag: a finished talk leaves his own goods in his box
             // (talk_p_proc: self_obj -> box); her death puts the box's goods in her corpse (destroy_p_proc: box -> self_obj).
             {
@@ -378,6 +514,6 @@ public static class KlamathTalkReport
                 corpseCheck = new { Own = own, BoxBefore = boxBefore, BoxAfterTalk = boxAfter, Corpse = corpse, Looted = stockLine.Source.Header.Pid };
             }
         }
-        return new { Status = "KLAMATH_TALK_OK", MerchantCorpse = corpseCheck, FundingDoors = fundingDoors, Restocked = restocked, Trades = trades, Boxes = boxes, FundedCaps = fundedCaps, Guided = guided, AuditedPrograms = audited, profile.GrazingStart, Saves = saves, Speakers = speakers };
+        return new { Status = "KLAMATH_TALK_OK", BoxPlacement = boxPlacement, Surplus = surplusCheck, MerchantCorpse = corpseCheck, FundingDoors = fundingDoors, Restocked = restocked, Trades = trades, Boxes = boxes, FundedCaps = fundedCaps, Guided = guided, AuditedPrograms = audited, profile.GrazingStart, Saves = saves, Speakers = speakers };
     }
 }

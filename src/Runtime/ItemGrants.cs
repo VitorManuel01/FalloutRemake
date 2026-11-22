@@ -53,7 +53,7 @@ public sealed partial class ItemTransferSession
     internal MapObject? OwnerInventoryItem(string ownerKey, int pid) => _owners.GetValueOrDefault(ownerKey)?.Inventory
         .Where(e => e.Object.Header.Pid == pid).Select(e => e.Object).FirstOrDefault();
     internal int OwnerRemaining(string ownerKey, int pid) => _owners.GetValueOrDefault(ownerKey)?.Inventory.Where(e => e.Object.Header.Pid == pid)
-        .Sum(e => e.Quantity - (_taken.GetValueOrDefault(e.Object.Key)?.Quantity ?? 0)) ?? 0;
+        .Sum(e => e.Quantity - (_taken.GetValueOrDefault(e.Object.Key)?.Quantity ?? 0) - DestroyedQuantity(e.Object.Key)) ?? 0;
     private void IncludeGrantedStockInCorpseLoot(TakenItem taken)
     {
         if (IsScriptGrant(taken.ItemKey))
@@ -66,7 +66,7 @@ public sealed partial class ItemTransferSession
         if (entry == null || quantity <= 0) return false;
         var taken = _taken.GetValueOrDefault(item.Key);
         return (taken == null || taken.OwnerKey == ownerKey && IsScriptGrant(item.Key))
-            && quantity <= entry.Quantity - (taken?.Quantity ?? 0);
+            && quantity <= entry.Quantity - (taken?.Quantity ?? 0) - DestroyedQuantity(item.Key);
     }
     /// <summary>Adds units to a script grant (an NPC's own inventory item, or a created item with an offset of -1).</summary>
     /// <summary>Whether a script may grant <paramref name="ownerKey"/>'s items (see <see cref="GrantScriptItem"/>).</summary>
@@ -82,7 +82,7 @@ public sealed partial class ItemTransferSession
         if (created == owned || prototype.Pid != source.Header.Pid || prototype.Type != 0) throw new InvalidDataException("Script item grant source is invalid.");
         int total = quantity + (_grants.TryGetValue(source.Key, out var existing) ? existing.Quantity : 0);
         if (existing != null && (existing.OwnerKey != ownerKey || !_scriptGrants.Contains(source.Key))) throw new InvalidDataException("Script grant collides with another grant.");
-        if (owned && total > holder!.Inventory.Where(e => e.Object == source).Sum(e => e.Quantity))
+        if (owned && total > holder!.Inventory.Where(e => e.Object == source).Sum(e => e.Quantity) - DestroyedQuantity(source.Key))
             throw new InvalidDataException("Script grant exceeds the NPC's inventory.");
         if (existing == null && _taken.ContainsKey(source.Key)) throw new InvalidDataException("Script grant source was already taken.");
         _grants[source.Key] = new Grant(ownerKey, source, prototype, total);
@@ -203,8 +203,38 @@ public sealed partial class ItemTransferSession
     }
     internal void ClearKlamathMerchantState()
     {
-        if (_boxStock.Count == 0 && _movedInventories.Count == 0) return;
-        _boxStock.Clear(); _movedInventories.Clear(); Revision++;
+        if (_boxStock.Count == 0 && _movedInventories.Count == 0 && _destroyedGoods.Count == 0) return;
+        _boxStock.Clear(); _movedInventories.Clear(); _destroyedGoods.Clear(); Revision++;
+    }
+
+    // KLA-001: a merchant's own MAP goods that its box's restock destroyed as surplus once a talk had moved them there.
+    private readonly Dictionary<string, ConsumedItem> _destroyedGoods = new(StringComparer.Ordinal);
+    private int DestroyedQuantity(string itemKey) => _destroyedGoods.GetValueOrDefault(itemKey)?.Quantity ?? 0;
+    /// <summary>A living merchant's own goods in <paramref name="box"/> (moved there by a talk), with the units left.</summary>
+    internal (string Npc, MapObject Item, int Remaining)[] MovedGoods(string box) => _movedInventories
+        .Where(npc => MerchantBoxOf?.Invoke(npc) == box && !(_bodies.Contains(npc) && CorpseHex?.Invoke(npc) != null))
+        .OrderBy(npc => npc, StringComparer.Ordinal)
+        .SelectMany(npc => _owners[npc].Inventory.Select(e => (npc, e.Object, e.Quantity - (_taken.GetValueOrDefault(e.Object.Key)?.Quantity ?? 0) - DestroyedQuantity(e.Object.Key))))
+        .Where(g => g.Item3 > 0).ToArray();
+    /// <summary>The restock destroys units of a merchant's own good that sit in its box.</summary>
+    internal void DestroyMovedGoods(string npc, string itemKey, int quantity)
+    {
+        if (quantity <= 0 || MovedGoods(MerchantBoxOf?.Invoke(npc) ?? "").FirstOrDefault(g => g.Npc == npc && g.Item.Key == itemKey) is not { Item: not null } good
+            || good.Remaining < quantity) throw new InvalidDataException("The restock destroys a merchant good its box does not hold.");
+        _destroyedGoods[itemKey] = new(npc, itemKey, quantity + DestroyedQuantity(itemKey)); Revision++;
+    }
+    internal ConsumedItem[] CaptureDestroyedGoods() => _destroyedGoods.Values.OrderBy(d => d.ItemKey, StringComparer.Ordinal).ToArray();
+    /// <summary>After the grants, body loot and moved inventories: the units stay within the merchant's MAP inventory.</summary>
+    internal void RestoreDestroyedGoods(IEnumerable<ConsumedItem> rows)
+    {
+        foreach (var row in rows)
+        {
+            if (row?.OwnerKey == null || row.ItemKey == null || row.Quantity <= 0 || !_movedInventories.Contains(row.OwnerKey)
+                || MerchantBoxOf?.Invoke(row.OwnerKey) == null || _owners[row.OwnerKey].Inventory.FirstOrDefault(e => e.Object.Key == row.ItemKey) is not { } entry
+                || row.Quantity + (_taken.GetValueOrDefault(row.ItemKey)?.Quantity ?? 0) > entry.Quantity || !_destroyedGoods.TryAdd(row.ItemKey, row))
+                throw new InvalidDataException("Checkpoint destroyed merchant good is invalid.");
+        }
+        Revision++;
     }
     internal string[] CaptureMovedInventories() => _movedInventories.OrderBy(k => k, StringComparer.Ordinal).ToArray();
     /// <summary>The box whose goods a dead merchant's corpse holds; null while it lives.</summary>

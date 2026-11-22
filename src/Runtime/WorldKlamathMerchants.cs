@@ -10,6 +10,10 @@ namespace FalloutRemake.Runtime;
 public sealed record SavedBoxStock([property: System.Text.Json.Serialization.JsonRequired] int Map, [property: System.Text.Json.Serialization.JsonRequired] string Box,
     [property: System.Text.Json.Serialization.JsonRequired] int Pid, [property: System.Text.Json.Serialization.JsonRequired] int Quantity);
 
+/// <summary>A Klamath merchant's own good that its box's restock destroyed (KLA-001), by area.</summary>
+public sealed record SavedDestroyedGoods([property: System.Text.Json.Serialization.JsonRequired] int Map,
+    [property: System.Text.Json.Serialization.JsonRequired] ConsumedItem[] Rows);
+
 public sealed partial class WorldSession
 {
     /// <summary>The verified box (KlamathMerchants) of a Klamath merchant whose audited talk swaps its goods with it; null otherwise.</summary>
@@ -29,7 +33,11 @@ public sealed partial class WorldSession
     /// <summary>
     /// The boxes' map_enter_p_proc on the map just entered (CE runs it on every map load): the first entry sets LVAR 3 = 1,
     /// LVAR 0 = 0, LVAR 1 = 1; when LVAR 7 &lt; game_time one restock pass runs and LVAR 7 = game_time + the script's period.
-    /// The box lock (LVAR 0) is not modelled: these boxes are only reached through their merchant's barter.
+    /// The box lock (LVAR 0) never meets the player: the three boxes stand outside the playable area (no hex of the town
+    /// reaches them, even with every door open), so their goods leave only through barter or the merchant's corpse.
+    /// The surplus leaves whatever units of the PID the box holds (CE stacks identical items, so which ones is invisible):
+    /// the restock's own first, then goods the player sold there, then the merchant's own goods a talk moved there. A box
+    /// whose merchant died is skipped: its goods are in the corpse (destroy_p_proc), which the restock does not touch.
     /// </summary>
     private void RunKlamathRestock()
     {
@@ -37,7 +45,7 @@ public sealed partial class WorldSession
         var map = Current.Map;
         foreach (string variable in KlamathMerchants.BoxPrograms.Keys)
         {
-            if (KlamathMerchants.Box(map, variable) is not { } box || RestockOf(map, box) is not { } script
+            if (KlamathMerchants.Box(map, variable) is not { } box || RestockOf(map, box) is not { } script || Current.Items.IsDeadMerchantBox(box.Key)
                 || LocalBlock(CurrentMap, box.Header.Sid)?.ToArray() is not { Length: > KlamathBoxRestock.NextRestockLocal } locals) continue;
             if (locals[KlamathBoxRestock.FirstEntryLocal] == 0) { locals[KlamathBoxRestock.FirstEntryLocal] = 1; locals[KlamathBoxRestock.LockLocal] = 0; locals[1] = 1; }
             int now = (int)Math.Min(int.MaxValue, GameTime);
@@ -52,14 +60,43 @@ public sealed partial class WorldSession
                     var proto = protos.First(p => p!.Pid == pid)!;
                     var source = CreatedItem(CurrentMap, box, proto);
                     if (change > 0) Current.Items.AddBoxStock(box.Key, source, proto, change);
-                    // The surplus leaves the box's own restock units; goods the player sold there stay (not destroyed here).
-                    else Current.Items.TakeBoxStock(source.Key, Math.Min(-change, Current.Items.BoxStockQuantity(source.Key)));
+                    else DestroySurplus(box, source, pid, -change);
                 }
                 locals[KlamathBoxRestock.NextRestockLocal] = (int)Math.Min(int.MaxValue, (long)now + script.PeriodTicks);
             }
             _scriptLocals[(CurrentMap, box.Header.Sid)] = locals;
         }
         TempleRevision++;
+    }
+
+    /// <summary>
+    /// Removes <paramref name="surplus"/> units of <paramref name="pid"/> from the box: its restock units, then units the player
+    /// sold there (a stored row leaves the ledger as taken by the script, so neither the box nor the dude keeps it), then
+    /// the merchant's own goods (Sajag's PIDs 29 and 299 are on kisbox's list).
+    /// </summary>
+    private void DestroySurplus(MapObject box, MapObject stock, int pid, int surplus)
+    {
+        int own = Math.Min(surplus, Current.Items.BoxStockQuantity(stock.Key));
+        if (own > 0) Current.Items.TakeBoxStock(stock.Key, own);
+        surplus -= own;
+        foreach (var area in Areas.OrderBy(a => a.Map.Prefix.Header.MapIndex))
+            foreach (var row in area.Items.Stored.Where(s => s.DestinationMap == CurrentMap && s.DestinationOwnerKey == box.Key
+                         && area.Items.Source(s.OwnerKey, s.ItemKey)?.Header.Pid == pid).ToArray())
+            {
+                if (surplus == 0) return;
+                int units = Math.Min(surplus, row.Quantity);
+                area.Items.Retrieve(row, units);
+                if (!area.Items.TakeForScript(row.ItemKey, units)) throw new InvalidDataException("The restock could not destroy a unit sold to the box.");
+                surplus -= units;
+            }
+        foreach (var (npc, item, remaining) in Current.Items.MovedGoods(box.Key).Where(g => g.Item.Header.Pid == pid))
+        {
+            if (surplus == 0) return;
+            int units = Math.Min(surplus, remaining);
+            Current.Items.DestroyMovedGoods(npc, item.Key, units);
+            surplus -= units;
+        }
+        if (surplus != 0) throw new InvalidDataException("The restock surplus exceeds what the box holds.");
     }
 
     /// <summary>Goods sold to a Klamath merchant go to its verified box (the talk returns them there); a save keeps them.</summary>
@@ -123,6 +160,17 @@ public sealed partial class WorldSession
             if (colon <= 0 || !int.TryParse(row![..colon], out int map) || !_areas.TryGetValue(map, out var area))
                 throw new InvalidDataException("Checkpoint moved inventory names no area.");
             area.Items.MoveInventoryToBox(row[(colon + 1)..]);
+        }
+    }
+
+    private SavedDestroyedGoods[] CaptureDestroyedGoods() => Areas.Select(a => new SavedDestroyedGoods(a.Map.Prefix.Header.MapIndex, a.Items.CaptureDestroyedGoods()))
+        .Where(d => d.Rows.Length > 0).ToArray();
+    private void RestoreDestroyedGoods(SavedDestroyedGoods[]? rows)
+    {
+        foreach (var row in rows ?? Array.Empty<SavedDestroyedGoods>())
+        {
+            if (row?.Rows == null || !_areas.TryGetValue(row.Map, out var area)) throw new InvalidDataException("Checkpoint destroyed goods name no area.");
+            area.Items.RestoreDestroyedGoods(row.Rows);
         }
     }
 

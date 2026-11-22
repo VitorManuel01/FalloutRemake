@@ -36,6 +36,8 @@ public sealed record SavedScriptWorld([property: JsonRequired] string Profile, [
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public SavedBoxStock[]? Stock { get; init; }
     /// <summary>KLA-001: "map:npc" of the Klamath merchants whose own goods a talk moved to their box; absent when none.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string[]? MovedInventories { get; init; }
+    /// <summary>KLA-001: merchants' own goods their box's restock destroyed as surplus; absent when none.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public SavedDestroyedGoods[]? Destroyed { get; init; }
 }
 
 public sealed record ScriptTalkView(IntDialogueStop Stop, string Speaker, string Reply, string[] Options, string[] Lines, string? Problem = null, int ReplyMessage = -1)
@@ -515,7 +517,8 @@ public sealed partial class WorldSession
         }
         if (_scriptGlobals.Count == 0 && _scriptMapVars.Count == 0 && _scriptLocals.Count == 0 && granted.Count == 0 && taken.Count == 0
             && _npcReceived.Count == 0 && _scriptExperience == 0 && _scriptSkillPoints.All(p => p == 0) && _knownAreas.Count == 0 && _spawnedCritters.Count == 0
-            && _scriptHidden.Count == 0 && Areas.All(a => a.Items.CaptureBoxStock().Length == 0 && a.Items.CaptureMovedInventories().Length == 0)) return null;
+            && _scriptHidden.Count == 0 && Areas.All(a => a.Items.CaptureBoxStock().Length == 0 && a.Items.CaptureMovedInventories().Length == 0
+                && a.Items.CaptureDestroyedGoods().Length == 0)) return null;
         string fingerprint = ScriptProfile()?.Fingerprint ?? (Areas.Any(area => IsRpuBarterMap(area.Map)) ? RpuBarterCheckpointProfile : "");
         return new(fingerprint, _scriptGlobals.OrderBy(p => p.Key).Select(p => new SavedScriptVar(p.Key, p.Value)).ToArray(),
             _scriptMapVars.OrderBy(p => p.Key).Select(p => new SavedScriptMapVar(p.Key.Map, p.Key.Index, p.Value)).ToArray(),
@@ -524,7 +527,8 @@ public sealed partial class WorldSession
             _npcReceived.OrderBy(p => p.Key.Map).ThenBy(p => p.Key.Npc, StringComparer.Ordinal).ThenBy(p => p.Key.Pid)
                 .Select(p => new SavedNpcReceived(p.Key.Map, p.Key.Npc, p.Key.Pid, p.Value)).ToArray(),
             _scriptExperience, _scriptSkillPoints.ToArray(), _knownAreas.OrderBy(a => a).ToArray()) { Critters = CaptureSpawnedCritters(), Hidden = CaptureHiddenObjects(), Stock = CaptureBoxStock() is { Length: > 0 } stock ? stock : null,
-                MovedInventories = CaptureMovedInventories() is { Length: > 0 } moved ? moved : null };
+                MovedInventories = CaptureMovedInventories() is { Length: > 0 } moved ? moved : null,
+                Destroyed = CaptureDestroyedGoods() is { Length: > 0 } destroyed ? destroyed : null };
     }
     private static string CreatedKey(int map, MapObject npc, int pid) => $"grant:script:{map}:{npc.Key}:{pid}";
     // Early: variables, XP and skill points (the level and HP bounds read them). Items wait for the area ledgers.
@@ -591,6 +595,7 @@ public sealed partial class WorldSession
             if (!_areas.TryGetValue(t.Map, out var area) || t.Rows is not { Length: > 0 }) throw new InvalidDataException("Checkpoint script-taken rows are invalid.");
             area.Items.RestoreScriptTaken(t.Rows);
         }
+        RestoreDestroyedGoods(saved.Destroyed);
     }
     internal static MapObject SpawnedItem(string key, int map, Prototype proto) => new(key, -1, 0, 0, 0,
         new ObjectHeader(-1, -1, 0, 0, 0, 0, 0, 0, proto.Fid, 0, 0, proto.Pid, 0, 0, 0, 0, -1, -1),
