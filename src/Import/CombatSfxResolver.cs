@@ -17,13 +17,18 @@ public static class CombatSfxResolver
     public const int DogPid = 0x01000009;
     public const int BrahminPid = 0x0100000A;
     public const int SporePlantPid = 0x01000010;
+    public const int LittleGeckoPid = 0x01000050;
+    public const int ToughGeckoPid = 0x01000051;
+    public const int GoldenGeckoPid = 0x01000053;
+    public const int ToughGoldenGeckoPid = 0x01000056;
 
     private static readonly string[] AntDeathSuffixes = { "bl", "be", "bf", "bi", "ba" };
     private static readonly string[] ScorpionDeathSuffixes = { "bl", "be", "bh", "bk", "ba" };
+    private static readonly string[] GeckoDeathSuffixes = { "ba", "bb", "bd", "be", "bf", "bg", "bi", "bl", "bm" };
     private static readonly string[] HumanNormalDeathSuffixes = { "ba", "bb", "bd", "be" };
     private static readonly string[] HumanHeavyDeathSuffixes = { "bf", "bg", "bh", "bi", "bj", "bk", "bl", "bm" };
 
-    /// <summary>Returns the classic critter audio prefix (<c>maantt</c>, <c>mascrp</c>, <c>mabrom</c>, <c>maddog</c>, <c>mathng</c>, <c>hfxxxx</c>, <c>hmxxxx</c>).</summary>
+    /// <summary>Returns the classic critter audio prefix (<c>maantt</c>, <c>mascrp</c>, <c>mabrom</c>, <c>maddog</c>, <c>mathng</c>, <c>magko2</c>, <c>magcko</c>, <c>hfxxxx</c>, <c>hmxxxx</c>).</summary>
     public static string CritterPrefix(int? pid, int gender = 0) => pid switch
     {
         GiantAntPid => "maantt",
@@ -31,6 +36,8 @@ public static class CombatSfxResolver
         BrahminPid => "mabrom",
         DogPid => "maddog",
         SporePlantPid => "mathng",
+        LittleGeckoPid or ToughGeckoPid => "magko2",
+        GoldenGeckoPid or ToughGoldenGeckoPid => "magcko",
         _ => gender == 1 ? "hfxxxx" : "hmxxxx"
     };
 
@@ -157,6 +164,7 @@ public static class CombatSfxResolver
         {
             GiantAntPid => AntDeathSuffixes,
             RadscorpionPid => ScorpionDeathSuffixes,
+            LittleGeckoPid or ToughGeckoPid or GoldenGeckoPid or ToughGoldenGeckoPid => GeckoDeathSuffixes,
             _ => heavyOrCritical ? HumanHeavyDeathSuffixes : HumanNormalDeathSuffixes
         };
 

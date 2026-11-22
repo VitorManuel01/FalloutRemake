@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using FalloutRemake.Geometry;
 using FalloutRemake.Import;
 using FalloutRemake.Runtime;
+using FalloutRemake.Runtime.Combat;
 using Godot;
 
 namespace FalloutRemake.Preview;
@@ -34,6 +35,7 @@ public partial class TemplePreview
             await CheckPrl04VillageAndCreatures();
             await CheckPrl04ArroyoNpcsAndTalkingHeads();
             await CheckPrl04BridgeAndGarden();
+            await CheckPrl04CombatInitiativeFloatAndGeckos();
             await CheckPrl04BarterUi();
             await CheckPrl04WorldMapUi();
             GD.Print("PRL04_ALL_OK: Arroyo exterior 3D scenery (Village/Bridge/Garden), FO4/FNV creatures & human NPCs (Elder/Hakunin/Mynoc/villagers), vanilla Talking Heads, classic Barter & WorldMap UIs, and ACM ambient audio verified.");
@@ -526,6 +528,177 @@ public partial class TemplePreview
         }
 
         GD.Print($"PRL04_BRIDGE_GARDEN_OK: arbridge.map Great Bridge + yurts verified; argarden.map {_arroyoPropCount} props + Dog (Smoke) 66-bone rig verified.");
+    }
+
+    private async Task CheckPrl04CombatInitiativeFloatAndGeckos()
+    {
+        var data = new GameData(_directory!);
+        var catalog = new MapCatalog(data.Read("data/maps.txt"));
+        var prototypes = new PrototypeCatalog(new ResourceCatalog(data.Read));
+        MapDocument Load(int map) => catalog.Load(data, map);
+        ScriptDialogueProfile Profile() => ScriptDialogueProfile.Create(data);
+        bool prevForceAnim = _forceCombatAnimation;
+        try
+        {
+            var world = new WorldSession(Load, ArroyoPrologue.Maps, initialMap: 4,
+                runtimePrototype: prototypes.Get, scriptProfile: Profile, aiPackets: _aiPackets);
+            _campaign = world;
+            BindCurrentArea();
+            ChangeElevation(0);
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+            // 1) Floating speech caption balanced wrapping + authentic RPU aceric.int float-only talk
+            PreviewObject feargus = _layout!.Objects.Single(o =>
+                o.Kind == PreviewKind.Critter && ArroyoNpcCatalog.NormalizeScript(ScriptNameFor(o.Source)) == "aceric");
+            _focus = _bodies[feargus.Source.Key].Position; _camera.Size = 11f; UpdateCamera();
+            AssertPrl04(TryFloatFeargusTalk(feargus), "Feargus (aceric.int) did not emit float_msg talk.");
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            AssertPrl04(_floatingSpeech.TryGetValue(feargus.Source.Key, out FloatingSpeechEntry? floatEntry) && floatEntry != null,
+                "Feargus floating caption entry missing.");
+            AssertPrl04(floatEntry!.BoxSize.X >= 140f && floatEntry.BoxSize.Y <= 92f,
+                $"Floating speech box collapsed or wrapped vertically: {floatEntry.BoxSize}");
+            AssertPrl04(floatEntry.Label.Visible, "Feargus floating caption label not visible.");
+            if (_capture != null) await Capture(Path.ChangeExtension(_capture, "prl04-float-speech.png"));
+            ClearFloatingSpeech();
+
+            // 2) Spore Plant combat in arvillag.map: Modular Initiative Bar must show ONLY active combatants
+            //    (NEVER peaceful Arroyo villagers), and peaceful villagers must remain in relaxed Idle posture!
+            PreviewObject spore = _layout.Objects.First(o => o.Kind == PreviewKind.Critter && o.Source.Header.Pid == WorldSession.SporePlantPid);
+            int sporeAdj = Enumerable.Range(0, 6)
+                .Select(d => FalloutGrid.Neighbor(spore.Source.Header.Tile, d))
+                .First(h => h.HasValue && _navigation!.Walkable(h.Value) && !_navigation.IsExit(h.Value))!.Value;
+            world.Current.Travel.Arrive(new(4, 0, sporeAdj, 0));
+            BindCurrentArea();
+            ChangeElevation(0);
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+            CombatEncounter? sporeEncounter = world.FindEncounter(world.Location);
+            AssertPrl04(sporeEncounter != null, "Standing adjacent to Spore Plant did not trigger encounter.");
+            StartCombat(sporeEncounter!);
+            for (int f = 0; f < 4; f++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+            CombatInitiativeBar bar = _hud.InitiativeBar;
+            AssertPrl04(bar.Visible, "Modular InitiativeBar did not become visible in Spore Plant fight.");
+            AssertPrl04(bar.SlotCount is >= 2 and <= 3,
+                $"InitiativeBar included passive villagers in Spore Plant fight! SlotCount={bar.SlotCount}, ids=[{string.Join(",", bar.CurrentOrderIds)}]");
+            AssertPrl04(bar.CurrentOrderIds.All(id => id == "player" || _combat!.Get(id).Pid == WorldSession.SporePlantPid),
+                $"Non-participating villager leaked into InitiativeBar: [{string.Join(",", bar.CurrentOrderIds)}]");
+            foreach (string id in bar.CurrentOrderIds)
+            {
+                Button? slotBtn = bar.SlotButtonFor(id);
+                AssertPrl04(slotBtn != null && slotBtn.FindChild("Portrait", true, false) is TextureRect { Texture: not null },
+                    $"Initiative slot for {id} missing placeholder Portrait.");
+            }
+            // Confirm passive villagers stayed in their peaceful Idle spec (never switching to Combat_Unarmed_Idle / Combat_Idle).
+            CombatantState[] passiveVillagers = _combat!.Combatants.Where(c => !c.ParticipatingInCombat && !c.IsPlayer).ToArray();
+            AssertPrl04(passiveVillagers.Length >= 10, $"Expected >= 10 passive village bystanders in arvillag, got {passiveVillagers.Length}.");
+            foreach (CombatantState bystander in passiveVillagers)
+            {
+                if (_creatureModels.TryGetValue(bystander.Id, out ActorRig? vRig) && vRig.Player != null && IsInstanceValid(vRig.Player))
+                {
+                    string anim = vRig.Player.CurrentAnimation;
+                    AssertPrl04(vRig.Spec.Idle.Contains(anim, StringComparer.Ordinal),
+                        $"Passive bystander {bystander.Id} left peaceful Idle ({string.Join("/", vRig.Spec.Idle)}) for '{anim}' during Spore Plant fight.");
+                }
+            }
+            if (_capture != null)
+            {
+                _focus = _bodies[spore.Source.Key].Position + new Vector3(0f, 0.5f, 0f);
+                _camera.Size = 15f;
+                UpdateCamera();
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                await Capture(Path.ChangeExtension(_capture, "prl04-initiative-spore.png"));
+            }
+            DiscardCombat();
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+            // 3) Geckos in argarden.map (Map 35): Make_Geckos spawns Little + Tough Lil Geckos with 29 merged clips,
+            //    authentic acgecko patrolling, locational hit reactions, and Tough Lil Gecko sight-aggro combat.
+            int gardenExit = ClosestExitTo(35);
+            world.Current.Travel.Arrive(new(4, 0, gardenExit, 0));
+            UseExit();
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            AssertPrl04(world.CurrentMap == 35, $"Failed to travel to argarden (Map 35), current={world.CurrentMap}.");
+
+            ActorRig[] geckoRigs = _creatureModels.Values.Where(r => r.Spec == GeckoModel || r.Spec == GeckoToughModel).ToArray();
+            AssertPrl04(geckoRigs.Length >= 5, $"Expected >= 5 spawned Gecko rigs in argarden, got {geckoRigs.Length}.");
+            string[] requiredGeckoClips =
+            {
+                "Idle", "Combat_Idle", "WalkForward", "RunForward", "Attack1", "Attack5", "Attack6",
+                "Hit_Head_Front", "Hit_Chest_Front", "Hit_Chest_Back", "Hit_LeftLeg_Front", "Hit_RightLeg_Front",
+                "Hit_Stagger_Medium", "Dodge_Left", "Dodge_Right", "KnockedDown", "GetUp", "Death1", "Idle_LickEye"
+            };
+            foreach (ActorRig gRig in geckoRigs)
+            {
+                AssertPrl04(gRig.Player != null, "Gecko rig missing AnimationPlayer.");
+                foreach (string clip in requiredGeckoClips)
+                    AssertPrl04(gRig.Player!.HasAnimation(clip), $"Gecko rig ({gRig.Spec.Path}) missing merged clip '{clip}'.");
+            }
+
+            // Verify real-time exploration gecko patrol updates survivor hex & queues CritterRun.
+            var rng = new SeededCombatRandom(42);
+            bool anyGeckoMoved = false;
+            for (int step = 0; step < 40 && !anyGeckoMoved; step++)
+            {
+                WorldTimeAdvance adv = world.AdvanceTime(20, rng);
+                if (adv.Wandered.Length > 0)
+                {
+                    anyGeckoMoved = true;
+                    ShowWanderers(adv.Wandered);
+                    StartCritterRuns();
+                }
+            }
+            AssertPrl04(anyGeckoMoved, "No argarden Gecko patrolled after advancing exploration time.");
+            AdvanceCritterRuns(30);
+
+            // Engage Tough Lil Gecko on sight: InitiativeBar shows ONLY active combatants, and locational Hit_Head_Front plays!
+            PreviewObject toughGecko = _layout!.Objects.First(o => o.Kind == PreviewKind.Critter && o.Source.Header.Pid == ArroyoGeckoProfile.ToughPid);
+            int geckoAdj = Enumerable.Range(0, 6)
+                .Select(d => FalloutGrid.Neighbor(toughGecko.Source.Header.Tile, d))
+                .First(h => h.HasValue && _navigation!.Walkable(h.Value) && !_navigation.IsExit(h.Value))!.Value;
+            world.Current.Travel.Arrive(new(35, 0, geckoAdj, 0));
+            BindCurrentArea();
+            ChangeElevation(0);
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+            CombatEncounter? geckoEncounter = world.FindEncounter(world.Location);
+            AssertPrl04(geckoEncounter != null && geckoEncounter.InitiatorKey == toughGecko.Source.Key,
+                $"Tough Lil Gecko did not initiate combat on sight (initiator={geckoEncounter?.InitiatorKey ?? "null"}).");
+            _forceCombatAnimation = true;
+            StartCombat(geckoEncounter!);
+            for (int f = 0; f < 3; f++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            AssertPrl04(bar.Visible && bar.SlotCount == 2 && bar.CurrentOrderIds.Contains(toughGecko.Source.Key),
+                $"Gecko combat InitiativeBar unexpected: visible={bar.Visible}, slots={bar.SlotCount}, ids=[{string.Join(",", bar.CurrentOrderIds)}]");
+
+            StaticBody3D geckoBody = _bodies[toughGecko.Source.Key];
+            ActorRig toughRig = _creatureModels[toughGecko.Source.Key];
+            Vector3 geckoFrontAttacker = geckoBody.GlobalPosition - toughRig.Model.GlobalTransform.Basis.Z * 1.5f;
+            Vector3 geckoBackAttacker = geckoBody.GlobalPosition + toughRig.Model.GlobalTransform.Basis.Z * 1.5f;
+            TriggerHitReaction(geckoBody, geckoBackAttacker, 6, 30, HitLocation.Torso, WeaponAttackType.Melee, false, DamageFlags.None);
+            AssertPrl04(toughRig.Player!.CurrentAnimation == "Hit_Chest_Back",
+                $"Expected Tough Lil Gecko back hit clip Hit_Chest_Back, got '{toughRig.Player.CurrentAnimation}'.");
+            TriggerHitReaction(geckoBody, geckoFrontAttacker, 6, 30, HitLocation.Head, WeaponAttackType.Melee, false, DamageFlags.None);
+            AssertPrl04(toughRig.Player!.CurrentAnimation == "Hit_Head_Front",
+                $"Expected Tough Lil Gecko locational hit clip Hit_Head_Front, got '{toughRig.Player.CurrentAnimation}'.");
+            if (_capture != null)
+            {
+                _focus = geckoBody.Position + new Vector3(0f, 0.35f, 0f);
+                _camera.Size = 11f;
+                UpdateCamera();
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                await Capture(Path.ChangeExtension(_capture, "prl04-gecko-combat.png"));
+            }
+            DiscardCombat();
+            GD.Print($"PRL04_INITIATIVE_FLOAT_GECKO_OK: balanced float caption ({floatEntry.BoxSize.X:0}x{floatEntry.BoxSize.Y:0}), Spore Plant InitiativeBar active-only ({passiveVillagers.Length} villagers stayed Idle), {geckoRigs.Length} Geckos with 29 clips + patrol + sight-aggro + Hit_Head_Front verified.");
+        }
+        finally
+        {
+            _forceCombatAnimation = prevForceAnim;
+            DiscardCombat();
+            ClearFloatingSpeech();
+        }
     }
 
     private async Task CheckPrl04BarterUi()

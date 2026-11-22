@@ -83,7 +83,11 @@ public sealed partial class WorldSession
         ProcessDrugEvents(_gameTime);
         AdvanceSneak(sneakRandom ?? random);
         UpdateMorlisFlintWatch();
-        string[] moved = random == null ? Array.Empty<string>() : Wander(ticks, random, reserved).Concat(AdvanceVillageStrolls(ticks, random, reserved)).ToArray();
+        string[] moved = random == null ? Array.Empty<string>()
+            : Wander(ticks, random, reserved)
+                .Concat(AdvanceVillageStrolls(ticks, random, reserved))
+                .Concat(AdvanceGeckoPatrols(ticks, random, reserved))
+                .ToArray();
         return new(lost, false, _poison, moved);
     }
     public IReadOnlyList<DefeatedCritter> Defeated => _defeated.Values.OrderBy(d => d.Map).ThenBy(d => d.Key, StringComparer.Ordinal).ToArray();
@@ -288,8 +292,9 @@ public sealed partial class WorldSession
         _playerCrippled = (DamageFlags)(saved.PlayerCrippled ?? 0);
     }
 
-    // Hostile temple creatures: Giant Ant (PID 382) and Radscorpion (PID 5). Dumar keeps his Speech role.
-    public static readonly IReadOnlySet<int> EncounterPids = new HashSet<int> { 0x0100017E, 0x01000005, SporePlantPid };
+    // Hostile encounter creatures: Giant Ant (PID 382), Radscorpion (PID 5), Spore Plant (PID 16), Golden & Tough Golden Geckos (PIDs 83/86).
+    public const int GoldenGeckoPid = 0x01000053, ToughGoldenGeckoPid = 0x01000056;
+    public static readonly IReadOnlySet<int> EncounterPids = new HashSet<int> { 0x0100017E, 0x01000005, SporePlantPid, GoldenGeckoPid, ToughGoldenGeckoPid };
     /// <summary>PRL-02: arvillag's Spore Plants (acsporpl attacks on sight; AI packet 5). Their art has no walk animation.</summary>
     public const int SporePlantPid = 0x01000010;
     public static readonly IReadOnlySet<int> ImmobilePids = CombatantState.ImmobilePids;
@@ -297,9 +302,12 @@ public sealed partial class WorldSession
     public const int RadscorpionPid = 0x01000005;
     /// <summary>
     /// AI packets the creatures' map_enter_p_proc sets (critter_add_trait OBJECT_AI_PACKET): zclrat Rat 7, zclscorp Scorpion 8,
-    /// and actemvil gives Cameron Dumar 143 (--combat-ai-report checks the bytecode).
+    /// acsporpl Spore Plant 5, zcgecko/zclgecko Gecko 26, and actemvil gives Cameron Dumar 143 (--combat-ai-report checks the bytecode).
     /// </summary>
-    public static readonly IReadOnlyDictionary<int, int> ScriptPackets = new Dictionary<int, int> { [0x0100017E] = 7, [0x01000005] = 8, [SporePlantPid] = 5 };
+    public static readonly IReadOnlyDictionary<int, int> ScriptPackets = new Dictionary<int, int>
+    {
+        [0x0100017E] = 7, [0x01000005] = 8, [SporePlantPid] = 5, [GoldenGeckoPid] = 26, [ToughGoldenGeckoPid] = 26
+    };
     public const int CameronPacket = 143;
     private AiPacket? Packet(int number) => number >= 0 && _aiPackets?.TryGetValue(number, out AiPacket? packet) == true ? packet
         : _aiPackets == null || number < 0 ? null : throw new InvalidDataException($"ai.txt has no packet {number}.");

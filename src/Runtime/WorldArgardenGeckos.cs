@@ -22,16 +22,16 @@ public sealed record SavedSpawnedCritter([property: JsonRequired] int Map, [prop
 
 /// <summary>
 /// PRL-02 argarden geckos. argarden.int Make_Geckos creates Little Geckos (PID 0x01000050) and Tough Lil Geckos (0x01000051)
-/// with SID 200, scripts.lst's ACGecko.int (vanilla hash). Its start sets AI packet 49 and team 39; critter_p_proc attacks the
-/// dude on sight for a Tough Lil Gecko and, for either, once LVAR 0 is 1 (damage_p_proc sets it when the dude hurts it);
-/// destroy_p_proc lowers MVAR 1 / MVAR 2 and, with the Gecko Skinning perk (73), puts a pelt (PID 276) in the corpse.
-/// Its timed random walk and combat_p_proc float lines are presentation only.
+/// with SID 200, scripts.lst's ACGecko.int. Its start sets OBJECT_TEAM_NUM (trait 6) = 49 (TEAM_ARROYO_GECKO) and
+/// OBJECT_AI_PACKET (trait 5) = 39 ([Wimpy Gecko]); critter_p_proc rolls random(0,20)==1 to schedule a 5s timed_event walk
+/// of random(3,6) hexes, attacks the dude on sight for a Tough Lil Gecko and, for either, once LVAR 0 is 1 (damage_p_proc
+/// sets it when the dude hurts it); destroy_p_proc lowers MVAR 1 / MVAR 2 and, with Gecko Skinning (perk 73), puts a pelt (PID 276) in the corpse.
 /// </summary>
 public static class ArroyoGeckoProfile
 {
     public const string Program = "scripts/acgecko.int";
     public const string Hash = "1373D3C7B2CF5A9E3B92924BE721AC1BDE388231D0074E4F59A60803210D5DF3";
-    public const int Size = 3256, Sid = 200, LittlePid = 0x01000050, ToughPid = 0x01000051, LittleCounter = 1, ToughCounter = 2, Packet = 49, Team = 39;
+    public const int Size = 3256, Sid = 200, LittlePid = 0x01000050, ToughPid = 0x01000051, LittleCounter = 1, ToughCounter = 2, Team = 49, Packet = 39;
     public const int SkinningPerk = 73, PeltPid = 276;
     private static readonly (ushort, int?)[] Attack =
         { (0x80BF, null), (0xC001, 0), (0xC001, 1), (0xC001, 0), (0xC001, 0), (0xC001, 30000), (0xC001, 0), (0xC001, 0), (0x80D0, null) };
@@ -44,16 +44,16 @@ public static class ArroyoGeckoProfile
     public const string RpuHash = "382FB0169FDAA5C401D3A25F78F8A1E40E05EA17A7E322ECD18316B0EED149BF";
     public const int RpuSize = 1274;
     /// <summary>
-    /// RPU's acgecko.int keeps the subset's rules (start: packet 49, team 39; a Tough Lil Gecko attacks on sight, either
-    /// once LVAR 0 is 1; damage_p_proc from the dude sets it; destroy_p_proc lowers MVAR 1 / 2 and leaves the pelt with
-    /// perk 73), read from its bytecode; argarden's RPU Make_Geckos creates them with the same SID 200.
+    /// RPU's acgecko.int keeps the subset's rules (start: team 49, AI packet 39 [Wimpy Gecko]; a Tough Lil Gecko attacks on
+    /// sight, either once LVAR 0 is 1; damage_p_proc from the dude sets it; destroy_p_proc lowers MVAR 1 / 2 and leaves the
+    /// pelt with perk 73), read from its bytecode; argarden's RPU Make_Geckos creates them with the same SID 200.
     /// </summary>
     private static void VerifyRpu(IntProgram garden, IntProgram gecko)
     {
         if (gecko.Source is not { Path: Program, Size: RpuSize, Sha256: RpuHash }
             || !gecko.Procedures.Select(p => p.Name).Skip(1).SequenceEqual(new[] { "start", "critter_p_proc", "timed_event_p_proc", "destroy_p_proc", "combat_p_proc", "damage_p_proc" })
-            || ArroyoHostilityProfile.Match(gecko, gecko.Procedures[1].BodyOffset, new (ushort, int?)[] { (0x802B, null), (0x80BC, null), (0xC001, 1), (0xC001, 6), (0xC001, Packet),
-                   (0x8102, null), (0x801A, null), (0x80BC, null), (0xC001, 1), (0xC001, 5), (0xC001, Team), (0x8102, null), (0x801A, null) }) == null)
+            || ArroyoHostilityProfile.Match(gecko, gecko.Procedures[1].BodyOffset, new (ushort, int?)[] { (0x802B, null), (0x80BC, null), (0xC001, 1), (0xC001, 6), (0xC001, Team),
+                   (0x8102, null), (0x801A, null), (0x80BC, null), (0xC001, 1), (0xC001, 5), (0xC001, Packet), (0x8102, null), (0x801A, null) }) == null)
             throw new InvalidDataException("RPU acgecko.int evidence changed.");
     }
     public static void Verify(IntProgram garden, IntProgram gecko)
@@ -75,8 +75,8 @@ public static class ArroyoGeckoProfile
         Span(garden, 6366, new (ushort, int?)[] { (0xC001, 6874), (0xC001, 2), (0x80C3, null), (0xC001, 1), (0x8036, null), (0xC001, 2), (0x80C3, null), (0xC001, 3),
             (0x8037, null), (0x803E, null), (0x802F, null), (0xC001, 0), (0xC001, 3), (0xC001, 1), (0x803A, null), (0x80B4, null) }, "Make_Geckos");
         Span(garden, 6666, Create(ToughPid), "Make_Geckos");
-        Span(gecko, 2382, new (ushort, int?)[] { (0x802B, null), (0x80BC, null), (0xC001, 1), (0xC001, 6), (0xC001, Packet), (0x8102, null), (0x801A, null),
-            (0x80BC, null), (0xC001, 1), (0xC001, 5), (0xC001, Team), (0x8102, null), (0x801A, null) }, "acgecko start");
+        Span(gecko, 2382, new (ushort, int?)[] { (0x802B, null), (0x80BC, null), (0xC001, 1), (0xC001, 6), (0xC001, Team), (0x8102, null), (0x801A, null),
+            (0x80BC, null), (0xC001, 1), (0xC001, 5), (0xC001, Packet), (0x8102, null), (0x801A, null) }, "acgecko start");
         Span(gecko, 2538, new (ushort, int?)[] { (0xC001, 2612), (0x80BC, null), (0x8100, null), (0xC001, ToughPid), (0x8033, null), (0x80BC, null), (0x80BF, null),
             (0x80DC, null), (0x803E, null), (0x802F, null) }.Concat(Attack).Concat(new (ushort, int?)[] { (0xC001, 2682), (0xC001, 0), (0x80C1, null), (0xC001, 1),
             (0x8033, null), (0x802F, null) }).Concat(Attack).ToArray(), "acgecko critter_p_proc");

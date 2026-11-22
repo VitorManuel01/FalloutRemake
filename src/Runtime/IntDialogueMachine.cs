@@ -170,7 +170,7 @@ public sealed class IntDialogueMachine
     {
         IntProcedure proc = _program.Procedures.FirstOrDefault(p => p.Name == procedure && (p.Flags & 4) == 0)
             ?? throw new InvalidDataException($"Procedure {procedure} is missing.");
-        _data.Clear(); _return.Clear(); _options.Clear(); Transcript.Clear(); Reply = ""; ReplyMessage = -1; _inDialogue = false; Head = -1; HeadReaction = null;
+        _data.Clear(); _return.Clear(); _options.Clear(); Transcript.Clear(); Floats.Clear(); Reply = ""; ReplyMessage = -1; _inDialogue = false; Head = -1; HeadReaction = null;
         // CE _executeProcedure pushes the argument count (0) that the procedure's push_base takes back.
         _return.Add(new(HaltAddress)); _data.Add(IntValue.Zero); _pc = proc.BodyOffset; _base = 0; _steps = 0;
         return Run();
@@ -182,7 +182,7 @@ public sealed class IntDialogueMachine
         if (Stop == IntDialogueStop.AwaitingMessage) { if (index != 0) return Stop; Reply = ""; ReplyMessage = -1; return Run(); }
         if (Stop != IntDialogueStop.AwaitingChoice || index < 0 || index >= _options.Count) return Stop;
         var option = _options[index];
-        _options.Clear(); Reply = ""; ReplyMessage = -1; Transcript.Clear();
+        _options.Clear(); Reply = ""; ReplyMessage = -1; Transcript.Clear(); Floats.Clear();
         if (option.Procedure < 0 || option.Procedure >= _program.Procedures.Count) return Fail(_pc, 0, "option procedure outside the program");
         _return.Add(new(DialogueLoopAddress)); _data.Add(IntValue.Zero); // the option procedure runs as CE _executeProcedure does
         _pc = _program.Procedures[option.Procedure].BodyOffset;

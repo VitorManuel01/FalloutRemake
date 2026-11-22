@@ -80,6 +80,8 @@ public partial class TemplePreview
     {
         if (!ReferenceEquals(fight, _duelFightView) || _campaign == null) return null;
         _duelFightView = null;
+        if (_campaign.TempleDuel == TempleDuelOutcome.Yielded)
+            ShowCameronFloat(161);
         return _campaign.TempleDuel switch
         {
             TempleDuelOutcome.Yielded => $"Cameron: \"{CameronLine(161)}\" · seu equipamento está no baú do desafio (J ao lado do baú)",

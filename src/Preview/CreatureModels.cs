@@ -79,9 +79,9 @@ public partial class TemplePreview
     private static readonly ActorModel SporePlantModel = new(CreatureDirectory + "SporePlant.glb", new[] { "Idle" }, new[] { "IdleCombat", "Idle" },
         new[] { "IdleCombat", "Idle" }, new[] { "Attack1", "Attack2" }, new[] { "Death1" }, Scale: SporePlantScale);
     private static readonly ActorModel GeckoModel = new(CreatureDirectory + "Gecko.glb", new[] { "Idle" }, new[] { "IdleCombat", "Combat_Idle", "Idle" },
-        new[] { "WalkForward", "RunForward" }, new[] { "Attack1", "Attack2", "Attack3", "Attack4" }, new[] { "Death1", "Death2" }, Scale: GeckoScale);
+        new[] { "WalkForward", "RunForward" }, new[] { "Attack1", "Attack2", "Attack3", "Attack4", "Attack5", "Attack6" }, new[] { "Death1", "Death2" }, Scale: GeckoScale);
     private static readonly ActorModel GeckoToughModel = new(CreatureDirectory + "GeckoTough.glb", new[] { "Idle" }, new[] { "IdleCombat", "Combat_Idle", "Idle" },
-        new[] { "WalkForward", "RunForward" }, new[] { "Attack1", "Attack2", "Attack3", "Attack4" }, new[] { "Death1", "Death2" }, Scale: GeckoToughScale);
+        new[] { "WalkForward", "RunForward" }, new[] { "Attack1", "Attack2", "Attack3", "Attack4", "Attack5", "Attack6" }, new[] { "Death1", "Death2" }, Scale: GeckoToughScale);
     // The humans' only walk cycle holds a rifle up: its upper body is replaced by the idle pose (unarmed) or the spear
     // idle pose (spear in hand), keeping the legs and hips of the cycle.
     private const string UnarmedWalk = "Walk_Unarmed", SpearWalk = "Walk_Spear",
@@ -279,6 +279,10 @@ public partial class TemplePreview
                     else if (path.EndsWith("Radscorpion.glb", StringComparison.Ordinal))
                     {
                         MergeExternalCreatureClips(player, skeleton, ScorpionFo4AnimsModel);
+                    }
+                    else if (path.EndsWith("Gecko.glb", StringComparison.Ordinal) || path.EndsWith("GeckoTough.glb", StringComparison.Ordinal))
+                    {
+                        MergeExternalCreatureClips(player, skeleton, GeckoFo4AnimsModel);
                     }
                     foreach (string clip in LoopClips.Where(c => player.HasAnimation(c))) player.GetAnimation(clip).LoopMode = Animation.LoopModeEnum.Linear;
                 }
@@ -1011,15 +1015,23 @@ public partial class TemplePreview
         return _combat?.Combatants.FirstOrDefault(c => !c.IsPlayer && _bodies.GetValueOrDefault(c.Id) == rig.Node)?.Weapon;
     }
 
+    private bool RigParticipatingInCombat(ActorRig rig)
+    {
+        if (rig == _playerRig) return PlayerInCombatStance;
+        if (_combat == null || _combat.Turn.Over) return false;
+        CombatantState? self = CombatantForRig(rig);
+        return self != null && (self.ParticipatingInCombat || _combat.Turn.ActiveId == self.Id);
+    }
+
     private CoverKind ActiveCombatCoverKind(ActorRig rig)
     {
         if (_combat is not { CoverEnabled: true } || _combat.Turn.Over) return CoverKind.None;
         CombatantState? self = rig == _playerRig
             ? _combat.Combatants.FirstOrDefault(c => c.IsPlayer && c.Alive)
             : _combat.Combatants.FirstOrDefault(c => !c.IsPlayer && c.Alive && _bodies.GetValueOrDefault(c.Id) == rig.Node);
-        if (self == null) return CoverKind.None;
+        if (self == null || (!self.ParticipatingInCombat && _combat.Turn.ActiveId != self.Id)) return CoverKind.None;
         CombatantState? threat = _combat.Combatants
-            .Where(o => o.Alive && o.InFight && o.Team != self.Team)
+            .Where(o => o.ParticipatingInCombat && o.Team != self.Team)
             .OrderBy(o => FalloutGrid.Distance(o.Hex, self.Hex))
             .FirstOrDefault();
         return threat == null ? CoverKind.None : _combat.EvaluateCoverBetween(threat.Hex, self.Hex, self.Elevation).Kind;
@@ -1219,25 +1231,28 @@ public partial class TemplePreview
         }
         else if (!attacking)
         {
-            player.SpeedScale = InCombat ? (float)EffectiveAnimationSpeed : 1f;
+            bool actorInCombat = RigParticipatingInCombat(rig);
+            player.SpeedScale = actorInCombat ? (float)EffectiveAnimationSpeed : 1f;
             // In combat (or pose preview) with spear wielded, keep combat spear idle; in exploration keep relaxed idle with spear on back.
+            // Peaceful bystanders outside the active combat never assume combat stance.
             bool spearStance = armed && (combatStance || rig.Spears != null);
-            CoverKind coverKind = InCombat && Mathf.IsEqualApprox(rig.Spec.Scale, HumanScale) && !armed ? ActiveCombatCoverKind(rig) : CoverKind.None;
+            CoverKind coverKind = actorInCombat && Mathf.IsEqualApprox(rig.Spec.Scale, HumanScale) && !armed ? ActiveCombatCoverKind(rig) : CoverKind.None;
             if (coverKind == CoverKind.Half && player.HasAnimation(CoverHalfIdleClip)) PlayClip(player, new[] { CoverHalfIdleClip });
             else if (coverKind is CoverKind.Full or CoverKind.Corner && player.HasAnimation(CoverTallIdleClip)) PlayClip(player, new[] { CoverTallIdleClip });
             else if (sneaking && player.HasAnimation(SneakIdleClip)) PlayClip(player, new[] { SneakIdleClip });
-            else PlayClip(player, Handed(spearStance ? rig.Spec.SpearIdle! : !InCombat ? rig.Spec.Idle : rig.Spec.CombatIdle, left));
+            else PlayClip(player, Handed(spearStance ? rig.Spec.SpearIdle! : !actorInCombat ? rig.Spec.Idle : rig.Spec.CombatIdle, left));
         }
         else player.SpeedScale = InCombat ? (float)EffectiveAnimationSpeed : 1f;
     }
 
-    // Ground offset from a combatant's node to its nearest live opponent (another team), or null outside a fight.
+    // Ground offset from a combatant's node to its nearest live participating opponent (another team), or null outside a fight.
     private Vector3? CombatFoe(Node3D node)
     {
         if (_combat == null) return null;
         Node3D? Host(CombatantState c) => c.IsPlayer ? _walkerNode : _bodies.GetValueOrDefault(c.Id);
-        if (_combat.Combatants.FirstOrDefault(c => Host(c) == node) is not { } self || !self.Alive) return null;
-        return _combat.Combatants.Where(c => c.Alive && c.Team != self.Team && Host(c) is { } h && IsInstanceValid(h))
+        if (_combat.Combatants.FirstOrDefault(c => Host(c) == node) is not { } self || !self.Alive
+            || (!self.ParticipatingInCombat && _combat.Turn.ActiveId != self.Id)) return null;
+        return _combat.Combatants.Where(c => c.ParticipatingInCombat && c.Team != self.Team && Host(c) is { } h && IsInstanceValid(h))
             .Select(c => (Vector3?)(Host(c)!.GlobalPosition - node.GlobalPosition)).OrderBy(d => d!.Value.LengthSquared()).FirstOrDefault();
     }
 
@@ -1529,6 +1544,23 @@ public partial class TemplePreview
             }
             rig.LastDeathVariant = Math.Max(0, Array.IndexOf(available, chosen));
             player.Play(chosen, 0.14);
+            return;
+        }
+
+        if ((rig.Spec == GeckoModel || rig.Spec == GeckoToughModel) && deaths.Length > 0)
+        {
+            string collapse = deaths[variant % deaths.Length];
+            rig.LastDeathVariant = variant % deaths.Length;
+            if (kind is DeathPresentationKind.HeavyOrCritical or DeathPresentationKind.RangedOrExplosion && player.HasAnimation("Hit_Stagger_Back"))
+            {
+                player.SetBlendTime("Hit_Stagger_Back", collapse, 0.16);
+                player.Play("Hit_Stagger_Back", 0.08);
+                player.Queue(collapse);
+            }
+            else
+            {
+                player.Play(collapse, 0.14);
+            }
             return;
         }
 

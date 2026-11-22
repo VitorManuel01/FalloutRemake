@@ -230,7 +230,7 @@ public partial class PreviewHud : CanvasLayer
 
         var footer = Panel(root, 16, -52, -16, -12, true);
         footer.AnchorTop = 1; footer.AnchorBottom = 1;
-        var help = new Label { Text = "M  movimento/observação · Direito  sair do movimento · Duplo clique  correr · Alt  realçar · Passe o mouse e clique para interagir · Meio  arrastar câmera · Ctrl+clique  mirar · X  trocar mão",
+        var help = new Label { Text = "M / Direito  movimento/observação · Duplo clique  correr · Alt  realçar · Passe o mouse e clique para interagir · Meio  arrastar câmera · Ctrl+clique  mirar · X  trocar mão",
             HorizontalAlignment = HorizontalAlignment.Center, Modulate = new Color("9fb2a8") };
         help.ClipText = true; help.AddThemeFontSizeOverride("font_size", 12); footer.AddChild(help);
         _inspectionPanels.AddRange(new Control[] { header, side, _navigationPanel, footer });

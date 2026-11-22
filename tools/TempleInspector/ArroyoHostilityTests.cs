@@ -200,6 +200,81 @@ internal static class ArroyoHostilityTests
                 && skinner.SpawnedCritters.Single(c => c.Key == skinned).Items!.SequenceEqual(new[] { ArroyoGeckoProfile.PeltPid })
                 && skinner.Current.Items.IsBody(skinned) && skinner.Current.Items.Contents(skinned).Single().Source.Header.Pid == ArroyoGeckoProfile.PeltPid);
         });
+        check("PRL-04 Arroyo Geckos patrol via acgecko timed_event, use Team 49 / AI Packet 39 (Wimpy Gecko), resolve magko2/FO4 SFX, and passive bystanders stay out of ParticipatingInCombat", () =>
+        {
+            Assert(ArroyoGeckoProfile.Team == 49 && ArroyoGeckoProfile.Packet == 39);
+            Assert(CombatSfxResolver.CritterPrefix(ArroyoGeckoProfile.LittlePid) == "magko2"
+                && CombatSfxResolver.CritterPrefix(ArroyoGeckoProfile.ToughPid) == "magko2"
+                && CombatSfxResolver.CritterPrefix(WorldSession.GoldenGeckoPid) == "magcko");
+            Assert(Fo4CombatSounds.Category(CombatSoundCue.CreatureAttack, critterPid: ArroyoGeckoProfile.LittlePid) == "gecko_attack"
+                && Fo4CombatSounds.Category(CombatSoundCue.CreatureHurt, critterPid: ArroyoGeckoProfile.ToughPid) == "gecko_hurt"
+                && Fo4CombatSounds.Category(CombatSoundCue.CreatureDeath, critterPid: ArroyoGeckoProfile.ToughPid) == "gecko_death");
+
+            var (world, _, _, _) = BratGarden(new Dictionary<int, int> { [ArroyoBratProfile.DogGlobal] = 1 });
+            Assert(world.UseExit(false).Status == ExitStatus.Ready);
+            var spawned = world.SpawnedCritters.Where(c => !c.Unscripted).ToArray();
+            Assert(spawned.Length >= 5);
+            // Advance 12 seconds of game time (120 ticks) with seeded random -> geckos schedule 5s timers and patrol 3-6 hexes.
+            var rng = new SeededCombatRandom(42);
+            var wandered = new HashSet<string>(StringComparer.Ordinal);
+            for (int step = 0; step < 30; step++)
+            {
+                var adv = world.AdvanceTime(10, rng);
+                foreach (string k in adv.Wandered) wandered.Add(k);
+            }
+            Assert(wandered.Count > 0 && world.TakeCritterRuns().Length > 0);
+            Assert(wandered.Any(k => world.Survivors.Any(s => s.Key == k)));
+
+            // Passive bystanders (e.g. Arroyo villagers) are NOT ParticipatingInCombat while unengaged; active fighters are.
+            var (village, _, _, _) = Make();
+            var manual = village.FindManualEncounter(village.Location)!;
+            var fight = village.BeginCombat(manual, village.PlayerWeapon(), new SeededCombatRandom(7));
+            Assert(fight.Get("player").ParticipatingInCombat && !fight.Combatants.Single(c => !c.IsPlayer).ParticipatingInCombat);
+        });
+        check("Combat turn cycles: Round 1 initiator flips cleanly to Sequence order in Rounds 2..4 with zero skipped enemies", () =>
+        {
+            var nav = new HexNavigation(Array.Empty<MapObject>(), 0);
+            var playerStats = DerivedCombatStats.ForCharacter(new Special(5, 6, 5, 5, 5, 6, 5)); // SEQ 12
+            var slowStats = DerivedCombatStats.ForCharacter(new Special(4, 2, 4, 1, 1, 5, 3));   // SEQ 4
+            var ai = new AiPacket("Test", 7, 15, 0, 0, 45, 0, 10, 1000, 0, -1, -1, -1, -1, -1, -1, -1);
+            var player = new CombatantState("player", "Dude", null, 0, true, 20100, 0, playerStats, CombatWeapon.Unarmed(), playerStats.MaxHitPoints);
+            var foeA = new CombatantState("foeA", "Gecko A", ArroyoGeckoProfile.ToughPid, 49, false, OriginalPathfinder.TileInDirection(20100, 0, 1), 0, slowStats, CombatWeapon.Unarmed(), slowStats.MaxHitPoints) { Ai = ai };
+            var foeB = new CombatantState("foeB", "Gecko B", ArroyoGeckoProfile.LittlePid, 49, false, OriginalPathfinder.TileInDirection(20100, 3, 1), 0, slowStats, CombatWeapon.Unarmed(), slowStats.MaxHitPoints) { Ai = ai };
+            var session = new CombatSession(new[] { player, foeA, foeB }, nav, new SeededCombatRandom(11), initiatorId: "foeA");
+
+            // Round 1: foeA (initiator) -> player (SEQ 12) -> foeB (SEQ 4)
+            Assert(session.Turn.Round == 1 && session.Active?.Id == "foeA");
+            session.Execute(CombatActionProposal.EndTurn("foeA"));
+            Assert(session.Turn.Round == 1 && session.Active?.Id == "player");
+            session.Execute(CombatActionProposal.EndTurn("player"));
+            Assert(session.Turn.Round == 1 && session.Active?.Id == "foeB");
+            session.Execute(CombatActionProposal.EndTurn("foeB"));
+
+            // Rounds 2..4: strictly [player, foeA, foeB] every single round (no skips, no double turns inside a round)
+            for (int r = 2; r <= 4; r++)
+            {
+                Assert(session.Turn.Round == r && session.Active?.Id == "player");
+                session.Execute(CombatActionProposal.EndTurn("player"));
+                Assert(session.Turn.Round == r && session.Active?.Id == "foeA");
+                session.Execute(CombatActionProposal.EndTurn("foeA"));
+                Assert(session.Turn.Round == r && session.Active?.Id == "foeB");
+                session.Execute(CombatActionProposal.EndTurn("foeB"));
+            }
+
+            // 1v1 initiator flip: Round 1 = [foe, player] -> Round 2 = [player, foe] -> Round 3 = [player, foe]
+            var p1 = new CombatantState("player", "Dude", null, 0, true, 20100, 0, playerStats, CombatWeapon.Unarmed(), playerStats.MaxHitPoints);
+            var f1 = new CombatantState("foe", "Gecko", ArroyoGeckoProfile.ToughPid, 49, false, OriginalPathfinder.TileInDirection(20100, 0, 1), 0, slowStats, CombatWeapon.Unarmed(), slowStats.MaxHitPoints) { Ai = ai };
+            var duel = new CombatSession(new[] { p1, f1 }, nav, new SeededCombatRandom(13), initiatorId: "foe");
+            Assert(duel.Turn.Round == 1 && duel.Active?.Id == "foe");
+            duel.Execute(CombatActionProposal.EndTurn("foe"));
+            Assert(duel.Turn.Round == 1 && duel.Active?.Id == "player");
+            duel.Execute(CombatActionProposal.EndTurn("player"));
+            Assert(duel.Turn.Round == 2 && duel.Active?.Id == "player"); // FO2 CE: Sequence flip at start of Round 2
+            duel.Execute(CombatActionProposal.EndTurn("player"));
+            Assert(duel.Turn.Round == 2 && duel.Active?.Id == "foe");
+            duel.Execute(CombatActionProposal.EndTurn("foe"));
+            Assert(duel.Turn.Round == 3 && duel.Active?.Id == "player");
+        });
     }
     // The argarden fixture with every critter and item PRO the scene creates; Kill_Brat's profile marked verified.
     private static (WorldSession World, Func<int, MapDocument> Load, Func<int, Prototype> Runtime, ScriptDialogueProfile Profile) BratGarden(Dictionary<int, int> globals)

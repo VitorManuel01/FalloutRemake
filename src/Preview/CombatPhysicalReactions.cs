@@ -70,7 +70,9 @@ public partial class TemplePreview
                         HitLocation.RightArm => FirstAnimation(player, "Hit_RightArm_Front", "Hit_Chest_Front"),
                         HitLocation.LeftLeg => FirstAnimation(player, "Hit_LeftLeg_Front", "Hit_Chest_Front"),
                         HitLocation.RightLeg or HitLocation.Groin => FirstAnimation(player, "Hit_RightLeg_Front", "Hit_Chest_Front"),
-                        _ => FirstAnimation(player, "Hit_Chest_Front", "Hit_React", "HitReact", "Hit_Reaction")
+                        _ => ((++_reactionSideToggle & 1) == 0)
+                            ? FirstAnimation(player, "Hit_Chest_Front", "Hit_Stagger_Medium", "Hit_React", "HitReact", "Hit_Reaction")
+                            : FirstAnimation(player, "Hit_Stagger_Medium", "Hit_React", "Hit_Chest_Front", "HitReact", "Hit_Reaction")
                     };
             hitClip ??= FirstAnimation(player, "Hit_React", "HitReact", "Hit_Reaction");
         }

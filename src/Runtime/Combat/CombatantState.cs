@@ -82,6 +82,12 @@ public sealed class CombatantState
     internal void SetPoison(PoisonState poison) => _poison = poison;
     /// <summary>Still taking part: alive, not yielded and not gone (disengaged).</summary>
     public bool InFight => Alive && !Yielded && !Disengaged;
+    /// <summary>
+    /// Actively participating in the battle right now (player, party members, engaged hostiles, or anyone struck).
+    /// Passive bystanders (e.g. Arroyo villagers during a Spore Plant fight) and distant unaware critters stay out of
+    /// the initiative strip and keep peaceful idle animations until they actually engage or are attacked.
+    /// </summary>
+    public bool ParticipatingInCombat => InFight && (PlayerControlled || (!Passive && (Engaging || WhoHitMe != null)) || WhoHitMe != null);
     /// <summary>The ai.txt packet the creature's script gives it (CE combat_ai); null keeps ProvisionalMeleeBehavior.</summary>
     public AiPacket? Ai { get; init; }
     /// <summary>CE combat.whoHitMe: the id of the combatant this one holds as its danger (attacker, retaliation, its own target).</summary>

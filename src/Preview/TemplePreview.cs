@@ -539,8 +539,7 @@ public partial class TemplePreview : Node3D
 		RefreshInteractionHighlights();
 		if (!_checkingNavigation && !InCombat)
 		{
-			if (Input.IsMouseButtonPressed(MouseButton.Right)) ClearRouteHover();
-			else RouteHoverAtScreen(GetViewport().GetMousePosition());
+			RouteHoverAtScreen(GetViewport().GetMousePosition());
 		}
 		RefreshWorldVisualCleanup();
 		UpdateFloatingSpeech(delta);
@@ -650,7 +649,14 @@ public partial class TemplePreview : Node3D
 		if (input is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Right })
 		{
 			if (!InCombat && _pendingSkillUse.HasValue) { CancelSkilldexTargeting(notify: true); RefreshWorldCursor(); return; }
-			if (_walkMode) ToggleWalkMode();
+			if (!InCombat && _manualTargetMode)
+			{
+				_manualTargetMode = false;
+				UpdatePlayerSpear();
+				RefreshModularHud();
+			}
+			ToggleWalkMode();
+			if (_walkMode && !InCombat && !_checkingNavigation) RouteHoverAtScreen(GetViewport().GetMousePosition());
 			RefreshWorldCursor(); return;
 		}
 		if (input is InputEventKey { Pressed: true, Echo: false, PhysicalKeycode: Key.M }) { ToggleWalkMode(); RefreshWorldCursor(); return; }

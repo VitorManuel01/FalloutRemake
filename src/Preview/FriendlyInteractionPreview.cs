@@ -332,6 +332,8 @@ public partial class TemplePreview
         else if (FriendlyHasSpeech(obj))
         {
             if (IsJordan(obj)) OpenJordanDialogue();
+            else if (TryFloatFeargusTalk(obj)) return;
+            else if (TryFloatHostileArroyoTalk(obj)) return;
             else if (_campaign.HasScriptedDialogue(obj.Source.Key)) OpenScriptDialogue(obj);
             else if (_campaign.CurrentMap == 4 && ArroyoElderSource.Match(_campaign.Current.Map)?.Key == obj.Source.Key) OpenElderConsultation();
             else if (ArroyoNpcCatalog.IsArroyoNpcMap(_campaign.CurrentMap) && ResolveArroyoNpc(obj) != null) OpenNpcDialogue(obj);

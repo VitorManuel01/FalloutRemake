@@ -402,6 +402,7 @@ public partial class TemplePreview
         if (smoke.Status == SmokeStatus.Following
             && _layout?.Objects.FirstOrDefault(o => o.Kind == PreviewKind.Critter && o.Source.Header.Pid == 0x01000009) is { } dogObj)
             ShowFloatingSpeech(dogObj.Source.Key, smoke.Text, 8);
+        StepArroyoApproachFloats();
         ApplyFilters();
     }
 

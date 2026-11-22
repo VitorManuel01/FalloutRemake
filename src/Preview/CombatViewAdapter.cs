@@ -33,6 +33,12 @@ public partial class TemplePreview
     private const double EnemyTurnDelay = .45, StepSeconds = .32, LungeSeconds = .11;
     private ulong _combatBusyUntil;
     private bool _finishAfterOverwatch;
+    // Keeps the HUD and Initiative Bar anchored on the animating enemy turn until its walk/attack clip finishes.
+    private string? _presentingTurnActorId;
+    private int _presentingTurnRound;
+    private string[]? _presentingTurnOrder;
+    private int _lastLoggedCombatRound;
+    private string? _lastLoggedTurnActorId;
     private readonly Dictionary<Node3D, Tween> _combatTweens = new();
     // Automated checks resolve visuals instantly so positions are exact on the same frame.
     private bool _forceCombatAnimation;
@@ -69,6 +75,13 @@ public partial class TemplePreview
         if (_coverHudTest || _coverWallCampaignTest || _combatTargetTest || _movementUndoTest || _overwatchHudTest) return;
         if (_combat == null) { CheckEncounter(); return; }
         if (Time.GetTicksMsec() < _combatBusyUntil || _presentationQueue.Count > 0) return;
+        if (_presentingTurnActorId != null)
+        {
+            _presentingTurnActorId = null;
+            _presentingTurnRound = 0;
+            _presentingTurnOrder = null;
+            RefreshCombatView();
+        }
         CompleteCombatGroundPickup();
         // CMP-001: the dude's and his party's turns wait for the player; everyone else's is the AI's.
         if (_combat.Active is { PlayerControlled: false })
@@ -111,6 +124,10 @@ public partial class TemplePreview
         OpenCombatView(manual
             ? $"Modo de combate ativo ({_combatWeapon.Name}) · selecione um alvo para atacar ou use CMBT / Enter para sair do combate"
             : $"{CombatName(encounter.InitiatorKey)} percebeu você · combate iniciado");
+        // Authentic RPU actemvil.int Node013: Cameron shouts his hostile line when initiating non-duel combat.
+        if (!manual && _layout?.Objects.FirstOrDefault(o => o.Source.Key == encounter.InitiatorKey) is { } initObj
+            && (initObj.Source.Header.Pid == CameronPid || ArroyoNpcCatalog.NormalizeScript(ScriptNameFor(initObj.Source)) == "actemvil"))
+            ShowCameronFloat(160, encounter.InitiatorKey);
     }
 
     internal void AttachThrownClassifier(CombatSession? session)
@@ -191,6 +208,9 @@ public partial class TemplePreview
         _walkMode = false; SetPlayerRunning(false); CancelFriendlyInteraction(); CancelSkilldexTargeting();
         if (_navigationOverlay != null) _navigationOverlay.Hide();
         _combatAiTimer = 0; _combatHoverKey = ""; _combatBusyUntil = 0; KillCombatTweens(); _combatGroundPending = null; _combatGroundHover = false;
+        _presentingTurnActorId = null; _presentingTurnRound = 0; _presentingTurnOrder = null;
+        _lastLoggedCombatRound = _combat?.Turn.Round ?? 1;
+        _lastLoggedTurnActorId = _combat?.Turn.ActiveId;
         ClearCombatTargetPresentation();
         UpdatePlayerSpear();
         if (AnimateCombat) PlaySfx(CombatSfxResolver.CombatStart);
@@ -523,8 +543,38 @@ public partial class TemplePreview
 
     private void RunEnemyTurn()
     {
-        if (_combat?.Active is not { PlayerControlled: false }) return;
-        ApplyCombatEvents(CombatAi.TakeTurn(_combat));
+        if (_combat?.Active is not { PlayerControlled: false } acting) return;
+        string actingId = acting.Id;
+        int actingRound = _combat.Turn.Round;
+        string[] actingOrder = _combat.Turn.Order;
+        bool animate = AnimateCombat;
+        CombatEvent[] events = CombatAi.TakeTurn(_combat);
+        bool hadVisibleAction = events.Any(e => e is CombatantMoved or AttackResolved or BurstFired or WeaponThrown
+            or WeaponReloaded or CombatantFleeing or CombatantDisengaged or HealingUsed or CombatantDied
+            or CombatantYielded or TurnLost or StoodUp);
+        if (animate)
+        {
+            _presentingTurnActorId = actingId;
+            _presentingTurnRound = actingRound;
+            _presentingTurnOrder = actingOrder;
+        }
+        ApplyCombatEvents(events);
+        if (!hadVisibleAction && _combat != null && !_combat.Turn.Over)
+        {
+            string reason = acting.Immobile ? "fora de alcance"
+                : acting.ActionPoints < CombatSession.AttackCost(acting, HitLocation.Uncalled) ? "sem AP suficiente"
+                : "sem ação possível";
+            string note = $"{CombatName(actingId)} passou o turno ({reason}).";
+            _hud.CombatLog(note, note, $"[R{actingRound}] {note}");
+            if (animate) Busy(Math.Clamp(0.32 * EffectiveTransitionScale, 0.18, 0.40));
+        }
+        if (_presentingTurnActorId != null && (!InCombat || (Time.GetTicksMsec() >= _combatBusyUntil && _presentationQueue.Count == 0)))
+        {
+            _presentingTurnActorId = null;
+            _presentingTurnRound = 0;
+            _presentingTurnOrder = null;
+            if (InCombat) RefreshCombatView();
+        }
     }
 
     private void ApplyCombatResult(CombatActionResult result)
@@ -701,6 +751,9 @@ public partial class TemplePreview
                     lines.Add($"{CombatName(used.CombatantId)} usou Healing Powder: +{used.Healed} HP ({used.HitPoints} HP)"
                         + (used.Healed < used.Rolled ? $" · {used.Rolled - used.Healed} além do máximo se perderam" : "") + $" · {used.ActionPointsSpent} AP"); break;
                 case CombatantYielded yielded:
+                    if (_combat?.Get(yielded.CombatantId) is { Pid: CameronPid } || (_layout?.Objects.FirstOrDefault(o => o.Source.Key == yielded.CombatantId) is { } yObj
+                        && ArroyoNpcCatalog.NormalizeScript(ScriptNameFor(yObj.Source)) == "actemvil"))
+                        ShowCameronFloat(161, yielded.CombatantId);
                     lines.Add($"{CombatName(yielded.CombatantId)} se rende com {yielded.HitPoints} HP"); break;
                 case CombatantDied died:
                     if (!died.CombatantId.Equals("player", StringComparison.Ordinal) && !handledDeaths.Contains(died.CombatantId)
@@ -747,8 +800,23 @@ public partial class TemplePreview
                     lines.Add(blast.Hits.Length == 0
                         ? $"Explosão no hex {blast.CenterHex}: nenhum combatente atingido"
                         : $"Explosão no hex {blast.CenterHex}: " + string.Join(" · ", blast.Hits.Select(h => $"{CombatName(h.TargetId)} −{h.Damage} HP ({h.HitPoints} HP)"))); break;
-                case TurnStarted started when started.CombatantId != "player":
-                    _combatAiTimer = 0; break;
+                case TurnStarted started:
+                    if (started.CombatantId != "player") _combatAiTimer = 0;
+                    if (started.Round > _lastLoggedCombatRound)
+                    {
+                        bool backToBackPlayer = started.CombatantId == "player" && _lastLoggedTurnActorId == "player"
+                            && !batch.Any(ev => ev is TurnLost);
+                        string roundMsg = backToBackPlayer && started.Round == 2 && _combat.Combatants.Any(c => !c.PlayerControlled && c.ParticipatingInCombat)
+                            ? $"Rodada {started.Round} · sua Sequência maior faz você agir primeiro."
+                            : backToBackPlayer
+                                ? $"Rodada {started.Round} · seu turno novamente."
+                                : $"— Rodada {started.Round} —";
+                        lines.Add(roundMsg);
+                        monitor.Add(roundMsg);
+                    }
+                    _lastLoggedCombatRound = started.Round;
+                    _lastLoggedTurnActorId = started.CombatantId;
+                    break;
                 case CombatEnded:
                     ended = true; break;
             }
@@ -976,7 +1044,13 @@ public partial class TemplePreview
     private void ApplyStandUpPresentation(CombatantState combatant, Dictionary<string, double> actorOffsets)
     {
         if (!AnimateCombat || CombatNode(combatant) is not { } node || !GodotObject.IsInstanceValid(node)) return;
-        if (RigOf(node) is not { Player: { } player } || !IsInstanceValid(player) || !player.HasAnimation("GetUp")) return;
+        if (RigOf(node) is not { Player: { } player } || !IsInstanceValid(player) || !player.HasAnimation("GetUp"))
+        {
+            double fallbackHold = Math.Clamp(0.35 / EffectiveAnimationSpeed, 0.20, 0.45);
+            actorOffsets[combatant.Id] = actorOffsets.GetValueOrDefault(combatant.Id) + fallbackHold;
+            Busy(fallbackHold);
+            return;
+        }
         double startDelay = actorOffsets.GetValueOrDefault(combatant.Id);
         double duration = Math.Clamp(player.GetAnimation("GetUp").Length / EffectiveAnimationSpeed, 0.35, 1.4);
         SchedulePresentation(startDelay, () =>
@@ -1137,21 +1211,24 @@ public partial class TemplePreview
     private void RefreshCombatView()
     {
         RefreshModularHud();
-        _hud.InitiativeBar.Refresh(_combat, CombatName, PlayerPortraitTexture());
+        _hud.InitiativeBar.Refresh(_combat, CombatName, PlayerPortraitTexture(),
+            _presentingTurnActorId, _presentingTurnRound > 0 ? _presentingTurnRound : null, _presentingTurnOrder);
         if (_combat == null) { _hud.Combat(false, "", "", false); ClearCombatCoverIndicators(); return; }
         RefreshCombatCoverIndicators();
         CombatantState player = _combat.Get("player");
         CombatTurnState turn = _combat.Turn;
+        string? displayActiveId = _presentingTurnActorId ?? turn.ActiveId;
+        int displayRound = _presentingTurnRound > 0 ? _presentingTurnRound : turn.Round;
         string State(CombatantState c) => (Conditions(c.Conditions) is { Length: > 0 } words ? $" · {words}" : "")
             + (c.Alive && c.YieldsBelowHalf && c.HitPoints < c.Stats.MaxHitPoints / 2 ? " · pronto para se render" : "");
         string Line(CombatantState c) => $"{CombatName(c.Id)}: {(c.Alive ? $"{c.HitPoints}/{c.Stats.MaxHitPoints} HP · AC {c.EffectiveArmorClass}{State(c)}" : "morto")}";
-        string foes = string.Join("   ", _combat.Combatants.Where(c => !c.PlayerControlled).Select(Line));
+        string foes = string.Join("   ", _combat.Combatants.Where(c => !c.PlayerControlled && (c.ParticipatingInCombat || !c.Alive)).Select(Line));
         // CMP-001: the party's line (HP, AP, AC), played by hand on its own turns.
         string party = string.Join("   ", _combat.Combatants.Where(c => c.PartyMember).Select(c => c.Alive ? $"{Line(c)} · {c.ActionPoints}/{c.Stats.MaxActionPoints} AP" : Line(c)));
-        bool mine = _combat.Active?.IsPlayer == true;
-        CombatantState? ally = _combat.Active is { PartyMember: true } member ? member : null;
+        bool mine = _presentingTurnActorId == null && _combat.Active?.IsPlayer == true;
+        CombatantState? ally = _presentingTurnActorId == null && _combat.Active is { PartyMember: true } member ? member : null;
         CombatantState? yieldingFoe = mine ? _combat.Combatants.FirstOrDefault(c => !c.PlayerControlled && c.Alive && c.YieldsBelowHalf && c.HitPoints < c.Stats.MaxHitPoints / 2) : null;
-        _hud.Combat(true, $"COMBATE · Rodada {turn.Round} · {(mine ? "seu turno" : ally != null ? $"turno de {CombatName(ally.Id)} (você controla)" : $"turno de {CombatName(turn.ActiveId!)}")}",
+        _hud.Combat(true, $"COMBATE · Rodada {displayRound} · {(mine ? "seu turno" : ally != null ? $"turno de {CombatName(ally.Id)} (você controla)" : $"turno de {CombatName(displayActiveId!)}")}",
             $"Você: {player.HitPoints}/{player.Stats.MaxHitPoints} HP · {player.ActionPoints}/{player.Stats.MaxActionPoints} AP · AC {player.EffectiveArmorClass} · {_combatWeapon.Name}{(player.HealingDoses > 0 ? $" · Healing Powder ×{player.HealingDoses}" : "")}{(player.Poison.Active ? $" · envenenado ({player.Poison.Level})" : "")}{State(player)}"
             + (party.Length > 0 ? $"\nGrupo: {party}" : "") + $"\n{foes}", mine || ally != null);
         if (ally != null && _combatHoverKey.Length == 0)
@@ -1173,7 +1250,7 @@ public partial class TemplePreview
         CloseOverwatch();
         CombatSession fight = _combat!;
         int levelBefore = _campaign!.Level;
-        _combat = null; _combatBusyUntil = 0; ClearCombatTargetPresentation(); ClearCombatCoverIndicators(); _encounterCheckedHex = -1; KillCombatTweens(); _combatGroundPending = null; _combatGroundHover = false;
+        _combat = null; _combatBusyUntil = 0; _presentingTurnActorId = null; _presentingTurnRound = 0; _presentingTurnOrder = null; _lastLoggedCombatRound = 0; _lastLoggedTurnActorId = null; ClearCombatTargetPresentation(); ClearCombatCoverIndicators(); _encounterCheckedHex = -1; KillCombatTweens(); _combatGroundPending = null; _combatGroundHover = false;
         CombatCommitStatus status = _campaign!.CommitCombat(fight);
         _hud.Combat(false, "", "", false);
         _hud.InitiativeBar.Refresh(null, CombatName, null);
@@ -1317,7 +1394,7 @@ public partial class TemplePreview
         KillCombatTweens();
         if (_combat == null) { UpdatePlayerSpear(); RefreshModularHud(); return; }
         _campaign?.AbandonCombat();
-        _combat = null; _combatBusyUntil = 0; ClearCombatTargetPresentation(); ClearCombatCoverIndicators(); _encounterCheckedHex = -1; _combatGroundPending = null; _combatGroundHover = false; _hud.Combat(false, "", "", false);
+        _combat = null; _combatBusyUntil = 0; _presentingTurnActorId = null; _presentingTurnRound = 0; _presentingTurnOrder = null; _lastLoggedCombatRound = 0; _lastLoggedTurnActorId = null; ClearCombatTargetPresentation(); ClearCombatCoverIndicators(); _encounterCheckedHex = -1; _combatGroundPending = null; _combatGroundHover = false; _hud.Combat(false, "", "", false);
         _hud.InitiativeBar.Refresh(null, CombatName, null);
         UpdatePlayerSpear();
         RefreshModularHud();
