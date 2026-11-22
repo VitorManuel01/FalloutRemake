@@ -38,6 +38,8 @@ public sealed record SavedScriptWorld([property: JsonRequired] string Profile, [
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string[]? MovedInventories { get; init; }
     /// <summary>KLA-001: merchants' own goods their box's restock destroyed as surplus; absent when none.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public SavedDestroyedGoods[]? Destroyed { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public SavedMerchant[]? MerchantWeapons { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public SavedMerchant[]? MerchantBoxRecipients { get; init; }
 }
 
 public sealed record ScriptTalkView(IntDialogueStop Stop, string Speaker, string Reply, string[] Options, string[] Lines, string? Problem = null, int ReplyMessage = -1)
@@ -518,7 +520,8 @@ public sealed partial class WorldSession
         if (_scriptGlobals.Count == 0 && _scriptMapVars.Count == 0 && _scriptLocals.Count == 0 && granted.Count == 0 && taken.Count == 0
             && _npcReceived.Count == 0 && _scriptExperience == 0 && _scriptSkillPoints.All(p => p == 0) && _knownAreas.Count == 0 && _spawnedCritters.Count == 0
             && _scriptHidden.Count == 0 && Areas.All(a => a.Items.CaptureBoxStock().Length == 0 && a.Items.CaptureMovedInventories().Length == 0
-                && a.Items.CaptureDestroyedGoods().Length == 0)) return null;
+                && a.Items.CaptureDestroyedGoods().Length == 0 && a.Items.CaptureBoxStock(merchantWeapons: true).Length == 0
+                && a.Items.CaptureMerchantBoxRecipients().Length == 0)) return null;
         string fingerprint = ScriptProfile()?.Fingerprint ?? (Areas.Any(area => IsRpuBarterMap(area.Map)) ? RpuBarterCheckpointProfile : "");
         return new(fingerprint, _scriptGlobals.OrderBy(p => p.Key).Select(p => new SavedScriptVar(p.Key, p.Value)).ToArray(),
             _scriptMapVars.OrderBy(p => p.Key).Select(p => new SavedScriptMapVar(p.Key.Map, p.Key.Index, p.Value)).ToArray(),
@@ -528,7 +531,9 @@ public sealed partial class WorldSession
                 .Select(p => new SavedNpcReceived(p.Key.Map, p.Key.Npc, p.Key.Pid, p.Value)).ToArray(),
             _scriptExperience, _scriptSkillPoints.ToArray(), _knownAreas.OrderBy(a => a).ToArray()) { Critters = CaptureSpawnedCritters(), Hidden = CaptureHiddenObjects(), Stock = CaptureBoxStock() is { Length: > 0 } stock ? stock : null,
                 MovedInventories = CaptureMovedInventories() is { Length: > 0 } moved ? moved : null,
-                Destroyed = CaptureDestroyedGoods() is { Length: > 0 } destroyed ? destroyed : null };
+                Destroyed = CaptureDestroyedGoods() is { Length: > 0 } destroyed ? destroyed : null,
+                MerchantWeapons = CaptureMerchantWeapons() is { Length: > 0 } weapons ? weapons : null,
+                MerchantBoxRecipients = CaptureMerchantBoxRecipients() is { Length: > 0 } recipients ? recipients : null };
     }
     private static string CreatedKey(int map, MapObject npc, int pid) => $"grant:script:{map}:{npc.Key}:{pid}";
     // Early: variables, XP and skill points (the level and HP bounds read them). Items wait for the area ledgers.
@@ -621,15 +626,19 @@ public sealed partial class WorldSession
         private int _xp, _ticks; private readonly int[] _skills = new int[CharacterSkill.Count];
         private readonly HashSet<int> _areas = new();
         private readonly List<string> _lines = new();
-        public ScriptTalk(WorldSession world, ScriptDialogueProfile profile, MapObject npc, IntProgram program, int skill = -1)
+        public ScriptTalk(WorldSession world, ScriptDialogueProfile profile, MapObject npc, IntProgram program, int skill = -1,
+            bool sourceIsDude = true, bool merchantDeath = false)
         {
             _world = world; _profile = profile; _npc = npc; _map = world.CurrentMap; SkillBeingUsed = skill;
+            SourceIsDude = sourceIsDude;
+            _merchantDeath = merchantDeath;
             _trailing = ScriptDialogueProfile.TrailingLocals.Contains(program.Source.Sha256);
             Machine = new IntDialogueMachine(program, this, world._programGlobals.GetValueOrDefault((_map, npc.Header.Sid)));
         }
         public bool AllowsBarter(string npcKey) => _map == _world.CurrentMap && _npc.Key == npcKey && _dudeDelta.Count == 0 && _npcDelta.Count == 0;
         public int BarterReaction => Variable(IntVariableScope.ScriptLocal, 0);
         public int SkillBeingUsed { get; }
+        public bool SourceIsDude { get; }
         public bool Overridden { get; private set; }
         public void Override() => Overridden = true;
         public string[] Lines => _lines.Concat(Machine.Transcript).ToArray();
@@ -650,6 +659,8 @@ public sealed partial class WorldSession
         public (int Map, int Param)? MapLoad { get; private set; }
         /// <summary>The talk ran move_obj_inven_to_obj(self_obj, box): on commit the merchant's own goods go to its box.</summary>
         public bool InventoryToBox { get; private set; }
+        private readonly bool _merchantDeath;
+        private bool _inventoryFromBox;
         public int StatRoll(IntObjectKind who, int stat, int modifier) =>
             Random(1, 10) <= CritterStat(who, stat) + modifier ? (int)SkillRollOutcome.Success : (int)SkillRollOutcome.Failure;
         public int Elevation(IntObjectKind who) => who == IntObjectKind.Dude ? (DudeMove?.Elevation ?? _world.Location.Elevation)
@@ -678,9 +689,7 @@ public sealed partial class WorldSession
         }
         public void MoveInventory(IntObject from, IntObject to)
         {
-            // The merchant swap around the conversation: box -> self before start_gdialog, self -> box after end_dialogue.
-            // Both halves leave the merchant's goods where the barter screen would read them; the swap itself moves
-            // nothing here (the barter screen stays closed until the boxes run their own restock).
+            // Barter reads both holders during conversation. On death only the first receiver claims a shared box.
             bool pair = from.Kind == IntObjectKind.Container && to.Kind == IntObjectKind.Self
                 || from.Kind == IntObjectKind.Self && to.Kind == IntObjectKind.Container;
             var box = from.Kind == IntObjectKind.Container ? from : to;
@@ -689,6 +698,7 @@ public sealed partial class WorldSession
             if (!_world._areas[_map].Map.AllObjects.Any(o => o.Header.Sid == box.Serial && o.Header.Pid == box.Pid))
                 throw new InvalidDataException("move_obj_inven_to_obj names an unknown box.");
             if (from.Kind == IntObjectKind.Self) InventoryToBox = true;
+            else if (_merchantDeath) _inventoryFromBox = true;
         }
         public void RequestBarter(int modifier) => BarterRequest = modifier;
         public int Tile(IntObjectKind who) => who == IntObjectKind.Dude ? (DudeMove?.Tile ?? _world.Location.Hex)
@@ -917,7 +927,8 @@ public sealed partial class WorldSession
             if (_ticks > 0) _world.AdvanceTime(_ticks);
             if (_xp > 0) { _world._scriptExperience += _xp; _world.GainExperience(_xp); }
             if (DudeMove is { } move) _world.Current.Travel.Arrive(_world.Location with { Hex = move.Tile });
-            if (InventoryToBox && area.Items.MerchantBoxOf?.Invoke(_npc.Key) != null) area.Items.MoveInventoryToBox(_npc.Key);
+            if (InventoryToBox) _world.MoveKlamathInventoryToBox(area, _npc);
+            if (_inventoryFromBox) area.Items.ReceiveMerchantBox(_npc.Key);
             _world.TempleRevision++;
             return null;
         }

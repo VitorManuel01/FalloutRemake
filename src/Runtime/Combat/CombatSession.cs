@@ -115,7 +115,7 @@ public sealed partial class CombatSession : ICombatSession
 
     internal CombatSession(IEnumerable<CombatantState> combatants, HexNavigation navigation, ICombatRandom random, string? initiatorId,
         long gameTime, CombatCoverProfile? cover, IReadOnlySet<string>? unawareFoes, Func<int, bool>? isHazard,
-        bool smartEndRules, Action<CombatSession>? joinPerceivingHostiles, CompoundCoverProfile? compound)
+        bool smartEndRules, Action<CombatSession>? joinPerceivingHostiles, CompoundCoverProfile? compound, Action<CombatantState>? onTurn = null)
     {
         ArgumentNullException.ThrowIfNull(combatants); ArgumentNullException.ThrowIfNull(navigation);
         _random = random ?? throw new ArgumentNullException(nameof(random));
@@ -123,6 +123,7 @@ public sealed partial class CombatSession : ICombatSession
         GameTime = gameTime;
         _smartEndRules = smartEndRules;
         _joinPerceivingHostiles = joinPerceivingHostiles;
+        _onTurn = onTurn;
         _combatants = combatants.ToList();
         if (_combatants.Count < 2 || _combatants.Select(c => c.Id).Distinct(StringComparer.Ordinal).Count() != _combatants.Count)
             throw new InvalidDataException("A fight needs at least two combatants with distinct ids.");
@@ -1091,6 +1092,8 @@ public sealed partial class CombatSession : ICombatSession
         return true;
     }
 
+    private readonly Action<CombatantState>? _onTurn;
+
     private void StartTurn(CombatantState combatant)
     {
         if (combatant.PlayerControlled)
@@ -1108,6 +1111,7 @@ public sealed partial class CombatSession : ICombatSession
         }
         // _combat_set_move_all already refilled them; one rejoining after a knockout gets them now (_combat_add_noncoms).
         combatant.ActionPoints = combatant.Stats.MaxActionPoints; combatant.Acting = true;
+        _onTurn?.Invoke(combatant);
         _log.Add(new TurnStarted(_round, combatant.Id, combatant.ActionPoints));
     }
 

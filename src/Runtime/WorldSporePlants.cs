@@ -74,12 +74,12 @@ public sealed partial class WorldSession
     }
 
     /// <summary>Runs the destroy_p_proc of each critter that just died (combat, explosion or the debug kill): plants, geckos, villagers.</summary>
-    private void RunDeathScripts(IEnumerable<(int Map, string Key)> deaths)
+    private void RunDeathScripts(IEnumerable<(int Map, string Key)> deaths, Func<string, bool>? sourceIsDude = null)
     {
         foreach (var (map, key) in deaths)
         {
             // acgecko and the Arroyo NPC scripts (WorldArgardenGeckos / WorldArroyoHostility) have their own destroy_p_proc.
-            RunGeckoDeath(map, key); RunScriptDeath(map, key); RunPartyDeath(map, key);
+            RunGeckoDeath(map, key); RunScriptDeath(map, key, sourceIsDude?.Invoke(key) ?? true); RunPartyDeath(map, key);
             if (!IsVerifiedPlant(map, key, out _)) continue;
             int count = ScriptVariable(IntVariableScope.Map, ArroyoSporePlantProfile.CounterVariable, map) + 1;
             _scriptMapVars[(map, ArroyoSporePlantProfile.CounterVariable)] = count;

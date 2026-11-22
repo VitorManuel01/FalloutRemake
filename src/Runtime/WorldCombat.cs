@@ -185,7 +185,16 @@ public sealed partial class WorldSession
             doses -= take;
         }
         foreach (DefeatedCritter critter in dead) { _defeated.Add((critter.Map, critter.Key), critter); _survivors.Remove((critter.Map, critter.Key)); }
-        RunDeathScripts(dead.Select(d => (d.Map, d.Key)));
+        if (PrologueWorldMap.KlamathMaps.Contains(CurrentMap))
+        {
+            var deathLog = fight.Log.OfType<CombatantDied>().ToArray();
+            RunDeathScripts(dead.OrderBy(d => Array.FindIndex(deathLog, e => e.CombatantId == d.Key)).Select(d => (d.Map, d.Key)), key =>
+            {
+                var killer = deathLog.FirstOrDefault(e => e.CombatantId == key)?.KillerId;
+                return killer == "player" || killer == CombatSession.ExplosionKiller && fight.Combatants.Single(c => c.Id == key).WhoHitMe == "player";
+            });
+        }
+        else RunDeathScripts(dead.Select(d => (d.Map, d.Key)));
         foreach (SurvivingCritter critter in standing) _survivors[(critter.Map, critter.Key)] = critter;
         _combatExperience += awarded; GainExperience(awarded);
         _playerDamage = players[0].Stats.MaxHitPoints - players[0].HitPoints;
@@ -440,7 +449,7 @@ public sealed partial class WorldSession
             if (!playerDied && !PartyCritter(center.Map, critter)) experience += CritterPrototypeData.Read(prototype).Experience;
         }
         if (experience > 0) { _combatExperience += experience; GainExperience(experience); }
-        RunDeathScripts(killed.Select(k => (center.Map, k.Critter.Key)));
+        RunDeathScripts(killed.Select(k => (center.Map, k.Critter.Key)), _ => false);
         foreach (MapObject survivor in struck) ReactToDude(center.Map, survivor);
         _explosionStruck = (center.Map, center.Elevation, struck.Select(s => s.Key).ToArray());
         return new ExplosionTriggered(center.Hex, radius, hits.ToArray());
@@ -517,7 +526,8 @@ public sealed partial class WorldSession
         var (navigation, walls) = CaptureCombatCoverNavigation(combatElevation);
         var session = new CombatSession(combatants, navigation, random, encounter.InitiatorKey, _gameTime,
             cover: CoverForCombat(), unawareFoes: encounter.UnawareKeys, isHazard: hex => IsArmedTrap(combatMap, combatElevation, hex),
-            smartEndRules: true, joinPerceivingHostiles: TryJoinNearbyEncounterCritters, compound: walls);
+            smartEndRules: true, joinPerceivingHostiles: TryJoinNearbyEncounterCritters, compound: walls,
+            onTurn: PrologueWorldMap.KlamathMaps.Contains(combatMap) ? RunKlamathCombatTurn : null);
         _activeFight = session; _activeFightMap = CurrentMap; _fightLogCursor = 0; session.Thrown = OnThrown;
         session.SetPlayerDrugState(Sheet.EffectiveUnclamped, _drugEvents);
         if (LiveWorldRandom != null) session.WorldElapsed = AdvanceWorldDuringCombat;

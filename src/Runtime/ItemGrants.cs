@@ -169,7 +169,23 @@ public sealed partial class ItemTransferSession
     internal string? BoxStockOwner(string key) => _boxStock.TryGetValue(key, out var row) ? row.OwnerKey : null;
     internal void AddBoxStock(string ownerKey, MapObject source, Prototype prototype, int quantity)
     {
-        if (quantity <= 0 || !_owners.TryGetValue(ownerKey, out var owner) || owner.Header.Pid >> 24 != 0 || prototype.Pid != source.Header.Pid
+        if (!_owners.TryGetValue(ownerKey, out var owner) || owner.Header.Pid >> 24 != 0)
+            throw new InvalidDataException("Box stock needs a container.");
+        AddCreatedStock(ownerKey, source, prototype, quantity);
+    }
+
+    internal void AddMerchantWeapon(MapObject npc, MapObject source, Prototype prototype)
+    {
+        if (!_critters.Contains(npc.Key) || IsBoxStock(source.Key))
+            throw new InvalidDataException("Duplicate or invalid Klamath combat weapon.");
+        _owners.TryAdd(npc.Key, npc);
+        _bodies.Add(npc.Key);
+        AddCreatedStock(npc.Key, source, prototype, 1);
+    }
+
+    private void AddCreatedStock(string ownerKey, MapObject source, Prototype prototype, int quantity)
+    {
+        if (quantity <= 0 || prototype.Pid != source.Header.Pid
             || prototype.Type != 0 || source.Offset != -1 || !source.Key.StartsWith("grant:script:", StringComparison.Ordinal)
             || _boxStock.TryGetValue(source.Key, out var existing) && existing.OwnerKey != ownerKey
             || _grants.TryGetValue(source.Key, out var grant) && grant.OwnerKey != ownerKey)
@@ -183,16 +199,20 @@ public sealed partial class ItemTransferSession
         if (row.Quantity == quantity) _boxStock.Remove(key); else _boxStock[key] = row with { Quantity = row.Quantity - quantity };
         Revision++; return true;
     }
-    internal (string Owner, int Pid, int Quantity)[] CaptureBoxStock() => _boxStock.Values.OrderBy(s => s.OwnerKey, StringComparer.Ordinal)
+    internal (string Owner, int Pid, int Quantity)[] CaptureBoxStock(bool merchantWeapons = false) => _boxStock.Values
+        .Where(s => _bodies.Contains(s.OwnerKey) == merchantWeapons).OrderBy(s => s.OwnerKey, StringComparer.Ordinal)
         .ThenBy(s => s.Source.Header.Pid).Select(s => (s.OwnerKey, s.Source.Header.Pid, s.Quantity)).ToArray();
 
     /// <summary>A Klamath merchant's verified box (KLA-001), by NPC key; null for anyone else. Set by the world.</summary>
     internal Func<string, string?>? MerchantBoxOf { get; set; }
+    private readonly HashSet<string> _klamathMerchants = new(StringComparer.Ordinal);
     private readonly HashSet<string> _movedInventories = new(StringComparer.Ordinal);
-    /// <summary>The merchant's body can be looted once it dies, even when the MAP gives it no inventory (its box's goods move there).</summary>
+    private readonly Dictionary<string, string> _merchantBoxRecipients = new(StringComparer.Ordinal);
+    /// <summary>A verified merchant's body can be looted even when the MAP gives it no inventory.</summary>
     internal void RegisterMerchantBody(MapObject npc)
     {
-        if (npc.Header.Pid >> 24 != 1 || MerchantBoxOf?.Invoke(npc.Key) == null) throw new InvalidDataException("Not a verified Klamath merchant.");
+        if (npc.Header.Pid >> 24 != 1) throw new InvalidDataException("Not a Klamath critter.");
+        _klamathMerchants.Add(npc.Key);
         _owners.TryAdd(npc.Key, npc); _bodies.Add(npc.Key);
     }
     /// <summary>CE talk_p_proc's move_obj_inven_to_obj(self_obj, box) after end_dialogue: the merchant's own goods go to its box.</summary>
@@ -203,8 +223,8 @@ public sealed partial class ItemTransferSession
     }
     internal void ClearKlamathMerchantState()
     {
-        if (_boxStock.Count == 0 && _movedInventories.Count == 0 && _destroyedGoods.Count == 0) return;
-        _boxStock.Clear(); _movedInventories.Clear(); _destroyedGoods.Clear(); Revision++;
+        if (_boxStock.Count == 0 && _movedInventories.Count == 0 && _destroyedGoods.Count == 0 && _merchantBoxRecipients.Count == 0) return;
+        _boxStock.Clear(); _movedInventories.Clear(); _destroyedGoods.Clear(); _merchantBoxRecipients.Clear(); Revision++;
     }
 
     // KLA-001: a merchant's own MAP goods that its box's restock destroyed as surplus once a talk had moved them there.
@@ -212,7 +232,7 @@ public sealed partial class ItemTransferSession
     private int DestroyedQuantity(string itemKey) => _destroyedGoods.GetValueOrDefault(itemKey)?.Quantity ?? 0;
     /// <summary>A living merchant's own goods in <paramref name="box"/> (moved there by a talk), with the units left.</summary>
     internal (string Npc, MapObject Item, int Remaining)[] MovedGoods(string box) => _movedInventories
-        .Where(npc => MerchantBoxOf?.Invoke(npc) == box && !(_bodies.Contains(npc) && CorpseHex?.Invoke(npc) != null))
+        .Where(npc => MerchantBoxOf?.Invoke(npc) == box)
         .OrderBy(npc => npc, StringComparer.Ordinal)
         .SelectMany(npc => _owners[npc].Inventory.Select(e => (npc, e.Object, e.Quantity - (_taken.GetValueOrDefault(e.Object.Key)?.Quantity ?? 0) - DestroyedQuantity(e.Object.Key))))
         .Where(g => g.Item3 > 0).ToArray();
@@ -238,23 +258,41 @@ public sealed partial class ItemTransferSession
     }
     internal string[] CaptureMovedInventories() => _movedInventories.OrderBy(k => k, StringComparer.Ordinal).ToArray();
     /// <summary>The box whose goods a dead merchant's corpse holds; null while it lives.</summary>
-    internal string? DeadMerchantBox(string npc) => _bodies.Contains(npc) && CorpseHex?.Invoke(npc) != null ? MerchantBoxOf?.Invoke(npc) : null;
+    internal string? DeadMerchantBox(string npc) =>
+        MerchantBoxOf?.Invoke(npc) is { } box && DeadMerchantOf(box) == npc ? box : null;
     internal bool IsDeadMerchantBox(string box) => DeadMerchantOf(box) != null;
-    private string? DeadMerchantOf(string box) => MerchantBoxOf == null ? null
-        : _bodies.FirstOrDefault(npc => MerchantBoxOf(npc) == box && CorpseHex?.Invoke(npc) != null);
+    private string? DeadMerchantOf(string box) => _merchantBoxRecipients.GetValueOrDefault(box);
+    internal void ReceiveMerchantBox(string npc)
+    {
+        if (MerchantBoxOf?.Invoke(npc) is { } box && _merchantBoxRecipients.TryAdd(box, npc)) Revision++;
+    }
+    internal string[] CaptureMerchantBoxRecipients() => _merchantBoxRecipients.Values.OrderBy(k => k, StringComparer.Ordinal).ToArray();
+    internal void RestoreMerchantBoxRecipient(string npc)
+    {
+        if (MerchantBoxOf?.Invoke(npc) is not { } box || CorpseHex?.Invoke(npc) == null || !_merchantBoxRecipients.TryAdd(box, npc))
+            throw new InvalidDataException("Checkpoint merchant box recipient is not a unique corpse for the box.");
+    }
     /// <summary>Looting box goods from a dead merchant: the units leave the stock row as a created grant from the box.</summary>
     internal ItemTakeStatus CanTakeCorpseStock(string ownerKey, string key, int quantity, ActorLocation actor, HexNavigation navigation, bool moving)
     {
-        if (DeadMerchantBox(ownerKey) is not { } box || BoxStockOwner(key) != box) return ItemTakeStatus.NoItem;
+        if (CorpseStockOwner(ownerKey, key) == null) return ItemTakeStatus.NoItem;
         if (quantity <= 0 || quantity > BoxStockQuantity(key)) return ItemTakeStatus.InvalidQuantity;
         return InteractionStatus(_owners[ownerKey], actor, navigation, moving);
     }
     internal void TakeCorpseStock(string ownerKey, string key, int quantity)
     {
         var row = _boxStock[key];
-        if (DeadMerchantBox(ownerKey) != row.OwnerKey || !TakeBoxStock(key, quantity)) throw new InvalidDataException("Stale corpse stock take.");
+        if (CorpseStockOwner(ownerKey, key) != row.OwnerKey || !TakeBoxStock(key, quantity)) throw new InvalidDataException("Stale corpse stock take.");
         GrantScriptItem(row.OwnerKey, row.Source, row.Prototype, quantity);
     }
+    internal string? CorpseStockOwner(string corpse, string key) => BoxStockOwner(key) is { } owner
+        && (owner == DeadMerchantBox(corpse) || owner == corpse && CorpseHex?.Invoke(corpse) != null) ? owner : null;
+
+    internal (string Npc, MapObject Item, int Remaining)? CorpseMovedGood(string corpse, string key) =>
+        DeadMerchantBox(corpse) is { } box && MovedGoods(box).FirstOrDefault(g => g.Item.Key == key) is { Item: not null } good ? good : null;
+
+    internal bool HasMerchantCorpseStock(string corpse) => DeadMerchantBox(corpse) != null
+        || CorpseHex?.Invoke(corpse) != null && _boxStock.Values.Any(s => s.OwnerKey == corpse);
 
     internal void ClearScriptItems()
     {

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using FalloutRemake.Import;
+using FalloutRemake.Runtime.Combat;
 
 namespace FalloutRemake.Runtime;
 
@@ -13,6 +14,9 @@ public sealed record SavedBoxStock([property: System.Text.Json.Serialization.Jso
 /// <summary>A Klamath merchant's own good that its box's restock destroyed (KLA-001), by area.</summary>
 public sealed record SavedDestroyedGoods([property: System.Text.Json.Serialization.JsonRequired] int Map,
     [property: System.Text.Json.Serialization.JsonRequired] ConsumedItem[] Rows);
+
+public sealed record SavedMerchant([property: System.Text.Json.Serialization.JsonRequired] int Map,
+    [property: System.Text.Json.Serialization.JsonRequired] string Npc);
 
 public sealed partial class WorldSession
 {
@@ -107,31 +111,77 @@ public sealed partial class WorldSession
     private void InstallKlamathMerchants(MapDocument map, ItemTransferSession items)
     {
         if (!PrologueWorldMap.KlamathMaps.Contains(map.Prefix.Header.MapIndex) || ScriptProfile() == null) return;
-        var boxes = map.AllObjects.Where(o => o.Header.Pid >> 24 == 1 && o.Header.Sid != -1)
+        var merchants = map.AllObjects.Where(o => KlamathCombatant(map, o) != null).ToArray();
+        var boxes = merchants
             .Select(npc => (Npc: npc, Box: MerchantBox(map, npc))).Where(p => p.Box != null).ToDictionary(p => p.Npc.Key, p => p.Box!.Key);
-        if (boxes.Count == 0) return;
         items.MerchantBoxOf = key => boxes.GetValueOrDefault(key);
-        foreach (var npc in map.AllObjects.Where(o => boxes.ContainsKey(o.Key))) items.RegisterMerchantBody(npc);
+        foreach (var npc in merchants) items.RegisterMerchantBody(npc);
     }
 
-    /// <summary>Debug/audit: the critter dies where it stands, as WorldDebug's kill does for hostiles (no XP, no scripts).</summary>
-    internal void DebugDefeat(string key)
+    /// <summary>Provisioning from the verified combat_p_proc at the start of an actual NPC turn (CE fixed_param 4).</summary>
+    private void RunKlamathCombatTurn(CombatantState actor)
     {
-        var critter = Current.Map.AllObjects.First(o => o.Key == key && o.Header.Pid >> 24 == 1);
-        var placed = EffectiveObject(CurrentMap, critter);
-        _defeated[(CurrentMap, key)] = new DefeatedCritter(CurrentMap, key, placed.Header.Pid, placed.Header.Elevation, placed.Header.Tile);
-        TempleRevision++;
+        const int duntonArmedLocal = 11;
+        if (actor.PlayerControlled || Current.Map.AllObjects.FirstOrDefault(o => o.Key == actor.Id) is not { } npc
+            || KlamathCombatant(CurrentMap, npc) is not { Rule: { WeaponPid: > 0 } rule }
+            || ItemPrototype(CurrentMap, rule.WeaponPid) is not { Type: 0, Subtype: WeaponPrototypeData.Subtype } prototype) return;
+        bool dunton = rule.HostilityGlobal >= 0;
+        var held = ContainerContents(npc.Key).FirstOrDefault(c => c.Quantity > 0 && c.Source.Header.Pid == rule.WeaponPid);
+        if (held == null)
+        {
+            int[]? locals = dunton ? LocalBlock(CurrentMap, npc.Header.Sid)?.ToArray() : null;
+            if (dunton && (locals == null || locals.Length <= duntonArmedLocal || locals[duntonArmedLocal] != 0)) return;
+            Current.Items.AddMerchantWeapon(npc, CreatedItem(CurrentMap, npc, prototype), prototype);
+            if (locals != null)
+            {
+                locals[duntonArmedLocal] = 1;
+                _scriptLocals[(CurrentMap, npc.Header.Sid)] = locals;
+            }
+            TempleRevision++;
+        }
+        if (actor.Weapon.Pid == prototype.Pid) return;
+        // CE's combat AI can ready the new item. Our AI starts with the script-provisioned melee weapon.
+        var data = WeaponPrototypeData.Read(prototype);
+        actor.Weapon = CombatWeapon.Primary($"PID {data.Pid}", data);
+        actor.SecondMode = CombatWeapon.Secondary($"PID {data.Pid}", data);
     }
 
-    private ItemTakeStatus CanTakeCorpseStock(string owner, string key, int quantity, bool moving)
+    private void MoveKlamathInventoryToBox(WorldArea area, MapObject npc)
+    {
+        if (MerchantBox(area.Map, npc) is not { } box || area.Items.IsDeadMerchantBox(box.Key)) return;
+        int map = area.Map.Prefix.Header.MapIndex;
+        foreach (var (owner, pid, count) in area.Items.CaptureBoxStock(merchantWeapons: true).Where(s => s.Owner == npc.Key))
+        {
+            var prototype = ItemPrototype(map, pid)!;
+            area.Items.TakeBoxStock(CreatedKey(map, npc, pid), count);
+            area.Items.AddBoxStock(box.Key, CreatedItem(map, box, prototype), prototype, count);
+        }
+        area.Items.MoveInventoryToBox(npc.Key);
+    }
+
+    private ItemTakeStatus CanTakeMerchantGoods(string owner, string key, int quantity, bool moving)
     {
         if (_activeFight != null) return ItemTakeStatus.Busy;
-        var status = Current.Items.CanTakeCorpseStock(owner, key, quantity, Location, Current.Doors.Navigation(Location.Elevation), moving);
+        var navigation = Current.Doors.Navigation(Location.Elevation);
+        var status = Current.Items.CorpseMovedGood(owner, key) is { } moved
+            ? quantity <= 0 || quantity > moved.Remaining ? ItemTakeStatus.InvalidQuantity : Current.Items.AccessContainer(owner, Location, navigation, moving)
+            : Current.Items.CanTakeCorpseStock(owner, key, quantity, Location, navigation, moving);
         if (status != ItemTakeStatus.Ready) return status;
         var source = Current.Items.Contents(owner).Single(i => i.Source.Key == key).Source;
         long? unit = UnitWeight(CurrentMap, source), carried = CarriedWeight;
         if (!unit.HasValue || !carried.HasValue) return ItemTakeStatus.WeightUnavailable;
-        return carried.Value + unit.Value * quantity > CarryCapacity ? ItemTakeStatus.OverCapacity : ItemTakeStatus.Ready;
+        return carried.Value > CarryCapacity || unit.Value * quantity > CarryCapacity - carried.Value ? ItemTakeStatus.OverCapacity : ItemTakeStatus.Ready;
+    }
+
+    private bool IsMerchantCorpseGood(string owner, string key) => Current.Items.CorpseStockOwner(owner, key) != null
+        || Current.Items.CorpseMovedGood(owner, key) != null;
+
+    private void TakeMerchantGoods(string owner, string key, int quantity)
+    {
+        if (Current.Items.CorpseMovedGood(owner, key) is { } moved)
+            Current.Items.GrantScriptItem(moved.Npc, moved.Item, InventoryPrototype(CurrentMap, moved.Item)!, quantity);
+        else Current.Items.TakeCorpseStock(owner, key, quantity);
+        TempleRevision++;
     }
     private ItemTakeStatus CanTakeAllFromMerchant(string owner, bool moving)
     {
@@ -177,13 +227,43 @@ public sealed partial class WorldSession
     private SavedBoxStock[] CaptureBoxStock() => Areas.SelectMany(a => a.Items.CaptureBoxStock()
         .Select(s => new SavedBoxStock(a.Map.Prefix.Header.MapIndex, s.Owner, s.Pid, s.Quantity))).ToArray();
 
+    private SavedMerchant[] CaptureMerchantWeapons() => Areas.SelectMany(a => a.Items.CaptureBoxStock(merchantWeapons: true)
+        .Select(s => new SavedMerchant(a.Map.Prefix.Header.MapIndex, s.Owner))).ToArray();
+
+    private SavedMerchant[] CaptureMerchantBoxRecipients() => Areas.SelectMany(a => a.Items.CaptureMerchantBoxRecipients()
+        .Select(npc => new SavedMerchant(a.Map.Prefix.Header.MapIndex, npc))).ToArray();
+
+    private void RestoreMerchantCombat(SavedScriptWorld? saved)
+    {
+        foreach (var row in saved?.MerchantWeapons ?? Array.Empty<SavedMerchant>())
+        {
+            if (row?.Npc == null || !_enteredMaps.Contains(row.Map) || !_areas.TryGetValue(row.Map, out var area)
+                || area.Map.AllObjects.FirstOrDefault(o => o.Key == row.Npc) is not { } npc
+                || KlamathCombatant(row.Map, npc) is not { Rule: { WeaponPid: > 0 } rule }
+                || ItemPrototype(row.Map, rule.WeaponPid) is not { Type: 0, Subtype: WeaponPrototypeData.Subtype } proto)
+                throw new InvalidDataException("Checkpoint combat weapon names an unverified Klamath merchant.");
+            area.Items.AddMerchantWeapon(npc, CreatedItem(row.Map, npc, proto), proto);
+        }
+        foreach (var row in saved?.MerchantBoxRecipients ?? Array.Empty<SavedMerchant>())
+        {
+            if (row?.Npc == null || !_areas.TryGetValue(row.Map, out var area))
+                throw new InvalidDataException("Checkpoint merchant box recipient names no area.");
+            area.Items.RestoreMerchantBoxRecipient(row.Npc);
+        }
+        foreach (var dead in Defeated)
+            if (_areas[dead.Map] is { } area && area.Items.MerchantBoxOf?.Invoke(dead.Key) is { } box && !area.Items.IsDeadMerchantBox(box))
+                throw new InvalidDataException("Checkpoint merchant box has no recipient.");
+    }
+
     private void RestoreBoxStock(SavedBoxStock[]? rows)
     {
         foreach (var row in rows ?? Array.Empty<SavedBoxStock>())
         {
             if (row?.Box == null || row.Quantity <= 0 || !_areas.TryGetValue(row.Map, out var area)
                 || area.Map.AllObjects.FirstOrDefault(o => o.Key == row.Box && o.Header.Pid >> 24 == 0) is not { } box
-                || RestockOf(area.Map, box) is not { } script || !script.Items.Any(i => i.Pid == row.Pid)
+                || RestockOf(area.Map, box) is not { } script || !(script.Items.Any(i => i.Pid == row.Pid)
+                    || area.Map.AllObjects.Any(npc => area.Items.MerchantBoxOf?.Invoke(npc.Key) == box.Key
+                        && KlamathCombatant(row.Map, npc)?.Rule.WeaponPid == row.Pid))
                 || ItemPrototype(row.Map, row.Pid) is not { Type: 0 } proto)
                 throw new InvalidDataException("Checkpoint box stock names an unverified box or PID.");
             area.Items.AddBoxStock(box.Key, CreatedItem(row.Map, box, proto), proto, row.Quantity);

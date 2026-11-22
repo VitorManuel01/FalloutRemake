@@ -148,12 +148,28 @@ public sealed partial class WorldSession
     }
 
     /// <summary>A critter that takes part in fights through a verified Arroyo script or as a spawned argarden gecko.</summary>
-    private bool ScriptCombatant(int map, MapObject critter) => HostilityRule(map, critter) != null || SpawnedCritter(map, critter.Key) != null;
+    private bool ScriptCombatant(int map, MapObject critter) => HostilityRule(map, critter) != null
+        || KlamathCombatant(map, critter) != null || SpawnedCritter(map, critter.Key) != null;
+
+    private (KlamathMerchants.CombatRule Rule, IntProgram Program)? KlamathCombatant(int map, MapObject critter) =>
+        _areas.TryGetValue(map, out var area) ? KlamathCombatant(area.Map, critter) : null;
+
+    private (KlamathMerchants.CombatRule Rule, IntProgram Program)? KlamathCombatant(MapDocument map, MapObject critter)
+    {
+        if (!PrologueWorldMap.KlamathMaps.Contains(map.Prefix.Header.MapIndex) || critter.Header.Pid >> 24 != 1 || critter.Header.Sid == -1
+            || map.ScriptBindings.FirstOrDefault(b => b.Sid == critter.Header.Sid) is not { } binding
+            || ScriptProfile()?.Program(binding.Program.Path) is not { } program || program.Source.Sha256 != binding.Program.Sha256
+            || KlamathMerchants.Combat(program, map.Prefix.Header.MapIndex) is not { } rule) return null;
+        return (rule, program);
+    }
 
     /// <summary>Its critter_p_proc would attack the dude now (sight is checked by the caller, as FindEncounter does).</summary>
     private bool ScriptHostile(int map, MapObject critter)
     {
         if (SpawnedCritter(map, critter.Key) is { } spawned) return !spawned.Unscripted && (spawned.Pid == ArroyoGeckoProfile.ToughPid || spawned.Provoked);
+        if (KlamathCombatant(map, critter) is { Rule: var merchant })
+            return merchant.HostilityGlobal >= 0 ? GlobalValue(merchant.HostilityGlobal) == 1
+                : LocalBlock(map, critter.Header.Sid)?.ElementAtOrDefault(ArroyoHostilityProfile.CaughtVariable) == ArroyoHostilityProfile.Caught;
         if (HostilityRule(map, critter) is not { Rule: var rule }) return false;
         int[] locals = LocalBlock(map, critter.Header.Sid) ?? Array.Empty<int>();
         int caught = locals.ElementAtOrDefault(ArroyoHostilityProfile.CaughtVariable);
@@ -184,15 +200,19 @@ public sealed partial class WorldSession
     private (MapObject Source, AiPacket? Packet)? ScriptCombatSource(int map, MapObject source)
     {
         if (SpawnedCritter(map, source.Key) is { } spawned) return (source, spawned.Unscripted ? null : Packet(ArroyoGeckoProfile.Packet));
-        if (HostilityRule(map, source) is not { Rule: var rule }) return null;
-        var state = new Dictionary<string, int>(source.State) { ["team"] = rule.Team, ["aiPacket"] = rule.Packet };
-        return (source with { State = state }, Packet(rule.Packet));
+        (int Team, int Packet)? traits = KlamathCombatant(map, source) is { Rule: var merchant } ? (merchant.Team, merchant.Packet)
+            : HostilityRule(map, source) is { Rule: var rule } ? (rule.Team, rule.Packet) : null;
+        if (traits is not { } combat) return null;
+        var state = new Dictionary<string, int>(source.State) { ["team"] = combat.Team, ["aiPacket"] = combat.Packet };
+        return (source with { State = state }, Packet(combat.Packet));
     }
 
     /// <summary>The script ran attack_complex: set_local_var(5, 1) first, so the next sight does not start another fight.</summary>
     private void MarkScriptAttack(int map, MapObject critter)
     {
-        if (HostilityRule(map, critter) is not { Rule.AttacksWhenCaught: true } || LocalBlock(map, critter.Header.Sid)?.ToArray() is not { } locals
+        bool respondsLocally = HostilityRule(map, critter) is { Rule.AttacksWhenCaught: true }
+            || KlamathCombatant(map, critter) is { Rule.HostilityGlobal: < 0 };
+        if (!respondsLocally || LocalBlock(map, critter.Header.Sid)?.ToArray() is not { } locals
             || locals.ElementAtOrDefault(ArroyoHostilityProfile.CaughtVariable) != ArroyoHostilityProfile.Caught) return;
         locals[ArroyoHostilityProfile.CaughtVariable] = ArroyoHostilityProfile.Calm;
         _scriptLocals[(map, critter.Header.Sid)] = locals;
@@ -229,11 +249,25 @@ public sealed partial class WorldSession
         {
             if (!roots.TryGetValue(key, out MapObject? critter)) continue;
             if (SpawnedCritter(CurrentMap, key) is { Provoked: false, Unscripted: false } gecko) { SetSpawnedCritter(gecko with { Provoked = true }); continue; }
-            if (HostilityRule(CurrentMap, critter) is { Program: var program } && program.Procedures.Any(p => p.Name == "damage_p_proc"))
+            var program = KlamathCombatant(CurrentMap, critter)?.Program ?? HostilityRule(CurrentMap, critter)?.Program;
+            if (program != null && program.Procedures.Any(p => p.Name == "damage_p_proc"))
                 RunCritterProc(critter, program, "damage_p_proc");
         }
         foreach (CombatantState c in session.Combatants.Where(c => c.Passive && c.Alive))
-            if (c.WhoHitMe != null || roots.TryGetValue(c.Id, out MapObject? source) && ScriptHostile(CurrentMap, EffectiveObject(CurrentMap, source))) c.Passive = false;
+        {
+            if (c.WhoHitMe != null) { c.Passive = false; continue; }
+            if (!roots.TryGetValue(c.Id, out MapObject? source) || !ScriptHostile(CurrentMap, source)) continue;
+            if (KlamathCombatant(CurrentMap, source) != null)
+            {
+                var player = session.Combatants.First(a => a.IsPlayer);
+                var observer = source with { Header = source.Header with { Tile = c.Hex, Rotation = c.Rotation } };
+                if (!player.Alive || !CritterSight.Sees(observer, c.Perception, player.Hex,
+                        Current.Doors.Navigation(c.Elevation), session.PlayerSneak, session.SightWalls)) continue;
+                MarkScriptAttack(CurrentMap, observer);
+                c.WhoHitMe = player.Id;
+            }
+            c.Passive = false;
+        }
     }
 
     /// <summary>
@@ -281,11 +315,12 @@ public sealed partial class WorldSession
     }
 
     /// <summary>Runs one procedure of a verified critter script through the bounded interpreter; effects apply only when it halts.</summary>
-    private bool RunCritterProc(MapObject critter, IntProgram program, string procedure)
+    private bool RunCritterProc(MapObject critter, IntProgram program, string procedure, bool sourceIsDude = true)
     {
         if (ScriptProfile() is not { } profile) return false;
         UpdateMorlisFlintWatch();
-        var talk = new ScriptTalk(this, profile, critter, program);
+        var talk = new ScriptTalk(this, profile, critter, program, sourceIsDude: sourceIsDude,
+            merchantDeath: procedure == "destroy_p_proc" && KlamathCombatant(CurrentMap, critter) != null);
         talk.Machine.Start(procedure);
         if (talk.Machine.Stop != IntDialogueStop.Halted || talk.Commit() != null) return false;
         _deathLines.AddRange(talk.Lines);
@@ -293,10 +328,12 @@ public sealed partial class WorldSession
     }
 
     /// <summary>destroy_p_proc of a verified Arroyo critter that died on the current map (karma, the kill counters).</summary>
-    private void RunScriptDeath(int map, string key)
+    private void RunScriptDeath(int map, string key, bool sourceIsDude)
     {
-        if (map != CurrentMap || Current.Map.AllObjects.FirstOrDefault(o => o.Key == key) is not { } critter
-            || HostilityRule(map, critter) is not { Program: var program } || !program.Procedures.Any(p => p.Name == "destroy_p_proc")) return;
-        RunCritterProc(critter, program, "destroy_p_proc");
+        if (map != CurrentMap || Current.Map.AllObjects.FirstOrDefault(o => o.Key == key) is not { } critter) return;
+        var merchant = KlamathCombatant(map, critter);
+        var program = merchant?.Program ?? HostilityRule(map, critter)?.Program;
+        if (program != null && program.Procedures.Any(p => p.Name == "destroy_p_proc"))
+            RunCritterProc(critter, program, "destroy_p_proc", merchant == null || sourceIsDude);
     }
 }

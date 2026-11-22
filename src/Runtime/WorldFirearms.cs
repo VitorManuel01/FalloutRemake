@@ -127,7 +127,10 @@ public sealed partial class WorldSession
     {
         ArgumentNullException.ThrowIfNull(critter);
         if (!_areas.TryGetValue(map, out WorldArea? area)) return null;
-        InventoryEntry? held = critter.Inventory.FirstOrDefault(e => (e.Object.Header.Flags & InRightHand) != 0);
+        bool merchant = KlamathCombatant(map, critter) != null;
+        var remaining = merchant ? area.Items.Contents(critter.Key).Where(e => e.Quantity > 0).Select(e => e.Key).ToHashSet(StringComparer.Ordinal) : null;
+        InventoryEntry? held = critter.Inventory.FirstOrDefault(e => (e.Object.Header.Flags & InRightHand) != 0
+            && (remaining == null || remaining.Contains(e.Object.Key)));
         if (held == null || area.Items.PrototypeOf(held.Object) is not { Type: 0, Subtype: WeaponPrototypeData.Subtype } prototype) return null;
         WeaponPrototypeData data = WeaponPrototypeData.Read(prototype);
         if (data.PrimaryMode == WeaponAttackMode.Flame || data.AmmoCapacity > 0 && held.Quantity != 1) return null;
@@ -137,7 +140,8 @@ public sealed partial class WorldSession
         if (weapon == null || weapon.AttackType == WeaponAttackType.Throw) return null;
         try { second = LoadedWeapon(map, held.Object, data, second: true) is { IsSecondary: true } other ? other : null; }
         catch (InvalidDataException) { }
-        CombatAmmo[] ammunition = critter.Inventory.Where(e => Box(map, e.Object) > 0 && OwnerRounds(map, critter.Key, e.Object) > 0)
+        CombatAmmo[] ammunition = critter.Inventory.Where(e => (remaining == null || remaining.Contains(e.Object.Key))
+                && Box(map, e.Object) > 0 && OwnerRounds(map, critter.Key, e.Object) > 0)
             .Select(e => new CombatAmmo(AmmoKey(map, critter.Key, e.Object.Key), AmmoPrototypeData.Read(area.Items.PrototypeOf(e.Object)!), OwnerRounds(map, critter.Key, e.Object)))
             .ToArray();
         return (weapon, second, ammunition);

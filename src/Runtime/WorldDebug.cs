@@ -68,7 +68,7 @@ public sealed partial class WorldSession
             _survivors.Remove((CurrentMap, critter.Key));
             _wanderTimers.Remove(critter.Key);
             _defeated[(CurrentMap, critter.Key)] = new DefeatedCritter(CurrentMap, critter.Key, critter.Header.Pid, critter.Header.Elevation, critter.Header.Tile);
-            RunDeathScripts(new[] { (CurrentMap, critter.Key) });
+            RunDeathScripts(new[] { (CurrentMap, critter.Key) }, _ => false);
             _combatExperience += experience;
             killed.Add(critter.Key);
         }

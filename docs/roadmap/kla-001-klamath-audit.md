@@ -362,3 +362,42 @@ Os diálogos dos mercadores estão na seção 8. O escambo depende do reabasteci
 - **4b:** rodar o `map_enter_p_proc` das caixas (reabastecimento, arrays sfall, `create_object`, `critter_inven_obj`). Só então abrir o escambo de Klamath com o estoque real, mover o inventário próprio do NPC para a caixa e lidar com o `destroy_p_proc` (caixa → corpo).
 - **Os outros procedimentos** desses scripts (`critter_p_proc`, `timed_event_p_proc`, `map_enter_p_proc`) continuam sem rodar.
 - **XP de missão:** os portões dos nós de XP listados acima ainda não foram lidos.
+
+## 9. Fatia 5 — furto, combate e saque dos mercadores (22/11/2026)
+
+Os cinco INT da RPU estão identificados por tamanho e SHA-256 em [KlamathMerchants.cs](../../src/Runtime/KlamathMerchants.cs).
+Os pares abaixo são offset de início no INT e contagem de instruções do procedimento. Para reproduzir a leitura, use
+`TempleInspector --data-dir <RPU> --script scripts/<nome>.int --instructions`.
+
+| INT | `critter_p_proc` | `pickup_p_proc` | `combat_p_proc` | `damage_p_proc` | `destroy_p_proc` |
+|---|---:|---:|---:|---:|---:|
+| `kcmaida` | 3434 / 33 | 3552 / 19 | 8178 / 36 | 8298 / 22 | 6244 / 448 |
+| `kcsajag` | 2652 / 33 | 2770 / 19 | 7470 / 31 | 7572 / 22 | 5536 / 448 |
+| `kcdunton` | 4750 / 172 | 5626 / 19 | 11250 / 37 | 11196 / 19 | 9230 / 456 |
+| `kcslim` | 2542 / 33 | 2660 / 19 | — | 7112 / 22 | 5190 / 444 |
+| `kctorr` | 2500 / 160 | 3112 / 19 | — | 8144 / 27 | 6148 / 461 |
+
+- **Furto e ataque.** `BeginSteal` usa o procedimento vazio `use_skill_on_p_proc` e abre o inventário que o NPC tem consigo. Depois de uma conversa que moveu seus bens para a caixa, eles ficam fora da janela de furto. Se o jogador é flagrado roubando ou plantando um item, `EndSteal` executa o `pickup_p_proc`, como `inventoryOpenStealing` no CE. Maida, Sajag, Slim e Torr gravam LVAR 5 = 2. Ao enxergar o jogador, passam LVAR 5 para 1 e atacam. Os Duntons gravam GVAR 204 = 1, que os dois leem e mantêm. Cada Dunton ainda precisa enxergar o jogador para iniciar o ataque. [WorldSkillScripts.cs](../../src/Runtime/WorldSkillScripts.cs), [WorldArroyoHostility.cs](../../src/Runtime/WorldArroyoHostility.cs).
+- **Armas e dano.** No início de um turno ativo, Maida provisiona a faca (PID 4, variável privada 8, `fixed_param == 4`), Sajag provisiona o porrete (PID 5, variável privada 7) e cada Dunton pode provisionar a soqueira com espinhos (PID 234) uma vez, com LVAR 11 = 0. Todos checam se já carregam o PID. Os INT criam e adicionam o item ao inventário. O CE equipa pela IA. Slim e Torr usam o equipamento que já têm. O interpretador executa `damage_p_proc` na fonte jogador, inclusive no golpe letal. Maida, Sajag e Slim marcam LVAR 6 e GVAR 68. Dunton marca GVAR 204. Torr marca GVAR 203 e, no Downtown, GVAR 68. [WorldKlamathMerchants.cs](../../src/Runtime/WorldKlamathMerchants.cs), [WorldCombat.cs](../../src/Runtime/WorldCombat.cs).
+- **Morte e globais.** O interpretador executa o `destroy_p_proc` com a distinção entre fonte jogador e outras fontes. Na morte causada pelo jogador, Maida, Sajag, Slim e Torr acrescentam 1 a GVAR 5, tiram 10 de karma e 5 da reputação local (GVAR 48). Dunton acrescenta 1 a GVAR 4, soma 5 de karma e 2 de reputação. O bytecode aplica também Champion, Berserker e Childkiller conforme os limiares e o tipo de criatura de `metarule(51, self_obj)`. Atualiza a faixa de karma em GVAR 37–45, com o perk Karma Beacon (95) dobrando o karma usado para escolher a faixa. Dunton grava GVAR 188 = 1 com qualquer fonte. Torr grava GVAR 70 = 1, 75 = 1, 102 = 3 e, no Downtown, 68 = 1 com qualquer fonte. [IntDialogueMachine.cs](../../src/Runtime/IntDialogueMachine.cs), [WorldScriptDialogue.cs](../../src/Runtime/WorldScriptDialogue.cs).
+  - Com GVAR 4 + 5 ≥ 25, Champion testa GVAR 4 > 3 × GVAR 5 ou Champion já ativo, com GVAR 1 = 0. Berserker testa GVAR 5 > 2 × GVAR 4 ou Berserker já ativo. Cada reputação limpa a outra. Tipo 2 incrementa GVAR 1, limpa Champion e aplica −15 de karma e −8 de reputação além do ajuste normal.
+  - As faixas 37–44 selecionam, em ordem, karma efetivo ≥ 1000, ≥ 750, ≥ 500, ≥ 250, > −250, > −500, > −750 e > −1000. Fora dessas faixas, seleciona GVAR 45.
+- **Corpo e checkpoint.** O `move_obj_inven_to_obj(caixa, self)` da morte entrega a caixa ao primeiro cadáver na ordem de mortes do combate. Isso dá um único destino à caixa compartilhada pelos Duntons no Downtown. O corpo inclui o estoque restante, os bens próprios enviados à caixa, as vendas e a arma que o próprio morto ainda carregava. O saque usa a contabilidade existente de itens e peso. O v14 guarda corpos, XP, GVARs e LVARs nos registros existentes. Os campos opcionais `MerchantWeapons` e `MerchantBoxRecipients` em `SavedScriptWorld` só aparecem quando há armas geradas ainda com os NPCs ou uma transferência de caixa. O restore resolve cada registro contra o NPC auditado, o PRO e o cadáver que recebeu a caixa. Saves anteriores sem mortes de mercador continuam legíveis. [ItemGrants.cs](../../src/Runtime/ItemGrants.cs), [WorldKlamathMerchants.cs](../../src/Runtime/WorldKlamathMerchants.cs).
+
+**Limites em relação ao CE.** A IA do remake equipa diretamente a arma provisionada, enquanto o CE escolhe e equipa a arma
+durante a decisão da IA. A entrada no encontro automático mantém o requisito do remake de um caminho até o jogador.
+Os ramos de movimento e timers de missão permanecem fora da fatia. Isso inclui os gatilhos alternativos de hostilidade do
+`kcdunton` (VAR privada 10 e MVAR 17, fala 600 no Downtown) e do `kctorr` (MVAR 18, `Node915` e GVAR 182).
+Itens plantados com sucesso continuam vinculados ao NPC depois de uma conversa. No CE eles acompanham o restante do inventário
+quando `itemMoveAll` o envia à caixa. Fora da luta, o remake também não retém o `whoHitMe` anterior para uma morte por
+explosivo temporizado.
+O relatório cobre o Torr do Downtown e do Canyon. O Torr em 24572 na Grazing ficou fora do ensaio por falta de rota a partir
+da entrada 17704 com as portas disponíveis. No Vanilla, os cinco INT são diferentes e as regras desta fatia não se ativam.
+
+**Verificação.** [KlamathTalkReport.cs](../../tools/TempleInspector/KlamathTalkReport.cs) percorre o furto pela Skilldex,
+turnos de IA e ataques do jogador, morte, custódia da caixa, saque e restauração com dados RPU. Passaram nove encontros do
+MAP e dois cenários com Sajag após uma conversa, incluindo o reabastecimento que destruiu sobras. O relatório fez 40
+save/loads e confirmou o saque das armas geradas pelos três scripts de turno. `--klamath-test` no Godot headless confirma a
+janela de furto e o início de combate com Sajag armada (`KLA001_STEAL_COMBAT_OK`).
+O `--self-test` passou nos 715 grupos antes e depois. O `Validate-Temple.ps1` headless, com timeout de 600 segundos por
+etapa, passou nas 35 etapas da RPU e nas 34 do Vanilla.

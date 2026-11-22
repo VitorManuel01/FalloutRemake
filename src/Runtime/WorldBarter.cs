@@ -133,7 +133,7 @@ public sealed partial class WorldSession
         if (saved.Globals is not { Length: 0 } || saved.MapVariables is not { Length: 0 } || saved.Locals is not { Length: 0 }
             || saved.Granted is not { Length: > 0 } || saved.Taken is not { Length: 0 } || saved.Received is not { Length: 0 }
             || saved.Experience != 0 || saved.SkillPoints is not { Length: CharacterSkill.Count } || saved.SkillPoints.Any(value => value != 0)
-            || saved.KnownAreas is not { Length: 0 } || saved.Critters != null)
+            || saved.KnownAreas is not { Length: 0 } || saved.Critters != null || saved.MerchantWeapons != null || saved.MerchantBoxRecipients != null)
             throw new InvalidDataException("RPU barter checkpoint contains scripted state.");
 
         var grants = new HashSet<(int Map, string Key)>();
@@ -233,7 +233,8 @@ public sealed partial class WorldSession
             if (stored == null)
             {
                 string owner = Current.Items.BoxStockOwner(item.Key) ?? live.Merchant;
-                if (owner != live.Merchant && !Current.Items.TakeBoxStock(item.Key, item.Quantity)) throw new InvalidDataException("Box stock changed during barter.");
+                if (Current.Items.IsBoxStock(item.Key) && !Current.Items.TakeBoxStock(item.Key, item.Quantity))
+                    throw new InvalidDataException("Created stock changed during barter.");
                 Current.Items.GrantScriptItem(owner, item.Source, InventoryPrototype(item.Map, item.Source)!, item.Quantity);
             }
         TempleRevision++;

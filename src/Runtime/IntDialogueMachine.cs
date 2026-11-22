@@ -55,6 +55,7 @@ public interface IIntScriptHost
     int AreaKnown(int area);
     /// <summary>action_being_used: the skill a use_skill_on_p_proc run was started for (-1 otherwise).</summary>
     int SkillBeingUsed { get; }
+    bool SourceIsDude => true;
     /// <summary>script_overrides: the script handled the action; the engine's default is skipped.</summary>
     void Override();
     /// <summary>metarule 51 (critter_kill_type) of self_obj; hosts without critter data refuse it.</summary>
@@ -320,7 +321,7 @@ public sealed class IntDialogueMachine
             case 0x80BF: Push(new IntValue(0, null, new IntObject(IntObjectKind.Dude))); return true;
             case 0x80BC: Push(new IntValue(0, null, new IntObject(IntObjectKind.Self))); return true;
             // source_obj: in the procedures this subset runs (use_skill_on, pickup after a theft) the source is the dude.
-            case 0x80BD: Push(new IntValue(0, null, new IntObject(IntObjectKind.Dude))); return true;
+            case 0x80BD: Push(_host.SourceIsDude ? new IntValue(0, null, new IntObject(IntObjectKind.Dude)) : IntValue.Zero); return true;
             case 0x80FA: Push(_host.SkillBeingUsed); return true;
             case 0x80B9: _host.Override(); return true;
             case 0x80C1: Push(_host.Variable(IntVariableScope.ScriptLocal, PopInt())); return true;

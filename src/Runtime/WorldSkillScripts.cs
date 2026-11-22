@@ -52,7 +52,7 @@ public sealed partial class WorldSession
         if (_talk != null || _steal != null) return SkillScriptStatus.Busy;
         MapObject? obj = Current.Map.AllObjects.FirstOrDefault(o => o.Key == key && o.Header.Elevation == Location.Elevation);
         if (obj == null) return SkillScriptStatus.NoTarget;
-        if (FalloutGrid.Distance(Location.Hex, obj.Header.Tile) > 1) return SkillScriptStatus.TooFar;
+        if (FalloutGrid.Distance(Location.Hex, EffectiveObject(CurrentMap, obj).Header.Tile) > 1) return SkillScriptStatus.TooFar;
         if (_defeated.ContainsKey((CurrentMap, key))) return SkillScriptStatus.Dead;
         if (obj.Header.Sid != -1 && (source = SkillTarget(key)) == null) return SkillScriptStatus.UnverifiedSource;
         return SkillScriptStatus.Ready;
@@ -176,8 +176,8 @@ public sealed partial class WorldSession
                 if (item.Weight is not long w) return null;
                 total += w * item.Quantity;
             }
-            foreach (var hand in Npc.Inventory.Where(e => (e.Object.Header.Flags & 0x07000000) != 0))
-                if (_world.Current.Map.Prototypes.FirstOrDefault(p => p.Pid == hand.Object.Header.Pid) is { BaseWeight: int hw }) total += (long)hw * hand.Quantity;
+            foreach (var hand in _world.Current.Items.Contents(Npc.Key).Where(i => i.Quantity > 0 && (i.Source.Header.Flags & 0x07000000) != 0))
+                if (_world.InventoryPrototype(_world.CurrentMap, hand.Source) is { BaseWeight: int hw }) total += (long)hw * hand.Quantity;
             return total;
         }
         public PlantItemView[] Plantable()

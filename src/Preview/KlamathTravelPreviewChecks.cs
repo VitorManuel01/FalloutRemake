@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using FalloutRemake.Geometry;
@@ -72,6 +73,17 @@ public partial class TemplePreview
             Assert(_doors.Get(key)!.IsOpen, $"The door at {tile} is not open.");
         }
 
+        async Task OpenRouteTo(PreviewObject npc)
+        {
+            foreach (int tile in new[] { 19124, 16726, 23290, 23476 })
+            {
+                if (FriendlyTalkApproach(npc) != null) break;
+                var door = _layout!.Objects.FirstOrDefault(o => o.Kind == PreviewKind.Door && o.Source.Header.Tile == tile && o.Source.Header.Elevation == _elevation);
+                if (door != null && _doors!.Get(door.Source.Key) is { IsOpen: false, IsLocked: false }
+                    && ClosestDoorApproach(door, _navigation!.ReachableFrom(_walker!.CurrentHex), _navigation) != null) await OpenDoor(tile);
+            }
+        }
+
         Exit(PrologueWorldMap.Mall); await Frames();
         Arrived(PrologueWorldMap.Mall, 0, "Downtown→Mall");
         // On foot to the manhole (the RPU route of --klamath-travel-report): an unscripted door, two zimtldor and the locked ksmalldr.
@@ -98,13 +110,7 @@ public partial class TemplePreview
         {
             var maida = _layout!.Objects.Single(o => o.Source.Key == ScriptedKey("scripts/kcmaida.int"));
             // The unlocked doors --klamath-talk-report's walk opens on the way (Buckner's store and its neighbours).
-            foreach (int tile in new[] { 19124, 16726, 23290, 23476 })
-            {
-                if (FriendlyTalkApproach(maida) != null) break;
-                var door = _layout.Objects.FirstOrDefault(o => o.Kind == PreviewKind.Door && o.Source.Header.Tile == tile && o.Source.Header.Elevation == _elevation);
-                if (door != null && !_doors!.Get(door.Source.Key)!.IsOpen && !_doors.Get(door.Source.Key)!.IsLocked
-                    && ClosestDoorApproach(door, _navigation!.ReachableFrom(_walker!.CurrentHex), _navigation) != null) await OpenDoor(tile);
-            }
+            await OpenRouteTo(maida);
             Assert(FriendlyCanInteract(maida) && FriendlyTalkApproach(maida) != null, "Maida cannot be reached for a talk.");
             BeginFriendlyInteraction(maida);
             for (int i = 0; i < 60 && _villageDialogue == null; i++) { _walker!.Advance(1000); UpdateWalkerPosition(); CompleteFriendlyApproach(); await Frames(1); }
@@ -121,6 +127,30 @@ public partial class TemplePreview
                 "gdialog_barter did not open the barter screen with Maida's box goods.");
             CloseBarterWindow(); _campaign.AbandonScriptTalk(); CloseVillageDialogue(); await Frames();
             GD.Print("KLA001_BARTER_OK: Maida's maida_barter opened the barter screen with her box's restocked goods.");
+
+            var sajag = _layout.Objects.Single(o => o.Source.Key == ScriptedKey("scripts/kcsajag.int"));
+            await OpenRouteTo(sajag);
+            Assert(FriendlyTalkApproach(sajag) != null, "Sajag cannot be reached for Steal.");
+            BeginFriendlyInteraction(sajag, CharacterSkill.Steal);
+            for (int i = 0; i < 60 && _villageDialogue == null; i++)
+            {
+                _walker!.Advance(1000); UpdateWalkerPosition(); CompleteFriendlyApproach(); await Frames(1);
+            }
+            Assert(_villageDialogue is ClassicDialogueWindow && _campaign.StealItems is { Length: > 0 }, "Sajag's Steal window did not offer an item.");
+            var beforeRoll = _campaign.ScriptRandom;
+            var rolls = new Queue<int>(new[] { 100, 100, 1, 100 });
+            _campaign.ScriptRandom = (min, max) => Math.Clamp(rolls.TryDequeue(out int roll) ? roll : max, min, max);
+            try
+            {
+                ((ClassicDialogueWindow)_villageDialogue!).Choose(0);
+                Assert(_campaign.StealTarget == null && _villageDialogue == null, "Caught theft did not close the window.");
+                _combatEncounters = true;
+                CheckEncounter();
+                Assert(_combat?.Active is { } attacker && attacker.Id == sajag.Source.Key && attacker.Weapon.Pid == 5,
+                    "Sajag did not start combat with the club after catching the theft.");
+            }
+            finally { _campaign.ScriptRandom = beforeRoll; _combatEncounters = false; DiscardCombat(); }
+            GD.Print("KLA001_STEAL_COMBAT_OK: Sajag caught a theft in the Skilldex window and opened combat with the club.");
         }
         // KLA-001 slice 4: Torr's own kctorr.int (RPU) through the dialogue window; Node020's load_map(14, 13) takes the dude
         // to the Grazing start klagraz.int overrides (17704, elevation 0, rotation 1) once the talk ends.

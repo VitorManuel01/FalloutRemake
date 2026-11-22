@@ -5,13 +5,15 @@ using System.Linq;
 using FalloutRemake.Geometry;
 using FalloutRemake.Import;
 using FalloutRemake.Runtime;
+using FalloutRemake.Runtime.Combat;
 
 /// <summary>
 /// KLA-001 slice 4: runs the Klamath conversations (Maida, Sajag, Slim, the Duntons, Torr) on their RPU INT. For every
 /// speaker on every Klamath map it explores the option paths breadth-first from a fresh session (bounded by depth and
 /// count) and fails on any Unsupported stop. It then checks the effects the paths reach: gdialog_barter requests, any move
 /// (only Sajag's room, move_to + 8 hours), load_map(14, 13) to the Grazing start with GVAR_LOAD_MAP_INDEX = 13, and save/load after each.
-/// With no audited copy (Vanilla) every speaker must stay silent (NoScript).
+/// For the RPU this also runs caught theft, combat and corpse looting through WorldSession. With no audited copy
+/// (Vanilla) every speaker must stay silent (NoScript).
 /// </summary>
 public static class KlamathTalkReport
 {
@@ -20,6 +22,21 @@ public static class KlamathTalkReport
     private sealed record Speaker(string Program, int Map, string Npc, string Name, string Status, bool Funded = false, int Paths = 0, bool Exhausted = false,
         IReadOnlyDictionary<string, int>? Stops = null, int Replies = 0, int BarterRequests = 0, int SajagRoom = 0, int GrazingLoads = 0,
         int[]? FirstGrazingPath = null, IReadOnlyDictionary<int, int[]>? Experience = null);
+
+    // Deterministic hit and damage rolls without changing actors' HP, damage rules or action points.
+    private sealed class FightDice : ICombatRandom
+    {
+        private bool _nextPlayerHit;
+        public void PlayerAttack() => _nextPlayerHit = true;
+        public void EndAttack() => _nextPlayerHit = false;
+        public int Between(int min, int max)
+        {
+            if ((min, max) != (1, 100)) return max;
+            if (!_nextPlayerHit) return max;
+            _nextPlayerHit = false;
+            return min;
+        }
+    }
 
     /// <summary>Option and call steps from each procedure to <paramref name="target"/> (procedure index to distance).</summary>
     private static Dictionary<int, int> StaticDistance(IntProgram program, string target)
@@ -65,10 +82,12 @@ public static class KlamathTalkReport
         int saves = 0;
 
         var prototypes = new PrototypeCatalog(new ResourceCatalog(data.Read));
-        WorldSession Fresh(int map) => new(Load, PrologueWorldMap.CampaignMaps, map, runtimePrototype: prototypes.Get, scriptProfile: () => profile);
+        var aiPackets = AiPacketCatalog.Read(data.Read("data/ai.txt").Bytes);
+        WorldSession Fresh(int map) => new(Load, PrologueWorldMap.CampaignMaps, map, runtimePrototype: prototypes.Get, aiPackets: aiPackets,
+            scriptProfile: () => profile);
         // Downtown's unscripted containers that hold caps (RPU: two, 56 + 45): the dude walks next to each and takes them,
         // as a player would, so the paths that cost money (Sajag's room, his drinks) can run.
-        // Walks the dude next to a tile on elevation 0, opening only unlocked doors (no lockpicks: their XP would mix in).
+        // Walks the dude next to a tile, opening only unlocked doors (no lockpicks: their XP would mix in).
         var doorsOpened = new List<int>(); int[] fundingDoors = Array.Empty<int>();
         bool WalkNextTo(WorldSession world, int tile)
         {
@@ -77,19 +96,20 @@ public static class KlamathTalkReport
             {
                 HexRoute? Best(HexNavigation nav) => targets.Select(t => nav.FindRoute(world.Location.Hex, t))
                     .Where(r => r.Status == RouteStatus.Ready).OrderBy(r => r.Tiles.Length).FirstOrDefault();
-                if (Best(world.Current.Doors.Navigation(0)) is { } direct) { world.Current.Travel.MoveTo(direct.Tiles[^1]); break; }
-                var openable = new HexNavigation(world.Current.Map.AllObjects, 0, o => world.Current.Doors.Get(o.Key) is DoorState door
+                int elevation = world.Location.Elevation;
+                if (Best(world.Current.Doors.Navigation(elevation)) is { } direct) { world.Current.Travel.MoveTo(direct.Tiles[^1]); break; }
+                var openable = new HexNavigation(world.Current.Map.AllObjects, elevation, o => world.Current.Doors.Get(o.Key) is DoorState door
                     ? !door.IsLocked && !door.Scripted || world.Current.Doors.TemplateDoors.TryGetValue(o.Key, out var t) && !door.IsLocked && !t.TrapArmed
                         ? new(door.Flags | DoorSession.OpenDoorMask, door.OpenFlags | 1) : new(door.Flags, door.OpenFlags)
                     : new ObjectTraversalState(o.Header.Flags, o.State.TryGetValue("openFlags", out int f) ? f : null));
                 if (Best(openable) is not { } route) break;
-                int index = Array.FindIndex(route.Tiles, t => world.Current.Map.AllObjects.Any(o => o.Header.Tile == t && o.Header.Elevation == 0
+                int index = Array.FindIndex(route.Tiles, t => world.Current.Map.AllObjects.Any(o => o.Header.Tile == t && o.Header.Elevation == elevation
                     && world.Current.Doors.Get(o.Key) is { IsOpen: false }));
                 if (index <= 0) break;
-                var closed = world.Current.Map.AllObjects.First(o => o.Header.Tile == route.Tiles[index] && o.Header.Elevation == 0
+                var closed = world.Current.Map.AllObjects.First(o => o.Header.Tile == route.Tiles[index] && o.Header.Elevation == elevation
                     && world.Current.Doors.Get(o.Key) is { IsOpen: false });
                 world.Current.Travel.MoveTo(route.Tiles[index - 1]);
-                if (world.Current.Doors.Toggle(closed.Key, world.Location.Hex, 0, false) != DoorUseStatus.Ready) break;
+                if (world.Current.Doors.Toggle(closed.Key, world.Location.Hex, elevation, false) != DoorUseStatus.Ready) break;
                 doorsOpened.Add(closed.Header.Tile);
             }
             return targets.Contains(world.Location.Hex);
@@ -126,13 +146,236 @@ public static class KlamathTalkReport
             saves++;
         }
 
-        foreach (string program in KlamathMerchants.RpuPrograms.Keys)
-        foreach (int mapId in PrologueWorldMap.KlamathMaps)
+        (object Report, WorldSession Loaded) MerchantFight(WorldSession world, string program, MapObject npc)
         {
-            MapDocument map;
-            try { map = Load(mapId); } catch (InvalidDataException) { continue; }
-            var sids = map.ScriptBindings.Where(b => string.Equals(b.Program.Path, program, StringComparison.OrdinalIgnoreCase)).Select(b => b.Sid).ToHashSet();
-            foreach (var npc in map.AllObjects.Where(o => o.Header.Pid >> 24 == 1 && sids.Contains(o.Header.Sid)))
+            int mapId = world.CurrentMap;
+            string label = $"{program} on map {mapId}, {npc.Key}";
+            var merchant = world.EffectiveObject(mapId, npc);
+            if (world.Location.Elevation != merchant.Header.Elevation || !WalkNextTo(world, merchant.Header.Tile))
+                throw new InvalidOperationException($"{label}: no route to the merchant at {merchant.Header.Tile}/{merchant.Header.Elevation} from {world.Location.Hex}/{world.Location.Elevation}.");
+            var box = world.MerchantBox(world.Current.Map, npc);
+            var boxBefore = box == null ? Array.Empty<ContainerItem>() : world.ContainerContents(box.Key).Where(i => i.Quantity > 0).ToArray();
+            if (box != null && boxBefore.Length == 0) throw new InvalidOperationException($"{label}: no stock in the box before combat.");
+            int Local(int index) => world.ScriptVariable(IntVariableScope.ScriptLocal, index, mapId, npc.Header.Sid);
+            int Global(int index) => world.ScriptVariable(IntVariableScope.GameGlobal, index);
+            var before = profile.GlobalDefaults.Keys.ToDictionary(i => i, Global);
+            bool dunton = program == "scripts/kcdunton.int";
+            int? weaponPid = program switch { "scripts/kcmaida.int" => 4, "scripts/kcsajag.int" => 5, "scripts/kcdunton.int" => 234, _ => null };
+            if (world.FindEncounter(world.Location) is { } early && early.FoeKeys.Contains(npc.Key))
+                throw new InvalidOperationException($"{label}: joined a fight before the theft.");
+
+            var opened = world.BeginSteal(npc.Key, false);
+            if (opened.Status != SkillScriptStatus.Ready || world.StealItems is not { } inventory)
+                throw new InvalidOperationException($"{label}: opening Steal yielded {opened.Status} ({opened.Problem}).");
+            var theftDice = new Queue<int>(new[] { 100, 100, 1, 100 });
+            world.ScriptRandom = (min, max) => Math.Clamp(theftDice.TryDequeue(out int roll) ? roll : max, min, max);
+            StealMove caught;
+            bool attemptedPlant = inventory.Length == 0;
+            if (attemptedPlant)
+            {
+                var plantable = world.PlantItems?.OrderBy(i => i.Weight ?? long.MaxValue).FirstOrDefault()
+                    ?? throw new InvalidOperationException($"{label}: no carried item for a planting attempt against the empty merchant.");
+                caught = world.PlantItem(plantable.Item);
+            }
+            else
+            {
+                if (boxBefore.Any(b => inventory.Any(i => i.Key == b.Key)))
+                    throw new InvalidOperationException($"{label}: the theft window exposed the box's inventory.");
+                caught = world.StealItem(inventory[0].Key);
+            }
+            var theft = world.EndSteal();
+            int caughtLocal = Local(5);
+            if (caught.Status != StealMoveStatus.Caught || !theft.Caught || theft.Experience != 0
+                || (dunton ? Global(204) != 1 : caughtLocal != 2)
+                || Global(68) != before.GetValueOrDefault(68) || Local(6) != 0)
+                throw new InvalidOperationException($"{label}: pickup_p_proc failed after theft {caught.Status}, LVAR 5={caughtLocal}, GVAR 204={Global(204)}.");
+
+            var encounter = world.FindEncounter(world.Location) ?? throw new InvalidOperationException($"{label}: the caught theft started no combat.");
+            if (!encounter.FoeKeys.Contains(npc.Key) || encounter.PassiveKeys?.Contains(npc.Key) == true
+                || (!dunton && encounter.InitiatorKey != npc.Key))
+                throw new InvalidOperationException($"{label}: wrong encounter initiator or passive merchant ({encounter.InitiatorKey}).");
+            world.SetActiveHand(Hand.Right);
+            var spear = world.Carried.FirstOrDefault(i => i.Source.Header.Pid == WorldSession.StartingSpearPid);
+            if (spear != null && world.Wield(spear, Hand.Right, false) != HandStatus.Ready)
+                throw new InvalidOperationException($"{label}: the carried spear could not be wielded.");
+            var dice = new FightDice();
+            var fight = world.BeginCombat(encounter, world.PlayerWeapon(), dice);
+            int markedLocal = Local(5);
+            if (fight.Active?.Id != encounter.InitiatorKey || (!dunton && markedLocal != 1))
+                throw new InvalidOperationException($"{label}: combat did not begin on a hostile turn, LVAR 5={markedLocal}.");
+            var enemy = fight.Combatants.Single(c => c.Id == npc.Key);
+            int? drawn = enemy.Weapon.Pid;
+            if (weaponPid.HasValue && drawn != weaponPid)
+                throw new InvalidOperationException($"{label}: expected equipped PID {weaponPid}, got {drawn}.");
+
+            int actions = 0;
+            while (!fight.Turn.Over && actions++ < 500)
+            {
+                var actor = fight.Active!;
+                if (!actor.IsPlayer) { CombatAi.TakeTurn(fight); continue; }
+                var target = fight.Combatants.Where(c => !c.IsPlayer && c.InFight && !c.Passive)
+                    .OrderBy(c => c.Id == npc.Key ? 0 : 1).ThenBy(c => FalloutGrid.Distance(c.Hex, actor.Hex)).FirstOrDefault();
+                if (target != null)
+                {
+                    dice.PlayerAttack();
+                    var attack = fight.Execute(CombatActionProposal.Attack(actor.Id, target.Id));
+                    dice.EndAttack();
+                    if (attack.Status == CombatActionStatus.Ready) continue;
+                    if (attack.Status is CombatActionStatus.OutOfRange or CombatActionStatus.AimBlocked
+                        && fight.Movement.Path(actor, t => FalloutGrid.Distance(t, target.Hex) <= CombatSession.Range(actor)) is { Length: > 0 } path
+                        && actor.StepsAffordable(path.Length) is int steps and > 0
+                        && fight.Execute(CombatActionProposal.Move(actor.Id, path[steps - 1])).Status == CombatActionStatus.Ready) continue;
+                }
+                fight.Execute(CombatActionProposal.EndTurn(actor.Id));
+            }
+            var attacks = fight.Log.OfType<AttackResolved>().ToArray();
+            var kills = fight.Log.OfType<CombatantDied>().Where(e => e.KillerId == "player").ToArray();
+            if (!fight.Turn.Over || !attacks.Any(a => a.AttackerId == encounter.InitiatorKey && a.TargetId == "player")
+                || !attacks.Any(a => a.AttackerId == "player" && a.TargetId == npc.Key && a.Damage > 0)
+                || !kills.Any(k => k.CombatantId == npc.Key))
+                throw new InvalidOperationException($"{label}: fight did not end in a player kill after a merchant attack ({actions} actions, {enemy.HitPoints} HP). "
+                    + string.Join(" | ", fight.Log.Where(e => e is CombatantFleeing or CombatantDied or AttackResolved).TakeLast(12)));
+
+            var commit = world.CommitCombat(fight);
+            if (commit != CombatCommitStatus.Ready || !world.IsDefeated(mapId, npc.Key))
+                throw new InvalidOperationException($"{label}: commit {commit} did not leave a corpse.");
+            var expectedGlobals = new SortedDictionary<int, int>
+            {
+                [0] = before.GetValueOrDefault(0) + (dunton ? 5 : -10) * kills.Length,
+                [4] = before.GetValueOrDefault(4) + (dunton ? kills.Length : 0),
+                [5] = before.GetValueOrDefault(5) + (dunton ? 0 : kills.Length),
+                [7] = before.GetValueOrDefault(7),
+                [48] = before.GetValueOrDefault(48) + (dunton ? 2 : -5) * kills.Length,
+            };
+            for (int i = 37; i <= 45; i++) expectedGlobals[i] = i == 41 ? 1 : 0;
+            if (dunton) { expectedGlobals[188] = 1; expectedGlobals[204] = 1; }
+            else if (program == "scripts/kctorr.int")
+            {
+                expectedGlobals[70] = 1; expectedGlobals[75] = 1; expectedGlobals[102] = 3; expectedGlobals[203] = 1;
+                if (mapId == PrologueWorldMap.Downtown) expectedGlobals[68] = 1;
+            }
+            else
+            {
+                expectedGlobals[68] = 1;
+                if (Local(6) != 1) throw new InvalidOperationException($"{label}: damage_p_proc left LVAR 6={Local(6)}.");
+            }
+            foreach (int index in before.Keys.Concat(expectedGlobals.Keys).Distinct())
+            {
+                int expected = expectedGlobals.GetValueOrDefault(index, before.GetValueOrDefault(index));
+                if (Global(index) != expected) throw new InvalidOperationException($"{label}: GVAR {index}={Global(index)}, expected {expected}.");
+            }
+
+            var bodies = world.Defeated.Where(d => d.Map == mapId).Select(d => d.Key).ToArray();
+            string lootOwner = npc.Key;
+            if (box != null)
+            {
+                var keys = boxBefore.Select(i => i.Key).ToHashSet(StringComparer.Ordinal);
+                var holders = bodies.Where(k => world.ContainerContents(k).Any(i => keys.Contains(i.Key))).ToArray();
+                if (holders.Length != 1 || world.ContainerContents(box.Key).Any(i => i.Quantity > 0))
+                    throw new InvalidOperationException($"{label}: the box has {holders.Length} corpse holders or was not emptied.");
+                lootOwner = holders[0];
+                var transfer = world.ContainerContents(lootOwner).Where(i => keys.Contains(i.Key)).ToDictionary(i => i.Key, i => i.Quantity);
+                if (boxBefore.Any(i => transfer.GetValueOrDefault(i.Key) != i.Quantity))
+                    throw new InvalidOperationException($"{label}: box items changed quantity or disappeared on death.");
+            }
+
+            WorldSession Reload(WorldSession source, string stage)
+            {
+                var encoded = CheckpointFile.Encode(source.Capture(catalog.Source.Sha256));
+                var loaded = WorldSession.Restore(Load, PrologueWorldMap.CampaignMaps, CheckpointFile.Decode(encoded), catalog.Source.Sha256,
+                    source.InitialMap, runtimePrototype: prototypes.Get, aiPackets: aiPackets, scriptProfile: () => profile);
+                if (!encoded.SequenceEqual(CheckpointFile.Encode(loaded.Capture(catalog.Source.Sha256)))
+                    || !world.Defeated.SequenceEqual(loaded.Defeated)
+                    || expectedGlobals.Any(e => loaded.ScriptVariable(IntVariableScope.GameGlobal, e.Key) != e.Value)
+                    || bodies.Any(key => !source.ContainerContents(key).Select(i => (i.Key, i.Quantity))
+                        .SequenceEqual(loaded.ContainerContents(key).Select(i => (i.Key, i.Quantity)))))
+                    throw new InvalidOperationException($"{label}: save/load changed the checkpoint, the body, its inventory or the globals after {stage}.");
+                saves++;
+                return loaded;
+            }
+            var restored = Reload(world, "combat");
+            int corpse = restored.ContainerContents(lootOwner).Sum(i => i.Quantity);
+            int Loot(string owner, ContainerItem line)
+            {
+                int corpseHex = restored.Defeated.Single(d => d.Map == mapId && d.Key == owner).Hex;
+                if (!WalkNextTo(restored, corpseHex)) throw new InvalidOperationException($"{label}: the corpse is out of reach after load.");
+                int pid = line.Source.Header.Pid;
+                int Carried(WorldSession w) => w.Carried.Where(i => i.Source.Header.Pid == pid).Sum(i => i.Quantity);
+                int prior = Carried(restored);
+                var took = restored.TakeItem(owner, line.Key, 1, false);
+                if (took != ItemTakeStatus.Ready || Carried(restored) != prior + 1
+                    || restored.ContainerContents(owner).Where(i => i.Key == line.Key).Sum(i => i.Quantity) != line.Quantity - 1)
+                    throw new InvalidOperationException($"{label}: looting PID {pid} from the saved body yielded {took} without moving one unit.");
+                restored = Reload(restored, $"looting PID {pid}");
+                if (Carried(restored) != prior + 1) throw new InvalidOperationException($"{label}: looted PID {pid} did not survive save/load.");
+                return pid;
+            }
+            var line = restored.ContainerContents(lootOwner).FirstOrDefault(i => i.Quantity > 0
+                && restored.Current.Items.BoxStockOwner(i.Key) == box?.Key);
+            int? looted = line == null ? null : Loot(lootOwner, line);
+            if (looted == null && box != null) throw new InvalidOperationException($"{label}: the corpse lacked lootable box stock.");
+            int? lootedWeapon = null;
+            if (weaponPid.HasValue && npc.Inventory.All(i => i.Object.Header.Pid != weaponPid))
+            {
+                var weapon = restored.ContainerContents(npc.Key).SingleOrDefault(i => i.Quantity > 0 && i.Source.Header.Pid == weaponPid
+                    && restored.Current.Items.BoxStockOwner(i.Key) == npc.Key)
+                    ?? throw new InvalidOperationException($"{label}: generated weapon PID {weaponPid} was missing from the saved body.");
+                lootedWeapon = Loot(npc.Key, weapon);
+            }
+            return (new { Program = program, Map = mapId, Npc = npc.Key, Tile = npc.Header.Tile, AttemptedPlant = attemptedPlant,
+                VisibleTheftPids = inventory.Select(i => i.Pid).ToArray(), Lvar5 = new[] { caughtLocal, markedLocal },
+                Encounter = encounter.InitiatorKey, WeaponPid = drawn, Actions = actions, Kills = kills.Length, Globals = expectedGlobals,
+                BoxBefore = boxBefore.Sum(i => i.Quantity), Corpse = corpse, Looted = looted, LootedWeapon = lootedWeapon, Restored = true }, restored);
+        }
+
+        IEnumerable<(string Program, int Map, MapObject Npc)> BoundSpeakers()
+        {
+            foreach (string program in KlamathMerchants.RpuPrograms.Keys)
+            foreach (int mapId in PrologueWorldMap.KlamathMaps)
+            {
+                MapDocument map;
+                try { map = Load(mapId); } catch (InvalidDataException) { continue; }
+                var sids = map.ScriptBindings.Where(b => string.Equals(b.Program.Path, program, StringComparison.OrdinalIgnoreCase)).Select(b => b.Sid).ToHashSet();
+                foreach (var npc in map.AllObjects.Where(o => o.Header.Pid >> 24 == 1 && sids.Contains(o.Header.Sid)))
+                    yield return (program, mapId, npc);
+            }
+        }
+
+        var boundSpeakers = BoundSpeakers().ToArray();
+        var merchantFights = new List<object>();
+        var inaccessibleFights = new List<object>();
+        if (audited == 5)
+        {
+            var foughtPrograms = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var (program, mapId, npc) in boundSpeakers)
+            {
+                if (!HexNavigation.Valid(npc.Header.Tile) || (npc.Header.Flags & HexNavigation.Hidden) != 0)
+                    continue; // Scripted copies with no physical placement are not Steal targets.
+                // The scenario starts at the real map entry with the Temple starting kit, which provides a plantable
+                // item for an empty target. Everything after arrival uses the ordinary WorldSession gameplay paths.
+                var world = Fresh(3);
+                world.StartNewGame(PlayerCharacter.Create("Escolhido", new Special(10, 5, 5, 1, 3, 10, 6), new[] { CharacterTrait.HeavyHanded },
+                    new[] { CharacterSkill.MeleeWeapons, CharacterSkill.Unarmed, CharacterSkill.Speech }, 25, 0));
+                ActorLocation? entry = mapId == PrologueWorldMap.Grazing ? profile.GrazingStart : null;
+                if (world.LoadMapFromScript(mapId, entry).Status != ExitStatus.Ready)
+                    throw new InvalidOperationException($"Cannot enter map {mapId} for {program}'s fight.");
+                if (world.Location.Elevation != npc.Header.Elevation || !WalkNextTo(world, npc.Header.Tile))
+                {
+                    inaccessibleFights.Add(new { Program = program, Map = mapId, Npc = npc.Key, npc.Header.Tile, npc.Header.Elevation,
+                        Entry = entry ?? world.Location, Reason = "No route beside the placed critter from this entry" });
+                    continue;
+                }
+                merchantFights.Add(MerchantFight(world, program, npc).Report);
+                foughtPrograms.Add(program);
+            }
+            if (foughtPrograms.Count != audited)
+                throw new InvalidOperationException("A Klamath program has no tested combat case: "
+                    + string.Join(", ", KlamathMerchants.RpuPrograms.Keys.Except(foughtPrograms)));
+        }
+
+        foreach (var (program, mapId, npc) in boundSpeakers)
+        {
+            var map = Load(mapId);
             foreach (bool funded in mapId == PrologueWorldMap.Downtown && audited == 5 ? new[] { false, true } : new[] { false })
             {
                 if (audited == 0)
@@ -268,7 +511,8 @@ public static class KlamathTalkReport
         }).ToArray();
         // KLA-001 4b: the restock a new Downtown session runs, then a real trade with each merchant: a guided talk up to its
         // gdialog_barter procedure, the barter screen's market (box goods included), buying one box item, selling it back.
-        var trades = new List<object>(); object? corpseCheck = null, boxPlacement = null, surplusCheck = null;
+        var trades = new List<object>();
+        object? corpseCheck = null, boxPlacement = null, surplusCheck = null;
         object? restocked = null;
         if (audited == 5)
         {
@@ -477,43 +721,38 @@ public static class KlamathTalkReport
                 if (Units(reloaded) != left || Carried(reloaded) != 0 || reloaded.Current.Items.BoxStockQuantity(stockKey) != 0 || Sajags(reloaded) != 0)
                     throw new InvalidOperationException("Save/load changed the restocked boxes.");
                 saves++;
-                // Sajag's corpse would hold his box: neither destroyed good comes back there.
-                reloaded.DebugDefeat(sajag.Key);
-                if (reloaded.ContainerContents(sajag.Key).Any(l => l.Source.Header.Pid is 29 or 299 && l.Quantity > 0))
+                // Fight on the restored state, then check that the earlier restock's destruction survives the death.
+                var combat = MerchantFight(reloaded, "scripts/kcsajag.int", sajag);
+                if (combat.Loaded.ContainerContents(sajag.Key).Any(l => l.Source.Header.Pid is 29 or 299 && l.Quantity > 0))
                     throw new InvalidOperationException("A destroyed good came back in Sajag's corpse.");
                 surplusCheck = new { Pid = pid, Price = price, RestockOwnBefore = stock, Sold = sold, AfterRestock = left, DestroyedSold = sold - left,
-                    DestroyedOwn = stock, SajagGoodsBefore = sajagsBefore + 2, SajagGoodsAfter = 0 };
+                    DestroyedOwn = stock, SajagGoodsBefore = sajagsBefore + 2, SajagGoodsAfter = 0, Combat = combat.Report };
             }
 
-            // The CE moves around the talk and the death, on Sajag: a finished talk leaves his own goods in his box
-            // (talk_p_proc: self_obj -> box); her death puts the box's goods in her corpse (destroy_p_proc: box -> self_obj).
+            // A finished talk moves Sajag's own goods to his box; later Steal cannot reach any box goods.
             {
                 var map = Load(PrologueWorldMap.Downtown);
-                var sids = map.ScriptBindings.Where(b => b.Program.Path == "scripts/kcsajag.int").Select(b => b.Sid).ToHashSet();
-                var maida = map.AllObjects.First(o => o.Header.Pid >> 24 == 1 && sids.Contains(o.Header.Sid));
+                const string program = "scripts/kcsajag.int";
+                var sids = map.ScriptBindings.Where(b => b.Program.Path == program).Select(b => b.Sid).ToHashSet();
+                var sajag = map.AllObjects.First(o => o.Header.Pid >> 24 == 1 && sids.Contains(o.Header.Sid));
                 var world = Funded(PrologueWorldMap.Downtown);
-                var box = world.MerchantBox(map, maida)!;
-                int own = maida.Inventory.Sum(e => e.Quantity), boxBefore = world.ContainerContents(box.Key).Sum(l => l.Quantity);
-                var view = world.BeginScriptTalk(maida.Key, false)!;
+                var box = world.MerchantBox(map, sajag)!;
+                int own = sajag.Inventory.Sum(e => e.Quantity), boxBefore = world.ContainerContents(box.Key).Sum(l => l.Quantity);
+                if (!WalkNextTo(world, world.EffectiveObject(PrologueWorldMap.Downtown, sajag).Header.Tile))
+                    throw new InvalidOperationException("Sajag is out of reach before the conversation.");
+                var view = world.BeginScriptTalk(sajag.Key, false)!;
                 for (int step = 0; view.Open && step < 20; step++) view = world.ChooseScriptTalk(view.OptionProcedureNames.ToList().FindIndex(n => n == "Node999") is int bye and >= 0 ? bye : 0)!;
-                if (view.Stop != IntDialogueStop.Halted) throw new InvalidOperationException($"Maida's talk did not end ({view.Stop}).");
-                int mine = world.ContainerContents(maida.Key).Sum(l => l.Quantity), boxAfter = world.ContainerContents(box.Key).Sum(l => l.Quantity);
-                if (mine != 0 || boxAfter != boxBefore + own) throw new InvalidOperationException($"After the talk Maida holds {mine} and the box {boxAfter} (was {boxBefore} + {own}).");
-                Saved(world, "Maida's goods in the box");
-                world.DebugDefeat(maida.Key);
-                int corpse = world.ContainerContents(maida.Key).Sum(l => l.Quantity), emptied = world.ContainerContents(box.Key).Sum(l => l.Quantity);
-                if (corpse != boxAfter || emptied != 0) throw new InvalidOperationException($"Maida's corpse holds {corpse} and the box {emptied} (box had {boxAfter}).");
-                var stockLine = world.ContainerContents(maida.Key).First(l => world.Current.Items.IsBoxStock(l.Key) && l.Source.Header.Pid != 41);
-                int carriedBefore = world.Current.Items.Carried.Where(c => c.Source.Key == stockLine.Key).Sum(c => c.Quantity);
-                if (!WalkNextTo(world, world.EffectiveObject(PrologueWorldMap.Downtown, maida).Header.Tile)) throw new InvalidOperationException("Maida's corpse is out of reach.");
-                var took = world.TakeItem(maida.Key, stockLine.Key, 1, false);
-                if (took != ItemTakeStatus.Ready || world.Current.Items.Carried.Where(c => c.Source.Key == stockLine.Key).Sum(c => c.Quantity) != carriedBefore + 1)
-                    throw new InvalidOperationException($"Looting box goods from Maida's corpse: {took}.");
-                // No save here: the combat checkpoint keeps only the deaths of a MAP's encounter critters, and Klamath has no
-                // combat yet (COM-004 is the Temple's), so a merchant cannot die in play; the corpse rule waits for it.
-                corpseCheck = new { Own = own, BoxBefore = boxBefore, BoxAfterTalk = boxAfter, Corpse = corpse, Looted = stockLine.Source.Header.Pid };
+                if (view.Stop != IntDialogueStop.Halted) throw new InvalidOperationException($"Sajag's talk did not end ({view.Stop}).");
+                int mine = world.ContainerContents(sajag.Key).Sum(l => l.Quantity), boxAfter = world.ContainerContents(box.Key).Sum(l => l.Quantity);
+                if (mine != 0 || boxAfter != boxBefore + own) throw new InvalidOperationException($"After the talk Sajag holds {mine} and the box {boxAfter} (was {boxBefore} + {own}).");
+                Saved(world, "Sajag's goods in the box");
+                corpseCheck = new { Own = own, BoxBefore = boxBefore, BoxAfterTalk = boxAfter, Combat = MerchantFight(world, program, sajag).Report };
             }
+
         }
-        return new { Status = "KLAMATH_TALK_OK", BoxPlacement = boxPlacement, Surplus = surplusCheck, MerchantCorpse = corpseCheck, FundingDoors = fundingDoors, Restocked = restocked, Trades = trades, Boxes = boxes, FundedCaps = fundedCaps, Guided = guided, AuditedPrograms = audited, profile.GrazingStart, Saves = saves, Speakers = speakers };
+        return new { Status = "KLAMATH_TALK_OK", BoxPlacement = boxPlacement, Surplus = surplusCheck, MerchantCorpse = corpseCheck, MerchantFights = merchantFights,
+            InaccessibleFights = inaccessibleFights,
+            FundingDoors = fundingDoors, Restocked = restocked, Trades = trades, Boxes = boxes, FundedCaps = fundedCaps, Guided = guided, AuditedPrograms = audited,
+            profile.GrazingStart, Saves = saves, Speakers = speakers };
     }
 }

@@ -20,6 +20,26 @@ namespace FalloutRemake.Runtime;
 /// </summary>
 public static class KlamathMerchants
 {
+    internal sealed record CombatRule(int Team, int Packet, int WeaponPid = 0, int HostilityGlobal = -1);
+
+    // The pinned RPU procedures set these teams/packets on map entry. Only the Duntons share a theft/damage flag.
+    // Maida's turn procedure adds the knife from private VAR 8, Sajag's adds the club from VAR 7, and the Duntons
+    // can create PID 234 once (LVAR 11). Slim and Torr have no combat_p_proc.
+    internal static CombatRule? Combat(IntProgram program, int map)
+    {
+        if (!PrologueWorldMap.KlamathMaps.Contains(map)
+            || !RpuPrograms.TryGetValue(program.Source.Path, out var source)
+            || program.Source.Size != source.Size || program.Source.Sha256 != source.Sha256) return null;
+        return program.Source.Path switch
+        {
+            "scripts/kcmaida.int" => new(17, 43, 4),
+            "scripts/kcsajag.int" => new(13, 50, 5),
+            "scripts/kcdunton.int" => new(126, map == GrazingMap ? 35 : 50, 234, 204),
+            "scripts/kcslim.int" => new(24, 43),
+            "scripts/kctorr.int" => new(34, map == GrazingMap ? 2 : 43),
+            _ => null
+        };
+    }
     /// <summary>CE game_vars.h: GVAR_LOAD_MAP_INDEX, which opLoadMap sets to its second argument.</summary>
     public const int LoadMapIndexGlobal = 27;
     public const int GrazingMap = 14, GrazingStartParam = 13;

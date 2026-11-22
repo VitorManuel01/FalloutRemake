@@ -60,7 +60,7 @@ public sealed partial class WorldSession
     public long? CarriedWeight => CarryWeight.Total(Carried.Select(item => (UnitWeight(item.Map, item.Source), item.Quantity)));
     public ItemTakeStatus CanTakeItem(string ownerKey, string itemKey, int quantity, bool moving)
     {
-        if (Current.Items.DeadMerchantBox(ownerKey) is { } box && Current.Items.BoxStockOwner(itemKey) == box) return CanTakeCorpseStock(ownerKey, itemKey, quantity, moving);
+        if (IsMerchantCorpseGood(ownerKey, itemKey)) return CanTakeMerchantGoods(ownerKey, itemKey, quantity, moving);
         if (StoredAt(ownerKey, itemKey) != null) return CanRetrieveStored(ownerKey, itemKey, quantity, moving);
         ItemTakeStatus status = Current.Items.CanTake(ownerKey, itemKey, quantity, Location, Current.Doors.Navigation(Location.Elevation), moving);
         if (status != ItemTakeStatus.Ready) return status;
@@ -72,10 +72,10 @@ public sealed partial class WorldSession
     }
     public ItemTakeStatus TakeItem(string ownerKey, string itemKey, int quantity, bool moving)
     {
-        if (Current.Items.DeadMerchantBox(ownerKey) is { } box && Current.Items.BoxStockOwner(itemKey) == box)
+        if (IsMerchantCorpseGood(ownerKey, itemKey))
         {
-            ItemTakeStatus corpse = CanTakeCorpseStock(ownerKey, itemKey, quantity, moving);
-            if (corpse == ItemTakeStatus.Ready) { Current.Items.TakeCorpseStock(ownerKey, itemKey, quantity); TempleRevision++; }
+            ItemTakeStatus corpse = CanTakeMerchantGoods(ownerKey, itemKey, quantity, moving);
+            if (corpse == ItemTakeStatus.Ready) TakeMerchantGoods(ownerKey, itemKey, quantity);
             return corpse;
         }
         ItemTakeStatus status = CanTakeItem(ownerKey, itemKey, quantity, moving);
@@ -87,7 +87,7 @@ public sealed partial class WorldSession
     }
     public ItemTakeStatus CanTakeAllItems(string ownerKey, bool moving)
     {
-        if (Current.Items.DeadMerchantBox(ownerKey) != null) return CanTakeAllFromMerchant(ownerKey, moving);
+        if (Current.Items.HasMerchantCorpseStock(ownerKey)) return CanTakeAllFromMerchant(ownerKey, moving);
         if (HasStoredIn(ownerKey)) return CanTakeAllWithStorage(ownerKey, moving);
         ItemTakeStatus status = Current.Items.CanTakeAll(ownerKey, Location, Current.Doors.Navigation(Location.Elevation), moving);
         if (status != ItemTakeStatus.Ready) return status;
@@ -99,7 +99,7 @@ public sealed partial class WorldSession
     }
     public ItemTakeStatus TakeAllItems(string ownerKey, bool moving)
     {
-        if (Current.Items.DeadMerchantBox(ownerKey) != null) return TakeAllFromMerchant(ownerKey, moving);
+        if (Current.Items.HasMerchantCorpseStock(ownerKey)) return TakeAllFromMerchant(ownerKey, moving);
         if (HasStoredIn(ownerKey)) return TakeAllWithStorage(ownerKey, moving);
         ItemTakeStatus status = CanTakeAllItems(ownerKey, moving);
         if (status != ItemTakeStatus.Ready) return status;
@@ -642,6 +642,7 @@ public sealed partial class WorldSession
         candidate.RestoreElderInventory(checkpoint);
         candidate.RestoreCompanionRoster(checkpoint.Companions, companionEligible);
         candidate.RestoreCombat(checkpoint.Combat, checkpoint.Duel?.Outcome == TempleDuelOutcome.Killed);
+        candidate.RestoreMerchantCombat(checkpoint.Script);
         foreach (var (area, rows) in bodyLoot) area.Items.RestoreBodyLoot(rows);
         // Script grants and takes act on carried items, which body loot completes; dropped or stored grants follow.
         candidate.RestoreScriptItems(checkpoint.Script);

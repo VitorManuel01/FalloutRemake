@@ -88,12 +88,14 @@ public sealed partial class ItemTransferSession
             .OrderBy(s => s.Source.Key, StringComparer.Ordinal).Select(s => new ContainerItem(s.Source, s.Quantity));
         // KLA-001: a dead Klamath merchant's corpse holds what its box held (CE destroy_p_proc: box -> self_obj), and the box
         // is empty; while it lives, the goods its talks moved to the box (CE talk_p_proc: self_obj -> box) are in the box.
-        if (DeadMerchantBox(ownerKey) is { } deadBox) return Own(owner).Concat(Stock(deadBox)).ToArray();
-        if (_movedInventories.Contains(ownerKey)) return Array.Empty<ContainerItem>();
+        var own = (_movedInventories.Contains(ownerKey) ? Enumerable.Empty<ContainerItem>() : Own(owner)).Concat(Stock(ownerKey));
+        if (DeadMerchantBox(ownerKey) is { } deadBox) return own.Concat(Stock(deadBox))
+            .Concat(MovedGoods(deadBox).Select(g => new ContainerItem(g.Item, g.Remaining))).ToArray();
+        if (_bodies.Contains(ownerKey)) return own.ToArray();
         if (DeadMerchantOf(ownerKey) != null) return Own(owner);
         var moved = _movedInventories.Where(npc => MerchantBoxOf?.Invoke(npc) == ownerKey).OrderBy(npc => npc, StringComparer.Ordinal)
             .SelectMany(npc => Own(_owners[npc]));
-        return Own(owner).Concat(Stock(ownerKey)).Concat(moved).ToArray();
+        return own.Concat(moved).ToArray();
     }
     public TakenItem[] Capture() => _taken.Values.Where(t => !_grants.ContainsKey(t.ItemKey)).OrderBy(t => t.ItemKey, StringComparer.Ordinal).ToArray();
     public ItemUseAllocation[] CaptureUses() => _uses.Values.OrderBy(u => u.Id).ToArray();
@@ -182,7 +184,7 @@ public sealed partial class ItemTransferSession
             _uses.Values.Where(u => u.ItemKey == itemKey && u.Phase == ItemUsePhase.Consumed).Sum(u => u.Quantity) + (_consumed.GetValueOrDefault(itemKey)?.Quantity ?? 0),
             (_custody.GetValueOrDefault(itemKey)?.Quantity ?? 0) + StoredQuantity(itemKey), GroundQuantity(itemKey));
     }
-    public void Reset() { _taken.Clear(); _uses.Clear(); _consumed.Clear(); _custody.Clear(); _ground.Clear(); _stored.Clear(); _grants.Clear(); _scriptGrants.Clear(); _scriptTaken.Clear(); _boxStock.Clear(); _movedInventories.Clear(); _destroyedGoods.Clear(); Revision++; }
+    public void Reset() { _taken.Clear(); _uses.Clear(); _consumed.Clear(); _custody.Clear(); _ground.Clear(); _stored.Clear(); _grants.Clear(); _scriptGrants.Clear(); _scriptTaken.Clear(); _boxStock.Clear(); _movedInventories.Clear(); _destroyedGoods.Clear(); _merchantBoxRecipients.Clear(); Revision++; }
     internal Prototype? PrototypeOf(MapObject item) => _prototypes.GetValueOrDefault(item.Header.Pid)
         ?? (_grants.TryGetValue(item.Key, out var grant) ? grant.Prototype : _boxStock.TryGetValue(item.Key, out var stock) ? stock.Prototype : null);
     /// <summary>Uses up carried units of one collected source item; the caller has already checked what the item does.</summary>
@@ -220,9 +222,11 @@ public sealed partial class ItemTransferSession
         if (status != ItemTakeStatus.Ready) return status;
         if (Scripted(entry.Object)) return ItemTakeStatus.ScriptRequired;
         MapObject item = entry.Object;
+        // A Klamath corpse no longer holds its MAP hand/armor items equipped.
+        int unavailableFlags = _klamathMerchants.Contains(ownerKey) ? 0x1 : 0x07000001;
         if (!_prototypes.TryGetValue(item.Header.Pid, out Prototype? proto) || proto.Type != 0 || proto.Subtype != item.Subtype
             || item.Subtype is null or 1 || item.Inventory.Length != 0 || (proto.ExtendedFlags & 0x08000000) != 0
-            || (item.Header.Flags & 0x07000001) != 0) return ItemTakeStatus.Unsupported;
+            || (item.Header.Flags & unavailableFlags) != 0) return ItemTakeStatus.Unsupported;
         return ItemTakeStatus.Ready;
     }
     public ItemTakeStatus CanTake(string ownerKey, string itemKey, int quantity, ActorLocation actor, HexNavigation navigation, bool moving)

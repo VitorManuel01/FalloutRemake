@@ -72,18 +72,19 @@ public sealed partial class ItemTransferSession
 
 public sealed partial class WorldSession
 {
-    private string StoredKey(int map, StoredItem row) => $"stored:{map}:{row.ItemKey}";
+    private string StoredKey(int map, StoredItem row) => $"stored:{map}:{row.DestinationOwnerKey}:{row.ItemKey}";
     private (WorldArea Area, StoredItem Row)? StoredAt(string owner, string key)
     {
-        string holder = StorageHolder(owner);
         foreach (var area in Areas) foreach (var row in area.Items.Stored)
-            if (row.DestinationMap == CurrentMap && row.DestinationOwnerKey == holder && StoredKey(area.Map.Prefix.Header.MapIndex, row) == key) return (area, row);
+            if (StoredWith(owner, row) && StoredKey(area.Map.Prefix.Header.MapIndex, row) == key) return (area, row);
         return null;
     }
     // KLA-001: goods sold to a Klamath merchant's box lie in its corpse once it dies (and no longer in the box).
-    private string StorageHolder(string owner) => Current.Items.DeadMerchantBox(owner) ?? (Current.Items.IsDeadMerchantBox(owner) ? "\0" : owner);
+    private bool StoredWith(string owner, StoredItem row) => row.DestinationMap == CurrentMap
+        && (row.DestinationOwnerKey == Current.Items.DeadMerchantBox(owner)
+            || row.DestinationOwnerKey == owner && !Current.Items.IsDeadMerchantBox(owner));
     public ContainerItem[] ContainerContents(string owner) => Current.Items.Contents(owner).Select(i => i with { SourceMap = CurrentMap })
-        .Concat(Areas.SelectMany(a => a.Items.Stored.Where(s => s.DestinationMap == CurrentMap && s.DestinationOwnerKey == StorageHolder(owner))
+        .Concat(Areas.SelectMany(a => a.Items.Stored.Where(s => StoredWith(owner, s))
             .Select(s => new ContainerItem(a.Items.Source(s.OwnerKey, s.ItemKey)!, s.Quantity, a.Map.Prefix.Header.MapIndex, StoredKey(a.Map.Prefix.Header.MapIndex, s)))))
         .ToArray();
     private bool ValidStorageDestination(int map, string owner) => _areas.TryGetValue(map, out var area)
