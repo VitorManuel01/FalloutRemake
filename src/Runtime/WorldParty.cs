@@ -45,8 +45,8 @@ public sealed partial class WorldSession
         var members = new List<MapObject>();
         if (CurrentMap == ArroyoSmokeProfile.GardenMap && Smoke == SmokeStatus.Following && SmokeSource() is { } source)
             Add(source.Dog);
-        foreach (var member in _companionEquipment.Keys.Where(m => m.Map == CurrentMap).OrderBy(m => m.Key, StringComparer.Ordinal))
-            if (CompanionSource(member.Map, member.Key) is { } human) Add(human);
+        foreach (var member in _companionEquipment.OrderBy(m => m.Key.Key, StringComparer.Ordinal))
+            if ((member.Value.Position?.Map ?? member.Key.Map) == CurrentMap && CompanionActor(CurrentMap, member.Key.Key) is { } human) Add(human);
         return members;
 
         void Add(MapObject member)
@@ -59,10 +59,12 @@ public sealed partial class WorldSession
 
     /// <summary>The verified party critter of a map (Smoke on argarden), for checkpoint corpses and survivors.</summary>
     private bool PartyCritter(int map, MapObject critter) =>
-        _companionEquipment.ContainsKey((map, critter.Key)) || map == ArroyoSmokeProfile.GardenMap && critter.Key == SmokeKey;
+        CompanionAt(map, critter.Key) != null || map == ArroyoSmokeProfile.GardenMap && critter.Key == SmokeKey;
 
     private bool ValidPartyKiller(int map, int elevation, string key) =>
-        _companionEquipment.ContainsKey((map, key)) && CompanionSource(map, key)?.Header.Elevation == elevation
+        CompanionActor(map, key)?.Header.Elevation == elevation
+        || SulikTravelMap(map) && elevation == 0 && _companionEquipment.TryGetValue((PrologueWorldMap.Downtown, key), out var sulik)
+            && sulik.TravelsInKlamath // a prior kill remains legitimate after he has moved to the other map
         || map == ArroyoSmokeProfile.GardenMap && SmokeSource() is { } smoke && smoke.Dog.Key == key && smoke.Dog.Header.Elevation == elevation;
 
     /// <summary>The presentation tells where it draws a follower; the next fight places him there when the hex is free.</summary>
@@ -79,6 +81,8 @@ public sealed partial class WorldSession
     {
         HexNavigation navigation = Current.Doors.NavigationForNpc(Location.Elevation, member.Key);
         bool Free(int hex) => HexNavigation.Valid(hex) && !occupied.Contains(hex) && !navigation.IsExit(hex) && navigation.Walkable(hex);
+        if (SulikAt(CurrentMap)?.Key == member.Key && Free(member.Header.Tile) && FalloutGrid.Distance(member.Header.Tile, Location.Hex) <= 9)
+            return member.Header.Tile;
         if (_followerHexes.TryGetValue((CurrentMap, member.Key), out int drawn) && Free(drawn) && FalloutGrid.Distance(drawn, Location.Hex) <= 8) return drawn;
         var seen = new HashSet<int> { Location.Hex };
         var queue = new Queue<int>(new[] { Location.Hex });
@@ -101,7 +105,8 @@ public sealed partial class WorldSession
     {
         foreach (MapObject member in PartyMembers())
         {
-            if (Current.Map.Prototypes.FirstOrDefault(p => p.Pid == member.Header.Pid) is not { } prototype || PartyCombatHex(member, occupied) is not int hex) continue;
+            if ((PartyActorPrototype(CurrentMap, member) ?? Current.Map.Prototypes.FirstOrDefault(p => p.Pid == member.Header.Pid)) is not { } prototype
+                || PartyCombatHex(member, occupied) is not int hex) continue;
             occupied.Add(hex);
             var (weapon, ammunition) = CompanionArms(member.Key);
             CombatantState ally = CombatantState.FromPartyMember(member, CritterPrototypeData.Read(prototype),

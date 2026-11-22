@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json.Serialization;
+using FalloutRemake.Geometry;
 using FalloutRemake.Import;
 
 namespace FalloutRemake.Runtime;
@@ -12,7 +13,11 @@ public sealed record SavedCompanionAmmo([property: JsonRequired] HeldItem Source
 /// <summary>Optional v14 companion state. StoredItem keeps custody and SavedFirearms keeps magazine loads.</summary>
 public sealed record SavedCompanionEquipment([property: JsonRequired] int Map, [property: JsonRequired] string Key,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] HeldItem? Weapon = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SavedCompanionAmmo[]? Ammo = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SavedCompanionAmmo[]? Ammo = null)
+{
+    /// <summary>Optional travelling position. Map on the enclosing record remains the authenticated inventory origin.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public ActorLocation? Position { get; init; }
+}
 
 public sealed partial class WorldSession
 {
@@ -24,7 +29,8 @@ public sealed partial class WorldSession
             {
                 SavedCompanionAmmo[] ammo = pair.Value.AmmoRounds.OrderBy(a => a.Key.Map).ThenBy(a => a.Key.ItemKey, StringComparer.Ordinal)
                     .Select(a => new SavedCompanionAmmo(a.Key, a.Value)).ToArray();
-                return new SavedCompanionEquipment(pair.Key.Map, pair.Key.Key, pair.Value.Weapon, ammo.Length > 0 ? ammo : null);
+                return new SavedCompanionEquipment(pair.Key.Map, pair.Key.Key, pair.Value.Weapon, ammo.Length > 0 ? ammo : null)
+                    { Position = pair.Value.Position };
             }).ToArray();
     }
 
@@ -40,11 +46,35 @@ public sealed partial class WorldSession
         {
             if (companion?.Key is not { Length: > 0 } key || !_enteredMaps.Contains(companion.Map)
                 || CompanionSource(companion.Map, key) is not { } source
-                || !(IsKlamathSulik(companion.Map, source) ? RecruitedSulik(companion.Map, source)
-                    : companionEligible?.Invoke(_areas[companion.Map].Map, source) == true)
-                || HumanCompanionStrength(companion.Map, source) is not int strength
-                || !_companionEquipment.TryAdd((companion.Map, key), new(strength)))
+                || HumanCompanionStrength(companion.Map, source) is not int strength)
                 throw new InvalidDataException("Checkpoint companion identity is invalid.");
+            bool sulik = IsKlamathSulik(companion.Map, source);
+            if (!(sulik ? RecruitedSulik(companion.Map, source) : companionEligible?.Invoke(_areas[companion.Map].Map, source) == true))
+                throw new InvalidDataException("Checkpoint companion identity is invalid.");
+            if (companion.Position is { } at)
+            {
+                if (!sulik || !SulikTravelMap(at.Map) || !_enteredMaps.Contains(at.Map) || !_areas.TryGetValue(at.Map, out var area)
+                    || at.Elevation != 0 || at.Rotation is < 0 or > 5 || !HexNavigation.Valid(at.Hex)
+                    || !area.Map.Prefix.Layers.Any(l => l.Elevation == at.Elevation))
+                    throw new InvalidDataException("Checkpoint companion position is outside the verified route.");
+                var navigation = area.Doors.NavigationForNpc(at.Elevation, key);
+                if (navigation.IsExit(at.Hex) || navigation.BlockersAt(at.Hex).Any(b => b.FidType != 1 && !b.IsDoor))
+                    throw new InvalidDataException("Checkpoint companion position is on blocked geometry.");
+            }
+            if (!_companionEquipment.TryAdd((companion.Map, key), new(strength, travelsInKlamath: sulik) { Position = companion.Position }))
+                throw new InvalidDataException("Checkpoint companion identity is duplicated.");
+        }
+    }
+
+    private void ValidateCompanionCombatPositions()
+    {
+        foreach (var (id, equipment) in _companionEquipment)
+        {
+            if (equipment.Position is not { } at) continue;
+            if (_survivors.TryGetValue((at.Map, id.Key), out var alive)
+                && (alive.Hex != at.Hex || alive.Elevation != at.Elevation || alive.Rotation != at.Rotation)
+                || _defeated.TryGetValue((at.Map, id.Key), out var dead) && (dead.Hex != at.Hex || dead.Elevation != at.Elevation))
+                throw new InvalidDataException("Checkpoint companion and combat positions differ.");
         }
     }
 

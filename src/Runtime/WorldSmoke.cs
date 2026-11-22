@@ -126,7 +126,7 @@ public sealed partial class WorldSession
     /// he fell fighting beside the dude (CMP-001); an object a verified script hid or destroyed (Nagor gone, a dog Kill_Brat
     /// destroyed) is not drawn either.
     /// </summary>
-    public bool HidesObject(int map, string key) => ScriptHidden(map, key)
+    public bool HidesObject(int map, string key) => SulikAwayFromHome(map, key) || ScriptHidden(map, key)
         || map == ArroyoSmokeProfile.GardenMap && key == SmokeKey && Smoke != SmokeStatus.Waiting && !IsDefeated(map, key);
 
     /// <summary>

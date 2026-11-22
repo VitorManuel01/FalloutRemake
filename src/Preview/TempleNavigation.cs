@@ -316,11 +316,13 @@ public partial class TemplePreview
     {
         if (_walker != null && _travel != null && _elevation == _travel.Location.Elevation)
         {
+            bool followsOnWalk = _travel.Location.Map is PrologueWorldMap.Downtown or PrologueWorldMap.Mall;
             // Each hex entered runs its spatial scripts (CE after every step); a noticed trap halts the walk there.
             foreach (int hex in _walker.TakeEntered())
             {
                 if (_walker == null || _travel == null || hex == _travel.Location.Hex) continue;
                 _travel.MoveTo(hex);
+                if (followsOnWalk) StartCritterRuns();
                 if (StepOnTraps(hex)) break;
                 StepSmoke();
                 // Original Fallout 2 behavior: stepping onto ANY hex inside the painted exit grid zone (anchor OR
@@ -340,7 +342,11 @@ public partial class TemplePreview
                     }
                 }
             }
-            if (_walker != null && _travel != null && _elevation == _travel.Location.Elevation) _travel.MoveTo(_walker.CurrentHex);
+            if (_walker != null && _travel != null && _elevation == _travel.Location.Elevation && _travel.Location.Hex != _walker.CurrentHex)
+            {
+                _travel.MoveTo(_walker.CurrentHex);
+                if (followsOnWalk) StartCritterRuns();
+            }
             if (_walker != null)
             {
                 if (_suppressAutoExitHex >= 0 && _walker.CurrentHex != _suppressAutoExitHex) _suppressAutoExitHex = -1;

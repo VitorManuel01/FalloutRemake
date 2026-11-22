@@ -37,6 +37,7 @@ public sealed class DoorSession
     private bool _resolving;
     internal Func<string, bool>? IsSceneryReplaced { get; set; }
     internal Func<MapObject, MapObject>? ProjectObject { get; set; }
+    internal Func<MapObject[]>? AdditionalActors { get; set; }
     internal Func<string, DoorState?>? ProjectDoor { get; set; }
     internal Func<string, bool>? AllowTempleExitUse { get; set; }
     internal Func<int, IEnumerable<int>>? HazardHexesAt { get; set; }
@@ -157,7 +158,8 @@ public sealed class DoorSession
     }
     public HexNavigation Navigation(int elevation) => NavigationCore(elevation, null);
     internal HexNavigation NavigationForNpc(int elevation, string actorKey) => NavigationCore(elevation, actorKey);
-    private HexNavigation NavigationCore(int elevation, string? excludeActor) => new(_roots.Select(o => ProjectObject?.Invoke(o) ?? o).Where(o => o.Key != excludeActor), elevation, obj =>
+    private HexNavigation NavigationCore(int elevation, string? excludeActor) => new(
+        _roots.Concat(AdditionalActors?.Invoke() ?? Array.Empty<MapObject>()).Select(o => ProjectObject?.Invoke(o) ?? o).Where(o => o.Key != excludeActor), elevation, obj =>
         IsSceneryReplaced?.Invoke(obj.Key) == true ? new(obj.Header.Flags | HexNavigation.Hidden, null)
             : Get(obj.Key) is DoorState state ? new(state.Flags, state.OpenFlags)
             : new(obj.Header.Flags, obj.State.TryGetValue("openFlags", out int open) ? open : null),

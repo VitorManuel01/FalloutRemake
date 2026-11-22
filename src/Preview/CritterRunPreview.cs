@@ -35,17 +35,43 @@ public partial class TemplePreview
     private void StartCritterRuns()
     {
         if (_campaign == null) return;
-        foreach (CritterRun run in _campaign.TakeCritterRuns()) PlayCritterRun(run.Key, run.Tiles(), run.Running, run.LeavesAtEnd);
+        foreach (CritterRun run in _campaign.TakeCritterRuns())
+        {
+            bool follower = run.Map is PrologueWorldMap.Downtown or PrologueWorldMap.Mall && ProjectPartyRun(run.Key);
+            PlayCritterRun(run.Key, run.Tiles(), run.Running, run.LeavesAtEnd, append: follower);
+        }
     }
 
-    private void PlayCritterRun(string key, int[] tiles, bool running, bool leavesAtEnd)
+    private bool ProjectPartyRun(string key)
+    {
+        if (_layout == null || _campaign?.PartyMembers().FirstOrDefault(o => o.Key == key) is not { } follower
+            || !_bodies.TryGetValue(key, out var body)) return false;
+        int index = Array.FindIndex(_layout.Objects, o => o.Source.Key == key);
+        if (index < 0) return false;
+        PreviewObject live = ProjectPreviewObject(_layout.Objects[index], follower, _layout.Origin);
+        _layout.Objects[index] = live;
+        _lookup[body.GetInstanceId()] = live;
+        body.SetMeta("hex", follower.Header.Tile);
+        if (_selected?.Source.Key == key) SelectObject(live);
+        return true;
+    }
+
+    private void PlayCritterRun(string key, int[] tiles, bool running, bool leavesAtEnd, bool append = false)
     {
         if (_layout == null || tiles.Length < 2 || !_bodies.TryGetValue(key, out StaticBody3D? body) || !IsInstanceValid(body)) return;
         float y = Dimensions(PreviewKind.Critter).Y / 2;
         GroundPoint origin = _layout.Origin;
+        var points = tiles.Select(t => Point(FalloutGrid.HexCenter(t) - origin, y)).ToArray();
+        if (append && _critterRunPlayback.TryGetValue(key, out var active) && active.EndTile == tiles[0])
+        {
+            active.Points = active.Points.Concat(points.Skip(1)).ToArray();
+            active.EndTile = tiles[^1];
+            active.Running = running;
+            return;
+        }
         _critterRunPlayback[key] = new CritterRunPlayback
         {
-            Points = tiles.Select(t => Point(FalloutGrid.HexCenter(t) - origin, y)).ToArray(),
+            Points = points,
             EndTile = tiles[^1], Running = running, LeavesAtEnd = leavesAtEnd,
         };
         body.Position = _critterRunPlayback[key].Points[0];

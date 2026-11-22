@@ -12,7 +12,7 @@ using FalloutRemake.Runtime.Combat;
 /// speaker on every Klamath map it explores the option paths breadth-first from a fresh session (bounded by depth and
 /// count) and fails on any Unsupported stop. It then checks the effects the paths reach: gdialog_barter requests, any move
 /// (only Sajag's room, move_to + 8 hours), load_map(14, 13) to the Grazing start with GVAR_LOAD_MAP_INDEX = 13, and save/load after each.
-/// For the RPU this also runs caught theft, combat, corpse looting and Sulik's recruitment through WorldSession.
+/// For the RPU this also runs caught theft, combat, corpse looting and Sulik's recruitment and travel through WorldSession.
 /// With no audited copy (Vanilla) every speaker must stay silent (NoScript).
 /// </summary>
 public static class KlamathTalkReport
@@ -89,9 +89,11 @@ public static class KlamathTalkReport
         // as a player would, so the paths that cost money (Sajag's room, his drinks) can run.
         // Walks the dude next to a tile, opening only unlocked doors (no lockpicks: their XP would mix in).
         var doorsOpened = new List<int>(); int[] fundingDoors = Array.Empty<int>();
-        bool WalkNextTo(WorldSession world, int tile)
+        bool WalkNextTo(WorldSession world, int tile) => WalkTo(world, Enumerable.Range(0, 6)
+            .Select(r => FalloutGrid.Neighbor(tile, r)).OfType<int>().ToArray());
+
+        bool WalkTo(WorldSession world, int[] targets)
         {
-            var targets = Enumerable.Range(0, 6).Select(r => FalloutGrid.Neighbor(tile, r)).OfType<int>().ToArray();
             for (int guard = 0; guard < 20 && !targets.Contains(world.Location.Hex); guard++)
             {
                 HexRoute? Best(HexNavigation nav) => targets.Select(t => nav.FindRoute(world.Location.Hex, t))
@@ -308,6 +310,112 @@ public static class KlamathTalkReport
             Recruited(world);
             Paid(world);
             if (world.Carried.Any(Matches)) throw new InvalidOperationException("Reload left a duplicate spear with the player.");
+
+            // Equip the original sledgehammer and carry the player's spear in Sulik's separate bag through both exits.
+            var club = world.CompanionItems(sulik.Key).Single(i => i.OwnerKey == sulik.Key && i.Source.Header.Pid == 6);
+            if (world.EquipCompanionWeapon(sulik.Key, club) != HandStatus.Ready || world.CompanionWeapon(sulik.Key) is not { } equipped)
+                throw new InvalidOperationException("Sulik could not equip his own sledgehammer before travelling.");
+            var itemsBeforeTravel = world.CompanionItems(sulik.Key).Select(i => (i.Map, i.OwnerKey, i.Source.Key, i.Quantity))
+                .OrderBy(i => i.Key, StringComparer.Ordinal).ToArray();
+            MapObject TravellingFollower(WorldSession w)
+            {
+                Recruited(w);
+                var follower = w.PartyMembers().Single(m => m.Key == sulik.Key);
+                var projected = w.ExtraPartyActors(PrologueWorldMap.Mall);
+                bool downtownHidden = (w.EffectiveObject(downtown, sulik).Header.Flags & HexNavigation.Hidden) != 0;
+                if (follower.Header.Pid != sulik.Header.Pid || follower.Header.Elevation != w.Location.Elevation
+                    || !HexNavigation.Valid(follower.Header.Tile) || w.Carried.Any(Matches)
+                    || (w.CurrentMap == downtown ? projected.Length != 0 || downtownHidden
+                        : projected.Length != 1 || projected[0].Key != sulik.Key || !downtownHidden)
+                    || !w.CompanionItems(sulik.Key).Select(i => (i.Map, i.OwnerKey, i.Source.Key, i.Quantity))
+                        .OrderBy(i => i.Key, StringComparer.Ordinal).SequenceEqual(itemsBeforeTravel)
+                    || w.CompanionWeapon(sulik.Key) != equipped)
+                    throw new InvalidOperationException($"Sulik's world identity, bag or equipped weapon changed on map {w.CurrentMap}.");
+                return follower;
+            }
+            ActorLocation Exit(WorldSession w, int destination)
+            {
+                int elevation = w.Location.Elevation;
+                var grids = w.Current.Map.AllObjects.Where(o => o.Header.Pid is >= 0x05000010 and <= 0x05000017
+                    && o.Header.Elevation == elevation && o.State.GetValueOrDefault("destinationMap", -1) == destination)
+                    .Select(o => o.Header.Tile).Distinct().ToArray();
+                if (grids.Length == 0 || !WalkTo(w, grids) || w.UseExit(false) is not { Status: ExitStatus.Ready, Destination: { } arrival }
+                    || w.CurrentMap != destination)
+                    throw new InvalidOperationException($"Could not take the on-foot exit to map {destination} with Sulik.");
+                return arrival;
+            }
+            (int Before, int After) Wound(WorldSession w)
+            {
+                // Isolate the combat health path without pretending a bomb was acquired or placed in the campaign.
+                int experience = w.Experience;
+                var encounter = w.FindManualEncounter(w.Location) ?? throw new InvalidOperationException("No manual encounter for the Sulik health fixture.");
+                var fight = w.BeginCombat(encounter, w.PlayerWeapon(), new SeededCombatRandom(17));
+                var ally = fight.Combatants.SingleOrDefault(c => c.Id == sulik.Key && c.PartyMember)
+                    ?? throw new InvalidOperationException($"Sulik was missing from the manual fight on map {w.CurrentMap}.");
+                if (ally.Weapon.Pid != club.Source.Header.Pid) throw new InvalidOperationException("Sulik's equipped weapon was missing in combat.");
+                int before = ally.HitPoints;
+                var explosion = fight.ApplyExplosion(ally.Hex, 0, 8, 8).OfType<ExplosionTriggered>().Single();
+                int after = ally.HitPoints;
+                if (after <= 0 || after >= before || explosion.Hits.Length != 1 || explosion.Hits[0].TargetId != sulik.Key
+                    || fight.Execute(CombatActionProposal.LeaveCombat("player")).Status != CombatActionStatus.Ready
+                    || w.CommitCombat(fight) != CombatCommitStatus.Ready || w.Experience != experience
+                    || TravellingFollower(w).State.GetValueOrDefault("hp") != after)
+                    throw new InvalidOperationException($"Sulik's controlled combat damage did not commit on map {w.CurrentMap}: HP {before} → {after}.");
+                return (before, after);
+            }
+            const int mall = PrologueWorldMap.Mall;
+            var downtownHealth = Wound(world);
+            var mallArrival = Exit(world, mall);
+            var mallFollower = TravellingFollower(world);
+            int followerOnArrival = mallFollower.Header.Tile;
+            if (FalloutGrid.Distance(mallArrival.Hex, followerOnArrival) is < 1 or > 4
+                || mallFollower.State.GetValueOrDefault("hp") != downtownHealth.After)
+                throw new InvalidOperationException("Sulik did not arrive near the player in the Mall with the same health.");
+            var nav = world.Current.Doors.Navigation(mallArrival.Elevation);
+            var reach = nav.ReachableFrom(mallArrival.Hex);
+            int destination = Enumerable.Range(0, 40000).Where(t => !nav.IsExit(t) && reach.Distance(t) is >= 12 and <= 18)
+                .OrderByDescending(t => FalloutGrid.Distance(t, followerOnArrival)).ThenBy(t => t)
+                .First(t => FalloutGrid.Distance(t, followerOnArrival) is > 9 and <= 18);
+            world.Current.Travel.MoveTo(destination);
+            int followerAfterWalk = TravellingFollower(world).Header.Tile;
+            var walked = world.TakeCritterRuns().SingleOrDefault(r => r.Key == sulik.Key);
+            int followingDistance = FalloutGrid.Distance(world.Location.Hex, followerAfterWalk);
+            if (followerAfterWalk == followerOnArrival || followingDistance is < 1 or > 9
+                || walked is not { Running: false, LeavesAtEnd: false } || walked.Tiles()[^1] != followerAfterWalk)
+                throw new InvalidOperationException($"Sulik did not follow the player's Mall walk ({followerOnArrival} → {followerAfterWalk}, distance {followingDistance}).");
+            var mallHealth = Wound(world);
+            int followerBeforeSave = TravellingFollower(world).Header.Tile;
+            if (mallHealth.Before != downtownHealth.After)
+                throw new InvalidOperationException("Sulik's Mall combat restarted with different HP from his Downtown fight.");
+
+            var mallSave = world.Capture(catalog.Source.Sha256);
+            var row = mallSave.Companions?.Single(s => s.Key == sulik.Key && s.Map == downtown && s.Position?.Map == mall)
+                ?? throw new InvalidOperationException("Sulik's checkpoint lost its Downtown identity or separate Mall placement.");
+            void RefuseTamperedCompanion(SavedCompanionEquipment wrong, string description)
+            {
+                var bytes = CheckpointFile.Encode(mallSave with { Companions = new[] { wrong } });
+                try
+                {
+                    WorldSession.Restore(Load, PrologueWorldMap.CampaignMaps, CheckpointFile.Decode(bytes), catalog.Source.Sha256,
+                        world.InitialMap, runtimePrototype: prototypes.Get, aiPackets: aiPackets, scriptProfile: () => profile);
+                }
+                catch (InvalidDataException e) when (e.Message.Contains("Checkpoint companion", StringComparison.Ordinal)) { return; }
+                throw new InvalidOperationException($"Sulik's checkpoint accepted {description}.");
+            }
+            RefuseTamperedCompanion(row with { Map = mall }, "the Mall as the source of his original identity");
+            RefuseTamperedCompanion(row with { Position = row.Position! with { Map = caves } }, "a position outside the travelling route");
+
+            world = Reload(world, "Mall walk with Sulik");
+            var followerFromSave = TravellingFollower(world);
+            if (world.CurrentMap != mall || world.Location.Hex != destination || followerFromSave.Header.Tile != followerBeforeSave
+                || followerFromSave.State.GetValueOrDefault("hp") != mallHealth.After)
+                throw new InvalidOperationException("The Mall save changed Sulik's position or health.");
+            var downtownReturn = Exit(world, downtown);
+            var returnedFollower = TravellingFollower(world);
+            int returnDistance = FalloutGrid.Distance(downtownReturn.Hex, returnedFollower.Header.Tile);
+            if (returnDistance is < 1 or > 4 || returnedFollower.State.GetValueOrDefault("hp") != mallHealth.After)
+                throw new InvalidOperationException("Returning to Downtown changed Sulik's health or left him away from the player.");
+
             var stored = world.CompanionItems(sulik.Key).Single(Matches);
             if (stored.Quantity != 1 || world.TakeCompanionItem(sulik.Key, stored, 1) != ItemTakeStatus.Ready)
                 throw new InvalidOperationException("The saved spear could not be returned from Sulik's bag.");
@@ -320,7 +428,12 @@ public static class KlamathTalkReport
             return new { Status = "SULIK_RECRUITMENT_OK", Sulik = sulik.Key, Funds = new { Elder = elderCaps, RatCaves = caveCaps, Downtown = downtownCaps },
                 InsufficientCaps = poorCaps, BeforeCaps = beforeCaps, PaidCaps = price, AfterCaps = Caps(world), Payment = payment, Repeat = repeat,
                 Join = join, Experience = world.Experience - beforeXp, Global235 = Global(world, released), Global716 = Global(world, metSulik),
-                KlamathReputation = Global(world, townReputation), BagItem = item.Source.Header.Pid, Restored = true };
+                KlamathReputation = Global(world, townReputation), BagItem = item.Source.Header.Pid, Restored = true,
+                Travel = new { Status = "SULIK_TRAVEL_OK", MallArrival = mallArrival, MallWalk = destination, FollowerOnArrival = followerOnArrival,
+                    FollowerAfterWalk = followerAfterWalk, FollowingDistance = followingDistance, Returned = downtownReturn, FollowerOnReturn = returnedFollower.Header.Tile,
+                    ReturnDistance = returnDistance, DowntownHitPoints = new[] { downtownHealth.Before, downtownHealth.After },
+                    MallHitPoints = new[] { mallHealth.Before, mallHealth.After }, EquippedPid = club.Source.Header.Pid, RestoredInMall = true,
+                    TamperedCompanionRejected = true } };
         }
 
         object? sulikRecruitment = profile.Program(KlamathSulik.Program) == null ? null : SulikRecruitment();

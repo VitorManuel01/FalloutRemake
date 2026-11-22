@@ -9,9 +9,11 @@ namespace FalloutRemake.Runtime;
 
 public sealed partial class WorldSession
 {
-    private sealed class CompanionEquipment(int strength)
+    private sealed class CompanionEquipment(int strength, bool travelsInKlamath = false)
     {
         public int Strength { get; } = strength;
+        public bool TravelsInKlamath { get; } = travelsInKlamath;
+        public ActorLocation? Position { get; set; }
         public HeldItem? Weapon { get; set; }
         public Dictionary<HeldItem, int> AmmoRounds { get; } = new();
     }
@@ -40,9 +42,18 @@ public sealed partial class WorldSession
         ? area.Map.ObjectLayers.SelectMany(layer => layer.Objects).FirstOrDefault(o => o.Key == key && o.Header.Pid >> 24 == 1)
         : null;
 
+    private (int Origin, CompanionEquipment Equipment)? CompanionAt(int map, string key)
+    {
+        if (_companionEquipment.TryGetValue((map, key), out var local) && (local.Position?.Map ?? map) == map)
+            return (map, local);
+        const int origin = PrologueWorldMap.Downtown;
+        return map != origin && _companionEquipment.TryGetValue((origin, key), out var traveler) && traveler.Position?.Map == map
+            ? (origin, traveler) : null;
+    }
+
     private CompanionEquipment? AvailableEquipment(string key, bool recoverFromCorpse = false)
     {
-        if (!_companionEquipment.TryGetValue((CurrentMap, key), out var equipment)) return null;
+        if (CompanionAt(CurrentMap, key) is not { Equipment: var equipment }) return null;
         if (PartyMembers().Any(member => member.Key == key)) return equipment;
         if (!recoverFromCorpse || !_defeated.TryGetValue((CurrentMap, key), out var corpse) || corpse.Elevation != Location.Elevation
             || FalloutGrid.Distance(corpse.Hex, Location.Hex) > 1) return null;
@@ -51,14 +62,14 @@ public sealed partial class WorldSession
     }
 
     public MapObject[] CompanionEquipmentMembers() => _activeFight != null ? Array.Empty<MapObject>()
-        : PartyMembers().Where(m => _companionEquipment.ContainsKey((CurrentMap, m.Key))).ToArray();
+        : PartyMembers().Where(m => CompanionAt(CurrentMap, m.Key) != null).ToArray();
 
     // These custodies have no physical container and are never exposed by the ordinary loot API.
     private const string CompanionDestinationPrefix = "party:";
     private static string CompanionDestination(string key) => CompanionDestinationPrefix + key;
     private IEnumerable<(WorldArea Area, StoredItem Row, CarriedItem Item)> CompanionStock(string key, int? destinationMap = null)
     {
-        int map = destinationMap ?? CurrentMap;
+        int map = destinationMap ?? CompanionAt(CurrentMap, key)?.Origin ?? CurrentMap;
         foreach (WorldArea area in Areas)
         {
             foreach (StoredItem row in area.Items.Stored.Where(s => s.DestinationMap == map && s.DestinationOwnerKey == CompanionDestination(key)))
@@ -87,7 +98,8 @@ public sealed partial class WorldSession
     {
         ArgumentNullException.ThrowIfNull(item);
         if (_activeFight != null) return ItemTakeStatus.Busy;
-        if (AvailableEquipment(key, recoverFromCorpse: !give) is not { } equipment) return ItemTakeStatus.Unavailable;
+        if (AvailableEquipment(key, recoverFromCorpse: !give) is not { } equipment
+            || CompanionAt(CurrentMap, key) is not { Origin: var origin }) return ItemTakeStatus.Unavailable;
         var stock = CompanionStock(key).ToArray();
         var companion = stock.FirstOrDefault(s => SameStock(s.Item, item));
         CarriedItem? player = Carried.FirstOrDefault(c => SameStock(c, item));
@@ -133,7 +145,7 @@ public sealed partial class WorldSession
             _ammoDeficits[(source.Map, source.Source.Key)] = ((int)((long)Boxes(playerAfter, box) * box - playerAfter), containerDeficit);
             SetCompanionRounds(equipment, id, companionAfter);
         }
-        if (give) items.Store(source.OwnerKey, source.Source.Key, quantity, CurrentMap, CompanionDestination(key), merged);
+        if (give) items.Store(source.OwnerKey, source.Source.Key, quantity, origin, CompanionDestination(key), merged);
         else
         {
             if (equipment.Weapon == id && source.Quantity == quantity) equipment.Weapon = null;
@@ -178,7 +190,7 @@ public sealed partial class WorldSession
 
     private (CombatWeapon? Weapon, CombatAmmo[] Ammo) CompanionArms(string key)
     {
-        if (!_companionEquipment.TryGetValue((CurrentMap, key), out var equipment)) return (null, Array.Empty<CombatAmmo>());
+        if (CompanionAt(CurrentMap, key) is not { Equipment: var equipment }) return (null, Array.Empty<CombatAmmo>());
         CombatWeapon? weapon = null;
         var ammunition = new List<CombatAmmo>();
         foreach (var (_, _, item) in CompanionStock(key))
@@ -195,7 +207,7 @@ public sealed partial class WorldSession
     {
         foreach (CombatantState ally in fight.Combatants.Where(c => c.PartyMember))
         {
-            if (!_companionEquipment.TryGetValue((CurrentMap, ally.Id), out var equipment)) continue;
+            if (CompanionAt(CurrentMap, ally.Id) is not { Equipment: var equipment }) continue;
             foreach (var (area, row, item) in CompanionStock(ally.Id).ToArray())
             {
                 HeldItem id = StockIdentity(item);

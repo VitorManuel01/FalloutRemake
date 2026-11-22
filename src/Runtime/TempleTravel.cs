@@ -23,6 +23,7 @@ public sealed class TempleTravel
     private readonly MapObject[] _roots;
     private readonly Dictionary<int, Prototype> _prototypes;
     public ActorLocation Location { get; private set; }
+    internal Action<ActorLocation>? Walked { get; set; }
     public TempleTravel(MapDocument map, DoorSession doors)
     {
         _map = map; _doors = doors; _roots = map.ObjectLayers.SelectMany(l => l.Objects).ToArray();
@@ -47,9 +48,13 @@ public sealed class TempleTravel
         if (hex == Location.Hex) return;
         HexRoute route = _doors.Navigation(Location.Elevation).FindRoute(Location.Hex, hex);
         if (route.Status != RouteStatus.Ready) throw new InvalidOperationException("Actor movement must follow a valid route on its current elevation.");
-        int previous = route.Tiles[^2];
-        int rotation = Enumerable.Range(0, 6).Single(d => FalloutGrid.Neighbor(previous, d) == hex);
-        Location = Location with { Hex = hex, Rotation = rotation };
+        for (int i = Walked == null ? route.Tiles.Length - 1 : 1; i < route.Tiles.Length; i++)
+        {
+            int previous = route.Tiles[i - 1], next = route.Tiles[i];
+            int rotation = Enumerable.Range(0, 6).Single(d => FalloutGrid.Neighbor(previous, d) == next);
+            Location = Location with { Hex = next, Rotation = rotation };
+            Walked?.Invoke(Location);
+        }
     }
     public ExitOption InspectExit(bool moving)
     {

@@ -192,6 +192,13 @@ public partial class TemplePreview
         if (_navigationOverlay != null) _navigationOverlay.Hide();
         _combatAiTimer = 0; _combatHoverKey = ""; _combatBusyUntil = 0; KillCombatTweens(); _combatGroundPending = null; _combatGroundHover = false;
         ClearCombatTargetPresentation();
+        if (_layout != null)
+            foreach (CombatantState ally in _combat!.Combatants.Where(c => c.PartyMember && c.Pid == KlamathSulik.Pid))
+            {
+                _critterRunPlayback.Remove(ally.Id);
+                if (_bodies.TryGetValue(ally.Id, out var body))
+                    body.Position = Point(FalloutGrid.HexCenter(ally.Hex) - _layout.Origin, Dimensions(PreviewKind.Critter).Y / 2);
+            }
         UpdatePlayerSpear();
         if (AnimateCombat) PlaySfx(CombatSfxResolver.CombatStart);
         RefreshCombatView();

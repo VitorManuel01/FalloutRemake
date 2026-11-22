@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using FalloutRemake.Geometry;
+using FalloutRemake.Import;
 using FalloutRemake.Runtime;
 using Godot;
 
@@ -10,18 +12,31 @@ public partial class TemplePreview
 {
     private PreviewLayout ProjectTempleLayout(PreviewLayout layout)
     {
-        bool temple = _campaign?.TempleProgress != null && _campaign.CurrentMap == 3;
+        if (_campaign == null) return layout;
+        int map = _campaign.CurrentMap;
+        var visitors = _campaign.ExtraPartyActors(map).Where(o => o.Header.Elevation == layout.Elevation).ToArray();
+        bool temple = _campaign.TempleProgress != null && map == 3;
         // Corpses of won fights and survivors of left fights are WorldSession projections too: they lie or stand where they stopped.
-        if (_campaign == null || !temple && !_campaign.Defeated.Any(d => d.Map == _campaign.CurrentMap) && !_campaign.Survivors.Any(s => s.Map == _campaign.CurrentMap)) return layout;
-        var roots = _campaign.Current.Map.ObjectLayers.SelectMany(l => l.Objects).ToDictionary(o => o.Key);
-        return layout with { Objects = layout.Objects.Select(obj =>
+        // Rebuild from the origin object so a travelling companion is drawn once, even on a map that has no native record for him.
+        if (!temple && visitors.Length == 0 && !_campaign.Defeated.Any(d => d.Map == map)
+            && !_campaign.Survivors.Any(s => s.Map == map) && map != PrologueWorldMap.Downtown) return layout;
+        var roots = _campaign.Current.Map.ObjectLayers.SelectMany(l => l.Objects).Concat(visitors).ToDictionary(o => o.Key);
+        var displayed = layout.Objects.Select(o => o.Source.Key).ToHashSet(StringComparer.Ordinal);
+        var extras = visitors.Where(o => !displayed.Contains(o.Key))
+            .Select(o => new PreviewObject(o, PreviewLayout.Kind(o), default, false));
+        return layout with { Objects = layout.Objects.Concat(extras).Select(obj =>
         {
-            var source = roots[obj.Source.Key];
-            var effective = _campaign.EffectiveObject(_campaign.CurrentMap,source);
-            return obj with { Source = effective, Position = FalloutGrid.HexCenter(effective.Header.Tile) - layout.Origin,
-                Hidden = (effective.Header.Flags & HexNavigation.Hidden) != 0 };
+            var source = roots.GetValueOrDefault(obj.Source.Key, obj.Source);
+            return ProjectPreviewObject(obj, _campaign.EffectiveObject(map, source), layout.Origin);
         }).ToArray() };
     }
+
+    private static PreviewObject ProjectPreviewObject(PreviewObject view, MapObject source, GroundPoint origin) => view with
+    {
+        Source = source,
+        Position = HexNavigation.Valid(source.Header.Tile) ? FalloutGrid.HexCenter(source.Header.Tile) - origin : view.Position,
+        Hidden = (source.Header.Flags & HexNavigation.Hidden) != 0,
+    };
     private void RefreshActiveTempleHud()
     {
         SynchronizeTemplePlayback();

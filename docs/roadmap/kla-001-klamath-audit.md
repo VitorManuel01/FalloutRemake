@@ -430,3 +430,37 @@ Torr e retorno ao grupo em `Node1100`. Esses caminhos não foram validados nesta
 (`SULIK_RECRUITMENT_OK`) e no Vanilla. Em headless, `--klamath-test` abriu a bolsa de Sulik com seu equipamento original
 depois das duas conversas (`KLA001_SULIK_OK`), com 350 caps fornecidos à sessão de QA. O teste focado
 `--companion-inventory-test` também passou na RPU.
+
+## 11. Fatia 7 — Sulik acompanha o jogador entre Downtown e Mall
+
+- **Seguimento no INT RPU.** O `critter_p_proc` de `kcsulik.int` (offset 11656) consulta LVAR 11 e GVAR 398 antes de seguir.
+  A caminhada começa quando a distância passa de 1,5 × LVAR 12 e vira corrida acima de 3 × LVAR 12. Com o valor inicial 6,
+  os limiares são 9 e 18 hexes. O remake procura um destino alcançável no anel em torno do jogador. Tenta posições mais
+  próximas quando uma parede ou uma porta corta o caminho. A posição é aplicada no runtime e a cena reproduz o trajeto.
+  [WorldKlamathSulik.cs](../../src/Runtime/WorldKlamathSulik.cs)
+- **Travessia.** No CE, `partyMemberRecoverLoad` restaura o mesmo membro do grupo e `_partyMemberSyncPosition` o posiciona
+  em torno do jogador antes de `map_enter_p_proc` (`party_member.cc` e `map.cc`, revisão `e97087b`). Sulik não tem
+  `map_exit_p_proc`. O `map_update_p_proc` (22432) trata consumíveis durante exploração. No remake, Sulik chega junto ao
+  jogador pelo exit grid Downtown ↔ Mall. A direção preferida é a rotação do jogador mais 4, como o primeiro membro no CE.
+  A cena do Mall usa uma projeção do objeto original de Downtown. A volta descarta essa projeção e usa a mesma chave no
+  mapa de origem, sem recriar o NPC nem a bolsa. [WorldSession.cs](../../src/Runtime/WorldSession.cs)
+- **Checkpoint.** O campo opcional `Companions[].Position` do v14 registra o mapa, a elevação, o hex e a rotação atuais
+  de Sulik. O campo `Map` do registro continua identificando Downtown para autenticar os dados e vincular a custódia dos
+  itens. Ferimentos e condições seguem no bloco de combate. Os saves da fatia 6 continuam começando com Sulik em
+  Downtown. O restore recusa trocar a origem ou apontar a posição para um mapa fora da rota verificada.
+  [WorldCompanionCheckpoint.cs](../../src/Runtime/WorldCompanionCheckpoint.cs)
+
+**Limites em relação ao CE.** A fatia cobre a exploração e a passagem entre Downtown e Mall. O jogo original também
+transporta o grupo por outras áreas, escolhe um desvio aleatório perto do ponto de seguimento e tem rotinas próprias para
+espera, abandono e uso de consumíveis. Aqui o desvio é determinístico, a posição de chegada é escolhida entre os vizinhos
+livres, e Sulik permanece no mapa em que estava quando o jogador sai do trecho coberto.
+
+**Verificação RPU.** O relatório percorreu as duas saídas originais, andou com Sulik no Mall e recarregou lá antes da volta.
+A mesma chave de Sulik, o martelo equipado, a jaqueta e a lança recebida do jogador sobreviveram à ida e volta. Dois
+ensaios controlados usaram a rotina de dano em combates manuais. Sulik ficou com 77 HP em Downtown, baixou a 69 HP no
+Mall e voltou com 69 HP após o load. O Godot headless desenhou uma só instância em cada chegada e abriu a mesma bolsa
+no Mall (`KLA001_SULIK_TRAVEL_OK`). [KlamathTalkReport.cs](../../tools/TempleInspector/KlamathTalkReport.cs),
+[KlamathTravelPreviewChecks.cs](../../src/Preview/KlamathTravelPreviewChecks.cs)
+
+Os 715 grupos do `--self-test` passaram antes e depois. Os relatórios de travessia e diálogo passaram na RPU e no Vanilla.
+Na RPU, `--companion-inventory-test` e `--prologue-test` também passaram em headless.

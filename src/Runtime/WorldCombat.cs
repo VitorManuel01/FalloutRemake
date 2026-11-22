@@ -115,7 +115,7 @@ public sealed partial class WorldSession
     {
         ArgumentNullException.ThrowIfNull(fight);
         if (!fight.Turn.Over) return CombatCommitStatus.NotOver;
-        if (!ReferenceEquals(fight, _activeFight) && fight.Combatants.Any(c => _companionEquipment.ContainsKey((CurrentMap, c.Id))))
+        if (!ReferenceEquals(fight, _activeFight) && fight.Combatants.Any(c => CompanionAt(CurrentMap, c.Id) != null))
             return CombatCommitStatus.InvalidFight;
         var fightLoads = ReferenceEquals(fight, _activeFight) ? _fightLoads : null;
         var fightTraps = ReferenceEquals(fight, _activeFight) ? _fightTraps : null;
@@ -134,12 +134,12 @@ public sealed partial class WorldSession
             if (duel == CombatCommitStatus.Ready) { _poison = players[0].Poison; _gameTime = fight.GameTime; _playerCrippled = players[0].Conditions; KeepHand(players[0]); CommitFightFirearms(fight, players[0], fightLoads); KeepFightSneak(fight); }
             return duel;
         }
-        var roots = Current.Map.ObjectLayers.SelectMany(l => l.Objects).ToDictionary(o => o.Key, StringComparer.Ordinal);
+        var roots = Current.Map.ObjectLayers.SelectMany(l => l.Objects).Concat(ExtraPartyActors(CurrentMap)).ToDictionary(o => o.Key, StringComparer.Ordinal);
         var dead = new List<DefeatedCritter>();
         var standing = new List<SurvivingCritter>();
         foreach (CombatantState foe in fight.Combatants.Where(c => !c.IsPlayer))
         {
-            if (!roots.TryGetValue(foe.Id, out MapObject? source) || source.Header.Pid != foe.Pid || source.Header.Elevation != foe.Elevation
+            if (!roots.TryGetValue(foe.Id, out MapObject? source) || SulikAwayFromHome(CurrentMap, foe.Id) || source.Header.Pid != foe.Pid || source.Header.Elevation != foe.Elevation
                 || (source.Header.Pid >> 24) != 1) return CombatCommitStatus.StaleSource;
             if (IsDefeated(CurrentMap, foe.Id)) return CombatCommitStatus.AlreadyDefeated;
             if (foe.PartyMember)
@@ -196,6 +196,7 @@ public sealed partial class WorldSession
         }
         else RunDeathScripts(dead.Select(d => (d.Map, d.Key)));
         foreach (SurvivingCritter critter in standing) _survivors[(critter.Map, critter.Key)] = critter;
+        RememberSulikCombatPosition();
         _combatExperience += awarded; GainExperience(awarded);
         _playerDamage = players[0].Stats.MaxHitPoints - players[0].HitPoints;
         _poison = players[0].Poison;
@@ -239,11 +240,12 @@ public sealed partial class WorldSession
         {
             if (dead?.Key == null || _defeated.ContainsKey((dead.Map, dead.Key)) || !_areas.TryGetValue(dead.Map, out WorldArea? area))
                 throw new InvalidDataException("Checkpoint corpse is duplicated or outside the restored areas.");
-            MapObject? source = area.Map.ObjectLayers.SelectMany(l => l.Objects).FirstOrDefault(o => o.Key == dead.Key);
-            Prototype? prototype = area.Map.Prototypes.FirstOrDefault(p => p.Pid == dead.Pid);
+            MapObject? source = CompanionActor(dead.Map, dead.Key) ?? area.Map.ObjectLayers.SelectMany(l => l.Objects).FirstOrDefault(o => o.Key == dead.Key);
+            Prototype? prototype = source == null ? null : PartyActorPrototype(dead.Map, source) ?? area.Map.Prototypes.FirstOrDefault(p => p.Pid == dead.Pid);
             bool cameron = cameronKilled && dead.Map == 3 && (source?.Offset == 425776 || (source?.Header.Elevation == 2 && source?.Header.Tile == 13728 && source?.Header.Pid == 16777490));
             bool party = source != null && PartyCritter(dead.Map, source);
-            if (source == null || prototype == null || source.Header.Pid != dead.Pid || !(EncounterPids.Contains(dead.Pid) || cameron || ScriptCombatant(dead.Map, source) || party)
+            if (source == null || prototype == null || SulikAwayFromHome(dead.Map, dead.Key) || source.Header.Pid != dead.Pid
+                || !(EncounterPids.Contains(dead.Pid) || cameron || ScriptCombatant(dead.Map, source) || party)
                 || source.Header.Elevation != dead.Elevation || !HexNavigation.Valid(dead.Hex) || (source.Header.Flags & HexNavigation.Hidden) != 0)
                 throw new InvalidDataException("Checkpoint corpse does not match an encounter critter of its MAP.");
             HexNavigation navigation = area.Doors.Navigation(dead.Elevation);
@@ -268,9 +270,10 @@ public sealed partial class WorldSession
                 || (alive.Crippled & ~DamageFlags.Crippled) != 0
                 || _survivors.Values.Any(s => s.Map == alive.Map && s.Elevation == alive.Elevation && s.Hex == alive.Hex))
                 throw new InvalidDataException("Checkpoint survivor is duplicated, already dead or outside the restored areas.");
-            MapObject? source = area.Map.ObjectLayers.SelectMany(l => l.Objects).FirstOrDefault(o => o.Key == alive.Key);
-            Prototype? prototype = area.Map.Prototypes.FirstOrDefault(p => p.Pid == alive.Pid);
-            if (source == null || prototype == null || source.Header.Pid != alive.Pid || !(EncounterPids.Contains(alive.Pid) || ScriptCombatant(alive.Map, source) || PartyCritter(alive.Map, source))
+            MapObject? source = CompanionActor(alive.Map, alive.Key) ?? area.Map.ObjectLayers.SelectMany(l => l.Objects).FirstOrDefault(o => o.Key == alive.Key);
+            Prototype? prototype = source == null ? null : PartyActorPrototype(alive.Map, source) ?? area.Map.Prototypes.FirstOrDefault(p => p.Pid == alive.Pid);
+            if (source == null || prototype == null || SulikAwayFromHome(alive.Map, alive.Key) || source.Header.Pid != alive.Pid
+                || !(EncounterPids.Contains(alive.Pid) || ScriptCombatant(alive.Map, source) || PartyCritter(alive.Map, source))
                 || source.Header.Elevation != alive.Elevation || (source.Header.Flags & HexNavigation.Hidden) != 0
                 || alive.HitPoints < 1 || alive.HitPoints > DerivedCombatStats.FromCritter(CritterPrototypeData.Read(prototype)).MaxHitPoints)
                 throw new InvalidDataException("Checkpoint survivor does not match an encounter critter of its MAP.");

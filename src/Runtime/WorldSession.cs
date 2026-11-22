@@ -354,6 +354,7 @@ public sealed partial class WorldSession
         DoorSession doors = DoorSession.FromMap(map, DoorSession.SupportsTempleDoorAdapter(map));
         var scenery = new ScenerySession(); doors.IsSceneryReplaced = scenery.Replaces;
         doors.ProjectObject = source => EffectiveObject(id, source); doors.ProjectDoor = key => TempleGate(id, key);
+        if (id == PrologueWorldMap.Mall) doors.AdditionalActors = () => ExtraPartyActors(id);
         doors.AllowTempleExitUse = key => id == 3 && CanUseTempleExit(key);
         doors.HazardHexesAt = elevation => ArmedTrapHexes(id, elevation);
         // KLA-001: the door template only in Klamath. The prologue's matching doors (arcaves doorl100, arvillag ascrldr) keep
@@ -363,7 +364,9 @@ public sealed partial class WorldSession
         InstallKlamathMerchants(map, items);
         items.Changed += ReleaseHands;
         doors.ExperienceGained += GainExperience;
-        area = new WorldArea(map, doors, new TempleTravel(map, doors), items, scenery);
+        var travel = new TempleTravel(map, doors);
+        if (SulikTravelMap(id)) travel.Walked = SulikWalked;
+        area = new WorldArea(map, doors, travel, items, scenery);
         if (id == InitialMap) InstallStartingInventory(area);
         _areas.Add(id, area); return area;
     }
@@ -440,8 +443,12 @@ public sealed partial class WorldSession
         try { reward = PrepareEntryReward(destination,target); }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or KeyNotFoundException)
         { return option with { Status = ExitStatus.UnavailableMap }; }
+        var follower = PrepareSulikArrival(destination);
+        if (follower is { Position: null }) return option with { Status = ExitStatus.BlockedDestination };
+        int previousMap = CurrentMap;
         // Leaving the map ends the Sneak mode (_queue_leaving_map).
         target.Travel.Arrive(destination); CurrentMap = destination.Map; ResetSneak(); _programGlobals.Clear();
+        if (follower is { Position: { } position }) PlaceSulik(previousMap, follower.Value.Key, position);
         _enteredMaps.Add(destination.Map);
         RunArgardenEnter(); RunSmokeEnter(); RunKlamathRestock();
         if (reward is { } entry) { _arroyoReward = entry.Reward; _arroyoGlobals = entry.Globals; GainExperience(entry.Reward.Experience); }
@@ -642,6 +649,7 @@ public sealed partial class WorldSession
         candidate.RestoreElderInventory(checkpoint);
         candidate.RestoreCompanionRoster(checkpoint.Companions, companionEligible);
         candidate.RestoreCombat(checkpoint.Combat, checkpoint.Duel?.Outcome == TempleDuelOutcome.Killed);
+        candidate.ValidateCompanionCombatPositions();
         candidate.RestoreMerchantCombat(checkpoint.Script);
         foreach (var (area, rows) in bodyLoot) area.Items.RestoreBodyLoot(rows);
         // Script grants and takes act on carried items, which body loot completes; dropped or stored grants follow.
