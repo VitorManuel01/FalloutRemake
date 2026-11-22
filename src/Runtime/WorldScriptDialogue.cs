@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Serialization;
 using FalloutRemake.Import;
+using FalloutRemake.Runtime.Combat;
 
 namespace FalloutRemake.Runtime;
 
@@ -200,6 +201,8 @@ public sealed class ScriptDialogueProfile
     public string Fingerprint { get; }
     /// <summary>The fingerprint without the optional programs: saves made before they joined restore unchanged.</summary>
     public string BaseFingerprint { get; }
+    private string BeforeSulikFingerprint { get; }
+    internal bool MatchesCheckpoint(string fingerprint) => fingerprint == Fingerprint || fingerprint == BaseFingerprint || fingerprint == BeforeSulikFingerprint;
     public ScriptDialogueProfile(IReadOnlyDictionary<string, IntProgram> programs, IReadOnlyDictionary<int, int> globals,
         Func<int, string?> listPath, Func<string, MessageTextFile?> messages, Func<MapObject, string> nameOf, Func<int, int?> declaredLocals,
         Func<int, string>? skillMessage = null)
@@ -209,7 +212,8 @@ public sealed class ScriptDialogueProfile
         static string Print(IEnumerable<KeyValuePair<string, IntProgram>> set) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join("|",
             set.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => p.Key + ":" + p.Value.Source.Sha256)) + "|script-dialogue-v1")));
         Fingerprint = Print(_programs);
-        BaseFingerprint = Print(_programs.Where(p => !OptionalPrograms.ContainsKey(p.Key) && !KlamathMerchants.RpuPrograms.ContainsKey(p.Key)));
+        BaseFingerprint = Print(_programs.Where(p => !OptionalPrograms.ContainsKey(p.Key) && !KlamathMerchants.RpuPrograms.ContainsKey(p.Key) && p.Key != KlamathSulik.Program));
+        BeforeSulikFingerprint = Print(_programs.Where(p => p.Key != KlamathSulik.Program));
     }
     public IntProgram? Program(string path) => _programs.GetValueOrDefault(path);
     /// <summary>A verified program whose use_skill_on_p_proc / pickup_p_proc the Skilldex runs (dialogue programs included).</summary>
@@ -262,6 +266,12 @@ public sealed class ScriptDialogueProfile
             }
             catch (Exception error) when (error is IOException or InvalidDataException or KeyNotFoundException) { }
         }
+        try
+        {
+            IntProgram sulik = IntProgram.Read(data.Read(KlamathSulik.Program));
+            if (KlamathSulik.Verified(sulik)) programs[KlamathSulik.Program] = sulik;
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or KeyNotFoundException) { }
         ActorLocation? grazing = null;
         try { grazing = KlamathMerchants.GrazingStart(IntProgram.Read(data.Read(KlamathMerchants.GrazingProgram))); }
         catch (Exception error) when (error is IOException or InvalidDataException or KeyNotFoundException) { }
@@ -546,7 +556,7 @@ public sealed partial class WorldSession
             ValidateRpuBarterCheckpoint(saved);
             return;
         }
-        if (ScriptProfile() is not { } profile || saved.Profile != profile.Fingerprint && saved.Profile != profile.BaseFingerprint)
+        if (ScriptProfile() is not { } profile || !profile.MatchesCheckpoint(saved.Profile))
             throw new InvalidDataException("Checkpoint dialogue-script state requires the verified dialogue profile.");
         if (saved.Globals == null || saved.MapVariables == null || saved.Locals == null || saved.Granted == null || saved.Taken == null || saved.Received == null
             || saved.SkillPoints is not { Length: CharacterSkill.Count } points || points.Any(p => p is < 0 or > 300) || saved.Experience is < 0 or > 100000
@@ -626,12 +636,16 @@ public sealed partial class WorldSession
         private int _xp, _ticks; private readonly int[] _skills = new int[CharacterSkill.Count];
         private readonly HashSet<int> _areas = new();
         private readonly List<string> _lines = new();
+        private readonly bool _sulik;
+        private bool _recruitSulik;
+        private int? _sulikTeam;
         public ScriptTalk(WorldSession world, ScriptDialogueProfile profile, MapObject npc, IntProgram program, int skill = -1,
             bool sourceIsDude = true, bool merchantDeath = false)
         {
             _world = world; _profile = profile; _npc = npc; _map = world.CurrentMap; SkillBeingUsed = skill;
             SourceIsDude = sourceIsDude;
             _merchantDeath = merchantDeath;
+            _sulik = KlamathSulik.Verified(program) && world.IsKlamathSulik(_map, npc);
             _trailing = ScriptDialogueProfile.TrailingLocals.Contains(program.Source.Sha256);
             Machine = new IntDialogueMachine(program, this, world._programGlobals.GetValueOrDefault((_map, npc.Header.Sid)));
         }
@@ -740,6 +754,11 @@ public sealed partial class WorldSession
             }
             var critter = NpcData();
             if (stat is >= 0 and <= 6 || stat == 34) return critter.BaseStat(stat) + critter.BonusStat(stat);
+            if (_sulik && stat is 7 or 35)
+            {
+                int max = DerivedCombatStats.FromCritter(critter).MaxHitPoints;
+                return stat == 7 ? max : _world.EffectiveObject(_map, _npc).State.GetValueOrDefault("hp", max);
+            }
             throw new InvalidDataException($"NPC stat {stat} outside the dialogue subset.");
         }
         public int KillType(IntObjectKind who) => who == IntObjectKind.Self ? NpcData().KillType
@@ -762,10 +781,38 @@ public sealed partial class WorldSession
         }
         public int HasTrait(int type, IntObjectKind who, int trait)
         {
+            if (_sulik && who == IntObjectKind.Self && type == 1 && trait == 6)
+                return _sulikTeam ?? (_world._companionEquipment.ContainsKey((_map, _npc.Key)) ? 0 : KlamathSulik.TownTeam);
             if (who != IntObjectKind.Dude) throw new InvalidDataException("NPC traits are outside the dialogue subset.");
             if (type == 2) return trait is >= 0 and <= 15 && _world.Character.Has((CharacterTrait)trait) ? 1 : 0;
             if (type == 0) return _world._perks.Rank(trait);
             throw new InvalidDataException($"has_trait type {type} outside the dialogue subset.");
+        }
+        public int CurrentTown() => _sulik ? PrologueWorldMap.KlamathArea : throw new InvalidDataException("current_town outside the dialogue subset.");
+        public int PartyCount() => _sulik ? _world.PartyMembers().Count + 1 + (_recruitSulik && !_world._companionEquipment.ContainsKey((_map, _npc.Key)) ? 1 : 0)
+            : throw new InvalidDataException("party_count outside the dialogue subset.");
+        public IntObject? PartyMember(int pid)
+        {
+            if (!_sulik) throw new InvalidDataException("party_member_obj outside the dialogue subset.");
+            return pid == _npc.Header.Pid && (_recruitSulik || _world._companionEquipment.ContainsKey((_map, _npc.Key)))
+                ? new(IntObjectKind.Self) : null;
+        }
+        public int CritterState(IntObjectKind who) => _sulik && who == IntObjectKind.Self
+            ? (_world.IsDefeated(_map, _npc.Key) ? 1 : 0) : throw new InvalidDataException("critter_state outside the dialogue subset.");
+        public int SetCritterTrait(IntObjectKind who, int type, int trait, int value)
+        {
+            if (!_sulik || who != IntObjectKind.Self || type != 1 || trait != 6 || value != 0)
+                throw new InvalidDataException("critter_add_trait outside Sulik's recruitment.");
+            _sulikTeam = value;
+            return value;
+        }
+        public void AddPartyMember(IntObjectKind who)
+        {
+            if (!_sulik || who != IntObjectKind.Self || _sulikTeam != 0
+                || Variable(IntVariableScope.GameGlobal, KlamathSulik.DebtGlobal) != 1
+                || Variable(IntVariableScope.ScriptLocal, KlamathSulik.PartyLocal) <= 0)
+                throw new InvalidDataException("party_add outside Sulik's verified recruitment.");
+            _recruitSulik = true;
         }
         public int Carrying(IntObjectKind who, int pid) => who == IntObjectKind.Dude
             ? _world.Carried.Where(c => c.Source.Header.Pid == pid).Sum(c => c.Quantity) + _dudeDelta.GetValueOrDefault(pid)
@@ -885,6 +932,8 @@ public sealed partial class WorldSession
         public string? Commit()
         {
             var area = _world._areas[_map];
+            var recruitment = _recruitSulik ? _world.PlanSulikRecruitment(_npc) : null;
+            if (_recruitSulik && recruitment == null) return "Sulik não pode entrar no grupo agora.";
             // Dude losses come first from script grants, then from collected items, in key order.
             var lost = _moves.Where(m => m.From == IntObjectKind.Dude && m.To != IntObjectKind.Dude).GroupBy(m => m.Pid).ToDictionary(g => g.Key, g => g.Count());
             foreach (var l in _limbo.Where(l => l.From == IntObjectKind.Dude)) lost[l.Pid] = lost.GetValueOrDefault(l.Pid) + 1;
@@ -929,6 +978,7 @@ public sealed partial class WorldSession
             if (DudeMove is { } move) _world.Current.Travel.Arrive(_world.Location with { Hex = move.Tile });
             if (InventoryToBox) _world.MoveKlamathInventoryToBox(area, _npc);
             if (_inventoryFromBox) area.Items.ReceiveMerchantBox(_npc.Key);
+            if (recruitment is { } joined) _world.RecruitSulik(_npc, joined.Strength, joined.Stock);
             _world.TempleRevision++;
             return null;
         }

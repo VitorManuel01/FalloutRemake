@@ -12,8 +12,8 @@ using FalloutRemake.Runtime.Combat;
 /// speaker on every Klamath map it explores the option paths breadth-first from a fresh session (bounded by depth and
 /// count) and fails on any Unsupported stop. It then checks the effects the paths reach: gdialog_barter requests, any move
 /// (only Sajag's room, move_to + 8 hours), load_map(14, 13) to the Grazing start with GVAR_LOAD_MAP_INDEX = 13, and save/load after each.
-/// For the RPU this also runs caught theft, combat and corpse looting through WorldSession. With no audited copy
-/// (Vanilla) every speaker must stay silent (NoScript).
+/// For the RPU this also runs caught theft, combat, corpse looting and Sulik's recruitment through WorldSession.
+/// With no audited copy (Vanilla) every speaker must stay silent (NoScript).
 /// </summary>
 public static class KlamathTalkReport
 {
@@ -114,6 +114,19 @@ public static class KlamathTalkReport
             }
             return targets.Contains(world.Location.Hex);
         }
+        int CollectOpenCaps(WorldSession world)
+        {
+            int taken = 0;
+            int elevation = world.Location.Elevation;
+            foreach (var box in world.Current.Map.AllObjects.Where(o => o.Header.Pid >> 24 == 0 && o.Header.Sid == -1 && o.Header.Elevation == elevation
+                && HexNavigation.Valid(o.Header.Tile) && o.Inventory.Any(e => e.Object.Header.Pid == 41)).OrderBy(o => o.Header.Tile))
+            {
+                if (!WalkNextTo(world, box.Header.Tile)) continue;
+                foreach (var caps in box.Inventory.Where(e => e.Object.Header.Pid == 41))
+                    if (world.TakeItem(box.Key, caps.Object.Key, caps.Quantity, false) == ItemTakeStatus.Ready) taken += caps.Quantity;
+            }
+            return taken;
+        }
         int fundedCaps = 0, guidedRoom = 0;
         byte[]? fundedSave = null;
         WorldSession Funded(int map)
@@ -122,15 +135,7 @@ public static class KlamathTalkReport
                 return WorldSession.Restore(Load, PrologueWorldMap.CampaignMaps, CheckpointFile.Decode(fundedSave), catalog.Source.Sha256,
                     PrologueWorldMap.Downtown, runtimePrototype: prototypes.Get, scriptProfile: () => profile);
             var world = Fresh(map);
-            int taken = 0;
-            foreach (var box in world.Current.Map.AllObjects.Where(o => o.Header.Pid >> 24 == 0 && o.Header.Sid == -1 && o.Header.Elevation == 0
-                && HexNavigation.Valid(o.Header.Tile) && o.Inventory.Any(e => e.Object.Header.Pid == 41)).OrderBy(o => o.Header.Tile))
-            {
-                if (!WalkNextTo(world, box.Header.Tile)) continue;
-                foreach (var caps in box.Inventory.Where(e => e.Object.Header.Pid == 41).ToArray())
-                    if (world.TakeItem(box.Key, caps.Object.Key, caps.Quantity, false) == ItemTakeStatus.Ready) taken += caps.Quantity;
-            }
-            fundedCaps = taken; fundingDoors = doorsOpened.ToArray();
+            fundedCaps = CollectOpenCaps(world); fundingDoors = doorsOpened.ToArray();
             fundedSave = CheckpointFile.Encode(world.Capture(catalog.Source.Sha256));
             return world;
         }
@@ -145,6 +150,180 @@ public static class KlamathTalkReport
                 throw new InvalidOperationException($"Save/load changed the Klamath talk state after {what}.");
             saves++;
         }
+
+        object SulikRecruitment()
+        {
+            const int downtown = PrologueWorldMap.Downtown, caves = PrologueWorldMap.RatCaves;
+            const int capsPid = 41, price = 350, released = 235, metSulik = 716, townReputation = 48;
+            const string maidaProgram = "scripts/kcmaida.int", sulikProgram = "scripts/kcsulik.int";
+            var map = Load(downtown);
+            MapObject Npc(string program) => map.AllObjects.Single(o => o.Header.Pid >> 24 == 1
+                && map.ScriptBindings.Any(b => b.Sid == o.Header.Sid && b.Program.Path == program));
+            var maida = Npc(maidaProgram);
+            var sulik = Npc(sulikProgram);
+            int Caps(WorldSession w) => w.Carried.Where(c => c.Source.Header.Pid == capsPid).Sum(c => c.Quantity);
+            int Global(WorldSession w, int index) => w.ScriptVariable(IntVariableScope.GameGlobal, index);
+            int Local(WorldSession w, MapObject npc, int index) => w.ScriptVariable(IntVariableScope.ScriptLocal, index, downtown, npc.Header.Sid);
+
+            ScriptTalkView Begin(WorldSession w, MapObject npc)
+            {
+                if (!WalkNextTo(w, w.EffectiveObject(downtown, npc).Header.Tile))
+                    throw new InvalidOperationException($"No route to {profile.CritterName(map, npc)}.");
+                return w.BeginScriptTalk(npc.Key, false)
+                    ?? throw new InvalidOperationException($"Could not talk to {profile.CritterName(map, npc)}: {w.CanBeginScriptTalk(npc.Key, false)}.");
+            }
+            ScriptTalkView Acknowledge(WorldSession w, ScriptTalkView view)
+            {
+                for (int step = 0; view.Stop == IntDialogueStop.AwaitingMessage && step < 12; step++)
+                    view = w.ChooseScriptTalk(0) ?? throw new InvalidOperationException("Missing continuation after dialogue message.");
+                return view;
+            }
+            bool Pick(WorldSession w, ref ScriptTalkView view, params string[] choices)
+            {
+                view = Acknowledge(w, view);
+                if (view.Stop != IntDialogueStop.AwaitingChoice) return false;
+                int index = Array.FindIndex(view.OptionProcedureNames, n => choices.Contains(n, StringComparer.OrdinalIgnoreCase));
+                if (index < 0) return false;
+                view = w.ChooseScriptTalk(index) ?? throw new InvalidOperationException($"No response to {choices[0]}.");
+                return true;
+            }
+            void Finish(WorldSession w, ScriptTalkView view, string program)
+            {
+                var code = profile.Program(program)!;
+                var distance = StaticDistance(code, "Node999");
+                var picked = new Dictionary<int, int>();
+                for (int step = 0; view.Open && step < 24; step++)
+                {
+                    int choice = view.Stop == IntDialogueStop.AwaitingChoice && view.OptionProcedures.Length != 0
+                        ? Enumerable.Range(0, view.OptionProcedures.Length).OrderBy(i => picked.GetValueOrDefault(view.OptionProcedures[i]))
+                            .ThenBy(i => distance.GetValueOrDefault(view.OptionProcedures[i], int.MaxValue)).First() : 0;
+                    if (view.Stop == IntDialogueStop.AwaitingChoice && choice < view.OptionProcedures.Length)
+                    {
+                        int proc = view.OptionProcedures[choice];
+                        picked[proc] = picked.GetValueOrDefault(proc) + 1;
+                    }
+                    view = w.ChooseScriptTalk(choice) ?? throw new InvalidOperationException($"{program}: no continuation after choice {choice}.");
+                }
+                if (view.Stop != IntDialogueStop.Halted)
+                    throw new InvalidOperationException($"{program}: dialogue did not finish ({view.Stop}, {view.Problem}).");
+            }
+            string[] Pay(WorldSession w, bool requireOffer)
+            {
+                var view = Begin(w, maida);
+                var path = new List<string>();
+                foreach (var choice in new[] { "Node005", "Node013", "Node014", "Node015", "Node016", "Node017", "Node018", "Node945|Node955", "barter_for_sulik" })
+                {
+                    var offered = choice.Split('|');
+                    if (!Pick(w, ref view, offered))
+                    {
+                        if (requireOffer) throw new InvalidOperationException($"Maida did not offer {choice} after {string.Join(" → ", path)}: {string.Join(", ", view.OptionProcedureNames)}.");
+                        break;
+                    }
+                    path.Add(choice);
+                }
+                Finish(w, view, maidaProgram);
+                return path.ToArray();
+            }
+            WorldSession Reload(WorldSession w, string stage)
+            {
+                var bytes = CheckpointFile.Encode(w.Capture(catalog.Source.Sha256));
+                var restored = WorldSession.Restore(Load, PrologueWorldMap.CampaignMaps, CheckpointFile.Decode(bytes), catalog.Source.Sha256,
+                    w.InitialMap, runtimePrototype: prototypes.Get, aiPackets: aiPackets, scriptProfile: () => profile);
+                if (!CheckpointFile.Encode(restored.Capture(catalog.Source.Sha256)).SequenceEqual(bytes))
+                    throw new InvalidOperationException($"Sulik recruitment: checkpoint changed after {stage}.");
+                saves++;
+                return restored;
+            }
+
+            var poor = Funded(downtown);
+            int poorCaps = Caps(poor), poorExperience = poor.Experience, poorRep = Global(poor, townReputation);
+            Pay(poor, requireOffer: true);
+            if (Caps(poor) != poorCaps || poor.Experience != poorExperience || Global(poor, released) != 0
+                || Global(poor, townReputation) != poorRep || Local(poor, maida, 11) != 0 || poor.PartyMembers().Any(o => o.Key == sulik.Key))
+                throw new InvalidOperationException("Maida's insufficient-funds response changed cash, XP, reputation or recruitment.");
+
+            // Authentic caps sources. This isolated scenario stages cross-map arrivals, including the Rat Caves ladder
+            // destination from level 1, then takes the native chest items and uses the Elder's actual Node015 grant.
+            var world = Fresh(3);
+            ArroyoHostilityReport.Travel(world, 126);
+            ArroyoHostilityReport.Travel(world, 4);
+            var elder = ArroyoElderSource.Match(world.Current.Map) ?? throw new InvalidOperationException("The RPU Elder was not found.");
+            var elderTalk = world.BeginScriptTalk(elder.Key, false);
+            foreach (int choice in new[] { 1, 2, 0 })
+            {
+                if (elderTalk is not { Open: true }) throw new InvalidOperationException("The Elder's reward dialogue stopped early.");
+                elderTalk = world.ChooseScriptTalk(choice);
+            }
+            int elderCaps = Caps(world);
+            var ladder = Load(caves).AllObjects.Single(o => o.Header.Tile == 14918 && o.State.ContainsKey("destinationBuiltTile"));
+            int built = ladder.State["destinationBuiltTile"];
+            var caveArrival = new ActorLocation(caves, (built >> 29) & 7, built & 0x3FFFFFF, 0);
+            if (elderCaps != 152 || world.LoadMapFromScript(caves, caveArrival).Status != ExitStatus.Ready)
+                throw new InvalidOperationException("Could not collect the Elder's 152 caps or enter the Rat Caves funding fixture.");
+            int caveCaps = CollectOpenCaps(world);
+            if (caveCaps != 109 || world.LoadMapFromScript(downtown).Status != ExitStatus.Ready)
+                throw new InvalidOperationException($"Expected 109 native Rat Caves caps before entering Downtown, got {caveCaps}.");
+            int downtownCaps = CollectOpenCaps(world), beforeCaps = Caps(world), beforeXp = world.Experience, beforeRep = Global(world, townReputation);
+            if (downtownCaps != 101 || beforeCaps != elderCaps + caveCaps + downtownCaps || beforeCaps <= price)
+                throw new InvalidOperationException($"Real map funding yielded {beforeCaps} caps, including {downtownCaps} from Downtown.");
+
+            string[] payment = Pay(world, requireOffer: true);
+            void Paid(WorldSession w)
+            {
+                if (Caps(w) != beforeCaps - price || w.Experience != beforeXp + 500 || Global(w, released) != 1
+                    || Global(w, townReputation) != beforeRep + 10 || Local(w, maida, 11) != 1)
+                    throw new InvalidOperationException($"Sulik payment diverged: {Caps(w)} caps, {w.Experience - beforeXp} XP, GVAR 235={Global(w, released)}, "
+                        + $"GVAR 48={Global(w, townReputation)}, Maida LVAR 11={Local(w, maida, 11)}.");
+            }
+            Paid(world);
+            if (world.PartyMembers().Any(m => m.Key == sulik.Key) || Global(world, metSulik) != 0)
+                throw new InvalidOperationException("Maida's payment recruited Sulik before speaking to him.");
+            world = Reload(world, "payment before recruitment");
+            string[] repeat = Pay(world, requireOffer: false);
+            Paid(world);
+
+            var recruitment = Begin(world, sulik);
+            string[] join = { "Node044", "Node052", "Node053", "Node800" };
+            foreach (string op in join)
+                if (!Pick(world, ref recruitment, op))
+                    throw new InvalidOperationException($"Sulik did not offer {op}: {recruitment.Stop} {recruitment.Problem} or {string.Join(", ", recruitment.OptionProcedureNames)}.");
+            Finish(world, recruitment, sulikProgram);
+            Paid(world);
+            void Recruited(WorldSession w)
+            {
+                if (w.PartyMembers().Count(o => o.Key == sulik.Key) != 1 || w.CompanionEquipmentMembers().Count(o => o.Key == sulik.Key) != 1
+                    || Global(w, metSulik) != 1 || Local(w, sulik, 11) != 0 || Local(w, sulik, 12) != 6 || Local(w, sulik, 13) != 43
+                    || !w.CompanionItems(sulik.Key).Where(i => i.OwnerKey == sulik.Key).Select(i => (i.Source.Header.Pid, i.Quantity))
+                        .OrderBy(i => i.Pid).SequenceEqual(new[] { (6, 1), (74, 1) }))
+                    throw new InvalidOperationException("Sulik's Node800 did not enroll one companion with the verified state and native gear.");
+            }
+            Recruited(world);
+
+            var item = world.Carried.Single(c => c.Source.Header.Pid == WorldSession.StartingSpearPid);
+            bool Matches(CarriedItem c) => c.Map == item.Map && c.OwnerKey == item.OwnerKey && c.Source.Key == item.Source.Key;
+            if (world.GiveCompanionItem(sulik.Key, item, 1) != ItemTakeStatus.Ready || world.Carried.Any(Matches)
+                || world.CompanionItems(sulik.Key).Where(Matches).Sum(c => c.Quantity) != 1)
+                throw new InvalidOperationException("Giving Sulik the starting spear did not move one original unit into his bag.");
+            world = Reload(world, "bag transfer");
+            Recruited(world);
+            Paid(world);
+            if (world.Carried.Any(Matches)) throw new InvalidOperationException("Reload left a duplicate spear with the player.");
+            var stored = world.CompanionItems(sulik.Key).Single(Matches);
+            if (stored.Quantity != 1 || world.TakeCompanionItem(sulik.Key, stored, 1) != ItemTakeStatus.Ready)
+                throw new InvalidOperationException("The saved spear could not be returned from Sulik's bag.");
+            world = Reload(world, "bag return");
+            Finish(world, Begin(world, sulik), sulikProgram);
+            Recruited(world);
+            Paid(world);
+            if (world.Carried.Where(Matches).Sum(c => c.Quantity) != 1 || world.CompanionItems(sulik.Key).Any(Matches))
+                throw new InvalidOperationException("The returned spear did not survive save/load as a single unit.");
+            return new { Status = "SULIK_RECRUITMENT_OK", Sulik = sulik.Key, Funds = new { Elder = elderCaps, RatCaves = caveCaps, Downtown = downtownCaps },
+                InsufficientCaps = poorCaps, BeforeCaps = beforeCaps, PaidCaps = price, AfterCaps = Caps(world), Payment = payment, Repeat = repeat,
+                Join = join, Experience = world.Experience - beforeXp, Global235 = Global(world, released), Global716 = Global(world, metSulik),
+                KlamathReputation = Global(world, townReputation), BagItem = item.Source.Header.Pid, Restored = true };
+        }
+
+        object? sulikRecruitment = profile.Program(KlamathSulik.Program) == null ? null : SulikRecruitment();
 
         (object Report, WorldSession Loaded) MerchantFight(WorldSession world, string program, MapObject npc)
         {
@@ -750,7 +929,7 @@ public static class KlamathTalkReport
             }
 
         }
-        return new { Status = "KLAMATH_TALK_OK", BoxPlacement = boxPlacement, Surplus = surplusCheck, MerchantCorpse = corpseCheck, MerchantFights = merchantFights,
+        return new { Status = "KLAMATH_TALK_OK", Sulik = sulikRecruitment, BoxPlacement = boxPlacement, Surplus = surplusCheck, MerchantCorpse = corpseCheck, MerchantFights = merchantFights,
             InaccessibleFights = inaccessibleFights,
             FundingDoors = fundingDoors, Restocked = restocked, Trades = trades, Boxes = boxes, FundedCaps = fundedCaps, Guided = guided, AuditedPrograms = audited,
             profile.GrazingStart, Saves = saves, Speakers = speakers };

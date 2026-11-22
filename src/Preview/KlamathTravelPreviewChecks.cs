@@ -84,6 +84,28 @@ public partial class TemplePreview
             }
         }
 
+        async Task TalkTo(PreviewObject npc)
+        {
+            await OpenRouteTo(npc);
+            Assert(FriendlyTalkApproach(npc) != null, $"No dialogue route to {npc.Source.Key}.");
+            BeginFriendlyInteraction(npc);
+            for (int i = 0; i < 60 && _villageDialogue == null; i++)
+            {
+                _walker!.Advance(1000); UpdateWalkerPosition(); CompleteFriendlyApproach(); await Frames(1);
+            }
+            Assert(_villageDialogue is ClassicDialogueWindow, $"Dialogue did not open for {npc.Source.Key}.");
+        }
+
+        async Task Choose(params string[] procedures)
+        {
+            var node = _campaign!.ActiveScriptTalk;
+            int index = node == null ? -1 : Array.FindIndex(node.OptionProcedureNames, p => procedures.Contains(p, StringComparer.OrdinalIgnoreCase));
+            Assert(index >= 0 && _villageDialogue is ClassicDialogueWindow,
+                $"Expected {string.Join("/", procedures)}, got {string.Join(",", node?.OptionProcedureNames ?? Array.Empty<string>())}.");
+            ((ClassicDialogueWindow)_villageDialogue!).Choose(index);
+            await Frames(1);
+        }
+
         Exit(PrologueWorldMap.Mall); await Frames();
         Arrived(PrologueWorldMap.Mall, 0, "Downtown→Mall");
         // On foot to the manhole (the RPU route of --klamath-travel-report): an unscripted door, two zimtldor and the locked ksmalldr.
@@ -110,18 +132,8 @@ public partial class TemplePreview
         {
             var maida = _layout!.Objects.Single(o => o.Source.Key == ScriptedKey("scripts/kcmaida.int"));
             // The unlocked doors --klamath-talk-report's walk opens on the way (Buckner's store and its neighbours).
-            await OpenRouteTo(maida);
-            Assert(FriendlyCanInteract(maida) && FriendlyTalkApproach(maida) != null, "Maida cannot be reached for a talk.");
-            BeginFriendlyInteraction(maida);
-            for (int i = 0; i < 60 && _villageDialogue == null; i++) { _walker!.Advance(1000); UpdateWalkerPosition(); CompleteFriendlyApproach(); await Frames(1); }
-            Assert(_villageDialogue is ClassicDialogueWindow, "Maida's dialogue did not open.");
-            foreach (string step in new[] { "Node007", "maida_barter" })
-            {
-                var node = _campaign.ActiveScriptTalk!;
-                int index = Array.IndexOf(node.OptionProcedureNames, step);
-                Assert(index >= 0 && _villageDialogue is ClassicDialogueWindow, $"Maida offers no {step} ({string.Join(",", node.OptionProcedureNames)}).");
-                ((ClassicDialogueWindow)_villageDialogue!).Choose(index); await Frames(1);
-            }
+            await TalkTo(maida);
+            await Choose("Node007"); await Choose("maida_barter");
             Assert(_barterWindow != null && _campaign.ActiveScriptTalk?.BarterRequest != null
                 && _campaign.InspectBarter(maida.Source.Key, false)?.Stock.Any(l => l.Owner != maida.Source.Key) == true,
                 "gdialog_barter did not open the barter screen with Maida's box goods.");
@@ -151,6 +163,36 @@ public partial class TemplePreview
             }
             finally { _campaign.ScriptRandom = beforeRoll; _combatEncounters = false; DiscardCombat(); }
             GD.Print("KLA001_STEAL_COMBAT_OK: Sajag caught a theft in the Skilldex window and opened combat with the club.");
+
+            // Fund only this UI fixture. The inspector's RPU scenario collects real caps and checks the save round trips.
+            var data = new GameData(_directory!);
+            var caps = new PrototypeCatalog(new ResourceCatalog(data.Read)).Get(41);
+            var cash = WorldSession.SpawnedItem($"grant:script:{_campaign.CurrentMap}:{maida.Source.Key}:41", _campaign.CurrentMap, caps);
+            _campaign.Current.Items.GrantScriptItem(maida.Source.Key, cash, caps, 350);
+            int beforeXp = _campaign.Experience;
+            await TalkTo(maida);
+            foreach (var procedure in new[] { "Node005", "Node013", "Node014", "Node015", "Node016", "Node017", "Node018" })
+                await Choose(procedure);
+            await Choose("Node945", "Node955");
+            await Choose("barter_for_sulik");
+            await Choose("Node999");
+            Assert(_campaign.Experience == beforeXp + 500 && !_campaign.Carried.Any(i => i.Source.Header.Pid == 41)
+                && _campaign.PartyMembers().Count == 0, "Maida's payment did not settle before Sulik's own dialogue.");
+
+            var sulik = _layout.Objects.Single(o => o.Source.Key == ScriptedKey(KlamathSulik.Program));
+            await TalkTo(sulik);
+            foreach (var procedure in new[] { "Node044", "Node052", "Node053", "Node800", "Node999" }) await Choose(procedure);
+            Assert(_campaign.PartyMembers().SingleOrDefault()?.Key == sulik.Source.Key && _campaign.Experience == beforeXp + 500,
+                "Sulik did not join from dialogue, or joining changed the payment XP.");
+            OpenBag(); await Frames();
+            Assert(_bag?.FindChild("BagCompanionsAction", true, false) is Button { Visible: true }, "The bag did not expose companions.");
+            OpenCompanionInventory(_bag!); await Frames();
+            var companion = _bag!.GetChildren().OfType<CompanionInventoryWindow>().SingleOrDefault();
+            Assert(companion?.FindChild("CompanionSelector", true, false) is OptionButton { ItemCount: 1 }
+                && companion.FindChild("CompanionCarriedItems", true, false) is ItemList { ItemCount: 2 },
+                "Sulik's actual inventory did not appear in the companion window.");
+            CloseBag();
+            GD.Print("KLA001_SULIK_OK: Maida's payment, Sulik's recruitment and his original gear in the companion window.");
         }
         // KLA-001 slice 4: Torr's own kctorr.int (RPU) through the dialogue window; Node020's load_map(14, 13) takes the dude
         // to the Grazing start klagraz.int overrides (17704, elevation 0, rotation 1) once the talk ends.

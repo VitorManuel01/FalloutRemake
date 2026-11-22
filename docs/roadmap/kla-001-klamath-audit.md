@@ -401,3 +401,32 @@ save/loads e confirmou o saque das armas geradas pelos três scripts de turno. `
 janela de furto e o início de combate com Sajag armada (`KLA001_STEAL_COMBAT_OK`).
 O `--self-test` passou nos 715 grupos antes e depois. O `Validate-Temple.ps1` headless, com timeout de 600 segundos por
 etapa, passou nas 35 etapas da RPU e nas 34 do Vanilla.
+
+## 10. Fatia 6 — recrutamento de Sulik em Downtown
+
+- **Pagamento à Maida.** Na RPU, `barter_for_sulik` (offset 8640, 35 instruções) exige mais de 349 caps, retira 350 e chama
+  `node020` (19708). Esse nó marca LVAR 11 = 1 e GVAR 235 = 1, dá 500 XP e aumenta GVAR 48 em 10. Com saldo insuficiente,
+  a resposta muda a reação da Maida. O recrutamento só ocorre ao conversar com Sulik depois da quitação.
+- **Sulik.** O INT RPU de 58.142 bytes e o objeto original de Downtown (PID `0x01000061`, SID `0x04000023`,
+  offset MAP 334724) são verificados por [WorldKlamathSulik.cs](../../src/Runtime/WorldKlamathSulik.cs). A conversa consulta
+  a presença de Sulik e a capacidade do grupo no bytecode. `Node052` marca GVAR 716 quando a entrada é oferecida.
+  `Node800` (41468) limpa LVAR 11, inicializa LVAR 12 em 6, guarda o time anterior em LVAR 13 e chama `party_add(self)`
+  depois de pôr o time em 0. A entrada é aplicada ao terminar a conversa, junto aos demais efeitos preparados pelo INT.
+- **Bolsa e checkpoint.** O CMP-001 passa a reconhecer a identidade original de Sulik. O martelo (PID 6) e a jaqueta
+  (PID 74) do MAP entram na custódia da bolsa, com a mesma origem que já tinham. O v14 usa `Companions`, `Stored`
+  e os campos de script existentes. A restauração exige o INT RPU, a identidade do MAP, a quitação e os locais de
+  recrutamento. A impressão digital anterior continua aceita para checkpoints feitos antes desta fatia.
+- **Ensaio RPU.** O `--klamath-talk-report` usa 152 caps da Anciã, 109 de recipientes das Rat Caves e 101 de Downtown.
+  O ensaio monta as chegadas para recolher essas fontes. Ele compara o caso de 101 caps com o pagamento de 350 dos
+  362 reunidos e recarrega a partida entre o pagamento e o recrutamento. A bolsa recebe a lança do jogador, que pode
+  retirá-la depois do load. [KlamathTalkReport.cs](../../tools/TempleInspector/KlamathTalkReport.cs)
+
+**Limites em relação ao CE.** O grupo e a bolsa de Sulik são acessíveis em Downtown. Seguir o jogador na exploração,
+atravessar mapas como seguidor, esperar e voltar ao grupo ficam para outra fatia. O caminho pago à Maida é o caminho
+verificado ponta a ponta. O INT também contém pagamento direto a Sulik em `Node915`, quitação pela Maida pelo resgate de
+Torr e retorno ao grupo em `Node1100`. Esses caminhos não foram validados nesta fatia.
+
+**Verificação.** O `--self-test` passou nos 715 grupos antes e depois. O `--klamath-talk-report` passou na RPU
+(`SULIK_RECRUITMENT_OK`) e no Vanilla. Em headless, `--klamath-test` abriu a bolsa de Sulik com seu equipamento original
+depois das duas conversas (`KLA001_SULIK_OK`), com 350 caps fornecidos à sessão de QA. O teste focado
+`--companion-inventory-test` também passou na RPU.

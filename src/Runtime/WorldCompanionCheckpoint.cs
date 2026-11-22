@@ -33,14 +33,15 @@ public sealed partial class WorldSession
     private void RestoreCompanionRoster(SavedCompanionEquipment[]? saved, Func<MapDocument, MapObject, bool>? companionEligible)
     {
         if (saved == null) return;
-        if (saved.Length == 0 || companionEligible == null)
+        if (saved.Length == 0)
             throw new InvalidDataException("Checkpoint companions require a recognized recruitment roster.");
 
         foreach (SavedCompanionEquipment companion in saved)
         {
             if (companion?.Key is not { Length: > 0 } key || !_enteredMaps.Contains(companion.Map)
                 || CompanionSource(companion.Map, key) is not { } source
-                || !companionEligible(_areas[companion.Map].Map, source)
+                || !(IsKlamathSulik(companion.Map, source) ? RecruitedSulik(companion.Map, source)
+                    : companionEligible?.Invoke(_areas[companion.Map].Map, source) == true)
                 || HumanCompanionStrength(companion.Map, source) is not int strength
                 || !_companionEquipment.TryAdd((companion.Map, key), new(strength)))
                 throw new InvalidDataException("Checkpoint companion identity is invalid.");

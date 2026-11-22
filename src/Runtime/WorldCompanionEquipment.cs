@@ -18,7 +18,7 @@ public sealed partial class WorldSession
 
     private readonly Dictionary<(int Map, string Key), CompanionEquipment> _companionEquipment = new();
 
-    // Until campaign recruitment is wired, only synthetic worlds enroll a human companion.
+    // Synthetic worlds supply their own recruitment rule and human identity.
     internal void JoinCompanionEquipmentTest(string key)
     {
         if (_activeFight != null || CompanionSource(CurrentMap, key) is not { } source

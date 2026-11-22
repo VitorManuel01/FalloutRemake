@@ -82,6 +82,12 @@ public interface IIntScriptHost
     int Tile(IntObjectKind who) => throw new System.IO.InvalidDataException("tile_num outside the subset.");
     /// <summary>metarule 19 (METARULE_MAP_KNOWN, CE wmMapIsKnown): the map has been entered.</summary>
     int MapKnown(int map) => throw new System.IO.InvalidDataException("metarule 19 outside the subset.");
+    int PartyCount() => throw new InvalidDataException("metarule 16 outside the subset.");
+    int CurrentTown() => throw new InvalidDataException("metarule 46 outside the subset.");
+    IntObject? PartyMember(int pid) => throw new InvalidDataException("party_member_obj outside the subset.");
+    void AddPartyMember(IntObjectKind who) => throw new InvalidDataException("party_add outside the subset.");
+    int CritterState(IntObjectKind who) => throw new InvalidDataException("critter_state outside the subset.");
+    int SetCritterTrait(IntObjectKind who, int type, int trait, int value) => throw new InvalidDataException("critter_add_trait outside the subset.");
 }
 
 /// <summary>
@@ -301,6 +307,7 @@ public sealed class IntDialogueMachine
                     case 0x803F: { var b = Pop(); var a = Pop(); Push(a.Truthy || b.Truthy ? 1 : 0); break; }
                     case 0x8040: { int b = PopInt(), a = PopInt(); Push(a & b); break; } // bwand
                     case 0x8041: { int b = PopInt(), a = PopInt(); Push(a | b); break; } // bwor
+                    case 0x8044: Push(PopInt()); break; // floor on the integer results used by the bounded VM
                     case 0x8045: Push(Pop().Truthy ? 0 : 1); break;
                     case 0x8046: Push(unchecked(-PopInt())); break;
                     default:
@@ -333,6 +340,14 @@ public sealed class IntDialogueMachine
             case 0x80CA: { int stat = PopInt(); var who = PopWho(); Push(_host.CritterStat(who, stat)); return true; }
             case 0x80AA: { int skill = PopInt(); var who = PopWho(); Push(_host.Skill(who, skill)); return true; }
             case 0x80F3: { int trait = PopInt(); var who = PopWho(); int type = PopInt(); Push(_host.HasTrait(type, who, trait)); return true; }
+            case 0x80FB: Push(_host.CritterState(PopWho())); return true;
+            case 0x8102:
+            {
+                int value = PopInt(), trait = PopInt(), type = PopInt();
+                Push(_host.SetCritterTrait(PopWho(), type, trait, value)); return true;
+            }
+            case 0x814B: Push(new IntValue(0, null, _host.PartyMember(PopInt()))); return true;
+            case 0x8124: _host.AddPartyMember(PopWho()); return true;
             case 0x80BA: { int pid = PopInt(); var who = PopWho(); Push(_host.Carrying(who, pid)); return true; }
             case 0x8138: { var who = PopWho(); Push(_host.CapsTotal(who)); return true; }
             // sfall opcodes the RPU scripts use, as CE's sfall_opcodes / sfall_arrays implement them.
@@ -424,10 +439,12 @@ public sealed class IntDialogueMachine
             case 0x810B:
             {
                 var value = Pop(); int rule = PopInt();
+                if (rule == 16) { Push(_host.PartyCount()); return true; }
                 if (rule == 17 && value.Object == null && value.Text == null) { Push(_host.AreaKnown(value.Number)); return true; }
                 if (rule == 19 && value.Object == null && value.Text == null) { Push(_host.MapKnown(value.Number)); return true; }
                 // METARULE_INVEN_UNWIELD_WHO on the dude: the hands release the item when the inventory changes (WorldHands).
                 if (rule == 43 && value.Object is { Kind: IntObjectKind.Dude }) { Push(0); return true; }
+                if (rule == 46) { Push(_host.CurrentTown()); return true; }
                 // METARULE_CRITTER_KILL_TYPE (destroy_p_proc's child-killer check): the PRO kill type of self_obj.
                 if (rule == 51 && value.Object is { Kind: IntObjectKind.Self }) { Push(_host.KillType(IntObjectKind.Self)); return true; }
                 reason = $"metarule {rule} outside the dialogue subset"; return false;
