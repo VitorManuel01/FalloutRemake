@@ -94,10 +94,16 @@ public sealed class PreviewWorldMapSession : IWorldMapUiSession
     {
         _world = world;
         _areas = ParsePrologueAreas(data, catalog);
-        if (_world.EnteredMaps.Contains(PrologueWorldMap.Downtown))
+        int klamath = _areas.FindIndex(area => area.AreaId == PrologueWorldMap.KlamathArea);
+        if (klamath >= 0)
         {
-            int index = _areas.FindIndex(area => area.AreaId == PrologueWorldMap.KlamathArea);
-            _areas[index] = _areas[index] with { Visited = true };
+            // KLA-001: a Klamath entrance lights up once its map was entered (CE wmMapMarkMapEntranceState), not only when city.txt starts it On.
+            var area = _areas[klamath];
+            _areas[klamath] = area with
+            {
+                Visited = area.Visited || _world.EnteredMaps.Contains(PrologueWorldMap.Downtown),
+                Entrances = area.Entrances.Select(e => e with { Enabled = _world.KlamathEntranceOpen(e.MapId) }).ToArray(),
+            };
         }
     }
 

@@ -35,7 +35,17 @@ public static class ArroyoPrologueScriptAudit
         [0x813C] = ("critter_mod_skill", 3),
     };
 
+    /// <summary>The fallout2-ce name of a tracked opcode, or null.</summary>
+    internal static string? OpcodeName(ushort opcode) => Tracked.TryGetValue(opcode, out var op) ? op.Name : null;
+
     public static object Create(GameData data)
+    {
+        var (language, maps, scripts) = Audit(data, PrologueMaps);
+        return new { Status = "PROLOGUE_SCRIPT_AUDIT_OK", Language = language, Maps = maps, Scripts = scripts };
+    }
+
+    /// <summary>The per-map audit (exits, scripted objects, map script) and every bound INT, for any set of maps.</summary>
+    internal static (string Language, List<object> Maps, Dictionary<string, object> Scripts) Audit(GameData data, IEnumerable<int> mapIds)
     {
         var catalog = new MapCatalog(data.Read("data/maps.txt"));
         var text = new PrototypeTextCatalog(data.Read, data.FindPaths("pro_"));
@@ -43,7 +53,7 @@ public static class ArroyoPrologueScriptAudit
         string language = text.Language;
         var scripts = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
         var maps = new List<object>();
-        foreach (int id in PrologueMaps)
+        foreach (int id in mapIds)
         {
             MapDocument map = catalog.Load(data, id);
             MapLayoutWriter.Verify(map);
@@ -85,7 +95,7 @@ public static class ArroyoPrologueScriptAudit
                 ScriptedObjects = scripted,
             });
         }
-        return new { Status = "PROLOGUE_SCRIPT_AUDIT_OK", Language = language, Maps = maps, Scripts = scripts };
+        return (language, maps, scripts);
     }
 
     private static object Script(GameData data, string path, string language, GameGlobalFile globals)

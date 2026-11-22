@@ -7,7 +7,7 @@ using FalloutRemake.Import;
 
 namespace FalloutRemake.Runtime;
 
-internal sealed record BarterStack(string Key, int Map, MapObject Source, int Quantity, int Cost, long Weight);
+internal sealed record BarterStack(string Key, int Map, MapObject Source, int Quantity, int Cost, long Weight, string? Owner = null);
 internal sealed record BarterOffer(string Key, int Quantity);
 internal sealed record BarterMarket(Guid World, int Map, string Merchant, int PlayerSkill, int MerchantSkill, int Modifier,
     bool Salesman, bool MasterTrader, long Weight, int Capacity, BarterStack[] Player, BarterStack[] Stock)
@@ -24,9 +24,19 @@ public sealed partial class WorldSession
 
     internal BarterMarket? InspectBarter(string npcKey, bool moving)
     {
-        if (CurrentMap is not (4 or 5) || moving || InCombat || _steal != null
+        // KLA-001 4b: a Klamath merchant trades from its box while its talk holds the box's goods (CE: talk_p_proc moves
+        // them to the merchant before start_gdialog and back after end_dialogue), so only inside that talk.
+        MapObject? box = PrologueWorldMap.KlamathMaps.Contains(CurrentMap)
+            && Current.Map.AllObjects.FirstOrDefault(o => o.Key == npcKey) is { } speaker ? MerchantBox(Current.Map, speaker) : null;
+        bool klamath = PrologueWorldMap.KlamathMaps.Contains(CurrentMap) && ScriptProfile() != null
+            && Current.Map.AllObjects.FirstOrDefault(o => o.Key == npcKey) is { } trader
+            && Current.Map.ScriptBindings.FirstOrDefault(b => b.Sid == trader.Header.Sid) is { } traderScript
+            && KlamathMerchants.RpuPrograms.ContainsKey(traderScript.Program.Path) && ScriptProfile()!.Program(traderScript.Program.Path) != null
+            && (box != null || !KlamathMerchants.MerchantBoxes.ContainsKey(traderScript.Program.Path));
+        if (CurrentMap is not (4 or 5) && !klamath || moving || InCombat || _steal != null
             || !IsRpuBarterMap(Current.Map) && ScriptProfile() == null) return null;
         if (_talk != null && !_talk.AllowsBarter(npcKey)) return null;
+        if (box != null && _talk == null) return null;
 
         if (BarterMerchant(Current.Map, npcKey) is not { } merchantSource || IsDefeated(CurrentMap, npcKey)) return null;
         var (npc, critter) = merchantSource;
@@ -46,10 +56,13 @@ public sealed partial class WorldSession
             return TradeStack(PlayerBarterKey(item.Map, item.Source.Key), item.Map, item.Source, available);
         }).OfType<BarterStack>().ToArray();
 
-        var stock = ContainerContents(npcKey);
-        string? heldWeapon = BarterProtectedWeapon(npc, stock);
+        var own = ContainerContents(npcKey);
+        var stock = box == null ? own : own.Concat(ContainerContents(box.Key)).ToArray();
+        var owners = stock.Select((item, i) => i < own.Length ? npcKey : box!.Key).ToArray();
+        // CE moves everything, the hand item too, to the box after a talk: a merchant whose goods went there holds nothing back.
+        string? heldWeapon = box != null && Current.Items.Contents(npcKey).Length == 0 && npc.Inventory.Length > 0 ? null : BarterProtectedWeapon(npc, own);
         string? questCaps = BarterReservedCaps(Current.Map, npc);
-        var merchant = stock.Select(item =>
+        var merchant = stock.Select((item, index) =>
         {
             bool native = item.TransferKey == null;
             if (native && item.Key == questCaps) return null;
@@ -60,7 +73,7 @@ public sealed partial class WorldSession
                 int box = Box(CurrentMap, item.Source);
                 if (box <= 0 || Deficits(CurrentMap, item.Source, box).Container != 0) return null;
             }
-            return TradeStack(item.Key, item.SourceMap ?? CurrentMap, item.Source, available);
+            return TradeStack(item.Key, item.SourceMap ?? CurrentMap, item.Source, available) is { } line ? line with { Owner = owners[index] } : null;
         }).OfType<BarterStack>().ToArray();
 
         var rule = CharacterSkill.Rules[CharacterSkill.Barter];
@@ -68,7 +81,8 @@ public sealed partial class WorldSession
             + critter.Skill(CharacterSkill.Barter));
         int reaction = _talk?.BarterReaction ?? (questCaps != null ? SavedElder?.Reaction : null)
             ?? ScriptVariable(IntVariableScope.ScriptLocal, 0, CurrentMap, npc.Header.Sid);
-        int modifier = reaction <= -10 ? 25 : reaction > 10 ? -15 : 0;
+        // gdialog_barter(mod) sets the screen's modifier itself (CE gameDialogBarter); the Barter button uses the reaction.
+        int modifier = box != null && _talk?.BarterRequest is int requested ? requested : reaction <= -10 ? 25 : reaction > 10 ? -15 : 0;
         return new(TempleToken, CurrentMap, npcKey, Sheet.Skill(CharacterSkill.Barter), merchantSkill, modifier,
             Perks.Has(Perk.Salesman), Perks.Has(Perk.MasterTrader), weight, CarryCapacity, player, merchant);
     }
@@ -173,21 +187,27 @@ public sealed partial class WorldSession
         var quote = BarterRules.Evaluate(Lines(given), Lines(received), live.Pricing, live.Weight, live.Capacity);
         if (quote.Status != BarterTradeStatus.Ready) return quote.Status;
 
-        var incoming = received.Select(item => (Item: item, Stored: StoredAt(live.Merchant, item.Key))).ToArray();
+        // Goods go to, and come from, the stack's owner: the merchant, or (Klamath) its box, where the talk returns them.
+        string destination = live.Stock.Select(s => s.Owner).FirstOrDefault(o => o != null && o != live.Merchant) ?? live.Merchant;
+        var incoming = received.Select(item => (Item: item, Stored: StoredAt(item.Owner ?? live.Merchant, item.Key))).ToArray();
         // Resolve all ownership and storage operations before either side changes. Return stock already backed by
         // a stored row to the same source ledger, so selling and buying back never creates a second copy.
         var carried = Carried.ToDictionary(item => PlayerBarterKey(item.Map, item.Source.Key));
         var outgoing = given.Select(item => (Offer: item, Carried: carried[item.Key]))
             .Select(item => (item.Offer, item.Carried,
-                OwnStock: item.Carried.Map == CurrentMap && item.Carried.OwnerKey == live.Merchant && item.Carried.Source.Offset >= 0 && Current.Items.IsScriptGrant(item.Carried.Source.Key))).ToArray();
+                OwnStock: item.Carried.Map == CurrentMap && item.Carried.OwnerKey == live.Merchant && item.Carried.Source.Offset >= 0 && Current.Items.IsScriptGrant(item.Carried.Source.Key),
+                BoxStock: item.Carried.Map == CurrentMap && item.Carried.OwnerKey == destination && destination != live.Merchant
+                    && Current.Items.IsScriptGrant(item.Carried.Source.Key) && item.Carried.Source.Offset == -1)).ToArray();
         foreach (var item in incoming)
-            if (item.Stored == null && !Current.Items.CanGrantBarterItem(live.Merchant, item.Item.Source, item.Item.Quantity))
+            if (item.Stored == null && (Current.Items.IsBoxStock(item.Item.Key)
+                    ? Current.Items.BoxStockQuantity(item.Item.Key) < item.Item.Quantity
+                    : !Current.Items.CanGrantBarterItem(live.Merchant, item.Item.Source, item.Item.Quantity)))
                 return BarterTradeStatus.Refused;
 
-        foreach (var group in outgoing.Where(item => !item.OwnStock).GroupBy(item => item.Carried.Map))
+        foreach (var group in outgoing.Where(item => !item.OwnStock && !item.BoxStock).GroupBy(item => item.Carried.Map))
         {
             var ledger = _areas[group.Key].Items;
-            var stored = ledger.Stored.Where(row => row.DestinationMap == CurrentMap && row.DestinationOwnerKey == live.Merchant)
+            var stored = ledger.Stored.Where(row => row.DestinationMap == CurrentMap && row.DestinationOwnerKey == destination)
                 .ToDictionary(row => row.ItemKey, StringComparer.Ordinal);
             int removed = incoming.Count(item => item.Stored is { } from && from.Area.Items == ledger && from.Row.Quantity == item.Item.Quantity
                 && !group.Any(sale => sale.Carried.Source.Key == from.Row.ItemKey));
@@ -196,15 +216,26 @@ public sealed partial class WorldSession
         }
         foreach (var (item, stored) in incoming)
             if (stored is { } row) row.Area.Items.Retrieve(row.Row, item.Quantity);
-        foreach (var (offer, item, ownStock) in outgoing)
+        foreach (var (offer, item, ownStock, boxStock) in outgoing)
         {
             var ledger = _areas[item.Map].Items;
             if (ownStock) ledger.TakeForScript(item.Source.Key, offer.Quantity);
-            else ledger.Store(item.OwnerKey, item.Source.Key, offer.Quantity, CurrentMap, live.Merchant);
+            else if (boxStock)
+            {
+                // Selling back what the box's restock made: the units return to its stock row.
+                var proto = InventoryPrototype(item.Map, item.Source)!;
+                ledger.TakeForScript(item.Source.Key, offer.Quantity);
+                ledger.AddBoxStock(destination, item.Source, proto, offer.Quantity);
+            }
+            else ledger.Store(item.OwnerKey, item.Source.Key, offer.Quantity, CurrentMap, destination);
         }
         foreach (var (item, stored) in incoming)
             if (stored == null)
-                Current.Items.GrantScriptItem(live.Merchant, item.Source, InventoryPrototype(item.Map, item.Source)!, item.Quantity);
+            {
+                string owner = Current.Items.BoxStockOwner(item.Key) ?? live.Merchant;
+                if (owner != live.Merchant && !Current.Items.TakeBoxStock(item.Key, item.Quantity)) throw new InvalidDataException("Box stock changed during barter.");
+                Current.Items.GrantScriptItem(owner, item.Source, InventoryPrototype(item.Map, item.Source)!, item.Quantity);
+            }
         TempleRevision++;
         return BarterTradeStatus.Ready;
     }

@@ -28,7 +28,7 @@ public sealed partial class WorldSession
     public ActorLocation Location => Current.Travel.Location;
     public int Experience => BaseExperience + _swiftExperience;
     // Every XP source but Swift Learner's share.
-    private int BaseExperience => _areas.Values.Sum(a => a.Doors.TempleDoor?.Experience ?? 0) + (_arroyoReward?.Experience ?? 0) + _combatExperience + _perks.Experience + _medicalExperience + TrapExperience + QuestExperience + _scriptExperience;
+    private int BaseExperience => _areas.Values.Sum(a => (a.Doors.TempleDoor?.Experience ?? 0) + a.Doors.TemplateExperience) + (_arroyoReward?.Experience ?? 0) + _combatExperience + _perks.Experience + _medicalExperience + TrapExperience + QuestExperience + _scriptExperience;
     public IReadOnlyList<WorldArea> Areas => _areas.OrderBy(p => p.Key).Select(p => p.Value).ToArray();
     public CarriedItem[] Carried => Areas.SelectMany(a => a.Items.Carried).ToArray();
     public WorldItemUse[] ItemUses => Areas.SelectMany(a => a.Items.CaptureUses().Select(u => new WorldItemUse(a.Map.Prefix.Header.MapIndex, u))).ToArray();
@@ -60,6 +60,7 @@ public sealed partial class WorldSession
     public long? CarriedWeight => CarryWeight.Total(Carried.Select(item => (UnitWeight(item.Map, item.Source), item.Quantity)));
     public ItemTakeStatus CanTakeItem(string ownerKey, string itemKey, int quantity, bool moving)
     {
+        if (Current.Items.DeadMerchantBox(ownerKey) is { } box && Current.Items.BoxStockOwner(itemKey) == box) return CanTakeCorpseStock(ownerKey, itemKey, quantity, moving);
         if (StoredAt(ownerKey, itemKey) != null) return CanRetrieveStored(ownerKey, itemKey, quantity, moving);
         ItemTakeStatus status = Current.Items.CanTake(ownerKey, itemKey, quantity, Location, Current.Doors.Navigation(Location.Elevation), moving);
         if (status != ItemTakeStatus.Ready) return status;
@@ -71,6 +72,12 @@ public sealed partial class WorldSession
     }
     public ItemTakeStatus TakeItem(string ownerKey, string itemKey, int quantity, bool moving)
     {
+        if (Current.Items.DeadMerchantBox(ownerKey) is { } box && Current.Items.BoxStockOwner(itemKey) == box)
+        {
+            ItemTakeStatus corpse = CanTakeCorpseStock(ownerKey, itemKey, quantity, moving);
+            if (corpse == ItemTakeStatus.Ready) { Current.Items.TakeCorpseStock(ownerKey, itemKey, quantity); TempleRevision++; }
+            return corpse;
+        }
         ItemTakeStatus status = CanTakeItem(ownerKey, itemKey, quantity, moving);
         if (status != ItemTakeStatus.Ready) return status;
         if (StoredAt(ownerKey, itemKey) is { } stored) { stored.Area.Items.Retrieve(stored.Row, quantity); return ItemTakeStatus.Ready; }
@@ -80,6 +87,7 @@ public sealed partial class WorldSession
     }
     public ItemTakeStatus CanTakeAllItems(string ownerKey, bool moving)
     {
+        if (Current.Items.DeadMerchantBox(ownerKey) != null) return CanTakeAllFromMerchant(ownerKey, moving);
         if (HasStoredIn(ownerKey)) return CanTakeAllWithStorage(ownerKey, moving);
         ItemTakeStatus status = Current.Items.CanTakeAll(ownerKey, Location, Current.Doors.Navigation(Location.Elevation), moving);
         if (status != ItemTakeStatus.Ready) return status;
@@ -91,6 +99,7 @@ public sealed partial class WorldSession
     }
     public ItemTakeStatus TakeAllItems(string ownerKey, bool moving)
     {
+        if (Current.Items.DeadMerchantBox(ownerKey) != null) return TakeAllFromMerchant(ownerKey, moving);
         if (HasStoredIn(ownerKey)) return TakeAllWithStorage(ownerKey, moving);
         ItemTakeStatus status = CanTakeAllItems(ownerKey, moving);
         if (status != ItemTakeStatus.Ready) return status;
@@ -334,6 +343,7 @@ public sealed partial class WorldSession
         EnsureArea(initialMap); CurrentMap = initialMap;
         _enteredMaps.Add(initialMap);
         TakeStartingInventory();
+        RunKlamathRestock();
     }
     private WorldArea EnsureArea(int id)
     {
@@ -346,7 +356,11 @@ public sealed partial class WorldSession
         doors.ProjectObject = source => EffectiveObject(id, source); doors.ProjectDoor = key => TempleGate(id, key);
         doors.AllowTempleExitUse = key => id == 3 && CanUseTempleExit(key);
         doors.HazardHexesAt = elevation => ArmedTrapHexes(id, elevation);
+        // KLA-001: the door template only in Klamath. The prologue's matching doors (arcaves doorl100, arvillag ascrldr) keep
+        // their consolidated handling (Temple adapters, refusal) and their checkpoint baseline.
+        if (PrologueWorldMap.KlamathMaps.Contains(id) && ScriptProfile() is { } doorProfile) doors.UseTemplateDoors(doorProfile.TemplateDoors(map));
         var items = new ItemTransferSession(map) { CorpseHex = key => _defeated.TryGetValue((id, key), out DefeatedCritter? dead) ? dead.Hex : null };
+        InstallKlamathMerchants(map, items);
         items.Changed += ReleaseHands;
         doors.ExperienceGained += GainExperience;
         area = new WorldArea(map, doors, new TempleTravel(map, doors), items, scenery);
@@ -398,6 +412,12 @@ public sealed partial class WorldSession
         if (option.Status != ExitStatus.Ready) return option;
         ActorLocation destination = option.Destination!;
         if (destination.Map == CurrentMap) return Current.Travel.UseExit(moving);
+        return ArriveFromTransition(option);
+    }
+    // CE map transition to another map (exit grid or ladder): the destination area is already loaded and accepts the arrival.
+    private ExitOption ArriveFromTransition(ExitOption option)
+    {
+        ActorLocation destination = option.Destination!;
         WorldArea target = _areas[destination.Map];
         (SavedArroyoReward Reward,SavedArroyoGlobals Globals)? reward;
         try { reward = PrepareEntryReward(destination,target); }
@@ -406,9 +426,52 @@ public sealed partial class WorldSession
         // Leaving the map ends the Sneak mode (_queue_leaving_map).
         target.Travel.Arrive(destination); CurrentMap = destination.Map; ResetSneak(); _programGlobals.Clear();
         _enteredMaps.Add(destination.Map);
-        RunArgardenEnter(); RunSmokeEnter();
+        RunArgardenEnter(); RunSmokeEnter(); RunKlamathRestock();
         if (reward is { } entry) { _arroyoReward = entry.Reward; _arroyoGlobals = entry.Globals; GainExperience(entry.Reward.Experience); }
         return option;
+    }
+    /// <summary>KLA-001: the unscripted stairs and ladders next to which the actor may stand on its current elevation.</summary>
+    public IReadOnlyList<MapObject> Ladders => InCombat ? Array.Empty<MapObject>() : Current.Travel.Ladders(Location.Elevation);
+    /// <summary>Stairs or a ladder (CE _obj_use): the same map changes elevation, another map loads like an exit grid.</summary>
+    public ExitOption InspectLadder(string key, bool moving)
+    {
+        if (InCombat || HitPoints <= 0) return new(ExitStatus.Busy);
+        ExitOption option = Current.Travel.InspectLadder(key, moving);
+        if (option.Status != ExitStatus.ExternalMap) return option;
+        try
+        {
+            WorldArea area = EnsureArea(option.Destination!.Map);
+            return option with { Status = area.Travel.CanArrive(option.Destination) ? ExitStatus.Ready : ExitStatus.BlockedDestination };
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or KeyNotFoundException or ArgumentException)
+        { return option with { Status = ExitStatus.UnavailableMap }; }
+    }
+    public ExitOption UseLadder(string key, bool moving)
+    {
+        ExitOption option = InspectLadder(key, moving);
+        if (option.Status != ExitStatus.Ready) return option;
+        if (option.Destination!.Map == CurrentMap) return Current.Travel.UseLadder(key, moving);
+        return ArriveFromTransition(option);
+    }
+    /// <summary>
+    /// CE opLoadMap with an integer map: the transition carries elevation, tile and rotation -1, so the map's own entering
+    /// location is used, and no town entrance is marked. Map 0 means the world map (mapSetTransition), not modeled here.
+    /// The second argument only sets GVAR_LOAD_MAP_INDEX (the talk stages it); <paramref name="start"/> is a start the
+    /// destination map script verifiably overrides (KlamathMerchants.GrazingStart).
+    /// </summary>
+    public ExitOption LoadMapFromScript(int mapId, ActorLocation? start = null)
+    {
+        if (start != null && start.Map != mapId) return new(ExitStatus.Invalid);
+        if (InCombat || HitPoints <= 0 || OnWorldMap) return new(ExitStatus.Busy);
+        if (mapId <= 0 || mapId == CurrentMap) return new(ExitStatus.Invalid);
+        WorldArea area;
+        try { area = EnsureArea(mapId); }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or KeyNotFoundException or ArgumentException)
+        { return new(ExitStatus.UnavailableMap); }
+        var entry = start ?? area.Travel.Entry();
+        if (!area.Travel.CanArrive(entry)) return new(ExitStatus.BlockedDestination, entry);
+        var option = new ExitOption(ExitStatus.Ready, entry);
+        return ArriveFromTransition(option);
     }
     public void Reset()
     {
@@ -420,6 +483,7 @@ public sealed partial class WorldSession
         foreach (WorldArea area in _areas.Values) { area.Scenery.Reset(); area.Doors.Reset(); area.Travel.Reset(); area.Items.Reset(); }
         TakeStartingInventory();
         CurrentMap = InitialMap;
+        RunKlamathRestock();
     }
     private static bool CanRestoreConsumedItem(Prototype? prototype) =>
         HealingDrugProfile.Supported(prototype) || MedicalKits.Supported(prototype) || IsAmmo(prototype);

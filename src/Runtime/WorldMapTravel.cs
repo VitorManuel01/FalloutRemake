@@ -21,16 +21,33 @@ public sealed record SavedWorldMap([property: JsonRequired] WorldMapPoint Positi
 public static class PrologueWorldMap
 {
     public const int Width = 1400, Height = 1500, Quadrant = 50, TicksPerHour = 36000;
-    public const int ArroyoArea = 0, KlamathArea = 2, Bridge = 5, Downtown = 9;
+    public const int ArroyoArea = 0, KlamathArea = 2, Bridge = 5;
+    public const int Downtown = 9, Mall = 10, RatCaves = 11, ToxicCaves = 12, TrappingCaves = 13, Grazing = 14, Canyon = 48;
     public static readonly WorldMapPoint Arroyo = new(184, 133), Klamath = new(373, 122);
-    public static readonly IReadOnlyList<int> CampaignMaps = Array.AsReadOnly(ArroyoPrologue.Maps.Append(Downtown).ToArray());
+    /// <summary>Every kla* map of maps.txt (KLA-001); the Toxic Caves are area 23 of city.txt, reached from the world map.</summary>
+    public static readonly IReadOnlyList<int> KlamathMaps = Array.AsReadOnly(new[] { Downtown, Mall, RatCaves, ToxicCaves, TrappingCaves, Grazing, Canyon });
+    public static readonly IReadOnlyList<int> CampaignMaps = Array.AsReadOnly(ArroyoPrologue.Maps.Concat(KlamathMaps).ToArray());
     private const double ArroyoRadius = 34, KlamathRadius = 38;
+
+    /// <summary>
+    /// city.txt [Area 02] entrance_0..5 (RPU and Vanilla): every entrance has elevation and tile -1, so CE uses the map's
+    /// own entering location. Only Downtown starts On; x/y -1 entrances (Rat Caves, Grazing, Canyon) have no town-map button.
+    /// </summary>
+    public sealed record TownEntrance(int Index, int Map, bool InitiallyOn, bool OnTownMap);
+    public static readonly IReadOnlyList<TownEntrance> KlamathEntrances = Array.AsReadOnly(new TownEntrance[]
+    {
+        new(0, Downtown, true, true), new(1, Mall, false, true), new(2, RatCaves, false, false),
+        new(3, TrappingCaves, false, true), new(4, Grazing, false, false), new(5, Canyon, false, false),
+    });
 
     public static int? AreaAt(WorldMapPoint point) => point.DistanceTo(Arroyo) <= ArroyoRadius ? ArroyoArea
         : point.DistanceTo(Klamath) <= KlamathRadius ? KlamathArea : null;
 
     internal static bool SupportsEntry(int area, int map) =>
-        area == ArroyoArea && map is 4 or Bridge or 126 || area == KlamathArea && map == Downtown;
+        area == ArroyoArea && map is 4 or Bridge or 126 || area == KlamathArea && KlamathEntrances.Any(e => e.Map == map && e.OnTownMap);
+
+    /// <summary>The town (city.txt area) whose world map a map's exit grids open, when that area is modeled.</summary>
+    internal static int? WorldAreaOf(int map) => map == Bridge ? ArroyoArea : map != ToxicCaves && KlamathMaps.Contains(map) ? KlamathArea : null;
 
     public static WorldMapTerrain TerrainAt(WorldMapPoint point)
     {
@@ -120,7 +137,8 @@ public sealed partial class WorldSession
         try { area = EnsureArea(mapId); }
         catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException or KeyNotFoundException)
         { return null; }
-        if (mapId == PrologueWorldMap.Downtown && area.Map.Source.Path != "maps/kladwtwn.map") return null;
+        if (mapId == PrologueWorldMap.Downtown && area.Map.Source.Path != "maps/kladwtwn.map"
+            || areaId == PrologueWorldMap.KlamathArea && !KlamathEntranceOpen(mapId)) return null;
         var entry = area.Travel.Entry();
         if (!area.Travel.CanArrive(entry)) return null;
         area.Travel.Arrive(entry);
@@ -131,10 +149,18 @@ public sealed partial class WorldSession
         return entry;
     }
 
-    private bool WorldMapExit() => CurrentMap is PrologueWorldMap.Bridge or PrologueWorldMap.Downtown
+    /// <summary>
+    /// A Klamath town-map entrance can be entered when it starts On or its map was entered: CE marks the entrance on every
+    /// exit-grid and ladder transition (wmMapMarkMapEntranceState; elevation -1 matches any). load_map does not mark it, but
+    /// the only Klamath load_map targets the Grazing Area, which has no town-map button.
+    /// </summary>
+    public bool KlamathEntranceOpen(int mapId) => PrologueWorldMap.KlamathEntrances.FirstOrDefault(e => e.Map == mapId) is { OnTownMap: true } entrance
+        && (entrance.InitiallyOn || _enteredMaps.Contains(mapId));
+
+    private bool WorldMapExit() => PrologueWorldMap.WorldAreaOf(CurrentMap) != null
         && Current.Travel.InspectExit(false).Status == ExitStatus.WorldMap;
 
-    private WorldMapPoint WorldMapEntryPoint() => CurrentMap == PrologueWorldMap.Bridge ? PrologueWorldMap.Arroyo : PrologueWorldMap.Klamath;
+    private WorldMapPoint WorldMapEntryPoint() => PrologueWorldMap.WorldAreaOf(CurrentMap) == PrologueWorldMap.ArroyoArea ? PrologueWorldMap.Arroyo : PrologueWorldMap.Klamath;
 
     private void RevealWorldMap(WorldMapPoint position) => _worldMapExplored.UnionWith(WorldMapVisibleTiles(position));
 

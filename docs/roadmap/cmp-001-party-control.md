@@ -52,7 +52,7 @@ Hoje o único membro do grupo no prólogo é o **Smoke**: ele segue o jogador no
   - demais slots e loadouts para companheiros recrutáveis (seção 7 do desenho); a custódia, a arma principal e a interface fora de combate foram verificadas com aliados sintéticos;
   - modo autônomo por aliado (depende do `AI-001`);
   - foco de câmera no turno do aliado;
-  - companheiros humanos (Sulik/Vic em Klamath).
+  - companheiros humanos: o Sulik em Klamath (`kcsulik`). O Vic não entra no grupo lá ([KLA-001](kla-001-klamath-audit.md)).
 
 ## 4. Inventário individual com aliado humano sintético
 

@@ -1,0 +1,144 @@
+using System;
+using System.Linq;
+using System.Threading.Tasks;
+using FalloutRemake.Geometry;
+using FalloutRemake.Import;
+using FalloutRemake.Runtime;
+using Godot;
+
+namespace FalloutRemake.Preview;
+
+public partial class TemplePreview
+{
+    private bool _klamathTest;
+
+    /// <summary>
+    /// KLA-001 in the Godot presentation (--klamath-test, starting in Klamath Downtown): the Mall exit grid on foot, a click on
+    /// the Mall manhole that walks next to it and climbs down into the Rat Caves, the elevation-0 ladder down to elevation 2 on
+    /// the same map and back, up to the Mall and back to Downtown, all on foot: the Mall's template doors are opened and the
+    /// locked ksmalldr picked on the way. The map, elevation and hex shown follow the runtime each time.
+    /// </summary>
+    private string ScriptedKey(string program)
+    {
+        var map = _map!;
+        var sids = map.ScriptBindings.Where(b => b.Program.Path == program).Select(b => b.Sid).ToHashSet();
+        return map.AllObjects.Single(o => o.Header.Pid >> 24 == 1 && sids.Contains(o.Header.Sid) && o.Header.Elevation == 0).Key;
+    }
+
+    private async Task CheckKlamathTravel()
+    {
+        async Task Frames(int count = 2) { for (int i = 0; i < count; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
+        Assert(_campaign!.CurrentMap == PrologueWorldMap.Downtown, "The Klamath check did not start in Downtown.");
+        if (_walkMode) ToggleWalkMode();
+        void Arrived(int map, int elevation, string leg)
+        {
+            Assert(_campaign!.CurrentMap == map && _elevation == elevation && _campaign.Location.Elevation == elevation
+                && _walker!.CurrentHex == _campaign.Location.Hex, $"{leg}: shown map {_campaign.CurrentMap}/{_elevation} hex {_walker?.CurrentHex}, runtime {_campaign.Location}.");
+        }
+        void Exit(int to)
+        {
+            RequestWalk(ClosestExitTo(to)); _walker!.Advance(2000); UpdateWalkerPosition(); UseExit();
+        }
+        async Task Climb(int tile, string leg)
+        {
+            var ladder = _campaign!.Ladders.Single(l => l.Header.Tile == tile);
+            var obj = _layout!.Objects.Single(o => o.Source.Key == ladder.Key);
+            Assert(FriendlyCanInteract(obj), $"{leg}: the ladder is not usable by a click.");
+            int map = _campaign.CurrentMap, elevation = _elevation;
+            Assert(FriendlyTalkApproach(obj) != null, $"{leg}: no hex next to the ladder is reachable from {_walker!.CurrentHex}.");
+            BeginFriendlyInteraction(obj);
+            for (int i = 0; i < 40 && _campaign.CurrentMap == map && _elevation == elevation; i++)
+            { _walker!.Advance(1000); UpdateWalkerPosition(); CompleteFriendlyApproach(); await Frames(1); }
+        }
+
+        async Task OpenDoor(int tile)
+        {
+            // Walk next to the door, pick it when map_enter locked it (Lockpick forced to success; the roll is the skill
+            // system's own test), then open it with the HUD's door use.
+            var door = _layout!.Objects.Single(o => o.Kind == PreviewKind.Door && o.Source.Header.Tile == tile && o.Source.Header.Elevation == _elevation);
+            string key = door.Source.Key;
+            int? approach = ClosestDoorApproach(door, _navigation!.ReachableFrom(_walker!.CurrentHex), _navigation);
+            Assert(approach != null, $"No reachable hex next to the door at {tile}.");
+            RequestWalk(approach!.Value); _walker.Advance(2000); UpdateWalkerPosition(); await Frames(1);
+            if (_doors!.Get(key)!.IsLocked)
+            {
+                int xp = _campaign!.Experience;
+                var pick = _doors.UseLockpick(key, _walker.CurrentHex, _elevation, false, _ => SkillRollOutcome.Success);
+                Assert(pick.Status == DoorUseStatus.Ready && _campaign.Experience > xp && !_doors.Get(key)!.IsLocked, $"The template lock at {tile} was not picked ({pick.Status}).");
+            }
+            Assert(UseDoor(key) == DoorUseStatus.Ready, $"The door at {tile} did not open.");
+            for (int i = 0; i < 120 && IsDoorAnimating(key); i++) await Frames(1);
+            RefreshReachability();
+            Assert(_doors.Get(key)!.IsOpen, $"The door at {tile} is not open.");
+        }
+
+        Exit(PrologueWorldMap.Mall); await Frames();
+        Arrived(PrologueWorldMap.Mall, 0, "Downtown→Mall");
+        // On foot to the manhole (the RPU route of --klamath-travel-report): an unscripted door, two zimtldor and the locked ksmalldr.
+        int startXp = _campaign!.Experience;
+        foreach (int tile in new[] { 21306, 22100, 21496, 18090 }) await OpenDoor(tile);
+        Assert(_campaign.Experience == startXp + 45, $"Picking ksmalldr gave {_campaign.Experience - startXp} XP, not 45.");
+        await Climb(10690, "manhole");
+        Arrived(PrologueWorldMap.RatCaves, 0, "manhole→Rat Caves");
+        Assert(_campaign!.Location == new ActorLocation(PrologueWorldMap.RatCaves, 0, 16948, 3), $"The manhole left the dude at {_campaign.Location}.");
+        await Climb(20090, "Rat Caves ladder down");
+        Arrived(PrologueWorldMap.RatCaves, 2, "Rat Caves 0→2");
+        await Climb(18712, "Rat Caves ladder up");
+        Arrived(PrologueWorldMap.RatCaves, 0, "Rat Caves 2→0");
+        await Climb(16748, "Rat Caves ladder to the Mall");
+        Arrived(PrologueWorldMap.Mall, 0, "Rat Caves→Mall");
+        Assert(_campaign.Location.Hex == 11092, $"The Rat Caves ladder came up at {_campaign.Location}.");
+        Exit(PrologueWorldMap.Downtown); await Frames();
+        Arrived(PrologueWorldMap.Downtown, 0, "Mall→Downtown");
+        Assert(_campaign.EnteredMaps.SequenceEqual(new[] { 9, 10, 11 }) && _campaign.KlamathEntranceOpen(PrologueWorldMap.Mall),
+            "The visits did not open the Mall entrance.");
+        // KLA-001 4b: Maida's kcmaida.int through the window to maida_barter; gdialog_barter opens the barter screen with the
+        // goods her box's own restock (kibbox.int) created on entering Downtown.
+        if (_campaign.HasScriptedDialogue(ScriptedKey("scripts/kcmaida.int")))
+        {
+            var maida = _layout!.Objects.Single(o => o.Source.Key == ScriptedKey("scripts/kcmaida.int"));
+            // The unlocked doors --klamath-talk-report's walk opens on the way (Buckner's store and its neighbours).
+            foreach (int tile in new[] { 19124, 16726, 23290, 23476 })
+            {
+                if (FriendlyTalkApproach(maida) != null) break;
+                var door = _layout.Objects.FirstOrDefault(o => o.Kind == PreviewKind.Door && o.Source.Header.Tile == tile && o.Source.Header.Elevation == _elevation);
+                if (door != null && !_doors!.Get(door.Source.Key)!.IsOpen && !_doors.Get(door.Source.Key)!.IsLocked
+                    && ClosestDoorApproach(door, _navigation!.ReachableFrom(_walker!.CurrentHex), _navigation) != null) await OpenDoor(tile);
+            }
+            Assert(FriendlyCanInteract(maida) && FriendlyTalkApproach(maida) != null, "Maida cannot be reached for a talk.");
+            BeginFriendlyInteraction(maida);
+            for (int i = 0; i < 60 && _villageDialogue == null; i++) { _walker!.Advance(1000); UpdateWalkerPosition(); CompleteFriendlyApproach(); await Frames(1); }
+            Assert(_villageDialogue is ClassicDialogueWindow, "Maida's dialogue did not open.");
+            foreach (string step in new[] { "Node007", "maida_barter" })
+            {
+                var node = _campaign.ActiveScriptTalk!;
+                int index = Array.IndexOf(node.OptionProcedureNames, step);
+                Assert(index >= 0 && _villageDialogue is ClassicDialogueWindow, $"Maida offers no {step} ({string.Join(",", node.OptionProcedureNames)}).");
+                ((ClassicDialogueWindow)_villageDialogue!).Choose(index); await Frames(1);
+            }
+            Assert(_barterWindow != null && _campaign.ActiveScriptTalk?.BarterRequest != null
+                && _campaign.InspectBarter(maida.Source.Key, false)?.Stock.Any(l => l.Owner != maida.Source.Key) == true,
+                "gdialog_barter did not open the barter screen with Maida's box goods.");
+            CloseBarterWindow(); _campaign.AbandonScriptTalk(); CloseVillageDialogue(); await Frames();
+            GD.Print("KLA001_BARTER_OK: Maida's maida_barter opened the barter screen with her box's restocked goods.");
+        }
+        // KLA-001 slice 4: Torr's own kctorr.int (RPU) through the dialogue window; Node020's load_map(14, 13) takes the dude
+        // to the Grazing start klagraz.int overrides (17704, elevation 0, rotation 1) once the talk ends.
+        if (_campaign.HasScriptedDialogue(ScriptedKey("scripts/kctorr.int")))
+        {
+            var torr = _layout!.Objects.Single(o => o.Source.Key == ScriptedKey("scripts/kctorr.int"));
+            Assert(FriendlyCanInteract(torr) && FriendlyTalkApproach(torr) != null, "Torr cannot be reached for a talk.");
+            BeginFriendlyInteraction(torr);
+            for (int i = 0; i < 60 && _villageDialogue == null; i++) { _walker!.Advance(1000); UpdateWalkerPosition(); CompleteFriendlyApproach(); await Frames(1); }
+            Assert(_villageDialogue is ClassicDialogueWindow, "Torr's dialogue did not open.");
+            for (int i = 0; i < 6 && _villageDialogue is ClassicDialogueWindow window; i++) { window.Choose(0); await Frames(1); }
+            await Frames();
+            Arrived(KlamathMerchants.GrazingMap, 0, "Torr→Grazing");
+            Assert(_campaign.Location == new ActorLocation(KlamathMerchants.GrazingMap, 0, 17704, 1)
+                && _campaign.ScriptVariable(IntVariableScope.GameGlobal, KlamathMerchants.LoadMapIndexGlobal) == KlamathMerchants.GrazingStartParam,
+                $"Torr's load_map left the dude at {_campaign.Location}.");
+            GD.Print("KLA001_TALK_OK: Torr's kctorr.int ran in the dialogue window; load_map(14, 13) rebuilt the scene at the Grazing start 17704.");
+        }
+        GD.Print($"KLA001_TRAVEL_OK: Downtown→Mall on foot through 4 doors (ksmalldr picked, +45 XP), manhole→Rat Caves, ladders 0→2→0, back to the Mall and Downtown.");
+    }
+}

@@ -287,6 +287,7 @@ public partial class TemplePreview
             return;
         }
         int xp = world.Experience;
+        _scriptTalkOrigin = (world.Location, world.Level);
         // A talk a script already opened (dialogue_system_enter after a caught theft) continues here.
         ScriptTalkView view = begun ?? world.BeginScriptTalk(npc.Source.Key, false)!;
         CloseVillageDialogue();
@@ -309,6 +310,9 @@ public partial class TemplePreview
             foreach (string line in node.Lines) _hud.Modular.AppendLog("dialogue", line, repeat: true);
             dialog.ShowNode(node.Speaker, node.Reply, node.Stop == IntDialogueStop.AwaitingMessage ? new[] { "[Mais]" } : node.Options);
             dialog.SetBarterAvailable(node.Stop == IntDialogueStop.AwaitingChoice && CanOpenBarter(npc.Source.Key));
+            NoteBarterRequest(node, npc.Source.Key);
+            // gdialog_barter (CE gameDialogBarter): the barter screen opens once the option's procedure has returned.
+            if (node.BarterRequest != null && node.Open && CanOpenBarter(npc.Source.Key)) OpenBarterWindow(npc.Source.Key, node.Speaker, dialog);
         }
         dialog.OptionChosen += index =>
         {
@@ -321,6 +325,16 @@ public partial class TemplePreview
         dialog.PopupCentered(new Vector2I(640, 320));
     }
 
+    private (ActorLocation Location, int Level)? _scriptTalkOrigin;
+
+    /// <summary>KLA-001: gdialog_barter asked for the barter screen but this merchant cannot trade now (no verified box or stock).</summary>
+    private void NoteBarterRequest(ScriptTalkView node, string npcKey)
+    {
+        if (node.BarterRequest == null || _campaign == null || CanOpenBarter(npcKey)) return;
+        const string text = "Escambo indisponível: este mercador não pode negociar agora.";
+        NavigationStatus(text); _hud.Modular.AppendLog("dialogue", text, repeat: true);
+    }
+
     private void FinishScriptDialogue(ScriptTalkView view, int xpBefore)
     {
         foreach (string line in view.Lines) _hud.Modular.AppendLog("dialogue", line, repeat: true);
@@ -328,6 +342,15 @@ public partial class TemplePreview
         {
             string text = $"Diálogo interrompido: trecho do script fora do subconjunto suportado ({view.Problem}). Nada foi aplicado.";
             NavigationStatus(text); _hud.Modular.AppendLog("dialogue", text, repeat: true); return;
+        }
+        // load_map (Torr, the Duntons) or move_to (Sajag's room) moved the dude once the talk ended: rebuild like an arrival.
+        var origin = _scriptTalkOrigin; _scriptTalkOrigin = null;
+        if (view.MapLoad is { } load && load != ExitStatus.Ready)
+            NavigationStatus($"A viagem pedida pela conversa não pôde ser feita ({load}).");
+        else if (origin is { } from && _campaign!.Location != from.Location)
+        {
+            FinishArrival(_walkMode, _followActor, xpBefore, from.Level);
+            return;
         }
         int gained = _campaign!.Experience - xpBefore;
         if (view.Lines.Length > 0 && gained == 0 && string.IsNullOrEmpty(view.Reply)) NavigationStatus($"{view.Speaker}: \"{view.Lines[^1]}\"");

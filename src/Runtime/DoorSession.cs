@@ -29,6 +29,9 @@ public sealed class DoorSession
     private TempleDoorAdapter? _temple;
     private string? _initialGateKey;
     private string? _templeExitKey;
+    private IReadOnlyDictionary<string, TemplateDoorInstance> _templates = new Dictionary<string, TemplateDoorInstance>();
+    /// <summary>KLA-001: template doors (TemplateDoorProfile) by key, with the lock their map_enter_p_proc applies.</summary>
+    public IReadOnlyDictionary<string, TemplateDoorInstance> TemplateDoors => _templates;
     public string? InitialTempleGateKey => _initialGateKey;
     private long _revision;
     private bool _resolving;
@@ -79,15 +82,19 @@ public sealed class DoorSession
             if (value == null || value.Key == null || !_doors.TryGetValue(value.Key, out DoorState? source) || restored.ContainsKey(value.Key))
                 throw new InvalidDataException("Checkpoint contains an unknown or duplicate door key.");
             bool adapted = _temple?.SourceKey == value.Key;
-            int originalFlags = source.Source.Header.Flags, originalOpen = source.Source.State["openFlags"];
+            bool template = _templates.TryGetValue(value.Key, out TemplateDoorInstance? instance) && !instance.TrapArmed;
+            // A picked template door: locked by map_enter, now unlocked (or jammed while still locked) — only with verified lockpicking.
+            bool picked = template && instance!.Locked && instance.Script.LockpickModifier != null;
+            int originalFlags = source.Source.Header.Flags, originalOpen = Baseline(source).OpenFlags;
             bool changed = value.Flags != originalFlags || value.OpenFlags != originalOpen;
             bool initialGate = _initialGateKey == value.Key && allowInitialGateChanges;
             bool templeExit = _templeExitKey == value.Key && allowTempleExitChanges;
-            if (changed && source.Scripted && !adapted && !initialGate && !templeExit
+            if (changed && source.Scripted && !adapted && !initialGate && !templeExit && !template
                 || ((value.Flags ^ originalFlags) & ~OpenDoorMask) != 0
-                || ((value.OpenFlags ^ originalOpen) & ~(adapted ? 1 | Locked | Jammed : initialGate && allowInitialGateLock ? 1 | Locked : 1)) != 0)
+                || ((value.OpenFlags ^ originalOpen) & ~(adapted || picked ? 1 | Locked | Jammed : initialGate && allowInitialGateLock ? 1 | Locked : 1)) != 0
+                || picked && (value.OpenFlags & (Locked | Jammed)) == Jammed)
                 throw new InvalidDataException("Checkpoint attempts an unsupported door-state change.");
-            if (changed && (!adapted && (originalOpen & Locked) != 0
+            if (changed && (!adapted && !picked && (originalOpen & Locked) != 0
                 || (originalFlags & (HexNavigation.Hidden | HexNavigation.Multihex)) != 0
                 || ((source.Source.Header.Fid >> 24) & 15) != 2))
                 throw new InvalidDataException("Checkpoint modifies an unavailable door.");
@@ -117,10 +124,32 @@ public sealed class DoorSession
         _doors.Clear();
         foreach (MapObject obj in _roots.Where(o => (o.Header.Pid >> 24) == 2 && o.Subtype == 0))
             if (obj.State.TryGetValue("openFlags", out int open))
-                _doors.Add(obj.Key, new DoorState(obj, obj.Header.Flags, open,
-                    obj.Header.Sid != -1 || obj.Header.ScriptIndex != -1 || _scriptedPrototypes.Contains(obj.Header.Pid)));
+                _doors.Add(obj.Key, Baseline(new DoorState(obj, obj.Header.Flags, open,
+                    obj.Header.Sid != -1 || obj.Header.ScriptIndex != -1 || _scriptedPrototypes.Contains(obj.Header.Pid))));
         EnterMap();
     }
+    /// <summary>
+    /// Installs the verified template doors of this MAP. map_enter_p_proc locks or unlocks them on every entry from their
+    /// local variables, which only lockpicks and keys (not modeled) change: that state is the baseline of the door.
+    /// </summary>
+    internal void UseTemplateDoors(IReadOnlyDictionary<string, TemplateDoorInstance> templates)
+    {
+        if (templates.Keys.Any(key => !_doors.TryGetValue(key, out DoorState? door) || !door.Scripted || key == _temple?.SourceKey))
+            throw new InvalidDataException("Template doors must be scripted doors of this MAP.");
+        _templates = templates; Reset();
+    }
+    // Lockpick_Door: success sets LVAR 0 = 1 and unlocks; the XP comes once (LVAR 5), and a door unlocks only once (relocking is
+    // not modeled), so an unlocked door that map_enter locked is exactly the receipt of that XP. A critical failure jams the lock.
+    private static (DoorState, int) ApplyTemplatePick(DoorState door, TemplateDoorInstance template, SkillRollOutcome outcome) =>
+        outcome is SkillRollOutcome.Success or SkillRollOutcome.CriticalSuccess
+            ? (door with { OpenFlags = door.OpenFlags & ~(Locked | Jammed) }, template.Script.LockpickExperience!.Value)
+            : (outcome == SkillRollOutcome.CriticalFailure ? door with { OpenFlags = door.OpenFlags | Jammed } : door, 0);
+    /// <summary>XP from template doors picked open (Lockpick_Door's give_exp_points), derived from their saved lock state.</summary>
+    public int TemplateExperience => _templates.Where(p => p.Value.Locked && _doors.TryGetValue(p.Key, out DoorState? door) && !door.IsLocked)
+        .Sum(p => p.Value.Script.LockpickExperience ?? 0);
+    private DoorState Baseline(DoorState source) => _templates.TryGetValue(source.Source.Key, out TemplateDoorInstance? template)
+        ? source with { OpenFlags = template.Locked ? source.Source.State["openFlags"] | Locked : source.Source.State["openFlags"] & ~Locked }
+        : source;
     public void EnterMap()
     {
         if (_temple == null) return;
@@ -149,7 +178,11 @@ public sealed class DoorSession
             || ((h.Fid >> 24) & 15) != 2 || (door.Flags & (HexNavigation.Hidden | HexNavigation.Multihex)) != 0)
             return DoorUseStatus.Unavailable;
         bool adapted = _temple?.SourceKey == key;
-        if (lockpick && !adapted || door.Scripted && !adapted && key != _initialGateKey
+        // A template door with its trap off behaves as the engine's default use (use_p_proc only refuses it when locked).
+        bool template = _templates.TryGetValue(key, out TemplateDoorInstance? instance) && !instance.TrapArmed;
+        // Lockpick on a template door: only unlocking (use_skill_on_p_proc → Unlock_Lock), and only for the verified RPU procedures.
+        bool templatePick = template && instance!.Script.LockpickModifier != null && door.IsLocked;
+        if (lockpick && !adapted && !templatePick || door.Scripted && !adapted && !template && key != _initialGateKey
             && !(key == _templeExitKey && AllowTempleExitUse?.Invoke(key) == true) || adapted && !_temple!.TrapInactive)
             return DoorUseStatus.ScriptRequired;
         if (door.IsOpen != ((door.Flags & HexNavigation.NoBlock) != 0)) return DoorUseStatus.Inconsistent;
@@ -180,12 +213,13 @@ public sealed class DoorSession
         if (status != DoorUseStatus.Ready) return new LockpickResult(status);
         long revision = _revision;
         SkillRollOutcome outcome;
+        TemplateDoorInstance? template = _temple?.SourceKey == key ? null : _templates[key];
         _resolving = true;
-        try { outcome = resolve(_temple!.Request); }
+        try { outcome = resolve(template == null ? _temple!.Request : new LockpickRequest(key, 9, template.Script.LockpickModifier!.Value, LockpickAction.Unlock)); }
         finally { _resolving = false; }
         if (_revision != revision) return new LockpickResult(DoorUseStatus.StateChanged);
         if (!Enum.IsDefined(outcome)) throw new ArgumentOutOfRangeException(nameof(resolve), "Unknown roll outcome.");
-        (DoorState state, int award) = _temple!.Apply(_doors[key], outcome);
+        (DoorState state, int award) = template == null ? _temple!.Apply(_doors[key], outcome) : ApplyTemplatePick(_doors[key], template, outcome);
         _doors[key] = state; _revision++;
         if (award > 0) ExperienceGained?.Invoke(award);
         return new LockpickResult(DoorUseStatus.Ready, outcome, award);

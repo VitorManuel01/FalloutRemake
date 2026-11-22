@@ -50,6 +50,22 @@ public partial class TemplePreview
         int xp = _campaign!.Experience, level = _campaign.Level;
         option = _campaign!.UseExit(_walker!.Moving);
         if (option.Status != ExitStatus.Ready) { NavigationStatus(ExitHint(option)); return; }
+        FinishArrival(walking, following, xp, level);
+    }
+
+    /// <summary>KLA-001: stairs or a ladder next to the dude (CE _obj_use): another elevation of this map or another map.</summary>
+    private void UseLadder(string key)
+    {
+        if (CombatRefuses("usar a escada")) return;
+        bool walking = _walkMode, following = _followActor;
+        int xp = _campaign!.Experience, level = _campaign.Level;
+        ExitOption option = _campaign.UseLadder(key, _walker!.Moving);
+        if (option.Status != ExitStatus.Ready) { NavigationStatus(ExitHint(option)); return; }
+        FinishArrival(walking, following, xp, level);
+    }
+
+    private void FinishArrival(bool walking, bool following, int xp, int level)
+    {
         BindCurrentArea();
         StepSmoke();
         ActorLocation destination = _travel!.Location;

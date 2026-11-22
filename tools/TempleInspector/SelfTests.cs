@@ -206,6 +206,8 @@ internal static class SelfTests
             AiTests.Run(Check);
             PartySessionTests.Run(Check);
             CompanionEquipmentTests.Run(Check);
+            KlamathTests.Run(Check);
+            KlamathTalkTests.Run(Check);
             DuelRulesTests.Run(Check);
             ThrowTests.Run(Check);
             StartingInventoryTests.Run(Check);
