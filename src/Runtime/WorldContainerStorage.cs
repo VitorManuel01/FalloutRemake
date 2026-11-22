@@ -63,12 +63,15 @@ public sealed partial class WorldSession
     private string StoredKey(int map, StoredItem row) => $"stored:{map}:{row.ItemKey}";
     private (WorldArea Area, StoredItem Row)? StoredAt(string owner, string key)
     {
+        string holder = StorageHolder(owner);
         foreach (var area in Areas) foreach (var row in area.Items.Stored)
-            if (row.DestinationMap == CurrentMap && row.DestinationOwnerKey == owner && StoredKey(area.Map.Prefix.Header.MapIndex, row) == key) return (area, row);
+            if (row.DestinationMap == CurrentMap && row.DestinationOwnerKey == holder && StoredKey(area.Map.Prefix.Header.MapIndex, row) == key) return (area, row);
         return null;
     }
+    // KLA-001: goods sold to a Klamath merchant's box lie in its corpse once it dies (and no longer in the box).
+    private string StorageHolder(string owner) => Current.Items.DeadMerchantBox(owner) ?? (Current.Items.IsDeadMerchantBox(owner) ? "\0" : owner);
     public ContainerItem[] ContainerContents(string owner) => Current.Items.Contents(owner).Select(i => i with { SourceMap = CurrentMap })
-        .Concat(Areas.SelectMany(a => a.Items.Stored.Where(s => s.DestinationMap == CurrentMap && s.DestinationOwnerKey == owner)
+        .Concat(Areas.SelectMany(a => a.Items.Stored.Where(s => s.DestinationMap == CurrentMap && s.DestinationOwnerKey == StorageHolder(owner))
             .Select(s => new ContainerItem(a.Items.Source(s.OwnerKey, s.ItemKey)!, s.Quantity, a.Map.Prefix.Header.MapIndex, StoredKey(a.Map.Prefix.Header.MapIndex, s)))))
         .ToArray();
     private bool ValidStorageDestination(int map, string owner) => _areas.TryGetValue(map, out var area)
@@ -114,7 +117,8 @@ public sealed partial class WorldSession
             items.RestoreStored(area.Stored!, row =>
             {
                 bool npc = PlantDestination(row.DestinationMap, row.DestinationOwnerKey)
-                    || RpuBarterDestination(row.DestinationMap, row.DestinationOwnerKey);
+                    || RpuBarterDestination(row.DestinationMap, row.DestinationOwnerKey)
+                    || KlamathBoxDestination(row.DestinationMap, row.DestinationOwnerKey);
                 bool sameOwner = row.DestinationMap == area.Map && row.DestinationOwnerKey == row.OwnerKey;
                 return (npc || ValidStorageDestination(row.DestinationMap, row.DestinationOwnerKey))
                     && (!sameOwner || npc && items.IsGrant(row.ItemKey));

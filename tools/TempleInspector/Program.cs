@@ -88,6 +88,11 @@ try
         Console.WriteLine(JsonSerializer.Serialize(FalloutRemake.TempleInspector.ArroyoPrologueScriptAudit.Create(new GameData(args[1])), new JsonSerializerOptions { WriteIndented = true }));
         return 0;
     }
+    if (args.Length == 3 && args[2] == "--klamath-talk-report")
+    {
+        Console.WriteLine(JsonSerializer.Serialize(KlamathTalkReport.Create(new GameData(args[1])), new JsonSerializerOptions { WriteIndented = true }));
+        return 0;
+    }
     if (args.Length == 3 && args[2] == "--klamath-travel-report")
     {
         Console.WriteLine(JsonSerializer.Serialize(KlamathTravelReport.Create(new GameData(args[1])), new JsonSerializerOptions { WriteIndented = true }));

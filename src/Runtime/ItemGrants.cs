@@ -69,15 +69,20 @@ public sealed partial class ItemTransferSession
             && quantity <= entry.Quantity - (taken?.Quantity ?? 0);
     }
     /// <summary>Adds units to a script grant (an NPC's own inventory item, or a created item with an offset of -1).</summary>
+    /// <summary>Whether a script may grant <paramref name="ownerKey"/>'s items (see <see cref="GrantScriptItem"/>).</summary>
+    internal bool CanGrantScriptItem(string ownerKey, bool created) => _owners.ContainsKey(ownerKey) || created && _critters.Contains(ownerKey);
     internal void GrantScriptItem(string ownerKey, MapObject source, Prototype prototype, int quantity)
     {
-        if (quantity <= 0 || !_owners.ContainsKey(ownerKey)) throw new InvalidDataException("Script item grant owner or quantity is invalid.");
         bool created = source.Offset == -1 && source.Key.StartsWith("grant:script:", StringComparison.Ordinal);
-        bool owned = _owners[ownerKey].Inventory.Any(e => e.Object == source);
+        // A created item (create_object) may come from any critter of the MAP, even one the MAP gives no inventory (KLA-001:
+        // Klamath's merchants keep their goods in boxes); an NPC's own item still needs that NPC's MAP inventory.
+        if (quantity <= 0 || !_owners.ContainsKey(ownerKey) && !(created && _critters.Contains(ownerKey)))
+            throw new InvalidDataException("Script item grant owner or quantity is invalid.");
+        bool owned = _owners.TryGetValue(ownerKey, out var holder) && holder.Inventory.Any(e => e.Object == source);
         if (created == owned || prototype.Pid != source.Header.Pid || prototype.Type != 0) throw new InvalidDataException("Script item grant source is invalid.");
         int total = quantity + (_grants.TryGetValue(source.Key, out var existing) ? existing.Quantity : 0);
         if (existing != null && (existing.OwnerKey != ownerKey || !_scriptGrants.Contains(source.Key))) throw new InvalidDataException("Script grant collides with another grant.");
-        if (owned && total > _owners[ownerKey].Inventory.Where(e => e.Object == source).Sum(e => e.Quantity))
+        if (owned && total > holder!.Inventory.Where(e => e.Object == source).Sum(e => e.Quantity))
             throw new InvalidDataException("Script grant exceeds the NPC's inventory.");
         if (existing == null && _taken.ContainsKey(source.Key)) throw new InvalidDataException("Script grant source was already taken.");
         _grants[source.Key] = new Grant(ownerKey, source, prototype, total);
@@ -155,9 +160,75 @@ public sealed partial class ItemTransferSession
         }
     }
 
+    // KLA-001 4b: units a box's own restock created inside it (a Klamath merchant box). One row per box and PID, keyed by the
+    // created item (grant:script:{map}:{box}:{pid}); buying moves units out of the row into a script grant to the dude.
+    private sealed record BoxStock(string OwnerKey, MapObject Source, Prototype Prototype, int Quantity);
+    private readonly Dictionary<string, BoxStock> _boxStock = new(StringComparer.Ordinal);
+    internal bool IsBoxStock(string key) => _boxStock.ContainsKey(key);
+    internal int BoxStockQuantity(string key) => _boxStock.TryGetValue(key, out var row) ? row.Quantity : 0;
+    internal string? BoxStockOwner(string key) => _boxStock.TryGetValue(key, out var row) ? row.OwnerKey : null;
+    internal void AddBoxStock(string ownerKey, MapObject source, Prototype prototype, int quantity)
+    {
+        if (quantity <= 0 || !_owners.TryGetValue(ownerKey, out var owner) || owner.Header.Pid >> 24 != 0 || prototype.Pid != source.Header.Pid
+            || prototype.Type != 0 || source.Offset != -1 || !source.Key.StartsWith("grant:script:", StringComparison.Ordinal)
+            || _boxStock.TryGetValue(source.Key, out var existing) && existing.OwnerKey != ownerKey
+            || _grants.TryGetValue(source.Key, out var grant) && grant.OwnerKey != ownerKey)
+            throw new InvalidDataException("Box stock owner or source is invalid.");
+        _boxStock[source.Key] = new(ownerKey, existing?.Source ?? source, prototype, checked((existing?.Quantity ?? 0) + quantity));
+        Revision++;
+    }
+    internal bool TakeBoxStock(string key, int quantity)
+    {
+        if (quantity <= 0 || !_boxStock.TryGetValue(key, out var row) || row.Quantity < quantity) return false;
+        if (row.Quantity == quantity) _boxStock.Remove(key); else _boxStock[key] = row with { Quantity = row.Quantity - quantity };
+        Revision++; return true;
+    }
+    internal (string Owner, int Pid, int Quantity)[] CaptureBoxStock() => _boxStock.Values.OrderBy(s => s.OwnerKey, StringComparer.Ordinal)
+        .ThenBy(s => s.Source.Header.Pid).Select(s => (s.OwnerKey, s.Source.Header.Pid, s.Quantity)).ToArray();
+
+    /// <summary>A Klamath merchant's verified box (KLA-001), by NPC key; null for anyone else. Set by the world.</summary>
+    internal Func<string, string?>? MerchantBoxOf { get; set; }
+    private readonly HashSet<string> _movedInventories = new(StringComparer.Ordinal);
+    /// <summary>The merchant's body can be looted once it dies, even when the MAP gives it no inventory (its box's goods move there).</summary>
+    internal void RegisterMerchantBody(MapObject npc)
+    {
+        if (npc.Header.Pid >> 24 != 1 || MerchantBoxOf?.Invoke(npc.Key) == null) throw new InvalidDataException("Not a verified Klamath merchant.");
+        _owners.TryAdd(npc.Key, npc); _bodies.Add(npc.Key);
+    }
+    /// <summary>CE talk_p_proc's move_obj_inven_to_obj(self_obj, box) after end_dialogue: the merchant's own goods go to its box.</summary>
+    internal void MoveInventoryToBox(string npc)
+    {
+        if (MerchantBoxOf?.Invoke(npc) == null || !_owners.ContainsKey(npc)) throw new InvalidDataException("Inventory move to an unverified box.");
+        if (_movedInventories.Add(npc)) Revision++;
+    }
+    internal void ClearKlamathMerchantState()
+    {
+        if (_boxStock.Count == 0 && _movedInventories.Count == 0) return;
+        _boxStock.Clear(); _movedInventories.Clear(); Revision++;
+    }
+    internal string[] CaptureMovedInventories() => _movedInventories.OrderBy(k => k, StringComparer.Ordinal).ToArray();
+    /// <summary>The box whose goods a dead merchant's corpse holds; null while it lives.</summary>
+    internal string? DeadMerchantBox(string npc) => _bodies.Contains(npc) && CorpseHex?.Invoke(npc) != null ? MerchantBoxOf?.Invoke(npc) : null;
+    internal bool IsDeadMerchantBox(string box) => DeadMerchantOf(box) != null;
+    private string? DeadMerchantOf(string box) => MerchantBoxOf == null ? null
+        : _bodies.FirstOrDefault(npc => MerchantBoxOf(npc) == box && CorpseHex?.Invoke(npc) != null);
+    /// <summary>Looting box goods from a dead merchant: the units leave the stock row as a created grant from the box.</summary>
+    internal ItemTakeStatus CanTakeCorpseStock(string ownerKey, string key, int quantity, ActorLocation actor, HexNavigation navigation, bool moving)
+    {
+        if (DeadMerchantBox(ownerKey) is not { } box || BoxStockOwner(key) != box) return ItemTakeStatus.NoItem;
+        if (quantity <= 0 || quantity > BoxStockQuantity(key)) return ItemTakeStatus.InvalidQuantity;
+        return InteractionStatus(_owners[ownerKey], actor, navigation, moving);
+    }
+    internal void TakeCorpseStock(string ownerKey, string key, int quantity)
+    {
+        var row = _boxStock[key];
+        if (DeadMerchantBox(ownerKey) != row.OwnerKey || !TakeBoxStock(key, quantity)) throw new InvalidDataException("Stale corpse stock take.");
+        GrantScriptItem(row.OwnerKey, row.Source, row.Prototype, quantity);
+    }
+
     internal void ClearScriptItems()
     {
         foreach (string key in _scriptGrants) { _grants.Remove(key); _taken.Remove(key); }
-        _scriptGrants.Clear(); _scriptTaken.Clear(); Revision++;
+        _scriptGrants.Clear(); _scriptTaken.Clear(); _boxStock.Clear(); Revision++;
     }
 }

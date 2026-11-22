@@ -32,6 +32,10 @@ public sealed record SavedScriptWorld([property: JsonRequired] string Profile, [
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public SavedSpawnedCritter[]? Critters { get; init; }
     /// <summary>Objects verified scripts hid or destroyed (Smoke, Nagor gone); absent when none.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public SavedHiddenObject[]? Hidden { get; init; }
+    /// <summary>KLA-001 4b: units the Klamath boxes' own restock created in them; absent when none.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public SavedBoxStock[]? Stock { get; init; }
+    /// <summary>KLA-001: "map:npc" of the Klamath merchants whose own goods a talk moved to their box; absent when none.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string[]? MovedInventories { get; init; }
 }
 
 public sealed record ScriptTalkView(IntDialogueStop Stop, string Speaker, string Reply, string[] Options, string[] Lines, string? Problem = null, int ReplyMessage = -1)
@@ -40,6 +44,14 @@ public sealed record ScriptTalkView(IntDialogueStop Stop, string Speaker, string
     public int[] OptionReactions { get; init; } = Array.Empty<int>();
     /// <summary>The speaker's reaction value (LVAR 0) when start_gdialog opened a Talking Head; null without one.</summary>
     public int? HeadReaction { get; init; }
+    /// <summary>The procedure each option calls (its giq_option / gsay_option argument), in option order.</summary>
+    public int[] OptionProcedures { get; init; } = Array.Empty<int>();
+    /// <summary>The names of those procedures (Node007, maida_barter...).</summary>
+    public string[] OptionProcedureNames { get; init; } = Array.Empty<string>();
+    /// <summary>gdialog_barter's modifier when the node that just settled asked for the barter screen (KLA-001); null otherwise.</summary>
+    public int? BarterRequest { get; init; }
+    /// <summary>The map transition a load_map in this talk ran once the talk ended (KLA-001); null without one.</summary>
+    public ExitStatus? MapLoad { get; init; }
     public bool Open => Stop is IntDialogueStop.AwaitingChoice or IntDialogueStop.AwaitingMessage;
 }
 public enum ScriptTalkStatus { Ready, NoScript, UnverifiedSource, Busy, InCombat, Dead, AlreadyTalking }
@@ -126,6 +138,30 @@ public sealed class ScriptDialogueProfile
     public Func<int, int?> DeclaredLocals { get; }
     /// <summary>acdog.int passed <see cref="ArroyoSmokeProfile.Verify"/> (or a synthetic test says so): Smoke may join.</summary>
     public bool SmokeVerified { get; init; }
+    /// <summary>
+    /// scrname.msg (CE critterGetName): a scripted critter is named by line 101 + its 0-based scripts.lst index; an empty or
+    /// missing line falls back to the PRO name (<see cref="NameOf"/>). Null in synthetic profiles.
+    /// </summary>
+    public Func<int, string?>? ScriptName { get; init; }
+    /// <summary>The name CE shows for <paramref name="critter"/> on <paramref name="map"/> (scrname.msg first, then the PRO).</summary>
+    public string CritterName(MapDocument map, MapObject critter) =>
+        critter.Header.Sid != -1 && map.ScriptBindings.FirstOrDefault(b => b.Sid == critter.Header.Sid) is { } binding
+            && ScriptName?.Invoke(101 + binding.Index) is { Length: > 0 } name ? name : NameOf(critter);
+    private readonly Dictionary<string, BoxRestockScript?> _restocks = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>The verified restock of a box script (KlamathBoxRestock), read once; null without one.</summary>
+    public BoxRestockScript? BoxRestock(string path)
+    {
+        if (ReadProgram == null || !KlamathBoxRestock.RpuPrograms.ContainsKey(path)) return null;
+        if (!_restocks.TryGetValue(path, out var script))
+        {
+            try { script = KlamathBoxRestock.Match(ReadProgram(path)); }
+            catch (Exception error) when (error is IOException or InvalidDataException or KeyNotFoundException) { script = null; }
+            _restocks[path] = script;
+        }
+        return script;
+    }
+    /// <summary>KLA-001: where load_map(14, 13) puts the dude (the verified klagraz.int override_map_start); null otherwise.</summary>
+    public ActorLocation? GrazingStart { get; init; }
     /// <summary>Reads an installed INT program on demand (door templates, KLA-001); null in synthetic profiles.</summary>
     public Func<string, IntProgram>? ReadProgram { get; init; }
     private readonly Dictionary<string, TemplateDoorScript?> _doorTemplates = new(StringComparer.OrdinalIgnoreCase);
@@ -169,7 +205,7 @@ public sealed class ScriptDialogueProfile
         static string Print(IEnumerable<KeyValuePair<string, IntProgram>> set) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join("|",
             set.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => p.Key + ":" + p.Value.Source.Sha256)) + "|script-dialogue-v1")));
         Fingerprint = Print(_programs);
-        BaseFingerprint = Print(_programs.Where(p => !OptionalPrograms.ContainsKey(p.Key)));
+        BaseFingerprint = Print(_programs.Where(p => !OptionalPrograms.ContainsKey(p.Key) && !KlamathMerchants.RpuPrograms.ContainsKey(p.Key)));
     }
     public IntProgram? Program(string path) => _programs.GetValueOrDefault(path);
     /// <summary>A verified program whose use_skill_on_p_proc / pickup_p_proc the Skilldex runs (dialogue programs included).</summary>
@@ -184,7 +220,7 @@ public sealed class ScriptDialogueProfile
     {
         var profile = new ScriptDialogueProfile(_programs, GlobalDefaults, _listPath, _messages, NameOf, DeclaredLocals, skillMessage)
             { SmokeVerified = SmokeVerified, SporePlantsVerified = SporePlantsVerified, ArgardenVerified = ArgardenVerified, GeckosVerified = GeckosVerified,
-              BratVerified = BratVerified, ReadProgram = ReadProgram, _inventoryMessage = inventoryMessage };
+              BratVerified = BratVerified, ReadProgram = ReadProgram, GrazingStart = GrazingStart, ScriptName = ScriptName, _inventoryMessage = inventoryMessage };
         foreach (var (path, program) in programs) profile._skillPrograms[path] = program;
         return profile;
     }
@@ -212,6 +248,19 @@ public sealed class ScriptDialogueProfile
             }
             catch (Exception error) when (error is IOException or InvalidDataException or KeyNotFoundException) { }
         }
+        // KLA-001: the Klamath conversations join only as the audited RPU copies (other copies keep those NPCs silent).
+        foreach (string path in KlamathMerchants.RpuPrograms.Keys)
+        {
+            try
+            {
+                IntProgram program = IntProgram.Read(data.Read(path));
+                if (Audited(program, path, KlamathMerchants.RpuPrograms)) programs[path] = program;
+            }
+            catch (Exception error) when (error is IOException or InvalidDataException or KeyNotFoundException) { }
+        }
+        ActorLocation? grazing = null;
+        try { grazing = KlamathMerchants.GrazingStart(IntProgram.Read(data.Read(KlamathMerchants.GrazingProgram))); }
+        catch (Exception error) when (error is IOException or InvalidDataException or KeyNotFoundException) { }
         var globals = GameGlobalFile.Read(data.Read("data/vault13.gam")).Entries.ToDictionary(e => e.Index, e => e.Value);
         var list = data.Read("scripts/scripts.lst");
         var text = new PrototypeTextCatalog(data.Read, data.FindPaths("pro_"));
@@ -236,6 +285,10 @@ public sealed class ScriptDialogueProfile
             try { return ScriptListMetadata.Read(list, index).DeclaredLocals; }
             catch (InvalidDataException) { return null; }
         }
+        MessageTextFile? scriptNames = null;
+        try { scriptNames = MessageTextFile.Read(data.Read($"text/{text.Language}/game/scrname.msg")); }
+        catch (Exception error) when (error is IOException or InvalidDataException or KeyNotFoundException) { }
+        string? ScriptNameLine(int id) => scriptNames?.Entries.TryGetValue(id, out var line) == true ? line.Text.Trim() : null;
         bool smoke = false;
         try { ArroyoSmokeProfile.Verify(IntProgram.Read(data.Read(ArroyoSmokeProfile.Program))); smoke = true; }
         catch (Exception error) when (error is IOException or InvalidDataException or KeyNotFoundException) { }
@@ -280,7 +333,7 @@ public sealed class ScriptDialogueProfile
         catch (Exception error) when (error is IOException or InvalidDataException or KeyNotFoundException) { }
         return new ScriptDialogueProfile(programs, globals, ListPath, Messages, Name, Locals)
             { SmokeVerified = smoke, SporePlantsVerified = plants, ArgardenVerified = garden, GeckosVerified = geckos, BratVerified = brat,
-              ReadProgram = path => IntProgram.Read(data.Read(path)) }
+              ReadProgram = path => IntProgram.Read(data.Read(path)), GrazingStart = grazing, ScriptName = ScriptNameLine }
             .WithSkillPrograms(skillPrograms, SkillLine, InventoryLine);
     }
 }
@@ -410,6 +463,7 @@ public sealed partial class WorldSession
     public ScriptTalkView? ChooseScriptTalk(int index)
     {
         if (_talk is not { } talk) return null;
+        talk.ClearBarterRequest();
         talk.Machine.Choose(index);
         return Settle(talk);
     }
@@ -424,6 +478,13 @@ public sealed partial class WorldSession
             _talk = null;
             string? problem = talk.Commit();
             if (problem != null) return view with { Stop = IntDialogueStop.Unsupported, Problem = problem };
+            // load_map (CE mapSetTransition): the transition waits for the script; it runs once the talk has ended.
+            if (talk.MapLoad is { } load)
+            {
+                ActorLocation? start = load.Map == KlamathMerchants.GrazingMap && load.Param == KlamathMerchants.GrazingStartParam
+                    ? ScriptProfile()?.GrazingStart : null;
+                return view with { MapLoad = LoadMapFromScript(load.Map, start).Status };
+            }
         }
         else if (talk.Machine.Stop == IntDialogueStop.Unsupported) _talk = null;
         return view;
@@ -438,6 +499,8 @@ public sealed partial class WorldSession
         _talk = null; _scriptGlobals.Clear(); _scriptMapVars.Clear(); _scriptLocals.Clear(); _npcReceived.Clear(); _knownAreas.Clear();
         _scriptExperience = 0; _scriptSkillPoints = new int[CharacterSkill.Count];
         ResetSpawnedCritters(); _scriptHidden.Clear();
+        // The boxes' restock and the goods talks moved belong to this script world (their box locals are cleared above).
+        foreach (var area in _areas.Values) area.Items.ClearKlamathMerchantState();
     }
     private SavedScriptWorld? CaptureScriptWorld()
     {
@@ -452,7 +515,7 @@ public sealed partial class WorldSession
         }
         if (_scriptGlobals.Count == 0 && _scriptMapVars.Count == 0 && _scriptLocals.Count == 0 && granted.Count == 0 && taken.Count == 0
             && _npcReceived.Count == 0 && _scriptExperience == 0 && _scriptSkillPoints.All(p => p == 0) && _knownAreas.Count == 0 && _spawnedCritters.Count == 0
-            && _scriptHidden.Count == 0) return null;
+            && _scriptHidden.Count == 0 && Areas.All(a => a.Items.CaptureBoxStock().Length == 0 && a.Items.CaptureMovedInventories().Length == 0)) return null;
         string fingerprint = ScriptProfile()?.Fingerprint ?? (Areas.Any(area => IsRpuBarterMap(area.Map)) ? RpuBarterCheckpointProfile : "");
         return new(fingerprint, _scriptGlobals.OrderBy(p => p.Key).Select(p => new SavedScriptVar(p.Key, p.Value)).ToArray(),
             _scriptMapVars.OrderBy(p => p.Key).Select(p => new SavedScriptMapVar(p.Key.Map, p.Key.Index, p.Value)).ToArray(),
@@ -460,7 +523,8 @@ public sealed partial class WorldSession
             granted.OrderBy(g => g.Map).ThenBy(g => g.Npc, StringComparer.Ordinal).ThenBy(g => g.Pid).ThenBy(g => g.Created).ToArray(), taken.ToArray(),
             _npcReceived.OrderBy(p => p.Key.Map).ThenBy(p => p.Key.Npc, StringComparer.Ordinal).ThenBy(p => p.Key.Pid)
                 .Select(p => new SavedNpcReceived(p.Key.Map, p.Key.Npc, p.Key.Pid, p.Value)).ToArray(),
-            _scriptExperience, _scriptSkillPoints.ToArray(), _knownAreas.OrderBy(a => a).ToArray()) { Critters = CaptureSpawnedCritters(), Hidden = CaptureHiddenObjects() };
+            _scriptExperience, _scriptSkillPoints.ToArray(), _knownAreas.OrderBy(a => a).ToArray()) { Critters = CaptureSpawnedCritters(), Hidden = CaptureHiddenObjects(), Stock = CaptureBoxStock() is { Length: > 0 } stock ? stock : null,
+                MovedInventories = CaptureMovedInventories() is { Length: > 0 } moved ? moved : null };
     }
     private static string CreatedKey(int map, MapObject npc, int pid) => $"grant:script:{map}:{npc.Key}:{pid}";
     // Early: variables, XP and skill points (the level and HP bounds read them). Items wait for the area ledgers.
@@ -496,6 +560,8 @@ public sealed partial class WorldSession
     private void RestoreScriptItems(SavedScriptWorld? saved)
     {
         if (saved == null) return;
+        RestoreBoxStock(saved.Stock);
+        RestoreMovedInventories(saved.MovedInventories);
         foreach (var g in saved.Granted)
         {
             if (g.Npc?.StartsWith(ItemTransferSession.SpawnOwnerPrefix, StringComparison.Ordinal) == true)
@@ -507,8 +573,10 @@ public sealed partial class WorldSession
                 floor.Items.SpawnScriptItem(SpawnedItem(g.Key, g.Map, floorProto), floorProto, g.Quantity, null);
                 continue;
             }
+            // A Klamath box (KLA-001 4b) hands over the units its restock created, as a created grant.
             if (g.Npc == null || g.Quantity <= 0 || !_areas.TryGetValue(g.Map, out var area)
-                || area.Map.AllObjects.FirstOrDefault(o => o.Key == g.Npc && o.Header.Pid >> 24 == 1) is not { } npc
+                || area.Map.AllObjects.FirstOrDefault(o => o.Key == g.Npc && (o.Header.Pid >> 24 == 1
+                    || g.Created && o.Header.Pid >> 24 == 0 && RestockOf(area.Map, o) != null)) is not { } npc
                 || ItemPrototype(g.Map, g.Pid) is not { Type: 0 } proto)
                 throw new InvalidDataException("Checkpoint script grant has no source NPC or item prototype.");
             if (g.Created && g.Key != null) throw new InvalidDataException("Checkpoint created NPC item has an original source key.");
@@ -560,11 +628,68 @@ public sealed partial class WorldSession
         public bool Overridden { get; private set; }
         public void Override() => Overridden = true;
         public string[] Lines => _lines.Concat(Machine.Transcript).ToArray();
-        public ScriptTalkView View() => new(Machine.Stop, Machine.Speaker ?? _profile.NameOf(_npc), Machine.Reply,
+        public ScriptTalkView View() => new(Machine.Stop, Machine.Speaker ?? NpcName, Machine.Reply,
             Machine.Options.Select(o => o.Text).ToArray(), _lines.Concat(Machine.Transcript).Distinct().ToArray(),
             Machine.Stop == IntDialogueStop.Unsupported ? $"{Machine.UnsupportedReason} (0x{Machine.UnsupportedOpcode:X4} @ {Machine.UnsupportedOffset})" : null,
             Machine.Stop is IntDialogueStop.AwaitingChoice or IntDialogueStop.AwaitingMessage ? Machine.ReplyMessage : -1)
-            { OptionReactions = Machine.Options.Select(o => o.Reaction).ToArray(), HeadReaction = Machine.HeadReaction };
+            { OptionReactions = Machine.Options.Select(o => o.Reaction).ToArray(), OptionProcedures = Machine.Options.Select(o => o.Procedure).ToArray(),
+              OptionProcedureNames = Machine.Options.Select(o => Machine.ProcedureName(o.Procedure)).ToArray(),
+              HeadReaction = Machine.HeadReaction, BarterRequest = BarterRequest };
+
+        // KLA-001 (Klamath merchants). The barter box a talk may name: the exported variable the box's own script sets to
+        // self_obj (kibbox/kisbox/kidbox start and map_enter_p_proc), present only when that box is on this MAP.
+        public int? BarterRequest { get; private set; }
+        /// <summary>A new choice starts a new option procedure: an earlier barter request was the previous node's.</summary>
+        public void ClearBarterRequest() => BarterRequest = null;
+        public (int Tile, int Elevation)? DudeMove { get; private set; }
+        public (int Map, int Param)? MapLoad { get; private set; }
+        /// <summary>The talk ran move_obj_inven_to_obj(self_obj, box): on commit the merchant's own goods go to its box.</summary>
+        public bool InventoryToBox { get; private set; }
+        public int StatRoll(IntObjectKind who, int stat, int modifier) =>
+            Random(1, 10) <= CritterStat(who, stat) + modifier ? (int)SkillRollOutcome.Success : (int)SkillRollOutcome.Failure;
+        public int Elevation(IntObjectKind who) => who == IntObjectKind.Dude ? (DudeMove?.Elevation ?? _world.Location.Elevation)
+            : _world.EffectiveObject(_map, _npc).Header.Elevation;
+        public int MoveTo(IntObjectKind who, int tile, int elevation)
+        {
+            // Sajag's room (Node950): the dude sleeps where the script puts him, on the elevation he is on (CE opMoveTo does
+            // not change gElevation for the dude). Other actors and elevations stay outside the subset.
+            if (who != IntObjectKind.Dude || elevation != _world.Location.Elevation || _map != _world.CurrentMap
+                || !_world.Current.Travel.CanArrive(_world.Location with { Hex = tile }))
+                throw new InvalidDataException("move_to outside the dude's own elevation.");
+            DudeMove = (tile, elevation); return tile;
+        }
+        public void LoadMap(IntValue map, int param)
+        {
+            if (map.Object != null || map.Text != null || map.Number <= 0 || map.Number == _map || MapLoad != null)
+                throw new InvalidDataException("load_map outside the subset (map index only, once per talk).");
+            MapLoad = (map.Number, param);
+            SetVariable(IntVariableScope.GameGlobal, KlamathMerchants.LoadMapIndexGlobal, param);
+        }
+        public IntValue External(string name)
+        {
+            if (KlamathMerchants.Box(_world._areas[_map].Map, name) is not { } box)
+                throw new InvalidDataException($"External variable {name} does not exist.");
+            return new(0, null, new IntObject(IntObjectKind.Container, box.Header.Pid, Serial: box.Header.Sid));
+        }
+        public void MoveInventory(IntObject from, IntObject to)
+        {
+            // The merchant swap around the conversation: box -> self before start_gdialog, self -> box after end_dialogue.
+            // Both halves leave the merchant's goods where the barter screen would read them; the swap itself moves
+            // nothing here (the barter screen stays closed until the boxes run their own restock).
+            bool pair = from.Kind == IntObjectKind.Container && to.Kind == IntObjectKind.Self
+                || from.Kind == IntObjectKind.Self && to.Kind == IntObjectKind.Container;
+            var box = from.Kind == IntObjectKind.Container ? from : to;
+            if (!pair)
+                throw new InvalidDataException("move_obj_inven_to_obj outside the merchant box swap.");
+            if (!_world._areas[_map].Map.AllObjects.Any(o => o.Header.Sid == box.Serial && o.Header.Pid == box.Pid))
+                throw new InvalidDataException("move_obj_inven_to_obj names an unknown box.");
+            if (from.Kind == IntObjectKind.Self) InventoryToBox = true;
+        }
+        public void RequestBarter(int modifier) => BarterRequest = modifier;
+        public int Tile(IntObjectKind who) => who == IntObjectKind.Dude ? (DudeMove?.Tile ?? _world.Location.Hex)
+            : _world.EffectiveObject(_map, _npc).Header.Tile;
+        // CE marks a map's entrance when the map loads (mapLoad -> wmMapMarkMapEntranceState); entering it here is the same.
+        public int MapKnown(int map) => _world._enteredMaps.Contains(map) ? 1 : 0;
 
         public int Variable(IntVariableScope scope, int index) => scope switch
         {
@@ -608,7 +733,14 @@ public sealed partial class WorldSession
             ? CritterPrototypeData.Read(p) : throw new InvalidDataException("NPC prototype unavailable.");
         public int Skill(IntObjectKind who, int skill)
         {
-            if (who != IntObjectKind.Dude) throw new InvalidDataException("NPC skills are outside the dialogue subset.");
+            if (who != IntObjectKind.Dude)
+            {
+                // CE skillGetValue for a critter without a sheet: default + multiplier * (stat1 + stat2) + the PRO's skill points.
+                if (skill < 0 || skill >= CharacterSkill.Count) throw new InvalidDataException("NPC skill outside the table.");
+                var critter = NpcData(); var rule = CharacterSkill.Rules[skill];
+                int Stat(int stat) => stat < 0 ? 0 : critter.BaseStat(stat) + critter.BonusStat(stat);
+                return Math.Min(300, rule.Default + rule.Multiplier * (Stat(rule.Stat1) + Stat(rule.Stat2)) + critter.Skill(skill));
+            }
             int points = _skills[skill];
             var sheet = _world.Sheet;
             return points == 0 ? sheet.Skill(skill) : sheet.WithScriptSkillPoints(sheet.ScriptSkillPoints.Select((p, i) => p + (i == skill ? points : 0)).ToArray()).Skill(skill);
@@ -686,9 +818,10 @@ public sealed partial class WorldSession
         public void GiveExperience(int amount) { if (amount < 0 || amount > 10000) throw new InvalidDataException("XP outside the dialogue subset."); _xp += amount; }
         public int RollVsSkill(IntObjectKind who, int skill, int modifier)
         {
-            if (who != IntObjectKind.Dude) throw new InvalidDataException("NPC skill rolls are outside the dialogue subset.");
-            // CE skillRoll; criticals follow the project's first-day policy (none), as the lockpick preview.
-            var check = PercentileSkillCheck.Roll(Math.Clamp(Skill(who, skill), 0, 300), Math.Clamp(modifier, -300, 300), _world.Sheet.CriticalChance, false,
+            // CE skillRoll; criticals follow the project's first-day policy (none), as the lockpick preview. An NPC
+            // (Slim's Barter roll, KLA-001) rolls its PRO skill the same way; with criticals off its critical chance is unused.
+            var check = PercentileSkillCheck.Roll(Math.Clamp(Skill(who, skill), 0, 300), Math.Clamp(modifier, -300, 300),
+                who == IntObjectKind.Dude ? _world.Sheet.CriticalChance : 0, false,
                 () => _world.ScriptRandom(1, 100));
             return (int)check.Outcome;
         }
@@ -719,7 +852,8 @@ public sealed partial class WorldSession
         public int CurrentMap => _map;
         public int Random(int min, int max) => max < min ? min : _world.ScriptRandom(min, max);
         public string Message(int list, int id) => _profile.Message(list, id);
-        public string Name(IntObjectKind who) => who == IntObjectKind.Dude ? _world.Character.Name : _profile.NameOf(_npc);
+        public string Name(IntObjectKind who) => who == IntObjectKind.Dude ? _world.Character.Name : NpcName;
+        private string NpcName => _profile.CritterName(_world._areas[_map].Map, _npc);
         public void Display(string text) => _lines.Add(text);
         public bool DialogueRequested { get; private set; }
         public void RequestDialogue() => DialogueRequested = true;
@@ -759,6 +893,7 @@ public sealed partial class WorldSession
                 if (_world.ItemPrototype(_map, pid) is not { Type: 0 } proto) return $"PID {pid} sem protótipo de item.";
                 MapObject? source = created ? CreatedItem(_map, _npc, proto) : area.Items.OwnerInventoryItem(_npc.Key, pid);
                 if (source == null || !created && area.Items.OwnerRemaining(_npc.Key, pid) < count) return $"{_profile.NameOf(_npc)} não tem o PID {pid} no inventário original.";
+                if (!area.Items.CanGrantScriptItem(_npc.Key, created)) return $"{_profile.NameOf(_npc)} não pode entregar o PID {pid}.";
                 grants.Add((source, proto, count));
             }
             foreach (var (a, key, quantity) in plan) if (!a.Items.TakeForScript(key, quantity)) return "Um item do jogador não pôde ser entregue.";
@@ -776,6 +911,8 @@ public sealed partial class WorldSession
             if (_poisonDelta < 0) _world._poison = _world._poison.Add(_poisonDelta);
             if (_ticks > 0) _world.AdvanceTime(_ticks);
             if (_xp > 0) { _world._scriptExperience += _xp; _world.GainExperience(_xp); }
+            if (DudeMove is { } move) _world.Current.Travel.Arrive(_world.Location with { Hex = move.Tile });
+            if (InventoryToBox && area.Items.MerchantBoxOf?.Invoke(_npc.Key) != null) area.Items.MoveInventoryToBox(_npc.Key);
             _world.TempleRevision++;
             return null;
         }

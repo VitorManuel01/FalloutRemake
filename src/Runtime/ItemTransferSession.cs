@@ -27,6 +27,7 @@ public sealed partial class ItemTransferSession
 {
     public int MapId { get; }
     private readonly Dictionary<string, MapObject> _owners;
+    private readonly HashSet<string> _critters;
     // Critters that carry items: their inventory can be looted once they lie dead (Cameron carries the Temple Key).
     private readonly HashSet<string> _bodies;
     /// <summary>Hex of a critter's corpse, or null while it lives; set by the world, which owns the fight outcomes.</summary>
@@ -50,6 +51,7 @@ public sealed partial class ItemTransferSession
         _owners = map.ObjectLayers.SelectMany(l => l.Objects).Where(o => o.Header.Pid >> 24 == 0 && o.Subtype == 1
             || o.Header.Pid >> 24 == 1 && o.Inventory.Length != 0).ToDictionary(o => o.Key);
         _bodies = _owners.Values.Where(o => o.Header.Pid >> 24 == 1).Select(o => o.Key).ToHashSet(StringComparer.Ordinal);
+        _critters = map.ObjectLayers.SelectMany(l => l.Objects).Where(o => o.Header.Pid >> 24 == 1).Select(o => o.Key).ToHashSet(StringComparer.Ordinal);
         _prototypes = map.Prototypes.ToDictionary(p => p.Pid);
         foreach (MapObject owner in _owners.Values)
             if (owner.Inventory.Any(e => e.Quantity <= 0) || owner.Inventory.Select(e => e.Object.Key).Distinct().Count() != owner.Inventory.Length)
@@ -77,9 +79,21 @@ public sealed partial class ItemTransferSession
     /// <summary>A container, or a critter with items at the hex where it lies dead.</summary>
     public MapObject? Owner(string key) => !_owners.TryGetValue(key, out MapObject? owner) || _startingKits.Contains(key) ? null
         : _bodies.Contains(key) && CorpseHex?.Invoke(key) is int hex ? owner with { Header = owner.Header with { Tile = hex } } : owner;
-    public ContainerItem[] Contents(string ownerKey) => _owners.TryGetValue(ownerKey, out MapObject? owner)
-        ? owner.Inventory.Select(e => new ContainerItem(e.Object, e.Quantity - (_taken.GetValueOrDefault(e.Object.Key)?.Quantity ?? 0))).ToArray()
-        : Array.Empty<ContainerItem>();
+    public ContainerItem[] Contents(string ownerKey)
+    {
+        if (!_owners.TryGetValue(ownerKey, out MapObject? owner)) return Array.Empty<ContainerItem>();
+        ContainerItem[] Own(MapObject holder) => holder.Inventory.Select(e => new ContainerItem(e.Object, e.Quantity - (_taken.GetValueOrDefault(e.Object.Key)?.Quantity ?? 0))).ToArray();
+        IEnumerable<ContainerItem> Stock(string box) => _boxStock.Values.Where(s => s.OwnerKey == box && s.Quantity > 0)
+            .OrderBy(s => s.Source.Key, StringComparer.Ordinal).Select(s => new ContainerItem(s.Source, s.Quantity));
+        // KLA-001: a dead Klamath merchant's corpse holds what its box held (CE destroy_p_proc: box -> self_obj), and the box
+        // is empty; while it lives, the goods its talks moved to the box (CE talk_p_proc: self_obj -> box) are in the box.
+        if (DeadMerchantBox(ownerKey) is { } deadBox) return Own(owner).Concat(Stock(deadBox)).ToArray();
+        if (_movedInventories.Contains(ownerKey)) return Array.Empty<ContainerItem>();
+        if (DeadMerchantOf(ownerKey) != null) return Own(owner);
+        var moved = _movedInventories.Where(npc => MerchantBoxOf?.Invoke(npc) == ownerKey).OrderBy(npc => npc, StringComparer.Ordinal)
+            .SelectMany(npc => Own(_owners[npc]));
+        return Own(owner).Concat(Stock(ownerKey)).Concat(moved).ToArray();
+    }
     public TakenItem[] Capture() => _taken.Values.Where(t => !_grants.ContainsKey(t.ItemKey)).OrderBy(t => t.ItemKey, StringComparer.Ordinal).ToArray();
     public ItemUseAllocation[] CaptureUses() => _uses.Values.OrderBy(u => u.Id).ToArray();
     public ConsumedItem[] CaptureConsumed() => _consumed.Values.OrderBy(c => c.ItemKey, StringComparer.Ordinal).ToArray();
@@ -167,9 +181,9 @@ public sealed partial class ItemTransferSession
             _uses.Values.Where(u => u.ItemKey == itemKey && u.Phase == ItemUsePhase.Consumed).Sum(u => u.Quantity) + (_consumed.GetValueOrDefault(itemKey)?.Quantity ?? 0),
             (_custody.GetValueOrDefault(itemKey)?.Quantity ?? 0) + StoredQuantity(itemKey), GroundQuantity(itemKey));
     }
-    public void Reset() { _taken.Clear(); _uses.Clear(); _consumed.Clear(); _custody.Clear(); _ground.Clear(); _stored.Clear(); _grants.Clear(); _scriptGrants.Clear(); _scriptTaken.Clear(); Revision++; }
+    public void Reset() { _taken.Clear(); _uses.Clear(); _consumed.Clear(); _custody.Clear(); _ground.Clear(); _stored.Clear(); _grants.Clear(); _scriptGrants.Clear(); _scriptTaken.Clear(); _boxStock.Clear(); _movedInventories.Clear(); Revision++; }
     internal Prototype? PrototypeOf(MapObject item) => _prototypes.GetValueOrDefault(item.Header.Pid)
-        ?? (_grants.TryGetValue(item.Key, out var grant) ? grant.Prototype : null);
+        ?? (_grants.TryGetValue(item.Key, out var grant) ? grant.Prototype : _boxStock.TryGetValue(item.Key, out var stock) ? stock.Prototype : null);
     /// <summary>Uses up carried units of one collected source item; the caller has already checked what the item does.</summary>
     internal ItemUseStatus ConsumeCarried(string ownerKey, string itemKey, int quantity)
     {

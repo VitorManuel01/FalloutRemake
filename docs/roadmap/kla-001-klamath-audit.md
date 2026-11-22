@@ -1,6 +1,6 @@
 # KLA-001 — Klamath: auditoria multi-mapa
 
-> **Worktree:** Claude (`agent/claude-work`), 21/11/2026. Não integrado. Fatia 1: auditoria (a9f4b33). Fatia 2: travessia (seção 6).
+> **Worktree:** Claude (`agent/claude-work`), 21/11/2026. Não integrado. Fatia 1: auditoria (a9f4b33). Fatia 2: travessia (seção 6). Fatia 3: portas (seção 7). Fatia 4a: conversas dos mercadores e do Torr (seção 8).
 > **Ferramenta:** `--klamath-report` ([KlamathAudit.cs](../../tools/TempleInspector/KlamathAudit.cs)). Reusa a auditoria por mapa do PRL-01 ([ArroyoPrologueScriptAudit.cs](../../tools/TempleInspector/ArroyoPrologueScriptAudit.cs), saída do `--prologue-script-report` idêntica byte a byte).
 > **Leitura estática:** nada é executado. Alcançabilidade e ordem de ramos são inferência.
 
@@ -100,7 +100,7 @@
    - entrada das Rat Caves pelas escadas do Mall e `load_map` para a Grazing;
    - as entradas `Off` do `city.txt` acendem com `mark_area_known` ou por ter visitado o mapa (inferência; verificar no CE).
 2. **Opcodes da tabela acima** no `IntDialogueMachine`, com testes por script.
-3. **Diálogos e escambo** dos mercadores (Maida, Sajag, Slim, Duntons) pelo motor do PRL-02/PRL-03.
+3. **Diálogos e escambo** dos mercadores (Maida, Sajag, Slim, Duntons) pelo motor do PRL-02/PRL-03. Os diálogos estão feitos (seção 8). O escambo espera o reabastecimento das caixas.
 4. **Sulik** (`kcsulik`: `party_add` em `Node800`/`Node1100` e 500 XP em `Node915`; o sentido de cada nó ainda não foi lido). Isso destrava o inventário individual do CMP-001.
 
 ## 6. Fatia 2 — travessia (fato verificado, salvo onde indicado)
@@ -220,5 +220,136 @@ Nenhuma porta tem a armadilha armada.
 - ferramentas de arrombar (`use_obj_on_p_proc`);
 - armadilhas armadas;
 - arrombamento no Vanilla;
-- diálogos e escambo dos mercadores;
 - Sulik.
+
+Os diálogos dos mercadores estão na seção 8. O escambo depende do reabastecimento das caixas (próxima fatia).
+
+## 8. Fatia 4a — conversas dos mercadores e do Torr (pedido do usuário, 21/11/2026)
+
+**Escopo escolhido pelo usuário:** primeiro as conversas, depois o reabastecimento. O escambo de Klamath fica fechado até as caixas rodarem o próprio script.
+
+**Fato verificado (bytecode RPU, `mods/rpu.dat`):**
+- **O estoque fica numa caixa.** Maida (`kcmaida`), Sajag (`kcsajag`) e os Duntons (`kcdunton`):
+  - antes do `start_gdialog`, puxam o conteúdo da caixa com `move_obj_inven_to_obj(caixa, self_obj)`;
+  - depois do `end_dialogue`, devolvem tudo com `move_obj_inven_to_obj(self_obj, caixa)`.
+- **De onde vem a caixa.** O `kladwtwn.int` exporta as variáveis `klam_bucknr_box_obj`, `klam_sajag_box_obj` e `klam_dunton_box_obj`. O script da própria caixa (`kibbox`, `kisbox` e `kidbox`) grava `self_obj` nelas no `start` e no `map_enter_p_proc`.
+- **O reabastecimento.** O `map_enter_p_proc` de cada caixa tem 6.070 instruções e reabastece conforme os dias passam, inclusive na primeira entrada. Ele usa arrays sfall, `create_object` e `critter_inven_obj`. O estoque original sai daí, não do MAP.
+- **O Slim** (`kcslim`) fica no Mall (mapa 10), sem caixa. Com karma baixo, ele rola o próprio Barter (`roll_vs_skill(self_obj, 14, 0)`).
+- **A ida à Grazing.** O `Node975` dos Duntons e o `Node020` do Torr chamam `load_map(14, 13)`. O `klagraz.int` lê o `GVAR_LOAD_MAP_INDEX` (27) e, quando ele vale 13, chama `override_map_start(17704 % 200, 88, 0, 1)`.
+- **O quarto do Sajag.** O `Node950` cobra 20 caps, chama `move_to(dude, 15712, elevation(dude))` e avança 8 horas (`game_ticks(28800)`).
+
+**Motor (fallout2-ce, lido pelo subagente):**
+- `game_ticks`: segundos × 10, com negativos virando 0.
+- `do_check` (`statRoll`): `random(1, 10)` ≤ estatística + modificador; só sucesso ou falha.
+- `tile_distance`: 9999 se algum dos lados for −1.
+- `tile_num`: −1 para objeto nulo.
+- `move_to` do dude: não muda a elevação atual.
+- `load_map`: grava `GVAR_LOAD_MAP_INDEX` = segundo argumento. O `mapSetTransition` só guarda a transição.
+- `metarule 19` (`METARULE_MAP_KNOWN`, `wmMapIsKnown`): o mapa já foi carregado.
+- `move_obj_inven_to_obj` com objeto nulo: erro de script, sem efeito.
+- `gdialog_barter`: só pede a troca. A janela abre depois que o procedimento da opção retorna.
+- **Inferência:** `game_time_hour` = hhmm a partir de `game_time` (36.000 ticks por hora). O `game_time.cc` não foi lido.
+
+**O que roda agora (fato verificado):**
+- **[KlamathMerchants.cs](../../src/Runtime/KlamathMerchants.cs):**
+  - lista as 5 cópias RPU auditadas (tamanho e SHA-256);
+  - liga cada variável exportada ao script da caixa;
+  - reconhece o `override_map_start` da Grazing (`GrazingStart`, com hash e sequência de bytecode).
+- **[IntDialogueMachine.cs](../../src/Runtime/IntDialogueMachine.cs):** ganhou os opcodes `0x80F2`, `0x80F6`, `0x80AE`, `0x80EC`, `0x80B6`, `0x80E4`, `0x8014`, `0x8147`, `0x8129`, `0x80D4`, `0x80D2` e o `metarule 19`.
+- **[WorldScriptDialogue.cs](../../src/Runtime/WorldScriptDialogue.cs):** as 5 conversas entram no perfil só como cópias RPU auditadas.
+  - O `BaseFingerprint` as deixa de fora, então saves antigos continuam válidos.
+  - **`gdialog_barter`** marca `BarterRequest` na visão do nó. A tela de escambo não abre: o `InspectBarter` continua só nos mapas 4 e 5.
+  - **A troca com a caixa** precisa ser `caixa↔self` com a caixa no MAP. Ela não move itens.
+  - **Divergência conhecida:** no CE, depois da conversa, o inventário próprio do NPC vai para a caixa. Aqui ele fica com o NPC.
+  - **`move_to`** só aceita o dude na própria elevação. O deslocamento é aplicado no commit.
+  - **`load_map`** só aceita índice de mapa, uma vez por conversa. Grava o GVAR 27 e roda a transição quando a conversa termina (`ScriptTalkView.MapLoad`). Para `(14, 13)`, usa o `GrazingStart`.
+  - **Roll de skill do NPC** usa o PRO: padrão + multiplicador × (estatística 1 + estatística 2) + pontos do PRO, sem críticos (política do projeto).
+- **Godot ([ArroyoVillageQuestsPreview.cs](../../src/Preview/ArroyoVillageQuestsPreview.cs)):**
+  - o pedido de escambo mostra um aviso de "Escambo indisponível";
+  - o `load_map` ou o `move_to` reconstroem a cena como uma chegada (`FinishArrival`).
+- **Vanilla:** as cópias não batem com o hash RPU, então esses NPCs ficam sem conversa (`NoScript`).
+
+**Testes:**
+- **`--self-test`:** 691 grupos. Os 6 novos de [KlamathTalkTests.cs](../../tools/TempleInspector/KlamathTalkTests.cs) cobrem:
+  - os opcodes numéricos;
+  - o pedido de escambo e sua limpeza;
+  - objeto nulo;
+  - `move_to` com save/load e recusa em outra elevação;
+  - `load_map` com GVAR 27 e save/load, além das recusas;
+  - a rodada de reabastecimento.
+- **`--klamath-talk-report` (RPU, `KLAMATH_TALK_OK`):** percorre em largura até 400 caminhos (profundidade 7) de cada falante nos 7 mapas. São 10 instâncias: Maida, Sajag, Slim, 2 Duntons no Downtown e 2 na Grazing, e Torr em 3 mapas.
+  - Nenhuma parada `Unsupported`.
+  - Há pedidos de escambo nos 4 mercadores.
+  - Os Duntons e o Torr chegam à Grazing em 17704, elevação 0, rotação 1, com GVAR 27 = 13 e save/load conferido.
+  - O quarto do Sajag não é alcançado: uma sessão nova não tem os 20 caps. Ele é coberto no teste sintético de `move_to`.
+- **`--klamath-talk-report` (Vanilla):** 0 programas auditados, todos `NoScript`.
+- **`--klamath-test` (Godot, RPU, `KLA001_TALK_OK`):** depois da travessia, anda até o Torr, conversa pela janela (opções 0, 0, 0) e chega à Grazing em 17704.
+
+**Bateria:** o `Validate-Temple.ps1` passa na RPU (33 passos, com o novo `klamath-talk` e o `godot-klamath` exigindo `KLA001_TALK_OK`) e no Vanilla (32 passos).
+
+**Pontos fechados depois (21/11/2026, fato verificado):**
+- **`game_time_hour`:** confirmado no CE (`scripts.cc`). O valor é `100 * ((t / 600) / 60 % 24) + (t / 600) % 60`, com `gGameTime` começando em 302400. A fórmula do motor foi aplicada literalmente.
+- **Nomes:** o CE usa `critterGetName`, que procura no `scrname.msg` a linha 101 + o índice 0-based no `scripts.lst` e cai no nome do PRO só quando a linha falta ou está vazia.
+  - `ScriptDialogueProfile.CritterName` faz o mesmo nas conversas, inclusive em Arroyo.
+  - Na RPU aparecem Maida, Sajag, Slim, Dunton e Torr.
+- **Caps de verdade:** o relatório agora tem uma sessão "financiada". O dude anda até os 2 contêineres sem script do Downtown, abrindo só portas destrancadas, e pega os caps deles (56 + 45 = 101). As explorações dos 4 falantes do Downtown repetem-se a partir dela.
+- **Correção no roteamento de itens:** um item criado pelo script (`create_object`) agora pode ser entregue por qualquer criatura do MAP, mesmo sem inventário próprio no MAP.
+  - Antes, a compra de uma bebida da Sajag lançava exceção no commit.
+  - Item próprio do NPC continua exigindo o inventário do MAP.
+  - O commit recusa sem aplicar nada (`CanGrantScriptItem`).
+- **Segunda conversa:** a exploração emenda uma nova conversa com o mesmo falante quando a anterior termina, porque o `talk_p_proc` ramifica por "já se conheceram".
+- **Busca guiada:** procura a opção estaticamente mais próxima de cada nó-alvo (arestas de opção e de chamada do INT), em até 3 conversas. Ela mostra que o quarto do Sajag e os nós de XP dependem de estado que uma sessão nova não tem:
+  - **Quarto do Sajag:** o `Node016` só chama o `Node960`/`Node950` com reputação de Klamath (GVAR 48) > 5, ou com o traço/perk 39 e |GVAR 48| > 5.
+  - **Sulik com a Maida (`node020`, 500 XP):** o `barter_for_sulik` exige `item_caps_total(dude)` > 349.
+  - **Sajag `Node013` (100 XP) e Duntons `Node009` (150) / `Node902` (250):** não foram alcançados. Os portões exatos não foram lidos (inferência: estado de missão ou rolagem de Barter).
+  - **Torr (200 XP):** está em `leave_player`, fora do `talk_p_proc`.
+
+**Fatia 4b — reabastecimento das caixas e escambo de Klamath (pedido do usuário, 21/11/2026; fato verificado):**
+- **[KlamathBoxRestock.cs](../../src/Runtime/KlamathBoxRestock.cs)** lê o `map_enter_p_proc` das 3 caixas RPU (hash fixado). Cada bloco `check_restock_item` tem o mesmo formato de 352 instruções; só variam PID, mínimo, máximo e chance.
+  - **`kibbox` (Maida/Buckner):** 17 itens, período de 1.728.000 ticks (2 dias).
+  - **`kisbox` (Sajag):** 14 itens, 2 dias.
+  - **`kidbox` (Duntons):** 6 itens, 21 dias.
+  - **No MAP as três caixas estão vazias.** Nenhum PID de estoque está entre os 53 PIDs de missão do `move_quest_items`.
+- **Razão de itens ([ItemGrants.cs](../../src/Runtime/ItemGrants.cs), contrato estendido com autorização do usuário):** ganhou o estoque de caixa, com uma linha por caixa e PID (`AddBoxStock`/`TakeBoxStock`).
+  - O `Contents(caixa)` inclui essas unidades, e o `PrototypeOf` as resolve.
+  - O checkpoint guarda as linhas em `SavedScriptWorld.Stock`. O campo é opcional e fica ausente quando vazio, então saves antigos não mudam.
+  - Linhas concedidas a partir de uma caixa verificada voltam no load.
+  - Itens vendidos à caixa ficam como linhas de armazenamento, e o load aceita a caixa como destino (`KlamathBoxDestination`).
+- **O reabastecimento roda no mundo ([WorldKlamathMerchants.cs](../../src/Runtime/WorldKlamathMerchants.cs)):** a cada chegada a um mapa de Klamath e no início da sessão, com os locais da própria caixa.
+  - A primeira entrada grava LVAR 3 = 1, LVAR 0 = 0 e LVAR 1 = 1.
+  - Quando LVAR 7 < `game_time`, roda uma rodada e grava LVAR 7 = `game_time` + período.
+  - Sem os PROs dos itens (sessão sem `runtimePrototype`), a caixa espera.
+  - O trancamento da caixa (LVAR 0) não é modelado.
+- **Escambo ([WorldBarter.cs](../../src/Runtime/WorldBarter.cs)):** um mercador de Klamath auditado negocia só durante a própria conversa, que é quando o CE põe os bens da caixa nas mãos dele. O mercado junta o inventário do NPC e a caixa (`BarterStack.Owner`).
+  - **Compra:** sai do estoque da caixa e vira uma concessão de item criado ao dude.
+  - **Venda:** vai para a caixa.
+  - **Revenda de um item comprado da caixa:** devolve a unidade ao estoque dela.
+  - **Modificador:** com `gdialog_barter(mod)`, vale o modificador do script; pelo botão Barter, vale o da reação.
+  - **Na janela Godot:** o pedido abre a tela de escambo depois que o nó termina.
+- **`--klamath-talk-report` (RPU):**
+  - **Início de sessão:** o reabastecimento dá 201 unidades à `kibbox`, 242 à `kisbox` e 117 à `kidbox`, todas dentro dos intervalos, com LVAR 7 = agora + período e save/load conferido.
+  - **Maida, Sajag e Duntons:** a conversa guiada chega ao procedimento de escambo e o mercado mostra os bens da caixa (16, 13 e 6 linhas). A compra de um item com os caps da sessão financiada sai da caixa e passa no save/load; a revenda devolve a unidade.
+  - **Slim:** o mercado abre só com o inventário dele, mas a sessão no Mall não tem caps.
+- **`--klamath-test` (Godot, RPU, `KLA001_BARTER_OK`):** abre as portas destrancadas no caminho, conversa com a Maida pela janela (`Node007` → `maida_barter`) e confirma que a tela de escambo abriu com os bens da caixa.
+
+**Divergências fechadas (pedido do usuário, 21/11/2026; fato verificado):**
+- **Inventário próprio do NPC → caixa:** o `talk_p_proc` termina com `move_obj_inven_to_obj(self_obj, caixa)`, e no commit da conversa o inventário do MAP do mercador passa a ficar na caixa (`MoveInventoryToBox`).
+  - O NPC fica vazio, inclusive sem a arma na mão, como no `itemMoveAll` do CE.
+  - Esses itens aparecem no mercado vindos da caixa, e a compra continua sendo concessão do próprio NPC.
+  - O checkpoint guarda a lista em `SavedScriptWorld.MovedInventories` (campo opcional).
+  - RPU: a Sajag tem 2 unidades próprias, e a caixa dela vai de 271 para 273 depois de uma conversa completa.
+- **Caixa → corpo (`destroy_p_proc`):** a regra é derivada do registro de morte. Um mercador de Klamath morto mostra no corpo o próprio inventário mais tudo da caixa: estoque, bens vendidos e inventário movido. A caixa fica vazia.
+  - Os mercadores ficam registrados como corpos possíveis no razão, mesmo sem inventário no MAP.
+  - Pegar um item de estoque do corpo vira concessão de item criado a partir da caixa.
+  - RPU, com a Sajag marcada como morta por `DebugDefeat` (uso de auditoria): o corpo tem 273 unidades, a caixa 0, e o saque de 1 unidade funciona.
+  - **Limite verificado:** o checkpoint de combate só guarda mortes de criaturas de encontro do MAP, e Klamath não tem combate (o COM-004 é o do Templo). Por isso um mercador ainda não morre em jogo, e a morte dele não é salva. A regra está pronta para quando houver combate em Klamath.
+- **Correção no load:** carregar um save repetia o reabastecimento que o construtor já tinha feito, somando estoque. Agora o `ResetScriptWorld` limpa o estoque das caixas e os inventários movidos antes do restore, e o `Reset()` roda o reabastecimento de novo.
+
+**Ainda diferente (desconhecido ou fora do escopo):**
+- **Trancamento:** a caixa tem script, então o razão responde `ScriptRequired` e o jogador não a abre direto. O LVAR 0 (trancada) e o arrombamento pelo `use_skill_on_p_proc` da caixa não são modelados.
+- **Sobra vendida pelo jogador:** no CE ela seria destruída no reabastecimento; aqui fica na caixa. Destruir exigiria gravar consumo de itens que não são drogas, e o restore do consumo hoje só aceita drogas, kits e munição.
+
+**Desconhecido / próximas fatias:**
+- **4b:** rodar o `map_enter_p_proc` das caixas (reabastecimento, arrays sfall, `create_object`, `critter_inven_obj`). Só então abrir o escambo de Klamath com o estoque real, mover o inventário próprio do NPC para a caixa e lidar com o `destroy_p_proc` (caixa → corpo).
+- **Os outros procedimentos** desses scripts (`critter_p_proc`, `timed_event_p_proc`, `map_enter_p_proc`) continuam sem rodar.
+- **XP de missão:** os portões dos nós de XP listados acima ainda não foram lidos.

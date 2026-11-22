@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using FalloutRemake.Geometry;
 using FalloutRemake.Import;
 
 namespace FalloutRemake.Runtime;
@@ -13,8 +14,9 @@ public sealed record IntValue(int Number, string? Text = null, IntObject? Object
     public bool Truthy => Object != null || Text != null || Number != 0;
     public override string ToString() => Object?.ToString() ?? Text ?? Number.ToString(System.Globalization.CultureInfo.InvariantCulture);
 }
-public enum IntObjectKind { Dude, Self, Item }
-/// <summary>An item handle: <see cref="Holder"/> is who holds it (Dude, Self, or null while removed), <see cref="Pid"/> its prototype.</summary>
+public enum IntObjectKind { Dude, Self, Item, Container }
+/// <summary>An item handle: <see cref="Holder"/> is who holds it (Dude, Self, or null while removed), <see cref="Pid"/> its prototype.
+/// A <see cref="IntObjectKind.Container"/> is a map object a host exposes (a merchant's stock box), told apart by <see cref="Serial"/>.</summary>
 public sealed record IntObject(IntObjectKind Kind, int Pid = 0, IntObjectKind? Holder = null, int Serial = 0);
 
 public enum IntDialogueStop { Running, Halted, AwaitingChoice, AwaitingMessage, Unsupported }
@@ -61,6 +63,24 @@ public interface IIntScriptHost
     int CapsTotal(IntObjectKind who) => throw new System.IO.InvalidDataException("item_caps_total outside the subset.");
     /// <summary>item_caps_adjust (CE itemCapsAdjust): 0, or -1 when a loss exceeds the caps held (nothing changes).</summary>
     int AdjustCaps(IntObjectKind who, int amount) => throw new System.IO.InvalidDataException("item_caps_adjust outside the subset.");
+    /// <summary>do_check (CE statRoll): 2 (ROLL_SUCCESS) when random(1, 10) &lt;= stat + modifier, else 1 (ROLL_FAILURE).</summary>
+    int StatRoll(IntObjectKind who, int stat, int modifier) => throw new System.IO.InvalidDataException("do_check outside the subset.");
+    /// <summary>elevation(obj).</summary>
+    int Elevation(IntObjectKind who) => throw new System.IO.InvalidDataException("elevation outside the subset.");
+    /// <summary>move_to(obj, tile, elevation): the new tile, or -1.</summary>
+    int MoveTo(IntObjectKind who, int tile, int elevation) => throw new System.IO.InvalidDataException("move_to outside the subset.");
+    /// <summary>load_map(map, param) (CE opLoadMap): GVAR_LOAD_MAP_INDEX = param and a map transition once the script returns.</summary>
+    void LoadMap(IntValue map, int param) => throw new System.IO.InvalidDataException("load_map outside the subset.");
+    /// <summary>fetch_external (CE opFetchExternalVariable): a variable a map script exported; a missing one is fatal.</summary>
+    IntValue External(string name) => throw new System.IO.InvalidDataException($"external variable {name} outside the subset.");
+    /// <summary>move_obj_inven_to_obj(from, to) (CE opMoveObjectInventoryToObject / itemMoveAll).</summary>
+    void MoveInventory(IntObject from, IntObject to) => throw new System.IO.InvalidDataException("move_obj_inven_to_obj outside the subset.");
+    /// <summary>gdialog_barter(modifier) (CE gameDialogBarter): asks for the barter screen once the option's procedure returns.</summary>
+    void RequestBarter(int modifier) => throw new System.IO.InvalidDataException("gdialog_barter outside the subset.");
+    /// <summary>tile_num(obj).</summary>
+    int Tile(IntObjectKind who) => throw new System.IO.InvalidDataException("tile_num outside the subset.");
+    /// <summary>metarule 19 (METARULE_MAP_KNOWN, CE wmMapIsKnown): the map has been entered.</summary>
+    int MapKnown(int map) => throw new System.IO.InvalidDataException("metarule 19 outside the subset.");
 }
 
 /// <summary>
@@ -81,7 +101,7 @@ public sealed class IntDialogueMachine
     private readonly List<IntValue> _globals = new();
     private readonly Queue<int> _trail = new();
     private readonly List<IntDialogueOptionView> _options = new();
-    private int _pc, _base, _steps, _serial, _afterDialogue = -1;
+    private int _pc, _base, _steps, _serial, _afterDialogue = -1, _lastString = -1;
     private bool _inDialogue;
     public IntDialogueStop Stop { get; private set; } = IntDialogueStop.Halted;
     public string? Speaker { get; private set; }
@@ -110,6 +130,8 @@ public sealed class IntDialogueMachine
         // CE keeps a loaded script's globals between its procedures (they are not in the save): the instance's last values.
         if (globals != null && globals.Count == _globals.Count) { _globals.Clear(); _globals.AddRange(globals); }
     }
+    /// <summary>A procedure's name in this program (empty outside its table).</summary>
+    public string ProcedureName(int index) => index >= 0 && index < _program.Procedures.Count ? _program.Procedures[index].Name : "";
     /// <summary>The script's own global variables after this run.</summary>
     public IReadOnlyList<IntValue> Globals => _globals.ToArray();
 
@@ -214,7 +236,7 @@ public sealed class IntDialogueMachine
                 switch (i.Opcode)
                 {
                     case 0xC001: Push(i.OperandBits!.Value); break;
-                    case 0x9001: Push(new IntValue(0, StringAt(i.OperandBits!.Value))); break;
+                    case 0x9001: _lastString = i.OperandBits!.Value; Push(new IntValue(0, StringAt(i.OperandBits!.Value))); break;
                     case 0x8000: case 0x8002: case 0x8003: break;
                     case 0x8004: _pc = PopInt(); break;
                     case 0x8005:
@@ -402,6 +424,7 @@ public sealed class IntDialogueMachine
             {
                 var value = Pop(); int rule = PopInt();
                 if (rule == 17 && value.Object == null && value.Text == null) { Push(_host.AreaKnown(value.Number)); return true; }
+                if (rule == 19 && value.Object == null && value.Text == null) { Push(_host.MapKnown(value.Number)); return true; }
                 // METARULE_INVEN_UNWIELD_WHO on the dude: the hands release the item when the inventory changes (WorldHands).
                 if (rule == 43 && value.Object is { Kind: IntObjectKind.Dude }) { Push(0); return true; }
                 // METARULE_CRITTER_KILL_TYPE (destroy_p_proc's child-killer check): the PRO kill type of self_obj.
@@ -409,6 +432,43 @@ public sealed class IntDialogueMachine
                 reason = $"metarule {rule} outside the dialogue subset"; return false;
             }
             case 0x8136: case 0x8137: PopInt(); return true; // gfade_out / gfade_in: presentation only.
+            // game_ticks(seconds) (CE opGameTicks): negative seconds count as 0; 10 ticks a second.
+            case 0x80F2: { int seconds = PopInt(); Push(seconds < 0 ? 0 : unchecked(seconds * 10)); return true; }
+            // game_time_hour (CE gameTimeGetHour): 100 * ((t / 600) / 60 % 24) + (t / 600) % 60 on the unsigned tick count.
+            case 0x80F6: { uint minutes = (uint)_host.GameTime / 600; Push((int)(100 * (minutes / 60 % 24) + minutes % 60)); return true; }
+            case 0x80AE:
+            {
+                int modifier = PopInt(), stat = PopInt(); var who = PopWho();
+                // CE opDoCheck: only the seven primary stats roll; any other stat is a script error that pushes 0.
+                Push(stat is >= 0 and <= 6 ? _host.StatRoll(who, stat, modifier) : 0); return true;
+            }
+            case 0x80EC: Push(_host.Elevation(PopWho())); return true;
+            case 0x80D4: Push(_host.Tile(PopWho())); return true;
+            case 0x80D2:
+            {
+                // tile_distance (CE opTileDistanceBetween): -1 on either side is 9999.
+                int b = PopInt(), a = PopInt();
+                if (a == -1 || b == -1) { Push(9999); return true; }
+                if (!HexNavigation.Valid(a) || !HexNavigation.Valid(b)) { reason = "tile_distance outside the hex grid"; return false; }
+                Push(FalloutGrid.Distance(a, b)); return true;
+            }
+            case 0x80B6: { int elevation = PopInt(), tile = PopInt(); var who = PopWho(); Push(_host.MoveTo(who, tile, elevation)); return true; }
+            case 0x80E4: { int param = PopInt(); var map = Pop(); _host.LoadMap(map, param); return true; }
+            case 0x8014:
+            {
+                // The name is the identifier the preceding push names (CE programGetIdentifier).
+                var name = Pop();
+                if (_lastString < 0 || name.Text == null) { reason = "fetch_external without an identifier"; return false; }
+                Push(_host.External(_program.IdentifierAt(_lastString))); return true;
+            }
+            case 0x8147:
+            {
+                var to = Pop(); var from = Pop();
+                // CE: a null object is a script error that returns without moving anything.
+                if (from.Object is { } source && to.Object is { } target) _host.MoveInventory(source, target);
+                return true;
+            }
+            case 0x8129: _host.RequestBarter(PopInt()); return true;
             case 0x80F9: _host.RequestDialogue(); return true; // dialogue_system_enter
             case 0x80DE:
             {
