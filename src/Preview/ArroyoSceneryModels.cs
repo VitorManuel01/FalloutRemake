@@ -119,10 +119,16 @@ void fragment() {
 
     private const string WaterfallStreamShaderCode = @"
 shader_type spatial;
-render_mode blend_mix, depth_draw_opaque, cull_disabled;
+render_mode blend_mix, depth_draw_never, cull_disabled, diffuse_burley, specular_schlick_ggx;
 
-uniform vec3 water_color : source_color = vec3(0.42, 0.62, 0.72);
-uniform vec3 foam_color : source_color = vec3(0.88, 0.94, 0.96);
+// Natural desert mountain spring water trickling DOWNWARD over real matte grey stones:
+// Uses local +Y height (v_local_y * freq + TIME * speed) so flow is 100% guaranteed downward toward the ground
+// regardless of UV orientation, with translucent glistening specular ripples and subtle fine foam (ZERO neon glow!).
+uniform vec3 water_tint : source_color = vec3(0.36, 0.44, 0.48);
+uniform vec3 foam_color : source_color = vec3(0.84, 0.88, 0.90);
+
+varying float v_local_y;
+varying vec3 v_local_pos;
 
 float hash21(vec2 p) {
     p = fract(p * vec2(234.34, 435.345));
@@ -138,22 +144,87 @@ float vnoise(vec2 p) {
                mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x), f.y);
 }
 
+void vertex() {
+    v_local_y = VERTEX.y;
+    v_local_pos = VERTEX;
+}
+
 void fragment() {
-    float taper = mix(0.26, 0.48, UV.y);
-    float dist_x = abs(UV.x - 0.5);
-    float edge = smoothstep(taper, taper * 0.35, dist_x);
-    float top_fade = smoothstep(0.0, 0.28, UV.y);
-    float bot_fade = smoothstep(1.0, 0.88, UV.y);
-    float flow1 = vnoise(vec2(UV.x * 8.0, UV.y * 5.5 - TIME * 2.4));
-    float flow2 = vnoise(vec2(UV.x * 15.0 + 3.1, UV.y * 10.0 - TIME * 3.8));
-    float streak = smoothstep(0.30, 0.80, flow1 * 0.6 + flow2 * 0.4);
-    float splash = smoothstep(0.68, 0.95, UV.y);
-    vec3 col = mix(water_color, foam_color, clamp(streak * 0.68 + splash * 0.55, 0.0, 1.0));
-    ALBEDO = col;
-    ROUGHNESS = 0.16;
+    // Downward coordinate: 0.0 at top spring cleft (~1.62m), 1.0 at rock base (~0.04m)
+    float down_t = clamp((1.62 - v_local_y) / 1.58, 0.0, 1.0);
+
+    // Organic feathered rivulet edges breaking softly against stone facets
+    float edge_jitter = (vnoise(vec2(v_local_y * 4.5 + TIME * 1.6, UV.x * 5.0)) - 0.5) * 0.22;
+    float dist_x = abs(UV.x - 0.5) + edge_jitter;
+    float half_w = mix(0.36, 0.46, down_t);
+    float edge = smoothstep(half_w, half_w * 0.18, dist_x);
+
+    // Soft emergence from inside the top rock cleft and soft merge into base cobbles
+    float top_fade = smoothstep(0.0, 0.16, down_t);
+    float bot_fade = smoothstep(1.0, 0.88, down_t);
+
+    // Downward-scrolling multi-octave water threads (v_local_y + TIME moves crests toward LOWER y = DOWNWARD!)
+    float n1 = vnoise(vec2(UV.x * 9.5 + v_local_pos.x * 3.0,  v_local_y * 4.2 + TIME * 2.4));
+    float n2 = vnoise(vec2(UV.x * 19.0 - 3.7,                  v_local_y * 9.5 + TIME * 4.1));
+    float n3 = vnoise(vec2(UV.x * 31.0 + 1.9,                  v_local_y * 16.0 + TIME * 5.8));
+    float thread = n1 * 0.48 + n2 * 0.34 + n3 * 0.18;
+
+    // Subtle aerated foam ONLY along narrow fast crests & natural rock-step/base splashes (NEVER solid opaque white!)
+    float crest_foam = smoothstep(0.56, 0.86, thread);
+    float step_foam = smoothstep(0.62, 0.92, sin(down_t * 9.5 - TIME * 0.5) * 0.5 + 0.5) * 0.22 * n2;
+    float base_splash = smoothstep(0.76, 0.96, down_t) * (0.28 + 0.34 * n2);
+    float foam = clamp(crest_foam * 0.58 + step_foam + base_splash, 0.0, 0.85);
+
+    // Animated water-surface normal perturbation so desert sunlight glints naturally off downward ripples
+    float dnx = (vnoise(vec2(UV.x * 16.0 + 0.25, v_local_y * 9.0 + TIME * 3.8)) - n2) * 1.4;
+    float dny = (vnoise(vec2(UV.x * 16.0,        v_local_y * 9.0 + 0.25 + TIME * 3.8)) - n2) * 1.4;
+    NORMAL_MAP = normalize(vec3(dnx, dny, 1.0)) * 0.5 + 0.5;
+    NORMAL_MAP_DEPTH = 0.65;
+
+    ALBEDO = mix(water_tint, foam_color, smoothstep(0.18, 0.82, foam));
+    ROUGHNESS = mix(0.08, 0.32, foam);
+    SPECULAR = 0.78;
+    // Zero artificial self-glow — responds purely to real sun/sky/shadow lighting!
+    EMISSION = vec3(0.0);
+    ALPHA = clamp(edge * top_fade * bot_fade * (0.22 + 0.50 * foam + 0.14 * n1), 0.0, 0.74);
+}
+";
+
+    private const string WaterfallSeepageShaderCode = @"
+shader_type spatial;
+render_mode blend_mix, depth_draw_never, cull_disabled, diffuse_burley, specular_schlick_ggx;
+
+float hash21(vec2 p) {
+    p = fract(p * vec2(127.1, 311.7));
+    p += dot(p, p + 19.19);
+    return fract(p.x * p.y);
+}
+
+float vnoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
+               mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+
+void fragment() {
+    vec2 p = UV * 2.0 - 1.0;
+    float r = length(p);
+    float n_edge = vnoise(UV * 6.5 + vec2(0.3, TIME * 0.25)) * 0.34;
+    float mask = smoothstep(0.95, 0.24, r + n_edge);
+    if (mask < 0.02) discard;
+    // Outward-expanding ripples from where the spring trickle lands on the wet cobbles
+    float ripples = sin(r * 18.0 - TIME * 4.2) * 0.5 + 0.5;
+    float mist = smoothstep(0.58, 0.90, vnoise(UV * 13.0 + vec2(0.0, TIME * 1.4)));
+    float impact = smoothstep(0.42, 0.05, r) * (0.35 + 0.45 * ripples);
+    float foam = clamp(impact * 0.55 + mist * 0.25 * smoothstep(0.65, 0.1, r), 0.0, 0.68);
+    // Damp darkened wet-stone seepage film with subtle frothy impact rings (zero glow, natural sunlit sheen!)
+    ALBEDO = mix(vec3(0.14, 0.16, 0.16), vec3(0.76, 0.81, 0.84), foam);
+    ROUGHNESS = mix(0.12, 0.34, foam);
     SPECULAR = 0.72;
-    EMISSION = foam_color * (0.06 + 0.14 * splash);
-    ALPHA = clamp(edge * top_fade * bot_fade * (0.52 + 0.38 * streak + 0.25 * splash), 0.0, 0.90);
+    EMISSION = vec3(0.0);
+    ALPHA = clamp(mask * (0.28 + 0.36 * foam), 0.0, 0.60);
 }
 ";
 
@@ -163,10 +234,11 @@ render_mode blend_mix, depth_draw_never, cull_disabled, unshaded;
 
 void fragment() {
     vec2 p = UV * 2.0 - 1.0;
-    float d = length(vec2(p.x * 0.95, p.y * 1.1));
-    float fade = smoothstep(1.0, 0.18, d);
-    ALBEDO = vec3(0.012, 0.010, 0.008);
-    ALPHA = fade * 0.92;
+    float d = length(vec2(p.x * 0.95, p.y * 1.15));
+    float fade = smoothstep(1.0, 0.20, d);
+    // Gentle soft cast shadow at cave entrance threshold (NEVER opaque #000000 black!)
+    ALBEDO = vec3(0.06, 0.045, 0.032);
+    ALPHA = fade * 0.44;
 }
 ";
 
@@ -184,6 +256,7 @@ void fragment() {
     private Shader? _campfireSmokeShader;
     private Shader? _toxicGooShader;
     private Shader? _waterfallStreamShader;
+    private Shader? _waterfallSeepageShader;
     private Shader? _caveThresholdShadowShader;
     private float _arroyoFlickerTime;
     private int _arroyoPropCount, _arroyoStructureCount, _arroyoMissingCount;
@@ -324,6 +397,7 @@ void fragment() {
         _campfireSmokeShader ??= _resources.Own(new Shader { Code = CampfireSmokeShaderCode });
         _toxicGooShader ??= _resources.Own(new Shader { Code = ToxicGooShaderCode });
         _waterfallStreamShader ??= _resources.Own(new Shader { Code = WaterfallStreamShaderCode });
+        _waterfallSeepageShader ??= _resources.Own(new Shader { Code = WaterfallSeepageShaderCode });
         _caveThresholdShadowShader ??= _resources.Own(new Shader { Code = CaveThresholdShadowShaderCode });
 
         // 1) Multi-hex structures (weathered tribal hide lodges, Vault Dweller monument, Great Bridge & Zion canyon walls).
@@ -449,6 +523,14 @@ void fragment() {
             {
                 BuildTempleExitCliffAssembly(container, asset, cluster.Center, cluster.YawRadians, resources);
             }
+            else if (cluster.Id == "ArroyoGardenCliffWall")
+            {
+                BuildGardenCliffWallAssembly(container, resources);
+            }
+            else if (cluster.Id == "ArroyoBrahminCorral")
+            {
+                BuildBrahminCorralAssembly(container, cluster, resources);
+            }
             else
             {
                 float targetSpan = Math.Max(cluster.Width, cluster.Length);
@@ -467,7 +549,7 @@ void fragment() {
                     DressVaultDwellerMonument(container, cluster.Center, cluster.YawRadians);
                 }
             }
-            if (cluster.Category is ArroyoSceneryCategory.Yurt or ArroyoSceneryCategory.Cliff or ArroyoSceneryCategory.TribalProp)
+            if (cluster.Category is ArroyoSceneryCategory.Yurt or ArroyoSceneryCategory.Cliff or ArroyoSceneryCategory.TribalProp or ArroyoSceneryCategory.Fence)
                 ApplyWallCutoutToNode(container);
             _arroyoStructureCount++;
         }
@@ -480,9 +562,30 @@ void fragment() {
             .Where(p => p.Spec != null)
             .ToArray();
 
-        // 2a) Custom-shaded puddles (Map 35 glowing radioactive goo & desert spring water pools)
-        var poolMesh = resources.Own(new CylinderMesh { TopRadius = 1.0f, BottomRadius = 1.0f, Height = 0.04f, RadialSegments = 20 });
-        var gooMat = resources.Own(new ShaderMaterial { Shader = _toxicGooShader });
+        // 2a) Custom-shaded puddles (Map 35 Fallout 4 Glowing Sea radioactive pools & Map 4 desert spring cascade)
+        ArrayMesh radPoolMesh = BuildRadioactivePoolMesh(resources);
+        ShaderMaterial? fo4GooMat = CreateFo4RadioactivePoolMaterial(resources);
+        ShaderMaterial fallbackGooMat = resources.Own(new ShaderMaterial { Shader = _toxicGooShader });
+        ArroyoAsset? radGooSplat = LoadArroyoAsset(ArroyoOverhaulDir + "ArroyoRadGooSplat.glb");
+        StandardMaterial3D? fo4CrustMat = null;
+        if (radGooSplat != null)
+        {
+            fo4CrustMat = resources.Own(new StandardMaterial3D
+            {
+                AlbedoColor = new Color(0.16f, 0.42f, 0.08f, 0.88f),
+                AlbedoTexture = LoadRadPoolTexture("goopuddle_d.png"),
+                NormalEnabled = LoadRadPoolTexture("goopuddle_n.png") != null,
+                NormalTexture = LoadRadPoolTexture("goopuddle_n.png"),
+                NormalScale = 1.15f,
+                Roughness = 0.34f,
+                Metallic = 0.0f,
+                EmissionEnabled = true,
+                Emission = new Color(0.04f, 0.24f, 0.02f),
+                EmissionEnergyMultiplier = 0.42f,
+                Transparency = BaseMaterial3D.TransparencyEnum.Alpha
+            });
+        }
+        var waterMesh = resources.Own(new CylinderMesh { TopRadius = 1.0f, BottomRadius = 1.0f, Height = 0.04f, RadialSegments = 20 });
         var waterMat = resources.Own(new StandardMaterial3D
         {
             AlbedoColor = new Color("1b2b2e"),
@@ -490,6 +593,10 @@ void fragment() {
             Metallic = 0.15f,
             Transparency = BaseMaterial3D.TransparencyEnum.Alpha
         });
+        var toxicPairs = allResolved
+            .Where(p => p.Spec!.Category == ArroyoSceneryCategory.ToxicPool)
+            .ToArray();
+        int toxicGlowLights = 0;
         foreach (var pair in allResolved.Where(p => p.Spec!.Category is ArroyoSceneryCategory.ToxicPool or ArroyoSceneryCategory.WaterPool))
         {
             PreviewObject obj = pair.Object;
@@ -500,19 +607,81 @@ void fragment() {
                     _arroyoOriginals.Add(visual, visual.Visible);
 
             bool isToxic = spec.Category == ArroyoSceneryCategory.ToxicPool;
-            float rx = spec.TargetWidth * (0.46f + HashFloat(obj.Source.Header.Tile, 11) * 0.18f);
-            float rz = spec.TargetWidth * (0.42f + HashFloat(obj.Source.Header.Tile, 29) * 0.18f);
             if (!isToxic && mapId == ArroyoSceneryCatalog.VillageMapId)
             {
                 BuildCliffWaterfallAssembly(obj.Position, resources);
             }
+            else if (isToxic)
+            {
+                // Guarantee distinct, non-overlapping radioactive puddles by bounding each pool's outer radius
+                // strictly below half the distance to its nearest neighboring pool (matching original FO2 argarden.map!).
+                double nearestPoolDist = 99.0;
+                foreach (var other in toxicPairs)
+                {
+                    if (other.Object.Source.Key == obj.Source.Key) continue;
+                    double dx = other.Object.Position.X - obj.Position.X;
+                    double dz = other.Object.Position.Z - obj.Position.Z;
+                    double d = Math.Sqrt(dx * dx + dz * dz);
+                    if (d > 0.05 && d < nearestPoolDist) nearestPoolDist = d;
+                }
+                bool isLargeSlime = obj.Source.Header.Pid is 33555033 or 33555034 or 33555035;
+                float maxSafeR = (float)Math.Clamp(nearestPoolDist * 0.44, 0.56, isLargeSlime ? 1.06 : 0.80);
+                float baseR = MathF.Min(isLargeSlime ? 1.04f : 0.78f, maxSafeR);
+                float rx = baseR * (0.88f + HashFloat(obj.Source.Header.Tile, 11) * 0.18f);
+                float rz = baseR * (0.82f + HashFloat(obj.Source.Header.Tile, 29) * 0.18f);
+                float yaw = HashFloat(obj.Source.Header.Tile, 7) * Mathf.Tau;
+                var poolRoot = new Node3D { Name = $"ArroyoToxicPool_{obj.Source.Offset}", Position = Point(obj.Position, 0.004f) };
+                poolRoot.AddChild(new MeshInstance3D
+                {
+                    Name = "Fo4RadBasin",
+                    Mesh = radPoolMesh,
+                    MaterialOverride = fo4GooMat ?? fallbackGooMat,
+                    CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+                    Transform = new Transform3D(new Basis(Vector3.Up, yaw).Scaled(new Vector3(rx, 1f, rz)), Vector3.Zero)
+                });
+                // Subtle FO4 frothy plasma goo 3D texture relief (ashpileplasmagoo.nif) kept strictly inside each non-overlapping core
+                if (isLargeSlime && radGooSplat != null && baseR >= 0.80f && (ArroyoHash(obj.Source.Header.Tile, 53) % 2u) == 0u)
+                {
+                    var splatNode = radGooSplat.Scene.Instantiate<Node3D>();
+                    splatNode.Name = "Fo4GooCrust";
+                    float splatW = MathF.Min(rx, rz) * 0.72f;
+                    splatNode.Transform = GroundedTransform(radGooSplat, new Vector3(0f, 0.012f, 0f), splatW, yaw + 0.85f, sinkY: 0.020f, scaleYMult: 0.22f);
+                    foreach (Node ch in splatNode.FindChildren("*", nameof(MeshInstance3D), true, false))
+                    {
+                        if (ch is not MeshInstance3D mi) continue;
+                        mi.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+                        if (fo4CrustMat != null) mi.MaterialOverride = fo4CrustMat;
+                    }
+                    poolRoot.AddChild(splatNode);
+                }
+                _world.AddChild(poolRoot);
+                _arroyoDressingNodes.Add(poolRoot);
+                if (isLargeSlime && toxicGlowLights < 2 && obj.Position.Z is >= -31.5 and <= -26.5)
+                {
+                    toxicGlowLights++;
+                    var radLight = new OmniLight3D
+                    {
+                        Name = $"RadPoolGlow_{obj.Source.Offset}",
+                        Position = Point(obj.Position, 0.50f),
+                        LightColor = new Color("2cc41c"),
+                        LightEnergy = 0.28f,
+                        OmniRange = 4.2f,
+                        OmniAttenuation = 1.9f,
+                        ShadowEnabled = false
+                    };
+                    _world.AddChild(radLight);
+                    _arroyoLights.Add(radLight);
+                }
+            }
             else
             {
+                float rx = spec.TargetWidth * (0.46f + HashFloat(obj.Source.Header.Tile, 11) * 0.18f);
+                float rz = spec.TargetWidth * (0.42f + HashFloat(obj.Source.Header.Tile, 29) * 0.18f);
                 var puddle = new MeshInstance3D
                 {
-                    Name = isToxic ? $"ArroyoToxicPool_{obj.Source.Offset}" : $"ArroyoSpringPool_{obj.Source.Offset}",
-                    Mesh = poolMesh,
-                    MaterialOverride = isToxic ? gooMat : waterMat,
+                    Name = $"ArroyoSpringPool_{obj.Source.Offset}",
+                    Mesh = waterMesh,
+                    MaterialOverride = waterMat,
                     CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
                     Transform = new Transform3D(
                         new Basis(Vector3.Up, HashFloat(obj.Source.Header.Tile, 7) * Mathf.Tau).Scaled(new Vector3(rx, 1f, rz)),
@@ -533,17 +702,21 @@ void fragment() {
 
         foreach (var group in singleGroups)
         {
-            ArroyoAsset? asset = LoadArroyoAsset(group.Key);
-            if (asset == null)
+            string batchBase = Path.GetFileNameWithoutExtension(group.Key);
+            bool isGrassBatch = batchBase.Contains("Grass", StringComparison.OrdinalIgnoreCase);
+            ArroyoAsset? asset = isGrassBatch ? null : LoadArroyoAsset(group.Key);
+            if (!isGrassBatch && asset == null)
             {
                 _arroyoMissingCount += group.Count();
                 continue;
             }
             var placements = new List<ArroyoInstance>();
-            float maxHoriz = Math.Max(0.01f, Math.Max(asset.Bounds.Size.X, asset.Bounds.Size.Z));
-            bool runsAlongX = asset.Bounds.Size.X > asset.Bounds.Size.Z;
-            float flatLift = asset.Bounds.Size.Y < 0.02f ? 0.025f : 0f;
-            Vector3 anchor = asset.Bounds.Position + new Vector3(asset.Bounds.Size.X * 0.5f, 0f, asset.Bounds.Size.Z * 0.5f);
+            float maxHoriz = asset != null ? Math.Max(0.01f, Math.Max(asset.Bounds.Size.X, asset.Bounds.Size.Z)) : 1.0f;
+            bool runsAlongX = asset != null && asset.Bounds.Size.X > asset.Bounds.Size.Z;
+            float flatLift = asset != null && asset.Bounds.Size.Y < 0.02f ? 0.025f : 0f;
+            Vector3 anchor = asset != null
+                ? asset.Bounds.Position + new Vector3(asset.Bounds.Size.X * 0.5f, 0f, asset.Bounds.Size.Z * 0.5f)
+                : Vector3.Zero;
 
             foreach (var pair in group)
             {
@@ -568,7 +741,7 @@ void fragment() {
                     ? 0.80f + HashFloat(obj.Source.Header.Tile, obj.Source.Offset, 17) * 0.44f
                     : 1.0f;
                 float scale = (spec.TargetWidth * variation) / maxHoriz;
-                // Keep rustic corral posts tall enough to anchor ranch rails cleanly
+                // ArroyoGardenPlanks.glb is authored 1:1 in world meters (5.8m long × 1.08m narrow × 0.14m flat) -> uniform scale!
                 float scaleY = spec.Category == ArroyoSceneryCategory.Fence && !spec.AlignToNeighbors ? scale * 1.05f : scale;
                 var basis = new Basis(Vector3.Up, yaw).Scaled(new Vector3(scale, scaleY, scale));
                 GroundPoint visualPos = spec.Category is ArroyoSceneryCategory.Fence or ArroyoSceneryCategory.FenceGate
@@ -604,9 +777,12 @@ void fragment() {
                 else if (spec.Category == ArroyoSceneryCategory.Well) groundY -= 0.16f;
                 else if (spec.AssetPath.Contains("BridgeDeadScrub01", StringComparison.OrdinalIgnoreCase)
                     || spec.AssetPath.Contains("BridgeDeadScrub02", StringComparison.OrdinalIgnoreCase)) groundY -= 0.24f;
-                else if (spec.AssetPath.Contains("Grass", StringComparison.OrdinalIgnoreCase)) groundY -= 0.03f;
+                else if (obj.Source.Header.Pid == 33554977) groundY += 0.055f;
+                else if (isGrassBatch) groundY -= 0.03f;
 
-                var placement = new Transform3D(basis, Point(visualPos, groundY) - basis * anchor);
+                Transform3D placement = isGrassBatch
+                    ? GoldenGrassTransform(Point(visualPos, groundY), spec.TargetWidth * variation * 0.88f, 0.92f + HashFloat(obj.Source.Header.Tile, 73) * 0.24f, yaw, sinkY: 0.02f)
+                    : new Transform3D(basis, Point(visualPos, groundY) - basis * anchor);
                 placements.Add(new ArroyoInstance(obj.Source.Key, placement, obj.Kind));
                 _arroyoLabels[obj.Source.Key] = spec.DisplayLabel;
                 body.SetMeta("arroyo_prop", spec.MetaPropOverride ?? Path.GetFileNameWithoutExtension(spec.AssetPath));
@@ -620,9 +796,32 @@ void fragment() {
             }
 
             if (placements.Count == 0) continue;
-            string batchBase = Path.GetFileNameWithoutExtension(group.Key);
-            bool isGrassBatch = batchBase.Contains("Grass", StringComparison.OrdinalIgnoreCase);
-            foreach (ArroyoPart part in asset.Parts)
+            if (isGrassBatch)
+            {
+                int variant = batchBase.EndsWith("02", StringComparison.Ordinal) ? 1 : 0;
+                ArrayMesh grassMesh = BuildGoldenDesertGrassMesh(resources, variant);
+                ArroyoInstance[] partInstances = placements.ToArray();
+                var multi = resources.Own(new MultiMesh
+                {
+                    TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
+                    Mesh = grassMesh,
+                    InstanceCount = partInstances.Length,
+                    VisibleInstanceCount = partInstances.Length
+                });
+                for (int i = 0; i < partInstances.Length; i++)
+                    multi.SetInstanceTransform(i, partInstances[i].Transform);
+                var node = new MultiMeshInstance3D
+                {
+                    Name = "Arroyo_" + batchBase,
+                    Multimesh = multi,
+                    CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+                    LodBias = 1.0f
+                };
+                _world.AddChild(node);
+                _arroyoBatches.Add(new ArroyoBatch(node, partInstances));
+                continue;
+            }
+            foreach (ArroyoPart part in asset!.Parts)
             {
                 ArroyoInstance[] partInstances = placements.Select(p => p with { Transform = p.Transform * part.Transform }).ToArray();
                 var multi = resources.Own(new MultiMesh
@@ -639,10 +838,10 @@ void fragment() {
                     Name = "Arroyo_" + batchBase,
                     Multimesh = multi,
                     MaterialOverride = part.Material,
-                    CastShadow = isGrassBatch ? GeometryInstance3D.ShadowCastingSetting.Off : GeometryInstance3D.ShadowCastingSetting.On,
+                    CastShadow = GeometryInstance3D.ShadowCastingSetting.On,
                     LodBias = 0.75f
                 };
-                if (!isGrassBatch && group.Any(p => p.Spec!.Category is ArroyoSceneryCategory.Tree or ArroyoSceneryCategory.Cliff or ArroyoSceneryCategory.Fence or ArroyoSceneryCategory.FenceGate or ArroyoSceneryCategory.Rock or ArroyoSceneryCategory.Well or ArroyoSceneryCategory.TribalProp or ArroyoSceneryCategory.Cactus))
+                if (group.Any(p => p.Spec!.Category is ArroyoSceneryCategory.Tree or ArroyoSceneryCategory.Cliff or ArroyoSceneryCategory.Fence or ArroyoSceneryCategory.FenceGate or ArroyoSceneryCategory.Rock or ArroyoSceneryCategory.Well or ArroyoSceneryCategory.TribalProp or ArroyoSceneryCategory.Cactus))
                     ApplyWallCutoutToMultiMesh(node);
                 _world.AddChild(node);
                 _arroyoBatches.Add(new ArroyoBatch(node, partInstances));
@@ -672,10 +871,11 @@ void fragment() {
             }
         }
 
-        // 3) Hide technical blocking boxes (block.frm, FID idx 21), border masks (BLACK002/003.frm) and flat pebble
+        // 3) Hide technical blocking boxes (block*.frm walls & scenery), border masks (BLACK002/003.frm) and flat pebble
         // decals (eggs5/6/7.frm) in Arroyo exterior maps when 3D scenery is active, keeping colliders intact.
         foreach (PreviewObject obj in _layout.Objects.Where(o =>
-                     !o.Hidden && ((o.Kind is PreviewKind.Wall or PreviewKind.Scenery && (o.Source.Header.Fid & 0xFFF) == 21)
+                     !o.Hidden && (IsWallFiller(o)
+                                   || (o.Kind is PreviewKind.Wall or PreviewKind.Scenery && (o.Source.Header.Fid & 0xFFF) == 21)
                                    || ArroyoSceneryCatalog.IsHiddenTechnicalScenery(o.Source))))
         {
             if (!_bodies.TryGetValue(obj.Source.Key, out StaticBody3D? body)) continue;
@@ -724,25 +924,110 @@ void fragment() {
         caveNode.Transform = new Transform3D(caveBasis, caveCenterWorld - caveBasis * caveAnchorLocal);
         container.AddChild(caveNode);
 
-        // Deep matte pitch-black arched cavern recess right behind the exit hexes so the dark Temple cave mouth is unmistakable!
-        var darkCaveMat = resources.Own(new StandardMaterial3D
+        // Real 3D receding rocky cave tunnel interior with natural depth shadow falloff & soft desert bounce light
+        // (replaces the flat unshaded pitch-black cylinder plug — matches User Screenshot 3's ribbed shadowed cavern throat!)
+        ArroyoAsset? caveInterior = LoadArroyoAsset(ArroyoOverhaulDir + "ArroyoCaveInterior.glb");
+        if (caveInterior != null)
         {
-            AlbedoColor = new Color(0.012f, 0.010f, 0.008f),
-            Roughness = 1.0f,
-            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
-            CullMode = BaseMaterial3D.CullModeEnum.Disabled
-        });
-        var cavePortal = new MeshInstance3D
+            var interiorNode = caveInterior.Scene.Instantiate<Node3D>();
+            interiorNode.Name = "TempleExitCaveInterior";
+            // Tuck cleanly behind ArroyoCaveEntrance's natural jagged sandstone arch so the arch frames the opening.
+            interiorNode.Transform = new Transform3D(
+                new Basis(Vector3.Up, caveFacingYaw).Scaled(new Vector3(1.12f, 1.12f, 1.16f)),
+                cavePos + new Vector3(-0.32f, -0.04f, -1.25f));
+            var tunnelDepthShader = resources.Own(new Shader
+            {
+                Code = @"
+shader_type spatial;
+render_mode blend_mix, depth_draw_opaque, cull_disabled, diffuse_burley, specular_schlick_ggx;
+
+uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform float has_albedo = 0.0;
+uniform float has_normal = 0.0;
+uniform vec3 base_tint : source_color = vec3(0.38, 0.29, 0.22);
+uniform float is_floor = 0.0;
+
+varying float v_depth;
+
+void vertex() {
+    // Blender +Y tunnel depth exports to Godot -Z (0 at mouth, ~7.4 at rear wall)
+    v_depth = clamp(-VERTEX.z / 7.2, 0.0, 1.0);
+}
+
+void fragment() {
+    vec3 tex_col = has_albedo > 0.5 ? texture(albedo_tex, UV).rgb : base_tint;
+    // Smooth natural cave depth shadow gradient: shaded sandstone mouth -> moody twilight ribs -> deep dark cavern
+    float mouth_shade = mix(0.36, 0.50, is_floor);
+    float falloff = mix(mouth_shade, 0.018, pow(v_depth, 0.85));
+    // Subtle dark crevice contrast inside rock ribs so wall relief reads cleanly under dim bounce light
+    vec3 shaded = tex_col * vec3(0.86, 0.78, 0.70) * falloff;
+    ALBEDO = shaded;
+    if (has_normal > 0.5) {
+        NORMAL_MAP = texture(normal_tex, UV).rgb;
+        NORMAL_MAP_DEPTH = mix(1.15, 0.85, is_floor);
+    }
+    ROUGHNESS = 0.95;
+    SPECULAR = 0.12;
+    METALLIC = 0.0;
+    // Ambient occlusion suppresses outdoor directional skylight inside the deep cave throat
+    AO = clamp(mix(0.62, 0.06, pow(v_depth, 0.72)), 0.05, 0.75);
+}
+"
+            });
+            foreach (Node ch in interiorNode.FindChildren("*", nameof(MeshInstance3D), true, false))
+            {
+                if (ch is not MeshInstance3D mi || mi.Mesh == null) continue;
+                bool isFloor = mi.Name.ToString().Contains("Floor", StringComparison.OrdinalIgnoreCase);
+                // Walls cast real shadow over the cave floor to block outdoor directional sun inside the cavern!
+                mi.CastShadow = isFloor
+                    ? GeometryInstance3D.ShadowCastingSetting.Off
+                    : GeometryInstance3D.ShadowCastingSetting.DoubleSided;
+                Material? srcMat = mi.GetActiveMaterial(0);
+                var depthMat = resources.Own(new ShaderMaterial { Shader = tunnelDepthShader });
+                depthMat.SetShaderParameter("is_floor", isFloor ? 1.0f : 0.0f);
+                if (srcMat is StandardMaterial3D std)
+                {
+                    if (std.AlbedoTexture != null)
+                    {
+                        depthMat.SetShaderParameter("albedo_tex", std.AlbedoTexture);
+                        depthMat.SetShaderParameter("has_albedo", 1.0f);
+                    }
+                    if (std.NormalTexture != null)
+                    {
+                        depthMat.SetShaderParameter("normal_tex", std.NormalTexture);
+                        depthMat.SetShaderParameter("has_normal", 1.0f);
+                    }
+                }
+                mi.MaterialOverride = depthMat;
+            }
+            container.AddChild(interiorNode);
+        }
+        // Subtle moody desert daylight bounce just inside the cave mouth + faint deep rock relief fill
+        var caveMouthBounce = new OmniLight3D
         {
-            Name = "TempleExitCaveDarkness",
-            Mesh = resources.Own(new CylinderMesh { TopRadius = 2.45f, BottomRadius = 2.65f, Height = 0.55f, RadialSegments = 20 }),
-            MaterialOverride = darkCaveMat,
-            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-            Transform = new Transform3D(
-                new Basis(Vector3.Up, caveFacingYaw) * new Basis(Vector3.Right, Mathf.Pi * 0.5f) * Basis.FromScale(new Vector3(1.15f, 1.0f, 0.74f)),
-                cavePos + new Vector3(-0.35f, 1.15f, -2.05f))
+            Name = "TempleCaveMouthBounceLight",
+            Position = cavePos + new Vector3(-0.30f, 1.35f, -1.75f),
+            LightColor = new Color("c9986b"),
+            LightEnergy = 0.42f,
+            OmniRange = 5.2f,
+            OmniAttenuation = 1.65f,
+            ShadowEnabled = false
         };
-        container.AddChild(cavePortal);
+        _world.AddChild(caveMouthBounce);
+        _arroyoLights.Add(caveMouthBounce);
+        var caveDeepFill = new OmniLight3D
+        {
+            Name = "TempleCaveDeepFillLight",
+            Position = cavePos + new Vector3(-0.85f, 1.15f, -4.60f),
+            LightColor = new Color("785e48"),
+            LightEnergy = 0.18f,
+            OmniRange = 4.8f,
+            OmniAttenuation = 2.0f,
+            ShadowEnabled = false
+        };
+        _world.AddChild(caveDeepFill);
+        _arroyoLights.Add(caveDeepFill);
 
         // Soft feathered shadow pooling naturally out of the dark cave entrance onto the dirt floor (matching User Screenshot 3!)
         var thresholdMat = resources.Own(new ShaderMaterial { Shader = _caveThresholdShadowShader });
@@ -807,101 +1092,121 @@ void fragment() {
             container.AddChild(footR);
         }
 
-        // Burning iron wall torch mounted cleanly outside the right stone jamb of the cave arch (matching User Screenshot 3!)
-        Vector3 torchPos = cavePos + new Vector3(2.85f, 2.30f, -0.75f);
-        var torchRoot = new Node3D { Name = "TempleCaveTorch", Position = torchPos };
-        var ironMat = resources.Own(new StandardMaterial3D { AlbedoColor = new Color("2a231e"), Metallic = 0.55f, Roughness = 0.6f });
-        torchRoot.AddChild(new MeshInstance3D
+        // Iconic Fallout 2 red-domed metal wall beacon mounted outside the upper-right stone jamb of the cave arch (User Screenshot 3!)
+        Vector3 beaconPos = cavePos + new Vector3(2.35f, 2.85f, 1.46f);
+        ArroyoAsset? beaconAsset = LoadArroyoAsset(ArroyoOverhaulDir + "ArroyoCaveBeacon.glb");
+        if (beaconAsset != null)
         {
-            Name = "TorchShaft",
-            Mesh = resources.Own(new CylinderMesh { TopRadius = 0.08f, BottomRadius = 0.045f, Height = 0.72f, RadialSegments = 8 }),
-            MaterialOverride = ironMat,
-            Position = new Vector3(0f, -0.18f, 0.14f),
-            Rotation = new Vector3(0.32f, 0f, 0f)
-        });
-        var flameMat = resources.Own(new ShaderMaterial { Shader = _campfireFlameShader });
-        flameMat.SetShaderParameter("phase_offset", 1.7f);
-        torchRoot.AddChild(new MeshInstance3D
+            var beaconNode = beaconAsset.Scene.Instantiate<Node3D>();
+            beaconNode.Name = "TempleCaveBeacon";
+            beaconNode.Transform = new Transform3D(
+                new Basis(Vector3.Up, caveFacingYaw) * new Basis(Vector3.Right, 0.28f) * Basis.FromScale(new Vector3(1.42f, 1.42f, 1.42f)),
+                beaconPos);
+            container.AddChild(beaconNode);
+        }
+        else
         {
-            Name = "TorchFlame",
-            Mesh = resources.Own(new CylinderMesh { TopRadius = 0.01f, BottomRadius = 0.14f, Height = 0.44f, RadialSegments = 7, Rings = 2 }),
-            MaterialOverride = flameMat,
-            Position = new Vector3(0f, 0.32f, 0.28f),
-            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
-        });
-        var torchLight = new OmniLight3D
+            var ironMat = resources.Own(new StandardMaterial3D { AlbedoColor = new Color("4c4946"), Metallic = 0.75f, Roughness = 0.44f });
+            var redMat = resources.Own(new StandardMaterial3D { AlbedoColor = new Color("e2140c"), EmissionEnabled = true, Emission = new Color("ff2414"), EmissionEnergyMultiplier = 2.8f, Roughness = 0.16f });
+            var beaconRoot = new Node3D { Name = "TempleCaveBeacon", Position = beaconPos };
+            beaconRoot.AddChild(new MeshInstance3D { Name = "BeaconShaft", Mesh = resources.Own(new CylinderMesh { TopRadius = 0.12f, BottomRadius = 0.12f, Height = 0.72f, RadialSegments = 10 }), MaterialOverride = ironMat });
+            beaconRoot.AddChild(new MeshInstance3D { Name = "BeaconRedDome", Mesh = resources.Own(new SphereMesh { Radius = 0.15f, Height = 0.30f }), MaterialOverride = redMat, Position = new Vector3(0f, 0.40f, 0f) });
+            container.AddChild(beaconRoot);
+        }
+        var beaconLight = new OmniLight3D
         {
-            Name = "TempleCaveTorchLight",
-            Position = torchPos + new Vector3(0.15f, 0.35f, 0.55f),
-            LightColor = new Color("ff923a"),
-            LightEnergy = 1.25f,
-            OmniRange = 4.8f,
-            OmniAttenuation = 1.5f,
+            Name = "TempleCaveBeaconLight",
+            Position = beaconPos + new Vector3(0.18f, 0.48f, 0.42f),
+            LightColor = new Color("ff3a20"),
+            LightEnergy = 1.15f,
+            OmniRange = 4.4f,
+            OmniAttenuation = 1.6f,
             ShadowEnabled = false
         };
-        container.AddChild(torchRoot);
-        _world.AddChild(torchLight);
-        _arroyoLights.Add(torchLight);
+        _world.AddChild(beaconLight);
+        _arroyoLights.Add(beaconLight);
+
+        // Authentic desert clay water jug & scattered cliff-foot gravel/pebbles right beside the cave entrance (User Screenshot 3!)
+        ArroyoAsset? cavePot = LoadArroyoAsset(ArroyoOverhaulDir + "ArroyoClayPot02.glb")
+            ?? LoadArroyoAsset(ArroyoVault13Dir + "V13_VaseWide.glb");
+        if (cavePot != null)
+        {
+            var jug = cavePot.Scene.Instantiate<Node3D>();
+            jug.Name = "TempleCaveWaterJug";
+            jug.Transform = GroundedTransform(cavePot, cavePos + new Vector3(2.62f, 0f, 0.92f), 0.62f, 0.42f, sinkY: 0.03f);
+            container.AddChild(jug);
+        }
+        ArroyoAsset? rubble = LoadArroyoAsset(ArroyoOverhaulDir + "ArroyoRubblePile01.glb");
+        if (rubble != null)
+        {
+            var gravelL = rubble.Scene.Instantiate<Node3D>();
+            gravelL.Name = "TempleCaveGravelLeft";
+            gravelL.Transform = GroundedTransform(rubble, cavePos + new Vector3(-4.1f, 0f, 0.65f), 3.4f, 0.35f, sinkY: 0.10f, scaleYMult: 0.38f);
+            container.AddChild(gravelL);
+            var gravelR = rubble.Scene.Instantiate<Node3D>();
+            gravelR.Name = "TempleCaveGravelRight";
+            gravelR.Transform = GroundedTransform(rubble, cavePos + new Vector3(5.2f, 0f, -0.35f), 3.8f, -0.55f, sinkY: 0.10f, scaleYMult: 0.36f);
+            container.AddChild(gravelR);
+        }
     }
 
     private void BuildCliffWaterfallAssembly(GroundPoint waterPos, ResourceScope resources)
     {
-        // Cascading mountain spring waterfall & rocky pool on the left cliff beside the cave exit (cavwater.frm, Screenshot 3)
+        // Real sculpted wet-boulder mountain spring cascade on the left cliff beside the cave exit (cavwater.frm, User Screenshot 3):
+        // Uses 11 real darkened wet FO4 boulders with a physically conforming narrow translucent frothy water stream (NO generic blue slab/disc!).
         Vector3 basePos = Point(waterPos, 0f);
         var root = new Node3D { Name = "ArroyoCliffWaterfall", Position = basePos };
 
-        ArroyoAsset? b3 = LoadArroyoAsset(ArroyoOverhaulDir + "ArroyoBoulder03.glb");
-        ArroyoAsset? b4 = LoadArroyoAsset(ArroyoOverhaulDir + "ArroyoBoulder04.glb");
-        if (b3 != null)
-        {
-            var rockBack = b3.Scene.Instantiate<Node3D>();
-            rockBack.Name = "WaterfallRockBack";
-            rockBack.Transform = GroundedTransform(b3, new Vector3(-0.65f, 0f, -2.05f), 4.8f, 0.35f, sinkY: 0.2f, scaleYMult: 1.42f);
-            root.AddChild(rockBack);
-            var rockSideL = b3.Scene.Instantiate<Node3D>();
-            rockSideL.Name = "WaterfallRockL";
-            rockSideL.Transform = GroundedTransform(b3, new Vector3(-1.95f, 0f, -0.65f), 2.6f, 1.5f, sinkY: 0.18f, scaleYMult: 0.85f);
-            root.AddChild(rockSideL);
-        }
-        if (b4 != null)
-        {
-            var rockSideR = b4.Scene.Instantiate<Node3D>();
-            rockSideR.Name = "WaterfallRockR";
-            rockSideR.Transform = GroundedTransform(b4, new Vector3(1.35f, 0f, -0.75f), 2.3f, -0.9f, sinkY: 0.14f, scaleYMult: 0.75f);
-            root.AddChild(rockSideR);
-        }
-
-        // Sloped animated waterfall ribbon emerging organically from the mossy rock cleft into the spring pool
+        ArroyoAsset? wfAsset = LoadArroyoAsset(ArroyoOverhaulDir + "ArroyoCaveWaterfall.glb");
         var streamMat = resources.Own(new ShaderMaterial { Shader = _waterfallStreamShader });
-        var ribbon = new MeshInstance3D
-        {
-            Name = "WaterfallRibbon",
-            Mesh = resources.Own(new QuadMesh { Size = new Vector2(1.05f, 3.15f), SubdivideWidth = 4, SubdivideDepth = 8 }),
-            MaterialOverride = streamMat,
-            Position = new Vector3(-0.32f, 1.48f, -0.72f),
-            Rotation = new Vector3(-0.28f, -0.45f, 0f),
-            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
-        };
-        root.AddChild(ribbon);
+        var seepageMat = resources.Own(new ShaderMaterial { Shader = _waterfallSeepageShader });
 
-        // Wet spring splash pool nestled at the waterfall's foot
-        var poolMat = resources.Own(new StandardMaterial3D
+        if (wfAsset != null)
         {
-            AlbedoColor = new Color("2e4b54"),
-            Roughness = 0.10f,
-            Metallic = 0.18f,
-            EmissionEnabled = true,
-            Emission = new Color("1b353e"),
-            EmissionEnergyMultiplier = 0.35f
-        });
-        root.AddChild(new MeshInstance3D
+            var wfNode = wfAsset.Scene.Instantiate<Node3D>();
+            wfNode.Name = "WaterfallSculptedOutcrop";
+            // Orient the rock cascade front (-Y in Blender -> +Z in Godot Y-up) cleanly toward the fixed isometric camera (-30° yaw).
+            wfNode.Transform = new Transform3D(
+                new Basis(Vector3.Up, -0.34f).Scaled(new Vector3(1.16f, 1.12f, 1.16f)),
+                new Vector3(0.08f, -0.05f, -0.78f));
+            foreach (Node child in wfNode.FindChildren("*", nameof(MeshInstance3D), true, false))
+            {
+                if (child is not MeshInstance3D mi) continue;
+                string nm = mi.Name.ToString();
+                if (nm.Contains("WaterfallStream", StringComparison.OrdinalIgnoreCase))
+                {
+                    mi.MaterialOverride = streamMat;
+                    mi.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+                }
+                else if (nm.Contains("WaterfallSeepage", StringComparison.OrdinalIgnoreCase))
+                {
+                    mi.MaterialOverride = seepageMat;
+                    mi.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+                }
+            }
+            root.AddChild(wfNode);
+        }
+        else
         {
-            Name = "WaterfallBasinPool",
-            Mesh = resources.Own(new CylinderMesh { TopRadius = 1.25f, BottomRadius = 1.35f, Height = 0.045f, RadialSegments = 18 }),
-            MaterialOverride = poolMat,
-            Position = new Vector3(0.05f, 0.02f, 0.15f),
-            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
-        });
+            // Graceful fallback if ArroyoCaveWaterfall.glb is unavailable
+            ArroyoAsset? b3 = LoadArroyoAsset(ArroyoOverhaulDir + "ArroyoBoulder03.glb");
+            if (b3 != null)
+            {
+                var rockBack = b3.Scene.Instantiate<Node3D>();
+                rockBack.Name = "WaterfallRockBack";
+                rockBack.Transform = GroundedTransform(b3, new Vector3(-0.65f, 0f, -2.05f), 4.8f, 0.35f, sinkY: 0.2f, scaleYMult: 1.42f);
+                root.AddChild(rockBack);
+            }
+            root.AddChild(new MeshInstance3D
+            {
+                Name = "WaterfallRibbon",
+                Mesh = resources.Own(new QuadMesh { Size = new Vector2(0.85f, 2.85f), SubdivideWidth = 4, SubdivideDepth = 8 }),
+                MaterialOverride = streamMat,
+                Position = new Vector3(-0.32f, 1.38f, -0.72f),
+                Rotation = new Vector3(-0.28f, -0.45f, 0f),
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+            });
+        }
 
         _world.AddChild(root);
         _arroyoDressingNodes.Add(root);
@@ -922,6 +1227,122 @@ void fragment() {
             p.Transform = GroundedTransform(pot, cWorld + right * 2.15f + fwd * 2.35f, 0.52f, 0.7f);
             container.AddChild(p);
         }
+    }
+
+    /// <summary>
+    /// Builds a clean, razor-straight 4-sided rustic timber ranch corral for Arroyo Village's Brahmin pen
+    /// (<c>arvillag.map</c>) aligned flush to the exact wall perimeter, closing Fallout 2's NW/SE corner gaps and
+    /// aligning the South wooden gate cleanly inline with the South fence run (zero crooked or overlapping segments!).
+    /// </summary>
+    private void BuildBrahminCorralAssembly(Node3D container, ArroyoStructureCluster cluster, ResourceScope resources)
+    {
+        if (_layout == null) return;
+        var memberSet = new HashSet<string>(cluster.MemberKeys, StringComparer.Ordinal);
+        PreviewObject[] members = _layout.Objects.Where(o => memberSet.Contains(o.Source.Key)).ToArray();
+        if (members.Length == 0) return;
+
+        // Measure exact orthogonal rectangle from original wall tiles (accounting for hex-stagger visual Z offset)
+        PreviewObject[] walls = members.Where(o => ArroyoSceneryCatalog.IsWoodenFenceWall(o.Source)).ToArray();
+        if (walls.Length == 0) walls = members;
+        float minX = (float)walls.Min(o => o.Position.X);
+        float maxX = (float)walls.Max(o => o.Position.X);
+        float minZ = (float)walls.Min(o => o.Position.Z + ArroyoSceneryCatalog.FenceVisualZOffset(o.Source));
+        float maxZ = (float)walls.Max(o => o.Position.Z + ArroyoSceneryCatalog.FenceVisualZOffset(o.Source));
+
+        PreviewObject? gateObj = members.FirstOrDefault(o => o.Source.Header.Pid == 33554519);
+        float gateX = gateObj != null ? (float)gateObj.Position.X : (minX + maxX) * 0.5f;
+        const float gateHalfWidth = 0.96f;
+        float gateLeft = Math.Clamp(gateX - gateHalfWidth, minX + 1.5f, maxX - 3.5f);
+        float gateRight = Math.Clamp(gateX + gateHalfWidth, gateLeft + 1.4f, maxX - 1.5f);
+
+        ArroyoAsset? railA = LoadArroyoAsset(ArroyoOverhaulDir + "ArroyoCorralRail01.glb");
+        ArroyoAsset? railB = LoadArroyoAsset(ArroyoOverhaulDir + "ArroyoCorralRail02.glb") ?? railA;
+        ArroyoAsset? railC = LoadArroyoAsset(ArroyoOverhaulDir + "ArroyoCorralRail03.glb") ?? railA;
+        ArroyoAsset? postAsset = LoadArroyoAsset(ArroyoOverhaulDir + "ArroyoCorralPost.glb");
+        if (railA == null) return;
+
+        ArroyoAsset[] rails = { railA, railB!, railC! };
+        const float targetRailHeight = 1.18f;
+        const float targetPostHeight = 1.32f;
+        const float targetGatePostHeight = 1.48f;
+        int bayIdx = 0;
+
+        void AddPost(string name, float x, float z, float height, float widthScale = 1.0f, float yaw = 0f)
+        {
+            if (postAsset == null) return;
+            float assetH = Math.Max(0.01f, postAsset.Bounds.Size.Y);
+            float sy = height / assetH;
+            float sxz = Math.Clamp(sy * 1.15f * widthScale, 0.14f / Math.Max(0.01f, postAsset.Bounds.Size.X), 0.30f / Math.Max(0.01f, postAsset.Bounds.Size.X));
+            Vector3 anchor = postAsset.Bounds.Position + new Vector3(postAsset.Bounds.Size.X * 0.5f, 0f, postAsset.Bounds.Size.Z * 0.5f);
+            var basis = new Basis(Vector3.Up, yaw).Scaled(new Vector3(sxz, sy, sxz));
+            var node = postAsset.Scene.Instantiate<Node3D>();
+            node.Name = name;
+            node.Transform = new Transform3D(basis, new Vector3(x, -0.05f, z) - basis * anchor);
+            container.AddChild(node);
+        }
+
+        void AddRailBay(string name, float x0, float z0, float x1, float z1, ArroyoAsset rail, float height, bool slightThick = false)
+        {
+            float dx = x1 - x0, dz = z1 - z0;
+            float span = MathF.Sqrt(dx * dx + dz * dz);
+            if (span < 0.25f) return;
+            float dirYaw = MathF.Atan2(dx, dz); // direction vector along local +Z
+            bool runsAlongX = rail.Bounds.Size.X > rail.Bounds.Size.Z;
+            float assetLen = runsAlongX ? rail.Bounds.Size.X : rail.Bounds.Size.Z;
+            float assetH = Math.Max(0.01f, rail.Bounds.Size.Y);
+            float scaleLong = (span + 0.08f) / Math.Max(0.01f, assetLen);
+            float scaleH = height / assetH;
+            float scaleThick = Math.Clamp(scaleH * (slightThick ? 1.25f : 1.05f), 0.35f, 0.95f);
+            float yaw = dirYaw + (runsAlongX ? -Mathf.Pi * 0.5f : 0f);
+            Vector3 scaleVec = runsAlongX
+                ? new Vector3(scaleLong, scaleH, scaleThick)
+                : new Vector3(scaleThick, scaleH, scaleLong);
+            Vector3 anchor = rail.Bounds.Position + new Vector3(rail.Bounds.Size.X * 0.5f, 0f, rail.Bounds.Size.Z * 0.5f);
+            var basis = new Basis(Vector3.Up, yaw).Scaled(scaleVec);
+            Vector3 mid = new((x0 + x1) * 0.5f, -0.02f, (z0 + z1) * 0.5f);
+            var node = rail.Scene.Instantiate<Node3D>();
+            node.Name = name;
+            node.Transform = new Transform3D(basis, mid - basis * anchor);
+            container.AddChild(node);
+        }
+
+        void AddFenceRun(string side, float x0, float z0, float x1, float z1, bool includeStartPost, bool includeEndPost)
+        {
+            float len = MathF.Sqrt((x1 - x0) * (x1 - x0) + (z1 - z0) * (z1 - z0));
+            int bays = Math.Max(1, (int)MathF.Round(len / 2.65f));
+            for (int b = 0; b < bays; b++)
+            {
+                float t0 = b / (float)bays;
+                float t1 = (b + 1) / (float)bays;
+                float bx0 = Mathf.Lerp(x0, x1, t0), bz0 = Mathf.Lerp(z0, z1, t0);
+                float bx1 = Mathf.Lerp(x0, x1, t1), bz1 = Mathf.Lerp(z0, z1, t1);
+                AddRailBay($"Corral_{side}_Bay{b}", bx0, bz0, bx1, bz1, rails[bayIdx++ % rails.Length], targetRailHeight);
+                if (b > 0)
+                    AddPost($"Corral_{side}_Post{b}", bx0, bz0, targetPostHeight * 0.96f, 0.92f, yaw: b * 0.7f);
+            }
+            if (includeStartPost) AddPost($"Corral_{side}_StartPost", x0, z0, targetPostHeight, 1.08f);
+            if (includeEndPost) AddPost($"Corral_{side}_EndPost", x1, z1, targetPostHeight, 1.08f);
+        }
+
+        // 1) All 4 sturdy corner anchor posts (strictly orthogonal rectangle, closing NW r=65 and SE r=77 gaps!)
+        AddPost("Corral_CornerNW", minX, minZ, targetPostHeight * 1.04f, 1.15f);
+        AddPost("Corral_CornerNE", maxX, minZ, targetPostHeight * 1.04f, 1.15f);
+        AddPost("Corral_CornerSW", minX, maxZ, targetPostHeight * 1.04f, 1.15f);
+        AddPost("Corral_CornerSE", maxX, maxZ, targetPostHeight * 1.04f, 1.15f);
+
+        // 2) North, West & East straight continuous fence runs
+        AddFenceRun("North", minX, minZ, maxX, minZ, includeStartPost: false, includeEndPost: false);
+        AddFenceRun("West", minX, minZ, minX, maxZ, includeStartPost: false, includeEndPost: false);
+        AddFenceRun("East", maxX, minZ, maxX, maxZ, includeStartPost: false, includeEndPost: false);
+
+        // 3) South fence run split cleanly around the flush South wooden corral gate (Z = maxZ!)
+        AddFenceRun("SouthW", minX, maxZ, gateLeft, maxZ, includeStartPost: false, includeEndPost: false);
+        AddFenceRun("SouthE", gateRight, maxZ, maxX, maxZ, includeStartPost: false, includeEndPost: false);
+
+        // 4) Flush South Gate flanked by tall sturdy gate posts + slightly distinct raised timber gate rails
+        AddPost("Corral_GatePostL", gateLeft, maxZ, targetGatePostHeight, 1.25f);
+        AddPost("Corral_GatePostR", gateRight, maxZ, targetGatePostHeight, 1.25f);
+        AddRailBay("Corral_SouthGatePanel", gateLeft + 0.04f, maxZ, gateRight - 0.04f, maxZ, railB!, targetRailHeight * 1.06f, slightThick: true);
     }
 
     private void AddLivingCampfireFx(PreviewObject obj, ResourceScope resources)
@@ -1136,96 +1557,338 @@ void fragment() {
         }
     }
 
+    /// <summary>
+    /// Builds a 100% solid 3D geometric golden-ochre desert bunchgrass tuft (<see cref="ArrayMesh"/>) with
+    /// ~24 tapered curved stalks, sRGB-accurate warm toasted wheat/gold vertex coloring, upward-biased AAA foliage
+    /// normals, and ZERO alpha-scissor cutout. Never bleaches white and never collapses into dark sticks at max zoom-out!
+    /// Canonical unit footprint: ~0.72m diameter, ~0.58m tall, base flush at Y = 0.
+    /// </summary>
+    private static ArrayMesh BuildGoldenDesertGrassMesh(ResourceScope resources, int variant)
+    {
+        int bladeCount = variant == 0 ? 22 : 26;
+        var verts = new List<Vector3>(bladeCount * 7);
+        var norms = new List<Vector3>(bladeCount * 7);
+        var colors = new List<Color>(bladeCount * 7);
+        var indices = new List<int>(bladeCount * 15);
+
+        // Rich toasted Fallout 2 Arroyo dry desert straw palette (sRGB, converted to linear by VertexColorIsSrgb = true!):
+        // Deep earth-shadow root -> warm toasted straw -> golden desert ochre -> muted sunlit wheat tips (ZERO white bleach!).
+        Color colRoot = new Color("2f2314");
+        Color colLow  = new Color("6b532c");
+        Color colHigh = new Color("a9884a");
+        Color colTip  = new Color("c8a964");
+
+        int seedBase = 7919 + variant * 104729;
+        const float goldenAngle = 2.3999632f;
+
+        for (int b = 0; b < bladeCount; b++)
+        {
+            bool isInner = b < bladeCount / 3;
+            float frac = (b + 0.5f) / bladeCount;
+            float az = b * goldenAngle + (HashFloat(seedBase, b, 3) - 0.5f) * 0.52f;
+            float radial = isInner
+                ? 0.02f + HashFloat(seedBase, b, 7) * 0.13f
+                : 0.11f + MathF.Sqrt(frac) * 0.22f;
+
+            float bx = MathF.Cos(az) * radial;
+            float bz = MathF.Sin(az) * radial;
+
+            // Knee-to-mid-thigh desert bunchgrass height (~0.44..0.68m) matching FO2 Arroyo tufts (never chest-high hedges!)
+            float height = (isInner ? 0.50f : 0.38f) + HashFloat(seedBase, b, 11) * (isInner ? 0.20f : 0.22f);
+            float baseW = (isInner ? 0.052f : 0.046f) + HashFloat(seedBase, b, 17) * 0.016f;
+            float splay = (isInner ? 0.06f : 0.14f) + HashFloat(seedBase, b, 23) * (isInner ? 0.09f : 0.16f);
+            float arch = splay * (1.26f + HashFloat(seedBase, b, 29) * 0.34f);
+
+            float bladeYaw = az + (HashFloat(seedBase, b, 31) - 0.5f) * 1.15f;
+            Vector3 outDir = new(MathF.Cos(az), 0f, MathF.Sin(az));
+            Vector3 sideDir = new(-MathF.Sin(bladeYaw), 0f, MathF.Cos(bladeYaw));
+
+            // Per-blade warm ochre / dry stalk brightness variation so individual stalks read crisply at every zoom!
+            float shade = 0.80f + HashFloat(seedBase, b, 41) * 0.30f;
+            float warmShift = (HashFloat(seedBase, b, 43) - 0.5f) * 0.06f;
+            Color Tint(Color c) => new(
+                Math.Clamp(c.R * shade + warmShift, 0f, 1f),
+                Math.Clamp(c.G * shade + warmShift * 0.55f, 0f, 1f),
+                Math.Clamp(c.B * shade - warmShift * 0.35f, 0f, 1f));
+
+            Vector3 nBase = (outDir * 0.34f + Vector3.Up * 0.94f).Normalized();
+            Vector3 nMid = (outDir * 0.45f + Vector3.Up * 0.89f).Normalized();
+            Vector3 nTip = (outDir * 0.26f + Vector3.Up * 0.96f).Normalized();
+
+            Vector3 p0 = new(bx, -0.02f, bz);
+            Vector3 p1 = new(bx + outDir.X * splay * 0.34f, height * 0.38f, bz + outDir.Z * splay * 0.34f);
+            Vector3 p2 = new(bx + outDir.X * splay * 0.78f, height * 0.74f, bz + outDir.Z * splay * 0.78f);
+            Vector3 p3 = new(bx + outDir.X * arch, height, bz + outDir.Z * arch);
+
+            float w0 = baseW * 0.5f;
+            float w1 = baseW * 0.42f;
+            float w2 = baseW * 0.25f;
+
+            int v = verts.Count;
+            verts.Add(p0 - sideDir * w0); norms.Add(nBase); colors.Add(Tint(colRoot));
+            verts.Add(p0 + sideDir * w0); norms.Add(nBase); colors.Add(Tint(colRoot));
+            verts.Add(p1 - sideDir * w1); norms.Add(nMid);  colors.Add(Tint(colLow));
+            verts.Add(p1 + sideDir * w1); norms.Add(nMid);  colors.Add(Tint(colLow));
+            verts.Add(p2 - sideDir * w2); norms.Add(nMid);  colors.Add(Tint(colHigh));
+            verts.Add(p2 + sideDir * w2); norms.Add(nMid);  colors.Add(Tint(colHigh));
+            verts.Add(p3);                norms.Add(nTip);  colors.Add(Tint(colTip));
+
+            indices.Add(v + 0); indices.Add(v + 1); indices.Add(v + 3);
+            indices.Add(v + 0); indices.Add(v + 3); indices.Add(v + 2);
+            indices.Add(v + 2); indices.Add(v + 3); indices.Add(v + 5);
+            indices.Add(v + 2); indices.Add(v + 5); indices.Add(v + 4);
+            indices.Add(v + 4); indices.Add(v + 5); indices.Add(v + 6);
+        }
+
+        using var arrays = new Godot.Collections.Array();
+        arrays.Resize((int)Mesh.ArrayType.Max);
+        arrays[(int)Mesh.ArrayType.Vertex] = verts.ToArray();
+        arrays[(int)Mesh.ArrayType.Normal] = norms.ToArray();
+        arrays[(int)Mesh.ArrayType.Color] = colors.ToArray();
+        arrays[(int)Mesh.ArrayType.Index] = indices.ToArray();
+
+        var mesh = resources.Own(new ArrayMesh());
+        mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
+
+        var mat = resources.Own(new StandardMaterial3D
+        {
+            VertexColorUseAsAlbedo = true,
+            VertexColorIsSrgb = true,
+            AlbedoColor = Colors.White,
+            Roughness = 0.94f,
+            Metallic = 0f,
+            SpecularMode = BaseMaterial3D.SpecularModeEnum.Disabled,
+            CullMode = BaseMaterial3D.CullModeEnum.Disabled,
+            BacklightEnabled = true,
+            Backlight = new Color(0.14f, 0.11f, 0.05f, 1f)
+        });
+        mesh.SurfaceSetMaterial(0, mat);
+        return mesh;
+    }
+
+    private static Transform3D GoldenGrassTransform(Vector3 worldPos, float width, float heightMult, float yawRadians, float sinkY = 0.02f)
+    {
+        var basis = new Basis(Vector3.Up, yawRadians).Scaled(new Vector3(width, width * heightMult, width));
+        return new Transform3D(basis, worldPos + new Vector3(0f, -sinkY, 0f));
+    }
+
     private void BuildArroyoMicroFoliage(
         int mapId,
         List<(GroundPoint Center, float Radius, float Yaw)> yurtCenters,
         ResourceScope resources)
     {
         if (_layout == null) return;
-        ArroyoAsset? grassA = LoadArroyoAsset(ArroyoOverhaulDir + "ArroyoGrassCluster01.glb");
-        ArroyoAsset? grassB = LoadArroyoAsset(ArroyoOverhaulDir + "ArroyoGrassCluster02.glb");
-        if (grassA == null && grassB == null) return;
+        ArrayMesh grassMeshA = BuildGoldenDesertGrassMesh(resources, 0);
+        ArrayMesh grassMeshB = BuildGoldenDesertGrassMesh(resources, 1);
+        ArroyoAsset? barrelCactusAsset = LoadArroyoAsset(ArroyoBridgeDir + "BridgeBarrelCactus.glb");
 
-        var tuftsA = new List<Transform3D>(256);
-        var tuftsB = new List<Transform3D>(256);
+        var tuftsA = new List<Transform3D>(512);
+        var tuftsB = new List<Transform3D>(512);
+        var extraCacti = new List<Transform3D>(64);
+        var placedCactiPos = new List<GroundPoint>(64);
 
-        // Scatter organic ankle/knee-high dry desert grass tufts around trees, boulders, fences, scrub & desert fringe tiles
-        // — giving Arroyo that signature Wasteland 2/3 grounded soil-to-prop transition while keeping packed village paths crisp!
+        // Pre-collect NPCs, campfires, and existing cacti so decorative barrel cacti & tall grass NEVER collide with them!
+        var avoidPoints = new List<(GroundPoint Pos, float Radius)>();
+        foreach (var (yc, rad, _) in yurtCenters)
+            avoidPoints.Add((yc, rad + 1.45f));
+        foreach (PreviewObject o in _layout.Objects)
+        {
+            if (o.Hidden) continue;
+            if (o.Kind == PreviewKind.Critter) avoidPoints.Add((o.Position, 1.95f));
+            else if (o.Source.Header.Pid == 33555044) avoidPoints.Add((o.Position, 2.85f)); // campfires
+            else if (o.Source.Header.Pid is 33554496 or 33554497) placedCactiPos.Add(o.Position);
+            else if (ArroyoSceneryCatalog.IsVillageWell(o.Source)) avoidPoints.Add((o.Position, 2.4f));
+        }
+
+        bool IsClearForCactus(GroundPoint gp)
+        {
+            foreach (var (ap, rad) in avoidPoints)
+            {
+                double dx = gp.X - ap.X, dz = gp.Z - ap.Z;
+                if (dx * dx + dz * dz < rad * rad) return false;
+            }
+            foreach (GroundPoint cp in placedCactiPos)
+            {
+                double dx = gp.X - cp.X, dz = gp.Z - cp.Z;
+                if (dx * dx + dz * dz < 4.6 * 4.6) return false;
+            }
+            var absPt = new GroundPoint(gp.X + _layout.Origin.X, gp.Z + _layout.Origin.Z);
+            int? hex = FalloutGrid.HexAt(absPt);
+            if (hex.HasValue && _exitZoneMap != null && _exitZoneMap.ContainsHex(hex.Value)) return false;
+            if (mapId == ArroyoSceneryCatalog.BridgeMapId)
+            {
+                var (sx, sy) = FalloutGrid.OriginalScreen(absPt);
+                if (ArroyoBridgeCanyon.IsInsideCanyonBand(sx, sy, rimMarginPx: -12.0)) return false;
+                if (sx >= 3775.0 && sx <= 4335.0 && sy >= 245.0 && sy <= 665.0) return false; // keep central bridge camp clear
+            }
+            return true;
+        }
+
+        void AddGoldenTuft(GroundPoint gp, float width, float heightMult, float yaw, uint hash)
+        {
+            if (mapId == ArroyoSceneryCatalog.BridgeMapId)
+            {
+                var (sx, sy) = FalloutGrid.OriginalScreen(new GroundPoint(gp.X + _layout.Origin.X, gp.Z + _layout.Origin.Z));
+                if (ArroyoBridgeCanyon.IsInsideCanyonBand(sx, sy, rimMarginPx: -8.0)) return;
+            }
+            // Keep tufts out of tent interiors & firepits
+            foreach (var (yc, rad, _) in yurtCenters)
+            {
+                double dx = gp.X - yc.X, dz = gp.Z - yc.Z;
+                if (dx * dx + dz * dz < (rad - 0.15) * (rad - 0.15)) return;
+            }
+            float gy = _arroyoTerrainPlan?.SampleHeight(gp) ?? 0f;
+            if (gy < -0.35f) return;
+            Transform3D tf = GoldenGrassTransform(Point(gp, gy), width, heightMult, yaw, sinkY: 0.02f);
+            if ((hash & 1u) == 0u) tuftsA.Add(tf);
+            else tuftsB.Add(tf);
+        }
+
+        // Scatter lush tall golden-straw desert grass ribbons & nestled round barrel cacti around EVERY tree grove,
+        // rock outcrop, bush, cactus, fence & cliff across ALL Arroyo maps (Map 4, Map 5, Map 35) — matching original FO2!
         foreach (PreviewObject obj in _layout.Objects)
         {
             if (obj.Hidden || obj.Kind is not (PreviewKind.Scenery or PreviewKind.Wall)) continue;
             int pid = obj.Source.Header.Pid;
-            bool isAnchor = ArroyoSceneryCatalog.IsWoodenFenceWall(obj.Source)
-                || pid is 33555377 or 33555378 or 33555379 or 33554751 or 33554752 or 33554753 // trees
-                or 33554524 or 33554525 or 33554510 or 33554522 or 33554710 or 33554711 or 33554860 or 33554862 // rocks
-                or 33554496 or 33554497 // cacti
-                or 33554534 or 33554535 or 33554537; // desert scrub
-            if (!isAnchor) continue;
+            bool isTree = pid is 33555377 or 33555378 or 33555379 or 33554748 or 33554749 or 33554750 or 33554751 or 33554752 or 33554753 or 33554498;
+            bool isCactus = pid is 33554496 or 33554497;
+            bool isBushOrScrub = pid is 33555007 or 33555375 or 33555376
+                or 33554534 or 33554535 or 33554536 or 33554537 or 33554539 or 33554540 or 33554557 or 33554558 or 33554559;
+            bool isRock = pid is 33554506 or 33554507 or 33554510 or 33554511 or 33554512 or 33554522 or 33554523
+                or 33554524 or 33554525 or 33554710 or 33554711 or 33554712 or 33554860 or 33554861 or 33554862
+                or 33554863 or 33554864 or 33554866 or 33554867 or 33554542 or 33556235
+                || NaturePresentation.Resolve(mapId, obj.Source) != null;
+            bool isFence = ArroyoSceneryCatalog.IsWoodenFenceWall(obj.Source);
+            bool isWaterSpring = ArroyoSceneryCatalog.IsWaterPool(obj.Source);
+            if (!isTree && !isCactus && !isBushOrScrub && !isRock && !isFence && !isWaterSpring) continue;
 
-            // Throttle density nicely on huge forest map 35 while keeping Map 4 & 5 lush around props
             uint h = ArroyoHash(obj.Source.Header.Tile, obj.Source.Offset, 307);
-            if (mapId == ArroyoSceneryCatalog.GardenMapId && (h % 3u) != 0u) continue;
-            if (mapId == ArroyoSceneryCatalog.VillageMapId && ArroyoSceneryCatalog.IsWoodenFenceWall(obj.Source) && (h % 2u) != 0u) continue;
+            if (isFence && (h % 3u) != 0u) continue;
+            if (mapId == ArroyoSceneryCatalog.GardenMapId && isRock && (h % 2u) != 0u) continue;
 
-            float angle = HashFloat(obj.Source.Header.Tile, obj.Source.Offset, 401) * Mathf.Tau;
-            float dist = 0.45f + HashFloat(obj.Source.Header.Tile, obj.Source.Offset, 409) * 0.65f;
-            var gp = new GroundPoint(obj.Position.X + MathF.Sin(angle) * dist, obj.Position.Z + MathF.Cos(angle) * dist);
-            if (mapId == ArroyoSceneryCatalog.BridgeMapId)
+            // Distinct golden-ochre bunchgrass clumps hugging trees, rocks & cacti (leaving dark pebbly soil & waterfall visible!)
+            int tuftCount = isTree ? (mapId == ArroyoSceneryCatalog.GardenMapId ? 2 : 3)
+                : isWaterSpring ? 3
+                : (isCactus || isBushOrScrub) ? 2
+                : isRock ? 2
+                : 1;
+
+            for (int k = 0; k < tuftCount; k++)
             {
-                var (sx, sy) = FalloutGrid.OriginalScreen(new GroundPoint(gp.X + _layout.Origin.X, gp.Z + _layout.Origin.Z));
-                if (ArroyoBridgeCanyon.IsInsideCanyonBand(sx, sy, rimMarginPx: -8.0)) continue;
+                uint kh = ArroyoHash(obj.Source.Header.Tile, obj.Source.Offset + k * 53, 401);
+                float angle = (kh & 0xFFFF) / 65535f * Mathf.Tau;
+                // Keep tufts flanking the sides/back of the cave waterfall (never blocking the front falling water stream!)
+                if (isWaterSpring && MathF.Cos(angle) > 0.35f) angle += Mathf.Pi * 0.7f;
+                float minDist = isWaterSpring ? 1.55f : isTree ? 0.45f : 0.38f;
+                float maxDist = isWaterSpring ? 2.55f : isTree ? 1.55f : 1.18f;
+                float dist = minDist + HashFloat(obj.Source.Header.Tile, k * 19, 409) * (maxDist - minDist);
+                var gp = new GroundPoint(obj.Position.X + MathF.Sin(angle) * dist, obj.Position.Z + MathF.Cos(angle) * dist);
+                float width = (isTree || isCactus ? 0.86f : 0.74f) + HashFloat(obj.Source.Header.Tile, k * 29, 419) * 0.38f;
+                float heightMult = 0.84f + HashFloat(obj.Source.Header.Tile, k * 37, 421) * 0.34f;
+                float yaw = HashFloat(obj.Source.Header.Tile, k * 41, 431) * Mathf.Tau;
+                AddGoldenTuft(gp, width, heightMult, yaw, kh);
             }
-            float gy = _arroyoTerrainPlan?.SampleHeight(gp) ?? 0f;
-            if (gy < -0.35f) continue; // Keep dry grass on desert/rim ledges, not floating in deep chasm
 
-            float width = 1.25f + HashFloat(obj.Source.Header.Tile, obj.Source.Offset, 419) * 0.95f;
-            float yaw = HashFloat(obj.Source.Header.Tile, obj.Source.Offset, 431) * Mathf.Tau;
-            if ((h & 1u) == 0u && grassA != null)
-                tuftsA.Add(GroundedTransform(grassA, Point(gp, gy), width, yaw, sinkY: 0.04f, scaleYMult: 0.85f));
-            else if (grassB != null)
-                tuftsB.Add(GroundedTransform(grassB, Point(gp, gy), width * 0.92f, yaw, sinkY: 0.04f, scaleYMult: 0.85f));
+            // Iconic prominent round green barrel cactus beside the cave waterfall rocks (matching FO2 User Ref Image!)
+            if (barrelCactusAsset != null && isWaterSpring && mapId == ArroyoSceneryCatalog.VillageMapId)
+            {
+                var wfCactusPos = new GroundPoint(obj.Position.X - 1.15f, obj.Position.Z + 1.05f);
+                float cy = _arroyoTerrainPlan?.SampleHeight(wfCactusPos) ?? 0f;
+                extraCacti.Add(GroundedTransform(barrelCactusAsset, Point(wfCactusPos, cy), 1.16f, 0.45f, sinkY: 0.05f, scaleYMult: 1.06f));
+                placedCactiPos.Add(wfCactusPos);
+            }
+
+            // Nestle prominent round ribbed green barrel cacti beside ~1 in 3 tree/rock groves across ALL Arroyo maps!
+            if (barrelCactusAsset != null && (isTree || isRock) && (h % 3u) == 0u)
+            {
+                // Bias slightly toward camera-facing front-south (+Z / -X) edge of groves so barrel cacti shine cleanly!
+                float ca = -0.35f + (HashFloat(obj.Source.Header.Tile, obj.Source.Offset, 521) - 0.5f) * 2.2f;
+                float cd = 0.96f + HashFloat(obj.Source.Header.Tile, obj.Source.Offset, 541) * 0.52f;
+                var cgp = new GroundPoint(obj.Position.X + MathF.Sin(ca) * cd, obj.Position.Z + MathF.Cos(ca) * cd);
+                int? cHex = FalloutGrid.HexAt(new GroundPoint(cgp.X + _layout.Origin.X, cgp.Z + _layout.Origin.Z));
+                bool nearEdge = _navigation == null || !cHex.HasValue || !_navigation.Walkable(cHex.Value) || isTree;
+                if (nearEdge && IsClearForCactus(cgp))
+                {
+                    float cy = _arroyoTerrainPlan?.SampleHeight(cgp) ?? 0f;
+                    if (cy >= -0.25f)
+                    {
+                        float cw = 1.04f + HashFloat(obj.Source.Header.Tile, obj.Source.Offset, 557) * 0.28f;
+                        float cyaw = HashFloat(obj.Source.Header.Tile, obj.Source.Offset, 569) * Mathf.Tau;
+                        extraCacti.Add(GroundedTransform(barrelCactusAsset, Point(cgp, cy), cw, cyaw, sinkY: 0.05f, scaleYMult: 1.05f));
+                        placedCactiPos.Add(cgp);
+                        // Frame each barrel cactus with 2 crisp knee-high golden tufts behind/beside it!
+                        for (int g = 0; g < 2; g++)
+                        {
+                            float ga = cyaw + g * 2.5f + 0.6f;
+                            var ggp = new GroundPoint(cgp.X + MathF.Sin(ga) * 0.62f, cgp.Z + MathF.Cos(ga) * 0.62f);
+                            AddGoldenTuft(ggp, 0.80f + g * 0.14f, 0.88f, ga, h + (uint)g);
+                        }
+                    }
+                }
+            }
         }
 
-        // Also scatter subtle grass tufts hugging yurt skirt edges & monument rubble
+        // Also scatter subtle golden grass tufts hugging yurt skirt outer corners (avoiding front doorways)
         for (int i = 0; i < yurtCenters.Count; i++)
         {
             var (yc, rad, _) = yurtCenters[i];
-            for (int k = 0; k < 4; k++)
+            for (int k = 0; k < 5; k++)
             {
-                float a = k * (Mathf.Pi * 0.5f) + 0.42f + i * 0.3f;
-                var gp = new GroundPoint(yc.X + MathF.Sin(a) * (rad + 0.25f), yc.Z + MathF.Cos(a) * (rad + 0.25f));
-                if (grassB != null)
-                    tuftsB.Add(GroundedTransform(grassB, Point(gp, 0f), 1.35f, a, sinkY: 0.05f, scaleYMult: 0.8f));
+                float a = k * (Mathf.Tau / 5f) + 0.42f + i * 0.35f;
+                var gp = new GroundPoint(yc.X + MathF.Sin(a) * (rad + 0.35f), yc.Z + MathF.Cos(a) * (rad + 0.35f));
+                AddGoldenTuft(gp, 0.95f + (k % 2) * 0.22f, 0.88f, a, (uint)(i * 11 + k));
             }
         }
 
         var grassRoot = new Node3D { Name = "ArroyoMicroFoliage" };
-        void EmitGrassBatch(string name, ArroyoAsset? asset, List<Transform3D> list)
+        void EmitGoldenGrassBatch(string name, ArrayMesh mesh, List<Transform3D> list)
         {
-            if (asset == null || list.Count == 0) return;
-            foreach (ArroyoPart part in asset.Parts)
+            if (list.Count == 0) return;
+            var multi = resources.Own(new MultiMesh
+            {
+                TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
+                Mesh = mesh,
+                InstanceCount = list.Count,
+                VisibleInstanceCount = list.Count
+            });
+            for (int i = 0; i < list.Count; i++)
+                multi.SetInstanceTransform(i, list[i]);
+            grassRoot.AddChild(new MultiMeshInstance3D
+            {
+                Name = name,
+                Multimesh = multi,
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+                LodBias = 1.0f
+            });
+        }
+        EmitGoldenGrassBatch("ArroyoGrassA", grassMeshA, tuftsA);
+        EmitGoldenGrassBatch("ArroyoGrassB", grassMeshB, tuftsB);
+
+        if (barrelCactusAsset != null && extraCacti.Count > 0)
+        {
+            foreach (ArroyoPart part in barrelCactusAsset.Parts)
             {
                 var multi = resources.Own(new MultiMesh
                 {
                     TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
                     Mesh = part.Mesh,
-                    InstanceCount = list.Count,
-                    VisibleInstanceCount = list.Count
+                    InstanceCount = extraCacti.Count,
+                    VisibleInstanceCount = extraCacti.Count
                 });
-                for (int i = 0; i < list.Count; i++)
-                    multi.SetInstanceTransform(i, list[i] * part.Transform);
-                grassRoot.AddChild(new MultiMeshInstance3D
+                for (int i = 0; i < extraCacti.Count; i++)
+                    multi.SetInstanceTransform(i, extraCacti[i] * part.Transform);
+                var cactusNode = new MultiMeshInstance3D
                 {
-                    Name = name,
+                    Name = "ArroyoExtraBarrelCacti",
                     Multimesh = multi,
                     MaterialOverride = part.Material,
-                    CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, // Grass tufts receive shadows & SSAO without noisy shadow acne
-                    LodBias = 0.6f
-                });
+                    CastShadow = GeometryInstance3D.ShadowCastingSetting.On,
+                    LodBias = 0.85f
+                };
+                ApplyWallCutoutToMultiMesh(cactusNode);
+                grassRoot.AddChild(cactusNode);
             }
         }
-        EmitGrassBatch("ArroyoGrassA", grassA, tuftsA);
-        EmitGrassBatch("ArroyoGrassB", grassB, tuftsB);
 
         if (grassRoot.GetChildCount() > 0)
         {

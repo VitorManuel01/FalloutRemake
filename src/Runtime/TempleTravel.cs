@@ -16,6 +16,8 @@ public sealed record ExitOption(ExitStatus Status, ActorLocation? Destination = 
 public sealed class TempleTravel
 {
     public const int WorldMapDestination = -2;
+    /// <summary>Fallout 2 CE maps both -2 (World Map) and -1 (Town/World Map on arbridge.map flanks) to World Map travel.</summary>
+    public static bool IsWorldMapDestination(int destinationMap) => destinationMap is -1 or -2;
     private readonly MapDocument _map;
     private readonly DoorSession _doors;
     private readonly MapObject[] _roots;
@@ -60,12 +62,11 @@ public sealed class TempleTravel
             && o.Header.Pid is >= 0x05000010 and <= 0x05000017 && (o.Header.Flags & HexNavigation.Hidden) == 0).ToArray();
         if (exits.Length == 0) return new(ExitStatus.NoExit);
         if (!_doors.Navigation(elevation).Walkable(hex)) return new(ExitStatus.Invalid);
-        // CE exit grids with destination map -2 leave for the world map (arbridge's east edge); the tile is unused (-1).
-        // The world map itself is PRL-05: this only reports the exit, it never moves the actor.
+        // CE exit grids with destination map -1 or -2 leave for the world/town map (arbridge's full south edge); tile is -1.
         int[] worldExits = exits.Select(e => e.State.TryGetValue("destinationMap", out int m) ? m : 0).ToArray();
-        if (worldExits.All(m => m == WorldMapDestination) && exits.All(e => ((e.Header.Fid >> 24) & 15) == 5))
+        if (worldExits.All(IsWorldMapDestination) && exits.All(e => ((e.Header.Fid >> 24) & 15) == 5))
             return new(ExitStatus.WorldMap, null, Array.AsReadOnly(exits.Select(o => o.Key).ToArray()));
-        if (worldExits.Contains(WorldMapDestination)) return new(ExitStatus.Ambiguous);
+        if (worldExits.Any(IsWorldMapDestination)) return new(ExitStatus.Ambiguous);
         var destinations = new List<ActorLocation>();
         foreach (MapObject exit in exits)
         {

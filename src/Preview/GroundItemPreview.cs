@@ -208,7 +208,46 @@ public partial class TemplePreview
         Busy(releaseDelay + flightDuration + bounceDuration);
     }
 
-    // Thrown items lying on this map and elevation: 3D spear model (with impact-aware resting pose) or fallback bar.
+    private Node3D? CreateWorldHerbModelInstance(bool isBroc, int hex)
+    {
+        string path = ArroyoOverhaulDir + (isBroc ? "ArroyoBrocFlower.glb" : "ArroyoXanderRoot.glb");
+        ArroyoAsset? asset = LoadArroyoAsset(path);
+        if (asset == null) return null;
+
+        Node3D inst = asset.Scene.Instantiate<Node3D>();
+        inst.Name = isBroc ? "WorldBrocFlowerModel" : "WorldXanderRootModel";
+        float assetH = Math.Max(0.01f, asset.Bounds.Size.Y);
+        // Broc Flower: tall upright leafy stalk with vibrant orange blooms (~1.22m tall);
+        // Xander Root: weathered turnip-like root bulb partially emerging from desert soil with ferny crown (~1.14m tall)
+        float targetH = isBroc ? 1.22f : 1.14f;
+        float scale = targetH / assetH;
+        float yaw = HashFloat(hex, isBroc ? 41 : 83) * Mathf.Tau;
+        // GroundItem node sits at y = +0.06m; Broc Flower base meets dirt at y = -0.07m, Xander Root embeds lower tendrils at y = -0.15m.
+        float localFloorY = isBroc ? -0.07f : -0.15f;
+        Vector3 anchor = asset.Bounds.Position + new Vector3(asset.Bounds.Size.X * 0.5f, 0f, asset.Bounds.Size.Z * 0.5f);
+        var basis = new Basis(Vector3.Up, yaw).Scaled(Vector3.One * scale);
+        inst.Transform = new Transform3D(basis, new Vector3(0f, localFloorY, 0f) - basis * anchor);
+        // Enforce crisp alpha-scissor foliage & double-sided leaves in Godot 4 so herb leaves never render as opaque cards.
+        foreach (Node ch in inst.FindChildren("*", nameof(MeshInstance3D), true, false))
+        {
+            if (ch is not MeshInstance3D mi || mi.Mesh == null) continue;
+            for (int s = 0; s < mi.Mesh.GetSurfaceCount(); s++)
+            {
+                if (mi.GetActiveMaterial(s) is BaseMaterial3D baseMat)
+                {
+                    var matCopy = (BaseMaterial3D)baseMat.Duplicate();
+                    matCopy.Transparency = BaseMaterial3D.TransparencyEnum.AlphaScissor;
+                    matCopy.AlphaScissorThreshold = 0.42f;
+                    matCopy.CullMode = BaseMaterial3D.CullModeEnum.Disabled;
+                    matCopy.Roughness = MathF.Max(matCopy.Roughness, 0.80f);
+                    mi.SetSurfaceOverrideMaterial(s, matCopy);
+                }
+            }
+        }
+        return inst;
+    }
+
+    // Thrown & wild ground items lying on this map and elevation: 3D spear, 3D Broc Flower / Xander Root, or fallback bar.
     private void RefreshGroundItems()
     {
         if (_groundLayer != null) { _world.RemoveChild(_groundLayer); _groundLayer.QueueFree(); }
@@ -225,10 +264,21 @@ public partial class TemplePreview
         {
             var node = new Node3D { Name = $"Ground_{item.ItemKey.Replace(':', '_')}_{item.Place.Hex}", Position = Point(FalloutGrid.HexCenter(item.Place.Hex) - _layout.Origin, .06f) };
             node.SetMeta("source_map", sourceMap); node.SetMeta("item_key", item.ItemKey); node.SetMeta("hex", item.Place.Hex);
-            bool isSpear = _campaign.GroundSource(sourceMap, item)?.Header.Pid == SpearPid;
+            int? groundPid = _campaign.GroundSource(sourceMap, item)?.Header.Pid;
+            bool isSpear = groundPid == SpearPid;
+            // Original Fallout 2 pro_item.msg PIDs: 271 = Broc Flower, 272 = Xander Root
+            // (ArgardenHerbProfile's constant names are inverted relative to pro_item.msg, so match exact PIDs here!)
+            bool isBroc = groundPid == 271;
+            bool isXander = groundPid == 272;
             Node3D? spear3d = isSpear ? CreateWorldSpearModelInstance() : null;
-            var fallback = new MeshInstance3D { Name = "FallbackBar", Mesh = _groundMesh, MaterialOverride = _groundMaterial, RotationDegrees = new Vector3(0, 35, 0), Visible = spear3d == null };
+            Node3D? herb3d = (isBroc || isXander) ? CreateWorldHerbModelInstance(isBroc, item.Place.Hex) : null;
+            var fallback = new MeshInstance3D { Name = "FallbackBar", Mesh = _groundMesh, MaterialOverride = _groundMaterial, RotationDegrees = new Vector3(0, 35, 0), Visible = spear3d == null && herb3d == null };
             node.AddChild(fallback);
+            if (herb3d != null)
+            {
+                node.AddChild(herb3d);
+                node.SetMeta("uses_3d_herb", isBroc ? "broc" : "xander");
+            }
             if (spear3d != null)
             {
                 _thrownGroundVisuals.TryGetValue((item.Place.Map, item.ItemKey, item.Place.Hex), out ThrownGroundVisualState? state);

@@ -28,9 +28,13 @@ public partial class TemplePreview
         if (_campaign != null) SyncMapAmbientAudio(_campaign.CurrentMap);
     }
 
-    private WorldMapWindow? OpenWorldMapWindow()
+    private WorldMapWindow? OpenWorldMapWindow(int? explicitAnchorHex = null)
     {
-        if (_campaign?.OpenWorldMap(_walker?.Moving == true) != true)
+        if (_campaign == null) return null;
+        bool opened = explicitAnchorHex.HasValue
+            ? _campaign.OpenWorldMapAt(_elevation, explicitAnchorHex.Value, _walker?.Moving == true)
+            : _campaign.OpenWorldMap(_walker?.Moving == true);
+        if (!opened)
         {
             NavigationStatus("Use a saída para o mapa-múndi na ponte de Arroyo ou em Klamath.");
             return null;

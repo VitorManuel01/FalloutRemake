@@ -64,6 +64,25 @@ public sealed partial class WorldSession
         return true;
     }
 
+    /// <summary>
+    /// Opens the World Map from any interior hex of a multi-row Fallout 2 exit grid strip by anchoring onto
+    /// the verified <paramref name="anchorHex"/> exit marker so mid-march saves remain canonically valid.
+    /// </summary>
+    public bool OpenWorldMapAt(int elevation, int anchorHex, bool moving)
+    {
+        if (moving || InCombat || HitPoints <= 0) return false;
+        if (OnWorldMap) return true;
+        if (CurrentMap is not (PrologueWorldMap.Bridge or PrologueWorldMap.Downtown)) return false;
+        if (Current.Travel.InspectExitAt(elevation, anchorHex).Status != ExitStatus.WorldMap) return false;
+        if (Current.Travel.Location.Elevation != elevation || Current.Travel.Location.Hex != anchorHex)
+            Current.Travel.Arrive(new(CurrentMap, elevation, anchorHex, Current.Travel.Location.Rotation));
+        var position = WorldMapEntryPoint();
+        _worldMap = new(position, true, WorldMapTravelTicks, Array.Empty<int>());
+        ResetSneak();
+        RevealWorldMap(position);
+        return true;
+    }
+
     public bool SetWorldMapTarget(WorldMapPoint point)
     {
         if (_worldMap is not { Active: true } route || !point.Valid || InCombat || HitPoints <= 0) return false;

@@ -366,9 +366,16 @@ public sealed partial class WorldSession
             ? new ActorLocation(4, 0, 8895, 2)
             : raw;
 
-    public ExitOption InspectExit(bool moving)
+    public ExitOption InspectExit(bool moving) => InspectExitAt(Location.Elevation, Location.Hex, moving);
+
+    /// <summary>
+    /// Validates an exit grid at an explicit anchor hex (used both for the actor's current hex and when stepping onto
+    /// any non-anchor hex covered by a multi-hex Fallout 2 exit grid strip).
+    /// </summary>
+    public ExitOption InspectExitAt(int elevation, int hex, bool moving)
     {
-        ExitOption option = Current.Travel.InspectExit(moving);
+        if (moving) return new(ExitStatus.Busy);
+        ExitOption option = Current.Travel.InspectExitAt(elevation, hex);
         if (option.Status != ExitStatus.ExternalMap) return option;
         try
         {
@@ -392,12 +399,22 @@ public sealed partial class WorldSession
         if (!_areas.TryGetValue(destination.Map, out WorldArea? area)) return option;
         return option with { Status = area.Travel.CanArrive(destination) ? ExitStatus.Ready : ExitStatus.BlockedDestination };
     }
-    public ExitOption UseExit(bool moving)
+    public ExitOption UseExit(bool moving) => UseExitAt(Location.Elevation, Location.Hex, moving);
+
+    /// <summary>
+    /// Executes an exit transition anchored at <paramref name="hex"/> on <paramref name="elevation"/>, allowing any
+    /// hex inside a multi-hex Fallout 2 exit band to trigger immediate travel to its zone's validated destination.
+    /// </summary>
+    public ExitOption UseExitAt(int elevation, int hex, bool moving)
     {
-        ExitOption option = InspectExit(moving);
+        ExitOption option = InspectExitAt(elevation, hex, moving);
         if (option.Status != ExitStatus.Ready) return option;
         ActorLocation destination = option.Destination!;
-        if (destination.Map == CurrentMap) return Current.Travel.UseExit(moving);
+        if (destination.Map == CurrentMap)
+        {
+            Current.Travel.Arrive(destination);
+            return option;
+        }
         WorldArea target = _areas[destination.Map];
         (SavedArroyoReward Reward,SavedArroyoGlobals Globals)? reward;
         try { reward = PrepareEntryReward(destination,target); }

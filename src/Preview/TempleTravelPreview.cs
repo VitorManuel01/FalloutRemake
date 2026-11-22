@@ -14,8 +14,17 @@ public partial class TemplePreview
 {
     private TempleTravel? _travel;
     private int _suppressAutoExitHex = -1;
+    private int _suppressAutoExitDestMap = int.MinValue;
     private bool _inReadabilityWalk;
-    private ExitOption CurrentExit() => _walker == null || _campaign == null ? new(ExitStatus.NoExit) : _campaign.InspectExit(_walker.Moving);
+    private ExitOption CurrentExit()
+    {
+        if (_walker == null || _campaign == null) return new(ExitStatus.NoExit);
+        ExitOption direct = _campaign.InspectExit(_walker.Moving);
+        if (direct.Status != ExitStatus.NoExit) return direct;
+        if (!_walker.Moving && _exitZoneMap != null && _exitZoneMap.TryGetZone(_walker.CurrentHex, out ExitZoneMap.ExitZoneEntry zone))
+            return _campaign.InspectExitAt(_elevation, zone.AnchorHex, false);
+        return direct;
+    }
     private string ExitHint(ExitOption option) => option.Status switch
     {
         ExitStatus.Ready => $"Saída → {DestinationName(option.Destination!)} · passagem automática ao pisar",
@@ -31,30 +40,46 @@ public partial class TemplePreview
     private void RefreshTravelAction()
     {
         ExitOption exit = CurrentExit();
-        bool visible = _walker != null && !_walker.Moving && _navigation?.IsExit(_walker.CurrentHex) == true;
-        _hud.ExitAction(visible, visible && exit.Status is ExitStatus.Ready or ExitStatus.WorldMap, ExitHint(exit));
+        bool onExit = _walker != null && !_walker.Moving
+            && (_navigation?.IsExit(_walker.CurrentHex) == true || _exitZoneMap?.ContainsHex(_walker.CurrentHex) == true);
+        _hud.ExitAction(onExit, onExit && exit.Status is ExitStatus.Ready or ExitStatus.WorldMap, ExitHint(exit));
     }
-    private void UseExit()
+    private void UseExit() => UseExitFromZone(null);
+
+    private void UseExitFromZone(int? explicitAnchorHex)
     {
         if (CombatRefuses("sair da área")) return;
-        ExitOption option = CurrentExit();
+        if (_walker == null || _campaign == null) return;
+        int? anchorHex = explicitAnchorHex;
+        if (anchorHex == null && _navigation?.IsExit(_walker.CurrentHex) != true
+            && _exitZoneMap != null && _exitZoneMap.TryGetZone(_walker.CurrentHex, out ExitZoneMap.ExitZoneEntry zone))
+            anchorHex = zone.AnchorHex;
+
+        ExitOption option = anchorHex.HasValue
+            ? _campaign.InspectExitAt(_elevation, anchorHex.Value, _walker.Moving)
+            : CurrentExit();
         if (option.Status == ExitStatus.WorldMap)
         {
-            if (!_prologueTest) OpenWorldMapWindow();
+            if (!_prologueTest) OpenWorldMapWindow(anchorHex);
             else NavigationStatus(ExitHint(option));
             return;
         }
         if (option.Status != ExitStatus.Ready) { NavigationStatus(ExitHint(option)); return; }
         bool walking = _walkMode;
         bool following = _followActor;
-        int xp = _campaign!.Experience, level = _campaign.Level;
-        option = _campaign!.UseExit(_walker!.Moving);
+        int xp = _campaign.Experience, level = _campaign.Level;
+        option = anchorHex.HasValue
+            ? _campaign.UseExitAt(_elevation, anchorHex.Value, _walker.Moving)
+            : _campaign.UseExit(_walker.Moving);
         if (option.Status != ExitStatus.Ready) { NavigationStatus(ExitHint(option)); return; }
         BindCurrentArea();
         StepSmoke();
         ActorLocation destination = _travel!.Location;
         ChangeElevation(destination.Elevation);
         _suppressAutoExitHex = _walker?.CurrentHex ?? -1;
+        _suppressAutoExitDestMap = _walker != null && _exitZoneMap != null && _exitZoneMap.TryGetZone(_walker.CurrentHex, out var landedZone)
+            ? landedZone.DestinationMap
+            : int.MinValue;
         if (_walkerNode != null && _layout != null)
             _walkerNode.Position = Point(FalloutGrid.HexCenter(destination.Hex) - _layout.Origin, 0);
         if (_playerRig != null && _walkerNode != null)

@@ -1,9 +1,11 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
 using FalloutRemake.Geometry;
 using FalloutRemake.Import;
+using FalloutRemake.Runtime;
 
 internal static class Prl04Tests
 {
@@ -262,6 +264,136 @@ internal static class Prl04Tests
             // Must not claim non-human critters or Map 3 Temple actors
             Assert(ArroyoNpcCatalog.Resolve(4, MakeCritter(7, CombatSfxResolver.BrahminPid), "acbrahmn.int") == null);
             Assert(ArroyoNpcCatalog.Resolve(3, MakeCritter(8, ArroyoNpcCatalog.VillagerMalePid), "acvillgr.int") == null);
+
+            // Garment casting: Elder & Hakunin wear hooded MonkRobe; Arroyo men wear Cameron outfit; women wear Cameron pants + top
+            Assert(elder!.Garment == NpcGarmentKind.MonkRobe && hakunin!.Garment == NpcGarmentKind.MonkRobe);
+            Assert(mynoc!.Garment == NpcGarmentKind.ArroyoCameronMale && nagor!.Garment == NpcGarmentKind.ArroyoCameronMale);
+            Assert(morlis!.Garment == NpcGarmentKind.ArroyoCameronFemaleTopPants);
+            Assert(klint!.Garment == NpcGarmentKind.None); // Klint uses Cameron.glb directly
+            ArroyoNpcSpec? maleVil = ArroyoNpcCatalog.Resolve(4, MakeCritter(10, ArroyoNpcCatalog.VillagerMalePid), "acvillgr.int");
+            ArroyoNpcSpec? femaleVil = ArroyoNpcCatalog.Resolve(4, MakeCritter(11, ArroyoNpcCatalog.VillagerFemalePid), "acvillgr.int");
+            Assert(maleVil is { Garment: NpcGarmentKind.ArroyoCameronMale } && femaleVil is { Garment: NpcGarmentKind.ArroyoCameronFemaleTopPants });
+            Assert(ArroyoNpcCatalog.IsRobeCritterFid(0x0100001F) && ArroyoNpcCatalog.IsRobeCritterFid(0x01000063) && ArroyoNpcCatalog.IsRobeCritterFid(0x01000002));
+            Assert(!ArroyoNpcCatalog.IsRobeCritterFid(0x01000003) && !ArroyoNpcCatalog.IsRobeCritterFid(0x0200001F));
+        });
+
+        check("PRL-04 ExitZoneMap covers multi-row exitgrd1..8 footprints and resolves interior zone clicks to front-row exit triggers", () =>
+        {
+            MapDocument map = WorldTests.Map(5, 4);
+            MapObject tpl = map.ObjectLayers[0].Objects[0];
+            // Build an enclosed southern corridor (walls on west/east edges, front row of exitgrd3 World Map exits across row 120,
+            // plus solid bottom wall at row 126 so BFS from player at row 116 cannot loop around the sides).
+            var objs = new List<MapObject>();
+            int off = 1000;
+            for (int r = 114; r <= 126; r++)
+            {
+                foreach (int wallCol in new[] { 98, 108 })
+                {
+                    int wh = r * 200 + wallCol;
+                    objs.Add(tpl with
+                    {
+                        Key = $"w:{wh}", Offset = off++, Inventory = Array.Empty<InventoryEntry>(),
+                        Header = tpl.Header with { Pid = 0x03000001, Fid = 0x03000001, Tile = wh, Elevation = 0, Flags = 0 },
+                        State = new Dictionary<string, int>()
+                    });
+                }
+            }
+            for (int c = 98; c <= 108; c++)
+            {
+                int wh = 126 * 200 + c;
+                objs.Add(tpl with
+                {
+                    Key = $"wb:{wh}", Offset = off++, Inventory = Array.Empty<InventoryEntry>(),
+                    Header = tpl.Header with { Pid = 0x03000001, Fid = 0x03000001, Tile = wh, Elevation = 0, Flags = 0 },
+                    State = new Dictionary<string, int>()
+                });
+            }
+            for (int c = 99; c <= 107; c++)
+            {
+                int hex = 120 * 200 + c;
+                // Mix destinationMap = -1 (arbridge flanks) and -2 (arbridge center) just like real Fallout 2 arbridge.map!
+                int dm = c <= 101 || c >= 105 ? -1 : TempleTravel.WorldMapDestination;
+                objs.Add(tpl with
+                {
+                    Key = $"wm:{hex}",
+                    Offset = off++,
+                    Inventory = Array.Empty<InventoryEntry>(),
+                    Header = tpl.Header with { Pid = 0x05000012, Fid = 0x05000013, Tile = hex, Elevation = 0, Flags = 0 },
+                    State = new Dictionary<string, int> { ["destinationMap"] = dm, ["destinationElevation"] = 0, ["destinationTile"] = -1, ["destinationRotation"] = 0 }
+                });
+            }
+            MapDocument synthetic = map with { ObjectLayers = new[] { map.ObjectLayers[0] with { Objects = objs.ToArray() } } };
+            PreviewLayout layout = PreviewLayout.Create(synthetic, 0);
+            HexNavigation nav = HexNavigation.FromMap(synthetic, 0);
+            var travel = new TempleTravel(synthetic, DoorSession.FromMap(synthetic));
+            Assert(travel.InspectExitAt(0, 120 * 200 + 100).Status == ExitStatus.WorldMap);
+            Assert(travel.InspectExitAt(0, 120 * 200 + 103).Status == ExitStatus.WorldMap);
+            ExitZoneMap zoneMap = ExitZoneMap.Build(layout, nav, _ => true);
+
+            Assert(zoneMap.Polygons.Count == 9 && zoneMap.Polygons.All(p => p.IsWorldMap));
+            // Multi-row exitgrd3 (32x96 extending 83px downward) covers hexes strictly behind the front exit row (row > 120)!
+            int frontHex = 120 * 200 + 103;
+            int deeperHex = zoneMap.AllZoneHexes.First(h => h / 200 >= 122 && !nav.IsExit(h));
+            Assert(zoneMap.ContainsHex(frontHex) && zoneMap.ContainsHex(deeperHex));
+            // BFS from player above the band stops at row 120 (StopAtExits), so deeperHex is unreachable directly
+            // until ExitZoneMap resolves it cleanly to the closest front-row exit hex!
+            int playerHex = 116 * 200 + 103;
+            HexReachability reach = nav.ReachableFrom(playerHex);
+            Assert(reach.Distance(frontHex) >= 0 && reach.Distance(deeperHex) < 0);
+            int? resolved = zoneMap.ResolveWalkableExitTarget(deeperHex, nav, reach);
+            Assert(resolved is int rHex && nav.IsExit(rHex) && reach.Distance(rHex) >= 0 && FalloutGrid.Distance(rHex, deeperHex) <= 5);
+        });
+
+        check("PRL-04 WorldSession.DebugTeleport loads any catalog map, validates walkable landing hex and preserves session", () =>
+        {
+            var maps = new Dictionary<int, MapDocument>
+            {
+                [3] = WorldTests.Map(3, 4),
+                [4] = WorldTests.Map(4, 5),
+                [9] = WorldTests.Map(9, 4)
+            };
+            var session = new WorldSession(id => maps[id], new[] { 3, 4 }, initialMap: 3);
+            Assert(session.CurrentMap == 3);
+            // Teleport directly to a map outside initial allowed list (Map 9) at custom hex!
+            ActorLocation? jumped = session.DebugTeleport(9, elevation: 0, hex: 20105, rotation: 3);
+            Assert(jumped is { Map: 9, Elevation: 0, Hex: 20105, Rotation: 3 });
+            Assert(session.CurrentMap == 9 && session.Location == jumped);
+            // Teleport to Map 4 default entry
+            ActorLocation? back = session.DebugTeleport(4);
+            Assert(back is { Map: 4, Elevation: 0 } && session.CurrentMap == 4);
+            // Missing map returns null cleanly without altering CurrentMap
+            Assert(session.DebugTeleport(999) == null && session.CurrentMap == 4);
+        });
+
+        check("PRL-04 AmbientAudioCatalog footstep gait modulation differentiates walk, run and sneak", () =>
+        {
+            var walk = AmbientAudioCatalog.Footstep(TerrainAudioSurface.Dirt, 0, _ => true, running: false, sneaking: false);
+            var run = AmbientAudioCatalog.Footstep(TerrainAudioSurface.Dirt, 0, _ => true, running: true, sneaking: false);
+            var sneak = AmbientAudioCatalog.Footstep(TerrainAudioSurface.Dirt, 0, _ => true, running: false, sneaking: true);
+            Assert(walk.Path != null && run.VolumeDb > walk.VolumeDb && sneak.VolumeDb < walk.VolumeDb);
+            Assert(run.PitchScale > walk.PitchScale && sneak.PitchScale < walk.PitchScale);
+        });
+
+        check("PRL-04 WorldSession.InspectExitAt and UseExitAt transition cleanly from non-anchor exit zone hex", () =>
+        {
+            var maps = new Dictionary<int, MapDocument>
+            {
+                [4] = WorldTests.Map(4, 5),
+                [5] = WorldTests.Map(5, 4)
+            };
+            var session = new WorldSession(id => maps[id], new[] { 4, 5 }, initialMap: 4);
+            // WorldTests.Map(4, 5) has an exit marker to Map 5 on elevation 0; find its anchor hex and a neighbor.
+            int anchorHex = maps[4].ObjectLayers[0].Objects
+                .First(o => ((o.Header.Pid >> 24) & 0xFF) == 5 && o.State.TryGetValue("destinationMap", out int dm) && dm == 5)
+                .Header.Tile;
+            int nearbyHex = Enumerable.Range(0, 6).Select(d => FalloutGrid.Neighbor(anchorHex, d))
+                .First(h => h.HasValue && h.Value != anchorHex)!.Value;
+            session.Current.Travel.Arrive(new(4, 0, nearbyHex, 0));
+            // Player is NOT on anchorHex itself, yet InspectExitAt/UseExitAt with the zone's anchorHex triggers travel!
+            Assert(session.InspectExit(moving: false).Status == ExitStatus.NoExit);
+            Assert(session.InspectExitAt(0, anchorHex, moving: false).Status == ExitStatus.Ready);
+            ExitOption used = session.UseExitAt(0, anchorHex, moving: false);
+            Assert(used.Status == ExitStatus.Ready && session.CurrentMap == 5);
         });
     }
 

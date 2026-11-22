@@ -154,12 +154,29 @@ public partial class TemplePreview
             _hud.RouteHint("Fora dos limites do mapa");
             return;
         }
-        _hoverStatus = !_navigation.Walkable(target) ? RouteStatus.Blocked : _reachable.Distance(target) < 0 ? RouteStatus.Unreachable
-            : target == _walker.CurrentHex ? RouteStatus.AlreadyThere : RouteStatus.Ready;
+        int routeTarget = target;
+        int exitHintHex = target;
+        bool inExitZone = _navigation.IsExit(target);
+        if (_exitZoneMap != null && _exitZoneMap.TryGetZone(target, out ExitZoneMap.ExitZoneEntry zoneEntry))
+        {
+            inExitZone = true;
+            exitHintHex = _navigation.IsExit(target) ? target : zoneEntry.AnchorHex;
+            if (_reachable.Distance(target) < 0)
+            {
+                int? resolved = _exitZoneMap.ResolveWalkableExitTarget(target, _navigation, _reachable);
+                if (resolved.HasValue)
+                {
+                    routeTarget = resolved.Value;
+                    exitHintHex = resolved.Value;
+                }
+            }
+        }
+        _hoverStatus = !_navigation.Walkable(routeTarget) ? RouteStatus.Blocked : _reachable.Distance(routeTarget) < 0 ? RouteStatus.Unreachable
+            : routeTarget == _walker.CurrentHex ? RouteStatus.AlreadyThere : RouteStatus.Ready;
         bool ready = _hoverStatus is RouteStatus.Ready or RouteStatus.AlreadyThere;
-        bool exit = _navigation.IsExit(target);
+        bool exit = inExitZone;
         SetHexCursor(target, !ready ? CursorRefused : exit ? CursorExit : CursorReady, !ready);
-        if (ready) _hoverPath = _reachable.PathTo(target);
+        if (ready) _hoverPath = _reachable.PathTo(routeTarget);
         if (_hoverPath.Length > 1)
         {
             // _hoverLine sits on layer 0 (invisible to every camera) solely for automated route checks; skip GPU mesh churn in normal play.
@@ -172,14 +189,14 @@ public partial class TemplePreview
         }
         string hint = _hoverStatus switch
         {
-            RouteStatus.Ready => _navigation.IsHazard(target)
+            RouteStatus.Ready => _navigation.IsHazard(routeTarget)
                 ? $"Armadilha descoberta · {_hoverPath.Length - 1} passos · clique para pisar deliberadamente"
                 : $"{(exit ? "Saída" : "Prévia")} · {_hoverPath.Length - 1} passos · clique para caminhar",
             RouteStatus.AlreadyThere => "O personagem já está neste hex",
-            RouteStatus.Blocked => $"Bloqueado · {BlockerLabel(target)}",
+            RouteStatus.Blocked => $"Bloqueado · {BlockerLabel(routeTarget)}",
             _ => "Sem caminho com as portas e bloqueadores atuais"
         };
-        _hud.RouteHint(exit ? ExitRouteHint(target, _hoverStatus.Value, _hoverPath.Length - 1) : hint);
+        _hud.RouteHint(exit ? ExitRouteHint(exitHintHex, _hoverStatus.Value, _hoverPath.Length - 1) : hint);
         RememberFramePreview();
     }
     private async Task CheckRouteHover()

@@ -231,6 +231,10 @@ public static class ArroyoSceneryCatalog
     public static bool IsVillageTempleExitCliff(int mapId, MapObject obj) =>
         mapId == VillageMapId && ObjectTypeOf(obj) == 2 && obj.Header.Pid is 33555123 or 33555124 or 33555802 or 33555803;
 
+    /// <summary>True for the Arroyo Wilderness NW canyon escarpment cliff pieces (<c>mount01..06</c>) on <c>argarden.map</c> (Map 35).</summary>
+    public static bool IsGardenMountainCliff(int mapId, MapObject obj) =>
+        mapId == GardenMapId && ObjectTypeOf(obj) == 2 && obj.Header.Pid is 33555123 or 33555124 or 33555125 or 33555126 or 33555127 or 33555128;
+
     /// <summary>True for the Arroyo Village well (Vanilla <c>well1.frm</c> 0x0200017F or RPU <c>well2.frm</c> 0x020001C2).</summary>
     public static bool IsVillageWell(MapObject obj) =>
         ObjectTypeOf(obj) == 2
@@ -266,7 +270,8 @@ public static class ArroyoSceneryCatalog
         if (!IsArroyoExteriorMap(mapId)) return null;
         if (NaturePresentation.Resolve(mapId, obj) != null) return null;
         if (IsYurtWall(obj) || IsYurtAccessory(obj) || IsBridgeRailing(obj) || IsBridgeCanyon(obj)
-            || IsVaultDwellerMonument(obj) || IsVillageTempleExitCliff(mapId, obj)) return null;
+            || IsVaultDwellerMonument(obj) || IsVillageTempleExitCliff(mapId, obj)
+            || IsGardenMountainCliff(mapId, obj)) return null;
 
         int type = ObjectTypeOf(obj);
         int pid = obj.Header.Pid;
@@ -315,32 +320,34 @@ public static class ArroyoSceneryCatalog
         if (pid is 33555380 or 33555381 or 33554640 or 33554641)
             return new(OverhaulDir + "ArroyoHideBed.glb", 1.55f, ArroyoSceneryCategory.TribalProp, "Cama tribal de peles");
 
-        // Wood plank bridge in Arroyo Garden (argarden.map)
+        // Authentic Fallout 4 long weathered timber planks laid lengthwise across the radioactive pools (gbridge2.frm, ZERO square bridge deck!)
         if (pid == 33554977 && idx == 555)
-            return new(OverhaulDir + "ArroyoWoodBridgeDeck.glb", 3.15f, ArroyoSceneryCategory.Bridge, "Passarela de tábuas");
+            return new(OverhaulDir + "ArroyoGardenPlanks.glb", 5.80f, ArroyoSceneryCategory.Bridge, "Tábuas de madeira", ExtraYawRadians: 1.66f);
 
         // Clay pots, bowls, vases, herbalist mortar & pestle, desert bones
         if (pid == 33554804)
             return new(Vault13Dir + "V13_MortarPestle.glb", 0.62f, ArroyoSceneryCategory.TribalProp, "Almofariz e pilão tribal");
-        if (pid is 33554814 or 33554795 or 33554796 or 33556483 or 33556493)
+        if (pid is 33554814 or 33554795 or 33554796 or 33556481 or 33556482 or 33556483 or 33556484 or 33556493 or 33556494 or 33556495 or 33556496)
         {
-            string pot = pid is 33556483 or 33556493
-                ? (pid == 33556493 ? Vault13Dir + "V13_ClayBucket.glb" : Vault13Dir + "V13_VaseShort.glb")
+            string pot = pid is 33556483 or 33556493 or 33556494 or 33556495 or 33556496
+                ? (pid is 33556493 or 33556496 ? Vault13Dir + "V13_ClayBucket.glb" : Vault13Dir + "V13_VaseShort.glb")
                 : ClayPots[DeterministicIndex(obj, ClayPots.Length)];
             float pw = pot.Contains("VaseTall", StringComparison.Ordinal) ? 0.44f : 0.58f;
             return new(pot, pw, ArroyoSceneryCategory.TribalProp, "Vaso de barro tribal");
         }
-        if (pid == 33554517 && idx == 35)
+        if (pid is 33554517 or 33554518 && idx is 35 or 36)
             return new(ContainersDir + "BonesRibCagePelvis.glb", 0.98f, ArroyoSceneryCategory.TribalProp, "Ossos do deserto");
 
-        // Authentic Mutated Maize, Desert Gourds & Sacred Datura herbs (replaces red-berry mutfruit!)
-        if (pid is 33554801 or 33554802 or 33554803 or 33555397)
+        // Authentic Mutated Maize, Desert Gourds, Hakunin's Garden rows (gar001..2, GAR2001..3) & Sacred Datura herbs
+        if (pid is 33554801 or 33554802 or 33554803 or 33555397 or 33556295 or 33556296 or 33556297 or 33556316 or 33556317)
         {
-            string maize = (pid == 33554803 || pid == 33555397 || DeterministicIndex(obj, 3) == 0)
+            string maize = (pid is 33554803 or 33555397 || DeterministicIndex(obj, 3) == 0)
                 ? OverhaulDir + "ArroyoMaizeWithered.glb"
                 : OverhaulDir + "ArroyoMaizeHealthy.glb";
             return new(maize, 1.32f, ArroyoSceneryCategory.Crop, "Milho mutante");
         }
+        if (pid == 33554495) // tum1000.frm tumbleweed
+            return new(OverhaulDir + "ArroyoTumbleweed.glb", 0.95f, ArroyoSceneryCategory.Plant, "Arbusto seco rolante");
         if (pid is 33554798 or 33554799)
             return new(OverhaulDir + "ArroyoGourd.glb", 1.15f, ArroyoSceneryCategory.Crop, "Abóbora / repolho mutante");
         if (pid is 33555375 or 33555376)
@@ -365,8 +372,8 @@ public static class ArroyoSceneryCatalog
             return new(cactus, cw, ArroyoSceneryCategory.Cactus, "Cacto saguaro do deserto");
         }
         if (pid == 33554497 && idx == 50)
-            return new(mapId == BridgeMapId ? BridgeDir + "BridgeBarrelCactus.glb" : ArroyoDir + "ArroyoCactusBarrel.glb",
-                mapId == BridgeMapId ? 1.05f : 0.92f, ArroyoSceneryCategory.Cactus, "Cacto-barril");
+            return new(BridgeDir + "BridgeBarrelCactus.glb",
+                mapId == BridgeMapId ? 1.08f : 1.02f, ArroyoSceneryCategory.Cactus, "Cacto-barril");
 
         // Dark green round desert bushes (bush3.frm, 27x on arbridge.map)
         if (pid == 33555007)
@@ -431,16 +438,17 @@ public static class ArroyoSceneryCatalog
         // Desert rubble / trash piles in Wilderness (trash2/3.frm) & weed09 / ROCKMB01 rocks
         if (pid is 33554744 or 33554745)
             return new(OverhaulDir + "ArroyoRubblePile02.glb", 1.65f, ArroyoSceneryCategory.Rock, "Entulho do deserto");
+        bool useDarkRocks = mapId is BridgeMapId or GardenMapId;
         if (pid is 33554542 or 33556235)
-            return new(mapId == BridgeMapId ? BridgeDir + "BridgeDarkRock02.glb" : OverhaulDir + "ArroyoBoulder04.glb", 1.05f, ArroyoSceneryCategory.Rock, "Pedras do deserto");
+            return new(useDarkRocks ? BridgeDir + "BridgeDarkRock02.glb" : OverhaulDir + "ArroyoBoulder04.glb", 1.05f, ArroyoSceneryCategory.Rock, "Pedras do deserto");
 
         // Varied Zion Canyon boulders, desert rocks & mountain walls (Maps 4/5/35 non-NaturePresentation PIDs)
         if (pid is 33554506 or 33554507 or 33554511 or 33554512 or 33554524 or 33554525 or 33554862 or 33554863 or 33554864 or 33554866 or 33554867)
-            return new(mapId == BridgeMapId ? BridgeDarkRocks[DeterministicIndex(obj, BridgeDarkRocks.Length)] : CanyonBoulders[DeterministicIndex(obj, CanyonBoulders.Length)],
+            return new(useDarkRocks ? BridgeDarkRocks[DeterministicIndex(obj, BridgeDarkRocks.Length)] : CanyonBoulders[DeterministicIndex(obj, CanyonBoulders.Length)],
                 mapId == BridgeMapId ? 0.85f : 1.05f, ArroyoSceneryCategory.Rock, "Pedra do deserto");
         if (pid is 33554510 or 33554522 or 33554523 or 33554710 or 33554711 or 33554712 or 33554860 or 33554861 or 33554893 or 33554894 or 33554896 or 33555120)
-            return new(mapId == BridgeMapId ? BridgeDarkRocks[DeterministicIndex(obj, BridgeDarkRocks.Length)] : CanyonBoulders[DeterministicIndex(obj, 2)],
-                mapId == BridgeMapId ? 0.92f : 1.65f, ArroyoSceneryCategory.Rock, "Formação rochosa");
+            return new(useDarkRocks ? BridgeDarkRocks[DeterministicIndex(obj, BridgeDarkRocks.Length)] : CanyonBoulders[DeterministicIndex(obj, 2)],
+                mapId == BridgeMapId ? 0.92f : 1.48f, ArroyoSceneryCategory.Rock, "Formação rochosa");
         if (pid is 33555123 or 33555124 or 33555125 or 33555126 or 33555127 or 33555128 or 33555802 or 33555803)
         {
             string cliff = (DeterministicIndex(obj, 2) == 0) ? OverhaulDir + "ArroyoCanyonWall01.glb" : OverhaulDir + "ArroyoCanyonWall02.glb";
@@ -568,6 +576,53 @@ public static class ArroyoSceneryCatalog
             }
         }
 
+        // 1c) Arroyo Village Brahmin Corral: unified, razor-straight 4-sided rustic timber ranch pen with closed corners
+        // and flush South gate (replaces overlapping per-tile hex-staggered rail segments and missing NW/SE corner tiles).
+        if (mapId == VillageMapId)
+        {
+            var corralPieces = objects.Where(o => !o.Hidden
+                && (IsWoodenFenceWall(o.Source) || (ObjectTypeOf(o.Source) == 2 && o.Source.Header.Pid == 33554519))).ToArray();
+            if (corralPieces.Length >= 12)
+            {
+                double minX = corralPieces.Min(o => o.Position.X), maxX = corralPieces.Max(o => o.Position.X);
+                double minZ = corralPieces.Min(o => o.Position.Z + FenceVisualZOffset(o.Source));
+                double maxZ = corralPieces.Max(o => o.Position.Z + FenceVisualZOffset(o.Source));
+                result.Add(new ArroyoStructureCluster(
+                    Id: "ArroyoBrahminCorral",
+                    Category: ArroyoSceneryCategory.Fence,
+                    AssetPath: OverhaulDir + "ArroyoCorralRail01.glb",
+                    DisplayLabel: "Cerca rústica do curral de Brahmin",
+                    Center: new GroundPoint((minX + maxX) * 0.5, (minZ + maxZ) * 0.5),
+                    Width: (float)(maxX - minX),
+                    Length: (float)(maxZ - minZ),
+                    YawRadians: 0f,
+                    RepeatSegments: 1,
+                    MemberKeys: corralPieces.Select(o => o.Source.Key).ToArray()));
+            }
+        }
+
+        // 1d) Arroyo Wilderness (argarden.map) continuous NW mountain canyon escarpment (mount01..06)
+        if (mapId == GardenMapId)
+        {
+            var gardenCliffs = objects.Where(o => !o.Hidden && IsGardenMountainCliff(mapId, o.Source)).ToArray();
+            if (gardenCliffs.Length > 0)
+            {
+                double minX = gardenCliffs.Min(o => o.Position.X), maxX = gardenCliffs.Max(o => o.Position.X);
+                double minZ = gardenCliffs.Min(o => o.Position.Z), maxZ = gardenCliffs.Max(o => o.Position.Z);
+                result.Add(new ArroyoStructureCluster(
+                    Id: "ArroyoGardenCliffWall",
+                    Category: ArroyoSceneryCategory.Cliff,
+                    AssetPath: OverhaulDir + "ArroyoBoulder04.glb",
+                    DisplayLabel: "Paredão rochoso de Arroyo",
+                    Center: new GroundPoint((minX + maxX) * 0.5, (minZ + maxZ) * 0.5),
+                    Width: (float)Math.Max(18.0, maxX - minX + 12.0),
+                    Length: (float)Math.Max(10.0, maxZ - minZ + 8.0),
+                    YawRadians: 0f,
+                    RepeatSegments: 1,
+                    MemberKeys: gardenCliffs.Select(o => o.Source.Key).ToArray()));
+            }
+        }
+
         // 2) Great Suspension Bridge (arbridge.map): bespoke 25.9m x 2.6m weathered timber & braided-rope hero bridge
         // centered strictly on the walkable 2-hex bridge deck (col 105..106, X = rails + 1.30m) spanning Z = 99.1..125.0!
         // Canyon walls, ledges, petroglyphs, dark crags, pale anchor rocks & clothesline are built by ArroyoBridgeCanyonPreview.
@@ -643,7 +698,7 @@ public static class ArroyoSceneryCatalog
             if (idx is 323 or 329) return 0.25f;
             if (idx is 319 or 322 or 324 or 327 or 328 or 330 or 331 or 332) return -0.25f;
         }
-        if (obj.Header.Pid == 33554519) return -0.25f;
+        if (obj.Header.Pid == 33554519) return 0.25f;
         return 0f;
     }
 
