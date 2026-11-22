@@ -56,18 +56,30 @@ public partial class TemplePreview
                 var dudePose = (dude.Hex, dude.Rotation, dude.ActionPoints, _travel!.Location);
                 int origin = ally.Hex, facing = ally.Rotation;
                 Vector3 bodyOrigin = dogBody.Position;
+                bool PerceivesFoe(int hex, int rot, CombatantState foe)
+                {
+                    if (!CritterSight.WithinPerception(hex, rot, false, ally.Perception, foe.Hex, inCombat: true, default)) return false;
+                    var obstruction = fight.LineOfFire.First(hex, foe.Hex, ally, ally, applyCover: false);
+                    return (obstruction == null || obstruction.Combatant == foe)
+                        && fight.SightWalls?.FullyOccludesBody(hex, foe.Hex, ally.Elevation) != true;
+                }
                 bool NewlyPerceivesFoe(int candidateHex)
                 {
                     int candidateRot = OriginalStraightPath.RotationTo(origin, candidateHex);
                     return fight.Combatants.Any(foe => foe.InFight && foe.Team != ally.Team
-                        && !CritterSight.WithinPerception(origin, facing, false, ally.Perception, foe.Hex, inCombat: true, default)
-                        && CritterSight.WithinPerception(candidateHex, candidateRot, false, ally.Perception, foe.Hex, inCombat: true, default));
+                        && !PerceivesFoe(origin, facing, foe)
+                        && PerceivesFoe(candidateHex, candidateRot, foe));
                 }
                 int[] readySteps = Enumerable.Range(0, 6).Select(d => FalloutGrid.Neighbor(origin, (facing + d) % 6)).OfType<int>()
-                    .Where(hex => !fight.Movement.IsHazard(hex) && fight.Preview(CombatActionProposal.Move(ally.Id, hex)).Status == CombatActionStatus.Ready)
+                    .Where(hex => !fight.Movement.IsHazard(hex)
+                        && fight.Preview(CombatActionProposal.Move(ally.Id, hex)) is { Status: CombatActionStatus.Ready, Path.Length: 1 })
                     .ToArray();
                 int step = readySteps.FirstOrDefault(hex => !NewlyPerceivesFoe(hex));
-                if (step == 0) step = readySteps[0];
+                if (step == 0)
+                {
+                    if (readySteps.Length > 0 && rounds < 3) { EndCombatTurn(); continue; }
+                    step = readySteps[0];
+                }
                 ulong waitStarted = Time.GetTicksMsec();
                 while (!_hud.Modular.Hatch.AnimationComplete && Time.GetTicksMsec() - waitStarted < 5000) await Frames(1);
                 Assert(undoButton.IsVisibleInTree() && undoButton.Disabled, "A new ally turn exposed an old undo.");
@@ -75,7 +87,8 @@ public partial class TemplePreview
                 {
                     ApplyCombatResult(fight.Execute(CombatActionProposal.Move(ally.Id, step)));
                     Assert(ally.Hex == step && ally.ActionPoints < allyAp && !undoButton.Disabled
-                        && _hud.Modular.ContainsScreenPoint(undoButton.GetGlobalRect().GetCenter()), "Smoke's move did not enable the HUD action.");
+                        && _hud.Modular.ContainsScreenPoint(undoButton.GetGlobalRect().GetCenter()),
+                        $"Smoke's move did not enable the HUD action (hex={ally.Hex}/{step}, ap={ally.ActionPoints}/{allyAp}, disabled={undoButton.Disabled}, undoStatus={fight.Preview(CombatActionProposal.UndoMove(ally.Id)).Status}, blocked={UndoMoveInputBlocked}).");
                     if (move == 0)
                     {
                         using var key = new InputEventKey { Pressed = true, PhysicalKeycode = Key.Z };
