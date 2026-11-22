@@ -85,6 +85,7 @@ public partial class TemplePreview
         using var resources = new ResourceScope();
         Func<int, bool>? outsideBounds = ShouldEnforcePlayableScrollBounds ? (hex => !IsHexInPlayableBounds(hex)) : null;
         _reachable = _navigation.ReachableFrom(_walker.CurrentHex, outsideBounds);
+        RebuildExitZoneMap();
         if (_navigationOverlay != null) { _world.RemoveChild(_navigationOverlay); _navigationOverlay.QueueFree(); }
         var cells = new List<(int Hex, Color Color)>();
         for (int tile = 0; tile < 40000; tile++)
@@ -151,6 +152,15 @@ public partial class TemplePreview
         if (CombatRefuses("caminhar livremente")) return new(RouteStatus.Busy, Array.Empty<int>());
         ClearRouteHover();
         RebuildWalkerNavigation();
+        // Multi-row Fallout 2 exit bands: clicking any hex inside the grey/brown exit zone (even behind the front
+        // row, on a non-walkable edge hex, or slightly past scroll margins) resolves directly to the closest reachable
+        // hex of that same exit band so the character walks straight in and triggers immediately upon stepping onto it.
+        if (_exitZoneMap != null && _reachable != null && _exitZoneMap.ContainsHex(target)
+            && (_reachable.Distance(target) < 0 || !IsHexInPlayableBounds(target)))
+        {
+            int? resolvedExit = _exitZoneMap.ResolveWalkableExitTarget(target, _navigation, _reachable);
+            if (resolvedExit.HasValue) target = resolvedExit.Value;
+        }
         if (!IsHexInPlayableBounds(target))
         {
             NavigationStatus("Esse ponto fica fora dos limites do mapa.");
@@ -162,13 +172,35 @@ public partial class TemplePreview
             : _walker.WalkTo(target, outsideBounds);
         if (route.Status == RouteStatus.Ready)
         {
-            _suppressAutoExitHex = -1;
+            // Only clear same-exit arrival suppression when the player explicitly clicks INSIDE that exit zone
+            // (so walking AWAY from an arrival exit across its other grey hexes does not bounce them back!).
+            if (_suppressAutoExitDestMap != int.MinValue
+                && TryResolveExitZoneAtHex(target, out _, out int targetDest)
+                && targetDest == _suppressAutoExitDestMap)
+            {
+                _suppressAutoExitHex = -1;
+                _suppressAutoExitDestMap = int.MinValue;
+            }
+            else if (_suppressAutoExitHex >= 0 && _walker.CurrentHex != _suppressAutoExitHex)
+            {
+                _suppressAutoExitHex = -1;
+            }
             SetPlayerRunning(preserveRun);
         }
         else if (route.Status == RouteStatus.AlreadyThere)
         {
             SetPlayerRunning(false);
             ClearRouteVisual();
+            // If player explicitly clicked the exit hex they are already standing on, allow immediate use.
+            if (!_checkingNavigation && !_inReadabilityWalk && !InCombat && !InspectorOpen
+                && TryResolveExitZoneAtHex(target, out int stayExitAnchor, out _)
+                && _campaign!.InspectExitAt(_elevation, stayExitAnchor, false).Status is ExitStatus.Ready or ExitStatus.WorldMap)
+            {
+                _suppressAutoExitHex = -1;
+                _suppressAutoExitDestMap = int.MinValue;
+                UseExitFromZone(stayExitAnchor);
+                return route;
+            }
         }
         string message = route.Status switch
         {
@@ -215,11 +247,50 @@ public partial class TemplePreview
         mesh.SurfaceEnd(); return mesh;
     }
 
+    // Grounded locomotion speeds matching FO4 human animation stride lengths (HexWalker base is 5.0 hex/s):
+    //   Walk  = 2.15 hex/s (0.43x base) -> matches Walk_Unarmed/Walk_Spear (1.130 m/s natural) at 1.90x SpeedScale (zero slide)
+    //   Run   = 3.80 hex/s (0.76x base, 1.77x walk) -> matches RunForward (4.094 m/s natural) at 0.93x SpeedScale (zero slide)
+    //   Sneak = 1.10 hex/s (0.22x base) -> matches Walk_Sneak (0.580 m/s natural) at 1.90x SpeedScale (zero slide)
+    private const double PlayerWalkAdvanceScale = 0.43;
+    private const double PlayerRunAdvanceScale = 0.76;
+    private const double PlayerSneakAdvanceScale = 0.22;
+
+    private double CurrentPlayerAdvanceScale()
+    {
+        if (PlayerRunning) return PlayerRunAdvanceScale;
+        if (_campaign?.Sneaking == true && !InCombat && !PlayerInCombatStance) return PlayerSneakAdvanceScale;
+        return PlayerWalkAdvanceScale;
+    }
+
+    private bool TryResolveExitZoneAtHex(int hex, out int anchorHex, out int destMap)
+    {
+        if (_navigation != null && _navigation.IsExit(hex))
+        {
+            anchorHex = hex;
+            destMap = _exitZoneMap != null && _exitZoneMap.TryGetZone(hex, out var z) ? z.DestinationMap : int.MaxValue;
+            return true;
+        }
+        if (_exitZoneMap != null && _exitZoneMap.TryGetZone(hex, out ExitZoneMap.ExitZoneEntry zone))
+        {
+            anchorHex = zone.AnchorHex;
+            destMap = zone.DestinationMap;
+            return true;
+        }
+        anchorHex = -1;
+        destMap = int.MinValue;
+        return false;
+    }
+
+    private bool IsAutoExitSuppressedAt(int hex, int destMap) =>
+        hex == _suppressAutoExitHex || (_suppressAutoExitDestMap != int.MinValue && destMap == _suppressAutoExitDestMap);
+
     private void AdvanceWalker(double delta)
     {
         if (_walker == null || _checkingNavigation || !_walker.Moving || WalkWaitsForOpeningDoor()) return;
         bool stopping = _walker.StopRequested;
-        _walker.Advance(delta * (PlayerRunning ? RunSpeedMultiplier : 1)); UpdateWalkerPosition();
+        _walker.Advance(delta * CurrentPlayerAdvanceScale());
+        bool allowAutoExit = !_checkingNavigation && !_inReadabilityWalk && !InCombat && !InspectorOpen;
+        if (UpdateWalkerPosition(triggerImmediateExit: allowAutoExit)) return;
         if (!_walker.Moving)
         {
             SetPlayerRunning(false);
@@ -227,19 +298,21 @@ public partial class TemplePreview
             if (_navigationStale) RebuildWalkerNavigation(); else RefreshReachability();
             if (_selected?.Kind == PreviewKind.Door) SelectObject(_selected);
             RefreshDoorAction();
-            if (!_checkingNavigation && !_inReadabilityWalk && !InCombat && !InspectorOpen && _navigation!.IsExit(_walker.CurrentHex)
-                && _walker.CurrentHex != _suppressAutoExitHex && CurrentExit().Status is ExitStatus.Ready or ExitStatus.WorldMap)
+            if (allowAutoExit && TryResolveExitZoneAtHex(_walker.CurrentHex, out int exitAnchor, out int exitDest)
+                && !IsAutoExitSuppressedAt(_walker.CurrentHex, exitDest)
+                && _campaign!.InspectExitAt(_elevation, exitAnchor, false).Status is ExitStatus.Ready or ExitStatus.WorldMap)
             {
-                UseExit();
+                UseExitFromZone(exitAnchor);
                 return;
             }
-            NavigationStatus(_navigation!.IsExit(_walker.CurrentHex)
+            bool onExitZone = _navigation!.IsExit(_walker.CurrentHex) || _exitZoneMap?.ContainsHex(_walker.CurrentHex) == true;
+            NavigationStatus(onExitZone
                 ? ExitHint(CurrentExit())
                 : stopping ? $"Caminhada interrompida no hex {_walker.CurrentHex} · escolha outro destino"
                 : $"Chegou ao hex {_walker.CurrentHex} · clique em outro destino");
         }
     }
-    private void UpdateWalkerPosition()
+    private bool UpdateWalkerPosition(bool triggerImmediateExit = false)
     {
         if (_walker != null && _travel != null && _elevation == _travel.Location.Elevation)
         {
@@ -250,13 +323,36 @@ public partial class TemplePreview
                 _travel.MoveTo(hex);
                 if (StepOnTraps(hex)) break;
                 StepSmoke();
+                // Original Fallout 2 behavior: stepping onto ANY hex inside the painted exit grid zone (anchor OR
+                // non-anchor hex inside the grey/brown strip) immediately halts walking and transitions maps!
+                if (triggerImmediateExit && TryResolveExitZoneAtHex(hex, out int exitAnchor, out int exitDest)
+                    && !IsAutoExitSuppressedAt(hex, exitDest))
+                {
+                    ExitOption stepExit = _campaign!.InspectExitAt(_elevation, exitAnchor, false);
+                    if (stepExit.Status is ExitStatus.Ready or ExitStatus.WorldMap)
+                    {
+                        _walker.Halt(hex);
+                        SetPlayerRunning(false);
+                        ClearRouteVisual();
+                        if (_walkerNode != null && _layout != null) _walkerNode.Position = Point(_walker.Position - _layout.Origin, 0);
+                        UseExitFromZone(exitAnchor);
+                        return true;
+                    }
+                }
             }
             if (_walker != null && _travel != null && _elevation == _travel.Location.Elevation) _travel.MoveTo(_walker.CurrentHex);
-            if (_walker != null && _suppressAutoExitHex >= 0 && _walker.CurrentHex != _suppressAutoExitHex) _suppressAutoExitHex = -1;
+            if (_walker != null)
+            {
+                if (_suppressAutoExitHex >= 0 && _walker.CurrentHex != _suppressAutoExitHex) _suppressAutoExitHex = -1;
+                if (_suppressAutoExitDestMap != int.MinValue
+                    && (!TryResolveExitZoneAtHex(_walker.CurrentHex, out _, out int curDest) || curDest != _suppressAutoExitDestMap))
+                    _suppressAutoExitDestMap = int.MinValue;
+            }
         }
         if (_walkerNode != null && _walker != null && _layout != null) _walkerNode.Position = Point(_walker.Position - _layout.Origin, 0);
         RefreshNpcRouteView();
         RefreshTempleVillageGuidance();
+        return false;
     }
 
     private string NavigationDetails(PreviewObject obj)
@@ -323,7 +419,7 @@ public partial class TemplePreview
                 .First(t => _navigation!.Walkable(t) && !_navigation.IsExit(t));
             RequestWalk(frameTarget);
             _checkingNavigation = false;
-            using var timer = GetTree().CreateTimer(.4);
+            using var timer = GetTree().CreateTimer(.75);
             await ToSignal(timer, SceneTreeTimer.SignalName.Timeout);
             _checkingNavigation = true;
             if (_walker!.Moving || _walker.CurrentHex != frameTarget) throw new InvalidDataException("Frame-driven animation did not finish.");

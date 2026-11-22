@@ -184,6 +184,7 @@ public partial class TemplePreview : Node3D
 				else if (args[i] == "--debug-cheats") _debugCheatsEnabled = true;
 				else if (args[i] == "--e2e-test") { _test = true; _e2eTest = true; }
 				else if (args[i] == "--bloco-e-test") { _test = true; _blocoETest = true; }
+				else if (args[i] == "--polish-capture" && i + 1 < args.Length) { _test = true; _polishCaptureDir = args[++i]; }
 				else if (args[i] == "--visual-preferences-smoke") { _test = true; _preferencesStartupTest = true; }
 				else throw new ArgumentException($"Argumento desconhecido: {args[i]}");
 			}
@@ -250,6 +251,7 @@ public partial class TemplePreview : Node3D
 				if (_prl05Test) { await CheckPrl04WorldMapUi(); await Shutdown(0); return; }
 				if (_e2eTest) { await Shutdown(await RunEndToEnd()); return; }
 				if (_blocoETest) { await CheckBlocoE(); await Shutdown(0); return; }
+				if (!string.IsNullOrWhiteSpace(_polishCaptureDir)) { await RunPolishCaptureSuite(_polishCaptureDir); await Shutdown(0); return; }
 				if (_test) await CheckPreview();
 				if (_test) await CheckTempleArchitecture();
 				if (_test) await CheckNavigation();
@@ -421,6 +423,7 @@ public partial class TemplePreview : Node3D
 		_scrollBounds = MapScrollBounds.FromMap(_map, _elevation);
 		BuildArroyoTerrain();
 		BuildArroyoScenery();
+		BuildExitGridZones();
 		ApplyCombatCover();
 		ClearSelection();
 		ApplyFilters();
@@ -503,7 +506,7 @@ public partial class TemplePreview : Node3D
 		RefreshContainerVisuals();
 		if (InspectorOpen) { CancelSkilldexTargeting(); ClearCombatTargetPresentation(); ClearInteractionHighlights(); ResetFriendlyInteraction(); RefreshWorldCursor(); return; }
 		RefreshDoorAnimationGates();
-		AdvanceTemplePlayback(delta);
+		AdvanceTemplePlayback(delta * 0.62);
 		AdvanceWalker(delta);
 		AdvancePresentationQueue(delta);
 		AdvanceCritterRuns(delta);
@@ -575,6 +578,7 @@ public partial class TemplePreview : Node3D
 			if (key.PhysicalKeycode is Key.K or Key.F6) SaveCheckpoint();
 			if (key.PhysicalKeycode is Key.R or Key.F7) LoadCheckpoint();
 			if (key.PhysicalKeycode == Key.F10) ToggleDebugPanel();
+			if (key.PhysicalKeycode == Key.F11) ToggleDebugTeleportPanel();
 			if (key.PhysicalKeycode == Key.F4) OpenHudCheckpoint(false);
 			if (key.PhysicalKeycode == Key.F5) OpenHudCheckpoint(true);
 			if (key.PhysicalKeycode == Key.C) FocusCharacter();
@@ -628,7 +632,10 @@ public partial class TemplePreview : Node3D
 	private bool ShouldEnforcePlayableScrollBounds =>
 		_scrollBounds != null && _campaign != null && _campaign.CurrentMap != 3;
 	private bool IsHexInPlayableBounds(int tile) =>
-		!ShouldEnforcePlayableScrollBounds || _scrollBounds!.ContainsPlayableHex(tile);
+		!ShouldEnforcePlayableScrollBounds
+		|| _scrollBounds!.ContainsPlayableHex(tile)
+		|| (_exitZoneMap != null && _exitZoneMap.ContainsHex(tile))
+		|| (_navigation != null && _navigation.IsExit(tile));
 	private void ClampFocusToScrollBounds()
 	{
 		if (_scrollBounds == null || _layout == null) return;

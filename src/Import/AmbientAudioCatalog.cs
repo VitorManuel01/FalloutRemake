@@ -127,19 +127,23 @@ public static class AmbientAudioCatalog
         };
     }
 
-    /// <summary>Resolves classic footstep ACM path and pitch scale for a terrain surface.</summary>
-    public static (string? Path, float PitchScale, float VolumeDb) Footstep(TerrainAudioSurface surface, int stepIndex, Func<string, bool> exists)
+    /// <summary>Resolves classic footstep ACM path and pitch scale for a terrain surface and locomotion gait.</summary>
+    public static (string? Path, float PitchScale, float VolumeDb) Footstep(
+        TerrainAudioSurface surface, int stepIndex, Func<string, bool> exists, bool running = false, bool sneaking = false)
     {
         ArgumentNullException.ThrowIfNull(exists);
         string primary = (stepIndex & 1) == 0 ? "sound/sfx/footstep.acm" : "sound/sfx/footste1.acm";
         string fallback = (stepIndex & 1) == 0 ? "sound/sfx/footste1.acm" : "sound/sfx/footstep.acm";
         string? path = exists(primary) ? primary : exists(fallback) ? fallback : null;
+        float gaitPitch = running ? 1.07f : sneaking ? 0.88f : 1.0f;
+        float gaitVol = running ? 2.4f : sneaking ? -6.5f : 0.0f;
+        float jitter = ((stepIndex % 3) - 1) * 0.025f;
         return surface switch
         {
-            TerrainAudioSurface.WoodBridge => (path, 0.82f + (stepIndex % 3) * 0.02f, -10.5f),
-            TerrainAudioSurface.Grass => (path, 0.94f + (stepIndex % 3) * 0.02f, -13.0f),
-            TerrainAudioSurface.Dirt => (path, 0.89f + (stepIndex % 3) * 0.025f, -12.0f),
-            _ => (path, 1.02f + (stepIndex % 3) * 0.02f, -12.5f)
+            TerrainAudioSurface.WoodBridge => (path, (0.83f + jitter) * gaitPitch, -9.0f + gaitVol),
+            TerrainAudioSurface.Grass => (path, (0.93f + jitter) * gaitPitch, -11.5f + gaitVol),
+            TerrainAudioSurface.Dirt => (path, (0.90f + jitter) * gaitPitch, -10.5f + gaitVol),
+            _ => (path, (1.03f + jitter) * gaitPitch, -11.0f + gaitVol)
         };
     }
 }

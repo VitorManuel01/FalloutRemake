@@ -27,7 +27,7 @@ public partial class TemplePreview
                 throw new InvalidDataException("Reselecting the same elevation or focusing entry rebuilt the walking actor.");
             _checkingNavigation = false; AdvanceWalker(.05); _checkingNavigation = true;
             if (!_walker.Moving || _walker.Position == position) throw new InvalidDataException("Rejected inspection switch paused or cancelled movement.");
-            StopWalking(); _checkingNavigation = false; AdvanceWalker(.2); _checkingNavigation = true;
+            StopWalking(); _checkingNavigation = false; AdvanceWalker(.65); _checkingNavigation = true;
             var stopped = _campaign.Location;
             selector.Select(1); selector.EmitSignal(OptionButton.SignalName.ItemSelected, 1L);
             if (_elevation != 1 || _walker != null || _campaign.Location != stopped) throw new InvalidDataException("Idle inspection switch moved the actor.");

@@ -50,7 +50,7 @@ public partial class TemplePreview
             if (!_walker.StopRequested || !_walker.Moving || _walker.Position != before || !stop.Disabled || !save.Disabled || !_followActor)
                 throw new InvalidDataException("Stop request jumped actor, allowed mid-step save or lost follow.");
             _checkingNavigation = false;
-            using var timer = GetTree().CreateTimer(.35);
+            using var timer = GetTree().CreateTimer(.65);
             await ToSignal(timer, SceneTreeTimer.SignalName.Timeout);
             _checkingNavigation = true;
             if (_walker.Moving || _walker.CurrentHex != next || _campaign.Location.Hex != next || _routeVisual!.Visible || _routeVisual.Mesh != null

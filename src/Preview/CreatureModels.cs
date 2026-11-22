@@ -25,14 +25,24 @@ public partial class TemplePreview
     // Model units to hex units (1 hex = 1 unit), set against the original's proportions: a human stands about 0.6 of
     // the Temple's iron arch and as tall as a pillar's four upper blocks (140 model units -> 1.8 hexes), and an ant is
     // a little shorter than a human is tall (167 units long -> 1.1 hexes); the radscorpion shares the ant's scale.
-    private const float CreatureScale = .0065f, HumanScale = .0128f, BrahminScale = .0115f, DogScale = .0108f, SporePlantScale = .0115f;
+    private const float CreatureScale = .0065f, HumanScale = .0128f, BrahminScale = .0115f, DogScale = .0108f, SporePlantScale = .0115f,
+        GeckoScale = .0092f, GeckoToughScale = .0108f;
     // The spear, in model units of the human skeleton: a little shorter than the human (140 units).
     private const float SpearLength = 128f;
     private const int GiantAntPid = 0x0100017E, CameronPid = 0x01000112, SpearPid = 7,
-        DogPid = 0x01000009, BrahminPid = 0x0100000A, SporePlantPid = 0x01000010;
+        DogPid = 0x01000009, BrahminPid = 0x0100000A, SporePlantPid = 0x01000010,
+        LittleGeckoPid = ArroyoGeckoProfile.LittlePid, ToughGeckoPid = ArroyoGeckoProfile.ToughPid,
+        GoldenGeckoPid = 0x01000053, ToughGoldenGeckoPid = 0x01000056;
     // Walking pace of the catch-up and of the clips (hexes per second), turn rate (radians per second); jumps longer
     // than CatchUpLimit are real relocations (elevation change, load) and are not walked.
-    private const float WalkPace = 2.6f, TurnRate = 9f, CatchUpLimit = 8f;
+    private const float WalkPace = 2.15f, TurnRate = 9f, CatchUpLimit = 8f;
+    // Physically measured FO4 animation foot-stance speeds (m/s at HumanScale = 0.0128) for zero foot-sliding:
+    //   Walk_Unarmed / WalkForward / Walk_Spear (dur 1.233s, stride 1.394m) -> 1.130 m/s
+    //   RunForward / Unarmed_Run                (dur 0.633s, stride 2.593m) -> 4.094 m/s
+    //   Walk_Sneak                              (dur 2.000s, stride 1.161m) -> 0.580 m/s
+    private const float HumanWalkNaturalSpeed = 1.130f;
+    private const float HumanRunNaturalSpeed = 4.094f;
+    private const float HumanSneakNaturalSpeed = 0.580f;
     // A catch-up longer than this many seconds at walking pace speeds up, so the model never trails far behind.
     private const float CatchUpSeconds = .9f;
     private const string CreatureDirectory = "res://Assets/Creatures/", CharacterDirectory = "res://Assets/Characters/",
@@ -51,6 +61,8 @@ public partial class TemplePreview
     private const string BrahminFo4AnimsModel = CreatureDirectory + "Brahmin_FO4_Anims.glb";
     private const string DogFo4AnimsModel = CreatureDirectory + "Dog_FO4_Anims.glb";
     private const string SporePlantFo4AnimsModel = CreatureDirectory + "SporePlant_FO4_Anims.glb";
+    private const string GeckoFo4AnimsModel = CreatureDirectory + "Gecko_FO4_Anims.glb";
+    private const string GeckoToughFo4AnimsModel = CreatureDirectory + "GeckoTough_FO4_Anims.glb";
 
     /// <summary>An actor's model and clip names (first one present wins; the death clips play in sequence: the ant's
     /// Death1 is a spasm that ends standing, Death2/Death3/Death4 are collapses); spear clips for an armed human.</summary>
@@ -66,6 +78,10 @@ public partial class TemplePreview
         new[] { "WalkForward", "RunForward" }, new[] { "Attack1", "Attack2", "Attack3" }, new[] { "Death1", "Death2" }, Scale: DogScale);
     private static readonly ActorModel SporePlantModel = new(CreatureDirectory + "SporePlant.glb", new[] { "Idle" }, new[] { "IdleCombat", "Idle" },
         new[] { "IdleCombat", "Idle" }, new[] { "Attack1", "Attack2" }, new[] { "Death1" }, Scale: SporePlantScale);
+    private static readonly ActorModel GeckoModel = new(CreatureDirectory + "Gecko.glb", new[] { "Idle" }, new[] { "IdleCombat", "Combat_Idle", "Idle" },
+        new[] { "WalkForward", "RunForward" }, new[] { "Attack1", "Attack2", "Attack3", "Attack4" }, new[] { "Death1", "Death2" }, Scale: GeckoScale);
+    private static readonly ActorModel GeckoToughModel = new(CreatureDirectory + "GeckoTough.glb", new[] { "Idle" }, new[] { "IdleCombat", "Combat_Idle", "Idle" },
+        new[] { "WalkForward", "RunForward" }, new[] { "Attack1", "Attack2", "Attack3", "Attack4" }, new[] { "Death1", "Death2" }, Scale: GeckoToughScale);
     // The humans' only walk cycle holds a rifle up: its upper body is replaced by the idle pose (unarmed) or the spear
     // idle pose (spear in hand), keeping the legs and hips of the cycle.
     private const string UnarmedWalk = "Walk_Unarmed", SpearWalk = "Walk_Spear",
@@ -81,7 +97,9 @@ public partial class TemplePreview
     private static readonly Dictionary<int, ActorModel> CreatureFiles = new()
     {
         [GiantAntPid] = AntModel, [WorldSession.RadscorpionPid] = ScorpionModel, [CameronPid] = HumanModel("Cameron.glb"),
-        [BrahminPid] = BrahminModel, [DogPid] = DogModel, [SporePlantPid] = SporePlantModel
+        [BrahminPid] = BrahminModel, [DogPid] = DogModel, [SporePlantPid] = SporePlantModel,
+        [LittleGeckoPid] = GeckoModel, [ToughGeckoPid] = GeckoToughModel,
+        [GoldenGeckoPid] = GeckoToughModel, [ToughGoldenGeckoPid] = GeckoToughModel
     };
     private ActorModel PlayerModel => HumanModel(CharacterAppearanceCatalog.For(_campaign?.Character).Model!);
     private static readonly string[] LoopClips = { "Idle", "IdleCombat", "Combat_Idle", "Combat_Unarmed_Idle", "Combat_Spear_Idle", "WalkForward", "RunForward",
@@ -99,6 +117,7 @@ public partial class TemplePreview
         public float Yaw { get; set; } = model.Rotation.Y;
         public float BaseYaw { get; set; } = model.Rotation.Y;
         public float Moving { get; set; }
+        public float SmoothedSpeed { get; set; }
         public float Floor { get; init; }
         public Vector3 ReactionOffset { get; set; }
         public Vector3 ReactionVelocity { get; set; }
@@ -126,8 +145,16 @@ public partial class TemplePreview
 
     internal enum PlayerOutfitKind { Tribal, Vault13Suit, ArmoredVault13Suit, StreetWarrior }
 
+    private sealed record CachedGarmentPart(
+        string SourceName,
+        Mesh Mesh,
+        Skin? NamedSkin,
+        Transform3D Transform,
+        Material?[] SurfaceOverrides);
+
     private PlayerOutfitKind? _playerOutfitOverride;
     private readonly Dictionary<string, PackedScene?> _garmentScenes = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, CachedGarmentPart[]> _garmentParts = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, PackedScene?> _actorScenes = new();
     private readonly Dictionary<string, ActorRig> _creatureModels = new();
     private ActorRig? _playerRig;
@@ -165,6 +192,11 @@ public partial class TemplePreview
             CreatureDirectory + "Brahmin.glb",
             CreatureDirectory + "SporePlant.glb",
             CreatureDirectory + "Dog.glb",
+            CreatureDirectory + "Gecko.glb",
+            CreatureDirectory + "GeckoTough.glb",
+            ArroyoOverhaulDir + "ArroyoBrocFlower.glb",
+            ArroyoOverhaulDir + "ArroyoXanderRoot.glb",
+            ArroyoOverhaulDir + "ArroyoRadGooSplat.glb",
             ArroyoNpcCatalog.ElderModel,
             ArroyoNpcCatalog.HakuninModel,
             ArroyoNpcCatalog.MynocModel,
@@ -184,6 +216,10 @@ public partial class TemplePreview
             GarmentDirectory + "Vault13Suit_Female.glb",
             GarmentDirectory + "Vault13Suit_Armored_Male.glb",
             GarmentDirectory + "Vault13Suit_Armored_Female.glb",
+            GarmentDirectory + "ArroyoCameronOutfit_Male.glb",
+            GarmentDirectory + "ArroyoCameronPantsTop_Female.glb",
+            GarmentDirectory + "ArroyoRobe_Male.glb",
+            GarmentDirectory + "ArroyoRobe_Female.glb",
             ArroyoOverhaulDir + "ArroyoBoulder01.glb",
             ArroyoOverhaulDir + "ArroyoBoulder02.glb",
             ArroyoOverhaulDir + "ArroyoBoulder03.glb"
@@ -201,6 +237,8 @@ public partial class TemplePreview
         BrahminPid => 1.55f,
         SporePlantPid => 1.55f,
         DogPid => 0.95f,
+        LittleGeckoPid => 1.05f,
+        ToughGeckoPid or GoldenGeckoPid or ToughGoldenGeckoPid => 1.25f,
         _ when ArroyoNpcCatalog.IsArroyoHumanPid(pid) => 1.92f,
         _ => CreatureFiles.TryGetValue(pid, out ActorModel? spec) && Mathf.IsEqualApprox(spec.Scale, HumanScale)
             ? 1.92f
@@ -325,12 +363,14 @@ public partial class TemplePreview
             if (player.HasAnimation(CoverFirearmShootClip) && !rig.Events.ContainsKey(CoverFirearmShootClip))
                 rig.Events[CoverFirearmShootClip] = new Dictionary<string, float> { ["HitFrame"] = 0.05f };
         }
-        else if (player != null && (spec == AntModel || spec == ScorpionModel || spec == BrahminModel || spec == DogModel || spec == SporePlantModel))
+        else if (player != null && (spec == AntModel || spec == ScorpionModel || spec == BrahminModel || spec == DogModel || spec == SporePlantModel || spec == GeckoModel || spec == GeckoToughModel))
         {
             string animModel = spec == AntModel ? AntFo4AnimsModel
                 : spec == ScorpionModel ? ScorpionFo4AnimsModel
                 : spec == BrahminModel ? BrahminFo4AnimsModel
                 : spec == DogModel ? DogFo4AnimsModel
+                : spec == GeckoModel ? GeckoFo4AnimsModel
+                : spec == GeckoToughModel ? GeckoToughFo4AnimsModel
                 : SporePlantFo4AnimsModel;
             MergeClipEvents(rig.Events, CreatureFo4EventsFor(animModel));
             if (spec == AntModel && player.HasAnimation("Death1"))
@@ -598,33 +638,132 @@ public partial class TemplePreview
             ? ArroyoNpcCatalog.Resolve(_campaign.CurrentMap, obj.Source, ScriptNameFor(obj.Source))
             : null;
 
-    private ActorModel? ResolveCritterActorModel(PreviewObject obj, out ArroyoNpcSpec? arroyoNpc)
+    private ActorModel? ResolveCritterActorModel(PreviewObject obj, out ArroyoNpcSpec? arroyoNpc, out NpcGarmentKind fallbackGarment)
     {
         arroyoNpc = null;
+        fallbackGarment = NpcGarmentKind.None;
         if (CreatureFiles.TryGetValue(obj.Source.Header.Pid, out ActorModel? direct))
             return direct;
         arroyoNpc = ResolveArroyoNpc(obj);
-        if (arroyoNpc == null) return null;
-        string cacheKey = arroyoNpc.ModelPath + (arroyoNpc.CarriesSpear ? "|spear" : "");
-        if (!_arroyoHumanModels.TryGetValue(cacheKey, out ActorModel? model))
+        if (arroyoNpc != null)
         {
-            ActorModel baseHuman = HumanModel(arroyoNpc.ModelPath);
-            model = arroyoNpc.CarriesSpear
-                ? baseHuman with { Idle = new[] { "Combat_Spear_Idle", "Idle" } }
-                : baseHuman;
-            _arroyoHumanModels[cacheKey] = model;
+            string cacheKey = arroyoNpc.ModelPath + (arroyoNpc.CarriesSpear ? "|spear" : "");
+            if (!_arroyoHumanModels.TryGetValue(cacheKey, out ActorModel? model))
+            {
+                ActorModel baseHuman = HumanModel(arroyoNpc.ModelPath);
+                model = arroyoNpc.CarriesSpear
+                    ? baseHuman with { Idle = new[] { "Combat_Spear_Idle", "Idle" } }
+                    : baseHuman;
+                _arroyoHumanModels[cacheKey] = model;
+            }
+            return model;
         }
-        return model;
+        // Global robed NPC fallback across any Fallout 2 map (Bridgekeeper, Hubologists, Monks, Elders with narobe/marobe/harobe FID)
+        if (ArroyoNpcCatalog.IsRobeCritterFid(obj.Source.Header.Fid))
+        {
+            fallbackGarment = NpcGarmentKind.MonkRobe;
+            string robeKey = ArroyoNpcCatalog.HakuninModel + "|robe";
+            if (!_arroyoHumanModels.TryGetValue(robeKey, out ActorModel? robeModel))
+                _arroyoHumanModels[robeKey] = robeModel = HumanModel(ArroyoNpcCatalog.HakuninModel);
+            return robeModel;
+        }
+        return null;
+    }
+
+    private static string? NpcGarmentAssetPath(NpcGarmentKind garment, bool isFemale) => garment switch
+    {
+        NpcGarmentKind.ArroyoCameronMale => GarmentDirectory + "ArroyoCameronOutfit_Male.glb",
+        NpcGarmentKind.ArroyoCameronFemaleTopPants => GarmentDirectory + "ArroyoCameronPantsTop_Female.glb",
+        NpcGarmentKind.MonkRobe => GarmentDirectory + (isFemale ? "ArroyoRobe_Female.glb" : "ArroyoRobe_Male.glb"),
+        _ => null
+    };
+
+    private static bool IsHairOrHeadwearMesh(string nodeName) =>
+        nodeName.Contains("Hair", StringComparison.OrdinalIgnoreCase);
+
+    private void EquipNpcGarment(ActorRig rig, NpcGarmentKind garment, bool isFemale)
+    {
+        if (garment == NpcGarmentKind.None || !IsInstanceValid(rig.Model)) return;
+        string? garmentPath = NpcGarmentAssetPath(garment, isFemale);
+        if (garmentPath == null) return;
+        CachedGarmentPart[] parts = LoadGarmentParts(garmentPath);
+        if (parts.Length == 0) return;
+
+        Skeleton3D? skeleton = rig.Model.FindChildren("*", nameof(Skeleton3D), true, false).OfType<Skeleton3D>().FirstOrDefault();
+        if (skeleton == null) return;
+
+        // Preserve the NPC's own skin tone when a garment supplies an untrimmed replacement body (full bare feet & wrists).
+        Material? npcBodySkin = null;
+        foreach (MeshInstance3D existing in skeleton.GetChildren().OfType<MeshInstance3D>())
+        {
+            string nm = existing.Name.ToString();
+            if (nm.Contains("BaseMaleBody", StringComparison.OrdinalIgnoreCase)
+                || nm.Contains("BaseFemaleBody", StringComparison.OrdinalIgnoreCase))
+            {
+                npcBodySkin = existing.GetActiveMaterial(0);
+                break;
+            }
+        }
+
+        bool swapped = false;
+        bool hasReplacementBody = false;
+        int idx = 0;
+        foreach (CachedGarmentPart part in parts)
+        {
+            bool isReplacementBody = part.SourceName.StartsWith("ReplacementBody", StringComparison.OrdinalIgnoreCase);
+            var inst = new MeshInstance3D
+            {
+                Name = isReplacementBody ? $"DynamicNpcOutfit_Body_{idx++}" : $"DynamicNpcOutfit_{idx++}",
+                Mesh = part.Mesh,
+                Skin = part.NamedSkin,
+                Transform = part.Transform,
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.On
+            };
+            for (int s = 0; s < part.SurfaceOverrides.Length; s++)
+            {
+                if (part.SurfaceOverrides[s] is { } ov)
+                    inst.SetSurfaceOverrideMaterial(s, ov);
+            }
+            if (isReplacementBody)
+            {
+                hasReplacementBody = true;
+                if (npcBodySkin != null)
+                    inst.SetSurfaceOverrideMaterial(0, npcBodySkin);
+            }
+            skeleton.AddChild(inst);
+            inst.Skeleton = new NodePath("..");
+            swapped = true;
+        }
+
+        if (!swapped) return;
+
+        bool hideBody = garment == NpcGarmentKind.MonkRobe || hasReplacementBody;
+        bool hideHair = garment == NpcGarmentKind.MonkRobe;
+        foreach (MeshInstance3D mesh in skeleton.GetChildren().OfType<MeshInstance3D>())
+        {
+            string nm = mesh.Name.ToString();
+            if (nm.StartsWith("DynamicNpcOutfit", StringComparison.Ordinal)) continue;
+            bool isOldTribal = nm.StartsWith("Arroyo", StringComparison.OrdinalIgnoreCase);
+            bool isBody = nm.Contains("BaseMaleBody", StringComparison.OrdinalIgnoreCase)
+                || nm.Contains("BaseFemaleBody", StringComparison.OrdinalIgnoreCase);
+            if (isOldTribal || (hideBody && isBody) || (hideHair && IsHairOrHeadwearMesh(nm)))
+                mesh.Visible = false;
+        }
+        rig.Model.SetMeta("npc_garment", garment.ToString());
     }
 
     private void ConfigureCreatureModel(PreviewObject obj, StaticBody3D body)
     {
         if (!ArchitectureActive || obj.Kind != PreviewKind.Critter
-            || ResolveCritterActorModel(obj, out ArroyoNpcSpec? arroyoNpc) is not { } spec
+            || ResolveCritterActorModel(obj, out ArroyoNpcSpec? arroyoNpc, out NpcGarmentKind fallbackGarment) is not { } spec
             || ActorScene(spec.Path) is not { } scene) return;
         // The body stands at the capsule's half height: the model's feet go on the floor, and the parent body stays unrotated.
         body.Rotation = Vector3.Zero;
         ActorRig rig = AttachActor(spec, scene, body, -body.Position.Y, CreatureYaw(FalloutGrid.Facing(obj.Source.Header.Rotation)));
+        NpcGarmentKind desiredGarment = arroyoNpc?.Garment ?? fallbackGarment;
+        bool isFemale = arroyoNpc?.IsFemale ?? false;
+        if (desiredGarment != NpcGarmentKind.None)
+            EquipNpcGarment(rig, desiredGarment, isFemale);
         if (arroyoNpc != null)
         {
             body.SetMeta("arroyo_npc_role", arroyoNpc.Role.ToString());
@@ -694,6 +833,52 @@ public partial class TemplePreview
         return _garmentScenes[path] = loaded;
     }
 
+    private CachedGarmentPart[] LoadGarmentParts(string path)
+    {
+        if (_garmentParts.TryGetValue(path, out CachedGarmentPart[]? cached)) return cached;
+        PackedScene? garmentScene = LoadGarmentScene(path);
+        if (garmentScene == null) return _garmentParts[path] = Array.Empty<CachedGarmentPart>();
+
+        var parts = new List<CachedGarmentPart>();
+        Node root = garmentScene.Instantiate();
+        try
+        {
+            Skeleton3D? srcSkel = root.FindChildren("*", nameof(Skeleton3D), true, false).OfType<Skeleton3D>().FirstOrDefault();
+            MeshInstance3D[] srcMeshes = root.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>().ToArray();
+            foreach (MeshInstance3D src in srcMeshes)
+            {
+                if (src.Mesh == null) continue;
+                Skin? namedSkin = null;
+                if (src.Skin != null)
+                {
+                    namedSkin = _resources.Own(new Skin());
+                    int count = src.Skin.GetBindCount();
+                    for (int i = 0; i < count; i++)
+                    {
+                        string boneName = src.Skin.GetBindName(i);
+                        if (string.IsNullOrEmpty(boneName) && srcSkel != null)
+                        {
+                            int srcBone = src.Skin.GetBindBone(i);
+                            if (srcBone >= 0 && srcBone < srcSkel.GetBoneCount())
+                                boneName = srcSkel.GetBoneName(srcBone);
+                        }
+                        if (!string.IsNullOrEmpty(boneName))
+                            namedSkin.AddNamedBind(boneName, src.Skin.GetBindPose(i));
+                        else
+                            namedSkin.AddBind(Math.Max(0, src.Skin.GetBindBone(i)), src.Skin.GetBindPose(i));
+                    }
+                }
+                int ovCount = src.GetSurfaceOverrideMaterialCount();
+                var overrides = new Material?[ovCount];
+                for (int s = 0; s < ovCount; s++)
+                    overrides[s] = src.GetSurfaceOverrideMaterial(s);
+                parts.Add(new CachedGarmentPart(src.Name.ToString(), src.Mesh, namedSkin, src.Transform, overrides));
+            }
+        }
+        finally { root.Free(); }
+        return _garmentParts[path] = parts.ToArray();
+    }
+
     private static bool IsReplaceableBodyOrTribalMesh(string nodeName) =>
         nodeName.Contains("BaseMaleBody", StringComparison.OrdinalIgnoreCase)
         || nodeName.Contains("BaseFemaleBody", StringComparison.OrdinalIgnoreCase)
@@ -745,39 +930,28 @@ public partial class TemplePreview
         }
 
         string? garmentPath = GarmentAssetPath(desired, gender);
-        PackedScene? garmentScene = garmentPath != null ? LoadGarmentScene(garmentPath) : null;
+        CachedGarmentPart[] parts = garmentPath != null ? LoadGarmentParts(garmentPath) : Array.Empty<CachedGarmentPart>();
 
         bool swapped = false;
-        if (garmentScene != null)
+        int idx = 0;
+        foreach (CachedGarmentPart part in parts)
         {
-            Node root = garmentScene.Instantiate();
-            try
+            var inst = new MeshInstance3D
             {
-                Skeleton3D? srcSkel = root.FindChildren("*", nameof(Skeleton3D), true, false).OfType<Skeleton3D>().FirstOrDefault();
-                MeshInstance3D[] srcMeshes = root.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>().ToArray();
-                int idx = 0;
-                foreach (MeshInstance3D src in srcMeshes)
-                {
-                    if (src.Mesh == null) continue;
-                    var inst = new MeshInstance3D
-                    {
-                        Name = $"DynamicPlayerOutfit_{idx++}",
-                        Mesh = src.Mesh,
-                        Skin = RebindSkinToSkeleton(src.Skin, srcSkel, skeleton),
-                        Transform = src.Transform,
-                        CastShadow = GeometryInstance3D.ShadowCastingSetting.On
-                    };
-                    for (int s = 0; s < src.GetSurfaceOverrideMaterialCount(); s++)
-                    {
-                        if (src.GetSurfaceOverrideMaterial(s) is { } ov)
-                            inst.SetSurfaceOverrideMaterial(s, ov);
-                    }
-                    skeleton.AddChild(inst);
-                    inst.Skeleton = new NodePath("..");
-                    swapped = true;
-                }
+                Name = $"DynamicPlayerOutfit_{idx++}",
+                Mesh = part.Mesh,
+                Skin = part.NamedSkin,
+                Transform = part.Transform,
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.On
+            };
+            for (int s = 0; s < part.SurfaceOverrides.Length; s++)
+            {
+                if (part.SurfaceOverrides[s] is { } ov)
+                    inst.SetSurfaceOverrideMaterial(s, ov);
             }
-            finally { root.Free(); }
+            skeleton.AddChild(inst);
+            inst.Skeleton = new NodePath("..");
+            swapped = true;
         }
 
         foreach (MeshInstance3D mesh in skeleton.GetChildren().OfType<MeshInstance3D>())
@@ -984,8 +1158,15 @@ public partial class TemplePreview
         AdvancePhysicalReaction(rig, dt);
         Vector3 lead = targetPos - rig.Node.Position;
         rig.Model.Position = new Vector3(lead.X - rig.Lag.X + rig.ReactionOffset.X, rig.Floor + rig.ReactionOffset.Y, lead.Z - rig.Lag.Z + rig.ReactionOffset.Z);
-        // Moving: a short hold keeps the walk cycle between tween steps instead of flickering to idle.
-        rig.Moving = !immobileRig && travel.Length() > 1e-4f && !defeated ? .15f : Mathf.Max(0, rig.Moving - dt);
+        // Moving: when the player's HexWalker actually stops with no catch-up lag left, drop cleanly to Idle immediately
+        // instead of holding walk frames in place for 0.15s (eliminates stop-sliding).
+        bool movingThisFrame = !immobileRig && travel.Length() > 1e-4f && !defeated;
+        bool playerStopped = rig == _playerRig && _walker?.Moving != true && rig.Lag.LengthSquared() <= 1e-6f;
+        rig.Moving = movingThisFrame ? .12f : (playerStopped ? 0f : Mathf.Max(0, rig.Moving - dt));
+        float instSpeed = movingThisFrame ? travel.Length() / Mathf.Max(dt, 1e-3f) : 0f;
+        rig.SmoothedSpeed = movingThisFrame
+            ? (rig.SmoothedSpeed > 0.05f ? Mathf.Lerp(rig.SmoothedSpeed, instSpeed, Mathf.Clamp(dt * 14f, 0.15f, 1f)) : instSpeed)
+            : 0f;
         if (travel.Length() > 1e-4f && !defeated) rig.Yaw = CreatureYaw(new GroundPoint(travel.X, travel.Z));
         // Keep the player's logical heading at rest, including after an undo.
         else if (!defeated && rig.Moving <= 0 && rig == _playerRig && _combat is { } fight)
@@ -1024,8 +1205,17 @@ public partial class TemplePreview
             if (running) PlayClip(player, new[] { "RunForward" });
             else if (sneaking && player.HasAnimation(SneakWalkClip)) PlayClip(player, new[] { SneakWalkClip });
             else PlayClip(player, Handed((armed ? rig.Spec.SpearWalk : null) ?? rig.Spec.Walk, left));
-            // The stride follows the ground speed.
-            player.SpeedScale = Mathf.Clamp(travel.Length() / Mathf.Max(dt, 1e-3f) / (WalkPace * (running ? RunSpeedMultiplier : 1)), .6f, 1.8f);
+            // Lock animation playback rate directly to the playing clip's physical foot-stance speed so feet never slide.
+            string activeClip = player.CurrentAnimation.ToString();
+            float naturalSpeed = Mathf.IsEqualApprox(rig.Spec.Scale, HumanScale)
+                ? (activeClip is "RunForward" or "Unarmed_Run" ? HumanRunNaturalSpeed
+                    : activeClip == SneakWalkClip ? HumanSneakNaturalSpeed
+                    : HumanWalkNaturalSpeed)
+                : WalkPace * (running ? RunSpeedMultiplier : 1f);
+            float groundSpeed = rig.SmoothedSpeed > 0.05f
+                ? rig.SmoothedSpeed
+                : basePace;
+            player.SpeedScale = Mathf.Clamp(groundSpeed / Mathf.Max(naturalSpeed, 0.1f), 0.55f, 2.35f);
         }
         else if (!attacking)
         {

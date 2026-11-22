@@ -20,6 +20,14 @@ public enum ArroyoNpcRole
     Villager
 }
 
+public enum NpcGarmentKind
+{
+    None,
+    ArroyoCameronMale,
+    ArroyoCameronFemaleTopPants,
+    MonkRobe
+}
+
 /// <summary>
 /// Presentation, 3D character casting, Talking Head metadata and classic dialogue resource mapping for
 /// Arroyo human NPCs across Maps 4 (<c>arvillag.map</c>), 5 (<c>arbridge.map</c>) and 126 (<c>artemple.map</c>).
@@ -36,7 +44,8 @@ public sealed record ArroyoNpcSpec(
     string? TalkingHeadPrefix = null,
     string? TalkingHeadBackground = null,
     string? SpeechFolder = null,
-    bool SupportsBarter = true);
+    bool SupportsBarter = true,
+    NpcGarmentKind Garment = NpcGarmentKind.None);
 
 public static class ArroyoNpcCatalog
 {
@@ -46,11 +55,17 @@ public static class ArroyoNpcCatalog
     public const int HakuninPid = 0x0100000E;        // 16777230 (ahhakun.int)
     public const int MynocPid = 0x0100000F;          // 16777231 (acmynoc.int)
 
+    // Fallout 2 critter FRM indices (art/critters/critters.lst) for robed NPCs:
+    //   2 = harobe (hero robe), 31 = narobe (Elder, Hakunin, Bridgekeeper, Hubologists, monks), 99 = marobe
+    public const int HeroRobeFrmIndex = 2;
+    public const int NeutralRobeFrmIndex = 31;
+    public const int MaleRobeFrmIndex = 99;
+
     private const string CharDir = "res://Assets/Characters/";
     private const string PresetDir = CharDir + "ChosenOne/";
     private const string TentBg = "art/backgrnd/tent.frm";
 
-    // Curated pool of 6 visually distinct already-imported FO4 tribal models (fast load, low VRAM, strong visual variety)
+    // Curated pool of visually distinct already-imported FO4 tribal models (fast load, low VRAM, strong visual variety)
     public const string ElderModel = PresetDir + "PresetFemale13.glb";      // Silver/platinum-haired tribal matriarch
     public const string HakuninModel = PresetDir + "PresetMale17.glb";      // Silver-haired village shaman
     public const string MynocModel = PresetDir + "PresetMale14.glb";        // Seasoned graying bridge warrior
@@ -66,9 +81,18 @@ public static class ArroyoNpcCatalog
     public static bool IsArroyoNpcMap(int mapId) =>
         mapId is ArroyoSceneryCatalog.VillageMapId or ArroyoSceneryCatalog.BridgeMapId or 126;
 
+    /// <summary>True when a Fallout 2 critter FID references one of the classic robed critter sprites (harobe/narobe/marobe).</summary>
+    public static bool IsRobeCritterFid(int fid)
+    {
+        int type = (fid >> 24) & 0xF;
+        if (type != 1) return false;
+        int frmIdx = fid & 0xFFF;
+        return frmIdx is HeroRobeFrmIndex or NeutralRobeFrmIndex or MaleRobeFrmIndex;
+    }
+
     /// <summary>
-    /// Resolves the 3D tribal character model and dialogue/Talking Head specification for an Arroyo human critter.
-    /// Returns <see langword="null"/> for non-Arroyo-human critters (e.g. Brahmin, Dog, Spore Plant, Giant Ant, Cameron in Temple).
+    /// Resolves the 3D tribal character model, modular garment and dialogue/Talking Head specification for an Arroyo
+    /// human critter. Returns <see langword="null"/> for non-Arroyo-human critters (e.g. Brahmin, Dog, Spore Plant, Giant Ant).
     /// </summary>
     public static ArroyoNpcSpec? Resolve(int mapId, MapObject obj, string? scriptName)
     {
@@ -78,60 +102,71 @@ public static class ArroyoNpcCatalog
 
         string script = NormalizeScript(scriptName);
         bool isFemale = pid is VillagerFemalePid or ElderPid;
+        bool robeFid = IsRobeCritterFid(obj.Header.Fid);
 
         if (pid == ElderPid || script == "ahelder")
             return new(ArroyoNpcRole.Elder, "Anciã de Arroyo", "Líder da Tribo", ElderModel, true, false,
-                "ahelder.msg", TalkingHeadPrefix: "elder", TalkingHeadBackground: TentBg, SpeechFolder: "elder", SupportsBarter: true);
+                "ahelder.msg", TalkingHeadPrefix: "elder", TalkingHeadBackground: TentBg, SpeechFolder: "elder",
+                SupportsBarter: true, Garment: NpcGarmentKind.MonkRobe);
 
         if (pid == HakuninPid || script == "ahhakun")
             return new(ArroyoNpcRole.Hakunin, "Hakunin", "Xamã da Aldeia", HakuninModel, false, false,
-                "ahhakun.msg", TalkingHeadPrefix: "hakun", TalkingHeadBackground: TentBg, SpeechFolder: "hakun", SupportsBarter: true);
+                "ahhakun.msg", TalkingHeadPrefix: "hakun", TalkingHeadBackground: TentBg, SpeechFolder: "hakun",
+                SupportsBarter: true, Garment: NpcGarmentKind.MonkRobe);
 
         if (pid == MynocPid || script == "acmynoc")
             return new(ArroyoNpcRole.Mynoc, "Mynoc", "Guardião da Grande Ponte", MynocModel, false, true,
-                "acmynoc.msg", SupportsBarter: true);
+                "acmynoc.msg", SupportsBarter: true, Garment: NpcGarmentKind.ArroyoCameronMale);
 
         if (script == "acnagor")
             return new(ArroyoNpcRole.Nagor, "Nagor", "Primo do Escolhido", MaleVillagerA, false, false,
-                "acnagor.msg", SupportsBarter: true);
+                "acnagor.msg", SupportsBarter: true, Garment: NpcGarmentKind.ArroyoCameronMale);
 
         if (script == "acmorlis")
             return new(ArroyoNpcRole.Morlis, "Morlis", "Tia do Escolhido", FemaleVillagerB, true, false,
-                "acmorlis.msg", SupportsBarter: true);
+                "acmorlis.msg", SupportsBarter: true, Garment: NpcGarmentKind.ArroyoCameronFemaleTopPants);
 
         if (script == "acjordan")
             return new(ArroyoNpcRole.Jordan, "Jordan", "Instrutor de Lança", MaleVillagerB, false, true,
-                "acjordan.msg", SupportsBarter: false);
+                "acjordan.msg", SupportsBarter: false, Garment: NpcGarmentKind.ArroyoCameronMale);
 
         if (script == "acfist")
             return new(ArroyoNpcRole.Lucas, "Lucas", "Guerreiro-Chefe", MynocModel, false, false,
-                "acfist.msg", SupportsBarter: false);
+                "acfist.msg", SupportsBarter: false, Garment: NpcGarmentKind.ArroyoCameronMale);
 
         if (script == "aceric")
             return new(ArroyoNpcRole.Feargus, "Feargus", "Aldeão de Arroyo", MaleVillagerA, false, false,
-                "aceric.msg", SupportsBarter: true);
+                "aceric.msg", SupportsBarter: true, Garment: NpcGarmentKind.ArroyoCameronMale);
 
         if (script == "acklint")
             return new(ArroyoNpcRole.Klint, "Klint", "Guarda do Templo", CameronModel, false, true,
-                "acklint.msg", SupportsBarter: false);
+                "acklint.msg", SupportsBarter: false, Garment: NpcGarmentKind.None);
 
         if (script == "actemvil")
             return new(ArroyoNpcRole.CameronVillage, "Cameron", "Guerreiro de Arroyo", CameronModel, false, false,
-                "acvillgr.msg", SupportsBarter: false);
+                "acvillgr.msg", SupportsBarter: false, Garment: NpcGarmentKind.None);
 
         if (script == "acwarior")
         {
             string model = isFemale ? FemaleVillagerA : ((obj.Offset & 1) == 0 ? MaleVillagerB : CameronModel);
+            NpcGarmentKind garment = robeFid
+                ? NpcGarmentKind.MonkRobe
+                : isFemale
+                    ? NpcGarmentKind.ArroyoCameronFemaleTopPants
+                    : (model == CameronModel ? NpcGarmentKind.None : NpcGarmentKind.ArroyoCameronMale);
             return new(ArroyoNpcRole.Warrior, isFemale ? "Guerreira de Arroyo" : "Guerreiro de Arroyo",
-                "Patrulha Tribal", model, isFemale, true, "acwarior.msg", SupportsBarter: false);
+                "Patrulha Tribal", model, isFemale, true, "acwarior.msg", SupportsBarter: false, Garment: garment);
         }
 
-        // Generic Arroyo villagers: deterministic variety based on source offset
+        // Generic Arroyo villagers: deterministic variety based on source offset, unified on Cameron's outfit / pants
         string villagerModel = isFemale
             ? ((obj.Offset % 2 == 0) ? FemaleVillagerA : FemaleVillagerB)
             : ((obj.Offset % 2 == 0) ? MaleVillagerA : MaleVillagerB);
+        NpcGarmentKind villagerGarment = robeFid
+            ? NpcGarmentKind.MonkRobe
+            : isFemale ? NpcGarmentKind.ArroyoCameronFemaleTopPants : NpcGarmentKind.ArroyoCameronMale;
         return new(ArroyoNpcRole.Villager, isFemale ? "Aldeã de Arroyo" : "Aldeão de Arroyo",
-            "Membro da Tribo", villagerModel, isFemale, false, "acvillgr.msg", SupportsBarter: true);
+            "Membro da Tribo", villagerModel, isFemale, false, "acvillgr.msg", SupportsBarter: true, Garment: villagerGarment);
     }
 
     public static string NormalizeScript(string? scriptName)

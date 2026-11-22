@@ -46,7 +46,7 @@ public partial class TemplePreview
             int destination = Enumerable.Range(0, 6).Select(d => FalloutGrid.Neighbor(_walker!.CurrentHex, d)!.Value)
                 .First(t => _navigation!.Walkable(t) && !_navigation.IsExit(t));
             RequestWalk(destination); _checkingNavigation = false;
-            using var timer = GetTree().CreateTimer(.4);
+            using var timer = GetTree().CreateTimer(.75);
             await ToSignal(timer, SceneTreeTimer.SignalName.Timeout);
             _checkingNavigation = true;
             if (_walker!.Moving || _walker.CurrentHex != destination || _focus.DistanceTo(_walkerNode!.Position) > .01f)

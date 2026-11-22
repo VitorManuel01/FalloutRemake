@@ -56,8 +56,18 @@ public partial class TemplePreview
                 var dudePose = (dude.Hex, dude.Rotation, dude.ActionPoints, _travel!.Location);
                 int origin = ally.Hex, facing = ally.Rotation;
                 Vector3 bodyOrigin = dogBody.Position;
-                int step = Enumerable.Range(0, 6).Select(d => FalloutGrid.Neighbor(origin, (facing + d) % 6)).OfType<int>()
-                    .First(hex => !fight.Movement.IsHazard(hex) && fight.Preview(CombatActionProposal.Move(ally.Id, hex)).Status == CombatActionStatus.Ready);
+                bool NewlyPerceivesFoe(int candidateHex)
+                {
+                    int candidateRot = OriginalStraightPath.RotationTo(origin, candidateHex);
+                    return fight.Combatants.Any(foe => foe.InFight && foe.Team != ally.Team
+                        && !CritterSight.WithinPerception(origin, facing, false, ally.Perception, foe.Hex, inCombat: true, default)
+                        && CritterSight.WithinPerception(candidateHex, candidateRot, false, ally.Perception, foe.Hex, inCombat: true, default));
+                }
+                int[] readySteps = Enumerable.Range(0, 6).Select(d => FalloutGrid.Neighbor(origin, (facing + d) % 6)).OfType<int>()
+                    .Where(hex => !fight.Movement.IsHazard(hex) && fight.Preview(CombatActionProposal.Move(ally.Id, hex)).Status == CombatActionStatus.Ready)
+                    .ToArray();
+                int step = readySteps.FirstOrDefault(hex => !NewlyPerceivesFoe(hex));
+                if (step == 0) step = readySteps[0];
                 ulong waitStarted = Time.GetTicksMsec();
                 while (!_hud.Modular.Hatch.AnimationComplete && Time.GetTicksMsec() - waitStarted < 5000) await Frames(1);
                 Assert(undoButton.IsVisibleInTree() && undoButton.Disabled, "A new ally turn exposed an old undo.");

@@ -29,6 +29,7 @@ uniform sampler2DArray orm_layers : filter_linear_mipmap_anisotropic, repeat_ena
 uniform sampler2D petroglyph_atlas : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform float world_uv_scale = 0.25;
 uniform float normal_strength = 1.15;
+uniform float v2_palette = 0.0;
 
 varying vec3 v_world_pos;
 varying vec3 v_world_normal;
@@ -62,6 +63,40 @@ float fbm2(vec2 p) {
         a *= 0.45;
     }
     return v;
+}
+
+vec4 desert_pebble_field(vec2 p) {
+    vec2 warp = vec2(value_noise(p * 1.35 + vec2(3.1, 7.4)), value_noise(p * 1.35 + vec2(19.7, 2.3))) - 0.5;
+    p += warp * 0.55;
+    vec2 cell = floor(p);
+    vec2 f = fract(p);
+    float d1 = 8.0;
+    float d2 = 8.0;
+    vec2 best_off = vec2(0.0);
+    float best_id = 0.0;
+    for (int y = -1; y <= 1; y++) {
+        for (int x = -1; x <= 1; x++) {
+            vec2 g = vec2(float(x), float(y));
+            vec2 c = cell + g;
+            vec2 rnd = vec2(hash21(c), hash21(c + vec2(37.2, 91.7)));
+            vec2 o = g + (0.12 + 0.76 * rnd) - f;
+            float d = dot(o, o);
+            if (d < d1) {
+                d2 = d1;
+                d1 = d;
+                best_off = o;
+                best_id = rnd.x;
+            } else if (d < d2) {
+                d2 = d;
+            }
+        }
+    }
+    float dist = sqrt(d1);
+    float edge = sqrt(d2) - dist;
+    float clod = smoothstep(0.04, 0.24, edge) * (0.45 + 0.55 * best_id);
+    float crevice = smoothstep(0.18, 0.01, edge);
+    vec2 n_off = -best_off * clod * 2.1;
+    return vec4(clod, crevice, n_off.x, n_off.y);
 }
 
 vec3 sample_triplanar_albedo(vec3 wp, vec3 wn, float layer_idx, float scale) {
@@ -100,26 +135,68 @@ void fragment() {
     vec2 uv_ground = v_world_pos.xz * world_uv_scale;
     vec2 uv_macro = mat2(vec2(0.866, -0.5), vec2(0.5, 0.866)) * (v_world_pos.xz * 0.082);
 
-    // 1) Sunlit desert plateau & flat protruding cliff-shelf dirt/gravel (matches ArroyoShadedTerrain desert layer a0!)
+    // 1) Sunlit desert plateau & flat protruding cliff-shelf dirt/gravel:
+    // Matches ArroyoShadedTerrain's EXACT TerrainV2 desaturation, color grading & living pebbly desert soil
+    // so the canyon rim apron merges 100% seamlessly into ArroyoShadedTerrain with ZERO color seam!
     vec3 a_desert = mix(
         texture(albedo_layers, vec3(uv_ground, 0.0)).rgb,
         texture(albedo_layers, vec3(uv_macro, 0.0)).rgb,
         0.34
     );
-    a_desert *= vec3(1.10, 0.95, 0.79);
+    vec3 a2 = texture(albedo_layers, vec3(uv_ground * 1.15, 2.0)).rgb;
+    vec3 a3 = mix(
+        texture(albedo_layers, vec3(uv_ground * 0.92, 3.0)).rgb,
+        texture(albedo_layers, vec3(uv_macro, 3.0)).rgb,
+        0.25
+    );
+    vec3 a3_det = texture(albedo_layers, vec3(uv_ground * 2.15 + vec2(0.37, 0.19), 3.0)).rgb;
+
+    vec3 g0 = mix(vec3(1.10, 0.95, 0.79), vec3(0.75, 0.67, 0.59), v2_palette);
+    vec3 g2 = mix(vec3(0.56, 0.44, 0.34), vec3(0.62, 0.54, 0.46), v2_palette);
+    vec3 g3 = mix(vec3(0.92, 0.80, 0.68), vec3(0.74, 0.68, 0.62), v2_palette);
+    if (v2_palette > 0.5) {
+        float l0 = dot(a_desert, vec3(0.299, 0.587, 0.114));
+        float l3 = dot(a3, vec3(0.299, 0.587, 0.114));
+        float l3d = dot(a3_det, vec3(0.299, 0.587, 0.114));
+        a_desert = mix(vec3(l0), a_desert, 0.68);
+        a3 = mix(vec3(l3), a3, 0.64);
+        a3_det = mix(vec3(l3d), a3_det, 0.56);
+    }
+    a_desert *= g0;
+    a2 *= g2;
+    a3 *= g3;
+    a3_det *= g3;
+
+    // Living pebbly disturbed desert vegetation soil along North/South rims (EXACTLY matching ArroyoShadedTerrain's
+    // vertex-baked veg_soil in v_vert_col.r on flat plateau aprons!) & sunlit mid-cliff shelves!
+    vec3 orm_d = texture(orm_layers, vec3(uv_ground, 0.0)).rgb;
+    vec3 orm_3 = texture(orm_layers, vec3(uv_ground * 0.92, 3.0)).rgb;
+    float veg_pebble_h = orm_3.b;
+    float veg_n = fbm2(v_world_pos.xz * 0.52 + vec2(4.7, -3.2));
+    float veg_clod = fbm2(v_world_pos.xz * 2.35 + vec2(-2.1, 8.4));
+    float in_canyon_flat = smoothstep(-0.4, -1.8, v_world_pos.y);
+    float apron_veg = clamp(v_vert_col.r, 0.0, 1.0) * (1.0 - in_canyon_flat);
+    float veg_soil = max(apron_veg, in_canyon_flat * 0.96);
+    float veg_blend = clamp(smoothstep(0.10, 0.62, veg_soil + (veg_n - 0.5) * 0.42 + (veg_pebble_h - 0.5) * 0.24), 0.0, 1.0);
+    vec4 peb_coarse = desert_pebble_field(v_world_pos.xz * 3.40 + vec2(1.7, -4.3));
+    vec4 peb_fine = desert_pebble_field(v_world_pos.xz * 7.80 + vec2(-6.1, 2.9));
+    float clod_top = clamp(peb_coarse.x * 0.62 + peb_fine.x * 0.48, 0.0, 1.0);
+    float soil_crevice = clamp(peb_coarse.y * 0.64 + peb_fine.y * 0.48, 0.0, 1.0);
+    vec3 churned_earth = mix(mix(a3, a3_det, 0.55) * vec3(0.64, 0.58, 0.51), a2 * vec3(0.60, 0.52, 0.44), 0.46);
+    churned_earth *= mix(0.72, 1.08, veg_clod);
+    vec3 clod_stone = mix(a3_det * vec3(0.92, 0.87, 0.80), a_desert * vec3(1.02, 0.96, 0.88), 0.42);
+    vec3 veg_earth_col = mix(churned_earth, clod_stone, clod_top * 0.52);
+    veg_earth_col *= mix(1.0, 0.44, soil_crevice * 0.82);
+
+    vec3 base_plateau = mix(a_desert, veg_earth_col, veg_blend * 0.92);
     float macro_f = fbm2(v_world_pos.xz * 0.065);
     float fine_f = value_noise(v_world_pos.xz * 0.34 + 3.1);
     float macro_tone = mix(0.84, 1.14, macro_f) * mix(0.95, 1.05, fine_f);
     vec3 dry_scrub_tint = mix(vec3(1.04, 0.98, 0.90), vec3(0.91, 0.95, 0.83), smoothstep(0.56, 0.82, macro_f) * 0.45);
-    vec3 desert_col = a_desert * dry_scrub_tint * macro_tone;
+    vec3 desert_col = base_plateau * dry_scrub_tint * macro_tone;
 
-    // Gravelly weathered rocky-earth dust for sunlit protruding cliff-ledge tops (matches desert plateau & FO2 ledges!)
-    vec3 a_gravel = texture(albedo_layers, vec3(uv_ground * 1.18, 3.0)).rgb;
-    float g_luma = dot(a_gravel, vec3(0.299, 0.587, 0.114));
-    vec3 weathered_gravel = mix(vec3(g_luma), a_gravel, 0.45) * vec3(0.86, 0.77, 0.67);
-    float in_canyon_flat = smoothstep(-0.4, -1.8, v_world_pos.y);
-    float back_crease_ao = clamp(v_vert_col.r, 0.0, 1.0);
-    vec3 flat_col = mix(desert_col, mix(desert_col * vec3(0.85, 0.84, 0.83), weathered_gravel, 0.46), in_canyon_flat);
+    float back_crease_ao = clamp(v_vert_col.r, 0.0, 1.0) * in_canyon_flat;
+    vec3 flat_col = mix(desert_col, desert_col * vec3(0.90, 0.88, 0.86), in_canyon_flat);
     flat_col *= mix(1.0, 0.56, back_crease_ao);
 
     // 2) Sheer vertical dark-umber & charcoal stratified Arroyo canyon cliff rock!
@@ -199,21 +276,26 @@ void fragment() {
     albedo = mix(albedo, vec3(0.055, 0.042, 0.036), deep_haze * 0.72);
 
     vec3 n_desert = texture(normal_layers, vec3(uv_ground, 0.0)).rgb;
-    vec3 n_rock = sample_triplanar_normal(v_world_pos, v_world_normal, 4.0, 0.24);
-    vec3 norm_t = mix(n_desert, n_rock, rock_weight) * 2.0 - 1.0;
+    vec3 n_veg_a = texture(normal_layers, vec3(uv_ground * 0.92, 3.0)).rgb;
+    vec3 n_veg_b = texture(normal_layers, vec3(uv_ground * 2.15 + vec2(0.37, 0.19), 3.0)).rgb;
+    vec3 n_veg_t = ((n_veg_a * 0.50 + n_veg_b * 0.50) * 2.0 - 1.0) * vec3(1.55, 1.55, 1.0);
+    n_veg_t.xy += (peb_coarse.zw * 0.65 + peb_fine.zw * 0.35);
+    n_veg_t = normalize(n_veg_t);
+    vec3 n_flat_t = mix(n_desert * 2.0 - 1.0, n_veg_t, veg_blend * 0.90);
+    vec3 n_rock_t = sample_triplanar_normal(v_world_pos, v_world_normal, 4.0, 0.24) * 2.0 - 1.0;
+    vec3 norm_t = mix(n_flat_t, n_rock_t, rock_weight);
     norm_t.x += (vert_col1 - 0.5) * 0.58 * rock_weight;
     norm_t.y += (horiz_band - 0.5) * 0.26 * rock_weight;
     norm_t = normalize(norm_t);
 
-    vec3 orm_d = texture(orm_layers, vec3(uv_ground, 0.0)).rgb;
     vec3 orm_r = texture(orm_layers, vec3(uv_ground * 0.82, 4.0)).rgb;
-    vec3 orm = mix(orm_d, orm_r, rock_weight);
+    vec3 orm = mix(mix(orm_d, orm_3, veg_blend * 0.80), orm_r, rock_weight);
 
     ALBEDO = albedo;
     NORMAL_MAP = norm_t * 0.5 + 0.5;
-    NORMAL_MAP_DEPTH = normal_strength;
-    AO = clamp(orm.r * effective_dark, 0.16, 1.0);
-    ROUGHNESS = clamp(mix(orm.g, 0.94, petro_mask * 0.5 + rock_weight * 0.25), 0.72, 0.98);
+    NORMAL_MAP_DEPTH = normal_strength * mix(mix(1.0, 1.52, veg_blend), 1.0, rock_weight);
+    AO = clamp(orm.r * effective_dark * mix(1.0, 0.74 + 0.26 * (1.0 - soil_crevice), veg_blend * (1.0 - rock_weight)), 0.16, 1.0);
+    ROUGHNESS = clamp(mix(orm.g, 0.95, petro_mask * 0.5 + rock_weight * 0.25 + veg_blend * (1.0 - rock_weight) * 0.45), 0.72, 0.98);
     METALLIC = 0.0;
 }
 ";
@@ -291,41 +373,67 @@ void fragment() {
             QueueBridgeProp(ArroyoBridgeDir + "BridgeDarkRock02.glb", LocalFromScreen(r.Sx, sy, r.Y), r.Width, r.Yaw, sinkY: 0.45f, scaleYMult: r.ScaleY);
         }
 
-        // 2c) Dense Sun-Bleached Dusty Straw Dry Desert Grass Fringe outlining North Rim, South Rim & ALL FOUR Protruding Ledges!
-        string[] grassAssets = { ArroyoBridgeDir + "BridgeDryGrass01.glb", ArroyoBridgeDir + "BridgeDryGrass02.glb", ArroyoOverhaulDir + "ArroyoGrassCluster01.glb" };
-        // North Rim grass tufts (skipping the bridge entrance corridor sx 3825..3915!)
-        for (double sx = 3420; sx <= 4720; sx += 24.0)
+        // 2c) Zoom-Invariant Solid 3D Golden-Straw Desert Bunchgrass outlining North Rim, South Rim, ALL 4 Ledges & Woodland Floor!
+        // Uses pure 3D geometric stalks (ZERO alpha-scissor mipmap collapse!) so grass stays lush & golden even at max zoom-out!
+        var rimGrassA = new List<Transform3D>(768);
+        var rimGrassB = new List<Transform3D>(768);
+        void QueueGoldenGrass(Vector3 localPos, float width, float heightMult, float yaw, int seed, float sinkY = 0.02f)
         {
-            if (sx is >= 3825 and <= 3915) continue;
-            int seed = (int)sx;
-            double jx = (HashFloat(seed, 11) - 0.5f) * 14.0;
-            double jy = -5.0 - HashFloat(seed, 23) * 14.0;
-            double ny = ArroyoBridgeCanyon.NorthRimScreenY(sx + jx);
-            float gw = 1.85f + HashFloat(seed, 37) * 0.70f;
-            string ga = grassAssets[seed % 3];
-            float yMult = ga.Contains("02", StringComparison.Ordinal) ? 1.95f : 1.58f;
-            QueueBridgeProp(ga, LocalFromScreen(sx + jx, ny + jy, 0f), gw, HashFloat(seed, 53) * Mathf.Tau, sinkY: 0.05f, scaleYMult: yMult);
+            Transform3D tf = GoldenGrassTransform(localPos, width, heightMult, yaw, sinkY);
+            if ((seed & 1) == 0) rimGrassA.Add(tf);
+            else rimGrassB.Add(tf);
         }
-        // South Rim grass tufts (skipping the South bridge landing sx 4225..4325!)
-        for (double sx = 3420; sx <= 4720; sx += 22.0)
+
+        // North Rim organic golden-ochre bunchgrass clumps (natural gaps letting dark pebbly soil peek through!)
+        for (double sx = 3380; sx <= 4760; sx += 26.0)
+        {
+            if (sx is >= 3826 and <= 3922) continue;
+            int seed = (int)sx;
+            // Natural organic gaps along the canyon lip so it reads as desert bunchgrass tufts, never a solid hedge!
+            if ((ArroyoHash(seed, 91) % 7u) == 0u) continue;
+            int clumpCount = (ArroyoHash(seed, 97) % 3u) == 0u ? 1 : 2;
+            for (int r = 0; r < clumpCount; r++)
+            {
+                double jx = (HashFloat(seed, 11 + r * 7) - 0.5f) * 18.0;
+                double jy = r == 0
+                    ? (-4.0 - HashFloat(seed, 23) * 12.0)
+                    : (-14.0 - HashFloat(seed, 29) * 18.0);
+                double px = sx + jx;
+                if (px is >= 3826 and <= 3922) continue;
+                double ny = ArroyoBridgeCanyon.NorthRimScreenY(px);
+                float gw = (r == 0 ? 0.92f : 0.78f) + HashFloat(seed + r * 13, 37) * 0.36f;
+                float hm = 0.88f + HashFloat(seed + r * 19, 43) * 0.32f;
+                QueueGoldenGrass(LocalFromScreen(px, ny + jy, 0f), gw, hm, HashFloat(seed + r * 5, 53) * Mathf.Tau, seed + r);
+            }
+        }
+        // South Rim organic golden-ochre bunchgrass clumps (skipping South bridge landing sx 4225..4325!)
+        for (double sx = 3380; sx <= 4760; sx += 26.0)
         {
             if (sx is >= 4225 and <= 4325) continue;
             int seed = (int)sx + 701;
-            double jx = (HashFloat(seed, 13) - 0.5f) * 14.0;
-            double jy = 6.0 + HashFloat(seed, 29) * 16.0;
-            double sy = ArroyoBridgeCanyon.SouthRimScreenY(sx + jx);
-            float gw = 1.90f + HashFloat(seed, 41) * 0.75f;
-            string ga = grassAssets[seed % 3];
-            float yMult = ga.Contains("02", StringComparison.Ordinal) ? 1.95f : 1.58f;
-            QueueBridgeProp(ga, LocalFromScreen(sx + jx, sy + jy, 0f), gw, HashFloat(seed, 61) * Mathf.Tau, sinkY: 0.05f, scaleYMult: yMult);
+            if ((ArroyoHash(seed, 91) % 7u) == 0u) continue;
+            int clumpCount = (ArroyoHash(seed, 97) % 3u) == 0u ? 1 : 2;
+            for (int r = 0; r < clumpCount; r++)
+            {
+                double jx = (HashFloat(seed, 13 + r * 9) - 0.5f) * 18.0;
+                double jy = r == 0
+                    ? (5.0 + HashFloat(seed, 29) * 12.0)
+                    : (16.0 + HashFloat(seed, 31) * 18.0);
+                double px = sx + jx;
+                if (px is >= 4225 and <= 4325) continue;
+                double sy = ArroyoBridgeCanyon.SouthRimScreenY(px);
+                float gw = (r == 0 ? 0.94f : 0.80f) + HashFloat(seed + r * 11, 41) * 0.36f;
+                float hm = 0.90f + HashFloat(seed + r * 17, 47) * 0.32f;
+                QueueGoldenGrass(LocalFromScreen(px, sy + jy, 0f), gw, hm, HashFloat(seed + r * 7, 61) * Mathf.Tau, seed + r);
+            }
         }
-        // Dusty sun-bleached straw grass bands crowning ALL FOUR protruding cliff shelves (strictly inside solid shelf tops!)
+        // Golden-ochre bunchgrass tufts crowning ALL FOUR protruding cliff shelves (leaving room for cacti & bushes to shine!)
         (double StartSx, double EndSx, double StepSx)[] ledgeGrassBands =
         {
-            (3425, 3662, 22.0), // West Mid-Cliff Ledge
-            (4160, 4346, 20.0), // East Saguaro & Green Bush Ledge
-            (4384, 4488, 20.0), // East Stepped-Up Barrel Cactus Ledge
-            (4570, 4715, 22.0), // Far-East Ledge
+            (3420, 3668, 22.0), // West Mid-Cliff Ledge
+            (4156, 4348, 22.0), // East Saguaro & Green Bush Ledge
+            (4380, 4492, 22.0), // East Stepped-Up Barrel Cactus Ledge
+            (4566, 4720, 22.0), // Far-East Ledge
         };
         foreach (var band in ledgeGrassBands)
         {
@@ -335,31 +443,47 @@ void fragment() {
                 double ny = ArroyoBridgeCanyon.NorthRimScreenY(sx);
                 var (lw, _, startDn, lipDn) = ArroyoBridgeCanyon.SampleNorthLedgeProfile(sx);
                 if (lw < 0.85) continue;
-                // Place TWO staggered tufts per step (one mid-shelf flanking cacti/bushes, one crowning the protruding lip!)
                 for (int rowIdx = 0; rowIdx < 2; rowIdx++)
                 {
-                    double frac = rowIdx == 0 ? (0.34 + HashFloat(seed, 17) * 0.22) : (0.64 + HashFloat(seed, 29) * 0.18);
+                    double frac = rowIdx == 0 ? (0.32 + HashFloat(seed, 17) * 0.22) : (0.64 + HashFloat(seed, 29) * 0.18);
                     double gx = sx + (HashFloat(seed, 7 + rowIdx) - 0.5f) * 8.0;
                     double sy = ny + startDn + (lipDn - startDn) * frac;
                     float ly = ArroyoBridgeCanyon.EvaluateCanyonElevation(gx, sy);
-                    float gw = (rowIdx == 1 ? 1.92f : 1.62f) + HashFloat(seed + rowIdx * 9, 43) * 0.55f;
-                    string ga = grassAssets[(seed + rowIdx) % grassAssets.Length];
-                    float yMult = ga.Contains("02", StringComparison.Ordinal) ? 2.00f : 1.62f;
-                    QueueBridgeProp(
-                        ga,
-                        LocalFromScreen(gx, sy, ly),
-                        gw,
-                        HashFloat(seed + rowIdx * 5, 67) * Mathf.Tau,
-                        sinkY: 0.06f,
-                        scaleYMult: yMult);
+                    float gw = (rowIdx == 1 ? 0.88f : 0.76f) + HashFloat(seed + rowIdx * 9, 43) * 0.32f;
+                    float hm = 0.88f + HashFloat(seed + rowIdx * 11, 59) * 0.28f;
+                    QueueGoldenGrass(LocalFromScreen(gx, sy, ly), gw, hm, HashFloat(seed + rowIdx * 5, 67) * Mathf.Tau, seed + rowIdx, sinkY: 0.04f);
                 }
             }
         }
 
-        // 2d) Populate Upper Northern Woodland & West/East Outer Forest Flanks!
-        // Frames the entire upper half of arbridge.map (north behind the tents & exit strip, plus wide 16:9 side flanks)
-        // with dense Arroyo desert scrub trees, bushes, boulders & dry grass while keeping EVERY walkable camp/exit lane clear!
-        QueueUpperWoodlandPerimeter(QueueBridgeProp, LocalFromScreen);
+        // 2d) Populate FULL Arroyo Bridge Forest flanking BOTH yurts, Upper Northern Horizon, South Flanks,
+        // round barrel cacti & lush golden grass carpets (matching original FO2 arbridge.map density!)
+        QueueUpperWoodlandPerimeter(yurtCenters, QueueBridgeProp, QueueGoldenGrass, LocalFromScreen);
+
+        // Emit zoom-invariant solid 3D golden-straw desert bunchgrass MultiMeshes (LodBias = 1.0, zero mipmap collapse!)
+        void EmitSolidGrassBatch(string batchName, int variant, List<Transform3D> list)
+        {
+            if (list.Count == 0) return;
+            ArrayMesh grassMesh = BuildGoldenDesertGrassMesh(resources, variant);
+            var multi = resources.Own(new MultiMesh
+            {
+                TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
+                Mesh = grassMesh,
+                InstanceCount = list.Count,
+                VisibleInstanceCount = list.Count
+            });
+            for (int i = 0; i < list.Count; i++)
+                multi.SetInstanceTransform(i, list[i]);
+            canyonRoot.AddChild(new MultiMeshInstance3D
+            {
+                Name = batchName,
+                Multimesh = multi,
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+                LodBias = 1.0f
+            });
+        }
+        EmitSolidGrassBatch("BridgeCanyon_GoldenGrassA", 0, rimGrassA);
+        EmitSolidGrassBatch("BridgeCanyon_GoldenGrassB", 1, rimGrassB);
 
         // Emit batched MultiMeshes cleanly inside canyonRoot
         foreach (var (assetPath, transforms) in batched)
@@ -368,36 +492,16 @@ void fragment() {
             ArroyoAsset? asset = LoadArroyoAsset(assetPath);
             if (asset == null) continue;
             string stem = System.IO.Path.GetFileNameWithoutExtension(assetPath);
-            bool isGrass = stem.Contains("Grass", StringComparison.OrdinalIgnoreCase);
             bool isTree = stem.Contains("Tree", StringComparison.OrdinalIgnoreCase)
                 || stem.Contains("Scrub", StringComparison.OrdinalIgnoreCase);
+            bool isCactus = stem.Contains("Cactus", StringComparison.OrdinalIgnoreCase)
+                || stem.Contains("Saguaro", StringComparison.OrdinalIgnoreCase);
             foreach (ArroyoPart part in asset.Parts)
             {
-                // Clone mesh surface materials for dry desert grass with natural sun-bleached dusty wheat-straw toning
-                // and soft daylight translucency (matching Fallout 2's pale dry canyon bunchgrass, zero orange glare!)
-                Mesh meshToUse = part.Mesh;
-                if (isGrass)
-                {
-                    var clonedMesh = resources.Own((Mesh)part.Mesh.Duplicate());
-                    for (int s = 0; s < clonedMesh.GetSurfaceCount(); s++)
-                    {
-                        if (clonedMesh.SurfaceGetMaterial(s) is StandardMaterial3D grassBase)
-                        {
-                            var dryStraw = resources.Own((StandardMaterial3D)grassBase.Duplicate());
-                            dryStraw.AlbedoColor = new Color(1.36f, 1.32f, 1.16f, 1f);
-                            dryStraw.BacklightEnabled = true;
-                            dryStraw.Backlight = new Color(0.32f, 0.30f, 0.24f, 1f);
-                            dryStraw.Roughness = 0.96f;
-                            clonedMesh.SurfaceSetMaterial(s, dryStraw);
-                        }
-                    }
-                    meshToUse = clonedMesh;
-                }
-
                 var multi = resources.Own(new MultiMesh
                 {
                     TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
-                    Mesh = meshToUse,
+                    Mesh = part.Mesh,
                     InstanceCount = transforms.Count,
                     VisibleInstanceCount = transforms.Count
                 });
@@ -409,10 +513,10 @@ void fragment() {
                     Name = "BridgeCanyon_" + stem,
                     Multimesh = multi,
                     MaterialOverride = part.Material,
-                    CastShadow = isGrass ? GeometryInstance3D.ShadowCastingSetting.Off : GeometryInstance3D.ShadowCastingSetting.On,
-                    LodBias = 0.75f
+                    CastShadow = GeometryInstance3D.ShadowCastingSetting.On,
+                    LodBias = 0.85f
                 };
-                if (isTree || stem.Contains("AnchorRock", StringComparison.OrdinalIgnoreCase))
+                if (isTree || isCactus || stem.Contains("AnchorRock", StringComparison.OrdinalIgnoreCase))
                     ApplyWallCutoutToMultiMesh(mmNode);
                 canyonRoot.AddChild(mmNode);
             }
@@ -472,12 +576,15 @@ void fragment() {
     }
 
     /// <summary>
-    /// Populates the upper northern woodland horizon (north of the tents &amp; Village exit strip) and West/East
-    /// outer forest flanks of <c>arbridge.map</c> with sparse Arroyo desert scrub trees, bushes and dry grass
-    /// without blocking any walkable path, exit grid, tent doorway or campfire plaza.
+    /// Populates the FULL Arroyo Bridge forest surrounding both guard yurts (dense West &amp; East inner woodland flanks,
+    /// northern horizon, and south plateau flanks) with slender dark desert trees, green bushes, round barrel cacti,
+    /// and thick carpets of zoom-invariant golden-straw grass — matching original Fallout 2's <c>arbridge.map</c> density
+    /// while strictly keeping EVERY yurt doorway, campfire plaza, NPC, clothesline, exit strip, and walkway 100% clear!
     /// </summary>
     private void QueueUpperWoodlandPerimeter(
+        List<(GroundPoint Center, float Radius, float Yaw)> yurtCenters,
         Action<string, Vector3, float, float, float, float, float, float> queueProp,
+        Action<Vector3, float, float, float, int, float> queueGrass,
         Func<double, double, float, Vector3> localFromScreen)
     {
         (string Path, float BaseWidth, float SinkY)[] treePalette =
@@ -490,83 +597,239 @@ void fragment() {
             (ArroyoOverhaulDir + "ArroyoTreeDeadA.glb",   3.15f, 0.08f),
         };
         string[] bushPalette = { ArroyoBridgeDir + "BridgeGreenBush01.glb", ArroyoBridgeDir + "BridgeGreenBush02.glb" };
-        string[] grassPalette = { ArroyoBridgeDir + "BridgeDryGrass01.glb", ArroyoBridgeDir + "BridgeDryGrass02.glb" };
+        string barrelCactusPath = ArroyoBridgeDir + "BridgeBarrelCactus.glb";
 
-        void PlaceGroveTree(double sx, double sy, int seed, float sizeMult = 1.0f)
+        // Collect existing map structures, NPCs, campfires, trees & cacti so extra forest props NEVER overlap them!
+        var occupiedProps = new List<(GroundPoint Pos, float MinDist)>();
+        foreach (var (yc, rad, _) in yurtCenters)
+            occupiedProps.Add((yc, rad + 1.95f));
+        // Protect east clothesline anchor trees (98.80, 95.38) and (98.80, 102.38) & rope span between them
+        if (_layout != null)
         {
+            occupiedProps.Add((new GroundPoint(98.80 - _layout.Origin.X, 98.88 - _layout.Origin.Z), 3.6f));
+            foreach (PreviewObject o in _layout.Objects)
+            {
+                if (o.Hidden) continue;
+                if (o.Kind == PreviewKind.Critter) occupiedProps.Add((o.Position, 2.3f));
+                else if (o.Source.Header.Pid == 33555044) occupiedProps.Add((o.Position, 3.4f));
+                else if (o.Kind == PreviewKind.Scenery)
+                {
+                    int pid = o.Source.Header.Pid;
+                    if (pid is 33555377 or 33555378 or 33555379 or 33554748 or 33554749 or 33554750 or 33554751 or 33554752 or 33554753 or 33554498 or 33554496 or 33554497)
+                        occupiedProps.Add((o.Position, 1.85f));
+                }
+            }
+        }
+
+        bool IsSpotClearForTree(double sx, double sy, bool checkExitZone = true)
+        {
+            if (_layout == null) return true;
+            GroundPoint abs = MapScrollBounds.FromOriginalScreen(sx, sy);
+            GroundPoint loc = abs - _layout.Origin;
+            foreach (var (pos, minD) in occupiedProps)
+            {
+                double dx = loc.X - pos.X, dz = loc.Z - pos.Z;
+                if (dx * dx + dz * dz < minD * minD) return false;
+            }
+            if (checkExitZone && _exitZoneMap != null)
+            {
+                int? hex = FalloutGrid.HexAt(abs);
+                if (hex.HasValue && _exitZoneMap.ContainsHex(hex.Value)) return false;
+            }
+            return true;
+        }
+
+        void PlaceGroveTree(double sx, double sy, int seed, float sizeMult = 1.0f, bool checkClear = false, bool allowCactus = false)
+        {
+            if (checkClear && !IsSpotClearForTree(sx, sy)) return;
+            if (_layout != null)
+                occupiedProps.Add((MapScrollBounds.FromOriginalScreen(sx, sy) - _layout.Origin, 1.55f));
+
             var t = treePalette[(int)(ArroyoHash(seed, 19) % (uint)treePalette.Length)];
             float scaleVar = (0.86f + HashFloat(seed, 31) * 0.34f) * sizeMult;
             float yaw = HashFloat(seed, 47) * Mathf.Tau;
             queueProp(t.Path, localFromScreen(sx, sy, 0f), t.BaseWidth * scaleVar, yaw, t.SinkY, 1.0f, 0f, 0f);
-            // Companion golden dry grass tuft + occasional green desert bush at tree foot
-            float ga = HashFloat(seed, 61) * Mathf.Tau;
-            string gPath = grassPalette[seed & 1];
-            queueProp(gPath, localFromScreen(sx + MathF.Cos(ga) * 20f, sy + MathF.Sin(ga) * 14f, 0f),
-                1.65f + HashFloat(seed, 71) * 0.50f, ga, 0.04f, gPath.Contains("02", StringComparison.Ordinal) ? 1.85f : 1.50f, 0f, 0f);
+
+            // Companion toasted golden-straw bunchgrass clump at tree foot (natural clump scale!)
+            for (int g = 0; g < 2; g++)
+            {
+                if (g == 1 && (seed % 3) != 0) continue;
+                float ga = HashFloat(seed + g * 17, 61) * Mathf.Tau;
+                double gx = sx + MathF.Cos(ga) * (16f + g * 14f);
+                double gy = sy + MathF.Sin(ga) * (11f + g * 9f);
+                if (gy < ArroyoBridgeCanyon.NorthRimScreenY(gx) - 8.0 || gy > ArroyoBridgeCanyon.SouthRimScreenY(gx) + 12.0)
+                {
+                    queueGrass(localFromScreen(gx, gy, 0f),
+                        0.82f + HashFloat(seed + g * 9, 71) * 0.34f,
+                        0.86f + HashFloat(seed + g * 13, 73) * 0.32f,
+                        ga, seed + g, 0.02f);
+                }
+            }
             if ((seed % 3) == 0)
             {
-                queueProp(bushPalette[seed & 1], localFromScreen(sx - MathF.Cos(ga) * 26f, sy + 10f, 0f),
+                float ba = HashFloat(seed, 79) * Mathf.Tau;
+                queueProp(bushPalette[seed & 1], localFromScreen(sx - MathF.Cos(ba) * 24f, sy + 10f, 0f),
                     1.38f + HashFloat(seed, 83) * 0.35f, yaw + 1.1f, 0.04f, 1.0f, 0f, 0f);
+            }
+            else if (allowCactus && (seed % 4) == 0)
+            {
+                float ca = HashFloat(seed, 89) * Mathf.Tau;
+                double cx = sx + MathF.Cos(ca) * 26.0;
+                double cy = sy + MathF.Sin(ca) * 16.0;
+                if (IsSpotClearForTree(cx, cy))
+                {
+                    queueProp(barrelCactusPath, localFromScreen(cx, cy, 0f), 1.12f + HashFloat(seed, 97) * 0.24f, yaw, 0.05f, 1.04f, 0f, 0f);
+                    queueGrass(localFromScreen(cx + 12.0, cy + 5.0, 0f), 0.85f, 0.88f, yaw, seed + 3, 0.02f);
+                }
             }
         }
 
-        // 1) Northern Woodland Horizon (sy = -160 .. 68 across the entire top width sx = 3040 .. 5080!)
-        // Frames the entire top of the screen seamlessly beyond the Arroyo Village exit strip while keeping a clear dirt arrival lane.
+        // 1) Northern Woodland Horizon (sy = -155 .. 65 across full top width sx = 3040 .. 5080)
         int idx = 100;
-        for (double sy = -155.0; sy <= 65.0; sy += 54.0)
+        for (double sy = -155.0; sy <= 65.0; sy += 48.0)
         {
-            for (double sx = 3040.0; sx <= 5080.0; sx += 78.0)
+            for (double sx = 3040.0; sx <= 5080.0; sx += 70.0)
             {
                 idx++;
-                double jx = (HashFloat(idx, 13) - 0.5f) * 44.0;
-                double jy = (HashFloat(idx, 29) - 0.5f) * 28.0;
+                double jx = (HashFloat(idx, 13) - 0.5f) * 40.0;
+                double jy = (HashFloat(idx, 29) - 0.5f) * 24.0;
                 double px = sx + jx, py = sy + jy;
                 // Keep a natural sunlit trail opening in the center arrival lane (sx 3955..4175, sy > -30)
                 if (py > -30.0 && px >= 3955.0 && px <= 4175.0) continue;
-                PlaceGroveTree(px, py, idx, 1.06f);
+                PlaceGroveTree(px, py, idx, 1.06f, checkClear: false);
             }
         }
 
-        // 2) Upper-North Inner Fringe flanking the arrival trail & framing the area behind the two tents (sy = 75 .. 285)
-        // Keeps the central Village arrival corridor (sx 3915..4225) and both tent footprints 100% open & walkable!
+        // 2) Dense INNER WEST & EAST Forest Flanks hugging BOTH yurts all the way down to the North canyon rim!
+        // Directly mirrors original FO2 arbridge.map (User Reference Image) where rich slender trees, green bushes,
+        // round barrel cacti & golden grass beds frame both sides of the two tents right down to the gorge edge!
+        // 2a) Inner West Flank (sx = 3425 .. 3745, sy = 95 .. NorthRim - 26)
+        for (double sy = 95.0; sy <= 665.0; sy += 56.0)
+        {
+            for (double sx = 3430.0; sx <= 3735.0; sx += 64.0)
+            {
+                idx++;
+                double px = sx + (HashFloat(idx, 17) - 0.5f) * 34.0;
+                double py = sy + (HashFloat(idx, 31) - 0.5f) * 28.0;
+                if (py >= ArroyoBridgeCanyon.NorthRimScreenY(px) - 26.0) continue;
+                // Leave a natural footpath clearing right beside Mynoc (sx > 3680 && sy > 515)
+                if (px > 3680.0 && py > 515.0) continue;
+                PlaceGroveTree(px, py, idx, 0.98f, checkClear: true, allowCactus: true);
+            }
+        }
+        // 2b) Inner East Flank (sx = 4350 .. 4660, sy = 90 .. NorthRim - 24)
+        for (double sy = 90.0; sy <= 585.0; sy += 54.0)
+        {
+            for (double sx = 4355.0; sx <= 4655.0; sx += 64.0)
+            {
+                idx++;
+                double px = sx + (HashFloat(idx, 23) - 0.5f) * 34.0;
+                double py = sy + (HashFloat(idx, 37) - 0.5f) * 26.0;
+                if (py >= ArroyoBridgeCanyon.NorthRimScreenY(px) - 24.0) continue;
+                PlaceGroveTree(px, py, idx, 1.00f, checkClear: true, allowCactus: true);
+            }
+        }
+
+        // 2c) Upper-North Inner Fringe behind both tents flanking the arrival path (sy = 80 .. 275)
         (double Sx, double Sy, float Scale)[] upperFlankTrees =
         {
-            // NW upper woodland behind & left of the SW tent
-            (3535, 160, 1.05f), (3645, 145, 1.02f), (3735, 130, 0.98f), (3795, 102, 0.96f),
-            (3865, 118, 0.94f), (3905, 86, 0.90f), (3825, 178, 0.95f), (3880, 208, 0.88f),
-            (3695, 195, 1.04f), (3765, 225, 0.95f), (3645, 285, 1.02f), (3715, 290, 0.92f),
-            // NE upper woodland behind & right of the NE tent
-            (4255, 84, 0.92f), (4325, 102, 0.98f), (4410, 135, 1.04f), (4555, 118, 1.06f),
-            (4645, 145, 1.05f), (4305, 152, 0.94f), (4380, 185, 0.98f), (4455, 180, 1.02f),
-            (4640, 215, 1.04f), (4385, 265, 0.92f),
+            // NW behind & left of the SW tent
+            (3765, 118, 0.98f), (3825, 102, 0.96f), (3885, 114, 0.92f), (3915, 84, 0.90f),
+            (3790, 178, 0.95f), (3860, 198, 0.88f), (3755, 232, 0.94f),
+            // NE behind & right of the NE tent
+            (4255, 84, 0.92f), (4325, 102, 0.98f), (4305, 152, 0.94f), (4345, 192, 0.96f),
+            (4360, 260, 0.92f),
         };
         for (int i = 0; i < upperFlankTrees.Length; i++)
         {
             var u = upperFlankTrees[i];
-            PlaceGroveTree(u.Sx, u.Sy, 500 + i * 7, u.Scale);
+            PlaceGroveTree(u.Sx, u.Sy, 500 + i * 7, u.Scale, checkClear: true);
         }
 
-        // 3) Outer West & East Forest Extensions (sx = 3040..3475 and sx = 4635..5070, sy = 70..645)
-        // Ensures widescreen 16:9 framing never reveals bald desert edges beside the original 4:3 scroll bounds!
-        for (double sy = 80.0; sy <= 635.0; sy += 76.0)
+        // 2d) Iconic prominent round ribbed barrel cacti framing the East & West forest edges (exact spots in FO2 arbridge.map!)
+        (double Sx, double Sy, float Width)[] heroFlankCacti =
         {
-            // Far-West outer grove columns
-            for (double sx = 3060.0; sx <= 3440.0; sx += 95.0)
+            (4515, 410, 1.24f), // Prominent East-grove barrel cactus beside NE tent/clothesline (exact FO2 ref spot!)
+            (3635, 485, 1.18f), // Prominent West-grove barrel cactus down-left of SW tent!
+            (4415, 295, 1.12f), // Upper-East grove barrel cactus beside NE tent!
+        };
+        for (int i = 0; i < heroFlankCacti.Length; i++)
+        {
+            var hc = heroFlankCacti[i];
+            if (IsSpotClearForTree(hc.Sx, hc.Sy))
             {
-                idx++;
-                double px = sx + (HashFloat(idx, 17) - 0.5f) * 48.0;
-                double py = sy + (HashFloat(idx, 37) - 0.5f) * 40.0;
-                if (py >= ArroyoBridgeCanyon.NorthRimScreenY(px) - 24.0) continue;
-                PlaceGroveTree(px, py, idx, 1.02f);
+                queueProp(barrelCactusPath, localFromScreen(hc.Sx, hc.Sy, 0f), hc.Width, i * 1.7f, 0.05f, 1.05f, 0f, 0f);
+                queueGrass(localFromScreen(hc.Sx + 14.0, hc.Sy + 6.0, 0f), 0.84f, 0.88f, i * 1.3f, 820 + i, 0.02f);
+                queueGrass(localFromScreen(hc.Sx - 14.0, hc.Sy - 4.0, 0f), 0.78f, 0.84f, i * 2.1f, 821 + i, 0.02f);
             }
-            // Far-East outer grove columns
-            for (double sx = 4655.0; sx <= 5040.0; sx += 95.0)
+        }
+
+        // 2e) Additional golden-ochre bunchgrass clumps across the North edge & West/East grove clearings (matching FO2!)
+        for (double sx = 3440.0; sx <= 4680.0; sx += 46.0)
+        {
+            int seed = (int)sx + 2203;
+            double gy = 105.0 + HashFloat(seed, 19) * 52.0;
+            if (sx >= 3985.0 && sx <= 4145.0) continue; // keep center arrival dirt lane clear
+            if (IsSpotClearForTree(sx, gy, checkExitZone: false))
+                queueGrass(localFromScreen(sx, gy, 0f), 0.84f + HashFloat(seed, 31) * 0.30f, 0.88f, HashFloat(seed, 43) * Mathf.Tau, seed, 0.02f);
+        }
+        // Scatter golden grass clumps between the SW tent edge & West forest / East forest & NE tent edge
+        for (double sy = 260.0; sy <= 620.0; sy += 58.0)
+        {
+            int sW = (int)sy + 3109;
+            double wx = 3685.0 + (HashFloat(sW, 13) - 0.5f) * 85.0;
+            if (sy < ArroyoBridgeCanyon.NorthRimScreenY(wx) - 24.0 && IsSpotClearForTree(wx, sy, checkExitZone: false))
+                queueGrass(localFromScreen(wx, sy, 0f), 0.86f + HashFloat(sW, 29) * 0.28f, 0.88f, HashFloat(sW, 41) * Mathf.Tau, sW, 0.02f);
+
+            int sE = (int)sy + 4127;
+            double ex = 4395.0 + (HashFloat(sE, 17) - 0.5f) * 85.0;
+            if (sy < ArroyoBridgeCanyon.NorthRimScreenY(ex) - 24.0 && IsSpotClearForTree(ex, sy, checkExitZone: false))
+                queueGrass(localFromScreen(ex, sy, 0f), 0.86f + HashFloat(sE, 31) * 0.28f, 0.88f, HashFloat(sE, 47) * Mathf.Tau, sE, 0.02f);
+        }
+
+        // 3) Outer West & East Forest Extensions (sx = 3040..3440 and sx = 4655..5070, sy = 75..645)
+        // Ensures widescreen 16:9 / max zoom-out framing never reveals bald desert edges beside original scroll bounds!
+        for (double sy = 75.0; sy <= 635.0; sy += 66.0)
+        {
+            for (double sx = 3060.0; sx <= 3420.0; sx += 84.0)
             {
                 idx++;
-                double px = sx + (HashFloat(idx, 23) - 0.5f) * 48.0;
-                double py = sy + (HashFloat(idx, 41) - 0.5f) * 40.0;
+                double px = sx + (HashFloat(idx, 17) - 0.5f) * 42.0;
+                double py = sy + (HashFloat(idx, 37) - 0.5f) * 34.0;
                 if (py >= ArroyoBridgeCanyon.NorthRimScreenY(px) - 24.0) continue;
-                PlaceGroveTree(px, py, idx, 1.02f);
+                PlaceGroveTree(px, py, idx, 1.02f, checkClear: false, allowCactus: true);
+            }
+            for (double sx = 4660.0; sx <= 5040.0; sx += 84.0)
+            {
+                idx++;
+                double px = sx + (HashFloat(idx, 23) - 0.5f) * 42.0;
+                double py = sy + (HashFloat(idx, 41) - 0.5f) * 34.0;
+                if (py >= ArroyoBridgeCanyon.NorthRimScreenY(px) - 24.0) continue;
+                PlaceGroveTree(px, py, idx, 1.02f, checkClear: false, allowCactus: true);
+            }
+        }
+
+        // 4) South Plateau Natural Desert Flanks (sparse scrub trees, barrel cacti & golden grass framing South rim!)
+        // Keeps the central south road & World Map exit corridor (sx 3920..4430) 100% open & readable!
+        (double Sx, double SyOff, bool CactusOnly)[] southAccentSpots =
+        {
+            (3545, 58, false), (3660, 92, true), (3765, 52, false), (3840, 128, true),
+            (4480, 56, false), (4570, 96, true), (4655, 62, false), (4525, 145, true),
+        };
+        for (int i = 0; i < southAccentSpots.Length; i++)
+        {
+            var sp = southAccentSpots[i];
+            double py = ArroyoBridgeCanyon.SouthRimScreenY(sp.Sx) + sp.SyOff;
+            if (!IsSpotClearForTree(sp.Sx, py)) continue;
+            if (sp.CactusOnly)
+            {
+                queueProp(barrelCactusPath, localFromScreen(sp.Sx, py, 0f), 1.02f + (i % 2) * 0.14f, i * 1.4f, 0.05f, 1.02f, 0f, 0f);
+                queueGrass(localFromScreen(sp.Sx + 14.0, py + 6.0, 0f), 1.12f, 0.98f, i * 1.9f, 900 + i, 0.02f);
+                queueGrass(localFromScreen(sp.Sx - 12.0, py - 4.0, 0f), 0.98f, 0.92f, i * 2.5f, 901 + i, 0.02f);
+            }
+            else
+            {
+                PlaceGroveTree(sp.Sx, py, 950 + i * 11, 0.94f, checkClear: true, allowCactus: false);
             }
         }
     }
@@ -651,13 +914,35 @@ void fragment() {
                 uvs[idx] = new Vector2((float)sx, (float)sy);
 
                 // Vertex color channels:
-                //   R = back-crease AO hugging where the flat shelf top meets the sheer vertical upper petroglyph wall
+                //   R = on plateau apron (wy > -0.35): exact ArroyoShadedTerrain veg_soil match (zero rim seam!);
+                //       inside canyon (wy < -0.35): back-crease AO where flat shelf top meets upper petroglyph wall
                 //   G = cool slate alcove behind bridge
                 //   B = canyon depth AO (with extra darkness inside East vertical slot chimney sx≈4520)
                 //   A = deep overhanging undercut shadow directly beneath each protruding shelf front lip!
-                float backCreaseAo = (float)(ledgeW
-                    * Math.Clamp((dn - (startDn - 3.0)) / 4.0, 0.0, 1.0)
-                    * (1.0 - Math.Clamp((dn - (startDn + 3.0)) / 10.0, 0.0, 1.0)));
+                float rChan;
+                if (wy > -0.35f)
+                {
+                    if (u <= 0.5)
+                    {
+                        float rimN = Math.Clamp((float)((sy - (ny - 62.0)) / 52.0), 0f, 1f);
+                        float bridgeEntryGap = 1f - Math.Clamp((float)((sx - 3832.0) / 18.0), 0f, 1f) * (1f - Math.Clamp((float)((sx - 3910.0) / 18.0), 0f, 1f));
+                        float westWood = 1f - Math.Clamp((float)((sx - 3690.0) / 115.0), 0f, 1f);
+                        float eastWood = Math.Clamp((float)((sx - 4315.0) / 115.0), 0f, 1f);
+                        rChan = MathF.Max(rimN * bridgeEntryGap * 0.94f, MathF.Max(westWood, eastWood) * 0.92f);
+                    }
+                    else
+                    {
+                        float rimS = 1f - Math.Clamp((float)((sy - (syRim + 12.0)) / 62.0), 0f, 1f);
+                        float southGap = 1f - Math.Clamp((float)((sx - 4225.0) / 22.0), 0f, 1f) * (1f - Math.Clamp((float)((sx - 4320.0) / 22.0), 0f, 1f));
+                        rChan = rimS * southGap * 0.92f;
+                    }
+                }
+                else
+                {
+                    rChan = (float)(ledgeW
+                        * Math.Clamp((dn - (startDn - 3.0)) / 4.0, 0.0, 1.0)
+                        * (1.0 - Math.Clamp((dn - (startDn + 3.0)) / 10.0, 0.0, 1.0)));
+                }
                 float underShelfShadow = (float)(ledgeW
                     * Math.Clamp((dn - (lipDn - 1.0)) / 4.5, 0.0, 1.0)
                     * (1.0 - Math.Clamp((dn - (lipDn + 14.0)) / 16.0, 0.0, 1.0)));
@@ -665,7 +950,7 @@ void fragment() {
                 float depthAo = Math.Clamp(1.0f - MathF.Max(0f, -wy - 1.0f) / 14.5f, 0.16f, 1.0f);
                 float slotDark = MathF.Exp(-MathF.Pow((float)(sx - 4520.0) / 22.0f, 2f)) * (wy < -1.0f ? 0.62f : 0f);
                 depthAo = MathF.Max(0.14f, depthAo - slotDark);
-                colsArr[idx] = new Color(backCreaseAo, alcoveG, depthAo, underShelfShadow);
+                colsArr[idx] = new Color(rChan, alcoveG, depthAo, underShelfShadow);
             }
         }
 
@@ -721,6 +1006,9 @@ void fragment() {
         mat.SetShaderParameter("albedo_layers", _arroyoTerrainAlbedoArray!);
         mat.SetShaderParameter("normal_layers", _arroyoTerrainNormalArray!);
         mat.SetShaderParameter("orm_layers", _arroyoTerrainOrmArray!);
+        mat.SetShaderParameter("v2_palette", _arroyoTerrainUsingV2 ? 1.0f : 0.0f);
+        mat.SetShaderParameter("world_uv_scale", _arroyoTerrainUsingV2 ? 0.22f : 0.25f);
+        mat.SetShaderParameter("normal_strength", _arroyoTerrainUsingV2 ? 1.18f : 1.05f);
         if (_arroyoBridgePetroTex != null)
             mat.SetShaderParameter("petroglyph_atlas", _arroyoBridgePetroTex);
 
