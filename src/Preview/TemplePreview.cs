@@ -26,6 +26,14 @@ public partial class TemplePreview : Node3D
 	private readonly Dictionary<PreviewKind, Mesh> _meshes = new();
 	private readonly Dictionary<PreviewKind, BoxShape3D> _shapes = new();
 	private readonly ResourceScope _resources = new();
+	private readonly ResourceScope _worldResources = new();
+	private BoxMesh? _sharedFloorCellMesh;
+	private StandardMaterial3D? _sharedFloorCellMaterial;
+	private CylinderMesh? _sharedHighlightMesh;
+	private StandardMaterial3D? _sharedHighlightMaterial;
+	private StandardMaterial3D? _sharedArrowMaterial;
+	private CylinderMesh? _sharedBeaconMesh;
+	private StandardMaterial3D? _sharedBeaconMaterial;
 	private PreviewObject? _selected;
 	private Vector3 _focus;
 	// The original's view: hex rows step (16, 12) screen pixels and two hex columns (48, -12), which an orthographic
@@ -55,6 +63,9 @@ public partial class TemplePreview : Node3D
 	private bool _shuttingDown;
 	private WorldSession? _campaign;
 	private MapCatalog? _mapCatalog;
+	private GameData? _gameData;
+	private PrototypeCatalog? _runtimePrototypes;
+	private TalkingHeadModSources? _talkingHeadSources;
 	private string SettingsPath => ProjectSettings.GlobalizePath("res://.local/preview-settings.json");
 	private bool IsRpu => (_campaign?.Areas.FirstOrDefault(a => a.Map.Prefix.Header.MapIndex == 3)?.Map ?? _map)?.Source.Sha256 == TempleBarrierEffectProposal.RpuMapHash
 		|| DirectoryIsRpu;
@@ -68,11 +79,29 @@ public partial class TemplePreview : Node3D
 			if (_directory == null) return false;
 			if (_profileDirectory != _directory)
 			{
-				_directoryIsRpu = new GameData(_directory).ResolvedProfile == DataProfile.RestorationProject;
+				_directoryIsRpu = GetOrLoadGameData(_directory).ResolvedProfile == DataProfile.RestorationProject;
 				_profileDirectory = _directory;
 			}
 			return _directoryIsRpu;
 		}
+	}
+
+	private GameData GetOrLoadGameData(string directory)
+	{
+		string full = Path.GetFullPath(directory);
+		if (_gameData != null && string.Equals(_gameData.Root, full, StringComparison.OrdinalIgnoreCase))
+			return _gameData;
+		_gameData = new GameData(directory);
+		_runtimePrototypes = new PrototypeCatalog(new ResourceCatalog(_gameData.Read));
+		_talkingHeadSources = null;
+		return _gameData;
+	}
+
+	private TalkingHeadModSources GetTalkingHeadSources()
+	{
+		if (_directory == null) throw new InvalidOperationException("Game data directory is not configured.");
+		GameData data = GetOrLoadGameData(_directory);
+		return _talkingHeadSources ??= new TalkingHeadModSources(data);
 	}
 	private int FirstDoorOffset => IsRpu ? 245760 : 244040;
 	private int LockedDoorOffset => IsRpu ? 137796 : 137396;
@@ -317,9 +346,9 @@ public partial class TemplePreview : Node3D
 
 	private void LoadMap(string directory)
 	{
-		var data = new GameData(directory);
+		var data = GetOrLoadGameData(directory);
 		var catalog = new MapCatalog(data.Read("data/maps.txt"));
-		var runtimePrototypes = new PrototypeCatalog(new ResourceCatalog(data.Read));
+		var runtimePrototypes = _runtimePrototypes ??= new PrototypeCatalog(new ResourceCatalog(data.Read));
 		var campaign = new WorldSession(id => catalog.Load(data, id), PrologueWorldMap.CampaignMaps, initialMap: _klamathTest ? PrologueWorldMap.Downtown : _covNativeTest || _coverRuntimeTest || _coverHudTest || _prologueTest ? 4 : (_test ? 3 : ArroyoSceneryCatalog.TempleMapId), runtimePrototype: runtimePrototypes.Get,
 			templeProfile: map => TempleNpcDepartureProfile.Create(map,data.Read),arroyoProfile: map => ArroyoRewardProfile.Create(map,data.Read),
 			elderProfile: map => ArroyoElderStateProfile.Create(map,data.Read),
@@ -365,20 +394,22 @@ public partial class TemplePreview : Node3D
 		ClearFloatingSpeech();
 		_worldLabels.Clear();
 		ResetNpcRouteView();
-		using var resources = new ResourceScope();
 		_placedUseLayer = null; _placedUseNodes.Clear(); _groundLayer = null; _groundNodes.Clear(); _flyingSpearLayer = null; _coverIndicatorsLayer = null;
 		_replacementNodes.Clear();
 		_containerVisuals.Clear(); _containerVisualRevision = -1;
 		CleanupWorldBeforeRebuild();
-		RemoveChild(_world); _world.QueueFree(); _world = new Node3D { Name = "SourceMap" }; AddChild(_world);
+		RemoveChild(_world); _world.QueueFree(); _worldResources.Dispose(); _world = new Node3D { Name = "SourceMap" }; AddChild(_world);
 		_lookup.Clear(); _bodies.Clear(); _creatureModels.Clear(); _playerRig = null; _selected = null; ResetCritterRuns();
 		_layout = PreviewLayout.Create(_map, _elevation);
 		_layout = ProjectTempleLayout(_layout);
+		_navigation = _doors?.Navigation(_elevation);
+		_exitZoneMap = null;
 		_walls = _layout.Objects.Where(o => o.Kind == PreviewKind.Wall).ToArray();
 		_cutWalls.Clear(); _occlusionDirty = true; _cameraDirty = true; _interactionHighlightKey = "";
-		var mesh = resources.Own(new BoxMesh { Size = new Vector3((float)FalloutGrid.FloorWidth * .985f, .08f, 1.97f) });
-		var floorInstances = resources.Own(new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true,
-			Mesh = mesh, InstanceCount = _layout.Floors.Length });
+		_sharedFloorCellMesh ??= _resources.Own(new BoxMesh { Size = new Vector3((float)FalloutGrid.FloorWidth * .985f, .08f, 1.97f) });
+		_sharedFloorCellMaterial ??= _resources.Own(new StandardMaterial3D { VertexColorUseAsAlbedo = true, Roughness = 1 });
+		var floorInstances = _worldResources.Own(new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true,
+			Mesh = _sharedFloorCellMesh, InstanceCount = _layout.Floors.Length });
 		for (int i = 0; i < _layout.Floors.Length; i++)
 		{
 			PreviewFloor floor = _layout.Floors[i];
@@ -387,7 +418,7 @@ public partial class TemplePreview : Node3D
 			floorInstances.SetInstanceColor(i, new Color(shade * .94f, shade, shade * .91f));
 		}
 		_floor = new MultiMeshInstance3D { Name = "OriginalFloorCells", Multimesh = floorInstances,
-			MaterialOverride = resources.Own(new StandardMaterial3D { VertexColorUseAsAlbedo = true, Roughness = 1 }), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+			MaterialOverride = _sharedFloorCellMaterial, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
 		_world.AddChild(_floor);
 		_originalFloor = null;
 		foreach (PreviewObject obj in _layout.Objects)
@@ -406,16 +437,21 @@ public partial class TemplePreview : Node3D
 		}
 		BuildArchitecture();
 		ApplyCombatCorpses();
-		_highlight = new MeshInstance3D { Name = "Selection", Mesh = resources.Own(new CylinderMesh { TopRadius = .72f, BottomRadius = .72f, Height = .025f, RadialSegments = 48 }),
-			MaterialOverride = resources.Own(new StandardMaterial3D { AlbedoColor = new Color(.9f, .75f, .36f, .4f), Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
-				ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, NoDepthTest = false }), Visible = false };
+		_sharedHighlightMesh ??= _resources.Own(new CylinderMesh { TopRadius = .72f, BottomRadius = .72f, Height = .025f, RadialSegments = 48 });
+		_sharedHighlightMaterial ??= _resources.Own(new StandardMaterial3D { AlbedoColor = new Color(.9f, .75f, .36f, .4f), Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+			ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, NoDepthTest = false });
+		_highlight = new MeshInstance3D { Name = "Selection", Mesh = _sharedHighlightMesh,
+			MaterialOverride = _sharedHighlightMaterial, Visible = false };
 		_world.AddChild(_highlight);
-		_arrow = new MeshInstance3D { MaterialOverride = resources.Own(new StandardMaterial3D { AlbedoColor = new Color("f1d28d"), ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, NoDepthTest = true }) };
+		_sharedArrowMaterial ??= _resources.Own(new StandardMaterial3D { AlbedoColor = new Color("f1d28d"), ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, NoDepthTest = true });
+		_arrow = new MeshInstance3D { MaterialOverride = _sharedArrowMaterial };
 		_world.AddChild(_arrow);
 		if (_elevation == _map.Prefix.Header.EnteringElevation)
 		{
-			var beacon = new MeshInstance3D { Position = new Vector3(0, .1f, 0), Mesh = resources.Own(new CylinderMesh { TopRadius = .63f, BottomRadius = .63f, Height = .15f, RadialSegments = 32 }),
-				MaterialOverride = resources.Own(new StandardMaterial3D { AlbedoColor = new Color("9dd9a0"), EmissionEnabled = true, Emission = new Color("57795a"), EmissionEnergyMultiplier = .6f }) };
+			_sharedBeaconMesh ??= _resources.Own(new CylinderMesh { TopRadius = .63f, BottomRadius = .63f, Height = .15f, RadialSegments = 32 });
+			_sharedBeaconMaterial ??= _resources.Own(new StandardMaterial3D { AlbedoColor = new Color("9dd9a0"), EmissionEnabled = true, Emission = new Color("57795a"), EmissionEnergyMultiplier = .6f });
+			var beacon = new MeshInstance3D { Position = new Vector3(0, .1f, 0), Mesh = _sharedBeaconMesh,
+				MaterialOverride = _sharedBeaconMaterial };
 			_world.AddChild(beacon);
 			_world.AddChild(new Label3D { Text = "ENTRADA", Position = new Vector3(0, 1.45f, 0), FontSize = 40, PixelSize = .012f,
 				Modulate = new Color("b6edb4"), Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, NoDepthTest = true });
@@ -990,7 +1026,7 @@ public partial class TemplePreview : Node3D
 		ClearSelection(); FocusEntry();
 		GD.Print($"PREVIEW_TEST_OK: elevation 0; {_layout!.Floors.Length} floor cells; {_lookup.Count} source objects; metadata, transforms, camera picking/rotation, filters, elevation switching and source bytes verified.");
 	}
-	public override void _ExitTree() { CloseModularWindow(); _resources.Dispose(); }
+	public override void _ExitTree() { CloseModularWindow(); _worldResources.Dispose(); _resources.Dispose(); }
 	public override void _Notification(int what)
 	{
 		if (what == NotificationWMCloseRequest) _ = Shutdown(0);
@@ -1010,7 +1046,7 @@ public partial class TemplePreview : Node3D
 		await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 		_architectureParts.Clear(); _architectureFloor = Array.Empty<MultiMeshInstance3D>(); _architecture = null; _kit = null; _environment = null; _sun = null;
 		_combat = null;
-		_resources.Dispose(); _materials.Clear(); _meshes.Clear(); _shapes.Clear(); _bodies.Clear(); _lookup.Clear();
+		_worldResources.Dispose(); _resources.Dispose(); _materials.Clear(); _meshes.Clear(); _shapes.Clear(); _bodies.Clear(); _lookup.Clear();
 		_floorArtworkMaterials.Clear(); _floorArtworkMesh = null;
 		_entityMeshes.Clear(); _entityMaterials.Clear(); _entityShapes.Clear(); _containerVisuals.Clear(); _worldLabels.Clear();
 		_placedUseNodes.Clear(); _placedUseLayer = null; _placedUseMesh = null; _placedUseMaterial = null;

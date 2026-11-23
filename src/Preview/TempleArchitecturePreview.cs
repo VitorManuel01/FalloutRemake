@@ -197,69 +197,76 @@ public partial class TemplePreview
         var doors = _layout.Objects.Where(IsTempleDoor).ToArray();
         var torches = _layout.Objects.Where(o => !o.Hidden && o.Kind == PreviewKind.Scenery && TorchPids.Contains(o.Source.Header.Pid)).ToArray();
         var pipes = _layout.Objects.Where(o => !o.Hidden && o.Kind == PreviewKind.Scenery && PipePids.Contains(o.Source.Header.Pid)).ToArray();
-        var sprites = new Dictionary<(int, int), SpriteSilhouette?>();
-        var mounts = torches.Select(t => new WallMount(t.Source.Header.Tile, WallMountKind.Torch, t.Position, TorchEmitter(t)?.Position ?? new GroundPoint(t.Position.X, t.Position.Z + 1)))
-            .Concat(pipes.Select(p => new WallMount(p.Source.Header.Tile, WallMountKind.Pipe, p.Position, new GroundPoint(p.Position.X + 1, p.Position.Z + 1))));
-        // Every hex the source leaves walkable (doors open) stays clear of stone.
-        var open = new HexNavigation(_map!.ObjectLayers.Single(l => l.Elevation == _layout.Elevation).Objects, _layout.Elevation,
-            o => new ObjectTraversalState(PreviewLayout.Kind(o) == PreviewKind.Door ? o.Header.Flags | HexNavigation.NoBlock : o.Header.Flags, null));
-        GroundPoint origin = _layout.Origin;
-        var walkable = Enumerable.Range(0, 40000).Where(open.Walkable).Select(t => FalloutGrid.HexCenter(t) - origin).ToArray();
         var sealedWalls = _kit!.ContainsKey(KitSealedWall) && _kit.ContainsKey(KitBlastedWall)
             ? _layout.Objects.Where(o => o.Kind == PreviewKind.Scenery && o.Source.Header.Pid == SealedWallPid).ToArray() : Array.Empty<PreviewObject>();
-        _wallPlan = TempleArchitecture.PlanWalls(walls.Select(w => WallSourceOf(w, sprites)), _layout.Origin,
-            doors.Concat(sealedWalls).Select(o => o.Source.Header.Tile), mounts, walkable);
-        var keysAt = walls.Concat(doors).Concat(torches).Concat(pipes).GroupBy(o => o.Source.Header.Tile)
-            .ToDictionary(g => g.Key, g => g.Select(o => o.Source.Key).ToArray());
-        // Blocker plates are the sprites' footprints: under or beside the stone they would only poke through it, and
-        // a pipe outlet's plate is replaced by the pipe wall. Their bodies stay selectable.
-        var mounted = _wallPlan.Pieces.Where(p => p.Module is ArchitectureModule.PipeWall or ArchitectureModule.PipePairWall).SelectMany(p => p.Tiles).ToHashSet();
-        foreach (PreviewObject plate in fillers.Where(o => o.Kind == PreviewKind.Scenery && _wallPlan.Draws(o.Position, .9))
-                     .Concat(pipes.Where(p => mounted.Contains(p.Source.Header.Tile))))
-            foreach (MeshInstance3D part in _bodies[plate.Source.Key].GetChildren().OfType<MeshInstance3D>()) part.Visible = false;
-        float k = (float)TempleArchitecture.KitScale;
-        foreach (ArchitecturePiece piece in _wallPlan.Pieces)
+        if (walls.Length > 0 || doors.Length > 0 || torches.Length > 0 || pipes.Length > 0 || sealedWalls.Length > 0)
         {
-            string[] keys = piece.Tiles.SelectMany(t => keysAt.GetValueOrDefault(t, Array.Empty<string>())).ToArray();
-            Transform3D transform;
-            bool vines = piece.Vines;
-            if (piece.Module == ArchitectureModule.Pillar)
+            var sprites = new Dictionary<(int, int), SpriteSilhouette?>();
+            var mounts = torches.Select(t => new WallMount(t.Source.Header.Tile, WallMountKind.Torch, t.Position, TorchEmitter(t)?.Position ?? new GroundPoint(t.Position.X, t.Position.Z + 1)))
+                .Concat(pipes.Select(p => new WallMount(p.Source.Header.Tile, WallMountKind.Pipe, p.Position, new GroundPoint(p.Position.X + 1, p.Position.Z + 1))));
+            // Every hex the source leaves walkable (doors open) stays clear of stone.
+            var open = new HexNavigation(_map!.ObjectLayers.Single(l => l.Elevation == _layout.Elevation).Objects, _layout.Elevation,
+                o => new ObjectTraversalState(PreviewLayout.Kind(o) == PreviewKind.Door ? o.Header.Flags | HexNavigation.NoBlock : o.Header.Flags, null));
+            GroundPoint origin = _layout.Origin;
+            var walkable = Enumerable.Range(0, 40000).Where(open.Walkable).Select(t => FalloutGrid.HexCenter(t) - origin).ToArray();
+            _wallPlan = TempleArchitecture.PlanWalls(walls.Select(w => WallSourceOf(w, sprites)), _layout.Origin,
+                doors.Concat(sealedWalls).Select(o => o.Source.Header.Tile), mounts, walkable);
+            var keysAt = walls.Concat(doors).Concat(torches).Concat(pipes).GroupBy(o => o.Source.Header.Tile)
+                .ToDictionary(g => g.Key, g => g.Select(o => o.Source.Key).ToArray());
+            // Blocker plates are the sprites' footprints: under or beside the stone they would only poke through it, and
+            // a pipe outlet's plate is replaced by the pipe wall. Their bodies stay selectable.
+            var mounted = _wallPlan.Pieces.Where(p => p.Module is ArchitectureModule.PipeWall or ArchitectureModule.PipePairWall).SelectMany(p => p.Tiles).ToHashSet();
+            foreach (PreviewObject plate in fillers.Where(o => o.Kind == PreviewKind.Scenery && _wallPlan.Draws(o.Position, .9))
+                         .Concat(pipes.Where(p => mounted.Contains(p.Source.Header.Tile))))
+                foreach (MeshInstance3D part in _bodies[plate.Source.Key].GetChildren().OfType<MeshInstance3D>()) part.Visible = false;
+            float k = (float)TempleArchitecture.KitScale;
+            foreach (ArchitecturePiece piece in _wallPlan.Pieces)
             {
-                int turn = (int)((uint)piece.Tiles[0] * 2654435761u >> 30);
-                vines = turn == 0 && piece.Tiles[0] % 3 == 0;
-                transform = new Transform3D(new Basis(Vector3.Up, turn * Mathf.Pi / 2).Scaled(Vector3.One * k), Point(piece.Origin, 0));
+                string[] keys = piece.Tiles.SelectMany(t => keysAt.GetValueOrDefault(t, Array.Empty<string>())).ToArray();
+                Transform3D transform;
+                bool vines = piece.Vines;
+                if (piece.Module == ArchitectureModule.Pillar)
+                {
+                    int turn = (int)((uint)piece.Tiles[0] * 2654435761u >> 30);
+                    vines = turn == 0 && piece.Tiles[0] % 3 == 0;
+                    transform = new Transform3D(new Basis(Vector3.Up, turn * Mathf.Pi / 2).Scaled(Vector3.One * k), Point(piece.Origin, 0));
+                }
+                else
+                {
+                    // Kit +X runs along Direction; its front (glTF +Z) lands on the piece's left normal, so a joint's +Y arm
+                    // (glTF -Z) lands on the right normal. Joints have arms of exactly 1 or 2 kit metres: uniform scale.
+                    float yaw = Mathf.Atan2(-(float)piece.Direction.Z, (float)piece.Direction.X);
+                    var scale = new Vector3((float)piece.Length / KitMetres(piece.Module), k, k * (float)piece.ThicknessScale);
+                    transform = new Transform3D(new Basis(Vector3.Up, yaw) * Basis.FromScale(scale), Point(piece.Origin, 0));
+                }
+                AddArchitecturePart($"{piece.Module}_{piece.Tiles[0]}", KitMesh(piece.Module, false), transform, keys, piece);
+                if (vines && piece.Module is ArchitectureModule.Wall1 or ArchitectureModule.Wall2 or ArchitectureModule.Wall4 or ArchitectureModule.Pillar
+                    && _kit!.ContainsKey(KitMesh(piece.Module, true)))
+                    AddArchitecturePart($"Vines_{piece.Tiles[0]}", KitMesh(piece.Module, true),
+                        piece.Module == ArchitectureModule.Pillar ? transform : transform * Transform3D.Identity.Scaled(new Vector3(1, 1, VinesDepth)), keys);
+                if (piece.Module == ArchitectureModule.DoorArch && doors.FirstOrDefault(d => d.Source.Header.Tile == piece.Tiles[0]) is { } door)
+                    AddKitDoor(door, transform, keys);
+                if (piece.Module == ArchitectureModule.DoorArch && sealedWalls.FirstOrDefault(w => w.Source.Header.Tile == piece.Tiles[0]) is { } sealedWall)
+                {
+                    // Intact until the explosive's scenery replacement is applied, then blasted (BuildWorld rebuilds on commit).
+                    bool blasted = _campaign?.Current.Scenery.Replaces(sealedWall.Source.Key) == true;
+                    AddArchitecturePart($"{(blasted ? "BlastedWall" : "SealedWall")}_{sealedWall.Source.Header.Tile}", blasted ? KitBlastedWall : KitSealedWall, transform,
+                        keys.Append(sealedWall.Source.Key).ToArray());
+                    // The iron arch stays through the blast: only the wall inside it is blown out.
+                    if (_kit!.ContainsKey(KitArchFrame)) AddArchitecturePart($"ArchFrame_{sealedWall.Source.Header.Tile}", KitArchFrame, transform, keys);
+                    // The barrier stays selectable (explosive placement picks it) but the kit draws it.
+                    _bodies[sealedWall.Source.Key].GetChild<MeshInstance3D>(0).Visible = false;
+                }
+                if (piece.Module == ArchitectureModule.DoorArch)
+                    // Blockers beside the door stand for the wide original door frame: inside the archway their plates would
+                    // show between the panels (or the sealed wall).
+                    foreach (PreviewObject blocker in fillers.Where(o => o.Kind == PreviewKind.Scenery && InArchway(piece, o.Source.Header.Tile)))
+                        foreach (MeshInstance3D part in _bodies[blocker.Source.Key].GetChildren().OfType<MeshInstance3D>()) part.Visible = false;
             }
-            else
-            {
-                // Kit +X runs along Direction; its front (glTF +Z) lands on the piece's left normal, so a joint's +Y arm
-                // (glTF -Z) lands on the right normal. Joints have arms of exactly 1 or 2 kit metres: uniform scale.
-                float yaw = Mathf.Atan2(-(float)piece.Direction.Z, (float)piece.Direction.X);
-                var scale = new Vector3((float)piece.Length / KitMetres(piece.Module), k, k * (float)piece.ThicknessScale);
-                transform = new Transform3D(new Basis(Vector3.Up, yaw) * Basis.FromScale(scale), Point(piece.Origin, 0));
-            }
-            AddArchitecturePart($"{piece.Module}_{piece.Tiles[0]}", KitMesh(piece.Module, false), transform, keys, piece);
-            if (vines && piece.Module is ArchitectureModule.Wall1 or ArchitectureModule.Wall2 or ArchitectureModule.Wall4 or ArchitectureModule.Pillar
-                && _kit!.ContainsKey(KitMesh(piece.Module, true)))
-                AddArchitecturePart($"Vines_{piece.Tiles[0]}", KitMesh(piece.Module, true),
-                    piece.Module == ArchitectureModule.Pillar ? transform : transform * Transform3D.Identity.Scaled(new Vector3(1, 1, VinesDepth)), keys);
-            if (piece.Module == ArchitectureModule.DoorArch && doors.FirstOrDefault(d => d.Source.Header.Tile == piece.Tiles[0]) is { } door)
-                AddKitDoor(door, transform, keys);
-            if (piece.Module == ArchitectureModule.DoorArch && sealedWalls.FirstOrDefault(w => w.Source.Header.Tile == piece.Tiles[0]) is { } sealedWall)
-            {
-                // Intact until the explosive's scenery replacement is applied, then blasted (BuildWorld rebuilds on commit).
-                bool blasted = _campaign?.Current.Scenery.Replaces(sealedWall.Source.Key) == true;
-                AddArchitecturePart($"{(blasted ? "BlastedWall" : "SealedWall")}_{sealedWall.Source.Header.Tile}", blasted ? KitBlastedWall : KitSealedWall, transform,
-                    keys.Append(sealedWall.Source.Key).ToArray());
-                // The iron arch stays through the blast: only the wall inside it is blown out.
-                if (_kit!.ContainsKey(KitArchFrame)) AddArchitecturePart($"ArchFrame_{sealedWall.Source.Header.Tile}", KitArchFrame, transform, keys);
-                // The barrier stays selectable (explosive placement picks it) but the kit draws it.
-                _bodies[sealedWall.Source.Key].GetChild<MeshInstance3D>(0).Visible = false;
-            }
-            if (piece.Module == ArchitectureModule.DoorArch)
-                // Blockers beside the door stand for the wide original door frame: inside the archway their plates would
-                // show between the panels (or the sealed wall).
-                foreach (PreviewObject blocker in fillers.Where(o => o.Kind == PreviewKind.Scenery && InArchway(piece, o.Source.Header.Tile)))
-                    foreach (MeshInstance3D part in _bodies[blocker.Source.Key].GetChildren().OfType<MeshInstance3D>()) part.Visible = false;
+        }
+        else
+        {
+            _wallPlan = new WallPlan(Array.Empty<WallRun>(), Array.Empty<ArchitecturePiece>(), Array.Empty<int>());
         }
         foreach (PreviewObject wall in _layout.Objects.Where(o => o.Kind == PreviewKind.Wall))
             _bodies[wall.Source.Key].GetChild<MeshInstance3D>(0).Mesh = null; // The kit draws walls; block.frm stays invisible as in CE.
@@ -311,7 +318,10 @@ public partial class TemplePreview
     private void BuildPit()
     {
         if (!_kitScenes.TryGetValue(KitPit, out PackedScene? scene)) return;
-        MapObject[] roots = _layout!.Objects.Select(o => o.Source).ToArray();
+        if (!_layout!.Objects.Any(o => o.Source.Header.Elevation == _layout.Elevation
+                && o.Source.Header.Pid is >= TemplePit.FirstPid and <= TemplePit.LastPid))
+            return;
+        MapObject[] roots = _layout.Objects.Select(o => o.Source).ToArray();
         _pit = TemplePit.Find(roots, _layout.Elevation, new HexNavigation(roots, _layout.Elevation), _layout.Floors);
         if (_pit == null) return;
         float k = (float)TempleArchitecture.KitScale;
@@ -475,7 +485,8 @@ public partial class TemplePreview
             Vector3 position = torch != null ? (Point(torch.Position, 0) + Point(light.Position, 0)) / 2 + Vector3.Up * 1.9f : Point(light.Position, 1.9f);
             _architecture!.AddChild(new OmniLight3D { Name = $"Light_{light.Source.Header.Id}", Position = position,
                 LightColor = new Color(1, .64f, .36f), LightEnergy = 2.4f * strength, LightSpecular = .35f,
-                OmniRange = light.Source.Header.LightDistance + 3.5f, OmniAttenuation = .85f, ShadowEnabled = true, ShadowBias = .06f });
+                OmniRange = light.Source.Header.LightDistance + 3.5f, OmniAttenuation = .85f, ShadowEnabled = true, ShadowBias = .06f,
+                DistanceFadeEnabled = true, DistanceFadeBegin = 28f, DistanceFadeShadow = 22f, DistanceFadeLength = 8f });
             // The lamp stand stays selectable; the torch and its light replace the provisional bulb.
             StaticBody3D body = _bodies[light.Source.Key];
             body.GetChild<MeshInstance3D>(0).Visible = false;
@@ -727,7 +738,7 @@ public partial class TemplePreview
                 await Capture(Path.ChangeExtension(_capture, "prop-table.png"));
             }
             // The containers of this elevation (big vase, chests), close.
-            foreach (string model in new[] { "gomorrahvase01.glb", "Bau_Madeira_chest1" })
+            foreach (string model in new[] { "ArroyoTallClayJar.glb", "gomorrahvase01.glb", "Bau_Madeira_chest1" })
                 if (_bodies.Values.FirstOrDefault(b => b.HasMeta("prop_model") && b.GetMeta("prop_model").AsString() == model) is { } container)
                 {
                     _focus = new Vector3(container.Position.X, 0, container.Position.Z); _camera.Size = 5; UpdateCamera();

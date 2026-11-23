@@ -18,13 +18,15 @@ public enum DataProfile
 /// <summary>Game data source manager supporting standard Vanilla CE and Restoration Project (RPU) mod profiles.</summary>
 public sealed class GameData
 {
-    private sealed record Source(string Path, DatArchive? Archive);
+    private sealed record Source(string Path, DatArchive? Archive, IReadOnlyDictionary<string, string>? LooseFiles);
     private readonly List<Source> _sources = new();
     private readonly List<string> _activeMods = new();
+    private readonly Dictionary<string, IReadOnlyList<string>> _findPathsCache = new(StringComparer.OrdinalIgnoreCase);
 
     public string Root { get; }
     public DataProfile RequestedProfile { get; }
     public DataProfile ResolvedProfile { get; }
+    public bool IsCachedInstallation => _sources.Any(s => s.Archive is { IsLargeArchive: true });
     public IReadOnlyList<string> SourcePriority => _sources.Select(s => s.Path).ToArray();
     public IReadOnlyList<string> ActiveMods => _activeMods;
     /// <summary>Installed mods left out of the load order: presentation the remake does not use (see <see cref="Unused"/>).</summary>
@@ -73,7 +75,7 @@ public sealed class GameData
                      .OrderByDescending(Path.GetFileName, StringComparer.OrdinalIgnoreCase))
             AddArchive(patch);
         string? loose = Directory.GetDirectories(Root).FirstOrDefault(p => Path.GetFileName(p).Equals("data", StringComparison.OrdinalIgnoreCase));
-        if (loose != null) _sources.Add(new Source(loose, null));
+        if (loose != null) AddLooseDirectory(loose);
         AddArchive(files["critter.dat"]);
         AddArchive(files["master.dat"]);
     }
@@ -83,7 +85,7 @@ public sealed class GameData
         // Sfall load order: master_patches > critter_patches > mods_order.txt > PatchFileXX > patchXXX.dat > sfall.dat > critter_dat > f2_res_patches > f2_res_dat > master_dat
         // 1. Loose data/ (master_patches & critter_patches)
         string? loose = Directory.GetDirectories(Root).FirstOrDefault(p => Path.GetFileName(p).Equals("data", StringComparison.OrdinalIgnoreCase));
-        if (loose != null) _sources.Add(new Source(loose, null));
+        if (loose != null) AddLooseDirectory(loose);
 
         // 2. mods_order.txt or mods/ directory
         string modsDir = Path.Combine(Root, "mods");
@@ -132,7 +134,7 @@ public sealed class GameData
             string modPath = modPaths[i];
             if (Directory.Exists(modPath))
             {
-                _sources.Add(new Source(modPath, null));
+                AddLooseDirectory(modPath);
             }
             else if (File.Exists(modPath))
             {
@@ -168,7 +170,11 @@ public sealed class GameData
             }
             else
             {
-                string? loose = FindLoose(source.Path, normalized);
+                string? loose = null;
+                if (source.LooseFiles != null)
+                    source.LooseFiles.TryGetValue(normalized, out loose);
+                else
+                    loose = FindLoose(source.Path, normalized);
                 if (loose == null) continue;
                 using var stream = File.OpenRead(loose);
                 if (stream.Length > DatArchive.MaxResourceBytes) throw new InvalidDataException("Loose resource exceeds 64 MiB.");
@@ -214,6 +220,10 @@ public sealed class GameData
             {
                 if (source.Archive.Entries.ContainsKey(normalized)) return true;
             }
+            else if (source.LooseFiles != null)
+            {
+                if (source.LooseFiles.ContainsKey(normalized)) return true;
+            }
             else if (FindLoose(source.Path, normalized) != null) return true;
         }
         return false;
@@ -235,13 +245,35 @@ public sealed class GameData
         return DatArchive.NormalizePath(trimmed);
     }
 
-    public IReadOnlyList<string> FindPaths(string fragment) => _sources
-        .SelectMany(s => s.Archive != null ? s.Archive.Entries.Keys.AsEnumerable() :
-            Directory.EnumerateFiles(s.Path, "*", SearchOption.AllDirectories).Select(p => DatArchive.NormalizePath(Path.GetRelativePath(s.Path, p))))
-        .Where(p => p.Contains(fragment, StringComparison.OrdinalIgnoreCase))
-        .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(p => p, StringComparer.Ordinal).ToArray();
+    public IReadOnlyList<string> FindPaths(string fragment)
+    {
+        if (_findPathsCache.TryGetValue(fragment, out IReadOnlyList<string>? cached))
+            return cached;
+        string[] found = _sources
+            .SelectMany(s => s.Archive != null ? s.Archive.Entries.Keys.AsEnumerable() :
+                (s.LooseFiles != null ? s.LooseFiles.Keys :
+                    Directory.EnumerateFiles(s.Path, "*", SearchOption.AllDirectories).Select(p => DatArchive.NormalizePath(Path.GetRelativePath(s.Path, p)))))
+            .Where(p => p.Contains(fragment, StringComparison.OrdinalIgnoreCase))
+            .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(p => p, StringComparer.Ordinal).ToArray();
+        _findPathsCache[fragment] = found;
+        return found;
+    }
 
-    private void AddArchive(string path) => _sources.Add(new Source(path, new DatArchive(path)));
+    private void AddArchive(string path) => _sources.Add(new Source(path, new DatArchive(path), null));
+
+    private void AddLooseDirectory(string path)
+    {
+        var looseFiles = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (Directory.Exists(path))
+        {
+            foreach (string file in Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories))
+            {
+                string rel = DatArchive.NormalizePath(Path.GetRelativePath(path, file));
+                looseFiles.TryAdd(rel, file);
+            }
+        }
+        _sources.Add(new Source(path, null, looseFiles));
+    }
 
     private static string? FindLoose(string root, string path)
     {

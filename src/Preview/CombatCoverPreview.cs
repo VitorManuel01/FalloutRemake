@@ -13,11 +13,14 @@ namespace FalloutRemake.Preview;
 public partial class PreviewHud
 {
     private readonly CheckButton _coverChoice = new() { Name = "DirectionalCoverAction", Text = "Cobertura experimental", Disabled = true };
+    private (bool Enabled, int Sources, bool CanChange)? _lastCoverChoice;
     public Action<bool>? DirectionalCoverRequested;
     private void BuildCoverChoice(Container parent)
     { parent.AddChild(_coverChoice); _coverChoice.Toggled += value => DirectionalCoverRequested?.Invoke(value); }
     public void CoverChoice(bool enabled, int sources, bool canChange)
     {
+        if (_lastCoverChoice == (enabled, sources, canChange)) return;
+        _lastCoverChoice = (enabled, sources, canChange);
         _coverChoice.SetPressedNoSignal(enabled); _coverChoice.Disabled = !canChange;
         _coverChoice.TooltipText = $"Cobertura experimental: {(enabled ? "ligada" : "desligada")} · {sources} fontes neste andar. "
             + "Meia cobertura: −20 no acerto e +10 AC. Quina: −40 no acerto. A visibilidade dos objetos não muda a proteção. Alterar somente fora de combate.";

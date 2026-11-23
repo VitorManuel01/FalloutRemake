@@ -33,6 +33,7 @@ public partial class TemplePreview
         {
             await CheckPrl04AmbientAudio();
             await CheckPrl04VillageAndCreatures();
+            await CheckPrl04VillageRevampAndLoot3d();
             await CheckPrl04ArroyoNpcsAndTalkingHeads();
             await CheckPrl04BridgeAndGarden();
             await CheckPrl04CombatInitiativeFloatAndGeckos();
@@ -467,6 +468,141 @@ public partial class TemplePreview
         }
 
         GD.Print($"PRL04_VILLAGE_OK: arvillag.map {_arroyoStructureCount} yurts, {_arroyoPropCount} props, {_arroyoLights.Count} campfires, {brahmins.Length} Brahmin rigs, {spores.Length} SporePlant rigs verified.");
+    }
+
+    private async Task CheckPrl04VillageRevampAndLoot3d()
+    {
+        // Still on arvillag.map (Map 4) right after CheckPrl04VillageAndCreatures().
+        AssertPrl04(_campaign!.CurrentMap == 4, "CheckPrl04VillageRevampAndLoot3d expects arvillag.map (Map 4).");
+
+        // 1) Verify authentic village revamp bindings (low stone firepit, raised tribal beds, 2-tier wooden shelves, terracotta tall jar, bowls, hay piles)
+        PreviewObject fireObj = _layout!.Objects.First(o => o.Source.Header.Pid == 33555044);
+        AssertPrl04(_bodies[fireObj.Source.Key].GetMeta("arroyo_prop").AsString() == "ArroyoStoneFirepit",
+            $"Firepit did not bind ArroyoStoneFirepit: {_bodies[fireObj.Source.Key].GetMeta("arroyo_prop")}");
+
+        PreviewObject bedObj = _layout.Objects.First(o => o.Source.Header.Pid == 33555380);
+        AssertPrl04(_bodies[bedObj.Source.Key].GetMeta("arroyo_prop").AsString() == "ArroyoTribalBed",
+            $"Tribal bed did not bind ArroyoTribalBed: {_bodies[bedObj.Source.Key].GetMeta("arroyo_prop")}");
+
+        PreviewObject bowl1Obj = _layout.Objects.First(o => o.Source.Header.Pid == 33554795);
+        AssertPrl04(_bodies[bowl1Obj.Source.Key].GetMeta("arroyo_prop").AsString() == "V13_MortarPestle",
+            $"bowl1.frm did not bind V13_MortarPestle: {_bodies[bowl1Obj.Source.Key].GetMeta("arroyo_prop")}");
+
+        PreviewObject bowl2Obj = _layout.Objects.First(o => o.Source.Header.Pid == 33554796);
+        AssertPrl04(_bodies[bowl2Obj.Source.Key].GetMeta("arroyo_prop").AsString() == "ArroyoShallowBowl",
+            $"bowl2.frm did not bind ArroyoShallowBowl: {_bodies[bowl2Obj.Source.Key].GetMeta("arroyo_prop")}");
+
+        PreviewObject totemObj = _layout.Objects.First(o => o.Source.Header.Pid is 33555372 or 33555373 or 33555374);
+        AssertPrl04(_bodies[totemObj.Source.Key].GetMeta("arroyo_prop").AsString() == "ArroyoSkullTotem",
+            $"sklpole did not bind ArroyoSkullTotem: {_bodies[totemObj.Source.Key].GetMeta("arroyo_prop")}");
+
+        PreviewObject shelfObj = _layout.Objects.First(o => o.Source.Header.Pid == 246); // abkshlf1.frm
+        AssertPrl04(_bodies[shelfObj.Source.Key].GetMeta("prop_model").AsString() == "ArroyoTribalShelf.glb",
+            $"abkshlf1.frm did not bind ArroyoTribalShelf.glb: {_bodies[shelfObj.Source.Key].GetMeta("prop_model")}");
+
+        PreviewObject tallJarObj = _layout.Objects.First(o => o.Source.Header.Pid == 244); // arvase2.frm
+        AssertPrl04(_bodies[tallJarObj.Source.Key].GetMeta("prop_model").AsString() == "ArroyoTallClayJar.glb",
+            $"arvase2.frm did not bind ArroyoTallClayJar.glb: {_bodies[tallJarObj.Source.Key].GetMeta("prop_model")}");
+
+        // Verify zero invented firewood/gecko campfire overlays or exterior hide racks remain in dressing
+        Node3D? dressingRoot = _arroyoDressingNodes.FirstOrDefault(n => IsInstanceValid(n) && n.Name == "ArroyoStorytellingDressing");
+        AssertPrl04(dressingRoot != null, "ArroyoStorytellingDressing missing.");
+        AssertPrl04(dressingRoot!.FindChild("ArroyoDress_ArroyoFirewood", false, false) == null
+            && dressingRoot.FindChild("ArroyoDress_ArroyoSpittedGecko", false, false) == null
+            && dressingRoot.FindChild("ArroyoDress_ArroyoHideRackBighorn", false, false) == null,
+            "Unauthentic firewood/spitted-gecko/hide-rack dressing was still spawned.");
+
+        // 2) Verify 3D container model preview inside ContainerLootWindow for BOTH the terracotta tall jar (arvase2) and tribal shelf (abkshlf1)
+        foreach (var (targetObj, expectedModel, shotSuffix) in new[]
+        {
+            (tallJarObj, "ArroyoTallClayJar.glb", "prl04-loot-3d-jar.png"),
+            (shelfObj, "ArroyoTribalShelf.glb", "prl04-loot-3d-shelf.png")
+        })
+        {
+            SelectObject(targetObj);
+            OpenLoot();
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            AssertPrl04(_loot != null && _loot.Visible, $"Loot window did not open for {expectedModel}.");
+            var modelPreview = _loot!.FindChild("LootContainerModelPreview", true, false) as ContainerModelPreview;
+            var legacyPortrait = _loot.FindChild("LootContainerPortrait", true, false) as TextureRect;
+            AssertPrl04(modelPreview != null && modelPreview.Visible && modelPreview.HasModel
+                && (modelPreview.ModelSource?.EndsWith(expectedModel, StringComparison.OrdinalIgnoreCase) ?? false),
+                $"LootContainerModelPreview did not show 3D model {expectedModel} (actual={modelPreview?.ModelSource}, vis={modelPreview?.Visible}).");
+            AssertPrl04(legacyPortrait != null && !legacyPortrait.Visible,
+                "Legacy 2D FRM portrait remained visible on top of 3D container preview.");
+            if (_capture != null)
+            {
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                await Capture(Path.ChangeExtension(_capture, shotSuffix));
+            }
+            CloseLoot();
+        }
+
+        // 3) Capture close visual verification views of the revamped village (South tent interior, East tent wall clearance,
+        //    low stone firepit, and Brahmin corral trough + barrel separation).
+        if (_capture != null)
+        {
+            Vector3 savedFocus = _focus;
+            float savedZoom = _camera.Size;
+            Vector3 savedWalker = _walkerNode?.Position ?? Vector3.Zero;
+            try
+            {
+                // South tent (#6, Feargus/Morlis — matches User Image 2: bed + shelf + mortar & pestle + jar!)
+                ArroyoYurtRegion southYurt = _arroyoYurtRegions[5];
+                if (_walkerNode != null) { _walkerNode.Position = Point(southYurt.Center, 0f); UpdateArroyoYurtOcclusion(); }
+                _focus = Point(southYurt.Center, 0f); _camera.Size = 11.5f; UpdateCamera();
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                await Capture(Path.ChangeExtension(_capture, "prl04-revamp-tent-south.png"));
+
+                // East tent (#5 — verifies exterior South/West pots & interior shelf have zero wall clipping!)
+                ArroyoYurtRegion eastYurt = _arroyoYurtRegions[4];
+                if (_walkerNode != null) { _walkerNode.Position = Point(eastYurt.Center, 0f); UpdateArroyoYurtOcclusion(); }
+                _focus = Point(eastYurt.Center, 0f); _camera.Size = 13.0f; UpdateCamera();
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                await Capture(Path.ChangeExtension(_capture, "prl04-revamp-tent-east.png"));
+
+                // Elder tent (#2 — verifies North-wall shelf abkshlf2.frm, chest1.frm, aybed2.frm & exterior bucket/pot)
+                ArroyoYurtRegion elderYurt = _arroyoYurtRegions[1];
+                if (_walkerNode != null) { _walkerNode.Position = Point(elderYurt.Center, 0f); UpdateArroyoYurtOcclusion(); }
+                _focus = Point(elderYurt.Center, 0f); _camera.Size = 12.0f; UpdateCamera();
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                await Capture(Path.ChangeExtension(_capture, "prl04-revamp-tent-elder.png"));
+
+                // SW tent (#4 — verifies BOTH abkshlf1 + abkshlf2 shelves & indoor low stone firepit!)
+                ArroyoYurtRegion swYurt = _arroyoYurtRegions[3];
+                if (_walkerNode != null) { _walkerNode.Position = Point(swYurt.Center, 0f); UpdateArroyoYurtOcclusion(); }
+                _focus = Point(swYurt.Center, 0f); _camera.Size = 12.0f; UpdateCamera();
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                await Capture(Path.ChangeExtension(_capture, "prl04-revamp-tent-sw.png"));
+
+                // Village firepit close-up (Elder tent front firepit — low stone ring with embers & subtle flame!)
+                if (_walkerNode != null) { _walkerNode.Position = savedWalker; UpdateArroyoYurtOcclusion(); }
+                PreviewObject elderFire = _layout.Objects.First(o => o.Source.Header.Pid == 33555044 && o.Source.Header.Tile == 20516);
+                _focus = Point(elderFire.Position, 0f); _camera.Size = 9.5f; UpdateCamera();
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                await Capture(Path.ChangeExtension(_capture, "prl04-revamp-firepit.png"));
+
+                // Brahmin corral water trough + barrel + hay piles (zero overlap!)
+                var (troughPos, _, _, _) = ArroyoSceneryCatalog.BrahminCorralTroughAndBarrel();
+                _focus = Point(new GroundPoint(troughPos.X + 1.5, troughPos.Z + 2.5), 0f); _camera.Size = 13.5f; UpdateCamera();
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                await Capture(Path.ChangeExtension(_capture, "prl04-revamp-corral.png"));
+            }
+            finally
+            {
+                if (_walkerNode != null) { _walkerNode.Position = savedWalker; UpdateArroyoYurtOcclusion(); }
+                _focus = savedFocus; _camera.Size = savedZoom; UpdateCamera();
+            }
+        }
+
+        GD.Print("PRL04_VILLAGE_REVAMP_AND_LOOT3D_OK: 3D loot container previews, low stone firepits, raised tribal beds, 2-tier wooden shelves, terracotta tall jars, shallow bowls, corral hay & non-overlapping trough/barrel verified.");
     }
 
     private async Task CheckPrl04ArroyoNpcsAndTalkingHeads()

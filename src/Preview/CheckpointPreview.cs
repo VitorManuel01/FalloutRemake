@@ -44,9 +44,9 @@ public partial class TemplePreview
         try
         {
             WorldCheckpoint saved = Slots.Read(index);
-            var data = new GameData(_directory);
-            var catalog = new MapCatalog(data.Read("data/maps.txt"));
-            var runtimePrototypes = new PrototypeCatalog(new ResourceCatalog(data.Read));
+            var data = GetOrLoadGameData(_directory);
+            var catalog = _mapCatalog ?? new MapCatalog(data.Read("data/maps.txt"));
+            var runtimePrototypes = _runtimePrototypes ??= new PrototypeCatalog(new ResourceCatalog(data.Read));
             int restoreInitialMap = saved.InitialMap is 3 or 126 ? saved.InitialMap : _campaign.InitialMap;
             WorldSession restored = WorldSession.Restore(id => catalog.Load(data, id), PrologueWorldMap.CampaignMaps, saved, catalog.Source.Sha256, initialMap: restoreInitialMap, runtimePrototype: runtimePrototypes.Get,
                 templeProfile: map => TempleNpcDepartureProfile.Create(map,data.Read),arroyoProfile: map => ArroyoRewardProfile.Create(map,data.Read),

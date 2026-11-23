@@ -50,8 +50,7 @@ public partial class TemplePreview
         ClearRouteHover();
         GetTree().Root.GuiEmbedSubwindows = true;
 
-        var data = new GameData(_directory);
-        var sources = new TalkingHeadModSources(data);
+        var sources = GetTalkingHeadSources();
         string lang = _objectText?.Language ?? "english";
         sources.TryReadMessageText(lang, npc.DialogMsgFile, out MessageTextFile? messages);
 

@@ -197,7 +197,7 @@ internal static class Prl04Tests
             Assert(ArroyoSceneryCatalog.ResolveTempleEntranceTree(MakeObj(400, 33555377, 33555388, 19523))?.Category == ArroyoSceneryCategory.Tree);
             Assert(ArroyoSceneryCatalog.ResolveTempleEntranceRock(MakeObj(402, 33554522, 33554609, 21106))?.Category == ArroyoSceneryCategory.Rock);
             Assert(ArroyoSceneryCatalog.IsArroyoGroundRock(MakeObj(403, 19, 53, 21503, 5)));
-            Assert(ArroyoSceneryCatalog.ResolveSingle(126, MakeObj(401, 33555374, 33555385, 21303))?.AssetPath.EndsWith("ArroyoTotem.glb", StringComparison.Ordinal) == true);
+            Assert(ArroyoSceneryCatalog.ResolveSingle(126, MakeObj(401, 33555374, 33555385, 21303))?.AssetPath.EndsWith("ArroyoSkullTotem.glb", StringComparison.Ordinal) == true);
             GroundPoint artOrigin = FalloutGrid.HexCenter(18492);
             var templeObjs = new[]
             {
@@ -531,6 +531,54 @@ internal static class Prl04Tests
             Assert(session.InspectExitAt(0, anchorHex, moving: false).Status == ExitStatus.Ready);
             ExitOption used = session.UseExitAt(0, anchorHex, moving: false);
             Assert(used.Status == ExitStatus.Ready && session.CurrentMap == 5);
+        });
+
+        check("PRL-04 Arroyo Village revamp maps authentic firepit/beds/bowls/hay, keeps barrel clear of trough, and nudges wall-clipping yurt props", () =>
+        {
+            MapObject template = WorldTests.Map(3, 4).ObjectLayers[0].Objects[0];
+            MapObject MakeObj(int offset, int pid, int fid, int tile) => template with
+            {
+                Key = "syn:" + offset,
+                Offset = offset,
+                Subtype = 5,
+                Inventory = Array.Empty<InventoryEntry>(),
+                Header = template.Header with { Tile = tile, Pid = pid, Fid = fid, Sid = -1, ScriptIndex = -1 }
+            };
+
+            // Authentic village revamp mappings
+            Assert(ArroyoSceneryCatalog.ResolveSingle(4, MakeObj(1, 33555044, (2 << 24) | 622, 20516)) is { Category: ArroyoSceneryCategory.Campfire, EmitWarmLight: true } fireSpec
+                && fireSpec.AssetPath.EndsWith("ArroyoStoneFirepit.glb", StringComparison.Ordinal));
+            ArroyoPropSpec? bed1 = ArroyoSceneryCatalog.ResolveSingle(4, MakeObj(2, 33555380, (2 << 24) | 959, 13709));
+            ArroyoPropSpec? bed2 = ArroyoSceneryCatalog.ResolveSingle(4, MakeObj(3, 33555381, (2 << 24) | 960, 18914));
+            Assert(bed1 != null && bed2 != null
+                && bed1.AssetPath.EndsWith("ArroyoTribalBed.glb", StringComparison.Ordinal)
+                && bed2.AssetPath.EndsWith("ArroyoTribalBed.glb", StringComparison.Ordinal)
+                && MathF.Abs(bed2.ExtraYawRadians - bed1.ExtraYawRadians - MathF.PI * 0.5f) < 0.01f);
+            Assert(ArroyoSceneryCatalog.ResolveSingle(4, MakeObj(4, 33554640, (2 << 24) | 15, 27506))?.AssetPath.EndsWith("ArroyoGroundBedroll.glb", StringComparison.Ordinal) == true);
+            Assert(ArroyoSceneryCatalog.ResolveSingle(4, MakeObj(5, 33554795, (2 << 24) | 364, 25522))?.AssetPath.EndsWith("V13_MortarPestle.glb", StringComparison.Ordinal) == true);
+            Assert(ArroyoSceneryCatalog.ResolveSingle(4, MakeObj(6, 33554796, (2 << 24) | 365, 22284))?.AssetPath.EndsWith("ArroyoShallowBowl.glb", StringComparison.Ordinal) == true);
+            Assert(ArroyoSceneryCatalog.ResolveSingle(4, MakeObj(7, 33555682, (2 << 24) | 1261, 13052))?.AssetPath.EndsWith("ArroyoHayPile.glb", StringComparison.Ordinal) == true);
+            Assert(ArroyoSceneryCatalog.ResolveSingle(4, MakeObj(9, 33555372, (2 << 24) | 951, 22891))?.AssetPath.EndsWith("ArroyoSkullTotem.glb", StringComparison.Ordinal) == true);
+            Assert(ArroyoSceneryCatalog.IsYurtAccessory(MakeObj(8, 33554816, (2 << 24) | 386, 25121))); // ypole1.frm
+
+            // Brahmin corral water trough + water barrel must have >= 0.50m edge-to-edge clearance (zero overlap!)
+            var (tPos, tW, bPos, bW) = ArroyoSceneryCatalog.BrahminCorralTroughAndBarrel();
+            double centerDist = Math.Sqrt((tPos.X - bPos.X) * (tPos.X - bPos.X) + (tPos.Z - bPos.Z) * (tPos.Z - bPos.Z));
+            Assert(centerDist - (tW * 0.5 + bW * 0.5) >= 0.50);
+
+            // Yurt clearance nudges exterior wall-clipping pots outward and interior corner shelves/chests inward
+            var sideYurt = new ArroyoStructureCluster(
+                "ArroyoYurt_4_5", ArroyoSceneryCategory.Yurt, "res://Assets/Arroyo/Overhaul/ArroyoLodgeOpenSide.glb",
+                "Tenda", new GroundPoint(27.28, 12.50), 7.31f, 10.25f, 0f, 1, Array.Empty<string>());
+            // Exterior South-wall pot (hex 23886 rel=(-0.43, +5.00)) pushed cleanly outside South canvas (dz >= 5.20 + 0.50)
+            GroundPoint extPot = ArroyoSceneryCatalog.ComputeYurtClearancePosition(new GroundPoint(26.85, 17.50), 0.28f, 0.28f, new[] { sideYurt });
+            Assert(extPot.Z - sideYurt.Center.Z >= 5.65);
+            // Exterior West-wall pot (hex 22890 rel=(-3.90, 0.00)) pushed cleanly outside West canvas (dx <= -4.45)
+            GroundPoint extPotW = ArroyoSceneryCatalog.ComputeYurtClearancePosition(new GroundPoint(23.38, 12.50), 0.22f, 0.22f, new[] { sideYurt });
+            Assert(extPotW.X - sideYurt.Center.X <= -4.45);
+            // Interior corner shelf (hex 22483 rel=(+2.17, -2.50)) nudged inward from East/North corner
+            GroundPoint intShelf = ArroyoSceneryCatalog.ComputeYurtClearancePosition(new GroundPoint(29.44, 10.00), 0.24f, 0.74f, new[] { sideYurt });
+            Assert(intShelf.X < 29.44 && intShelf.Z > 10.00);
         });
     }
 

@@ -43,11 +43,11 @@ public partial class CharacterModelPreview : Control
         SetMeta("source_manifest", CharacterPresentationAssets.ManifestPath);
         if (MirrorOf != null) { PreviewOwner._mirrors.Add(this); AddPreviewImage(PreviewOwner._viewport.GetTexture()); ConnectDrag(); return; }
         _pivot = new Node3D { Name = "PreviewRotation" };
-        _viewport = new SubViewport { Name = "CharacterModelViewport", OwnWorld3D = true, Size = new((int)Size.X * 4, (int)Size.Y * 4),
-            GuiDisableInput = true, PhysicsObjectPicking = false, RenderTargetUpdateMode = SubViewport.UpdateMode.WhenVisible };
+        _viewport = new SubViewport { Name = "CharacterModelViewport", OwnWorld3D = true, Size = new(Math.Max(1, (int)Size.X * 2), Math.Max(1, (int)Size.Y * 2)),
+            Msaa3D = Viewport.Msaa.Msaa2X, GuiDisableInput = true, PhysicsObjectPicking = false, RenderTargetUpdateMode = SubViewport.UpdateMode.WhenVisible };
         AddChild(_viewport); _viewport.AddChild(_pivot);
         AddPreviewImage(_viewport.GetTexture());
-        Resized += () => _viewport.Size = new(Math.Max(1, (int)Size.X * 4), Math.Max(1, (int)Size.Y * 4));
+        Resized += () => _viewport.Size = new(Math.Max(1, (int)Size.X * 2), Math.Max(1, (int)Size.Y * 2));
         _viewport.AddChild(new WorldEnvironment { Environment = new Godot.Environment { BackgroundMode = Godot.Environment.BGMode.Color,
             BackgroundColor = new Color("040a03"), AmbientLightSource = Godot.Environment.AmbientSource.Color,
             AmbientLightColor = Colors.White, AmbientLightEnergy = .75f } });
@@ -176,6 +176,8 @@ public partial class CharacterModelPreview : Control
     {
         if (MirrorOf != null) return;
         bool visible = GetWindow().Visible && (IsVisibleInTree() || _mirrors.Any(m => IsInstanceValid(m) && m.IsVisibleInTree()));
+        var desiredUpdate = visible ? SubViewport.UpdateMode.Always : SubViewport.UpdateMode.Disabled;
+        if (_viewport.RenderTargetUpdateMode != desiredUpdate) _viewport.RenderTargetUpdateMode = desiredUpdate;
         if (_animation != null) _animation.SpeedScale = visible ? 1 : 0;
         if (!visible) return;
         _manualPause = Math.Max(0, _manualPause - delta);

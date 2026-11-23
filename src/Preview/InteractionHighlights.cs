@@ -49,6 +49,10 @@ void fragment() {
     private Node3D? _exitHighlightMarkers;
     private Shader? _exitGridBandShader;
     private ExitZoneMap? _exitZoneMap;
+    private PreviewLayout? _exitZoneMapLayout;
+    private HexNavigation? _exitZoneMapNav;
+    private bool _exitZoneMapFilterExit;
+    private bool _exitZoneMapFilterHidden;
     private int _exitHighlightElevation = -1;
     private bool _interactablesHighlighted;
     private bool _forceAltHighlights;
@@ -101,10 +105,30 @@ void fragment() {
         };
     }
 
+    private ExitZoneMap EnsureExitZoneMap(HexNavigation nav)
+    {
+        bool filterExit = _hud.Filters["exit"];
+        bool filterHidden = _hud.Filters["hidden"];
+        if (_exitZoneMap != null
+            && ReferenceEquals(_exitZoneMapLayout, _layout)
+            && ReferenceEquals(_exitZoneMapNav, nav)
+            && _exitZoneMapFilterExit == filterExit
+            && _exitZoneMapFilterHidden == filterHidden)
+        {
+            return _exitZoneMap;
+        }
+        _exitZoneMapLayout = _layout;
+        _exitZoneMapNav = nav;
+        _exitZoneMapFilterExit = filterExit;
+        _exitZoneMapFilterHidden = filterHidden;
+        _exitZoneMap = ExitZoneMap.Build(_layout!, nav, CreateExitValidityFilter(nav));
+        return _exitZoneMap;
+    }
+
     private void RebuildExitZoneMap()
     {
         if (_layout == null || _navigation == null) { _exitZoneMap = null; return; }
-        _exitZoneMap = ExitZoneMap.Build(_layout, _navigation, CreateExitValidityFilter(_navigation));
+        EnsureExitZoneMap(_navigation);
     }
 
     private static ArrayMesh BuildExitQuadMesh(GroundPoint[] corners, float y)
@@ -324,8 +348,8 @@ void fragment() {
         }
 
         using var img = Image.CreateFromData(w, h, false, Image.Format.Rgb8, rgb);
-        var tex = _resources.Own(ImageTexture.CreateFromImage(img));
-        var mat = _resources.Own(new ShaderMaterial { Shader = _exitGridBandShader });
+        var tex = _worldResources.Own(ImageTexture.CreateFromImage(img));
+        var mat = _worldResources.Own(new ShaderMaterial { Shader = _exitGridBandShader });
         mat.SetShaderParameter("zone_mask", tex);
         // Classic Fallout 2 low-opacity weathered grey veil for local exits; subtle muted earth-taupe for World Map exits.
         mat.SetShaderParameter("band_color", isWorldMap ? new Color(0.45f, 0.36f, 0.25f) : new Color(0.42f, 0.43f, 0.41f));
@@ -333,7 +357,7 @@ void fragment() {
         mat.SetShaderParameter("band_alpha", isWorldMap ? 0.30f : 0.23f);
         mat.SetShaderParameter("highlight_boost", 0.0f);
 
-        var quad = _resources.Own(new QuadMesh { Size = new Vector2((float)spanX, (float)spanZ) });
+        var quad = _worldResources.Own(new QuadMesh { Size = new Vector2((float)spanX, (float)spanZ) });
         float cx = (float)(0.5 * (minX + maxX));
         float cz = (float)(0.5 * (minZ + maxZ));
         float gy = SampleWalkableGroundY(new GroundPoint(cx, cz));
@@ -364,9 +388,9 @@ void fragment() {
         }
         if (_layout == null || _world == null) return;
 
-        var nav = _doors?.Navigation(_elevation) ?? (_map != null ? HexNavigation.FromMap(_map, _elevation) : null);
+        var nav = _navigation ?? _doors?.Navigation(_elevation) ?? (_map != null ? HexNavigation.FromMap(_map, _elevation) : null);
         if (nav == null) return;
-        _exitZoneMap = ExitZoneMap.Build(_layout, nav, CreateExitValidityFilter(nav));
+        _exitZoneMap = EnsureExitZoneMap(nav);
         if (_exitZoneMap.Polygons.Count == 0) return;
 
         _exitGridBandShader ??= _resources.Own(new Shader { Code = ExitGridBandShaderCode });

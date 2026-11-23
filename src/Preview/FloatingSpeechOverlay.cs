@@ -322,7 +322,7 @@ public partial class TemplePreview
             {
                 if (_directory != null)
                 {
-                    var sources = new TalkingHeadModSources(new GameData(_directory));
+                    var sources = GetTalkingHeadSources();
                     string lang = _objectText?.Language ?? "english";
                     sources.TryReadMessageText(lang, msgFile, out file);
                 }

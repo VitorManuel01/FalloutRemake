@@ -13,14 +13,25 @@ public sealed class DatArchive
 {
     // Deliberate milestone limits, well above the observed Temple resources.
     public const int MaxResourceBytes = 64 * 1024 * 1024;
-    private readonly Dictionary<string, DatEntry> _entries = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<(string FilePath, long Length, DateTime LastWriteUtc), Dictionary<string, DatEntry>> CachedIndices = new();
+    private readonly Dictionary<string, DatEntry> _entries;
     public string FilePath { get; }
+    public bool IsLargeArchive { get; }
     public IReadOnlyDictionary<string, DatEntry> Entries => _entries;
 
     public DatArchive(string path)
     {
         FilePath = System.IO.Path.GetFullPath(path);
+        DateTime lastWriteUtc = File.GetLastWriteTimeUtc(FilePath);
         using var file = File.OpenRead(FilePath);
+        long fileLength = file.Length;
+        IsLargeArchive = fileLength >= 65536;
+        if (IsLargeArchive && CachedIndices.TryGetValue((FilePath, fileLength, lastWriteUtc), out Dictionary<string, DatEntry>? cached))
+        {
+            _entries = cached;
+            return;
+        }
+        _entries = new Dictionary<string, DatEntry>(StringComparer.OrdinalIgnoreCase);
         using var reader = new BinaryReader(file, Encoding.ASCII);
         if (file.Length < 12) throw new InvalidDataException("DAT footer is truncated.");
         file.Position = file.Length - 8;
@@ -54,6 +65,8 @@ public sealed class DatArchive
                 throw new InvalidDataException($"Duplicate DAT path: {name}");
         }
         if (file.Position != file.Length - 8) throw new InvalidDataException("DAT index size mismatch.");
+        if (IsLargeArchive)
+            CachedIndices[(FilePath, fileLength, lastWriteUtc)] = _entries;
     }
 
     public byte[] Read(string path)

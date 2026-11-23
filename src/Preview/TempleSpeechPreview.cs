@@ -59,8 +59,8 @@ public partial class TemplePreview
         if (blocked != null) { NavigationStatus(blocked); return; }
         try
         {
-            var data = new GameData(_directory!); var profile = TempleSpeechProfile.Create(_map!, data.Read);
-            var modSources = new TalkingHeadModSources(data);
+            var data = GetOrLoadGameData(_directory!); var profile = TempleSpeechProfile.Create(_map!, data.Read);
+            var modSources = GetTalkingHeadSources();
             var baseMessages = MessageTextFile.Read(data.Read($"text/{_objectText!.Language}/dialog/actemvil.msg"));
             var camMessages = modSources.TryReadMessageText(_objectText.Language, "actemvil.msg", out MessageTextFile? modMsg) && modMsg != null
                 ? modMsg : baseMessages;

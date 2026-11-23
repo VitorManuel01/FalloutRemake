@@ -10,6 +10,7 @@ public partial class ContainerLootWindow
     private ClassicNativeDialogCanvas _transferCanvas = null!;
     private InventorySpriteList _playerSprites = null!, _containerSprites = null!;
     private CharacterModelPreview _looterPreview = null!;
+    private ContainerModelPreview _containerModelPreview = null!;
     private TextureRect _containerPortrait = null!;
     private RichTextLabel _transferStatus = null!;
     private Button _approachHotspot = null!;
@@ -31,6 +32,8 @@ public partial class ContainerLootWindow
         _containerPortrait = new TextureRect { Name = "LootContainerPortrait", Position = new(425, 37), Size = new(64, 98),
             ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
             MouseFilter = Control.MouseFilterEnum.Ignore, TextureFilter = CanvasItem.TextureFilterEnum.Nearest }; canvas.AddChild(_containerPortrait);
+        _containerModelPreview = new ContainerModelPreview { Name = "LootContainerModelPreview", Position = new(425, 37), Size = new(64, 98), Visible = false };
+        canvas.AddChild(_containerModelPreview);
         _playerSprites = new InventorySpriteList { Name = "TransferPlayerItems" }; canvas.AddChild(_playerSprites); canvas.Place(_playerSprites, new(174, 37, 64, 300));
         _containerSprites = new InventorySpriteList { Name = "TransferContainerItems" }; canvas.AddChild(_containerSprites); canvas.Place(_containerSprites, new(293, 37, 64, 300));
         InventorySpriteList.AddArrows(canvas, _playerSprites, new(128, 36));
@@ -53,7 +56,9 @@ public partial class ContainerLootWindow
         _all.Size = new(39, 41);
     }
     public void SetTransferPresentation(PlayerCharacter character, CarriedItem[] carried, Func<CarriedItem, Texture2D?> artwork,
-        Func<CarriedItem, string> name, Func<CarriedItem, int, ItemTakeStatus> canDeposit, Texture2D? ownerArt, PlayerOutfitKind outfit = PlayerOutfitKind.Tribal)
+        Func<CarriedItem, string> name, Func<CarriedItem, int, ItemTakeStatus> canDeposit, Texture2D? ownerArt,
+        PlayerOutfitKind outfit = PlayerOutfitKind.Tribal, PackedScene? ownerModelScene = null, string? ownerModelPath = null,
+        float ownerModelYaw = 0f, string? ownerModelPoseClip = null)
     {
         _transferContext = Guid.NewGuid().ToString(); _carriedRows = carried; _canDeposit = canDeposit;
         _approachHotspot.Disabled = _approach.Disabled;
@@ -66,6 +71,9 @@ public partial class ContainerLootWindow
             float scale = Math.Min(1, Math.Min(60 / logical.X, 100 / logical.Y));
             _containerPortrait.Size = logical * scale; _containerPortrait.Position = new Vector2(426, 39) + (new Vector2(60, 100) - _containerPortrait.Size) / 2;
         }
+        bool has3d = _containerModelPreview.SetModel(ownerModelScene, ownerModelPath, ownerModelYaw, ownerModelPoseClip);
+        _containerModelPreview.Visible = has3d;
+        _containerPortrait.Visible = !has3d && ownerArt != null;
         _playerSprites.Refresh(carried.Select(i => new InventorySpriteRow(PlayerBagWindow.RowKey(i), name(i), i.Quantity, artwork(i))));
         _containerSprites.Refresh(_lines.Values.Select(i => new InventorySpriteRow(i.Key, _text?.Invoke(i.Source)?.Name ?? "Item", i.Quantity,
             _items.GetRoot()?.GetChildren().FirstOrDefault(r => r.GetMetadata(0).AsString() == i.Key)?.GetIcon(0))));

@@ -235,9 +235,13 @@ public sealed class ScriptDialogueProfile
         if (!_lists.TryGetValue(list, out var file)) _lists[list] = file = _listPath(list) is { } path ? _messages(path) : null;
         return file?.Entries.TryGetValue(id, out var line) == true ? line.Text : $"[msg {list}:{id}]";
     }
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<(string Root, DataProfile Profile), ScriptDialogueProfile> CachedProfiles = new();
+
     /// <summary>Reads and hash-checks the audited programs; message list N is scripts.lst line N - 1 (CE scriptsGetMessageList).</summary>
     public static ScriptDialogueProfile Create(GameData data)
     {
+        if (data.IsCachedInstallation && CachedProfiles.TryGetValue((data.Root, data.ResolvedProfile), out ScriptDialogueProfile? cachedProfile))
+            return cachedProfile;
         var programs = new Dictionary<string, IntProgram>(StringComparer.OrdinalIgnoreCase);
         foreach (string path in Programs.Keys)
         {
@@ -269,12 +273,17 @@ public sealed class ScriptDialogueProfile
         catch (Exception error) when (error is IOException or InvalidDataException or KeyNotFoundException) { }
         var globals = GameGlobalFile.Read(data.Read("data/vault13.gam")).Entries.ToDictionary(e => e.Index, e => e.Value);
         var list = data.Read("scripts/scripts.lst");
-        var text = new PrototypeTextCatalog(data.Read, data.FindPaths("pro_"));
-        string? ListPath(int number)
+        var listCache = new Dictionary<int, ScriptListEntry?>();
+        ScriptListEntry? GetListEntry(int idx)
         {
-            try { return ScriptListMetadata.Read(list, number - 1).ProgramPath; }
-            catch (InvalidDataException) { return null; }
+            if (listCache.TryGetValue(idx, out ScriptListEntry? cachedEntry)) return cachedEntry;
+            try { cachedEntry = ScriptListMetadata.Read(list, idx); }
+            catch (InvalidDataException) { cachedEntry = null; }
+            listCache[idx] = cachedEntry;
+            return cachedEntry;
         }
+        var text = new PrototypeTextCatalog(data.Read, data.FindPaths("pro_"));
+        string? ListPath(int number) => GetListEntry(number - 1)?.ProgramPath;
         MessageTextFile? Messages(string program)
         {
             try { return MessageTextFile.Read(data.Read($"text/{text.Language}/dialog/{Path.GetFileNameWithoutExtension(program)}.msg")); }
@@ -286,11 +295,7 @@ public sealed class ScriptDialogueProfile
             try { return text.Resolve(catalog.Get(obj.Header.Pid))?.Name ?? "?"; }
             catch (Exception error) when (error is IOException or InvalidDataException or KeyNotFoundException) { return "?"; }
         }
-        int? Locals(int index)
-        {
-            try { return ScriptListMetadata.Read(list, index).DeclaredLocals; }
-            catch (InvalidDataException) { return null; }
-        }
+        int? Locals(int index) => GetListEntry(index)?.DeclaredLocals;
         MessageTextFile? scriptNames = null;
         try { scriptNames = MessageTextFile.Read(data.Read($"text/{text.Language}/game/scrname.msg")); }
         catch (Exception error) when (error is IOException or InvalidDataException or KeyNotFoundException) { }
@@ -337,10 +342,13 @@ public sealed class ScriptDialogueProfile
             }
         }
         catch (Exception error) when (error is IOException or InvalidDataException or KeyNotFoundException) { }
-        return new ScriptDialogueProfile(programs, globals, ListPath, Messages, Name, Locals)
+        var createdProfile = new ScriptDialogueProfile(programs, globals, ListPath, Messages, Name, Locals)
             { SmokeVerified = smoke, SporePlantsVerified = plants, ArgardenVerified = garden, GeckosVerified = geckos, BratVerified = brat,
               ReadProgram = path => IntProgram.Read(data.Read(path)), GrazingStart = grazing, ScriptName = ScriptNameLine }
             .WithSkillPrograms(skillPrograms, SkillLine, InventoryLine);
+        if (data.IsCachedInstallation)
+            CachedProfiles[(data.Root, data.ResolvedProfile)] = createdProfile;
+        return createdProfile;
     }
 }
 

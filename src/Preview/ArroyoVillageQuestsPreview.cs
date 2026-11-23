@@ -160,7 +160,7 @@ public partial class TemplePreview
 
     private MessageTextFile? JordanText()
     {
-        try { return MessageTextFile.Read(new GameData(_directory!).Read($"text/{_objectText?.Language ?? "english"}/dialog/acjordan.msg")); }
+        try { return MessageTextFile.Read(GetOrLoadGameData(_directory!).Read($"text/{_objectText?.Language ?? "english"}/dialog/acjordan.msg")); }
         catch (Exception error) when (error is IOException or InvalidDataException or KeyNotFoundException) { return null; }
     }
 
@@ -236,7 +236,7 @@ public partial class TemplePreview
         dialog.UiSfxRequested = path => PlayUiClickSfx(path);
         void Close() { if (_npcDialogueWindow == dialog) CloseNpcDialogueWindow(); }
         dialog.Confirmed += Close; dialog.Canceled += Close; dialog.CloseRequested += Close;
-        dialog.Bind(session, new TalkingHeadModSources(new GameData(_directory!)));
+        dialog.Bind(session, GetTalkingHeadSources());
         var (playerPos, npcPos) = DialogueActorPositions(npcKey);
         dialog.ConfigureWorldCutout(_camera?.GetWorld3D(), playerPos, npcPos, _yaw, CameraPitch, _camera?.CullMask ?? 1u);
         PopupAboveHud(dialog, new Vector2(640, 480), 1.6f);
@@ -250,7 +250,7 @@ public partial class TemplePreview
     {
         CloseNpcDialogueWindow(); CloseModularWindow(); ClearRouteHover();
         GetTree().Root.GuiEmbedSubwindows = true;
-        var sources = new TalkingHeadModSources(new GameData(_directory!));
+        var sources = GetTalkingHeadSources();
         sources.TryReadMessageText(_objectText?.Language ?? "english", spec.DialogMsgFile, out MessageTextFile? messages);
         var session = new ScriptNpcDialogueSession(world, spec, first, messages, finished => FinishScriptDialogue(finished, xp, npc.Source.Key),
             () => _campaign == world && CanOpenBarter(npc.Source.Key));
@@ -308,7 +308,7 @@ public partial class TemplePreview
         var dialog = new ClassicDialogueWindow { Title = view.Speaker, Size = dlgSize, Theme = _hud.GetChild<Control>(0).Theme };
         _villageDialogue = dialog; _hud.AddChild(dialog);
         var (classicPlayerPos, classicNpcPos) = DialogueActorPositions(npc.Source.Key);
-        TalkingHeadModSources? classicSources = _directory != null ? new TalkingHeadModSources(new GameData(_directory)) : null;
+        TalkingHeadModSources? classicSources = _directory != null ? GetTalkingHeadSources() : null;
         dialog.ConfigureClassicStage(_camera?.GetWorld3D(), classicPlayerPos, classicNpcPos, _yaw, CameraPitch, _camera?.CullMask ?? 1u, classicSources);
         void Abandon()
         {

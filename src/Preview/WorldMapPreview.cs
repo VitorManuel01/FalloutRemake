@@ -44,7 +44,7 @@ public partial class TemplePreview
         ClearRouteHover();
         GetTree().Root.GuiEmbedSubwindows = true;
 
-        GameData? data = !string.IsNullOrWhiteSpace(_directory) ? new GameData(_directory) : null;
+        GameData? data = !string.IsNullOrWhiteSpace(_directory) ? GetOrLoadGameData(_directory) : null;
         var session = new PreviewWorldMapSession(_campaign, data, _mapCatalog);
 
         Vector2 viewport = GetViewport().GetVisibleRect().Size;
@@ -93,7 +93,7 @@ public partial class TemplePreview
     private void LoadArroyoExteriorPreviewMap(int mapId)
     {
         if (string.IsNullOrWhiteSpace(_directory) || _mapCatalog == null) return;
-        var data = new GameData(_directory);
+        var data = GetOrLoadGameData(_directory);
 
         _campaign = new WorldSession(id => _mapCatalog.Load(data, id), PrologueWorldMap.CampaignMaps, initialMap: mapId);
         BindCurrentArea();

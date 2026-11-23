@@ -147,7 +147,7 @@ void fragment() {
     liq_col = mix(liq_col, muck_col, muck_mask * 0.58);
 
     // Animated rising radioactive gas bubble rings (crisp emerald highlights, never blown out!)
-    float bubbles = rad_bubbles(v_world_pos.xz, TIME) * liquid_mask;
+    float bubbles = liquid_mask > 0.005 ? rad_bubbles(v_world_pos.xz, TIME) * liquid_mask : 0.0;
     liq_col = mix(liq_col, vec3(0.16, 0.44, 0.05), bubbles * 0.72);
 
     vec3 albedo = mix(mud_col, liq_col, liquid_mask);
@@ -174,6 +174,8 @@ void fragment() {
 ";
 
     private Shader? _fo4RadPoolShader;
+    private ArrayMesh? _cachedRadPoolMesh;
+    private ShaderMaterial? _cachedFo4RadPoolMaterial;
     private readonly Dictionary<string, Texture2D?> _radPoolTextures = new(StringComparer.OrdinalIgnoreCase);
 
     private Texture2D? LoadRadPoolTexture(string filename)
@@ -370,8 +372,10 @@ void fragment() {
     /// Creates a gently sculpted recessed puddle basin mesh (32 angular × 6 radial rings) so FO4 Glowing Sea
     /// radioactive pools nest organically into Arroyo's desert ground instead of sitting like flat cylinder pancakes.
     /// </summary>
-    private static ArrayMesh BuildRadioactivePoolMesh(ResourceScope resources)
+    private ArrayMesh BuildRadioactivePoolMesh(ResourceScope resources)
     {
+        if (_cachedRadPoolMesh != null && IsInstanceValid(_cachedRadPoolMesh))
+            return _cachedRadPoolMesh;
         const int segs = 32;
         const int rings = 6;
         float[] radii = { 0.0f, 0.25f, 0.50f, 0.66f, 0.82f, 1.00f };
@@ -449,13 +453,16 @@ void fragment() {
         arrays[(int)Mesh.ArrayType.TexUV] = uvs.ToArray();
         arrays[(int)Mesh.ArrayType.Index] = indices.ToArray();
 
-        var mesh = resources.Own(new ArrayMesh());
+        var mesh = _resources.Own(new ArrayMesh());
         mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
+        _cachedRadPoolMesh = mesh;
         return mesh;
     }
 
     private ShaderMaterial? CreateFo4RadioactivePoolMaterial(ResourceScope resources)
     {
+        if (_cachedFo4RadPoolMaterial != null && IsInstanceValid(_cachedFo4RadPoolMaterial))
+            return _cachedFo4RadPoolMaterial;
         Texture2D? gsWaterD = LoadRadPoolTexture("gs_water_d.png");
         Texture2D? gsWaterN = LoadRadPoolTexture("gs_water_n.png");
         Texture2D? gsMuckD = LoadRadPoolTexture("gs_topmuck_d.png");
@@ -467,7 +474,7 @@ void fragment() {
             return null;
 
         _fo4RadPoolShader ??= _resources.Own(new Shader { Code = Fo4RadioactivePoolShaderCode });
-        var mat = resources.Own(new ShaderMaterial { Shader = _fo4RadPoolShader });
+        var mat = _resources.Own(new ShaderMaterial { Shader = _fo4RadPoolShader });
         mat.SetShaderParameter("gs_water_d", gsWaterD);
         mat.SetShaderParameter("gs_water_n", gsWaterN);
         mat.SetShaderParameter("gs_topmuck_d", gsMuckD);
@@ -475,6 +482,7 @@ void fragment() {
         mat.SetShaderParameter("gs_mud_n", gsMudN);
         mat.SetShaderParameter("goopuddle_d", gooD);
         mat.SetShaderParameter("goopuddle_n", gooN);
+        _cachedFo4RadPoolMaterial = mat;
         return mat;
     }
 }

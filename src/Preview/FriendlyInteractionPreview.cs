@@ -103,8 +103,17 @@ public partial class TemplePreview
         _friendlyPending = null; _friendlyLookTimes.Clear();
         _friendlySession = _campaign?.SessionToken ?? Guid.Empty;
         _friendlyMap = _campaign?.CurrentMap ?? -1; _friendlyElevation = _elevation;
+        _friendlyHoverRayCached = false;
         _friendlyHint?.Hide(); _friendlyIcon?.Hide();
     }
+
+    private bool _friendlyHoverRayCached;
+    private Vector2 _lastFriendlyRayScreen;
+    private Vector3 _lastFriendlyRayCamPos;
+    private float _lastFriendlyRayCamSize;
+    private HexNavigation? _lastFriendlyRayNav;
+    private PreviewLayout? _lastFriendlyRayLayout;
+    private int _lastFriendlyRayGroundCount = -1;
 
     private void CancelFriendlyInteraction() { _friendlyPending = null; _friendlyGroundPending = null; }
 
@@ -122,8 +131,41 @@ public partial class TemplePreview
     private void UpdateFriendlyHover(Vector2 screen, double delta)
     {
         bool blocked = _walkMode || InspectorOpen || InCombat || _hud.MouseOverPanelAt(screen);
-        var ground = blocked ? null : FriendlyGroundAtScreen(screen);
-        PreviewObject? hovered = blocked || ground != null ? null : InteractionObjectAtScreen(screen);
+        FriendlyGroundTarget? ground;
+        PreviewObject? hovered;
+        Vector3 camPos = _camera.GlobalPosition;
+        float camSize = _camera.Size;
+        int groundCount = _groundNodes.Count;
+        if (blocked)
+        {
+            ground = null;
+            hovered = null;
+            _friendlyHoverRayCached = false;
+        }
+        else if (_friendlyHoverRayCached
+            && screen.IsEqualApprox(_lastFriendlyRayScreen)
+            && camPos.IsEqualApprox(_lastFriendlyRayCamPos)
+            && Mathf.IsEqualApprox(camSize, _lastFriendlyRayCamSize)
+            && ReferenceEquals(_lastFriendlyRayNav, _navigation)
+            && ReferenceEquals(_lastFriendlyRayLayout, _layout)
+            && _lastFriendlyRayGroundCount == groundCount
+            && (_friendlyHovered == null || (_friendlyHovered.Kind != PreviewKind.Critter && (_friendlyHovered.Kind != PreviewKind.Door || !IsDoorAnimating(_friendlyHovered.Source.Key)))))
+        {
+            ground = _friendlyGround;
+            hovered = _friendlyHovered;
+        }
+        else
+        {
+            ground = FriendlyGroundAtScreen(screen);
+            hovered = ground != null ? null : InteractionObjectAtScreen(screen);
+            _friendlyHoverRayCached = true;
+            _lastFriendlyRayScreen = screen;
+            _lastFriendlyRayCamPos = camPos;
+            _lastFriendlyRayCamSize = camSize;
+            _lastFriendlyRayNav = _navigation;
+            _lastFriendlyRayLayout = _layout;
+            _lastFriendlyRayGroundCount = groundCount;
+        }
         if (hovered?.Source.Key != _friendlyHovered?.Source.Key || ground?.Identity != _friendlyGround?.Identity)
         {
             _friendlyHovered = hovered; _friendlyGround = ground; _friendlyHoverTime = 0; _friendlyObservedThisHover = false;

@@ -51,9 +51,13 @@ public partial class NativeInterfaceCanvas : Control
         Rect2 bounds = AvailableRegion?.Invoke() ?? new Rect2(0, 0, window.Size.X, window.Size.Y);
         float scale = Math.Min(bounds.Size.X / NativeSize.X, bounds.Size.Y / NativeSize.Y);
         Vector2 position = bounds.Position + (bounds.Size - NativeSize * scale) / 2;
-        bool changed = Scale != Vector2.One * scale || Position != position || Size != NativeSize;
-        Scale = Vector2.One * scale; Position = position; Size = NativeSize;
-        if (changed) LayoutChanged?.Invoke();
+        Vector2 desiredScale = Vector2.One * scale;
+        bool changed = Scale != desiredScale || Position != position || Size != NativeSize;
+        if (changed)
+        {
+            Scale = desiredScale; Position = position; Size = NativeSize;
+            LayoutChanged?.Invoke();
+        }
     }
     public void SetLogicalSize(Vector2 size)
     {

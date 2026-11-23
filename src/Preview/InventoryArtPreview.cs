@@ -12,6 +12,8 @@ namespace FalloutRemake.Preview;
 public partial class TemplePreview
 {
     private InventoryArtCatalog? _inventoryArt;
+    private InventoryArtCatalog? _lastInventoryArt;
+    private string? _inventoryPaletteSha256;
     private readonly Dictionary<string, ImageTexture> _itemTextures = new();
     private readonly HashSet<int> _unavailableItemArt = new();
     private Texture2D? InventoryTexture(int sourceMap, MapObject item) =>
@@ -23,7 +25,12 @@ public partial class TemplePreview
         try
         {
             InventoryArt art = _inventoryArt.Get(fid.Value)!;
-            string palette = _inventoryArt.Dependencies.Single(d => d.Path == "color.pal").Sha256;
+            if (!ReferenceEquals(_lastInventoryArt, _inventoryArt) || _inventoryPaletteSha256 == null)
+            {
+                _inventoryPaletteSha256 = _inventoryArt.Dependencies.Single(d => d.Path == "color.pal").Sha256;
+                _lastInventoryArt = _inventoryArt;
+            }
+            string palette = _inventoryPaletteSha256;
             string key = $"{fid}:{palette}:{art.Source.Path}:{art.Source.Sha256}";
             if (_itemTextures.TryGetValue(key, out ImageTexture? texture)) return texture;
             if (_itemTextures.Count >= 512) throw new InvalidDataException("Inventory texture cache limit reached.");
@@ -43,7 +50,8 @@ public partial class TemplePreview
         {
             try
             {
-                int? fid = new PrototypeCatalog(new ResourceCatalog(new GameData(_directory).Read)).Get(Runtime.ExplosiveUseProposal.ActivePid).InventoryFid;
+                var protos = _runtimePrototypes ?? new PrototypeCatalog(new ResourceCatalog(GetOrLoadGameData(_directory).Read));
+                int? fid = protos.Get(Runtime.ExplosiveUseProposal.ActivePid).InventoryFid;
                 if (InventoryTextureByFid(fid) is { } armed) return armed;
             }
             catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException) { }

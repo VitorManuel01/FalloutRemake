@@ -12,7 +12,12 @@ public partial class TemplePreview
     private void SetNavigationGrid(bool enabled)
     {
         _showNavigationGrid = enabled; _hud.NavigationGrid(enabled);
-        if (_navigationOverlay != null) _navigationOverlay.Visible = _walkMode && enabled;
+        if (_navigationOverlay != null)
+        {
+            bool show = _walkMode && enabled;
+            if (show && _navigationOverlayDirty) PopulateNavigationOverlay();
+            _navigationOverlay.Visible = show;
+        }
     }
     private async Task CheckNavigationGrid()
     {

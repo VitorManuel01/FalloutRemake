@@ -149,8 +149,11 @@ void fragment() {
         }
     }
 
-    private static void TintNodeStoneMaterials(Node root, Color albedoMultiplier, ResourceScope resources)
+    private readonly Dictionary<(ulong SourceId, uint ColorRgba), StandardMaterial3D> _tintedStoneMaterialCache = new();
+
+    private void TintNodeStoneMaterials(Node root, Color albedoMultiplier, ResourceScope resources)
     {
+        uint colorKey = albedoMultiplier.ToRgba32();
         foreach (Node ch in root.FindChildren("*", nameof(MeshInstance3D), true, false))
         {
             if (ch is not MeshInstance3D mi || mi.Mesh == null) continue;
@@ -159,12 +162,17 @@ void fragment() {
             {
                 Material? src = mi.GetActiveMaterial(s);
                 if (src is not StandardMaterial3D std) continue;
-                var clone = resources.Own((StandardMaterial3D)std.Duplicate());
-                clone.AlbedoColor = new Color(
-                    std.AlbedoColor.R * albedoMultiplier.R,
-                    std.AlbedoColor.G * albedoMultiplier.G,
-                    std.AlbedoColor.B * albedoMultiplier.B,
-                    std.AlbedoColor.A);
+                var cacheKey = (std.GetInstanceId(), colorKey);
+                if (!_tintedStoneMaterialCache.TryGetValue(cacheKey, out StandardMaterial3D? clone) || !IsInstanceValid(clone))
+                {
+                    clone = _resources.Own((StandardMaterial3D)std.Duplicate());
+                    clone.AlbedoColor = new Color(
+                        std.AlbedoColor.R * albedoMultiplier.R,
+                        std.AlbedoColor.G * albedoMultiplier.G,
+                        std.AlbedoColor.B * albedoMultiplier.B,
+                        std.AlbedoColor.A);
+                    _tintedStoneMaterialCache[cacheKey] = clone;
+                }
                 mi.SetSurfaceOverrideMaterial(s, clone);
             }
         }
@@ -512,11 +520,10 @@ void fragment() {
         };
         string barrelCactusPath = ArroyoBridgeDir + "BridgeBarrelCactus.glb";
 
-        // Build fresh current-map navigation & exit-zone maps here because BuildArroyoScenery() runs BEFORE
-        // BuildExitGridZones() and BuildNavigation() in BuildWorld() — guaranteeing 0 perimeter trees ever sprout
-        // inside the SW Arroyo Village exit pad or on interior walkable corridor hexes!
-        HexNavigation? mapNav = _doors?.Navigation(_elevation) ?? (_map != null ? HexNavigation.FromMap(_map, _elevation) : null);
-        ExitZoneMap? mapExits = mapNav != null ? ExitZoneMap.Build(_layout, mapNav, CreateExitValidityFilter(mapNav)) : null;
+        // Reuse current-map navigation & exit-zone maps if already initialized in BuildWorld(), falling back to
+        // building on demand — guaranteeing 0 perimeter trees ever sprout inside the SW Arroyo Village exit pad or on interior walkable corridor hexes!
+        HexNavigation? mapNav = _navigation ?? _doors?.Navigation(_elevation) ?? (_map != null ? HexNavigation.FromMap(_map, _elevation) : null);
+        ExitZoneMap? mapExits = mapNav != null ? EnsureExitZoneMap(mapNav) : _exitZoneMap;
 
         // Collect all existing map trees, rocks, cacti, NPCs, totems, items & exit-zone hexes so perimeter forest never collides with them!
         var occupied = new List<(GroundPoint Pos, float MinDist)>(512);

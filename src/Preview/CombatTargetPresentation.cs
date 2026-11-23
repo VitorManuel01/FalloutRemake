@@ -123,6 +123,15 @@ public partial class CombatTargetPresentation : CanvasLayer
 
     public void ShowTargets(IReadOnlyDictionary<string, Node3D> targets, bool reticle, Vector2 screen)
     {
+        if (targets.Count == 0 && _originalLayers.Count == 0)
+        {
+            _ids.Clear();
+            if (_outline.Visible) _outline.Visible = false;
+            if (MaskViewport.RenderTargetUpdateMode != SubViewport.UpdateMode.Disabled)
+                MaskViewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled;
+            SetReticle(false, screen);
+            return;
+        }
         var wanted = new HashSet<MeshInstance3D>();
         _ids.Clear();
         foreach (var (id, root) in targets)
@@ -143,16 +152,19 @@ public partial class CombatTargetPresentation : CanvasLayer
                 }
             }
         }
-        foreach (var (mesh, hadMaskBit) in _originalLayers.ToArray())
+        if (_originalLayers.Count != wanted.Count)
         {
-            if (wanted.Contains(mesh)) continue;
-            if (GodotObject.IsInstanceValid(mesh) && hadMaskBit == 0u) mesh.Layers &= ~MaskLayer;
-            _originalLayers.Remove(mesh);
+            foreach (var (mesh, hadMaskBit) in _originalLayers.ToArray())
+            {
+                if (wanted.Contains(mesh)) continue;
+                if (GodotObject.IsInstanceValid(mesh) && hadMaskBit == 0u) mesh.Layers &= ~MaskLayer;
+                _originalLayers.Remove(mesh);
+            }
         }
         _outline.Visible = wanted.Count > 0;
         MaskViewport.RenderTargetUpdateMode = _outline.Visible ? SubViewport.UpdateMode.Always : SubViewport.UpdateMode.Disabled;
         SetReticle(reticle && _ids.Count > 0, screen);
-        SyncCamera();
+        if (_outline.Visible) SyncCamera();
     }
 
     public void SyncCamera()
@@ -195,6 +207,8 @@ public partial class CombatTargetPresentation : CanvasLayer
 
     public void Clear()
     {
+        if (_originalLayers.Count == 0 && _ids.Count == 0 && !_outline.Visible && !_reticle.Visible && !_reticleBadge.Visible && ReticleBadgeText.Length == 0)
+            return;
         foreach (var (mesh, hadMaskBit) in _originalLayers)
             if (GodotObject.IsInstanceValid(mesh) && hadMaskBit == 0u) mesh.Layers &= ~MaskLayer;
         _originalLayers.Clear(); _ids.Clear(); ReticleBadgeText = ""; _reticleBadge.Visible = false;

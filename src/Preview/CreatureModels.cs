@@ -422,8 +422,13 @@ public partial class TemplePreview
         return events;
     }
 
-    private static Dictionary<string, Animation> ReadAnimationsFromGlb(string animGlbPath)
+    private readonly Dictionary<string, Dictionary<string, Animation>> _rawGlbAnimationsCache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, Dictionary<string, Dictionary<string, float>>> _clipEventsCache = new(StringComparer.OrdinalIgnoreCase);
+
+    private Dictionary<string, Animation> ReadAnimationsFromGlb(string animGlbPath)
     {
+        if (_rawGlbAnimationsCache.TryGetValue(animGlbPath, out Dictionary<string, Animation>? cached))
+            return cached;
         var clips = new Dictionary<string, Animation>(StringComparer.Ordinal);
         if (ResourceLoader.Exists(animGlbPath) && ResourceLoader.Load<PackedScene>(animGlbPath) is { } animScene)
         {
@@ -437,7 +442,7 @@ public partial class TemplePreview
                         string key = animName.ToString();
                         int slash = key.LastIndexOf('/');
                         string clipName = slash >= 0 ? key[(slash + 1)..] : key;
-                        clips[clipName] = (Animation)srcPlayer.GetAnimation(animName).Duplicate(true);
+                        clips[clipName] = _resources.Own((Animation)srcPlayer.GetAnimation(animName).Duplicate(true));
                     }
                 }
             }
@@ -447,6 +452,7 @@ public partial class TemplePreview
         {
             GD.PushWarning($"CREATURE_MODEL_UNAVAILABLE: {animGlbPath}");
         }
+        _rawGlbAnimationsCache[animGlbPath] = clips;
         return clips;
     }
 
@@ -489,7 +495,7 @@ public partial class TemplePreview
         return cloned;
     }
 
-    private static void MergeExternalCreatureClips(AnimationPlayer targetPlayer, Skeleton3D? targetSkeleton, string externalGlbPath)
+    private void MergeExternalCreatureClips(AnimationPlayer targetPlayer, Skeleton3D? targetSkeleton, string externalGlbPath)
     {
         if (targetSkeleton == null || !targetPlayer.HasAnimation("Idle")) return;
         Dictionary<string, Animation> imported = ReadAnimationsFromGlb(externalGlbPath);
@@ -954,16 +960,27 @@ public partial class TemplePreview
     }
 
     // <model>.clips.json, written next to the model by export_game_glb.py: {"events": {clip: {AttachHand: s, ...}}}.
-    private static Dictionary<string, Dictionary<string, float>> ClipEvents(string modelPath)
+    private Dictionary<string, Dictionary<string, float>> ClipEvents(string modelPath)
     {
-        var events = new Dictionary<string, Dictionary<string, float>>();
-        string path = modelPath[..^Path.GetExtension(modelPath).Length] + ".clips.json";
-        if (!Godot.FileAccess.FileExists(path)) return events;
-        using var doc = System.Text.Json.JsonDocument.Parse(Godot.FileAccess.GetFileAsString(path));
-        if (!doc.RootElement.TryGetProperty("events", out var all)) return events;
-        foreach (var clip in all.EnumerateObject())
-            events[clip.Name] = clip.Value.EnumerateObject().ToDictionary(e => e.Name, e => (float)e.Value.GetDouble());
-        return events;
+        if (!_clipEventsCache.TryGetValue(modelPath, out Dictionary<string, Dictionary<string, float>>? cached))
+        {
+            cached = new Dictionary<string, Dictionary<string, float>>(StringComparer.Ordinal);
+            string path = modelPath[..^Path.GetExtension(modelPath).Length] + ".clips.json";
+            if (Godot.FileAccess.FileExists(path))
+            {
+                using var doc = System.Text.Json.JsonDocument.Parse(Godot.FileAccess.GetFileAsString(path));
+                if (doc.RootElement.TryGetProperty("events", out var all))
+                {
+                    foreach (var clip in all.EnumerateObject())
+                        cached[clip.Name] = clip.Value.EnumerateObject().ToDictionary(e => e.Name, e => (float)e.Value.GetDouble(), StringComparer.Ordinal);
+                }
+            }
+            _clipEventsCache[modelPath] = cached;
+        }
+        var copy = new Dictionary<string, Dictionary<string, float>>(cached.Count, StringComparer.Ordinal);
+        foreach (var (clipName, evMap) in cached)
+            copy[clipName] = new Dictionary<string, float>(evMap, StringComparer.Ordinal);
+        return copy;
     }
 
     public enum DeathPresentationKind { Normal, HeavyOrCritical, RangedOrExplosion, Poison, Trap }
@@ -1035,9 +1052,14 @@ public partial class TemplePreview
     {
         if (_posingActors) return;
         float dt = (float)delta;
-        foreach (var (key, rig) in _creatureModels.ToArray())
+        List<string>? invalidKeys = null;
+        foreach (var (key, rig) in _creatureModels)
         {
-            if (!IsInstanceValid(rig.Model) || !_bodies.TryGetValue(key, out StaticBody3D? body) || !IsInstanceValid(body)) { _creatureModels.Remove(key); continue; }
+            if (!IsInstanceValid(rig.Model) || !_bodies.TryGetValue(key, out StaticBody3D? body) || !IsInstanceValid(body))
+            {
+                (invalidKeys ??= new List<string>()).Add(key);
+                continue;
+            }
             CombatantState? fighter = _combat?.Combatants.FirstOrDefault(c => !c.IsPlayer && c.Id == key);
             if (fighter is { Alive: false } && !_pendingCorpseDeaths.Contains(key) && !body.HasMeta("defeated"))
                 ApplyCorpseOrFallback(body, instant: !AnimateCombat, DeathPresentationKind.Normal, null);
@@ -1048,6 +1070,10 @@ public partial class TemplePreview
                 rig.Yaw = rig.BaseYaw;
             }
             UpdateRig(rig, dt, defeated);
+        }
+        if (invalidKeys != null)
+        {
+            foreach (string key in invalidKeys) _creatureModels.Remove(key);
         }
         if (_playerRig != null)
         {

@@ -70,9 +70,10 @@ public partial class TemplePreview
             _campaign.Current.Items.ContainerStatus(_lootOwner), item => InventoryTexture(SourceMap(item), item),
             ScriptedContainerExplanation(_campaign.Current.Map, owner),
             () => _campaign.CanTakeAllItems(_lootOwner, _walker?.Moving == true));
+        var (ownerScene, ownerModelPath, ownerModelYaw, ownerPoseClip) = ResolveContainerPreviewModel(owner);
         _loot.SetTransferPresentation(_campaign.Character, _campaign.Carried.ToArray(), i => InventoryTexture(i.Map, i.Source),
             i => CarriedText(i)?.Name ?? "Item", (i, q) => _campaign.CanDepositItem(i, _lootOwner, q, _walker?.Moving == true), ObjectPortraitTexture(owner.Header.Fid, owner.Header.Rotation),
-            ResolvePlayerOutfitKind());
+            ResolvePlayerOutfitKind(), ownerScene, ownerModelPath, ownerModelYaw, ownerPoseClip);
     }
     private static string? ScriptedContainerExplanation(MapDocument map, MapObject owner)
     {

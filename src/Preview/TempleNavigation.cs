@@ -17,6 +17,12 @@ public partial class TemplePreview
     private HexWalker? _walker;
     private Node3D? _walkerNode;
     private MultiMeshInstance3D? _navigationOverlay;
+    private CylinderMesh? _navOverlayHexMesh;
+    private StandardMaterial3D? _navOverlayMaterial;
+    private bool _navigationOverlayDirty;
+    private static readonly Color BlockedHexColor = new("c76a5a");
+    private static readonly Color ExitHexColor = new("eacb70");
+    private static readonly Color ReachableHexColor = new("5bbb96");
     private MeshInstance3D? _routeVisual;
     private bool _walkMode, _checkingNavigation;
 
@@ -27,14 +33,15 @@ public partial class TemplePreview
         using var resources = new ResourceScope();
         _committedRoute = Array.Empty<int>();
         ClearRouteHover(); _hoverLine = null; _hoverTarget = null;
+        HexNavigation? prebuiltNav = _navigation;
         _walker = null; _navigation = null; _reachable = null; _walkerNode = null; _navigationStale = false;
-        _navigationOverlay = null; _routeVisual = null; _walkMode = false;
+        _navigationOverlay = null; _navigationOverlayDirty = false; _routeVisual = null; _walkMode = false;
         ApplyDoorVisuals();
         if (_map == null || _layout == null || _travel == null || _elevation != _travel.Location.Elevation)
         {
             RefreshDoorAction(); NavigationStatus($"Inspeção · o personagem permanece na elevação {_travel?.Location.Elevation ?? 0}."); return;
         }
-        _navigation = _doors!.Navigation(_elevation);
+        _navigation = prebuiltNav ?? _doors!.Navigation(_elevation);
         int start = _travel.Location.Hex;
         if (!_navigation.Walkable(start)) { NavigationStatus("Entrada bloqueada nos dados; marcador não criado."); return; }
         _walker = new HexWalker(_navigation, start);
@@ -83,30 +90,66 @@ public partial class TemplePreview
     {
         if (_navigation == null || _walker == null || _layout == null) return;
         ClearRouteHover();
-        using var resources = new ResourceScope();
         RebuildExitZoneMap();
         Func<int, bool>? outsideBounds = ShouldEnforcePlayableScrollBounds ? (hex => !IsHexInPlayableBounds(hex)) : null;
         _reachable = _navigation.ReachableFrom(_walker.CurrentHex, outsideBounds);
-        if (_navigationOverlay != null) { _world.RemoveChild(_navigationOverlay); _navigationOverlay.QueueFree(); }
-        var cells = new List<(int Hex, Color Color)>();
+        _navOverlayMaterial ??= _resources.Own(new StandardMaterial3D
+        {
+            VertexColorUseAsAlbedo = true,
+            VertexColorIsSrgb = true,
+            NoDepthTest = true,
+            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded
+        });
+        if (_navigationOverlay == null || !IsInstanceValid(_navigationOverlay))
+        {
+            _navigationOverlay = new MultiMeshInstance3D
+            {
+                Name = "HexPassability",
+                Visible = _walkMode && _showNavigationGrid,
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+                MaterialOverride = _navOverlayMaterial
+            };
+            _world.AddChild(_navigationOverlay);
+        }
+        else
+        {
+            _navigationOverlay.Visible = _walkMode && _showNavigationGrid;
+        }
+        _navigationOverlayDirty = true;
+        if (_walkMode && _showNavigationGrid)
+            PopulateNavigationOverlay();
+    }
+
+    private void PopulateNavigationOverlay()
+    {
+        if (_navigation == null || _reachable == null || _layout == null || _navigationOverlay == null || !IsInstanceValid(_navigationOverlay))
+            return;
+        _navigationOverlayDirty = false;
+        var cells = new List<(int Hex, Color Color)>(2048);
         for (int tile = 0; tile < 40000; tile++)
         {
-            if (!_navigation.Walkable(tile)) cells.Add((tile, new Color("c76a5a")));
+            if (!_navigation.Walkable(tile)) cells.Add((tile, BlockedHexColor));
             else if (_reachable.Distance(tile) >= 0)
-                cells.Add((tile, _navigation.IsExit(tile) ? new Color("eacb70") : new Color("5bbb96")));
+                cells.Add((tile, _navigation.IsExit(tile) ? ExitHexColor : ReachableHexColor));
         }
-        var instances = resources.Own(new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true,
-            Mesh = resources.Own(new CylinderMesh { TopRadius = .19f, BottomRadius = .19f, Height = .01f, RadialSegments = 6 }), InstanceCount = cells.Count });
+        _navOverlayHexMesh ??= _resources.Own(new CylinderMesh { TopRadius = .19f, BottomRadius = .19f, Height = .01f, RadialSegments = 6 });
+        MultiMesh? instances = _navigationOverlay.Multimesh;
+        if (instances == null)
+        {
+            instances = new MultiMesh
+            {
+                TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
+                UseColors = true,
+                Mesh = _navOverlayHexMesh
+            };
+            _navigationOverlay.Multimesh = instances;
+        }
+        instances.InstanceCount = cells.Count;
         for (int i = 0; i < cells.Count; i++)
         {
             instances.SetInstanceTransform(i, new Transform3D(Basis.Identity, Point(FalloutGrid.HexCenter(cells[i].Hex) - _layout.Origin, .035f)));
             instances.SetInstanceColor(i, cells[i].Color);
         }
-        _navigationOverlay = new MultiMeshInstance3D { Name = "HexPassability", Multimesh = instances, Visible = _walkMode && _showNavigationGrid,
-            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-            MaterialOverride = resources.Own(new StandardMaterial3D { VertexColorUseAsAlbedo = true, VertexColorIsSrgb = true, NoDepthTest = true,
-                ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded }) };
-        _world.AddChild(_navigationOverlay);
     }
 
     private void ToggleWalkMode()
@@ -116,7 +159,9 @@ public partial class TemplePreview
         if (_pendingSkillUse.HasValue && !_walkMode) CancelSkilldexTargeting();
         ClearRouteHover();
         _walkMode = !_walkMode;
-        _navigationOverlay!.Visible = _walkMode && _showNavigationGrid;
+        bool showGrid = _walkMode && _showNavigationGrid;
+        if (showGrid && _navigationOverlayDirty) PopulateNavigationOverlay();
+        _navigationOverlay!.Visible = showGrid;
         if (_routeVisual != null) _routeVisual.Visible = _walkMode && _routeVisual.Mesh != null;
         NavigationStatus(_walkMode ? "Modo movimento" : "Modo observação");
     }
