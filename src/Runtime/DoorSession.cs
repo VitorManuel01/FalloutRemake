@@ -34,6 +34,7 @@ public sealed class DoorSession
     public IReadOnlyDictionary<string, TemplateDoorInstance> TemplateDoors => _templates;
     public string? InitialTempleGateKey => _initialGateKey;
     private long _revision;
+    internal long Revision => _revision;
     private bool _resolving;
     internal Func<string, bool>? IsSceneryReplaced { get; set; }
     internal Func<MapObject, MapObject>? ProjectObject { get; set; }
@@ -168,6 +169,22 @@ public sealed class DoorSession
         => CanInteract(key, actorHex, elevation, moving, false);
     public DoorUseStatus CanLockpick(string key, int actorHex, int elevation, bool moving)
         => CanInteract(key, actorHex, elevation, moving, true);
+
+    /// <summary>
+    /// Fast O(1) availability check matching the non-navigation guards of <see cref="CanToggle"/>
+    /// (true iff CanToggle would NOT return NoDoor, Unavailable, or Inconsistent). Avoids rebuilding
+    /// a 40,000-hex <see cref="HexNavigation"/> grid per door during ALT highlighting or hover checks.
+    /// </summary>
+    public bool IsAvailableDoor(string key, int elevation)
+    {
+        if (ProjectDoor?.Invoke(key) != null) return true;
+        if (!_doors.TryGetValue(key, out DoorState? door)) return false;
+        ObjectHeader h = door.Source.Header;
+        if (!HexNavigation.Valid(h.Tile) || h.Elevation != elevation
+            || ((h.Fid >> 24) & 15) != 2 || (door.Flags & (HexNavigation.Hidden | HexNavigation.Multihex)) != 0)
+            return false;
+        return door.IsOpen == ((door.Flags & HexNavigation.NoBlock) != 0);
+    }
 
     private DoorUseStatus CanInteract(string key, int actorHex, int elevation, bool moving, bool lockpick)
     {

@@ -27,8 +27,16 @@ internal sealed class TempleWorldProgress
     internal NpcDepartureSnapshot Departure { get; }
     internal bool InitialGateOpen { get; }
     internal TempleTrialPath Path { get; }
+    internal MapObject Actor { get; }
+    private readonly DoorState _gate;
     internal TempleWorldProgress(TempleNpcDepartureProfile profile, NpcDepartureSnapshot departure, bool initialGateOpen, TempleTrialPath path = TempleTrialPath.Speech)
-    { profile.Validate(departure); Profile = profile; Departure = departure; InitialGateOpen = initialGateOpen; Path = path; }
+    {
+        profile.Validate(departure); Profile = profile; Departure = departure; InitialGateOpen = initialGateOpen; Path = path;
+        Actor = profile.Actor(departure);
+        var gate = profile.Gate(departure);
+        _gate = departure.Phase == NpcDeparturePhase.ToGate && initialGateOpen ? gate with
+        { Flags = gate.Flags | DoorSession.OpenDoorMask, OpenFlags = gate.OpenFlags | 1 } : gate;
+    }
     internal ScriptStateSnapshot Scripts()
     {
         var state = Profile.Speech.CreateInitial();
@@ -37,12 +45,7 @@ internal sealed class TempleWorldProgress
         if (state.Apply(writes, state.SessionToken, 0) != ScriptWriteStatus.Ready) throw new InvalidDataException("Temple progress script projection failed.");
         return state.Capture();
     }
-    internal DoorState Gate()
-    {
-        var gate = Profile.Gate(Departure);
-        return Departure.Phase == NpcDeparturePhase.ToGate && InitialGateOpen ? gate with
-        { Flags = gate.Flags | DoorSession.OpenDoorMask, OpenFlags = gate.OpenFlags | 1 } : gate;
-    }
+    internal DoorState Gate() => _gate;
     internal SavedTempleProgress Capture() => new(Profile.Fingerprint, Scripts(), Departure, InitialGateOpen);
     internal static TempleWorldProgress Restore(TempleNpcDepartureProfile profile, SavedTempleProgress saved)
     {
@@ -62,10 +65,35 @@ public sealed partial class WorldSession
 {
     private TempleWorldProgress? _templeProgress;
     private readonly Func<MapDocument, TempleNpcDepartureProfile>? _templeProfile;
+    private (int Map, int Elevation, string ActorKey, long DoorRev, bool GateOpen, TempleDuelOutcome Duel, int Unlocked, int Defeated, int Scenery, int Traps, int Globals, HexNavigation Nav)? _templeNpcNavCache;
     public Guid TempleToken { get; private set; } = Guid.NewGuid();
     public long TempleRevision { get; private set; }
     public SavedTempleProgress? TempleProgress => _templeProgress?.Capture();
+    public NpcDepartureSnapshot? TempleDeparture => _templeProgress?.Departure;
+    public string? TempleDepartureActorKey => _templeProgress?.Profile.ActorKey;
+    public string? TempleDepartureGateKey => _templeProgress?.Profile.GateKey;
     public TempleTrialPath? TempleTrial => _templeProgress?.Path;
+    private HexNavigation CachedTempleNpcNavigation(string actorKey)
+    {
+        bool gateOpen = _templeProgress?.Gate().IsOpen == true;
+        long doorRev = Current.Doors.Revision;
+        int unlocked = _keyUnlocked.Count;
+        int defeated = _defeated.Count;
+        int scenery = Current.Scenery.Capture().Length;
+        int traps = Traps.Count;
+        int globals = _scriptGlobals.Count;
+        if (_templeNpcNavCache is { } c
+            && c.Map == CurrentMap && c.Elevation == 2 && c.ActorKey == actorKey
+            && c.DoorRev == doorRev && c.GateOpen == gateOpen && c.Duel == _duelOutcome
+            && c.Unlocked == unlocked && c.Defeated == defeated && c.Scenery == scenery
+            && c.Traps == traps && c.Globals == globals)
+        {
+            return c.Nav;
+        }
+        HexNavigation nav = Current.Doors.NavigationForNpc(2, actorKey);
+        _templeNpcNavCache = (CurrentMap, 2, actorKey, doorRev, gateOpen, _duelOutcome, unlocked, defeated, scenery, traps, globals, nav);
+        return nav;
+    }
     public TempleNpcRouteInfo InspectTempleNpcRoute(bool allowDetour = false)
     {
         if (_templeProgress == null || CurrentMap != 3 || Location.Elevation != 2) return new(TempleWorldStatus.Unavailable,Array.Empty<int>());
@@ -73,7 +101,7 @@ public sealed partial class WorldSession
         if (state.Phase == NpcDeparturePhase.Hidden) return new(TempleWorldStatus.Complete,Array.Empty<int>());
         if (state.Phase == NpcDeparturePhase.GateDelay) return new(TempleWorldStatus.NotWalking,Array.Empty<int>());
         string? target = state.Phase == NpcDeparturePhase.ToGate ? _templeProgress.Profile.GateKey : null;
-        var nav = Current.Doors.NavigationForNpc(2,_templeProgress.Profile.ActorKey);
+        var nav = CachedTempleNpcNavigation(_templeProgress.Profile.ActorKey);
         int[] tiles;
         if (state.DetourHex is int detourHex)
         {
@@ -87,7 +115,7 @@ public sealed partial class WorldSession
             tiles = _templeProgress.Profile.Route(state.Phase).Skip(state.RouteIndex).ToArray();
             if (allowDetour && tiles.Skip(1).Any(h => h == Location.Hex || !nav.Walkable(h)))
             {
-                int currentHex = _templeProgress.Profile.Location(state).Hex;
+                int currentHex = _templeProgress.Actor.Header.Tile;
                 int goal = _templeProgress.Profile.Route(state.Phase)[^1];
                 HexRoute detour = nav.FindRoute(currentHex, goal, h => h == Location.Hex);
                 if (detour.Status == RouteStatus.Ready && detour.Tiles.Length >= 2)
@@ -102,7 +130,7 @@ public sealed partial class WorldSession
         return new(TempleWorldStatus.Ready,tiles,TargetKey: target);
     }
     public MapObject EffectiveObject(int map, MapObject source) => map == 3 && _templeProgress?.Profile.ActorKey == source.Key
-        ? _templeProgress.Profile.Actor(_templeProgress.Departure) : ScriptVisibility(map, DefeatedObject(map, source));
+        ? _templeProgress.Actor : ScriptVisibility(map, DefeatedObject(map, source));
     private DoorState? TempleGate(int map, string key) => map != 3 ? null
         : _templeProgress?.Profile.GateKey == key ? _templeProgress.Gate()
         : _duelProfile?.GateKey == key && _duelOutcome != TempleDuelOutcome.None && !_keyUnlocked.Contains(key) ? _duelProfile.LockedGate() : null;
@@ -158,7 +186,7 @@ public sealed partial class WorldSession
         if (state.Phase is not (NpcDeparturePhase.ToGate or NpcDeparturePhase.ToMiddle or NpcDeparturePhase.ToExit))
             return TempleWorldStatus.NotWalking;
 
-        var npcNav = Current.Doors.NavigationForNpc(2, current.Profile.ActorKey);
+        var npcNav = CachedTempleNpcNavigation(current.Profile.ActorKey);
         int[] canonRoute = current.Profile.Route(state.Phase);
         int? playerBlock = (CurrentMap == 3 && Location.Elevation == 2) ? Location.Hex : null;
 
@@ -179,7 +207,7 @@ public sealed partial class WorldSession
                 return playerBlockingNext ? TempleWorldStatus.Occupied : TempleWorldStatus.Blocked;
         }
 
-        int currentHex = current.Profile.Location(state).Hex;
+        int currentHex = current.Actor.Header.Tile;
         int goalHex = canonRoute[^1];
         HexRoute detour = npcNav.FindRoute(currentHex, goalHex, playerBlock is int pHex ? h => h == pHex : null);
         if (detour.Status != RouteStatus.Ready || detour.Tiles.Length < 2)

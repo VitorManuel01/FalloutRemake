@@ -449,6 +449,8 @@ public sealed partial class WorldSession
     }
     /// <summary>KLA-001: the unscripted stairs and ladders next to which the actor may stand on its current elevation.</summary>
     public IReadOnlyList<MapObject> Ladders => InCombat ? Array.Empty<MapObject>() : Current.Travel.Ladders(Location.Elevation);
+    /// <summary>O(1) check for whether <paramref name="key"/> is an interactive stair/ladder on the current elevation.</summary>
+    public bool IsLadder(string key) => !InCombat && Current.Travel.IsLadder(Location.Elevation, key);
     /// <summary>Stairs or a ladder (CE _obj_use): the same map changes elevation, another map loads like an exit grid.</summary>
     public ExitOption InspectLadder(string key, bool moving)
     {

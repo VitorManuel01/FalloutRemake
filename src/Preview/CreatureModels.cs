@@ -626,12 +626,24 @@ public partial class TemplePreview
     }
 
     private readonly Dictionary<string, ActorModel> _arroyoHumanModels = new(StringComparer.OrdinalIgnoreCase);
+    private ResourceCatalog? _scriptNameCatalog;
+    private readonly Dictionary<int, string?> _scriptNameCache = new();
 
     private string? ScriptNameFor(MapObject obj)
     {
-        if (obj.Header.ScriptIndex <= 0 || _artLists == null) return null;
-        try { return _artLists.ListEntry("scripts/scripts.lst", obj.Header.ScriptIndex, ""); }
-        catch (InvalidDataException) { return null; }
+        int idx = obj.Header.ScriptIndex;
+        if (idx <= 0 || _artLists == null) return null;
+        if (!ReferenceEquals(_scriptNameCatalog, _artLists))
+        {
+            _scriptNameCatalog = _artLists;
+            _scriptNameCache.Clear();
+        }
+        if (_scriptNameCache.TryGetValue(idx, out string? cached)) return cached;
+        string? resolved;
+        try { resolved = _artLists.ListEntry("scripts/scripts.lst", idx, ""); }
+        catch (InvalidDataException) { resolved = null; }
+        _scriptNameCache[idx] = resolved;
+        return resolved;
     }
 
     private ArroyoNpcSpec? ResolveArroyoNpc(PreviewObject obj) =>

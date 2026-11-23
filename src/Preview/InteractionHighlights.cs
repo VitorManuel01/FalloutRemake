@@ -48,16 +48,68 @@ void fragment() {
     private Node3D? _exitGridZonesNode;
     private Node3D? _exitHighlightMarkers;
     private readonly Dictionary<int, MeshInstance3D> _exitHighlightPadsByOffset = new();
+    private QuadMesh? _exitHighlightProxyMesh;
+    private StandardMaterial3D? _exitHighlightProxyMat;
     private Shader? _exitGridBandShader;
     private ExitZoneMap? _exitZoneMap;
-    private PreviewLayout? _exitZoneMapLayout;
-    private HexNavigation? _exitZoneMapNav;
+    private GroundPoint _exitZoneMapOrigin;
+    private int _exitZoneMapExitCount = -1;
+    private int _exitZoneMapMap = -1;
+    private int _exitZoneMapElevation = -1;
+    private ulong _exitZoneMapWalkableHash;
     private bool _exitZoneMapFilterExit;
     private bool _exitZoneMapFilterHidden;
+    private readonly HashSet<int> _validExitOffsets = new();
+    private PreviewLayout? _hlCandidateLayout;
+    private int[] _hlInteractableIndices = Array.Empty<int>();
+    private int[] _hlCritterIndices = Array.Empty<int>();
+    private int[] _hlExitIndices = Array.Empty<int>();
     private int _exitHighlightElevation = -1;
     private bool _interactablesHighlighted;
     private bool _forceAltHighlights;
     private string _interactionHighlightKey = "";
+
+    private void EnsureInteractionCandidateIndices()
+    {
+        if (_layout == null)
+        {
+            _hlCandidateLayout = null;
+            _hlInteractableIndices = Array.Empty<int>();
+            _hlCritterIndices = Array.Empty<int>();
+            _hlExitIndices = Array.Empty<int>();
+            return;
+        }
+        if (ReferenceEquals(_hlCandidateLayout, _layout)) return;
+        _hlCandidateLayout = _layout;
+        PreviewObject[] objects = _layout.Objects;
+        var interactables = new List<int>(64);
+        var critters = new List<int>(32);
+        var exits = new List<int>(64);
+        for (int i = 0; i < objects.Length; i++)
+        {
+            PreviewObject obj = objects[i];
+            switch (obj.Kind)
+            {
+                case PreviewKind.Door:
+                    interactables.Add(i);
+                    break;
+                case PreviewKind.Critter:
+                    interactables.Add(i);
+                    critters.Add(i);
+                    break;
+                case PreviewKind.Exit:
+                    exits.Add(i);
+                    break;
+                default:
+                    if (IsContainer(obj) || (obj.Kind == PreviewKind.Scenery && _campaign?.Current.Travel.IsLadder(_elevation, obj.Source.Key) == true))
+                        interactables.Add(i);
+                    break;
+            }
+        }
+        _hlInteractableIndices = interactables.ToArray();
+        _hlCritterIndices = critters.ToArray();
+        _hlExitIndices = exits.ToArray();
+    }
 
     private void SetExitBandHighlightBoost(float boost)
     {
@@ -106,23 +158,57 @@ void fragment() {
         };
     }
 
+    private ulong ComputeExitWalkableHash(HexNavigation nav)
+    {
+        EnsureInteractionCandidateIndices();
+        ulong hash = 14695981039346656037UL;
+        PreviewObject[] objects = _layout!.Objects;
+        int[] exits = _hlExitIndices;
+        for (int i = 0; i < exits.Length; i++)
+        {
+            PreviewObject obj = objects[exits[i]];
+            int tile = obj.Source.Header.Tile;
+            bool w = VisibleObject(obj) && HexNavigation.Valid(tile) && nav.Walkable(tile);
+            hash ^= (ulong)(uint)(obj.Source.Offset ^ (w ? 0x55AA55AA : 0));
+            hash *= 1099511628211UL;
+        }
+        return hash;
+    }
+
     private ExitZoneMap EnsureExitZoneMap(HexNavigation nav)
     {
         bool filterExit = _hud.Filters["exit"];
         bool filterHidden = _hud.Filters["hidden"];
+        int mapId = _campaign?.CurrentMap ?? -1;
+        ulong walkHash = ComputeExitWalkableHash(nav);
+        int exitCount = _hlExitIndices.Length;
         if (_exitZoneMap != null
-            && ReferenceEquals(_exitZoneMapLayout, _layout)
-            && ReferenceEquals(_exitZoneMapNav, nav)
+            && _exitZoneMapOrigin == _layout!.Origin
+            && _exitZoneMapExitCount == exitCount
+            && _exitZoneMapMap == mapId
+            && _exitZoneMapElevation == _elevation
+            && _exitZoneMapWalkableHash == walkHash
             && _exitZoneMapFilterExit == filterExit
             && _exitZoneMapFilterHidden == filterHidden)
         {
             return _exitZoneMap;
         }
-        _exitZoneMapLayout = _layout;
-        _exitZoneMapNav = nav;
+        _exitZoneMapOrigin = _layout!.Origin;
+        _exitZoneMapExitCount = exitCount;
+        _exitZoneMapMap = mapId;
+        _exitZoneMapElevation = _elevation;
+        _exitZoneMapWalkableHash = walkHash;
         _exitZoneMapFilterExit = filterExit;
         _exitZoneMapFilterHidden = filterHidden;
-        _exitZoneMap = ExitZoneMap.Build(_layout!, nav, CreateExitValidityFilter(nav));
+        _validExitOffsets.Clear();
+        Func<PreviewObject, bool> rawFilter = CreateExitValidityFilter(nav);
+        Func<PreviewObject, bool> trackingFilter = obj =>
+        {
+            bool valid = rawFilter(obj);
+            if (valid) _validExitOffsets.Add(obj.Source.Offset);
+            return valid;
+        };
+        _exitZoneMap = ExitZoneMap.Build(_layout!, nav, trackingFilter);
         return _exitZoneMap;
     }
 
@@ -130,23 +216,6 @@ void fragment() {
     {
         if (_layout == null || _navigation == null) { _exitZoneMap = null; return; }
         EnsureExitZoneMap(_navigation);
-    }
-
-    private static ArrayMesh BuildExitQuadMesh(GroundPoint[] corners, float y)
-    {
-        Vector3[] verts = new Vector3[6];
-        Vector3 p0 = new((float)corners[0].X, y, (float)corners[0].Z);
-        Vector3 p1 = new((float)corners[1].X, y, (float)corners[1].Z);
-        Vector3 p2 = new((float)corners[2].X, y, (float)corners[2].Z);
-        Vector3 p3 = new((float)corners[3].X, y, (float)corners[3].Z);
-        verts[0] = p0; verts[1] = p1; verts[2] = p2;
-        verts[3] = p0; verts[4] = p2; verts[5] = p3;
-        var arrays = new Godot.Collections.Array();
-        arrays.Resize((int)Mesh.ArrayType.Max);
-        arrays[(int)Mesh.ArrayType.Vertex] = verts;
-        var mesh = new ArrayMesh();
-        mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
-        return mesh;
     }
 
     private static bool PointInQuad2D(double px, double pz, GroundPoint[] q)
@@ -392,6 +461,9 @@ void fragment() {
         var nav = _navigation ?? _doors?.Navigation(_elevation) ?? (_map != null ? HexNavigation.FromMap(_map, _elevation) : null);
         if (nav == null) return;
         _exitZoneMap = EnsureExitZoneMap(nav);
+        if (_camera != null && IsInstanceValid(_camera) && _camera.IsInsideTree())
+            EnsureInteractionHighlightLayers();
+        EnsureExitHighlightMarkers();
         if (_exitZoneMap.Polygons.Count == 0) return;
 
         _exitGridBandShader ??= _resources.Own(new Shader { Code = ExitGridBandShaderCode });
@@ -417,42 +489,29 @@ void fragment() {
         _exitHighlightElevation = _elevation;
         _exitHighlightMarkers = new Node3D { Name = "ExitHighlightMarkers", Visible = false };
         _world.AddChild(_exitHighlightMarkers);
-        using var resources = new ResourceScope();
         // Transparent proxy pads register each exit in _interactionObjectives for BlocoB/Alt tracking while
         // the unified merged ExitGridZones mask draws the clean seam-free Alt contour without overlapping boxes!
-        var proxyMat = resources.Own(new StandardMaterial3D
+        // Sharing one tiny QuadMesh + StandardMaterial3D avoids building 120+ unique ArrayMeshes on first ALT press.
+        _exitHighlightProxyMat ??= _resources.Own(new StandardMaterial3D
         {
             AlbedoColor = new Color(0f, 0f, 0f, 0f),
             Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
             ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
             CullMode = BaseMaterial3D.CullModeEnum.Disabled
         });
-        foreach (var obj in _layout.Objects.Where(o => o.Kind == PreviewKind.Exit))
+        _exitHighlightProxyMesh ??= _resources.Own(new QuadMesh { Size = new Vector2(0.05f, 0.05f) });
+        EnsureInteractionCandidateIndices();
+        PreviewObject[] objects = _layout.Objects;
+        int[] exits = _hlExitIndices;
+        for (int i = 0; i < exits.Length; i++)
         {
-            int tile = obj.Source.Header.Tile;
-            Mesh padMesh;
-            Vector3 padPos;
-            if (HexNavigation.Valid(tile))
-            {
-                var (ax, ay) = FalloutGrid.OriginalScreen(FalloutGrid.HexCenter(tile));
-                var rel = ExitZoneMap.ScreenOffsetsForPid(obj.Source.Header.Pid);
-                var corners = new GroundPoint[rel.Length];
-                for (int i = 0; i < rel.Length; i++)
-                    corners[i] = MapScrollBounds.FromOriginalScreen(ax + rel[i].Dx, ay + rel[i].Dy) - _layout.Origin;
-                padMesh = resources.Own(BuildExitQuadMesh(corners, 0.042f));
-                padPos = Vector3.Zero;
-            }
-            else
-            {
-                padMesh = resources.Own(new CylinderMesh { TopRadius = .46f, BottomRadius = .46f, Height = .03f, RadialSegments = 6 });
-                padPos = Point(obj.Position, .042f);
-            }
+            PreviewObject obj = objects[exits[i]];
             var pad = new MeshInstance3D
             {
                 Name = $"ExitHighlight_{obj.Source.Offset}",
-                Position = padPos,
-                Mesh = padMesh,
-                MaterialOverride = proxyMat,
+                Position = Point(obj.Position, .042f),
+                Mesh = _exitHighlightProxyMesh,
+                MaterialOverride = _exitHighlightProxyMat,
                 CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
                 Visible = false
             };
@@ -479,6 +538,9 @@ void fragment() {
     {
         _interactionHighlightKey = "";
         _exitHighlightPadsByOffset.Clear();
+        _hlCandidateLayout = null;
+        _cameronLayoutIndex = -1;
+        _lastProjectedTempleGate = null;
         _combatTargets.InvalidateMeshCache();
         _interactionDull?.InvalidateMeshCache();
         _interactionGold?.InvalidateMeshCache();
@@ -491,7 +553,7 @@ void fragment() {
         int openDoors = 0;
         foreach (var kd in _kitDoors.Values)
             if (kd.Open == true) openDoors++;
-        return $"{_campaign?.CurrentMap ?? -1}:{_elevation}:{_campaign?.Current.Items.Revision ?? -1}:{_campaign?.DefeatedCount ?? 0}:{_campaign?.Traps.Count ?? 0}:{_groundNodes.Count}:{_placedUseNodes.Count}:{_replacementNodes.Count}:{openDoors}:{(int)(_campaign?.TempleProgress?.Departure.Phase ?? 0)}:{(InCombat ? _combat!.Combatants.Count(c => c.InFight) : 0)}:{_campaign?.SpawnedCritters.Count ?? 0}:{_campaign?.ScriptVariable(IntVariableScope.GameGlobal, 7) ?? 0}";
+        return $"{_campaign?.CurrentMap ?? -1}:{_elevation}:{_campaign?.Current.Items.Revision ?? -1}:{_campaign?.DefeatedCount ?? 0}:{_campaign?.Traps.Count ?? 0}:{_groundNodes.Count}:{_placedUseNodes.Count}:{_replacementNodes.Count}:{openDoors}:{(int)(_campaign?.TempleDeparture?.Phase ?? 0)}:{(InCombat ? _combat!.Combatants.Count(c => c.InFight) : 0)}:{_campaign?.SpawnedCritters.Count ?? 0}:{_campaign?.ScriptVariable(IntVariableScope.GameGlobal, 7) ?? 0}";
     }
 
     private void RefreshInteractionHighlights(bool? requested = null)
@@ -556,9 +618,13 @@ void fragment() {
             }
             else
             {
-                foreach (PreviewObject obj in _layout.Objects)
+                EnsureInteractionCandidateIndices();
+                PreviewObject[] objects = _layout.Objects;
+                int[] critters = _hlCritterIndices;
+                for (int ci = 0; ci < critters.Length; ci++)
                 {
-                    if (obj.Kind != PreviewKind.Critter || obj.Source.Header.Elevation != _elevation) continue;
+                    PreviewObject obj = objects[critters[ci]];
+                    if (obj.Source.Header.Elevation != _elevation) continue;
                     if (!_campaign.IsEnemyHighlightTarget(_campaign.CurrentMap, obj.Source)) continue;
                     if (_bodies.TryGetValue(obj.Source.Key, out StaticBody3D? enemyBody) && IsInstanceValid(enemyBody) && enemyBody.IsVisibleInTree())
                     {
@@ -593,13 +659,17 @@ void fragment() {
         EnsureExitHighlightMarkers();
         if (_exitHighlightMarkers != null && IsInstanceValid(_exitHighlightMarkers))
         {
-            var isValidExit = CreateExitValidityFilter(_navigation);
+            bool useCachedValidExits = _navigation != null;
+            if (useCachedValidExits) EnsureExitZoneMap(_navigation!);
+            Func<PreviewObject, bool>? fallbackExitFilter = useCachedValidExits ? null : CreateExitValidityFilter(null);
             _exitHighlightMarkers.Visible = true;
-            foreach (var obj in _layout.Objects)
+            PreviewObject[] objects = _layout.Objects;
+            int[] exits = _hlExitIndices;
+            for (int ei = 0; ei < exits.Length; ei++)
             {
-                if (obj.Kind != PreviewKind.Exit) continue;
+                PreviewObject obj = objects[exits[ei]];
                 if (!_exitHighlightPadsByOffset.TryGetValue(obj.Source.Offset, out MeshInstance3D? pad) || !IsInstanceValid(pad)) continue;
-                bool valid = isValidExit(obj);
+                bool valid = useCachedValidExits ? _validExitOffsets.Contains(obj.Source.Offset) : fallbackExitFilter!(obj);
                 pad.Visible = valid;
                 if (valid) objectives[obj.Source.Key] = pad;
             }

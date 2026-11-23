@@ -8,9 +8,12 @@ namespace FalloutRemake.Preview;
 
 public partial class TemplePreview
 {
+    private int _cameronLayoutIndex = -1;
+    private (Guid Token, string GateKey, bool Open)? _lastProjectedTempleGate;
+
     private PreviewLayout ProjectTempleLayout(PreviewLayout layout)
     {
-        bool temple = _campaign?.TempleProgress != null && _campaign.CurrentMap == 3;
+        bool temple = _campaign?.TempleDeparture != null && _campaign.CurrentMap == 3;
         // Corpses of won fights and survivors of left fights are WorldSession projections too: they lie or stand where they stopped.
         if (_campaign == null || !temple && !_campaign.Defeated.Any(d => d.Map == _campaign.CurrentMap) && !_campaign.Survivors.Any(s => s.Map == _campaign.CurrentMap)) return layout;
         var roots = _campaign.Current.Map.ObjectLayers.SelectMany(l => l.Objects).ToDictionary(o => o.Key);
@@ -27,11 +30,12 @@ public partial class TemplePreview
         SynchronizeTemplePlayback();
         RefreshNpcRouteView();
         RefreshTempleVillageGuidance();
-        var progress = _campaign?.TempleProgress;
-        bool present = progress != null; bool current = present && _campaign!.CurrentMap == 3 && _campaign.Location.Elevation == 2 && _elevation == 2;
+        var departure = _campaign?.TempleDeparture;
+        string? actorKey = _campaign?.TempleDepartureActorKey;
+        bool present = departure != null; bool current = present && _campaign!.CurrentMap == 3 && _campaign.Location.Elevation == 2 && _elevation == 2;
         bool enabled = current && _walker?.Moving == false && !InspectorOpen;
-        var phase = progress?.Departure.Phase;
-        string text = phase switch { NpcDeparturePhase.ToGate => "Indo até a porta", NpcDeparturePhase.GateDelay => $"Junto à porta · espera {progress!.Departure.RemainingTicks / 10.0:0.0} s",
+        var phase = departure?.Phase;
+        string text = phase switch { NpcDeparturePhase.ToGate => "Indo até a porta", NpcDeparturePhase.GateDelay => $"Junto à porta · espera {departure!.RemainingTicks / 10.0:0.0} s",
             NpcDeparturePhase.ToMiddle => "Trecho intermediário", NpcDeparturePhase.ToExit => "Indo até a saída", NpcDeparturePhase.Hidden => "Saída concluída · NPC oculto", _ => "" };
         string trial = _campaign?.TempleTrial == TempleTrialPath.Duel ? "Desafio vencido" : "Speech aceito";
         text += phase == NpcDeparturePhase.Hidden ? $"\n{trial} · K salva a partida"
@@ -54,11 +58,11 @@ public partial class TemplePreview
         {
             if (!Valid()) return;
             if (_templeAutomatic) return;
-            var originalPhase = campaign!.TempleProgress?.Departure.Phase;
+            var originalPhase = campaign!.TempleDeparture?.Phase;
             long beforeRevision = campaign.TempleRevision;
             TempleWorldStatus status;
             do { status = campaign.StepTempleNpc(token,campaign.TempleRevision,_walker?.Moving == true); }
-            while (leg && status == TempleWorldStatus.Ready && campaign.TempleProgress!.Departure.Phase == originalPhase);
+            while (leg && status == TempleWorldStatus.Ready && campaign.TempleDeparture!.Phase == originalPhase);
             if (campaign.TempleRevision != beforeRevision) RefreshActiveTempleProjection();
             NavigationStatus(TempleActionText(status));
         }
@@ -67,15 +71,15 @@ public partial class TemplePreview
         {
             if (!Valid()) return;
             if (_templeAutomatic) return;
-            var result = campaign!.AdvanceTempleNpcTime(full ? campaign.TempleProgress?.Departure.RemainingTicks ?? 0 : 10,token,revision,_walker?.Moving == true);
+            var result = campaign!.AdvanceTempleNpcTime(full ? campaign.TempleDeparture?.RemainingTicks ?? 0 : 10,token,revision,_walker?.Moving == true);
             if (result.Status == TempleWorldStatus.Ready) RefreshActiveTempleProjection();
             NavigationStatus(TempleActionText(result.Status));
         }
         _hud.TempleWaitRequested = () => Wait(true); _hud.TempleTickRequested = () => Wait(false);
         _hud.TempleFocusRequested = () =>
         {
-            if (!Valid() || !current || campaign!.TempleProgress!.Departure.Phase == NpcDeparturePhase.Hidden) return;
-            var actor = _layout!.Objects.Single(o => o.Source.Key == progress!.Scripts.Blocks[0].Key);
+            if (!Valid() || !current || campaign!.TempleDeparture!.Phase == NpcDeparturePhase.Hidden || actorKey == null) return;
+            var actor = _layout!.Objects.Single(o => o.Source.Key == actorKey);
             SetCameraFollow(false); _focus = Point(actor.Position,0); _camera.Size = 20; UpdateCamera();
         };
     }
@@ -88,10 +92,105 @@ public partial class TemplePreview
         TempleWorldStatus.Complete => "O NPC já concluiu a saída.",
         _ => "Esta ação não está disponível na fase ou elevação atual."
     };
+    private int FindCameronLayoutIndex(string actorKey)
+    {
+        if (_layout == null) return -1;
+        PreviewObject[] objects = _layout.Objects;
+        if (_cameronLayoutIndex >= 0 && _cameronLayoutIndex < objects.Length && objects[_cameronLayoutIndex].Source.Key == actorKey)
+            return _cameronLayoutIndex;
+        for (int i = 0; i < objects.Length; i++)
+        {
+            if (objects[i].Source.Key == actorKey)
+            {
+                _cameronLayoutIndex = i;
+                return i;
+            }
+        }
+        return -1;
+    }
+
     private void RefreshActiveTempleProjection()
     {
         if (_campaign == null || _layout == null || _campaign.CurrentMap != 3 || _elevation != 2) return;
         bool walking = _walkMode; int playerHex = _walker!.CurrentHex; string? selected = _selected?.Source.Key;
+
+        // Targeted single-actor projection: during Cameron's departure, ONLY Cameron's pose/visibility and his Vault
+        // gate change on elevation 2. Avoids cloning 1,902 PreviewObjects, writing 1,902 StaticBody3D transforms,
+        // and running a full 34ms ApplyFilters() + ExitZoneMap rebuild on every discrete step!
+        string? actorKey = _campaign.TempleDepartureActorKey;
+        string? gateKey = _campaign.TempleDepartureGateKey;
+        int camIdx = actorKey != null ? FindCameronLayoutIndex(actorKey) : -1;
+        FalloutRemake.Import.MapObject? rawCam = actorKey != null ? _campaign.Current.Map.FindObject(actorKey) : null;
+        if (actorKey != null && camIdx >= 0 && rawCam != null && _bodies.TryGetValue(actorKey, out StaticBody3D? camBody))
+        {
+            PreviewObject oldCam = _layout.Objects[camIdx];
+            FalloutRemake.Import.MapObject effective = _campaign.EffectiveObject(3, rawCam);
+            PreviewObject updatedCam = oldCam with
+            {
+                Source = effective,
+                Position = FalloutGrid.HexCenter(effective.Header.Tile) - _layout.Origin,
+                Hidden = (effective.Header.Flags & HexNavigation.Hidden) != 0
+            };
+            bool camMoved = updatedCam.Source.Header.Tile != oldCam.Source.Header.Tile;
+            bool camHiddenChanged = updatedCam.Hidden != oldCam.Hidden;
+            _layout.Objects[camIdx] = updatedCam;
+            _lookup[camBody.GetInstanceId()] = updatedCam;
+
+            Vector3 targetBodyPos = Point(updatedCam.Position, Dimensions(updatedCam.Kind).Y / 2);
+            if (!camBody.Position.IsEqualApprox(targetBodyPos))
+                camBody.Position = targetBodyPos;
+            ConfigureActiveTempleBody(updatedCam, camBody);
+
+            bool showCam = VisibleObject(updatedCam);
+            uint camCollision = showCam && !PresentedOnly(actorKey) ? 1u : 0u;
+            bool camVisChanged = camBody.Visible != showCam || camBody.CollisionLayer != camCollision;
+            if (camVisChanged)
+            {
+                camBody.Visible = showCam;
+                camBody.CollisionLayer = camCollision;
+            }
+
+            bool gateOpen = gateKey != null && _doors?.Get(gateKey)?.IsOpen == true;
+            bool gateChanged = gateKey != null
+                && (_lastProjectedTempleGate is not { } lastGate
+                    || lastGate.Token != _campaign.TempleToken
+                    || lastGate.GateKey != gateKey
+                    || lastGate.Open != gateOpen);
+            if (gateChanged && gateKey != null)
+            {
+                ApplyDoorVisualForKey(gateKey, animate: _templeAutomatic);
+                _lastProjectedTempleGate = (_campaign.TempleToken, gateKey, gateOpen);
+            }
+
+            if (camMoved || camHiddenChanged || gateChanged || _navigation == null)
+            {
+                _navigation = _doors!.Navigation(2);
+                if (_walker != null && _walker.Moving)
+                {
+                    _walker.UpdateNavigation(_navigation);
+                    if (!_walker.Moving) { ClearRouteVisual(); _committedRoute = Array.Empty<int>(); }
+                }
+                else
+                {
+                    _walker = new HexWalker(_navigation, playerHex);
+                    if (_committedRoute.Length > 0 || _routeVisual?.Visible == true)
+                    { ClearRouteVisual(); _committedRoute = Array.Empty<int>(); }
+                }
+                RefreshReachability();
+                UpdateWalkerPosition();
+            }
+
+            _walkMode = walking;
+            if (selected == actorKey)
+            {
+                if (!showCam) ClearSelection();
+                else if (_hud.InspectionVisible) SelectObject(updatedCam);
+                else _selected = updatedCam;
+            }
+            RefreshActiveTempleHud();
+            return;
+        }
+
         _layout = ProjectTempleLayout(_layout);
         foreach (var obj in _layout.Objects)
         {

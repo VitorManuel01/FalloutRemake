@@ -86,6 +86,22 @@ public sealed partial class WorldSession
         .Concat(Areas.SelectMany(a => a.Items.Stored.Where(s => s.DestinationMap == CurrentMap && s.DestinationOwnerKey == StorageHolder(owner))
             .Select(s => new ContainerItem(a.Items.Source(s.OwnerKey, s.ItemKey)!, s.Quantity, a.Map.Prefix.Header.MapIndex, StoredKey(a.Map.Prefix.Header.MapIndex, s)))))
         .ToArray();
+
+    /// <summary>Fast check for whether <paramref name="owner"/> currently holds any item with Quantity > 0.</summary>
+    public bool HasContainerLoot(string owner)
+    {
+        foreach (ContainerItem item in Current.Items.Contents(owner))
+            if (item.Quantity > 0) return true;
+        string holder = StorageHolder(owner);
+        foreach (WorldArea area in Areas)
+        {
+            StoredItem[] stored = area.Items.Stored;
+            for (int i = 0; i < stored.Length; i++)
+                if (stored[i].DestinationMap == CurrentMap && stored[i].DestinationOwnerKey == holder && stored[i].Quantity > 0)
+                    return true;
+        }
+        return false;
+    }
     private bool ValidStorageDestination(int map, string owner) => _areas.TryGetValue(map, out var area)
         && !area.Items.IsBody(owner) && area.Items.ContainerStatus(owner) == ItemTakeStatus.Ready;
     public ItemTakeStatus CanDepositItem(CarriedItem item, string owner, int quantity, bool moving)

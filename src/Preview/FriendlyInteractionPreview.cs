@@ -86,30 +86,41 @@ public partial class TemplePreview
 
     private bool FriendlyContainsLoot(PreviewObject obj) => _campaign != null
         && (IsContainer(obj) || FriendlyIsCorpse(obj) && _campaign.Current.Items.IsBody(obj.Source.Key))
-        && _campaign.ContainerContents(obj.Source.Key).Any(item => item.Quantity > 0);
+        && _campaign.HasContainerLoot(obj.Source.Key);
 
     private bool FriendlyCanInteract(PreviewObject obj)
     {
         if (_campaign == null || !VisibleObject(obj)) return false;
         if (obj.Kind == PreviewKind.Door)
-            return _doors?.Get(obj.Source.Key) != null && !IsDoorAnimating(obj.Source.Key)
-                && DoorStatus(obj.Source.Key) is not (DoorUseStatus.NoDoor or DoorUseStatus.Unavailable or DoorUseStatus.Inconsistent);
+            return _walker != null && HexNavigation.Valid(_walker.CurrentHex)
+                && _doors != null && !IsDoorAnimating(obj.Source.Key)
+                && _doors.IsAvailableDoor(obj.Source.Key, _elevation);
         return IsLadder(obj) || IsContainer(obj) || FriendlyHasSpeech(obj) || FriendlyIsCorpse(obj)
             && _campaign.Current.Items.IsBody(obj.Source.Key) && Lootable(obj.Source) && FriendlyContainsLoot(obj);
     }
 
-    private bool IsLadder(PreviewObject obj) => _campaign != null && !InCombat && _campaign.Ladders.Any(l => l.Key == obj.Source.Key);
+    private bool IsLadder(PreviewObject obj) => _campaign != null && obj.Kind == PreviewKind.Scenery && _campaign.IsLadder(obj.Source.Key);
 
     private bool FriendlyHasSpeech(PreviewObject obj) => _campaign != null && obj.Kind == PreviewKind.Critter
         && !FriendlyIsCorpse(obj)
-        && (_campaign.CurrentMap == 3 && _elevation == 2 && obj.Source.Offset == CameronOffset && _campaign.TempleProgress == null
+        && (_campaign.CurrentMap == 3 && _elevation == 2 && obj.Source.Offset == CameronOffset && _campaign.TempleDeparture == null
                 && (_map?.Source.Sha256 == TempleBarrierEffectProposal.MapHash || IsRpu)
             || _campaign.CurrentMap == 4 && _elevation == 0 && FriendlyArroyoElderKey() == obj.Source.Key
             || IsJordan(obj) || _campaign.HasScriptedDialogue(obj.Source.Key)
             || ArroyoNpcCatalog.IsArroyoNpcMap(_campaign.CurrentMap) && _elevation == 0 && ResolveArroyoNpc(obj) != null);
 
-    private IEnumerable<PreviewObject> FriendlyInteractables() => _layout?.Objects.Where(FriendlyCanInteract)
-        ?? Enumerable.Empty<PreviewObject>();
+    private IEnumerable<PreviewObject> FriendlyInteractables()
+    {
+        if (_layout == null) yield break;
+        EnsureInteractionCandidateIndices();
+        PreviewObject[] objects = _layout.Objects;
+        int[] indices = _hlInteractableIndices;
+        for (int i = 0; i < indices.Length; i++)
+        {
+            PreviewObject obj = objects[indices[i]];
+            if (FriendlyCanInteract(obj)) yield return obj;
+        }
+    }
 
     private void ResetFriendlyInteraction()
     {
