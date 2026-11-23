@@ -555,3 +555,19 @@ antes e depois. O Godot headless na RPU abriu a porta original no hex 19100, exe
 Torr e seu colisor no segundo evento, antes de voltar por terra para receber o pagamento (`KLA001_DUNTON_RUSTLING_OK`).
 [KlamathTalkReport.cs](../../tools/TempleInspector/KlamathTalkReport.cs)
 [KlamathTravelPreviewChecks.cs](../../src/Preview/KlamathTravelPreviewChecks.cs)
+
+## 15. Correções antes da fatia 11 — retorno e IA dos mercadores
+
+- A entrada em Downtown pelo mapa-múndi executa o mesmo `RunKlamathRestock` das transições locais. O ensaio de sobra
+  usa a saída original, avança o relógio até o prazo vencer e volta pela entrada de Klamath no mapa-múndi. Ele verifica
+  a atualização do prazo, os bens que sobram e o save/load. O combate posterior confirma que as sobras destruídas
+  continuam ausentes no cadáver. [WorldMapTravel.cs](../../src/Runtime/WorldMapTravel.cs)
+- Os `map_enter_p_proc` dos cinco INT fixados escrevem o traço 6 para equipe e o 5 para pacote de IA, como no CE.
+  Equipe/pacote são 43/17 para Maida, 50/13 para Sajag, 50/126 para os Duntons, 43/24 para Slim e 43/34 para Torr.
+  Na Grazing, as equipes dos Duntons e de Torr são 35 e 2, respectivamente. Uma tabela fornece as regras dos mercadores
+  em todos os mapas, com armas e gatilhos de hostilidade preservados. O relatório confere os valores no combatente real.
+  [KlamathMerchants.cs](../../src/Runtime/KlamathMerchants.cs) [KlamathTalkReport.cs](../../tools/TempleInspector/KlamathTalkReport.cs)
+
+**Verificação.** O relatório RPU confirmou a volta a Downtown no hex 25075 e o reabastecimento dos dois estoques
+vencidos. Os cinco pares foram conferidos nos combates do relatório. O self-test passou nos 715 grupos antes e depois.
+O `Validate-Temple.ps1` passou em headless com 600 segundos por etapa, 35/35 na RPU e 34/34 no Vanilla.

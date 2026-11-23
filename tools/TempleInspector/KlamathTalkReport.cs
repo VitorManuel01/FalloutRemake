@@ -171,7 +171,7 @@ public static class KlamathTalkReport
         {
             if (fundedSave != null)
                 return WorldSession.Restore(Load, PrologueWorldMap.CampaignMaps, CheckpointFile.Decode(fundedSave), catalog.Source.Sha256,
-                    PrologueWorldMap.Downtown, runtimePrototype: prototypes.Get, scriptProfile: () => profile);
+                    PrologueWorldMap.Downtown, runtimePrototype: prototypes.Get, aiPackets: aiPackets, scriptProfile: () => profile);
             var world = Fresh(map);
             fundedCaps = CollectOpenCaps(world); fundingDoors = doorsOpened.ToArray();
             fundedSave = CheckpointFile.Encode(world.Capture(catalog.Source.Sha256));
@@ -959,6 +959,18 @@ public static class KlamathTalkReport
             if (fight.Active?.Id != encounter.InitiatorKey || (!dunton && markedLocal != 1))
                 throw new InvalidOperationException($"{label}: combat did not begin on a hostile turn, LVAR 5={markedLocal}.");
             var enemy = fight.Combatants.Single(c => c.Id == npc.Key);
+            // map_enter_p_proc writes trait 6 (team) and 5 (AI packet). Check the live combatant against those operands.
+            (int team, int packet) = program switch
+            {
+                "scripts/kcmaida.int" => (43, 17),
+                "scripts/kcsajag.int" => (50, 13),
+                "scripts/kcdunton.int" => (mapId == PrologueWorldMap.Grazing ? 35 : 50, 126),
+                "scripts/kcslim.int" => (43, 24),
+                "scripts/kctorr.int" => (mapId == PrologueWorldMap.Grazing ? 2 : 43, 34),
+                _ => throw new InvalidOperationException($"{label}: merchant has no verified combat traits."),
+            };
+            if (enemy.Team != team || enemy.Ai?.Number != packet)
+                throw new InvalidOperationException($"{label}: combat uses team {enemy.Team}/packet {enemy.Ai?.Number}, expected {team}/{packet}.");
             int? drawn = enemy.Weapon.Pid;
             if (weaponPid.HasValue && drawn != weaponPid)
                 throw new InvalidOperationException($"{label}: expected equipped PID {weaponPid}, got {drawn}.");
@@ -1061,7 +1073,7 @@ public static class KlamathTalkReport
             }
             return (new { Program = program, Map = mapId, Npc = npc.Key, Tile = npc.Header.Tile, AttemptedPlant = attemptedPlant,
                 VisibleTheftPids = inventory.Select(i => i.Pid).ToArray(), Lvar5 = new[] { caughtLocal, markedLocal },
-                Encounter = encounter.InitiatorKey, WeaponPid = drawn, Actions = actions, Kills = kills.Length, Globals = expectedGlobals,
+                Encounter = encounter.InitiatorKey, Team = enemy.Team, AiPacket = enemy.Ai?.Number, WeaponPid = drawn, Actions = actions, Kills = kills.Length, Globals = expectedGlobals,
                 BoxBefore = boxBefore.Sum(i => i.Quantity), Corpse = corpse, Looted = looted, LootedWeapon = lootedWeapon, Restored = true }, restored);
         }
 
@@ -1448,15 +1460,19 @@ public static class KlamathTalkReport
                 Saved(world, "goods sold to Buckner's box and Sajag's in his");
                 int NextRestock(WorldSession w, MapObject b) => w.ScriptVariable(IntVariableScope.ScriptLocal, KlamathBoxRestock.NextRestockLocal, PrologueWorldMap.Downtown, b.Header.Sid);
                 int next = Math.Max(NextRestock(world, box), NextRestock(world, sajagBox));
+                var exits = map.AllObjects.Where(o => o.Header.Elevation == world.Location.Elevation && o.Header.Pid is >= 0x05000010 and <= 0x05000017
+                    && world.Current.Travel.InspectExitAt(o.Header.Elevation, o.Header.Tile).Status == ExitStatus.WorldMap).Select(o => o.Header.Tile).ToArray();
+                if (!WalkTo(world, exits) || !world.OpenWorldMap(false)) throw new InvalidOperationException("Could not walk to the Downtown world-map exit.");
                 world.AdvanceTime(next - (int)world.GameTime + 1);
                 world.ScriptRandom = (min, _) => min;
-                if (world.DebugTeleport(PrologueWorldMap.Mall) == null || world.DebugTeleport(PrologueWorldMap.Downtown) == null)
-                    throw new InvalidOperationException("Could not re-enter Downtown.");
+                var arrival = world.EnterWorldMapArea(PrologueWorldMap.KlamathArea, PrologueWorldMap.Downtown)
+                    ?? throw new InvalidOperationException("Could not re-enter Downtown from the world map.");
+                if (world.OnWorldMap) throw new InvalidOperationException("Downtown arrival did not leave the world map.");
                 int left = Units(world), own = world.Current.Items.BoxStockQuantity(stockKey);
                 if (left != 2 || own != 0 || Carried(world) != 0 || Sajags(world) != 0 || NextRestock(world, box) <= next || NextRestock(world, sajagBox) <= next)
                     throw new InvalidOperationException($"After the restock Buckner's box holds {left} (restock's own {own}), the dude {Carried(world)}, Sajag's box {Sajags(world)}.");
                 var reloaded = WorldSession.Restore(Load, PrologueWorldMap.CampaignMaps, CheckpointFile.Decode(CheckpointFile.Encode(world.Capture(catalog.Source.Sha256))),
-                    catalog.Source.Sha256, PrologueWorldMap.Downtown, runtimePrototype: prototypes.Get, scriptProfile: () => profile);
+                    catalog.Source.Sha256, PrologueWorldMap.Downtown, runtimePrototype: prototypes.Get, aiPackets: aiPackets, scriptProfile: () => profile);
                 if (Units(reloaded) != left || Carried(reloaded) != 0 || reloaded.Current.Items.BoxStockQuantity(stockKey) != 0 || Sajags(reloaded) != 0)
                     throw new InvalidOperationException("Save/load changed the restocked boxes.");
                 saves++;
@@ -1465,7 +1481,7 @@ public static class KlamathTalkReport
                 if (combat.Loaded.ContainerContents(sajag.Key).Any(l => l.Source.Header.Pid is 29 or 299 && l.Quantity > 0))
                     throw new InvalidOperationException("A destroyed good came back in Sajag's corpse.");
                 surplusCheck = new { Pid = pid, Price = price, RestockOwnBefore = stock, Sold = sold, AfterRestock = left, DestroyedSold = sold - left,
-                    DestroyedOwn = stock, SajagGoodsBefore = sajagsBefore + 2, SajagGoodsAfter = 0, Combat = combat.Report };
+                    DestroyedOwn = stock, SajagGoodsBefore = sajagsBefore + 2, SajagGoodsAfter = 0, WorldMapReturn = arrival, Combat = combat.Report };
             }
 
             // A finished talk moves Sajag's own goods to his box; later Steal cannot reach any box goods.

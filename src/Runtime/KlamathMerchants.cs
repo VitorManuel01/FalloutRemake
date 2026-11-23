@@ -32,11 +32,11 @@ public static class KlamathMerchants
             || program.Source.Size != source.Size || program.Source.Sha256 != source.Sha256) return null;
         return program.Source.Path switch
         {
-            "scripts/kcmaida.int" => new(17, 43, 4),
-            "scripts/kcsajag.int" => new(13, 50, 5),
-            "scripts/kcdunton.int" => new(126, map == GrazingMap ? 35 : 50, 234, 204),
-            "scripts/kcslim.int" => new(24, 43),
-            "scripts/kctorr.int" => new(34, map == GrazingMap ? 2 : 43),
+            "scripts/kcmaida.int" => new(Team: 43, Packet: 17, WeaponPid: 4),
+            "scripts/kcsajag.int" => new(Team: 50, Packet: 13, WeaponPid: 5),
+            "scripts/kcdunton.int" => new(Team: map == GrazingMap ? 35 : 50, Packet: 126, WeaponPid: 234, HostilityGlobal: 204),
+            "scripts/kcslim.int" => new(Team: 43, Packet: 24),
+            "scripts/kctorr.int" => new(Team: map == GrazingMap ? 2 : 43, Packet: 34),
             _ => null
         };
     }

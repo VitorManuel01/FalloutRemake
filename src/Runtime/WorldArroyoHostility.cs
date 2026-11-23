@@ -205,8 +205,6 @@ public sealed partial class WorldSession
         {
             KlamathGrazing.Actor.Scorpion => (4, 8),
             KlamathGrazing.Actor.Brahmin => (2, 6),
-            KlamathGrazing.Actor.Torr => (2, 34),
-            KlamathGrazing.Actor.Dunton => (35, 126),
             _ => KlamathCombatant(map, source) is { Rule: var merchant } ? (merchant.Team, merchant.Packet)
                 : HostilityRule(map, source) is { Rule: var rule } ? (rule.Team, rule.Packet) : null,
         };

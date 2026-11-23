@@ -166,6 +166,7 @@ public sealed partial class WorldSession
         _worldMap = route with { Active = false };
         ResetSneak();
         RunRustledHerdArrival();
+        RunKlamathRestock();
         return entry;
     }
 
