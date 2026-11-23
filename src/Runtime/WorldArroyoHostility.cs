@@ -149,7 +149,8 @@ public sealed partial class WorldSession
 
     /// <summary>A critter that takes part in fights through a verified Arroyo script or as a spawned argarden gecko.</summary>
     private bool ScriptCombatant(int map, MapObject critter) => HostilityRule(map, critter) != null
-        || KlamathCombatant(map, critter) != null || SpawnedCritter(map, critter.Key) != null;
+        || KlamathCombatant(map, critter) != null || SpawnedCritter(map, critter.Key) != null
+        || GrazingActor(map, critter) == KlamathGrazing.Actor.Brahmin;
 
     private (KlamathMerchants.CombatRule Rule, IntProgram Program)? KlamathCombatant(int map, MapObject critter) =>
         _areas.TryGetValue(map, out var area) ? KlamathCombatant(area.Map, critter) : null;
@@ -200,8 +201,15 @@ public sealed partial class WorldSession
     private (MapObject Source, AiPacket? Packet)? ScriptCombatSource(int map, MapObject source)
     {
         if (SpawnedCritter(map, source.Key) is { } spawned) return (source, spawned.Unscripted ? null : Packet(ArroyoGeckoProfile.Packet));
-        (int Team, int Packet)? traits = KlamathCombatant(map, source) is { Rule: var merchant } ? (merchant.Team, merchant.Packet)
-            : HostilityRule(map, source) is { Rule: var rule } ? (rule.Team, rule.Packet) : null;
+        (int Team, int Packet)? traits = GrazingActor(map, source) switch
+        {
+            KlamathGrazing.Actor.Scorpion => (4, 8),
+            KlamathGrazing.Actor.Brahmin => (2, 6),
+            KlamathGrazing.Actor.Torr => (2, 34),
+            KlamathGrazing.Actor.Dunton => (35, 126),
+            _ => KlamathCombatant(map, source) is { Rule: var merchant } ? (merchant.Team, merchant.Packet)
+                : HostilityRule(map, source) is { Rule: var rule } ? (rule.Team, rule.Packet) : null,
+        };
         if (traits is not { } combat) return null;
         var state = new Dictionary<string, int>(source.State) { ["team"] = combat.Team, ["aiPacket"] = combat.Packet };
         return (source with { State = state }, Packet(combat.Packet));

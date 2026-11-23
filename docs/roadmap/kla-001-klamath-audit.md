@@ -489,3 +489,37 @@ retomou o seguimento sem cobrar caps ou conceder XP. Um ensaio separado confirmo
 O Godot headless confirmou as duas opções de diálogo, a permanência no Mall e a nova travessia
 (`KLA001_SULIK_WAIT_OK`). Os 715 grupos sintéticos passaram antes e depois. O relatório de Klamath passou na RPU e
 no Vanilla, e a bolsa de companheiros passou em headless na RPU.
+
+## 13. Fatia 9 — Torr e a proteção dos brâmanes
+
+- `kctorr.int` `Node020` (14296) grava GVAR 182 = 1, avança 9.000 ticks e chama `load_map(14, 13)`. O `map_enter_p_proc`
+  de `klagraz.int` (384) usa o hex 17704 e limpa GVAR 27. `kctorr.int` `set_critter` (8986) põe Torr no hex 17701,
+  rotação 3, e ativa a avaliação da missão em MVAR 4. A cena e a navegação usam essa posição do mesmo objeto original.
+  [WorldKlamathGrazing.cs](../../src/Runtime/WorldKlamathGrazing.cs)
+- A entrada registra os sete escorpiões de `kcscorp.int` e `kcscorpa.int` em MVAR 19. Os ataques começam por percepção
+  e as mortes em combate avançam MVAR 5. Os quatro brâmanes de `kcbrahmn.int` entram passivos e podem morrer em combate.
+  A morte aumenta GVAR 74. Quando o jogador os mata, `destroy_p_proc` (766) também escreve GVAR 76 e MVAR 18.
+  [WorldArroyoHostility.cs](../../src/Runtime/WorldArroyoHostility.cs)
+- Os 48 exit grids originais retornam a Downtown no hex 19850. `klagraz.int` `map_exit_p_proc` (2180) avalia a missão
+  ativa na travessia. Com o contador completo e os bloqueios do script limpos, o resultado é GVAR 182 = 2, +250 XP,
+  +3 de reputação em Klamath e +50 de karma com recálculo de GVAR 37–45. A saída incompleta escreve GVAR 182 = 3.
+  Os estados finais impedem que uma segunda saída pague a recompensa novamente.
+- O checkpoint v14 já guarda os corpos, as variáveis e o XP. A restauração compara MVAR 5 aos corpos dos escorpiões
+  verificados. Um save anterior carregado dentro da Grazing recupera o contador desses corpos sem executar a saída.
+
+**Fonte.** `maps/klagraz.map` (`FA1068AE…8728B4`), `klagraz.int` (`1AA8B101…1DB402`), `kcscorp.int`
+(`EF6EDF94…0380D`), `kcscorpa.int` (`F1F8F136…9DD1`) e `kcbrahmn.int` (`1EC9A3A4…773E4`) de `mods/rpu.dat`.
+Os dois scripts dos escorpiões apontam seus ataques para o jogador. O posicionamento e as condições de saída foram
+verificados no bytecode RPU. As equipes e a rotação seguem as operações correspondentes do CE.
+
+**Diferenças para o CE.** A simulação usa a detecção e a navegação de combate já integradas no remake. A rotina sazonal
+de iluminação, o temporizador de deslocamento dos escorpiões e a criação da cauda no cadáver continuam pendentes.
+O roteiro alternativo de roubo de gado e a remoção dos Duntons por GVAR 188 ainda dependem de outras rotinas de mapa e diálogo.
+
+**Verificação.** Na RPU, `--klamath-talk-report` percorreu `Node006 → Node007 → Node020` e cinco combates iniciados pelos
+escorpiões. As sete mortes renderam 420 XP de combate. A volta a Downtown somou 250 XP de missão uma vez. O relatório
+recarregou após a chegada, durante o progresso e após a volta. Em ensaios separados, a saída antecipada e a morte de um
+brâmane em combate terminaram sem recompensa. O corpo e os efeitos da morte do brâmane sobreviveram ao save/load.
+`--klamath-test` confirmou Torr na posição roteirizada e a saída original em Godot headless (`KLA001_GRAZING_EXIT_OK`).
+Os 715 grupos sintéticos passaram antes e depois e o relatório de Klamath também passou no Vanilla.
+[KlamathTalkReport.cs](../../tools/TempleInspector/KlamathTalkReport.cs)

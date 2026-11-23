@@ -59,6 +59,7 @@ public sealed partial class WorldSession
         RunArgardenEnter();
         RunSmokeEnter();
         RunKlamathRestock();
+        RunGrazingEnter(firstVisit: false);
         return destination;
     }
 

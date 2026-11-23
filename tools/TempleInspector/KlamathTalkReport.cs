@@ -11,8 +11,8 @@ using FalloutRemake.Runtime.Combat;
 /// KLA-001 slice 4: runs the Klamath conversations (Maida, Sajag, Slim, the Duntons, Torr) on their RPU INT. For every
 /// speaker on every Klamath map it explores the option paths breadth-first from a fresh session (bounded by depth and
 /// count) and fails on any Unsupported stop. It then checks the effects the paths reach: gdialog_barter requests, any move
-/// (only Sajag's room, move_to + 8 hours), load_map(14, 13) to the Grazing start with GVAR_LOAD_MAP_INDEX = 13, and save/load after each.
-/// For the RPU this also runs caught theft, combat, corpse looting and Sulik's recruitment, travel and waiting through WorldSession.
+/// (only Sajag's room, move_to + 8 hours), load_map(14, 13) with the Grazing entry consuming GVAR_LOAD_MAP_INDEX, and save/load after each.
+/// For the RPU this also runs caught theft, combat, corpse looting, Sulik's orders and Torr's Grazing quest through WorldSession.
 /// With no audited copy (Vanilla) every speaker must stay silent (NoScript).
 /// </summary>
 public static class KlamathTalkReport
@@ -36,6 +36,31 @@ public static class KlamathTalkReport
             _nextPlayerHit = false;
             return min;
         }
+    }
+
+    private static int FightToCompletion(CombatSession fight, FightDice dice,
+        Func<CombatantState, IEnumerable<CombatantState>, CombatantState?> pickTarget)
+    {
+        int actions = 0;
+        while (!fight.Turn.Over && actions++ < 500)
+        {
+            var actor = fight.Active!;
+            if (!actor.IsPlayer) { CombatAi.TakeTurn(fight); continue; }
+            var target = pickTarget(actor, fight.Combatants.Where(c => !c.IsPlayer && c.InFight));
+            if (target != null)
+            {
+                dice.PlayerAttack();
+                var attack = fight.Execute(CombatActionProposal.Attack(actor.Id, target.Id));
+                dice.EndAttack();
+                if (attack.Status == CombatActionStatus.Ready) continue;
+                if (attack.Status is CombatActionStatus.OutOfRange or CombatActionStatus.AimBlocked
+                    && fight.Movement.Path(actor, t => FalloutGrid.Distance(t, target.Hex) <= CombatSession.Range(actor)) is { Length: > 0 } path
+                    && actor.StepsAffordable(path.Length) is int steps and > 0
+                    && fight.Execute(CombatActionProposal.Move(actor.Id, path[steps - 1])).Status == CombatActionStatus.Ready) continue;
+            }
+            fight.Execute(CombatActionProposal.EndTurn(actor.Id));
+        }
+        return actions;
     }
 
     /// <summary>Option and call steps from each procedure to <paramref name="target"/> (procedure index to distance).</summary>
@@ -116,6 +141,17 @@ public static class KlamathTalkReport
             }
             return targets.Contains(world.Location.Hex);
         }
+        ActorLocation WalkExit(WorldSession world, int destination)
+        {
+            int elevation = world.Location.Elevation;
+            var grids = world.Current.Map.AllObjects.Where(o => o.Header.Pid is >= 0x05000010 and <= 0x05000017
+                && o.Header.Elevation == elevation && o.State.GetValueOrDefault("destinationMap", -1) == destination)
+                .Select(o => o.Header.Tile).Distinct().ToArray();
+            if (grids.Length == 0 || !WalkTo(world, grids) || world.UseExit(false) is not { Status: ExitStatus.Ready, Destination: { } arrival }
+                || world.CurrentMap != destination)
+                throw new InvalidOperationException($"Could not take the on-foot exit to map {destination}.");
+            return arrival;
+        }
         int CollectOpenCaps(WorldSession world)
         {
             int taken = 0;
@@ -152,6 +188,170 @@ public static class KlamathTalkReport
                 throw new InvalidOperationException($"Save/load changed the Klamath talk state after {what}.");
             saves++;
         }
+
+        object GrazingQuest()
+        {
+            const int downtown = PrologueWorldMap.Downtown, grazing = PrologueWorldMap.Grazing;
+            const int quest = 182, loadIndex = KlamathMerchants.LoadMapIndexGlobal, karma = 0, reputation = 48, deadBrahmin = 74;
+            const int enabled = 4, killed = 5, numbered = 19;
+            var world = Fresh(3);
+            world.StartNewGame(PlayerCharacter.Create("Escolhido", new Special(10, 5, 5, 1, 4, 10, 5), new[] { CharacterTrait.HeavyHanded },
+                new[] { CharacterSkill.MeleeWeapons, CharacterSkill.Unarmed, CharacterSkill.Speech }, 25, 0));
+            if (world.LoadMapFromScript(downtown).Status != ExitStatus.Ready)
+                throw new InvalidOperationException("Could not stage the Grazing quest at the Downtown entrance.");
+            var spear = world.Carried.Single(c => c.Source.Header.Pid == WorldSession.StartingSpearPid);
+            world.SetActiveHand(Hand.Right);
+            if (world.Wield(spear, Hand.Right, false) != HandStatus.Ready)
+                throw new InvalidOperationException("Could not equip the Temple spear for the Grazing quest.");
+
+            var town = world.Current.Map;
+            var torr = town.AllObjects.Single(o => o.Header.Pid >> 24 == 1
+                && town.ScriptBindings.Any(b => b.Sid == o.Header.Sid && b.Program.Path == "scripts/kctorr.int"));
+            if (!WalkNextTo(world, torr.Header.Tile)) throw new InvalidOperationException("No route to Torr in Downtown.");
+            int Global(int index) => world.ScriptVariable(IntVariableScope.GameGlobal, index);
+            int Map(int index) => world.ScriptVariable(IntVariableScope.Map, index, grazing);
+            int beforeXp = world.Experience, beforeKarma = Global(karma), beforeRep = Global(reputation);
+            long beforeTime = world.GameTime;
+            var view = world.BeginScriptTalk(torr.Key, false);
+            var route = new List<string>();
+            for (int step = 0; step < 3 && view is { Open: true }; step++)
+            {
+                if (view.Stop == IntDialogueStop.AwaitingChoice && view.OptionProcedureNames.Length > 0)
+                    route.Add(view.OptionProcedureNames[0]);
+                view = world.ChooseScriptTalk(0);
+            }
+            if (!route.Contains("Node020", StringComparer.OrdinalIgnoreCase) || view?.MapLoad != ExitStatus.Ready
+                || world.Location != profile.GrazingStart || Global(quest) != 1 || Global(loadIndex) != 0 || world.GameTime != beforeTime + 9000
+                || Map(enabled) != 1 || Map(killed) != 0 || Map(numbered) != 7)
+                throw new InvalidOperationException($"Torr's Node020 did not initialize the Grazing quest ({string.Join(", ", route)} / {view?.Stop} {view?.Problem}, "
+                    + $"G182={Global(quest)}, G27={Global(loadIndex)}, M4={Map(enabled)}, M5={Map(killed)}, M19={Map(numbered)}, ticks={world.GameTime - beforeTime}).");
+            var arrival = world.Location;
+            var field = world.Current.Map;
+            var fieldTorr = field.AllObjects.Single(o => o.Header.Pid >> 24 == 1
+                && field.ScriptBindings.Any(b => b.Sid == o.Header.Sid && b.Program.Path == "scripts/kctorr.int"));
+            var onGuard = world.EffectiveObject(grazing, fieldTorr);
+            if (onGuard.Header.Tile != 17701 || onGuard.Header.Rotation != 3 || (onGuard.Header.Flags & HexNavigation.Hidden) != 0)
+                throw new InvalidOperationException("Torr was not placed beside the herd when his quest started.");
+            var scorpions = field.AllObjects.Where(o => o.Header.Pid == WorldSession.RadscorpionPid && o.Header.Elevation == arrival.Elevation)
+                .ToDictionary(o => o.Key, StringComparer.Ordinal);
+            if (scorpions.Count != 7) throw new InvalidOperationException("The RPU Grazing map does not contain seven scorpions.");
+            int expectedCombatXp = scorpions.Count * CritterPrototypeData.Read(prototypes.Get(WorldSession.RadscorpionPid)).Experience;
+
+            WorldSession Reload(WorldSession source, string phase)
+            {
+                var bytes = CheckpointFile.Encode(source.Capture(catalog.Source.Sha256));
+                var restored = WorldSession.Restore(Load, PrologueWorldMap.CampaignMaps, CheckpointFile.Decode(bytes), catalog.Source.Sha256,
+                    source.InitialMap, runtimePrototype: prototypes.Get, aiPackets: aiPackets, scriptProfile: () => profile);
+                if (!bytes.SequenceEqual(CheckpointFile.Encode(restored.Capture(catalog.Source.Sha256))))
+                    throw new InvalidOperationException($"The Grazing checkpoint changed during save/load after {phase}.");
+                saves++;
+                return restored;
+            }
+            world = Reload(world, "Torr's arrival");
+            if (world.EffectiveObject(grazing, fieldTorr).Header.Tile != onGuard.Header.Tile)
+                throw new InvalidOperationException("The Grazing arrival save changed Torr's guard position.");
+            var abandoned = Reload(world, "isolating an exit before any kills");
+            var abandonedReturn = WalkExit(abandoned, downtown);
+            abandoned = Reload(abandoned, "the incomplete Grazing mission");
+            if (abandoned.ScriptVariable(IntVariableScope.GameGlobal, quest) != 3 || abandoned.Experience != beforeXp
+                || abandoned.ScriptVariable(IntVariableScope.GameGlobal, karma) != beforeKarma
+                || abandoned.ScriptVariable(IntVariableScope.GameGlobal, reputation) != beforeRep
+                || abandoned.ScriptVariable(IntVariableScope.GameGlobal, deadBrahmin) != 0
+                || abandoned.ScriptVariable(IntVariableScope.Map, killed, grazing) != 0)
+                throw new InvalidOperationException("Leaving Grazing before any scorpion kills did not save a failure without a reward.");
+
+            var herdLoss = Reload(world, "isolating a brahmin death");
+            var herd = field.ObjectLayers.SelectMany(l => l.Objects).Where(o => field.ScriptBindings.Any(b => b.Sid == o.Header.Sid
+                && b.Program.Path == "scripts/kcbrahmn.int")).OrderBy(o => FalloutGrid.Distance(arrival.Hex, o.Header.Tile)).ToArray();
+            if (herd.Length != 4) throw new InvalidOperationException("The RPU Grazing map does not contain four brahmin.");
+            // A multihex brahmin blocks its six neighboring hexes in exploration. Start the fight at its footprint's edge.
+            var victim = herd.FirstOrDefault(o => WalkTo(herdLoss, Enumerable.Range(0, 6)
+                .Select(d => FalloutGrid.Neighbor(o.Header.Tile, d)).OfType<int>()
+                .SelectMany(tile => Enumerable.Range(0, 6).Select(d => FalloutGrid.Neighbor(tile, d))).OfType<int>().Distinct().ToArray()));
+            if (victim == null || herdLoss.FindManualEncounter(herdLoss.Location) is not { } manual)
+                throw new InvalidOperationException("Could not reach a brahmin for the Grazing failure check.");
+            var herdDice = new FightDice();
+            var herdFight = herdLoss.BeginCombat(manual, herdLoss.PlayerWeapon(), herdDice);
+            FightToCompletion(herdFight, herdDice, (actor, targets) => targets.Where(c => c.Id == victim.Key || !c.Passive && scorpions.ContainsKey(c.Id))
+                .OrderBy(c => c.Id == victim.Key ? 0 : 1).ThenBy(c => FalloutGrid.Distance(actor.Hex, c.Hex)).FirstOrDefault());
+            if (!herdFight.Log.OfType<CombatantDied>().Any(d => d.CombatantId == victim.Key && d.KillerId == "player")
+                || herdLoss.CommitCombat(herdFight) != CombatCommitStatus.Ready)
+                throw new InvalidOperationException("The player could not kill a brahmin in the Grazing fight.");
+            herdLoss = Reload(herdLoss, "the brahmin death");
+            if (!herdLoss.IsDefeated(grazing, victim.Key) || herdLoss.ScriptVariable(IntVariableScope.GameGlobal, deadBrahmin) != 1
+                || herdLoss.ScriptVariable(IntVariableScope.GameGlobal, 76) != 1 || herdLoss.ScriptVariable(IntVariableScope.Map, 18, grazing) != 1)
+                throw new InvalidOperationException("The Grazing checkpoint lost the brahmin body or its script effects.");
+            int herdLossXp = herdLoss.Experience;
+            WalkExit(herdLoss, downtown);
+            if (herdLoss.ScriptVariable(IntVariableScope.GameGlobal, quest) != 3 || herdLoss.Experience != herdLossXp)
+                throw new InvalidOperationException("The Grazing exit did not persist the failure after the brahmin death.");
+
+            var victories = new List<object>();
+            var scorpionKills = new HashSet<string>(StringComparer.Ordinal);
+            const int maxEncounters = 12;
+            int combatXp = 0;
+            for (int guard = 0; scorpionKills.Count < scorpions.Count && guard < maxEncounters; guard++)
+            {
+                var encounter = world.FindEncounter(world.Location);
+                if (encounter == null)
+                {
+                    var approach = scorpions.Values.Where(o => !world.IsDefeated(grazing, o.Key))
+                        .SelectMany(o => Enumerable.Range(0, 6).Select(d => FalloutGrid.Neighbor(world.EffectiveObject(grazing, o).Header.Tile, d)))
+                        .OfType<int>().Distinct().ToArray();
+                    if (!WalkTo(world, approach)) throw new InvalidOperationException("No route to the remaining Grazing scorpions.");
+                    encounter = world.FindEncounter(world.Location);
+                }
+                if (encounter == null || !scorpions.ContainsKey(encounter.InitiatorKey))
+                    throw new InvalidOperationException("A visible Grazing scorpion did not initiate combat.");
+                var dice = new FightDice();
+                var fight = world.BeginCombat(encounter, world.PlayerWeapon(), dice);
+                int actions = FightToCompletion(fight, dice, (actor, targets) => targets.Where(c => !c.Passive && scorpions.ContainsKey(c.Id))
+                    .OrderBy(c => FalloutGrid.Distance(actor.Hex, c.Hex)).FirstOrDefault());
+                var dead = fight.Log.OfType<CombatantDied>().ToArray();
+                if (!fight.Turn.Over || dead.Length == 0 || dead.Any(d => d.KillerId != "player" || !scorpions.ContainsKey(d.CombatantId))
+                    || world.CommitCombat(fight) != CombatCommitStatus.Ready)
+                    throw new InvalidOperationException($"Grazing combat did not record clean scorpion kills ({actions} actions, {dead.Length} deaths). "
+                        + string.Join(" | ", fight.Log.Where(e => e is CombatantFleeing or CombatantDied or AttackResolved).TakeLast(8)));
+                foreach (var death in dead)
+                    if (!scorpionKills.Add(death.CombatantId) || !world.IsDefeated(grazing, death.CombatantId))
+                        throw new InvalidOperationException("A Grazing scorpion death was duplicated or did not become a corpse in the world.");
+                combatXp += dead.Sum(d => d.Experience);
+                victories.Add(new { encounter.InitiatorKey, Actions = actions, Defeated = dead.Select(d => d.CombatantId).ToArray(), Kills = scorpionKills.Count });
+                if (Map(killed) != scorpionKills.Count || Map(numbered) != 7 || Global(quest) != 1 || Global(deadBrahmin) != 0)
+                    throw new InvalidOperationException($"Grazing counter diverged after combat ({scorpionKills.Count} kills, M5={Map(killed)}, M19={Map(numbered)}, "
+                        + $"G182={Global(quest)}, G74={Global(deadBrahmin)}).");
+                if (victories.Count == 1) world = Reload(world, "the first scorpion fight");
+            }
+            if (scorpionKills.Count != scorpions.Count || combatXp != expectedCombatXp || world.Experience != beforeXp + combatXp
+                || world.Defeated.Count(d => d.Map == grazing) != scorpions.Count)
+                throw new InvalidOperationException("The Grazing fight ledger does not account for exactly seven scorpion kills and combat XP.");
+
+            world = Reload(world, "clearing the Grazing field before leaving");
+            var returnToTown = WalkExit(world, downtown);
+            void Completed()
+            {
+                if (Global(quest) != 2 || Global(deadBrahmin) != 0 || Global(karma) != beforeKarma + 50
+                    || Global(reputation) != beforeRep + 3 || Global(41) != 1 || Map(killed) != 7 || Map(numbered) != 7
+                    || world.Experience != beforeXp + combatXp + 250 || world.Defeated.Count(d => d.Map == grazing) != scorpions.Count)
+                    throw new InvalidOperationException($"Leaving the Grazing field did not award the scripted outcome exactly once "
+                        + $"(G182={Global(quest)}, karma={Global(karma)}, reputation={Global(reputation)}, quest XP={world.Experience - beforeXp - combatXp}).");
+            }
+            Completed();
+            world = Reload(world, "returning to Downtown with the quest completed");
+            Completed();
+            // Replaying the exit with a deliberately staged second map arrival tests the map script's one-shot guard.
+            if (world.LoadMapFromScript(grazing, arrival).Status != ExitStatus.Ready)
+                throw new InvalidOperationException("Could not stage the repeated-exit check after completing the Grazing quest.");
+            WalkExit(world, downtown);
+            Completed();
+            return new { Status = "TORR_GRAZING_OK", Dialogue = route, Arrival = arrival, TorrAt = onGuard.Header.Tile, TorrRotation = onGuard.Header.Rotation, EntryTicks = 9000,
+                Victories = victories, Kills = scorpionKills.Count, BrahminLost = Global(deadBrahmin), CombatExperience = combatXp, QuestExperience = 250,
+                Karma = Global(karma), Reputation = Global(reputation), Outcome = Global(quest), Return = returnToTown, Restored = true, RepeatedExitRewarded = false,
+                EarlyExit = new { Return = abandonedReturn, Outcome = 3, QuestExperience = 0, Restored = true },
+                BrahminKilledByPlayer = new { Body = victim.Key, Outcome = 3, QuestExperience = 0, Restored = true } };
+        }
+
+        object? grazingQuest = audited == 5 ? GrazingQuest() : null;
 
         object SulikRecruitment()
         {
@@ -333,17 +533,6 @@ public static class KlamathTalkReport
                     throw new InvalidOperationException($"Sulik's world identity, bag or equipped weapon changed on map {w.CurrentMap}.");
                 return follower;
             }
-            ActorLocation Exit(WorldSession w, int destination)
-            {
-                int elevation = w.Location.Elevation;
-                var grids = w.Current.Map.AllObjects.Where(o => o.Header.Pid is >= 0x05000010 and <= 0x05000017
-                    && o.Header.Elevation == elevation && o.State.GetValueOrDefault("destinationMap", -1) == destination)
-                    .Select(o => o.Header.Tile).Distinct().ToArray();
-                if (grids.Length == 0 || !WalkTo(w, grids) || w.UseExit(false) is not { Status: ExitStatus.Ready, Destination: { } arrival }
-                    || w.CurrentMap != destination)
-                    throw new InvalidOperationException($"Could not take the on-foot exit to map {destination} with Sulik.");
-                return arrival;
-            }
             int WalkAwayFrom(WorldSession w, int tile)
             {
                 var navigation = w.Current.Doors.Navigation(w.Location.Elevation);
@@ -375,7 +564,7 @@ public static class KlamathTalkReport
             }
             const int mall = PrologueWorldMap.Mall;
             var downtownHealth = Wound(world);
-            var mallArrival = Exit(world, mall);
+            var mallArrival = WalkExit(world, mall);
             var mallFollower = TravellingFollower(world);
             int followerOnArrival = mallFollower.Header.Tile;
             if (FalloutGrid.Distance(mallArrival.Hex, followerOnArrival) is < 1 or > 4
@@ -469,12 +658,12 @@ public static class KlamathTalkReport
                 || world.CommitCombat(waitingFight) != CombatCommitStatus.Ready)
                 throw new InvalidOperationException("The ordinary Mall fight included the waiting companion or refused to end.");
             Parked(world);
-            var exitWithoutSulik = Exit(world, downtown);
+            var exitWithoutSulik = WalkExit(world, downtown);
             world.AdvanceTime(600);
             Parked(world);
             world = Reload(world, "Sulik waiting in the Mall while the player is in Downtown");
             Parked(world);
-            var returnToWaiting = Exit(world, mall);
+            var returnToWaiting = WalkExit(world, mall);
             Parked(world);
 
             // Exercise the lower reputation refusal in an isolated checkpoint fixture. The primary return remains
@@ -514,7 +703,7 @@ public static class KlamathTalkReport
                 || !world.TakeCritterRuns().Any(r => r.Key == sulik.Key && r.Tiles()[^1] == resumedTile))
                 throw new InvalidOperationException("Sulik did not follow normal walking after rejoining via Node1100.");
 
-            var downtownReturn = Exit(world, downtown);
+            var downtownReturn = WalkExit(world, downtown);
             var returnedFollower = TravellingFollower(world);
             int returnDistance = FalloutGrid.Distance(downtownReturn.Hex, returnedFollower.Header.Tile);
             if (returnDistance is < 1 or > 4 || returnedFollower.State.GetValueOrDefault("hp") != mallHealth.After)
@@ -608,26 +797,8 @@ public static class KlamathTalkReport
             if (weaponPid.HasValue && drawn != weaponPid)
                 throw new InvalidOperationException($"{label}: expected equipped PID {weaponPid}, got {drawn}.");
 
-            int actions = 0;
-            while (!fight.Turn.Over && actions++ < 500)
-            {
-                var actor = fight.Active!;
-                if (!actor.IsPlayer) { CombatAi.TakeTurn(fight); continue; }
-                var target = fight.Combatants.Where(c => !c.IsPlayer && c.InFight && !c.Passive)
-                    .OrderBy(c => c.Id == npc.Key ? 0 : 1).ThenBy(c => FalloutGrid.Distance(c.Hex, actor.Hex)).FirstOrDefault();
-                if (target != null)
-                {
-                    dice.PlayerAttack();
-                    var attack = fight.Execute(CombatActionProposal.Attack(actor.Id, target.Id));
-                    dice.EndAttack();
-                    if (attack.Status == CombatActionStatus.Ready) continue;
-                    if (attack.Status is CombatActionStatus.OutOfRange or CombatActionStatus.AimBlocked
-                        && fight.Movement.Path(actor, t => FalloutGrid.Distance(t, target.Hex) <= CombatSession.Range(actor)) is { Length: > 0 } path
-                        && actor.StepsAffordable(path.Length) is int steps and > 0
-                        && fight.Execute(CombatActionProposal.Move(actor.Id, path[steps - 1])).Status == CombatActionStatus.Ready) continue;
-                }
-                fight.Execute(CombatActionProposal.EndTurn(actor.Id));
-            }
+            int actions = FightToCompletion(fight, dice, (actor, targets) => targets.Where(c => !c.Passive)
+                .OrderBy(c => c.Id == npc.Key ? 0 : 1).ThenBy(c => FalloutGrid.Distance(c.Hex, actor.Hex)).FirstOrDefault());
             var attacks = fight.Log.OfType<AttackResolved>().ToArray();
             var kills = fight.Log.OfType<CombatantDied>().Where(e => e.KillerId == "player").ToArray();
             if (!fight.Turn.Over || !attacks.Any(a => a.AttackerId == encounter.InitiatorKey && a.TargetId == "player")
@@ -759,10 +930,12 @@ public static class KlamathTalkReport
                 ActorLocation? entry = mapId == PrologueWorldMap.Grazing ? profile.GrazingStart : null;
                 if (world.LoadMapFromScript(mapId, entry).Status != ExitStatus.Ready)
                     throw new InvalidOperationException($"Cannot enter map {mapId} for {program}'s fight.");
-                if (world.Location.Elevation != npc.Header.Elevation || !WalkNextTo(world, npc.Header.Tile))
+                var placed = world.EffectiveObject(mapId, npc);
+                bool hidden = (placed.Header.Flags & HexNavigation.Hidden) != 0;
+                if (hidden || world.Location.Elevation != placed.Header.Elevation || !WalkNextTo(world, placed.Header.Tile))
                 {
-                    inaccessibleFights.Add(new { Program = program, Map = mapId, Npc = npc.Key, npc.Header.Tile, npc.Header.Elevation,
-                        Entry = entry ?? world.Location, Reason = "No route beside the placed critter from this entry" });
+                    inaccessibleFights.Add(new { Program = program, Map = mapId, Npc = npc.Key, placed.Header.Tile, placed.Header.Elevation,
+                        Entry = entry ?? world.Location, Reason = hidden ? "Hidden in this quest state" : "No route beside the placed critter from this entry" });
                     continue;
                 }
                 merchantFights.Add(MerchantFight(world, program, npc).Report);
@@ -821,7 +994,7 @@ public static class KlamathTalkReport
                     {
                         if (view.MapLoad != ExitStatus.Ready || world.CurrentMap != KlamathMerchants.GrazingMap || world.Location.Hex != 17704
                             || world.Location.Elevation != 0 || world.Location.Rotation != 1
-                            || world.ScriptVariable(IntVariableScope.GameGlobal, KlamathMerchants.LoadMapIndexGlobal) != KlamathMerchants.GrazingStartParam)
+                            || world.ScriptVariable(IntVariableScope.GameGlobal, KlamathMerchants.LoadMapIndexGlobal) != 0)
                             throw new InvalidOperationException($"{program}: load_map did not reach the Grazing start ({view.MapLoad}, {world.Location}).");
                         if (loads++ == 0) { Saved(world, $"{program} load_map"); departure = path; }
                     }
@@ -1150,7 +1323,7 @@ public static class KlamathTalkReport
             }
 
         }
-        return new { Status = "KLAMATH_TALK_OK", Sulik = sulikRecruitment, BoxPlacement = boxPlacement, Surplus = surplusCheck, MerchantCorpse = corpseCheck, MerchantFights = merchantFights,
+        return new { Status = "KLAMATH_TALK_OK", TorrGrazing = grazingQuest, Sulik = sulikRecruitment, BoxPlacement = boxPlacement, Surplus = surplusCheck, MerchantCorpse = corpseCheck, MerchantFights = merchantFights,
             InaccessibleFights = inaccessibleFights,
             FundingDoors = fundingDoors, Restocked = restocked, Trades = trades, Boxes = boxes, FundedCaps = fundedCaps, Guided = guided, AuditedPrograms = audited,
             profile.GrazingStart, Saves = saves, Speakers = speakers };

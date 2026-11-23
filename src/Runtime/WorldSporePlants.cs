@@ -78,8 +78,10 @@ public sealed partial class WorldSession
     {
         foreach (var (map, key) in deaths)
         {
+            bool playerCaused = sourceIsDude?.Invoke(key) ?? true;
             // acgecko and the Arroyo NPC scripts (WorldArgardenGeckos / WorldArroyoHostility) have their own destroy_p_proc.
-            RunGeckoDeath(map, key); RunScriptDeath(map, key, sourceIsDude?.Invoke(key) ?? true); RunPartyDeath(map, key);
+            RunGeckoDeath(map, key); RunScriptDeath(map, key, playerCaused); RunPartyDeath(map, key);
+            RunGrazingDeath(map, key, playerCaused);
             if (!IsVerifiedPlant(map, key, out _)) continue;
             int count = ScriptVariable(IntVariableScope.Map, ArroyoSporePlantProfile.CounterVariable, map) + 1;
             _scriptMapVars[(map, ArroyoSporePlantProfile.CounterVariable)] = count;

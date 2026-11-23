@@ -269,9 +269,18 @@ public partial class TemplePreview
             await Frames();
             Arrived(KlamathMerchants.GrazingMap, 0, "Torr→Grazing");
             Assert(_campaign.Location == new ActorLocation(KlamathMerchants.GrazingMap, 0, 17704, 1)
-                && _campaign.ScriptVariable(IntVariableScope.GameGlobal, KlamathMerchants.LoadMapIndexGlobal) == KlamathMerchants.GrazingStartParam,
+                && _campaign.ScriptVariable(IntVariableScope.GameGlobal, KlamathMerchants.LoadMapIndexGlobal) == 0,
                 $"Torr's load_map left the dude at {_campaign.Location}.");
+            var guard = _layout!.Objects.Single(o => o.Source.Key == ScriptedKey("scripts/kctorr.int"));
+            Assert(VisibleObject(guard) && guard.Source.Header.Tile == 17701 && guard.Source.Header.Rotation == 3,
+                "Grazing did not draw Torr at the guard position set by kctorr.int.");
             GD.Print("KLA001_TALK_OK: Torr's kctorr.int ran in the dialogue window; load_map(14, 13) rebuilt the scene at the Grazing start 17704.");
+            int beforeExit = _campaign.Experience;
+            Exit(PrologueWorldMap.Downtown); await Frames();
+            Arrived(PrologueWorldMap.Downtown, 0, "Grazing→Downtown");
+            Assert(_campaign.ScriptVariable(IntVariableScope.GameGlobal, KlamathGrazing.GuardStatus) == KlamathGrazing.Failure
+                && _campaign.Experience == beforeExit, "Leaving the Grazing fight unfinished did not settle as a failure.");
+            GD.Print("KLA001_GRAZING_EXIT_OK: Torr appeared at his guard post and the native exit to Downtown settled the incomplete mission.");
         }
         GD.Print($"KLA001_TRAVEL_OK: Downtown→Mall on foot through 4 doors (ksmalldr picked, +45 XP), manhole→Rat Caves, ladders 0→2→0, back to the Mall and Downtown.");
     }
