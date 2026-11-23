@@ -86,6 +86,8 @@ public interface IIntScriptHost
     int CurrentTown() => throw new InvalidDataException("metarule 46 outside the subset.");
     IntObject? PartyMember(int pid) => throw new InvalidDataException("party_member_obj outside the subset.");
     void AddPartyMember(IntObjectKind who) => throw new InvalidDataException("party_add outside the subset.");
+    void RemovePartyMember(IntObjectKind who) => throw new InvalidDataException("party_remove outside the subset.");
+    int ObjectPid(IntObject obj) => throw new InvalidDataException("obj_pid outside the subset.");
     int CritterState(IntObjectKind who) => throw new InvalidDataException("critter_state outside the subset.");
     int SetCritterTrait(IntObjectKind who, int type, int trait, int value) => throw new InvalidDataException("critter_add_trait outside the subset.");
 }
@@ -348,6 +350,8 @@ public sealed class IntDialogueMachine
             }
             case 0x814B: Push(new IntValue(0, null, _host.PartyMember(PopInt()))); return true;
             case 0x8124: _host.AddPartyMember(PopWho()); return true;
+            case 0x8125: _host.RemovePartyMember(PopWho()); return true;
+            case 0x8100: Push(Pop().Object is { } obj ? _host.ObjectPid(obj) : -1); return true;
             case 0x80BA: { int pid = PopInt(); var who = PopWho(); Push(_host.Carrying(who, pid)); return true; }
             case 0x8138: { var who = PopWho(); Push(_host.CapsTotal(who)); return true; }
             // sfall opcodes the RPU scripts use, as CE's sfall_opcodes / sfall_arrays implement them.

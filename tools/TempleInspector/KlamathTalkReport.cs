@@ -12,7 +12,7 @@ using FalloutRemake.Runtime.Combat;
 /// speaker on every Klamath map it explores the option paths breadth-first from a fresh session (bounded by depth and
 /// count) and fails on any Unsupported stop. It then checks the effects the paths reach: gdialog_barter requests, any move
 /// (only Sajag's room, move_to + 8 hours), load_map(14, 13) to the Grazing start with GVAR_LOAD_MAP_INDEX = 13, and save/load after each.
-/// For the RPU this also runs caught theft, combat, corpse looting and Sulik's recruitment and travel through WorldSession.
+/// For the RPU this also runs caught theft, combat, corpse looting and Sulik's recruitment, travel and waiting through WorldSession.
 /// With no audited copy (Vanilla) every speaker must stay silent (NoScript).
 /// </summary>
 public static class KlamathTalkReport
@@ -169,7 +169,7 @@ public static class KlamathTalkReport
 
             ScriptTalkView Begin(WorldSession w, MapObject npc)
             {
-                if (!WalkNextTo(w, w.EffectiveObject(downtown, npc).Header.Tile))
+                if (!WalkNextTo(w, w.EffectiveObject(w.CurrentMap, npc).Header.Tile))
                     throw new InvalidOperationException($"No route to {profile.CritterName(map, npc)}.");
                 return w.BeginScriptTalk(npc.Key, false)
                     ?? throw new InvalidOperationException($"Could not talk to {profile.CritterName(map, npc)}: {w.CanBeginScriptTalk(npc.Key, false)}.");
@@ -270,10 +270,10 @@ public static class KlamathTalkReport
                 throw new InvalidOperationException($"Real map funding yielded {beforeCaps} caps, including {downtownCaps} from Downtown.");
 
             string[] payment = Pay(world, requireOffer: true);
-            void Paid(WorldSession w)
+            void Paid(WorldSession w, int? expectedReputation = null)
             {
                 if (Caps(w) != beforeCaps - price || w.Experience != beforeXp + 500 || Global(w, released) != 1
-                    || Global(w, townReputation) != beforeRep + 10 || Local(w, maida, 11) != 1)
+                    || Global(w, townReputation) != (expectedReputation ?? beforeRep + 10) || Local(w, maida, 11) != 1)
                     throw new InvalidOperationException($"Sulik payment diverged: {Caps(w)} caps, {w.Experience - beforeXp} XP, GVAR 235={Global(w, released)}, "
                         + $"GVAR 48={Global(w, townReputation)}, Maida LVAR 11={Local(w, maida, 11)}.");
             }
@@ -344,6 +344,16 @@ public static class KlamathTalkReport
                     throw new InvalidOperationException($"Could not take the on-foot exit to map {destination} with Sulik.");
                 return arrival;
             }
+            int WalkAwayFrom(WorldSession w, int tile)
+            {
+                var navigation = w.Current.Doors.Navigation(w.Location.Elevation);
+                var reachable = navigation.ReachableFrom(w.Location.Hex);
+                int target = Enumerable.Range(0, 40000).Where(t => !navigation.IsExit(t) && reachable.Distance(t) is >= 12 and <= 18)
+                    .OrderByDescending(t => FalloutGrid.Distance(t, tile)).ThenBy(t => t)
+                    .First(t => FalloutGrid.Distance(t, tile) is > 9 and <= 18);
+                w.Current.Travel.MoveTo(target);
+                return target;
+            }
             (int Before, int After) Wound(WorldSession w)
             {
                 // Isolate the combat health path without pretending a bomb was acquired or placed in the campaign.
@@ -371,12 +381,7 @@ public static class KlamathTalkReport
             if (FalloutGrid.Distance(mallArrival.Hex, followerOnArrival) is < 1 or > 4
                 || mallFollower.State.GetValueOrDefault("hp") != downtownHealth.After)
                 throw new InvalidOperationException("Sulik did not arrive near the player in the Mall with the same health.");
-            var nav = world.Current.Doors.Navigation(mallArrival.Elevation);
-            var reach = nav.ReachableFrom(mallArrival.Hex);
-            int destination = Enumerable.Range(0, 40000).Where(t => !nav.IsExit(t) && reach.Distance(t) is >= 12 and <= 18)
-                .OrderByDescending(t => FalloutGrid.Distance(t, followerOnArrival)).ThenBy(t => t)
-                .First(t => FalloutGrid.Distance(t, followerOnArrival) is > 9 and <= 18);
-            world.Current.Travel.MoveTo(destination);
+            int destination = WalkAwayFrom(world, followerOnArrival);
             int followerAfterWalk = TravellingFollower(world).Header.Tile;
             var walked = world.TakeCritterRuns().SingleOrDefault(r => r.Key == sulik.Key);
             int followingDistance = FalloutGrid.Distance(world.Location.Hex, followerAfterWalk);
@@ -410,6 +415,105 @@ public static class KlamathTalkReport
             if (world.CurrentMap != mall || world.Location.Hex != destination || followerFromSave.Header.Tile != followerBeforeSave
                 || followerFromSave.State.GetValueOrDefault("hp") != mallHealth.After)
                 throw new InvalidOperationException("The Mall save changed Sulik's position or health.");
+
+            var sameTalk = Begin(world, sulik);
+            if (!Pick(world, ref sameTalk, "Node1002") || !Pick(world, ref sameTalk, "Node1100")
+                || !Pick(world, ref sameTalk, "Node999") || sameTalk.Stop != IntDialogueStop.Halted
+                || Local(world, sulik, 11) != 0)
+                throw new InvalidOperationException("Sulik could not take back the wait order in the same conversation.");
+            TravellingFollower(world);
+            Paid(world);
+
+            // Park Sulik from the real companion menu. The same actor and his ledgers remain in the Mall while the
+            // player walks away, opens combat without him and takes both exit grids around a save in Downtown.
+            var order = Begin(world, sulik);
+            var parkedActor = TravellingFollower(world);
+            int waitTick = checked((int)world.GameTime);
+            if (!order.Options.Contains("I need you to wait here until I come back.", StringComparer.Ordinal) || !Pick(world, ref order, "Node1002"))
+                throw new InvalidOperationException($"The Mall companion menu did not offer Node1002: {order.Stop} {order.Problem}.");
+            if (!Pick(world, ref order, "Node999") || order.Stop != IntDialogueStop.Halted)
+                throw new InvalidOperationException($"Sulik's wait command did not finish: {order.Stop} {order.Problem}.");
+            var parkedAt = new ActorLocation(mall, parkedActor.Header.Elevation, parkedActor.Header.Tile, parkedActor.Header.Rotation);
+            StoredItem[] Custody(WorldCheckpoint saved) => saved.Areas.SelectMany(a => a.Stored ?? Array.Empty<StoredItem>())
+                .Where(i => i.DestinationMap == downtown && i.DestinationOwnerKey == $"party:{sulik.Key}")
+                .OrderBy(i => i.ItemKey, StringComparer.Ordinal).ToArray();
+            var parkedCustody = Custody(mallSave);
+            void Parked(WorldSession w, int? expectedReputation = null)
+            {
+                Paid(w, expectedReputation);
+                var parked = w.ExtraPartyActors(mall).SingleOrDefault();
+                var effective = parked == null ? null : w.EffectiveObject(mall, parked);
+                var checkpoint = w.Capture(catalog.Source.Sha256);
+                var state = checkpoint.Companions?.SingleOrDefault();
+                if (effective == null || effective.Key != sulik.Key || effective.Header.Pid != sulik.Header.Pid
+                    || new ActorLocation(mall, effective.Header.Elevation, effective.Header.Tile, effective.Header.Rotation) != parkedAt
+                    || effective.State.GetValueOrDefault("hp") != mallHealth.After || !w.HidesObject(downtown, sulik.Key)
+                    || w.PartyMembers().Any(m => m.Key == sulik.Key) || w.CompanionEquipmentMembers().Any(m => m.Key == sulik.Key)
+                    || Local(w, sulik, 11) != waitTick || Local(w, sulik, 12) != 6 || Local(w, sulik, 13) != 43
+                    || state == null || state.Map != downtown || state.Key != sulik.Key || state.Position != parkedAt || state.Weapon != equipped
+                    || !parkedCustody.SequenceEqual(Custody(checkpoint)) || w.Carried.Any(Matches))
+                    throw new InvalidOperationException($"Waiting Sulik changed position, health, party status or custody on map {w.CurrentMap}.");
+            }
+            Parked(world);
+            world.TakeCritterRuns();
+            int waitWalk = WalkAwayFrom(world, parkedAt.Hex);
+            if (world.TakeCritterRuns().Any(r => r.Key == sulik.Key))
+                throw new InvalidOperationException("Waiting Sulik tried to follow the player's walk.");
+            Parked(world);
+
+            var withoutSulik = world.FindManualEncounter(world.Location)
+                ?? throw new InvalidOperationException("No Mall encounter for the waiting companion roster check.");
+            var waitingFight = world.BeginCombat(withoutSulik, world.PlayerWeapon(), new SeededCombatRandom(17));
+            if (waitingFight.Combatants.Any(c => c.Id == sulik.Key)
+                || waitingFight.Execute(CombatActionProposal.LeaveCombat("player")).Status != CombatActionStatus.Ready
+                || world.CommitCombat(waitingFight) != CombatCommitStatus.Ready)
+                throw new InvalidOperationException("The ordinary Mall fight included the waiting companion or refused to end.");
+            Parked(world);
+            var exitWithoutSulik = Exit(world, downtown);
+            world.AdvanceTime(600);
+            Parked(world);
+            world = Reload(world, "Sulik waiting in the Mall while the player is in Downtown");
+            Parked(world);
+            var returnToWaiting = Exit(world, mall);
+            Parked(world);
+
+            // Exercise the lower reputation refusal in an isolated checkpoint fixture. The primary return remains
+            // the ordinary state reached through the two exits, with its original reputation.
+            const int refusedReputation = -15;
+            var waitingCheckpoint = world.Capture(catalog.Source.Sha256);
+            var script = waitingCheckpoint.Script ?? throw new InvalidOperationException("The waiting save lacks its script state.");
+            var refusalCheckpoint = waitingCheckpoint with
+            {
+                Script = script with
+                {
+                    Globals = script.Globals.Where(g => g.Index != townReputation)
+                        .Append(new SavedScriptVar(townReputation, refusedReputation)).ToArray()
+                }
+            };
+            var refused = WorldSession.Restore(Load, PrologueWorldMap.CampaignMaps,
+                CheckpointFile.Decode(CheckpointFile.Encode(refusalCheckpoint)), catalog.Source.Sha256,
+                world.InitialMap, runtimePrototype: prototypes.Get, aiPackets: aiPackets, scriptProfile: () => profile);
+            var refusal = Begin(refused, sulik);
+            if (!Pick(refused, ref refusal, "Node1100") || !Pick(refused, ref refusal, "Node999") || refusal.Stop != IntDialogueStop.Halted)
+                throw new InvalidOperationException($"Sulik did not finish the reputation refusal: {refusal.Stop} {refusal.Problem}.");
+            Parked(refused, refusedReputation);
+
+            order = Begin(world, sulik);
+            if (!order.Options.Contains("Let's go.", StringComparer.Ordinal) || !Pick(world, ref order, "Node1100"))
+                throw new InvalidOperationException($"Waiting Sulik did not offer Node1100: {order.Stop} {order.Problem}.");
+            if (!Pick(world, ref order, "Node999") || order.Stop != IntDialogueStop.Halted)
+                throw new InvalidOperationException($"Sulik's resume command did not finish: {order.Stop} {order.Problem}.");
+            var resumed = TravellingFollower(world);
+            if (resumed.Header.Tile != parkedAt.Hex || resumed.State.GetValueOrDefault("hp") != mallHealth.After)
+                throw new InvalidOperationException("Returning to the party changed Sulik's parked tile or health.");
+            Paid(world);
+            world.TakeCritterRuns();
+            int resumedWalk = WalkAwayFrom(world, parkedAt.Hex);
+            int resumedTile = TravellingFollower(world).Header.Tile;
+            if (resumedTile == parkedAt.Hex || FalloutGrid.Distance(resumedWalk, resumedTile) is < 1 or > 9
+                || !world.TakeCritterRuns().Any(r => r.Key == sulik.Key && r.Tiles()[^1] == resumedTile))
+                throw new InvalidOperationException("Sulik did not follow normal walking after rejoining via Node1100.");
+
             var downtownReturn = Exit(world, downtown);
             var returnedFollower = TravellingFollower(world);
             int returnDistance = FalloutGrid.Distance(downtownReturn.Hex, returnedFollower.Header.Tile);
@@ -433,7 +537,11 @@ public static class KlamathTalkReport
                     FollowerAfterWalk = followerAfterWalk, FollowingDistance = followingDistance, Returned = downtownReturn, FollowerOnReturn = returnedFollower.Header.Tile,
                     ReturnDistance = returnDistance, DowntownHitPoints = new[] { downtownHealth.Before, downtownHealth.After },
                     MallHitPoints = new[] { mallHealth.Before, mallHealth.After }, EquippedPid = club.Source.Header.Pid, RestoredInMall = true,
-                    TamperedCompanionRejected = true } };
+                    TamperedCompanionRejected = true },
+                Wait = new { Status = "SULIK_WAIT_RESUME_OK", WaitProcedure = "Node1002", ResumeProcedure = "Node1100", WaitTick = waitTick,
+                    Parked = parkedAt, WalkWhileWaiting = waitWalk, ExitWithoutSulik = exitWithoutSulik, ReturnToWaiting = returnToWaiting,
+                    WalkAfterResume = resumedWalk, SulikAfterResumeWalk = resumedTile, HitPoints = mallHealth.After, CombatRosterExcluded = true,
+                    SameCustody = true, RestoredInDowntown = true, RefusedAtReputation = refusedReputation } };
         }
 
         object? sulikRecruitment = profile.Program(KlamathSulik.Program) == null ? null : SulikRecruitment();

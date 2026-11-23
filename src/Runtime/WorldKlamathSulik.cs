@@ -12,7 +12,7 @@ internal static class KlamathSulik
     public const int ProgramSize = 58142;
     public const string ProgramHash = "9308DC31AA6F3B2B471B51BEEDCE8B7EBF221EE6EA07C10929235DA103E1B550";
     public const int Pid = 0x01000061, Sid = 0x04000023;
-    public const int DebtGlobal = 235, PartyLocal = 12;
+    public const int DebtGlobal = 235, WaitingLocal = 11, PartyLocal = 12;
     public const int TownTeam = 43;
 
     public static bool Verified(IntProgram program) => program.Source.Path == Program
@@ -28,6 +28,22 @@ public sealed partial class WorldSession
 
     private bool RecruitedSulik(int map, MapObject npc) => IsKlamathSulik(map, npc)
         && GlobalValue(KlamathSulik.DebtGlobal) == 1 && LocalBlock(map, npc.Header.Sid)?.ElementAtOrDefault(KlamathSulik.PartyLocal) > 0;
+
+    private bool SulikDialogueActor(int map, MapObject npc) =>
+        (map == PrologueWorldMap.Downtown && !SulikAwayFromHome(map, npc.Key)
+            || map == PrologueWorldMap.Mall && SulikAt(map)?.Key == npc.Key)
+        && IsKlamathSulik(PrologueWorldMap.Downtown, npc);
+
+    // The original wait timestamp is the authority. Keep the registered identity, placement and custody while off the roster.
+    private bool SulikWaiting(int map, string key) => SulikAt(map)?.Key == key
+        && LocalBlock(PrologueWorldMap.Downtown, KlamathSulik.Sid)?.ElementAtOrDefault(KlamathSulik.WaitingLocal) > 0;
+
+    private void EnterWaitingSulikMap()
+    {
+        // map_enter_p_proc assigns the town team only when he is physically here and absent from the party.
+        if (SulikAt(CurrentMap) is { Key: var key, Equipment: var companion } && SulikWaiting(CurrentMap, key))
+            companion.SulikTeam = KlamathSulik.TownTeam;
+    }
 
     private (int Strength, (InventoryEntry Entry, Prototype Prototype)[] Stock)? PlanSulikRecruitment(MapObject npc)
     {
@@ -122,9 +138,7 @@ public sealed partial class WorldSession
             .FirstOrDefault(h => h is int tile && navigation.Walkable(tile) && !navigation.IsExit(tile) && !navigation.IsHazard(tile));
     }
 
-    private bool SulikCanFollow(string key) => CompanionSource(PrologueWorldMap.Downtown, key) is { } source
-        && LocalBlock(PrologueWorldMap.Downtown, source.Header.Sid)?.ElementAtOrDefault(11) == 0
-        && GlobalValue(398) == 0; // GVAR_PARTY_NO_FOLLOW.
+    private bool SulikCanFollow(string key) => !SulikWaiting(CurrentMap, key) && GlobalValue(398) == 0; // GVAR_PARTY_NO_FOLLOW.
 
     private void PlaceSulik(int previousMap, string key, ActorLocation position)
     {

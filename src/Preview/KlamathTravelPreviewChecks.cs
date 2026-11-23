@@ -197,16 +197,19 @@ public partial class TemplePreview
 
             string sulikKey = sulik.Source.Key;
             var gear = _campaign.CompanionItems(sulikKey);
-            MapObject ShownSulik()
+            PreviewObject SulikView() => _layout!.Objects.Single(o => o.Source.Header.Pid == KlamathSulik.Pid);
+            MapObject ShownSulik(bool following = true)
             {
-                var actor = _campaign.PartyMembers().Single(o => o.Header.Pid == KlamathSulik.Pid);
-                var projection = _layout!.Objects.Single(o => o.Source.Header.Pid == KlamathSulik.Pid);
+                PreviewObject projection = SulikView();
+                var member = _campaign.PartyMembers().SingleOrDefault(o => o.Header.Pid == KlamathSulik.Pid);
+                Assert((member != null) == following, $"Sulik's roster state differs from the dialogue in {_campaign.CurrentMap}.");
+                var actor = member ?? _campaign.EffectiveObject(_campaign.CurrentMap, projection.Source);
                 var body = _bodies[sulikKey];
                 Assert(actor.Key == sulikKey && projection.Source.Key == sulikKey && body.Visible
                     && _lookup[body.GetInstanceId()].Source.Header.Tile == actor.Header.Tile
                     && body.Position.DistanceTo(Point(FalloutGrid.HexCenter(actor.Header.Tile) - _layout.Origin, Dimensions(PreviewKind.Critter).Y / 2)) < .01f,
                     $"Sulik's shown body does not match his active map and hex ({_campaign.CurrentMap}/{actor.Header.Tile}).");
-                Assert(_campaign.CompanionItems(sulikKey).SequenceEqual(gear), "Sulik's original gear changed during travel.");
+                if (following) Assert(_campaign.CompanionItems(sulikKey).SequenceEqual(gear), "Sulik's original gear changed during travel.");
                 return actor;
             }
 
@@ -227,11 +230,31 @@ public partial class TemplePreview
                 && mallInventory.FindChild("CompanionCarriedItems", true, false) is ItemList { ItemCount: 2 },
                 "The Mall companion window did not show Sulik's name and original gear.");
             CloseBag();
+
+            await TalkTo(SulikView());
+            await Choose("Node1002"); await Choose("Node999");
+            int waitingHex = ShownSulik(following: false).Header.Tile;
+            Exit(PrologueWorldMap.Downtown); await Frames();
+            Arrived(PrologueWorldMap.Downtown, 0, "Leaving Sulik in the Mall");
+            Assert(_campaign.PartyMembers().All(o => o.Key != sulikKey)
+                && _layout!.Objects.Where(o => o.Source.Key == sulikKey).All(o => !VisibleObject(o))
+                && (!_bodies.TryGetValue(sulikKey, out var ghost) || !ghost.Visible && ghost.CollisionLayer == 0),
+                "Waiting Sulik accompanied the player or appeared at his original Downtown location.");
+
+            Exit(PrologueWorldMap.Mall); await Frames();
+            Arrived(PrologueWorldMap.Mall, 0, "Returning to waiting Sulik");
+            Assert(ShownSulik(following: false).Header.Tile == waitingHex, "Waiting Sulik left his Mall hex while the player was away.");
+            await TalkTo(SulikView());
+            await Choose("Node1100"); await Choose("Node999");
+            Assert(ShownSulik().Header.Tile == waitingHex && _campaign.Experience == beforeXp + 500,
+                "Sulik did not rejoin at the same hex and keep his original recruitment XP.");
+
             Exit(PrologueWorldMap.Downtown); await Frames();
             Arrived(PrologueWorldMap.Downtown, 0, "Sulik follows Mall→Downtown");
             Assert(FalloutGrid.Distance(ShownSulik().Header.Tile, _campaign.Location.Hex) is > 0 and <= 3,
                 "The return to Downtown did not place the same Sulik near the player.");
             GD.Print("KLA001_SULIK_TRAVEL_OK: Sulik followed on foot and returned from the Mall with one identity and the same bag.");
+            GD.Print("KLA001_SULIK_WAIT_OK: Sulik waited in the Mall, stayed visible there, rejoined through dialogue, and crossed back into Downtown.");
         }
         // KLA-001 slice 4: Torr's own kctorr.int (RPU) through the dialogue window; Node020's load_map(14, 13) takes the dude
         // to the Grazing start klagraz.int overrides (17704, elevation 0, rotation 1) once the talk ends.

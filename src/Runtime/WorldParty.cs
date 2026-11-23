@@ -46,7 +46,8 @@ public sealed partial class WorldSession
         if (CurrentMap == ArroyoSmokeProfile.GardenMap && Smoke == SmokeStatus.Following && SmokeSource() is { } source)
             Add(source.Dog);
         foreach (var member in _companionEquipment.OrderBy(m => m.Key.Key, StringComparer.Ordinal))
-            if ((member.Value.Position?.Map ?? member.Key.Map) == CurrentMap && CompanionActor(CurrentMap, member.Key.Key) is { } human) Add(human);
+            if ((member.Value.Position?.Map ?? member.Key.Map) == CurrentMap
+                && !SulikWaiting(CurrentMap, member.Key.Key) && CompanionActor(CurrentMap, member.Key.Key) is { } human) Add(human);
         return members;
 
         void Add(MapObject member)

@@ -14,6 +14,7 @@ public sealed partial class WorldSession
         public int Strength { get; } = strength;
         public bool TravelsInKlamath { get; } = travelsInKlamath;
         public ActorLocation? Position { get; set; }
+        public int SulikTeam { get; set; }
         public HeldItem? Weapon { get; set; }
         public Dictionary<HeldItem, int> AmmoRounds { get; } = new();
     }

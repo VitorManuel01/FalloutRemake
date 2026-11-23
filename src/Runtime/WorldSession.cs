@@ -449,6 +449,7 @@ public sealed partial class WorldSession
         // Leaving the map ends the Sneak mode (_queue_leaving_map).
         target.Travel.Arrive(destination); CurrentMap = destination.Map; ResetSneak(); _programGlobals.Clear();
         if (follower is { Position: { } position }) PlaceSulik(previousMap, follower.Value.Key, position);
+        EnterWaitingSulikMap();
         _enteredMaps.Add(destination.Map);
         RunArgardenEnter(); RunSmokeEnter(); RunKlamathRestock();
         if (reward is { } entry) { _arroyoReward = entry.Reward; _arroyoGlobals = entry.Globals; GainExperience(entry.Reward.Experience); }
@@ -679,6 +680,7 @@ public sealed partial class WorldSession
         candidate.ValidateElderInventory();
         foreach (SavedArea saved in checkpoint.Areas) candidate._areas[saved.Map].Travel.Arrive(saved.Location);
         candidate.CurrentMap = checkpoint.CurrentMap;
+        candidate.EnterWaitingSulikMap();
         candidate.RestoreWander(checkpoint.Wander);
         candidate.RestoreDrugs(checkpoint.Drugs);
         candidate.RestoreWorldMap(checkpoint.WorldMap);

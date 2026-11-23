@@ -414,6 +414,10 @@ public sealed partial class WorldSession
     private (MapObject Npc, IntProgram Program)? ScriptedNpc(string key)
     {
         if (ScriptProfile() is not { } profile) return null;
+        if (SulikAwayFromHome(CurrentMap, key)) return null;
+        if (CurrentMap == PrologueWorldMap.Mall && CompanionActor(CurrentMap, key) is { } follower
+            && SulikDialogueActor(CurrentMap, follower) && profile.Program(KlamathSulik.Program) is { } sulik)
+            return (follower, sulik);
         MapObject? npc = Current.Map.AllObjects.FirstOrDefault(o => o.Key == key && o.Header.Pid >> 24 == 1);
         if (npc == null || npc.Header.Sid == -1) return null;
         var binding = Current.Map.ScriptBindings.FirstOrDefault(b => b.Sid == npc.Header.Sid);
@@ -626,6 +630,7 @@ public sealed partial class WorldSession
         private readonly ScriptDialogueProfile _profile;
         private readonly MapObject _npc;
         private readonly int _map;
+        private readonly int _scriptMap;
         public IntDialogueMachine Machine { get; }
         private readonly Dictionary<int, int> _globals = new();
         private readonly Dictionary<int, int> _mapVars = new();
@@ -637,7 +642,8 @@ public sealed partial class WorldSession
         private readonly HashSet<int> _areas = new();
         private readonly List<string> _lines = new();
         private readonly bool _sulik;
-        private bool _recruitSulik;
+        private bool? _sulikPartyChange;
+        private bool _sulikRecruitmentPending;
         private int? _sulikTeam;
         public ScriptTalk(WorldSession world, ScriptDialogueProfile profile, MapObject npc, IntProgram program, int skill = -1,
             bool sourceIsDude = true, bool merchantDeath = false)
@@ -645,9 +651,10 @@ public sealed partial class WorldSession
             _world = world; _profile = profile; _npc = npc; _map = world.CurrentMap; SkillBeingUsed = skill;
             SourceIsDude = sourceIsDude;
             _merchantDeath = merchantDeath;
-            _sulik = KlamathSulik.Verified(program) && world.IsKlamathSulik(_map, npc);
+            _sulik = KlamathSulik.Verified(program) && world.SulikDialogueActor(_map, npc);
+            _scriptMap = _sulik ? PrologueWorldMap.Downtown : _map;
             _trailing = ScriptDialogueProfile.TrailingLocals.Contains(program.Source.Sha256);
-            Machine = new IntDialogueMachine(program, this, world._programGlobals.GetValueOrDefault((_map, npc.Header.Sid)));
+            Machine = new IntDialogueMachine(program, this, world._programGlobals.GetValueOrDefault((_scriptMap, npc.Header.Sid)));
         }
         public bool AllowsBarter(string npcKey) => _map == _world.CurrentMap && _npc.Key == npcKey && _dudeDelta.Count == 0 && _npcDelta.Count == 0;
         public int BarterReaction => Variable(IntVariableScope.ScriptLocal, 0);
@@ -731,7 +738,7 @@ public sealed partial class WorldSession
                 : throw new InvalidDataException("Script local outside its block."),
         };
         private readonly bool _trailing;
-        private int[]? Locals() => _locals ??= _world.LocalBlock(_map, _npc.Header.Sid)?.ToArray();
+        private int[]? Locals() => _locals ??= _world.LocalBlock(_scriptMap, _npc.Header.Sid)?.ToArray();
         public void SetVariable(IntVariableScope scope, int index, int value)
         {
             if (scope == IntVariableScope.GameGlobal) { if (index < 0) throw new InvalidDataException("Negative GVAR."); _globals[index] = value; }
@@ -763,7 +770,7 @@ public sealed partial class WorldSession
         }
         public int KillType(IntObjectKind who) => who == IntObjectKind.Self ? NpcData().KillType
             : throw new InvalidDataException("critter_kill_type outside self_obj.");
-        private CritterPrototypeData NpcData() => _world._areas[_map].Map.Prototypes.FirstOrDefault(p => p.Pid == _npc.Header.Pid) is { } p
+        private CritterPrototypeData NpcData() => _world._areas[_scriptMap].Map.Prototypes.FirstOrDefault(p => p.Pid == _npc.Header.Pid) is { } p
             ? CritterPrototypeData.Read(p) : throw new InvalidDataException("NPC prototype unavailable.");
         public int Skill(IntObjectKind who, int skill)
         {
@@ -782,27 +789,33 @@ public sealed partial class WorldSession
         public int HasTrait(int type, IntObjectKind who, int trait)
         {
             if (_sulik && who == IntObjectKind.Self && type == 1 && trait == 6)
-                return _sulikTeam ?? (_world._companionEquipment.ContainsKey((_map, _npc.Key)) ? 0 : KlamathSulik.TownTeam);
+                return _sulikTeam ?? _world.CompanionAt(_map, _npc.Key)?.Equipment.SulikTeam ?? KlamathSulik.TownTeam;
             if (who != IntObjectKind.Dude) throw new InvalidDataException("NPC traits are outside the dialogue subset.");
             if (type == 2) return trait is >= 0 and <= 15 && _world.Character.Has((CharacterTrait)trait) ? 1 : 0;
             if (type == 0) return _world._perks.Rank(trait);
             throw new InvalidDataException($"has_trait type {type} outside the dialogue subset.");
         }
         public int CurrentTown() => _sulik ? PrologueWorldMap.KlamathArea : throw new InvalidDataException("current_town outside the dialogue subset.");
-        public int PartyCount() => _sulik ? _world.PartyMembers().Count + 1 + (_recruitSulik && !_world._companionEquipment.ContainsKey((_map, _npc.Key)) ? 1 : 0)
+        private bool SulikRegistered => _world.CompanionAt(_map, _npc.Key) != null;
+        private bool SulikWasActive => SulikRegistered && !_world.SulikWaiting(_map, _npc.Key);
+        private bool SulikInParty => _sulikPartyChange ?? SulikWasActive;
+        public int PartyCount() => _sulik ? _world.PartyMembers().Count + 1 - (SulikWasActive ? 1 : 0) + (SulikInParty ? 1 : 0)
             : throw new InvalidDataException("party_count outside the dialogue subset.");
         public IntObject? PartyMember(int pid)
         {
             if (!_sulik) throw new InvalidDataException("party_member_obj outside the dialogue subset.");
-            return pid == _npc.Header.Pid && (_recruitSulik || _world._companionEquipment.ContainsKey((_map, _npc.Key)))
+            return pid == _npc.Header.Pid && SulikInParty
                 ? new(IntObjectKind.Self) : null;
         }
+        public int ObjectPid(IntObject obj) => _sulik && obj.Kind == IntObjectKind.Self
+            ? _npc.Header.Pid : throw new InvalidDataException("obj_pid outside Sulik's dialogue.");
         public int CritterState(IntObjectKind who) => _sulik && who == IntObjectKind.Self
             ? (_world.IsDefeated(_map, _npc.Key) ? 1 : 0) : throw new InvalidDataException("critter_state outside the dialogue subset.");
         public int SetCritterTrait(IntObjectKind who, int type, int trait, int value)
         {
-            if (!_sulik || who != IntObjectKind.Self || type != 1 || trait != 6 || value != 0)
-                throw new InvalidDataException("critter_add_trait outside Sulik's recruitment.");
+            if (!_sulik || who != IntObjectKind.Self || type != 1 || trait != 6
+                || value != 0 && (SulikInParty || value != KlamathSulik.TownTeam || Variable(IntVariableScope.ScriptLocal, 13) != value))
+                throw new InvalidDataException("critter_add_trait outside Sulik's verified party dialogue.");
             _sulikTeam = value;
             return value;
         }
@@ -810,13 +823,23 @@ public sealed partial class WorldSession
         {
             if (!_sulik || who != IntObjectKind.Self || _sulikTeam != 0
                 || Variable(IntVariableScope.GameGlobal, KlamathSulik.DebtGlobal) != 1
-                || Variable(IntVariableScope.ScriptLocal, KlamathSulik.PartyLocal) <= 0)
+                || Variable(IntVariableScope.ScriptLocal, KlamathSulik.PartyLocal) <= 0
+                || Variable(IntVariableScope.ScriptLocal, KlamathSulik.WaitingLocal) != 0)
                 throw new InvalidDataException("party_add outside Sulik's verified recruitment.");
-            _recruitSulik = true;
+            _sulikPartyChange = true;
+            _sulikRecruitmentPending |= !SulikRegistered;
+        }
+        public void RemovePartyMember(IntObjectKind who)
+        {
+            // Node1002 writes game_time to LVAR 11 immediately before party_remove. Other removal paths are outside this slice.
+            if (!_sulik || who != IntObjectKind.Self || !SulikInParty
+                || Variable(IntVariableScope.ScriptLocal, KlamathSulik.WaitingLocal) != GameTime)
+                throw new InvalidDataException("party_remove outside Sulik's verified wait order.");
+            _sulikPartyChange = false;
         }
         public int Carrying(IntObjectKind who, int pid) => who == IntObjectKind.Dude
             ? _world.Carried.Where(c => c.Source.Header.Pid == pid).Sum(c => c.Quantity) + _dudeDelta.GetValueOrDefault(pid)
-            : _world._areas[_map].Items.OwnerRemaining(_npc.Key, pid) + _world._npcReceived.GetValueOrDefault((_map, _npc.Key, pid)) + _npcDelta.GetValueOrDefault(pid)
+            : _world._areas[_scriptMap].Items.OwnerRemaining(_npc.Key, pid) + _world._npcReceived.GetValueOrDefault((_scriptMap, _npc.Key, pid)) + _npcDelta.GetValueOrDefault(pid)
                 + _world.PlantedQuantity(_map, _npc.Key, pid);
         public int RemoveItems(IntObjectKind who, int pid, int quantity)
         {
@@ -915,7 +938,7 @@ public sealed partial class WorldSession
         public int Random(int min, int max) => max < min ? min : _world.ScriptRandom(min, max);
         public string Message(int list, int id) => _profile.Message(list, id);
         public string Name(IntObjectKind who) => who == IntObjectKind.Dude ? _world.Character.Name : NpcName;
-        private string NpcName => _profile.CritterName(_world._areas[_map].Map, _npc);
+        private string NpcName => _profile.CritterName(_world._areas[_scriptMap].Map, _npc);
         public void Display(string text) => _lines.Add(text);
         public bool DialogueRequested { get; private set; }
         public void RequestDialogue() => DialogueRequested = true;
@@ -931,9 +954,9 @@ public sealed partial class WorldSession
         /// <summary>Applies the staged effects atomically; returns a problem (and applies nothing) if an item cannot move.</summary>
         public string? Commit()
         {
-            var area = _world._areas[_map];
-            var recruitment = _recruitSulik ? _world.PlanSulikRecruitment(_npc) : null;
-            if (_recruitSulik && recruitment == null) return "Sulik não pode entrar no grupo agora.";
+            var area = _world._areas[_scriptMap];
+            var recruitment = _sulikRecruitmentPending ? _world.PlanSulikRecruitment(_npc) : null;
+            if (_sulikRecruitmentPending && recruitment == null) return "Sulik não pode entrar no grupo agora.";
             // Dude losses come first from script grants, then from collected items, in key order.
             var lost = _moves.Where(m => m.From == IntObjectKind.Dude && m.To != IntObjectKind.Dude).GroupBy(m => m.Pid).ToDictionary(g => g.Key, g => g.Count());
             foreach (var l in _limbo.Where(l => l.From == IntObjectKind.Dude)) lost[l.Pid] = lost.GetValueOrDefault(l.Pid) + 1;
@@ -955,7 +978,7 @@ public sealed partial class WorldSession
             foreach (var ((pid, created), count) in gains)
             {
                 if (_world.ItemPrototype(_map, pid) is not { Type: 0 } proto) return $"PID {pid} sem protótipo de item.";
-                MapObject? source = created ? CreatedItem(_map, _npc, proto) : area.Items.OwnerInventoryItem(_npc.Key, pid);
+                MapObject? source = created ? CreatedItem(_scriptMap, _npc, proto) : area.Items.OwnerInventoryItem(_npc.Key, pid);
                 if (source == null || !created && area.Items.OwnerRemaining(_npc.Key, pid) < count) return $"{_profile.NameOf(_npc)} não tem o PID {pid} no inventário original.";
                 if (!area.Items.CanGrantScriptItem(_npc.Key, created)) return $"{_profile.NameOf(_npc)} não pode entregar o PID {pid}.";
                 grants.Add((source, proto, count));
@@ -963,12 +986,12 @@ public sealed partial class WorldSession
             foreach (var (a, key, quantity) in plan) if (!a.Items.TakeForScript(key, quantity)) return "Um item do jogador não pôde ser entregue.";
             foreach (var (source, proto, quantity) in grants) area.Items.GrantScriptItem(_npc.Key, source, proto, quantity);
             foreach (var m in _moves.Where(m => m.To == IntObjectKind.Self && m.From != IntObjectKind.Self).GroupBy(m => m.Pid))
-                _world._npcReceived[(_map, _npc.Key, m.Key)] = _world._npcReceived.GetValueOrDefault((_map, _npc.Key, m.Key)) + m.Count();
+                _world._npcReceived[(_scriptMap, _npc.Key, m.Key)] = _world._npcReceived.GetValueOrDefault((_scriptMap, _npc.Key, m.Key)) + m.Count();
             foreach (var (k, v) in _globals) _world._scriptGlobals[k] = v;
-            _world._programGlobals[(_map, _npc.Header.Sid)] = Machine.Globals;
+            _world._programGlobals[(_scriptMap, _npc.Header.Sid)] = Machine.Globals;
             foreach (var (k, v) in _mapVars) _world._scriptMapVars[(_map, k)] = v;
-            if (_locals != null && !_locals.SequenceEqual(_world.LocalBlock(_map, _npc.Header.Sid) ?? Array.Empty<int>()))
-                _world._scriptLocals[(_map, _npc.Header.Sid)] = _locals;
+            if (_locals != null && !_locals.SequenceEqual(_world.LocalBlock(_scriptMap, _npc.Header.Sid) ?? Array.Empty<int>()))
+                _world._scriptLocals[(_scriptMap, _npc.Header.Sid)] = _locals;
             for (int s = 0; s < _skills.Length; s++) _world._scriptSkillPoints[s] += _skills[s];
             foreach (int a in _areas) _world._knownAreas.Add(a);
             if (_healed > 0) _world._playerDamage = Math.Max(0, _world._playerDamage - _healed);
@@ -979,6 +1002,8 @@ public sealed partial class WorldSession
             if (InventoryToBox) _world.MoveKlamathInventoryToBox(area, _npc);
             if (_inventoryFromBox) area.Items.ReceiveMerchantBox(_npc.Key);
             if (recruitment is { } joined) _world.RecruitSulik(_npc, joined.Strength, joined.Stock);
+            if (_sulikTeam is int team && _world.CompanionAt(_map, _npc.Key) is { Equipment: var companion })
+                companion.SulikTeam = team;
             _world.TempleRevision++;
             return null;
         }

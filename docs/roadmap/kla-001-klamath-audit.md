@@ -464,3 +464,28 @@ no Mall (`KLA001_SULIK_TRAVEL_OK`). [KlamathTalkReport.cs](../../tools/TempleIns
 
 Os 715 grupos do `--self-test` passaram antes e depois. Os relatórios de travessia e diálogo passaram na RPU e no Vanilla.
 Na RPU, `--companion-inventory-test` e `--prologue-test` também passaram em headless.
+
+## 12. Fatia 8 — Sulik espera e volta a seguir
+
+- **Ordem de espera.** No INT RPU, `Node1000` oferece o texto genérico 14:10002. `Node1002` (offset 44494)
+  grava `game_time` em LVAR 11 e executa `party_remove(self)`. No CE, a remoção tira Sulik do grupo e preserva o mesmo
+  objeto no lugar. No remake, LVAR 11 exclui Sulik do grupo ativo, da seleção da bolsa e do combate. Sua posição,
+  inventário, arma e ferimentos continuam ligados ao mesmo registro. [WorldKlamathSulik.cs](../../src/Runtime/WorldKlamathSulik.cs)
+- **Retorno ao grupo.** Com LVAR 11 preenchida, o diálogo oferece o texto 14:10100, que chama `Node1100` (50980).
+  Ele verifica Carisma, limite de companheiros e reputação de Klamath. No caminho aceito, limpa LVAR 11, repõe o time 0
+  e executa `party_add(self)`. No caminho de reputação insuficiente, a recusa preserva a espera. O interpretador
+  lê os locais do script em Downtown e o contexto de jogo no mapa atual, inclusive quando o interlocutor está no Mall.
+  [WorldScriptDialogue.cs](../../src/Runtime/WorldScriptDialogue.cs)
+- **Checkpoint.** A espera usa a LVAR 11 já salva pelo v14. A posição permanece em `Companions[].Position` e a
+  custódia fica vinculada a Downtown. Com a espera ativa, o exit grid leva só o jogador. A fala de retorno usa o
+  registro que já existe, com os itens, o equipamento e os ferimentos anteriores.
+
+O roteiro comum de espera em Downtown e Mall não compara o tempo atual ao horário salvo em LVAR 11. A rotina da
+tribo usa outras variáveis e temporizadores. Essa rotina e as saídas do grupo por hostilidade ficam fora desta fatia.
+
+**Verificação.** O relatório RPU preservou Sulik no hex 27090 do Mall, com 69 HP, a arma equipada e os mesmos itens,
+enquanto o jogador caminhou, entrou em combate sem ele, saiu para Downtown e recarregou lá. Na volta, `Node1100`
+retomou o seguimento sem cobrar caps ou conceder XP. Um ensaio separado confirmou a recusa com GVAR 48 = −15.
+O Godot headless confirmou as duas opções de diálogo, a permanência no Mall e a nova travessia
+(`KLA001_SULIK_WAIT_OK`). Os 715 grupos sintéticos passaram antes e depois. O relatório de Klamath passou na RPU e
+no Vanilla, e a bolsa de companheiros passou em headless na RPU.
