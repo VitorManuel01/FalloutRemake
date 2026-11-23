@@ -127,6 +127,44 @@ public partial class TemplePreview
         Arrived(PrologueWorldMap.Downtown, 0, "Mall→Downtown");
         Assert(_campaign.EnteredMaps.SequenceEqual(new[] { 9, 10, 11 }) && _campaign.KlamathEntranceOpen(PrologueWorldMap.Mall),
             "The visits did not open the Mall entrance.");
+
+        var ardin = _layout!.Objects.Single(o => o.Source.Key == ScriptedKey(ScriptDialogueProfile.ArdinProgram));
+        var beforeArdin = new PreviewWorldMapSession(_campaign, new GameData(_directory!), _mapCatalog);
+        Assert(beforeArdin.Areas.All(a => a.AreaId != PrologueWorldMap.ToxicCavesArea), "Toxic Caves were listed before Ardin's directions.");
+        await TalkTo(ardin);
+        foreach (string node in new[] { "Node008", "Node023", "Node024", "Node025" }) await Choose(node);
+        Assert(_campaign.ActiveScriptTalk?.ReplyMessage == 350, "Ardin did not give the directions to Toxic Caves.");
+        await Choose("Node970");
+        if (_campaign.ActiveScriptTalk is { Stop: IntDialogueStop.AwaitingMessage } && _villageDialogue is ClassicDialogueWindow line)
+        {
+            line.Choose(0);
+            await Frames(1);
+        }
+        if (_campaign.ActiveScriptTalk != null) await Choose("Node999");
+        Assert(_villageDialogue == null && _campaign.WorldMapAreaKnown(PrologueWorldMap.ToxicCavesArea),
+            "Ardin's directions did not reveal the caves after the conversation.");
+
+        Exit(TempleTravel.WorldMapDestination); await Frames();
+        var worldMap = _worldMapWindow ?? throw new InvalidOperationException("Downtown did not open the world map.");
+        worldMap.ClickTownTab(PrologueWorldMap.ToxicCavesArea);
+        Assert(worldMap.AdvanceMarchToDestination() is { ArrivedAtTarget: true, ArrivedArea.AreaId: PrologueWorldMap.ToxicCavesArea },
+            "The world-map tab did not guide the march to Toxic Caves.");
+        worldMap.ClickTownTab(PrologueWorldMap.ToxicCavesArea); await Frames();
+        Arrived(PrologueWorldMap.ToxicCaves, 0, "Toxic Caves direct entry");
+        Assert(_campaign.Location == new ActorLocation(PrologueWorldMap.ToxicCaves, 0, 20100, 0), "Toxic Caves used the wrong MAP entry.");
+
+        Exit(TempleTravel.WorldMapDestination); await Frames();
+        worldMap = _worldMapWindow ?? throw new InvalidOperationException("Toxic Caves did not open the world map.");
+        Assert(_campaign.WorldMapPosition == PrologueWorldMap.ToxicCavesPosition, "Exiting Toxic Caves opened the map at the wrong area.");
+        worldMap.ClickTownTab(PrologueWorldMap.KlamathArea);
+        Assert(worldMap.AdvanceMarchToDestination() is { ArrivedAtTarget: true, ArrivedArea.AreaId: PrologueWorldMap.KlamathArea },
+            "The march from Toxic Caves did not return to Klamath.");
+        worldMap.ClickTownTab(PrologueWorldMap.KlamathArea);
+        Assert(worldMap.SelectEntrance(PrologueWorldMap.Downtown), "Downtown's entrance was unavailable after the march.");
+        await Frames();
+        Arrived(PrologueWorldMap.Downtown, 0, "Toxic Caves return to Downtown");
+        GD.Print("KLA001_TOXIC_CAVES_OK: Ardin revealed the area, the world map entered the original cave and its exit led back to Downtown.");
+
         // KLA-001 4b: Maida's kcmaida.int through the window to maida_barter; gdialog_barter opens the barter screen with the
         // goods her box's own restock (kibbox.int) created on entering Downtown.
         if (_campaign.HasScriptedDialogue(ScriptedKey("scripts/kcmaida.int")))

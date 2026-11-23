@@ -273,7 +273,7 @@ public partial class WorldMapWindow : AcceptDialog
         if (_session.CurrentArea?.AreaId == areaId)
         {
             _session.StopMarch();
-            OpenTownEntranceView(area);
+            OpenArea(area);
         }
         else
         {
@@ -311,7 +311,7 @@ public partial class WorldMapWindow : AcceptDialog
         }
         WorldMapAreaEntry? area = _session?.IsMarching == false ? _session.CurrentArea : null;
         if (area == null) return;
-        OpenTownEntranceView(area);
+        OpenArea(area);
     }
 
     public bool SelectEntrance(int mapId)
@@ -329,15 +329,24 @@ public partial class WorldMapWindow : AcceptDialog
         if (_session == null) return;
         UiSfxRequested?.Invoke(AmbientAudioCatalog.UiWorldMapClick);
         WorldMapAreaEntry? clickedArea = _session.Areas
-            .FirstOrDefault(a => a.Discovered && a.WorldPos.DistanceTo(worldPos) <= a.Radius + 8f);
-        if (clickedArea != null && clickedArea.WorldPos.DistanceTo(_session.PlayerPosition) <= clickedArea.Radius + 10f)
+            .Where(a => a.Discovered && a.WorldPos.DistanceTo(worldPos) <= a.Radius + 8f)
+            .OrderBy(a => a.WorldPos.DistanceSquaredTo(worldPos)).FirstOrDefault();
+        if (clickedArea != null && clickedArea.AreaId == _session.CurrentArea?.AreaId && !_session.IsMarching)
         {
-            OpenTownEntranceView(clickedArea);
+            OpenArea(clickedArea);
             return;
         }
         _session.SetTarget(clickedArea?.WorldPos ?? worldPos);
         RefreshReadouts(clickedArea != null ? $"Rota traçada para {clickedArea.Name}." : $"Marchando para ({worldPos.X:0}, {worldPos.Y:0}).");
         _worldCanvas.QueueRedraw();
+    }
+
+    private void OpenArea(WorldMapAreaEntry area)
+    {
+        if (area.TownMapArtIndex == -1 && area.Entrances.FirstOrDefault(e => e.Enabled) is { } entrance)
+            EntranceSelected?.Invoke(area, entrance);
+        else
+            OpenTownEntranceView(area);
     }
 
     private void SetMode(ViewMode mode)

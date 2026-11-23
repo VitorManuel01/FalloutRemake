@@ -80,6 +80,31 @@ internal static class KlamathTests
             Assert(world.UseExit(false).Status == ExitStatus.Ready && world.CurrentMap == 9, "The Grazing exit did not return to Downtown.");
             Assert(PrologueWorldMap.KlamathEntrances.Count(e => e.OnTownMap) == 3 && PrologueWorldMap.CampaignMaps.Count == 12, "The Klamath profile changed.");
         });
+        check("KLA-001 adding Ardin restores existing dialogue checkpoints, with Toxic Caves still hidden", () =>
+        {
+            var assembly = new ScriptDialogueTests.Asm();
+            assembly.Proc("talk_p_proc").Int(0).Int(7).Op(0x80C2).End();
+            var program = assembly.Build(0);
+            var programs = new Dictionary<string, IntProgram>
+            {
+                [ScriptDialogueTests.Path] = program,
+                [ScriptDialogueProfile.ElderProgram] = program,
+                [KlamathSulik.Program] = program,
+            };
+            ScriptDialogueProfile Profile() => new(programs, new Dictionary<int, int>(), _ => null, _ => null, _ => "NPC", _ => 8);
+            var oldProfile = Profile();
+            var village = ScriptDialogueTests.Village(program);
+            var world = new WorldSession(_ => village, new[] { 4 }, 4, scriptProfile: () => oldProfile);
+            Assert(world.BeginScriptTalk("map4:npc", false)?.Stop == IntDialogueStop.Halted, "No prior dialogue state to restore.");
+            var checkpoint = CheckpointFile.Decode(CheckpointFile.Encode(world.Capture("catalog")));
+
+            programs.Add(ScriptDialogueProfile.ArdinProgram, program);
+            var newProfile = Profile();
+            var restored = WorldSession.Restore(_ => village, new[] { 4 }, checkpoint, "catalog", 4, scriptProfile: () => newProfile);
+            Assert(newProfile.Fingerprint != oldProfile.Fingerprint
+                && restored.ScriptVariable(IntVariableScope.ScriptLocal, 0, 4, ScriptDialogueTests.NpcSid) == 7
+                && !restored.WorldMapAreaKnown(PrologueWorldMap.ToxicCavesArea), "The old checkpoint lost dialogue state or discovered the caves.");
+        });
         check("KLA-001 template doors: open/close when unlocked, refuse when locked or trapped, RPU lockpick unlocks once for its XP, saves keep it", () =>
         {
             var template = WorldTests.Map(10, 9).ObjectLayers[0].Objects[1];

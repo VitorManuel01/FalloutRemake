@@ -21,13 +21,15 @@ public sealed record SavedWorldMap([property: JsonRequired] WorldMapPoint Positi
 public static class PrologueWorldMap
 {
     public const int Width = 1400, Height = 1500, Quadrant = 50, TicksPerHour = 36000;
-    public const int ArroyoArea = 0, KlamathArea = 2, Bridge = 5;
+    public const int ArroyoArea = 0, KlamathArea = 2, ToxicCavesArea = 23, Bridge = 5;
     public const int Downtown = 9, Mall = 10, RatCaves = 11, ToxicCaves = 12, TrappingCaves = 13, Grazing = 14, Canyon = 48;
     public static readonly WorldMapPoint Arroyo = new(184, 133), Klamath = new(373, 122);
+    public static readonly WorldMapPoint ToxicCavesPosition = new(330, 107);
     /// <summary>Every kla* map of maps.txt (KLA-001); the Toxic Caves are area 23 of city.txt, reached from the world map.</summary>
     public static readonly IReadOnlyList<int> KlamathMaps = Array.AsReadOnly(new[] { Downtown, Mall, RatCaves, ToxicCaves, TrappingCaves, Grazing, Canyon });
     public static readonly IReadOnlyList<int> CampaignMaps = Array.AsReadOnly(ArroyoPrologue.Maps.Concat(KlamathMaps).ToArray());
     private const double ArroyoRadius = 34, KlamathRadius = 38;
+    public const float ToxicCavesRadius = 18;
 
     /// <summary>
     /// city.txt [Area 02] entrance_0..5 (RPU and Vanilla): every entrance has elevation and tile -1, so CE uses the map's
@@ -40,14 +42,20 @@ public static class PrologueWorldMap
         new(3, TrappingCaves, false, true), new(4, Grazing, false, false), new(5, Canyon, false, false),
     });
 
-    public static int? AreaAt(WorldMapPoint point) => point.DistanceTo(Arroyo) <= ArroyoRadius ? ArroyoArea
-        : point.DistanceTo(Klamath) <= KlamathRadius ? KlamathArea : null;
+    public static int? AreaAt(WorldMapPoint point, bool toxicCavesKnown = false)
+    {
+        if (point.DistanceTo(Arroyo) <= ArroyoRadius) return ArroyoArea;
+        if (toxicCavesKnown && point.DistanceTo(ToxicCavesPosition) <= ToxicCavesRadius) return ToxicCavesArea;
+        return point.DistanceTo(Klamath) <= KlamathRadius ? KlamathArea : null;
+    }
 
     internal static bool SupportsEntry(int area, int map) =>
-        area == ArroyoArea && map is 4 or Bridge or 126 || area == KlamathArea && KlamathEntrances.Any(e => e.Map == map && e.OnTownMap);
+        area == ArroyoArea && map is 4 or Bridge or 126 || area == KlamathArea && KlamathEntrances.Any(e => e.Map == map && e.OnTownMap)
+        || area == ToxicCavesArea && map == ToxicCaves;
 
     /// <summary>The town (city.txt area) whose world map a map's exit grids open, when that area is modeled.</summary>
-    internal static int? WorldAreaOf(int map) => map == Bridge ? ArroyoArea : map != ToxicCaves && KlamathMaps.Contains(map) ? KlamathArea : null;
+    internal static int? WorldAreaOf(int map) => map == Bridge ? ArroyoArea
+        : map == ToxicCaves ? ToxicCavesArea : KlamathMaps.Contains(map) ? KlamathArea : null;
 
     public static WorldMapTerrain TerrainAt(WorldMapPoint point)
     {
@@ -68,16 +76,16 @@ public sealed partial class WorldSession
     public WorldMapPoint? WorldMapTarget => _worldMap?.Target;
     public long WorldMapTravelTicks => _worldMap?.TravelTicks ?? 0;
     public int[] WorldMapExplored => _worldMapExplored.OrderBy(value => value).ToArray();
+    public bool WorldMapAreaKnown(int areaId) => areaId is PrologueWorldMap.ArroyoArea or PrologueWorldMap.KlamathArea
+        || areaId == PrologueWorldMap.ToxicCavesArea && _knownAreas.Contains(areaId);
+    public int? WorldMapAreaAtPosition => PrologueWorldMap.AreaAt(WorldMapPosition, WorldMapAreaKnown(PrologueWorldMap.ToxicCavesArea));
 
     public bool OpenWorldMap(bool moving)
     {
         if (moving || InCombat || HitPoints <= 0) return false;
         if (OnWorldMap) return true;
         if (!WorldMapExit()) return false;
-        var position = WorldMapEntryPoint();
-        _worldMap = new(position, true, WorldMapTravelTicks, Array.Empty<int>());
-        ResetSneak();
-        RevealWorldMap(position);
+        BeginWorldMapTravel();
         return true;
     }
 
@@ -89,15 +97,22 @@ public sealed partial class WorldSession
     {
         if (moving || InCombat || HitPoints <= 0) return false;
         if (OnWorldMap) return true;
-        if (PrologueWorldMap.WorldAreaOf(CurrentMap) == null) return false;
+        if (PrologueWorldMap.WorldAreaOf(CurrentMap) is not int area || !WorldMapAreaKnown(area)) return false;
         if (Current.Travel.InspectExitAt(elevation, anchorHex).Status != ExitStatus.WorldMap) return false;
         if (Current.Travel.Location.Elevation != elevation || Current.Travel.Location.Hex != anchorHex)
             Current.Travel.Arrive(new(CurrentMap, elevation, anchorHex, Current.Travel.Location.Rotation));
+        BeginWorldMapTravel();
+        return true;
+    }
+
+    private void BeginWorldMapTravel()
+    {
         var position = WorldMapEntryPoint();
         _worldMap = new(position, true, WorldMapTravelTicks, Array.Empty<int>());
         ResetSneak();
         RevealWorldMap(position);
-        return true;
+        if (WorldMapAreaKnown(PrologueWorldMap.ToxicCavesArea))
+            RevealWorldMap(PrologueWorldMap.ToxicCavesPosition);
     }
 
     public bool SetWorldMapTarget(WorldMapPoint point)
@@ -149,7 +164,7 @@ public sealed partial class WorldSession
     public ActorLocation? EnterWorldMapArea(int areaId, int mapId)
     {
         if (_worldMap is not { Active: true, Target: null } route || InCombat || HitPoints <= 0
-            || PrologueWorldMap.AreaAt(route.Position) != areaId || !PrologueWorldMap.SupportsEntry(areaId, mapId)
+            || WorldMapAreaAtPosition != areaId || !PrologueWorldMap.SupportsEntry(areaId, mapId)
             || !_allowed.Contains(mapId)) return null;
 
         WorldArea area;
@@ -157,6 +172,7 @@ public sealed partial class WorldSession
         catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException or KeyNotFoundException)
         { return null; }
         if (mapId == PrologueWorldMap.Downtown && area.Map.Source.Path != "maps/kladwtwn.map"
+            || mapId == PrologueWorldMap.ToxicCaves && area.Map.Source.Path != "maps/klatoxcv.map"
             || areaId == PrologueWorldMap.KlamathArea && !KlamathEntranceOpen(mapId)) return null;
         var entry = area.Travel.Entry();
         if (!area.Travel.CanArrive(entry)) return null;
@@ -178,10 +194,15 @@ public sealed partial class WorldSession
     public bool KlamathEntranceOpen(int mapId) => PrologueWorldMap.KlamathEntrances.FirstOrDefault(e => e.Map == mapId) is { OnTownMap: true } entrance
         && (entrance.InitiallyOn || _enteredMaps.Contains(mapId));
 
-    private bool WorldMapExit() => PrologueWorldMap.WorldAreaOf(CurrentMap) != null
+    private bool WorldMapExit() => PrologueWorldMap.WorldAreaOf(CurrentMap) is int area && WorldMapAreaKnown(area)
         && Current.Travel.InspectExit(false).Status == ExitStatus.WorldMap;
 
-    private WorldMapPoint WorldMapEntryPoint() => PrologueWorldMap.WorldAreaOf(CurrentMap) == PrologueWorldMap.ArroyoArea ? PrologueWorldMap.Arroyo : PrologueWorldMap.Klamath;
+    private WorldMapPoint WorldMapEntryPoint() => PrologueWorldMap.WorldAreaOf(CurrentMap) switch
+    {
+        PrologueWorldMap.ArroyoArea => PrologueWorldMap.Arroyo,
+        PrologueWorldMap.ToxicCavesArea => PrologueWorldMap.ToxicCavesPosition,
+        _ => PrologueWorldMap.Klamath,
+    };
 
     private void RevealWorldMap(WorldMapPoint position) => _worldMapExplored.UnionWith(WorldMapVisibleTiles(position));
 
@@ -207,7 +228,8 @@ public sealed partial class WorldSession
             || saved.Active && !WorldMapExit() || saved.TravelTicks < 0 || saved.TravelTicks > GameTime - CriticalRules.GameStartTicks
             || saved.Explored is not { Length: > 0 and <= size } || saved.Explored.Any(value => value is < 0 or >= size)
             || saved.TravelTicks == 0 && (saved.Active ? saved.Position != WorldMapEntryPoint()
-                : saved.Position != PrologueWorldMap.Arroyo && saved.Position != PrologueWorldMap.Klamath)
+                : saved.Position != PrologueWorldMap.Arroyo && saved.Position != PrologueWorldMap.Klamath
+                    && (saved.Position != PrologueWorldMap.ToxicCavesPosition || !WorldMapAreaKnown(PrologueWorldMap.ToxicCavesArea)))
             || saved.Explored.Distinct().Count() != saved.Explored.Length
             || !WorldMapVisibleTiles(saved.Position).All(saved.Explored.Contains))
             throw new InvalidDataException("Invalid world map travel state.");

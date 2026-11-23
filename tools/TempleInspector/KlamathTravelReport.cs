@@ -1,11 +1,14 @@
+using System.Text;
 using FalloutRemake.Geometry;
 using FalloutRemake.Import;
 using FalloutRemake.Runtime;
+using FalloutRemake.TempleInspector;
 
 /// <summary>
 /// KLA-001 travel on the installed data, starting in Klamath Downtown: every exit grid of Downtown and back, the Mall manhole
 /// and ladder into the Rat Caves and every Rat Caves ladder (same map for map 0), the Grazing Area by load_map (kcdunton/kctorr
 /// Node975/Node020), the world map from Downtown (map -2 and map 0 exit grids) and the town entrances that open after a visit.
+/// The RPU route also discovers the Toxic Caves from Ardin, walks through a native exit and inspects the map-0 exit markers.
 /// Each leg is saved and restored. Maps the catalog refuses (Vanilla klaratcv/klagraz, header index -1) are reported unavailable.
 /// </summary>
 public static class KlamathTravelReport
@@ -29,14 +32,18 @@ public static class KlamathTravelReport
         var legs = new List<object>();
         int saves = 0, ladderRotation = -1;
 
-        void Saved(string leg)
+        WorldSession Saved(string leg)
         {
             var checkpoint = CheckpointFile.Decode(CheckpointFile.Encode(world.Capture(catalog.Source.Sha256)));
             var loaded = WorldSession.Restore(Load, PrologueWorldMap.CampaignMaps, checkpoint, catalog.Source.Sha256, PrologueWorldMap.Downtown, scriptProfile: () => profile);
             if (loaded.CurrentMap != world.CurrentMap || loaded.Location != world.Location || !loaded.EnteredMaps.SequenceEqual(world.EnteredMaps)
-                || loaded.OnWorldMap != world.OnWorldMap || loaded.Experience != world.Experience)
+                || loaded.OnWorldMap != world.OnWorldMap || loaded.WorldMapPosition != world.WorldMapPosition
+                || loaded.WorldMapTarget != world.WorldMapTarget || loaded.WorldMapTravelTicks != world.WorldMapTravelTicks
+                || loaded.Experience != world.Experience || loaded.GameTime != world.GameTime
+                || !loaded.KnownAreas.Order().SequenceEqual(world.KnownAreas.Order()))
                 throw new InvalidOperationException($"Save/load changed the Klamath trip after {leg}.");
             saves++;
+            return loaded;
         }
         void Leg(string name, ExitOption option, ActorLocation? expected)
         {
@@ -54,8 +61,9 @@ public static class KlamathTravelReport
         // Walks the dude to one of these hexes as a player would: along the current doors, opening each closed door on the way and
         // picking the template locks (Lockpick roll forced to success here; the roll itself is the skill system's). Only when no
         // route exists even then is the dude placed next to the target ("Placed"), and the report says so.
-        void Reach(string leg, int[] targets)
+        void Reach(string leg, int[] targets, bool allowPlacement = true)
         {
+            if (targets.Length == 0) throw new InvalidOperationException($"{leg}: no destination hexes.");
             int from = world.Location.Hex, elevation = world.Location.Elevation;
             var opened = new List<string>();
             HexNavigation Openable() => new(world.Current.Map.AllObjects, elevation, o => world.Current.Doors.Get(o.Key) is DoorState door
@@ -72,6 +80,7 @@ public static class KlamathTravelReport
                 if (Best(world.Current.Doors.Navigation(elevation)) is { } direct) { world.Current.Travel.MoveTo(direct.Tiles[^1]); break; }
                 if (Best(Openable()) is not { } route)
                 {
+                    if (!allowPlacement) throw new InvalidOperationException($"{leg}: no route from {world.Location}.");
                     world.Current.Travel.Arrive(world.Location with { Hex = targets[0] }); placed = true; break;
                 }
                 // The first closed door along the route: walk next to it, pick it if locked, open it.
@@ -94,12 +103,12 @@ public static class KlamathTravelReport
             }
             onFoot.Add(new { Leg = leg, world.CurrentMap, Elevation = elevation, From = from, To = world.Location.Hex, Placed = placed, Doors = opened });
         }
-        ExitOption TakeExit(int to)
+        ExitOption TakeExit(int to, bool allowPlacement = true)
         {
             var origin = world.Location;
             int[] hexes = Exits(to).Where(e => world.Current.Travel.CanArrive(origin with { Hex = e.Header.Tile })).Select(e => e.Header.Tile).ToArray();
             if (hexes.Length == 0) throw new InvalidOperationException($"No usable exit grid from map {world.CurrentMap} to {to}.");
-            Reach($"{world.CurrentMap}→{to} exit", hexes);
+            Reach($"{world.CurrentMap}→{to} exit", hexes, allowPlacement);
             var option = world.InspectExit(false);
             if (option.Status is not (ExitStatus.Ready or ExitStatus.UnavailableMap or ExitStatus.WorldMap))
                 throw new InvalidOperationException($"The exit grid at {world.Location} to {to}: {option.Status}.");
@@ -216,17 +225,131 @@ public static class KlamathTravelReport
         if (entrances.Any(e => e.Open != (e.OnTownMap && (e.InitiallyOn || world.EnteredMaps.Contains(e.Map)))))
             throw new InvalidOperationException("A Klamath town entrance opened without a visit.");
 
-        // The Toxic Caves are area 23 (marked by Ardin's dialogue): reachable only from the world map, which this slice does not model.
-        var toxic = new WorldSession(Load, PrologueWorldMap.CampaignMaps, PrologueWorldMap.ToxicCaves);
-        toxic.Current.Travel.Arrive(toxic.Location with { Hex = Load(PrologueWorldMap.ToxicCaves).AllObjects.First(o => o.Header.Pid is >= 0x05000010 and <= 0x05000017
-            && o.State.GetValueOrDefault("destinationMap") == TempleTravel.WorldMapDestination && toxic.Current.Travel.CanArrive(toxic.Location with { Hex = o.Header.Tile })).Header.Tile });
-        bool toxicWorldClosed = toxic.InspectExit(false).Status == ExitStatus.WorldMap && !toxic.OpenWorldMap(false);
-        if (!toxicWorldClosed) throw new InvalidOperationException("The Toxic Caves opened a world map this slice does not model.");
+        const string ardinProgram = ScriptDialogueProfile.ArdinProgram;
+        const int downtown = PrologueWorldMap.Downtown, caveMap = PrologueWorldMap.ToxicCaves, caveArea = PrologueWorldMap.ToxicCavesArea;
+        object? toxicTrip = null;
+        bool toxicWorldClosed;
+        if (profile.Program(ardinProgram) != null)
+        {
+            var entrancesFile = data.Read("data/city.txt");
+            var caveEntrance = KlamathAudit.Entrances(Encoding.Latin1.GetString(entrancesFile.Bytes), caveArea).Single();
+            if (caveEntrance is not { Index: 0, On: true, Elevation: -1, Tile: -1 } || caveEntrance.LookupName != catalog.Get(caveMap).Name)
+                throw new InvalidOperationException("The installed city.txt does not point area 23's entrance to the cave MAP start.");
+            var caveCenter = PrologueWorldMap.ToxicCavesPosition;
+            if (caveCenter != new WorldMapPoint(330, 107) || PrologueWorldMap.AreaAt(caveCenter, toxicCavesKnown: true) != caveArea)
+                throw new InvalidOperationException("The Toxic Caves are not identified at the authentic city.txt point.");
+
+            bool CaveKnown() => world.WorldMapAreaKnown(caveArea) && world.KnownAreas.Contains(caveArea);
+            void Open(int exit, WorldMapPoint expected)
+            {
+                if (TakeExit(exit, allowPlacement: false).Status != ExitStatus.WorldMap || !world.OpenWorldMap(false)
+                    || world.WorldMapPosition != expected)
+                    throw new InvalidOperationException($"Native world-map exit {exit} did not open at {expected}.");
+            }
+            void March(WorldMapPoint target, bool saveMidway = false)
+            {
+                if (!world.SetWorldMapTarget(target)) throw new InvalidOperationException($"Could not set a world-map route to {target}.");
+                long initial = world.WorldMapTravelTicks;
+                if (saveMidway)
+                {
+                    if (world.MarchWorldMap(8) is not { Ticks: > 0, Died: false } || world.WorldMapTarget != target)
+                        throw new InvalidOperationException("The world-map march did not start before the checkpoint.");
+                    world = Saved($"travelling towards {target}");
+                }
+                for (int guard = 0; world.WorldMapTarget != null && guard < 20; guard++)
+                    if (world.MarchWorldMap(25).Died) throw new InvalidOperationException("The player died during a Toxic Caves march.");
+                if (world.WorldMapPosition != target || world.WorldMapTarget != null || world.WorldMapTravelTicks <= initial)
+                    throw new InvalidOperationException($"The world-map march could not reach {target}.");
+            }
+            ActorLocation Enter(int area, int mapId)
+            {
+                var header = Load(mapId).Prefix.Header;
+                var expected = new ActorLocation(mapId, header.EnteringElevation, header.EnteringTile, header.EnteringRotation);
+                if (world.EnterWorldMapArea(area, mapId) != expected || world.Location != expected || world.OnWorldMap)
+                    throw new InvalidOperationException($"Area {area} did not enter map {mapId} at its native arrival.");
+                return world.Location;
+            }
+
+            Open(TempleTravel.WorldMapDestination, PrologueWorldMap.Klamath);
+            March(caveCenter);
+            if (world.WorldMapAreaKnown(caveArea) || world.KnownAreas.Contains(caveArea) || world.WorldMapAreaAtPosition == caveArea
+                || world.EnterWorldMapArea(caveArea, caveMap) != null || world.EnteredMaps.Contains(caveMap))
+                throw new InvalidOperationException("The Toxic Caves were discoverable or enterable before Ardin's dialogue.");
+            world = Saved("visiting the undiscovered Toxic Caves coordinate");
+            if (world.WorldMapAreaKnown(caveArea) || world.EnterWorldMapArea(caveArea, caveMap) != null)
+                throw new InvalidOperationException("Reload opened the undiscovered Toxic Caves.");
+            March(PrologueWorldMap.Klamath);
+            Enter(PrologueWorldMap.KlamathArea, downtown);
+
+            var ardin = world.Current.Map.AllObjects.Single(o => o.Header.Pid == 0x0100003B && o.Header.Sid == 0x04000015
+                && world.Current.Map.ScriptBindings.Any(b => b.Sid == o.Header.Sid && b.Program.Path == ardinProgram));
+            Reach("walk to Ardin", Enumerable.Range(0, 6).Select(i => FalloutGrid.Neighbor(ardin.Header.Tile, i)).OfType<int>().ToArray(), allowPlacement: false);
+            var talk = world.BeginScriptTalk(ardin.Key, false) ?? throw new InvalidOperationException("Ardin did not open the verified dialogue.");
+            ScriptTalkView Choose(string procedure)
+            {
+                int index = Array.IndexOf(talk.OptionProcedureNames, procedure);
+                if (index < 0) throw new InvalidOperationException($"Ardin did not offer {procedure}: {talk.Stop} {talk.Problem}; {string.Join(", ", talk.OptionProcedureNames)}.");
+                return world.ChooseScriptTalk(index) ?? throw new InvalidOperationException($"Ardin's dialogue vanished after {procedure}.");
+            }
+            string[] route = { "Node008", "Node023", "Node024", "Node025" };
+            foreach (string procedure in route) talk = Choose(procedure);
+            if (talk.ReplyMessage != 350 || !talk.Open)
+                throw new InvalidOperationException($"Ardin did not give the verified Toxic Caves reply: {talk.Stop} {talk.Problem}.");
+            talk = Choose("Node970");
+            if (talk.Stop == IntDialogueStop.AwaitingMessage) talk = world.ChooseScriptTalk(0)!;
+            if (talk.Stop != IntDialogueStop.Halted || !CaveKnown())
+                throw new InvalidOperationException($"Ardin's Node025 did not make area 23 known: {talk.Stop} {talk.Problem}.");
+            world = Saved("Ardin marked the Toxic Caves");
+            if (!CaveKnown() || world.EnteredMaps.Contains(caveMap))
+                throw new InvalidOperationException("Discovery was not preserved independently of visiting the Toxic Caves.");
+
+            Open(TempleTravel.WorldMapDestination, PrologueWorldMap.Klamath);
+            March(caveCenter, saveMidway: true);
+            if (world.WorldMapAreaAtPosition != caveArea || world.EnterWorldMapArea(PrologueWorldMap.KlamathArea, caveMap) != null
+                || world.EnterWorldMapArea(caveArea, downtown) != null)
+                throw new InvalidOperationException("The Toxic Caves accepted a cross-area entrance.");
+            var caveEntry = Enter(caveArea, caveMap);
+            world = Saved("entering the Toxic Caves");
+
+            var reach = world.Current.Doors.Navigation(caveEntry.Elevation).ReachableFrom(caveEntry.Hex);
+            var mapZero = Exits(0).Select(o => new
+            {
+                o.Header.Tile, Reachable = reach.Distance(o.Header.Tile) >= 0,
+                Status = world.InspectExitAt(o.Header.Elevation, o.Header.Tile, false).Status.ToString(),
+            }).OrderBy(o => o.Tile).ToArray();
+            if (mapZero.Length != 3 || mapZero.Any(o => o.Reachable) || mapZero.Count(o => o.Status == nameof(ExitStatus.WorldMap)) != 2)
+                throw new InvalidOperationException("The map-0 exit marker audit differs from the RPU cave's native exit strip.");
+            Open(TempleTravel.WorldMapDestination, caveCenter);
+            int exitHex = world.Location.Hex;
+            world = Saved("world map open from a Toxic Caves exit");
+            if (!CaveKnown() || world.WorldMapPosition != caveCenter || !world.OnWorldMap)
+                throw new InvalidOperationException("Reload lost the active world map anchored to the Toxic Caves.");
+            March(PrologueWorldMap.Klamath, saveMidway: true);
+            var returned = Enter(PrologueWorldMap.KlamathArea, downtown);
+            world = Saved("returning from the Toxic Caves to Downtown");
+            if (!CaveKnown() || !world.EnteredMaps.Contains(caveMap))
+                throw new InvalidOperationException("Returning from the Toxic Caves lost the discovery or visit.");
+            toxicTrip = new { Status = "TOXIC_CAVES_TRAVEL_OK", Ardin = ardin.Key, Dialogue = route, Area = caveArea, Position = caveCenter,
+                RefusedBeforeDiscovery = true, KnownAfterDiscovery = true, CaveEntry = caveEntry, ExitHex = exitHex,
+                CitySource = entrancesFile.Source, CityEntrance = caveEntrance, MapZeroMarkers = mapZero, Returned = returned, Restored = true };
+            toxicWorldClosed = false;
+        }
+        else
+        {
+            if (data.ResolvedProfile == DataProfile.RestorationProject) throw new InvalidOperationException("The RPU Ardin dialogue did not verify.");
+            // Vanilla standalone map inspection is still supported. This setup has no verified discovery.
+            var toxic = new WorldSession(Load, PrologueWorldMap.CampaignMaps, caveMap);
+            toxic.Current.Travel.Arrive(toxic.Location with { Hex = Load(caveMap).AllObjects.First(o => o.Header.Pid is >= 0x05000010 and <= 0x05000017
+                && o.State.GetValueOrDefault("destinationMap") == TempleTravel.WorldMapDestination && toxic.Current.Travel.CanArrive(toxic.Location with { Hex = o.Header.Tile })).Header.Tile });
+            toxicWorldClosed = toxic.InspectExit(false).Status == ExitStatus.WorldMap && !toxic.OpenWorldMap(false);
+            if (!toxicWorldClosed) throw new InvalidOperationException("Vanilla opened the Toxic Caves world-map route without a verified discovery.");
+        }
 
         return new
         {
             Status = "KLAMATH_TRAVEL_OK", Unavailable = unavailable, Legs = legs, LadderRoutes = ladderRoutes, WorldExits = worldExits,
-            OnFoot = onFoot, PickedExperience = pickedXp, world.Experience, TemplateDoors = templateDoors, Entrances = entrances, EnteredMaps = world.EnteredMaps, Saves = saves, ToxicCavesWorldMapClosed = toxicWorldClosed,
+            OnFoot = onFoot, PickedExperience = pickedXp, world.Experience, TemplateDoors = templateDoors, Entrances = entrances, EnteredMaps = world.EnteredMaps, Saves = saves,
+            ToxicCavesWorldMapClosed = toxicWorldClosed, ToxicCaves = toxicTrip,
         };
     }
 }

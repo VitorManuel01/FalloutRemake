@@ -144,7 +144,7 @@
 
 **Ainda não é gameplay completo:**
 - a Grazing depende do diálogo do Dunton e do Torr;
-- as Toxic Caves dependem do Ardin (`mark_area_known(23)`) e da área 23 no mapa-múndi;
+- as Toxic Caves dependiam do diálogo de Ardin e da área 23 no mapa-múndi. A fatia 11 integrou esse trajeto, descrito na seção 16;
 - o `GVAR_LOAD_MAP_INDEX` não é gravado.
 
 ## 7. Fatia 3 — portas com script do modelo (pedido do usuário, 21/11/2026)
@@ -571,3 +571,39 @@ Torr e seu colisor no segundo evento, antes de voltar por terra para receber o p
 **Verificação.** O relatório RPU confirmou a volta a Downtown no hex 25075 e o reabastecimento dos dois estoques
 vencidos. Os cinco pares foram conferidos nos combates do relatório. O self-test passou nos 715 grupos antes e depois.
 O `Validate-Temple.ps1` passou em headless com 600 segundos por etapa, 35/35 na RPU e 34/34 no Vanilla.
+
+## 16. Fatia 11 — acesso às Toxic Caves com Ardin
+
+- O diálogo usa o `kcardin.int` do `mods/rpu.dat`, 21.240 bytes, SHA-256
+  `65AD38CC927AC08617992D65E50C9066B22D25097ACB9F8C6BB49C7837441668`. Em Downtown, Ardin tem
+  PID `0x0100003B`, SID `0x04000015` e 15 variáveis locais declaradas no índice 76 de `scripts.lst`.
+  A conversa passa por `Node008 → Node023 → Node024 → Node025`. A opção normal de MSG 77:341 e a de
+  Inteligência baixa 77:2003 chegam a `Node025`, no offset 12708. O opcode em 12728 executa
+  `mark_area_known(0, 23, 1)` antes da resposta. Esse nó revela o local sem conceder XP.
+  [WorldScriptDialogue.cs](../../src/Runtime/WorldScriptDialogue.cs)
+- No `city.txt` da RPU, a área 23 começa `Off`, em `(330, 107)`, com uma entrada `On` para
+  `Klamath Toxic Caves` e `townmap_art_idx=-1`. Depois da conversa, o local aparece no mapa-múndi.
+  Ao chegar e selecionar o local, a entrada direta usa o cabeçalho de `klatoxcv.map` (mapa 12,
+  hex 20100, elevação 0, rotação 0). A saída acessível a pé abre o mapa-múndi na área 23.
+  A marcha de retorno chega à entrada de Downtown, no hex 25075.
+  [WorldMapTravel.cs](../../src/Runtime/WorldMapTravel.cs) [WorldMapWindow.cs](../../src/Preview/WorldMapWindow.cs)
+- O checkpoint v14 guarda o local descoberto em `SavedScriptWorld.KnownAreas`, a visita em `EnteredMaps`
+  e a marcha em `SavedWorldMap`. A assinatura do perfil de diálogo anterior a Ardin continua aceita.
+  [WorldScriptDialogue.cs](../../src/Runtime/WorldScriptDialogue.cs) [KlamathTests.cs](../../tools/TempleInspector/KlamathTests.cs)
+
+**Diferenças para o CE.** A descoberta é gravada ao concluir a conversa, conforme a transação de diálogo do
+remake. O CE aplica o opcode ao executar o nó. A interface usa a posição de `city.txt` como centro do
+marcador e o raio de seleção do remake. O CE calcula posição e seleção a partir do sprite de área.
+A revelação reutiliza os quadrantes binários do mapa-múndi, sem a gradação e o alcance de Scout do CE.
+O resgate de Smiley e os comportamentos próprios dos scripts das cavernas ficam para fatias posteriores.
+
+**Verificação.** O `--klamath-travel-report` da RPU tentou entrar antes da conversa, caminhou até Ardin
+com a porta original, concluiu o diálogo e restaurou a descoberta antes da primeira ida. Recarregou as
+marchas de ida e volta, o interior da caverna e o mapa-múndi aberto pelo marcador `-2` no hex 17744.
+Os três marcadores de destino 0 foram inspecionados separadamente e ficam fora do caminho a pé
+verificado. O relatório passou no Vanilla, onde Ardin permanece fora do perfil de diálogo. O Godot
+headless da RPU percorreu a conversa e a ida e volta pela interface (`KLA001_TOXIC_CAVES_OK`).
+O `--prl04-test` headless passou na RPU e no Vanilla, incluindo a rota Arroyo–Klamath e o load durante a marcha.
+O self-test passou com 715 grupos na base e 716 após a mudança, incluindo a restauração de um checkpoint anterior a Ardin.
+[KlamathTravelReport.cs](../../tools/TempleInspector/KlamathTravelReport.cs)
+[KlamathTravelPreviewChecks.cs](../../src/Preview/KlamathTravelPreviewChecks.cs)

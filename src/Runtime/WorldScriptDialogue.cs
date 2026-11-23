@@ -85,6 +85,12 @@ public sealed class ScriptDialogueProfile
         [ElderProgram] = (20658, "7B33E32FF41BC24504658C300D3ED8C068D6F1621CAC02F697321EE204A8D27F"),
     };
     public const string ElderProgram = "scripts/ahelder.int";
+    public const string ArdinProgram = "scripts/kcardin.int";
+    private static readonly IReadOnlyDictionary<string, (int Size, string Sha256)> RpuKlamathOptionalPrograms =
+        new Dictionary<string, (int, string)>
+        {
+            [ArdinProgram] = (21240, "65AD38CC927AC08617992D65E50C9066B22D25097ACB9F8C6BB49C7837441668"),
+        };
     /// <summary>
     /// The Restoration Project's copies (rpu.dat), the content's source of truth (AGENTS.md section 10): each path runs
     /// when it matches its Vanilla or its RPU entry. RPU recompiled them (new bytecode, sfall opcodes) and changed content
@@ -203,7 +209,9 @@ public sealed class ScriptDialogueProfile
     /// <summary>The fingerprint without the optional programs: saves made before they joined restore unchanged.</summary>
     public string BaseFingerprint { get; }
     private string BeforeSulikFingerprint { get; }
-    internal bool MatchesCheckpoint(string fingerprint) => fingerprint == Fingerprint || fingerprint == BaseFingerprint || fingerprint == BeforeSulikFingerprint;
+    private string BeforeArdinFingerprint { get; }
+    internal bool MatchesCheckpoint(string fingerprint) => fingerprint == Fingerprint || fingerprint == BaseFingerprint
+        || fingerprint == BeforeSulikFingerprint || fingerprint == BeforeArdinFingerprint;
     public ScriptDialogueProfile(IReadOnlyDictionary<string, IntProgram> programs, IReadOnlyDictionary<int, int> globals,
         Func<int, string?> listPath, Func<string, MessageTextFile?> messages, Func<MapObject, string> nameOf, Func<int, int?> declaredLocals,
         Func<int, string>? skillMessage = null)
@@ -213,8 +221,10 @@ public sealed class ScriptDialogueProfile
         static string Print(IEnumerable<KeyValuePair<string, IntProgram>> set) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join("|",
             set.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => p.Key + ":" + p.Value.Source.Sha256)) + "|script-dialogue-v1")));
         Fingerprint = Print(_programs);
-        BaseFingerprint = Print(_programs.Where(p => !OptionalPrograms.ContainsKey(p.Key) && !KlamathMerchants.RpuPrograms.ContainsKey(p.Key) && p.Key != KlamathSulik.Program));
-        BeforeSulikFingerprint = Print(_programs.Where(p => p.Key != KlamathSulik.Program));
+        var beforeArdin = _programs.Where(p => !RpuKlamathOptionalPrograms.ContainsKey(p.Key));
+        BaseFingerprint = Print(beforeArdin.Where(p => !OptionalPrograms.ContainsKey(p.Key) && !KlamathMerchants.RpuPrograms.ContainsKey(p.Key) && p.Key != KlamathSulik.Program));
+        BeforeSulikFingerprint = Print(beforeArdin.Where(p => p.Key != KlamathSulik.Program));
+        BeforeArdinFingerprint = Print(beforeArdin);
     }
     public IntProgram? Program(string path) => _programs.GetValueOrDefault(path);
     /// <summary>A verified program whose use_skill_on_p_proc / pickup_p_proc the Skilldex runs (dialogue programs included).</summary>
@@ -258,12 +268,12 @@ public sealed class ScriptDialogueProfile
             catch (Exception error) when (error is IOException or InvalidDataException or KeyNotFoundException) { }
         }
         // KLA-001: the Klamath conversations join only as the audited RPU copies (other copies keep those NPCs silent).
-        foreach (string path in KlamathMerchants.RpuPrograms.Keys)
+        foreach (string path in KlamathMerchants.RpuPrograms.Keys.Concat(RpuKlamathOptionalPrograms.Keys))
         {
             try
             {
                 IntProgram program = IntProgram.Read(data.Read(path));
-                if (Audited(program, path, KlamathMerchants.RpuPrograms)) programs[path] = program;
+                if (Audited(program, path, KlamathMerchants.RpuPrograms, RpuKlamathOptionalPrograms)) programs[path] = program;
             }
             catch (Exception error) when (error is IOException or InvalidDataException or KeyNotFoundException) { }
         }

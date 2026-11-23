@@ -88,12 +88,12 @@ public sealed class PreviewWorldMapSession : IWorldMapUiSession
     public IReadOnlyList<WorldMapAreaEntry> Areas => _areas;
     public IReadOnlyCollection<(int Col, int Row)> ExploredQuadrants =>
         _world.WorldMapExplored.Select(key => (key % (WorldWidth / QuadrantSize), key / (WorldWidth / QuadrantSize))).ToArray();
-    public WorldMapAreaEntry? CurrentArea => _areas.FirstOrDefault(area => area.AreaId == PrologueWorldMap.AreaAt(_world.WorldMapPosition));
+    public WorldMapAreaEntry? CurrentArea => _areas.FirstOrDefault(area => area.AreaId == _world.WorldMapAreaAtPosition);
 
     public PreviewWorldMapSession(WorldSession world, GameData? data, MapCatalog? catalog)
     {
         _world = world;
-        _areas = ParsePrologueAreas(data, catalog);
+        _areas = ParsePrologueAreas(data, catalog, _world.WorldMapAreaKnown(PrologueWorldMap.ToxicCavesArea));
         int klamath = _areas.FindIndex(area => area.AreaId == PrologueWorldMap.KlamathArea);
         if (klamath >= 0)
         {
@@ -105,6 +105,9 @@ public sealed class PreviewWorldMapSession : IWorldMapUiSession
                 Entrances = area.Entrances.Select(e => e with { Enabled = _world.KlamathEntranceOpen(e.MapId) }).ToArray(),
             };
         }
+        int caves = _areas.FindIndex(area => area.AreaId == PrologueWorldMap.ToxicCavesArea);
+        if (caves >= 0)
+            _areas[caves] = _areas[caves] with { Visited = _world.EnteredMaps.Contains(PrologueWorldMap.ToxicCaves) };
     }
 
     private static Vector2 ToView(WorldMapPoint point) => new((float)point.X, (float)point.Y);
@@ -166,7 +169,7 @@ public sealed class PreviewWorldMapSession : IWorldMapUiSession
         return Math.Clamp(dt.Hour, 0, 23);
     }
 
-    private static List<WorldMapAreaEntry> ParsePrologueAreas(GameData? data, MapCatalog? mapCatalog)
+    private static List<WorldMapAreaEntry> ParsePrologueAreas(GameData? data, MapCatalog? mapCatalog, bool toxicCavesKnown)
     {
         if (data != null)
         {
@@ -174,19 +177,21 @@ public sealed class PreviewWorldMapSession : IWorldMapUiSession
             {
                 string text = Encoding.Latin1.GetString(data.Read("data/city.txt").Bytes);
                 List<WorldMapAreaEntry> all = ParseCityTxt(text, mapCatalog);
-                // PRL-05 prologue scope: Arroyo discovered/visited + Klamath as initial destination.
                 var prologue = new List<WorldMapAreaEntry>();
                 foreach (WorldMapAreaEntry a in all)
                 {
                     if (a.AreaId == 0) prologue.Add(a with { WorldPos = ToView(PrologueWorldMap.Arroyo), Discovered = true, Visited = true });
                     else if (a.AreaId == 2) prologue.Add(a with { WorldPos = ToView(PrologueWorldMap.Klamath), Discovered = true, Visited = false });
+                    else if (a.AreaId == PrologueWorldMap.ToxicCavesArea && toxicCavesKnown
+                        && a.Entrances.Any(e => e.MapId == PrologueWorldMap.ToxicCaves && e.Enabled))
+                        prologue.Add(a with { WorldPos = ToView(PrologueWorldMap.ToxicCavesPosition), Discovered = true });
                 }
-                if (prologue.Count >= 2) return prologue;
+                if (prologue.Count == (toxicCavesKnown ? 3 : 2)) return prologue;
             }
             catch (Exception) { }
         }
 
-        return new List<WorldMapAreaEntry>
+        var areas = new List<WorldMapAreaEntry>
         {
             new(0, "Arroyo", new Vector2(184, 133), 24f, 156, 370, Discovered: true, Visited: true, DefaultArroyoEntrances()),
             new(2, "Klamath", new Vector2(373, 122), 28f, 158, 377, Discovered: true, Visited: false, new[]
@@ -194,6 +199,13 @@ public sealed class PreviewWorldMapSession : IWorldMapUiSession
                 new WorldMapEntranceEntry(0, "Klamath Downtown", 9, new Vector2(309, 203), true)
             })
         };
+        if (toxicCavesKnown)
+            areas.Add(new(PrologueWorldMap.ToxicCavesArea, "Toxic Caves", ToView(PrologueWorldMap.ToxicCavesPosition),
+                PrologueWorldMap.ToxicCavesRadius, -1, -1, Discovered: true, Visited: false, new[]
+                {
+                    new WorldMapEntranceEntry(0, "Klamath Toxic Caves", PrologueWorldMap.ToxicCaves, new Vector2(345, 230), true)
+                }));
+        return areas;
     }
 
     private static WorldMapEntranceEntry[] DefaultArroyoEntrances() => new[]
@@ -220,6 +232,7 @@ public sealed class PreviewWorldMapSession : IWorldMapUiSession
             mapLookup["Arroyo Wilderness"] = 35;
             mapLookup["Arroyo Caves"] = 3;
             mapLookup["Klamath Downtown"] = 9;
+            mapLookup["Klamath Toxic Caves"] = PrologueWorldMap.ToxicCaves;
         }
 
         var result = new List<WorldMapAreaEntry>();
