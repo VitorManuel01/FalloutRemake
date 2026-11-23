@@ -66,8 +66,23 @@ public partial class TemplePreview
                 : _doors.Get(_friendlyHovered.Source.Key)?.IsOpen == true ? "Fechar porta" : "Abrir porta"
         : FriendlyHasSpeech(_friendlyHovered) ? "Conversar" : _friendlyHovered.Source.Header.Pid >> 24 == 1 ? "Recolher itens" : "Abrir recipiente";
 
+    private FalloutRemake.Import.MapDocument? _friendlyElderDoc;
+    private string? _friendlyElderKey;
+
+    private string? FriendlyArroyoElderKey()
+    {
+        FalloutRemake.Import.MapDocument? doc = _campaign?.Current.Map;
+        if (doc == null) return null;
+        if (!ReferenceEquals(_friendlyElderDoc, doc))
+        {
+            _friendlyElderDoc = doc;
+            _friendlyElderKey = ArroyoElderSource.Match(doc)?.Key;
+        }
+        return _friendlyElderKey;
+    }
+
     private bool FriendlyIsCorpse(PreviewObject obj) => obj.Kind == PreviewKind.Critter
-        && _campaign?.Defeated.Any(d => d.Map == _campaign.CurrentMap && d.Key == obj.Source.Key) == true;
+        && _campaign?.IsDefeated(_campaign.CurrentMap, obj.Source.Key) == true;
 
     private bool FriendlyContainsLoot(PreviewObject obj) => _campaign != null
         && (IsContainer(obj) || FriendlyIsCorpse(obj) && _campaign.Current.Items.IsBody(obj.Source.Key))
@@ -89,7 +104,7 @@ public partial class TemplePreview
         && !FriendlyIsCorpse(obj)
         && (_campaign.CurrentMap == 3 && _elevation == 2 && obj.Source.Offset == CameronOffset && _campaign.TempleProgress == null
                 && (_map?.Source.Sha256 == TempleBarrierEffectProposal.MapHash || IsRpu)
-            || _campaign.CurrentMap == 4 && _elevation == 0 && ArroyoElderSource.Match(_campaign.Current.Map)?.Key == obj.Source.Key
+            || _campaign.CurrentMap == 4 && _elevation == 0 && FriendlyArroyoElderKey() == obj.Source.Key
             || IsJordan(obj) || _campaign.HasScriptedDialogue(obj.Source.Key)
             || ArroyoNpcCatalog.IsArroyoNpcMap(_campaign.CurrentMap) && _elevation == 0 && ResolveArroyoNpc(obj) != null);
 

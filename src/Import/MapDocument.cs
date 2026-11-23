@@ -32,8 +32,45 @@ public sealed record MapDocument(ResourceIdentity Source, MapPrefix Prefix, Scri
     ScriptBinding[] ScriptBindings, ResourceIdentity? MapProgram, ResourceIdentity[] Dependencies,
     ImportDiagnostic[] Diagnostics, int ConsumedBytes)
 {
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<MapDocument, MapObject[]> AllObjectsCache = new();
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<MapDocument, Dictionary<string, MapObject>> ObjectLookupCache = new();
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<MapDocument, Dictionary<int, MapScript>> ScriptLookupCache = new();
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<MapDocument, Dictionary<int, ScriptBinding>> BindingLookupCache = new();
+
     public IEnumerable<MapScript> ActiveScripts => ScriptGroups.SelectMany(g => g.Blocks).SelectMany(b => b.Slots.Take(b.Used));
-    public IEnumerable<MapObject> AllObjects => ObjectLayers.SelectMany(l => l.Objects).SelectMany(Flatten);
+    public MapScript? FindScript(int sid) => ScriptLookupCache.GetValue(this, static doc =>
+    {
+        var map = new Dictionary<int, MapScript>();
+        foreach (MapScript s in doc.ActiveScripts) map.TryAdd(s.Sid, s);
+        return map;
+    }).GetValueOrDefault(sid);
+    public ScriptBinding? FindScriptBinding(int sid) => BindingLookupCache.GetValue(this, static doc =>
+    {
+        var map = new Dictionary<int, ScriptBinding>(doc.ScriptBindings.Length);
+        foreach (ScriptBinding b in doc.ScriptBindings) map.TryAdd(b.Sid, b);
+        return map;
+    }).GetValueOrDefault(sid);
+    public IEnumerable<MapObject> AllObjects => AllObjectsCache.GetValue(this, static doc =>
+    {
+        var list = new List<MapObject>(Math.Max(16, doc.DeclaredRootObjects));
+        foreach (ObjectLayer layer in doc.ObjectLayers)
+            foreach (MapObject obj in layer.Objects)
+                CollectFlat(obj, list);
+        return list.ToArray();
+    });
+    public MapObject? FindObject(string key) => ObjectLookupCache.GetValue(this, static doc =>
+    {
+        var map = new Dictionary<string, MapObject>(Math.Max(16, doc.DeclaredRootObjects), StringComparer.Ordinal);
+        foreach (MapObject obj in doc.AllObjects)
+            map.TryAdd(obj.Key, obj);
+        return map;
+    }).GetValueOrDefault(key);
+    private static void CollectFlat(MapObject obj, List<MapObject> list)
+    {
+        list.Add(obj);
+        foreach (InventoryEntry entry in obj.Inventory)
+            CollectFlat(entry.Object, list);
+    }
     public static IEnumerable<MapObject> Flatten(MapObject obj)
     {
         yield return obj;

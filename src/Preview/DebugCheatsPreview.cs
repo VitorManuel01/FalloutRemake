@@ -380,15 +380,15 @@ public partial class TemplePreview
             btn.Pressed += () => DebugTeleportToMap(mapId, elev, hex, rot);
             quickGrid.AddChild(btn);
         }
-        AddQuick("TempleE0", "Templo · Nível 1", 3, 0);
-        AddQuick("TempleE1", "Templo · Nível 2", 3, 1);
-        AddQuick("TempleE2", "Templo · Cameron (E2)", 3, 2);
+        AddQuick("TempleE0", "Templo · Nível 1", 3, 0, 28906, 0);
+        AddQuick("TempleE1", "Templo · Nível 2", 3, 1, 29096, 5);
+        AddQuick("TempleE2", "Templo · Cameron (E2)", 3, 2, 25114, 5);
         AddQuick("ArTemple", "Entrada do Templo", 126, 0, ArroyoTempleEntrance.CanonicalStartHex, ArroyoTempleEntrance.CanonicalStartRotation);
-        AddQuick("ArVillage", "Vila de Arroyo (Centro)", 4, 0, 20517, 2);
+        AddQuick("ArVillage", "Vila de Arroyo (Entrada)", 4, 0, 11083, 3);
         AddQuick("ArCaveExit", "Arroyo · Saída Caverna", 4, 0, 8895, 2);
-        AddQuick("ArBridge", "Ponte de Arroyo", 5, 0);
-        AddQuick("ArGarden", "Jardim / Smoke", 35, 0);
-        AddQuick("Klamath", "Klamath Centro", 9, 0);
+        AddQuick("ArBridge", "Ponte de Arroyo", 5, 0, 15685, 2);
+        AddQuick("ArGarden", "Jardim / Smoke", 35, 0, 20859, 3);
+        AddQuick("Klamath", "Klamath Centro", 9, 0, 25075, 0);
         var wmBtn = new Button { Name = "DebugTp_WorldMap", Text = "Abrir Mapa-Múndi", CustomMinimumSize = new(168, 26) };
         wmBtn.Pressed += DebugOpenWorldMap;
         quickGrid.AddChild(wmBtn);
@@ -397,15 +397,18 @@ public partial class TemplePreview
         box.AddChild(new HSeparator());
         box.AddChild(new Label { Text = "Qualquer mapa (data/maps.txt):", Modulate = new Color("c8d8b0") });
         _debugTeleportMaps = new OptionButton { Name = "DebugTeleportMapSelect", CustomMinimumSize = new(342, 28) };
+        _debugTeleportMaps.ItemSelected += _ => { _debugTeleportElevation?.Select(0); };
         box.AddChild(_debugTeleportMaps);
 
         var row = new HBoxContainer();
         row.AddThemeConstantOverride("separation", 6);
         row.AddChild(new Label { Text = "Elev:" });
-        _debugTeleportElevation = new OptionButton { Name = "DebugTeleportElev", CustomMinimumSize = new(66, 26) };
+        _debugTeleportElevation = new OptionButton { Name = "DebugTeleportElev", CustomMinimumSize = new(74, 26) };
+        _debugTeleportElevation.AddItem("Auto", -1);
         _debugTeleportElevation.AddItem("0", 0);
         _debugTeleportElevation.AddItem("1", 1);
         _debugTeleportElevation.AddItem("2", 2);
+        _debugTeleportElevation.Select(0);
         row.AddChild(_debugTeleportElevation);
         row.AddChild(new Label { Text = "Hex (opc):" });
         _debugTeleportHex = new LineEdit { Name = "DebugTeleportHex", PlaceholderText = "auto", CustomMinimumSize = new(82, 26) };
@@ -441,16 +444,17 @@ public partial class TemplePreview
         if (_debugTeleportMaps.ItemCount > 0)
             _debugTeleportMaps.Select(selectedIdx);
         if (_debugTeleportElevation != null)
-            _debugTeleportElevation.Select(Math.Clamp(_elevation, 0, 2));
+            _debugTeleportElevation.Select(0); // Always default to Auto (map's canonical entry elevation)
     }
 
     private void DebugTeleportSelected()
     {
         if (_debugTeleportMaps == null || _debugTeleportMaps.Selected < 0) return;
         int mapId = _debugTeleportMaps.GetItemId(_debugTeleportMaps.Selected);
-        int elev = _debugTeleportElevation != null && _debugTeleportElevation.Selected >= 0
+        int rawElev = _debugTeleportElevation != null && _debugTeleportElevation.Selected >= 0
             ? _debugTeleportElevation.GetItemId(_debugTeleportElevation.Selected)
-            : 0;
+            : -1;
+        int? elev = rawElev >= 0 ? rawElev : null;
         int? hex = null;
         string rawHex = _debugTeleportHex?.Text?.Trim() ?? "";
         if (!string.IsNullOrEmpty(rawHex) && int.TryParse(rawHex, out int parsedHex) && HexNavigation.Valid(parsedHex))

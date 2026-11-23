@@ -502,6 +502,23 @@ internal static class Prl04Tests
             Assert(session.DebugTeleport(999) == null && session.CurrentMap == 4);
         });
 
+        check("PRL-04 WorldSession.DebugTeleport resolves canonical intra-map exit entry on non-default elevations", () =>
+        {
+            string rpuDir = @"D:\Dev\FalloutReference\Fallout2RestorationProject\fallout2\Fallout 2 English";
+            if (!Directory.Exists(rpuDir)) return;
+            var gd = new GameData(rpuDir);
+            var catalog = new MapCatalog(gd.Read("data/maps.txt"));
+            var session = new WorldSession(id => catalog.Load(gd, id), new[] { 3, 4, 5, 35, 126 }, initialMap: 3);
+            // Elev 1 & Elev 2 must land on real staircase entries (29096 & 25114), NEVER on Elev 0's void tile 28906!
+            ActorLocation? e1 = session.DebugTeleport(3, elevation: 1);
+            Assert(e1 is { Map: 3, Elevation: 1, Hex: 29096, Rotation: 5 });
+            ActorLocation? e2 = session.DebugTeleport(3, elevation: 2);
+            Assert(e2 is { Map: 3, Elevation: 2, Hex: 25114, Rotation: 5 });
+            // Auto elevation on other maps lands inside playable bounds on their real entry hex
+            ActorLocation? bridge = session.DebugTeleport(5);
+            Assert(bridge is { Map: 5, Elevation: 0 } && bridge.Hex > 0);
+        });
+
         check("PRL-04 AmbientAudioCatalog footstep gait modulation differentiates walk, run and sneak", () =>
         {
             var walk = AmbientAudioCatalog.Footstep(TerrainAudioSurface.Dirt, 0, _ => true, running: false, sneaking: false);

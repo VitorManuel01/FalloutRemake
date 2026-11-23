@@ -57,6 +57,7 @@ public partial class TemplePreview : Node3D
 	private bool _prl03Test;
 	private bool _prl04Test;
 	private bool _prl05Test;
+	private bool _templeArchitectureTest;
 	private bool _sceneReviewTest;
 	private string? _capture;
 	private string? _directory;
@@ -129,6 +130,7 @@ public partial class TemplePreview : Node3D
 			AddChild(_hud); AddChild(_world);
 			InitCombatPresentationLayer();
 			_combatTargets.SourceCamera = _camera; AddChild(_combatTargets);
+			EnsureInteractionHighlightLayers();
 			AddChild(_classicCursor);
 			_environment = _resources.Own(new Godot.Environment
 			{
@@ -201,6 +203,7 @@ public partial class TemplePreview : Node3D
 				else if (args[i] == "--nature-test") { _test = true; _natureTest = true; }
 				else if (args[i] == "--explosive-preparation-test") { _test = true; _explosivePreparationTest = true; }
 				else if (args[i] == "--scene-review-test") { _test = true; _sceneReviewTest = true; }
+				else if (args[i] == "--temple-architecture-test") { _test = true; _templeArchitectureTest = true; }
 				else if (args[i] == "--bloco-a-test") { _test = true; _blocoATest = true; }
 				else if (args[i] == "--bloco-b-test") { _test = true; _blocoBTest = true; }
 				else if (args[i] == "--bloco-c-test") { _test = true; _blocoCTest = true; }
@@ -270,6 +273,7 @@ public partial class TemplePreview : Node3D
 				if (_natureTest) { await CheckNatureModels(); await Shutdown(0); return; }
 				if (_explosivePreparationTest) { await CheckPlacedUsePreview(); await Shutdown(0); return; }
 				if (_sceneReviewTest) { await CheckEntityReadability(); await Shutdown(0); return; }
+				if (_templeArchitectureTest) { await CheckTempleArchitecture(); await Shutdown(0); return; }
 				if (_blocoATest) { await CheckBlocoA(); await Shutdown(0); return; }
 				if (_blocoBTest) { await CheckBlocoB(); await Shutdown(0); return; }
 				if (_blocoCTest) { await CheckBlocoC(); await Shutdown(0); return; }
@@ -405,7 +409,7 @@ public partial class TemplePreview : Node3D
 		_navigation = _doors?.Navigation(_elevation);
 		_exitZoneMap = null;
 		_walls = _layout.Objects.Where(o => o.Kind == PreviewKind.Wall).ToArray();
-		_cutWalls.Clear(); _occlusionDirty = true; _cameraDirty = true; _interactionHighlightKey = "";
+		_cutWalls.Clear(); _occlusionDirty = true; _cameraDirty = true; InvalidateInteractionHighlightCaches();
 		_sharedFloorCellMesh ??= _resources.Own(new BoxMesh { Size = new Vector3((float)FalloutGrid.FloorWidth * .985f, .08f, 1.97f) });
 		_sharedFloorCellMaterial ??= _resources.Own(new StandardMaterial3D { VertexColorUseAsAlbedo = true, Roughness = 1 });
 		var floorInstances = _worldResources.Own(new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true,
@@ -559,6 +563,7 @@ public partial class TemplePreview : Node3D
 		if (!_test) AdvanceGameTime(delta);
 		AdvanceAmbientAudio(delta);
 		UpdateArroyoCampfireFlicker(delta);
+		UpdateTempleFireFxAndAudio(delta);
 		if (!_checkingNavigation) UpdateCombat(delta);
 		float x = (Input.IsPhysicalKeyPressed(Key.D) ? 1 : 0) - (Input.IsPhysicalKeyPressed(Key.A) ? 1 : 0);
 		float z = (Input.IsPhysicalKeyPressed(Key.S) ? 1 : 0) - (Input.IsPhysicalKeyPressed(Key.W) ? 1 : 0);
@@ -801,6 +806,7 @@ public partial class TemplePreview : Node3D
 		Vector3 target = _focus + right * (_camera.Size * sidebarPx / Math.Max(1, viewSize.Y));
 		_camera.Position = target + new Vector3(Mathf.Sin(_yaw) * 128, 128 * Mathf.Tan(CameraPitch), Mathf.Cos(_yaw) * 128);
 		_camera.LookAt(target, Vector3.Up);
+		UpdateTempleShadowBudget();
 		RefreshWorldLabels();
 	}
 	private void FocusEntry()

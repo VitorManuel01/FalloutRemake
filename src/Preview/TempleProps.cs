@@ -15,10 +15,13 @@ namespace FalloutRemake.Preview;
 public partial class TemplePreview
 {
     // Scenery art -> kit model and extra turn (tempsf05 is the same stone table as tempsf04, turned 90 degrees).
+    // brazr001 (12x lit standing braziers) and brazr002 (2x blazing braziers flanking Cameron's Vault exit door)
+    // share the pedestal brazier mesh with HD animated fire attached at Braseiro_Chama; tempsf06 stays unlit.
     private static readonly Dictionary<string, (string Model, float Turn)> PropModels = new(StringComparer.OrdinalIgnoreCase)
     {
         ["tempsf03.frm"] = ("Bacia_Rebaixada_tempsf03", 0), ["tempsf04.frm"] = ("Mesa_Pedra_tempsf04_05", 0),
         ["tempsf05.frm"] = ("Mesa_Pedra_tempsf04_05", Mathf.Pi / 2), ["tempsf06.frm"] = ("Braseiro_Pedestal_tempsf06", 0),
+        ["brazr001.frm"] = ("Braseiro_Pedestal_tempsf06", 0), ["brazr002.frm"] = ("Braseiro_Pedestal_tempsf06", 0),
         ["firepit.frm"] = ("Fogueira_Cameron_firepit", 0), ["acavcol1.frm"] = ("Coluna_Caverna_acavcol1", 0)
     };
     private const string KitChest = "Bau_Madeira_chest1", KitTorch = "Tocha_Parede_atorch4", ChestClip = "Abrir";
@@ -85,13 +88,22 @@ public partial class TemplePreview
             model.Position += new Vector3(0, -lowest, 0); // world floor is y = 0
         }
         if (!name.Contains("Bacia_Rebaixada", StringComparison.OrdinalIgnoreCase))
+        {
             ApplyWallCutoutToNode(model);
+            foreach (MeshInstance3D mi in model.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>())
+                mi.CastShadow = GeometryInstance3D.ShadowCastingSetting.On;
+        }
+        else
+        {
+            foreach (MeshInstance3D mi in model.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>())
+                mi.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+        }
         body.SetMeta("prop_model", name);
         _propCount++;
         return model;
     }
 
-    private void BuildProps()
+    private void BuildProps(ResourceScope resources)
     {
         _propSunkSquares.Clear(); _chestModels.Clear(); _propCount = 0;
         var squares = _layout!.Floors.Select(f => f.Square).ToHashSet();
@@ -106,11 +118,60 @@ public partial class TemplePreview
         }
         foreach (PreviewObject obj in _layout.Objects.Where(o => !o.Hidden && o.Kind == PreviewKind.Scenery))
         {
-            if (!PropModels.TryGetValue(ArtName("art/scenery/scenery.lst", obj.Source.Header.Fid & 0xFFF), out var prop) || PropScene(prop.Model) is not { } scene) continue;
-            AddProp(_bodies[obj.Source.Key], prop.Model, scene, prop.Turn);
+            string art = ArtName("art/scenery/scenery.lst", obj.Source.Header.Fid & 0xFFF);
+            if (!PropModels.TryGetValue(art, out var prop) || PropScene(prop.Model) is not { } scene) continue;
+            StaticBody3D body = _bodies[obj.Source.Key];
+            Node3D model = AddProp(body, prop.Model, scene, prop.Turn);
+
+            // Attach HD Fallout 4 animated fire + glowing coal beds directly under PropModel (so IsUnderProp stays true!)
+            // Disable shadow casting on the lit brazier bowl & firepit ring themselves so their wide rims do not cast
+            // a huge artificial black shadow umbrella right under their own OmniLight3D onto the surrounding floor/basin!
+            if (art.Equals("brazr001.frm", StringComparison.OrdinalIgnoreCase)
+                || art.Equals("brazr002.frm", StringComparison.OrdinalIgnoreCase))
+            {
+                foreach (MeshInstance3D mi in model.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>())
+                    mi.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+                bool blazing = art.Equals("brazr002.frm", StringComparison.OrdinalIgnoreCase);
+                IgniteKitCoalBed(model, blazing ? 4.8f : 3.6f, resources);
+                Vector3 chama = model.GetNodeOrNull<Node3D>("Braseiro_Chama")?.Position ?? new Vector3(0f, 2.24f, 0f);
+                Vector3 worldFire = body.Position + model.Position + chama * (float)TempleArchitecture.KitScale;
+                AttachTempleHdFire(model, chama, worldFire,
+                    blazing ? TempleFireKind.BlazingBrazier : TempleFireKind.Brazier, obj.Source.Header.Tile, resources,
+                    invParentScale: 1f / (float)TempleArchitecture.KitScale);
+            }
+            else if (art.Equals("firepit.frm", StringComparison.OrdinalIgnoreCase))
+            {
+                foreach (MeshInstance3D mi in model.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>())
+                    mi.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+                IgniteKitCoalBed(model, 5.2f, resources);
+                Vector3 chama = model.GetNodeOrNull<Node3D>("Fogueira_Chama")?.Position ?? new Vector3(0f, 0.50f, 0f);
+                Vector3 worldFire = body.Position + model.Position + chama * (float)TempleArchitecture.KitScale;
+                AttachTempleHdFire(model, chama, worldFire,
+                    TempleFireKind.Firepit, obj.Source.Header.Tile, resources,
+                    invParentScale: 1f / (float)TempleArchitecture.KitScale);
+            }
+
             if (prop.Model != "Bacia_Rebaixada_tempsf03" || FalloutGrid.SquareAt(FalloutGrid.HexCenter(obj.Source.Header.Tile)) is not int anchor) continue;
+            var cutCenters = new List<GroundPoint>(BasinSquares.Length);
             foreach (var (x, z) in BasinSquares)
-                if (squares.Contains(anchor - x + 100 * z)) _propSunkSquares.Add(anchor - x + 100 * z);
+            {
+                int sq = anchor - x + 100 * z;
+                if (squares.Contains(sq))
+                {
+                    _propSunkSquares.Add(sq);
+                    cutCenters.Add(FalloutGrid.SquareCenter(sq) - _layout.Origin);
+                }
+            }
+            // Align Bacia_Rebaixada_tempsf03 seamlessly with its 4 cut floor squares (fixes even-row 1.0m Z overhang
+            // in the left scorpion room at hex 20124 so zero floor tiles overlap the sunken stone basin!).
+            if (cutCenters.Count == BasinSquares.Length)
+            {
+                double avgZ = cutCenters.Average(p => p.Z);
+                double meshCenterZ = obj.Position.Z + 0.125; // Bacia GLTF bounds Z center at KitScale 0.75
+                float dz = (float)(avgZ - meshCenterZ);
+                if (MathF.Abs(dz) > 0.25f)
+                    model.Position += new Vector3(0f, 0f, dz);
+            }
         }
         int currentMapId = _campaign?.CurrentMap ?? _map?.Prefix.Header.MapIndex ?? -1;
         ArroyoStructureCluster[] arroyoYurts = ArroyoSceneryCatalog.IsArroyoExteriorMap(currentMapId)

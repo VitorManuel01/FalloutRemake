@@ -19,8 +19,10 @@ public partial class CombatTargetPresentation : CanvasLayer
     public bool ReticleVisible => _reticle.Visible;
     public Vector2 ReticlePosition { get; private set; }
     public string ReticleBadgeText { get; private set; } = "";
+    private static Shader? _sharedOutlineShader;
     private readonly HashSet<string> _ids = new();
     private readonly Dictionary<MeshInstance3D, uint> _originalLayers = new();
+    private readonly Dictionary<ulong, (int ChildCount, MeshInstance3D[] Meshes)> _rootMeshCache = new();
     private readonly Camera3D _maskCamera = new() { Name = "SilhouetteCamera", CullMask = OutlineLayer };
     private readonly TextureRect _outline = new() { Name = "EnemySilhouetteOutline", MouseFilter = Control.MouseFilterEnum.Ignore,
         ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.Scale, Visible = false };
@@ -42,6 +44,17 @@ public partial class CombatTargetPresentation : CanvasLayer
         MaskViewport.World3D = SourceCamera.GetWorld3D();
         MaskViewport.GuiDisableInput = true;
         MaskViewport.Msaa3D = Viewport.Msaa.Disabled;
+        MaskViewport.ScreenSpaceAA = Viewport.ScreenSpaceAAEnum.Disabled;
+        MaskViewport.UseTaa = false;
+        MaskViewport.UseDebanding = false;
+        // Silhouette mask ONLY reads the alpha channel — disable shadow atlas allocation (saves 4x 4096^2 atlases!)
+        // and render unshaded so pressing/holding ALT never runs extra shadow map or PBR lighting passes!
+        MaskViewport.PositionalShadowAtlasSize = 0;
+        MaskViewport.PositionalShadowAtlasQuad0 = Viewport.PositionalShadowAtlasQuadrantSubdiv.Disabled;
+        MaskViewport.PositionalShadowAtlasQuad1 = Viewport.PositionalShadowAtlasQuadrantSubdiv.Disabled;
+        MaskViewport.PositionalShadowAtlasQuad2 = Viewport.PositionalShadowAtlasQuadrantSubdiv.Disabled;
+        MaskViewport.PositionalShadowAtlasQuad3 = Viewport.PositionalShadowAtlasQuadrantSubdiv.Disabled;
+        MaskViewport.DebugDraw = Viewport.DebugDrawEnum.Unshaded;
         MaskViewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled;
         AddChild(MaskViewport); MaskViewport.AddChild(_maskCamera); _maskCamera.Current = true;
         _maskCamera.Environment = _resources.Own(new Godot.Environment
@@ -49,28 +62,31 @@ public partial class CombatTargetPresentation : CanvasLayer
             BackgroundMode = Godot.Environment.BGMode.ClearColor, AmbientLightSource = Godot.Environment.AmbientSource.Color,
             AmbientLightColor = Colors.White, AmbientLightEnergy = 1, ReflectedLightSource = Godot.Environment.ReflectionSource.Disabled
         });
-        var shader = _resources.Own(new Shader { Code = """
-            shader_type canvas_item;
-            render_mode unshaded;
-            uniform vec4 outline_color : source_color = vec4(0.95, 0.035, 0.025, 1.0);
-            uniform float width_pixels = 1.15;
-            void fragment() {
-                vec2 px = TEXTURE_PIXEL_SIZE * width_pixels;
-                float center = texture(TEXTURE, UV).a;
-                float around = 0.0;
-                around = max(around, texture(TEXTURE, UV + vec2(px.x, 0.0)).a);
-                around = max(around, texture(TEXTURE, UV - vec2(px.x, 0.0)).a);
-                around = max(around, texture(TEXTURE, UV + vec2(0.0, px.y)).a);
-                around = max(around, texture(TEXTURE, UV - vec2(0.0, px.y)).a);
-                around = max(around, texture(TEXTURE, UV + px * vec2(0.7071, 0.7071)).a);
-                around = max(around, texture(TEXTURE, UV + px * vec2(-0.7071, 0.7071)).a);
-                around = max(around, texture(TEXTURE, UV + px * vec2(0.7071, -0.7071)).a);
-                around = max(around, texture(TEXTURE, UV - px * vec2(0.7071, 0.7071)).a);
-                float edge = smoothstep(0.05, 0.6, around) * (1.0 - smoothstep(0.05, 0.5, center));
-                COLOR = vec4(outline_color.rgb, edge * outline_color.a);
-            }
-            """ });
-        var outlineMaterial = _resources.Own(new ShaderMaterial { Shader = shader });
+        if (_sharedOutlineShader == null || !GodotObject.IsInstanceValid(_sharedOutlineShader))
+        {
+            _sharedOutlineShader = new Shader { Code = """
+                shader_type canvas_item;
+                render_mode unshaded;
+                uniform vec4 outline_color : source_color = vec4(0.95, 0.035, 0.025, 1.0);
+                uniform float width_pixels = 1.15;
+                void fragment() {
+                    vec2 px = TEXTURE_PIXEL_SIZE * width_pixels;
+                    float center = texture(TEXTURE, UV).a;
+                    float around = 0.0;
+                    around = max(around, texture(TEXTURE, UV + vec2(px.x, 0.0)).a);
+                    around = max(around, texture(TEXTURE, UV - vec2(px.x, 0.0)).a);
+                    around = max(around, texture(TEXTURE, UV + vec2(0.0, px.y)).a);
+                    around = max(around, texture(TEXTURE, UV - vec2(0.0, px.y)).a);
+                    around = max(around, texture(TEXTURE, UV + px * vec2(0.7071, 0.7071)).a);
+                    around = max(around, texture(TEXTURE, UV + px * vec2(-0.7071, 0.7071)).a);
+                    around = max(around, texture(TEXTURE, UV + px * vec2(0.7071, -0.7071)).a);
+                    around = max(around, texture(TEXTURE, UV - px * vec2(0.7071, 0.7071)).a);
+                    float edge = smoothstep(0.05, 0.6, around) * (1.0 - smoothstep(0.05, 0.5, center));
+                    COLOR = vec4(outline_color.rgb, edge * outline_color.a);
+                }
+                """ };
+        }
+        var outlineMaterial = _resources.Own(new ShaderMaterial { Shader = _sharedOutlineShader });
         outlineMaterial.SetShaderParameter("outline_color", OutlineColor);
         outlineMaterial.SetShaderParameter("width_pixels", ResolutionScale < 0.9f ? 1.15f : 1.6f);
         _outline.Material = outlineMaterial;
@@ -121,6 +137,37 @@ public partial class CombatTargetPresentation : CanvasLayer
         PositionReticleBadge(_reticle.Position + new Vector2(16, 16));
     }
 
+    public void InvalidateMeshCache() => _rootMeshCache.Clear();
+
+    private MeshInstance3D[] CachedMeshesOf(Node3D root)
+    {
+        if (root is MeshInstance3D direct && root.GetChildCount() == 0)
+            return new[] { direct };
+        ulong id = root.GetInstanceId();
+        int childCount = root.GetChildCount();
+        if (_rootMeshCache.TryGetValue(id, out var entry) && entry.ChildCount == childCount)
+        {
+            bool allValid = true;
+            for (int i = 0; i < entry.Meshes.Length; i++)
+                if (!GodotObject.IsInstanceValid(entry.Meshes[i])) { allValid = false; break; }
+            if (allValid) return entry.Meshes;
+        }
+        var found = new List<MeshInstance3D>(4);
+        CollectMeshes(root, found);
+        MeshInstance3D[] arr = found.ToArray();
+        if (_rootMeshCache.Count > 512) _rootMeshCache.Clear();
+        _rootMeshCache[id] = (childCount, arr);
+        return arr;
+    }
+
+    private static void CollectMeshes(Node node, List<MeshInstance3D> dst)
+    {
+        if (node is MeshInstance3D mi) dst.Add(mi);
+        int count = node.GetChildCount();
+        for (int i = 0; i < count; i++)
+            CollectMeshes(node.GetChild(i), dst);
+    }
+
     public void ShowTargets(IReadOnlyDictionary<string, Node3D> targets, bool reticle, Vector2 screen)
     {
         if (targets.Count == 0 && _originalLayers.Count == 0)
@@ -137,18 +184,18 @@ public partial class CombatTargetPresentation : CanvasLayer
         foreach (var (id, root) in targets)
         {
             if (!GodotObject.IsInstanceValid(root) || !root.IsVisibleInTree()) continue;
-            IEnumerable<MeshInstance3D> meshes = root.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>();
-            if (root is MeshInstance3D directMesh) meshes = meshes.Prepend(directMesh);
-            foreach (MeshInstance3D mesh in meshes)
+            MeshInstance3D[] meshes = CachedMeshesOf(root);
+            for (int mi = 0; mi < meshes.Length; mi++)
             {
+                MeshInstance3D mesh = meshes[mi];
                 if (mesh.Mesh == null || !mesh.IsVisibleInTree() || MeshAllowed?.Invoke(mesh) == false) continue;
-                uint original = _originalLayers.ContainsKey(mesh) ? mesh.Layers : mesh.Layers;
+                uint original = mesh.Layers;
                 if ((original & SourceCamera.CullMask) == 0) continue;
                 wanted.Add(mesh); _ids.Add(id);
                 if (!_originalLayers.ContainsKey(mesh))
                 {
-                    _originalLayers.Add(mesh, mesh.Layers & MaskLayer);
-                    mesh.Layers |= MaskLayer;
+                    _originalLayers.Add(mesh, original & MaskLayer);
+                    mesh.Layers = original | MaskLayer;
                 }
             }
         }

@@ -188,6 +188,7 @@ public partial class TemplePreview
         _validatedTempleWallSource = null;
         _architectureLights = _architectureTorches = _architectureFloorTiles = 0; _architecture = null;
         _kitDoors.Clear(); _pit = null; _pitModel = null; _pitSunkSquares = 0;
+        ClearTempleCaveAndFireState();
         ApplyLightingMode();
         if (!ArchitectureActive || _layout == null) return;
         using var resources = new ResourceScope();
@@ -271,8 +272,9 @@ public partial class TemplePreview
         foreach (PreviewObject wall in _layout.Objects.Where(o => o.Kind == PreviewKind.Wall))
             _bodies[wall.Source.Key].GetChild<MeshInstance3D>(0).Mesh = null; // The kit draws walls; block.frm stays invisible as in CE.
         BuildPit();
-        BuildProps();
+        BuildProps(resources);
         BuildArchitectureFloor(resources);
+        BuildTempleCaveEnvironment(resources);
         BuildTorches(resources);
         OrientDoors();
     }
@@ -381,7 +383,10 @@ public partial class TemplePreview
                     continue;
                 }
                 bool temple = IsTempleFloor(_layout.Floors[i]);
-                if (temple) cellsMesh.SetInstanceTransform(i, new Transform3D(Basis.Identity, Point(_layout.Floors[i].Position, -.35f)));
+                bool sunkenBasin = _propSunkSquares.Contains(_layout.Floors[i].Square);
+                bool playableCave = IsTempleMap && IsTemplePlayableCaveFloor(_layout.Floors[i]);
+                if (sunkenBasin || (IsTempleMap && !temple && !playableCave)) cellsMesh.SetInstanceTransform(i, new Transform3D(Basis.Identity, Point(_layout.Floors[i].Position, -1.5f)));
+                else if (temple || playableCave) cellsMesh.SetInstanceTransform(i, new Transform3D(Basis.Identity, Point(_layout.Floors[i].Position, -.35f)));
                 if (pit.Contains(_layout.Floors[i].Square)) { cellsMesh.SetInstanceTransform(i, new Transform3D(Basis.Identity, Point(_layout.Floors[i].Position, PitSink))); _pitSunkSquares++; }
                 cellsMesh.SetInstanceColor(i, temple ? new Color(.02f, .018f, .016f) : new Color(.012f, .014f, .016f));
             }
@@ -427,11 +432,22 @@ public partial class TemplePreview
         var torches = _layout!.Objects.Where(o => o.Kind == PreviewKind.Scenery && TorchPids.Contains(o.Source.Header.Pid)).ToArray();
         var lights = _layout.Objects.Where(o => EntityPresentation.Role(o.Source) == EntityVisualRole.LightSource).ToArray();
         var iron = resources.Own(new StandardMaterial3D { AlbedoColor = new Color("2b2622"), Metallic = .6f, Roughness = .55f });
-        var flameMaterial = resources.Own(new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, AlbedoColor = new Color(1, .62f, .25f),
-            EmissionEnabled = true, Emission = new Color(1, .5f, .16f), EmissionEnergyMultiplier = 5 });
         var bracket = resources.Own(new BoxMesh { Size = new Vector3(.07f, .07f, .3f) });
         var cup = resources.Own(new CylinderMesh { TopRadius = .09f, BottomRadius = .05f, Height = .16f, RadialSegments = 10 });
-        var flame = resources.Own(new SphereMesh { Radius = .08f, Height = .28f, RadialSegments = 10, Rings = 5 });
+        var torchFlameWorldPositions = new Dictionary<int, (Vector3 FlamePos, Vector3 Face)>();
+
+        // Index lit standing braziers (brazr001/brazr002) and firepit so each LightSource OmniLight3D sits at its real flame socket!
+        var brazier1ByTile = new Dictionary<int, PreviewObject>();
+        var brazier2ByTile = new Dictionary<int, PreviewObject>();
+        var firepitByTile = new Dictionary<int, PreviewObject>();
+        foreach (PreviewObject sc in _layout.Objects.Where(o => !o.Hidden && o.Kind == PreviewKind.Scenery))
+        {
+            string sArt = ArtName("art/scenery/scenery.lst", sc.Source.Header.Fid & 0xFFF);
+            if (sArt.Equals("brazr001.frm", StringComparison.OrdinalIgnoreCase)) brazier1ByTile[sc.Source.Header.Tile] = sc;
+            else if (sArt.Equals("brazr002.frm", StringComparison.OrdinalIgnoreCase)) brazier2ByTile[sc.Source.Header.Tile] = sc;
+            else if (sArt.Equals("firepit.frm", StringComparison.OrdinalIgnoreCase)) firepitByTile[sc.Source.Header.Tile] = sc;
+        }
+
         foreach (PreviewObject torch in torches)
         {
             // The original light emitter sits on the walkable hex beside the wall torch; the torch faces it.
@@ -444,49 +460,150 @@ public partial class TemplePreview
             var face = new Vector3((float)(toward.X / length), 0, (float)(toward.Z / length));
             // The kit torch's origin is its wall socket: on the wall face, at the pilaster socket's height.
             bool kitTorch = PropScene(KitTorch) != null;
-            Vector3 position = kitTorch ? Point(at, TorchSocket.Z * (float)TempleArchitecture.KitScale) + face * (float)TempleArchitecture.WallHalfThickness
+            float kTorch = (float)TempleArchitecture.KitScale;
+            Vector3 position = kitTorch ? Point(at, TorchSocket.Z * kTorch) + face * (float)TempleArchitecture.WallHalfThickness
                 : Point(at, 1.55f) + face * (float)(TempleArchitecture.WallHalfThickness + .05);
             // On a Pilar_Tocha wall the torch sits in the pilaster's Tocha_Encaixe socket, facing out of the pilaster.
             if (_wallPlan?.Pieces.FirstOrDefault(p => p.Module == ArchitectureModule.TorchWall && p.Tiles.Contains(torch.Source.Header.Tile)) is { } pilaster)
             {
-                float k = (float)TempleArchitecture.KitScale, scale = (float)pilaster.Length / (2 * k);
+                float scale = (float)pilaster.Length / (2 * kTorch);
                 face = new Vector3((float)pilaster.Front.X, 0, (float)pilaster.Front.Z);
-                position = Point(pilaster.At(TorchSocket.X * k * scale), TorchSocket.Z * k) + face * (TorchSocket.Y * k);
+                position = Point(pilaster.At(TorchSocket.X * kTorch * scale), TorchSocket.Z * kTorch) + face * (TorchSocket.Y * kTorch);
+            }
+            else if (_wallPlan?.Pieces.Where(p => p.Module == ArchitectureModule.Pillar)
+                .Select(p => (Piece: p, Dist: Math.Sqrt((p.Origin.X - at.X) * (p.Origin.X - at.X) + (p.Origin.Z - at.Z) * (p.Origin.Z - at.Z))))
+                .Where(x => x.Dist <= 1.05)
+                .OrderBy(x => x.Dist)
+                .FirstOrDefault().Piece is { } stonePillar)
+            {
+                // Free-standing square stone pillar (Pilar_Pedra_Inca, half-width = 0.506 * KitScale = 0.380 m):
+                // Snap face to the nearest cardinal pillar side facing the light emitter and mount flush on the exterior face!
+                face = MathF.Abs(face.X) >= MathF.Abs(face.Z)
+                    ? new Vector3(face.X >= 0f ? 1f : -1f, 0f, 0f)
+                    : new Vector3(0f, 0f, face.Z >= 0f ? 1f : -1f);
+                float pillarFaceOffset = 0.506f * kTorch + 0.018f;
+                position = Point(stonePillar.Origin, kitTorch ? 1.24f : 1.48f) + face * pillarFaceOffset;
+            }
+            else if (_wallPlan != null)
+            {
+                // Safety clearance: never let a wall/corner/jamb torch sit buried inside any stone architecture piece!
+                for (int step = 0; step < 12; step++)
+                {
+                    if (!_wallPlan.Draws(new GroundPoint(position.X, position.Z), 0.035)) break;
+                    position += face * 0.055f;
+                }
             }
             var root = new Node3D { Name = $"Torch_{torch.Source.Header.Id}", Basis = Basis.LookingAt(face, Vector3.Up, true), Position = position };
+            Vector3 localFlamePos;
             if (PropScene(KitTorch) is { } torchScene)
             {
-                // Tocha_Parede_atorch4 faces out of the wall along +Z; the provisional flame sits on its Tocha_Chama empty.
+                // Tocha_Parede_atorch4 faces out of the wall along +Z; HD animated FO4 flame sits at its Tocha_Chama empty.
                 var model = torchScene.Instantiate<Node3D>();
                 model.Scale = Vector3.One * (float)TempleArchitecture.KitScale; root.AddChild(model);
+                IgniteKitCoalBed(model, 3.8f, resources);
                 Vector3 chama = model.GetNodeOrNull<Node3D>("Tocha_Chama")?.Position ?? new Vector3(0, .93f, .46f);
-                root.AddChild(new MeshInstance3D { Mesh = flame, MaterialOverride = flameMaterial, Position = chama * (float)TempleArchitecture.KitScale + new Vector3(0, .08f, 0),
-                    CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
-                foreach (MeshInstance3D part in model.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>()) _architectureParts.Add(new(part, new[] { torch.Source.Key }));
+                localFlamePos = chama * (float)TempleArchitecture.KitScale;
             }
             else
             {
                 root.AddChild(new MeshInstance3D { Mesh = bracket, MaterialOverride = iron, Position = new Vector3(0, 0, -.1f) });
                 root.AddChild(new MeshInstance3D { Mesh = cup, MaterialOverride = iron, Position = new Vector3(0, .08f, .06f) });
-                root.AddChild(new MeshInstance3D { Mesh = flame, MaterialOverride = flameMaterial, Position = new Vector3(0, .25f, .06f),
-                    CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+                localFlamePos = new Vector3(0, .20f, .06f);
             }
+            Vector3 worldFlame = root.Transform * localFlamePos;
+            AttachTempleHdFire(root, localFlamePos, worldFlame, TempleFireKind.Torch, torch.Source.Header.Tile, resources);
+            torchFlameWorldPositions[torch.Source.Header.Tile] = (worldFlame, face);
             _architecture!.AddChild(root);
-            foreach (MeshInstance3D part in root.GetChildren().OfType<MeshInstance3D>()) _architectureParts.Add(new(part, new[] { torch.Source.Key }));
+            foreach (MeshInstance3D part in root.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>())
+                _architectureParts.Add(new(part, new[] { torch.Source.Key }));
             _bodies[torch.Source.Key].GetChild<MeshInstance3D>(0).Mesh = null;
             _architectureTorches++;
         }
         foreach (PreviewObject light in lights)
         {
             // Original radius in hexes; intensity 65536 is full strength in CE.
-            float strength = Math.Clamp(light.Source.Header.LightIntensity / 65536f, .2f, 1f);
-            PreviewObject? torch = torches.Where(t => FalloutGrid.Distance(t.Source.Header.Tile, light.Source.Header.Tile) <= 2)
-                .MinBy(t => FalloutGrid.Distance(t.Source.Header.Tile, light.Source.Header.Tile));
-            Vector3 position = torch != null ? (Point(torch.Position, 0) + Point(light.Position, 0)) / 2 + Vector3.Up * 1.9f : Point(light.Position, 1.9f);
-            _architecture!.AddChild(new OmniLight3D { Name = $"Light_{light.Source.Header.Id}", Position = position,
-                LightColor = new Color(1, .64f, .36f), LightEnergy = 2.4f * strength, LightSpecular = .35f,
-                OmniRange = light.Source.Header.LightDistance + 3.5f, OmniAttenuation = .85f, ShadowEnabled = true, ShadowBias = .06f,
-                DistanceFadeEnabled = true, DistanceFadeBegin = 28f, DistanceFadeShadow = 22f, DistanceFadeLength = 8f });
+            float strength = Math.Clamp(light.Source.Header.LightIntensity / 65536f, .25f, 1f);
+            int tile = light.Source.Header.Tile;
+            TempleFireKind kind = TempleFireKind.Torch;
+            Vector3 position;
+            Color lightColor;
+            float energy;
+            float range;
+            float attenuation;
+            float shadowBias = 0.035f;
+            float shadowBlur = 1.6f;
+
+            if (firepitByTile.ContainsKey(tile))
+            {
+                // Cameron's roaring central stone hearth firepit: low height casts long dramatic pillar shadows across the cavern!
+                kind = TempleFireKind.Firepit;
+                position = Point(light.Position, 1.24f);
+                lightColor = new Color(1.0f, 0.74f, 0.42f);
+                energy = 8.2f * strength;
+                range = MathF.Max(18.0f, light.Source.Header.LightDistance * 2.1f + 5.0f);
+                attenuation = 1.15f;
+                shadowBias = 0.03f;
+                shadowBlur = 1.8f;
+            }
+            else if (brazier2ByTile.ContainsKey(tile))
+            {
+                // Tall blazing braziers flanking Cameron's Vault exit door (brazr002.frm, User Image 1!)
+                kind = TempleFireKind.BlazingBrazier;
+                position = Point(light.Position, 2.32f);
+                lightColor = new Color(1.0f, 0.68f, 0.32f);
+                energy = 5.6f * strength;
+                range = MathF.Max(14.0f, light.Source.Header.LightDistance * 1.85f + 4.5f);
+                attenuation = 1.20f;
+            }
+            else if (brazier1ByTile.ContainsKey(tile))
+            {
+                // Standing pedestal braziers (brazr001.frm — scorpion rooms, entry hall, Cameron antechamber!)
+                kind = TempleFireKind.Brazier;
+                position = Point(light.Position, 2.16f);
+                lightColor = new Color(1.0f, 0.67f, 0.33f);
+                energy = 5.2f * strength;
+                range = MathF.Max(13.5f, light.Source.Header.LightDistance * 1.8f + 4.5f);
+                attenuation = 1.22f;
+            }
+            else
+            {
+                PreviewObject? torch = torches.Where(t => FalloutGrid.Distance(t.Source.Header.Tile, tile) <= 2)
+                    .MinBy(t => FalloutGrid.Distance(t.Source.Header.Tile, tile));
+                if (torch != null && torchFlameWorldPositions.TryGetValue(torch.Source.Header.Tile, out var tf))
+                {
+                    // Offset slightly outward into the room along the wall normal so shadow cubemap clears the wall face cleanly!
+                    position = tf.FlamePos + tf.Face * 0.42f + new Vector3(0f, 0.22f, 0f);
+                }
+                else
+                {
+                    position = torch != null ? (Point(torch.Position, 0) + Point(light.Position, 0)) / 2 + Vector3.Up * 2.15f : Point(light.Position, 2.15f);
+                }
+                lightColor = new Color(1.0f, 0.65f, 0.31f);
+                energy = 4.6f * strength;
+                range = MathF.Max(11.5f, light.Source.Header.LightDistance * 1.75f + 4.8f);
+                attenuation = 1.25f;
+            }
+
+            // IMPORTANT: DistanceFadeEnabled MUST remain false because our orthographic isometric camera
+            // sits >100m back along the view ray; distance fade evaluates from camera origin and would cull all lights!
+            // ShadowEnabled is assigned dynamically by UpdateTempleShadowBudget() to the nearest 10 active lights.
+            var omni = new OmniLight3D
+            {
+                Name = $"Light_{light.Source.Header.Id}",
+                Position = position,
+                LightColor = lightColor,
+                LightEnergy = energy,
+                LightSpecular = .32f,
+                OmniRange = range,
+                OmniAttenuation = attenuation,
+                ShadowEnabled = false,
+                ShadowBias = shadowBias,
+                ShadowNormalBias = 1.2f,
+                ShadowBlur = shadowBlur,
+                DistanceFadeEnabled = false
+            };
+            _architecture!.AddChild(omni);
+            RegisterTempleFlickerLight(omni, kind, tile);
             // The lamp stand stays selectable; the torch and its light replace the provisional bulb.
             StaticBody3D body = _bodies[light.Source.Key];
             body.GetChild<MeshInstance3D>(0).Visible = false;
@@ -494,6 +611,7 @@ public partial class TemplePreview
             if (body.GetNodeOrNull<MeshInstance3D>("LightFoot") is { } foot) foot.Visible = false; // A blocking lamp's red pedestal is a blocker: invisible in the kit view.
             _architectureLights++;
         }
+        UpdateTempleShadowBudget();
     }
 
     private void OrientDoors()
@@ -517,6 +635,7 @@ public partial class TemplePreview
         foreach (KitDoorModel kit in _kitDoors.Values) kit.Model.Visible = VisibleObject(kit.Door);
         bool floor = _hud.Filters["floor"] && !_useOriginalFloor;
         foreach (MultiMeshInstance3D chunk in _architectureFloor) chunk.Visible = floor;
+        ApplyTempleCaveVisibility();
     }
 
     private void ApplyLightingMode()
@@ -566,21 +685,27 @@ public partial class TemplePreview
             _sun.ShadowBlur = 1.15f;
             return;
         }
-        // Kit: dark stone over a black void, warm torches and a cool fill kept bright enough to read every corridor.
-        _environment.BackgroundColor = new Color(kit ? "040506" : "101918");
-        _environment.AmbientLightColor = new Color(kit ? "8a97a6" : "b2c4b7");
-        _environment.AmbientLightEnergy = kit ? .55f : .65f;
-        _environment.TonemapMode = kit ? Godot.Environment.ToneMapper.Agx : Godot.Environment.ToneMapper.Filmic;
-        _environment.TonemapExposure = 1.0f;
-        _environment.TonemapWhite = 1.0f;
-        _environment.SsaoEnabled = kit; _environment.SsaoRadius = .7f; _environment.SsaoIntensity = 1.6f; _environment.SsaoPower = 1.5f; _environment.SsaoDetail = 0.5f;
+        // Subterranean Temple of Trials: dark carved stone inside rock caverns, readable ambient floor like FO2
+        // so shadowed brickwork, recessed basins, pipes, and outer cave bedrock stay legible while flickering
+        // torch/brazier/firepit shadow-casting lights carve bold warm pools and crisp pillar/bench/actor shadows!
+        _environment.BackgroundColor = new Color(kit ? "080706" : "101918");
+        _environment.AmbientLightColor = new Color(kit ? "b8a898" : "b2c4b7");
+        _environment.AmbientLightEnergy = kit ? .62f : .65f;
+        _environment.TonemapMode = kit ? Godot.Environment.ToneMapper.Aces : Godot.Environment.ToneMapper.Filmic;
+        _environment.TonemapExposure = kit ? 1.08f : 1.0f;
+        _environment.TonemapWhite = kit ? 6.0f : 1.0f;
+        _environment.SsaoEnabled = kit; _environment.SsaoRadius = 1.0f; _environment.SsaoIntensity = 1.65f; _environment.SsaoPower = 1.4f; _environment.SsaoDetail = 0.55f;
         _environment.SsilEnabled = false;
-        _environment.GlowEnabled = kit; _environment.GlowIntensity = .45f; _environment.GlowBloom = .05f; _environment.GlowHdrThreshold = 1.0f;
-        _environment.AdjustmentEnabled = false;
+        _environment.GlowEnabled = kit; _environment.GlowIntensity = .38f; _environment.GlowBloom = .045f; _environment.GlowHdrThreshold = 1.30f;
+        _environment.AdjustmentEnabled = kit;
+        _environment.AdjustmentBrightness = 1.02f;
+        _environment.AdjustmentContrast = 1.06f;
+        _environment.AdjustmentSaturation = 1.02f;
         _environment.FogEnabled = false;
-        _sun.RotationDegrees = new Vector3(-55f, -25f, 0f);
-        _sun.LightColor = new Color(kit ? "a9b8cc" : "f0d8ac");
-        _sun.LightEnergy = kit ? .45f : 1.3f;
+        _sun.RotationDegrees = new Vector3(-58f, -35f, 0f);
+        _sun.LightColor = new Color(kit ? "a89888" : "f0d8ac");
+        _sun.LightEnergy = kit ? .34f : 1.3f;
+        _sun.ShadowEnabled = !kit;
         _sun.DirectionalShadowMaxDistance = 180f;
         _sun.ShadowBias = 0.1f;
         _sun.ShadowNormalBias = 2.0f;
@@ -666,6 +791,28 @@ public partial class TemplePreview
                 if (Mathf.Abs(Mathf.Abs(shut - slid) - 1.5f) > .05f) throw new InvalidDataException($"Kit door clip slides the panel {Mathf.Abs(shut - slid):F2} m, not 1.5 m.");
             }
             if (elevation == 1 && _kitScenes.ContainsKey(KitPit)) CheckTemplePit();
+            if (IsTempleMap)
+            {
+                if (_templeCaveSurroundNode == null)
+                    throw new InvalidDataException($"Temple cave surround bedrock missing on elevation {elevation}.");
+                if (_templeFlickerLights.Count != lights)
+                    throw new InvalidDataException($"Flicker light registry mismatch: {_templeFlickerLights.Count} vs {lights}.");
+                if (elevation == 2)
+                {
+                    bool hasPlayableCave = _layout.Floors.Any(IsTemplePlayableCaveFloor);
+                    if (hasPlayableCave && _templeCaveFloorNode == null)
+                        throw new InvalidDataException("Elevation 2 Cameron cavern playable cave floor missing.");
+                    int sourceCavernCols = _layout.Objects.Count(o => !o.Hidden && o.Kind == PreviewKind.Wall
+                        && ArtName("art/walls/walls.lst", o.Source.Header.Fid & 0xFFF).Equals("acavcol1.frm", StringComparison.OrdinalIgnoreCase));
+                    if (IsRpu && sourceCavernCols != 4)
+                        throw new InvalidDataException($"Expected 4 source acavcol1 columns in RPU Cameron's room, got {sourceCavernCols}.");
+                    int cavernCols = _templeCaveRoot?.GetChildren().Count(c => c.Name.ToString().StartsWith("CavernColumn_", StringComparison.Ordinal)) ?? 0;
+                    if (cavernCols != sourceCavernCols)
+                        throw new InvalidDataException($"Expected {sourceCavernCols} carved round cavern columns (acavcol1) in Cameron's room, got {cavernCols}.");
+                    if (IsRpu && _templeCaveRoot?.GetNodeOrNull<MeshInstance3D>("TempleCameronSculptedCavern") == null)
+                        throw new InvalidDataException("Expected continuous 3D sculpted cavern wall mesh (TempleCameronSculptedCavern) in Cameron's room.");
+                }
+            }
             CheckCreatureModels(elevation);
             // The explosive's sealed wall stands in an Arco_Vao archway: intact, or blasted once its replacement is applied.
             foreach (PreviewObject sealedWall in _layout.Objects.Where(o => o.Kind == PreviewKind.Scenery && o.Source.Header.Pid == SealedWallPid && _kit!.ContainsKey(KitSealedWall)))
@@ -710,6 +857,9 @@ public partial class TemplePreview
                 }
             _focus = Point(FalloutGrid.HexCenter(14268) - _layout!.Origin, 0); _camera.Size = 12; UpdateCamera();
             await Capture(Path.ChangeExtension(_capture, "architecture-alcoves.png"));
+            // Left scorpion room on Elevation 0 (hex 20124 — User Image 2: sunken basin + 2 blazing braziers + shadows + cave surround!)
+            _focus = Point(FalloutGrid.HexCenter(20124) - _layout!.Origin, 0); _camera.Size = 14.5f; UpdateCamera();
+            await Capture(Path.ChangeExtension(_capture, "architecture-scorpion-basin.png"));
             if (_wallPlan!.Pieces.FirstOrDefault(p => p.Module == ArchitectureModule.PassageArch) is { } passage)
             {
                 _focus = Point(new GroundPoint(passage.Origin.X + passage.Direction.X * passage.Length / 2, passage.Origin.Z + passage.Direction.Z * passage.Length / 2), 0);
@@ -772,6 +922,27 @@ public partial class TemplePreview
                 await CaptureActorPoses();
             }
             ChangeElevation(2); await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            // Cameron's cavern wide shot matching User Image 1 (cave rock walls, 4 round pillars, roaring firepit, 2 blazing exit braziers, corridor!)
+            _focus = Point(FalloutGrid.HexCenter(15127) - _layout!.Origin, 0); _camera.Size = 18.5f; UpdateCamera();
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            await Capture(Path.ChangeExtension(_capture, "architecture-cameron-cavern.png"));
+            // Verify Cameron's Vault door (tile 13528) opens into a 100% unobstructed carved cave exit tunnel (no cave rock blocking the open arch!)
+            if (_kitDoors.Values.FirstOrDefault(d => d.Door.Source.Header.Tile == 13528) is { } cameronDoor)
+            {
+                PoseKitDoor(cameronDoor, open: true, animate: false);
+                _focus = Point(FalloutGrid.HexCenter(13528) - _layout!.Origin, 0); _camera.Size = 9.5f; UpdateCamera();
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                await Capture(Path.ChangeExtension(_capture, "architecture-cameron-door-open.png"));
+                PoseKitDoor(cameronDoor, open: false, animate: false);
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            }
+            _focus = Point(FalloutGrid.HexCenter(17327) - _layout!.Origin, 0); _camera.Size = 23.5f; UpdateCamera();
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            await Capture(Path.ChangeExtension(_capture, "architecture-cameron-wide.png"));
+            // Antechamber chest + wall torch (hex 20132): verify zero cave rock clipping through stone wall or chest!
+            _focus = Point(FalloutGrid.HexCenter(20132) - _layout!.Origin, 0); _camera.Size = 9.5f; UpdateCamera();
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            await Capture(Path.ChangeExtension(_capture, "architecture-cameron-chest.png"));
             if (_layout!.Objects.FirstOrDefault(o => o.Kind == PreviewKind.Critter && o.Source.Header.Pid == CameronPid) is { } cameron)
             {
                 _focus = Point(cameron.Position, 0); _camera.Size = 3.5f; UpdateCamera();

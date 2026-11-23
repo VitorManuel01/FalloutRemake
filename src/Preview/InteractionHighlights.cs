@@ -47,6 +47,7 @@ void fragment() {
     private CombatTargetPresentation? _interactionDull, _interactionGold, _interactionRed, _interactionObjectives;
     private Node3D? _exitGridZonesNode;
     private Node3D? _exitHighlightMarkers;
+    private readonly Dictionary<int, MeshInstance3D> _exitHighlightPadsByOffset = new();
     private Shader? _exitGridBandShader;
     private ExitZoneMap? _exitZoneMap;
     private PreviewLayout? _exitZoneMapLayout;
@@ -412,6 +413,7 @@ void fragment() {
         if (_exitHighlightMarkers != null && IsInstanceValid(_exitHighlightMarkers)
             && _exitHighlightMarkers.GetParent() == _world && _exitHighlightElevation == _elevation) return;
         if (_exitHighlightMarkers != null && IsInstanceValid(_exitHighlightMarkers)) _exitHighlightMarkers.QueueFree();
+        _exitHighlightPadsByOffset.Clear();
         _exitHighlightElevation = _elevation;
         _exitHighlightMarkers = new Node3D { Name = "ExitHighlightMarkers", Visible = false };
         _world.AddChild(_exitHighlightMarkers);
@@ -445,7 +447,7 @@ void fragment() {
                 padMesh = resources.Own(new CylinderMesh { TopRadius = .46f, BottomRadius = .46f, Height = .03f, RadialSegments = 6 });
                 padPos = Point(obj.Position, .042f);
             }
-            _exitHighlightMarkers.AddChild(new MeshInstance3D
+            var pad = new MeshInstance3D
             {
                 Name = $"ExitHighlight_{obj.Source.Offset}",
                 Position = padPos,
@@ -453,12 +455,44 @@ void fragment() {
                 MaterialOverride = proxyMat,
                 CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
                 Visible = false
-            });
+            };
+            _exitHighlightMarkers.AddChild(pad);
+            _exitHighlightPadsByOffset[obj.Source.Offset] = pad;
         }
     }
 
-    private string InteractionHighlightSignature() =>
-        $"{_campaign?.CurrentMap ?? -1}:{_elevation}:{_campaign?.Current.Items.Revision ?? -1}:{_campaign?.Defeated.Count ?? 0}:{_campaign?.Traps.Count ?? 0}:{_groundNodes.Count}:{_placedUseNodes.Count}:{_replacementNodes.Count}:{_campaign?.TempleRevision ?? 0}:{(InCombat ? _combat!.Combatants.Count(c => c.InFight) : 0)}:{_campaign?.SpawnedCritters.Count ?? 0}:{_campaign?.ScriptVariable(IntVariableScope.GameGlobal, 7) ?? 0}";
+    private void EnsureInteractionHighlightLayers()
+    {
+        CombatTargetPresentation Add(uint layer, Color color)
+        {
+            var view = new CombatTargetPresentation { SourceCamera = _camera, MaskLayer = layer, OutlineColor = color,
+                ResolutionScale = 0.5f, MeshAllowed = mesh => mesh.Name != "Arch_Frame" };
+            AddChild(view); return view;
+        }
+        _interactionDull ??= Add(1u << 16, new(.58f, .51f, .24f, .65f));
+        _interactionGold ??= Add(1u << 17, new(1f, .72f, .13f, 1));
+        _interactionRed ??= Add(1u << 18, new(.95f, .035f, .025f, 1));
+        _interactionObjectives ??= Add(1u << 15, new(.22f, .78f, .96f, .95f));
+    }
+
+    private void InvalidateInteractionHighlightCaches()
+    {
+        _interactionHighlightKey = "";
+        _exitHighlightPadsByOffset.Clear();
+        _combatTargets.InvalidateMeshCache();
+        _interactionDull?.InvalidateMeshCache();
+        _interactionGold?.InvalidateMeshCache();
+        _interactionRed?.InvalidateMeshCache();
+        _interactionObjectives?.InvalidateMeshCache();
+    }
+
+    private string InteractionHighlightSignature()
+    {
+        int openDoors = 0;
+        foreach (var kd in _kitDoors.Values)
+            if (kd.Open == true) openDoors++;
+        return $"{_campaign?.CurrentMap ?? -1}:{_elevation}:{_campaign?.Current.Items.Revision ?? -1}:{_campaign?.DefeatedCount ?? 0}:{_campaign?.Traps.Count ?? 0}:{_groundNodes.Count}:{_placedUseNodes.Count}:{_replacementNodes.Count}:{openDoors}:{(int)(_campaign?.TempleProgress?.Departure.Phase ?? 0)}:{(InCombat ? _combat!.Combatants.Count(c => c.InFight) : 0)}:{_campaign?.SpawnedCritters.Count ?? 0}:{_campaign?.ScriptVariable(IntVariableScope.GameGlobal, 7) ?? 0}";
+    }
 
     private void RefreshInteractionHighlights(bool? requested = null)
     {
@@ -478,16 +512,7 @@ void fragment() {
             return;
         }
         _interactionHighlightKey = signature;
-        CombatTargetPresentation Add(uint layer, Color color)
-        {
-            var view = new CombatTargetPresentation { SourceCamera = _camera, MaskLayer = layer, OutlineColor = color,
-                ResolutionScale = 0.5f, MeshAllowed = mesh => mesh.Name != "Arch_Frame" };
-            AddChild(view); return view;
-        }
-        _interactionDull ??= Add(1u << 16, new(.58f, .51f, .24f, .65f));
-        _interactionGold ??= Add(1u << 17, new(1f, .72f, .13f, 1));
-        _interactionRed ??= Add(1u << 18, new(.95f, .035f, .025f, 1));
-        _interactionObjectives ??= Add(1u << 15, new(.22f, .78f, .96f, .95f));
+        EnsureInteractionHighlightLayers();
         var dull = new Dictionary<string, Node3D>();
         var gold = new Dictionary<string, Node3D>();
         var red = new Dictionary<string, Node3D>();
@@ -570,19 +595,20 @@ void fragment() {
         {
             var isValidExit = CreateExitValidityFilter(_navigation);
             _exitHighlightMarkers.Visible = true;
-            foreach (var obj in _layout.Objects.Where(o => o.Kind == PreviewKind.Exit))
+            foreach (var obj in _layout.Objects)
             {
-                if (_exitHighlightMarkers.FindChild($"ExitHighlight_{obj.Source.Offset}", false, false) is not MeshInstance3D pad) continue;
+                if (obj.Kind != PreviewKind.Exit) continue;
+                if (!_exitHighlightPadsByOffset.TryGetValue(obj.Source.Offset, out MeshInstance3D? pad) || !IsInstanceValid(pad)) continue;
                 bool valid = isValidExit(obj);
                 pad.Visible = valid;
                 if (valid) objectives[obj.Source.Key] = pad;
             }
         }
         SetExitBandHighlightBoost(1.0f);
-        _interactionDull.ShowTargets(dull, false, Vector2.Zero);
-        _interactionGold.ShowTargets(gold, false, Vector2.Zero);
-        _interactionRed.ShowTargets(red, false, Vector2.Zero);
-        _interactionObjectives.ShowTargets(objectives, false, Vector2.Zero);
+        _interactionDull!.ShowTargets(dull, false, Vector2.Zero);
+        _interactionGold!.ShowTargets(gold, false, Vector2.Zero);
+        _interactionRed!.ShowTargets(red, false, Vector2.Zero);
+        _interactionObjectives!.ShowTargets(objectives, false, Vector2.Zero);
         _interactablesHighlighted = true;
     }
 

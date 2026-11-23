@@ -20,10 +20,11 @@ public sealed partial class WorldSession
     public const int WanderFirstMin = 1, WanderFirstMax = 5, WanderNextMin = 3, WanderNextMax = 5, WanderStepsMin = 1, WanderStepsMax = 3;
     private readonly Dictionary<string, int> _wanderTimers = new(StringComparer.Ordinal);
     private int _wanderMap = -1;
+    private (string Key, MapObject Source)[] _wanderOrder = Array.Empty<(string, MapObject)>();
 
     /// <summary>Ticks until each wandering critter's next timed event on the current map (empty until time first runs there).</summary>
     public IReadOnlyDictionary<string, int> WanderTimers => _wanderTimers;
-    private void ResetWandering() { _wanderTimers.Clear(); _wanderMap = -1; }
+    private void ResetWandering() { _wanderTimers.Clear(); _wanderMap = -1; _wanderOrder = Array.Empty<(string, MapObject)>(); }
 
     // Backlog #30: the queued wander events are part of the save, so a load resumes them instead of rolling new first timers.
     private SavedWander? CaptureWander() => _wanderMap != CurrentMap || _wanderMap < 0 ? null
@@ -83,22 +84,40 @@ public sealed partial class WorldSession
         if (_wanderMap != CurrentMap)
         {
             _wanderTimers.Clear(); _wanderMap = CurrentMap;
-            foreach (MapObject critter in WanderingCritters()) _wanderTimers[critter.Key] = random.Between(WanderFirstMin, WanderFirstMax) * PoisonRules.TicksPerSecond;
-        }
-        var moved = new List<string>();
-        _wanderPaths.Clear();
-        var roots = Current.Map.ObjectLayers.SelectMany(l => l.Objects).ToDictionary(o => o.Key, StringComparer.Ordinal);
-        for (int tick = 0; tick < ticks; tick++)
-            foreach (string key in roots.Keys.Where(k => _wanderTimers.ContainsKey(k) && fighters?.Contains(k) != true).ToArray())
+            var order = new List<(string, MapObject)>();
+            foreach (MapObject critter in WanderingCritters())
             {
+                _wanderTimers[critter.Key] = random.Between(WanderFirstMin, WanderFirstMax) * PoisonRules.TicksPerSecond;
+                order.Add((critter.Key, critter));
+            }
+            _wanderOrder = order.ToArray();
+        }
+        else if (_wanderOrder.Length == 0 && _wanderTimers.Count > 0)
+        {
+            _wanderOrder = Current.Map.ObjectLayers.SelectMany(l => l.Objects)
+                .Where(o => _wanderTimers.ContainsKey(o.Key))
+                .Select(o => (o.Key, o))
+                .ToArray();
+        }
+        _wanderPaths.Clear();
+        if (_wanderTimers.Count == 0 || ticks <= 0) return Array.Empty<string>();
+        var moved = new List<string>();
+        for (int tick = 0; tick < ticks; tick++)
+        {
+            for (int i = 0; i < _wanderOrder.Length; i++)
+            {
+                var (key, root) = _wanderOrder[i];
+                if (!_wanderTimers.TryGetValue(key, out int rem) || fighters?.Contains(key) == true) continue;
                 if (IsDefeated(CurrentMap, key)) { _wanderTimers.Remove(key); continue; }
-                if (--_wanderTimers[key] > 0) continue;
-                if (WanderStep(EffectiveObject(CurrentMap, roots[key]), random, reserved)) moved.Add(key);
+                if (--rem > 0) { _wanderTimers[key] = rem; continue; }
+                _wanderTimers[key] = 0;
+                if (WanderStep(EffectiveObject(CurrentMap, root), random, reserved)) moved.Add(key);
                 // A spear trap killed it on its walk: its timed events end with it.
                 if (IsDefeated(CurrentMap, key)) { _wanderTimers.Remove(key); continue; }
                 _wanderTimers[key] = random.Between(WanderNextMin, WanderNextMax) * PoisonRules.TicksPerSecond;
             }
-        return moved.Distinct().ToArray();
+        }
+        return moved.Count == 0 ? Array.Empty<string>() : moved.Distinct().ToArray();
     }
 
     private bool WanderStep(MapObject critter, ICombatRandom random, IReadOnlyCollection<int>? reserved)

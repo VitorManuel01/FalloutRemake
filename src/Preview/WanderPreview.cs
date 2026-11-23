@@ -22,18 +22,26 @@ public partial class TemplePreview
     private void ShowWanderers(string[] keys)
     {
         if (_campaign == null || _layout == null || keys.Length == 0) return;
-        var roots = _campaign.Current.Map.ObjectLayers.SelectMany(l => l.Objects).ToDictionary(o => o.Key, StringComparer.Ordinal);
+        System.Collections.Generic.HashSet<string>? movedSet = keys.Length > 1 ? new System.Collections.Generic.HashSet<string>(keys, StringComparer.Ordinal) : null;
+        string singleKey = keys[0];
         bool reselect = false;
-        _layout = _layout with { Objects = _layout.Objects.Select(obj =>
+        PreviewObject[] prev = _layout.Objects;
+        var next = new PreviewObject[prev.Length];
+        for (int i = 0; i < prev.Length; i++)
         {
-            if (!keys.Contains(obj.Source.Key)) return obj;
-            MapObject effective = _campaign.EffectiveObject(_campaign.CurrentMap, roots[obj.Source.Key]);
+            PreviewObject obj = prev[i];
+            string key = obj.Source.Key;
+            bool match = movedSet != null ? movedSet.Contains(key) : key == singleKey;
+            if (!match) { next[i] = obj; continue; }
+            MapObject root = _campaign.Current.Map.FindObject(key) ?? obj.Source;
+            MapObject effective = _campaign.EffectiveObject(_campaign.CurrentMap, root);
             if (effective.Header.Elevation == _elevation) _navigationStale = true;
-            if (_bodies.TryGetValue(obj.Source.Key, out StaticBody3D? body))
+            if (_bodies.TryGetValue(key, out StaticBody3D? body))
                 body.Position = Point(FalloutGrid.HexCenter(effective.Header.Tile) - _layout.Origin, Dimensions(PreviewKind.Critter).Y / 2);
-            reselect |= _selected?.Source.Key == obj.Source.Key;
-            return obj with { Source = effective, Position = FalloutGrid.HexCenter(effective.Header.Tile) - _layout.Origin };
-        }).ToArray() };
+            reselect |= _selected?.Source.Key == key;
+            next[i] = obj with { Source = effective, Position = FalloutGrid.HexCenter(effective.Header.Tile) - _layout.Origin };
+        }
+        _layout = _layout with { Objects = next };
         if (reselect) SelectObject(_layout.Objects.Single(o => o.Source.Key == _selected!.Source.Key));
         // A creature that walked into view may now see a standing actor: look again on the next frame.
         _encounterCheckedHex = -1;

@@ -44,6 +44,8 @@ public static class MorlisFlintProfile
 public sealed partial class WorldSession
 {
     private bool? _morlisWatch;
+    private bool _morlisTargetResolved;
+    private (int Sid, string Key)? _morlisTarget;
 
     /// <summary>
     /// The RPU Morlis's flint watch (<see cref="MorlisFlintProfile"/>) for her current inventory. CE runs critter_p_proc
@@ -51,18 +53,30 @@ public sealed partial class WorldSession
     /// </summary>
     private void UpdateMorlisFlintWatch()
     {
-        if (CurrentMap != 4 || InCombat || _talk != null || ScriptProfile() is not { } profile) return;
-        var binding = Current.Map.ScriptBindings.FirstOrDefault(b => b.Program.Path == MorlisFlintProfile.Program);
-        if (binding == null || profile.SkillProgram(MorlisFlintProfile.Program) is not { } program || program.Source.Sha256 != binding.Program.Sha256) return;
-        _morlisWatch ??= MorlisFlintProfile.Verify(program);
-        if (_morlisWatch != true || Current.Map.AllObjects.FirstOrDefault(o => o.Header.Sid == binding.Sid && o.Header.Pid >> 24 == 1) is not { } morlis
-            || IsDefeated(4, morlis.Key) || LocalBlock(4, binding.Sid)?.ToArray() is not { Length: > MorlisFlintProfile.WatchVariable } locals) return;
-        bool carrying = Current.Items.OwnerRemaining(morlis.Key, MorlisFlintProfile.FlintPid) + _npcReceived.GetValueOrDefault((4, morlis.Key, MorlisFlintProfile.FlintPid))
-            + PlantedQuantity(4, morlis.Key, MorlisFlintProfile.FlintPid) > 0;
-        int watch = locals[MorlisFlintProfile.WatchVariable];
-        if (!carrying && watch == 0) locals[MorlisFlintProfile.WatchVariable] = 1;
-        else if (carrying && watch == 1) locals[MorlisFlintProfile.WatchVariable] = 0;
-        else return;
-        _scriptLocals[(4, binding.Sid)] = locals;
+        if (CurrentMap != 4 || InCombat || _talk != null) return;
+        if (!_morlisTargetResolved)
+        {
+            _morlisTargetResolved = true;
+            if (ScriptProfile() is { } profile)
+            {
+                var binding = Current.Map.ScriptBindings.FirstOrDefault(b => b.Program.Path == MorlisFlintProfile.Program);
+                if (binding != null && profile.SkillProgram(MorlisFlintProfile.Program) is { } program && program.Source.Sha256 == binding.Program.Sha256)
+                {
+                    _morlisWatch ??= MorlisFlintProfile.Verify(program);
+                    if (_morlisWatch == true && Current.Map.AllObjects.FirstOrDefault(o => o.Header.Sid == binding.Sid && o.Header.Pid >> 24 == 1) is { } morlis)
+                        _morlisTarget = (binding.Sid, morlis.Key);
+                }
+            }
+        }
+        if (_morlisTarget is not { } target || IsDefeated(4, target.Key)) return;
+        if (LocalBlock(4, target.Sid) is not { Length: > MorlisFlintProfile.WatchVariable } existingLocals) return;
+        bool carrying = Current.Items.OwnerRemaining(target.Key, MorlisFlintProfile.FlintPid) + _npcReceived.GetValueOrDefault((4, target.Key, MorlisFlintProfile.FlintPid))
+            + PlantedQuantity(4, target.Key, MorlisFlintProfile.FlintPid) > 0;
+        int watch = existingLocals[MorlisFlintProfile.WatchVariable];
+        int nextWatch = (!carrying && watch == 0) ? 1 : (carrying && watch == 1) ? 0 : watch;
+        if (nextWatch == watch) return;
+        int[] updated = existingLocals.ToArray();
+        updated[MorlisFlintProfile.WatchVariable] = nextWatch;
+        _scriptLocals[(4, target.Sid)] = updated;
     }
 }

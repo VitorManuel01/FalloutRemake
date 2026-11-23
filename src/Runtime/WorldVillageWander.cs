@@ -62,28 +62,61 @@ public sealed partial class WorldSession
     // acvillgr timers that are due (key → ticks left). A villager with one waits for it (the script's pending flag).
     // Like the flag, they are not saved: a reload drops a stroll that had not started; where villagers stand is saved.
     private readonly Dictionary<string, int> _strollTimers = new(StringComparer.Ordinal);
-    private int _strollMap = -1, _critterProcTicks;
+    private int _strollMap = -1, _critterProcTicks, _strollScriptCount;
+    private MapObject[]? _strollSources;
     private readonly Dictionary<string, bool> _strollVerified = new(StringComparer.Ordinal);
     // CE runs one critter script per background tick (_script_chk_critters), at most 60 per second (its frame limiter):
     // with N critter scripts on the map each critter_p_proc runs once per N/60 s, N/6 game ticks (inference on the cadence).
     private const int BackgroundTicksPerGameTick = 6;
 
+    private void EnsureStrollCache()
+    {
+        if (_strollMap == CurrentMap && _strollSources != null) return;
+        _strollTimers.Clear();
+        _critterProcTicks = 0;
+        _strollMap = CurrentMap;
+
+        var critterSids = new HashSet<int>();
+        foreach (MapObject o in Current.Map.AllObjects)
+            if (o.Header.Pid >> 24 == 1 && o.Header.Sid != -1) critterSids.Add(o.Header.Sid);
+        int scripts = 0;
+        foreach (ScriptBinding b in Current.Map.ScriptBindings)
+            if (critterSids.Contains(b.Sid)) scripts++;
+        _strollScriptCount = Math.Max(1, scripts);
+
+        var sources = new List<MapObject>();
+        if (ScriptProfile() is { } profile)
+        {
+            var strollSids = new HashSet<int>();
+            foreach (ScriptBinding binding in Current.Map.ScriptBindings)
+            {
+                if (binding.Program.Path != VillageWanderProfile.Program) continue;
+                if (profile.SkillProgram(binding.Program.Path) is not { } program || program.Source.Sha256 != binding.Program.Sha256) continue;
+                if (!_strollVerified.TryGetValue(program.Source.Sha256, out bool verified))
+                    _strollVerified[program.Source.Sha256] = verified = VillageWanderProfile.Verify(program);
+                if (verified) strollSids.Add(binding.Sid);
+            }
+            if (strollSids.Count > 0)
+            {
+                foreach (ObjectLayer layer in Current.Map.ObjectLayers)
+                    foreach (MapObject source in layer.Objects)
+                        if (source.Header.Pid >> 24 == 1 && strollSids.Contains(source.Header.Sid))
+                            sources.Add(source);
+            }
+        }
+        _strollSources = sources.ToArray();
+    }
+
     /// <summary>The acvillgr villagers of the current map that stroll (verified script, living, drawn, not hostile).</summary>
     private IEnumerable<MapObject> StrollingVillagers()
     {
-        if (ScriptProfile() is not { } profile) yield break;
-        foreach (ScriptBinding binding in Current.Map.ScriptBindings.Where(b => b.Program.Path == VillageWanderProfile.Program))
+        EnsureStrollCache();
+        foreach (MapObject source in _strollSources!)
         {
-            if (profile.SkillProgram(binding.Program.Path) is not { } program || program.Source.Sha256 != binding.Program.Sha256) continue;
-            if (!_strollVerified.TryGetValue(program.Source.Sha256, out bool verified))
-                _strollVerified[program.Source.Sha256] = verified = VillageWanderProfile.Verify(program);
-            if (!verified) continue;
-            foreach (MapObject source in Current.Map.ObjectLayers.SelectMany(l => l.Objects).Where(o => o.Header.Sid == binding.Sid && o.Header.Pid >> 24 == 1))
-            {
-                MapObject villager = EffectiveObject(CurrentMap, source);
-                if (HexNavigation.Valid(villager.Header.Tile) && (villager.Header.Flags & HexNavigation.Hidden) == 0 && !IsDefeated(CurrentMap, villager.Key))
-                    yield return villager;
-            }
+            if (IsDefeated(CurrentMap, source.Key)) continue;
+            MapObject villager = EffectiveObject(CurrentMap, source);
+            if (HexNavigation.Valid(villager.Header.Tile) && (villager.Header.Flags & HexNavigation.Hidden) == 0)
+                yield return villager;
         }
     }
 
@@ -94,12 +127,15 @@ public sealed partial class WorldSession
     /// </summary>
     private string[] AdvanceVillageStrolls(int ticks, ICombatRandom random, IReadOnlyCollection<int>? reserved)
     {
-        if (_strollMap != CurrentMap) { _strollTimers.Clear(); _critterProcTicks = 0; _strollMap = CurrentMap; }
+        if (_strollMap != CurrentMap) { _strollTimers.Clear(); _critterProcTicks = 0; _strollSources = null; _strollMap = CurrentMap; }
         if (InCombat || _talk != null || ticks <= 0) return Array.Empty<string>();
-        MapObject[] villagers = StrollingVillagers().ToArray();
-        if (villagers.Length == 0) return Array.Empty<string>();
+        EnsureStrollCache();
+        if (_strollSources!.Length == 0) return Array.Empty<string>();
+        var villagers = new List<MapObject>(_strollSources.Length);
+        foreach (MapObject v in StrollingVillagers()) villagers.Add(v);
+        if (villagers.Count == 0) return Array.Empty<string>();
         var moved = new List<string>();
-        int scripts = Math.Max(1, Current.Map.ScriptBindings.Count(b => Current.Map.AllObjects.Any(o => o.Header.Sid == b.Sid && o.Header.Pid >> 24 == 1)));
+        int scripts = _strollScriptCount;
         _critterProcTicks += ticks * BackgroundTicksPerGameTick;
         int rounds = Math.Min(_critterProcTicks / scripts, 600);
         _critterProcTicks %= scripts;
@@ -107,13 +143,16 @@ public sealed partial class WorldSession
             foreach (MapObject villager in villagers)
                 if (!_strollTimers.ContainsKey(villager.Key) && random.Between(0, VillageWanderProfile.RollMax) == 1)
                     _strollTimers[villager.Key] = random.Between(VillageWanderProfile.DelayMin, VillageWanderProfile.DelayMax) * PoisonRules.TicksPerSecond;
-        foreach (string key in _strollTimers.Keys.ToArray())
+        if (_strollTimers.Count > 0)
         {
-            if ((_strollTimers[key] -= ticks) > 0) continue;
-            _strollTimers.Remove(key);
-            if (villagers.FirstOrDefault(v => v.Key == key) is { } villager && Stroll(villager, random, reserved)) moved.Add(key);
+            foreach (string key in _strollTimers.Keys.ToArray())
+            {
+                if ((_strollTimers[key] -= ticks) > 0) continue;
+                _strollTimers.Remove(key);
+                if (villagers.FirstOrDefault(v => v.Key == key) is { } villager && Stroll(villager, random, reserved)) moved.Add(key);
+            }
         }
-        return moved.ToArray();
+        return moved.Count == 0 ? Array.Empty<string>() : moved.ToArray();
     }
 
     private bool Stroll(MapObject villager, ICombatRandom random, IReadOnlyCollection<int>? reserved)

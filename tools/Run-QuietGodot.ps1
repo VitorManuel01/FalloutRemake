@@ -6,7 +6,7 @@ param(
     [ValidateRange(1024, 3840)][int]$Width = 1440,
     [ValidateRange(720, 2160)][int]$Height = 900,
     [ValidateRange(1, 900)][int]$TimeoutSeconds = 90,
-    [ValidateSet('Preview', 'VisualPreferencesStartup', 'SceneReview', 'ExplosivePreparation', 'Nature', 'CoverHud', 'ModularHud', 'HudLab', 'CombatTargets', 'InterfaceAssets', 'InterfaceLayout', 'Fo4Actors', 'InventoryDrag', 'CustomAppearance', 'FriendlyWorld', 'TalkingHead', 'Prl04', 'BlocoB')][string]$Check = 'Preview'
+    [ValidateSet('Preview', 'TempleArchitecture', 'VisualPreferencesStartup', 'SceneReview', 'ExplosivePreparation', 'Nature', 'CoverHud', 'ModularHud', 'HudLab', 'CombatTargets', 'InterfaceAssets', 'InterfaceLayout', 'Fo4Actors', 'InventoryDrag', 'CustomAppearance', 'FriendlyWorld', 'TalkingHead', 'Prl04', 'BlocoB')][string]$Check = 'Preview'
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'GodotLogValidation.ps1')
@@ -22,6 +22,7 @@ if ($Check -eq 'CustomAppearance') { $quietCheckArgument = '--custom-appearance-
 if ($Check -eq 'FriendlyWorld') { $quietCheckArgument = '--friendly-interaction-test' }
 if ($Check -eq 'TalkingHead') { $quietCheckArgument = '--talking-head-test' }
 if ($Check -eq 'Prl04') { $quietCheckArgument = '--prl04-test' }
+if ($Check -eq 'TempleArchitecture') { $quietCheckArgument = '--temple-architecture-test' }
 if ($Check -eq 'BlocoB') { $quietCheckArgument = '--bloco-b-test' }
 if ($Check -eq 'HudLab') { $quietArguments += @('res://scenes/HudLab.tscn', '--borderless') }
 $quietArguments += @('--resolution', ("{0}x{1}" -f $Width, $Height), '--audio-driver', 'Dummy', '--max-fps', '30', '--', $quietCheckArgument, '--capture', $quietCapture)
@@ -32,6 +33,7 @@ $quietMarkers = switch ($Check) {
     'FriendlyWorld' { @('WORLD_VISUAL_CLEANUP_OK', 'FRIENDLY_POINTER_ALT_OK', 'FRIENDLY_INTERACTION_OK', 'FRIENDLY_CORPSE_FIXTURE_OK', 'SKILLDEX_LOCKPICK_OK', 'DOOR_ANIMATION_GATE_OK', 'DOUBLE_CLICK_RUNNING_OK', 'PLAYER_ATTACK_ANIMATION_GATE_OK', 'FRIENDLY_WORLD_TEST_OK') }
     'TalkingHead' { @('CAMERON_TALKING_HEAD_OK') }
     'Prl04' { @('PRL04_AUDIO_OK', 'PRL04_VILLAGE_OK', 'PRL04_NPCS_OK', 'PRL04_BRIDGE_GARDEN_OK', 'PRL04_BARTER_UI_OK', 'PRL04_WORLDMAP_UI_OK', 'PRL04_ALL_OK') }
+    'TempleArchitecture' { @('TEMPLE_ARCHITECTURE_OK') }
     'BlocoB' { @('BLOCO_B_OK') }
     'CustomAppearance' { @('CHARACTER_APPEARANCE_CATALOG_OK', 'CUSTOM_APPEARANCE_SELECTION_OK', 'CUSTOM_APPEARANCE_WORLD_OK', 'CUSTOM_APPEARANCE_TEST_OK') }
     'InventoryDrag' { @('INVENTORY_DRAG_EQUIPMENT_OK', 'INVENTORY_DRAG_TRANSFER_OK', 'INVENTORY_DRAG_QUANTITY_OK', 'INVENTORY_DRAG_GUARDS_OK', 'INVENTORY_DRAG_TEST_OK') }

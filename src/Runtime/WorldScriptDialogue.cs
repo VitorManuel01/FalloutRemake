@@ -401,10 +401,10 @@ public sealed partial class WorldSession
     {
         if (_scriptLocals.TryGetValue((map, sid), out var saved)) return saved;
         if (!_areas.TryGetValue(map, out var area)) return null;
-        MapScript? script = area.Map.ActiveScripts.FirstOrDefault(s => s.Sid == sid);
+        MapScript? script = area.Map.FindScript(sid);
         // A MAP never visited stores no block (offset -1, count 0): CE allocates scripts.lst's declared locals, all zero.
         if (script is { LocalVariablesOffset: -1, LocalVariablesCount: 0 })
-            return area.Map.ScriptBindings.FirstOrDefault(b => b.Sid == sid) is { } binding && ScriptProfile()?.DeclaredLocals(binding.Index) is int count and >= 0 and <= 64
+            return area.Map.FindScriptBinding(sid) is { } binding && ScriptProfile()?.DeclaredLocals(binding.Index) is int count and >= 0 and <= 64
                 ? new int[count] : null;
         if (script == null || script.LocalVariablesCount < 0 || script.LocalVariablesOffset < 0
             || script.LocalVariablesOffset + script.LocalVariablesCount > area.Map.Prefix.LocalVariables.Length) return null;
@@ -414,9 +414,9 @@ public sealed partial class WorldSession
     private (MapObject Npc, IntProgram Program)? ScriptedNpc(string key)
     {
         if (ScriptProfile() is not { } profile) return null;
-        MapObject? npc = Current.Map.AllObjects.FirstOrDefault(o => o.Key == key && o.Header.Pid >> 24 == 1);
-        if (npc == null || npc.Header.Sid == -1) return null;
-        var binding = Current.Map.ScriptBindings.FirstOrDefault(b => b.Sid == npc.Header.Sid);
+        MapObject? npc = Current.Map.FindObject(key);
+        if (npc == null || npc.Header.Pid >> 24 != 1 || npc.Header.Sid == -1) return null;
+        var binding = Current.Map.FindScriptBinding(npc.Header.Sid);
         return binding != null && profile.Program(binding.Program.Path) is { } program && binding.Program.Sha256 == program.Source.Sha256 ? (npc, program) : null;
     }
     /// <summary>The NPC's dialogue runs on its audited INT (Morlis, Nagor, Mynoc in this profile).</summary>
