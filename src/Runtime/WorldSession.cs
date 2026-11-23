@@ -454,6 +454,7 @@ public sealed partial class WorldSession
         bool firstVisit = _enteredMaps.Add(destination.Map);
         RunGrazingExit(previousMap);
         RunGrazingEnter(firstVisit);
+        RunRustledHerdArrival();
         RunArgardenEnter(); RunSmokeEnter(); RunKlamathRestock();
         if (reward is { } entry) { _arroyoReward = entry.Reward; _arroyoGlobals = entry.Globals; GainExperience(entry.Reward.Experience); }
         return option;
@@ -686,7 +687,7 @@ public sealed partial class WorldSession
         foreach (SavedArea saved in checkpoint.Areas) candidate._areas[saved.Map].Travel.Arrive(saved.Location);
         candidate.CurrentMap = checkpoint.CurrentMap;
         candidate._grazingLines.Clear();
-        candidate.RestoreGrazing();
+        candidate.RestoreGrazing(checkpoint.Script?.TorrTimer);
         candidate.EnterWaitingSulikMap();
         candidate.RestoreWander(checkpoint.Wander);
         candidate.RestoreDrugs(checkpoint.Drugs);

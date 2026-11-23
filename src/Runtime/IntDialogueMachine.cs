@@ -38,6 +38,8 @@ public interface IIntScriptHost
     void GiveExperience(int amount);
     int RollVsSkill(IntObjectKind who, int skill, int modifier);
     void AdvanceTime(int ticks);
+    /// <summary>add_timer_event: stage a fixed_param event on an actor.</summary>
+    void AddTimer(IntObjectKind who, int ticks, int parameter) => throw new InvalidDataException("add_timer_event outside the subset.");
     void ModifySkill(IntObjectKind who, int skill, int amount);
     int Poison(IntObjectKind who);
     void AdjustPoison(IntObjectKind who, int amount);
@@ -454,6 +456,7 @@ public sealed class IntDialogueMachine
                 reason = $"metarule {rule} outside the dialogue subset"; return false;
             }
             case 0x8136: case 0x8137: PopInt(); return true; // gfade_out / gfade_in: presentation only.
+            case 0x80F0: { int parameter = PopInt(), ticks = PopInt(); _host.AddTimer(PopWho(), ticks, parameter); return true; }
             // game_ticks(seconds) (CE opGameTicks): negative seconds count as 0; 10 ticks a second.
             case 0x80F2: { int seconds = PopInt(); Push(seconds < 0 ? 0 : unchecked(seconds * 10)); return true; }
             // game_time_hour (CE gameTimeGetHour): 100 * ((t / 600) / 60 % 24) + (t / 600) % 60 on the unsigned tick count.

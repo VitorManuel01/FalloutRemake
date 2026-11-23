@@ -41,6 +41,7 @@ public sealed record SavedScriptWorld([property: JsonRequired] string Profile, [
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public SavedDestroyedGoods[]? Destroyed { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public SavedMerchant[]? MerchantWeapons { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public SavedMerchant[]? MerchantBoxRecipients { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public SavedTorrTimer? TorrTimer { get; init; }
 }
 
 public sealed record ScriptTalkView(IntDialogueStop Stop, string Speaker, string Reply, string[] Options, string[] Lines, string? Problem = null, int ReplyMessage = -1)
@@ -517,6 +518,7 @@ public sealed partial class WorldSession
         _talk = null; _scriptGlobals.Clear(); _scriptMapVars.Clear(); _scriptLocals.Clear(); _npcReceived.Clear(); _knownAreas.Clear();
         _scriptExperience = 0; _scriptSkillPoints = new int[CharacterSkill.Count];
         ResetSpawnedCritters(); _scriptHidden.Clear();
+        _grazingTorrTimer = null;
         // The boxes' restock and the goods talks moved belong to this script world (their box locals are cleared above).
         foreach (var area in _areas.Values) area.Items.ClearKlamathMerchantState();
     }
@@ -547,7 +549,8 @@ public sealed partial class WorldSession
                 MovedInventories = CaptureMovedInventories() is { Length: > 0 } moved ? moved : null,
                 Destroyed = CaptureDestroyedGoods() is { Length: > 0 } destroyed ? destroyed : null,
                 MerchantWeapons = CaptureMerchantWeapons() is { Length: > 0 } weapons ? weapons : null,
-                MerchantBoxRecipients = CaptureMerchantBoxRecipients() is { Length: > 0 } recipients ? recipients : null };
+                MerchantBoxRecipients = CaptureMerchantBoxRecipients() is { Length: > 0 } recipients ? recipients : null,
+                TorrTimer = _grazingTorrTimer };
     }
     private static string CreatedKey(int map, MapObject npc, int pid) => $"grant:script:{map}:{npc.Key}:{pid}";
     // Early: variables, XP and skill points (the level and HP bounds read them). Items wait for the area ledgers.
@@ -639,6 +642,7 @@ public sealed partial class WorldSession
         private readonly List<(int Pid, IntObjectKind? From)> _limbo = new();
         private readonly List<(int Pid, IntObjectKind? From, IntObjectKind To)> _moves = new();
         private int _xp, _ticks; private readonly int[] _skills = new int[CharacterSkill.Count];
+        private bool _startTorrDiversion;
         private readonly HashSet<int> _areas = new();
         private readonly List<string> _lines = new();
         private readonly bool _sulik;
@@ -911,6 +915,17 @@ public sealed partial class WorldSession
             return (int)check.Outcome;
         }
         public void AdvanceTime(int ticks) { if (ticks < 0 || ticks > 864000 * 30) throw new InvalidDataException("Time advance outside the dialogue subset."); _ticks += ticks; }
+        public void AddTimer(IntObjectKind who, int ticks, int parameter)
+        {
+            if (who != IntObjectKind.Self || ticks != KlamathGrazing.ScamperDelay || parameter != KlamathGrazing.ScamperRun
+                || _startTorrDiversion || !_world.CanStartTorrDiversion(_npc) || _world.GameTime + ticks * 2 >= CriticalRules.GameEndTicks
+                || Variable(IntVariableScope.GameGlobal, KlamathGrazing.RustleQuest) != KlamathGrazing.Success
+                || Variable(IntVariableScope.GameGlobal, KlamathGrazing.HerdStatus) != KlamathGrazing.HerdRustled
+                || Variable(IntVariableScope.GameGlobal, KlamathGrazing.TorrMissing) != 1
+                || Variable(IntVariableScope.GameGlobal, KlamathGrazing.RustlersLeaving) != 1)
+                throw new InvalidDataException("add_timer_event outside Torr's verified Grazing diversion.");
+            _startTorrDiversion = true;
+        }
         public void ModifySkill(IntObjectKind who, int skill, int amount)
         {
             if (who != IntObjectKind.Dude || skill is < 0 or >= CharacterSkill.Count) throw new InvalidDataException("critter_mod_skill outside the dude.");
@@ -997,6 +1012,7 @@ public sealed partial class WorldSession
             if (_healed > 0) _world._playerDamage = Math.Max(0, _world._playerDamage - _healed);
             if (_poisonDelta < 0) _world._poison = _world._poison.Add(_poisonDelta);
             if (_ticks > 0) _world.AdvanceTime(_ticks);
+            if (_startTorrDiversion) _world._grazingTorrTimer = new(_world.GameTime + KlamathGrazing.ScamperDelay, KlamathGrazing.ScamperRun);
             if (_xp > 0) { _world._scriptExperience += _xp; _world.GainExperience(_xp); }
             if (DudeMove is { } move) _world.Current.Travel.Arrive(_world.Location with { Hex = move.Tile });
             if (InventoryToBox) _world.MoveKlamathInventoryToBox(area, _npc);

@@ -165,6 +165,7 @@ public sealed partial class WorldSession
         _enteredMaps.Add(mapId);
         _worldMap = route with { Active = false };
         ResetSneak();
+        RunRustledHerdArrival();
         return entry;
     }
 

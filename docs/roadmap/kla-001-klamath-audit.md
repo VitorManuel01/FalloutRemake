@@ -523,3 +523,35 @@ brâmane em combate terminaram sem recompensa. O corpo e os efeitos da morte do 
 `--klamath-test` confirmou Torr na posição roteirizada e a saída original em Godot headless (`KLA001_GRAZING_EXIT_OK`).
 Os 715 grupos sintéticos passaram antes e depois e o relatório de Klamath também passou no Vanilla.
 [KlamathTalkReport.cs](../../tools/TempleInspector/KlamathTalkReport.cs)
+
+## 14. Fatia 10 — roubo de gado dos Duntons
+
+- O `Node975` de `kcdunton.int` (25358) grava GVAR 102 = 1 e GVAR 179 = 1. A oferta em Downtown avança 9.000 ticks
+  antes de `load_map(14, 13)`. A saída original de Grazing antes de distrair Torr grava GVAR 76 = 1 e GVAR 102 = 3.
+- Em Grazing, o `Node018` de `kctorr.int` (14226) exibe a mensagem 300. Ao avançar, `Node930` (10514) registra
+  o roubo (GVAR 102 = 2 e GVAR 77 = 1), o desaparecimento de Torr (GVAR 71 = 1), a partida dos Duntons
+  (GVAR 184 = 1) e a falha da guarda (GVAR 182 = 3). O diálogo reduz o karma em 10 e a reputação de Klamath em 8.
+- `scampera` (10216) agenda o evento de parâmetro 3 após 10 ticks. `scamperb` (10260) tenta correr para um hex
+  12 passos adiante na direção 3 e agenda o evento 4 após mais 10 ticks. `scamperc` (10348) esconde Torr e zera
+  MVAR 4. A partir daí, o exit grid preserva GVAR 102 = 2. O descarregamento do mapa cancela os eventos pendentes,
+  como `EVENT_TYPE_SCRIPT` na fila do CE. [WorldKlamathGrazing.cs](../../src/Runtime/WorldKlamathGrazing.cs)
+- Ao entrar em Downtown, `kladwtwn.int` (ramo 9738, SHA-256 `5A27DC45…168835C`, 11.982 bytes em `mods/rpu.dat`)
+  muda GVAR 77 de 1 para 2. `Node008 → Node985 → Node009` paga 50 caps, cinco carnes secas (PID 284) e 150 XP, reduz
+  o karma em mais 60 e grava GVAR 181 = 1, que ambos os Duntons leem para evitar novo pagamento.
+- O campo opcional `TorrTimer` do checkpoint v14 guarda o próximo parâmetro e o tick de disparo. O restore valida
+  a pendência contra o mapa, Torr vivo e o estado da distração. As globais, itens e XP usam os registros v14 existentes.
+  [WorldScriptDialogue.cs](../../src/Runtime/WorldScriptDialogue.cs)
+
+**Diferenças para o CE.** O caminho coberto cobra em Downtown. A aparição dos brâmanes roubados no curral de Downtown
+e a cobrança alternativa em Grazing dependem de mais rotinas de criação e fuga dos NPCs. Nocautear Torr é uma
+alternativa mencionada no diálogo que ainda carece de confirmação no bytecode. A fuga reutiliza o movimento animado
+do remake. O fade de tela durante a fuga permanece pendente.
+
+**Verificação.** `--klamath-talk-report` percorreu a aceitação e o blefe após um combate normal. O relatório recarregou
+antes de cada evento, verificou a corrida do hex 17701 ao 18913 e o sumiço após 20 ticks, voltou pela saída original e
+recebeu a recompensa. Depois do load, conversar com os dois irmãos preservou o mesmo saldo. Um ensaio separado saiu
+cedo, registrou falha e recarregou sem cobrar. O relatório também passou no Vanilla. Os 715 grupos do self-test passaram
+antes e depois. O Godot headless na RPU abriu a porta original no hex 19100, executou a oferta, exibiu o blefe e removeu
+Torr e seu colisor no segundo evento, antes de voltar por terra para receber o pagamento (`KLA001_DUNTON_RUSTLING_OK`).
+[KlamathTalkReport.cs](../../tools/TempleInspector/KlamathTalkReport.cs)
+[KlamathTravelPreviewChecks.cs](../../src/Preview/KlamathTravelPreviewChecks.cs)

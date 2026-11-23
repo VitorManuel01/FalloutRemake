@@ -84,6 +84,7 @@ public sealed partial class WorldSession
         AdvanceSneak(sneakRandom ?? random);
         UpdateMorlisFlintWatch();
         string[] moved = random == null ? Array.Empty<string>() : Wander(ticks, random, reserved).Concat(AdvanceVillageStrolls(ticks, random, reserved)).ToArray();
+        if (AdvanceTorrDiversion(reserved) is { } torr) moved = moved.Append(torr).ToArray();
         return new(lost, false, _poison, moved);
     }
     public IReadOnlyList<DefeatedCritter> Defeated => _defeated.Values.OrderBy(d => d.Map).ThenBy(d => d.Key, StringComparer.Ordinal).ToArray();
@@ -206,6 +207,7 @@ public sealed partial class WorldSession
         ProcessDrugEvents(_gameTime);
         CommitFightFirearms(fight, players[0], fightLoads);
         CommitFightTraps(fightTraps); KeepFightSneak(fight);
+        AdvanceTorrDiversion();
         return CombatCommitStatus.Ready;
     }
 

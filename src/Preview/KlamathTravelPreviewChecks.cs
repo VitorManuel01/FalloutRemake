@@ -281,6 +281,58 @@ public partial class TemplePreview
             Assert(_campaign.ScriptVariable(IntVariableScope.GameGlobal, KlamathGrazing.GuardStatus) == KlamathGrazing.Failure
                 && _campaign.Experience == beforeExit, "Leaving the Grazing fight unfinished did not settle as a failure.");
             GD.Print("KLA001_GRAZING_EXIT_OK: Torr appeared at his guard post and the native exit to Downtown settled the incomplete mission.");
+
+            // The guard and rustling jobs are alternatives. Start a new preview session at the real Downtown entry.
+            LoadMap(_directory!);
+            if (_walkMode) ToggleWalkMode();
+            await Frames();
+            PreviewObject Dunton() => _layout!.Objects.Where(o => o.Kind == PreviewKind.Critter && o.Source.Header.Elevation == _elevation
+                && _map!.ScriptBindings.Any(b => b.Sid == o.Source.Header.Sid && b.Program.Path == "scripts/kcdunton.int"))
+                .OrderBy(o => o.Source.Header.Tile).First();
+            var world = _campaign!;
+            int Gvar(int index) => world.ScriptVariable(IntVariableScope.GameGlobal, index);
+            int TorrPresent() => world.ScriptVariable(IntVariableScope.Map, KlamathGrazing.TorrPresent, KlamathMerchants.GrazingMap);
+            int CountItem(int pid) => world.Carried.Where(i => i.Source.Header.Pid == pid).Sum(i => i.Quantity);
+            int beforeRustlingXp = world.Experience, beforeCaps = CountItem(41), beforeMeat = CountItem(284);
+            // Both Duntons are behind the same openable door on the original Downtown route.
+            await OpenDoor(19100);
+            await TalkTo(Dunton());
+            foreach (string node in new[] { "Node003", "Node006", "Node010", "Node975" }) await Choose(node);
+            Arrived(KlamathMerchants.GrazingMap, 0, "Duntons→Grazing");
+            Assert(world.Location == new ActorLocation(KlamathMerchants.GrazingMap, 0, 17704, 1)
+                && Gvar(KlamathGrazing.Rustling) == 1 && Gvar(KlamathGrazing.RustleQuest) == KlamathGrazing.Active && TorrPresent() == 1,
+                "Dunton's offer did not open the rustling job at the real Grazing start.");
+
+            string torrKey = ScriptedKey("scripts/kctorr.int");
+            await TalkTo(_layout!.Objects.Single(o => o.Source.Key == torrKey));
+            Assert(world.ActiveScriptTalk?.ReplyMessage is 240 or 241, "Torr did not open the rustling dialogue submenu.");
+            await Choose("Node018");
+            Assert(world.ActiveScriptTalk is { Stop: IntDialogueStop.AwaitingMessage, ReplyMessage: 300 }
+                && _villageDialogue is ClassicDialogueWindow, "Torr did not show the warning message.");
+            ((ClassicDialogueWindow)_villageDialogue!).Choose(0);
+            await Frames(1);
+            Assert(_villageDialogue == null && Gvar(KlamathGrazing.RustleQuest) == KlamathGrazing.Success
+                && world.Experience == beforeRustlingXp, "Acknowledging Torr's warning did not settle the bluff.");
+
+            ApplyGameTime(KlamathGrazing.ScamperDelay);
+            Assert(TorrPresent() == 1 && _bodies[torrKey].Visible, "The first timer hid Torr before his flight.");
+            AdvanceCritterRuns(1000);
+            ApplyGameTime(KlamathGrazing.ScamperDelay);
+            Assert(TorrPresent() == 0 && !_bodies[torrKey].Visible && _bodies[torrKey].CollisionLayer == 0,
+                "Torr's second timer did not remove the Grazing actor and its collider.");
+
+            Exit(PrologueWorldMap.Downtown); await Frames();
+            Arrived(PrologueWorldMap.Downtown, 0, "Rustling Grazing→Downtown");
+            Assert(Gvar(KlamathGrazing.HerdStatus) == KlamathGrazing.HerdInDowntown && world.Experience == beforeRustlingXp,
+                "Returning the herd did not unlock an unpaid Dunton reward.");
+            await TalkTo(Dunton());
+            await Choose("Node985");
+            Assert(world.ActiveScriptTalk?.ReplyMessage == 190, "Dunton did not acknowledge the payout in Node009.");
+            await Choose("Node999");
+            Assert(Gvar(181) == 1 && world.Experience == beforeRustlingXp + 150
+                && CountItem(41) == beforeCaps + 50 && CountItem(284) == beforeMeat + 5,
+                "Finishing Dunton's payout did not award the verified caps, meat and XP.");
+            GD.Print("KLA001_DUNTON_RUSTLING_OK: Dunton offered the job, Torr left the Grazing after both timers, and the Downtown dialogue paid.");
         }
         GD.Print($"KLA001_TRAVEL_OK: Downtown→Mall on foot through 4 doors (ksmalldr picked, +45 XP), manhole→Rat Caves, ladders 0→2→0, back to the Mall and Downtown.");
     }

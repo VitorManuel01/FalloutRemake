@@ -2,12 +2,14 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.Json.Serialization;
 using FalloutRemake.Geometry;
 using FalloutRemake.Import;
+using FalloutRemake.Runtime.Combat;
 
 namespace FalloutRemake.Runtime;
 
-/// <summary>The RPU Grazing scripts as bound on the original map. The guard contract is Torr's Node020 (GVAR182).</summary>
+/// <summary>Torr's guard job and the Duntons' rustling job in the verified RPU Grazing scripts.</summary>
 internal static class KlamathGrazing
 {
     internal const int Map = KlamathMerchants.GrazingMap;
@@ -15,6 +17,9 @@ internal static class KlamathGrazing
     internal const int TorrPresent = 4, ScorpionsKilled = 5, DudeKilledBrahmin = 18, ScorpionTotal = 19;
     internal const int BrahminKilled = 74, Enemy = 76, Rustling = 179;
     internal const int ScorpionCount = 7, Reward = 250, MessageList = 306;
+    internal const int TorrMissing = 71, HerdStatus = 77, RustleQuest = 102, RustlersLeaving = 184;
+    internal const int HerdRustled = 1, HerdInDowntown = 2;
+    internal const int ScamperDelay = 10, ScamperRun = 3, ScamperHide = 4;
 
     internal static bool Verified(MapDocument map) => map.Source is
         { Path: "maps/klagraz.map", Sha256: "FA1068AED475025ECA0B81CE4CEFD18BD2D11D186A6E95B758ED5BDD564728B4" }
@@ -39,9 +44,13 @@ internal static class KlamathGrazing
     }
 }
 
+/// <summary>The next fixed_param event queued for the single verified Torr on the Grazing map.</summary>
+public sealed record SavedTorrTimer([property: JsonRequired] long Due, [property: JsonRequired] int Parameter);
+
 public sealed partial class WorldSession
 {
     private readonly List<string> _grazingLines = new();
+    private SavedTorrTimer? _grazingTorrTimer;
 
     public string[] TakeGrazingLines()
     {
@@ -60,7 +69,13 @@ public sealed partial class WorldSession
         || GlobalValue(KlamathGrazing.Rustling) == 1;
 
     private bool GrazingTorrOnDuty() => GrazingDutyRequested()
-        && GlobalValue(77) != 1 && GlobalValue(KlamathGrazing.Enemy) != 1 && GlobalValue(184) != 1;
+        && GlobalValue(KlamathGrazing.HerdStatus) != KlamathGrazing.HerdRustled
+        && GlobalValue(KlamathGrazing.Enemy) != 1 && GlobalValue(KlamathGrazing.RustlersLeaving) != 1;
+
+    // kcbrahmn checks the herd flag on map entry. Keep the herd visible in the instance where Torr was just diverted.
+    private bool GrazingHerdMoved() => GlobalValue(KlamathGrazing.HerdStatus) != 0
+        && !(GlobalValue(KlamathGrazing.HerdStatus) == KlamathGrazing.HerdRustled
+            && GlobalValue(KlamathGrazing.RustleQuest) == KlamathGrazing.Success);
 
     private MapObject ProjectGrazing(int map, MapObject actor)
     {
@@ -68,7 +83,7 @@ public sealed partial class WorldSession
         if (role == KlamathGrazing.Actor.Other || IsDefeated(map, actor.Key)) return actor;
         bool hidden = role switch
         {
-            KlamathGrazing.Actor.Brahmin => GlobalValue(77) != 0,
+            KlamathGrazing.Actor.Brahmin => GrazingHerdMoved(),
             KlamathGrazing.Actor.Torr => !GrazingDutyRequested() || GrazingVariable(KlamathGrazing.TorrPresent) != 1,
             KlamathGrazing.Actor.Dunton => !GrazingTorrOnDuty() || GlobalValue(70) == 1 || GlobalValue(188) == 1,
             _ => false,
@@ -78,6 +93,64 @@ public sealed partial class WorldSession
         {
             Header = actor.Header with { Tile = 17701, Rotation = 3, Flags = actor.Header.Flags & ~HexNavigation.Hidden },
         } : actor;
+    }
+
+    private bool CanStartTorrDiversion(MapObject torr) => _grazingTorrTimer == null
+        && GrazingActor(CurrentMap, torr) == KlamathGrazing.Actor.Torr && !IsDefeated(CurrentMap, torr.Key)
+        && GrazingVariable(KlamathGrazing.TorrPresent) == 1 && GlobalValue(KlamathGrazing.Rustling) == 1
+        && GlobalValue(KlamathGrazing.RustleQuest) == KlamathGrazing.Active && GlobalValue(KlamathGrazing.Enemy) != 1;
+
+    private MapObject? GrazingTorr() => CurrentMap == KlamathGrazing.Map
+        ? Current.Map.AllObjects.FirstOrDefault(o => GrazingActor(CurrentMap, o) == KlamathGrazing.Actor.Torr) : null;
+
+    private string? AdvanceTorrDiversion(IReadOnlyCollection<int>? reserved = null)
+    {
+        if (_grazingTorrTimer is not { } timer || timer.Due > GameTime) return null;
+        if (GrazingTorr() is not { } torr || IsDefeated(CurrentMap, torr.Key)) { _grazingTorrTimer = null; return null; }
+
+        // kctorr.timed_event_p_proc: param 3 runs scamperb, which queues param 4 even if no path exists.
+        bool moved = timer.Parameter == KlamathGrazing.ScamperRun && RunTorrScamper(torr, reserved);
+        if (timer.Parameter == KlamathGrazing.ScamperRun)
+            timer = new(timer.Due + KlamathGrazing.ScamperDelay, KlamathGrazing.ScamperHide);
+        _grazingTorrTimer = timer;
+        if (timer.Due <= GameTime)
+        {
+            // scamperc disables klagraz's failure check and hides Torr, even when his run was obstructed.
+            _scriptMapVars[(CurrentMap, KlamathGrazing.TorrPresent)] = 0;
+            _grazingTorrTimer = null;
+            moved = true;
+        }
+        TempleRevision++;
+        return moved ? torr.Key : null;
+    }
+
+    private bool RunTorrScamper(MapObject source, IReadOnlyCollection<int>? reserved)
+    {
+        MapObject torr = EffectiveObject(CurrentMap, source);
+        int from = torr.Header.Tile;
+        int target = OriginalPathfinder.TileInDirection(from, 3, 12);
+        if (!HexNavigation.Valid(target) || CritterMovePath(torr, from, target, reserved) is not { Length: > 0 } steps
+            || Current.Map.Prototypes.FirstOrDefault(p => p.Pid == torr.Header.Pid) is not { } prototype) return false;
+        int end = from;
+        foreach (int direction in steps) end = OriginalPathfinder.TileInDirection(end, direction, 1);
+        if (Current.Doors.Navigation(torr.Header.Elevation).IsExit(end)) return false;
+
+        var key = (CurrentMap, torr.Key);
+        int hp = DerivedCombatStats.FromCritter(CritterPrototypeData.Read(prototype)).MaxHitPoints;
+        _survivors[key] = _survivors.TryGetValue(key, out var survivor) ? survivor with { Hex = end, Rotation = steps[^1] }
+            : new SurvivingCritter(CurrentMap, torr.Key, torr.Header.Pid, torr.Header.Elevation, end, hp, steps[^1], DamageFlags.None);
+        RecordCritterRun(torr.Key, from, steps, running: true, leavesAtEnd: false);
+        return true;
+    }
+
+    private void RunRustledHerdArrival()
+    {
+        // kladwtwn.map_enter_p_proc at 9738 promotes the stolen herd's state before Dunton's Downtown payout dialogue.
+        if (CurrentMap != PrologueWorldMap.Downtown || GlobalValue(KlamathGrazing.HerdStatus) != KlamathGrazing.HerdRustled
+            || Current.Map.MapProgram is not { Path: "scripts/kladwtwn.int", Size: 11982,
+                Sha256: "5A27DC451C7AA62E6F295E579472BD4ADB951C16E5A912B085E912B8E168835C" }) return;
+        _scriptGlobals[KlamathGrazing.HerdStatus] = KlamathGrazing.HerdInDowntown;
+        TempleRevision++;
     }
 
     private void RunGrazingEnter(bool firstVisit)
@@ -110,6 +183,9 @@ public sealed partial class WorldSession
             || !_areas.TryGetValue(map, out var area) || area.Map.AllObjects.FirstOrDefault(o => o.Key == key) is not { } actor) return;
         switch (GrazingActor(map, actor))
         {
+            case KlamathGrazing.Actor.Torr:
+                _grazingTorrTimer = null;
+                break;
             case KlamathGrazing.Actor.Scorpion:
                 int killed = GrazingVariable(KlamathGrazing.ScorpionsKilled) + 1;
                 _scriptMapVars[(map, KlamathGrazing.ScorpionsKilled)] = killed;
@@ -131,12 +207,14 @@ public sealed partial class WorldSession
     private void RunGrazingExit(int previousMap)
     {
         const int map = KlamathGrazing.Map;
-        if (previousMap != map || CurrentMap == map || !_scriptMapVars.ContainsKey((map, KlamathGrazing.ScorpionTotal))
+        if (previousMap != map || CurrentMap == map) return;
+        _grazingTorrTimer = null;
+        if (!_scriptMapVars.ContainsKey((map, KlamathGrazing.ScorpionTotal))
             || GrazingVariable(KlamathGrazing.TorrPresent) != 1) return;
         if (GlobalValue(KlamathGrazing.Rustling) == 1)
         {
             _scriptGlobals[KlamathGrazing.Enemy] = 1;
-            _scriptGlobals[102] = 3;
+            _scriptGlobals[KlamathGrazing.RustleQuest] = KlamathGrazing.Failure;
         }
         if (GlobalValue(KlamathGrazing.GuardStatus) != KlamathGrazing.Active) return;
         if (GlobalValue(KlamathGrazing.BrahminKilled) > 4) _scriptGlobals[KlamathGrazing.BrahminKilled] = 0;
@@ -162,9 +240,20 @@ public sealed partial class WorldSession
         TempleRevision++;
     }
 
-    private void RestoreGrazing()
+    private void RestoreGrazing(SavedTorrTimer? timer)
     {
         const int map = KlamathGrazing.Map;
+        if (timer != null)
+        {
+            if (GrazingTorr() is not { } torr || IsDefeated(map, torr.Key) || GrazingVariable(KlamathGrazing.TorrPresent) != 1
+                || timer.Parameter is not (KlamathGrazing.ScamperRun or KlamathGrazing.ScamperHide)
+                || timer.Due <= GameTime || timer.Due - GameTime > KlamathGrazing.ScamperDelay || timer.Due >= CriticalRules.GameEndTicks
+                || GlobalValue(KlamathGrazing.Rustling) != 1 || GlobalValue(KlamathGrazing.RustleQuest) != KlamathGrazing.Success
+                || GlobalValue(KlamathGrazing.HerdStatus) != KlamathGrazing.HerdRustled || GlobalValue(KlamathGrazing.TorrMissing) != 1
+                || GlobalValue(KlamathGrazing.RustlersLeaving) != 1)
+                throw new InvalidDataException("Checkpoint Torr timer does not match an active Grazing diversion.");
+            _grazingTorrTimer = timer;
+        }
         // Saves from slice 4 could already be in Grazing. Recover the native counter from actual bodies on that map.
         if (CurrentMap == map && !_scriptMapVars.ContainsKey((map, KlamathGrazing.ScorpionTotal))) RunGrazingEnter(firstVisit: false);
         if (!_scriptMapVars.ContainsKey((map, KlamathGrazing.ScorpionTotal))) return;

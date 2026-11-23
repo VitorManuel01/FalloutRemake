@@ -353,6 +353,172 @@ public static class KlamathTalkReport
 
         object? grazingQuest = audited == 5 ? GrazingQuest() : null;
 
+        object DuntonRustling()
+        {
+            const int downtown = PrologueWorldMap.Downtown, grazing = PrologueWorldMap.Grazing;
+            const int rustling = 179, quest = 102, paid = 181, herd = 77, suspicion = 76, guardQuest = 182;
+            const int caps = 41, dryMeat = 284, karma = 0, reputation = 48, torrPresent = 4;
+            var world = Fresh(3);
+            world.StartNewGame(PlayerCharacter.Create("Escolhido", new Special(10, 5, 5, 1, 4, 10, 5), new[] { CharacterTrait.HeavyHanded },
+                new[] { CharacterSkill.MeleeWeapons, CharacterSkill.Unarmed, CharacterSkill.Speech }, 25, 0));
+            if (world.LoadMapFromScript(downtown).Status != ExitStatus.Ready)
+                throw new InvalidOperationException("Could not stage the rustling report at the Downtown entrance.");
+            var spear = world.Carried.Single(c => c.Source.Header.Pid == WorldSession.StartingSpearPid);
+            world.SetActiveHand(Hand.Right);
+            if (world.Wield(spear, Hand.Right, false) != HandStatus.Ready)
+                throw new InvalidOperationException("Could not equip the Temple spear for the rustling route.");
+
+            MapObject[] Actors(WorldSession w, string program) => w.Current.Map.AllObjects.Where(o => o.Header.Pid >> 24 == 1
+                && w.Current.Map.ScriptBindings.Any(b => b.Sid == o.Header.Sid && b.Program.Path == program))
+                .OrderBy(o => o.Header.Tile).ToArray();
+            int Global(WorldSession w, int index) => w.ScriptVariable(IntVariableScope.GameGlobal, index);
+            int Map(WorldSession w, int index) => w.ScriptVariable(IntVariableScope.Map, index, grazing);
+            int Count(WorldSession w, int pid) => w.Carried.Where(i => i.Source.Header.Pid == pid).Sum(i => i.Quantity);
+            ScriptTalkView Begin(WorldSession w, MapObject npc)
+            {
+                var actor = w.EffectiveObject(w.CurrentMap, npc);
+                if ((actor.Header.Flags & HexNavigation.Hidden) != 0 || !WalkNextTo(w, actor.Header.Tile))
+                    throw new InvalidOperationException($"Could not reach the rustling speaker at hex {actor.Header.Tile}.");
+                return w.BeginScriptTalk(npc.Key, false)
+                    ?? throw new InvalidOperationException($"Could not begin the rustling conversation: {w.CanBeginScriptTalk(npc.Key, false)}.");
+            }
+            ScriptTalkView Choose(WorldSession w, ScriptTalkView view, string node)
+            {
+                int choice = Array.IndexOf(view.OptionProcedureNames, node);
+                if (!view.Open || choice < 0)
+                    throw new InvalidOperationException($"Rustling did not offer {node}: {view.Stop} {view.Problem}; choices {string.Join(", ", view.OptionProcedureNames)}.");
+                return w.ChooseScriptTalk(choice) ?? throw new InvalidOperationException($"Rustling conversation vanished after {node}.");
+            }
+            ScriptTalkView Close(WorldSession w, ScriptTalkView view)
+            {
+                for (int messages = 0; view.Stop == IntDialogueStop.AwaitingMessage && messages < 10; messages++)
+                    view = w.ChooseScriptTalk(0) ?? throw new InvalidOperationException("Rustling dialogue vanished after its message.");
+                if (view.Stop == IntDialogueStop.AwaitingChoice) view = Choose(w, view, "Node999");
+                if (view.Stop != IntDialogueStop.Halted)
+                    throw new InvalidOperationException($"Rustling dialogue did not finish: {view.Stop} {view.Problem}.");
+                return view;
+            }
+            WorldSession Reload(WorldSession w, string stage)
+            {
+                var bytes = CheckpointFile.Encode(w.Capture(catalog.Source.Sha256));
+                var loaded = WorldSession.Restore(Load, PrologueWorldMap.CampaignMaps, CheckpointFile.Decode(bytes), catalog.Source.Sha256,
+                    w.InitialMap, runtimePrototype: prototypes.Get, aiPackets: aiPackets, scriptProfile: () => profile);
+                if (!bytes.SequenceEqual(CheckpointFile.Encode(loaded.Capture(catalog.Source.Sha256))))
+                    throw new InvalidOperationException($"The rustling checkpoint changed after {stage}.");
+                saves++;
+                return loaded;
+            }
+
+            const string duntons = "scripts/kcdunton.int";
+            var buck = Actors(world, duntons).First();
+            int beforeXp = world.Experience, beforeKarma = Global(world, karma), beforeRep = Global(world, reputation);
+            int beforeCaps = Count(world, caps), beforeMeat = Count(world, dryMeat);
+            long beforeTime = world.GameTime;
+            var talk = Begin(world, buck);
+            string[] accept = { "Node003", "Node006", "Node010", "Node975" };
+            foreach (string node in accept) talk = Choose(world, talk, node);
+            if (talk is not { Stop: IntDialogueStop.Halted, MapLoad: ExitStatus.Ready } || world.Location != profile.GrazingStart
+                || world.GameTime != beforeTime + 9000 || Global(world, rustling) != 1 || Global(world, quest) != 1
+                || Global(world, KlamathMerchants.LoadMapIndexGlobal) != 0 || Global(world, guardQuest) != 0
+                || Map(world, torrPresent) != 1 || world.Experience != beforeXp)
+                throw new InvalidOperationException($"Dunton's Node975 did not begin the rustling job and load Grazing: {talk.Stop} {talk.Problem}.");
+            var atGrazing = world.Location;
+            world = Reload(world, "Dunton's arrival");
+
+            var abandoned = Reload(world, "isolating a rustling attempt left incomplete");
+            var failedArrival = WalkExit(abandoned, downtown);
+            if (Global(abandoned, quest) != 3 || Global(abandoned, suspicion) != 1 || Global(abandoned, paid) != 0
+                || abandoned.Experience != beforeXp || Count(abandoned, caps) != beforeCaps || Count(abandoned, dryMeat) != beforeMeat)
+                throw new InvalidOperationException("Leaving the initial rustling job did not fail without a payout.");
+            abandoned = Reload(abandoned, "abandoning the rustling job");
+
+            int combatXp = 0;
+            if (world.FindEncounter(world.Location) is { } encounter)
+            {
+                var dice = new FightDice();
+                var fight = world.BeginCombat(encounter, world.PlayerWeapon(), dice);
+                int actions = FightToCompletion(fight, dice, (actor, targets) => targets.Where(c => !c.Passive && c.Pid == WorldSession.RadscorpionPid)
+                    .OrderBy(c => FalloutGrid.Distance(actor.Hex, c.Hex)).FirstOrDefault());
+                var deaths = fight.Log.OfType<CombatantDied>().ToArray();
+                if (!fight.Turn.Over || deaths.Length == 0 || deaths.Any(d => d.KillerId != "player"
+                    || fight.Combatants.Single(c => c.Id == d.CombatantId).Pid != WorldSession.RadscorpionPid)
+                    || world.CommitCombat(fight) != CombatCommitStatus.Ready)
+                    throw new InvalidOperationException($"The opening rustling encounter did not end in ordinary scorpion kills ({actions} actions).");
+                combatXp = deaths.Sum(d => d.Experience);
+            }
+
+            var torr = Actors(world, "scripts/kctorr.int").Single();
+            talk = Choose(world, Begin(world, torr), "Node018");
+            if (talk is not { Stop: IntDialogueStop.AwaitingMessage, ReplyMessage: 300 })
+                throw new InvalidOperationException($"Torr did not acknowledge the warning in Node018: {talk.Stop} {talk.Problem}.");
+            Close(world, talk);
+            if (Global(world, quest) != 2 || Global(world, herd) != 1 || Global(world, 184) != 1 || Global(world, 71) != 1
+                || Global(world, guardQuest) != 3 || Global(world, suspicion) != 0 || Global(world, karma) != beforeKarma - 10
+                || Global(world, reputation) != beforeRep - 8 || Global(world, paid) != 0 || world.Experience != beforeXp + combatXp)
+                throw new InvalidOperationException("Torr's Node930 did not resolve the rustling bluff without a payout.");
+
+            const int stepTicks = 10;
+            int startingGuardTile = world.EffectiveObject(grazing, torr).Header.Tile;
+            world = Reload(world, "the pending first rustling timer");
+            world.AdvanceTime(stepTicks - 1);
+            if (Map(world, torrPresent) != 1 || world.TakeCritterRuns().Any(r => r.Key == torr.Key))
+                throw new InvalidOperationException("Torr's first timer fired before ten ticks.");
+            world.AdvanceTime(1);
+            var flight = world.TakeCritterRuns().SingleOrDefault(r => r.Key == torr.Key);
+            if (flight is not { Running: true } || flight.From != startingGuardTile || flight.Steps.Length == 0
+                || Map(world, torrPresent) != 1 || (world.EffectiveObject(grazing, torr).Header.Flags & HexNavigation.Hidden) != 0)
+                throw new InvalidOperationException("Torr did not run on the first timed event or hid before the second.");
+            world = Reload(world, "between Torr's first and second rustling timers");
+            world.AdvanceTime(stepTicks - 1);
+            if (Map(world, torrPresent) != 1 || (world.EffectiveObject(grazing, torr).Header.Flags & HexNavigation.Hidden) != 0)
+                throw new InvalidOperationException("Torr's second timer fired before twenty ticks.");
+            world.AdvanceTime(1);
+            if (Map(world, torrPresent) != 0 || (world.EffectiveObject(grazing, torr).Header.Flags & HexNavigation.Hidden) == 0)
+                throw new InvalidOperationException("Torr did not leave the Grazing field before the player's return to Downtown.");
+            var fieldHerd = Actors(world, "scripts/kcbrahmn.int");
+            if (fieldHerd.Length != 4 || fieldHerd.Any(o => world.IsDefeated(grazing, o.Key)) || Global(world, 74) != 0)
+                throw new InvalidOperationException("The successfully rustled herd was counted as dead.");
+            world = Reload(world, "Torr leaving before the return");
+            var returned = WalkExit(world, downtown);
+            if (Global(world, quest) != 2 || Global(world, herd) != 2 || Global(world, suspicion) != 0 || Global(world, paid) != 0
+                || world.Experience != beforeXp + combatXp
+                || fieldHerd.Any(o => (world.EffectiveObject(grazing, o).Header.Flags & HexNavigation.Hidden) == 0))
+                throw new InvalidOperationException("Downtown map entry did not acknowledge the stolen herd without awarding the payout.");
+            world = Reload(world, "the stolen herd returned to Downtown");
+            var localDuntons = Actors(world, duntons);
+            Close(world, Choose(world, Begin(world, localDuntons[0]), "Node985"));
+
+            void Paid()
+            {
+                if (Global(world, paid) != 1 || Global(world, quest) != 2 || Global(world, herd) != 2 || Global(world, suspicion) != 0
+                    || Count(world, caps) != beforeCaps + 50 || Count(world, dryMeat) != beforeMeat + 5
+                    || world.Experience != beforeXp + combatXp + 150 || Global(world, karma) != beforeKarma - 70 || Global(world, reputation) != beforeRep - 8)
+                    throw new InvalidOperationException($"Dunton's payout did not settle once: G181={Global(world, paid)}, caps={Count(world, caps)}, "
+                        + $"meat={Count(world, dryMeat)}, XP={world.Experience - beforeXp - combatXp}, karma={Global(world, karma)}.");
+            }
+            Paid();
+            world = Reload(world, "collecting Dunton's payment");
+            foreach (var npc in localDuntons)
+            {
+                talk = Begin(world, npc);
+                if (talk.OptionProcedureNames.Contains("Node985"))
+                    throw new InvalidOperationException("A Dunton offered payment again after GVAR 181 was set.");
+                Close(world, talk);
+                Paid();
+            }
+            world = Reload(world, "reopening both Duntons after their payment");
+            Paid();
+            return new { Status = "DUNTON_RUSTLING_OK", Accept = accept, Arrival = atGrazing, Bluff = "Node018", Completion = "Node930",
+                Payout = "Node985 → Node009", PaidCaps = 50, DryMeat = 5, QuestExperience = 150, CombatExperience = combatXp,
+                Outcome = Global(world, quest), Karma = Global(world, karma), Reputation = Global(world, reputation), Return = returned,
+                BrahminRustled = fieldHerd.Length,
+                Timers = new { RunAtTicks = stepTicks, HiddenAtTicks = 2 * stepTicks, FlightFrom = flight.From, FlightTo = flight.Tiles()[^1], Restored = true },
+                EarlyExit = new { Return = failedArrival, Outcome = Global(abandoned, quest), Paid = Global(abandoned, paid), Restored = true },
+                Restored = true, RepeatedPayout = false };
+        }
+
+        object? duntonRustling = audited == 5 ? DuntonRustling() : null;
+
         object SulikRecruitment()
         {
             const int downtown = PrologueWorldMap.Downtown, caves = PrologueWorldMap.RatCaves;
@@ -1323,7 +1489,8 @@ public static class KlamathTalkReport
             }
 
         }
-        return new { Status = "KLAMATH_TALK_OK", TorrGrazing = grazingQuest, Sulik = sulikRecruitment, BoxPlacement = boxPlacement, Surplus = surplusCheck, MerchantCorpse = corpseCheck, MerchantFights = merchantFights,
+        return new { Status = "KLAMATH_TALK_OK", TorrGrazing = grazingQuest, DuntonRustling = duntonRustling, Sulik = sulikRecruitment,
+            BoxPlacement = boxPlacement, Surplus = surplusCheck, MerchantCorpse = corpseCheck, MerchantFights = merchantFights,
             InaccessibleFights = inaccessibleFights,
             FundingDoors = fundingDoors, Restocked = restocked, Trades = trades, Boxes = boxes, FundedCaps = fundedCaps, Guided = guided, AuditedPrograms = audited,
             profile.GrazingStart, Saves = saves, Speakers = speakers };

@@ -51,6 +51,7 @@ public sealed partial class WorldSession
         if (!target.Travel.CanArrive(destination)) return null;
 
         target.Travel.Arrive(destination);
+        if (CurrentMap != mapId) _grazingTorrTimer = null;
         CurrentMap = mapId;
         ResetSneak();
         _programGlobals.Clear();
