@@ -320,7 +320,7 @@ public partial class TemplePreview : Node3D
 		var data = new GameData(directory);
 		var catalog = new MapCatalog(data.Read("data/maps.txt"));
 		var runtimePrototypes = new PrototypeCatalog(new ResourceCatalog(data.Read));
-		var campaign = new WorldSession(id => catalog.Load(data, id), PrologueWorldMap.CampaignMaps, initialMap: _klamathTest ? PrologueWorldMap.Downtown : _covNativeTest || _coverRuntimeTest || _coverHudTest || _prologueTest ? 4 : 3, runtimePrototype: runtimePrototypes.Get,
+		var campaign = new WorldSession(id => catalog.Load(data, id), PrologueWorldMap.CampaignMaps, initialMap: _klamathTest ? PrologueWorldMap.Downtown : _covNativeTest || _coverRuntimeTest || _coverHudTest || _prologueTest ? 4 : (_test ? 3 : ArroyoSceneryCatalog.TempleMapId), runtimePrototype: runtimePrototypes.Get,
 			templeProfile: map => TempleNpcDepartureProfile.Create(map,data.Read),arroyoProfile: map => ArroyoRewardProfile.Create(map,data.Read),
 			elderProfile: map => ArroyoElderStateProfile.Create(map,data.Read),
 			premade: path => CharacterFile.Read(data.Read(path)), aiPackets: _aiPackets = AiPacketCatalog.Read(data.Read("data/ai.txt").Bytes),
@@ -771,8 +771,17 @@ public partial class TemplePreview : Node3D
 	{
 		if (_map == null) return;
 		SetCameraFollow(false);
-		GroundPoint direction = FalloutGrid.Facing(_map.Prefix.Header.EnteringRotation);
-		_focus = new Vector3((float)direction.X * 6, 0, (float)direction.Z * 6);
+		if (_campaign?.CurrentMap == ArroyoSceneryCatalog.TempleMapId && _walkerNode != null && _layout != null)
+		{
+			// Frame the Chosen One standing on the central Temple of Trials staircase with the carved Vault Dweller
+			// entrance, twin burning braziers, and surrounding Arroyo forest framed majestically around him.
+			_focus = _walkerNode.Position + new Vector3(0.4f, 0.45f, -1.6f);
+		}
+		else
+		{
+			GroundPoint direction = FalloutGrid.Facing(_map.Prefix.Header.EnteringRotation);
+			_focus = new Vector3((float)direction.X * 6, 0, (float)direction.Z * 6);
+		}
 		_camera.Size = DefaultGameplayZoom;
 		if (!_test && !_checkingNavigation) ClampFocusToScrollBounds();
 		UpdateCamera();

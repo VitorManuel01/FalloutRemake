@@ -442,6 +442,11 @@ void fragment() {
             {
                 vegAnchors.Add((ox, oz, 4.8f, 0.94f));
             }
+            else if (ArroyoSceneryCatalog.IsTempleEntranceFacade(currentMapId, obj.Source))
+            {
+                aoAnchors.Add((ox, oz, 4.2f, 0.56f));
+                vegAnchors.Add((ox, oz, 5.2f, 0.88f));
+            }
             else if (ArroyoSceneryCatalog.IsToxicPool(obj.Source))
             {
                 vegAnchors.Add((ox, oz, 2.85f, 0.88f));
@@ -478,7 +483,6 @@ void fragment() {
             }
         }
 
-        bool isBridgeMap = currentMapId == ArroyoSceneryCatalog.BridgeMapId;
         int vertCount = plan.Positions.Length / 3;
         var verts = new Vector3[vertCount];
         var norms = new Vector3[vertCount];
@@ -524,7 +528,7 @@ void fragment() {
                 float t = 1f - MathF.Sqrt(d2) / anc.Radius;
                 ash = MathF.Max(ash, t * t);
             }
-            float veg = SampleArroyoVegSoil(vx, vz, plan.Origin, isBridgeMap, vegAnchors);
+            float veg = SampleArroyoVegSoil(vx, vz, plan.Origin, currentMapId, vegAnchors);
             cols[i] = new Color(ao, mud, ash, veg);
         }
 
@@ -582,7 +586,7 @@ void fragment() {
         float wx,
         float wz,
         GroundPoint origin,
-        bool isBridgeMap,
+        int mapId,
         List<(float X, float Z, float Radius, float Strength)> vegAnchors)
     {
         float veg = 0f;
@@ -596,7 +600,7 @@ void fragment() {
             float s = t * t * (3f - 2f * t);
             veg = MathF.Max(veg, s * anc.Strength);
         }
-        if (isBridgeMap)
+        if (mapId == ArroyoSceneryCatalog.BridgeMapId)
         {
             // Paint continuous living pebbly desert soil beneath Map 5's dense yurt-flanking forests and canyon rim grass fringes
             // while keeping the central camp dirt square, village arrival trail, bridge landing paths & open south desert plateau
@@ -622,6 +626,17 @@ void fragment() {
                 veg = MathF.Max(veg, rimS * southGap * 0.92f);
             }
         }
+        else if (mapId == ArroyoSceneryCatalog.TempleMapId)
+        {
+            // Paint continuous living churned desert soil across the entire surrounding Arroyo canyon woodland
+            // (west, east, cliff-foot & south forest bands) while keeping the open central Temple sandy plaza,
+            // Klint's clearing path & SW Arroyo Village exit smoothly dusty with organic soft edges!
+            var (sx, sy) = FalloutGrid.OriginalScreen(new GroundPoint(wx + origin.X, wz + origin.Z));
+            if (ArroyoTempleEntrance.IsPerimeterForestZone(sx, sy))
+                veg = MathF.Max(veg, 0.90f);
+            else if (sy <= ArroyoTempleEntrance.CliffFootScreenY(sx) + 42.0 && (sx < 3780.0 || sx > 4430.0))
+                veg = MathF.Max(veg, 0.84f);
+        }
         return veg;
     }
 
@@ -634,9 +649,10 @@ void fragment() {
         if (_layout == null) return null;
         const int gSize = ArroyoTerrainBuilder.GridSize;
         const int vSize = gSize + 1;
-        const int pad = 18; // ~31-36m continuous desert/canyon apron beyond playable bounds
-        const int extGrid = gSize + pad * 2;
-        const int extVert = extGrid + 1;
+        bool isTemple = plan.MapId == ArroyoSceneryCatalog.TempleMapId;
+        int pad = isTemple ? 24 : 18; // Generous continuous desert apron (48m on artemple for ultrawide 21:9 framing!)
+        int extGrid = gSize + pad * 2;
+        int extVert = extGrid + 1;
 
         var occupied = new bool[gSize, gSize];
         var isChasmCell = new bool[gSize, gSize];
@@ -725,8 +741,9 @@ void fragment() {
         }
 
         // Only cover a generous bounding band around the populated area (keeps mesh compact and fast!)
-        int loX = Math.Max(0, minGx + pad - 16), hiX = Math.Min(extGrid, maxGx + pad + 17);
-        int loZ = Math.Max(0, minGz + pad - 16), hiZ = Math.Min(extGrid, maxGz + pad + 17);
+        int padBand = isTemple ? 22 : 16;
+        int loX = Math.Max(0, minGx + pad - padBand), hiX = Math.Min(extGrid, maxGx + pad + padBand + 1);
+        int loZ = Math.Max(0, minGz + pad - padBand), hiZ = Math.Min(extGrid, maxGz + pad + padBand + 1);
         var vIdx = new int[extVert, extVert];
         for (int z = 0; z < extVert; z++)
             for (int x = 0; x < extVert; x++)
@@ -768,6 +785,11 @@ void fragment() {
                     wy = hill;
                 }
             }
+            else if (isTemple)
+            {
+                // Keep outer forest floor flush at Y = 0 so ultrawide perimeter woodland trees, saguaros & rocks stand cleanly grounded!
+                wy = 0f;
+            }
             else
             {
                 // Gentle rolling desert foothills rising subtly far outside the playable rim
@@ -783,8 +805,8 @@ void fragment() {
             // Slightly darker ambient horizon fade on very far outer vertices; sample the EXACT same continuous
             // vegSoil field as the playable terrain mesh so the playable/skirt seam is 100% invisible (zero sawtooth!).
             float farFade = Math.Clamp(1f - MathF.Max(0f, dist[ex, ez] - 6f) * 0.032f, 0.62f, 1f);
-            float skirtVeg = SampleArroyoVegSoil(wx, wz, plan.Origin, isBridge, vegAnchors);
-            if (!isBridge)
+            float skirtVeg = SampleArroyoVegSoil(wx, wz, plan.Origin, plan.MapId, vegAnchors);
+            if (!isBridge && !isTemple)
                 skirtVeg = MathF.Max(skirtVeg, Math.Clamp((dist[ex, ez] - 2.0f) * 0.085f, 0f, 0.34f));
             cols.Add(new Color(farFade, 0f, 0f, skirtVeg));
             return id;

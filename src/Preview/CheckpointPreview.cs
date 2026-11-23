@@ -47,7 +47,8 @@ public partial class TemplePreview
             var data = new GameData(_directory);
             var catalog = new MapCatalog(data.Read("data/maps.txt"));
             var runtimePrototypes = new PrototypeCatalog(new ResourceCatalog(data.Read));
-            WorldSession restored = WorldSession.Restore(id => catalog.Load(data, id), PrologueWorldMap.CampaignMaps, saved, catalog.Source.Sha256, initialMap: _campaign.InitialMap, runtimePrototype: runtimePrototypes.Get,
+            int restoreInitialMap = saved.InitialMap is 3 or 126 ? saved.InitialMap : _campaign.InitialMap;
+            WorldSession restored = WorldSession.Restore(id => catalog.Load(data, id), PrologueWorldMap.CampaignMaps, saved, catalog.Source.Sha256, initialMap: restoreInitialMap, runtimePrototype: runtimePrototypes.Get,
                 templeProfile: map => TempleNpcDepartureProfile.Create(map,data.Read),arroyoProfile: map => ArroyoRewardProfile.Create(map,data.Read),
                 elderProfile: map => ArroyoElderStateProfile.Create(map,data.Read),
                 premade: path => CharacterFile.Read(data.Read(path)), aiPackets: _aiPackets, trapProfile: map => TrapProfile(map, data.Read),
@@ -57,7 +58,8 @@ public partial class TemplePreview
             ChangeElevation(_travel!.Location.Elevation); if (walking != _walkMode) ToggleWalkMode();
             var selected = _layout!.Objects.FirstOrDefault(o => o.Source.Key == selectedKey && VisibleObject(o));
             if (selected != null) SelectObject(selected);
-            _focus = Point(FalloutGrid.HexCenter(_travel.Location.Hex) - _layout!.Origin, 0); _camera.Size = 32; UpdateCamera();
+            GroundPoint restoredLocal = FalloutGrid.HexCenter(_travel.Location.Hex) - _layout!.Origin;
+            _focus = Point(restoredLocal, SampleWalkableGroundY(restoredLocal)); _camera.Size = 32; UpdateCamera();
             if (restored.OnWorldMap) OpenWorldMapWindow();
             NavigationStatus($"{(index == CheckpointSlots.QuickIndex ? "Quick save" : $"Slot {index:00}")} carregado · mapa {_campaign.CurrentMap} · XP {_campaign.Experience}");
         }

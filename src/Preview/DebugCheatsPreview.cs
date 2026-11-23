@@ -383,7 +383,7 @@ public partial class TemplePreview
         AddQuick("TempleE0", "Templo · Nível 1", 3, 0);
         AddQuick("TempleE1", "Templo · Nível 2", 3, 1);
         AddQuick("TempleE2", "Templo · Cameron (E2)", 3, 2);
-        AddQuick("ArTemple", "Entrada do Templo", 126, 0);
+        AddQuick("ArTemple", "Entrada do Templo", 126, 0, ArroyoTempleEntrance.CanonicalStartHex, ArroyoTempleEntrance.CanonicalStartRotation);
         AddQuick("ArVillage", "Vila de Arroyo (Centro)", 4, 0, 20517, 2);
         AddQuick("ArCaveExit", "Arroyo · Saída Caverna", 4, 0, 8895, 2);
         AddQuick("ArBridge", "Ponte de Arroyo", 5, 0);

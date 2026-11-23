@@ -387,6 +387,7 @@ void fragment() {
         _arroyoLights.Clear();
         _arroyoOriginals.Clear();
         _arroyoLabels.Clear();
+        _arroyoTempleEntranceAnchor = null;
         _arroyoPropCount = _arroyoStructureCount = _arroyoMissingCount = 0;
         if (_layout == null || _campaign == null || !ArroyoSceneryCatalog.IsArroyoExteriorMap(_campaign.CurrentMap)) return;
 
@@ -531,6 +532,10 @@ void fragment() {
             {
                 BuildBrahminCorralAssembly(container, cluster, resources);
             }
+            else if (cluster.Id == "ArroyoTempleEntrance")
+            {
+                BuildTempleEntranceAssembly(container, asset, cluster.Center, resources);
+            }
             else
             {
                 float targetSpan = Math.Max(cluster.Width, cluster.Length);
@@ -549,16 +554,22 @@ void fragment() {
                     DressVaultDwellerMonument(container, cluster.Center, cluster.YawRadians);
                 }
             }
-            if (cluster.Category is ArroyoSceneryCategory.Yurt or ArroyoSceneryCategory.Cliff or ArroyoSceneryCategory.TribalProp or ArroyoSceneryCategory.Fence)
+            if (cluster.Id != "ArroyoTempleEntrance"
+                && cluster.Category is ArroyoSceneryCategory.Yurt or ArroyoSceneryCategory.Cliff or ArroyoSceneryCategory.TribalProp or ArroyoSceneryCategory.Fence)
                 ApplyWallCutoutToNode(container);
             _arroyoStructureCount++;
         }
 
         // 2) Single-object Arroyo props (well, campfires, rustic corral fences, gate, crops, cacti, varied trees, boulders, totems, cart, goo/water).
+        // On Map 126 (artemple.map) outside --nature-test / tall-cover audit, visually upgrade NaturePresentation's
+        // 138 tree7/8/9 trees (burnt stumps) and 23 pale Commonwealth rocks to Arroyo's cohesive desert canyon grove
+        // & dark Mojave boulders while keeping NatureModels counts, picking, descriptions and --nature-test completely intact.
+        bool upgradeTempleGrove = mapId == ArroyoSceneryCatalog.TempleMapId && !_natureTest && !_coverTallAuditTest;
         var fences = _layout.Objects.Where(o => !o.Hidden && ArroyoSceneryCatalog.IsWoodenFenceWall(o.Source)).ToArray();
         var allResolved = _layout.Objects
             .Where(o => !o.Hidden && !structureMembers.Contains(o.Source.Key))
-            .Select(o => (Object: o, Spec: ArroyoSceneryCatalog.ResolveSingle(mapId, o.Source)))
+            .Select(o => (Object: o, Spec: ArroyoSceneryCatalog.ResolveSingle(mapId, o.Source)
+                ?? (upgradeTempleGrove ? ArroyoSceneryCatalog.ResolveTempleEntranceTree(o.Source) ?? ArroyoSceneryCatalog.ResolveTempleEntranceRock(o.Source) : null)))
             .Where(p => p.Spec != null)
             .ToArray();
 
@@ -725,7 +736,7 @@ void fragment() {
                 if (!_bodies.TryGetValue(obj.Source.Key, out StaticBody3D? body)) continue;
 
                 foreach (Node child in body.GetChildren())
-                    if (child is VisualInstance3D visual && !_arroyoOriginals.ContainsKey(visual))
+                    if (child is VisualInstance3D visual && !_natureOriginals.ContainsKey(visual) && !_arroyoOriginals.ContainsKey(visual))
                         _arroyoOriginals.Add(visual, visual.Visible);
 
                 // Full organic 0..2pi rotation on natural flora/boulders so groves never look like cloned stamps!
@@ -857,7 +868,7 @@ void fragment() {
             {
                 if (!_bodies.TryGetValue(shovelObj.Source.Key, out StaticBody3D? body)) continue;
                 foreach (Node child in body.GetChildren())
-                    if (child is VisualInstance3D visual && !_arroyoOriginals.ContainsKey(visual))
+                    if (child is VisualInstance3D visual && !_natureOriginals.ContainsKey(visual) && !_arroyoOriginals.ContainsKey(visual))
                         _arroyoOriginals.Add(visual, visual.Visible);
                 var shovelNode = shovelAsset.Scene.Instantiate<Node3D>();
                 shovelNode.Name = "ArroyoGroundShovel";
@@ -867,6 +878,28 @@ void fragment() {
                 body.AddChild(shovelNode);
                 _arroyoLabels[shovelObj.Source.Key] = "Pá de madeira";
                 body.SetMeta("arroyo_prop", "ArroyoShovel");
+                _arroyoPropCount++;
+            }
+        }
+
+        // 2d) Replace loose collectible desert throwing rock (PID 19 beside Klint on artemple.map) inside its StaticBody3D
+        // so picking up the stone cleanly hides its 3D mesh instead of showing a bright white provisional box!
+        ArroyoAsset? groundRockAsset = LoadArroyoAsset(ArroyoBridgeDir + "BridgeDarkRock02.glb") ?? LoadArroyoAsset(ArroyoOverhaulDir + "ArroyoBoulder04.glb");
+        if (groundRockAsset != null)
+        {
+            foreach (PreviewObject rockObj in _layout.Objects.Where(o => !o.Hidden && ArroyoSceneryCatalog.IsArroyoGroundRock(o.Source)))
+            {
+                if (!_bodies.TryGetValue(rockObj.Source.Key, out StaticBody3D? body)) continue;
+                foreach (Node child in body.GetChildren())
+                    if (child is VisualInstance3D visual && !_arroyoOriginals.ContainsKey(visual))
+                        _arroyoOriginals.Add(visual, visual.Visible);
+                var rockNode = groundRockAsset.Scene.Instantiate<Node3D>();
+                rockNode.Name = "ArroyoGroundRock";
+                float bodyHalfY = Dimensions(PreviewKind.Item).Y * 0.5f;
+                rockNode.Transform = GroundedTransform(groundRockAsset, new Vector3(0f, -bodyHalfY + 0.01f, 0f), 0.36f, 0.72f, sinkY: 0.02f, scaleYMult: 0.76f);
+                body.AddChild(rockNode);
+                _arroyoLabels[rockObj.Source.Key] = "Pedra do deserto";
+                body.SetMeta("arroyo_prop", "ArroyoGroundRock");
                 _arroyoPropCount++;
             }
         }
@@ -1721,6 +1754,9 @@ void fragment() {
                 if (ArroyoBridgeCanyon.IsInsideCanyonBand(sx, sy, rimMarginPx: -12.0)) return false;
                 if (sx >= 3775.0 && sx <= 4335.0 && sy >= 245.0 && sy <= 665.0) return false; // keep central bridge camp clear
             }
+            if (mapId == ArroyoSceneryCatalog.TempleMapId && _arroyoTempleEntranceAnchor.HasValue
+                && ArroyoTempleEntrance.IsInsideTempleFootprint(gp, _arroyoTempleEntranceAnchor.Value))
+                return false;
             return true;
         }
 
@@ -1731,6 +1767,9 @@ void fragment() {
                 var (sx, sy) = FalloutGrid.OriginalScreen(new GroundPoint(gp.X + _layout.Origin.X, gp.Z + _layout.Origin.Z));
                 if (ArroyoBridgeCanyon.IsInsideCanyonBand(sx, sy, rimMarginPx: -8.0)) return;
             }
+            if (mapId == ArroyoSceneryCatalog.TempleMapId && _arroyoTempleEntranceAnchor.HasValue
+                && ArroyoTempleEntrance.IsInsideTempleFootprint(gp, _arroyoTempleEntranceAnchor.Value))
+                return;
             // Keep tufts out of tent interiors & firepits
             foreach (var (yc, rad, _) in yurtCenters)
             {
@@ -1932,6 +1971,31 @@ void fragment() {
             }
             batch.Node.Multimesh.VisibleInstanceCount = idx;
             batch.Node.Visible = idx > 0;
+        }
+
+        // On artemple.map (Map 126) during live Arroyo 3D presentation (outside --nature-test & tall-cover audit),
+        // suppress the legacy Nature burnt-tree-stump & pale rock MultiMesh batches since cohesive Arroyo desert
+        // grove trees & dark Mojave boulders cover those objects cleanly.
+        bool hideLegacyTempleNature = active
+            && !_natureTest
+            && !_coverTallAuditTest
+            && _campaign?.CurrentMap == ArroyoSceneryCatalog.TempleMapId;
+        if (hideLegacyTempleNature)
+        {
+            foreach (NatureBatch nb in _natureBatches)
+            {
+                if (IsInstanceValid(nb.Node)
+                    && (nb.Node.Name == "Nature_BlastedForestBurntTreeStump01"
+                        || nb.Node.Name == "Nature_RockS01"
+                        || nb.Node.Name == "Nature_RiverRock1"))
+                    nb.Node.Visible = false;
+            }
+        }
+        SyncTempleExitZonesElevation();
+        if (_walkerNode != null && _walker != null && _layout != null)
+        {
+            GroundPoint wLocal = _walker.Position - _layout.Origin;
+            _walkerNode.Position = Point(wLocal, SampleWalkableGroundY(wLocal));
         }
     }
 

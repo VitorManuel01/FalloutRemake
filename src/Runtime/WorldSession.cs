@@ -525,7 +525,7 @@ public sealed partial class WorldSession
         _elderQuestDialogue = null;
         _elderQuestRepeatDialogue = null;
         if (saved == null) return;
-        if (InitialMap != 3 || !_enteredMaps.Contains(4) || _templeProgress == null
+        if (InitialMap is not (3 or 126) || !_enteredMaps.Contains(4) || _templeProgress == null
             || _arroyoReward is not { Experience: ArroyoRewardProfile.BaseExperience }
             || !_areas.TryGetValue(4, out var village) || ArroyoElderSource.Match(village.Map) == null
             || _arroyoGlobals != new ArroyoRewardProfile(village.Map.Source.Sha256 == ArroyoRewardProfile.RpuMapHash).EntryGlobals())

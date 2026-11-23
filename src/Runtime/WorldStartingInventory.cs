@@ -45,16 +45,19 @@ public sealed partial class ItemTransferSession
 
 public sealed partial class WorldSession
 {
-    // TempleMapScriptIndex: arcaves.map's header script (1-based scripts.lst line 25 = arcaves.int).
-    public const int StartingSpearPid = 7, TempleMapScriptIndex = 25;
+    // TempleMapScriptIndex: arcaves.map's header script (scripts.lst line 25 = arcaves.int).
+    // ArTempleMapScriptIndex: artemple.map's header script (scripts.lst line 745 = artemple.int, original Initial_Inven host).
+    public const int StartingSpearPid = 7, TempleMapScriptIndex = 25, ArTempleMapScriptIndex = 745;
     public static string StartingKitKey(int map) => $"start:{map}:artemple-initial-inven";
 
-    // The Temple caves (initial map 3, arcaves) get the kit; the spear borrows the header of a spear the MAP places
-    // (same PID: FID and flags of the original object, hand/worn flags cleared), since the script creates it from the PID.
+    // The Temple caves (initial map 3, arcaves) or canonical Temple Entrance (initial map 126, artemple) get the kit;
+    // the spear borrows the header of a spear the MAP places (same PID: FID and flags of the original object, hand/worn flags cleared),
+    // since artemple.int's Initial_Inven creates it from PID_SPEAR (7).
     private void InstallStartingInventory(WorldArea area)
     {
         MapDocument map = area.Map;
-        if (map.Prefix.Header.MapIndex != InitialMap || map.Prefix.Header.ScriptIndex != TempleMapScriptIndex) return;
+        if (map.Prefix.Header.MapIndex != InitialMap
+            || map.Prefix.Header.ScriptIndex is not (TempleMapScriptIndex or ArTempleMapScriptIndex)) return;
         MapObject? model = map.ObjectLayers.SelectMany(l => l.Objects).SelectMany(o => o.Inventory).Select(e => e.Object)
             .Where(o => o.Header.Pid == StartingSpearPid).OrderBy(o => o.Offset).FirstOrDefault();
         if (model == null || map.Prototypes.All(p => p.Pid != StartingSpearPid)) return;

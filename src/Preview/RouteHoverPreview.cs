@@ -79,7 +79,8 @@ public partial class TemplePreview
         _hoverTarget.Visible = hex is int;
         if (hex is not int target) return;
         _hoverTargetMaterial!.AlbedoColor = new Color(color);
-        _hoverTarget.Position = Point(FalloutGrid.HexCenter(target) - _layout.Origin, .03f);
+        GroundPoint targetLocal = FalloutGrid.HexCenter(target) - _layout.Origin;
+        _hoverTarget.Position = Point(targetLocal, SampleWalkableGroundY(targetLocal) + .03f);
         _hoverCross!.Visible = refused;
         _hoverCost!.Visible = cost != null; _hoverCost.Text = cost ?? "";
     }
@@ -97,6 +98,7 @@ public partial class TemplePreview
     {
         if (_layout == null) return null;
         Vector3 origin = _camera.ProjectRayOrigin(screen), direction = _camera.ProjectRayNormal(screen);
+        if (TryPickTempleWalkableHex(origin, direction, out int stairHex)) return stairHex;
         if (Math.Abs(direction.Y) < .001f) return null;
         float distance = -origin.Y / direction.Y;
         if (distance < 0 || distance > _camera.Far) return null;

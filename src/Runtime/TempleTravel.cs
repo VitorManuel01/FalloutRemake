@@ -29,8 +29,18 @@ public sealed class TempleTravel
         _prototypes = map.Prototypes.ToDictionary(p => p.Pid);
         Location = Entry();
     }
-    internal ActorLocation Entry() => new(_map.Prefix.Header.MapIndex, _map.Prefix.Header.EnteringElevation,
-        _map.Prefix.Header.EnteringTile, _map.Prefix.Header.EnteringRotation);
+    internal ActorLocation Entry()
+    {
+        // Authentic Fallout 2 scripts/artemple.int map_enter_p_proc executes override_map_start(17488 % 200, 87, 0, 5),
+        // placing the Chosen One squarely on the central Temple of Trials staircase facing NW (rot 5) toward the doorway.
+        if (_map.Prefix.Header.MapIndex == ArroyoSceneryCatalog.TempleMapId
+            && _map.Prefix.Header.ScriptIndex == WorldSession.ArTempleMapScriptIndex
+            && _map.Prefix.Layers.Any(l => l.Elevation == 0)
+            && _doors.Navigation(0).Walkable(ArroyoTempleEntrance.CanonicalStartHex))
+            return new(ArroyoSceneryCatalog.TempleMapId, 0, ArroyoTempleEntrance.CanonicalStartHex, ArroyoTempleEntrance.CanonicalStartRotation);
+        return new(_map.Prefix.Header.MapIndex, _map.Prefix.Header.EnteringElevation,
+            _map.Prefix.Header.EnteringTile, _map.Prefix.Header.EnteringRotation);
+    }
     public void Reset() => Location = Entry();
     public bool CanArrive(ActorLocation destination) => destination.Map == _map.Prefix.Header.MapIndex
         && destination.Elevation is >= 0 and <= 2 && destination.Rotation is >= 0 and <= 5

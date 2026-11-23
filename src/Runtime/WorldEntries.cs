@@ -35,7 +35,7 @@ public sealed partial class WorldSession
             ? new ActorLocation(4, 0, 8895, 2)
             : new ActorLocation(4, 0, 20517, 0);
         if (_enteredMaps.Contains(destination.Map) || destination != expectedDestination || CurrentMap != 3
-            || InitialMap != 3 || _arroyoProfile == null) return null;
+            || InitialMap is not (3 or 126) || _arroyoProfile == null) return null;
         bool killed = _duelOutcome == TempleDuelOutcome.Killed;
         TempleNpcDepartureProfile? temple = _templeProgress?.Profile ?? (killed ? _duelProfile : null);
         if (temple == null) return null;
@@ -68,7 +68,7 @@ public sealed partial class WorldSession
         }
         // The challenge block is restored later; its saved outcome tells which trial was passed (checked there against the world).
         bool killed = saved.Duel?.Outcome == TempleDuelOutcome.Killed, speech = _templeProgress?.Path == TempleTrialPath.Speech;
-        if (InitialMap != 3 || !maps.Contains(4) || _templeProgress == null && !killed || _arroyoProfile == null
+        if (InitialMap is not (3 or 126) || !maps.Contains(4) || _templeProgress == null && !killed || _arroyoProfile == null
             || !_areas.TryGetValue(4,out var village) || !_areas.TryGetValue(3,out var caves)
             || (caves.Map.Source.Sha256 != TempleBarrierEffectProposal.MapHash && caves.Map.Source.Sha256 != TempleBarrierEffectProposal.RpuMapHash)
             || reward.Experience != ArroyoRewardProfile.Experience(speech))

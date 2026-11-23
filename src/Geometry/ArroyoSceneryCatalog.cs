@@ -50,15 +50,16 @@ public sealed record ArroyoStructureCluster(
 
 /// <summary>
 /// Pure .NET catalog mapping verified Fallout 2 PIDs/FIDs in Arroyo exterior maps (<c>maps/arvillag.map</c> Map 4,
-/// <c>maps/arbridge.map</c> Map 5 and <c>maps/argarden.map</c> Map 35) to curated FO4 / Fallout34 / FalloutNV34 /
-/// NukaWorld 3D GLB assets in <c>Assets/Arroyo/Overhaul/</c> without touching <see cref="NaturePresentation"/>
-/// (Maps 4/126 rocks &amp; Temple exterior burnt trees) or original MAP records.
+/// <c>maps/arbridge.map</c> Map 5, <c>maps/argarden.map</c> Map 35 and <c>maps/artemple.map</c> Map 126) to curated
+/// FO4 / Fallout34 / FalloutNV34 / NukaWorld &amp; custom 3D GLB assets in <c>Assets/Arroyo/Overhaul/</c> without
+/// touching <see cref="NaturePresentation"/> (Maps 4/126 rocks &amp; Temple exterior burnt trees) or original MAP records.
 /// </summary>
 public static class ArroyoSceneryCatalog
 {
     public const int VillageMapId = 4;
     public const int BridgeMapId = 5;
     public const int GardenMapId = 35;
+    public const int TempleMapId = 126;
 
     private const string OverhaulDir = "res://Assets/Arroyo/Overhaul/";
     private const string BridgeDir = "res://Assets/Arroyo/Bridge/";
@@ -169,7 +170,7 @@ public static class ArroyoSceneryCatalog
         OverhaulDir + "ArroyoClayPot02.glb"
     };
 
-    public static bool IsArroyoExteriorMap(int mapId) => mapId is VillageMapId or BridgeMapId or GardenMapId;
+    public static bool IsArroyoExteriorMap(int mapId) => mapId is VillageMapId or BridgeMapId or GardenMapId or TempleMapId;
 
     private static int ObjectTypeOf(MapObject obj) => (obj.Header.Pid >> 24) & 0xFF;
     private static double Hypot(double dx, double dz) => Math.Sqrt(dx * dx + dz * dz);
@@ -235,6 +236,50 @@ public static class ArroyoSceneryCatalog
     public static bool IsGardenMountainCliff(int mapId, MapObject obj) =>
         mapId == GardenMapId && ObjectTypeOf(obj) == 2 && obj.Header.Pid is 33555123 or 33555124 or 33555125 or 33555126 or 33555127 or 33555128;
 
+    /// <summary>True for the two animated stone braziers (<c>Firepit</c> PIDs 33555797/33555798) flanking the Temple of Trials stairs on <c>artemple.map</c>.</summary>
+    public static bool IsTempleEntranceBrazier(MapObject obj) =>
+        ObjectTypeOf(obj) == 2 && obj.Header.Pid is 33555797 or 33555798;
+
+    /// <summary>
+    /// True for all architectural Temple of Trials facade sprites (<c>PID 33555791..33555796, 33555800..33555801</c>),
+    /// flanking stone braziers (<c>33555797..33555798</c>) and RPU mountain cliff walls (<c>33555123..33555128,
+    /// 33556511..33556512</c>) owned by the unified 3D <c>ArroyoTempleEntrance</c> structure assembly on <c>artemple.map</c> (Map 126).
+    /// </summary>
+    public static bool IsTempleEntranceFacade(int mapId, MapObject obj) =>
+        mapId == TempleMapId && ObjectTypeOf(obj) == 2 && obj.Header.Pid is
+            33555791 or 33555792 or 33555793 or 33555794 or 33555795 or 33555796 or 33555800 or 33555801
+            or 33555797 or 33555798
+            or 33555123 or 33555124 or 33555125 or 33555126 or 33555127 or 33555128 or 33556511 or 33556512;
+
+    /// <summary>
+    /// Resolves authentic Arroyo canyon/desert grove 3D trees for <c>artemple.map</c>'s <c>tree7/8/9</c>
+    /// (<c>PID 33555377..33555379</c>) during live Arroyo 3D exterior rendering, while keeping
+    /// <see cref="NaturePresentation"/> and <c>--nature-test</c> completely untouched.
+    /// </summary>
+    public static ArroyoPropSpec? ResolveTempleEntranceTree(MapObject obj)
+    {
+        if (ObjectTypeOf(obj) != 2) return null;
+        int pid = obj.Header.Pid;
+        if (pid is 33555377 or 33555378)
+        {
+            string tree = CanyonTreesLive[DeterministicIndex(obj, CanyonTreesLive.Length)];
+            float tw = tree.EndsWith("CedarA.glb", StringComparison.Ordinal) ? 2.55f : 2.30f;
+            return new(tree, tw, ArroyoSceneryCategory.Tree, "Árvore do bosque do Templo");
+        }
+        if (pid == 33555379)
+        {
+            string tree = BridgeGroveTrees[DeterministicIndex(obj, BridgeGroveTrees.Length)];
+            float tw = tree.Contains("DeadScrub01", StringComparison.Ordinal) ? 1.42f
+                : tree.Contains("DeadScrub02", StringComparison.Ordinal) ? 1.52f
+                : tree.Contains("DeadScrub03", StringComparison.Ordinal) ? 3.15f
+                : tree.Contains("DeadScrub04", StringComparison.Ordinal) ? 3.25f
+                : tree.Contains("TreeCanyonB", StringComparison.Ordinal) ? 2.45f
+                : 2.95f;
+            return new(tree, tw, ArroyoSceneryCategory.Tree, "Árvore seca do Templo");
+        }
+        return null;
+    }
+
     /// <summary>True for the Arroyo Village well (Vanilla <c>well1.frm</c> 0x0200017F or RPU <c>well2.frm</c> 0x020001C2).</summary>
     public static bool IsVillageWell(MapObject obj) =>
         ObjectTypeOf(obj) == 2
@@ -244,6 +289,26 @@ public static class ArroyoSceneryCatalog
     /// <summary>True for the loose ground wooden shovel (<c>PID 289</c>, <c>shovel1.frm</c>) beside the handcart in Arroyo.</summary>
     public static bool IsArroyoGroundShovel(MapObject obj) =>
         ObjectTypeOf(obj) == 0 && obj.Header.Pid == 289;
+
+    /// <summary>True for the loose collectible desert throwing rock (<c>PID 19</c>) on <c>artemple.map</c> beside Klint.</summary>
+    public static bool IsArroyoGroundRock(MapObject obj) =>
+        ObjectTypeOf(obj) == 0 && obj.Header.Pid == 19;
+
+    /// <summary>
+    /// Resolves weathered Mojave boulders for <c>artemple.map</c>'s 23 <see cref="NaturePresentation"/> rocks
+    /// (<c>PID 33554522..33554525</c>) during live Arroyo 3D exterior rendering so Klint's clearing matches
+    /// the surrounding dark Arroyo rock formations while keeping <c>--nature-test</c> untouched.
+    /// </summary>
+    public static ArroyoPropSpec? ResolveTempleEntranceRock(MapObject obj)
+    {
+        if (ObjectTypeOf(obj) != 2) return null;
+        int pid = obj.Header.Pid;
+        if (pid is 33554522 or 33554523)
+            return new(BridgeDarkRocks[DeterministicIndex(obj, BridgeDarkRocks.Length)], 1.18f, ArroyoSceneryCategory.Rock, "Formação rochosa de Arroyo");
+        if (pid is 33554524 or 33554525)
+            return new(BridgeDarkRocks[DeterministicIndex(obj, BridgeDarkRocks.Length)], 0.96f, ArroyoSceneryCategory.Rock, "Pedra do deserto");
+        return null;
+    }
 
     /// <summary>True for radioactive goo / toxic slime pools in Arroyo Wilderness (<c>argarden.map</c> Map 35).</summary>
     public static bool IsToxicPool(MapObject obj) =>
@@ -271,7 +336,7 @@ public static class ArroyoSceneryCatalog
         if (NaturePresentation.Resolve(mapId, obj) != null) return null;
         if (IsYurtWall(obj) || IsYurtAccessory(obj) || IsBridgeRailing(obj) || IsBridgeCanyon(obj)
             || IsVaultDwellerMonument(obj) || IsVillageTempleExitCliff(mapId, obj)
-            || IsGardenMountainCliff(mapId, obj)) return null;
+            || IsGardenMountainCliff(mapId, obj) || IsTempleEntranceFacade(mapId, obj)) return null;
 
         int type = ObjectTypeOf(obj);
         int pid = obj.Header.Pid;
@@ -438,17 +503,17 @@ public static class ArroyoSceneryCatalog
         // Desert rubble / trash piles in Wilderness (trash2/3.frm) & weed09 / ROCKMB01 rocks
         if (pid is 33554744 or 33554745)
             return new(OverhaulDir + "ArroyoRubblePile02.glb", 1.65f, ArroyoSceneryCategory.Rock, "Entulho do deserto");
-        bool useDarkRocks = mapId is BridgeMapId or GardenMapId;
+        bool useDarkRocks = mapId is BridgeMapId or GardenMapId or TempleMapId;
         if (pid is 33554542 or 33556235)
             return new(useDarkRocks ? BridgeDir + "BridgeDarkRock02.glb" : OverhaulDir + "ArroyoBoulder04.glb", 1.05f, ArroyoSceneryCategory.Rock, "Pedras do deserto");
 
-        // Varied Zion Canyon boulders, desert rocks & mountain walls (Maps 4/5/35 non-NaturePresentation PIDs)
+        // Varied Zion Canyon boulders, desert rocks & mountain walls (Maps 4/5/35/126 non-NaturePresentation PIDs)
         if (pid is 33554506 or 33554507 or 33554511 or 33554512 or 33554524 or 33554525 or 33554862 or 33554863 or 33554864 or 33554866 or 33554867)
             return new(useDarkRocks ? BridgeDarkRocks[DeterministicIndex(obj, BridgeDarkRocks.Length)] : CanyonBoulders[DeterministicIndex(obj, CanyonBoulders.Length)],
                 mapId == BridgeMapId ? 0.85f : 1.05f, ArroyoSceneryCategory.Rock, "Pedra do deserto");
         if (pid is 33554510 or 33554522 or 33554523 or 33554710 or 33554711 or 33554712 or 33554860 or 33554861 or 33554893 or 33554894 or 33554896 or 33555120)
             return new(useDarkRocks ? BridgeDarkRocks[DeterministicIndex(obj, BridgeDarkRocks.Length)] : CanyonBoulders[DeterministicIndex(obj, 2)],
-                mapId == BridgeMapId ? 0.92f : 1.48f, ArroyoSceneryCategory.Rock, "Formação rochosa");
+                mapId == BridgeMapId ? 0.92f : mapId == TempleMapId ? 1.28f : 1.48f, ArroyoSceneryCategory.Rock, "Formação rochosa");
         if (pid is 33555123 or 33555124 or 33555125 or 33555126 or 33555127 or 33555128 or 33555802 or 33555803)
         {
             string cliff = (DeterministicIndex(obj, 2) == 0) ? OverhaulDir + "ArroyoCanyonWall01.glb" : OverhaulDir + "ArroyoCanyonWall02.glb";
@@ -620,6 +685,34 @@ public static class ArroyoSceneryCatalog
                     YawRadians: 0f,
                     RepeatSegments: 1,
                     MemberKeys: gardenCliffs.Select(o => o.Source.Key).ToArray()));
+            }
+        }
+
+        // 1e) Temple of Trials Exterior Entrance (artemple.map, Map 126): custom monumental Temple Entrance facade
+        // carved into the Arroyo canyon cliff face, two burning stone braziers (tiles 17294/17278), walkable central
+        // staircase up to hex 16486 / doorway exits (15686/15885/15887) and continuous flanking Mojave cliff walls.
+        if (mapId == TempleMapId)
+        {
+            var templePieces = objects.Where(o => !o.Hidden && IsTempleEntranceFacade(mapId, o.Source)).ToArray();
+            if (templePieces.Length > 0)
+            {
+                var braziers = templePieces.Where(o => IsTempleEntranceBrazier(o.Source)).ToArray();
+                GroundPoint anchor = braziers.Length >= 2
+                    ? new GroundPoint(
+                        braziers.Average(o => o.Position.X) + ArroyoTempleEntrance.AnchorXOffsetFromFirepits,
+                        braziers.Average(o => o.Position.Z) + ArroyoTempleEntrance.AnchorZOffsetFromFirepits)
+                    : ArroyoTempleEntrance.DefaultAnchor;
+                result.Add(new ArroyoStructureCluster(
+                    Id: "ArroyoTempleEntrance",
+                    Category: ArroyoSceneryCategory.Cliff,
+                    AssetPath: OverhaulDir + "ArroyoTempleEntrance.glb",
+                    DisplayLabel: "Entrada do Templo dos Ensaios",
+                    Center: anchor,
+                    Width: 26.5f,
+                    Length: 13.5f,
+                    YawRadians: 0f,
+                    RepeatSegments: 1,
+                    MemberKeys: templePieces.Select(o => o.Source.Key).ToArray()));
             }
         }
 

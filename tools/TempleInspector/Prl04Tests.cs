@@ -189,6 +189,63 @@ internal static class Prl04Tests
             var (sxAfter, syAfterBase) = FalloutGrid.OriginalScreen(new GroundPoint(projected!.Value.ShiftedLocalPos.X + origin.X, projected.Value.ShiftedLocalPos.Z + origin.Z));
             double syAfterProjected = syAfterBase - projected.Value.TargetY * Math.Cos(Math.Atan(ArroyoBridgeCanyon.CameraPitchTan)) * MapScrollBounds.PixelsPerOrthoUnit;
             Assert(Math.Abs(sxAfter - sxBefore) < 0.05 && Math.Abs(syAfterProjected - syBefore) < 0.25);
+
+            // Temple of Trials Entrance (Map 126, artemple.map): cluster facade + braziers, keep NaturePresentation intact,
+            // resolve cohesive Arroyo grove trees and verify pure-math walkable stair elevation & ray-picking!
+            Assert(ArroyoSceneryCatalog.IsArroyoExteriorMap(126));
+            Assert(ArroyoSceneryCatalog.ResolveSingle(126, MakeObj(400, 33555377, 33555388, 19523)) == null); // NaturePresentation untouched
+            Assert(ArroyoSceneryCatalog.ResolveTempleEntranceTree(MakeObj(400, 33555377, 33555388, 19523))?.Category == ArroyoSceneryCategory.Tree);
+            Assert(ArroyoSceneryCatalog.ResolveTempleEntranceRock(MakeObj(402, 33554522, 33554609, 21106))?.Category == ArroyoSceneryCategory.Rock);
+            Assert(ArroyoSceneryCatalog.IsArroyoGroundRock(MakeObj(403, 19, 53, 21503, 5)));
+            Assert(ArroyoSceneryCatalog.ResolveSingle(126, MakeObj(401, 33555374, 33555385, 21303))?.AssetPath.EndsWith("ArroyoTotem.glb", StringComparison.Ordinal) == true);
+            GroundPoint artOrigin = FalloutGrid.HexCenter(18492);
+            var templeObjs = new[]
+            {
+                new PreviewObject(MakeObj(410, 33555792, 33555806, 13085), PreviewKind.Scenery, FalloutGrid.HexCenter(13085) - artOrigin, false),
+                new PreviewObject(MakeObj(411, 33555797, 33555811, 17294), PreviewKind.Scenery, FalloutGrid.HexCenter(17294) - artOrigin, false),
+                new PreviewObject(MakeObj(412, 33555798, 33555812, 17278), PreviewKind.Scenery, FalloutGrid.HexCenter(17278) - artOrigin, false),
+            };
+            ArroyoStructureCluster[] templeClusters = ArroyoSceneryCatalog.BuildStructures(126, templeObjs);
+            Assert(templeClusters.Length == 1 && templeClusters[0].Id == "ArroyoTempleEntrance"
+                && templeClusters[0].AssetPath.EndsWith("ArroyoTempleEntrance.glb", StringComparison.Ordinal)
+                && templeClusters[0].MemberKeys.Length == 3);
+            GroundPoint tAnchor = templeClusters[0].Center;
+            GroundPoint plazaHex = FalloutGrid.HexCenter(18492) - artOrigin;
+            GroundPoint canonicalStart = FalloutGrid.HexCenter(ArroyoTempleEntrance.CanonicalStartHex) - artOrigin;
+            GroundPoint landingHex = FalloutGrid.HexCenter(16486) - artOrigin;
+            GroundPoint doorwayExitHex = FalloutGrid.HexCenter(15686) - artOrigin;
+            Assert(ArroyoTempleEntrance.SampleWalkableY(plazaHex, tAnchor) == 0f);
+            float startY = ArroyoTempleEntrance.SampleWalkableY(canonicalStart, tAnchor);
+            Assert(startY > 0.35f && startY < ArroyoTempleEntrance.LandingFloorY - 0.35f);
+            Assert(Math.Abs(ArroyoTempleEntrance.SampleWalkableY(landingHex, tAnchor) - ArroyoTempleEntrance.LandingFloorY) < 0.01f);
+            Assert(Math.Abs(ArroyoTempleEntrance.SampleWalkableY(doorwayExitHex, tAnchor) - ArroyoTempleEntrance.LandingFloorY) < 0.01f);
+            Assert(ArroyoTempleEntrance.TryIntersectWalkableSurface(landingHex.X, ArroyoTempleEntrance.LandingFloorY + 5.0, landingHex.Z, 0.0, -1.0, 0.0, tAnchor, out GroundPoint hitLanding)
+                && Math.Abs(hitLanding.X - landingHex.X) < 0.01 && Math.Abs(hitLanding.Z - landingHex.Z) < 0.01);
+            Assert(ArroyoTempleEntrance.TryIntersectWalkableSurface(canonicalStart.X, startY + 5.0, canonicalStart.Z, 0.0, -1.0, 0.0, tAnchor, out GroundPoint hitStair)
+                && Math.Abs(hitStair.X - canonicalStart.X) < 0.01 && Math.Abs(hitStair.Z - canonicalStart.Z) < 0.01);
+
+            // Perimeter forest mask populates West/East/South/Ultrawide borders while keeping central plaza, Klint & Village exit clear
+            Assert(ArroyoTempleEntrance.IsPerimeterForestZone(3200, 650));   // West forest flank
+            Assert(ArroyoTempleEntrance.IsPerimeterForestZone(2750, 850));   // Far-west 21:9 ultrawide flank
+            Assert(ArroyoTempleEntrance.IsPerimeterForestZone(4850, 600));   // East forest flank
+            Assert(ArroyoTempleEntrance.IsPerimeterForestZone(5300, 450));   // Far-east 21:9 ultrawide flank
+            Assert(ArroyoTempleEntrance.IsPerimeterForestZone(4450, 920));   // South-east woodland
+            Assert(!ArroyoTempleEntrance.IsPerimeterForestZone(4064, 476));  // Central sandy plaza (EnteringTile 18492)
+            Assert(!ArroyoTempleEntrance.IsPerimeterForestZone(4048, 680));  // Klint clearing
+            Assert(!ArroyoTempleEntrance.IsPerimeterForestZone(3845, 848));  // SW Arroyo Village exit clearing
+            Assert(!ArroyoTempleEntrance.IsPerimeterForestZone(3400, 280));  // Behind west rock cliff face
+
+            // Canonical artemple.int New Game entry: TempleTravel.Entry() places Chosen One on hex 17488, rot 5 (mid-stairs)
+            MapDocument rawTemple = WorldTests.Map(126, 3);
+            MapDocument canonicalTemple = rawTemple with
+            {
+                Prefix = rawTemple.Prefix with
+                {
+                    Header = rawTemple.Prefix.Header with { ScriptIndex = WorldSession.ArTempleMapScriptIndex, EnteringTile = 18492, EnteringRotation = 2 }
+                }
+            };
+            var templeTravel = new TempleTravel(canonicalTemple, DoorSession.FromMap(canonicalTemple));
+            Assert(templeTravel.Location == new ActorLocation(126, 0, ArroyoTempleEntrance.CanonicalStartHex, ArroyoTempleEntrance.CanonicalStartRotation));
         });
 
         check("PRL-04 ArroyoTerrainBuilder stitches seamless shared vertices, classifies biomes and carves Map 5 canyon chasm relief", () =>

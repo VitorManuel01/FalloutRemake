@@ -607,7 +607,76 @@ public partial class TemplePreview
             await Capture(Path.ChangeExtension(_capture, "prl04-garden-dog.png"));
         }
 
-        GD.Print($"PRL04_BRIDGE_GARDEN_OK: arbridge.map Great Bridge + yurts verified; argarden.map {_arroyoPropCount} props + Dog (Smoke) 66-bone rig verified.");
+        // Map 126: Temple of Trials Entrance (artemple.map) — canonical New Game start on stairs (hex 17488, rot 5),
+        // starting Spear (PID 7), dense ultrawide Arroyo perimeter forest, custom facade, braziers, cliffs & walkable stairs!
+        LoadArroyoExteriorPreviewMap(126);
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        AssertPrl04(_campaign.CurrentMap == 126, "Failed to load Temple of Trials Entrance (Map 126).");
+        AssertPrl04(_campaign.Location == new ActorLocation(126, 0, ArroyoTempleEntrance.CanonicalStartHex, ArroyoTempleEntrance.CanonicalStartRotation),
+            $"Expected canonical artemple start (126/0/17488/5), got {_campaign.Location}.");
+        AssertPrl04(_campaign.Carried.Any(i => i.Source.Header.Pid == WorldSession.StartingSpearPid),
+            "New Game starting on Map 126 (artemple.map) did not receive the canonical starting Spear (PID 7).");
+        AssertPrl04(_arroyoTerrain != null && _arroyoTerrain.Visible && _floor != null && !_floor.Visible,
+            "Shaded 3D PBR terrain did not replace flat floor grid in artemple.map.");
+        AssertPrl04(_arroyoStructureNodes.Any(n => n.Name == "ArroyoTempleEntrance"),
+            "Custom 3D Temple of Trials Entrance assembly missing in artemple.map.");
+        AssertPrl04(_arroyoMissingCount == 0, $"Arroyo Temple Entrance has {_arroyoMissingCount} missing 3D assets.");
+        AssertPrl04(_arroyoLights.Count >= 2, $"Expected >= 2 flickering Temple brazier lights in artemple.map, got {_arroyoLights.Count}.");
+        AssertPrl04(_arroyoTempleEntranceAnchor.HasValue, "Temple Entrance walkable stair anchor not initialized.");
+
+        // Verify Chosen One starts squarely halfway up the 3D central stone staircase (hex 17488, rot 5) and ray-picking hits 17488!
+        GroundPoint templeStartLocal = FalloutGrid.HexCenter(ArroyoTempleEntrance.CanonicalStartHex) - _layout!.Origin;
+        float startStairY = SampleWalkableGroundY(templeStartLocal);
+        AssertPrl04(startStairY > 0.35f && startStairY < ArroyoTempleEntrance.LandingFloorY - 0.35f,
+            $"Canonical start hex 17488 was not positioned mid-stairs: Y={startStairY:F2}m.");
+        AssertPrl04(_walkerNode != null && MathF.Abs(_walkerNode.Position.Y - startStairY) < 0.05f,
+            $"Walker at canonical start hex 17488 did not stand on 3D steps (Y={_walkerNode?.Position.Y:F2}, expected {startStairY:F2}).");
+        Vector2 startScreen = _camera.UnprojectPosition(Point(templeStartLocal, startStairY));
+        AssertPrl04(GroundHexAtScreen(startScreen) == ArroyoTempleEntrance.CanonicalStartHex,
+            $"Ray-picking on canonical Temple stair hex returned {GroundHexAtScreen(startScreen)} instead of 17488.");
+
+        if (_capture != null)
+        {
+            // 1) Exact New Game start view (FocusEntry): Chosen One standing mid-stairs facing the carved doorway
+            await Capture(Path.ChangeExtension(_capture, "prl04-temple-start.png"));
+
+            // 2) Close-up of Chosen One standing on the central stone staircase (hex 17488, rot 5) matching classic FO2 start
+            _focus = Point(templeStartLocal, startStairY + 0.65f); _camera.Size = 11.5f; UpdateCamera();
+            await Capture(Path.ChangeExtension(_capture, "prl04-temple-stairs-close.png"));
+
+            // 3) Wide panoramic framing of Temple Entrance + cliffs + dense West/East/South perimeter forest & Klint
+            GroundPoint tAnchor = _arroyoTempleEntranceAnchor!.Value;
+            _focus = Point(new GroundPoint(tAnchor.X - 1.2, tAnchor.Z + 4.8), 0.35f); _camera.Size = 26f; UpdateCamera();
+            await Capture(Path.ChangeExtension(_capture, "prl04-temple-entrance.png"));
+
+            // 4) Southern courtyard & Arroyo desert forest grove around Klint (acklint.int) & Skull Pole totem
+            PreviewObject klint = _layout!.Objects.Single(o => o.Kind == PreviewKind.Critter);
+            _focus = Point(klint.Position, 0f); _camera.Size = 21f; UpdateCamera();
+            await Capture(Path.ChangeExtension(_capture, "prl04-temple-klint-grove.png"));
+
+            // 5) SW exit zone leading to Arroyo Village surrounded by dense Arroyo desert woodland
+            GroundPoint southExit = FalloutGrid.HexCenter(22911) - _layout.Origin;
+            _focus = Point(southExit, 0f); _camera.Size = 22f; UpdateCamera();
+            await Capture(Path.ChangeExtension(_capture, "prl04-temple-exit-south.png"));
+        }
+
+        // Also verify walking up onto the upper doorway landing (hex 16486) elevates cleanly onto the 3D stone landing & picks 16486!
+        GroundPoint templeLandingLocal = FalloutGrid.HexCenter(16486) - _layout!.Origin;
+        float landingY = SampleWalkableGroundY(templeLandingLocal);
+        AssertPrl04(landingY > 1.2f && landingY < 2.5f, $"Unexpected Temple landing elevation at hex 16486: {landingY:F2}m.");
+        _campaign.Current.Travel.Arrive(new(126, 0, 16486, 2));
+        BindCurrentArea();
+        ChangeElevation(0);
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        AssertPrl04(_walkerNode != null && MathF.Abs(_walkerNode.Position.Y - landingY) < 0.05f,
+            $"Walker at Temple landing hex 16486 did not stand on 3D stone landing (Y={_walkerNode?.Position.Y:F2}, expected {landingY:F2}).");
+        _focus = Point(templeLandingLocal, landingY); _camera.Size = 14f; UpdateCamera();
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        Vector2 landingScreen = _camera.UnprojectPosition(Point(templeLandingLocal, landingY));
+        AssertPrl04(GroundHexAtScreen(landingScreen) == 16486,
+            $"Ray-picking on elevated Temple stone landing returned {GroundHexAtScreen(landingScreen)} instead of 16486.");
+
+        GD.Print($"PRL04_BRIDGE_GARDEN_OK: arbridge.map Great Bridge + yurts verified; argarden.map + Dog (Smoke) verified; artemple.map canonical stair start (17488/5) + perimeter forest + braziers + Mojave cliffs + walkable stairs verified.");
     }
 
     private async Task CheckPrl04CombatInitiativeFloatAndGeckos()

@@ -38,7 +38,8 @@ public partial class TemplePreview
         int start = _travel.Location.Hex;
         if (!_navigation.Walkable(start)) { NavigationStatus("Entrada bloqueada nos dados; marcador não criado."); return; }
         _walker = new HexWalker(_navigation, start);
-        _walkerNode = new Node3D { Name = "NavigationMarker", Position = Point(_walker.Position - _layout.Origin, 0) }; _world.AddChild(_walkerNode);
+        GroundPoint startLocal = _walker.Position - _layout.Origin;
+        _walkerNode = new Node3D { Name = "NavigationMarker", Position = Point(startLocal, SampleWalkableGroundY(startLocal)) }; _world.AddChild(_walkerNode);
         _walkerNode.AddChild(new MeshInstance3D
         {
             Position = new Vector3(0, .6f, 0), Mesh = resources.Own(new CapsuleMesh { Radius = .27f, Height = 1.1f }),
@@ -356,7 +357,11 @@ public partial class TemplePreview
                         _walker.Halt(hex);
                         SetPlayerRunning(false);
                         ClearRouteVisual();
-                        if (_walkerNode != null && _layout != null) _walkerNode.Position = Point(_walker.Position - _layout.Origin, 0);
+                        if (_walkerNode != null && _layout != null)
+                        {
+                            GroundPoint exitLocal = _walker.Position - _layout.Origin;
+                            _walkerNode.Position = Point(exitLocal, SampleWalkableGroundY(exitLocal));
+                        }
                         UseExitFromZone(exitAnchor);
                         return true;
                     }
@@ -371,7 +376,11 @@ public partial class TemplePreview
                     _suppressAutoExitDestMap = int.MinValue;
             }
         }
-        if (_walkerNode != null && _walker != null && _layout != null) _walkerNode.Position = Point(_walker.Position - _layout.Origin, 0);
+        if (_walkerNode != null && _walker != null && _layout != null)
+        {
+            GroundPoint walkLocal = _walker.Position - _layout.Origin;
+            _walkerNode.Position = Point(walkLocal, SampleWalkableGroundY(walkLocal));
+        }
         RefreshNpcRouteView();
         RefreshTempleVillageGuidance();
         return false;

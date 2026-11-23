@@ -336,14 +336,18 @@ void fragment() {
         var quad = _resources.Own(new QuadMesh { Size = new Vector2((float)spanX, (float)spanZ) });
         float cx = (float)(0.5 * (minX + maxX));
         float cz = (float)(0.5 * (minZ + maxZ));
-        return new MeshInstance3D
+        float gy = SampleWalkableGroundY(new GroundPoint(cx, cz));
+        var meshNode = new MeshInstance3D
         {
             Name = name,
             Mesh = quad,
             MaterialOverride = mat,
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-            Transform = new Transform3D(new Basis(Vector3.Right, -Mathf.Pi * 0.5f), new Vector3(cx, 0.028f, cz))
+            Transform = new Transform3D(new Basis(Vector3.Right, -Mathf.Pi * 0.5f), new Vector3(cx, gy + 0.032f, cz))
         };
+        meshNode.SetMeta("exit_cluster_center_x", cx);
+        meshNode.SetMeta("exit_cluster_center_z", cz);
+        return meshNode;
     }
 
     /// <summary>
