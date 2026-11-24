@@ -136,7 +136,7 @@ public static class KlamathWallBuilder
     public const double FenceHeight = 1.15;
     public const double UrbanWallThickness = 0.34;
     public const double InteriorWallThickness = 0.28;
-    public const double ShackWallThickness = 0.13;
+    public const double ShackWallThickness = 0.055;
 
     public const double DoorOpeningWidth = 1.24;
     public const double DoorOpeningHeight = 2.18;
@@ -707,6 +707,49 @@ public static class KlamathWallBuilder
             openPassageCenters.Add(new GroundPoint(sx / cnt, sz / cnt));
         }
 
+        // Pre-compute per-shack building bounding boxes from connected Domain==1 chains so every corrugated
+        // tin shack wall knows its EXACT interior vs exterior side without being fooled by overhanging roof eaves!
+        var shackChains = buildingChains.Where(c => c.Domain == 1).ToList();
+        var shackBoundsByChain = new Dictionary<Chain, (double MinX, double MaxX, double MinZ, double MaxZ)>();
+        var shackVisited = new bool[shackChains.Count];
+        static (double MinX, double MaxX, double MinZ, double MaxZ) ChainAabb(Chain c) => c.Axis == WallAxis.X
+            ? (c.From, c.To, c.Perp - 0.15, c.Perp + 0.15)
+            : (c.Perp - 0.15, c.Perp + 0.15, c.From, c.To);
+        for (int i = 0; i < shackChains.Count; i++)
+        {
+            if (shackVisited[i]) continue;
+            var q = new Queue<int>();
+            var comp = new List<Chain>();
+            shackVisited[i] = true;
+            q.Enqueue(i);
+            while (q.Count > 0)
+            {
+                int u = q.Dequeue();
+                comp.Add(shackChains[u]);
+                var bu = ChainAabb(shackChains[u]);
+                for (int v = 0; v < shackChains.Count; v++)
+                {
+                    if (shackVisited[v]) continue;
+                    var bv = ChainAabb(shackChains[v]);
+                    if (bu.MaxX + 2.4 >= bv.MinX && bv.MaxX + 2.4 >= bu.MinX
+                        && bu.MaxZ + 2.4 >= bv.MinZ && bv.MaxZ + 2.4 >= bu.MinZ)
+                    {
+                        shackVisited[v] = true;
+                        q.Enqueue(v);
+                    }
+                }
+            }
+            double minX = double.MaxValue, maxX = double.MinValue, minZ = double.MaxValue, maxZ = double.MinValue;
+            foreach (Chain c in comp)
+            {
+                var b = ChainAabb(c);
+                minX = Math.Min(minX, b.MinX); maxX = Math.Max(maxX, b.MaxX);
+                minZ = Math.Min(minZ, b.MinZ); maxZ = Math.Max(maxZ, b.MaxZ);
+            }
+            foreach (Chain c in comp)
+                shackBoundsByChain[c] = (minX, maxX, minZ, maxZ);
+        }
+
         (KlamathWallStyle Neg, KlamathWallStyle Pos, bool IsInterior, double Height, double Thick, bool NegIn, bool PosIn) ClassifyInterval(
             Chain ch, double a0, double a1)
         {
@@ -720,13 +763,26 @@ public static class KlamathWallBuilder
             if (ch.Domain == 1)
             {
                 KlamathWallStyle dom = DominantStyle(localStyles, KlamathWallStyle.ShackCorrugated);
-                // Sample 1.55m off the shack wall (past overhanging corrugated eaves!) to find true interior side(s)
-                double mid = 0.5 * (a0 + a1);
-                GroundPoint pNeg = ch.Axis == WallAxis.X ? new GroundPoint(mid, ch.Perp - 1.55) : new GroundPoint(ch.Perp - 1.55, mid);
-                GroundPoint pPos = ch.Axis == WallAxis.X ? new GroundPoint(mid, ch.Perp + 1.55) : new GroundPoint(ch.Perp + 1.55, mid);
-                bool sNegIn = PointUnderRoof(pNeg, 0.0);
-                bool sPosIn = PointUnderRoof(pPos, 0.0);
-                bool shackInterior = sNegIn && sPosIn;
+                bool sNegIn = false, sPosIn = false, shackInterior = false;
+                if (shackBoundsByChain.TryGetValue(ch, out var sb))
+                {
+                    if (ch.Axis == WallAxis.X)
+                    {
+                        double dNorth = ch.Perp - sb.MinZ;
+                        double dSouth = sb.MaxZ - ch.Perp;
+                        if (dNorth <= 1.25 && dNorth < dSouth) { sNegIn = false; sPosIn = true; }
+                        else if (dSouth <= 1.25) { sNegIn = true; sPosIn = false; }
+                        else { sNegIn = true; sPosIn = true; shackInterior = true; }
+                    }
+                    else
+                    {
+                        double dWest = ch.Perp - sb.MinX;
+                        double dEast = sb.MaxX - ch.Perp;
+                        if (dWest <= 1.25 && dWest < dEast) { sNegIn = false; sPosIn = true; }
+                        else if (dEast <= 1.25) { sNegIn = true; sPosIn = false; }
+                        else { sNegIn = true; sPosIn = true; shackInterior = true; }
+                    }
+                }
                 return (dom, dom, shackInterior, ShackWallHeight, ShackWallThickness, sNegIn, sPosIn);
             }
 
@@ -1017,9 +1073,9 @@ public static class KlamathWallBuilder
                 connFrom, connTo, seedCounter++, ch.Keys.Distinct().ToArray()));
         }
 
-        // 7. Emit standalone Cinderblock Column (cnx1002 ONLY) and Corral Fences (fen*)
+        // 7. Emit standalone Cinderblock Column (cnx1002 ONLY) tucked cleanly under corrugated eaves, and Corral Fences (fen*)
         foreach (var (pos, key) in cinderColumns)
-            pieces.Add(new KlamathWallPiece(KlamathWallStyle.CinderColumn, KlamathWallPieceKind.CinderColumn, WallAxis.X, pos, 0.46, ShackWallHeight + 0.06, 0.46, seedCounter++, new[] { key }));
+            pieces.Add(new KlamathWallPiece(KlamathWallStyle.CinderColumn, KlamathWallPieceKind.CinderColumn, WallAxis.X, pos, 0.44, ShackWallHeight - 0.04, 0.44, seedCounter++, new[] { key }));
 
         foreach (Chain ch in chains.Where(c => c.Domain == 3))
         {

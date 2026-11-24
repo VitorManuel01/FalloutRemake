@@ -186,9 +186,9 @@ public partial class TemplePreview
             [KlamathMatSlot.InteriorPlaster] = LoadKlamathWallPbrMaterial(
                 "KlaWall_InteriorPlaster", new Color(0.88f, 0.90f, 0.94f), roughnessScale: 0.96f, metallic: 0.0f, normalScale: 0.70f, useMetallicMap: false),
             [KlamathMatSlot.ShackCorrugated] = LoadKlamathWallPbrMaterial(
-                "KlaWall_ShackCorrugated", new Color(0.68f, 0.65f, 0.62f), roughnessScale: 0.86f, metallic: 0.36f, normalScale: 1.05f, useMetallicMap: true),
+                "KlaWall_ShackCorrugated", new Color(0.84f, 0.82f, 0.80f), roughnessScale: 0.78f, metallic: 0.42f, normalScale: 1.15f, useMetallicMap: true),
             [KlamathMatSlot.ShackMetal] = LoadKlamathWallPbrMaterial(
-                "KlaWall_ShackMetal", new Color(0.76f, 0.74f, 0.70f), roughnessScale: 0.86f, metallic: 0.38f, normalScale: 0.92f, useMetallicMap: true),
+                "KlaWall_ShackMetal", new Color(0.82f, 0.78f, 0.74f), roughnessScale: 0.80f, metallic: 0.44f, normalScale: 1.10f, useMetallicMap: true),
             [KlamathMatSlot.Cinderblock] = LoadKlamathWallPbrMaterial(
                 "KlaWall_Cinderblock", new Color(0.88f, 0.88f, 0.90f), roughnessScale: 0.96f, metallic: 0.0f, normalScale: 0.85f, useMetallicMap: false),
 
@@ -262,8 +262,8 @@ public partial class TemplePreview
         KlamathWallStyle.RedBrick => 1.65f,
         KlamathWallStyle.InteriorPlaster => 2.5f,
         KlamathWallStyle.Cinderblock => 1.8f,
-        KlamathWallStyle.ShackCorrugated => 1.35f,
-        KlamathWallStyle.ShackMetal => 1.65f,
+        KlamathWallStyle.ShackCorrugated => 2.55f,
+        KlamathWallStyle.ShackMetal => 2.55f,
         _ => 2.4f
     };
 
@@ -399,12 +399,23 @@ public partial class TemplePreview
 
             if (op.Kind == KlamathOpeningKind.Door)
             {
-                KlamathMatSlot dfMat = isShack ? KlamathMatSlot.ShackWood : KlamathMatSlot.TrimDark;
-                float frameW = isShack ? 0.055f : 0.062f;
-                float frameOut = ht + (isShack ? 0.030f : 0.032f);
-                EmitWallLocalBox(dfMat, o0, o0 + frameW, 0f, ot, -frameOut, frameOut);
-                EmitWallLocalBox(dfMat, o1 - frameW, o1, 0f, ot, -frameOut, frameOut);
-                EmitWallLocalBox(dfMat, o0 - 0.03f, o1 + 0.03f, ot - 0.04f, ot + 0.065f, -(ht + 0.038f), ht + 0.038f);
+                if (isShack)
+                {
+                    // Thin rusted sheet-metal doorway trim (NOT a chunky wooden or brick frame!)
+                    float frameW = 0.036f;
+                    float frameOut = ht + 0.022f;
+                    EmitWallLocalBox(KlamathMatSlot.TrimDark, o0, o0 + frameW, 0f, ot, -frameOut, frameOut);
+                    EmitWallLocalBox(KlamathMatSlot.TrimDark, o1 - frameW, o1, 0f, ot, -frameOut, frameOut);
+                    EmitWallLocalBox(KlamathMatSlot.TrimDark, o0, o1, ot - 0.032f, ot + 0.032f, -frameOut, frameOut);
+                }
+                else
+                {
+                    float frameW = 0.062f;
+                    float frameOut = ht + 0.032f;
+                    EmitWallLocalBox(KlamathMatSlot.TrimDark, o0, o0 + frameW, 0f, ot, -frameOut, frameOut);
+                    EmitWallLocalBox(KlamathMatSlot.TrimDark, o1 - frameW, o1, 0f, ot, -frameOut, frameOut);
+                    EmitWallLocalBox(KlamathMatSlot.TrimDark, o0 - 0.03f, o1 + 0.03f, ot - 0.04f, ot + 0.065f, -(ht + 0.038f), ht + 0.038f);
+                }
             }
             else if (op.Kind == KlamathOpeningKind.ShackWindow)
             {
@@ -470,42 +481,65 @@ public partial class TemplePreview
             solidIntervals.Add((cur, to));
         }
 
-        // Authentic weathered timber framing beams & studs strictly on the INTERIOR face(s) of corrugated tin shacks
-        // (exterior street facades remain pure continuous vertical corrugated galvanized steel, matching Vic's Shack & Outhouses!).
+        // Real 3D vertical corrugated galvanized/rusted sheet-metal ribs + recessed INTERIOR-ONLY wooden framing!
+        // Exterior street faces are 100% pure thin vertical corrugated tin ("telha de zinco") with ZERO wood grid!
         if (isShack)
         {
-            float beamIn = ht - 0.005f;
-            float beamOut = ht + 0.062f;
-            bool emitNegBeam = run.NegIsInside;
-            bool emitPosBeam = run.PosIsInside;
-            if (!emitNegBeam && !emitPosBeam)
+            // Emit real 3D vertical corrugation ridges every 0.14m along every solid sheet-metal span!
+            const float ribPitch = 0.14f;
+            const float ribHalfW = 0.034f;
+            float ribOut = ht + 0.020f;
+            foreach (var (s0, s1) in solidIntervals)
             {
-                // Fallback when roofClusters omitted: place interior timber on non-street side
-                emitNegBeam = axisX;
-                emitPosBeam = !axisX;
+                for (float rx = s0 + 0.07f; rx < s1 - 0.05f; rx += ribPitch)
+                {
+                    EmitWallLocalBox(negSlot, rx - ribHalfW, rx + ribHalfW, 0f, h, -ribOut, ribOut, negUv);
+                }
+            }
+            // Also emit corrugation ribs on window sills & door/window lintels
+            foreach (KlamathWallOpening op in run.Openings)
+            {
+                float o0 = MathF.Max(from, (float)(op.CenterAlong - op.Width * 0.5));
+                float o1 = MathF.Min(to, (float)(op.CenterAlong + op.Width * 0.5));
+                float ob = Math.Clamp((float)op.BottomY, 0f, h - 0.15f);
+                float ot = Math.Clamp((float)op.TopY, ob + 0.15f, h - 0.10f);
+                for (float rx = o0 + 0.07f; rx < o1 - 0.05f; rx += ribPitch)
+                {
+                    if (ob > 0.04f)
+                        EmitWallLocalBox(negSlot, rx - ribHalfW, rx + ribHalfW, 0f, ob, -ribOut, ribOut, negUv);
+                    if (ot < h - 0.04f)
+                        EmitWallLocalBox(negSlot, rx - ribHalfW, rx + ribHalfW, ot, h, -ribOut, ribOut, negUv);
+                }
             }
 
+            // Recessed timber framing strictly on the INTERIOR face(s) — sitting 12cm BELOW the thin corrugated metal top
+            // so the corrugated sheet edge sticks cleanly above the wood rail (exact Fallout 2 Vic's Shack & Outhouse look!)
+            float beamIn = ht + 0.015f;
+            float beamOut = ht + 0.095f;
+            bool emitNegBeam = run.NegIsInside;
+            bool emitPosBeam = run.PosIsInside;
+
             if (emitNegBeam)
-                EmitWallLocalBox(KlamathMatSlot.ShackWood, from, to, h - 0.16f, h - 0.04f, -beamOut, -beamIn);
+                EmitWallLocalBox(KlamathMatSlot.ShackWood, from, to, h - 0.24f, h - 0.12f, -beamOut, -beamIn);
             if (emitPosBeam)
-                EmitWallLocalBox(KlamathMatSlot.ShackWood, from, to, h - 0.16f, h - 0.04f, beamIn, beamOut);
+                EmitWallLocalBox(KlamathMatSlot.ShackWood, from, to, h - 0.24f, h - 0.12f, beamIn, beamOut);
 
             foreach (var (s0, s1) in solidIntervals)
             {
                 if (s1 - s0 > 0.18f)
                 {
-                    if (emitNegBeam) EmitWallLocalBox(KlamathMatSlot.ShackWood, s0, s1, 0f, 0.10f, -beamOut, -beamIn);
-                    if (emitPosBeam) EmitWallLocalBox(KlamathMatSlot.ShackWood, s0, s1, 0f, 0.10f, beamIn, beamOut);
+                    if (emitNegBeam) EmitWallLocalBox(KlamathMatSlot.ShackWood, s0, s1, 0f, 0.09f, -beamOut, -beamIn);
+                    if (emitPosBeam) EmitWallLocalBox(KlamathMatSlot.ShackWood, s0, s1, 0f, 0.09f, beamIn, beamOut);
                 }
                 float span = s1 - s0;
-                if (span < 0.85f) continue;
+                if (span < 0.90f) continue;
                 int studs = Math.Max(1, (int)MathF.Floor(span / 1.75f));
                 float step = span / (studs + 1);
                 for (int k = 1; k <= studs; k++)
                 {
                     float sx = s0 + k * step;
-                    if (emitNegBeam) EmitWallLocalBox(KlamathMatSlot.ShackWood, sx - 0.044f, sx + 0.044f, 0.10f, h - 0.16f, -beamOut, -beamIn);
-                    if (emitPosBeam) EmitWallLocalBox(KlamathMatSlot.ShackWood, sx - 0.044f, sx + 0.044f, 0.10f, h - 0.16f, beamIn, beamOut);
+                    if (emitNegBeam) EmitWallLocalBox(KlamathMatSlot.ShackWood, sx - 0.042f, sx + 0.042f, 0.09f, h - 0.24f, -beamOut, -beamIn);
+                    if (emitPosBeam) EmitWallLocalBox(KlamathMatSlot.ShackWood, sx - 0.042f, sx + 0.042f, 0.09f, h - 0.24f, beamIn, beamOut);
                 }
             }
             return;
@@ -577,12 +611,13 @@ public partial class TemplePreview
 
         if (corner.IsShackCorner)
         {
-            // Corrugated tin shack corner: weathered timber corner post + 2 riveted iron strap brackets!
-            float postHs = MathF.Max(0.085f, hs);
-            accums[KlamathMatSlot.ShackWood].AddBox(cx - postHs, cx + postHs, 0f, h, cz - postHs, cz + postHs, 1.5f);
-            float strapHs = postHs + 0.018f;
-            accums[KlamathMatSlot.TrimDark].AddBox(cx - strapHs, cx + strapHs, 0.42f, 0.62f, cz - strapHs, cz + strapHs, 1.2f);
-            accums[KlamathMatSlot.TrimDark].AddBox(cx - strapHs, cx + strapHs, 1.56f, 1.76f, cz - strapHs, cz + strapHs, 1.2f);
+            // Thin corrugated sheet-metal corner seam + 2 riveted iron strap brackets (NO thick wood/brick pillar!)
+            KlamathMatSlot sSlot = StyleToMatSlot(corner.Style);
+            float seamHs = 0.048f;
+            accums[sSlot].AddBox(cx - seamHs, cx + seamHs, 0f, h, cz - seamHs, cz + seamHs, 2.55f);
+            float strapHs = seamHs + 0.015f;
+            accums[KlamathMatSlot.TrimDark].AddBox(cx - strapHs, cx + strapHs, 0.42f, 0.58f, cz - strapHs, cz + strapHs, 1.2f);
+            accums[KlamathMatSlot.TrimDark].AddBox(cx - strapHs, cx + strapHs, 1.56f, 1.72f, cz - strapHs, cz + strapHs, 1.2f);
             return;
         }
 
@@ -715,6 +750,99 @@ public partial class TemplePreview
             float ch = 0.09f + 0.22f * Hash(c * 53 + 113);
             KlamathMatSlot rSlot = (c % 3 == 0) ? KlamathMatSlot.TrimDark : KlamathMatSlot.DarkArtDeco;
             EmitLocalBox(rSlot, ca - cw * 0.5f, ca + cw * 0.5f, 0f, ch, cp - cd * 0.5f, cp + cd * 0.5f, 1.6f);
+        }
+    }
+
+    /// <summary>
+    /// Builds an authentic thin 3D corrugated galvanized sheet-metal shed roof ("telha ondulada de zinco")
+    /// with real 3D parallel corrugation ridges and weathered wooden under-eave rafters for every
+    /// <see cref="KlamathRoofStyle.CorrugatedShack"/> building (Vic's Shack, Outhouses, Dunton's Shed),
+    /// replacing flat orange-and-grey checkerboard roof tiles.
+    /// </summary>
+    private void BuildKlamathCorrugatedShackRoof(Node3D parent, KlamathRoofCluster cluster, GroundPoint origin)
+    {
+        var sheetAccum = new WallMeshAccum();
+        var woodAccum = new WallMeshAccum();
+
+        float roofBaseY = (float)KlamathWallBuilder.ShackWallHeight - 0.02f;
+        float halfW = (float)(FalloutGrid.FloorWidth * 0.5);
+        float halfD = (float)(FalloutGrid.FloorDepth * 0.5);
+        const float eaveOverhang = 0.20f;
+        const float sheetThick = 0.032f;
+        const float ribPitch = 0.18f;
+        const float ribHalfW = 0.044f;
+        const float ribH = 0.038f;
+
+        // Build non-overlapping corrugated metal roof deck (zero z-fighting!) with overhanging eaves ONLY on exterior edges!
+        foreach (int sq in cluster.Squares)
+        {
+            int gz = sq / 100;
+            int gx = 99 - (sq % 100);
+            bool hasNegX = gx > 0 && cluster.SquareSet.Contains(gz * 100 + (99 - (gx - 1)));
+            bool hasPosX = gx + 1 < 100 && cluster.SquareSet.Contains(gz * 100 + (99 - (gx + 1)));
+            bool hasNegZ = gz > 0 && cluster.SquareSet.Contains((gz - 1) * 100 + (99 - gx));
+            bool hasPosZ = gz + 1 < 100 && cluster.SquareSet.Contains((gz + 1) * 100 + (99 - gx));
+
+            GroundPoint c = FalloutGrid.SquareCenter(sq) - origin;
+            float x0 = (float)c.X - halfW - (hasNegX ? 0f : eaveOverhang);
+            float x1 = (float)c.X + halfW + (hasPosX ? 0f : eaveOverhang);
+            float z0 = (float)c.Z - halfD - (hasNegZ ? 0f : eaveOverhang);
+            float z1 = (float)c.Z + halfD + (hasPosZ ? 0f : eaveOverhang);
+
+            // Thin galvanized metal deck slab (interior shared edges culled cleanly!)
+            sheetAccum.AddBox(x0, x1, roofBaseY, roofBaseY + sheetThick, z0, z1, 2.2f,
+                emitTop: true, emitBottom: true,
+                emitNegX: !hasNegX, emitPosX: !hasPosX, emitNegZ: !hasNegZ, emitPosZ: !hasPosZ);
+
+            // Real 3D parallel corrugated roof waves ("telha ondulada") aligned strictly to global ribPitch grid!
+            float firstRib = MathF.Floor(x0 / ribPitch) * ribPitch;
+            for (float rx = firstRib; rx <= x1 + ribPitch; rx += ribPitch)
+            {
+                float r0 = MathF.Max(x0, rx - ribHalfW);
+                float r1 = MathF.Min(x1, rx + ribHalfW);
+                if (r1 - r0 < 0.008f) continue;
+                sheetAccum.AddBox(r0, r1, roofBaseY + sheetThick, roofBaseY + sheetThick + ribH, z0, z1, 2.2f,
+                    emitTop: true, emitBottom: false,
+                    emitNegX: true, emitPosX: true, emitNegZ: !hasNegZ, emitPosZ: !hasPosZ);
+            }
+
+            // Thin wooden purlin rafter strip tucked cleanly underneath the corrugated deck
+            woodAccum.AddBox(x0 + (hasNegX ? 0f : 0.08f), x1 - (hasPosX ? 0f : 0.08f), roofBaseY - 0.055f, roofBaseY,
+                z0 + (hasNegZ ? 0f : 0.08f), z1 - (hasPosZ ? 0f : 0.08f), 1.8f,
+                emitTop: false, emitBottom: true,
+                emitNegX: !hasNegX, emitPosX: !hasPosX, emitNegZ: !hasNegZ, emitPosZ: !hasPosZ);
+        }
+
+        if (sheetAccum.HasGeometry)
+        {
+            StandardMaterial3D sheetMat = LoadKlamathWallPbrMaterial(
+                "KlaWall_ShackCorrugated", new Color(0.86f, 0.85f, 0.84f), roughnessScale: 0.74f, metallic: 0.45f, normalScale: 1.05f, useMetallicMap: true);
+            ArrayMesh sheetMesh = _worldResources.Own(sheetAccum.Commit(generateTangents: true));
+            parent.AddChild(new MeshInstance3D
+            {
+                Name = $"{cluster.Id}_CorrugatedSheet",
+                Mesh = sheetMesh,
+                MaterialOverride = sheetMat,
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.On
+            });
+        }
+
+        if (woodAccum.HasGeometry)
+        {
+            var woodMat = _worldResources.Own(new StandardMaterial3D
+            {
+                AlbedoColor = new Color(0.28f, 0.19f, 0.12f),
+                Roughness = 0.92f,
+                Metallic = 0.0f
+            });
+            ArrayMesh woodMesh = _worldResources.Own(woodAccum.Commit(generateTangents: false));
+            parent.AddChild(new MeshInstance3D
+            {
+                Name = $"{cluster.Id}_Rafters",
+                Mesh = woodMesh,
+                MaterialOverride = woodMat,
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.On
+            });
         }
     }
 }

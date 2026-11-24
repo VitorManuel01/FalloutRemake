@@ -135,16 +135,23 @@ public partial class TemplePreview
         {
             foreach (KlamathRoofCluster cluster in _klamathTerrainPlan.RoofClusters)
             {
-                string roofPath = KlamathSceneryCatalog.RoofModuleAsset(cluster.Style);
-                ArroyoAsset? roofAsset = LoadArroyoAsset(roofPath);
-                if (roofAsset == null) { _klamathMissingCount++; continue; }
-
                 var bldgNode = new Node3D { Name = cluster.Id };
                 roofsRoot.AddChild(bldgNode);
 
-                var roofTransforms = BuildKlamathRoofTileTransforms(cluster, roofAsset.Bounds, _layout.Origin);
-                var roofDict = new Dictionary<string, List<Transform3D>> { [roofPath] = roofTransforms };
-                EmitKlamathMultiMeshBatches(bldgNode, roofDict, applyWallCutout: false, castShadow: true);
+                if (cluster.Style == KlamathRoofStyle.CorrugatedShack)
+                {
+                    BuildKlamathCorrugatedShackRoof(bldgNode, cluster, _layout.Origin);
+                }
+                else
+                {
+                    string roofPath = KlamathSceneryCatalog.RoofModuleAsset(cluster.Style);
+                    ArroyoAsset? roofAsset = LoadArroyoAsset(roofPath);
+                    if (roofAsset == null) { _klamathMissingCount++; continue; }
+
+                    var roofTransforms = BuildKlamathRoofTileTransforms(cluster, roofAsset.Bounds, _layout.Origin);
+                    var roofDict = new Dictionary<string, List<Transform3D>> { [roofPath] = roofTransforms };
+                    EmitKlamathMultiMeshBatches(bldgNode, roofDict, applyWallCutout: false, castShadow: true);
+                }
 
                 _klamathRoofs.Add(new KlamathRoofRegion(cluster, bldgNode));
             }
@@ -766,6 +773,13 @@ public partial class TemplePreview
             UpdateCamera();
             await Frames(4);
             await Capture(Path.ChangeExtension(_capture, "blades-recess.png"));
+
+            // Dunton's Brahmin Pen Corrugated Shed & NW Outhouse (hex 14499)
+            _camera.Size = 14.5f;
+            _focus = TilePos(14499);
+            UpdateCamera();
+            await Frames(4);
+            await Capture(Path.ChangeExtension(_capture, "dunton-shack.png"));
         }
 
         // Restore player position and verify roof reappears cleanly
