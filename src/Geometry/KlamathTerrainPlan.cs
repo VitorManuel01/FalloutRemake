@@ -92,21 +92,30 @@ public static class KlamathTerrainBuilder
     }
 
     /// <summary>
-    /// True for transparent roof-hole tiles (<c>fom1000</c>) and thin broken ruin-edge trim strips (<c>tp001..tp069</c>)
-    /// that must NOT generate solid roof slabs or mark open ruined courtyards/sidewalks as indoors.
+    /// True for transparent roof-hole tiles (<c>fom1000</c>), Mapper2 bottom-edge scratchpad tiles (<c>reserved*</c>, <c>road*</c>),
+    /// thin shack eave fascia strips (<c>jrt*</c>, <c>plk5000..7000</c>, <c>ruf3000..4000</c>), and thin broken ruin/parapet
+    /// edge-trim strips (<c>tp001..tp076</c>, <c>tp084/092/100/108/116/118/126/141/143/144</c>) that must NOT generate full
+    /// 1.73m x 2.0m solid roof slabs overflowing 1.7-2.2m beyond building walls.
     /// </summary>
     public static bool IsEmptyOrRuinTrimRoofArt(string artName)
     {
         if (string.IsNullOrWhiteSpace(artName)) return true;
         string s = artName.Trim().ToLowerInvariant();
         if (s.EndsWith(".frm", StringComparison.Ordinal)) s = s[..^4];
-        if (s.StartsWith("fom", StringComparison.Ordinal)) return true;
+        if (s.StartsWith("fom", StringComparison.Ordinal)
+            || s.StartsWith("reserved", StringComparison.Ordinal)
+            || s.StartsWith("road", StringComparison.Ordinal)
+            || s.StartsWith("jrt", StringComparison.Ordinal))
+            return true;
+        if (s is "plk5000" or "plk6000" or "plk7000" or "ruf3000" or "ruf3001" or "ruf4000")
+            return true;
         if (s.StartsWith("tp", StringComparison.Ordinal))
         {
             int num = 0;
             for (int i = 2; i < s.Length && char.IsDigit(s[i]); i++)
                 num = num * 10 + (s[i] - '0');
-            if (num > 0 && num <= 69) return true;
+            if (num > 0 && (num <= 76 || num is 84 or 92 or 100 or 108 or 116 or 118 or 126 or 141 or 143 or 144))
+                return true;
         }
         return false;
     }

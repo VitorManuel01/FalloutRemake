@@ -697,6 +697,49 @@ internal static class Prl04Tests
             Assert(wplan.Corners.Length == 1 && Math.Abs(wplan.Corners[0].Center.X - 3.2) < 0.05 && Math.Abs(wplan.Corners[0].Center.Z) < 0.05);
             Assert(wplan.CoveredWallKeys.Contains("w:6")); // lintel key still covered so provisional box is hidden
         });
+
+        check("KLA-002 Klamath KitV2 trims roof overhangs, eliminates sideways ruin artifacts, and maps sculpted corners & hero modules", () =>
+        {
+            // 1. Eave & blast-border roof trim strips excluded so roofs never overflow 1.7-2.2m into streets
+            foreach (string trim in new[] { "jrt1000.frm", "plk5000.frm", "plk6000.frm", "ruf3000.frm", "ruf4000.frm", "tp084.frm", "tp092.frm", "tp100.frm", "reserved.frm", "road02.frm" })
+                Assert(KlamathTerrainBuilder.IsEmptyOrRuinTrimRoofArt(trim));
+            foreach (string solid in new[] { "grof025.frm", "enfl045.frm", "plk1000.frm", "ruf1000.frm", "tp107.frm" })
+                Assert(!KlamathTerrainBuilder.IsEmptyOrRuinTrimRoofArt(solid));
+
+            // 2. nec091 interior lintel & KitV2 corner/opening/ruin asset mappings
+            Assert(KlamathWallBuilder.IsOverheadLintelArt("nec091.frm"));
+            Assert(KlamathWallBuilder.ClassifyCornerKind("nec040.frm") == KlamathCornerKind.Boss);
+            Assert(KlamathWallBuilder.ClassifyCornerKind("necrn05.frm") == KlamathCornerKind.Fins);
+            Assert(KlamathWallBuilder.ClassifyCornerKind("necrn17.frm") == KlamathCornerKind.BrassSlot);
+            Assert(KlamathWallBuilder.ClassifyCornerKind("nec001.frm") == KlamathCornerKind.StoneBeetle);
+            Assert(KlamathWallBuilder.ClassifyCornerKind("nec012.frm") == KlamathCornerKind.StackedQuoin);
+            foreach (KlamathCornerKind ck in new[] { KlamathCornerKind.Boss, KlamathCornerKind.Fins, KlamathCornerKind.BrassSlot, KlamathCornerKind.StoneBeetle, KlamathCornerKind.StackedQuoin, KlamathCornerKind.BrickQuoin, KlamathCornerKind.ShackBolted })
+                Assert(KlamathSceneryCatalog.CornerModuleAsset(ck)?.StartsWith(KlamathSceneryCatalog.KitV2Dir, StringComparison.Ordinal) == true);
+            Assert(KlamathSceneryCatalog.CornerModuleAsset(KlamathCornerKind.Plain) == null);
+            Assert(KlamathSceneryCatalog.OpeningModuleAsset(KlamathOpeningKind.VicBulkheadDoor, false)?.EndsWith("Kla_V2_Vic_BulkheadDoorway.glb", StringComparison.Ordinal) == true);
+            Assert(KlamathSceneryCatalog.OpeningModuleAsset(KlamathOpeningKind.VicShutterHatch, false)?.EndsWith("Kla_V2_Vic_ShutterWall.glb", StringComparison.Ordinal) == true);
+            Assert(KlamathSceneryCatalog.OpeningModuleAsset(KlamathOpeningKind.Window, true)?.EndsWith("Kla_V2_Window_Brick2x6.glb", StringComparison.Ordinal) == true);
+            Assert(KlamathSceneryCatalog.RuinSlopeAsset(true, false).EndsWith("Kla_V2_Ruin_SlopeRight.glb", StringComparison.Ordinal));
+            Assert(KlamathSceneryCatalog.RuinSlopeAsset(false, true).EndsWith("Kla_V2_Ruin_SlopeLeft.glb", StringComparison.Ordinal));
+
+            // 3. Multi-segment nec130 (Axis.X ruin with jagged base rubble) must NEVER emit a perpendicular Axis.Z sideways ruin!
+            MapObject tmpl = WorldTests.Map(3, 4).ObjectLayers[0].Objects[0];
+            var ruinObj = new PreviewObject(
+                tmpl with { Key = "r:1", Offset = 1, Header = tmpl.Header with { Pid = (3 << 24) | 1 } },
+                PreviewKind.Wall,
+                new GroundPoint(0, 0),
+                false);
+            KlamathWallPlan rplan = KlamathWallBuilder.Build(
+                new[] { ruinObj },
+                _ => "nec130.frm",
+                _ => "",
+                _ => new[]
+                {
+                    new WallSegment(WallAxis.X, new GroundPoint(-0.7, 0), new GroundPoint(0.7, 0)),
+                    new WallSegment(WallAxis.Z, new GroundPoint(0, -0.5), new GroundPoint(0, 0.5))
+                });
+            Assert(rplan.Ruins.Length == 1 && rplan.Ruins[0].Axis == WallAxis.X);
+        });
     }
 
     private static void WriteEmptyDat(string path)

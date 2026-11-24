@@ -25,10 +25,25 @@ public enum KlamathOpeningKind : byte
 {
     Door = 0,
     Window = 1,
-    ShackWindow = 2
+    ShackWindow = 2,
+    ArtDecoDoor = 3,
+    VicBulkheadDoor = 4,
+    VicShutterHatch = 5
 }
 
-/// <summary>A cleanly carved opening (doorway, narrow FO2 urban window, or compact shack window) along a wall run.</summary>
+public enum KlamathCornerKind : byte
+{
+    Plain = 0,
+    Boss = 1,          // nec040: Circular oxidized-bronze turbine boss + wing ears + bullet domes
+    Fins = 2,          // necrn05..08/19: 3 diagonal swept bronze streamline fins
+    BrassSlot = 3,     // necrn17/18/20: Blades vertical brass-inlay fluted basalt column
+    StoneBeetle = 4,   // nec001/002: Dunton's Shop cylindrical basalt column w/ scarab medallion
+    StackedQuoin = 5,  // nec012/043/044: Alternating rounded dark stone quoin blocks w/ iron straps
+    BrickQuoin = 6,    // nec050/067/068: Buckner House terracotta brick quoins over dark stone dado
+    ShackBolted = 7    // corn000/001, cni*, cnx2000: Corrugated tin corner w/ 2 heavy 4-bolt iron straps
+}
+
+/// <summary>A cleanly carved opening (doorway, narrow FO2 urban window, or compact shack window/hatch) along a wall run.</summary>
 public sealed record KlamathWallOpening(
     KlamathOpeningKind Kind,
     double CenterAlong,
@@ -82,7 +97,9 @@ public sealed record KlamathCornerJoint(
     double Size,
     double Height,
     bool IsExteriorArtDecoCorner,
-    bool IsShackCorner = false);
+    bool IsShackCorner = false,
+    KlamathCornerKind Kind = KlamathCornerKind.Plain,
+    float YawRadians = 0f);
 
 /// <summary>Standalone fence rail/post or concrete cinderblock column rendered via GLB.</summary>
 public enum KlamathWallPieceKind : byte
@@ -130,7 +147,7 @@ public sealed record KlamathWallPlan(
 public static class KlamathWallBuilder
 {
     public const double ExteriorWallHeight = 2.60;
-    public const double InteriorWallHeight = 2.48;
+    public const double InteriorWallHeight = 2.38;
     public const double ShackWallHeight = 2.42;
     public const double RuinWallHeight = 2.52;
     public const double FenceHeight = 1.15;
@@ -156,10 +173,26 @@ public static class KlamathWallBuilder
         129, 130, 131, 132, 137, 138, 139, 140
     };
 
+    private static readonly HashSet<int> RuinAxisXNecNumbers = new()
+    {
+        129, 130, 137, 138
+    };
+
     private static readonly HashSet<int> LintelNecNumbers = new()
     {
-        70, 88, 90, 107, 108, 168, 169, 170, 171
+        70, 88, 90, 91, 107, 108, 168, 169, 170, 171
     };
+
+    public static KlamathCornerKind ClassifyCornerKind(string artName)
+    {
+        string s = StripFrm(artName);
+        if (s == "nec040") return KlamathCornerKind.Boss;
+        if (s is "necrn05" or "necrn06" or "necrn07" or "necrn08" or "necrn19") return KlamathCornerKind.Fins;
+        if (s is "necrn17" or "necrn18" or "necrn20") return KlamathCornerKind.BrassSlot;
+        if (s is "nec001" or "nec002") return KlamathCornerKind.StoneBeetle;
+        if (s is "nec012" or "nec043" or "nec044" or "cnx1002") return KlamathCornerKind.StackedQuoin;
+        return KlamathCornerKind.Boss;
+    }
 
     private static readonly HashSet<int> WindowNecNumbers = new()
     {
@@ -295,10 +328,10 @@ public static class KlamathWallBuilder
         public double To;
         public readonly List<string> Keys = new();
         public readonly List<(double Mid, KlamathWallStyle Style)> StyleSamples = new();
-        public readonly List<(double Center, bool IsShackWin)> WindowCenters = new();
+        public readonly List<(double Center, bool IsShackWin, bool IsVicShutter)> WindowCenters = new();
         public double Perp => Weight > 0 ? PerpSum / Weight : 0;
 
-        public void Add(WallSegment seg, KlamathWallStyle style, bool isWin, bool isShackWin, string key)
+        public void Add(WallSegment seg, KlamathWallStyle style, bool isWin, bool isShackWin, bool isVicShutter, string key)
         {
             double len = Math.Max(0.25, seg.To - seg.From);
             double mid = (seg.From + seg.To) * 0.5;
@@ -308,7 +341,7 @@ public static class KlamathWallBuilder
             To = Keys.Count == 0 ? seg.To : Math.Max(To, seg.To);
             Keys.Add(key);
             StyleSamples.Add((mid, style));
-            if (isWin) WindowCenters.Add((mid, isShackWin));
+            if (isWin) WindowCenters.Add((mid, isShackWin, isVicShutter));
         }
 
         public void Absorb(Chain b)
@@ -332,11 +365,13 @@ public static class KlamathWallBuilder
         GroundPoint origin = default)
     {
         var covered = new HashSet<string>(StringComparer.Ordinal);
-        var rawSegs = new List<(WallSegment Seg, KlamathWallStyle Style, bool IsWin, bool IsShackWin, string Key)>();
-        var explicitCorners = new List<(GroundPoint Pos, KlamathWallStyle Style, string Key)>();
+        var rawSegs = new List<(WallSegment Seg, KlamathWallStyle Style, bool IsWin, bool IsShackWin, bool IsVicShutter, string Key)>();
+        var explicitCorners = new List<(GroundPoint Pos, KlamathCornerKind Kind, string Key)>();
         var cinderColumns = new List<(GroundPoint Pos, string Key)>();
         var doorPositions = new List<GroundPoint>();
         var lintelPositions = new List<GroundPoint>();
+        var artDecoDoorAnchors = new List<GroundPoint>();
+        var vicBulkheadAnchors = new List<GroundPoint>();
 
         foreach (PreviewObject obj in objects)
         {
@@ -357,8 +392,13 @@ public static class KlamathWallBuilder
             }
             covered.Add(obj.Source.Key);
 
-            // Overhead lintels are recorded as covered + doorway bridge anchors, NEVER projected through WallFootprint!
-            if (IsOverheadLintelArt(stripped))
+            if (stripped is "cath24" or "cath25" or "dorfrm1" or "dorfrm2")
+                artDecoDoorAnchors.Add(obj.Position);
+            if (stripped.StartsWith("gizw", StringComparison.Ordinal))
+                vicBulkheadAnchors.Add(obj.Position);
+
+            // Overhead lintels (and nec087 Z-jamb arches) are recorded as covered + doorway bridge anchors, NEVER spawning perpendicular stubs!
+            if (IsOverheadLintelArt(stripped) || stripped == "nec087")
             {
                 lintelPositions.Add(obj.Position);
                 continue;
@@ -374,7 +414,7 @@ public static class KlamathWallBuilder
             }
             if (style == KlamathWallStyle.DarkCorner)
             {
-                explicitCorners.Add((obj.Position, style, obj.Source.Key));
+                explicitCorners.Add((obj.Position, ClassifyCornerKind(stripped), obj.Source.Key));
                 continue;
             }
 
@@ -384,15 +424,39 @@ public static class KlamathWallBuilder
                 segs = new[] { new WallSegment(WallAxis.X, new GroundPoint(obj.Position.X - 0.55, obj.Position.Z), new GroundPoint(obj.Position.X + 0.55, obj.Position.Z)) };
             }
 
+            // Enforce strict single-axis alignment on crumbled DarkRuin FRMs (nec129..140) so jagged rubble pixels
+            // NEVER spawn fake perpendicular sideways ruin walls ("escombros laterais errados")!
+            if (style == KlamathWallStyle.DarkRuin && stripped.StartsWith("nec", StringComparison.Ordinal))
+            {
+                int rnum = ParseLeadingDigits(stripped.AsSpan(3));
+                WallAxis reqAxis = RuinAxisXNecNumbers.Contains(rnum) ? WallAxis.X : WallAxis.Z;
+                var matching = segs.Where(s => s.Axis == reqAxis).ToArray();
+                segs = matching.Length > 0
+                    ? new[] { matching.OrderByDescending(s => s.To - s.From).First() }
+                    : new[]
+                    {
+                        reqAxis == WallAxis.X
+                            ? new WallSegment(WallAxis.X, new GroundPoint(obj.Position.X - 0.60, obj.Position.Z), new GroundPoint(obj.Position.X + 0.60, obj.Position.Z))
+                            : new WallSegment(WallAxis.Z, new GroundPoint(obj.Position.X, obj.Position.Z - 0.60), new GroundPoint(obj.Position.X, obj.Position.Z + 0.60))
+                    };
+            }
+            else if (segs.Length > 1 && !stripped.StartsWith("cni", StringComparison.Ordinal) && !stripped.StartsWith("corn", StringComparison.Ordinal)
+                     && stripped is not ("nec117" or "nec121" or "nec020" or "cath20"))
+            {
+                // Straight wall sprites (e.g. jcw1003 shutter, jds2001, jcs2000, cnx1000/1004) must NEVER emit secondary perpendicular stub walls!
+                segs = new[] { segs.OrderByDescending(s => s.To - s.From).First() };
+            }
+
             bool isWin = IsWindowArt(stripped);
             bool isShackWin = IsShackWindowArt(stripped);
+            bool isVicShutter = stripped.StartsWith("jcw", StringComparison.Ordinal);
             foreach (WallSegment s in segs)
             {
                 if (s.To - s.From < 0.18) continue;
                 GroundPoint mid = new((s.A.X + s.B.X) * 0.5, (s.A.Z + s.B.Z) * 0.5);
                 double dx = mid.X - obj.Position.X, dz = mid.Z - obj.Position.Z;
                 if (Math.Sqrt(dx * dx + dz * dz) > MaxSegmentHexOffset) continue;
-                rawSegs.Add((s, style, isWin, isShackWin, obj.Source.Key));
+                rawSegs.Add((s, style, isWin, isShackWin, isVicShutter, obj.Source.Key));
             }
         }
 
@@ -404,6 +468,8 @@ public static class KlamathWallBuilder
         var chains = new List<Chain>();
         foreach (var group in rawSegs.GroupBy(r => (r.Seg.Axis, Domain: StructuralDomain(r.Style))))
         {
+            double perpTol = group.Key.Domain == 1 ? 0.52 : ChainPerpTolerance;
+            double gapTol = group.Key.Domain == 1 ? 1.18 : ChainGapTolerance;
             var ordered = group.OrderBy(r => r.Seg.Perp).ThenBy(r => r.Seg.From).ToList();
             var groupChains = new List<Chain>();
             foreach (var item in ordered)
@@ -413,10 +479,10 @@ public static class KlamathWallBuilder
                 foreach (Chain ch in groupChains)
                 {
                     double dp = Math.Abs(ch.Perp - item.Seg.Perp);
-                    if (dp > ChainPerpTolerance) continue;
+                    if (dp > perpTol) continue;
                     double gap = item.Seg.From > ch.To ? item.Seg.From - ch.To
                         : ch.From > item.Seg.To ? ch.From - item.Seg.To : 0.0;
-                    if (gap <= ChainGapTolerance && dp < bestDist)
+                    if (gap <= gapTol && dp < bestDist)
                     {
                         bestDist = dp;
                         best = ch;
@@ -427,7 +493,7 @@ public static class KlamathWallBuilder
                     best = new Chain { Axis = group.Key.Axis, Domain = group.Key.Domain };
                     groupChains.Add(best);
                 }
-                best.Add(item.Seg, item.Style, item.IsWin, item.IsShackWin, item.Key);
+                best.Add(item.Seg, item.Style, item.IsWin, item.IsShackWin, item.IsVicShutter, item.Key);
             }
 
             bool merged;
@@ -439,9 +505,9 @@ public static class KlamathWallBuilder
                     for (int j = i + 1; j < groupChains.Count && !merged; j++)
                     {
                         Chain a = groupChains[i], b = groupChains[j];
-                        if (Math.Abs(a.Perp - b.Perp) > ChainPerpTolerance) continue;
+                        if (Math.Abs(a.Perp - b.Perp) > perpTol) continue;
                         double gap = a.From > b.To ? a.From - b.To : b.From > a.To ? b.From - a.To : 0.0;
-                        if (gap > ChainGapTolerance) continue;
+                        if (gap > gapTol) continue;
                         a.Absorb(b);
                         groupChains.RemoveAt(j);
                         merged = true;
@@ -587,13 +653,12 @@ public static class KlamathWallBuilder
         }
 
         // 3a. Pass 1 (x2 iterations): Extend corner gaps so L/T/interior corners close 100% watertight on BOTH axes!
-        // Keep shack (Domain == 1) snap tighter (1.25m) so Vic's north L-jog never over-extends across into his interior divider!
         var buildingChains = chains.Where(c => c.Domain is 0 or 1).ToList();
         for (int iter = 0; iter < 2; iter++)
         {
             foreach (Chain ch in buildingChains)
             {
-                double maxSnap = ch.Domain == 1 ? 1.25 : 1.85;
+                double maxSnap = ch.Domain == 1 ? 1.52 : 1.85;
                 foreach (Chain other in buildingChains)
                 {
                     if (other.Axis == ch.Axis || other.Domain != ch.Domain) continue;
@@ -629,8 +694,8 @@ public static class KlamathWallBuilder
             }
         }
 
-        // 3b. Pass 2 (Conservative exterior-only nub trim): ONLY trim tiny <= 0.72m stub sticking OUTSIDE a building roof
-        // into open street with NO door/lintel nearby. NEVER trims interior walls or doorway piers!
+        // 3b. Pass 2 (Corner tail trim): Trim single-sprite overshoot tails (<= 1.15m) poking past a perpendicular corner
+        // wall of the same building (e.g. Buckner NW 0.98m & SE 0.76m, Bathhouse 0.88m, Blades 1.04m) when no wall or door continues beyond!
         foreach (Chain ch in buildingChains)
         {
             double minProtected = double.MaxValue, maxProtected = double.MinValue;
@@ -649,18 +714,16 @@ public static class KlamathWallBuilder
                 if (other.Axis == ch.Axis || other.Domain != ch.Domain) continue;
                 if (ch.Perp < other.From - 0.55 || ch.Perp > other.To + 0.55) continue;
                 double target = other.Perp;
-                if (ch.From < target && target - ch.From <= 0.72 && target <= minProtected && !HasPerpCrossingIn(ch, ch.From - 0.45, target - 0.25, buildingChains))
+                if (ch.From < target && target - ch.From <= 1.15 && target <= minProtected && !HasPerpCrossingIn(ch, ch.From - 0.45, target - 0.25, buildingChains))
                 {
-                    double midTail = 0.5 * (ch.From + target);
-                    GroundPoint tp = ch.Axis == WallAxis.X ? new GroundPoint(midTail, ch.Perp) : new GroundPoint(ch.Perp, midTail);
-                    if (!PointUnderRoof(tp, 0.25) && !HasCornerAnchorNear(tp, 1.35))
+                    bool hasSamplesBeyond = ch.StyleSamples.Any(s => s.Mid < target - 0.65);
+                    if (!hasSamplesBeyond)
                         ch.From = target;
                 }
-                if (ch.To > target && ch.To - target <= 0.72 && target >= maxProtected && !HasPerpCrossingIn(ch, target + 0.25, ch.To + 0.45, buildingChains))
+                if (ch.To > target && ch.To - target <= 1.15 && target >= maxProtected && !HasPerpCrossingIn(ch, target + 0.25, ch.To + 0.45, buildingChains))
                 {
-                    double midTail = 0.5 * (target + ch.To);
-                    GroundPoint tp = ch.Axis == WallAxis.X ? new GroundPoint(midTail, ch.Perp) : new GroundPoint(ch.Perp, midTail);
-                    if (!PointUnderRoof(tp, 0.25) && !HasCornerAnchorNear(tp, 1.35))
+                    bool hasSamplesBeyond = ch.StyleSamples.Any(s => s.Mid > target + 0.65);
+                    if (!hasSamplesBeyond)
                         ch.To = target;
                 }
             }
@@ -760,32 +823,6 @@ public static class KlamathWallBuilder
             if (localStyles.Count == 0)
                 localStyles = ch.StyleSamples.Select(s => s.Style).ToList();
 
-            if (ch.Domain == 1)
-            {
-                KlamathWallStyle dom = DominantStyle(localStyles, KlamathWallStyle.ShackCorrugated);
-                bool sNegIn = false, sPosIn = false, shackInterior = false;
-                if (shackBoundsByChain.TryGetValue(ch, out var sb))
-                {
-                    if (ch.Axis == WallAxis.X)
-                    {
-                        double dNorth = ch.Perp - sb.MinZ;
-                        double dSouth = sb.MaxZ - ch.Perp;
-                        if (dNorth <= 1.25 && dNorth < dSouth) { sNegIn = false; sPosIn = true; }
-                        else if (dSouth <= 1.25) { sNegIn = true; sPosIn = false; }
-                        else { sNegIn = true; sPosIn = true; shackInterior = true; }
-                    }
-                    else
-                    {
-                        double dWest = ch.Perp - sb.MinX;
-                        double dEast = sb.MaxX - ch.Perp;
-                        if (dWest <= 1.25 && dWest < dEast) { sNegIn = false; sPosIn = true; }
-                        else if (dEast <= 1.25) { sNegIn = true; sPosIn = false; }
-                        else { sNegIn = true; sPosIn = true; shackInterior = true; }
-                    }
-                }
-                return (dom, dom, shackInterior, ShackWallHeight, ShackWallThickness, sNegIn, sPosIn);
-            }
-
             int samples = Math.Max(2, Math.Min(7, (int)Math.Ceiling((a1 - a0) / 1.8)));
             int negHits = 0, posHits = 0;
             for (int i = 0; i < samples; i++)
@@ -798,6 +835,36 @@ public static class KlamathWallBuilder
                 if (PointUnderRoof(pPos, 0.0)) posHits++;
             }
 
+            if (ch.Domain == 1)
+            {
+                KlamathWallStyle dom = DominantStyle(localStyles, KlamathWallStyle.ShackCorrugated);
+                bool sNegIn = false, sPosIn = false, shackInterior = false;
+                if (roofClusters != null && roofClusters.Count > 0)
+                {
+                    sNegIn = negHits * 2 >= samples;
+                    sPosIn = posHits * 2 >= samples;
+                    shackInterior = sNegIn && sPosIn;
+                }
+                else if (shackBoundsByChain.TryGetValue(ch, out var sb))
+                {
+                    if (ch.Axis == WallAxis.X)
+                    {
+                        double dNorth = ch.Perp - sb.MinZ, dSouth = sb.MaxZ - ch.Perp;
+                        if (dNorth <= 1.25 && dNorth < dSouth) { sNegIn = false; sPosIn = true; }
+                        else if (dSouth <= 1.25) { sNegIn = true; sPosIn = false; }
+                        else { sNegIn = true; sPosIn = true; shackInterior = true; }
+                    }
+                    else
+                    {
+                        double dWest = ch.Perp - sb.MinX, dEast = sb.MaxX - ch.Perp;
+                        if (dWest <= 1.25 && dWest < dEast) { sNegIn = false; sPosIn = true; }
+                        else if (dEast <= 1.25) { sNegIn = true; sPosIn = false; }
+                        else { sNegIn = true; sPosIn = true; shackInterior = true; }
+                    }
+                }
+                return (dom, dom, shackInterior, ShackWallHeight, ShackWallThickness, sNegIn, sPosIn);
+            }
+
             bool negInside = negHits * 2 >= samples;
             bool posInside = posHits * 2 >= samples;
             bool hasRedBrick = localStyles.Contains(KlamathWallStyle.RedBrick);
@@ -807,7 +874,8 @@ public static class KlamathWallBuilder
             KlamathWallStyle negStyle, posStyle;
             bool isInterior;
 
-            if (negInside && posInside && !hasExplicitExteriorArt)
+            bool bothFullyUnderRoof = negHits == samples && posHits == samples;
+            if (bothFullyUnderRoof || (negInside && posInside && !hasExplicitExteriorArt))
             {
                 negStyle = KlamathWallStyle.InteriorPlaster;
                 posStyle = KlamathWallStyle.InteriorPlaster;
@@ -860,9 +928,9 @@ public static class KlamathWallBuilder
         {
             if (ch.To - ch.From < 0.30) continue;
 
-            // Find perpendicular crossing coordinates to split collinear interior+exterior segments (e.g. Blades r=111!)
+            // Find perpendicular crossing coordinates to split collinear interior+exterior segments (e.g. Blades r=111 & Dunton's L-shack X=-16.54!)
             var splitPts = new List<double> { ch.From, ch.To };
-            if (ch.Domain == 0)
+            if (ch.Domain is 0 or 1)
             {
                 foreach (Chain other in buildingChains)
                 {
@@ -909,11 +977,21 @@ public static class KlamathWallBuilder
                         double minAlong = sr.A0 + DoorOpeningWidth * 0.5 + 0.08;
                         double maxAlong = sr.A1 - DoorOpeningWidth * 0.5 - 0.08;
                         double along = minAlong < maxAlong ? Math.Clamp(rawAlong, minAlong, maxAlong) : (sr.A0 + sr.A1) * 0.5;
-                        openings.Add(new KlamathWallOpening(KlamathOpeningKind.Door, along, DoorOpeningWidth, 0.0, DoorOpeningHeight));
+                        GroundPoint syncedCenter = ch.Axis == WallAxis.X ? new GroundPoint(along, ch.Perp) : new GroundPoint(ch.Perp, along);
+
+                        bool isVicBulkhead = ch.Domain == 1 && vicBulkheadAnchors.Any(p =>
+                            (p.X - syncedCenter.X) * (p.X - syncedCenter.X) + (p.Z - syncedCenter.Z) * (p.Z - syncedCenter.Z) <= 2.4 * 2.4);
+                        bool isArtDecoDoor = ch.Domain == 0 && !sr.IsInterior && artDecoDoorAnchors.Any(p =>
+                            (p.X - syncedCenter.X) * (p.X - syncedCenter.X) + (p.Z - syncedCenter.Z) * (p.Z - syncedCenter.Z) <= 2.4 * 2.4);
+
+                        KlamathOpeningKind dKind = isVicBulkhead ? KlamathOpeningKind.VicBulkheadDoor
+                            : isArtDecoDoor ? KlamathOpeningKind.ArtDecoDoor
+                            : KlamathOpeningKind.Door;
+
+                        openings.Add(new KlamathWallOpening(dKind, along, DoorOpeningWidth, 0.0, DoorOpeningHeight));
 
                         if (doorIndexByKey.TryGetValue(d.SourceKey, out int di))
                         {
-                            GroundPoint syncedCenter = ch.Axis == WallAxis.X ? new GroundPoint(along, ch.Perp) : new GroundPoint(ch.Perp, along);
                             doorPlacements[di] = doorPlacements[di] with { Center = syncedCenter, Axis = ch.Axis };
                         }
                     }
@@ -930,11 +1008,18 @@ public static class KlamathWallBuilder
                     openings.Add(new KlamathWallOpening(KlamathOpeningKind.Door, pAlong, DoorOpeningWidth, 0.0, DoorOpeningHeight));
                 }
 
-                // Carve compact shack windows ALWAYS when jaw*/jcw* is present (even under overhanging shack eaves!),
-                // and carve narrow urban 2x6 windows ONLY on non-interior urban runs!
-                foreach (var (wc, isShackWin) in ch.WindowCenters.OrderBy(w => w.Center))
+                // Carve Vic's SE shutter hatch (jcw*), compact shack wire-mesh windows (jaw*), and narrow urban 2x6 windows!
+                foreach (var (wc, isShackWin, isVicShutter) in ch.WindowCenters.OrderBy(w => w.Center))
                 {
-                    if (isShackWin)
+                    if (isVicShutter)
+                    {
+                        if (wc < sr.A0 + 0.85 || wc > sr.A1 - 0.85) continue;
+                        if (openings.Any(o => Math.Abs(o.CenterAlong - wc) < (o.Kind == KlamathOpeningKind.VicShutterHatch ? 3.40 : o.Width * 0.5 + 1.40)))
+                            continue;
+                        // Vic's armored shutter bay spans 2.55m centered over jcw1000..1003!
+                        openings.Add(new KlamathWallOpening(KlamathOpeningKind.VicShutterHatch, wc + 0.35, 2.55, 0.0, ShackWallHeight));
+                    }
+                    else if (isShackWin)
                     {
                         if (wc < sr.A0 + 0.70 || wc > sr.A1 - 0.70) continue;
                         if (openings.Any(o => Math.Abs(o.CenterAlong - wc) < (o.Kind == KlamathOpeningKind.ShackWindow ? 3.20 : o.Width * 0.5 + ShackWindowWidth * 0.5 + 0.45)))
@@ -966,6 +1051,82 @@ public static class KlamathWallBuilder
                     sr.NegIn,
                     sr.PosIn));
             }
+        }
+
+        // Helper to resolve exact Blender KitV2 corner variant & outward quadrant rotation at (cx, cz)
+        KlamathCornerKind ResolveArtDecoCornerKind(GroundPoint pt)
+        {
+            double bestD2 = 3.2 * 3.2;
+            KlamathCornerKind? direct = null;
+            foreach (var (pos, kind, _) in explicitCorners)
+            {
+                double d2 = (pos.X - pt.X) * (pos.X - pt.X) + (pos.Z - pt.Z) * (pos.Z - pt.Z);
+                if (d2 < bestD2) { bestD2 = d2; direct = kind; }
+            }
+            if (direct.HasValue) return direct.Value;
+
+            // Prefer explicit corner family belonging to the EXACT same building roof cluster (e.g. Blades=BrassSlot, Bathhouse=Fins!)
+            if (roofClusters != null)
+            {
+                KlamathRoofCluster? ownerRoof = roofClusters.FirstOrDefault(rc => rc.ContainsPoint(pt, origin, margin: 1.45));
+                if (ownerRoof != null)
+                {
+                    double sameRoofD2 = 34.0 * 34.0;
+                    foreach (var (pos, kind, _) in explicitCorners)
+                    {
+                        if (!ownerRoof.ContainsPoint(pos, origin, margin: 1.85)) continue;
+                        double d2 = (pos.X - pt.X) * (pos.X - pt.X) + (pos.Z - pt.Z) * (pos.Z - pt.Z);
+                        if (d2 < sameRoofD2) { sameRoofD2 = d2; direct = kind; }
+                    }
+                    if (direct.HasValue) return direct.Value;
+                }
+            }
+
+            // Fallback: inherit building's corner family from nearest explicit corner within 22m
+            double bldgD2 = 22.0 * 22.0;
+            foreach (var (pos, kind, _) in explicitCorners)
+            {
+                double d2 = (pos.X - pt.X) * (pos.X - pt.X) + (pos.Z - pt.Z) * (pos.Z - pt.Z);
+                if (d2 < bldgD2) { bldgD2 = d2; direct = kind; }
+            }
+            return direct ?? KlamathCornerKind.Boss;
+        }
+
+        float ResolveCornerYaw(GroundPoint pt, KlamathWallRun? xr, KlamathWallRun? zr, bool isShack)
+        {
+            // Blender KitV2 corners point their outer decorative diagonal toward (-X, +Z) in Godot at Yaw = 0!
+            // Rotating around +Y by +PI/2 -> (+X, +Z); PI -> (+X, -Z); -PI/2 -> (-X, -Z).
+            if (xr != null && zr != null)
+            {
+                bool extPosX = xr.To - pt.X > 0.55;
+                bool extNegX = pt.X - xr.From > 0.55;
+                bool extPosZ = zr.To - pt.Z > 0.55;
+                bool extNegZ = pt.Z - zr.From > 0.55;
+
+                // Simple L-corner: walls extend into one X direction and one Z direction; outer corner points opposite!
+                if (extPosX && !extNegX && extNegZ && !extPosZ) return 0f;                 // SW corner (-X, +Z)
+                if (extNegX && !extPosX && extNegZ && !extPosZ) return MathF.PI * 0.5f;    // SE corner (+X, +Z)
+                if (extNegX && !extPosX && extPosZ && !extNegZ) return MathF.PI;           // NE corner (+X, -Z)
+                if (extPosX && !extNegX && extPosZ && !extNegZ) return -MathF.PI * 0.5f;   // NW corner (-X, -Z)
+            }
+
+            // Re-entrant L-corner or T-junction: pick quadrant furthest outside roof!
+            if (!isShack && roofClusters != null && roofClusters.Count > 0)
+            {
+                (int sx, int sz, float yaw)[] quads =
+                {
+                    (-1, +1, 0f),
+                    (+1, +1, MathF.PI * 0.5f),
+                    (-1, -1, -MathF.PI * 0.5f),
+                    (+1, -1, MathF.PI)
+                };
+                foreach (var (sx, sz, yaw) in quads)
+                {
+                    if (!PointUnderRoof(new GroundPoint(pt.X + sx * 1.15, pt.Z + sz * 1.15), 0.0))
+                        return yaw;
+                }
+            }
+            return 0f;
         }
 
         // 5. Emit watertight Corner Joints at perpendicular intersections of X and Z runs!
@@ -1011,26 +1172,44 @@ public static class KlamathWallBuilder
                     : bothInterior ? Math.Max(xr.Thickness, zr.Thickness) + 0.008
                     : Math.Max(xr.Thickness, zr.Thickness) + (isBrick ? 0.02 : 0.12);
 
+                bool isExtArtDeco = bothExterior && !isShack && !isBrick;
+                KlamathCornerKind cKind = isShack && bothExterior
+                    ? (cinderColumns.Any(cc => (cc.Pos.X - pt.X) * (cc.Pos.X - pt.X) + (cc.Pos.Z - pt.Z) * (cc.Pos.Z - pt.Z) <= 1.25 * 1.25)
+                        ? KlamathCornerKind.StackedQuoin
+                        : KlamathCornerKind.ShackBolted)
+                    : isBrick && bothExterior ? KlamathCornerKind.BrickQuoin
+                    : isExtArtDeco ? ResolveArtDecoCornerKind(pt)
+                    : KlamathCornerKind.Plain;
+                float cYaw = ResolveCornerYaw(pt, xr, zr, isShack);
+
                 corners.Add(new KlamathCornerJoint(
                     pt, cStyle, sz, h,
-                    IsExteriorArtDecoCorner: bothExterior && !isShack && !isBrick,
-                    IsShackCorner: isShack));
+                    IsExteriorArtDecoCorner: isExtArtDeco,
+                    IsShackCorner: isShack,
+                    Kind: cKind,
+                    YawRadians: cYaw));
             }
         }
 
         // Explicit Art-Deco corners (necrn* / nec001/002/012/040/043/044) ONLY if bordering a wall run and not already covered
-        foreach (var (pos, _, _) in explicitCorners)
+        foreach (var (pos, kind, _) in explicitCorners)
         {
             if (HasCornerNear(pos, 1.85)) continue;
-            bool touchesWall = runs.Any(r =>
+            KlamathWallRun? nearRun = runs.FirstOrDefault(r =>
             {
                 double along = r.Axis == WallAxis.X ? pos.X : pos.Z;
                 double perp = r.Axis == WallAxis.X ? pos.Z : pos.X;
                 return Math.Abs(perp - r.Perp) <= 0.95 && along >= r.From - 0.95 && along <= r.To + 0.95;
             });
-            if (!touchesWall) continue;
-            seenCorners.Add(pos);
-            corners.Add(new KlamathCornerJoint(pos, KlamathWallStyle.DarkArtDeco, UrbanWallThickness + 0.14, ExteriorWallHeight + 0.04, IsExteriorArtDecoCorner: true));
+            if (nearRun == null) continue;
+            GroundPoint snapped = nearRun.Axis == WallAxis.X ? new GroundPoint(pos.X, nearRun.Perp) : new GroundPoint(nearRun.Perp, pos.Z);
+            seenCorners.Add(snapped);
+            float yaw = nearRun.Axis == WallAxis.X
+                ? (Math.Abs(pos.X - nearRun.From) < Math.Abs(pos.X - nearRun.To) ? 0f : MathF.PI * 0.5f)
+                : (Math.Abs(pos.Z - nearRun.To) < Math.Abs(pos.Z - nearRun.From) ? 0f : -MathF.PI * 0.5f);
+            corners.Add(new KlamathCornerJoint(
+                snapped, KlamathWallStyle.DarkArtDeco, UrbanWallThickness + 0.14, ExteriorWallHeight + 0.04,
+                IsExteriorArtDecoCorner: true, IsShackCorner: false, Kind: kind, YawRadians: yaw));
         }
 
         // 6. Emit procedural crumbled Dark Art-Deco Ruin Runs (nec129..140) welded seamlessly onto adjacent intact walls!
@@ -1073,9 +1252,7 @@ public static class KlamathWallBuilder
                 connFrom, connTo, seedCounter++, ch.Keys.Distinct().ToArray()));
         }
 
-        // 7. Emit standalone Cinderblock Column (cnx1002 ONLY) tucked cleanly under corrugated eaves, and Corral Fences (fen*)
-        foreach (var (pos, key) in cinderColumns)
-            pieces.Add(new KlamathWallPiece(KlamathWallStyle.CinderColumn, KlamathWallPieceKind.CinderColumn, WallAxis.X, pos, 0.44, ShackWallHeight - 0.04, 0.44, seedCounter++, new[] { key }));
+        // 7. Emit Corral Fences (fen*) — cnx1002 cinderblock corner is handled directly via KlamathCornerKind.StackedQuoin!
 
         foreach (Chain ch in chains.Where(c => c.Domain == 3))
         {

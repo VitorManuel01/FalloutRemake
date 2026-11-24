@@ -42,6 +42,7 @@ public static class KlamathSceneryCatalog
     public const int PigRatPid = 0x01000070;
 
     public const string ArchDir = "res://Assets/Klamath/Downtown/Architecture/";
+    public const string KitV2Dir = "res://Assets/Klamath/Downtown/Architecture/KitV2/";
     public const string PropsDir = "res://Assets/Klamath/Downtown/Props/";
     public const string SignDir = "res://Assets/Klamath/Downtown/Signage/";
     public const string CreaturesDir = "res://Assets/Klamath/Downtown/Creatures/";
@@ -53,6 +54,38 @@ public static class KlamathSceneryCatalog
     private const float HalfPi = MathF.PI * 0.5f;
 
     public static bool IsKlamathDowntownMap(int mapId) => mapId == DowntownMapId;
+
+    public static string? CornerModuleAsset(KlamathCornerKind kind) => kind switch
+    {
+        KlamathCornerKind.Boss => KitV2Dir + "Kla_V2_Corner_Boss.glb",
+        KlamathCornerKind.Fins => KitV2Dir + "Kla_V2_Corner_Fins.glb",
+        KlamathCornerKind.BrassSlot => KitV2Dir + "Kla_V2_Corner_BrassSlot.glb",
+        KlamathCornerKind.StoneBeetle => KitV2Dir + "Kla_V2_Corner_StoneBeetle.glb",
+        KlamathCornerKind.StackedQuoin => KitV2Dir + "Kla_V2_Corner_StackedQuoin.glb",
+        KlamathCornerKind.BrickQuoin => KitV2Dir + "Kla_V2_Corner_BrickQuoin.glb",
+        KlamathCornerKind.ShackBolted => KitV2Dir + "Kla_V2_Corner_ShackBolted.glb",
+        _ => null
+    };
+
+    public static string RuinSlopeAsset(bool connectsAtFrom, bool connectsAtTo)
+    {
+        if (connectsAtFrom && !connectsAtTo) return KitV2Dir + "Kla_V2_Ruin_SlopeRight.glb";
+        if (connectsAtTo && !connectsAtFrom) return KitV2Dir + "Kla_V2_Ruin_SlopeLeft.glb";
+        return KitV2Dir + "Kla_V2_Ruin_Standalone.glb";
+    }
+
+    public static string? OpeningModuleAsset(KlamathOpeningKind kind, bool isBrick) => kind switch
+    {
+        KlamathOpeningKind.Window => KitV2Dir + (isBrick ? "Kla_V2_Window_Brick2x6.glb" : "Kla_V2_Window_ArtDeco2x6.glb"),
+        KlamathOpeningKind.ShackWindow => KitV2Dir + "Kla_V2_Shack_MeshWindow.glb",
+        KlamathOpeningKind.ArtDecoDoor => KitV2Dir + "Kla_V2_Doorway_ArtDeco.glb",
+        KlamathOpeningKind.VicBulkheadDoor => KitV2Dir + "Kla_V2_Vic_BulkheadDoorway.glb",
+        KlamathOpeningKind.VicShutterHatch => KitV2Dir + "Kla_V2_Vic_ShutterWall.glb",
+        _ => null
+    };
+
+    public const string UpperBlastParapetAsset = KitV2Dir + "Kla_V2_UpperBlastParapet_2m.glb";
+    public const string RuinedRoofCraterRimAsset = KitV2Dir + "Kla_V2_RuinedRoof_CraterRim_2m.glb";
 
     /// <summary>Resolves the 3D GLB path for standalone ruins, cinderblock columns, and corral fence pieces.</summary>
     public static string WallModuleAsset(KlamathWallStyle style, KlamathWallPieceKind kind, int seed)

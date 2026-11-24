@@ -12,8 +12,9 @@ namespace FalloutRemake.Preview;
 
 /// <summary>
 /// Full 3D presentation layer for Klamath Downtown (<c>maps/kladwtwn.map</c>, Map 9):
-/// modular Art-Deco dark concrete/metal, Buckner House red brick, interior plaster, FO3 ruined walls,
-/// corrugated/metal shacks, Brahmin corrals, per-building revealable 3D roofs, hinge-animated 3D doors,
+/// continuous beveled Art-Deco basalt &amp; 3-zone Buckner masonry walls, sinusoidal corrugated tin shacks,
+/// sculpted Blender <c>KitV2</c> corners/windows/doorways/organic rebar ruins, Vic's Vault bulkhead doorway &amp;
+/// armored shutter hatch, wall-snapped recessed &amp; vaporized 2nd-story roofs, hinge-animated 3D doors,
 /// 1:1 classic furniture &amp; street fixtures, burning barrels/lamps, and all 11 Klamath exclusive 3D signs/posters.
 /// Preserves every original <see cref="StaticBody3D"/> picking ID, collision shape, navigation hex, and checkpoint.
 /// </summary>
@@ -93,15 +94,60 @@ public partial class TemplePreview
         var wallsNode = new Node3D { Name = "KlamathWalls" };
         _klamathRoot.AddChild(wallsNode);
 
-        // Emit continuous dual-sided PBR architectural walls, narrow 2x6 barred windows, wood-framed shacks,
-        // procedural crumbled Dark Art-Deco ruins, doorframes & watertight corners
+        // Emit continuous dual-sided PBR architectural walls (beveled Art-Deco, 3-zone Buckner masonry, sinusoidal shacks)
         BuildKlamathWallMeshes(wallsNode, _klamathWallPlan);
         _klamathWallCount = _klamathWallPlan.Runs.Length + _klamathWallPlan.Corners.Length + _klamathWallPlan.Ruins.Length;
 
-        // Batch standalone ruins, cinderblock columns, and corral fences by GLB into MultiMeshInstance3D
         var wallBatches = new Dictionary<string, List<Transform3D>>(StringComparer.OrdinalIgnoreCase);
         var fenceBatches = new Dictionary<string, List<Transform3D>>(StringComparer.OrdinalIgnoreCase);
 
+        void AddBatchTransform(Dictionary<string, List<Transform3D>> dict, string path, Transform3D tf)
+        {
+            if (LoadArroyoAsset(path) == null) { _klamathMissingCount++; return; }
+            if (!dict.TryGetValue(path, out var list))
+                dict[path] = list = new List<Transform3D>();
+            list.Add(tf);
+        }
+
+        // 1a. Batch sculpted Blender KitV2 exterior corners (exact Pivot = (0,0,0), outer corner at (-X, +Z) for Yaw=0)
+        foreach (KlamathCornerJoint corner in _klamathWallPlan.Corners)
+        {
+            string? cAsset = KlamathSceneryCatalog.CornerModuleAsset(corner.Kind);
+            if (cAsset == null) continue;
+            AddBatchTransform(wallBatches, cAsset, new Transform3D(new Basis(Vector3.Up, corner.YawRadians), Point(corner.Center, 0f)));
+        }
+
+        // 1b. Batch sculpted Blender KitV2 windows, Art-Deco doorways, Vic's Vault bulkhead doorway & armored shutter hatch!
+        foreach (KlamathWallRun run in _klamathWallPlan.Runs)
+        {
+            bool isBrick = run.NegFaceStyle == KlamathWallStyle.RedBrick || run.PosFaceStyle == KlamathWallStyle.RedBrick;
+            float openYaw = run.Axis == WallAxis.X
+                ? ((run.PosIsInside && !run.NegIsInside) ? Mathf.Pi : 0f)
+                : ((run.NegIsInside && !run.PosIsInside) ? Mathf.Pi * 0.5f : -Mathf.Pi * 0.5f);
+
+            foreach (KlamathWallOpening op in run.Openings)
+            {
+                string? opAsset = KlamathSceneryCatalog.OpeningModuleAsset(op.Kind, isBrick);
+                if (opAsset == null) continue;
+                AddBatchTransform(wallBatches, opAsset, new Transform3D(new Basis(Vector3.Up, openYaw), Point(run.PointAt(op.CenterAlong), 0f)));
+            }
+        }
+
+        // 1c. Batch sculpted Blender KitV2 organic fractured diagonal concrete & curved S-bent rebar ruins!
+        foreach (KlamathRuinRun ruin in _klamathWallPlan.Ruins)
+        {
+            string rAsset = KlamathSceneryCatalog.RuinSlopeAsset(ruin.ConnectsAtFrom, ruin.ConnectsAtTo);
+            float nativeLen = (ruin.ConnectsAtFrom != ruin.ConnectsAtTo) ? 1.65f : 1.45f;
+            float sx = Math.Clamp((float)((ruin.To - ruin.From) / nativeLen), 0.45f, 2.6f);
+            float rYaw = ruin.Axis == WallAxis.X ? 0f : -Mathf.Pi * 0.5f;
+            GroundPoint rMid = ruin.Axis == WallAxis.X
+                ? new GroundPoint((ruin.From + ruin.To) * 0.5, ruin.Perp)
+                : new GroundPoint(ruin.Perp, (ruin.From + ruin.To) * 0.5);
+            AddBatchTransform(wallBatches, rAsset,
+                new Transform3D(new Basis(Vector3.Up, rYaw) * Basis.FromScale(new Vector3(sx, 1f, 1f)), Point(rMid, 0f)));
+        }
+
+        // 1d. Batch corral fences
         foreach (KlamathWallPiece piece in _klamathWallPlan.Pieces)
         {
             string assetPath = KlamathSceneryCatalog.WallModuleAsset(piece.Style, piece.Kind, piece.VariantSeed);
@@ -128,7 +174,7 @@ public partial class TemplePreview
             SuppressAllKlamathBodyVisuals(body);
         }
 
-        // 2. Build per-building 3D roofs from KlamathTerrainPlan.RoofClusters (each cluster toggles off when player enters!)
+        // 2. Build precision wall-snapped per-building 3D roofs (recessed parapet roofs, sinusoidal shack roofs & vaporized 2nd-story ruins!)
         var roofsRoot = new Node3D { Name = "KlamathRoofs" };
         _klamathRoot.AddChild(roofsRoot);
         if (_klamathTerrainPlan != null)
@@ -137,22 +183,7 @@ public partial class TemplePreview
             {
                 var bldgNode = new Node3D { Name = cluster.Id };
                 roofsRoot.AddChild(bldgNode);
-
-                if (cluster.Style == KlamathRoofStyle.CorrugatedShack)
-                {
-                    BuildKlamathCorrugatedShackRoof(bldgNode, cluster, _layout.Origin);
-                }
-                else
-                {
-                    string roofPath = KlamathSceneryCatalog.RoofModuleAsset(cluster.Style);
-                    ArroyoAsset? roofAsset = LoadArroyoAsset(roofPath);
-                    if (roofAsset == null) { _klamathMissingCount++; continue; }
-
-                    var roofTransforms = BuildKlamathRoofTileTransforms(cluster, roofAsset.Bounds, _layout.Origin);
-                    var roofDict = new Dictionary<string, List<Transform3D>> { [roofPath] = roofTransforms };
-                    EmitKlamathMultiMeshBatches(bldgNode, roofDict, applyWallCutout: false, castShadow: true);
-                }
-
+                BuildKlamathFittedRoof(bldgNode, cluster, _klamathWallPlan, _layout.Origin);
                 _klamathRoofs.Add(new KlamathRoofRegion(cluster, bldgNode));
             }
         }
@@ -177,7 +208,6 @@ public partial class TemplePreview
                 : new Vector3(0f, 0f, -(float)(dp.Width * 0.5));
             pivot.Position = Point(dp.Center, 0f) + hingeOffset;
 
-            // Place door mesh so its hinge edge sits at local (0, 0, 0) and leaf extends +Width along local +X
             Vector3 sz = asset.Bounds.Size;
             bool meshLongZ = sz.Z > sz.X;
             float meshWidth = MathF.Max(0.05f, meshLongZ ? sz.Z : sz.X);
@@ -186,12 +216,11 @@ public partial class TemplePreview
 
             float sx = (float)dp.Width / meshWidth;
             float sy = (float)dp.Height / meshHeight;
-            float targetThick = dp.IsFenceGate ? 0.14f : 0.16f;
+            float targetThick = dp.IsFenceGate ? 0.14f : 0.14f;
             float st = Math.Clamp(targetThick / meshThick, 0.45f, 1.45f);
 
             var leaf = new Node3D { Name = "Leaf" };
             pivot.AddChild(leaf);
-            // Center of leaf sits at +Width/2 along local +X
             leaf.Position = new Vector3((float)(dp.Width * 0.5), 0f, 0f);
 
             float meshRot = meshLongZ ? Mathf.Pi * 0.5f : 0f;
@@ -200,7 +229,6 @@ public partial class TemplePreview
                 -(asset.Bounds.Position.X + sz.X * 0.5f),
                 -asset.Bounds.Position.Y,
                 -(asset.Bounds.Position.Z + sz.Z * 0.5f));
-            // Scale in local mesh axes FIRST, then rotate around Y so meshLongZ doors never stretch sideways!
             Basis meshBasis = new Basis(Vector3.Up, meshRot) * Basis.FromScale(scaleVec);
             var meshRootTf = new Transform3D(meshBasis, Vector3.Zero)
                 * new Transform3D(Basis.Identity, centerOff);
@@ -239,8 +267,6 @@ public partial class TemplePreview
             string art = obj.Kind == PreviewKind.Item ? ItemArt(obj) : SceneryArt(obj);
             if (string.IsNullOrEmpty(art)) continue;
 
-            // Invisible Fallout 2 hex blockers (block.frm: Block Hex Auto Inviso / Secret Blocking Hex)
-            // keep their CollisionShape3D / HexNavigation intact, but must NEVER render pink X cubes in 3D!
             if (art.Equals("block.frm", StringComparison.OrdinalIgnoreCase))
             {
                 if (_bodies.TryGetValue(obj.Source.Key, out StaticBody3D? blkBody))
@@ -257,8 +283,6 @@ public partial class TemplePreview
                 continue;
             }
 
-            // Suppress ALL placeholder & SceneEntityVisuals meshes (pink X barriers, white X stripes,
-            // cyan container boxes, yellow light bulbs) while keeping CollisionShape3D & picking 100% intact!
             if (_bodies.TryGetValue(obj.Source.Key, out StaticBody3D? body))
             {
                 body.SetMeta("prop_model", true);
@@ -272,36 +296,38 @@ public partial class TemplePreview
 
             Vector3 worldPos = Point(obj.Position, spec.HeightOffset);
             float yaw = spec.YawRadians;
+            bool skipMeshOverDoor = false;
 
-            // Snap wall-mounted signs, posters, lamps & mirrors flush against the camera-facing side of their nearest wall!
             if (spec.WallMounted && _klamathWallPlan != null)
-                (worldPos, yaw) = SnapToNearestKlamathWall(obj.Position, spec.HeightOffset, yaw, _klamathWallPlan);
+                (worldPos, yaw, skipMeshOverDoor) = SnapToNearestKlamathWall(obj.Position, spec, yaw, _klamathWallPlan);
 
-            Transform3D tf = BuildKlamathPropTransform(asset.Bounds, worldPos, spec, yaw);
+            if (!skipMeshOverDoor)
+            {
+                Transform3D tf = BuildKlamathPropTransform(asset.Bounds, worldPos, spec, yaw);
 
-            if (spec.Category == KlamathPropCategory.Signage)
-            {
-                SpawnKlamathSingleNode(propsNode, $"Sign_{obj.Source.Offset}", asset, tf, castShadow: true);
-                _klamathSignCount++;
-            }
-            else if (spec.TintEarthBrown)
-            {
-                if (!brownBatches.TryGetValue(spec.AssetPath, out var blist))
-                    brownBatches[spec.AssetPath] = blist = new List<Transform3D>();
-                blist.Add(tf);
-                _klamathPropCount++;
-            }
-            else
-            {
-                if (!propBatches.TryGetValue(spec.AssetPath, out var plist))
-                    propBatches[spec.AssetPath] = plist = new List<Transform3D>();
-                plist.Add(tf);
-                _klamathPropCount++;
+                if (spec.Category == KlamathPropCategory.Signage)
+                {
+                    SpawnKlamathSingleNode(propsNode, $"Sign_{obj.Source.Offset}", asset, tf, castShadow: true);
+                    _klamathSignCount++;
+                }
+                else if (spec.TintEarthBrown)
+                {
+                    if (!brownBatches.TryGetValue(spec.AssetPath, out var blist))
+                        brownBatches[spec.AssetPath] = blist = new List<Transform3D>();
+                    blist.Add(tf);
+                    _klamathPropCount++;
+                }
+                else
+                {
+                    if (!propBatches.TryGetValue(spec.AssetPath, out var plist))
+                        propBatches[spec.AssetPath] = plist = new List<Transform3D>();
+                    plist.Add(tf);
+                    _klamathPropCount++;
+                }
             }
 
             _klamathLabels[obj.Source.Key] = spec.DisplayLabel;
 
-            // Warm atmosphere lights (cap count for locked 60+ FPS; shadow off on small accents)
             if (spec.EmitWarmLight && warmLightsAdded < 18)
             {
                 float lightY = spec.Category == KlamathPropCategory.StreetFixture && !spec.AnimatedFlame && !spec.WallMounted
@@ -329,7 +355,6 @@ public partial class TemplePreview
 
         EmitKlamathMultiMeshBatches(propsNode, propBatches, applyWallCutout: false, castShadow: true);
 
-        // Earth-brown mire/dung patches (override toxic green material with dry brown earth)
         if (brownBatches.Count > 0)
         {
             var mireMat = _worldResources.Own(new StandardMaterial3D
@@ -343,9 +368,9 @@ public partial class TemplePreview
 
         ApplyDoorVisuals(animate: false);
         UpdateKlamathRoofOcclusion();
-        int winOpenings = _klamathWallPlan!.Runs.Sum(r => r.Openings.Count(o => o.Kind is KlamathOpeningKind.Window or KlamathOpeningKind.ShackWindow));
-        int doorOpenings = _klamathWallPlan.Runs.Sum(r => r.Openings.Count(o => o.Kind == KlamathOpeningKind.Door));
-        GD.Print($"KLAMATH_DOWNTOWN_3D_OK: {_klamathWallPlan.Runs.Length} continuous runs ({winOpenings} windows, {doorOpenings} framed doorways), {_klamathWallPlan.Corners.Length} corners, {_klamathWallPlan.Ruins.Length} procedural ruins, {_klamathWallPlan.Pieces.Length} fences/columns, {_klamathRoofs.Count} roofs, {_klamathDoors.Count} 3D doors, {_klamathPropCount} props, {_klamathSignCount} signs ({_klamathMissingCount} missing).");
+        int winOpenings = _klamathWallPlan!.Runs.Sum(r => r.Openings.Count(o => o.Kind is KlamathOpeningKind.Window or KlamathOpeningKind.ShackWindow or KlamathOpeningKind.VicShutterHatch));
+        int doorOpenings = _klamathWallPlan.Runs.Sum(r => r.Openings.Count(o => IsDoorOpeningKind(o.Kind)));
+        GD.Print($"KLAMATH_DOWNTOWN_3D_OK: {_klamathWallPlan.Runs.Length} continuous runs ({winOpenings} windows/shutters, {doorOpenings} doorways), {_klamathWallPlan.Corners.Length} corners, {_klamathWallPlan.Ruins.Length} KitV2 ruins, {_klamathWallPlan.Pieces.Length} fences, {_klamathRoofs.Count} wall-snapped roofs, {_klamathDoors.Count} 3D doors, {_klamathPropCount} props, {_klamathSignCount} signs ({_klamathMissingCount} missing).");
     }
 
     private static Transform3D BuildKlamathWallTransform(Aabb bounds, KlamathWallPiece piece)
@@ -362,7 +387,6 @@ public partial class TemplePreview
                 * new Transform3D(Basis.Identity, cOff);
         }
 
-        // Automatically orient whichever horizontal axis of the GLB is longer along piece.Axis!
         bool meshLongZ = sz.Z > sz.X;
         float meshLen = MathF.Max(0.05f, meshLongZ ? sz.Z : sz.X);
         float meshThick = MathF.Max(0.05f, meshLongZ ? sz.X : sz.Z);
@@ -391,79 +415,32 @@ public partial class TemplePreview
             -bounds.Position.Y,
             -(bounds.Position.Z + sz.Z * 0.5f));
 
-        // Scale in local mesh space FIRST, then rotate by yaw so meshLongZ pieces align along piece.Axis!
         Basis meshBasis = new Basis(Vector3.Up, yaw) * Basis.FromScale(scaleVec);
         return new Transform3D(Basis.Identity, Point(piece.Center, 0f))
             * new Transform3D(meshBasis, Vector3.Zero)
             * new Transform3D(Basis.Identity, centerOff);
     }
 
-    private static List<Transform3D> BuildKlamathRoofTileTransforms(KlamathRoofCluster cluster, Aabb bounds, GroundPoint origin)
-    {
-        var list = new List<Transform3D>();
-        Vector3 sz = bounds.Size;
-        float meshX = MathF.Max(0.05f, sz.X);
-        float meshZ = MathF.Max(0.05f, sz.Z);
-        float meshY = MathF.Max(0.02f, sz.Y);
-        float roofY = (float)(cluster.Style == KlamathRoofStyle.CorrugatedShack
-            ? KlamathWallBuilder.ShackWallHeight - 0.02
-            : KlamathWallBuilder.ExteriorWallHeight - 0.02);
-        float targetY = cluster.Style == KlamathRoofStyle.CorrugatedShack ? 0.24f : 0.18f;
-        float sy = Math.Clamp(targetY / meshY, 0.4f, 1.4f);
-
-        Vector3 cOff = new(-(bounds.Position.X + sz.X * 0.5f), -bounds.Position.Y, -(bounds.Position.Z + sz.Z * 0.5f));
-
-        // Greedily merge adjacent 2x2 roof tile quads so large roofs use fewer crisp 3.5x4.0m panels (zero micro-seams!)
-        var remaining = new HashSet<int>(cluster.Squares);
-        foreach (int sq in cluster.Squares.OrderBy(s => s))
-        {
-            if (!remaining.Contains(sq)) continue;
-            int gz = sq / 100;
-            int gx = 99 - (sq % 100);
-
-            int sqR = (gx + 1 < 100) ? gz * 100 + (99 - (gx + 1)) : -1;
-            int sqD = (gz + 1 < 100) ? (gz + 1) * 100 + (99 - gx) : -1;
-            int sqRD = (gx + 1 < 100 && gz + 1 < 100) ? (gz + 1) * 100 + (99 - (gx + 1)) : -1;
-
-            bool merge2x2 = sqR >= 0 && sqD >= 0 && sqRD >= 0
-                && remaining.Contains(sqR) && remaining.Contains(sqD) && remaining.Contains(sqRD);
-
-            double tileW, tileD;
-            GroundPoint center;
-            if (merge2x2)
-            {
-                remaining.Remove(sq); remaining.Remove(sqR); remaining.Remove(sqD); remaining.Remove(sqRD);
-                GroundPoint c0 = FalloutGrid.SquareCenter(sq) - origin;
-                GroundPoint c1 = FalloutGrid.SquareCenter(sqRD) - origin;
-                center = new GroundPoint((c0.X + c1.X) * 0.5, (c0.Z + c1.Z) * 0.5);
-                tileW = FalloutGrid.FloorWidth * 2.0 + 0.22;
-                tileD = FalloutGrid.FloorDepth * 2.0 + 0.22;
-            }
-            else
-            {
-                remaining.Remove(sq);
-                center = FalloutGrid.SquareCenter(sq) - origin;
-                tileW = FalloutGrid.FloorWidth + 0.18;
-                tileD = FalloutGrid.FloorDepth + 0.18;
-            }
-
-            float sx = (float)tileW / meshX;
-            float szScale = (float)tileD / meshZ;
-            Transform3D tf = new Transform3D(Basis.Identity, Point(center, roofY))
-                * new Transform3D(Basis.FromScale(new Vector3(sx, sy, szScale)), Vector3.Zero)
-                * new Transform3D(Basis.Identity, cOff);
-            list.Add(tf);
-        }
-        return list;
-    }
-
-    private static (Vector3 Pos, float Yaw) SnapToNearestKlamathWall(
+    private static (Vector3 Pos, float Yaw, bool SkipMesh) SnapToNearestKlamathWall(
         GroundPoint rawPos,
-        float heightOffset,
+        KlamathPropSpec spec,
         float defaultYaw,
         KlamathWallPlan plan)
     {
-        // Determine expected wall axis from defaultYaw (0 -> WallAxis.X facing +Z; -PI/2 -> WallAxis.Z facing -X)
+        float heightOffset = spec.HeightOffset;
+        if (spec.Category == KlamathPropCategory.StreetFixture)
+        {
+            foreach (KlamathWallRun r in plan.Runs)
+            {
+                foreach (KlamathWallOpening op in r.Openings)
+                {
+                    if (op.Kind != KlamathOpeningKind.VicBulkheadDoor) continue;
+                    GroundPoint dp = r.PointAt(op.CenterAlong);
+                    if ((dp.X - rawPos.X) * (dp.X - rawPos.X) + (dp.Z - rawPos.Z) * (dp.Z - rawPos.Z) <= 2.2 * 2.2)
+                        return (Point(rawPos, heightOffset), defaultYaw, true);
+                }
+            }
+        }
         WallAxis expectedAxis = MathF.Abs(defaultYaw) > 0.7f ? WallAxis.Z : WallAxis.X;
         double bestDist = 1.85;
         KlamathWallRun? best = null;
@@ -482,14 +459,28 @@ public partial class TemplePreview
         }
 
         if (best == null)
-            return (Point(rawPos, heightOffset), defaultYaw);
+            return (Point(rawPos, heightOffset), defaultYaw, false);
 
-        // Place flush against the camera-facing front surface (+Z for WallAxis.X; -X for WallAxis.Z) + 0.072m proud of pilasters
-        double halfT = best.Thickness * 0.5 + 0.072;
+        double alongVal = expectedAxis == WallAxis.X ? rawPos.X : rawPos.Z;
+        // Prevent wall lanterns (wlamp3/wlamp7) from floating in the middle of doorway leaves or Vic's Vault bulkhead!
+        if (spec.Category == KlamathPropCategory.StreetFixture)
+        {
+            foreach (KlamathWallOpening op in best.Openings)
+            {
+                double maxClear = op.Kind == KlamathOpeningKind.VicBulkheadDoor ? 2.15 : 0.85;
+                if (!IsDoorOpeningKind(op.Kind) || Math.Abs(alongVal - op.CenterAlong) > maxClear) continue;
+                if (op.Kind == KlamathOpeningKind.VicBulkheadDoor)
+                    return (Point(rawPos, heightOffset), defaultYaw, true);
+                heightOffset = MathF.Max(heightOffset, 2.28f);
+            }
+        }
+
+        // Place flush against the camera-facing front surface (+Z for WallAxis.X; -X for WallAxis.Z) + 0.088m proud of window sills & pilasters
+        double halfT = best.Thickness * 0.5 + 0.088;
         GroundPoint snapped = expectedAxis == WallAxis.X
             ? new GroundPoint(rawPos.X, best.Perp + halfT)
             : new GroundPoint(best.Perp - halfT, rawPos.Z);
-        return (Point(snapped, heightOffset), defaultYaw);
+        return (Point(snapped, heightOffset), defaultYaw, false);
     }
 
     private static Transform3D BuildKlamathPropTransform(Aabb bounds, Vector3 worldPos, KlamathPropSpec spec, float yaw)
@@ -506,7 +497,6 @@ public partial class TemplePreview
             float h = MathF.Max(0.05f, sz.Y);
             float sw = spec.TargetWidth / maxHoriz;
             float sh = spec.TargetHeight / h;
-            // Allow downscaling raw CE-unit shared Arroyo GLBs cleanly (0.002x..4.0x) without clamping tiny rocks up!
             scale = Math.Clamp(MathF.Min(sw, sh * 1.15f), 0.002f, 4.0f);
         }
 
@@ -641,8 +631,8 @@ public partial class TemplePreview
 
     /// <summary>
     /// End-to-end Godot presentation &amp; visual capture verification for Klamath Downtown 3D (--klamath-scene-test).
-    /// Verifies 5-layer terrain, roof clusters, modular walls, 3D doors, exclusive signage, PigRat model,
-    /// building roof reveal when entering Buckner House, [O] floor toggle, and captures 5 isolated screenshots.
+    /// Verifies 5-layer terrain, wall-snapped roof clusters, KitV2 sculpted architecture, 3D doors, exclusive signage,
+    /// building roof reveal when entering Buckner House, [O] floor toggle, and captures overview + critique close-ups.
     /// </summary>
     private async Task CheckKlamathDowntownScene()
     {
@@ -655,8 +645,8 @@ public partial class TemplePreview
         Assert(_klamathTerrainPlan != null && _klamathTerrainPlan.TileCount >= 3000 && _klamathTerrainPlan.RoofClusters.Length >= 10,
             $"Klamath terrain plan incomplete: tiles={_klamathTerrainPlan?.TileCount}, roofs={_klamathTerrainPlan?.RoofClusters.Length}.");
         Assert(_klamathWallPlan != null && _klamathWallPlan.Runs.Length >= 40 && _klamathWallPlan.Corners.Length >= 20
-            && _klamathDoors.Count >= 30 && _klamathPropCount >= 300 && _klamathSignCount >= 10,
-            $"Klamath Downtown 3D assembly incomplete: runs={_klamathWallPlan?.Runs.Length}, corners={_klamathWallPlan?.Corners.Length}, pieces={_klamathWallPlan?.Pieces.Length}, doors={_klamathDoors.Count}, props={_klamathPropCount}, signs={_klamathSignCount}.");
+            && _klamathWallPlan.Ruins.Length == 18 && _klamathDoors.Count >= 30 && _klamathPropCount >= 300 && _klamathSignCount >= 10,
+            $"Klamath Downtown 3D assembly incomplete: runs={_klamathWallPlan?.Runs.Length}, corners={_klamathWallPlan?.Corners.Length}, ruins={_klamathWallPlan?.Ruins.Length}, doors={_klamathDoors.Count}, props={_klamathPropCount}, signs={_klamathSignCount}.");
         Assert(_klamathMissingCount == 0, $"Klamath Downtown had {_klamathMissingCount} missing 3D GLB assets.");
 
         // 1. Toggle [O] Original Floor & restore cleanly
@@ -665,38 +655,62 @@ public partial class TemplePreview
         SetOriginalFloor(false);
         Assert(_klamathTerrain.Visible && !_floor!.Visible, "Disabling [O] did not restore Klamath PBR terrain.");
 
-        // 2. Capture town arrival / Buckner House / Bulletin Board / Brahmin corral overview
+        Vector3 TilePos(int hex) => Point(FalloutGrid.HexCenter(hex) - _layout!.Origin, 0f);
+
         if (_capture != null)
         {
+            // 2. Town arrival / Buckner House / Bulletin Board / Brahmin corral overview
             _camera.Size = 23f;
             _focus = new Vector3(-6f, 0f, -6f);
             UpdateCamera();
             await Frames(4);
             await Capture(Path.ChangeExtension(_capture, "overview.png"));
 
-            // 3. West Street: The Golden Gecko (3D wooden gecko cutout) + Blades Razors Billboard + Ruins
-            _camera.Size = 18f;
-            _focus = new Vector3(-42f, 0f, -18f);
+            // 3. West Street: The Golden Gecko + Blades Razors vaporized 2nd-story roof + North blast crater
+            _camera.Size = 18.5f;
+            _focus = new Vector3(-46f, 0f, -15f);
             UpdateCamera();
             await Frames(4);
             await Capture(Path.ChangeExtension(_capture, "gecko-blades.png"));
 
-            // 4. North-East: Bathhouse + Vic's Shack + Outhouses + Car Wreck
-            _camera.Size = 19f;
-            _focus = new Vector3(4f, 0f, -36f);
+            // 4. North-East: Bathhouse + Vic's Shack (with roof ON, Bulkhead Doorway & Shutter Hatch!) + Outhouses
+            _camera.Size = 18.5f;
+            _focus = new Vector3(5f, 0f, -35f);
             UpdateCamera();
             await Frames(4);
             await Capture(Path.ChangeExtension(_capture, "bathhouse-vics.png"));
 
-            // 5. Close-up on Buckner House corner: Bulletin Board A-frame, Mailbox, STOP sign, Hydrant, Buckner Sign
+            // 5. Close-up on Buckner House SW/NW street + STOP sign + Bulletin Board
             _camera.Size = 11.5f;
             _focus = new Vector3(-11f, 0f, -6f);
             UpdateCamera();
             await Frames(4);
             await Capture(Path.ChangeExtension(_capture, "street-closeup.png"));
+
+            // 5b. Direct Critique Close-Up Angles (matching every user screenshot!)
+            // Critique 1: Dunton's Shed SW corner & corrugated eave alignment
+            _camera.Size = 8.5f;
+            _focus = new Vector3(-22.5f, 0f, -45.5f);
+            UpdateCamera();
+            await Frames(4);
+            await Capture(Path.ChangeExtension(_capture, "critique-dunton-sw.png"));
+
+            // Critique 2: Blades East corner next to STOP sign + SE Ruined House vaporized roof
+            _camera.Size = 13.5f;
+            _focus = new Vector3(-34f, 0f, 3f);
+            UpdateCamera();
+            await Frames(4);
+            await Capture(Path.ChangeExtension(_capture, "critique-blades-se-ruin.png"));
+
+            // Critique 3: Vic's Shack exterior close-up (Bulkhead Door, Exhaust Pipe, Tanks, Bolted Corner, Shutter Hatch!)
+            _camera.Size = 9.5f;
+            _focus = new Vector3(17.5f, 0f, -31.5f);
+            UpdateCamera();
+            await Frames(4);
+            await Capture(Path.ChangeExtension(_capture, "critique-vics-exterior.png"));
         }
 
-        // 6. Test per-building roof reveal by placing player inside Buckner House (around local X=-3, Z=-10)
+        // 6. Test per-building roof reveal by placing player inside Buckner House
         KlamathRoofRegion? bucknerRoof = _klamathRoofs
             .OrderBy(r => Math.Abs(r.Cluster.Center.X - (-3.0)) + Math.Abs(r.Cluster.Center.Z - (-12.0)))
             .FirstOrDefault();
@@ -718,21 +732,18 @@ public partial class TemplePreview
             await Frames(4);
             await Capture(Path.ChangeExtension(_capture, "buckner-interior.png"));
 
-            // 6b. Targeted close-up audit captures of Vic's Shack interior, Bathhouse interior, NE Ruin, WANTED Ruin & SW Firepit Ruin
-            Vector3 TilePos(int hex) => Point(FalloutGrid.HexCenter(hex) - _layout!.Origin, 0f);
-
-            // Vic's Shack + Outhouse (hide Vic's roof by stepping player inside Vic's Shack at hex 18052)
+            // Vic's Shack interior (roof revealed — shows interior timber framing, diamond mesh window, bulkhead & shutter!)
             _walkerNode.Position = TilePos(18052);
             _occlusionDirty = true;
             UpdateWallOcclusion();
             await Frames(3);
-            _camera.Size = 11.5f;
+            _camera.Size = 10.5f;
             _focus = TilePos(18454);
             UpdateCamera();
             await Frames(4);
             await Capture(Path.ChangeExtension(_capture, "vics-interior.png"));
 
-            // Bathhouse Interior (step player inside Bathhouse at hex 16674 to verify ALL bedroom Z-walls & hallway!)
+            // Bathhouse Interior (clean hallway + bedrooms, ZERO stray lintel stubs!)
             _walkerNode.Position = TilePos(16674);
             _occlusionDirty = true;
             UpdateWallOcclusion();
@@ -743,46 +754,44 @@ public partial class TemplePreview
             await Frames(4);
             await Capture(Path.ChangeExtension(_capture, "bathhouse-interior.png"));
 
-            // NE Ruin (hex 15840), WANTED Ruin (hex 19143) & SW Firepit Ruin (hex 22958)
+            // Restore walker outside for exterior ruin & corner close-ups
             _walkerNode.Position = savedWalkerPos;
             _occlusionDirty = true;
             UpdateWallOcclusion();
             await Frames(3);
 
-            _camera.Size = 11.0f;
+            // NE Ruin (nec040 Turbine Boss corner + organic diagonal concrete & curved S-bent rebar!)
+            _camera.Size = 9.5f;
             _focus = TilePos(15840);
             UpdateCamera();
             await Frames(4);
             await Capture(Path.ChangeExtension(_capture, "ruin-ne.png"));
 
-            _camera.Size = 10.5f;
+            _camera.Size = 10.0f;
             _focus = TilePos(19143);
             UpdateCamera();
             await Frames(4);
             await Capture(Path.ChangeExtension(_capture, "ruin-wanted.png"));
 
-            _camera.Size = 11.5f;
+            _camera.Size = 11.0f;
             _focus = TilePos(22958);
             UpdateCamera();
             await Frames(4);
             await Capture(Path.ChangeExtension(_capture, "ruin-firepit.png"));
 
-            // Blades SW exterior recess (hex 22346)
             _camera.Size = 10.5f;
             _focus = TilePos(22346);
             UpdateCamera();
             await Frames(4);
             await Capture(Path.ChangeExtension(_capture, "blades-recess.png"));
 
-            // Dunton's Brahmin Pen Corrugated Shed & NW Outhouse (hex 14499)
-            _camera.Size = 14.5f;
+            _camera.Size = 14.0f;
             _focus = TilePos(14499);
             UpdateCamera();
             await Frames(4);
             await Capture(Path.ChangeExtension(_capture, "dunton-shack.png"));
         }
 
-        // Restore player position and verify roof reappears cleanly
         _walkerNode.Position = savedWalkerPos;
         _occlusionDirty = true;
         UpdateWallOcclusion();
