@@ -24,6 +24,13 @@ public partial class TemplePreview
     {
         ClearRouteHover();
         DoorUseStatus status = LockpickStatus(key);
+        if (IsToxicElevatorDoor(key) && status is DoorUseStatus.Unpowered or DoorUseStatus.ElectronicLock)
+        {
+            var electronic = _campaign!.UseToxicLockpick(key, _walker!.Moving);
+            ShowToxicMachineMessage(electronic.MessageId, DoorHint(status), electronic.Experience);
+            RefreshDoorAction();
+            return new LockpickResult(status);
+        }
         if (status != DoorUseStatus.Ready)
         {
             string hint = status == DoorUseStatus.ScriptRequired ? "Esta porta não possui fechadura para arrombar." : DoorHint(status);

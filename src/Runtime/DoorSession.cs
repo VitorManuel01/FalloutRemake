@@ -10,7 +10,7 @@ namespace FalloutRemake.Runtime;
 public sealed record SavedDoor(string Key, int Flags, int OpenFlags);
 public sealed record SavedDoorSession(SavedDoor[] Doors, int[]? TempleLocals, int Experience);
 
-public enum DoorUseStatus { Ready, NoDoor, Unavailable, ScriptRequired, Locked, Busy, TooFar, Occupied, Inconsistent, AtExit, Jammed, StateChanged }
+public enum DoorUseStatus { Ready, NoDoor, Unavailable, ScriptRequired, Locked, Busy, TooFar, Occupied, Inconsistent, AtExit, Jammed, StateChanged, Unpowered, ElectronicLock }
 public sealed record DoorState(MapObject Source, int Flags, int OpenFlags, bool Scripted)
 {
     public bool IsOpen => (OpenFlags & 1) != 0;
@@ -29,6 +29,8 @@ public sealed class DoorSession
     private TempleDoorAdapter? _temple;
     private string? _initialGateKey;
     private string? _templeExitKey;
+    private string? _poweredDoorKey;
+    private Func<bool>? _doorPowered;
     private IReadOnlyDictionary<string, TemplateDoorInstance> _templates = new Dictionary<string, TemplateDoorInstance>();
     /// <summary>KLA-001: template doors (TemplateDoorProfile) by key, with the lock their map_enter_p_proc applies.</summary>
     public IReadOnlyDictionary<string, TemplateDoorInstance> TemplateDoors => _templates;
@@ -90,12 +92,13 @@ public sealed class DoorSession
             bool changed = value.Flags != originalFlags || value.OpenFlags != originalOpen;
             bool initialGate = _initialGateKey == value.Key && allowInitialGateChanges;
             bool templeExit = _templeExitKey == value.Key && allowTempleExitChanges;
-            if (changed && source.Scripted && !adapted && !initialGate && !templeExit && !template
+            bool poweredDoor = _poweredDoorKey == value.Key;
+            if (changed && source.Scripted && !adapted && !initialGate && !templeExit && !template && !poweredDoor
                 || ((value.Flags ^ originalFlags) & ~OpenDoorMask) != 0
-                || ((value.OpenFlags ^ originalOpen) & ~(adapted || picked ? 1 | Locked | Jammed : initialGate && allowInitialGateLock ? 1 | Locked : 1)) != 0
+                || ((value.OpenFlags ^ originalOpen) & ~(adapted || picked || poweredDoor ? 1 | Locked | Jammed : initialGate && allowInitialGateLock ? 1 | Locked : 1)) != 0
                 || picked && (value.OpenFlags & (Locked | Jammed)) == Jammed)
                 throw new InvalidDataException("Checkpoint attempts an unsupported door-state change.");
-            if (changed && (!adapted && !picked && (originalOpen & Locked) != 0
+            if (changed && (!adapted && !picked && !poweredDoor && (originalOpen & Locked) != 0
                 || (originalFlags & (HexNavigation.Hidden | HexNavigation.Multihex)) != 0
                 || ((source.Source.Header.Fid >> 24) & 15) != 2))
                 throw new InvalidDataException("Checkpoint modifies an unavailable door.");
@@ -139,6 +142,13 @@ public sealed class DoorSession
             throw new InvalidDataException("Template doors must be scripted doors of this MAP.");
         _templates = templates; Reset();
     }
+    internal void UsePoweredDoor(string key, Func<bool> powered)
+    {
+        if (!_doors.TryGetValue(key, out var door) || !door.Scripted)
+            throw new InvalidDataException("A powered door must be a scripted door of its MAP.");
+        _poweredDoorKey = key; _doorPowered = powered;
+        _doors[key] = Baseline(door);
+    }
     // Lockpick_Door: success sets LVAR 0 = 1 and unlocks; the XP comes once (LVAR 5), and a door unlocks only once (relocking is
     // not modeled), so an unlocked door that map_enter locked is exactly the receipt of that XP. A critical failure jams the lock.
     private static (DoorState, int) ApplyTemplatePick(DoorState door, TemplateDoorInstance template, SkillRollOutcome outcome) =>
@@ -148,9 +158,13 @@ public sealed class DoorSession
     /// <summary>XP from template doors picked open (Lockpick_Door's give_exp_points), derived from their saved lock state.</summary>
     public int TemplateExperience => _templates.Where(p => p.Value.Locked && _doors.TryGetValue(p.Key, out DoorState? door) && !door.IsLocked)
         .Sum(p => p.Value.Script.LockpickExperience ?? 0);
-    private DoorState Baseline(DoorState source) => _templates.TryGetValue(source.Source.Key, out TemplateDoorInstance? template)
-        ? source with { OpenFlags = template.Locked ? source.Source.State["openFlags"] | Locked : source.Source.State["openFlags"] & ~Locked }
-        : source;
+    private DoorState Baseline(DoorState source)
+    {
+        if (source.Source.Key == _poweredDoorKey) return source with { OpenFlags = source.Source.State["openFlags"] | Locked };
+        return _templates.TryGetValue(source.Source.Key, out TemplateDoorInstance? template)
+            ? source with { OpenFlags = template.Locked ? source.Source.State["openFlags"] | Locked : source.Source.State["openFlags"] & ~Locked }
+            : source;
+    }
     public void EnterMap()
     {
         if (_temple == null) return;
@@ -179,12 +193,21 @@ public sealed class DoorSession
         if (!HexNavigation.Valid(h.Tile) || !HexNavigation.Valid(actorHex) || h.Elevation != elevation
             || ((h.Fid >> 24) & 15) != 2 || (door.Flags & (HexNavigation.Hidden | HexNavigation.Multihex)) != 0)
             return DoorUseStatus.Unavailable;
+        bool poweredDoor = key == _poweredDoorKey;
+        if (poweredDoor)
+        {
+            if (moving || _resolving) return DoorUseStatus.Busy;
+            if (FalloutGrid.Distance(actorHex, h.Tile) != 1) return DoorUseStatus.TooFar;
+            if (_doorPowered?.Invoke() != true) return DoorUseStatus.Unpowered;
+            if (lockpick && door.IsJammed) return DoorUseStatus.Jammed;
+            if (lockpick || door.IsLocked) return DoorUseStatus.ElectronicLock;
+        }
         bool adapted = _temple?.SourceKey == key;
         // A template door with its trap off behaves as the engine's default use (use_p_proc only refuses it when locked).
         bool template = _templates.TryGetValue(key, out TemplateDoorInstance? instance) && !instance.TrapArmed;
         // Lockpick on a template door: only unlocking (use_skill_on_p_proc → Unlock_Lock), and only for the verified RPU procedures.
         bool templatePick = template && instance!.Script.LockpickModifier != null && door.IsLocked;
-        if (lockpick && !adapted && !templatePick || door.Scripted && !adapted && !template && key != _initialGateKey
+        if (lockpick && !adapted && !templatePick || door.Scripted && !adapted && !template && !poweredDoor && key != _initialGateKey
             && !(key == _templeExitKey && AllowTempleExitUse?.Invoke(key) == true) || adapted && !_temple!.TrapInactive)
             return DoorUseStatus.ScriptRequired;
         if (door.IsOpen != ((door.Flags & HexNavigation.NoBlock) != 0)) return DoorUseStatus.Inconsistent;
@@ -202,8 +225,9 @@ public sealed class DoorSession
         DoorUseStatus status = CanToggle(key, actorHex, elevation, moving);
         if (status != DoorUseStatus.Ready) return status;
         DoorState door = _doors[key]; bool open = !door.IsOpen;
+        int openFlags = key == _poweredDoorKey ? door.OpenFlags & ~Jammed : door.OpenFlags;
         _doors[key] = door with { Flags = open ? door.Flags | OpenDoorMask : door.Flags & ~OpenDoorMask,
-            OpenFlags = open ? door.OpenFlags | 1 : door.OpenFlags & ~1 };
+            OpenFlags = open ? openFlags | 1 : openFlags & ~1 };
         _revision++;
         return DoorUseStatus.Ready;
     }

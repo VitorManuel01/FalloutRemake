@@ -529,7 +529,7 @@ void fragment() {
     private void RefreshWorldCursor(Vector2 screen)
     {
         bool world = !InspectorOpen && !_hud.MouseOverPanelAt(screen);
-        bool skillTarget = world && !_walkMode && !InCombat && _pendingSkillUse.HasValue;
+        bool skillTarget = world && !_walkMode && !InCombat && TargetingWorldObject;
         _classicCursor.SetWorldState(world && (_walkMode || _combatTargets.ReticleVisible),
             world && !skillTarget && (FriendlyHandReady || InCombat && !_walkMode && _combatGroundHover), skillTarget);
     }

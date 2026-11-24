@@ -21,6 +21,8 @@ public partial class TemplePreview
         DoorUseStatus.Ready => "Passe o mouse sobre a porta e clique na mão para abrir ou fechar.",
         DoorUseStatus.ScriptRequired => "Esta porta depende de um script ainda não implementado.",
         DoorUseStatus.Locked => "A porta está trancada · use Arrombar no Skilldex.",
+        DoorUseStatus.Unpowered => "A porta do elevador não tem energia.",
+        DoorUseStatus.ElectronicLock => "A porta do elevador tem uma fechadura eletrônica.",
         DoorUseStatus.Jammed => "Fechadura emperrada; reinicie a prévia para restaurar a sessão.",
         DoorUseStatus.StateChanged => "A sessão mudou durante a tentativa; tente novamente.",
         DoorUseStatus.TooFar => "No modo Caminhar, clique na porta para se aproximar.",

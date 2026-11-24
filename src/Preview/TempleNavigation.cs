@@ -112,7 +112,7 @@ public partial class TemplePreview
     {
         if (_walker == null) return;
         CancelFriendlyInteraction();
-        if (_pendingSkillUse.HasValue && !_walkMode) CancelSkilldexTargeting();
+        if (TargetingWorldObject && !_walkMode) CancelSkilldexTargeting();
         ClearRouteHover();
         _walkMode = !_walkMode;
         _navigationOverlay!.Visible = _walkMode && _showNavigationGrid;
@@ -329,6 +329,7 @@ public partial class TemplePreview
                 else _travel.MoveTo(hex);
                 if (StepOnGoo()) return true;
                 if (followsOnWalk) StartCritterRuns();
+                if (OpenToxicElevatorAt(hex)) return true;
                 if (StepOnTraps(hex)) break;
                 StepSmoke();
                 // Original Fallout 2 behavior: stepping onto ANY hex inside the painted exit grid zone (anchor OR
@@ -353,6 +354,7 @@ public partial class TemplePreview
                 _travel.MoveTo(_walker.CurrentHex, ahead);
                 if (StepOnGoo()) return true;
                 if (followsOnWalk) StartCritterRuns();
+                if (OpenToxicElevatorAt(_walker.CurrentHex)) return true;
             }
             if (_walker != null)
             {

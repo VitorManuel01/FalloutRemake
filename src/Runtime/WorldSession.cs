@@ -28,7 +28,7 @@ public sealed partial class WorldSession
     public ActorLocation Location => Current.Travel.Location;
     public int Experience => BaseExperience + _swiftExperience;
     // Every XP source but Swift Learner's share.
-    private int BaseExperience => _areas.Values.Sum(a => (a.Doors.TempleDoor?.Experience ?? 0) + a.Doors.TemplateExperience) + (_arroyoReward?.Experience ?? 0) + _combatExperience + _perks.Experience + _medicalExperience + TrapExperience + QuestExperience + _scriptExperience;
+    private int BaseExperience => _areas.Values.Sum(a => (a.Doors.TempleDoor?.Experience ?? 0) + a.Doors.TemplateExperience) + (_arroyoReward?.Experience ?? 0) + _combatExperience + _perks.Experience + _medicalExperience + TrapExperience + QuestExperience + _scriptExperience + ToxicElevatorExperience;
     public IReadOnlyList<WorldArea> Areas => _areas.OrderBy(p => p.Key).Select(p => p.Value).ToArray();
     public CarriedItem[] Carried => Areas.SelectMany(a => a.Items.Carried).ToArray();
     public WorldItemUse[] ItemUses => Areas.SelectMany(a => a.Items.CaptureUses().Select(u => new WorldItemUse(a.Map.Prefix.Header.MapIndex, u))).ToArray();
@@ -374,6 +374,7 @@ public sealed partial class WorldSession
         // KLA-001: the door template only in Klamath. The prologue's matching doors (arcaves doorl100, arvillag ascrldr) keep
         // their consolidated handling (Temple adapters, refusal) and their checkpoint baseline.
         if (PrologueWorldMap.KlamathMaps.Contains(id) && ScriptProfile() is { } doorProfile) doors.UseTemplateDoors(doorProfile.TemplateDoors(map));
+        if (id == KlamathElevatorProfile.Map) BindToxicElevator(map, doors);
         var items = new ItemTransferSession(map) { CorpseHex = key => _defeated.TryGetValue((id, key), out DefeatedCritter? dead) ? dead.Hex : null };
         InstallKlamathMerchants(map, items);
         items.Changed += ReleaseHands;
@@ -529,6 +530,7 @@ public sealed partial class WorldSession
     public void Reset()
     {
         _companionEquipment.Clear();
+        _toxicElevatorState = null;
         ResetCombatCover();
         CameronState = new SavedCameronDialogue();
         _templeProgress = null; _elderDialogue = null; _elderRepeatDialogue = null; _elderQuestDialogue = null; _elderQuestRepeatDialogue = null; _elderInventory = null; TempleToken = Guid.NewGuid(); TempleRevision = 0;
@@ -554,7 +556,7 @@ public sealed partial class WorldSession
                 a.Items.CaptureGround() is { Length: > 0 } ground ? ground : null,
                 a.Items.Stored is { Length: > 0 } stored ? stored : null)).ToArray(), _templeProgress?.Capture(),CaptureEntries(),
             CaptureCombat(), Character.Capture(), CaptureTempleDuel(), CaptureSkills(), CaptureFirearms(), SavedElder, _elderInventory, CaptureTraps(), CaptureSneak(),
-            CameronState.IsDefault ? null : CameronState, CaptureWander(), CaptureDrugs(), CaptureQuests(), CaptureScriptWorld(), CaptureWorldMap(), CaptureCompanionEquipment());
+            CameronState.IsDefault ? null : CameronState, CaptureWander(), CaptureDrugs(), CaptureQuests(), CaptureScriptWorld(), CaptureWorldMap(), CaptureCompanionEquipment(), _toxicElevatorState);
     }
     private void RestoreElderDialogue(SavedElderState? saved)
     {
@@ -623,7 +625,7 @@ public sealed partial class WorldSession
             || checkpoint.Version < 8 && checkpoint.Entries != null
             || checkpoint.Version < 9 && checkpoint.Entries?.ArroyoGlobals != null
             || checkpoint.Version < 14 && checkpoint.Cameron != null || checkpoint.Version < 14 && checkpoint.Quests != null || checkpoint.Version < 14 && checkpoint.Script != null
-            || checkpoint.Version < 14 && (checkpoint.WorldMap != null || checkpoint.Companions != null)
+            || checkpoint.Version < 14 && (checkpoint.WorldMap != null || checkpoint.Companions != null || checkpoint.ToxicElevator != null)
             || checkpoint.InitialMap != initialMap || checkpoint.Areas is not { Length: > 0 and <= 16 })
             throw new InvalidDataException("Checkpoint version, profile or catalog is incompatible.");
         var allowed = allowedMaps.ToHashSet();
@@ -667,7 +669,8 @@ public sealed partial class WorldSession
                 (saved.Consumed ?? Array.Empty<ConsumedItem>()).Where(c => c?.ItemKey != null && nativeKeys.Contains(c.ItemKey)).ToArray(),
                 CanRestoreConsumedItem);
             bool killed = checkpoint.Duel?.Outcome == TempleDuelOutcome.Killed;
-            area.Doors.Restore(saved.Session, checkpoint.Version >= 5, checkpoint.Version >= 7 && (checkpoint.Temple != null || killed), killed);
+            area.Doors.Restore(candidate.NormalizeToxicElevatorDoor(saved, checkpoint.ToxicElevator),
+                checkpoint.Version >= 5, checkpoint.Version >= 7 && (checkpoint.Temple != null || killed), killed);
         }
         // A save made before the starting kit existed still began with artemple's Initial_Inven spear: it is carried.
         candidate.TakeStartingInventory();
@@ -676,6 +679,7 @@ public sealed partial class WorldSession
         foreach (var scene in scenes) scene.Area.Scenery.ApplyPrepared(ScenerySession.Prepare(scene.Records));
         candidate.RestoreTempleProgress(checkpoint.Temple);
         candidate.RestoreEntries(checkpoint);
+        candidate.RestoreToxicElevator(checkpoint.ToxicElevator);
         candidate.RestoreQuests(checkpoint.Quests);
         candidate.RestoreScriptState(checkpoint.Script);
         candidate.RestoreRatCollapse(checkpoint.Script?.RatCollapse, checkpoint.CurrentMap,

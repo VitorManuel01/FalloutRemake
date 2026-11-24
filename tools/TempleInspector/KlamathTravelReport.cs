@@ -9,7 +9,7 @@ using FalloutRemake.TempleInspector;
 /// KLA-001 travel on the installed data, starting in Klamath Downtown: every exit grid of Downtown and back, the Mall manhole
 /// and ladder into the Rat Caves and every Rat Caves ladder (same map for map 0), the Grazing Area by load_map (kcdunton/kctorr
 /// Node975/Node020), the world map from Downtown (map -2 and map 0 exit grids) and the town entrances that open after a visit.
-/// The RPU routes include both outcomes for Keeng Ra'at, Ardin's discovery, Smiley's rescue, cave gecko hunts and toxic goo.
+/// The RPU routes include both outcomes for Keeng Ra'at, Ardin's discovery, Smiley's rescue, geckos, goo and the Toxic Caves elevator.
 /// Each leg is saved and restored. Maps the catalog refuses (Vanilla klaratcv/klagraz, header index -1) are reported unavailable.
 /// </summary>
 public static class KlamathTravelReport
@@ -49,10 +49,10 @@ public static class KlamathTravelReport
         var legs = new List<object>();
         int saves = 0, ladderRotation = -1;
 
-        WorldSession Saved(string leg)
+        WorldSession Saved(string leg, IReadOnlyList<int>? allowedMaps = null)
         {
             var checkpoint = CheckpointFile.Decode(CheckpointFile.Encode(world.Capture(catalog.Source.Sha256)));
-            var loaded = WorldSession.Restore(Load, PrologueWorldMap.CampaignMaps, checkpoint, catalog.Source.Sha256, world.InitialMap,
+            var loaded = WorldSession.Restore(Load, allowedMaps ?? PrologueWorldMap.CampaignMaps, checkpoint, catalog.Source.Sha256, world.InitialMap,
                 runtimePrototype: prototypes.Get, aiPackets: aiPackets,
                 scriptProfile: () => profile);
             if (loaded.CurrentMap != world.CurrentMap || loaded.Location != world.Location || !loaded.EnteredMaps.SequenceEqual(world.EnteredMaps)
@@ -154,12 +154,12 @@ public static class KlamathTravelReport
             var exit = Exits(to).First();
             return new(to, exit.State["destinationElevation"], exit.State["destinationTile"], exit.State["destinationRotation"]);
         }
-        ExitOption TakeLadder(int tile, bool allowPlacement = true)
+        ExitOption TakeLadder(int tile, bool allowPlacement = true, Func<bool>? onStep = null)
         {
             var ladder = world.Ladders.Single(o => o.Header.Tile == tile);
             int[] beside = Enumerable.Range(0, 6).Select(d => FalloutGrid.Neighbor(tile, d)).OfType<int>()
                 .Where(h => world.Current.Travel.CanArrive(world.Location with { Hex = h })).ToArray();
-            Reach($"{world.CurrentMap} ladder {tile}", beside, allowPlacement);
+            Reach($"{world.CurrentMap} ladder {tile}", beside, allowPlacement, onStep);
             ladderRotation = world.Location.Rotation;
             return world.UseLadder(ladder.Key, false);
         }
@@ -571,8 +571,7 @@ public static class KlamathTravelReport
 
             var ardin = world.Current.Map.AllObjects.Single(o => o.Header.Pid == 0x0100003B && o.Header.Sid == 0x04000015
                 && world.Current.Map.ScriptBindings.Any(b => b.Sid == o.Header.Sid && b.Program.Path == ardinProgram));
-            Reach("walk to Ardin", Enumerable.Range(0, 6).Select(i => FalloutGrid.Neighbor(ardin.Header.Tile, i)).OfType<int>().ToArray(), allowPlacement: false);
-            var talk = world.BeginScriptTalk(ardin.Key, false) ?? throw new InvalidOperationException("Ardin did not open the verified dialogue.");
+            int[] Beside(int tile) => Enumerable.Range(0, 6).Select(i => FalloutGrid.Neighbor(tile, i)).OfType<int>().ToArray();
             ScriptTalkView Choose(ScriptTalkView view, string procedure)
             {
                 int index = Array.IndexOf(view.OptionProcedureNames, procedure);
@@ -580,14 +579,20 @@ public static class KlamathTravelReport
                 return world.ChooseScriptTalk(index) ?? throw new InvalidOperationException($"{view.Speaker}'s dialogue vanished after {procedure}.");
             }
             string[] route = { "Node008", "Node023", "Node024", "Node025" };
-            foreach (string procedure in route) talk = Choose(talk, procedure);
-            if (talk.ReplyMessage != 350 || !talk.Open)
-                throw new InvalidOperationException($"Ardin did not give the verified Toxic Caves reply: {talk.Stop} {talk.Problem}.");
-            talk = Choose(talk, "Node970");
-            if (talk.Stop == IntDialogueStop.AwaitingMessage) talk = world.ChooseScriptTalk(0)!;
-            if (talk.Stop != IntDialogueStop.Halted || !CaveKnown() || world.ScriptVariable(IntVariableScope.GameGlobal, 197) != 1
-                || world.ScriptVariable(IntVariableScope.ScriptLocal, 10, downtown, ardin.Header.Sid) != 1)
-                throw new InvalidOperationException($"Ardin's Node025 did not make area 23 known: {talk.Stop} {talk.Problem}.");
+            void DiscoverCave(string leg)
+            {
+                Reach(leg, Beside(ardin.Header.Tile), allowPlacement: false);
+                var discovery = world.BeginScriptTalk(ardin.Key, false) ?? throw new InvalidOperationException("Ardin did not open the verified dialogue.");
+                foreach (string procedure in route) discovery = Choose(discovery, procedure);
+                if (discovery.ReplyMessage != 350 || !discovery.Open)
+                    throw new InvalidOperationException($"Ardin did not give the verified Toxic Caves reply: {discovery.Stop} {discovery.Problem}.");
+                discovery = Choose(discovery, "Node970");
+                if (discovery.Stop == IntDialogueStop.AwaitingMessage) discovery = world.ChooseScriptTalk(0)!;
+                if (discovery.Stop != IntDialogueStop.Halted || !CaveKnown() || world.ScriptVariable(IntVariableScope.GameGlobal, 197) != 1
+                    || world.ScriptVariable(IntVariableScope.ScriptLocal, 10, downtown, ardin.Header.Sid) != 1)
+                    throw new InvalidOperationException($"Ardin's Node025 did not make area 23 known: {discovery.Stop} {discovery.Problem}.");
+            }
+            DiscoverCave("walk to Ardin");
             world = Saved("Ardin marked the Toxic Caves");
             if (!CaveKnown() || world.EnteredMaps.Contains(caveMap))
                 throw new InvalidOperationException("Discovery was not preserved independently of visiting the Toxic Caves.");
@@ -600,7 +605,172 @@ public static class KlamathTravelReport
             var caveEntry = Enter(caveArea, caveMap);
             world = Saved("entering the Toxic Caves");
 
-            int[] Beside(int tile) => Enumerable.Range(0, 6).Select(i => FalloutGrid.Neighbor(tile, i)).OfType<int>().ToArray();
+            bool ResolveToxicWalkStep(KlamathTalkReport.FightDice dice, List<ToxicGooEvent> roamingHits, List<object> geckoFights)
+            {
+                var goo = world.EnterGooHex(dice);
+                if (goo.Lethal) throw new InvalidOperationException($"The native walk entered lethal goo at {world.Location.Hex}.");
+                roamingHits.AddRange(goo.Events);
+                if (world.FindEncounter(world.Location) is not { } encounter) return false;
+                var fight = world.BeginCombat(encounter, world.PlayerWeapon(), dice);
+                bool Gecko(CombatantState c) => c.Pid is 0x01000050 or 0x01000051 or 0x01000053;
+                if (!fight.Combatants.Any(c => c.Id == encounter.InitiatorKey && Gecko(c)))
+                    throw new InvalidOperationException($"Unexpected encounter on the Toxic Caves route: {encounter.InitiatorKey}.");
+                int actions = KlamathTalkReport.FightToCompletion(fight, dice, (player, foes) => foes.Where(c => !c.Passive && Gecko(c))
+                    .OrderBy(c => FalloutGrid.Distance(player.Hex, c.Hex)).FirstOrDefault());
+                var defeated = fight.Log.OfType<CombatantDied>().Where(d => d.KillerId == "player").Select(d => d.CombatantId).ToArray();
+                if (!fight.Turn.Over || defeated.Length == 0 || world.CommitCombat(fight) != CombatCommitStatus.Ready)
+                    throw new InvalidOperationException($"A natural encounter interrupted the Toxic Caves route: {encounter.InitiatorKey}, {actions} actions.");
+                geckoFights.Add(new { encounter.InitiatorKey, Actions = actions, Defeated = defeated, GooSteps = fight.Log.OfType<ToxicGooTriggered>().ToArray() });
+                return true;
+            }
+
+            object ElevatorTrial()
+            {
+                const int itemSourceMap = 131, electronicPick = 77, lowerSpatial = 15652, upperSpatial = 14080, rubberBoots = 262;
+                var fixtureMaps = PrologueWorldMap.CampaignMaps.Append(itemSourceMap).ToArray();
+                var mainTrip = world;
+                // This RPU container is outside the supported campaign. Stage the acquisition at its original MAP entry.
+                world = new WorldSession(Load, fixtureMaps, 3, runtimePrototype: prototypes.Get, aiPackets: aiPackets, scriptProfile: () => profile);
+                world.StartNewGame(PlayerCharacter.Create("Escolhido", new Special(8, 5, 5, 4, 8, 8, 2), new[] { CharacterTrait.HeavyHanded },
+                    new[] { CharacterSkill.MeleeWeapons, CharacterSkill.Lockpick, CharacterSkill.Repair }, 25, 0));
+                world.SetActiveHand(Hand.Right);
+                var spear = world.Carried.Single(i => i.Source.Header.Pid == WorldSession.StartingSpearPid);
+                if (world.Wield(spear, Hand.Right, false) != HandStatus.Ready || world.LoadMapFromScript(itemSourceMap).Status != ExitStatus.Ready)
+                    throw new InvalidOperationException("Could not stage the elevator fixture at the original Electronic Lockpick map.");
+                var toolMap = world.Current.Map.Source;
+                var toolEntry = world.Location;
+                var locker = world.Current.Map.ObjectLayers.Single(l => l.Elevation == 0).Objects.Single(o => o.Header.Tile == 19289 && o.Header.Pid == 132);
+                var pick = locker.Inventory.Single(i => i.Object.Header.Pid == electronicPick).Object;
+                Reach("elevator fixture: walk to the Enclave Guard Barracks locker", Beside(locker.Header.Tile), allowPlacement: false);
+                if (world.TakeItem(locker.Key, pick.Key, 1, false) != ItemTakeStatus.Ready || world.LoadMapFromScript(downtown).Status != ExitStatus.Ready)
+                    throw new InvalidOperationException("Could not acquire the original Electronic Lockpick and stage it at Downtown.");
+                CarriedItem CarriedPick() => world.Carried.Single(i => i.Map == itemSourceMap && i.Source.Key == pick.Key && i.Quantity == 1);
+                world = Saved("elevator fixture: native Electronic Lockpick carried to Downtown", fixtureMaps);
+                CarriedPick();
+                DiscoverCave("elevator fixture: discover Toxic Caves from Ardin");
+                if (TakeExit(PrologueWorldMap.Mall, allowPlacement: false).Status != ExitStatus.Ready || world.CurrentMap != PrologueWorldMap.Mall)
+                    throw new InvalidOperationException("Could not use the native Mall exit for the elevator route's Rubber Boots.");
+                var bootLocker = world.Current.Map.ObjectLayers.Single(l => l.Elevation == 0).Objects.Single(o => o.Header.Tile == 15283
+                    && o.Header.Pid == 189 && o.Inventory.Any(i => i.Object.Header.Pid == rubberBoots));
+                var boots = bootLocker.Inventory.Single(i => i.Object.Header.Pid == rubberBoots).Object;
+                Reach("elevator route: walk to the Mall Rubber Boots locker", Beside(bootLocker.Header.Tile), allowPlacement: false);
+                if (world.TakeItem(bootLocker.Key, boots.Key, 1, false) != ItemTakeStatus.Ready
+                    || TakeExit(downtown, allowPlacement: false).Status != ExitStatus.Ready || world.CurrentMap != downtown)
+                    throw new InvalidOperationException("Could not take the Mall's original Rubber Boots and return through the Downtown exit.");
+                Open(TempleTravel.WorldMapDestination, PrologueWorldMap.Klamath);
+                March(caveCenter);
+                var entered = Enter(caveArea, caveMap);
+
+                var dice = new KlamathTalkReport.FightDice();
+                var roamingHits = new List<ToxicGooEvent>();
+                var geckoFights = new List<object>();
+                bool Walked() => ResolveToxicWalkStep(dice, roamingHits, geckoFights);
+                void Walk(string leg, int[] targets) => Reach(leg, targets, allowPlacement: false, onStep: Walked);
+                const int stairs = 20879;
+                if (TakeLadder(stairs, allowPlacement: false, onStep: Walked).Status != ExitStatus.Ready
+                    || world.Location is not { Map: caveMap, Elevation: 1, Hex: 15348 })
+                    throw new InvalidOperationException("Could not descend the original Toxic Caves stairs with the Electronic Lockpick.");
+                var generator = world.ToxicGenerator ?? throw new InvalidOperationException("The original Toxic Caves generator was not bound.");
+                var gate = world.ToxicElevatorDoor ?? throw new InvalidOperationException("The original Toxic Caves elevator door was not bound.");
+                var basementDoor = world.Current.Map.ObjectLayers.Single(l => l.Elevation == 2).Objects.Single(o => o.Header.Tile == 14280 && o.Header.Pid == gate.Header.Pid);
+                DoorState Door(string key) => world.Current.Doors.Get(key) ?? throw new InvalidOperationException($"Missing elevator door state for {key}.");
+                int Power() => world.ScriptVariable(IntVariableScope.GameGlobal, 601);
+                int GateLocal(int index) => world.ScriptVariable(IntVariableScope.ScriptLocal, index, caveMap, gate.Header.Sid);
+                CombatTests.Scripted Roll(bool hit) => CriticalRules.CriticalsAllowed(world.GameTime)
+                    ? new(hit ? 1 : 100, 100) : new(hit ? 1 : 100);
+
+                Walk("elevator: approach the unpowered gate", Beside(gate.Header.Tile));
+                if (world.ToxicElevatorPowered || Power() != 0 || !Door(gate.Key).IsLocked || GateLocal(0) != 0 || GateLocal(5) != 0 || world.ToxicElevatorStops.Count != 0
+                    || world.UseToxicElevator(2, false).Status != ExitStatus.NoExit
+                    || world.Current.Doors.Toggle(gate.Key, world.Location.Hex, 1, false) != DoorUseStatus.Unpowered
+                    || world.UseToxicLockpick(gate.Key, false) is not { Status: DoorUseStatus.Unpowered, MessageId: 501 }
+                    || world.UseToxicTool(gate.Key, CarriedPick(), false, new CombatTests.Scripted()) is not { Status: DoorUseStatus.Unpowered, MessageId: 501 })
+                    throw new InvalidOperationException("The unpowered gate accepted use or the elevator left from outside its spatial.");
+
+                var checkpoint = world.Capture(catalog.Source.Sha256);
+                var legacy = checkpoint with
+                {
+                    Areas = checkpoint.Areas.Select(area => area.Map != caveMap ? area : area with
+                    {
+                        Session = area.Session with { Doors = area.Session.Doors.Select(row => row.Key != gate.Key ? row
+                            : row with { Flags = gate.Header.Flags, OpenFlags = gate.State["openFlags"] }).ToArray() }
+                    }).ToArray()
+                };
+                if (legacy.Version != 14 || legacy.ToxicElevator != null)
+                    throw new InvalidOperationException("The unpowered elevator fixture did not match the old v14 save shape.");
+                world = WorldSession.Restore(Load, fixtureMaps, CheckpointFile.Decode(CheckpointFile.Encode(legacy)), catalog.Source.Sha256,
+                    world.InitialMap, runtimePrototype: prototypes.Get, aiPackets: aiPackets, scriptProfile: () => profile);
+                saves++;
+                if (!Door(gate.Key).IsLocked || Door(gate.Key).IsOpen || Power() != 0 || world.Location != legacy.Areas.Single(a => a.Map == caveMap).Location)
+                    throw new InvalidOperationException("The unchanged pre-elevator v14 gate did not load as closed, locked and unpowered.");
+
+                Walk("elevator: approach the generator beside Smiley", Beside(generator.Header.Tile));
+                int repairXp = world.Experience;
+                var repairFailed = world.UseSkillOn(CharacterSkill.Repair, generator.Key, false, Roll(false));
+                if (repairFailed is not { Status: PrologueSkillUseStatus.Ready, MessageId: 401, Check: { Modifier: -40, Outcome: SkillRollOutcome.Failure } }
+                    || world.ToxicElevatorPowered || Power() != 0 || world.Experience != repairXp)
+                    throw new InvalidOperationException("Failed Repair did not leave the Toxic Caves generator down.");
+                var repair = world.UseSkillOn(CharacterSkill.Repair, generator.Key, false, Roll(true));
+                if (repair is not { Status: PrologueSkillUseStatus.Ready, MessageId: 400, Check: { Modifier: -40, Outcome: SkillRollOutcome.Success } }
+                    || !world.ToxicElevatorPowered || Power() != 1 || world.Experience != repairXp)
+                    throw new InvalidOperationException("Successful Repair did not power the Toxic Caves generator without a reward.");
+                world = Saved("Toxic Caves generator powered, gate still locked", fixtureMaps);
+                if (!world.ToxicElevatorPowered || Power() != 1 || !Door(gate.Key).IsLocked)
+                    throw new InvalidOperationException("Save/load changed generator power or unlocked the gate without a tool.");
+
+                Walk("elevator: return to the powered gate", Beside(gate.Header.Tile));
+                int lockXp = world.Experience;
+                if (world.UseToxicLockpick(gate.Key, false) is not { Status: DoorUseStatus.ElectronicLock, MessageId: 503 }
+                    || world.UseToxicTool(gate.Key, CarriedPick(), false, Roll(false)) is not
+                        { Status: DoorUseStatus.Ready, MessageId: 172, Outcome: SkillRollOutcome.Failure, Experience: 0 }
+                    || !Door(gate.Key).IsLocked || world.Experience != lockXp)
+                    throw new InvalidOperationException("The powered gate ignored its electronic lock or consumed XP on a failure.");
+                var picked = world.UseToxicTool(gate.Key, CarriedPick(), false, Roll(true));
+                if (picked is not { Status: DoorUseStatus.Ready, MessageId: 170, Outcome: SkillRollOutcome.Success, Experience: 85 }
+                    || Door(gate.Key).IsLocked || GateLocal(0) != 1 || GateLocal(5) != 1 || world.Experience != lockXp + 85)
+                    throw new InvalidOperationException("The original Electronic Lockpick did not unlock the gate and award 85 XP.");
+
+                ActorLocation down = new(caveMap, 2, 14480, 2), up = new(caveMap, 1, 16052, 2);
+                ActorLocation Ride(int spatial, int floor, ActorLocation destination, string doorKey)
+                {
+                    if (world.Current.Doors.Toggle(doorKey, world.Location.Hex, world.Location.Elevation, false) != DoorUseStatus.Ready
+                        || !Door(doorKey).IsOpen)
+                        throw new InvalidOperationException($"The walk to elevator floor {floor} could not open its originating door.");
+                    Walk($"elevator: enter the native spatial {spatial}", new[] { spatial });
+                    var stops = world.ToxicElevatorStops.ToArray();
+                    if (stops.Length != 2 || stops[0] != new ToxicElevatorStop(1, up) || stops[1] != new ToxicElevatorStop(2, down)
+                        || world.UseToxicElevator(floor, true).Status != ExitStatus.Busy || world.UseToxicElevator(3, false).Status != ExitStatus.NoExit
+                        || world.UseToxicElevator(floor, false) is not { Status: ExitStatus.Ready, Destination: { } arrival }
+                        || destination != arrival || world.Location != destination || Door(doorKey).IsOpen || world.ToxicElevatorStops.Count != 0)
+                        throw new InvalidOperationException($"The original elevator spatial did not reach floor {floor} and close its departing door.");
+                    return arrival;
+                }
+                var descended = Ride(lowerSpatial, 2, down, gate.Key);
+                world = Saved("Toxic Caves elevator arrived in level 2", fixtureMaps);
+                if (world.Location != down || !world.ToxicElevatorPowered || Power() != 1 || Door(gate.Key).IsLocked || Door(gate.Key).IsOpen
+                    || world.Experience != lockXp + 85)
+                    throw new InvalidOperationException("Save/load on elevator level 2 changed the trip, power, lock or XP.");
+                Walk("elevator: approach the basement door for return", Beside(basementDoor.Header.Tile));
+                var ascended = Ride(upperSpatial, 1, up, basementDoor.Key);
+                Walk("elevator: return to the unlocked gate", Beside(gate.Header.Tile));
+                if (world.UseToxicTool(gate.Key, CarriedPick(), false, Roll(true)) is not { Status: DoorUseStatus.Ready, MessageId: 189, Experience: 0 }
+                    || !Door(gate.Key).IsLocked
+                    || world.UseToxicTool(gate.Key, CarriedPick(), false, Roll(true)) is not { Status: DoorUseStatus.Ready, MessageId: 170, Experience: 0 }
+                    || Door(gate.Key).IsLocked || world.Experience != lockXp + 85)
+                    throw new InvalidOperationException("Relocking the Toxic Caves gate repeated its XP or failed to preserve the electronic lock.");
+                world = Saved("Toxic Caves elevator returned and reran the electronic lock", fixtureMaps);
+                if (world.Experience != lockXp + 85 || Power() != 1 || Door(gate.Key).IsLocked || Door(basementDoor.Key).IsOpen)
+                    throw new InvalidOperationException("The return checkpoint lost generator power, the result of the elevator trip or the XP guard.");
+                CarriedPick();
+                if (!world.Carried.Any(i => i.Source.Key == boots.Key && i.Quantity == 1))
+                    throw new InvalidOperationException("The Rubber Boots from the Mall did not survive the elevator trip.");
+                world = mainTrip;
+                return new { Status = "TOXIC_ELEVATOR_OK", ItemSource = new { Map = toolMap, Entry = toolEntry, Locker = locker.Key, Item = pick.Key,
+                    Pid = electronicPick, StagedOutsideCampaign = true }, BootsSource = new { Locker = bootLocker.Key, Boots = boots.Key }, CaveEntry = entered,
+                    Generator = generator.Key, Gate = gate.Key, Repair = repair.Check, Descended = descended, Ascended = ascended,
+                    LockExperience = picked.Experience, GeckoFights = geckoFights, GooSteps = roamingHits, LegacyV14Restored = true, Restored = true };
+            }
+
             object GooTrial()
             {
                 const int boots = 262, totalGlobal = 132, dayGlobal = 133, mutationGlobal = 193;
@@ -617,24 +787,7 @@ public static class KlamathTravelReport
 
                 var roamingHits = new List<ToxicGooEvent>();
                 var geckoFights = new List<object>();
-                bool Walked()
-                {
-                    var goo = world.EnterGooHex(dice);
-                    if (goo.Lethal) throw new InvalidOperationException($"The native walk entered lethal goo at {world.Location.Hex}.");
-                    roamingHits.AddRange(goo.Events);
-                    if (world.FindEncounter(world.Location) is not { } encounter) return false;
-                    var fight = world.BeginCombat(encounter, world.PlayerWeapon(), dice);
-                    bool Gecko(CombatantState c) => c.Pid is 0x01000050 or 0x01000051 or 0x01000053;
-                    if (!fight.Combatants.Any(c => c.Id == encounter.InitiatorKey && Gecko(c)))
-                        throw new InvalidOperationException($"Unexpected encounter on the route to the native boots: {encounter.InitiatorKey}.");
-                    int actions = KlamathTalkReport.FightToCompletion(fight, dice, (player, foes) => foes.Where(c => !c.Passive && Gecko(c))
-                        .OrderBy(c => FalloutGrid.Distance(player.Hex, c.Hex)).FirstOrDefault());
-                    var defeated = fight.Log.OfType<CombatantDied>().Where(d => d.KillerId == "player").Select(d => d.CombatantId).ToArray();
-                    if (!fight.Turn.Over || defeated.Length == 0 || world.CommitCombat(fight) != CombatCommitStatus.Ready)
-                        throw new InvalidOperationException($"A natural encounter interrupted the goo route: {encounter.InitiatorKey}, {actions} actions.");
-                    geckoFights.Add(new { encounter.InitiatorKey, Actions = actions, Defeated = defeated, GooSteps = fight.Log.OfType<ToxicGooTriggered>().ToArray() });
-                    return true;
-                }
+                bool Walked() => ResolveToxicWalkStep(dice, roamingHits, geckoFights);
                 ToxicGooResult Step(int tile, ICombatRandom random)
                 {
                     if (FalloutGrid.Distance(world.Location.Hex, tile) != 1 || !world.Current.Doors.Navigation(world.Location.Elevation).Walkable(tile))
@@ -732,6 +885,7 @@ public static class KlamathTravelReport
             var beforeGooTrial = Saved("the Toxic Caves before the goo trial");
             var gooTrial = GooTrial();
             world = beforeGooTrial;
+            var elevatorTrial = ElevatorTrial();
             object GeckoHunt(string stage, int[] markers, bool skinning, bool? radioactiveBite = null)
             {
                 const int little = 0x01000050, tough = 0x01000051, golden = 0x01000053;
@@ -909,7 +1063,7 @@ public static class KlamathTravelReport
             int Global(int index) => world.ScriptVariable(IntVariableScope.GameGlobal, index);
             int startKarma = Global(karma), startReputation = Global(localReputation);
             int SmileyLocal() => world.ScriptVariable(IntVariableScope.ScriptLocal, escortLocal, caveMap, smiley.Header.Sid);
-            talk = world.BeginScriptTalk(smiley.Key, false) ?? throw new InvalidOperationException("Smiley did not open the native cave dialogue.");
+            var talk = world.BeginScriptTalk(smiley.Key, false) ?? throw new InvalidOperationException("Smiley did not open the native cave dialogue.");
             string[] rescueDialogue = { "Node005", "Node007", "Node008", "Node009", "Node970" };
             foreach (string procedure in rescueDialogue) talk = Choose(talk, procedure);
             if (talk.Stop == IntDialogueStop.AwaitingMessage) talk = world.ChooseScriptTalk(0)!;
@@ -1033,7 +1187,7 @@ public static class KlamathTravelReport
                     SafetyHex = safetyHex, SmileySafeAt = savedInSafety.Header.Tile, Experience = 1000, Karma = 75, Reputation = 8,
                     DowntownState = Global(rescueGlobal), DowntownActor = new { townSmiley.Key, townSmiley.Header.Tile, townSmiley.Header.Elevation },
                     ArdinAcknowledged = true, GeckoSkinning = world.Sheet.Perks.Rank(Perk.GeckoSkinning), Restored = true },
-                Goo = gooTrial, GeckoHunts = new { Status = "KLAMATH_GECKOS_OK", Untrained = untrainedHunt, Toxic = toxicHunt, Trapping = trappingHunt,
+                Goo = gooTrial, Elevator = elevatorTrial, GeckoHunts = new { Status = "KLAMATH_GECKOS_OK", Untrained = untrainedHunt, Toxic = toxicHunt, Trapping = trappingHunt,
                     UnskinnedCorpseRemainedEmpty = true, RadiationAfterLesson = world.Radiation, ForgedPeltsRejected = true } };
             toxicWorldClosed = false;
         }

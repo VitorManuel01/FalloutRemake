@@ -790,3 +790,42 @@ seguinte retomou o dano. O teste headless RPU `--klamath-test` confirmou o gatil
 O Vanilla passou no relatório de travessia com 12 save/loads e no Godot headless `--prl04-test`.
 O self-test passou com 716 grupos antes e depois. [KlamathTravelReport.cs](../../tools/TempleInspector/KlamathTravelReport.cs)
 [KlamathTravelPreviewChecks.cs](../../src/Preview/KlamathTravelPreviewChecks.cs)
+
+## 22. Fatia 17 — gerador e elevador das Toxic Caves
+
+| Fonte RPU (MAP `klatoxcv`, ID 12) | Vínculo | SHA-256 do INT |
+| --- | --- | --- |
+| Gerador PID `0x02000290`, SID `0x03000000`, hex 18647/e1 | `kcgnratr.int`, 1494 bytes | `6579DE409BD6F0EF7EC2BCA44F25B96DD5D4D717FFCA057B49132BAB51DA4341` |
+| Porta PID `0x020001D6`, SID `0x03000001`, hex 15852/e1 | `kclvatr.int`, 2854 bytes | `B3D2476BB811883CFC25246F87005818D16CF9CF77226AED37A4A31BF305C4A2` |
+| Espaciais 15652/e1 e 14080/e2, raio 0, stubs de elevador tipo 13 | `zselev01.int`, 556 bytes | `44BC8034E4D4DF1B7EF37190533A55434D043A9E36D352DDA289EA2793B8311C` |
+
+- Reparos do Skilldex ou Tool (PID 75) / Super Tool Kit (PID 308) no gerador rolam Reparos −40.
+  Sucesso grava GVAR 601 = 1 sem XP. O clique normal informa se o gerador funciona.
+- O `map_enter_p_proc` começa com o trinco fechado. Sem energia, a porta recusa uso, Skilldex e ferramenta.
+  Depois do conserto, Arrombar pelo Skilldex pede um dispositivo eletrônico. Electronic Lockpick (PID 77) usa
+  Arrombar −40 e Electronic Lockpick MKII (PID 411) usa −20. Sucesso alterna o trinco e concede 85 XP na
+  primeira vez. Uma falha crítica ao destrancar emperra o trinco. A ferramenta aceita outra tentativa, e
+  abrir a porta destrancada limpa o emperramento. A tentativa com pé de cabra (PID 20) só informa a recusa.
+  [WorldKlamathElevator.cs](../../src/Runtime/WorldKlamathElevator.cs) [DoorSession.cs](../../src/Runtime/DoorSession.cs)
+- Ao pisar no espacial, o menu oferece os dois destinos do elevador 13 do CE. O botão 1 chega em 16052/e1 e
+  o 2 em 14480/e2, ambos voltados a sudeste (rotação 2). A mudança de elevação fecha a porta que ficou para
+  trás, inclusive a porta sem script de 14280/e2. O checkpoint v14 preserva energia, posição, estado físico
+  da porta e o recibo de XP. Um v14 anterior com o registro bruto da porta fechada adota o trinco inicial do INT.
+  [ToxicElevatorPreview.cs](../../src/Preview/ToxicElevatorPreview.cs) [WorldSession.cs](../../src/Runtime/WorldSession.cs)
+
+**Limites no jogo.** As fontes MAP de Electronic Lockpick verificadas ficam em New Reno (mapa 56), Enclave Guard
+Barracks (131) e EPA (157). A fonte MAP do MKII fica em Navarro (109). Esses mapas estão fora da campanha
+disponível. O relatório carrega o mapa 131 como cenário de teste e recolhe a ferramenta do armário original,
+sem oferecer esse deslocamento na campanha. O percurso testado usa a entrada normal das Toxic Caves.
+O remake usa um seletor próprio. A animação temporizada do gerador, a limpeza de emperramento na reentrada
+tardia que o CE faz e o combate do Sentry Bot continuam pendentes.
+
+O `--klamath-travel-report` passou na RPU com 79 save/loads e `TOXIC_ELEVATOR_OK`. O percurso usou botas de um
+armário do Mall, passou por cinco encontros de geckos e atravessou a gosma. Verificou falha
+e sucesso em Reparos e na ferramenta, 85 XP uma vez mesmo após retrancar, migração da porta no v14 anterior,
+ida ao subsolo, retorno e recarga nas duas paradas. O headless RPU `--klamath-test` acionou o gerador pelo
+Skilldex na cena e verificou a recusa do arrombamento comum antes e depois de ligar a energia.
+No Vanilla, o relatório de travessia passou com 12 save/loads e o headless `--prl04-test` passou.
+O self-test passou com 716 grupos antes e depois.
+[KlamathTravelReport.cs](../../tools/TempleInspector/KlamathTravelReport.cs)
+[KlamathTravelPreviewChecks.cs](../../src/Preview/KlamathTravelPreviewChecks.cs)

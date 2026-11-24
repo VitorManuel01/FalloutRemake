@@ -239,9 +239,61 @@ public partial class TemplePreview
         await Climb(20879, "Toxic Caves ladder down");
         Arrived(PrologueWorldMap.ToxicCaves, 1, "Toxic Caves 0→1");
         Assert(_campaign.Location.Hex == 15348, $"The cave ladder left the player at {_campaign.Location}.");
+        async Task UseToxicSkill(PreviewObject target, int skill, string hint)
+        {
+            var position = _bodies[target.Source.Key].GlobalPosition;
+            SetCameraFollow(false);
+            _focus = new Vector3(position.X, 0, position.Z);
+            _camera.Size = DefaultGameplayZoom;
+            UpdateCamera();
+            await Frames(2);
+            Vector2 centre = _camera.UnprojectPosition(position);
+            var candidates = from y in Enumerable.Range(-4, 9) from x in Enumerable.Range(-4, 9)
+                orderby x * x + y * y select centre + new Vector2(x * 3, y * 3);
+            Vector2? picked = candidates.Cast<Vector2?>().FirstOrDefault(p => !_hud.MouseOverPanelAt(p!.Value)
+                && InteractionObjectAtScreen(p.Value)?.Source.Key == target.Source.Key);
+            Assert(picked.HasValue, $"The Toxic Caves object at {target.Source.Header.Tile} was not pickable on screen"
+                + $" (centre {centre}, picked {InteractionObjectAtScreen(centre)?.Source.Header.Tile}, shown {VisibleObject(target)}).");
+            Vector2 screen = picked!.Value;
+            BeginSkilldexTargeting(skill);
+            UpdateFriendlyHover(screen, FriendlyHoverDelay + .05);
+            Assert(FriendlyInteractionHint.Contains(hint) && TryFriendlyClick(screen), "Skilldex did not target the Toxic Caves object.");
+            for (int i = 0; i < 60 && _friendlyPending != null; i++)
+            {
+                _walker!.Advance(1000); UpdateWalkerPosition(); CompleteFriendlyApproach(); await Frames(1);
+            }
+            Assert(_friendlyPending == null && !_walker!.Moving, "The Toxic Caves skill approach did not finish.");
+        }
+
+        PreviewObject? liftDoor = null;
+        if (IsRpu)
+        {
+            liftDoor = _layout!.Objects.Single(o => IsToxicElevatorDoor(o.Source.Key));
+            await UseToxicSkill(liftDoor, CharacterSkill.Lockpick, "Arrombar");
+            Assert(_hud.Modular.LogText.Contains("A porta do elevador não tem energia.")
+                && _doors!.Get(liftDoor.Source.Key) is { IsLocked: true, IsOpen: false },
+                "Skilldex bypassed the unpowered Toxic Caves elevator lock.");
+        }
         string smileyKey = ScriptedKey(KlamathSmiley.Program, 1);
         PreviewObject SmileyView() => _layout!.Objects.Single(o => o.Source.Key == smileyKey);
         await OpenDoor(18252);
+        if (liftDoor != null)
+        {
+            var generator = _layout!.Objects.Single(o => IsToxicGenerator(o.Source.Key));
+            Assert(_campaign.Sheet.Skill(CharacterSkill.Repair) > 40 && !_campaign.ToxicElevatorPowered
+                && _campaign.ToxicElevatorStops.Count == 0, "The elevator check lacks its initial player and generator state.");
+            var prior = _toxicMachineRandom;
+            _toxicMachineRandom = new FixedRandom(1);
+            try { await UseToxicSkill(generator, CharacterSkill.Repair, "Reparos"); }
+            finally { _toxicMachineRandom = prior; }
+            Assert(_campaign.ToxicElevatorPowered && _hud.Modular.LogText.Contains("Você consertou o gerador e ligou o elevador."),
+                "The live Repair action did not power the Toxic Caves elevator.");
+            await UseToxicSkill(liftDoor, CharacterSkill.Lockpick, "Arrombar");
+            Assert(_hud.Modular.LogText.Contains("Você precisa de um arrombador eletrônico")
+                && _doors!.Get(liftDoor.Source.Key) is { IsLocked: true, IsOpen: false } && _toxicElevator == null,
+                "Skilldex opened the powered electronic lock or showed the lift outside its native spatial.");
+            GD.Print("KLA001_TOXIC_GENERATOR_OK: native Skilldex Repair powered the lift; its electronic door rejected ordinary Lockpick before and after repair.");
+        }
         await TalkTo(SmileyView());
         foreach (string node in new[] { "Node005", "Node007", "Node008", "Node009", "Node970" }) await Choose(node);
         Assert(_villageDialogue == null && _campaign.SmileyEscort is { Elevation: 1, Hex: 18651 }

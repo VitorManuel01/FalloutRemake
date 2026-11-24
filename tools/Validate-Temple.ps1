@@ -74,7 +74,7 @@ try {
     }
     $rpu = Test-Path -LiteralPath (Join-Path $dataPath 'mods/rpu.dat')
     $klamathTravelMarkers = @('KLAMATH_TRAVEL_OK')
-    if ($rpu) { $klamathTravelMarkers += @('KLAMATH_GECKOS_OK', 'TOXIC_GOO_OK') }
+    if ($rpu) { $klamathTravelMarkers += @('KLAMATH_GECKOS_OK', 'TOXIC_GOO_OK', 'TOXIC_ELEVATOR_OK') }
     Invoke-ValidationStep 'klamath-travel' $dotnetPath @($inspector, '--data-dir', $dataPath, '--klamath-travel-report') $klamathTravelMarkers
     Invoke-ValidationStep 'klamath-talk' $dotnetPath @($inspector, '--data-dir', $dataPath, '--klamath-talk-report') @('KLAMATH_TALK_OK')
     # No graphical fallback: this command always passes --headless.
@@ -88,7 +88,7 @@ try {
     Invoke-ValidationStep 'godot-prologue' $godotPath @('--headless', '--path', $projectRoot, '--', '--data-dir', $dataPath, '--prologue-test') @('PROLOGUE_DIALOGUE_OK', 'PROLOGUE_SMOKE_OK', 'PROLOGUE_HERBS_OK', 'PRL04_CRITTER_RUN_OK', 'PRL04_SMOKE_FOLLOW_OK', 'CMP001_PARTY_UNDO_OK', 'CMP001_PARTY_FIGHT_OK', 'PRL04_SMOKE_HOME_OK', 'PROLOGUE_VILLAGERS_OK', 'PROLOGUE_PLANTS_OK', 'PROLOGUE_SKILLS_OK', 'PROLOGUE_ELDER_OK', 'PROLOGUE_PREVIEW_OK') -CheckGodotLogs
     # KLA-001: the Rat Caves (klaratcv) load only from the RPU; Vanilla's header index is -1 (--klamath-travel-report lists it unavailable).
     if ($rpu) {
-        Invoke-ValidationStep 'godot-klamath' $godotPath @('--headless', '--path', $projectRoot, '--', '--data-dir', $dataPath, '--klamath-test') @('KLA001_BARTER_OK', 'KLA001_TALK_OK', 'KLA001_TRAVEL_OK', 'KLA001_STEAL_COMBAT_OK', 'KLA001_SULIK_OK', 'KLA001_SULIK_TRAVEL_OK', 'KLA001_SULIK_WAIT_OK', 'KLA001_GRAZING_EXIT_OK', 'KLA001_DUNTON_RUSTLING_OK', 'KLA001_TOXIC_CAVES_OK', 'KLA001_SMILEY_ESCORT_OK', 'KLA001_RAT_ENCOUNTER_OK', 'KLA001_RAT_COLLAPSE_OK', 'KLA001_TOXIC_GECKOS_OK', 'KLA001_TOXIC_GOO_OK') -CheckGodotLogs
+        Invoke-ValidationStep 'godot-klamath' $godotPath @('--headless', '--path', $projectRoot, '--', '--data-dir', $dataPath, '--klamath-test') @('KLA001_BARTER_OK', 'KLA001_TALK_OK', 'KLA001_TRAVEL_OK', 'KLA001_STEAL_COMBAT_OK', 'KLA001_SULIK_OK', 'KLA001_SULIK_TRAVEL_OK', 'KLA001_SULIK_WAIT_OK', 'KLA001_GRAZING_EXIT_OK', 'KLA001_DUNTON_RUSTLING_OK', 'KLA001_TOXIC_CAVES_OK', 'KLA001_SMILEY_ESCORT_OK', 'KLA001_RAT_ENCOUNTER_OK', 'KLA001_RAT_COLLAPSE_OK', 'KLA001_TOXIC_GECKOS_OK', 'KLA001_TOXIC_GOO_OK', 'KLA001_TOXIC_GENERATOR_OK') -CheckGodotLogs
     }
     Invoke-ValidationStep 'godot-prl04' $godotPath @('--headless', '--path', $projectRoot, '--', '--data-dir', $dataPath, '--prl04-test') @('PRL04_AUDIO_OK', 'PRL04_VILLAGE_OK', 'PRL04_NPCS_OK', 'PRL04_BRIDGE_GARDEN_OK', 'PRL04_BARTER_UI_OK', 'PRL04_WORLDMAP_UI_OK', 'PRL04_ALL_OK') -CheckGodotLogs
     Invoke-ValidationStep 'godot-cover-tall-audit' $godotPath @('--headless', '--path', $projectRoot, '--', '--data-dir', $dataPath, '--cover-tall-audit-test') @('COV_TALL_AUDIT_OK', 'COV_TRUNK_PROXY_DRAFT_OK', 'COV_TRUNK_COMPONENTS_OK', 'COV_TRUNK_SEGMENTS_OK', 'COV_COMPOUND_CONTRACT_OK', 'COV_COMPOUND_BINDING_OK', 'COV_COMPOUND_COMBAT_OK') -CheckGodotLogs

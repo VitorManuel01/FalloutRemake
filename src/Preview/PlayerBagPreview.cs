@@ -57,6 +57,11 @@ public partial class TemplePreview
         dialog.ApproachRequested = ApproachBagOrigin;
         dialog.PrepareExplosiveRequested = OpenExplosivePreparation;
         dialog.UseDrugRequested = item => { if (_bag == dialog && _campaign?.SessionToken == sessionToken) UseDrugFromBag(item); };
+        dialog.CanUseTool = CanTargetToxicTool;
+        dialog.UseToolRequested = item =>
+        {
+            if (_bag == dialog && _campaign?.SessionToken == sessionToken) BeginToxicToolTarget(item);
+        };
         dialog.ConfigureUseOnSelf(CanUseOnSelf, item => { if (_bag == dialog && _campaign?.SessionToken == sessionToken) UseOnSelf(item); });
         dialog.BarrierApproachRequested = ApproachBarrierForPlacement;
         dialog.WieldRequested = (item, hand) => { if (_bag == dialog && _campaign?.SessionToken == sessionToken) WieldFromBag(item, hand); };

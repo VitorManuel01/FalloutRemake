@@ -410,10 +410,11 @@ public sealed partial class WorldSession
     {
         IntVariableScope.GameGlobal => GlobalValue(index),
         IntVariableScope.Map => _scriptMapVars.TryGetValue((map, index), out int m) ? m : _areas[map].Map.Prefix.GlobalVariables.ElementAtOrDefault(index),
-        _ => LocalBlock(map, sid)?.ElementAtOrDefault(index) ?? 0,
+        _ => ToxicElevatorLocal(map, sid, index) ?? LocalBlock(map, sid)?.ElementAtOrDefault(index) ?? 0,
     };
     private int GlobalValue(int index)
     {
+        if (index == KlamathElevatorProfile.PowerGlobal) return ToxicElevatorPowered ? 1 : 0;
         if (ToxicGooGlobal(index) is int goo) return goo;
         if (_scriptGlobals.TryGetValue(index, out int v)) return v;
         if (_arroyoGlobals is { } g)

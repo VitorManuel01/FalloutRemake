@@ -18,18 +18,23 @@ public partial class TemplePreview
     private readonly Dictionary<string, ulong> _friendlyLookTimes = new();
     private PendingFriendlyInteraction? _friendlyPending;
     private int? _pendingSkillUse;
+    private CarriedItem? _pendingToolUse;
     private Label? _friendlyHint;
     private TextureRect? _friendlyIcon;
-    private sealed record PendingFriendlyInteraction(Guid Session, int Map, int Elevation, string Key, int TargetHex, bool AfterStop = false, int? Skill = null);
+    private sealed record PendingFriendlyInteraction(Guid Session, int Map, int Elevation, string Key, int TargetHex,
+        bool AfterStop = false, int? Skill = null, CarriedItem? Tool = null);
 
     private PreviewObject? FriendlyHoveredObject => _friendlyHovered;
-    private bool FriendlyHandReady => !_walkMode && !InCombat && !InspectorOpen && !_pendingSkillUse.HasValue
+    private bool TargetingWorldObject => _pendingSkillUse.HasValue || _pendingToolUse != null;
+    private bool FriendlyHandReady => !_walkMode && !InCombat && !InspectorOpen && !TargetingWorldObject
         && _friendlyHoverTime >= FriendlyHoverDelay && (_friendlyGround != null || _friendlyHovered != null && FriendlyCanInteract(_friendlyHovered));
     private string SkillTargetHint()
     {
-        if (!_pendingSkillUse.HasValue || _walkMode || InCombat || InspectorOpen || _hud.MouseOverPanel || _friendlyHovered == null) return "";
+        if (!TargetingWorldObject || _walkMode || InCombat || InspectorOpen || _hud.MouseOverPanel || _friendlyHovered == null) return "";
+        if (_pendingToolUse is { } tool)
+            return IsToxicToolTarget(_friendlyHovered, tool) ? "Usar ferramenta neste objeto" : "Esta ferramenta não serve aqui";
         if (_pendingSkillUse == CharacterSkill.Repair) return RepairTargetHint(_friendlyHovered);
-        if (_pendingSkillUse is CharacterSkill.Science or CharacterSkill.Steal) return ScriptedSkillHint(_friendlyHovered, _pendingSkillUse.Value);
+        if (_pendingSkillUse is CharacterSkill.Science or CharacterSkill.Steal) return ScriptedSkillHint(_friendlyHovered, _pendingSkillUse.GetValueOrDefault());
         if (_pendingSkillUse != CharacterSkill.Lockpick) return "";
         if (_friendlyHovered.Kind != PreviewKind.Door) return "Sem fechadura para arrombar";
         return LockpickStatus(_friendlyHovered.Source.Key) == DoorUseStatus.ScriptRequired
@@ -38,17 +43,20 @@ public partial class TemplePreview
     }
     private void CancelSkilldexTargeting(bool notify = false)
     {
-        if (_pendingSkillUse is not int skill) return;
+        if (!TargetingWorldObject) return;
+        string action = _pendingSkillUse is int skill ? SkillVerb(skill) : "ferramenta";
         _pendingSkillUse = null;
+        _pendingToolUse = null;
         _friendlyHoverTime = 0;
         _friendlyHint?.Hide(); _friendlyIcon?.Hide();
-        if (notify) NavigationStatus($"Uso de {SkillVerb(skill)} cancelado.");
+        if (notify) NavigationStatus($"Uso de {action} cancelado.");
         RefreshWorldCursor();
     }
     private void BeginSkilldexTargeting(int skill)
     {
         CloseModularWindow();
         if (_campaign == null || _walker == null || CombatRefuses("usar perícias")) return;
+        CancelSkilldexTargeting();
         CancelFriendlyInteraction();
         ClearRouteHover();
         if (_walkMode) ToggleWalkMode();
@@ -60,10 +68,11 @@ public partial class TemplePreview
             : skill == CharacterSkill.Repair ? "Selecione o objeto para usar Reparos. · botão direito ou Esc cancela"
             : "Selecione o objeto trancado para arrombar. · botão direito ou Esc cancela");
     }
-    private string FriendlyInteractionHint => _pendingSkillUse.HasValue ? SkillTargetHint()
+    private string FriendlyInteractionHint => TargetingWorldObject ? SkillTargetHint()
         : !FriendlyHandReady ? "" : _friendlyGround != null ? $"Recolher {GroundName(_friendlyGround.SourceMap, _friendlyGround.Item)}" : _friendlyHovered!.Kind == PreviewKind.Door
             ? _doors!.Get(_friendlyHovered.Source.Key) is { IsLocked: true } ? "Porta trancada · tentar abrir"
                 : _doors.Get(_friendlyHovered.Source.Key)?.IsOpen == true ? "Fechar porta" : "Abrir porta"
+        : IsToxicGenerator(_friendlyHovered.Source.Key) ? "Usar gerador"
         : FriendlyHasSpeech(_friendlyHovered) ? "Conversar" : _friendlyHovered.Source.Header.Pid >> 24 == 1 ? "Recolher itens" : "Abrir recipiente";
 
     private bool FriendlyIsCorpse(PreviewObject obj) => obj.Kind == PreviewKind.Critter
@@ -79,7 +88,7 @@ public partial class TemplePreview
         if (obj.Kind == PreviewKind.Door)
             return _doors?.Get(obj.Source.Key) != null && !IsDoorAnimating(obj.Source.Key)
                 && DoorStatus(obj.Source.Key) is not (DoorUseStatus.NoDoor or DoorUseStatus.Unavailable or DoorUseStatus.Inconsistent);
-        return IsLadder(obj) || IsContainer(obj) || FriendlyHasSpeech(obj) || FriendlyIsCorpse(obj)
+        return IsToxicGenerator(obj.Source.Key) || IsLadder(obj) || IsContainer(obj) || FriendlyHasSpeech(obj) || FriendlyIsCorpse(obj)
             && _campaign.Current.Items.IsBody(obj.Source.Key) && Lootable(obj.Source) && FriendlyContainsLoot(obj);
     }
 
@@ -156,7 +165,7 @@ public partial class TemplePreview
         }
         _friendlyHint.Text = text;
         Vector2 bounds = GetViewport().GetVisibleRect().Size;
-        if (_pendingSkillUse.HasValue)
+        if (TargetingWorldObject)
         {
             _friendlyIcon?.Hide();
             _friendlyHint.Position = new(Math.Clamp(screen.X + 22, 0, Math.Max(0, bounds.X - 240)),
@@ -190,6 +199,7 @@ public partial class TemplePreview
     private bool TryFriendlyClick(Vector2 screen)
     {
         if (_walkMode || InCombat || InspectorOpen || _hud.MouseOverPanelAt(screen)) return false;
+        if (_pendingToolUse is { } tool) return TryToxicToolClick(screen, tool);
         if (_pendingSkillUse.HasValue) return TrySkilldexTargetClick(screen);
         if (FriendlyGroundAtScreen(screen) is { } ground)
         {
@@ -274,26 +284,29 @@ public partial class TemplePreview
         return true;
     }
 
-    private bool FriendlyUsable(PreviewObject obj, int? skill) => FriendlyCanInteract(obj) || skill.HasValue && SkillTargetSupported(obj, skill.Value) && VisibleObject(obj);
+    private bool FriendlyUsable(PreviewObject obj, int? skill, CarriedItem? tool) => tool != null
+        ? IsToxicToolTarget(obj, tool)
+        : FriendlyCanInteract(obj) || skill.HasValue && SkillTargetSupported(obj, skill.Value) && VisibleObject(obj);
 
-    private void BeginFriendlyInteraction(PreviewObject obj, int? skill = null)
+    private void BeginFriendlyInteraction(PreviewObject obj, int? skill = null, CarriedItem? tool = null)
     {
         if (_campaign == null || _walker == null || _navigation == null || InCombat || InspectorOpen) return;
         if (_walker.Moving)
         {
             StopWalking();
             if (_walker.Moving)
-            { _friendlyPending = new(_campaign.SessionToken, _campaign.CurrentMap, _elevation, obj.Source.Key, -1, AfterStop: true, Skill: skill); return; }
+            { _friendlyPending = new(_campaign.SessionToken, _campaign.CurrentMap, _elevation, obj.Source.Key, -1, AfterStop: true, Skill: skill, Tool: tool); return; }
         }
         int? destination = obj.Kind == PreviewKind.Door
             ? (skill == CharacterSkill.Lockpick ? LockpickStatus(obj.Source.Key) : DoorStatus(obj.Source.Key)) == DoorUseStatus.TooFar
                 ? ClosestDoorApproach(obj, _navigation.ReachableFrom(_walker.CurrentHex), _navigation) : _walker.CurrentHex
-            : IsLadder(obj) || FriendlyHasSpeech(obj) || skill is CharacterSkill.Repair or CharacterSkill.Science or CharacterSkill.Steal ? FriendlyTalkApproach(obj) : ContainerApproach(obj.Source);
+            : tool != null || IsToxicGenerator(obj.Source.Key) || IsLadder(obj) || FriendlyHasSpeech(obj) || skill is CharacterSkill.Repair or CharacterSkill.Science or CharacterSkill.Steal
+                ? FriendlyTalkApproach(obj) : ContainerApproach(obj.Source);
         if (!destination.HasValue) { NavigationStatus("Não há caminho até esse objeto."); return; }
-        if (destination.Value == _walker.CurrentHex) { ExecuteFriendlyInteraction(obj, skill); return; }
+        if (destination.Value == _walker.CurrentHex) { ExecuteFriendlyInteraction(obj, skill, tool); return; }
         var route = RequestWalk(destination.Value);
         if (route.Status != RouteStatus.Ready) return;
-        _friendlyPending = new(_campaign.SessionToken, _campaign.CurrentMap, _elevation, obj.Source.Key, destination.Value, Skill: skill);
+        _friendlyPending = new(_campaign.SessionToken, _campaign.CurrentMap, _elevation, obj.Source.Key, destination.Value, Skill: skill, Tool: tool);
     }
 
     private void CompleteFriendlyApproach()
@@ -307,22 +320,24 @@ public partial class TemplePreview
         if (pending.AfterStop)
         {
             CancelFriendlyInteraction();
-            if (obj != null && FriendlyUsable(obj, pending.Skill)) BeginFriendlyInteraction(obj, pending.Skill);
+            if (obj != null && FriendlyUsable(obj, pending.Skill, pending.Tool)) BeginFriendlyInteraction(obj, pending.Skill, pending.Tool);
             return;
         }
         if (obj?.Kind == PreviewKind.Door && IsDoorAnimating(obj.Source.Key)) return;
         CancelFriendlyInteraction();
-        if (_walker.CurrentHex != pending.TargetHex || obj == null || !FriendlyUsable(obj, pending.Skill)) return;
-        ExecuteFriendlyInteraction(obj, pending.Skill);
+        if (_walker.CurrentHex != pending.TargetHex || obj == null || !FriendlyUsable(obj, pending.Skill, pending.Tool)) return;
+        ExecuteFriendlyInteraction(obj, pending.Skill, pending.Tool);
     }
 
-    private void ExecuteFriendlyInteraction(PreviewObject obj, int? skill = null)
+    private void ExecuteFriendlyInteraction(PreviewObject obj, int? skill = null, CarriedItem? tool = null)
     {
-        if (_campaign == null || _walker?.Moving != false || !FriendlyUsable(obj, skill) || InCombat || InspectorOpen) return;
+        if (_campaign == null || _walker?.Moving != false || !FriendlyUsable(obj, skill, tool) || InCombat || InspectorOpen) return;
         SelectObject(obj);
+        if (tool != null) { UseToxicToolOn(obj, tool); return; }
         if (skill == CharacterSkill.Repair) { UseRepairOn(obj); return; }
         if (skill == CharacterSkill.Science) { UseScienceOn(obj); return; }
         if (skill == CharacterSkill.Steal) { OpenStealWindow(obj); return; }
+        if (IsToxicGenerator(obj.Source.Key)) { ShowToxicMachineMessage(_campaign.ToxicElevatorPowered ? 201 : 200, "", 0); return; }
         if (obj.Kind == PreviewKind.Door)
         {
             if (skill == CharacterSkill.Lockpick) UseLockpick(obj.Source.Key);

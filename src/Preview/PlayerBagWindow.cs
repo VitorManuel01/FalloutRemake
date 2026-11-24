@@ -25,6 +25,7 @@ public partial class PlayerBagWindow : AcceptDialog
     private readonly QuantityTransfer _quantity = new() { Name = "ReturnQuantity", Visible = false };
     private readonly Button _prepareExplosive = new() { Name = "PrepareExplosiveAction", Text = "Armar explosivo", Visible = false, Disabled = true };
     private readonly Button _useDrug = new() { Name = "UseDrugAction", Text = "Usar (8–18 HP)", Visible = false, Disabled = true };
+    private readonly Button _useTool = new() { Name = "UseToolAction", Text = "Usar em objeto", Visible = false };
     // FO2's two item slots: a carried weapon goes into a hand; an empty left hand punches and an empty right hand kicks.
     private readonly Button _wieldLeft = new() { Name = "WieldLeftAction", Text = "Mão esquerda", Visible = false, Disabled = true },
         _wieldRight = new() { Name = "WieldRightAction", Text = "Mão direita", Visible = false, Disabled = true },
@@ -42,6 +43,8 @@ public partial class PlayerBagWindow : AcceptDialog
     public Action? TakeOffRequested;
     private Func<CarriedItem, DrugUseStatus>? _canUseDrug;
     public Action<CarriedItem>? UseDrugRequested;
+    public Func<CarriedItem, bool>? CanUseTool;
+    public Action<CarriedItem>? UseToolRequested;
     public Action<CarriedItem>? PrepareExplosiveRequested;
     private Func<CarriedItem, ExplosiveProposalStatus>? _canPrepareExplosive;
     private readonly Button _barrierApproach = new() { Name = "BarrierPlacementApproach", Text = "Ir à barreira", Visible = false, Disabled = true };
@@ -98,6 +101,8 @@ public partial class PlayerBagWindow : AcceptDialog
         actions.AddChild(_dropItem);
         _dropItem.Pressed += () => { if (!_dropItem.Disabled && SelectedItem != null) RequestDrop(SelectedItem, SelectedItem.Quantity); };
         _useDrug.Pressed += () => { if (!_useDrug.Disabled && SelectedItem != null) UseDrugRequested?.Invoke(SelectedItem); };
+        actions.AddChild(_useTool);
+        _useTool.Pressed += () => { if (SelectedItem is { } item && CanUseTool?.Invoke(item) == true) UseToolRequested?.Invoke(item); };
         _barrierApproach.Pressed += () => { if (!_barrierApproach.Disabled && SelectedItem != null) BarrierApproachRequested?.Invoke(SelectedItem); };
         _prepareExplosive.Pressed += () => { if (!_prepareExplosive.Disabled && SelectedItem != null) PrepareExplosiveRequested?.Invoke(SelectedItem); };
         _approach.Pressed += () => { if (!_approach.Disabled && SelectedItem != null) ApproachRequested?.Invoke(SelectedItem); };
@@ -195,6 +200,7 @@ public partial class PlayerBagWindow : AcceptDialog
         _returnStatus.Text = ""; _quantity.Configure(0, "Devolver quantidade", null);
         _prepareExplosive.Visible = false; _prepareExplosive.Disabled = true;
         _useDrug.Visible = false; _useDrug.Disabled = true;
+        _useTool.Visible = false;
         _wieldLeft.Visible = _wieldRight.Visible = _putAway.Visible = _wear.Visible = _takeOff.Visible = false;
         _barrierApproach.Visible = false; _barrierApproach.Disabled = true;
         if (select != null) { select.Select(0); ShowSelected(); }
@@ -247,6 +253,7 @@ public partial class PlayerBagWindow : AcceptDialog
         _useDrug.Visible = item.Source.Header.Pid == HealingDrugProfile.Pid;
         _useDrug.Disabled = drug != DrugUseStatus.Ready;
         _useDrug.TooltipText = DrugHint(drug);
+        _useTool.Visible = CanUseTool?.Invoke(item) == true;
         _barrierApproach.Disabled = _canApproachBarrier?.Invoke(item) != true;
         HandStatus left = _canWield?.Invoke(item, Hand.Left) ?? HandStatus.NotWeapon, right = _canWield?.Invoke(item, Hand.Right) ?? HandStatus.NotWeapon;
         Hand? holding = _heldIn?.Invoke(item);

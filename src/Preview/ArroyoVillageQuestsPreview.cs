@@ -134,12 +134,15 @@ public partial class TemplePreview
     {
         if (hovered == null) return "";
         if (!SkillTargetSupported(hovered, CharacterSkill.Repair)) return "Nada para reparar aqui";
+        if (IsToxicGenerator(hovered.Source.Key))
+            return _campaign!.ToxicElevatorPowered ? "O gerador está ligado" : "Usar Reparos no gerador";
         return _campaign!.WellRepaired ? "O poço já foi consertado" : "Usar Reparos no poço";
     }
 
     private void UseRepairOn(PreviewObject obj)
     {
         if (_campaign == null || _walker == null) return;
+        if (IsToxicGenerator(obj.Source.Key)) { RepairToxicGenerator(obj.Source.Key); return; }
         var result = _campaign.UseSkillOn(CharacterSkill.Repair, obj.Source.Key, _walker.Moving);
         string text = result.Status switch
         {

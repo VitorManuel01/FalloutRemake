@@ -7,6 +7,7 @@ using System.Text;
 using System.Text.Json.Serialization;
 using FalloutRemake.Geometry;
 using FalloutRemake.Import;
+using FalloutRemake.Runtime.Combat;
 
 namespace FalloutRemake.Runtime;
 
@@ -181,17 +182,20 @@ public sealed partial class WorldSession
         if (binding == null) return null;
         return Current.Map.AllObjects.FirstOrDefault(o => o.Key == key && o.Header.Sid == binding.Sid && o.Header.Elevation == Location.Elevation);
     }
-    /// <summary>The scripted Arroyo object the skill applies to, if any (the Skilldex targeting cursor asks this first).</summary>
-    public bool SupportsSkillOn(int skill, string key) => skill == ArroyoQuestProfile.WellSkill && ScriptedObject(key, ArroyoQuestProfile.WellProgram) != null;
+    /// <summary>The scripted object the skill applies to, if any (the Skilldex targeting cursor asks this first).</summary>
+    public bool SupportsSkillOn(int skill, string key) => skill == CharacterSkill.Repair
+        && (ScriptedObject(key, ArroyoQuestProfile.WellProgram) != null || ToxicGenerator is { } generator && generator.Key == key && generator.Header.Elevation == Location.Elevation);
 
     /// <summary>
     /// The Skilldex used on an object (CE actionUseSkill → use_skill_on_p_proc). The well takes Repair with no roll: once,
     /// 100 XP and the repaired description (aswell MVAR 4). The player must stand next to it.
     /// </summary>
-    public PrologueSkillUseResult UseSkillOn(int skill, string key, bool moving)
+    public PrologueSkillUseResult UseSkillOn(int skill, string key, bool moving, ICombatRandom? random = null)
     {
         if (moving) return new(PrologueSkillUseStatus.Busy);
         if (InCombat) return new(PrologueSkillUseStatus.InCombat);
+        if (ToxicGenerator is { } generator && generator.Key == key)
+            return skill == CharacterSkill.Repair ? RepairToxicGenerator(generator, moving, random) : new(PrologueSkillUseStatus.NotSupported);
         MapObject? well = ScriptedObject(key, ArroyoQuestProfile.WellProgram);
         if (well == null) return new(Current.Map.AllObjects.Any(o => o.Key == key) ? PrologueSkillUseStatus.NotSupported : PrologueSkillUseStatus.NoTarget);
         if (skill != ArroyoQuestProfile.WellSkill) return new(PrologueSkillUseStatus.NotSupported);
