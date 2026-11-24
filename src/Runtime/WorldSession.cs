@@ -541,7 +541,7 @@ public sealed partial class WorldSession
         RunGrazingEnter(firstVisit: true);
     }
     private static bool CanRestoreConsumedItem(Prototype? prototype) =>
-        HealingDrugProfile.Supported(prototype) || MedicalKits.Supported(prototype) || IsAmmo(prototype);
+        HealingDrugProfile.Supported(prototype) || MedicalKits.Supported(prototype) || IsAmmo(prototype) || prototype?.Pid == RubberBootsPid;
 
     private static string DependenciesHash(MapDocument map) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
         string.Join("\n", map.Dependencies.OrderBy(d => d.Path, StringComparer.Ordinal).Select(d => $"{d.Path}|{d.Size}|{d.Sha256}")))));
@@ -616,7 +616,7 @@ public sealed partial class WorldSession
             || checkpoint.Version < 12 && checkpoint.Duel != null || checkpoint.Version >= 12 && checkpoint.Duel == null
             || checkpoint.CatalogHash != catalogHash
             || checkpoint.Version < 10 && checkpoint.Combat != null || checkpoint.Version >= 10 && checkpoint.Combat == null
-            || checkpoint.Version < 14 && (checkpoint.Combat?.Radiation != null || checkpoint.Combat?.GeckoPelts != null)
+            || checkpoint.Version < 14 && (checkpoint.Combat?.Radiation != null || checkpoint.Combat?.GeckoPelts != null || checkpoint.Combat?.ToxicGoo != null)
             || checkpoint.Version < 10 && checkpoint.Elder != null
             || checkpoint.Version < 13 && checkpoint.Firearms != null
             || checkpoint.Version < 6 && checkpoint.Temple != null
@@ -699,6 +699,7 @@ public sealed partial class WorldSession
             var native = items.CaptureConsumed().Select(c => c.ItemKey).ToHashSet(StringComparer.Ordinal);
             items.RestoreScriptConsumed(saved.Consumed!.Where(c => c?.ItemKey == null || !native.Contains(c.ItemKey)), CanRestoreConsumedItem);
         }
+        candidate.ValidateGooBoots();
         // Thrown units may come from body loot, so they follow it; the challenge chest's custody comes next.
         foreach (SavedArea saved in checkpoint.Areas)
             if (saved.Ground != null) candidate._areas[saved.Map].Items.RestoreGround(saved.Ground, allowed.Contains);

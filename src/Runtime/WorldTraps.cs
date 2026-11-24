@@ -150,22 +150,30 @@ public sealed partial class WorldSession
     // The open fight's copy: its movers' steps write into it until the fight is applied or dropped.
     private Dictionary<(int Map, int Sid), SavedTrap>? _fightTraps;
 
-    // CombatSession.Entered: a combatant's step in the fight runs the traps of its hex with its own PE and AG.
-    private (bool Stop, int Damage, CombatEvent[] Events, bool Rolled) OnCombatStep(CombatantState mover, int hex)
+    // CombatSession.Entered: animated steps run the spatial scripts on their destination hex.
+    private (bool Stop, int Damage, CombatEvent[] Events, bool Rolled) OnCombatStep(CombatSession fight, CombatantState mover, int hex)
     {
         if (_fightTraps == null) return (false, 0, Array.Empty<CombatEvent>(), false);
         var (events, stop, damage, rolled) = Spatial(_fightTraps, CurrentMap, mover.Elevation, hex, mover.IsPlayer ? PlayerMover : TrapMover.Of(mover.Stats.Special), _fightRandom!);
-        return (stop, damage, events.Select(e => (CombatEvent)new TrapTriggered(mover.Id, e.Sid, e.Kind, e.Damage, e.SpearLanding)).ToArray(), rolled);
+        var spatialEvents = events.Select(e => (CombatEvent)new TrapTriggered(mover.Id, e.Sid, e.Kind, e.Damage, e.SpearLanding));
+        if (_fightGoo is { } effects && mover.IsPlayer)
+        {
+            ToxicGooEvent[] goo = GooStep(effects, mover.Elevation, hex, mover.Stats, WornArmor()?.Pid, fight.GameTime, _fightRandom!);
+            damage += goo.Sum(e => e.Damage);
+            spatialEvents = spatialEvents.Concat(goo.Select(e => new ToxicGooTriggered(mover.Id, e)));
+        }
+        return (stop, damage, spatialEvents.ToArray(), rolled);
     }
     private ICombatRandom? _fightRandom;
 
     private void BeginFightTraps(CombatSession session, ICombatRandom random)
     {
         _fightTraps = new(_trapStates); _fightRandom = random;
-        session.Entered = OnCombatStep;
+        _fightGoo = ToxicGooSpatials.Count == 0 ? null : new GooEffects(_goo);
+        session.Entered = (mover, hex) => OnCombatStep(session, mover, hex);
     }
     private void CommitFightTraps(Dictionary<(int Map, int Sid), SavedTrap>? fightTraps) { if (fightTraps != null) Adopt(fightTraps); }
-    private void DropFightTraps() { _fightTraps = null; _fightRandom = null; }
+    private void DropFightTraps() { _fightTraps = null; _fightRandom = null; _fightGoo = null; }
 
     /// <summary>A wanderer's walk outside a fight (WorldWander) runs the traps of each hex it enters; it ends where a trap is
     /// noticed or a spear kills it.</summary>

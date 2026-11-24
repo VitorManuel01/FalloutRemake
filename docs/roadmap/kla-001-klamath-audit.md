@@ -758,3 +758,35 @@ O Godot headless na RPU passou `--klamath-test` e confirmou o encontro na entrad
 `--prl04-test`. O self-test passou com 716 grupos antes e depois.
 [KlamathTravelReport.cs](../../tools/TempleInspector/KlamathTravelReport.cs)
 [KlamathTravelPreviewChecks.cs](../../src/Preview/KlamathTravelPreviewChecks.cs)
+
+## 21. Fatia 16 — gosma tóxica nas Toxic Caves
+
+- A RPU vincula 27 scripts espaciais ao `ktgoo.int` (1018 bytes, SHA-256
+  `240DEDAB4CB8267F4A4017F81FD358032FEFBF55FB211C1FAE0BDD0F751DDD2B`) em `klatoxcv.map`
+  (SHA-256 `233118CB446DB13340ED3C421EE908FE6E639CF5985A5ED682C606F99C795D5C`). São três na
+  elevação 0 e 24 na elevação 1, com raios de 0 a 4. Cada passo do jogador roda os scripts da mesma
+  elevação que alcançam o hex, inclusive quando os raios se sobrepõem. Escadas, espera e recarga
+  seguem a regra de posicionamento do CE. [WorldKlamathGoo.cs](../../src/Runtime/WorldKlamathGoo.cs)
+  [TempleNavigation.cs](../../src/Preview/TempleNavigation.cs)
+- A rotina aplica 2 de dano base de plasma. O CE subtrai o limiar de plasma e depois a parcela inteira
+  da resistência. Os cinco PIDs de armadura excluídos no INT ignoram essa rotina. Um par de Rubber Boots
+  (PID 262) no inventário protege naquele gatilho e tem 1% de chance de se perder. Na elevação 0, o
+  armário PID 188 no hex 23712 contém um par. [WorldKlamathGoo.cs](../../src/Runtime/WorldKlamathGoo.cs)
+- Sem proteção, o script acrescenta 2 ao GVAR 132 até marcar GVAR 193 em 1 quando a exposição chega a 30.
+  GVAR 133 recebe o dia inteiro de jogo (`game_time / 864000`). A partir daí, o contato mantém o dano de
+  plasma. O checkpoint v14 preserva a etapa e revalida a perda de botas contra a custódia dos itens.
+  Em combate, os efeitos do passo são aplicados à sessão ao liquidar a luta. [WorldCombat.cs](../../src/Runtime/WorldCombat.cs)
+  [WorldSession.cs](../../src/Runtime/WorldSession.cs)
+
+**Diferenças para o CE.** A fatia integra o passo do jogador. Os geckos seguem imunes. O tratamento de
+outros atores que carregam botas e a preferência por trajetos que evitam a gosma seguem pendentes.
+O estágio posterior da mutação, o elevador e a doença por radiação dos geckos são rotinas separadas.
+
+O `--klamath-travel-report` passou na RPU com 74 save/loads e `TOXIC_GOO_OK`. O relatório cruzou
+o limite de mutação com 16 contatos e 32 HP de dano, e recarregou GVAR 132/133/193 com valores 30/1/1.
+Outro ramo passou por seis contatos em combate contra geckos e seis na caminhada até o armário original.
+As botas protegeram no passo em que se desgastaram, continuaram consumidas após recarregar e o contato
+seguinte retomou o dano. O teste headless RPU `--klamath-test` confirmou o gatilho na caminhada (`KLA001_TOXIC_GOO_OK`).
+O Vanilla passou no relatório de travessia com 12 save/loads e no Godot headless `--prl04-test`.
+O self-test passou com 716 grupos antes e depois. [KlamathTravelReport.cs](../../tools/TempleInspector/KlamathTravelReport.cs)
+[KlamathTravelPreviewChecks.cs](../../src/Preview/KlamathTravelPreviewChecks.cs)

@@ -54,7 +54,8 @@ public sealed partial class WorldSession
 
     /// <summary>Player HP when hurt; null means unhurt. Healing comes from level-ups and drugs (<see cref="UseDrug"/>).</summary>
     public int? PlayerHitPoints => _playerDamage == 0 ? null : HitPoints;
-    public bool HasCombatOutcome => _defeated.Count != 0 || _survivors.Count != 0 || _playerDamage != 0 || _poison.Active || Radiation != 0 || _playerCrippled != DamageFlags.None;
+    public bool HasCombatOutcome => _defeated.Count != 0 || _survivors.Count != 0 || _playerDamage != 0 || _poison.Active
+        || Radiation != 0 || _playerCrippled != DamageFlags.None || _goo != NoGooEffects;
     // The dude's poison (radscorpion stings): it runs on game time, in combat rounds and in exploration (AdvanceTime).
     private PoisonState _poison;
     public PoisonState Poison => _poison;
@@ -122,6 +123,7 @@ public sealed partial class WorldSession
             return CombatCommitStatus.InvalidFight;
         var fightLoads = ReferenceEquals(fight, _activeFight) ? _fightLoads : null;
         var fightTraps = ReferenceEquals(fight, _activeFight) ? _fightTraps : null;
+        var fightGoo = ReferenceEquals(fight, _activeFight) ? _fightGoo : null;
         // The damage_p_proc of the last blows (GVAR 7, provoked geckos) run before the destroy_p_proc of the dead.
         if (ReferenceEquals(fight, _activeFight) && !ReferenceEquals(fight, _duelFight))
         {
@@ -182,7 +184,7 @@ public sealed partial class WorldSession
         HealingUsed[] taken = fight.Log.OfType<HealingUsed>().Where(h => h.CombatantId == players[0].Id).ToArray();
         int doses = taken.Length;
         CarriedItem[] powders = HealingCarried();
-        if (doses > powders.Sum(p => p.Quantity)) return CombatCommitStatus.InvalidFight;
+        if (doses > powders.Sum(p => p.Quantity) || !GooBootsAvailable(fightGoo)) return CombatCommitStatus.InvalidFight;
 
         foreach (CarriedItem powder in powders)
         {
@@ -214,6 +216,7 @@ public sealed partial class WorldSession
         ProcessDrugEvents(_gameTime);
         CommitFightFirearms(fight, players[0], fightLoads);
         CommitFightTraps(fightTraps); KeepFightSneak(fight);
+        ApplyGooEffects(fightGoo);
         AdvanceTorrDiversion();
         return CombatCommitStatus.Ready;
     }
@@ -227,6 +230,7 @@ public sealed partial class WorldSession
     private void ResetCombat()
     {
         ResetKlamathGeckos();
+        _goo = NoGooEffects; _fightGoo = null;
         _defeated.Clear(); _survivors.Clear(); _combatExperience = 0; _playerDamage = 0; _poison = PoisonState.None; _activeFight = null; ResetWandering();
         _explosionStruck = null; _critterRuns.Clear();
         _gameTime = CriticalRules.GameStartTicks; _playerCrippled = DamageFlags.None; ResetHands(); ResetDrugs();
@@ -235,7 +239,7 @@ public sealed partial class WorldSession
     private SavedCombat CaptureCombat() => new(Defeated.ToArray(), _combatExperience, PlayerHitPoints, _survivors.Count == 0 ? null : Survivors.ToArray(),
         _poison.Active ? new SavedPoison(_poison.Level, _poison.TicksLeft) : null, _gameTime == CriticalRules.GameStartTicks ? null : _gameTime,
         _playerCrippled == DamageFlags.None ? null : (int)_playerCrippled, CaptureHands(),
-        _radiation == 0 ? null : _radiation, CaptureKlamathGeckoPelts());
+        _radiation == 0 ? null : _radiation, CaptureKlamathGeckoPelts(), _goo == NoGooEffects ? null : _goo);
 
     // Older checkpoints were capped at 64. Admit the additional source-verified Klamath rosters.
     private int CombatRecordLimit() => 64 + _areas.Values.Where(a => KlamathRats.VerifiedMap(a.Map) || KlamathGeckos.VerifiedMap(a.Map))
@@ -312,6 +316,7 @@ public sealed partial class WorldSession
         if (saved.GameTime is long time && (time <= CriticalRules.GameStartTicks || time >= CriticalRules.GameEndTicks))
             throw new InvalidDataException("Checkpoint game time is out of range.");
         _gameTime = saved.GameTime ?? CriticalRules.GameStartTicks;
+        RestoreToxicGoo(saved.ToxicGoo);
         if (saved.PlayerCrippled is int crippled && (crippled == 0 || (crippled & ~(int)DamageFlags.Crippled) != 0))
             throw new InvalidDataException("Checkpoint crippled limbs are malformed.");
         _playerCrippled = (DamageFlags)(saved.PlayerCrippled ?? 0);

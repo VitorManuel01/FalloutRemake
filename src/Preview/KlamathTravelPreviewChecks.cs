@@ -213,6 +213,29 @@ public partial class TemplePreview
         DiscardCombat();
         GD.Print("KLA001_TOXIC_GECKOS_OK: the entrance Little Gecko noticed the player, and the combat view bound both native species to team 49 and AI packet 26.");
 
+        const int dryGooEdge = 19893, wetGooEdge = 19692;
+        void WalkGooCheck(int tile)
+        {
+            Assert(RequestWalk(tile).Status == RouteStatus.Ready, $"No route to the goo test hex {tile}.");
+            _walker!.Advance(2000);
+            UpdateWalkerPosition();
+            Assert(_campaign.Location.Hex == tile, $"The goo walk did not reach {tile}.");
+        }
+        _gooInChecks = true;
+        try
+        {
+            int hp = _campaign.HitPoints;
+            WalkGooCheck(dryGooEdge);
+            Assert(_campaign.HitPoints == hp, "The dry route to the pool damaged the player.");
+            WalkGooCheck(wetGooEdge);
+            Assert(_campaign.HitPoints == hp - 2 && _campaign.ScriptVariable(IntVariableScope.GameGlobal, 132) == 2
+                && _campaign.Radiation == 0, "The animated walk into the western pool did not apply 2 plasma HP and exposure.");
+            WalkGooCheck(dryGooEdge);
+            Assert(_campaign.HitPoints == hp - 2, "Leaving the pool caused another hit.");
+        }
+        finally { _gooInChecks = false; }
+        GD.Print("KLA001_TOXIC_GOO_OK: the walking view crossed a native spatial, took 2 plasma damage and gained exposure without radiation.");
+
         await Climb(20879, "Toxic Caves ladder down");
         Arrived(PrologueWorldMap.ToxicCaves, 1, "Toxic Caves 0→1");
         Assert(_campaign.Location.Hex == 15348, $"The cave ladder left the player at {_campaign.Location}.");

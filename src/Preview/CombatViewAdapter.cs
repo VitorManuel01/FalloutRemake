@@ -724,10 +724,13 @@ public partial class TemplePreview
                         ApplyCorpseOrFallback(deadBody, instant: !AnimateCombat, deathKind, null);
                     }
                     lines.Add($"{CombatName(died.CombatantId)} morreu" + (died.KillerId == CombatSession.PoisonKiller ? " envenenado" : died.KillerId == CombatSession.TrapKiller ? " atravessado por uma lança"
-                        : died.KillerId == CombatSession.ExplosionKiller ? " na explosão" : "")
+                        : died.KillerId == CombatSession.ExplosionKiller ? " na explosão"
+                        : died.KillerId == CombatSession.GooKiller ? " na gosma tóxica" : "")
                         + (died.Experience > 0 ? $" · +{died.Experience} XP" : "")); break;
                 case TrapTriggered trap:
                     lines.Add(TrapCombatText(trap)); RefreshTrapPlates(); _combatHoverKey = ""; break;
+                case ToxicGooTriggered goo when ToxicGooCombatText(goo) is { } gooText:
+                    lines.Add(gooText); break;
                 case PoisonChecked sting:
                     lines.Add(sting.Poisoned ? $"Ferroada: Sorte {sting.LuckRoll} acima de {sting.Needed} · veneno {sting.Rolled}, {sting.Absorbed} após resistência · nível {sting.Level}"
                         : $"Ferroada: Sorte {sting.LuckRoll} até {sting.Needed} · você resistiu ao veneno"); break;
@@ -820,6 +823,8 @@ public partial class TemplePreview
                     + (burst.Others.Length > 0 ? " · " + string.Join(", ", burst.Others.Select(o => $"{CombatName(o.TargetId)}: {o.Rounds} tiro(s), {o.Damage} dano (HP {o.HitPoints})")) : "");
             case RadiationExposure exposure:
                 return $"{roundTag} {CombatName(exposure.AttackerId)}: +{exposure.Dose} rad";
+            case ToxicGooTriggered goo when ToxicGooCombatText(goo) is { } gooText:
+                return $"{roundTag} {gooText}";
             case PoisonChecked sting:
                 return sting.Poisoned
                     ? $"{roundTag} {CombatName(sting.TargetId)}: VENENO (Sorte {sting.LuckRoll} > {sting.Needed}) · bruto {sting.Rolled}, após res. {sting.Absorbed} · nível {sting.Level}"

@@ -30,6 +30,7 @@ public partial class TemplePreview
         CombatantYielded yielded => $"{CombatName(yielded.CombatantId)} se rendeu.",
         CombatantDied died => $"{CombatName(died.CombatantId)} morreu." + (died.Experience > 0 ? $" Você recebeu {died.Experience} pontos de experiência." : ""),
         TrapTriggered trap => TrapCombatText(trap),
+        ToxicGooTriggered goo => ToxicGooCombatText(goo),
         PoisonChecked poison => poison.Poisoned ? "Você foi envenenado." : "Você resistiu ao veneno.",
         PoisonDamage poison => $"O veneno causou {poison.Lost} pontos de dano.",
         CriticalHit critical => "Acerto crítico!" + (Conditions(critical.Flags) is { Length: > 0 } effects ? $" {CombatName(critical.TargetId)}: {effects}." : ""),

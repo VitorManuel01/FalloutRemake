@@ -414,6 +414,7 @@ public sealed partial class WorldSession
     };
     private int GlobalValue(int index)
     {
+        if (ToxicGooGlobal(index) is int goo) return goo;
         if (_scriptGlobals.TryGetValue(index, out int v)) return v;
         if (_arroyoGlobals is { } g)
         {

@@ -327,6 +327,7 @@ public partial class TemplePreview
                 if (_walker == null || _travel == null || hex == _travel.Location.Hex) continue;
                 if (hasEscort) _travel.MoveTo(hex, entered.Skip(step + 1).Concat(ahead));
                 else _travel.MoveTo(hex);
+                if (StepOnGoo()) return true;
                 if (followsOnWalk) StartCritterRuns();
                 if (StepOnTraps(hex)) break;
                 StepSmoke();
@@ -350,6 +351,7 @@ public partial class TemplePreview
             if (_walker != null && _travel != null && _elevation == _travel.Location.Elevation && _travel.Location.Hex != _walker.CurrentHex)
             {
                 _travel.MoveTo(_walker.CurrentHex, ahead);
+                if (StepOnGoo()) return true;
                 if (followsOnWalk) StartCritterRuns();
             }
             if (_walker != null)

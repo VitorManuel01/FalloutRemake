@@ -139,15 +139,15 @@ public sealed partial class CombatSession
             bool stop = false;
             if (Entered != null)
             {
-                var (trapStopped, damage, events, rolled) = Entered(actor, hex);
-                stop = trapStopped;
+                (stop, int damage, CombatEvent[] events, bool rolled) = Entered(actor, hex);
                 if (actor.PlayerControlled && (stop || damage > 0 || events.Length > 0 || rolled)) InvalidateMovementUndo();
                 spatial.AddRange(events);
                 if (damage > 0) actor.HitPoints = Math.Max(0, actor.HitPoints - damage);
                 if (!actor.Alive)
                 {
                     ReportWalk();
-                    _log.Add(new CombatantDied(actor.Id, TrapKiller, 0));
+                    string killer = events.OfType<ToxicGooTriggered>().Any(e => e.Exposure.Damage > 0) ? GooKiller : TrapKiller;
+                    _log.Add(new CombatantDied(actor.Id, killer, 0));
                     CheckOver();
                     break;
                 }

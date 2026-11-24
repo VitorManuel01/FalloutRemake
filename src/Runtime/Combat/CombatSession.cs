@@ -1035,7 +1035,7 @@ public sealed partial class CombatSession : ICombatSession
             _log.Add(new WokeUp(sleeper.Id));
         }
     }
-    public const string PoisonKiller = "poison", TrapKiller = "trap", ExplosionKiller = "explosion";
+    public const string PoisonKiller = "poison", TrapKiller = "trap", ExplosionKiller = "explosion", GooKiller = "toxic-goo";
 
     /// <summary>
     /// Detonates a placed explosive at <paramref name="centerHex"/> during the fight (CE _queue_do_explosion / _action_explode):

@@ -9,7 +9,7 @@ using FalloutRemake.TempleInspector;
 /// KLA-001 travel on the installed data, starting in Klamath Downtown: every exit grid of Downtown and back, the Mall manhole
 /// and ladder into the Rat Caves and every Rat Caves ladder (same map for map 0), the Grazing Area by load_map (kcdunton/kctorr
 /// Node975/Node020), the world map from Downtown (map -2 and map 0 exit grids) and the town entrances that open after a visit.
-/// The RPU routes include both outcomes for Keeng Ra'at, Ardin's discovery, Smiley's rescue and the cave gecko hunts.
+/// The RPU routes include both outcomes for Keeng Ra'at, Ardin's discovery, Smiley's rescue, cave gecko hunts and toxic goo.
 /// Each leg is saved and restored. Maps the catalog refuses (Vanilla klaratcv/klagraz, header index -1) are reported unavailable.
 /// </summary>
 public static class KlamathTravelReport
@@ -80,7 +80,7 @@ public static class KlamathTravelReport
         // Walks the dude to one of these hexes as a player would: along the current doors, opening each closed door on the way and
         // picking the template locks (Lockpick roll forced to success here; the roll itself is the skill system's). Only when no
         // route exists even then is the dude placed next to the target ("Placed"), and the report says so.
-        void Reach(string leg, int[] targets, bool allowPlacement = true)
+        void Reach(string leg, int[] targets, bool allowPlacement = true, Func<bool>? onStep = null)
         {
             if (targets.Length == 0) throw new InvalidOperationException($"{leg}: no destination hexes.");
             int from = world.Location.Hex, elevation = world.Location.Elevation;
@@ -93,11 +93,25 @@ public static class KlamathTravelReport
                 : new ObjectTraversalState(o.Header.Flags, o.State.TryGetValue("openFlags", out int f) ? f : null));
             HexRoute? Best(HexNavigation nav) => targets.Select(t => nav.FindRoute(world.Location.Hex, t))
                 .Where(r => r.Status == RouteStatus.Ready).OrderBy(r => r.Tiles.Length).FirstOrDefault();
+            bool Walk(int[] tiles)
+            {
+                if (onStep == null) { world.Current.Travel.MoveTo(tiles[^1]); return true; }
+                foreach (int tile in tiles.Skip(1))
+                {
+                    world.Current.Travel.MoveTo(tile);
+                    if (onStep()) return false;
+                }
+                return true;
+            }
             bool placed = false;
             for (int guard = 0; !targets.Contains(world.Location.Hex); guard++)
             {
                 if (guard > 30) throw new InvalidOperationException($"{leg}: the walk did not converge.");
-                if (Best(world.Current.Doors.Navigation(elevation)) is { } direct) { world.Current.Travel.MoveTo(direct.Tiles[^1]); break; }
+                if (Best(world.Current.Doors.Navigation(elevation)) is { } direct)
+                {
+                    if (Walk(direct.Tiles)) break;
+                    continue;
+                }
                 if (Best(Openable()) is not { } route)
                 {
                     if (!allowPlacement) throw new InvalidOperationException($"{leg}: no route from {world.Location}.");
@@ -109,7 +123,7 @@ public static class KlamathTravelReport
                 if (index <= 0) throw new InvalidOperationException($"{leg}: the open-door route disagrees with live navigation at {world.Location}.");
                 MapObject door = world.Current.Map.AllObjects.First(o => o.Header.Tile == route.Tiles[index] && o.Header.Elevation == elevation
                     && world.Current.Doors.Get(o.Key) is { IsOpen: false });
-                world.Current.Travel.MoveTo(route.Tiles[index - 1]);
+                if (!Walk(route.Tiles[..index])) continue;
                 string script = world.Current.Map.ScriptBindings.FirstOrDefault(b => b.Sid == door.Header.Sid)?.Program.Path ?? "-";
                 if (world.Current.Doors.Get(door.Key)!.IsLocked)
                 {
@@ -587,6 +601,137 @@ public static class KlamathTravelReport
             world = Saved("entering the Toxic Caves");
 
             int[] Beside(int tile) => Enumerable.Range(0, 6).Select(i => FalloutGrid.Neighbor(tile, i)).OfType<int>().ToArray();
+            object GooTrial()
+            {
+                const int boots = 262, totalGlobal = 132, dayGlobal = 133, mutationGlobal = 193;
+                const int westDry = 19907, westWet = 19708, eastDry = 22705, eastWet = 22505;
+                var dice = new KlamathTalkReport.FightDice();
+                int G(int index) => world.ScriptVariable(IntVariableScope.GameGlobal, index);
+                (int Total, int Day, int Mutation) Globals() => (G(totalGlobal), G(dayGlobal), G(mutationGlobal));
+                int Boots() => world.Carried.Where(i => i.Source.Header.Pid == boots).Sum(i => i.Quantity);
+                var spatials = world.ToxicGooSpatials.ToArray();
+                int SidAt(int hex) => spatials.Single(s => s.Elevation == 0 && FalloutGrid.Distance(hex, s.Tile) <= s.Radius).Sid;
+                if (spatials.Length != 27 || spatials.Count(s => s.Elevation == 0) != 3 || Boots() != 0 || Globals() != (0, 0, 0))
+                    throw new InvalidOperationException("The Toxic Caves did not start with the native RPU goo geometry and an unprotected player.");
+                int westSid = SidAt(westWet), eastSid = SidAt(eastWet);
+
+                var roamingHits = new List<ToxicGooEvent>();
+                var geckoFights = new List<object>();
+                bool Walked()
+                {
+                    var goo = world.EnterGooHex(dice);
+                    if (goo.Lethal) throw new InvalidOperationException($"The native walk entered lethal goo at {world.Location.Hex}.");
+                    roamingHits.AddRange(goo.Events);
+                    if (world.FindEncounter(world.Location) is not { } encounter) return false;
+                    var fight = world.BeginCombat(encounter, world.PlayerWeapon(), dice);
+                    bool Gecko(CombatantState c) => c.Pid is 0x01000050 or 0x01000051 or 0x01000053;
+                    if (!fight.Combatants.Any(c => c.Id == encounter.InitiatorKey && Gecko(c)))
+                        throw new InvalidOperationException($"Unexpected encounter on the route to the native boots: {encounter.InitiatorKey}.");
+                    int actions = KlamathTalkReport.FightToCompletion(fight, dice, (player, foes) => foes.Where(c => !c.Passive && Gecko(c))
+                        .OrderBy(c => FalloutGrid.Distance(player.Hex, c.Hex)).FirstOrDefault());
+                    var defeated = fight.Log.OfType<CombatantDied>().Where(d => d.KillerId == "player").Select(d => d.CombatantId).ToArray();
+                    if (!fight.Turn.Over || defeated.Length == 0 || world.CommitCombat(fight) != CombatCommitStatus.Ready)
+                        throw new InvalidOperationException($"A natural encounter interrupted the goo route: {encounter.InitiatorKey}, {actions} actions.");
+                    geckoFights.Add(new { encounter.InitiatorKey, Actions = actions, Defeated = defeated, GooSteps = fight.Log.OfType<ToxicGooTriggered>().ToArray() });
+                    return true;
+                }
+                ToxicGooResult Step(int tile, ICombatRandom random)
+                {
+                    if (FalloutGrid.Distance(world.Location.Hex, tile) != 1 || !world.Current.Doors.Navigation(world.Location.Elevation).Walkable(tile))
+                        throw new InvalidOperationException($"Goo test step {world.Location.Hex}→{tile} is not an adjacent walkable hex.");
+                    world.Current.Travel.MoveTo(tile);
+                    return world.EnterGooHex(random);
+                }
+                void DryStep(int tile)
+                {
+                    var empty = Step(tile, new CombatTests.Scripted());
+                    if (empty.Lethal || empty.Events.Any()) throw new InvalidOperationException($"Hex {tile} was not dry.");
+                }
+                ToxicGooEvent WetStep(int tile, int sid, ICombatRandom random, int damage, bool broke = false)
+                {
+                    int hp = world.HitPoints, radiation = world.Radiation, beforeBoots = Boots();
+                    var result = Step(tile, random);
+                    if (result.Lethal || result.Events is not [{ } contact] || contact.Sid != sid || contact.Damage != damage
+                        || contact.BootsLost != broke || world.HitPoints != hp - damage || world.Radiation != radiation
+                        || Boots() != beforeBoots - (broke ? 1 : 0))
+                        throw new InvalidOperationException($"Goo contact {tile} did not apply the expected {damage} plasma HP and boot wear={broke}.");
+                    return contact;
+                }
+
+                var beforeGoo = Saved("Toxic Caves before the independent goo and boots routes");
+                Reach("walk to the dry edge of the western goo", new[] { westDry }, allowPlacement: false, onStep: () =>
+                {
+                    var goo = world.EnterGooHex(dice);
+                    if (goo.Events.Length != 0 || goo.Lethal) throw new InvalidOperationException($"The dry approach entered goo at {world.Location.Hex}.");
+                    return false;
+                });
+
+                var beforeCombatStep = Saved("before a walk into goo during manual combat");
+                var manual = world.FindManualEncounter(world.Location) ?? throw new InvalidOperationException("No verified cave foes remained for manual combat.");
+                int combatHp = world.HitPoints;
+                var gooFight = world.BeginCombat(manual, world.PlayerWeapon(), dice);
+                var move = gooFight.Execute(CombatActionProposal.Move("player", westWet));
+                if (move.Status != CombatActionStatus.Ready || move.Events.OfType<ToxicGooTriggered>().ToArray() is not
+                    [{ CombatantId: "player", Exposure: { Damage: 2, MessageId: 110 } }] || gooFight.Get("player").HitPoints != combatHp - 2
+                    || gooFight.Preview(CombatActionProposal.UndoMove("player")).Status == CombatActionStatus.Ready || Globals() != (0, 0, 0))
+                    throw new InvalidOperationException("The combat step did not apply and stage one verified goo contact.");
+                world.AbandonCombat();
+                if (world.HitPoints != combatHp || Globals() != (0, 0, 0))
+                    throw new InvalidOperationException("Abandoning the fight committed the staged goo exposure.");
+                world = beforeCombatStep;
+
+                if (world.GameTime < CriticalRules.TicksPerDay)
+                    world.AdvanceTime((int)(CriticalRules.TicksPerDay - world.GameTime));
+                int exposureDay = (int)(world.GameTime / CriticalRules.TicksPerDay), beforeHp = world.HitPoints;
+                var messages = new List<int?>();
+                for (int step = 1; step <= 16; step++)
+                {
+                    messages.Add(WetStep(westWet, westSid, new CombatTests.Scripted(), 2).MessageId);
+                    int? expectedMessage = step > 15 ? null : step == 15 ? 150 : step >= 8 ? 140 : 110;
+                    var expected = (Math.Min(step * 2, 30), step < 15 ? 0 : exposureDay, step < 15 ? 0 : 1);
+                    if (Globals() != expected || messages[^1] != expectedMessage)
+                        throw new InvalidOperationException($"Unexpected G132/G133/G193 after goo contact {step}: {Globals()}, expected {expected}.");
+                    DryStep(westDry);
+                    if (step is 8 or 15)
+                    {
+                        int hp = world.HitPoints;
+                        world = Saved($"goo mutation progress after {step} contacts");
+                        if (Globals() != expected || world.HitPoints != hp)
+                            throw new InvalidOperationException("Save/load changed toxic goo damage or mutation progress.");
+                    }
+                }
+                var unprotected = new { Steps = messages.Count, Damage = beforeHp - world.HitPoints,
+                    G132 = G(totalGlobal), G133 = G(dayGlobal), G193 = G(mutationGlobal), Messages = messages };
+
+                world = beforeGoo;
+                var locker = world.Current.Map.ObjectLayers.Single(l => l.Elevation == 0).Objects.Single(o => o.Header.Tile == 23712
+                    && o.Header.Pid == 188 && o.Inventory.Any(i => i.Object.Header.Pid == boots));
+                var pair = locker.Inventory.Single(i => i.Object.Header.Pid == boots).Object;
+                Reach("walk to the original Rubber Boots locker", Beside(locker.Header.Tile), allowPlacement: false, onStep: Walked);
+                if (roamingHits.Count == 0 || geckoFights.Count == 0 || world.TakeItem(locker.Key, pair.Key, 1, false) != ItemTakeStatus.Ready || Boots() != 1)
+                    throw new InvalidOperationException($"The native Rubber Boots pickup did not follow a walk through goo with real gecko combat at {world.Location}.");
+                world = Saved("carrying the original Rubber Boots");
+                if (Boots() != 1) throw new InvalidOperationException("The original Rubber Boots did not survive save/load.");
+                Reach("walk from the locker to the eastern goo edge", new[] { eastDry }, allowPlacement: false, onStep: Walked);
+                var protectedGlobals = Globals();
+                var protectedStep = WetStep(eastWet, eastSid, new CombatTests.Scripted(100), 0);
+                DryStep(eastDry);
+                var wear = WetStep(eastWet, eastSid, new CombatTests.Scripted(1), 0, broke: true);
+                if (wear.MessageId != 130 || Globals() != protectedGlobals)
+                    throw new InvalidOperationException("The protective steps advanced mutation or did not present the Rubber Boots wear message.");
+                world = Saved("the boots destroyed by toxic goo");
+                if (Boots() != 0 || Globals() != protectedGlobals || world.ContainerContents(locker.Key).Any(i => i.Source.Key == pair.Key && i.Quantity > 0))
+                    throw new InvalidOperationException("The worn-out Rubber Boots returned to the pack or the original locker after save/load.");
+                DryStep(eastDry);
+                var afterWear = WetStep(eastWet, eastSid, new CombatTests.Scripted(), 2);
+                return new { Status = "TOXIC_GOO_OK", Spatials = spatials.Length, Unprotected = unprotected,
+                    Locker = locker.Key, Boots = pair.Key, GeckoFights = geckoFights, ApproachGoo = roamingHits,
+                    Protected = protectedStep, Worn = wear, AfterWear = afterWear, CombatStepChecked = true, Restored = true };
+            }
+
+            var beforeGooTrial = Saved("the Toxic Caves before the goo trial");
+            var gooTrial = GooTrial();
+            world = beforeGooTrial;
             object GeckoHunt(string stage, int[] markers, bool skinning, bool? radioactiveBite = null)
             {
                 const int little = 0x01000050, tough = 0x01000051, golden = 0x01000053;
@@ -888,7 +1033,7 @@ public static class KlamathTravelReport
                     SafetyHex = safetyHex, SmileySafeAt = savedInSafety.Header.Tile, Experience = 1000, Karma = 75, Reputation = 8,
                     DowntownState = Global(rescueGlobal), DowntownActor = new { townSmiley.Key, townSmiley.Header.Tile, townSmiley.Header.Elevation },
                     ArdinAcknowledged = true, GeckoSkinning = world.Sheet.Perks.Rank(Perk.GeckoSkinning), Restored = true },
-                GeckoHunts = new { Status = "KLAMATH_GECKOS_OK", Untrained = untrainedHunt, Toxic = toxicHunt, Trapping = trappingHunt,
+                Goo = gooTrial, GeckoHunts = new { Status = "KLAMATH_GECKOS_OK", Untrained = untrainedHunt, Toxic = toxicHunt, Trapping = trappingHunt,
                     UnskinnedCorpseRemainedEmpty = true, RadiationAfterLesson = world.Radiation, ForgedPeltsRejected = true } };
             toxicWorldClosed = false;
         }

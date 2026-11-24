@@ -88,6 +88,7 @@ public sealed record OverwatchTriggered(string CombatantId, string TargetId, int
 public sealed record AttackResolved(string AttackerId, string TargetId, int Chance, int Roll, bool Hit, int DamageRoll, int Damage,
     int TargetHitPoints, int ActionPointsSpent, HitLocation Location = HitLocation.Uncalled, bool UnderStrength = false) : CombatEvent;
 public sealed record RadiationExposure(string AttackerId, int Dose) : CombatEvent;
+public sealed record ToxicGooTriggered(string CombatantId, ToxicGooEvent Exposure) : CombatEvent;
 /// <summary>The player opened the inventory in a fight (4 AP) or closed it.</summary>
 public sealed record InventoryOpened(string CombatantId, int ActionPointsSpent) : CombatEvent;
 public sealed record InventoryClosed(string CombatantId) : CombatEvent;
