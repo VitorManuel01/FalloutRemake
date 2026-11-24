@@ -860,7 +860,7 @@ void fragment() {
                 continue;
             }
             bool castPropShadows = group.Any(p => p.Spec!.Category is not (ArroyoSceneryCategory.Plant or ArroyoSceneryCategory.Crop));
-            bool applyCutout = group.Any(p => p.Spec!.Category is ArroyoSceneryCategory.Tree or ArroyoSceneryCategory.Cliff or ArroyoSceneryCategory.Fence or ArroyoSceneryCategory.FenceGate or ArroyoSceneryCategory.Rock or ArroyoSceneryCategory.Well or ArroyoSceneryCategory.TribalProp or ArroyoSceneryCategory.Cactus);
+            bool applyCutout = group.Any(p => p.Spec!.Category is ArroyoSceneryCategory.Tree or ArroyoSceneryCategory.Cliff or ArroyoSceneryCategory.Fence or ArroyoSceneryCategory.FenceGate or ArroyoSceneryCategory.Rock or ArroyoSceneryCategory.Well or ArroyoSceneryCategory.TribalProp or ArroyoSceneryCategory.Cactus or ArroyoSceneryCategory.Plant or ArroyoSceneryCategory.Crop);
             foreach (ArroyoPart part in asset!.Parts)
             {
                 ArroyoInstance[] partInstances = placements.Select(p => p with { Transform = p.Transform * part.Transform }).ToArray();
@@ -1627,6 +1627,14 @@ void fragment() {
             indices.Add(v + 2); indices.Add(v + 3); indices.Add(v + 5);
             indices.Add(v + 2); indices.Add(v + 5); indices.Add(v + 4);
             indices.Add(v + 4); indices.Add(v + 5); indices.Add(v + 6);
+
+            // Emit reversed-winding back faces sharing the SAME upward-biased normals with CullMode = Back so
+            // Godot never negates normals downward into the ground / SSAO on blades viewed from behind!
+            indices.Add(v + 0); indices.Add(v + 3); indices.Add(v + 1);
+            indices.Add(v + 0); indices.Add(v + 2); indices.Add(v + 3);
+            indices.Add(v + 2); indices.Add(v + 5); indices.Add(v + 3);
+            indices.Add(v + 2); indices.Add(v + 4); indices.Add(v + 5);
+            indices.Add(v + 4); indices.Add(v + 6); indices.Add(v + 5);
         }
 
         using var arrays = new Godot.Collections.Array();
@@ -1647,9 +1655,9 @@ void fragment() {
             Roughness = 0.94f,
             Metallic = 0f,
             SpecularMode = BaseMaterial3D.SpecularModeEnum.Disabled,
-            CullMode = BaseMaterial3D.CullModeEnum.Disabled,
+            CullMode = BaseMaterial3D.CullModeEnum.Back,
             BacklightEnabled = true,
-            Backlight = new Color(0.14f, 0.11f, 0.05f, 1f)
+            Backlight = new Color(0.22f, 0.17f, 0.08f, 1f)
         });
         mesh.SurfaceSetMaterial(0, _goldenGrassMaterial);
         if (variant == 0) _goldenGrassMesh0 = mesh;

@@ -104,9 +104,11 @@ void fragment() {
     }
     ALBEDO = col;
 
+    //DOUBLE_SIDED_FOLIAGE_GUARD
+
     if (has_normal_tex > 0.5) {
         NORMAL_MAP = texture(normal_tex, uv).rgb;
-        NORMAL_MAP_DEPTH = normal_scale;
+        NORMAL_MAP_DEPTH = alpha_scissor_threshold > 0.001 ? normal_scale * 0.65 : normal_scale;
     }
     ROUGHNESS = has_roughness_tex > 0.5 ? dot(texture(roughness_tex, uv), roughness_channel) * roughness_val : roughness_val;
     METALLIC = has_metallic_tex > 0.5 ? dot(texture(metallic_tex, uv), metallic_channel) * metallic_val : metallic_val;
@@ -118,8 +120,36 @@ void fragment() {
 }
 ";
 
-    private const string WallCutoutShaderBack = "shader_type spatial;\nrender_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_schlick_ggx;\n" + WallCutoutShaderBody;
-    private const string WallCutoutShaderDoubleSided = "shader_type spatial;\nrender_mode blend_mix, depth_draw_opaque, cull_disabled, diffuse_burley, specular_schlick_ggx;\n" + WallCutoutShaderBody;
+    private const string WallCutoutDoubleSidedNormalGuard = @"
+    // Double-sided foliage/bark cards (including NIF->glTF exports whose vertex normals disagree with
+    // triangle winding, such as Yucca TrunkBark/FlowerBeard and DeadScrub/DeadA branches):
+    // keep NORMAL in the camera-facing hemisphere so Forward+ SSAO never shoots rays behind the card
+    // into solid depth and crushes ambient to pitch black, and add soft foliage backlight translucency.
+    if (dot(NORMAL, VIEW) < 0.0) {
+        NORMAL = -NORMAL;
+        TANGENT = -TANGENT;
+        BINORMAL = -BINORMAL;
+    }
+    vec3 world_up_view = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+    if (alpha_scissor_threshold > 0.001) {
+        if (dot(NORMAL, world_up_view) < 0.18) {
+            NORMAL = normalize(mix(NORMAL, world_up_view, 0.55));
+        }
+        BACKLIGHT = col * 0.45;
+    } else {
+        if (dot(NORMAL, world_up_view) < -0.15) {
+            NORMAL = normalize(mix(NORMAL, world_up_view, 0.35));
+        }
+        BACKLIGHT = col * 0.12;
+    }
+";
+
+    private static readonly string WallCutoutShaderBack =
+        "shader_type spatial;\nrender_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_schlick_ggx;\n"
+        + WallCutoutShaderBody.Replace("//DOUBLE_SIDED_FOLIAGE_GUARD", "");
+    private static readonly string WallCutoutShaderDoubleSided =
+        "shader_type spatial;\nrender_mode blend_mix, depth_draw_opaque, cull_disabled, diffuse_burley, specular_schlick_ggx;\n"
+        + WallCutoutShaderBody.Replace("//DOUBLE_SIDED_FOLIAGE_GUARD", WallCutoutDoubleSidedNormalGuard);
 
     private Shader? _wallCutoutShaderBack;
     private Shader? _wallCutoutShaderDouble;

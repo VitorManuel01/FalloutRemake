@@ -431,6 +431,21 @@ public partial class TemplePreview
     {
         var torches = _layout!.Objects.Where(o => o.Kind == PreviewKind.Scenery && TorchPids.Contains(o.Source.Header.Pid)).ToArray();
         var lights = _layout.Objects.Where(o => EntityPresentation.Role(o.Source) == EntityVisualRole.LightSource).ToArray();
+        // Sunlit Arroyo exterior maps (Village, Bridge, Hunting Grounds, Temple Entrance) build their own authentic
+        // campfire flames, entrance braziers, and subtle green toxic-pool glows in ArroyoSceneryModels /
+        // ArroyoTempleEntrancePreview. Suppress provisional LightBulb placeholders here without spawning floating
+        // 4.6-energy Temple Torch OmniLight3Ds over argarden.map's radioactive goo pools or duplicating campfires!
+        if (_campaign != null && ArroyoSceneryCatalog.IsArroyoExteriorMap(_campaign.CurrentMap) && torches.Length == 0)
+        {
+            foreach (PreviewObject light in lights)
+            {
+                if (!_bodies.TryGetValue(light.Source.Key, out StaticBody3D? body)) continue;
+                body.GetChild<MeshInstance3D>(0).Visible = false;
+                if (body.GetNodeOrNull<MeshInstance3D>("LightBulb") is { } bulb) bulb.Visible = false;
+                if (body.GetNodeOrNull<MeshInstance3D>("LightFoot") is { } foot) foot.Visible = false;
+            }
+            return;
+        }
         var iron = resources.Own(new StandardMaterial3D { AlbedoColor = new Color("2b2622"), Metallic = .6f, Roughness = .55f });
         var bracket = resources.Own(new BoxMesh { Size = new Vector3(.07f, .07f, .3f) });
         var cup = resources.Own(new CylinderMesh { TopRadius = .09f, BottomRadius = .05f, Height = .16f, RadialSegments = 10 });

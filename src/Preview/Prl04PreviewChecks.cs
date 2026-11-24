@@ -728,6 +728,10 @@ public partial class TemplePreview
         AssertPrl04(_campaign.CurrentMap == 35, "Failed to load Arroyo Garden (Map 35).");
         AssertPrl04(_arroyoPropCount >= 700, $"Expected >= 700 Arroyo flora/rock props in argarden.map, got {_arroyoPropCount}.");
         AssertPrl04(_arroyoMissingCount == 0, $"Arroyo Garden has {_arroyoMissingCount} missing 3D assets.");
+        AssertPrl04(_architecture == null || !_architecture.GetChildren().OfType<OmniLight3D>().Any(),
+            "Arroyo Garden must not spawn Temple Torch OmniLight3Ds over radioactive pools.");
+        AssertPrl04(_goldenGrassMaterial?.CullMode == BaseMaterial3D.CullModeEnum.Back,
+            "Golden desert grass material must use double-sided geometry with CullMode.Back to prevent inverted-normal black blades.");
 
         ActorRig[] dogs = _creatureModels.Values.Where(r => r.Spec == DogModel).ToArray();
         AssertPrl04(dogs.Length == 1, $"Expected 1 Dog (Smoke) rig in argarden.map, got {dogs.Length}.");
@@ -741,6 +745,9 @@ public partial class TemplePreview
         {
             _focus = smoke.Node.Position; _camera.Size = 9f; UpdateCamera();
             await Capture(Path.ChangeExtension(_capture, "prl04-garden-dog.png"));
+            GroundPoint gooSpot = FalloutGrid.HexCenter(15094) - _layout!.Origin;
+            _focus = Point(gooSpot, 0.5f); _camera.Size = 11f; UpdateCamera();
+            await Capture(Path.ChangeExtension(_capture, "prl04-garden-goo-foliage.png"));
         }
 
         // Map 126: Temple of Trials Entrance (artemple.map) — canonical New Game start on stairs (hex 17488, rot 5),
