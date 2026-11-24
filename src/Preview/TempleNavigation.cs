@@ -175,6 +175,7 @@ public partial class TemplePreview
         _suppressAutoExitHex = -1;
         _thrownGroundVisuals.Clear();
         _lastThrownFlight = null;
+        ClearExplosionVfx();
         DiscardCombat();
         SetCameraFollow(false);
         _campaign.Reset(); _skills.Reset(); BindCurrentArea(); RefreshDoorAction();

@@ -398,7 +398,7 @@ public partial class TemplePreview : Node3D
 		ClearFloatingSpeech();
 		_worldLabels.Clear();
 		ResetNpcRouteView();
-		_placedUseLayer = null; _placedUseNodes.Clear(); _groundLayer = null; _groundNodes.Clear(); _flyingSpearLayer = null; _coverIndicatorsLayer = null;
+		_placedUseLayer = null; _placedUseNodes.Clear(); _placedUseVisuals.Clear(); _groundLayer = null; _groundNodes.Clear(); _flyingSpearLayer = null; _coverIndicatorsLayer = null;
 		_replacementNodes.Clear();
 		_containerVisuals.Clear(); _containerVisualRevision = -1;
 		CleanupWorldBeforeRebuild();
@@ -564,6 +564,8 @@ public partial class TemplePreview : Node3D
 		AdvanceAmbientAudio(delta);
 		UpdateArroyoCampfireFlicker(delta);
 		UpdateTempleFireFxAndAudio(delta);
+		UpdatePlacedExplosiveVisuals(delta);
+		UpdateExplosionVfx(delta);
 		if (!_checkingNavigation) UpdateCombat(delta);
 		float x = (Input.IsPhysicalKeyPressed(Key.D) ? 1 : 0) - (Input.IsPhysicalKeyPressed(Key.A) ? 1 : 0);
 		float z = (Input.IsPhysicalKeyPressed(Key.S) ? 1 : 0) - (Input.IsPhysicalKeyPressed(Key.W) ? 1 : 0);
@@ -788,6 +790,7 @@ public partial class TemplePreview : Node3D
 		Vector2 viewSize = GetViewport().GetVisibleRect().Size;
 		bool inspection = _hud.InspectionVisible;
 		if (!_cameraDirty
+			&& _explosionCameraShakeOffset == Vector3.Zero
 			&& _focus.IsEqualApprox(_lastCamFocus)
 			&& Mathf.IsEqualApprox(_yaw, _lastCamYaw)
 			&& Mathf.IsEqualApprox(_camera.Size, _lastCamSize)
@@ -803,7 +806,7 @@ public partial class TemplePreview : Node3D
 		// Offset the world view left only when the inspection sidebar is visible so normal gameplay stays centered.
 		Vector3 right = new(Mathf.Cos(_yaw), 0, -Mathf.Sin(_yaw));
 		float sidebarPx = inspection ? 145f : 0f;
-		Vector3 target = _focus + right * (_camera.Size * sidebarPx / Math.Max(1, viewSize.Y));
+		Vector3 target = _focus + _explosionCameraShakeOffset + right * (_camera.Size * sidebarPx / Math.Max(1, viewSize.Y));
 		_camera.Position = target + new Vector3(Mathf.Sin(_yaw) * 128, 128 * Mathf.Tan(CameraPitch), Mathf.Cos(_yaw) * 128);
 		_camera.LookAt(target, Vector3.Up);
 		UpdateTempleShadowBudget();
@@ -1055,7 +1058,11 @@ public partial class TemplePreview : Node3D
 		_worldResources.Dispose(); _resources.Dispose(); _materials.Clear(); _meshes.Clear(); _shapes.Clear(); _bodies.Clear(); _lookup.Clear();
 		_floorArtworkMaterials.Clear(); _floorArtworkMesh = null;
 		_entityMeshes.Clear(); _entityMaterials.Clear(); _entityShapes.Clear(); _containerVisuals.Clear(); _worldLabels.Clear();
-		_placedUseNodes.Clear(); _placedUseLayer = null; _placedUseMesh = null; _placedUseMaterial = null;
+		_placedUseNodes.Clear(); _placedUseVisuals.Clear(); _placedUseLayer = null; _placedExplosiveScene = null; _placedExplosiveSceneLoaded = false; _placedUseMesh = null; _placedUseMaterial = null;
+		_activeExplosions.Clear(); _explosionVfxLayer = null; _expUnitQuad = null;
+		_expFireballShader = null; _expFireburstShader = null; _expShockwaveShader = null; _expSmokeShader = null; _expDebrisShader = null; _expSparkShader = null;
+		_expFireballMat = null; _expFireburstMat = null; _expShockwaveMat = null; _expSmokeMat = null; _expDebrisMat = null; _expSparkMat = null;
+		_expFireballTex = null; _expFireburstTex = null; _expShockwaveTex = null; _expSmokeTex = null; _expDebrisTex = null; _expSparkTex = null;
 		_groundNodes.Clear(); _groundLayer = null; _groundMesh = null; _groundMaterial = null;
 		_replacementNodes.Clear(); _replacementMesh = null; _replacementMaterial = null;
 		ClearWallCutoutCache();

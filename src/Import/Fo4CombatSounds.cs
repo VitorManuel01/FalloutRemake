@@ -37,7 +37,17 @@ public static class Fo4CombatSounds
         ["gecko_attack"] = new[] { "npc_gecko_chomp_01", "npc_gecko_chomp_02", "npc_gecko_chomp_03", "npc_gecko_claw_atk_vox_01", "npc_gecko_claw_atk_vox_02", "npc_gecko_claw_atk_vox_03" },
         ["gecko_hurt"] = new[] { "npc_gecko_painvox_01", "npc_gecko_painvox_02", "npc_geckosm_pain_01", "npc_geckosm_pain_02" },
         ["gecko_death"] = new[] { "npc_gecko_death_01", "npc_gecko_death_02", "npc_gecko_death_03", "npc_gecko_death_04" },
+        ["explosive"] = new[] { "fx_explosion_c4_01", "fx_explosion_c4_02", "fx_explosion_rubble_01", "wpn_grenademine_armed_01", "wpn_mine_tick" },
     };
+
+    public static readonly string[] ExplosiveDetonatePaths =
+    {
+        Root + "explosive/fx_explosion_c4_01.wav",
+        Root + "explosive/fx_explosion_c4_02.wav",
+    };
+    public const string ExplosiveRubblePath = Root + "explosive/fx_explosion_rubble_01.wav";
+    public const string ExplosiveArmPath = Root + "explosive/wpn_grenademine_armed_01.wav";
+    public const string ExplosiveTickPath = Root + "explosive/wpn_mine_tick.wav";
 
     /// <summary>
     /// The category for a cue: weapon cues by the weapon's PRO sound code (melee codes and the spear's '8'), creature cues by

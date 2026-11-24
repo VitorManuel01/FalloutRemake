@@ -32,9 +32,6 @@ public partial class TemplePreview
             foreach (Vector3 position in new[] { new Vector3(-.18f, .06f, -.16f), new Vector3(.18f, .06f, .16f), new Vector3(.08f, .1f, -.1f) })
                 node.AddChild(new MeshInstance3D { Mesh = _replacementMesh, MaterialOverride = _replacementMaterial, Position = position,
                     RotationDegrees = new Vector3(0, position.X < 0 ? 28 : -20, 0), Visible = !kitRubble });
-            var caption = new Label3D { Text = "PASSAGEM\nABERTA", Position = new Vector3(0, 1.8f, 0), FontSize = 32, PixelSize = .012f,
-                Modulate = new Color("b6edc8"), Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, NoDepthTest = true };
-            node.AddChild(caption); RegisterWorldLabel(caption);
             _world.AddChild(node); _replacementNodes.Add(replacement.Id, node);
         }
         ApplySceneryReplacementFilter();
@@ -68,10 +65,11 @@ public partial class TemplePreview
                     || original.GetMeta("source_id").AsInt32() != 44 || node.HasMeta("source_id") || node.HasMeta("source_key")
                     || node.GetMeta("replacement_id").AsString() != id.ToString("D") || node.GetMeta("cause_use_id").AsString() != plan.UseId.ToString("D")
                     || node.GetMeta("replaces_source_key").AsString() != plan.TargetKey || node.GetMeta("pid").AsInt32() != 33555365
-                    || node.GetChildren().Any(c => c is CollisionObject3D) || node.Position.DistanceTo(Point(FalloutGrid.HexCenter(14322) - _layout!.Origin, 0)) > .001f
+                    || node.GetChildren().Any(c => c is CollisionObject3D) || node.FindChildren("*", nameof(Label3D), true, false).Count != 0
+                    || node.Position.DistanceTo(Point(FalloutGrid.HexCenter(14322) - _layout!.Origin, 0)) > .001f
                     || _placedUseNodes.Count != 0 || !_navigation!.Walkable(14322) || _reachable!.Count != (IsRpu ? 1350 : 1258)
                     || _campaign.Current.Items.Balance(ownerKey, itemKey) != new ItemBalance(1, 0, 0, 0, 1) || _campaign.Experience != xp)
-                    throw new InvalidDataException("Applied preview lost replacement identity, navigation, source roots, consumption or XP.");
+                    throw new InvalidDataException("Applied preview lost replacement identity, navigation, source roots, consumption, XP or showed floating text.");
                 // Kit: the archway holds the blasted wall, not the sealed one.
                 if (ArchitectureActive && _kit!.ContainsKey(KitBlastedWall)
                     && (_architecture?.FindChild("BlastedWall_14322", false, false) == null || _architecture.FindChild("SealedWall_14322", false, false) != null))

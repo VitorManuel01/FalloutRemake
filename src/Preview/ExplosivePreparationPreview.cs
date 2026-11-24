@@ -81,16 +81,16 @@ public partial class TemplePreview
                 NavigationStatus($"Explosivo posicionado · {result.Use!.Allocation.Schedule.SelectedSeconds} s pausados · K para salvar");
                 return;
             }
+            PlayExplosiveArmSfx();
             if (result.Use!.Allocation.RemainingTicks == 0)
             {
                 ResolveDueExplosives();
                 return;
             }
-            int remainingSec = (result.Use.Allocation.RemainingTicks + ExplosiveTimer.TicksPerSecond - 1) / ExplosiveTimer.TicksPerSecond;
-            string msg = $"Explosivo armado ({result.Use.Allocation.Schedule.SelectedSeconds} s) · detona em {remainingSec} s"
-                + (result.Use.Allocation.Schedule.Expiry == ExplosiveExpiry.Premature ? " (falha em Armadilhas: detonação prematura)" : "");
-            NavigationStatus(msg);
-            _hud.Modular.AppendLog("explosion", msg, repeat: true);
+            // Canonical Fallout 2 (proto.msg {589}): confirm the chosen timer without spoiling a failed Traps roll
+            // until the premature detonation actually triggers (misc.msg {4000}).
+            // NavigationStatus already appends once to the bottom HUD log.
+            NavigationStatus($"Você ajustou o temporizador ({result.Use.Allocation.Schedule.SelectedSeconds} s).");
         };
         void Cancel() { if (_explosivePreparation != dialog) return; CloseExplosivePreparation(); if (!fromHud) OpenBag(); }
         dialog.Canceled += Cancel; dialog.CloseRequested += Cancel;
@@ -119,6 +119,14 @@ public partial class TemplePreview
         foreach (WorldItemUse due in _campaign.DueItemUses)
         {
             ActorLocation center = due.Allocation.Placement;
+            bool visibleMap = center.Map == _campaign.CurrentMap;
+            bool visibleElev = visibleMap && center.Elevation == _elevation;
+            Vector3? blastWorldPos = visibleElev && _layout != null
+                ? Point(Geometry.FalloutGrid.HexCenter(center.Hex) - _layout.Origin, 0f)
+                : null;
+            bool premature = due.Allocation.Schedule.Expiry == ExplosiveExpiry.Premature;
+            int selectedSec = due.Allocation.Schedule.SelectedSeconds;
+            int actualSec = (due.Allocation.Schedule.DelayTicks + ExplosiveTimer.TicksPerSecond - 1) / ExplosiveTimer.TicksPerSecond;
             bool barrierOpened = false;
             if (_directory != null && center.Map == 3 && center.Elevation == 1)
             {
@@ -143,6 +151,28 @@ public partial class TemplePreview
                 catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException) { }
             }
             if (!barrierOpened) _campaign.CompleteDueUse(due.Allocation.Id);
+
+            // Trigger authentic 3D explosion VFX + layered explosion audio after any barrier BuildWorld() rebuild.
+            if (visibleMap)
+                PlayExplosionSfx(barrierOpened);
+            if (blastWorldPos.HasValue)
+            {
+                Vector3 fxPos = blastWorldPos.Value;
+                if (barrierOpened && center.Map == 3 && center.Elevation == 1 && _layout != null)
+                {
+                    Vector3 barrierPos = Point(Geometry.FalloutGrid.HexCenter(14322) - _layout.Origin, 0f);
+                    fxPos = fxPos.Lerp(barrierPos, 0.35f);
+                }
+                SpawnExplosionVfx(fxPos, barrierOpened, center.Map, center.Elevation);
+            }
+            if (premature)
+            {
+                string prematureMsg = actualSec == 0
+                    ? "Devido ao seu manuseio inábil (Armadilhas), o explosivo detonou instantaneamente!"
+                    : $"Devido ao seu manuseio inábil (Armadilhas), o explosivo detonou prematuramente ({actualSec} s em vez de {selectedSec} s)!";
+                if (combatLines != null) combatLines.Add(prematureMsg);
+                else _hud.Modular.AppendLog("explosion", prematureMsg, repeat: true);
+            }
             if (InCombat && _combat != null && center.Map == _campaign.CurrentMap && center.Elevation == _campaign.Location.Elevation)
             {
                 CombatEvent[] blastEvents = _combat.ApplyExplosion(center.Hex, ExplosiveUseProposal.SceneryRadius,
@@ -185,7 +215,6 @@ public partial class TemplePreview
                     ? $"Explosão! Passagem da barreira aberta · {hitText} · K para salvar"
                     : $"Explosivo detonou no hex {center.Hex} · {hitText}";
                 NavigationStatus(msg);
-                _hud.Modular.AppendLog("explosion", msg, repeat: true);
                 // _report_explosion requests a fight with the blast's first survivor; it opens once the walker stands on a whole hex.
                 _explosionFightPending = true;
             }

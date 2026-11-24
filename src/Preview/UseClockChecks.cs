@@ -57,8 +57,9 @@ public partial class TemplePreview
         ten.EmitSignal(Button.SignalName.Pressed); CheckTicks(0);
         if (!one.Disabled || !ten.Disabled || !window.StatusText.Contains("6,5 s") || !action.Text.Contains("pendente")
             || _campaign.DueItemUses.Single().Allocation.Id != id || _campaign.SceneryReplacements.Length != 0
-            || !_placedUseNodes[id].GetNode<Label3D>("UseLabel").Text.StartsWith("PENDENTE"))
-            throw new InvalidDataException("Deadline did not stop at the pending event without applying an effect.");
+            || _placedUseNodes[id].GetMeta("remaining_ticks").AsInt32() != 0
+            || _placedUseNodes[id].FindChildren("*", nameof(Label3D), true, false).Count != 0)
+            throw new InvalidDataException("Deadline did not stop at the pending event without applying an effect or showed floating text.");
         callback = window.AdvanceRequested!; callback(100); CheckTicks(0);
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         if (_capture != null) await Capture(Path.ChangeExtension(_capture, "use-clock-pending.png"));
