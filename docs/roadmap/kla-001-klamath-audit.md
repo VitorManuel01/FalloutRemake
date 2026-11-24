@@ -595,7 +595,7 @@ O `Validate-Temple.ps1` passou em headless com 600 segundos por etapa, 35/35 na 
 remake. O CE aplica o opcode ao executar o nó. A interface usa a posição de `city.txt` como centro do
 marcador e o raio de seleção do remake. O CE calcula posição e seleção a partir do sprite de área.
 A revelação reutiliza os quadrantes binários do mapa-múndi, sem a gradação e o alcance de Scout do CE.
-O resgate de Smiley e os comportamentos próprios dos scripts das cavernas ficam para fatias posteriores.
+O resgate de Smiley foi integrado na fatia 12. Os demais scripts das cavernas continuam pendentes.
 
 **Verificação.** O `--klamath-travel-report` da RPU tentou entrar antes da conversa, caminhou até Ardin
 com a porta original, concluiu o diálogo e restaurou a descoberta antes da primeira ida. Recarregou as
@@ -605,5 +605,41 @@ verificado. O relatório passou no Vanilla, onde Ardin permanece fora do perfil 
 headless da RPU percorreu a conversa e a ida e volta pela interface (`KLA001_TOXIC_CAVES_OK`).
 O `--prl04-test` headless passou na RPU e no Vanilla, incluindo a rota Arroyo–Klamath e o load durante a marcha.
 O self-test passou com 715 grupos na base e 716 após a mudança, incluindo a restauração de um checkpoint anterior a Ardin.
+[KlamathTravelReport.cs](../../tools/TempleInspector/KlamathTravelReport.cs)
+[KlamathTravelPreviewChecks.cs](../../src/Preview/KlamathTravelPreviewChecks.cs)
+
+## 17. Fatia 12 — resgate de Smiley
+
+- A RPU vincula `kcsmiley.int` ao PID `0x0100005F`, SID `0x04000002`, no hex 18651 da elevação 1 de
+  `klatoxcv.map`. O INT tem 12.060 bytes, SHA-256 `7A2A45D3D91CEE9DB59DAACC3C84384B5F284301B06BD706BC48A6DA514F75FF`,
+  e declara 18 locais no índice 82 de `scripts.lst`. A entrada fica na escada 20879/e0 e a subida na escada 15148/e1.
+  O diálogo normal passa por `Node005 → Node007 → Node008 → Node009 → Node970`. O último nó grava LVAR 10 = 1.
+  O remake usa a ordem original de mudar a equipe para 0 como gatilho da escolta temporária.
+  [WorldKlamathSmiley.cs](../../src/Runtime/WorldKlamathSmiley.cs) [WorldScriptDialogue.cs](../../src/Runtime/WorldScriptDialogue.cs)
+- Smiley corre ao se distanciar mais de cinco hexes e procura um hex vizinho do jogador ao trocar de elevação.
+  Quando o próprio Smiley chega a menos de sete hexes de 18335/e0, `leave_player` (7868) grava GVAR 197 = 2,
+  encerra a escolta e concede 1.000 XP, 75 de karma e 8 de reputação. O NPC fica no ponto final até a saída do mapa.
+  Chegar sozinho ao marcador do mapa-múndi não concede a recompensa.
+  [WorldKlamathSmiley.cs](../../src/Runtime/WorldKlamathSmiley.cs)
+- `kladwtwn.int` (ramo 9564–9738, SHA-256 `5A27DC451C7AA62E6F295E579472BD4ADB951C16E5A912B085E912B8E168835C`)
+  muda GVAR 197 de 2 para 3 ao entrar em Downtown. A nova instância de Smiley fica no hex 23686/e0, com locais próprios.
+  Ardin reconhece o resgate em `Node52b` quando o jogador aceitou as buscas antes de partir. Os 300 XP do script de
+  Ardin vêm da entrega do molerat. A opção `Node014` da conversa de Smiley em Downtown ensina Gecko Skinning.
+  O checkpoint v14 guarda a posição da escolta e o ensinamento em campos opcionais. A descoberta, o estado da missão,
+  o karma, a reputação, o XP e os locais de ambas as instâncias usam o registro de script que já existia.
+  [WorldScriptDialogue.cs](../../src/Runtime/WorldScriptDialogue.cs) [WorldMapTravel.cs](../../src/Runtime/WorldMapTravel.cs)
+
+**Diferenças para o CE.** O remake atualiza a escolta ao caminhar e trocar de elevação. O CE roda o
+`critter_p_proc` periodicamente. A busca por um hex vizinho tem alternativas quando o sorteio cai sobre
+um bloqueio ou sobre a rota a pé do jogador. Os geckos nativos, o combate de Smiley e o Sentry Bot continuam
+pendentes. O perk aprendido usa os efeitos de Gecko Skinning já integrados, que hoje cobrem os geckos de Arroyo.
+
+**Verificação.** O `--klamath-travel-report` na RPU percorreu as duas escadas e a porta 18252/e1,
+salvou e recarregou a escolta em ambas as elevações, concluiu o resgate no setor correto e voltou a Downtown
+pelas saídas originais. O relatório também verificou o retorno a Ardin, o ensinamento único de Gecko Skinning
+e a persistência da recompensa. O relatório de viagem passou no Vanilla, e o self-test passou com 716 grupos antes e
+depois. O Godot headless na RPU percorreu o diálogo, a escolta entre elevações e o retorno a Downtown
+(`KLA001_SMILEY_ESCORT_OK`). No Vanilla, o `--prl04-test` headless confirmou a rota Arroyo–Klamath com
+save/load durante a marcha.
 [KlamathTravelReport.cs](../../tools/TempleInspector/KlamathTravelReport.cs)
 [KlamathTravelPreviewChecks.cs](../../src/Preview/KlamathTravelPreviewChecks.cs)

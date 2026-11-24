@@ -19,11 +19,11 @@ public partial class TemplePreview
     /// the same map and back, up to the Mall and back to Downtown, all on foot: the Mall's template doors are opened and the
     /// locked ksmalldr picked on the way. The map, elevation and hex shown follow the runtime each time.
     /// </summary>
-    private string ScriptedKey(string program)
+    private string ScriptedKey(string program, int elevation = 0)
     {
         var map = _map!;
         var sids = map.ScriptBindings.Where(b => b.Program.Path == program).Select(b => b.Sid).ToHashSet();
-        return map.AllObjects.Single(o => o.Header.Pid >> 24 == 1 && sids.Contains(o.Header.Sid) && o.Header.Elevation == 0).Key;
+        return map.AllObjects.Single(o => o.Header.Pid >> 24 == 1 && sids.Contains(o.Header.Sid) && o.Header.Elevation == elevation).Key;
     }
 
     private async Task CheckKlamathTravel()
@@ -153,6 +153,48 @@ public partial class TemplePreview
         Arrived(PrologueWorldMap.ToxicCaves, 0, "Toxic Caves direct entry");
         Assert(_campaign.Location == new ActorLocation(PrologueWorldMap.ToxicCaves, 0, 20100, 0), "Toxic Caves used the wrong MAP entry.");
 
+        await Climb(20879, "Toxic Caves ladder down");
+        Arrived(PrologueWorldMap.ToxicCaves, 1, "Toxic Caves 0→1");
+        Assert(_campaign.Location.Hex == 15348, $"The cave ladder left the player at {_campaign.Location}.");
+        string smileyKey = ScriptedKey(KlamathSmiley.Program, 1);
+        PreviewObject SmileyView() => _layout!.Objects.Single(o => o.Source.Key == smileyKey);
+        await OpenDoor(18252);
+        await TalkTo(SmileyView());
+        foreach (string node in new[] { "Node005", "Node007", "Node008", "Node009", "Node970" }) await Choose(node);
+        Assert(_villageDialogue == null && _campaign.SmileyEscort is { Elevation: 1, Hex: 18651 }
+            && _campaign.PartyMembers().All(o => o.Key != smileyKey), "Smiley's dialogue did not start the temporary escort.");
+
+        void CheckShownEscort()
+        {
+            var actor = _campaign.WalkingEscortActor(smileyKey);
+            var body = _bodies[smileyKey];
+            Assert(actor != null && actor.Header.Elevation == _elevation && body.Visible
+                && _lookup[body.GetInstanceId()].Source.Header.Tile == actor.Header.Tile
+                && body.Position.DistanceTo(Point(FalloutGrid.HexCenter(actor.Header.Tile) - _layout!.Origin,
+                    Dimensions(PreviewKind.Critter).Y / 2)) < .01f, "The shown escort did not match Smiley's current location.");
+        }
+
+        string upKey = _campaign.Ladders.Single(l => l.Header.Tile == 15148).Key;
+        var up = _layout!.Objects.Single(o => o.Source.Key == upKey);
+        int? approach = FriendlyTalkApproach(up);
+        Assert(approach != null, "No route back to the upper Toxic Caves ladder.");
+        var ascentPath = _navigation!.ReachableFrom(_walker!.CurrentHex, h => !IsHexInPlayableBounds(h)).PathTo(approach!.Value);
+        Assert(ascentPath.Length > 25, "The return path through the Toxic Caves was too short to check the escort.");
+        Assert(RequestWalk(ascentPath[25]).Status == RouteStatus.Ready, "The escort walk did not start.");
+        _walker.Advance(2000); UpdateWalkerPosition();
+        Assert(_critterRunPlayback.ContainsKey(smileyKey) && _campaign.SmileyEscort?.Hex is int followerTile && followerTile != 18651,
+            "Smiley did not follow the walk from his original cave hex.");
+        AdvanceCritterRuns(1000);
+        CheckShownEscort();
+
+        await Climb(15148, "Toxic Caves ladder up with Smiley");
+        Arrived(PrologueWorldMap.ToxicCaves, 0, "Smiley follows Toxic Caves 1→0");
+        CheckShownEscort();
+        Assert(RequestWalk(KlamathSmiley.RescueHex).Status == RouteStatus.Ready, "The route to Smiley's departure point was unavailable.");
+        _walker!.Advance(2000); UpdateWalkerPosition(); AdvanceCritterRuns(1000);
+        Assert(_campaign.SmileyRescued && _campaign.SmileyEscort == null && _bodies[smileyKey].Visible,
+            "Smiley did not finish the escort at the cave departure point.");
+
         Exit(TempleTravel.WorldMapDestination); await Frames();
         worldMap = _worldMapWindow ?? throw new InvalidOperationException("Toxic Caves did not open the world map.");
         Assert(_campaign.WorldMapPosition == PrologueWorldMap.ToxicCavesPosition, "Exiting Toxic Caves opened the map at the wrong area.");
@@ -164,6 +206,11 @@ public partial class TemplePreview
         await Frames();
         Arrived(PrologueWorldMap.Downtown, 0, "Toxic Caves return to Downtown");
         GD.Print("KLA001_TOXIC_CAVES_OK: Ardin revealed the area, the world map entered the original cave and its exit led back to Downtown.");
+        Assert(_campaign.SmileyTownActor(PrologueWorldMap.Downtown) is { Header.Tile: KlamathSmiley.TownHex } townSmiley
+            && _layout!.Objects.Count(o => o.Source.Key == townSmiley.Key) == 1 && _bodies[townSmiley.Key].Visible
+            && FriendlyCanInteract(_layout.Objects.Single(o => o.Source.Key == townSmiley.Key)),
+            "Downtown did not show the rescued Smiley at the original town destination.");
+        GD.Print("KLA001_SMILEY_ESCORT_OK: Smiley followed through the Toxic Caves, reached the original rescue point, and appeared for dialogue in Downtown.");
 
         // KLA-001 4b: Maida's kcmaida.int through the window to maida_barter; gdialog_barter opens the barter screen with the
         // goods her box's own restock (kibbox.int) created on entering Downtown.

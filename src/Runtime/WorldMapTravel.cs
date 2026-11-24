@@ -107,6 +107,7 @@ public sealed partial class WorldSession
 
     private void BeginWorldMapTravel()
     {
+        LeaveSmileyCave(CurrentMap);
         var position = WorldMapEntryPoint();
         _worldMap = new(position, true, WorldMapTravelTicks, Array.Empty<int>());
         ResetSneak();
@@ -182,6 +183,7 @@ public sealed partial class WorldSession
         _worldMap = route with { Active = false };
         ResetSneak();
         RunRustledHerdArrival();
+        RunSmileyTownArrival();
         RunKlamathRestock();
         return entry;
     }

@@ -14,19 +14,31 @@ public partial class TemplePreview
     {
         if (_campaign == null) return layout;
         int map = _campaign.CurrentMap;
-        var visitors = _campaign.ExtraPartyActors(map).Where(o => o.Header.Elevation == layout.Elevation).ToArray();
+        var roots = _campaign.Current.Map.ObjectLayers.SelectMany(l => l.Objects);
+        var visitors = _campaign.ExtraPartyActors(map).AsEnumerable();
+        string? escortOnAnotherElevation = null;
+        if (_campaign.SmileyTownActor(map) is { } townActor) visitors = visitors.Append(townActor);
+        if (map == PrologueWorldMap.ToxicCaves
+            && roots.FirstOrDefault(o => o.Header is { Pid: KlamathSmiley.Pid, Sid: KlamathSmiley.CaveSid }) is { } native
+            && _campaign.WalkingEscortActor(native.Key) is { } escort && escort.Header.Elevation != native.Header.Elevation)
+        {
+            if (escort.Header.Elevation == layout.Elevation) visitors = visitors.Append(escort);
+            else escortOnAnotherElevation = native.Key;
+        }
+        var localVisitors = visitors.Where(o => o.Header.Elevation == layout.Elevation).ToArray();
         bool temple = _campaign.TempleProgress != null && map == 3;
         // Corpses of won fights and survivors of left fights are WorldSession projections too: they lie or stand where they stopped.
         // Rebuild from the origin object so a travelling companion is drawn once, even on a map that has no native record for him.
-        if (!temple && visitors.Length == 0 && !_campaign.Defeated.Any(d => d.Map == map)
-            && !_campaign.Survivors.Any(s => s.Map == map) && map is not (PrologueWorldMap.Downtown or PrologueWorldMap.Grazing)) return layout;
-        var roots = _campaign.Current.Map.ObjectLayers.SelectMany(l => l.Objects).Concat(visitors).ToDictionary(o => o.Key);
+        if (!temple && localVisitors.Length == 0 && !_campaign.Defeated.Any(d => d.Map == map)
+            && !_campaign.Survivors.Any(s => s.Map == map)
+            && map is not (PrologueWorldMap.Downtown or PrologueWorldMap.Grazing or PrologueWorldMap.ToxicCaves)) return layout;
+        var originals = roots.ToDictionary(o => o.Key);
         var displayed = layout.Objects.Select(o => o.Source.Key).ToHashSet(StringComparer.Ordinal);
-        var extras = visitors.Where(o => !displayed.Contains(o.Key))
+        var extras = localVisitors.Where(o => !displayed.Contains(o.Key))
             .Select(o => new PreviewObject(o, PreviewLayout.Kind(o), default, false));
-        return layout with { Objects = layout.Objects.Concat(extras).Select(obj =>
+        return layout with { Objects = layout.Objects.Where(o => o.Source.Key != escortOnAnotherElevation).Concat(extras).Select(obj =>
         {
-            var source = roots.GetValueOrDefault(obj.Source.Key, obj.Source);
+            var source = originals.GetValueOrDefault(obj.Source.Key, obj.Source);
             return ProjectPreviewObject(obj, _campaign.EffectiveObject(map, source), layout.Origin);
         }).ToArray() };
     }

@@ -316,12 +316,17 @@ public partial class TemplePreview
     {
         if (_walker != null && _travel != null && _elevation == _travel.Location.Elevation)
         {
-            bool followsOnWalk = _travel.Location.Map is PrologueWorldMap.Downtown or PrologueWorldMap.Mall;
+            bool followsOnWalk = _travel.Location.Map is PrologueWorldMap.Downtown or PrologueWorldMap.Mall or PrologueWorldMap.ToxicCaves;
+            bool hasEscort = _campaign?.SmileyEscort != null && _travel.Location.Map == PrologueWorldMap.ToxicCaves;
+            int[] entered = _walker.TakeEntered();
+            int[] ahead = hasEscort ? _walker.RemainingRoute : Array.Empty<int>();
             // Each hex entered runs its spatial scripts (CE after every step); a noticed trap halts the walk there.
-            foreach (int hex in _walker.TakeEntered())
+            for (int step = 0; step < entered.Length; step++)
             {
+                int hex = entered[step];
                 if (_walker == null || _travel == null || hex == _travel.Location.Hex) continue;
-                _travel.MoveTo(hex);
+                if (hasEscort) _travel.MoveTo(hex, entered.Skip(step + 1).Concat(ahead));
+                else _travel.MoveTo(hex);
                 if (followsOnWalk) StartCritterRuns();
                 if (StepOnTraps(hex)) break;
                 StepSmoke();
@@ -344,7 +349,7 @@ public partial class TemplePreview
             }
             if (_walker != null && _travel != null && _elevation == _travel.Location.Elevation && _travel.Location.Hex != _walker.CurrentHex)
             {
-                _travel.MoveTo(_walker.CurrentHex);
+                _travel.MoveTo(_walker.CurrentHex, ahead);
                 if (followsOnWalk) StartCritterRuns();
             }
             if (_walker != null)

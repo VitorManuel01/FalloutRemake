@@ -8,7 +8,7 @@ using FalloutRemake.TempleInspector;
 /// KLA-001 travel on the installed data, starting in Klamath Downtown: every exit grid of Downtown and back, the Mall manhole
 /// and ladder into the Rat Caves and every Rat Caves ladder (same map for map 0), the Grazing Area by load_map (kcdunton/kctorr
 /// Node975/Node020), the world map from Downtown (map -2 and map 0 exit grids) and the town entrances that open after a visit.
-/// The RPU route also discovers the Toxic Caves from Ardin, walks through a native exit and inspects the map-0 exit markers.
+/// The RPU route also discovers the Toxic Caves from Ardin, escorts Smiley to safety and returns through a native exit.
 /// Each leg is saved and restored. Maps the catalog refuses (Vanilla klaratcv/klagraz, header index -1) are reported unavailable.
 /// </summary>
 public static class KlamathTravelReport
@@ -119,12 +119,12 @@ public static class KlamathTravelReport
             var exit = Exits(to).First();
             return new(to, exit.State["destinationElevation"], exit.State["destinationTile"], exit.State["destinationRotation"]);
         }
-        ExitOption TakeLadder(int tile)
+        ExitOption TakeLadder(int tile, bool allowPlacement = true)
         {
             var ladder = world.Ladders.Single(o => o.Header.Tile == tile);
             int[] beside = Enumerable.Range(0, 6).Select(d => FalloutGrid.Neighbor(tile, d)).OfType<int>()
                 .Where(h => world.Current.Travel.CanArrive(world.Location with { Hex = h })).ToArray();
-            Reach($"{world.CurrentMap} ladder {tile}", beside);
+            Reach($"{world.CurrentMap} ladder {tile}", beside, allowPlacement);
             ladderRotation = world.Location.Rotation;
             return world.UseLadder(ladder.Key, false);
         }
@@ -285,19 +285,20 @@ public static class KlamathTravelReport
                 && world.Current.Map.ScriptBindings.Any(b => b.Sid == o.Header.Sid && b.Program.Path == ardinProgram));
             Reach("walk to Ardin", Enumerable.Range(0, 6).Select(i => FalloutGrid.Neighbor(ardin.Header.Tile, i)).OfType<int>().ToArray(), allowPlacement: false);
             var talk = world.BeginScriptTalk(ardin.Key, false) ?? throw new InvalidOperationException("Ardin did not open the verified dialogue.");
-            ScriptTalkView Choose(string procedure)
+            ScriptTalkView Choose(ScriptTalkView view, string procedure)
             {
-                int index = Array.IndexOf(talk.OptionProcedureNames, procedure);
-                if (index < 0) throw new InvalidOperationException($"Ardin did not offer {procedure}: {talk.Stop} {talk.Problem}; {string.Join(", ", talk.OptionProcedureNames)}.");
-                return world.ChooseScriptTalk(index) ?? throw new InvalidOperationException($"Ardin's dialogue vanished after {procedure}.");
+                int index = Array.IndexOf(view.OptionProcedureNames, procedure);
+                if (index < 0) throw new InvalidOperationException($"{view.Speaker} did not offer {procedure}: {view.Stop} {view.Problem}; {string.Join(", ", view.OptionProcedureNames)}.");
+                return world.ChooseScriptTalk(index) ?? throw new InvalidOperationException($"{view.Speaker}'s dialogue vanished after {procedure}.");
             }
             string[] route = { "Node008", "Node023", "Node024", "Node025" };
-            foreach (string procedure in route) talk = Choose(procedure);
+            foreach (string procedure in route) talk = Choose(talk, procedure);
             if (talk.ReplyMessage != 350 || !talk.Open)
                 throw new InvalidOperationException($"Ardin did not give the verified Toxic Caves reply: {talk.Stop} {talk.Problem}.");
-            talk = Choose("Node970");
+            talk = Choose(talk, "Node970");
             if (talk.Stop == IntDialogueStop.AwaitingMessage) talk = world.ChooseScriptTalk(0)!;
-            if (talk.Stop != IntDialogueStop.Halted || !CaveKnown())
+            if (talk.Stop != IntDialogueStop.Halted || !CaveKnown() || world.ScriptVariable(IntVariableScope.GameGlobal, 197) != 1
+                || world.ScriptVariable(IntVariableScope.ScriptLocal, 10, downtown, ardin.Header.Sid) != 1)
                 throw new InvalidOperationException($"Ardin's Node025 did not make area 23 known: {talk.Stop} {talk.Problem}.");
             world = Saved("Ardin marked the Toxic Caves");
             if (!CaveKnown() || world.EnteredMaps.Contains(caveMap))
@@ -319,19 +320,131 @@ public static class KlamathTravelReport
             }).OrderBy(o => o.Tile).ToArray();
             if (mapZero.Length != 3 || mapZero.Any(o => o.Reachable) || mapZero.Count(o => o.Status == nameof(ExitStatus.WorldMap)) != 2)
                 throw new InvalidOperationException("The map-0 exit marker audit differs from the RPU cave's native exit strip.");
+
+            const int rescueGlobal = 197, escortLocal = 10, karma = 0, localReputation = 48, safetyHex = 18335;
+            const int downStairs = 20879, upLadder = 15148;
+            if (world.SmileyRescued || world.SmileyEscort != null)
+                throw new InvalidOperationException("Smiley was already following or rescued on the first cave entry.");
+            var lowerCave = new ActorLocation(caveMap, 1, 15348, 0);
+            var descent = TakeLadder(downStairs, allowPlacement: false);
+            if (descent.Status != ExitStatus.Ready || world.Location != (lowerCave with { Rotation = ladderRotation }))
+                throw new InvalidOperationException($"The native cave stairs did not reach elevation 1: {descent.Status} at {world.Location}.");
+            lowerCave = world.Location;
+            var smiley = world.Current.Map.AllObjects.Single(o => o.Header.Pid == 0x0100005F && o.Header.Sid == 0x04000002
+                && world.Current.Map.ScriptBindings.Any(b => b.Sid == o.Header.Sid && b.Program.Path == "scripts/kcsmiley.int"));
+            int[] Beside(int tile) => Enumerable.Range(0, 6).Select(i => FalloutGrid.Neighbor(tile, i)).OfType<int>().ToArray();
+            Reach("walk to cave Smiley", Beside(smiley.Header.Tile), allowPlacement: false);
+            int experience = world.Experience;
+            int Global(int index) => world.ScriptVariable(IntVariableScope.GameGlobal, index);
+            int startKarma = Global(karma), startReputation = Global(localReputation);
+            int SmileyLocal() => world.ScriptVariable(IntVariableScope.ScriptLocal, escortLocal, caveMap, smiley.Header.Sid);
+            talk = world.BeginScriptTalk(smiley.Key, false) ?? throw new InvalidOperationException("Smiley did not open the native cave dialogue.");
+            string[] rescueDialogue = { "Node005", "Node007", "Node008", "Node009", "Node970" };
+            foreach (string procedure in rescueDialogue) talk = Choose(talk, procedure);
+            if (talk.Stop == IntDialogueStop.AwaitingMessage) talk = world.ChooseScriptTalk(0)!;
+            if (talk.Stop != IntDialogueStop.Halted || SmileyLocal() != 1 || world.SmileyEscort is not { Map: caveMap, Elevation: 1 } escortStart
+                || escortStart.Hex != smiley.Header.Tile || world.SmileyRescued || world.PartyMembers().Any(o => o.Key == smiley.Key) || world.Experience != experience)
+                throw new InvalidOperationException($"Smiley did not start the cave escort without joining the party: {talk.Stop} {talk.Problem}.");
+            world = Saved("Smiley following on elevation 1");
+            if (world.SmileyEscort != escortStart || SmileyLocal() != 1 || world.SmileyRescued)
+                throw new InvalidOperationException("Reload changed the active lower-cave escort.");
+
+            var ladder = world.Ladders.Single(o => o.Header.Tile == upLadder);
+            Reach("escort Smiley to the return ladder", Beside(upLadder), allowPlacement: false);
+            if (world.SmileyEscort is not { Map: caveMap, Elevation: 1 } escortAtLadder || escortAtLadder.Hex == escortStart.Hex
+                || FalloutGrid.Distance(world.Location.Hex, escortAtLadder.Hex) > 5)
+                throw new InvalidOperationException("Smiley did not walk back through the lower cave to the return ladder.");
+            var climb = world.UseLadder(ladder.Key, false);
+            var surfaceArrival = world.Location;
+            if (climb.Status != ExitStatus.Ready || surfaceArrival is not { Map: caveMap, Elevation: 0, Hex: 20880 }
+                || world.SmileyEscort is not { Map: caveMap, Elevation: 0 } escortSurface
+                || FalloutGrid.Distance(surfaceArrival.Hex, escortSurface.Hex) != 1)
+                throw new InvalidOperationException($"The return ladder did not keep Smiley with the player: {climb.Status} at {surfaceArrival}.");
+            world = Saved("Smiley following after changing elevation");
+            if (world.SmileyEscort != escortSurface || SmileyLocal() != 1 || world.SmileyRescued)
+                throw new InvalidOperationException("Reload changed the active surface escort.");
+
+            Reach("walk Smiley to the safety sector", new[] { safetyHex }, allowPlacement: false);
+            void Rescued(int status)
+            {
+                if (!world.SmileyRescued || world.SmileyEscort != null || Global(rescueGlobal) != status || SmileyLocal() != 0
+                    || world.Experience != experience + 1000 || Global(karma) != startKarma + 75 || Global(localReputation) != startReputation + 8
+                    || world.PartyMembers().Any(o => o.Key == smiley.Key))
+                    throw new InvalidOperationException($"Smiley's rescue state and award diverged: G197={Global(rescueGlobal)}, "
+                        + $"XP gained={world.Experience - experience}, karma={Global(karma)}, reputation={Global(localReputation)}.");
+            }
+            Rescued(2);
+            var savedInSafety = world.EffectiveObject(caveMap, smiley);
+            if (savedInSafety.Header.Elevation != 0 || FalloutGrid.Distance(savedInSafety.Header.Tile, safetyHex) >= 7)
+                throw new InvalidOperationException("Smiley's rescue fired while the actual actor was outside the safety sector.");
+            world = Saved("Smiley rescued inside the cave");
+            Rescued(2);
             Open(TempleTravel.WorldMapDestination, caveCenter);
             int exitHex = world.Location.Hex;
             world = Saved("world map open from a Toxic Caves exit");
             if (!CaveKnown() || world.WorldMapPosition != caveCenter || !world.OnWorldMap)
                 throw new InvalidOperationException("Reload lost the active world map anchored to the Toxic Caves.");
+            if ((world.EffectiveObject(caveMap, smiley).Header.Flags & HexNavigation.Hidden) == 0)
+                throw new InvalidOperationException("The rescued Smiley was still placed in the cave after leaving for the world map.");
+            Rescued(2);
             March(PrologueWorldMap.Klamath, saveMidway: true);
             var returned = Enter(PrologueWorldMap.KlamathArea, downtown);
+            var townSmiley = world.SmileyTownActor(downtown);
+            if (townSmiley is not { Header: { Pid: 0x0100005F, Tile: 23686, Elevation: 0 } } || townSmiley.Key == smiley.Key
+                || (townSmiley.Header.Flags & HexNavigation.Hidden) != 0)
+                throw new InvalidOperationException("Downtown map entry did not create the separate Smiley at his native location.");
             world = Saved("returning from the Toxic Caves to Downtown");
-            if (!CaveKnown() || !world.EnteredMaps.Contains(caveMap))
+            Rescued(3);
+            if (world.SmileyTownActor(downtown) is not { } restoredSmiley || restoredSmiley.Key != townSmiley.Key
+                || restoredSmiley.Header != townSmiley.Header || !CaveKnown() || !world.EnteredMaps.Contains(caveMap))
                 throw new InvalidOperationException("Returning from the Toxic Caves lost the discovery or visit.");
+
+            ScriptTalkView Finish(ScriptTalkView view, string goodbye = "Node999")
+            {
+                for (int step = 0; step < 10 && view.Open; step++)
+                {
+                    if (view.Stop == IntDialogueStop.AwaitingChoice)
+                        view = Choose(view, goodbye);
+                    else if (view.Stop == IntDialogueStop.AwaitingMessage)
+                        view = world.ChooseScriptTalk(0) ?? throw new InvalidOperationException("The rescue conversation vanished after its message.");
+                    else break;
+                }
+                if (view.Stop != IntDialogueStop.Halted)
+                    throw new InvalidOperationException($"The rescue conversation did not finish: {view.Stop} {view.Problem}.");
+                return view;
+            }
+            Reach("walk back to Ardin after the rescue", Beside(ardin.Header.Tile), allowPlacement: false);
+            talk = world.BeginScriptTalk(ardin.Key, false) ?? throw new InvalidOperationException("Ardin did not acknowledge the rescue.");
+            if (talk.ReplyMessage != 630) throw new InvalidOperationException($"Ardin's return reply was {talk.ReplyMessage}, expected 630.");
+            talk = Choose(talk, "Node013");
+            Finish(Choose(talk, "Node015"), "Node940");
+            if (world.ScriptVariable(IntVariableScope.ScriptLocal, 10, downtown, ardin.Header.Sid) != 2)
+                throw new InvalidOperationException("Ardin did not record the rescued Smiley in her dialogue.");
+            Rescued(3);
+
+            Reach("walk to rescued Smiley in Downtown", Beside(townSmiley.Header.Tile), allowPlacement: false);
+            if (world.Sheet.Perks.Rank(Perk.GeckoSkinning) != 0) throw new InvalidOperationException("Gecko Skinning was already present before Smiley taught it.");
+            talk = world.BeginScriptTalk(townSmiley.Key, false) ?? throw new InvalidOperationException("Downtown Smiley did not open his rescue dialogue.");
+            talk = Choose(talk, "Node014");
+            if (talk.OptionProcedureNames.Contains("Node012b")) talk = Choose(talk, "Node012b");
+            Finish(talk);
+            world = Saved("Smiley taught Gecko Skinning");
+            if (world.Sheet.Perks.Rank(Perk.GeckoSkinning) != 1)
+                throw new InvalidOperationException("Smiley's Gecko Skinning lesson did not survive save/load.");
+            talk = world.BeginScriptTalk(townSmiley.Key, false) ?? throw new InvalidOperationException("Downtown Smiley did not answer after teaching Gecko Skinning.");
+            if (talk.OptionProcedureNames.Contains("Node014")) throw new InvalidOperationException("Smiley offered Gecko Skinning a second time.");
+            Finish(talk);
+            Rescued(3);
+            if (world.Sheet.Perks.Rank(Perk.GeckoSkinning) != 1)
+                throw new InvalidOperationException("Talking to Smiley again changed the Gecko Skinning rank.");
             toxicTrip = new { Status = "TOXIC_CAVES_TRAVEL_OK", Ardin = ardin.Key, Dialogue = route, Area = caveArea, Position = caveCenter,
                 RefusedBeforeDiscovery = true, KnownAfterDiscovery = true, CaveEntry = caveEntry, ExitHex = exitHex,
-                CitySource = entrancesFile.Source, CityEntrance = caveEntrance, MapZeroMarkers = mapZero, Returned = returned, Restored = true };
+                CitySource = entrancesFile.Source, CityEntrance = caveEntrance, MapZeroMarkers = mapZero, Returned = returned, Restored = true,
+                Smiley = new { Status = "SMILEY_RESCUE_OK", Key = smiley.Key, Dialogue = rescueDialogue, Descended = lowerCave,
+                    EscortStart = escortStart, EscortAtLadder = escortAtLadder, SurfaceArrival = surfaceArrival, EscortOnSurface = escortSurface,
+                    SafetyHex = safetyHex, SmileySafeAt = savedInSafety.Header.Tile, Experience = 1000, Karma = 75, Reputation = 8,
+                    DowntownState = Global(rescueGlobal), DowntownActor = new { townSmiley.Key, townSmiley.Header.Tile, townSmiley.Header.Elevation },
+                    ArdinAcknowledged = true, GeckoSkinning = world.Sheet.Perks.Rank(Perk.GeckoSkinning), Restored = true } };
             toxicWorldClosed = false;
         }
         else

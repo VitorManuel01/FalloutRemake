@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using FalloutRemake.Import;
+using FalloutRemake.Runtime;
 
 namespace FalloutRemake.Preview;
 
@@ -23,8 +24,12 @@ public partial class TemplePreview
         int type = obj.Header.Pid >> 24;
         if (_objectText == null || _unavailableTextTypes.Contains(type)) return null;
         // Items a script created (argarden's herbs, Mynoc's spear) are not MAP dependencies: their grant carries the PRO.
-        Prototype? prototype = _map!.Prototypes.SingleOrDefault(p => p.Pid == obj.Header.Pid)
-            ?? (_campaign == null ? null : _campaign.PartyActorPrototype(_campaign.CurrentMap, obj) ?? _campaign.InventoryPrototype(_campaign.CurrentMap, obj));
+        Prototype? prototype = _map!.Prototypes.SingleOrDefault(p => p.Pid == obj.Header.Pid);
+        if (prototype == null && _campaign is { } world)
+        {
+            int sourceMap = obj.Key == KlamathSmiley.TownKey ? PrologueWorldMap.ToxicCaves : world.CurrentMap;
+            prototype = world.PartyActorPrototype(world.CurrentMap, obj) ?? world.InventoryPrototype(sourceMap, obj);
+        }
         if (prototype == null) return null;
         try { return _objectText.Resolve(prototype); }
         catch (Exception error) when (error is IOException or InvalidDataException)

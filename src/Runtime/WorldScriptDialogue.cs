@@ -42,6 +42,8 @@ public sealed record SavedScriptWorld([property: JsonRequired] string Profile, [
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public SavedMerchant[]? MerchantWeapons { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public SavedMerchant[]? MerchantBoxRecipients { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public SavedTorrTimer? TorrTimer { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public ActorLocation? SmileyPosition { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool SmileySkinning { get; init; }
 }
 
 public sealed record ScriptTalkView(IntDialogueStop Stop, string Speaker, string Reply, string[] Options, string[] Lines, string? Problem = null, int ReplyMessage = -1)
@@ -90,6 +92,7 @@ public sealed class ScriptDialogueProfile
         new Dictionary<string, (int, string)>
         {
             [ArdinProgram] = (21240, "65AD38CC927AC08617992D65E50C9066B22D25097ACB9F8C6BB49C7837441668"),
+            [KlamathSmiley.Program] = (KlamathSmiley.ProgramSize, KlamathSmiley.ProgramHash),
         };
     /// <summary>
     /// The Restoration Project's copies (rpu.dat), the content's source of truth (AGENTS.md section 10): each path runs
@@ -210,8 +213,9 @@ public sealed class ScriptDialogueProfile
     public string BaseFingerprint { get; }
     private string BeforeSulikFingerprint { get; }
     private string BeforeArdinFingerprint { get; }
+    private string BeforeSmileyFingerprint { get; }
     internal bool MatchesCheckpoint(string fingerprint) => fingerprint == Fingerprint || fingerprint == BaseFingerprint
-        || fingerprint == BeforeSulikFingerprint || fingerprint == BeforeArdinFingerprint;
+        || fingerprint == BeforeSulikFingerprint || fingerprint == BeforeArdinFingerprint || fingerprint == BeforeSmileyFingerprint;
     public ScriptDialogueProfile(IReadOnlyDictionary<string, IntProgram> programs, IReadOnlyDictionary<int, int> globals,
         Func<int, string?> listPath, Func<string, MessageTextFile?> messages, Func<MapObject, string> nameOf, Func<int, int?> declaredLocals,
         Func<int, string>? skillMessage = null)
@@ -225,6 +229,7 @@ public sealed class ScriptDialogueProfile
         BaseFingerprint = Print(beforeArdin.Where(p => !OptionalPrograms.ContainsKey(p.Key) && !KlamathMerchants.RpuPrograms.ContainsKey(p.Key) && p.Key != KlamathSulik.Program));
         BeforeSulikFingerprint = Print(beforeArdin.Where(p => p.Key != KlamathSulik.Program));
         BeforeArdinFingerprint = Print(beforeArdin);
+        BeforeSmileyFingerprint = Print(_programs.Where(p => p.Key != KlamathSmiley.Program));
     }
     public IntProgram? Program(string path) => _programs.GetValueOrDefault(path);
     /// <summary>A verified program whose use_skill_on_p_proc / pickup_p_proc the Skilldex runs (dialogue programs included).</summary>
@@ -411,6 +416,7 @@ public sealed partial class WorldSession
     private int[]? LocalBlock(int map, int sid)
     {
         if (_scriptLocals.TryGetValue((map, sid), out var saved)) return saved;
+        if (sid == KlamathSmiley.TownSid && SmileyTownActor(map) != null) return new int[KlamathSmiley.LocalCount];
         if (!_areas.TryGetValue(map, out var area)) return null;
         MapScript? script = area.Map.ActiveScripts.FirstOrDefault(s => s.Sid == sid);
         // A MAP never visited stores no block (offset -1, count 0): CE allocates scripts.lst's declared locals, all zero.
@@ -429,8 +435,11 @@ public sealed partial class WorldSession
         if (CurrentMap == PrologueWorldMap.Mall && CompanionActor(CurrentMap, key) is { } follower
             && SulikDialogueActor(CurrentMap, follower) && profile.Program(KlamathSulik.Program) is { } sulik)
             return (follower, sulik);
+        if (key == KlamathSmiley.TownKey && SmileyTownActor(CurrentMap) is { } townSmiley
+            && profile.Program(KlamathSmiley.Program) is { } smiley) return (townSmiley, smiley);
         MapObject? npc = Current.Map.AllObjects.FirstOrDefault(o => o.Key == key && o.Header.Pid >> 24 == 1);
         if (npc == null || npc.Header.Sid == -1) return null;
+        if (IsCaveSmiley(CurrentMap, npc) && SmileyRescued && _smileyPosition == null) return null;
         var binding = Current.Map.ScriptBindings.FirstOrDefault(b => b.Sid == npc.Header.Sid);
         return binding != null && profile.Program(binding.Program.Path) is { } program && binding.Program.Sha256 == program.Source.Sha256 ? (npc, program) : null;
     }
@@ -529,6 +538,7 @@ public sealed partial class WorldSession
         _scriptExperience = 0; _scriptSkillPoints = new int[CharacterSkill.Count];
         ResetSpawnedCritters(); _scriptHidden.Clear();
         _grazingTorrTimer = null;
+        _smileyPosition = null; _smileySkinning = false; _smileyLines.Clear();
         // The boxes' restock and the goods talks moved belong to this script world (their box locals are cleared above).
         foreach (var area in _areas.Values) area.Items.ClearKlamathMerchantState();
     }
@@ -560,7 +570,7 @@ public sealed partial class WorldSession
                 Destroyed = CaptureDestroyedGoods() is { Length: > 0 } destroyed ? destroyed : null,
                 MerchantWeapons = CaptureMerchantWeapons() is { Length: > 0 } weapons ? weapons : null,
                 MerchantBoxRecipients = CaptureMerchantBoxRecipients() is { Length: > 0 } recipients ? recipients : null,
-                TorrTimer = _grazingTorrTimer };
+                TorrTimer = _grazingTorrTimer, SmileyPosition = _smileyPosition, SmileySkinning = _smileySkinning };
     }
     private static string CreatedKey(int map, MapObject npc, int pid) => $"grant:script:{map}:{npc.Key}:{pid}";
     // Early: variables, XP and skill points (the level and HP bounds read them). Items wait for the area ledgers.
@@ -592,6 +602,10 @@ public sealed partial class WorldSession
         foreach (int a in saved.KnownAreas) _knownAreas.Add(a);
         RestoreSpawnedCritters(saved.Critters);
         RestoreHiddenObjects(saved.Hidden);
+        if (saved.SmileySkinning && (SmileyTownActor(PrologueWorldMap.Downtown) == null
+            || LocalBlock(PrologueWorldMap.Downtown, KlamathSmiley.TownSid)?.ElementAtOrDefault(6) != 1))
+            throw new InvalidDataException("Checkpoint Gecko Skinning lesson was not available.");
+        _smileySkinning = saved.SmileySkinning;
     }
     private void RestoreScriptItems(SavedScriptWorld? saved)
     {
@@ -659,6 +673,7 @@ public sealed partial class WorldSession
         private bool? _sulikPartyChange;
         private bool _sulikRecruitmentPending;
         private int? _sulikTeam;
+        private bool _startSmileyEscort, _teachGeckoSkinning;
         public ScriptTalk(WorldSession world, ScriptDialogueProfile profile, MapObject npc, IntProgram program, int skill = -1,
             bool sourceIsDude = true, bool merchantDeath = false)
         {
@@ -784,7 +799,8 @@ public sealed partial class WorldSession
         }
         public int KillType(IntObjectKind who) => who == IntObjectKind.Self ? NpcData().KillType
             : throw new InvalidDataException("critter_kill_type outside self_obj.");
-        private CritterPrototypeData NpcData() => _world._areas[_scriptMap].Map.Prototypes.FirstOrDefault(p => p.Pid == _npc.Header.Pid) is { } p
+        private CritterPrototypeData NpcData() => _world._areas[_npc.Key == KlamathSmiley.TownKey ? PrologueWorldMap.ToxicCaves : _scriptMap]
+            .Map.Prototypes.FirstOrDefault(p => p.Pid == _npc.Header.Pid) is { } p
             ? CritterPrototypeData.Read(p) : throw new InvalidDataException("NPC prototype unavailable.");
         public int Skill(IntObjectKind who, int skill)
         {
@@ -806,7 +822,7 @@ public sealed partial class WorldSession
                 return _sulikTeam ?? _world.CompanionAt(_map, _npc.Key)?.Equipment.SulikTeam ?? KlamathSulik.TownTeam;
             if (who != IntObjectKind.Dude) throw new InvalidDataException("NPC traits are outside the dialogue subset.");
             if (type == 2) return trait is >= 0 and <= 15 && _world.Character.Has((CharacterTrait)trait) ? 1 : 0;
-            if (type == 0) return _world._perks.Rank(trait);
+            if (type == 0) return _world.Perks.Rank(trait);
             throw new InvalidDataException($"has_trait type {type} outside the dialogue subset.");
         }
         public int CurrentTown() => _sulik ? PrologueWorldMap.KlamathArea : throw new InvalidDataException("current_town outside the dialogue subset.");
@@ -827,6 +843,17 @@ public sealed partial class WorldSession
             ? (_world.IsDefeated(_map, _npc.Key) ? 1 : 0) : throw new InvalidDataException("critter_state outside the dialogue subset.");
         public int SetCritterTrait(IntObjectKind who, int type, int trait, int value)
         {
+            if (who == IntObjectKind.Self && type == 1 && trait == 6 && value == 0 && _world.IsCaveSmiley(_map, _npc)
+                && Variable(IntVariableScope.ScriptLocal, KlamathSmiley.Following) == 1 && !_world.SmileyRescued)
+            {
+                _startSmileyEscort = true;
+                return value;
+            }
+            if (who == IntObjectKind.Dude && type == 0 && trait == Perk.GeckoSkinning && value == 1 && _npc.Key == KlamathSmiley.TownKey)
+            {
+                _teachGeckoSkinning = true;
+                return value;
+            }
             if (!_sulik || who != IntObjectKind.Self || type != 1 || trait != 6
                 || value != 0 && (SulikInParty || value != KlamathSulik.TownTeam || Variable(IntVariableScope.ScriptLocal, 13) != value))
                 throw new InvalidDataException("critter_add_trait outside Sulik's verified party dialogue.");
@@ -963,7 +990,9 @@ public sealed partial class WorldSession
         public int Random(int min, int max) => max < min ? min : _world.ScriptRandom(min, max);
         public string Message(int list, int id) => _profile.Message(list, id);
         public string Name(IntObjectKind who) => who == IntObjectKind.Dude ? _world.Character.Name : NpcName;
-        private string NpcName => _profile.CritterName(_world._areas[_scriptMap].Map, _npc);
+        private string NpcName => _npc.Key == KlamathSmiley.TownKey && _world.SmileyCaveActor() is { } smiley
+            ? _profile.CritterName(_world._areas[PrologueWorldMap.ToxicCaves].Map, smiley)
+            : _profile.CritterName(_world._areas[_scriptMap].Map, _npc);
         public void Display(string text) => _lines.Add(text);
         public bool DialogueRequested { get; private set; }
         public void RequestDialogue() => DialogueRequested = true;
@@ -1030,6 +1059,8 @@ public sealed partial class WorldSession
             if (recruitment is { } joined) _world.RecruitSulik(_npc, joined.Strength, joined.Stock);
             if (_sulikTeam is int team && _world.CompanionAt(_map, _npc.Key) is { Equipment: var companion })
                 companion.SulikTeam = team;
+            if (_startSmileyEscort) _world.BeginSmileyEscort(_npc);
+            if (_teachGeckoSkinning) _world._smileySkinning = true;
             _world.TempleRevision++;
             return null;
         }

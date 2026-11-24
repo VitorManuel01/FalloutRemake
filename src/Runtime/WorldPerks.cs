@@ -22,7 +22,8 @@ public sealed partial class WorldSession
     // pcAddExperienceWithOptions: each gain adds rank x 5 x xp / 100 more (combat once per fight, scripts, locks, Here and Now).
     private void GainExperience(int xp) { if (xp > 0) _swiftExperience += _perks.Rank(Perk.SwiftLearner) * 5 * xp / 100; }
     private int _perkLevel = 1;
-    public PerkRanks Perks => _perks;
+    // Script rewards are projected onto the sheet without consuming a level-up choice.
+    public PerkRanks Perks => _smileySkinning ? _perks.With(new ChosenPerk(Perk.GeckoSkinning, 1)) : _perks;
 
     /// <summary>1 while the free-perk flag is up, else 0. Levels reached since the last read are processed one by one, as the editor does.</summary>
     public int PerksAvailable

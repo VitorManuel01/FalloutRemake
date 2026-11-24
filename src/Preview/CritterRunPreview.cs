@@ -37,15 +37,26 @@ public partial class TemplePreview
         if (_campaign == null) return;
         foreach (CritterRun run in _campaign.TakeCritterRuns())
         {
-            bool follower = run.Map is PrologueWorldMap.Downtown or PrologueWorldMap.Mall && ProjectPartyRun(run.Key);
+            var actor = _campaign.WalkingEscortActor(run.Key);
+            if (actor == null && run.Map is PrologueWorldMap.Downtown or PrologueWorldMap.Mall)
+                actor = _campaign.PartyMembers().FirstOrDefault(o => o.Key == run.Key);
+            bool follower = actor != null && ProjectWalkingActor(actor);
             PlayCritterRun(run.Key, run.Tiles(), run.Running, run.LeavesAtEnd, append: follower);
         }
+        if (_campaign.CurrentMap == PrologueWorldMap.ToxicCaves)
+            ShowSmileyLines();
     }
 
-    private bool ProjectPartyRun(string key)
+    private void ShowSmileyLines()
     {
-        if (_layout == null || _campaign?.PartyMembers().FirstOrDefault(o => o.Key == key) is not { } follower
-            || !_bodies.TryGetValue(key, out var body)) return false;
+        if (_campaign == null) return;
+        foreach (string line in _campaign.TakeSmileyLines()) _hud.Modular.AppendLog("exploration", line, repeat: true);
+    }
+
+    private bool ProjectWalkingActor(MapObject follower)
+    {
+        string key = follower.Key;
+        if (_layout == null || !_bodies.TryGetValue(key, out var body)) return false;
         int index = Array.FindIndex(_layout.Objects, o => o.Source.Key == key);
         if (index < 0) return false;
         PreviewObject live = ProjectPreviewObject(_layout.Objects[index], follower, _layout.Origin);

@@ -356,6 +356,8 @@ public sealed partial class WorldSession
         var scenery = new ScenerySession(); doors.IsSceneryReplaced = scenery.Replaces;
         doors.ProjectObject = source => EffectiveObject(id, source); doors.ProjectDoor = key => TempleGate(id, key);
         if (id == PrologueWorldMap.Mall) doors.AdditionalActors = () => ExtraPartyActors(id);
+        if (id == PrologueWorldMap.Downtown)
+            doors.AdditionalActors = () => SmileyTownActor(id) is { } smiley ? new[] { smiley } : Array.Empty<MapObject>();
         doors.AllowTempleExitUse = key => id == 3 && CanUseTempleExit(key);
         doors.HazardHexesAt = elevation => ArmedTrapHexes(id, elevation);
         // KLA-001: the door template only in Klamath. The prologue's matching doors (arcaves doorl100, arvillag ascrldr) keep
@@ -366,7 +368,8 @@ public sealed partial class WorldSession
         items.Changed += ReleaseHands;
         doors.ExperienceGained += GainExperience;
         var travel = new TempleTravel(map, doors);
-        if (SulikTravelMap(id)) travel.Walked = SulikWalked;
+        if (SulikTravelMap(id)) travel.Walked = (player, _) => SulikWalked(player);
+        if (id == PrologueWorldMap.ToxicCaves) travel.Walked = StepSmiley;
         area = new WorldArea(map, doors, travel, items, scenery);
         if (id == InitialMap) InstallStartingInventory(area);
         _areas.Add(id, area); return area;
@@ -455,6 +458,8 @@ public sealed partial class WorldSession
         RunGrazingExit(previousMap);
         RunGrazingEnter(firstVisit);
         RunRustledHerdArrival();
+        LeaveSmileyCave(previousMap);
+        RunSmileyTownArrival();
         RunArgardenEnter(); RunSmokeEnter(); RunKlamathRestock();
         if (reward is { } entry) { _arroyoReward = entry.Reward; _arroyoGlobals = entry.Globals; GainExperience(entry.Reward.Experience); }
         return option;
@@ -479,7 +484,13 @@ public sealed partial class WorldSession
     {
         ExitOption option = InspectLadder(key, moving);
         if (option.Status != ExitStatus.Ready) return option;
-        if (option.Destination!.Map == CurrentMap) return Current.Travel.UseLadder(key, moving);
+        if (option.Destination!.Map == CurrentMap)
+        {
+            var result = Current.Travel.UseLadder(key, moving);
+            if (result.Status == ExitStatus.Ready && CurrentMap == PrologueWorldMap.ToxicCaves)
+                StepSmiley(Location, Array.Empty<int>());
+            return result;
+        }
         return ArriveFromTransition(option);
     }
     /// <summary>
@@ -688,6 +699,7 @@ public sealed partial class WorldSession
         candidate.CurrentMap = checkpoint.CurrentMap;
         candidate._grazingLines.Clear();
         candidate.RestoreGrazing(checkpoint.Script?.TorrTimer);
+        candidate.RestoreSmiley(checkpoint.Script?.SmileyPosition, checkpoint.WorldMap?.Active == true);
         candidate.EnterWaitingSulikMap();
         candidate.RestoreWander(checkpoint.Wander);
         candidate.RestoreDrugs(checkpoint.Drugs);

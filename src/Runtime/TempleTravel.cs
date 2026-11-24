@@ -23,7 +23,7 @@ public sealed class TempleTravel
     private readonly MapObject[] _roots;
     private readonly Dictionary<int, Prototype> _prototypes;
     public ActorLocation Location { get; private set; }
-    internal Action<ActorLocation>? Walked { get; set; }
+    internal Action<ActorLocation, IEnumerable<int>>? Walked { get; set; }
     public TempleTravel(MapDocument map, DoorSession doors)
     {
         _map = map; _doors = doors; _roots = map.ObjectLayers.SelectMany(l => l.Objects).ToArray();
@@ -43,7 +43,9 @@ public sealed class TempleTravel
         if (!CanArrive(destination)) throw new InvalidDataException("Arrival must target a present, walkable position on this map.");
         Location = destination;
     }
-    public void MoveTo(int hex)
+    public void MoveTo(int hex) => MoveTo(hex, Array.Empty<int>());
+
+    internal void MoveTo(int hex, IEnumerable<int> routeAhead)
     {
         if (hex == Location.Hex) return;
         HexRoute route = _doors.Navigation(Location.Elevation).FindRoute(Location.Hex, hex);
@@ -53,7 +55,7 @@ public sealed class TempleTravel
             int previous = route.Tiles[i - 1], next = route.Tiles[i];
             int rotation = Enumerable.Range(0, 6).Single(d => FalloutGrid.Neighbor(previous, d) == next);
             Location = Location with { Hex = next, Rotation = rotation };
-            Walked?.Invoke(Location);
+            Walked?.Invoke(Location, route.Tiles.Skip(i + 1).Concat(routeAhead));
         }
     }
     public ExitOption InspectExit(bool moving)
