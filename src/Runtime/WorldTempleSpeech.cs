@@ -103,7 +103,7 @@ public sealed partial class WorldSession
     }
     public MapObject EffectiveObject(int map, MapObject source) => map == 3 && _templeProgress?.Profile.ActorKey == source.Key
         ? _templeProgress.Profile.Actor(_templeProgress.Departure)
-        : ScriptVisibility(map, DefeatedObject(map, ProjectSmiley(map, ProjectGrazing(map, ProjectSulik(map, source)))));
+        : ScriptVisibility(map, DefeatedObject(map, ProjectRatCollapse(map, ProjectSmiley(map, ProjectGrazing(map, ProjectSulik(map, source))))));
     private DoorState? TempleGate(int map, string key) => map != 3 ? null
         : _templeProgress?.Profile.GateKey == key ? _templeProgress.Gate()
         : _duelProfile?.GateKey == key && _duelOutcome != TempleDuelOutcome.None && !_keyUnlocked.Contains(key) ? _duelProfile.LockedGate() : null;

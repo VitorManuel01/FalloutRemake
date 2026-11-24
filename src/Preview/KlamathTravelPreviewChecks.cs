@@ -127,6 +127,42 @@ public partial class TemplePreview
             "The Rat Caves combat view did not bind Keeng Ra'at and the original rodents.");
         DiscardCombat();
         GD.Print("KLA001_RAT_ENCOUNTER_OK: the lower cave combat view bound Keeng Ra'at and the original rodents to the verified team and AI.");
+
+        await Climb(17072, "Rat Caves ladder to the dynamite shelf");
+        Arrived(PrologueWorldMap.RatCaves, 1, "Rat Caves 2→1");
+        var shelf = _layout!.Objects.Single(o => o.Source.Header.Tile == 15885 && o.Source.Inventory.Any(i => i.Object.Header.Pid == 51));
+        string dynamiteKey = shelf.Source.Inventory.Single(i => i.Object.Header.Pid == 51).Object.Key;
+        int? shelfApproach = FriendlyTalkApproach(shelf);
+        Assert(shelfApproach != null && RequestWalk(shelfApproach.Value).Status == RouteStatus.Ready, "No route to the native dynamite shelf.");
+        _walker!.Advance(2000); UpdateWalkerPosition();
+        Assert(_campaign.TakeItem(shelf.Source.Key, dynamiteKey, 1, false) == ItemTakeStatus.Ready, "The shelf dynamite could not be taken.");
+        await Climb(14918, "Rat Caves ladder to the supports");
+        Arrived(PrologueWorldMap.RatCaves, 2, "Rat Caves 1→2");
+        Assert(RequestWalk(17898).Status == RouteStatus.Ready, "The native blast position was unreachable.");
+        _walker!.Advance(2000); UpdateWalkerPosition();
+
+        CarriedItem dynamite = _campaign.Carried.Single(i => i.Source.Key == dynamiteKey);
+        ulong trapSeed = 1;
+        while (new Runtime.Combat.SeededCombatRandom(trapSeed).Between(1, 100) > _campaign.Sheet.Skill(CharacterSkill.Traps)) trapSeed++;
+        _combatSeed = trapSeed;
+        OpenExplosivePreparation(dynamite);
+        Assert(_explosivePreparation?.Plan?.ActivePid == 206, "SET TIMER did not resolve the original armed dynamite.");
+        ((BaseButton)_explosivePreparation!.FindChild("TimerDoneAction", true, false)).EmitSignal(BaseButton.SignalName.Pressed);
+        _combatSeed = null;
+        Assert(_placedUseNodes.Count == 1 && _placedUseNodes.Values.Single().GetMeta("active_pid").AsInt32() == 206,
+            "The placed dynamite did not project the armed PID.");
+        Assert(RequestWalk(17306).Status == RouteStatus.Ready, "The safe retreat was unreachable.");
+        _walker!.Advance(2000); UpdateWalkerPosition();
+        int beforeCollapseXp = _campaign.Experience;
+        ApplyGameTime(_campaign.ItemUses.Single(u => u.Allocation.ItemKey == dynamiteKey).Allocation.RemainingTicks);
+        Assert(_campaign.RatCollapseStage == 1 && _shownRatCollapseStage == 1 && _placedUseNodes.Count == 0,
+            "The live fuse did not trigger the first support and refresh the cave.");
+        ApplyGameTime(90);
+        Assert(_campaign.RatCollapseStage == 4 && _shownRatCollapseStage == 4 && _campaign.Experience == beforeCollapseXp + 600
+            && _layout!.Objects.Any(o => o.Source.Key.StartsWith("rat-cave-rubble:", StringComparison.Ordinal))
+            && !_navigation!.Walkable(17505) && _campaign.Location.Hex == 17306,
+            "The cave-in did not rebuild the view and navigation with the original rubble and reward.");
+        GD.Print("KLA001_RAT_COLLAPSE_OK: original shelf dynamite armed in SET TIMER, native support chain refreshed the rubble and navigation.");
         await Climb(18712, "Rat Caves ladder up");
         Arrived(PrologueWorldMap.RatCaves, 0, "Rat Caves 2→0");
         await Climb(16748, "Rat Caves ladder to the Mall");

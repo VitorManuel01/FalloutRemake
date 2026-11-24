@@ -118,7 +118,11 @@ public partial class TemplePreview
         int bonusDamage = _campaign.Perks.Has(Perk.DemolitionExpert) ? 10 : 0;
         foreach (WorldItemUse due in _campaign.DueItemUses)
         {
+            if (_campaign.ProfileForExplosive(due) is not { } explosive) continue;
             ActorLocation center = due.Allocation.Placement;
+            CombatSession? fight = _combat != null && center.Map == _campaign.CurrentMap && center.Elevation == _campaign.Location.Elevation
+                ? _combat : null;
+            int fightLogStart = fight?.Log.Count ?? 0;
             bool barrierOpened = false;
             if (_directory != null && center.Map == 3 && center.Elevation == 1)
             {
@@ -143,10 +147,11 @@ public partial class TemplePreview
                 catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException) { }
             }
             if (!barrierOpened) _campaign.CompleteDueUse(due.Allocation.Id);
-            if (InCombat && _combat != null && center.Map == _campaign.CurrentMap && center.Elevation == _campaign.Location.Elevation)
+            if (fight != null)
             {
-                CombatEvent[] blastEvents = _combat.ApplyExplosion(center.Hex, ExplosiveUseProposal.SceneryRadius,
-                    ExplosiveUseProposal.MinimumDamage, ExplosiveUseProposal.MaximumDamage, bonusDamage);
+                if (!fight.Turn.Over)
+                    fight.ApplyExplosion(center.Hex, explosive.SceneryRadius, explosive.MinimumDamage, explosive.MaximumDamage, bonusDamage);
+                CombatEvent[] blastEvents = fight.Log.Skip(fightLogStart).ToArray();
                 if (combatLines == null) ApplyCombatEvents(blastEvents);
                 else
                 {
@@ -164,13 +169,14 @@ public partial class TemplePreview
             }
             else if (!InCombat)
             {
-                ExplosionTriggered blast = _campaign.ApplyExplosion(center, ExplosiveUseProposal.SceneryRadius,
-                    ExplosiveUseProposal.MinimumDamage, ExplosiveUseProposal.MaximumDamage, bonusDamage, random, out bool playerDied);
-                if (playerDied)
+                ExplosionTriggered blast = _campaign.ApplyExplosion(center, explosive.SceneryRadius,
+                    explosive.MinimumDamage, explosive.MaximumDamage, bonusDamage, random, out bool playerDied);
+                bool caveInDeath = _campaign.HitPoints <= 0;
+                if (playerDied || caveInDeath)
                 {
                     ResetWalker();
-                    NavigationStatus("Você morreu na explosão · a prévia voltou ao início do Templo.");
-                    GD.Print("EXPLOSION_DEATH");
+                    NavigationStatus(caveInDeath ? "Você morreu no desabamento." : "Você morreu na explosão · a prévia voltou ao início do Templo.");
+                    GD.Print(caveInDeath ? "CAVE_IN_DEATH" : "EXPLOSION_DEATH");
                     return;
                 }
                 if (!barrierOpened && center.Map == _campaign.CurrentMap && center.Elevation == _elevation)
@@ -190,6 +196,22 @@ public partial class TemplePreview
                 _explosionFightPending = true;
             }
         }
+        RefreshRatCollapse(combatLines);
         RefreshPlacedUses(); RefreshModularHud(); RefreshDoorAction();
+    }
+
+    private void RefreshRatCollapse(List<string>? combatLines = null)
+    {
+        if (_campaign == null) return;
+        foreach (string line in _campaign.TakeRatCollapseLines())
+        {
+            if (combatLines == null) _hud.Modular.AppendLog("explosion", line, repeat: true);
+            else combatLines.Add(line);
+        }
+        if (InCombat || _campaign.CurrentMap != RatCollapseProfile.Map || _elevation != RatCollapseProfile.Elevation
+            || _shownRatCollapseStage == _campaign.RatCollapseStage) return;
+        bool walking = _walkMode;
+        BuildWorld();
+        if (walking && _walker != null) ToggleWalkMode();
     }
 }

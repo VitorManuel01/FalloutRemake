@@ -55,7 +55,9 @@ public sealed partial class WorldSession
         bool dead = _areas.TryGetValue(PrologueWorldMap.RatCaves, out var area)
             && area.Map.AllObjects.Any(o => KlamathRat(PrologueWorldMap.RatCaves, o) == KlamathRats.Actor.Keeng
                 && IsDefeated(PrologueWorldMap.RatCaves, o.Key));
-        if (dead != (GlobalValue(KlamathRats.Quest) == KlamathRats.Resolved) || dead && ScriptExperience < KlamathRats.ScriptExperience)
+        bool caveIn = _ratCollapse is { Won: true };
+        if ((dead || caveIn) != (GlobalValue(KlamathRats.Quest) == KlamathRats.Resolved)
+            || dead && !caveIn && ScriptExperience < KlamathRats.ScriptExperience)
             throw new InvalidDataException("Checkpoint rat quest state differs from Keeng Ra'at's combat outcome.");
     }
 }

@@ -31,10 +31,11 @@ public partial class TemplePreview
             && u.Allocation.Placement.Map == _campaign.CurrentMap && u.Allocation.Placement.Elevation == _elevation))
         {
             ItemUseAllocation use = worldUse.Allocation;
+            ExplosiveProfile profile = _campaign.ProfileForExplosive(worldUse) ?? throw new InvalidDataException("Explosive source is unavailable.");
             var node = new Node3D { Name = "Use_" + use.Id.ToString("N"), Position = Point(FalloutGrid.HexCenter(use.Placement.Hex) - _layout.Origin, .08f) };
             node.SetMeta("use_id", use.Id.ToString("D")); node.SetMeta("origin_map", worldUse.SourceMap);
             node.SetMeta("owner_key", use.OwnerKey); node.SetMeta("item_key", use.ItemKey);
-            node.SetMeta("active_pid", ExplosiveUseProposal.ActivePid); node.SetMeta("remaining_ticks", use.RemainingTicks);
+            node.SetMeta("active_pid", profile.ActivePid); node.SetMeta("remaining_ticks", use.RemainingTicks);
             node.AddChild(new MeshInstance3D { Mesh = _placedUseMesh, MaterialOverride = _placedUseMaterial });
             int seconds = (use.RemainingTicks + ExplosiveTimer.TicksPerSecond - 1) / ExplosiveTimer.TicksPerSecond;
             string labelText = use.RemainingTicks == 0 ? "PENDENTE\naguarda resolução"

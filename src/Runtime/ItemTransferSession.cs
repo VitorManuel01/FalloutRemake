@@ -99,6 +99,12 @@ public sealed partial class ItemTransferSession
     }
     public TakenItem[] Capture() => _taken.Values.Where(t => !_grants.ContainsKey(t.ItemKey)).OrderBy(t => t.ItemKey, StringComparer.Ordinal).ToArray();
     public ItemUseAllocation[] CaptureUses() => _uses.Values.OrderBy(u => u.Id).ToArray();
+    internal ExplosiveProfile? ProfileForUse(ItemUseAllocation use)
+    {
+        if (!_uses.TryGetValue(use.Id, out ItemUseAllocation? registered) || registered.OwnerKey != use.OwnerKey || registered.ItemKey != use.ItemKey
+            || Eligibility(registered.OwnerKey, registered.ItemKey, out _, out InventoryEntry? entry) != ItemTakeStatus.Ready) return null;
+        return ItemUseProfile.For(PrototypeOf(entry!.Object));
+    }
     public ConsumedItem[] CaptureConsumed() => _consumed.Values.OrderBy(c => c.ItemKey, StringComparer.Ordinal).ToArray();
     public ConsumedItem[] CaptureCustody() => _custody.Values.OrderBy(c => c.ItemKey, StringComparer.Ordinal).ToArray();
     public GroundItem[] CaptureGround() => _ground.OrderBy(g => g.ItemKey, StringComparer.Ordinal).ThenBy(g => g.Place.Map).ThenBy(g => g.Place.Elevation)

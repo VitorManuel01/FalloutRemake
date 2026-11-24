@@ -671,8 +671,8 @@ reconhecimento dos outros moradores permanecem pendentes.
 Um suporte aciona os demais em cadeia por eventos de 30 ticks. O ramo de conclusão entrega 600 XP uma vez
 e escreve a mesma GVAR 390 = 2. O mapa original guarda uma dinamite PID 51 no recipiente do hex 15885/e1.
 A navegação dos dados originais alcança o recipiente pelo bueiro e pelas escadas 20090 e 17072. A volta
-para e2 usa a escada 14918. O runtime atual aceita apenas os explosivos PID 85/209 na colocação.
-A alternativa precisa integrar a dinamite original, a cadeia de eventos, os escombros e sua persistência.
+para e2 usa a escada 14918. Na fatia 13, a colocação aceitava apenas o explosivo PID 85/209.
+A integração da dinamite, da cadeia de eventos e dos escombros está na seção 19.
 
 **Verificação.** O `--klamath-travel-report` na RPU aceitou a missão, usou o bueiro e as escadas originais,
 derrotou Keeng com ataques do jogador e confirmou a fala 85:400 de Slim na volta. Foram 45 save/loads no
@@ -681,5 +681,38 @@ GVAR 390 = 1 foi recusado. No Vanilla, o relatório de travessia passou com 12 s
 O Godot headless na RPU abriu o combate da elevação 2 com o elenco e os pacotes de IA verificados
 (`KLA001_RAT_ENCOUNTER_OK`). No Vanilla, o `--prl04-test` headless passou. Os 716 grupos do self-test passaram
 antes e depois.
+[KlamathTravelReport.cs](../../tools/TempleInspector/KlamathTravelReport.cs)
+[KlamathTravelPreviewChecks.cs](../../src/Preview/KlamathTravelPreviewChecks.cs)
+
+## 19. Fatia 14 — dinamite e desabamento das Rat Caves
+
+- A prateleira original do hex 15885/e1 contém uma dinamite PID 51. A rota usa o bueiro do Mall, as escadas
+  20090 e 17072 e a volta à elevação 2 pela 14918. A preparação usa o PID armado 206 e a detonação usa
+  dano 30–50 e raio de cenário 3. O mesmo temporizador continua acionando o explosivo 85/209 do Templo.
+  [ExplosiveUseProposal.cs](../../src/Runtime/ExplosiveUseProposal.cs) [ItemUseAllocation.cs](../../src/Runtime/ItemUseAllocation.cs)
+- As quatro escoras usam os INT RPU `ktcavn1`–`4` do mapa 11 e os hexes 22300, 26332, 26304 e 18300/e2.
+  Uma detonação no raio da quarta inicia a sequência 4 → 1 → 3 → 2, com 30 ticks entre eventos.
+  Cada queda grava LVAR 0 e o MVAR correspondente. Ao cair a terceira escora dessa sequência, GVAR 390
+  passa a 2 uma vez, com 600 XP, 50 de karma e 5 de reputação. A reentrada remove Keeng se ainda estiver vivo.
+  Slim reconhece a conclusão pelo mesmo ramo da rota de combate.
+  [WorldRatCollapse.cs](../../src/Runtime/WorldRatCollapse.cs) [WorldKlamathRats.cs](../../src/Runtime/WorldKlamathRats.cs)
+- A cadeia projeta 78 registros de cenário, incluindo os bloqueadores invisíveis originais. A navegação usa os
+  bloqueadores e o layout mostra as pedras. O checkpoint v14 guarda a causa consumida, o próximo evento e a etapa.
+  O carregamento reconstrói os escombros pela tabela autenticada do MAP e dos INTs. O ramo de entrada após
+  uma saída antecipada cancela a sequência e projeta o desabamento restante sem entregar a recompensa.
+  [WorldRatCollapse.cs](../../src/Runtime/WorldRatCollapse.cs) [WorldSession.cs](../../src/Runtime/WorldSession.cs)
+
+**Diferenças para o CE.** A interface usa a apresentação de cenário do remake para as pedras. O combate já aberto
+mantém a malha de navegação do início da luta até o desfecho. O dano letal do desabamento ao jogador usa os
+retângulos originais. Os companheiros cobertos pelos scripts de dano do CE ainda não percorrem essa rota no remake.
+
+**Verificação.** O `--klamath-travel-report` da RPU passou com 59 save/loads. O percurso pegou a dinamite da
+prateleira, armou no hex 17898/e2 e recuou até 17306/e2, que mantém a volta à escada disponível. O relatório
+recarregou a carga antes do disparo e a sequência entre eventos, confirmou 74 hexes antes transitáveis agora
+bloqueados, saiu pelo Mall, conversou com Slim e voltou às cavernas para conferir a remoção de Keeng.
+A rota de combate também passou no mesmo relatório. O Vanilla passou no relatório de travessia com 12 save/loads.
+O Godot headless na RPU confirmou a dinamite armada pela janela de temporizador e a atualização de cenário e navegação
+(`KLA001_RAT_COLLAPSE_OK`). O `--explosive-preparation-test` confirmou a detonação pelo relógio e a abertura
+original da barreira do Templo na RPU e no Vanilla. O self-test passou com 716 grupos antes e depois.
 [KlamathTravelReport.cs](../../tools/TempleInspector/KlamathTravelReport.cs)
 [KlamathTravelPreviewChecks.cs](../../src/Preview/KlamathTravelPreviewChecks.cs)

@@ -39,11 +39,11 @@ public partial class TemplePreview
 
     private Texture2D? ActiveExplosiveIcon(CarriedItem fallback)
     {
-        if (_directory != null)
+        if (_directory != null && ItemUseProfile.For(_campaign?.InventoryPrototype(fallback.Map, fallback.Source)) is { } profile)
         {
             try
             {
-                int? fid = new PrototypeCatalog(new ResourceCatalog(new GameData(_directory).Read)).Get(Runtime.ExplosiveUseProposal.ActivePid).InventoryFid;
+                int? fid = new PrototypeCatalog(new ResourceCatalog(new GameData(_directory).Read)).Get(profile.ActivePid).InventoryFid;
                 if (InventoryTextureByFid(fid) is { } armed) return armed;
             }
             catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException) { }

@@ -1169,6 +1169,15 @@ public sealed partial class CombatSession : ICombatSession
     /// <summary>A map critter outside the fight walked (backlog #19): the fight's movement and shots see it where it now stands.</summary>
     internal void RelocateBystander(string key, int fromHex, int toHex) => Movement.Bystanders.Relocate(key, fromHex, toHex);
 
+    internal void ApplyCaveInDeath()
+    {
+        if (_combatants.FirstOrDefault(c => c.IsPlayer && c.Alive) is not { } player) return;
+        player.HitPoints = 0;
+        if (player.Alive) return;
+        _log.Add(new CombatantDied(player.Id, ExplosionKiller, 0));
+        CheckOver();
+    }
+
     // Backlog #19: each turn slot that passes hands the world its proportional share of the round's 5 s; the round's end hands
     // the rest, so a full round gives the world exactly CombatRoundTicks, as the fight's own clock (RoundElapsed) counts it.
     private void ElapseWorldShare(bool roundEnd)

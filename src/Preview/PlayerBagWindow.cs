@@ -23,7 +23,7 @@ public partial class PlayerBagWindow : AcceptDialog
     private readonly RichTextLabel _returnStatus = new() { BbcodeEnabled = false, CustomMinimumSize = new Vector2(860, 64) };
     private readonly Dictionary<string, CarriedItem> _lines = new();
     private readonly QuantityTransfer _quantity = new() { Name = "ReturnQuantity", Visible = false };
-    private readonly Button _prepareExplosive = new() { Name = "PrepareExplosiveAction", Text = "Posicionar · ensaio", Visible = false, Disabled = true };
+    private readonly Button _prepareExplosive = new() { Name = "PrepareExplosiveAction", Text = "Armar explosivo", Visible = false, Disabled = true };
     private readonly Button _useDrug = new() { Name = "UseDrugAction", Text = "Usar (8–18 HP)", Visible = false, Disabled = true };
     // FO2's two item slots: a carried weapon goes into a hand; an empty left hand punches and an empty right hand kicks.
     private readonly Button _wieldLeft = new() { Name = "WieldLeftAction", Text = "Mão esquerda", Visible = false, Disabled = true },
@@ -239,9 +239,9 @@ public partial class PlayerBagWindow : AcceptDialog
         TreeItem? selected = _items.GetSelected(); if (selected == null || !_lines.TryGetValue(selected.GetMetadata(0).AsString(), out var item)) return;
         SelectedItem = item; PrototypeText? text = _text!(item);
         ExplosiveProposalStatus preparation = _canPrepareExplosive?.Invoke(item) ?? ExplosiveProposalStatus.Unsupported;
-        _prepareExplosive.Visible = item.Source.Header.Pid == ExplosiveUseProposal.InactivePid;
+        _prepareExplosive.Visible = ItemUseProfile.ForPid(item.Source.Header.Pid) != null;
         _prepareExplosive.Disabled = preparation != ExplosiveProposalStatus.Ready;
-        _prepareExplosive.TooltipText = preparation == ExplosiveProposalStatus.Ready ? "Escolher prazo e posicionar uma unidade em ensaio controlado" : _preparationHint?.Invoke(preparation) ?? ExplosivePreparationWindow.Hint(preparation);
+        _prepareExplosive.TooltipText = preparation == ExplosiveProposalStatus.Ready ? "Escolher prazo e posicionar uma unidade" : _preparationHint?.Invoke(preparation) ?? ExplosivePreparationWindow.Hint(preparation);
         _barrierApproach.Visible = _prepareExplosive.Visible;
         DrugUseStatus drug = _canUseDrug?.Invoke(item) ?? DrugUseStatus.Unsupported;
         _useDrug.Visible = item.Source.Header.Pid == HealingDrugProfile.Pid;

@@ -770,6 +770,9 @@ public partial class TemplePreview
                 if (_combat == null) return;
                 if (_combat.Turn.Over) ended = true;
             }
+            _campaign?.AdvanceRatCollapseInCombat(_combat);
+            if (_combat.Turn.Over) ended = true;
+            else RefreshRatCollapse(lines);
         }
         _combatHoverKey = "";
         foreach (CombatEvent e in batch)
@@ -1198,6 +1201,7 @@ public partial class TemplePreview
         // In-place synchronization preserves _world, playing death animations and SFX without frame hitch or ghost walk.
         SyncWorldAfterCombat();
         ShowDeathScriptLines();
+        RefreshRatCollapse();
         CombatantState player = fight.Get("player");
         if (fight.Left)
         {

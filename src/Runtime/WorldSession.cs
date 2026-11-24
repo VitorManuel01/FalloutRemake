@@ -130,11 +130,16 @@ public sealed partial class WorldSession
         int going = AmmoReturning(CurrentMap, ownerKey, source, quantity);
         return going == 0 ? ItemTakeStatus.Ready : Current.Items.Return(ownerKey, itemKey, going, Location, Current.Doors.Navigation(Location.Elevation), moving);
     }
+    /// <summary>Resolves the explosive from a placed or consumed allocation's original inventory source.</summary>
+    public ExplosiveProfile? ProfileForExplosive(WorldItemUse use) => _areas.TryGetValue(use.SourceMap, out WorldArea? area)
+        ? area.Items.ProfileForUse(use.Allocation) : null;
+
     public ExplosiveCommitResult CommitExplosiveUse(ExplosiveUsePlan? plan, bool moving)
     {
-        if (plan == null || plan.Source?.Source == null || plan.Id == Guid.Empty || plan.Quantity != 1 || plan.ActivePid != ExplosiveUseProposal.ActivePid
-            || plan.MinimumDamage != ExplosiveUseProposal.MinimumDamage || plan.MaximumDamage != ExplosiveUseProposal.MaximumDamage
-            || plan.SceneryRadius != ExplosiveUseProposal.SceneryRadius || !ItemUseProfile.ValidSchedule(plan.Schedule))
+        ExplosiveProfile? proposedProfile = ItemUseProfile.ForPid(plan?.Source?.Source?.Header.Pid ?? -1);
+        if (plan == null || proposedProfile == null || plan.Id == Guid.Empty || plan.Quantity != 1 || plan.ActivePid != proposedProfile.ActivePid
+            || plan.MinimumDamage != proposedProfile.MinimumDamage || plan.MaximumDamage != proposedProfile.MaximumDamage
+            || plan.SceneryRadius != proposedProfile.SceneryRadius || !ItemUseProfile.ValidSchedule(plan.Schedule))
             return new(ExplosiveCommitStatus.InvalidPlan);
         if (plan.SessionToken != SessionToken || plan.Placement != Location) return new(ExplosiveCommitStatus.StalePlan);
         if (moving) return new(ExplosiveCommitStatus.Busy);
@@ -144,7 +149,9 @@ public sealed partial class WorldSession
         CarriedItem? item = source.Items.Carried.SingleOrDefault(i => i.OwnerKey == plan.Source.OwnerKey && i.Source.Key == plan.Source.Source.Key);
         if (item == null) return new(ExplosiveCommitStatus.NoItem);
         if (item.Quantity != plan.Source.Quantity) return new(ExplosiveCommitStatus.StalePlan);
-        if (!ItemUseProfile.Supported(source.Map.Prototypes.SingleOrDefault(p => p.Pid == item.Source.Header.Pid))) return new(ExplosiveCommitStatus.Unsupported);
+        ExplosiveProfile? sourceProfile = ItemUseProfile.For(source.Map.Prototypes.SingleOrDefault(p => p.Pid == item.Source.Header.Pid));
+        if (sourceProfile == null) return new(ExplosiveCommitStatus.Unsupported);
+        if (sourceProfile != proposedProfile) return new(ExplosiveCommitStatus.InvalidPlan);
         if (!Current.Travel.CanArrive(Location)) return new(ExplosiveCommitStatus.Unavailable);
         if (Current.Doors.Navigation(Location.Elevation).IsExit(Location.Hex)) return new(ExplosiveCommitStatus.AtExit);
         var allocation = new ItemUseAllocation(plan.Id, item.OwnerKey, item.Source.Key, 1, ItemUsePhase.Placed, Location, plan.Schedule, plan.Schedule.DelayTicks);
@@ -174,7 +181,10 @@ public sealed partial class WorldSession
         if (use == null) return ItemUseStatus.NoItem;
         if (use.Allocation.Phase != ItemUsePhase.Placed) return ItemUseStatus.Empty;
         if (use.Allocation.RemainingTicks != 0) return ItemUseStatus.InvalidState;
-        return _areas[use.SourceMap].Items.Consume(id);
+        ExplosiveProfile? profile = ProfileForExplosive(use);
+        ItemUseStatus result = _areas[use.SourceMap].Items.Consume(id);
+        if (result == ItemUseStatus.Ready && profile != null) StartRatCollapse(use, profile);
+        return result;
     }
     private readonly Func<MapDocument, ArroyoElderStateProfile>? _elderProfile;
     private readonly Func<MapDocument, ArroyoElderQuestProfile>? _elderQuestProfile;
@@ -356,6 +366,7 @@ public sealed partial class WorldSession
         var scenery = new ScenerySession(); doors.IsSceneryReplaced = scenery.Replaces;
         doors.ProjectObject = source => EffectiveObject(id, source); doors.ProjectDoor = key => TempleGate(id, key);
         if (id == PrologueWorldMap.Mall) doors.AdditionalActors = () => ExtraPartyActors(id);
+        if (id == PrologueWorldMap.RatCaves) doors.AdditionalActors = () => _ratRubble;
         if (id == PrologueWorldMap.Downtown)
             doors.AdditionalActors = () => SmileyTownActor(id) is { } smiley ? new[] { smiley } : Array.Empty<MapObject>();
         doors.AllowTempleExitUse = key => id == 3 && CanUseTempleExit(key);
@@ -460,6 +471,8 @@ public sealed partial class WorldSession
         RunRustledHerdArrival();
         LeaveSmileyCave(previousMap);
         RunSmileyTownArrival();
+        LeaveRatCave(previousMap);
+        EnterRatCave();
         RunArgardenEnter(); RunSmokeEnter(); RunKlamathRestock();
         if (reward is { } entry) { _arroyoReward = entry.Reward; _arroyoGlobals = entry.Globals; GainExperience(entry.Reward.Experience); }
         return option;
@@ -662,6 +675,8 @@ public sealed partial class WorldSession
         candidate.RestoreEntries(checkpoint);
         candidate.RestoreQuests(checkpoint.Quests);
         candidate.RestoreScriptState(checkpoint.Script);
+        candidate.RestoreRatCollapse(checkpoint.Script?.RatCollapse, checkpoint.CurrentMap,
+            checkpoint.Combat?.GameTime ?? Combat.CriticalRules.GameStartTicks);
         candidate.RestoreElderDialogue(checkpoint.Elder);
         candidate.SetCameronDialogue(checkpoint.Cameron);
         candidate.RestoreElderInventory(checkpoint);
@@ -673,6 +688,7 @@ public sealed partial class WorldSession
         foreach (var (area, rows) in bodyLoot) area.Items.RestoreBodyLoot(rows);
         // Script grants and takes act on carried items, which body loot completes; dropped or stored grants follow.
         candidate.RestoreScriptItems(checkpoint.Script);
+        candidate.ValidateRatCollapseCause();
         foreach (SavedArea saved in checkpoint.Areas.Where(a => a.Consumed != null))
         {
             var items = candidate._areas[saved.Map].Items;
@@ -720,9 +736,9 @@ public sealed partial class WorldSession
             var level = (position.Map, position.Elevation);
             if (!navigations.TryGetValue(level, out HexNavigation? navigation))
                 navigations[level] = navigation = placementArea.Doors.Navigation(position.Elevation);
-            if (navigation.IsExit(position.Hex) || navigation.BlockersAt(position.Hex).Any(b => !b.IsDoor
+            if (navigation.IsExit(position.Hex) || navigation.BlockersAt(position.Hex).Any(b => !IsRatRubble(b.Key) && (!b.IsDoor
                 || placementArea.Doors.Get(b.Key) is not DoorState door || door.Scripted && placementArea.Doors.TempleDoor?.SourceKey != b.Key
-                    && placementArea.Doors.InitialTempleGateKey != b.Key))
+                    && placementArea.Doors.InitialTempleGateKey != b.Key)))
                 throw new InvalidDataException("Item-use placement is not valid on the restored geometry.");
         }
     }

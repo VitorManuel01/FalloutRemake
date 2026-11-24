@@ -24,7 +24,7 @@ public static class ExplosiveUseProposal
         if (item == null) return new(ExplosiveProposalStatus.NoItem);
         WorldArea area = world.Areas.Single(a => a.Map.Prefix.Header.MapIndex == item.Map);
         Prototype? prototype = area.Map.Prototypes.SingleOrDefault(p => p.Pid == item.Source.Header.Pid);
-        if (item.Source.Header.Pid != InactivePid || !ItemUseProfile.Supported(prototype))
+        if (ItemUseProfile.For(prototype) is not { } profile)
             return new(ExplosiveProposalStatus.Unsupported);
         if (!world.Current.Travel.CanArrive(world.Location)) return new(ExplosiveProposalStatus.Unavailable);
         if (world.Current.Doors.Navigation(world.Location.Elevation).IsExit(world.Location.Hex)) return new(ExplosiveProposalStatus.AtExit);
@@ -32,7 +32,8 @@ public static class ExplosiveUseProposal
             return new(ExplosiveProposalStatus.InvalidTimer);
         if (!System.Enum.IsDefined(outcome)) return new(ExplosiveProposalStatus.InvalidRoll);
         // Normalize the verified inactive item to its active identity explicitly; do not forward the CE helper's unchecked active-PID lookup.
-        return new(ExplosiveProposalStatus.Ready, new(item, 1, world.Location, ActivePid, ExplosiveTimer.Plan(seconds, outcome, demolitionExpert), MinimumDamage, MaximumDamage, SceneryRadius,
+        return new(ExplosiveProposalStatus.Ready, new(item, 1, world.Location, profile.ActivePid, ExplosiveTimer.Plan(seconds, outcome, demolitionExpert),
+            profile.MinimumDamage, profile.MaximumDamage, profile.SceneryRadius,
             Guid.NewGuid(), world.SessionToken, area.Items.Revision));
     }
 }

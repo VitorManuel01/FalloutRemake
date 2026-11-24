@@ -44,6 +44,7 @@ public sealed record SavedScriptWorld([property: JsonRequired] string Profile, [
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public SavedTorrTimer? TorrTimer { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public ActorLocation? SmileyPosition { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool SmileySkinning { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public SavedRatCollapse? RatCollapse { get; init; }
 }
 
 public sealed record ScriptTalkView(IntDialogueStop Stop, string Speaker, string Reply, string[] Options, string[] Lines, string? Problem = null, int ReplyMessage = -1)
@@ -548,6 +549,7 @@ public sealed partial class WorldSession
         ResetSpawnedCritters(); _scriptHidden.Clear();
         _grazingTorrTimer = null;
         _smileyPosition = null; _smileySkinning = false; _smileyLines.Clear();
+        _ratCollapse = null; _ratRubble = Array.Empty<MapObject>(); _ratCollapseLines.Clear();
         // The boxes' restock and the goods talks moved belong to this script world (their box locals are cleared above).
         foreach (var area in _areas.Values) area.Items.ClearKlamathMerchantState();
     }
@@ -579,7 +581,7 @@ public sealed partial class WorldSession
                 Destroyed = CaptureDestroyedGoods() is { Length: > 0 } destroyed ? destroyed : null,
                 MerchantWeapons = CaptureMerchantWeapons() is { Length: > 0 } weapons ? weapons : null,
                 MerchantBoxRecipients = CaptureMerchantBoxRecipients() is { Length: > 0 } recipients ? recipients : null,
-                TorrTimer = _grazingTorrTimer, SmileyPosition = _smileyPosition, SmileySkinning = _smileySkinning };
+                TorrTimer = _grazingTorrTimer, SmileyPosition = _smileyPosition, SmileySkinning = _smileySkinning, RatCollapse = _ratCollapse };
     }
     private static string CreatedKey(int map, MapObject npc, int pid) => $"grant:script:{map}:{npc.Key}:{pid}";
     // Early: variables, XP and skill points (the level and HP bounds read them). Items wait for the area ledgers.

@@ -32,9 +32,10 @@ public partial class TemplePreview
         if (_campaign.Sneak != sneak) _encounterCheckedHex = -1;
         if (step.Died)
         {
+            bool caveInDeath = _campaign.HitPoints <= 0;
             ResetWalker();
-            NavigationStatus("Você morreu envenenado · a prévia voltou ao início do Templo.");
-            GD.Print("POISON_DEATH");
+            NavigationStatus(caveInDeath ? "Você morreu no desabamento." : "Você morreu envenenado · a prévia voltou ao início do Templo.");
+            GD.Print(caveInDeath ? "CAVE_IN_DEATH" : "POISON_DEATH");
             return;
         }
         ShowWanderers(step.Wandered);
@@ -42,6 +43,7 @@ public partial class TemplePreview
         ShowWanderTraps();
         if (_campaign.ItemUses.Any(u => u.Allocation.Phase == ItemUsePhase.Placed))
             AdvanceLiveExplosiveTime(ticks);
+        RefreshRatCollapse();
         if (_campaign == null || step.HitPointsLost == 0) return;
         RefreshDoorAction();
         NavigationStatus($"O veneno tira {step.HitPointsLost} HP · {_campaign.HitPoints}/{_campaign.MaxHitPoints} HP"

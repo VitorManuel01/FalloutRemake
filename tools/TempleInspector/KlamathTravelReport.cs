@@ -9,7 +9,7 @@ using FalloutRemake.TempleInspector;
 /// KLA-001 travel on the installed data, starting in Klamath Downtown: every exit grid of Downtown and back, the Mall manhole
 /// and ladder into the Rat Caves and every Rat Caves ladder (same map for map 0), the Grazing Area by load_map (kcdunton/kctorr
 /// Node975/Node020), the world map from Downtown (map -2 and map 0 exit grids) and the town entrances that open after a visit.
-/// The RPU routes include Keeng Ra'at's fight and return, as well as Ardin's discovery route and Smiley's rescue.
+/// The RPU routes include both outcomes for Keeng Ra'at, as well as Ardin's discovery route and Smiley's rescue.
 /// Each leg is saved and restored. Maps the catalog refuses (Vanilla klaratcv/klagraz, header index -1) are reported unavailable.
 /// </summary>
 public static class KlamathTravelReport
@@ -17,6 +17,7 @@ public static class KlamathTravelReport
     public static object Create(GameData data)
     {
         var catalog = new MapCatalog(data.Read("data/maps.txt"));
+        var prototypes = new PrototypeCatalog(new ResourceCatalog(data.Read));
         var cache = new Dictionary<int, MapDocument>();
         MapDocument Load(int id) => cache.TryGetValue(id, out var m) ? m : cache[id] = catalog.Load(data, id);
         var unavailable = PrologueWorldMap.KlamathMaps.Where(id => { try { Load(id); return false; } catch (InvalidDataException) { return true; } }).ToArray();
@@ -31,7 +32,7 @@ public static class KlamathTravelReport
         }).ToArray();
         bool rpu = data.ResolvedProfile == DataProfile.RestorationProject;
         var aiPackets = AiPacketCatalog.Read(data.Read("data/ai.txt").Bytes);
-        var world = new WorldSession(Load, PrologueWorldMap.CampaignMaps, rpu ? 3 : PrologueWorldMap.Downtown, aiPackets: aiPackets,
+        var world = new WorldSession(Load, PrologueWorldMap.CampaignMaps, rpu ? 3 : PrologueWorldMap.Downtown, runtimePrototype: prototypes.Get, aiPackets: aiPackets,
             scriptProfile: () => profile);
         if (rpu)
         {
@@ -51,7 +52,8 @@ public static class KlamathTravelReport
         WorldSession Saved(string leg)
         {
             var checkpoint = CheckpointFile.Decode(CheckpointFile.Encode(world.Capture(catalog.Source.Sha256)));
-            var loaded = WorldSession.Restore(Load, PrologueWorldMap.CampaignMaps, checkpoint, catalog.Source.Sha256, world.InitialMap, aiPackets: aiPackets,
+            var loaded = WorldSession.Restore(Load, PrologueWorldMap.CampaignMaps, checkpoint, catalog.Source.Sha256, world.InitialMap,
+                runtimePrototype: prototypes.Get, aiPackets: aiPackets,
                 scriptProfile: () => profile);
             if (loaded.CurrentMap != world.CurrentMap || loaded.Location != world.Location || !loaded.EnteredMaps.SequenceEqual(world.EnteredMaps)
                 || loaded.OnWorldMap != world.OnWorldMap || loaded.WorldMapPosition != world.WorldMapPosition
@@ -83,7 +85,8 @@ public static class KlamathTravelReport
             if (targets.Length == 0) throw new InvalidOperationException($"{leg}: no destination hexes.");
             int from = world.Location.Hex, elevation = world.Location.Elevation;
             var opened = new List<string>();
-            HexNavigation Openable() => new(world.Current.Map.AllObjects, elevation, o => world.Current.Doors.Get(o.Key) is DoorState door
+            HexNavigation Openable() => new(world.Current.Map.AllObjects.Select(o => world.EffectiveObject(world.CurrentMap, o))
+                .Concat(world.RatCaveRubble(world.CurrentMap)), elevation, o => world.Current.Doors.Get(o.Key) is DoorState door
                 ? (!door.IsLocked || world.Current.Doors.TemplateDoors.TryGetValue(o.Key, out var t) && t.Script.LockpickModifier != null && !door.IsJammed)
                     && (!door.Scripted || world.Current.Doors.TemplateDoors.TryGetValue(o.Key, out var u) && !u.TrapArmed)
                     ? new(door.Flags | DoorSession.OpenDoorMask, door.OpenFlags | 1) : new(door.Flags, door.OpenFlags)
@@ -103,6 +106,7 @@ public static class KlamathTravelReport
                 // The first closed door along the route: walk next to it, pick it if locked, open it.
                 int index = Array.FindIndex(route.Tiles, t => world.Current.Map.AllObjects.Any(o => o.Header.Tile == t && o.Header.Elevation == elevation
                     && world.Current.Doors.Get(o.Key) is { IsOpen: false }));
+                if (index <= 0) throw new InvalidOperationException($"{leg}: the open-door route disagrees with live navigation at {world.Location}.");
                 MapObject door = world.Current.Map.AllObjects.First(o => o.Header.Tile == route.Tiles[index] && o.Header.Elevation == elevation
                     && world.Current.Doors.Get(o.Key) is { IsOpen: false });
                 world.Current.Travel.MoveTo(route.Tiles[index - 1]);
@@ -230,11 +234,127 @@ public static class KlamathTravelReport
                 Leg(label, TakeLadder(tile, allowPlacement: false), expected);
                 if (world.CurrentMap is mall or caves) ResolveRats();
             }
+
+            object Collapse(MapObject ruler)
+            {
+                const int floorUp = 17072, floorDown = 14918, shelfHex = 15885, dynamitePid = 51, activeDynamitePid = 206;
+                const int plantHex = 17898, safeHex = 17306, collapseAward = 600, delay = 30;
+                int xpBeforeCollapse = world.Experience, combatBefore = combatXp, pickedBeforeCollapse = pickedXp;
+                var supports = world.Current.Map.AllObjects.Where(o => world.Current.Map.ScriptBindings
+                    .Any(b => b.Sid == o.Header.Sid && b.Program.Path is "scripts/ktcavn1.int" or "scripts/ktcavn2.int" or "scripts/ktcavn3.int" or "scripts/ktcavn4.int")).ToArray();
+                if (supports.Length != 4 || world.RatCaveRubble(caves).Length != 0 || world.IsDefeated(caves, ruler.Key))
+                    throw new InvalidOperationException("The Rat Caves collapse branch did not start with the native supports and Keeng intact.");
+                Climb(floorUp, "collapse quest reach the supply floor");
+                var shelf = world.Current.Map.AllObjects.Single(o => o.Header.Tile == shelfHex && o.Header.Elevation == 1
+                    && o.Inventory.Any(e => e.Object.Header.Pid == dynamitePid));
+                var nativeItem = shelf.Inventory.Single(e => e.Object.Header.Pid == dynamitePid);
+                Reach("walk to the original dynamite shelf", Beside(shelfHex), allowPlacement: false);
+                if (world.TakeItem(shelf.Key, nativeItem.Object.Key, 1, false) != ItemTakeStatus.Ready)
+                    throw new InvalidOperationException("The Rat Caves shelf did not yield its native dynamite.");
+                Climb(floorDown, "collapse quest return to the support floor");
+                var dynamite = world.Carried.Single(i => i.Source.Key == nativeItem.Object.Key && i.Source.Header.Pid == dynamitePid);
+                Reach("walk to the rat-cave support blast point", new[] { plantHex }, allowPlacement: false);
+                var navigation = world.Current.Doors.Navigation(2);
+                var proposed = ExplosiveUseProposal.Create(world, dynamite, 60, SkillRollOutcome.Success, false);
+                if (proposed.Status != ExplosiveProposalStatus.Ready || proposed.Plan is not { ActivePid: activeDynamitePid, MinimumDamage: 30, MaximumDamage: 50 } plan
+                    || world.CommitExplosiveUse(plan, false) is not { Status: ExplosiveCommitStatus.Ready, Use: { } placed })
+                    throw new InvalidOperationException($"The native dynamite could not be armed at the support: {proposed.Status}.");
+                Reach("retreat from the dynamite and the support chain", new[] { safeHex }, allowPlacement: false);
+                if (FalloutGrid.Distance(world.Location.Hex, plan.Placement.Hex) <= plan.SceneryRadius)
+                    throw new InvalidOperationException("The documented safe hex is inside the explosive radius.");
+                int[] Stages() => Enumerable.Range(0, 4).Select(i => world.ScriptVariable(IntVariableScope.Map, i, caves)).ToArray();
+                if (!Stages().SequenceEqual(new[] { 0, 0, 0, 0 })) throw new InvalidOperationException("The native supports were not intact before the blast.");
+                int fuse = plan.Schedule.DelayTicks;
+                if (world.AdvanceTime(fuse - 1).Died || world.AdvanceUseTime(fuse - 1).Due.Length != 0)
+                    throw new InvalidOperationException("The dynamite became due before its authenticated fuse.");
+                world = Saved("a tick before the rat-cave dynamite was due");
+                if (world.AdvanceTime(1).Died || world.AdvanceUseTime(1).Due.SingleOrDefault()?.Allocation.Id != placed.Allocation.Id
+                    || world.CompleteDueUse(placed.Allocation.Id) != ItemUseStatus.Ready
+                    || world.Carried.Any(i => i.Source.Key == dynamite.Source.Key))
+                    throw new InvalidOperationException("The native dynamite did not reach and consume its one due event.");
+                var blast = world.ApplyExplosion(plan.Placement, plan.SceneryRadius, plan.MinimumDamage, plan.MaximumDamage,
+                    0, new SeededCombatRandom(7), out bool playerDied);
+                if (playerDied || blast.Hits.Length > 0 || Stages().All(stage => stage == 0) || world.DueItemUses.Length != 0)
+                    throw new InvalidOperationException("The planted dynamite did not start the scenery chain from a safe retreat.");
+                var pending = Stages();
+                world = Saved("the first pending rat-cave support collapse");
+                if (!Stages().SequenceEqual(pending)) throw new InvalidOperationException("The first support timer was lost on reload.");
+                world.AdvanceTime(delay - 1);
+                if (!Stages().SequenceEqual(pending)) throw new InvalidOperationException("The first support collapsed before its 30-tick event.");
+                world.AdvanceTime(1);
+                var afterFirst = Stages();
+                if (afterFirst.SequenceEqual(pending)) throw new InvalidOperationException("The first support event did not progress at its 30-tick boundary.");
+                world = Saved("between rat-cave support timers");
+                if (!Stages().SequenceEqual(afterFirst)) throw new InvalidOperationException("Reload lost the partially collapsed support chain.");
+
+                var stages = new List<int[]> { pending, afterFirst };
+                for (int wave = 0; wave < 2; wave++)
+                {
+                    if (world.AdvanceTime(delay).Died) throw new InvalidOperationException("The player died from the support chain at the verified safe hex.");
+                    stages.Add(Stages());
+                }
+                int[][] expectedStages = { new[] { 0, 0, 0, 1 }, new[] { 1, 0, 0, 1 }, new[] { 1, 0, 1, 1 }, new[] { 1, 1, 1, 1 } };
+                if (stages.Where((stage, i) => !stage.SequenceEqual(expectedStages[i])).Any())
+                    throw new InvalidOperationException("The supports did not fall in their original order.");
+                var rubble = world.RatCaveRubble(caves);
+                var rubbleNavigation = world.Current.Doors.Navigation(2);
+                int blockedByRubble = rubble.Select(r => r.Header.Tile).Distinct().Count(h => navigation.Walkable(h) && !rubbleNavigation.Walkable(h));
+                if (rubble.Length != 78 || blockedByRubble == 0 || Stages().Any(s => s != 1)
+                    || supports.Any(s => (world.EffectiveObject(caves, s).Header.Flags & HexNavigation.Hidden) == 0))
+                    throw new InvalidOperationException("The completed support chain did not project rubble into native navigation.");
+                void Collapsed()
+                {
+                    if (Global(questGlobal) != 2 || world.IsDefeated(caves, ruler.Key)
+                        || Global(karmaGlobal) != karmaBefore + 50 || Global(reputationGlobal) != repBefore + 5
+                        || world.Experience != xpBeforeCollapse + (combatXp - combatBefore) + (pickedXp - pickedBeforeCollapse) + collapseAward
+                        || !world.RatCaveRubble(caves).Select(r => r.Key).Order().SequenceEqual(rubble.Select(r => r.Key).Order()))
+                        throw new InvalidOperationException("The collapse did not preserve GVAR 390, rubble and the distinct 600 XP award.");
+                }
+                Collapsed();
+                world = Saved("the fully collapsed Rat Caves supports");
+                world.AdvanceTime(300);
+                Collapsed();
+                if ((world.EffectiveObject(caves, ruler).Header.Flags & HexNavigation.Hidden) != 0)
+                    throw new InvalidOperationException("The collapse removed Keeng before the next map entry.");
+                Climb(caveUp, "collapse quest climb from the rubble map");
+                Climb(mallLadder, "collapse quest ladder out to the Mall");
+                Reach("return to Slim after the collapse", Beside(slim.Header.Tile), allowPlacement: false);
+                ResolveRats();
+                world.ScriptRandom = (min, _) => min;
+                var acknowledgement = world.BeginScriptTalk(slim.Key, false);
+                if (acknowledgement is not { Stop: IntDialogueStop.Halted } || !acknowledgement.Lines.Contains(profile.Message(85, 400), StringComparer.Ordinal))
+                    throw new InvalidOperationException("Slim did not acknowledge the collapse outcome.");
+                Climb(manhole, "enter the collapsed Rat Caves again");
+                if ((world.EffectiveObject(caves, ruler).Header.Flags & HexNavigation.Hidden) == 0)
+                    throw new InvalidOperationException("A new Rat Caves entry did not remove Keeng after the collapse.");
+                world = Saved("the collapsed cave after Keeng was removed");
+                if ((world.EffectiveObject(caves, ruler).Header.Flags & HexNavigation.Hidden) == 0)
+                    throw new InvalidOperationException("Reload brought back Keeng after the cave removed him.");
+                Climb(mallLadder, "leave the re-entered Rat Caves");
+                Collapsed();
+                var returnToTown = ExitArrival(downtown);
+                Leg("collapse quest Mall→Downtown", TakeExit(downtown, allowPlacement: false), returnToTown);
+                world = Saved("returning to Downtown after the collapse");
+                Collapsed();
+                return new { Status = "RAT_CAVES_COLLAPSE_OK", Shelf = shelf.Key, Dynamite = nativeItem.Object.Key, Plan = plan.Placement,
+                    Safe = safeHex, TimedStages = stages, Rubble = rubble.Length, NewlyBlockedHexes = blockedByRubble,
+                    Experience = collapseAward, CombatExperience = combatXp - combatBefore, QuestState = Global(questGlobal),
+                    ReturnedToDowntown = returnToTown, Restored = true, SlimAcknowledged = true };
+            }
+
             ResolveRats();
             Climb(manhole, "rat quest Mall manhole");
             Climb(caveDown, "rat quest descend to the lower cave");
             var boss = world.Current.Map.AllObjects.Single(o => o.Header is { Pid: bossPid, Sid: bossSid, Tile: throne, Elevation: 2 }
                 && world.Current.Map.ScriptBindings.Any(b => b.Sid == o.Header.Sid && b.Program.Path == "scripts/kcratgod.int"));
+            var combatRoute = world;
+            int combatRouteDoorXp = pickedXp, combatRouteFightXp = combatXp, combatRouteFightCount = fights.Count;
+            world = Saved("forking the two native Rat Caves outcomes");
+            object collapse = Collapse(boss);
+            world = combatRoute;
+            pickedXp = combatRouteDoorXp;
+            combatXp = combatRouteFightXp;
+            fights.RemoveRange(combatRouteFightCount, fights.Count - combatRouteFightCount);
             int walked = 0;
             while (!world.IsDefeated(caves, boss.Key) && walked++ < 200)
             {
@@ -291,7 +411,7 @@ public static class KlamathTravelReport
             return new { Status = "KEENG_RAAT_QUEST_OK", Offer = offer, Key = boss.Key, OriginalHex = throne, Body = body,
                 CombatExperience = combatXp, BossCombatExperience = bossXp, QuestExperience = reward, Karma = 50, Reputation = 5,
                 QuestState = Global(questGlobal), Fights = fights, EnteredMall = mallEntry, ReturnedToDowntown = downtownReturn,
-                SlimAcknowledged = true, RepeatedReward = false, ContradictorySaveRejected = true, Restored = true };
+                SlimAcknowledged = true, RepeatedReward = false, ContradictorySaveRejected = true, Restored = true, Collapse = collapse };
         }
 
         Saved("start");

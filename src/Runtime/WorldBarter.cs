@@ -134,7 +134,7 @@ public sealed partial class WorldSession
             || saved.Granted is not { Length: > 0 } || saved.Taken is not { Length: 0 } || saved.Received is not { Length: 0 }
             || saved.Experience != 0 || saved.SkillPoints is not { Length: CharacterSkill.Count } || saved.SkillPoints.Any(value => value != 0)
             || saved.KnownAreas is not { Length: 0 } || saved.Critters != null || saved.MerchantWeapons != null || saved.MerchantBoxRecipients != null
-            || saved.TorrTimer != null || saved.SmileyPosition != null || saved.SmileySkinning)
+            || saved.TorrTimer != null || saved.SmileyPosition != null || saved.SmileySkinning || saved.RatCollapse != null)
             throw new InvalidDataException("RPU barter checkpoint contains scripted state.");
 
         var grants = new HashSet<(int Map, string Key)>();

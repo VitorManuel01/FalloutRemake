@@ -10,11 +10,32 @@ public sealed record ItemUseAllocation([property: JsonRequired] Guid Id, [proper
     [property: JsonRequired] int Quantity, [property: JsonRequired] ItemUsePhase Phase, [property: JsonRequired] ActorLocation Placement,
     [property: JsonRequired] ExplosiveSchedule Schedule, [property: JsonRequired] int RemainingTicks);
 public sealed record ItemBalance(int Original, int Remaining, int Carried, int Placed, int Consumed, int InCustody = 0, int OnGround = 0);
+public sealed record ExplosiveProfile(int InactivePid, int ActivePid, int MinimumDamage, int MaximumDamage, int SceneryRadius);
 
 internal static class ItemUseProfile
 {
-    internal static bool Supported(Prototype? prototype) => prototype is { Pid: ExplosiveUseProposal.InactivePid, Type: 0, Subtype: 5, ScriptId: -1, BaseWeight: 4 }
-        && prototype.Resource.Size == 69 && prototype.Resource.Sha256 == ExplosiveUseProposal.SourcePrototypeHash;
+    internal const int DynamitePid = 51;
+    private static readonly ExplosiveProfile Dynamite = new(DynamitePid, 206, 30, 50, ExplosiveUseProposal.SceneryRadius);
+    private static readonly ExplosiveProfile Plastic = new(ExplosiveUseProposal.InactivePid, ExplosiveUseProposal.ActivePid,
+        ExplosiveUseProposal.MinimumDamage, ExplosiveUseProposal.MaximumDamage, ExplosiveUseProposal.SceneryRadius);
+
+    internal static ExplosiveProfile? ForPid(int inactivePid) => inactivePid switch
+    {
+        DynamitePid => Dynamite,
+        ExplosiveUseProposal.InactivePid => Plastic,
+        _ => null
+    };
+
+    internal static ExplosiveProfile? For(Prototype? prototype) => prototype is { Type: 0, Subtype: 5, ScriptId: -1, Resource.Size: 69 }
+        ? prototype switch
+        {
+            { Pid: DynamitePid, BaseWeight: 5, Resource.Sha256: "369FD3E3BE53D7D395089F6F37E9DABB600B29998443803A7DD28CEE5BDA27C6" } => Dynamite,
+            { Pid: ExplosiveUseProposal.InactivePid, BaseWeight: 4, Resource.Sha256: ExplosiveUseProposal.SourcePrototypeHash } => Plastic,
+            _ => null
+        }
+        : null;
+
+    internal static bool Supported(Prototype? prototype) => For(prototype) != null;
     internal static bool ValidSchedule(ExplosiveSchedule? schedule) => schedule != null
         && schedule.SelectedSeconds is >= ExplosiveTimer.MinimumSeconds and <= ExplosiveTimer.MaximumSeconds
         && schedule.SelectedSeconds % ExplosiveTimer.StepSeconds == 0

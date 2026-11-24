@@ -80,6 +80,8 @@ public sealed partial class WorldSession
         if (lost > 0 && lost >= HitPoints) return new(lost, true, next, Array.Empty<string>());
         _poison = next; _playerDamage += lost;
         _gameTime = Math.Min(_gameTime + ticks, CriticalRules.GameEndTicks - 1);
+        AdvanceRatCollapse(_gameTime);
+        if (HitPoints <= 0) return new(lost, true, _poison, Array.Empty<string>());
         ProcessDrugEvents(_gameTime);
         AdvanceSneak(sneakRandom ?? random);
         UpdateMorlisFlintWatch();
@@ -121,7 +123,11 @@ public sealed partial class WorldSession
         var fightLoads = ReferenceEquals(fight, _activeFight) ? _fightLoads : null;
         var fightTraps = ReferenceEquals(fight, _activeFight) ? _fightTraps : null;
         // The damage_p_proc of the last blows (GVAR 7, provoked geckos) run before the destroy_p_proc of the dead.
-        if (ReferenceEquals(fight, _activeFight) && !ReferenceEquals(fight, _duelFight)) ProcessFightDamage(fight);
+        if (ReferenceEquals(fight, _activeFight) && !ReferenceEquals(fight, _duelFight))
+        {
+            ProcessFightDamage(fight);
+            AdvanceRatCollapse(fight.GameTime);
+        }
         if (ReferenceEquals(fight, _activeFight)) { _activeFight = null; _fightLoads = null; DropFightTraps(); }
         CombatantState[] players = fight.Combatants.Where(c => c.IsPlayer).ToArray();
         if (players.Length != 1) return CombatCommitStatus.InvalidFight;
@@ -252,7 +258,7 @@ public sealed partial class WorldSession
                 || source.Header.Elevation != dead.Elevation || !HexNavigation.Valid(dead.Hex) || (source.Header.Flags & HexNavigation.Hidden) != 0)
                 throw new InvalidDataException("Checkpoint corpse does not match an encounter critter of its MAP.");
             HexNavigation navigation = area.Doors.Navigation(dead.Elevation);
-            if (navigation.IsExit(dead.Hex) || navigation.BlockersAt(dead.Hex).Any(b => b.FidType != 1 && !b.IsDoor))
+            if (navigation.IsExit(dead.Hex) || navigation.BlockersAt(dead.Hex).Any(b => b.FidType != 1 && !b.IsDoor && !IsRatRubble(b.Key)))
                 throw new InvalidDataException("Checkpoint corpse lies on geometry no critter can stand on.");
             if (dead.ByScript && SpawnedCritter(dead.Map, dead.Key) is not { Unscripted: true })
                 throw new InvalidDataException("Checkpoint script kill does not match a script-created critter.");
@@ -281,7 +287,7 @@ public sealed partial class WorldSession
                 || alive.HitPoints < 1 || alive.HitPoints > DerivedCombatStats.FromCritter(CritterPrototypeData.Read(prototype)).MaxHitPoints)
                 throw new InvalidDataException("Checkpoint survivor does not match an encounter critter of its MAP.");
             HexNavigation navigation = area.Doors.Navigation(alive.Elevation);
-            if (navigation.IsExit(alive.Hex) || navigation.BlockersAt(alive.Hex).Any(b => b.FidType != 1 && !b.IsDoor))
+            if (navigation.IsExit(alive.Hex) || navigation.BlockersAt(alive.Hex).Any(b => b.FidType != 1 && !b.IsDoor && !IsRatRubble(b.Key)))
                 throw new InvalidDataException("Checkpoint survivor stands on geometry no critter can stand on.");
             _survivors.Add((alive.Map, alive.Key), alive);
         }

@@ -10,12 +10,17 @@ namespace FalloutRemake.Preview;
 
 public partial class TemplePreview
 {
+    private int _shownRatCollapseStage;
+
     private PreviewLayout ProjectTempleLayout(PreviewLayout layout)
     {
         if (_campaign == null) return layout;
         int map = _campaign.CurrentMap;
         var roots = _campaign.Current.Map.ObjectLayers.SelectMany(l => l.Objects);
         var visitors = _campaign.ExtraPartyActors(map).AsEnumerable();
+        _shownRatCollapseStage = map == RatCollapseProfile.Map ? _campaign.RatCollapseStage : 0;
+        if (map == RatCollapseProfile.Map)
+            visitors = visitors.Concat(_campaign.RatCaveRubble(map).Where(o => o.Header.Pid != RatCollapseProfile.BlockerPid));
         string? escortOnAnotherElevation = null;
         if (_campaign.SmileyTownActor(map) is { } townActor) visitors = visitors.Append(townActor);
         if (map == PrologueWorldMap.ToxicCaves
