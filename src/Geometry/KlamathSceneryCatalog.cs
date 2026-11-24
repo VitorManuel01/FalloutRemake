@@ -54,7 +54,7 @@ public static class KlamathSceneryCatalog
 
     public static bool IsKlamathDowntownMap(int mapId) => mapId == DowntownMapId;
 
-    /// <summary>Resolves the 3D wall GLB path for a modular <see cref="KlamathWallPiece"/>.</summary>
+    /// <summary>Resolves the 3D GLB path for standalone ruins, cinderblock columns, and corral fence pieces.</summary>
     public static string WallModuleAsset(KlamathWallStyle style, KlamathWallPieceKind kind, int seed)
     {
         if (kind == KlamathWallPieceKind.FenceRail)
@@ -68,45 +68,14 @@ public static class KlamathSceneryCatalog
         }
         if (kind == KlamathWallPieceKind.FencePost)
             return ArroyoOverhaulDir + "ArroyoCorralPost.glb";
+        if (kind == KlamathWallPieceKind.CinderColumn || style == KlamathWallStyle.CinderColumn)
+            return ArchDir + "Kla_Shack_CinderColumn.glb";
 
-        return (style, kind) switch
+        return (seed % 3) switch
         {
-            (KlamathWallStyle.RedBrick, KlamathWallPieceKind.Doorway) => ArchDir + "Kla_BrickWall_Doorway.glb",
-            (KlamathWallStyle.RedBrick, KlamathWallPieceKind.Window) => ArchDir + "Kla_BrickWall_3Windows.glb",
-            (KlamathWallStyle.RedBrick, KlamathWallPieceKind.Corner) => ArchDir + "Kla_BrickWall_Endcap.glb",
-            (KlamathWallStyle.RedBrick, _) => ArchDir + "Kla_BrickWall_Straight.glb",
-
-            (KlamathWallStyle.InteriorPlaster, KlamathWallPieceKind.Doorway) => ArchDir + "Kla_DarkWall_InteriorDoorway.glb",
-            (KlamathWallStyle.InteriorPlaster, _) => ArchDir + "Kla_DarkWall_InteriorPlaster.glb",
-
-            (KlamathWallStyle.DarkRuin, KlamathWallPieceKind.Doorway) => ArchDir + "Kla_RuinWall_Doorway.glb",
-            (KlamathWallStyle.DarkRuin, KlamathWallPieceKind.Window) => (seed & 1) == 0 ? ArchDir + "Kla_RuinWall_Window01.glb" : ArchDir + "Kla_RuinWall_Window02.glb",
-            (KlamathWallStyle.DarkRuin, _) => (seed % 3) switch
-            {
-                0 => ArchDir + "Kla_RuinWall_Straight01.glb",
-                1 => ArchDir + "Kla_RuinWall_Straight02.glb",
-                _ => ArchDir + "Kla_RuinWall_LowTop.glb"
-            },
-
-            (KlamathWallStyle.ShackCorrugated, KlamathWallPieceKind.Doorway) => ArchDir + "Kla_Shack_DmgDoorway.glb",
-            (KlamathWallStyle.ShackCorrugated, _) => (seed % 3) switch
-            {
-                0 => ArchDir + "Kla_Shack_CorrugatedWall01.glb",
-                1 => ArchDir + "Kla_Shack_CorrugatedDam01.glb",
-                _ => ArchDir + "Kla_Shack_DmgWall01.glb"
-            },
-
-            (KlamathWallStyle.ShackMetal, KlamathWallPieceKind.Doorway) => ArchDir + "Kla_Shack_MetalDoorway.glb",
-            (KlamathWallStyle.ShackMetal, KlamathWallPieceKind.Corner) => ArchDir + "Kla_Shack_MetalCorner.glb",
-            (KlamathWallStyle.ShackMetal, _) => (seed & 1) == 0 ? ArchDir + "Kla_Shack_MetalFlat01.glb" : ArchDir + "Kla_Shack_MetalFlat02.glb",
-
-            (KlamathWallStyle.CinderColumn, _) => ArchDir + "Kla_Shack_CinderColumn.glb",
-            (KlamathWallStyle.Cinderblock, _) => ArchDir + "Kla_Shack_CinderWall.glb",
-
-            (KlamathWallStyle.DarkCorner, _) => ArchDir + "Kla_DarkWall_Endcap.glb",
-            (KlamathWallStyle.DarkArtDeco, KlamathWallPieceKind.Doorway) => ArchDir + "Kla_DarkWall_Doorway.glb",
-            (KlamathWallStyle.DarkArtDeco, KlamathWallPieceKind.Window) => ArchDir + "Kla_DarkWall_MeshWin.glb",
-            _ => ArchDir + "Kla_DarkWall_Straight.glb"
+            0 => ArchDir + "Kla_RuinWall_Straight01.glb",
+            1 => ArchDir + "Kla_RuinWall_Straight02.glb",
+            _ => ArchDir + "Kla_RuinWall_LowTop.glb"
         };
     }
 
@@ -180,15 +149,15 @@ public static class KlamathSceneryCatalog
 
         if (s is "table1" or "table2" or "table3" or "table4" or "table5" or "table7")
             return new(PropsDir + "Kla_Classic_TableRound.glb", 1.10f, 0.74f, KlamathPropCategory.Furniture, "Round Table");
-        if (s is "ltable3" or "ltable4" or "ltable5" or "ltable6" or "bvs26" or "bvs28" or "tblmetl2" or "tblrust4")
-            return new(PropsDir + "Kla_Prop_OfficeDesk.glb", 1.45f, 0.76f, KlamathPropCategory.Furniture, "Table", YawRadians: (s is "ltable4" or "ltable6") ? HalfPi : 0f);
+        if (s is "ltable3" or "ltable4" or "ltable5" or "ltable6" or "bvs26" or "bvs28" or "tblmetl2" or "tblrust4" or "tbl1000" or "tbl2000" or "tbl3000")
+            return new(PropsDir + "Kla_Prop_OfficeDesk.glb", 1.45f, 0.76f, KlamathPropCategory.Furniture, "Table", YawRadians: (s is "ltable4" or "ltable6" or "tbl2000") ? HalfPi : 0f);
         if (s is "desk1" or "mdesk1" or "mdesk2")
             return new(PropsDir + "Kla_Prop_OfficeDesk.glb", 1.60f, 0.78f, KlamathPropCategory.Container, "Office Desk", YawRadians: s == "mdesk2" ? HalfPi : 0f);
 
         if (s is "char05" or "char06")
             return new(PropsDir + "Kla_Classic_TireCouch.glb", 1.75f, 1.05f, KlamathPropCategory.Furniture, "Couch", YawRadians: s == "char05" ? HalfPi : 0f);
         if (s is "chair1" or "chair2" or "chair3" or "chair9" or "char01" or "char03" or "char04" or "bvs03"
-            or "ss104" or "ss105" or "ss109" or "ss110" or "ss114" or "ss118")
+            or "ss104" or "ss105" or "ss108" or "ss109" or "ss110" or "ss112" or "ss114" or "ss118")
             return new(PropsDir + "Kla_Classic_ChairMetal.glb", 0.65f, 0.88f, KlamathPropCategory.Furniture, "Chair", YawRadians: (v % 4) * HalfPi);
         if (s == "ss101")
             return new(PropsDir + "Kla_Classic_StoneBench.glb", 1.35f, 0.45f, KlamathPropCategory.Furniture, "Bench");
@@ -289,7 +258,7 @@ public static class KlamathSceneryCatalog
             return new(ArroyoRevampDir + "ArroyoHayPile.glb", 1.20f, 0.32f, KlamathPropCategory.Clutter, "Haybed", YawRadians: (v % 6) * 1.04f);
         if (s is "weed01" or "weed02" or "weed03" or "weed04" or "weed07" or "weed14" or "weed24" or "weed25" or "weed26")
             return new((v & 1) == 0 ? ArroyoOverhaulDir + "ArroyoGrassCluster01.glb" : ArroyoOverhaulDir + "ArroyoGrassCluster02.glb", 0.68f, 0.42f, KlamathPropCategory.Flora, "Dry Grass", YawRadians: (v % 6) * 1.04f);
-        if (s is "eggs5" or "eggs6" or "eggs7")
+        if (s is "eggs5" or "eggs6" or "eggs7" or "roks" or "roks2" or "roks3")
             return new((v % 4) switch
             {
                 0 => ArroyoOverhaulDir + "ArroyoBoulder01.glb",

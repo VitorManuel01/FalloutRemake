@@ -637,13 +637,17 @@ internal static class Prl04Tests
             Assert(plan.RoofClusters[0].ContainsPoint(plan.RoofClusters[0].Center, new GroundPoint(0, 0)));
         });
 
-        check("KLA-001 KlamathWallBuilder & KlamathSceneryCatalog classify urban kits, carve doorways, and map all 11 signs", () =>
+        check("KLA-001 KlamathWallBuilder & KlamathSceneryCatalog filter lintels, build continuous dual-sided runs, narrow windows, doors, corners, and map all 11 signs", () =>
         {
+            Assert(KlamathWallBuilder.IsOverheadLintelArt("nec108.frm") && KlamathWallBuilder.IsOverheadLintelArt("dorfrm1.frm"));
+            Assert(KlamathWallBuilder.ClassifyWallArt("nec108.frm") == KlamathWallStyle.Ignore);
             Assert(KlamathWallBuilder.ClassifyWallArt("nec053.frm") == KlamathWallStyle.RedBrick);
-            Assert(KlamathWallBuilder.ClassifyWallArt("nec096.frm") == KlamathWallStyle.DarkArtDeco);
+            Assert(KlamathWallBuilder.ClassifyWallArt("nec162.frm") == KlamathWallStyle.RedBrick && KlamathWallBuilder.IsWindowArt("nec162.frm"));
+            Assert(KlamathWallBuilder.ClassifyWallArt("nec096.frm") == KlamathWallStyle.InteriorPlaster);
             Assert(KlamathWallBuilder.ClassifyWallArt("nec078.frm") == KlamathWallStyle.InteriorPlaster);
+            Assert(KlamathWallBuilder.ClassifyWallArt("nec014.frm") == KlamathWallStyle.DarkArtDeco);
             Assert(KlamathWallBuilder.ClassifyWallArt("nec130.frm") == KlamathWallStyle.DarkRuin);
-            Assert(KlamathWallBuilder.ClassifyWallArt("nec146.frm") == KlamathWallStyle.DarkWindow);
+            Assert(KlamathWallBuilder.ClassifyWallArt("nec146.frm") == KlamathWallStyle.DarkWindow && KlamathWallBuilder.IsWindowArt("nec146.frm"));
             Assert(KlamathWallBuilder.ClassifyWallArt("jas1000.frm") == KlamathWallStyle.ShackCorrugated);
             Assert(KlamathWallBuilder.ClassifyWallArt("jds2000.frm") == KlamathWallStyle.ShackMetal);
             Assert(KlamathWallBuilder.ClassifyWallArt("fen7001.frm") == KlamathWallStyle.CorralFence);
@@ -659,19 +663,32 @@ internal static class Prl04Tests
             Assert(KlamathSceneryCatalog.TryResolveProp("sstove1.frm", 1)?.AssetPath.EndsWith("Kla_V13_Stove01.glb", StringComparison.Ordinal) == true);
             Assert(KlamathSceneryCatalog.TryResolveProp("stop1.frm", 1)?.AssetPath.EndsWith("Kla_Prop_StopSign.glb", StringComparison.Ordinal) == true);
 
-            // Verify wall chaining + doorway opening carving around a Door object
+            // Verify continuous L-corner chaining, lintel exclusion, narrow window carving, synced doorway opening, and watertight corner joint
             MapObject tmpl = WorldTests.Map(3, 4).ObjectLayers[0].Objects[0];
-            PreviewObject MkWall(int off, double x) => new(tmpl with { Key = "w:" + off, Offset = off, Header = tmpl.Header with { Pid = (3 << 24) | off } }, PreviewKind.Wall, new GroundPoint(x, 0), false);
-            PreviewObject MkDoor(int off, double x) => new(tmpl with { Key = "d:" + off, Offset = off, Subtype = 0, Header = tmpl.Header with { Pid = (2 << 24) | off } }, PreviewKind.Door, new GroundPoint(x, 0), false);
-            var objs = new[] { MkWall(1, -2.0), MkWall(2, -1.0), MkDoor(3, 0.0), MkWall(4, 1.0), MkWall(5, 2.0) };
+            PreviewObject MkWall(int off, double x, double z) => new(tmpl with { Key = "w:" + off, Offset = off, Header = tmpl.Header with { Pid = (3 << 24) | off } }, PreviewKind.Wall, new GroundPoint(x, z), false);
+            PreviewObject MkDoor(int off, double x, double z) => new(tmpl with { Key = "d:" + off, Offset = off, Subtype = 0, Header = tmpl.Header with { Pid = (2 << 24) | off } }, PreviewKind.Door, new GroundPoint(x, z), false);
+            var objs = new[]
+            {
+                MkWall(1, -2.0, 0), MkWall(2, -1.0, 0), MkDoor(3, 0.0, 0), MkWall(4, 1.0, 0), MkWall(5, 2.0, 0), MkWall(9, 2.6, 0),
+                MkWall(6, 0.0, 0), // overhead lintel nec108.frm — must be ignored!
+                MkWall(7, 3.2, 1.0), MkWall(8, 3.2, 2.0) // perpendicular Z wall forming an L-corner at (3.2, 0)
+            };
             KlamathWallPlan wplan = KlamathWallBuilder.Build(
                 objs,
-                _ => "nec053.frm",
+                o => o.Source.Offset switch { 6 => "nec108.frm", 5 => "nec162.frm", _ => "nec053.frm" },
                 _ => "wdoor1.frm",
-                o => new[] { new WallSegment(WallAxis.X, new GroundPoint(o.Position.X - 0.6, 0), new GroundPoint(o.Position.X + 0.6, 0)) });
+                o => o.Source.Offset is 7 or 8
+                    ? new[] { new WallSegment(WallAxis.Z, new GroundPoint(3.2, o.Position.Z - 0.6), new GroundPoint(3.2, o.Position.Z + 0.6)) }
+                    : new[] { new WallSegment(WallAxis.X, new GroundPoint(o.Position.X - 0.6, 0), new GroundPoint(o.Position.X + 0.6, 0)) });
+
+            Assert(wplan.Runs.Length == 2);
+            KlamathWallRun xRun = wplan.Runs.Single(r => r.Axis == WallAxis.X);
+            Assert(xRun.PosFaceStyle == KlamathWallStyle.RedBrick);
+            Assert(xRun.Openings.Any(o => o.Kind == KlamathOpeningKind.Door && Math.Abs(o.Width - KlamathWallBuilder.DoorOpeningWidth) < 0.01));
+            Assert(xRun.Openings.Any(o => o.Kind == KlamathOpeningKind.Window && Math.Abs(o.Width - KlamathWallBuilder.NarrowWindowWidth) < 0.01));
             Assert(wplan.Doors.Length == 1 && wplan.Doors[0].Axis == WallAxis.X);
-            Assert(wplan.Pieces.Any(p => p.Style == KlamathWallStyle.RedBrick && p.Kind == KlamathWallPieceKind.Doorway));
-            Assert(wplan.Pieces.Count(p => p.Style == KlamathWallStyle.RedBrick && p.Kind == KlamathWallPieceKind.Straight) >= 2);
+            Assert(wplan.Corners.Length == 1 && Math.Abs(wplan.Corners[0].Center.X - 3.2) < 0.05 && Math.Abs(wplan.Corners[0].Center.Z) < 0.05);
+            Assert(wplan.CoveredWallKeys.Contains("w:6")); // lintel key still covered so provisional box is hidden
         });
     }
 

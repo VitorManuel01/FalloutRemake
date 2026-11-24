@@ -72,16 +72,29 @@ public partial class TemplePreview
                 catch (Exception e) when (e is InvalidDataException or FileNotFoundException or KeyNotFoundException) { sprite = null; }
                 spriteCache[key] = sprite;
             }
-            return sprite == null ? Array.Empty<WallSegment>() : WallFootprint.Of(sprite, h.Tile, h.X, h.Y, _layout.Origin);
+            return sprite == null ? Array.Empty<WallSegment>() : WallFootprint.Of(sprite, h.Tile, h.X, h.Y, _layout.Origin, baseBand: 14);
         }
 
         string WallArt(PreviewObject o) => ArtName("art/walls/walls.lst", o.Source.Header.Fid & 0xFFF);
         string SceneryArt(PreviewObject o) => ArtName("art/scenery/scenery.lst", o.Source.Header.Fid & 0xFFF);
         string ItemArt(PreviewObject o) => ArtName("art/items/items.lst", o.Source.Header.Fid & 0xFFF);
 
-        _klamathWallPlan = KlamathWallBuilder.Build(_layout.Objects, WallArt, SceneryArt, ResolveFootprint);
+        _klamathWallPlan = KlamathWallBuilder.Build(
+            _layout.Objects,
+            WallArt,
+            SceneryArt,
+            ResolveFootprint,
+            _klamathTerrainPlan?.RoofClusters,
+            _layout.Origin);
 
-        // Batch modular wall/fence pieces by asset path into MultiMeshInstance3D (super crisp & fast!)
+        var wallsNode = new Node3D { Name = "KlamathWalls" };
+        _klamathRoot.AddChild(wallsNode);
+
+        // Emit continuous dual-sided PBR architectural walls, narrow 2x6 barred windows, doorframes & watertight corners
+        BuildKlamathWallMeshes(wallsNode, _klamathWallPlan);
+        _klamathWallCount = _klamathWallPlan.Runs.Length + _klamathWallPlan.Corners.Length;
+
+        // Batch standalone ruins, cinderblock columns, and corral fences by GLB into MultiMeshInstance3D
         var wallBatches = new Dictionary<string, List<Transform3D>>(StringComparer.OrdinalIgnoreCase);
         var fenceBatches = new Dictionary<string, List<Transform3D>>(StringComparer.OrdinalIgnoreCase);
 
@@ -100,8 +113,6 @@ public partial class TemplePreview
             _klamathWallCount++;
         }
 
-        var wallsNode = new Node3D { Name = "KlamathWalls" };
-        _klamathRoot.AddChild(wallsNode);
         EmitKlamathMultiMeshBatches(wallsNode, wallBatches, applyWallCutout: true, castShadow: true);
         EmitKlamathMultiMeshBatches(wallsNode, fenceBatches, applyWallCutout: false, castShadow: true);
 
@@ -178,7 +189,9 @@ public partial class TemplePreview
                 -(asset.Bounds.Position.X + sz.X * 0.5f),
                 -asset.Bounds.Position.Y,
                 -(asset.Bounds.Position.Z + sz.Z * 0.5f));
-            var meshRootTf = new Transform3D(new Basis(Vector3.Up, meshRot).Scaled(scaleVec), Vector3.Zero)
+            // Scale in local mesh axes FIRST, then rotate around Y so meshLongZ doors never stretch sideways!
+            Basis meshBasis = new Basis(Vector3.Up, meshRot) * Basis.FromScale(scaleVec);
+            var meshRootTf = new Transform3D(meshBasis, Vector3.Zero)
                 * new Transform3D(Basis.Identity, centerOff);
 
             foreach (ArroyoPart part in asset.Parts)
@@ -319,20 +332,22 @@ public partial class TemplePreview
 
         ApplyDoorVisuals(animate: false);
         UpdateKlamathRoofOcclusion();
-        GD.Print($"KLAMATH_DOWNTOWN_3D_OK: {_klamathWallCount} wall/fence pieces, {_klamathRoofs.Count} revealable roofs, {_klamathDoors.Count} 3D doors, {_klamathPropCount} props, {_klamathSignCount} exclusive signs ({_klamathMissingCount} missing).");
+        int winOpenings = _klamathWallPlan!.Runs.Sum(r => r.Openings.Count(o => o.Kind == KlamathOpeningKind.Window));
+        int doorOpenings = _klamathWallPlan.Runs.Sum(r => r.Openings.Count(o => o.Kind == KlamathOpeningKind.Door));
+        GD.Print($"KLAMATH_DOWNTOWN_3D_OK: {_klamathWallPlan.Runs.Length} continuous runs ({winOpenings} narrow windows, {doorOpenings} framed doorways), {_klamathWallPlan.Corners.Length} corners, {_klamathWallPlan.Pieces.Length} ruins/fences, {_klamathRoofs.Count} roofs, {_klamathDoors.Count} 3D doors, {_klamathPropCount} props, {_klamathSignCount} signs ({_klamathMissingCount} missing).");
     }
 
     private static Transform3D BuildKlamathWallTransform(Aabb bounds, KlamathWallPiece piece)
     {
         Vector3 sz = bounds.Size;
-        if (piece.Kind is KlamathWallPieceKind.Corner or KlamathWallPieceKind.FencePost)
+        if (piece.Kind is KlamathWallPieceKind.CinderColumn or KlamathWallPieceKind.FencePost)
         {
             float sx = (float)piece.Length / MathF.Max(0.05f, sz.X);
             float sy = (float)piece.Height / MathF.Max(0.05f, sz.Y);
             float st = (float)piece.Thickness / MathF.Max(0.05f, sz.Z);
             Vector3 cOff = new(-(bounds.Position.X + sz.X * 0.5f), -bounds.Position.Y, -(bounds.Position.Z + sz.Z * 0.5f));
             return new Transform3D(Basis.Identity, Point(piece.Center, 0f))
-                * new Transform3D(Basis.Identity.Scaled(new Vector3(sx, sy, st)), Vector3.Zero)
+                * new Transform3D(Basis.FromScale(new Vector3(sx, sy, st)), Vector3.Zero)
                 * new Transform3D(Basis.Identity, cOff);
         }
 
@@ -344,11 +359,9 @@ public partial class TemplePreview
 
         float scaleLen = (float)piece.Length / meshLen;
         float scaleH = (float)piece.Height / meshH;
-        // Preserve natural structural thickness of FO3 ruins & shacks without pancake-flattening them
-        float targetThick = piece.Style == KlamathWallStyle.DarkRuin ? MathF.Max(0.55f, meshThick * 0.65f) : (float)piece.Thickness;
+        float targetThick = piece.Style == KlamathWallStyle.DarkRuin ? MathF.Max(0.50f, meshThick * 0.65f) : (float)piece.Thickness;
         float scaleThick = Math.Clamp(targetThick / meshThick, 0.38f, 1.35f);
 
-        // Compute rotation so mesh's long horizontal axis aligns with piece.Axis (X or Z)
         float yaw = (piece.Axis, meshLongZ) switch
         {
             (WallAxis.X, false) => 0f,
@@ -367,8 +380,10 @@ public partial class TemplePreview
             -bounds.Position.Y,
             -(bounds.Position.Z + sz.Z * 0.5f));
 
+        // Scale in local mesh space FIRST, then rotate by yaw so meshLongZ pieces align along piece.Axis!
+        Basis meshBasis = new Basis(Vector3.Up, yaw) * Basis.FromScale(scaleVec);
         return new Transform3D(Basis.Identity, Point(piece.Center, 0f))
-            * new Transform3D(new Basis(Vector3.Up, yaw).Scaled(scaleVec), Vector3.Zero)
+            * new Transform3D(meshBasis, Vector3.Zero)
             * new Transform3D(Basis.Identity, centerOff);
     }
 
@@ -379,7 +394,9 @@ public partial class TemplePreview
         float meshX = MathF.Max(0.05f, sz.X);
         float meshZ = MathF.Max(0.05f, sz.Z);
         float meshY = MathF.Max(0.02f, sz.Y);
-        float roofY = (float)KlamathWallBuilder.ExteriorWallHeight - 0.04f;
+        float roofY = (float)(cluster.Style == KlamathRoofStyle.CorrugatedShack
+            ? KlamathWallBuilder.ShackWallHeight - 0.02
+            : KlamathWallBuilder.ExteriorWallHeight - 0.02);
         float targetY = cluster.Style == KlamathRoofStyle.CorrugatedShack ? 0.24f : 0.18f;
         float sy = Math.Clamp(targetY / meshY, 0.4f, 1.4f);
 
@@ -408,21 +425,21 @@ public partial class TemplePreview
                 GroundPoint c0 = FalloutGrid.SquareCenter(sq) - origin;
                 GroundPoint c1 = FalloutGrid.SquareCenter(sqRD) - origin;
                 center = new GroundPoint((c0.X + c1.X) * 0.5, (c0.Z + c1.Z) * 0.5);
-                tileW = FalloutGrid.FloorWidth * 2.0 + 0.08;
-                tileD = FalloutGrid.FloorDepth * 2.0 + 0.08;
+                tileW = FalloutGrid.FloorWidth * 2.0 + 0.22;
+                tileD = FalloutGrid.FloorDepth * 2.0 + 0.22;
             }
             else
             {
                 remaining.Remove(sq);
                 center = FalloutGrid.SquareCenter(sq) - origin;
-                tileW = FalloutGrid.FloorWidth + 0.06;
-                tileD = FalloutGrid.FloorDepth + 0.06;
+                tileW = FalloutGrid.FloorWidth + 0.18;
+                tileD = FalloutGrid.FloorDepth + 0.18;
             }
 
             float sx = (float)tileW / meshX;
             float szScale = (float)tileD / meshZ;
             Transform3D tf = new Transform3D(Basis.Identity, Point(center, roofY))
-                * new Transform3D(Basis.Identity.Scaled(new Vector3(sx, sy, szScale)), Vector3.Zero)
+                * new Transform3D(Basis.FromScale(new Vector3(sx, sy, szScale)), Vector3.Zero)
                 * new Transform3D(Basis.Identity, cOff);
             list.Add(tf);
         }
@@ -437,32 +454,30 @@ public partial class TemplePreview
     {
         // Determine expected wall axis from defaultYaw (0 -> WallAxis.X facing +Z; -PI/2 -> WallAxis.Z facing -X)
         WallAxis expectedAxis = MathF.Abs(defaultYaw) > 0.7f ? WallAxis.Z : WallAxis.X;
-        double bestDist = 1.65;
-        KlamathWallPiece? best = null;
-        foreach (KlamathWallPiece p in plan.Pieces)
+        double bestDist = 1.85;
+        KlamathWallRun? best = null;
+        foreach (KlamathWallRun run in plan.Runs)
         {
-            if (p.Axis != expectedAxis || p.Kind is KlamathWallPieceKind.Corner or KlamathWallPieceKind.FenceRail or KlamathWallPieceKind.FencePost)
-                continue;
-            double dx = Math.Abs(p.Center.X - rawPos.X);
-            double dz = Math.Abs(p.Center.Z - rawPos.Z);
-            double perp = expectedAxis == WallAxis.X ? dz : dx;
-            double along = expectedAxis == WallAxis.X ? dx : dz;
-            if (along > p.Length * 0.5 + 0.95) continue;
-            if (perp < bestDist)
+            if (run.Axis != expectedAxis) continue;
+            double along = expectedAxis == WallAxis.X ? rawPos.X : rawPos.Z;
+            double perp = expectedAxis == WallAxis.X ? rawPos.Z : rawPos.X;
+            if (along < run.From - 0.45 || along > run.To + 0.45) continue;
+            double d = Math.Abs(perp - run.Perp);
+            if (d < bestDist)
             {
-                bestDist = perp;
-                best = p;
+                bestDist = d;
+                best = run;
             }
         }
 
         if (best == null)
             return (Point(rawPos, heightOffset), defaultYaw);
 
-        // Place flush against the camera-facing front surface (+Z for WallAxis.X; -X for WallAxis.Z) + 0.04m proud
-        double halfT = best.Thickness * 0.5 + 0.05;
+        // Place flush against the camera-facing front surface (+Z for WallAxis.X; -X for WallAxis.Z) + 0.072m proud of pilasters
+        double halfT = best.Thickness * 0.5 + 0.072;
         GroundPoint snapped = expectedAxis == WallAxis.X
-            ? new GroundPoint(rawPos.X, best.Center.Z + halfT)
-            : new GroundPoint(best.Center.X - halfT, rawPos.Z);
+            ? new GroundPoint(rawPos.X, best.Perp + halfT)
+            : new GroundPoint(best.Perp - halfT, rawPos.Z);
         return (Point(snapped, heightOffset), defaultYaw);
     }
 
@@ -628,8 +643,9 @@ public partial class TemplePreview
         Assert(_campaign?.CurrentMap == PrologueWorldMap.Downtown, "Klamath scene check must start in Klamath Downtown (Map 9).");
         Assert(_klamathTerrainPlan != null && _klamathTerrainPlan.TileCount >= 3000 && _klamathTerrainPlan.RoofClusters.Length >= 10,
             $"Klamath terrain plan incomplete: tiles={_klamathTerrainPlan?.TileCount}, roofs={_klamathTerrainPlan?.RoofClusters.Length}.");
-        Assert(_klamathWallCount >= 120 && _klamathDoors.Count >= 30 && _klamathPropCount >= 300 && _klamathSignCount >= 10,
-            $"Klamath Downtown 3D assembly incomplete: walls={_klamathWallCount}, doors={_klamathDoors.Count}, props={_klamathPropCount}, signs={_klamathSignCount}.");
+        Assert(_klamathWallPlan != null && _klamathWallPlan.Runs.Length >= 40 && _klamathWallPlan.Corners.Length >= 20
+            && _klamathDoors.Count >= 30 && _klamathPropCount >= 300 && _klamathSignCount >= 10,
+            $"Klamath Downtown 3D assembly incomplete: runs={_klamathWallPlan?.Runs.Length}, corners={_klamathWallPlan?.Corners.Length}, pieces={_klamathWallPlan?.Pieces.Length}, doors={_klamathDoors.Count}, props={_klamathPropCount}, signs={_klamathSignCount}.");
         Assert(_klamathMissingCount == 0, $"Klamath Downtown had {_klamathMissingCount} missing 3D GLB assets.");
 
         // 1. Toggle [O] Original Floor & restore cleanly

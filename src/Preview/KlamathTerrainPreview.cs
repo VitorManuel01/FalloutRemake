@@ -93,20 +93,20 @@ void fragment() {
     // 1. Weathered Pre-War Cracked Asphalt Road (dark charcoal black-grey with subtle dust in crevices)
     float crack_f = abs(k_fbm(v_world_pos.xz * 0.85) - 0.50);
     float asphalt_crack = smoothstep(0.042, 0.008, crack_f);
-    float road_dust = smoothstep(0.48, 0.85, macro) * 0.22;
-    vec3 asphalt_col = mix(vec3(0.052, 0.055, 0.058), vec3(0.092, 0.090, 0.086), micro) * (0.76 + 0.44 * rock_tex.g);
-    asphalt_col = mix(asphalt_col, dirt_col * 0.62, road_dust + asphalt_crack * 0.32);
-    asphalt_col *= (1.0 - asphalt_crack * 0.38);
+    float road_dust = smoothstep(0.55, 0.88, macro) * 0.12;
+    vec3 asphalt_col = mix(vec3(0.028, 0.030, 0.034), vec3(0.054, 0.056, 0.058), micro) * (0.78 + 0.42 * rock_tex.g);
+    asphalt_col = mix(asphalt_col, dirt_col * 0.48, road_dust + asphalt_crack * 0.24);
+    asphalt_col *= (1.0 - asphalt_crack * 0.42);
 
-    // 2. Pre-War Concrete Sidewalk Slabs (weathered medium-dark slate concrete with expansion seams)
+    // 2. Pre-War Concrete Sidewalk Slabs (weathered medium-dark cool slate concrete with subtle expansion seams)
     vec2 slab_uv = fract(v_world_pos.xz / vec2(1.73205, 2.0));
-    float seam_x = smoothstep(0.040, 0.010, min(slab_uv.x, 1.0 - slab_uv.x));
-    float seam_z = smoothstep(0.034, 0.008, min(slab_uv.y, 1.0 - slab_uv.y));
+    float seam_x = smoothstep(0.036, 0.008, min(slab_uv.x, 1.0 - slab_uv.x));
+    float seam_z = smoothstep(0.030, 0.007, min(slab_uv.y, 1.0 - slab_uv.y));
     float slab_seam = max(seam_x, seam_z);
     float slab_id = k_hash21(floor(v_world_pos.xz / vec2(1.73205, 2.0)));
-    vec3 sidewalk_col = vec3(0.155, 0.160, 0.162) * mix(0.84, 1.12, slab_id) * (0.76 + 0.44 * rock_tex.r);
-    sidewalk_col = mix(sidewalk_col, dirt_col * 0.65, smoothstep(0.55, 0.86, macro) * 0.26);
-    sidewalk_col *= (1.0 - slab_seam * 0.50);
+    vec3 sidewalk_col = vec3(0.095, 0.100, 0.108) * mix(0.86, 1.10, slab_id) * (0.78 + 0.42 * rock_tex.r);
+    sidewalk_col = mix(sidewalk_col, dirt_col * 0.50, smoothstep(0.60, 0.88, macro) * 0.16);
+    sidewalk_col *= (1.0 - slab_seam * 0.36);
 
     // 3. Tilled Dark Garden Soil (hoed rows matching Klamath central garden & cornfields)
     float furrow = sin(v_world_pos.x * 8.5 + k_vnoise(v_world_pos.xz * 1.4) * 1.8) * 0.5 + 0.5;
