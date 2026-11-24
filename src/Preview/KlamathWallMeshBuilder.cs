@@ -7,9 +7,10 @@ namespace FalloutRemake.Preview;
 
 /// <summary>
 /// Procedural continuous architectural mesh builder for Klamath Downtown (<c>maps/kladwtwn.map</c>, Map 9).
-/// Renders dual-sided PBR walls with seamless world-space meter UVs (FO4/SAG 1024px textures), narrow Fallout 2
-/// 2x6 vertical barred glass-block windows, recessed dark doorframes, Art-Deco exterior relief pilasters/plinths/cornices,
-/// watertight stepped Art-Deco corner pilasters with oxidized bronze fins, and matte charcoal interior cutaway caps.
+/// Renders dual-sided PBR walls with seamless world-space meter UVs, narrow Fallout 2 2x6 vertical barred
+/// glass-block windows, compact wood/mesh shack windows, recessed doorframes, Art-Deco exterior relief pilasters,
+/// watertight stepped bronze-finned Art-Deco corners, thin wood-framed corrugated tin shacks (Vic's Shack &amp;
+/// Outhouses), and seamless crumbled Dark Art-Deco ruined walls with dark rubble &amp; exposed rusty rebar.
 /// Every generated mesh integrates directly with <see cref="TemplePreview.ApplyWallCutoutToMesh"/>.
 /// </summary>
 public partial class TemplePreview
@@ -28,7 +29,9 @@ public partial class TemplePreview
         TrimDark = 7,
         TrimBrickStone = 8,
         BronzeAccent = 9,
-        WindowGlass = 10
+        WindowGlass = 10,
+        ShackWood = 11,
+        RustyRebar = 12
     }
 
     private sealed class WallMeshAccum
@@ -183,9 +186,9 @@ public partial class TemplePreview
             [KlamathMatSlot.InteriorPlaster] = LoadKlamathWallPbrMaterial(
                 "KlaWall_InteriorPlaster", new Color(0.88f, 0.90f, 0.94f), roughnessScale: 0.96f, metallic: 0.0f, normalScale: 0.70f, useMetallicMap: false),
             [KlamathMatSlot.ShackCorrugated] = LoadKlamathWallPbrMaterial(
-                "KlaWall_ShackCorrugated", new Color(0.93f, 0.91f, 0.88f), roughnessScale: 0.90f, metallic: 0.35f, normalScale: 0.92f, useMetallicMap: true),
+                "KlaWall_ShackCorrugated", new Color(0.68f, 0.65f, 0.62f), roughnessScale: 0.86f, metallic: 0.36f, normalScale: 1.05f, useMetallicMap: true),
             [KlamathMatSlot.ShackMetal] = LoadKlamathWallPbrMaterial(
-                "KlaWall_ShackMetal", new Color(0.90f, 0.88f, 0.86f), roughnessScale: 0.88f, metallic: 0.38f, normalScale: 0.82f, useMetallicMap: true),
+                "KlaWall_ShackMetal", new Color(0.76f, 0.74f, 0.70f), roughnessScale: 0.86f, metallic: 0.38f, normalScale: 0.92f, useMetallicMap: true),
             [KlamathMatSlot.Cinderblock] = LoadKlamathWallPbrMaterial(
                 "KlaWall_Cinderblock", new Color(0.88f, 0.88f, 0.90f), roughnessScale: 0.96f, metallic: 0.0f, normalScale: 0.85f, useMetallicMap: false),
 
@@ -219,11 +222,26 @@ public partial class TemplePreview
             }),
             [KlamathMatSlot.WindowGlass] = _worldResources.Own(new StandardMaterial3D
             {
-                // Opaque frosted dark grey glass blocks: authentic Fallout 2 look + compatible with player wall cutout!
                 AlbedoColor = new Color(0.30f, 0.33f, 0.36f),
                 Roughness = 0.24f,
                 Metallic = 0.20f,
                 MetallicSpecular = 0.78f
+            }),
+            [KlamathMatSlot.ShackWood] = _worldResources.Own(new StandardMaterial3D
+            {
+                // Weathered Oregon timber posts, top rails & framing beams inside corrugated tin shacks
+                AlbedoColor = new Color(0.30f, 0.20f, 0.13f),
+                Roughness = 0.92f,
+                Metallic = 0.0f,
+                MetallicSpecular = 0.18f
+            }),
+            [KlamathMatSlot.RustyRebar] = _worldResources.Own(new StandardMaterial3D
+            {
+                // Exposed oxidized iron rebar protruding from crumbled pre-war Dark Art-Deco ruins
+                AlbedoColor = new Color(0.16f, 0.10f, 0.08f),
+                Roughness = 0.82f,
+                Metallic = 0.42f,
+                MetallicSpecular = 0.38f
             })
         };
         return mats;
@@ -244,8 +262,8 @@ public partial class TemplePreview
         KlamathWallStyle.RedBrick => 1.65f,
         KlamathWallStyle.InteriorPlaster => 2.5f,
         KlamathWallStyle.Cinderblock => 1.8f,
-        KlamathWallStyle.ShackCorrugated => 2.2f,
-        KlamathWallStyle.ShackMetal => 2.2f,
+        KlamathWallStyle.ShackCorrugated => 1.35f,
+        KlamathWallStyle.ShackMetal => 1.65f,
         _ => 2.4f
     };
 
@@ -253,9 +271,8 @@ public partial class TemplePreview
         s is KlamathWallStyle.ShackCorrugated or KlamathWallStyle.ShackMetal or KlamathWallStyle.Cinderblock;
 
     /// <summary>
-    /// Builds continuous procedural <see cref="ArrayMesh"/> batches for every <see cref="KlamathWallRun"/> and
-    /// <see cref="KlamathCornerJoint"/> in <paramref name="plan"/>, attaching them to <paramref name="parent"/>
-    /// with Fallout 2 player-reveal wall cutout enabled.
+    /// Builds continuous procedural <see cref="ArrayMesh"/> batches for every <see cref="KlamathWallRun"/>,
+    /// <see cref="KlamathCornerJoint"/>, and crumbled <see cref="KlamathRuinRun"/> in <paramref name="plan"/>.
     /// </summary>
     private void BuildKlamathWallMeshes(Node3D parent, KlamathWallPlan plan)
     {
@@ -269,6 +286,9 @@ public partial class TemplePreview
 
         foreach (KlamathCornerJoint corner in plan.Corners)
             EmitCornerJointGeometry(corner, accums);
+
+        foreach (KlamathRuinRun ruin in plan.Ruins)
+            EmitRuinRunGeometry(ruin, accums);
 
         foreach (var (slot, accum) in accums)
         {
@@ -303,10 +323,9 @@ public partial class TemplePreview
         float negUv = StyleUvScale(run.NegFaceStyle);
         float posUv = StyleUvScale(run.PosFaceStyle);
         bool isShack = IsShackStyle(run.NegFaceStyle) || IsShackStyle(run.PosFaceStyle);
-        KlamathMatSlot capSlot = isShack ? KlamathMatSlot.TrimDark : KlamathMatSlot.WallCap;
+        KlamathMatSlot capSlot = isShack ? negSlot : KlamathMatSlot.WallCap;
+        KlamathMatSlot jambSlot = isShack ? KlamathMatSlot.ShackWood : KlamathMatSlot.TrimDark;
 
-        // Helper: emits a solid wall sub-block spanning along [a0, a1] and height [y0, y1]
-        // with NegFace on negSlot, PosFace on posSlot, optional TopCap on capSlot, and optional jamb faces.
         void EmitDualWallSlab(
             float a0, float a1, float y0, float y1,
             bool emitTop, bool emitBottom, bool emitStartCap, bool emitEndCap)
@@ -327,7 +346,7 @@ public partial class TemplePreview
                     accums[capSlot].AddBox(x0, x1, y0, y1, z0, z1, 1.5f,
                         emitTop: true, emitBottom: false, emitNegX: false, emitPosX: false, emitNegZ: false, emitPosZ: false);
                 if (emitBottom || emitStartCap || emitEndCap)
-                    accums[KlamathMatSlot.TrimDark].AddBox(x0, x1, y0, y1, z0, z1, 1.5f,
+                    accums[jambSlot].AddBox(x0, x1, y0, y1, z0, z1, 1.5f,
                         emitTop: false, emitBottom: emitBottom, emitNegX: emitStartCap, emitPosX: emitEndCap, emitNegZ: false, emitPosZ: false);
             }
             else
@@ -340,12 +359,11 @@ public partial class TemplePreview
                     accums[capSlot].AddBox(x0, x1, y0, y1, z0, z1, 1.5f,
                         emitTop: true, emitBottom: false, emitNegX: false, emitPosX: false, emitNegZ: false, emitPosZ: false);
                 if (emitBottom || emitStartCap || emitEndCap)
-                    accums[KlamathMatSlot.TrimDark].AddBox(x0, x1, y0, y1, z0, z1, 1.5f,
+                    accums[jambSlot].AddBox(x0, x1, y0, y1, z0, z1, 1.5f,
                         emitTop: false, emitBottom: emitBottom, emitNegX: false, emitPosX: false, emitNegZ: emitStartCap, emitPosZ: emitEndCap);
             }
         }
 
-        // Helper: emits a box in wall-local coordinates (along [a0, a1], height [y0, y1], perp offset [p0, p1])
         void EmitWallLocalBox(KlamathMatSlot slot, float a0, float a1, float y0, float y1, float p0, float p1, float uvScale = 1.5f)
         {
             if (a1 - a0 < 0.002f || y1 - y0 < 0.002f || p1 - p0 < 0.002f) return;
@@ -355,7 +373,6 @@ public partial class TemplePreview
                 accums[slot].AddBox(perp + p0, perp + p1, y0, y1, a0, a1, uvScale, emitTop: true, emitBottom: true);
         }
 
-        // Track solid piers [a0, a1] so exterior Art-Deco pilasters and base plinths skip doorways cleanly
         var solidIntervals = new List<(float A0, float A1)>();
         float cur = from;
 
@@ -365,7 +382,6 @@ public partial class TemplePreview
             float o1 = MathF.Min(to, (float)(op.CenterAlong + op.Width * 0.5));
             if (o1 - o0 < 0.12f) continue;
 
-            // Solid wall pier before this opening
             if (o0 > cur + 0.01f)
             {
                 EmitDualWallSlab(cur, o0, 0f, h, emitTop: true, emitBottom: false, emitStartCap: cur <= from + 0.01f, emitEndCap: true);
@@ -375,35 +391,59 @@ public partial class TemplePreview
             float ob = Math.Clamp((float)op.BottomY, 0f, h - 0.15f);
             float ot = Math.Clamp((float)op.TopY, ob + 0.15f, h - 0.10f);
 
-            // Sill below window opening (if any)
             if (ob > 0.02f)
                 EmitDualWallSlab(o0, o1, 0f, ob, emitTop: true, emitBottom: false, emitStartCap: false, emitEndCap: false);
 
-            // Lintel above door or window opening
             if (ot < h - 0.02f)
                 EmitDualWallSlab(o0, o1, ot, h, emitTop: true, emitBottom: true, emitStartCap: false, emitEndCap: false);
 
             if (op.Kind == KlamathOpeningKind.Door)
             {
-                // Crisp recessed dark doorframe jambs + header framing the 1.24m x 2.18m opening
-                float frameW = 0.062f;
-                float frameOut = ht + 0.032f;
-                EmitWallLocalBox(KlamathMatSlot.TrimDark, o0, o0 + frameW, 0f, ot, -frameOut, frameOut);
-                EmitWallLocalBox(KlamathMatSlot.TrimDark, o1 - frameW, o1, 0f, ot, -frameOut, frameOut);
-                EmitWallLocalBox(KlamathMatSlot.TrimDark, o0 - 0.04f, o1 + 0.04f, ot - 0.045f, ot + 0.075f, -(ht + 0.045f), ht + 0.045f);
+                KlamathMatSlot dfMat = isShack ? KlamathMatSlot.ShackWood : KlamathMatSlot.TrimDark;
+                float frameW = isShack ? 0.055f : 0.062f;
+                float frameOut = ht + (isShack ? 0.030f : 0.032f);
+                EmitWallLocalBox(dfMat, o0, o0 + frameW, 0f, ot, -frameOut, frameOut);
+                EmitWallLocalBox(dfMat, o1 - frameW, o1, 0f, ot, -frameOut, frameOut);
+                EmitWallLocalBox(dfMat, o0 - 0.03f, o1 + 0.03f, ot - 0.04f, ot + 0.065f, -(ht + 0.038f), ht + 0.038f);
+            }
+            else if (op.Kind == KlamathOpeningKind.ShackWindow)
+            {
+                // Compact wood/iron framed shack window with wire-mesh grille (Vic's Shack NW & SE windows!)
+                float fW = 0.055f;
+                float fOut = ht + 0.032f;
+                EmitWallLocalBox(KlamathMatSlot.ShackWood, o0, o0 + fW, ob, ot, -fOut, fOut);
+                EmitWallLocalBox(KlamathMatSlot.ShackWood, o1 - fW, o1, ob, ot, -fOut, fOut);
+                EmitWallLocalBox(KlamathMatSlot.ShackWood, o0 - 0.03f, o1 + 0.03f, ob - 0.045f, ob + 0.045f, -(ht + 0.042f), ht + 0.042f);
+                EmitWallLocalBox(KlamathMatSlot.ShackWood, o0 - 0.03f, o1 + 0.03f, ot - 0.045f, ot + 0.045f, -(ht + 0.042f), ht + 0.042f);
+
+                float inner0 = o0 + fW;
+                float inner1 = o1 - fW;
+                float innerB = ob + 0.04f;
+                float innerT = ot - 0.04f;
+                EmitWallLocalBox(KlamathMatSlot.WindowGlass, inner0, inner1, innerB, innerT, -0.025f, 0.025f);
+
+                // 4x3 weathered iron wire-mesh / shutter bars
+                for (int c = 1; c < 4; c++)
+                {
+                    float xa = inner0 + (inner1 - inner0) * (c / 4f);
+                    EmitWallLocalBox(KlamathMatSlot.RustyRebar, xa - 0.014f, xa + 0.014f, innerB, innerT, -0.042f, 0.042f);
+                }
+                for (int r = 1; r < 3; r++)
+                {
+                    float ya = innerB + (innerT - innerB) * (r / 3f);
+                    EmitWallLocalBox(KlamathMatSlot.RustyRebar, inner0, inner1, ya - 0.014f, ya + 0.014f, -0.042f, 0.042f);
+                }
             }
             else
             {
                 // Narrow vertical Fallout 2 barred glass-block window (0.58m x 1.66m, 2 columns x 6 rows!)
                 float fW = 0.048f;
                 float fOut = ht + 0.024f;
-                // Outer vertical jambs + sill + head trim
                 EmitWallLocalBox(KlamathMatSlot.TrimDark, o0, o0 + fW, ob, ot, -fOut, fOut);
                 EmitWallLocalBox(KlamathMatSlot.TrimDark, o1 - fW, o1, ob, ot, -fOut, fOut);
                 EmitWallLocalBox(KlamathMatSlot.TrimDark, o0 - 0.03f, o1 + 0.03f, ob - 0.045f, ob + 0.045f, -(ht + 0.04f), ht + 0.04f);
                 EmitWallLocalBox(KlamathMatSlot.TrimDark, o0 - 0.03f, o1 + 0.03f, ot - 0.045f, ot + 0.045f, -(ht + 0.04f), ht + 0.04f);
 
-                // Recessed frosted glass-block core pane
                 float inner0 = o0 + fW;
                 float inner1 = o1 - fW;
                 float innerB = ob + 0.04f;
@@ -411,14 +451,12 @@ public partial class TemplePreview
                 float glassHalfT = MathF.Max(0.03f, ht - 0.085f);
                 EmitWallLocalBox(KlamathMatSlot.WindowGlass, inner0, inner1, innerB, innerT, -glassHalfT, glassHalfT);
 
-                // 2x6 Art-Deco mullion grille (1 vertical center bar + 5 horizontal bars proud of glass!)
                 float barHalfT = glassHalfT + 0.032f;
                 float midA = (inner0 + inner1) * 0.5f;
                 EmitWallLocalBox(KlamathMatSlot.TrimDark, midA - 0.018f, midA + 0.018f, innerB, innerT, -barHalfT, barHalfT);
-                int rows = isShack ? 4 : 6;
-                for (int r = 1; r < rows; r++)
+                for (int r = 1; r < 6; r++)
                 {
-                    float yBar = innerB + (innerT - innerB) * (r / (float)rows);
+                    float yBar = innerB + (innerT - innerB) * (r / 6f);
                     EmitWallLocalBox(KlamathMatSlot.TrimDark, inner0, inner1, yBar - 0.017f, yBar + 0.017f, -barHalfT, barHalfT);
                 }
             }
@@ -426,15 +464,55 @@ public partial class TemplePreview
             cur = o1;
         }
 
-        // Trailing solid wall segment
         if (to > cur + 0.01f)
         {
             EmitDualWallSlab(cur, to, 0f, h, emitTop: true, emitBottom: false, emitStartCap: cur <= from + 0.01f, emitEndCap: true);
             solidIntervals.Add((cur, to));
         }
 
-        // Exterior architectural detailing: plinth, cornice, and Art-Deco vertical pilasters (strictly on exterior face!)
-        if (!run.IsInteriorDivider && !isShack)
+        // Authentic weathered timber framing beams & studs strictly on the INTERIOR face(s) of corrugated tin shacks
+        // (exterior street facades remain pure continuous vertical corrugated galvanized steel, matching Vic's Shack & Outhouses!).
+        if (isShack)
+        {
+            float beamIn = ht - 0.005f;
+            float beamOut = ht + 0.062f;
+            bool emitNegBeam = run.NegIsInside;
+            bool emitPosBeam = run.PosIsInside;
+            if (!emitNegBeam && !emitPosBeam)
+            {
+                // Fallback when roofClusters omitted: place interior timber on non-street side
+                emitNegBeam = axisX;
+                emitPosBeam = !axisX;
+            }
+
+            if (emitNegBeam)
+                EmitWallLocalBox(KlamathMatSlot.ShackWood, from, to, h - 0.16f, h - 0.04f, -beamOut, -beamIn);
+            if (emitPosBeam)
+                EmitWallLocalBox(KlamathMatSlot.ShackWood, from, to, h - 0.16f, h - 0.04f, beamIn, beamOut);
+
+            foreach (var (s0, s1) in solidIntervals)
+            {
+                if (s1 - s0 > 0.18f)
+                {
+                    if (emitNegBeam) EmitWallLocalBox(KlamathMatSlot.ShackWood, s0, s1, 0f, 0.10f, -beamOut, -beamIn);
+                    if (emitPosBeam) EmitWallLocalBox(KlamathMatSlot.ShackWood, s0, s1, 0f, 0.10f, beamIn, beamOut);
+                }
+                float span = s1 - s0;
+                if (span < 0.85f) continue;
+                int studs = Math.Max(1, (int)MathF.Floor(span / 1.75f));
+                float step = span / (studs + 1);
+                for (int k = 1; k <= studs; k++)
+                {
+                    float sx = s0 + k * step;
+                    if (emitNegBeam) EmitWallLocalBox(KlamathMatSlot.ShackWood, sx - 0.044f, sx + 0.044f, 0.10f, h - 0.16f, -beamOut, -beamIn);
+                    if (emitPosBeam) EmitWallLocalBox(KlamathMatSlot.ShackWood, sx - 0.044f, sx + 0.044f, 0.10f, h - 0.16f, beamIn, beamOut);
+                }
+            }
+            return;
+        }
+
+        // Exterior urban architectural detailing: plinth, cornice, and Art-Deco vertical pilasters
+        if (!run.IsInteriorDivider)
         {
             void EmitExteriorDetailing(KlamathWallStyle faceStyle, float faceSign)
             {
@@ -447,10 +525,8 @@ public partial class TemplePreview
                 float plinthH = isArtDeco ? 0.36f : 0.20f;
                 float corniceH = isArtDeco ? 0.20f : 0.14f;
 
-                // Continuous top cornice beam across entire run (above all doors & windows!)
                 EmitWallLocalBox(trimMat, from, to, h - corniceH, h, pInner, pOuter);
 
-                // Base plinth along every non-door span (continuing cleanly under windows!)
                 float pCur = from;
                 foreach (KlamathWallOpening op in run.Openings)
                 {
@@ -464,7 +540,6 @@ public partial class TemplePreview
                 if (to > pCur + 0.04f)
                     EmitWallLocalBox(trimMat, pCur, to, 0f, plinthH, pInner, pOuter);
 
-                // Iconic Fallout 2 Dark Art-Deco vertical pilasters / relief ribs along solid exterior piers!
                 if (isArtDeco)
                 {
                     float ribHalfW = 0.055f;
@@ -500,27 +575,32 @@ public partial class TemplePreview
         float hs = (float)(corner.Size * 0.5);
         float h = (float)corner.Height;
 
+        if (corner.IsShackCorner)
+        {
+            // Corrugated tin shack corner: weathered timber corner post + 2 riveted iron strap brackets!
+            float postHs = MathF.Max(0.085f, hs);
+            accums[KlamathMatSlot.ShackWood].AddBox(cx - postHs, cx + postHs, 0f, h, cz - postHs, cz + postHs, 1.5f);
+            float strapHs = postHs + 0.018f;
+            accums[KlamathMatSlot.TrimDark].AddBox(cx - strapHs, cx + strapHs, 0.42f, 0.62f, cz - strapHs, cz + strapHs, 1.2f);
+            accums[KlamathMatSlot.TrimDark].AddBox(cx - strapHs, cx + strapHs, 1.56f, 1.76f, cz - strapHs, cz + strapHs, 1.2f);
+            return;
+        }
+
         KlamathMatSlot bodySlot = StyleToMatSlot(corner.Style);
         float uvScale = StyleUvScale(corner.Style);
-        bool isShack = IsShackStyle(corner.Style);
-        KlamathMatSlot capSlot = isShack ? KlamathMatSlot.TrimDark : KlamathMatSlot.WallCap;
-
-        // Main watertight corner shaft (sides on bodySlot, flat top on capSlot)
         accums[bodySlot].AddBox(cx - hs, cx + hs, 0f, h, cz - hs, cz + hs, uvScale,
             emitTop: false, emitBottom: false, emitNegX: true, emitPosX: true, emitNegZ: true, emitPosZ: true);
-        accums[capSlot].AddBox(cx - hs, cx + hs, 0f, h, cz - hs, cz + hs, 1.5f,
+        accums[KlamathMatSlot.WallCap].AddBox(cx - hs, cx + hs, 0f, h, cz - hs, cz + hs, 1.5f,
             emitTop: true, emitBottom: false, emitNegX: false, emitPosX: false, emitNegZ: false, emitPosZ: false);
 
         if (corner.IsExteriorArtDecoCorner)
         {
-            // Stepped lower Art-Deco plinth + upper cornice collar
             float plinthHs = hs + 0.045f;
             accums[KlamathMatSlot.TrimDark].AddBox(cx - plinthHs, cx + plinthHs, 0f, 0.44f, cz - plinthHs, cz + plinthHs, 1.5f);
             float midHs = hs + 0.024f;
             accums[KlamathMatSlot.TrimDark].AddBox(cx - midHs, cx + midHs, 0.44f, 0.72f, cz - midHs, cz + midHs, 1.5f);
             accums[KlamathMatSlot.TrimDark].AddBox(cx - plinthHs, cx + plinthHs, h - 0.16f, h, cz - plinthHs, cz + plinthHs, 1.5f);
 
-            // Iconic 3-tier oxidized bronze Art-Deco horizontal corner fins near top (see Fallout 2 necrn* corners!)
             float finHs = hs + 0.048f;
             for (int tier = 0; tier < 3; tier++)
             {
@@ -531,10 +611,110 @@ public partial class TemplePreview
         }
         else if (corner.Style == KlamathWallStyle.RedBrick)
         {
-            // Clean dark stone base plinth & top cornice collar matching Buckner House brick facade
             float trimHs = hs + 0.036f;
             accums[KlamathMatSlot.TrimBrickStone].AddBox(cx - trimHs, cx + trimHs, 0f, 0.20f, cz - trimHs, cz + trimHs, 1.5f);
             accums[KlamathMatSlot.TrimBrickStone].AddBox(cx - trimHs, cx + trimHs, h - 0.14f, h, cz - trimHs, cz + trimHs, 1.5f);
+        }
+    }
+
+    /// <summary>
+    /// Builds a crumbled pre-war Dark Art-Deco ruin wall segment (<c>nec129..140</c>) using the EXACT same dark
+    /// charcoal Art-Deco PBR material as intact urban walls, with jagged stepped broken concrete masonry,
+    /// exposed rusty iron rebar rods, and tumbled dark charcoal rubble chunks at the base.
+    /// </summary>
+    private static void EmitRuinRunGeometry(KlamathRuinRun ruin, Dictionary<KlamathMatSlot, WallMeshAccum> accums)
+    {
+        float from = (float)ruin.From;
+        float to = (float)ruin.To;
+        float len = to - from;
+        if (len < 0.20f) return;
+
+        float perp = (float)ruin.Perp;
+        float ht = (float)(ruin.Thickness * 0.5);
+        float maxH = (float)ruin.Height;
+        bool axisX = ruin.Axis == WallAxis.X;
+
+        void EmitLocalBox(KlamathMatSlot slot, float a0, float a1, float y0, float y1, float p0, float p1, float uvScale = 2.4f)
+        {
+            if (a1 - a0 < 0.004f || y1 - y0 < 0.004f || p1 - p0 < 0.004f) return;
+            if (axisX)
+                accums[slot].AddBox(a0, a1, y0, y1, perp + p0, perp + p1, uvScale, emitTop: true, emitBottom: false);
+            else
+                accums[slot].AddBox(perp + p0, perp + p1, y0, y1, a0, a1, uvScale, emitTop: true, emitBottom: false);
+        }
+
+        float Hash(int n)
+        {
+            uint x = (uint)(n * 747796405 + ruin.VariantSeed * 2891336453 + 277803737);
+            x = ((x >> ((int)(x >> 28) + 4)) ^ x) * 277803737u;
+            x = (x >> 22) ^ x;
+            return (x & 0xFFFF) / 65535f;
+        }
+
+        int steps = Math.Clamp((int)MathF.Ceiling(len / 0.28f), 4, 18);
+        float stepW = len / steps;
+
+        for (int i = 0; i < steps; i++)
+        {
+            float a0 = from + i * stepW;
+            float a1 = a0 + stepW + 0.004f;
+            float t = (i + 0.5f) / steps;
+            float jitter = (Hash(i * 13 + 3) - 0.5f) * 0.36f;
+
+            float targetH;
+            if (ruin.ConnectsAtFrom && !ruin.ConnectsAtTo)
+                targetH = maxH * MathF.Pow(1f - t, 1.35f) + 0.26f + jitter;
+            else if (ruin.ConnectsAtTo && !ruin.ConnectsAtFrom)
+                targetH = maxH * MathF.Pow(t, 1.35f) + 0.26f + jitter;
+            else if (ruin.ConnectsAtFrom && ruin.ConnectsAtTo)
+            {
+                float d = MathF.Abs(t - 0.5f) * 2f; // 1 at both ends, 0 at middle
+                targetH = maxH * (0.20f + 0.80f * d * d) + jitter;
+            }
+            else
+            {
+                float arch = 1f - MathF.Abs(t - 0.5f) * 1.75f;
+                targetH = maxH * Math.Clamp(arch, 0.14f, 0.78f) + jitter;
+            }
+
+            float colH = Math.Clamp(targetH, 0.24f, maxH);
+            // Jagged broken dark Art-Deco masonry column (slightly narrower at the jagged crest!)
+            EmitLocalBox(KlamathMatSlot.DarkArtDeco, a0, a1, 0f, colH, -ht, ht, 2.4f);
+
+            // Lower Art-Deco plinth on taller surviving sections
+            if (colH > 0.65f)
+                EmitLocalBox(KlamathMatSlot.TrimDark, a0, a1, 0f, 0.34f, -(ht + 0.032f), ht + 0.032f, 1.5f);
+
+            // Exposed rusty vertical & horizontal rebar rods sticking out of the shattered concrete!
+            if (colH < maxH - 0.18f && (i % 2 == 0 || Hash(i * 7 + 1) > 0.45f))
+            {
+                float rx = a0 + stepW * (0.25f + 0.50f * Hash(i * 17 + 5));
+                float rp = (Hash(i * 19 + 9) - 0.5f) * (ht * 1.15f);
+                float rodH = 0.18f + 0.30f * Hash(i * 23 + 11);
+                EmitLocalBox(KlamathMatSlot.RustyRebar, rx - 0.015f, rx + 0.015f, colH - 0.04f, colH + rodH, rp - 0.015f, rp + 0.015f, 1.0f);
+
+                // Horizontal rebar protruding toward the broken direction
+                float dir = ruin.ConnectsAtFrom && !ruin.ConnectsAtTo ? 1f : -1f;
+                float hLen = 0.16f + 0.24f * Hash(i * 29 + 7);
+                float hy = MathF.Max(0.12f, MathF.Min(colH - 0.05f, colH - 0.12f - 0.25f * Hash(i * 31 + 2)));
+                float hx0 = dir > 0f ? a1 - 0.04f : a0 - hLen;
+                float hx1 = dir > 0f ? a1 + hLen : a0 + 0.04f;
+                EmitLocalBox(KlamathMatSlot.RustyRebar, hx0, hx1, hy - 0.014f, hy + 0.014f, rp - 0.014f, rp + 0.014f, 1.0f);
+            }
+        }
+
+        // Tumbled dark concrete masonry rubble chunks along the base of the ruined wall
+        int chunks = Math.Clamp((int)MathF.Ceiling(len * 4.5f), 5, 14);
+        for (int c = 0; c < chunks; c++)
+        {
+            float ca = from - 0.15f + (len + 0.30f) * Hash(c * 37 + 101);
+            float side = (c & 1) == 0 ? 1f : -1f;
+            float cp = side * (ht * 0.6f + 0.34f * Hash(c * 41 + 103));
+            float cw = 0.16f + 0.26f * Hash(c * 43 + 107);
+            float cd = 0.14f + 0.22f * Hash(c * 47 + 109);
+            float ch = 0.09f + 0.22f * Hash(c * 53 + 113);
+            KlamathMatSlot rSlot = (c % 3 == 0) ? KlamathMatSlot.TrimDark : KlamathMatSlot.DarkArtDeco;
+            EmitLocalBox(rSlot, ca - cw * 0.5f, ca + cw * 0.5f, 0f, ch, cp - cd * 0.5f, cp + cd * 0.5f, 1.6f);
         }
     }
 }

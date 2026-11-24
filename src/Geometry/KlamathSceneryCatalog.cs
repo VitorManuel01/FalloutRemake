@@ -200,7 +200,7 @@ public static class KlamathSceneryCatalog
         if (s is "stop1" or "stop2")
             return new(PropsDir + "Kla_Prop_StopSign.glb", 0.68f, 2.15f, KlamathPropCategory.StreetFixture, "Stop Sign", YawRadians: s == "stop2" ? -HalfPi : 0f);
         if (s is "newsp1" or "newsp6")
-            return new(PropsDir + "Kla_Classic_ColaFridge.glb", 1.05f, 1.80f, KlamathPropCategory.StreetFixture, "Vending Machine");
+            return new(PropsDir + "Kla_Classic_Mailbox.glb", 0.62f, 1.04f, KlamathPropCategory.StreetFixture, "Newspaper Dispenser", YawRadians: s == "newsp6" ? -HalfPi : 0f);
         if (s == "trashcn")
             return new(PropsDir + "Kla_Prop_TrashCan.glb", 0.68f, 1.10f, KlamathPropCategory.StreetFixture, "Trash Can");
 
@@ -234,7 +234,7 @@ public static class KlamathSceneryCatalog
         if (s.StartsWith("boxes", StringComparison.Ordinal) || s.StartsWith("crate", StringComparison.Ordinal))
             return new(ArroyoOverhaulDir + "ArroyoWoodCrate.glb", 0.88f, 0.80f, KlamathPropCategory.Clutter, "Crate", YawRadians: (v % 4) * 0.4f);
         if (s is "junk5" or "njunk4")
-            return new(PropsDir + "Kla_Classic_JunkWall.glb", 3.20f, 1.80f, KlamathPropCategory.Clutter, "Junk Pile", YawRadians: (v & 1) == 0 ? 0.3f : -0.5f);
+            return new((v & 1) == 0 ? ArroyoOverhaulDir + "ArroyoRubblePile01.glb" : ArroyoOverhaulDir + "ArroyoRubblePile02.glb", 1.75f, 0.72f, KlamathPropCategory.Clutter, "Junk Pile", YawRadians: (v & 1) == 0 ? 0.3f : -0.5f);
         if (s.StartsWith("junk", StringComparison.Ordinal) || s.StartsWith("njunk", StringComparison.Ordinal) || s.StartsWith("trash", StringComparison.Ordinal))
             return new((v & 1) == 0 ? ArroyoOverhaulDir + "ArroyoRubblePile01.glb" : ArroyoOverhaulDir + "ArroyoRubblePile02.glb", 1.05f, 0.45f, KlamathPropCategory.Clutter, "Junk", YawRadians: (v % 6) * 1.04f);
 

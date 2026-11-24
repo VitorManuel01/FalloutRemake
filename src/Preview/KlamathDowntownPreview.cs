@@ -64,15 +64,18 @@ public partial class TemplePreview
             string list = obj.Kind == PreviewKind.Wall ? "art/walls/walls.lst" : "art/scenery/scenery.lst";
             string folder = obj.Kind == PreviewKind.Wall ? "art/walls/" : "art/scenery/";
             ObjectHeader h = obj.Source.Header;
+            string art = ArtName(list, h.Fid & 0xFFF);
             var key = (list, h.Fid, h.Rotation);
             if (!spriteCache.TryGetValue(key, out SpriteSilhouette? sprite))
             {
-                string art = ArtName(list, h.Fid & 0xFFF);
                 try { sprite = art.Length == 0 ? null : SpriteSilhouette.Decode(_artLists!.Read(folder + art), h.Rotation); }
                 catch (Exception e) when (e is InvalidDataException or FileNotFoundException or KeyNotFoundException) { sprite = null; }
                 spriteCache[key] = sprite;
             }
-            return sprite == null ? Array.Empty<WallSegment>() : WallFootprint.Of(sprite, h.Tile, h.X, h.Y, _layout.Origin, baseBand: 14);
+            // CRITICAL: baseBand = 0 for all normal walls (Axis-Z walls slope 36px vertically per tile!).
+            // Use baseBand = 14 ONLY on half-jamb doorway arches so Axis-Z walls are never chopped!
+            int band = (obj.Kind == PreviewKind.Wall && KlamathWallBuilder.IsDoorJambArchArt(art)) ? 14 : 0;
+            return sprite == null ? Array.Empty<WallSegment>() : WallFootprint.Of(sprite, h.Tile, h.X, h.Y, _layout.Origin, baseBand: band);
         }
 
         string WallArt(PreviewObject o) => ArtName("art/walls/walls.lst", o.Source.Header.Fid & 0xFFF);
@@ -90,9 +93,10 @@ public partial class TemplePreview
         var wallsNode = new Node3D { Name = "KlamathWalls" };
         _klamathRoot.AddChild(wallsNode);
 
-        // Emit continuous dual-sided PBR architectural walls, narrow 2x6 barred windows, doorframes & watertight corners
+        // Emit continuous dual-sided PBR architectural walls, narrow 2x6 barred windows, wood-framed shacks,
+        // procedural crumbled Dark Art-Deco ruins, doorframes & watertight corners
         BuildKlamathWallMeshes(wallsNode, _klamathWallPlan);
-        _klamathWallCount = _klamathWallPlan.Runs.Length + _klamathWallPlan.Corners.Length;
+        _klamathWallCount = _klamathWallPlan.Runs.Length + _klamathWallPlan.Corners.Length + _klamathWallPlan.Ruins.Length;
 
         // Batch standalone ruins, cinderblock columns, and corral fences by GLB into MultiMeshInstance3D
         var wallBatches = new Dictionary<string, List<Transform3D>>(StringComparer.OrdinalIgnoreCase);
@@ -332,9 +336,9 @@ public partial class TemplePreview
 
         ApplyDoorVisuals(animate: false);
         UpdateKlamathRoofOcclusion();
-        int winOpenings = _klamathWallPlan!.Runs.Sum(r => r.Openings.Count(o => o.Kind == KlamathOpeningKind.Window));
+        int winOpenings = _klamathWallPlan!.Runs.Sum(r => r.Openings.Count(o => o.Kind is KlamathOpeningKind.Window or KlamathOpeningKind.ShackWindow));
         int doorOpenings = _klamathWallPlan.Runs.Sum(r => r.Openings.Count(o => o.Kind == KlamathOpeningKind.Door));
-        GD.Print($"KLAMATH_DOWNTOWN_3D_OK: {_klamathWallPlan.Runs.Length} continuous runs ({winOpenings} narrow windows, {doorOpenings} framed doorways), {_klamathWallPlan.Corners.Length} corners, {_klamathWallPlan.Pieces.Length} ruins/fences, {_klamathRoofs.Count} roofs, {_klamathDoors.Count} 3D doors, {_klamathPropCount} props, {_klamathSignCount} signs ({_klamathMissingCount} missing).");
+        GD.Print($"KLAMATH_DOWNTOWN_3D_OK: {_klamathWallPlan.Runs.Length} continuous runs ({winOpenings} windows, {doorOpenings} framed doorways), {_klamathWallPlan.Corners.Length} corners, {_klamathWallPlan.Ruins.Length} procedural ruins, {_klamathWallPlan.Pieces.Length} fences/columns, {_klamathRoofs.Count} roofs, {_klamathDoors.Count} 3D doors, {_klamathPropCount} props, {_klamathSignCount} signs ({_klamathMissingCount} missing).");
     }
 
     private static Transform3D BuildKlamathWallTransform(Aabb bounds, KlamathWallPiece piece)
@@ -706,6 +710,62 @@ public partial class TemplePreview
             UpdateCamera();
             await Frames(4);
             await Capture(Path.ChangeExtension(_capture, "buckner-interior.png"));
+
+            // 6b. Targeted close-up audit captures of Vic's Shack interior, Bathhouse interior, NE Ruin, WANTED Ruin & SW Firepit Ruin
+            Vector3 TilePos(int hex) => Point(FalloutGrid.HexCenter(hex) - _layout!.Origin, 0f);
+
+            // Vic's Shack + Outhouse (hide Vic's roof by stepping player inside Vic's Shack at hex 18052)
+            _walkerNode.Position = TilePos(18052);
+            _occlusionDirty = true;
+            UpdateWallOcclusion();
+            await Frames(3);
+            _camera.Size = 11.5f;
+            _focus = TilePos(18454);
+            UpdateCamera();
+            await Frames(4);
+            await Capture(Path.ChangeExtension(_capture, "vics-interior.png"));
+
+            // Bathhouse Interior (step player inside Bathhouse at hex 16674 to verify ALL bedroom Z-walls & hallway!)
+            _walkerNode.Position = TilePos(16674);
+            _occlusionDirty = true;
+            UpdateWallOcclusion();
+            await Frames(3);
+            _camera.Size = 14.0f;
+            _focus = TilePos(16674);
+            UpdateCamera();
+            await Frames(4);
+            await Capture(Path.ChangeExtension(_capture, "bathhouse-interior.png"));
+
+            // NE Ruin (hex 15840), WANTED Ruin (hex 19143) & SW Firepit Ruin (hex 22958)
+            _walkerNode.Position = savedWalkerPos;
+            _occlusionDirty = true;
+            UpdateWallOcclusion();
+            await Frames(3);
+
+            _camera.Size = 11.0f;
+            _focus = TilePos(15840);
+            UpdateCamera();
+            await Frames(4);
+            await Capture(Path.ChangeExtension(_capture, "ruin-ne.png"));
+
+            _camera.Size = 10.5f;
+            _focus = TilePos(19143);
+            UpdateCamera();
+            await Frames(4);
+            await Capture(Path.ChangeExtension(_capture, "ruin-wanted.png"));
+
+            _camera.Size = 11.5f;
+            _focus = TilePos(22958);
+            UpdateCamera();
+            await Frames(4);
+            await Capture(Path.ChangeExtension(_capture, "ruin-firepit.png"));
+
+            // Blades SW exterior recess (hex 22346)
+            _camera.Size = 10.5f;
+            _focus = TilePos(22346);
+            UpdateCamera();
+            await Frames(4);
+            await Capture(Path.ChangeExtension(_capture, "blades-recess.png"));
         }
 
         // Restore player position and verify roof reappears cleanly

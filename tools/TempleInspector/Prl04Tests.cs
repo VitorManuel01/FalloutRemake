@@ -640,6 +640,7 @@ internal static class Prl04Tests
         check("KLA-001 KlamathWallBuilder & KlamathSceneryCatalog filter lintels, build continuous dual-sided runs, narrow windows, doors, corners, and map all 11 signs", () =>
         {
             Assert(KlamathWallBuilder.IsOverheadLintelArt("nec108.frm") && KlamathWallBuilder.IsOverheadLintelArt("dorfrm1.frm"));
+            Assert(KlamathWallBuilder.IsDoorJambArchArt("nec087.frm") && !KlamathWallBuilder.IsDoorJambArchArt("nec103.frm"));
             Assert(KlamathWallBuilder.ClassifyWallArt("nec108.frm") == KlamathWallStyle.Ignore);
             Assert(KlamathWallBuilder.ClassifyWallArt("nec053.frm") == KlamathWallStyle.RedBrick);
             Assert(KlamathWallBuilder.ClassifyWallArt("nec162.frm") == KlamathWallStyle.RedBrick && KlamathWallBuilder.IsWindowArt("nec162.frm"));
@@ -649,9 +650,15 @@ internal static class Prl04Tests
             Assert(KlamathWallBuilder.ClassifyWallArt("nec130.frm") == KlamathWallStyle.DarkRuin);
             Assert(KlamathWallBuilder.ClassifyWallArt("nec146.frm") == KlamathWallStyle.DarkWindow && KlamathWallBuilder.IsWindowArt("nec146.frm"));
             Assert(KlamathWallBuilder.ClassifyWallArt("jas1000.frm") == KlamathWallStyle.ShackCorrugated);
+            Assert(KlamathWallBuilder.ClassifyWallArt("corn001.frm") == KlamathWallStyle.ShackCorrugated);
+            Assert(KlamathWallBuilder.ClassifyWallArt("cnx1002.frm") == KlamathWallStyle.CinderColumn);
+            Assert(KlamathWallBuilder.ClassifyWallArt("gizw001.frm") == KlamathWallStyle.ShackMetal);
             Assert(KlamathWallBuilder.ClassifyWallArt("jds2000.frm") == KlamathWallStyle.ShackMetal);
             Assert(KlamathWallBuilder.ClassifyWallArt("fen7001.frm") == KlamathWallStyle.CorralFence);
             Assert(KlamathWallBuilder.ClassifyWallArt("block.frm") == KlamathWallStyle.Ignore);
+            Assert(KlamathTerrainBuilder.IsEmptyOrRuinTrimRoofArt("fom1000.frm") && KlamathTerrainBuilder.IsEmptyOrRuinTrimRoofArt("tp040.frm"));
+            Assert(!KlamathTerrainBuilder.IsEmptyOrRuinTrimRoofArt("grof025.frm") && !KlamathTerrainBuilder.IsEmptyOrRuinTrimRoofArt("tp107.frm"));
+            Assert(KlamathTerrainBuilder.ClassifyFloorArt("carpt17.frm") == KlamathTerrainLayer.Dirt);
 
             // Verify all 11 exclusive Klamath signage/poster FRMs resolve cleanly
             foreach (string frm in new[] { "bucksign.frm", "klasign2.frm", "klasign3.frm", "vicsign.frm", "bladsign.frm", "posts.frm", "wantsign.frm", "girlp005.frm", "girlp011.frm", "girlp017.frm", "elvis.frm" })

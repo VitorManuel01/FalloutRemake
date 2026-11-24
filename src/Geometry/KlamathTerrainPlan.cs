@@ -86,10 +86,29 @@ public static class KlamathTerrainBuilder
             return KlamathTerrainLayer.Sidewalk;
         if (artName.StartsWith("gar", StringComparison.OrdinalIgnoreCase))
             return KlamathTerrainLayer.Garden;
-        if (artName.StartsWith("tp", StringComparison.OrdinalIgnoreCase)
-            || artName.StartsWith("carpt", StringComparison.OrdinalIgnoreCase))
+        if (artName.StartsWith("tp", StringComparison.OrdinalIgnoreCase))
             return KlamathTerrainLayer.WoodInterior;
         return KlamathTerrainLayer.Dirt;
+    }
+
+    /// <summary>
+    /// True for transparent roof-hole tiles (<c>fom1000</c>) and thin broken ruin-edge trim strips (<c>tp001..tp069</c>)
+    /// that must NOT generate solid roof slabs or mark open ruined courtyards/sidewalks as indoors.
+    /// </summary>
+    public static bool IsEmptyOrRuinTrimRoofArt(string artName)
+    {
+        if (string.IsNullOrWhiteSpace(artName)) return true;
+        string s = artName.Trim().ToLowerInvariant();
+        if (s.EndsWith(".frm", StringComparison.Ordinal)) s = s[..^4];
+        if (s.StartsWith("fom", StringComparison.Ordinal)) return true;
+        if (s.StartsWith("tp", StringComparison.Ordinal))
+        {
+            int num = 0;
+            for (int i = 2; i < s.Length && char.IsDigit(s[i]); i++)
+                num = num * 10 + (s[i] - '0');
+            if (num > 0 && num <= 69) return true;
+        }
+        return false;
     }
 
     public static KlamathRoofStyle ClassifyRoofArt(string artName)
@@ -228,7 +247,9 @@ public static class KlamathTerrainBuilder
             {
                 SquareTile t = layer.Tiles[sq];
                 if (t.RoofId == 1 || (t.RoofFlags & 1) != 0) continue;
-                roofArts[sq] = tileArtName(t.RoofId);
+                string rArt = tileArtName(t.RoofId);
+                if (IsEmptyOrRuinTrimRoofArt(rArt)) continue;
+                roofArts[sq] = rArt;
             }
             totalRoofTiles = roofArts.Count;
 
@@ -272,6 +293,10 @@ public static class KlamathTerrainBuilder
                 int bestStyle = 0;
                 for (int s = 1; s < styleCounts.Length; s++)
                     if (styleCounts[s] > styleCounts[bestStyle]) bestStyle = s;
+
+                // Prune tiny 1-4 tile orphan floating ruin roof fragments (e.g. lone tp126 hovering over WANTED/NE ruins)
+                if ((KlamathRoofStyle)bestStyle == KlamathRoofStyle.RuinedRoof && comp.Count <= 4)
+                    continue;
 
                 roofClusters.Add(new KlamathRoofCluster(
                     $"KlaRoof_{clusterIdx++:D2}",
