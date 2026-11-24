@@ -33,6 +33,7 @@ public partial class TemplePreview
         bool active = _revealActor && _walkerNode != null && _elevation == _travel?.Location.Elevation;
         UpdateWallCutoutUniforms(active);
         UpdateArroyoYurtOcclusion();
+        UpdateKlamathRoofOcclusion();
         if (!_occlusionDirty && from.IsEqualApprox(_lastSightFrom) && to.IsEqualApprox(_lastSightTo)) return;
         bool forced = _occlusionDirty;
         _lastSightFrom = from; _lastSightTo = to; _occlusionDirty = false;

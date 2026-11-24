@@ -82,6 +82,8 @@ public partial class TemplePreview
         new[] { "WalkForward", "RunForward" }, new[] { "Attack1", "Attack2", "Attack3", "Attack4", "Attack5", "Attack6" }, new[] { "Death1", "Death2" }, Scale: GeckoScale);
     private static readonly ActorModel GeckoToughModel = new(CreatureDirectory + "GeckoTough.glb", new[] { "Idle" }, new[] { "IdleCombat", "Combat_Idle", "Idle" },
         new[] { "WalkForward", "RunForward" }, new[] { "Attack1", "Attack2", "Attack3", "Attack4", "Attack5", "Attack6" }, new[] { "Death1", "Death2" }, Scale: GeckoToughScale);
+    private static readonly ActorModel PigRatModel = new(KlamathSceneryCatalog.CreaturesDir + "PigRat.glb", new[] { "Idle" }, new[] { "IdleCombat", "Idle" },
+        new[] { "WalkForward" }, new[] { "Attack1" }, new[] { "Death1" }, Scale: 0.88f);
     // The humans' only walk cycle holds a rifle up: its upper body is replaced by the idle pose (unarmed) or the spear
     // idle pose (spear in hand), keeping the legs and hips of the cycle.
     private const string UnarmedWalk = "Walk_Unarmed", SpearWalk = "Walk_Spear",
@@ -99,7 +101,8 @@ public partial class TemplePreview
         [GiantAntPid] = AntModel, [WorldSession.RadscorpionPid] = ScorpionModel, [CameronPid] = HumanModel("Cameron.glb"),
         [BrahminPid] = BrahminModel, [DogPid] = DogModel, [SporePlantPid] = SporePlantModel,
         [LittleGeckoPid] = GeckoModel, [ToughGeckoPid] = GeckoToughModel,
-        [GoldenGeckoPid] = GeckoToughModel, [ToughGoldenGeckoPid] = GeckoToughModel
+        [GoldenGeckoPid] = GeckoToughModel, [ToughGoldenGeckoPid] = GeckoToughModel,
+        [KlamathSceneryCatalog.PigRatPid] = PigRatModel
     };
     private ActorModel PlayerModel => HumanModel(CharacterAppearanceCatalog.For(_campaign?.Character).Model!);
     private static readonly string[] LoopClips = { "Idle", "IdleCombat", "Combat_Idle", "Combat_Unarmed_Idle", "Combat_Spear_Idle", "WalkForward", "RunForward",

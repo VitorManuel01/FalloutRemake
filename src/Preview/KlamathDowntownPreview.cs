@@ -1,0 +1,711 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using FalloutRemake.Geometry;
+using FalloutRemake.Import;
+using FalloutRemake.Runtime;
+using Godot;
+
+namespace FalloutRemake.Preview;
+
+/// <summary>
+/// Full 3D presentation layer for Klamath Downtown (<c>maps/kladwtwn.map</c>, Map 9):
+/// modular Art-Deco dark concrete/metal, Buckner House red brick, interior plaster, FO3 ruined walls,
+/// corrugated/metal shacks, Brahmin corrals, per-building revealable 3D roofs, hinge-animated 3D doors,
+/// 1:1 classic furniture &amp; street fixtures, burning barrels/lamps, and all 11 Klamath exclusive 3D signs/posters.
+/// Preserves every original <see cref="StaticBody3D"/> picking ID, collision shape, navigation hex, and checkpoint.
+/// </summary>
+public partial class TemplePreview
+{
+    private sealed record KlamathRoofRegion(KlamathRoofCluster Cluster, Node3D Node);
+    private sealed record KlamathDoorVisual(PreviewObject Door, Node3D Pivot, float BaseYaw, bool IsFenceGate);
+
+    private bool _klamathSceneTest;
+    private Node3D? _klamathRoot;
+    private KlamathWallPlan? _klamathWallPlan;
+    private readonly List<KlamathRoofRegion> _klamathRoofs = new();
+    private readonly Dictionary<string, KlamathDoorVisual> _klamathDoors = new(StringComparer.Ordinal);
+    private readonly List<OmniLight3D> _klamathLights = new();
+    private readonly Dictionary<string, string> _klamathLabels = new(StringComparer.Ordinal);
+    private int _klamathWallCount, _klamathPropCount, _klamathSignCount, _klamathMissingCount;
+
+    private bool KlamathDowntownActive => ArchitectureActive && _klamathRoot != null && IsInstanceValid(_klamathRoot);
+
+    private void ClearKlamathDowntownState()
+    {
+        _klamathRoot = null;
+        _klamathWallPlan = null;
+        _klamathRoofs.Clear();
+        _klamathDoors.Clear();
+        _klamathLights.Clear();
+        _klamathLabels.Clear();
+        _klamathWallCount = _klamathPropCount = _klamathSignCount = _klamathMissingCount = 0;
+    }
+
+    private void BuildKlamathDowntown()
+    {
+        ClearKlamathDowntownState();
+        if (_layout == null || _campaign == null || !ArchitectureActive
+            || !KlamathSceneryCatalog.IsKlamathDowntownMap(_campaign.CurrentMap))
+            return;
+
+        _klamathRoot = new Node3D { Name = "KlamathDowntown3D" };
+        _world.AddChild(_klamathRoot);
+
+        // Reuse Arroyo campfire flame shader if needed for Klamath burning barrels & firepit
+        _campfireFlameShader ??= _resources.Own(new Shader { Code = CampfireFlameShaderCode });
+
+        // 1. Build modular walls, fences, and aligned door placements from WallFootprint
+        var spriteCache = new Dictionary<(string List, int Fid, int Rot), SpriteSilhouette?>();
+        WallSegment[] ResolveFootprint(PreviewObject obj)
+        {
+            string list = obj.Kind == PreviewKind.Wall ? "art/walls/walls.lst" : "art/scenery/scenery.lst";
+            string folder = obj.Kind == PreviewKind.Wall ? "art/walls/" : "art/scenery/";
+            ObjectHeader h = obj.Source.Header;
+            var key = (list, h.Fid, h.Rotation);
+            if (!spriteCache.TryGetValue(key, out SpriteSilhouette? sprite))
+            {
+                string art = ArtName(list, h.Fid & 0xFFF);
+                try { sprite = art.Length == 0 ? null : SpriteSilhouette.Decode(_artLists!.Read(folder + art), h.Rotation); }
+                catch (Exception e) when (e is InvalidDataException or FileNotFoundException or KeyNotFoundException) { sprite = null; }
+                spriteCache[key] = sprite;
+            }
+            return sprite == null ? Array.Empty<WallSegment>() : WallFootprint.Of(sprite, h.Tile, h.X, h.Y, _layout.Origin);
+        }
+
+        string WallArt(PreviewObject o) => ArtName("art/walls/walls.lst", o.Source.Header.Fid & 0xFFF);
+        string SceneryArt(PreviewObject o) => ArtName("art/scenery/scenery.lst", o.Source.Header.Fid & 0xFFF);
+        string ItemArt(PreviewObject o) => ArtName("art/items/items.lst", o.Source.Header.Fid & 0xFFF);
+
+        _klamathWallPlan = KlamathWallBuilder.Build(_layout.Objects, WallArt, SceneryArt, ResolveFootprint);
+
+        // Batch modular wall/fence pieces by asset path into MultiMeshInstance3D (super crisp & fast!)
+        var wallBatches = new Dictionary<string, List<Transform3D>>(StringComparer.OrdinalIgnoreCase);
+        var fenceBatches = new Dictionary<string, List<Transform3D>>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (KlamathWallPiece piece in _klamathWallPlan.Pieces)
+        {
+            string assetPath = KlamathSceneryCatalog.WallModuleAsset(piece.Style, piece.Kind, piece.VariantSeed);
+            ArroyoAsset? asset = LoadArroyoAsset(assetPath);
+            if (asset == null) { _klamathMissingCount++; continue; }
+
+            Transform3D tf = BuildKlamathWallTransform(asset.Bounds, piece);
+            bool isFence = piece.Kind is KlamathWallPieceKind.FenceRail or KlamathWallPieceKind.FencePost;
+            var dict = isFence ? fenceBatches : wallBatches;
+            if (!dict.TryGetValue(assetPath, out var list))
+                dict[assetPath] = list = new List<Transform3D>();
+            list.Add(tf);
+            _klamathWallCount++;
+        }
+
+        var wallsNode = new Node3D { Name = "KlamathWalls" };
+        _klamathRoot.AddChild(wallsNode);
+        EmitKlamathMultiMeshBatches(wallsNode, wallBatches, applyWallCutout: true, castShadow: true);
+        EmitKlamathMultiMeshBatches(wallsNode, fenceBatches, applyWallCutout: false, castShadow: true);
+
+        // Hide ALL provisional wall boxes & debug blocker overlays for walls handled by KlamathWallPlan
+        foreach (PreviewObject obj in _layout.Objects)
+        {
+            if (obj.Kind != PreviewKind.Wall) continue;
+            if (!_bodies.TryGetValue(obj.Source.Key, out StaticBody3D? body)) continue;
+            SuppressAllKlamathBodyVisuals(body);
+        }
+
+        // 2. Build per-building 3D roofs from KlamathTerrainPlan.RoofClusters (each cluster toggles off when player enters!)
+        var roofsRoot = new Node3D { Name = "KlamathRoofs" };
+        _klamathRoot.AddChild(roofsRoot);
+        if (_klamathTerrainPlan != null)
+        {
+            foreach (KlamathRoofCluster cluster in _klamathTerrainPlan.RoofClusters)
+            {
+                string roofPath = KlamathSceneryCatalog.RoofModuleAsset(cluster.Style);
+                ArroyoAsset? roofAsset = LoadArroyoAsset(roofPath);
+                if (roofAsset == null) { _klamathMissingCount++; continue; }
+
+                var bldgNode = new Node3D { Name = cluster.Id };
+                roofsRoot.AddChild(bldgNode);
+
+                var roofTransforms = BuildKlamathRoofTileTransforms(cluster, roofAsset.Bounds, _layout.Origin);
+                var roofDict = new Dictionary<string, List<Transform3D>> { [roofPath] = roofTransforms };
+                EmitKlamathMultiMeshBatches(bldgNode, roofDict, applyWallCutout: false, castShadow: true);
+
+                _klamathRoofs.Add(new KlamathRoofRegion(cluster, bldgNode));
+            }
+        }
+
+        // 3. Build hinge-animated 3D doors aligned to their wall runs
+        var doorsNode = new Node3D { Name = "KlamathDoors" };
+        _klamathRoot.AddChild(doorsNode);
+        var doorsByKey = _layout.Objects.Where(o => o.Kind == PreviewKind.Door).ToDictionary(o => o.Source.Key);
+        foreach (KlamathDoorPlacement dp in _klamathWallPlan.Doors)
+        {
+            if (!doorsByKey.TryGetValue(dp.SourceKey, out PreviewObject? doorObj)) continue;
+            string doorPath = KlamathSceneryCatalog.DoorAsset(dp.ArtName, dp.IsFenceGate);
+            ArroyoAsset? asset = LoadArroyoAsset(doorPath);
+            if (asset == null) { _klamathMissingCount++; continue; }
+
+            var pivot = new Node3D { Name = $"KlaDoor_{doorObj.Source.Offset}" };
+            doorsNode.AddChild(pivot);
+
+            float baseYaw = dp.Axis == WallAxis.X ? 0f : -Mathf.Pi * 0.5f;
+            Vector3 hingeOffset = dp.Axis == WallAxis.X
+                ? new Vector3(-(float)(dp.Width * 0.5), 0f, 0f)
+                : new Vector3(0f, 0f, -(float)(dp.Width * 0.5));
+            pivot.Position = Point(dp.Center, 0f) + hingeOffset;
+
+            // Place door mesh so its hinge edge sits at local (0, 0, 0) and leaf extends +Width along local +X
+            Vector3 sz = asset.Bounds.Size;
+            bool meshLongZ = sz.Z > sz.X;
+            float meshWidth = MathF.Max(0.05f, meshLongZ ? sz.Z : sz.X);
+            float meshThick = MathF.Max(0.02f, meshLongZ ? sz.X : sz.Z);
+            float meshHeight = MathF.Max(0.05f, sz.Y);
+
+            float sx = (float)dp.Width / meshWidth;
+            float sy = (float)dp.Height / meshHeight;
+            float targetThick = dp.IsFenceGate ? 0.14f : 0.16f;
+            float st = Math.Clamp(targetThick / meshThick, 0.45f, 1.45f);
+
+            var leaf = new Node3D { Name = "Leaf" };
+            pivot.AddChild(leaf);
+            // Center of leaf sits at +Width/2 along local +X
+            leaf.Position = new Vector3((float)(dp.Width * 0.5), 0f, 0f);
+
+            float meshRot = meshLongZ ? Mathf.Pi * 0.5f : 0f;
+            Vector3 scaleVec = meshLongZ ? new Vector3(st, sy, sx) : new Vector3(sx, sy, st);
+            Vector3 centerOff = new(
+                -(asset.Bounds.Position.X + sz.X * 0.5f),
+                -asset.Bounds.Position.Y,
+                -(asset.Bounds.Position.Z + sz.Z * 0.5f));
+            var meshRootTf = new Transform3D(new Basis(Vector3.Up, meshRot).Scaled(scaleVec), Vector3.Zero)
+                * new Transform3D(Basis.Identity, centerOff);
+
+            foreach (ArroyoPart part in asset.Parts)
+            {
+                var mi = new MeshInstance3D
+                {
+                    Mesh = part.Mesh,
+                    MaterialOverride = part.Material,
+                    Transform = meshRootTf * part.Transform,
+                    CastShadow = GeometryInstance3D.ShadowCastingSetting.On
+                };
+                leaf.AddChild(mi);
+            }
+
+            pivot.Rotation = new Vector3(0f, baseYaw, 0f);
+            _klamathDoors[dp.SourceKey] = new KlamathDoorVisual(doorObj, pivot, baseYaw, dp.IsFenceGate);
+            if (_bodies.TryGetValue(dp.SourceKey, out StaticBody3D? dBody))
+                SuppressAllKlamathBodyVisuals(dBody);
+        }
+
+        // 4. Build Scenery, Containers, Furniture, Street Fixtures, Flora, and 11 Exclusive Signage/Posters
+        var propsNode = new Node3D { Name = "KlamathProps" };
+        _klamathRoot.AddChild(propsNode);
+
+        var propBatches = new Dictionary<string, List<Transform3D>>(StringComparer.OrdinalIgnoreCase);
+        var brownBatches = new Dictionary<string, List<Transform3D>>(StringComparer.OrdinalIgnoreCase);
+        int warmLightsAdded = 0;
+
+        foreach (PreviewObject obj in _layout.Objects)
+        {
+            if (obj.Hidden) continue;
+            if (obj.Kind is not (PreviewKind.Scenery or PreviewKind.Item)) continue;
+
+            string art = obj.Kind == PreviewKind.Item ? ItemArt(obj) : SceneryArt(obj);
+            if (string.IsNullOrEmpty(art)) continue;
+
+            // Invisible Fallout 2 hex blockers (block.frm: Block Hex Auto Inviso / Secret Blocking Hex)
+            // keep their CollisionShape3D / HexNavigation intact, but must NEVER render pink X cubes in 3D!
+            if (art.Equals("block.frm", StringComparison.OrdinalIgnoreCase))
+            {
+                if (_bodies.TryGetValue(obj.Source.Key, out StaticBody3D? blkBody))
+                    SuppressAllKlamathBodyVisuals(blkBody);
+                continue;
+            }
+
+            KlamathPropSpec? spec = KlamathSceneryCatalog.TryResolveProp(art, obj.Source.Header.Tile);
+            if (spec == null)
+            {
+                if (EntityPresentation.Role(obj.Source) is EntityVisualRole.Barrier or EntityVisualRole.LightSource
+                    && _bodies.TryGetValue(obj.Source.Key, out StaticBody3D? auxBody))
+                    SuppressAllKlamathBodyVisuals(auxBody);
+                continue;
+            }
+
+            // Suppress ALL placeholder & SceneEntityVisuals meshes (pink X barriers, white X stripes,
+            // cyan container boxes, yellow light bulbs) while keeping CollisionShape3D & picking 100% intact!
+            if (_bodies.TryGetValue(obj.Source.Key, out StaticBody3D? body))
+            {
+                body.SetMeta("prop_model", true);
+                SuppressAllKlamathBodyVisuals(body);
+            }
+
+            if (spec.Category == KlamathPropCategory.SuppressOnly) continue;
+
+            ArroyoAsset? asset = LoadArroyoAsset(spec.AssetPath);
+            if (asset == null) { _klamathMissingCount++; continue; }
+
+            Vector3 worldPos = Point(obj.Position, spec.HeightOffset);
+            float yaw = spec.YawRadians;
+
+            // Snap wall-mounted signs, posters, lamps & mirrors flush against the camera-facing side of their nearest wall!
+            if (spec.WallMounted && _klamathWallPlan != null)
+                (worldPos, yaw) = SnapToNearestKlamathWall(obj.Position, spec.HeightOffset, yaw, _klamathWallPlan);
+
+            Transform3D tf = BuildKlamathPropTransform(asset.Bounds, worldPos, spec, yaw);
+
+            if (spec.Category == KlamathPropCategory.Signage)
+            {
+                SpawnKlamathSingleNode(propsNode, $"Sign_{obj.Source.Offset}", asset, tf, castShadow: true);
+                _klamathSignCount++;
+            }
+            else if (spec.TintEarthBrown)
+            {
+                if (!brownBatches.TryGetValue(spec.AssetPath, out var blist))
+                    brownBatches[spec.AssetPath] = blist = new List<Transform3D>();
+                blist.Add(tf);
+                _klamathPropCount++;
+            }
+            else
+            {
+                if (!propBatches.TryGetValue(spec.AssetPath, out var plist))
+                    propBatches[spec.AssetPath] = plist = new List<Transform3D>();
+                plist.Add(tf);
+                _klamathPropCount++;
+            }
+
+            _klamathLabels[obj.Source.Key] = spec.DisplayLabel;
+
+            // Warm atmosphere lights (cap count for locked 60+ FPS; shadow off on small accents)
+            if (spec.EmitWarmLight && warmLightsAdded < 18)
+            {
+                float lightY = spec.Category == KlamathPropCategory.StreetFixture && !spec.AnimatedFlame && !spec.WallMounted
+                    ? 2.65f : spec.HeightOffset + 0.85f;
+                var light = new OmniLight3D
+                {
+                    Name = $"KlaLight_{obj.Source.Offset}",
+                    Position = Point(obj.Position, lightY),
+                    LightColor = spec.AnimatedFlame ? new Color("ff9e4a") : new Color("ffd494"),
+                    LightEnergy = spec.AnimatedFlame ? 1.85f : 1.15f,
+                    OmniRange = spec.AnimatedFlame ? 6.5f : 7.5f,
+                    OmniAttenuation = 1.65f,
+                    ShadowEnabled = false
+                };
+                propsNode.AddChild(light);
+                _klamathLights.Add(light);
+                warmLightsAdded++;
+            }
+
+            if (spec.AnimatedFlame)
+            {
+                AddKlamathFlame(propsNode, Point(obj.Position, spec.Category == KlamathPropCategory.StreetFixture && spec.DisplayLabel.Contains("Barrel") ? 0.92f : 0.28f), obj.Source.Offset);
+            }
+        }
+
+        EmitKlamathMultiMeshBatches(propsNode, propBatches, applyWallCutout: false, castShadow: true);
+
+        // Earth-brown mire/dung patches (override toxic green material with dry brown earth)
+        if (brownBatches.Count > 0)
+        {
+            var mireMat = _worldResources.Own(new StandardMaterial3D
+            {
+                AlbedoColor = new Color("473828"),
+                Roughness = 0.88f,
+                Metallic = 0f
+            });
+            EmitKlamathMultiMeshBatches(propsNode, brownBatches, applyWallCutout: false, castShadow: false, materialOverride: mireMat);
+        }
+
+        ApplyDoorVisuals(animate: false);
+        UpdateKlamathRoofOcclusion();
+        GD.Print($"KLAMATH_DOWNTOWN_3D_OK: {_klamathWallCount} wall/fence pieces, {_klamathRoofs.Count} revealable roofs, {_klamathDoors.Count} 3D doors, {_klamathPropCount} props, {_klamathSignCount} exclusive signs ({_klamathMissingCount} missing).");
+    }
+
+    private static Transform3D BuildKlamathWallTransform(Aabb bounds, KlamathWallPiece piece)
+    {
+        Vector3 sz = bounds.Size;
+        if (piece.Kind is KlamathWallPieceKind.Corner or KlamathWallPieceKind.FencePost)
+        {
+            float sx = (float)piece.Length / MathF.Max(0.05f, sz.X);
+            float sy = (float)piece.Height / MathF.Max(0.05f, sz.Y);
+            float st = (float)piece.Thickness / MathF.Max(0.05f, sz.Z);
+            Vector3 cOff = new(-(bounds.Position.X + sz.X * 0.5f), -bounds.Position.Y, -(bounds.Position.Z + sz.Z * 0.5f));
+            return new Transform3D(Basis.Identity, Point(piece.Center, 0f))
+                * new Transform3D(Basis.Identity.Scaled(new Vector3(sx, sy, st)), Vector3.Zero)
+                * new Transform3D(Basis.Identity, cOff);
+        }
+
+        // Automatically orient whichever horizontal axis of the GLB is longer along piece.Axis!
+        bool meshLongZ = sz.Z > sz.X;
+        float meshLen = MathF.Max(0.05f, meshLongZ ? sz.Z : sz.X);
+        float meshThick = MathF.Max(0.05f, meshLongZ ? sz.X : sz.Z);
+        float meshH = MathF.Max(0.05f, sz.Y);
+
+        float scaleLen = (float)piece.Length / meshLen;
+        float scaleH = (float)piece.Height / meshH;
+        // Preserve natural structural thickness of FO3 ruins & shacks without pancake-flattening them
+        float targetThick = piece.Style == KlamathWallStyle.DarkRuin ? MathF.Max(0.55f, meshThick * 0.65f) : (float)piece.Thickness;
+        float scaleThick = Math.Clamp(targetThick / meshThick, 0.38f, 1.35f);
+
+        // Compute rotation so mesh's long horizontal axis aligns with piece.Axis (X or Z)
+        float yaw = (piece.Axis, meshLongZ) switch
+        {
+            (WallAxis.X, false) => 0f,
+            (WallAxis.X, true) => Mathf.Pi * 0.5f,
+            (WallAxis.Z, false) => Mathf.Pi * 0.5f,
+            (WallAxis.Z, true) => 0f,
+            _ => 0f
+        };
+
+        Vector3 scaleVec = meshLongZ
+            ? new Vector3(scaleThick, scaleH, scaleLen)
+            : new Vector3(scaleLen, scaleH, scaleThick);
+
+        Vector3 centerOff = new(
+            -(bounds.Position.X + sz.X * 0.5f),
+            -bounds.Position.Y,
+            -(bounds.Position.Z + sz.Z * 0.5f));
+
+        return new Transform3D(Basis.Identity, Point(piece.Center, 0f))
+            * new Transform3D(new Basis(Vector3.Up, yaw).Scaled(scaleVec), Vector3.Zero)
+            * new Transform3D(Basis.Identity, centerOff);
+    }
+
+    private static List<Transform3D> BuildKlamathRoofTileTransforms(KlamathRoofCluster cluster, Aabb bounds, GroundPoint origin)
+    {
+        var list = new List<Transform3D>();
+        Vector3 sz = bounds.Size;
+        float meshX = MathF.Max(0.05f, sz.X);
+        float meshZ = MathF.Max(0.05f, sz.Z);
+        float meshY = MathF.Max(0.02f, sz.Y);
+        float roofY = (float)KlamathWallBuilder.ExteriorWallHeight - 0.04f;
+        float targetY = cluster.Style == KlamathRoofStyle.CorrugatedShack ? 0.24f : 0.18f;
+        float sy = Math.Clamp(targetY / meshY, 0.4f, 1.4f);
+
+        Vector3 cOff = new(-(bounds.Position.X + sz.X * 0.5f), -bounds.Position.Y, -(bounds.Position.Z + sz.Z * 0.5f));
+
+        // Greedily merge adjacent 2x2 roof tile quads so large roofs use fewer crisp 3.5x4.0m panels (zero micro-seams!)
+        var remaining = new HashSet<int>(cluster.Squares);
+        foreach (int sq in cluster.Squares.OrderBy(s => s))
+        {
+            if (!remaining.Contains(sq)) continue;
+            int gz = sq / 100;
+            int gx = 99 - (sq % 100);
+
+            int sqR = (gx + 1 < 100) ? gz * 100 + (99 - (gx + 1)) : -1;
+            int sqD = (gz + 1 < 100) ? (gz + 1) * 100 + (99 - gx) : -1;
+            int sqRD = (gx + 1 < 100 && gz + 1 < 100) ? (gz + 1) * 100 + (99 - (gx + 1)) : -1;
+
+            bool merge2x2 = sqR >= 0 && sqD >= 0 && sqRD >= 0
+                && remaining.Contains(sqR) && remaining.Contains(sqD) && remaining.Contains(sqRD);
+
+            double tileW, tileD;
+            GroundPoint center;
+            if (merge2x2)
+            {
+                remaining.Remove(sq); remaining.Remove(sqR); remaining.Remove(sqD); remaining.Remove(sqRD);
+                GroundPoint c0 = FalloutGrid.SquareCenter(sq) - origin;
+                GroundPoint c1 = FalloutGrid.SquareCenter(sqRD) - origin;
+                center = new GroundPoint((c0.X + c1.X) * 0.5, (c0.Z + c1.Z) * 0.5);
+                tileW = FalloutGrid.FloorWidth * 2.0 + 0.08;
+                tileD = FalloutGrid.FloorDepth * 2.0 + 0.08;
+            }
+            else
+            {
+                remaining.Remove(sq);
+                center = FalloutGrid.SquareCenter(sq) - origin;
+                tileW = FalloutGrid.FloorWidth + 0.06;
+                tileD = FalloutGrid.FloorDepth + 0.06;
+            }
+
+            float sx = (float)tileW / meshX;
+            float szScale = (float)tileD / meshZ;
+            Transform3D tf = new Transform3D(Basis.Identity, Point(center, roofY))
+                * new Transform3D(Basis.Identity.Scaled(new Vector3(sx, sy, szScale)), Vector3.Zero)
+                * new Transform3D(Basis.Identity, cOff);
+            list.Add(tf);
+        }
+        return list;
+    }
+
+    private static (Vector3 Pos, float Yaw) SnapToNearestKlamathWall(
+        GroundPoint rawPos,
+        float heightOffset,
+        float defaultYaw,
+        KlamathWallPlan plan)
+    {
+        // Determine expected wall axis from defaultYaw (0 -> WallAxis.X facing +Z; -PI/2 -> WallAxis.Z facing -X)
+        WallAxis expectedAxis = MathF.Abs(defaultYaw) > 0.7f ? WallAxis.Z : WallAxis.X;
+        double bestDist = 1.65;
+        KlamathWallPiece? best = null;
+        foreach (KlamathWallPiece p in plan.Pieces)
+        {
+            if (p.Axis != expectedAxis || p.Kind is KlamathWallPieceKind.Corner or KlamathWallPieceKind.FenceRail or KlamathWallPieceKind.FencePost)
+                continue;
+            double dx = Math.Abs(p.Center.X - rawPos.X);
+            double dz = Math.Abs(p.Center.Z - rawPos.Z);
+            double perp = expectedAxis == WallAxis.X ? dz : dx;
+            double along = expectedAxis == WallAxis.X ? dx : dz;
+            if (along > p.Length * 0.5 + 0.95) continue;
+            if (perp < bestDist)
+            {
+                bestDist = perp;
+                best = p;
+            }
+        }
+
+        if (best == null)
+            return (Point(rawPos, heightOffset), defaultYaw);
+
+        // Place flush against the camera-facing front surface (+Z for WallAxis.X; -X for WallAxis.Z) + 0.04m proud
+        double halfT = best.Thickness * 0.5 + 0.05;
+        GroundPoint snapped = expectedAxis == WallAxis.X
+            ? new GroundPoint(rawPos.X, best.Center.Z + halfT)
+            : new GroundPoint(best.Center.X - halfT, rawPos.Z);
+        return (Point(snapped, heightOffset), defaultYaw);
+    }
+
+    private static Transform3D BuildKlamathPropTransform(Aabb bounds, Vector3 worldPos, KlamathPropSpec spec, float yaw)
+    {
+        Vector3 sz = bounds.Size;
+        float scale;
+        if (spec.PreserveNativeScale)
+        {
+            scale = 1.0f;
+        }
+        else
+        {
+            float maxHoriz = MathF.Max(0.05f, MathF.Max(sz.X, sz.Z));
+            float h = MathF.Max(0.05f, sz.Y);
+            float sw = spec.TargetWidth / maxHoriz;
+            float sh = spec.TargetHeight / h;
+            // Allow downscaling raw CE-unit shared Arroyo GLBs cleanly (0.002x..4.0x) without clamping tiny rocks up!
+            scale = Math.Clamp(MathF.Min(sw, sh * 1.15f), 0.002f, 4.0f);
+        }
+
+        Vector3 centerOff = new(
+            -(bounds.Position.X + sz.X * 0.5f),
+            -bounds.Position.Y,
+            -(bounds.Position.Z + sz.Z * 0.5f));
+
+        return new Transform3D(Basis.Identity, worldPos)
+            * new Transform3D(new Basis(Vector3.Up, yaw).Scaled(Vector3.One * scale), Vector3.Zero)
+            * new Transform3D(Basis.Identity, centerOff);
+    }
+
+    private void SpawnKlamathSingleNode(Node3D parent, string name, ArroyoAsset asset, Transform3D tf, bool castShadow)
+    {
+        var holder = new Node3D { Name = name, Transform = tf };
+        parent.AddChild(holder);
+        foreach (ArroyoPart part in asset.Parts)
+        {
+            var mi = new MeshInstance3D
+            {
+                Mesh = part.Mesh,
+                MaterialOverride = part.Material,
+                Transform = part.Transform,
+                CastShadow = castShadow ? GeometryInstance3D.ShadowCastingSetting.On : GeometryInstance3D.ShadowCastingSetting.Off
+            };
+            holder.AddChild(mi);
+        }
+    }
+
+    private void EmitKlamathMultiMeshBatches(
+        Node3D parent,
+        Dictionary<string, List<Transform3D>> batches,
+        bool applyWallCutout,
+        bool castShadow,
+        Material? materialOverride = null)
+    {
+        foreach (var (assetPath, transforms) in batches)
+        {
+            if (transforms.Count == 0) continue;
+            ArroyoAsset? asset = LoadArroyoAsset(assetPath);
+            if (asset == null) continue;
+
+            for (int pi = 0; pi < asset.Parts.Length; pi++)
+            {
+                ArroyoPart part = asset.Parts[pi];
+                var mm = _worldResources.Own(new MultiMesh
+                {
+                    TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
+                    Mesh = part.Mesh,
+                    InstanceCount = transforms.Count
+                });
+                for (int i = 0; i < transforms.Count; i++)
+                    mm.SetInstanceTransform(i, transforms[i] * part.Transform);
+
+                var mmi = new MultiMeshInstance3D
+                {
+                    Name = $"{Path.GetFileNameWithoutExtension(assetPath)}_p{pi}",
+                    Multimesh = mm,
+                    MaterialOverride = materialOverride ?? part.Material,
+                    CastShadow = castShadow ? GeometryInstance3D.ShadowCastingSetting.On : GeometryInstance3D.ShadowCastingSetting.Off
+                };
+                if (applyWallCutout)
+                    ApplyWallCutoutToMultiMesh(mmi);
+                parent.AddChild(mmi);
+            }
+        }
+    }
+
+    private void AddKlamathFlame(Node3D parent, Vector3 pos, int seed)
+    {
+        if (_campfireFlameShader == null) return;
+        var quad = _worldResources.Own(new QuadMesh { Size = new Vector2(0.42f, 0.56f) });
+        var mat = _worldResources.Own(new ShaderMaterial { Shader = _campfireFlameShader });
+        mat.SetShaderParameter("phase_offset", (seed % 37) * 0.43f);
+        for (int i = 0; i < 2; i++)
+        {
+            var flame = new MeshInstance3D
+            {
+                Name = $"KlaFlame_{seed}_{i}",
+                Mesh = quad,
+                MaterialOverride = mat,
+                Position = pos + new Vector3(0f, 0.24f, 0f),
+                Rotation = new Vector3(0f, i * Mathf.Pi * 0.5f + 0.4f, 0f),
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+            };
+            parent.AddChild(flame);
+        }
+    }
+
+    private void PoseKlamathDoor(KlamathDoorVisual visual, bool open)
+    {
+        if (!IsInstanceValid(visual.Pivot)) return;
+        float openDelta = visual.IsFenceGate ? Mathf.Pi * 0.45f : Mathf.Pi * 0.48f;
+        visual.Pivot.Rotation = new Vector3(0f, visual.BaseYaw + (open ? openDelta : 0f), 0f);
+    }
+
+    private void UpdateKlamathRoofOcclusion()
+    {
+        if (_klamathRoofs.Count == 0 || _layout == null) return;
+        bool baseVisible = ArchitectureActive && _hud.Filters["wall"];
+        bool canReveal = _revealActor && _walkerNode != null && _elevation == _travel?.Location.Elevation;
+        GroundPoint player = _walkerNode != null
+            ? new GroundPoint(_walkerNode.Position.X, _walkerNode.Position.Z)
+            : new GroundPoint(0, 0);
+
+        foreach (KlamathRoofRegion reg in _klamathRoofs)
+        {
+            if (!IsInstanceValid(reg.Node)) continue;
+            bool inside = canReveal && reg.Cluster.ContainsPoint(player, _layout.Origin, margin: 0.65);
+            reg.Node.Visible = baseVisible && !inside;
+        }
+    }
+
+    private static void SuppressAllKlamathBodyVisuals(Node root)
+    {
+        foreach (Node child in root.GetChildren())
+        {
+            if (child is VisualInstance3D vis)
+                SuppressVisualLayerSafely(vis);
+            if (child.GetChildCount() > 0)
+                SuppressAllKlamathBodyVisuals(child);
+        }
+    }
+
+    private void ApplyKlamathVisibility()
+    {
+        if (_klamathRoot == null || !IsInstanceValid(_klamathRoot)) return;
+        _klamathRoot.Visible = ArchitectureActive;
+        UpdateKlamathRoofOcclusion();
+    }
+
+    /// <summary>
+    /// End-to-end Godot presentation &amp; visual capture verification for Klamath Downtown 3D (--klamath-scene-test).
+    /// Verifies 5-layer terrain, roof clusters, modular walls, 3D doors, exclusive signage, PigRat model,
+    /// building roof reveal when entering Buckner House, [O] floor toggle, and captures 5 isolated screenshots.
+    /// </summary>
+    private async Task CheckKlamathDowntownScene()
+    {
+        async Task Frames(int count = 3)
+        {
+            for (int i = 0; i < count; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        }
+
+        Assert(_campaign?.CurrentMap == PrologueWorldMap.Downtown, "Klamath scene check must start in Klamath Downtown (Map 9).");
+        Assert(_klamathTerrainPlan != null && _klamathTerrainPlan.TileCount >= 3000 && _klamathTerrainPlan.RoofClusters.Length >= 10,
+            $"Klamath terrain plan incomplete: tiles={_klamathTerrainPlan?.TileCount}, roofs={_klamathTerrainPlan?.RoofClusters.Length}.");
+        Assert(_klamathWallCount >= 120 && _klamathDoors.Count >= 30 && _klamathPropCount >= 300 && _klamathSignCount >= 10,
+            $"Klamath Downtown 3D assembly incomplete: walls={_klamathWallCount}, doors={_klamathDoors.Count}, props={_klamathPropCount}, signs={_klamathSignCount}.");
+        Assert(_klamathMissingCount == 0, $"Klamath Downtown had {_klamathMissingCount} missing 3D GLB assets.");
+
+        // 1. Toggle [O] Original Floor & restore cleanly
+        SetOriginalFloor(true);
+        Assert(!_klamathTerrain!.Visible && _originalFloor != null && _originalFloor.Visible, "[O] did not hide Klamath PBR terrain.");
+        SetOriginalFloor(false);
+        Assert(_klamathTerrain.Visible && !_floor!.Visible, "Disabling [O] did not restore Klamath PBR terrain.");
+
+        // 2. Capture town arrival / Buckner House / Bulletin Board / Brahmin corral overview
+        if (_capture != null)
+        {
+            _camera.Size = 23f;
+            _focus = new Vector3(-6f, 0f, -6f);
+            UpdateCamera();
+            await Frames(4);
+            await Capture(Path.ChangeExtension(_capture, "overview.png"));
+
+            // 3. West Street: The Golden Gecko (3D wooden gecko cutout) + Blades Razors Billboard + Ruins
+            _camera.Size = 18f;
+            _focus = new Vector3(-42f, 0f, -18f);
+            UpdateCamera();
+            await Frames(4);
+            await Capture(Path.ChangeExtension(_capture, "gecko-blades.png"));
+
+            // 4. North-East: Bathhouse + Vic's Shack + Outhouses + Car Wreck
+            _camera.Size = 19f;
+            _focus = new Vector3(4f, 0f, -36f);
+            UpdateCamera();
+            await Frames(4);
+            await Capture(Path.ChangeExtension(_capture, "bathhouse-vics.png"));
+
+            // 5. Close-up on Buckner House corner: Bulletin Board A-frame, Mailbox, STOP sign, Hydrant, Buckner Sign
+            _camera.Size = 11.5f;
+            _focus = new Vector3(-11f, 0f, -6f);
+            UpdateCamera();
+            await Frames(4);
+            await Capture(Path.ChangeExtension(_capture, "street-closeup.png"));
+        }
+
+        // 6. Test per-building roof reveal by placing player inside Buckner House (around local X=-3, Z=-10)
+        KlamathRoofRegion? bucknerRoof = _klamathRoofs
+            .OrderBy(r => Math.Abs(r.Cluster.Center.X - (-3.0)) + Math.Abs(r.Cluster.Center.Z - (-12.0)))
+            .FirstOrDefault();
+        Assert(bucknerRoof != null, "Could not locate Buckner House roof cluster.");
+        Assert(bucknerRoof!.Node.Visible, "Buckner House roof should be visible while player is outside.");
+        Vector3 savedWalkerPos = _walkerNode!.Position;
+        _walkerNode.Position = Point(bucknerRoof.Cluster.Center, 0f);
+        _occlusionDirty = true;
+        UpdateWallOcclusion();
+        await Frames(3);
+        Assert(!bucknerRoof.Node.Visible, "Buckner House roof did not hide when player stood inside building.");
+        Assert(_klamathRoofs.Count(r => r.Node.Visible) >= _klamathRoofs.Count - 2, "Hiding Buckner roof hid unrelated buildings.");
+
+        if (_capture != null)
+        {
+            _camera.Size = 15.5f;
+            _focus = Point(bucknerRoof.Cluster.Center, 0f);
+            UpdateCamera();
+            await Frames(4);
+            await Capture(Path.ChangeExtension(_capture, "buckner-interior.png"));
+        }
+
+        // Restore player position and verify roof reappears cleanly
+        _walkerNode.Position = savedWalkerPos;
+        _occlusionDirty = true;
+        UpdateWallOcclusion();
+        await Frames(2);
+        Assert(bucknerRoof.Node.Visible, "Buckner House roof did not reappear after leaving building.");
+
+        // 7. Test 3D door swing animation on a real Klamath door
+        var sampleDoor = _klamathDoors.Values.First();
+        float closedYaw = sampleDoor.Pivot.Rotation.Y;
+        PoseKlamathDoor(sampleDoor, open: true);
+        Assert(MathF.Abs(sampleDoor.Pivot.Rotation.Y - closedYaw) > 0.5f, "Klamath 3D door pivot did not swing open.");
+        PoseKlamathDoor(sampleDoor, open: false);
+
+        GD.Print($"KLAMATH_SCENE_TEST_OK: terrain={_klamathTerrainPlan!.TileCount}, roofs={_klamathRoofs.Count}, walls={_klamathWallCount}, doors={_klamathDoors.Count}, props={_klamathPropCount}, signs={_klamathSignCount}, missing=0.");
+    }
+}

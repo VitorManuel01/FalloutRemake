@@ -54,7 +54,7 @@ public partial class TemplePreview
             // Nature, wall and actor hierarchies, including fallback container visuals, untouched.
             bool brownStandIn = obj.Kind == PreviewKind.Scenery && EntityPresentation.Role(obj.Source) == EntityVisualRole.Original
                 && mesh.Mesh is CylinderMesh;
-            bool replacedDoorStandIn = obj.Kind == PreviewKind.Door && _kitDoors.ContainsKey(obj.Source.Key);
+            bool replacedDoorStandIn = obj.Kind == PreviewKind.Door && (_kitDoors.ContainsKey(obj.Source.Key) || _klamathDoors.ContainsKey(obj.Source.Key));
             bool technicalMarker = obj.Kind == PreviewKind.Marker && mesh.Mesh is CylinderMesh;
             if (brownStandIn || replacedDoorStandIn || technicalMarker)
             {

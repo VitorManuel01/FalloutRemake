@@ -82,6 +82,7 @@ public partial class TemplePreview
         body.GetChild<MeshInstance3D>(0).Transform = pose;
         body.GetChild<CollisionShape3D>(1).Transform = pose; // Picking only, not navigation.
         if (_kitDoors.TryGetValue(key, out KitDoorModel? kit)) PoseKitDoor(kit, open, animate);
+        if (_klamathDoors.TryGetValue(key, out KlamathDoorVisual? klaDoor)) PoseKlamathDoor(klaDoor, open);
     }
 
     private void ApplyDoorVisuals(bool animate = false)

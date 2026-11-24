@@ -597,6 +597,82 @@ internal static class Prl04Tests
             GroundPoint intShelf = ArroyoSceneryCatalog.ComputeYurtClearancePosition(new GroundPoint(29.44, 10.00), 0.24f, 0.74f, new[] { sideYurt });
             Assert(intShelf.X < 29.44 && intShelf.Z > 10.00);
         });
+
+        check("KLA-001 KlamathTerrainBuilder classifies 5 urban layers and extracts connected building roof clusters", () =>
+        {
+            Assert(KlamathTerrainBuilder.ClassifyFloorArt("road05.frm") == KlamathTerrainLayer.Asphalt);
+            Assert(KlamathTerrainBuilder.ClassifyFloorArt("curb16.frm") == KlamathTerrainLayer.Sidewalk);
+            Assert(KlamathTerrainBuilder.ClassifyFloorArt("gar2002.frm") == KlamathTerrainLayer.Garden);
+            Assert(KlamathTerrainBuilder.ClassifyFloorArt("tp159.frm") == KlamathTerrainLayer.WoodInterior);
+            Assert(KlamathTerrainBuilder.ClassifyFloorArt("edg5000.frm") == KlamathTerrainLayer.Dirt);
+            Assert(KlamathTerrainBuilder.ClassifyRoofArt("grof025.frm") == KlamathRoofStyle.FlatWoodMetal);
+            Assert(KlamathTerrainBuilder.ClassifyRoofArt("plk1000.frm") == KlamathRoofStyle.CorrugatedShack);
+            Assert(KlamathTerrainBuilder.ClassifyRoofArt("enfl047.frm") == KlamathRoofStyle.FlatTar);
+
+            var tiles = new SquareTile[10000];
+            for (int i = 0; i < tiles.Length; i++) tiles[i] = new SquareTile(0x00010001);
+            var floors = new System.Collections.Generic.List<PreviewFloor>();
+            for (int r = 40; r < 44; r++)
+            {
+                for (int c = 40; c < 44; c++)
+                {
+                    int sq = r * 100 + c;
+                    ushort fid = (r == 40) ? (ushort)2 : (ushort)3; // 2=road, 3=tp wood
+                    ushort rid = (r is >= 41 and <= 42 && c is >= 41 and <= 42) ? (ushort)4 : (ushort)1; // 4=grof roof
+                    uint raw = ((uint)rid << 16) | fid;
+                    tiles[sq] = new SquareTile(raw);
+                    floors.Add(new PreviewFloor(sq, raw, FalloutGrid.SquareCenter(sq)));
+                }
+            }
+            var layer = new MapLayer(0, tiles);
+            KlamathTerrainPlan plan = KlamathTerrainBuilder.Build(9, layer, floors, new GroundPoint(0, 0), id => id switch
+            {
+                2 => "road01.frm",
+                3 => "tp159.frm",
+                4 => "grof025.frm",
+                _ => "edg5000.frm"
+            });
+            Assert(plan.TileCount == 16 && plan.RoofTileCount == 4 && plan.RoofClusters.Length == 1);
+            Assert(plan.RoofClusters[0].Style == KlamathRoofStyle.FlatWoodMetal);
+            Assert(plan.RoofClusters[0].ContainsPoint(plan.RoofClusters[0].Center, new GroundPoint(0, 0)));
+        });
+
+        check("KLA-001 KlamathWallBuilder & KlamathSceneryCatalog classify urban kits, carve doorways, and map all 11 signs", () =>
+        {
+            Assert(KlamathWallBuilder.ClassifyWallArt("nec053.frm") == KlamathWallStyle.RedBrick);
+            Assert(KlamathWallBuilder.ClassifyWallArt("nec096.frm") == KlamathWallStyle.DarkArtDeco);
+            Assert(KlamathWallBuilder.ClassifyWallArt("nec078.frm") == KlamathWallStyle.InteriorPlaster);
+            Assert(KlamathWallBuilder.ClassifyWallArt("nec130.frm") == KlamathWallStyle.DarkRuin);
+            Assert(KlamathWallBuilder.ClassifyWallArt("nec146.frm") == KlamathWallStyle.DarkWindow);
+            Assert(KlamathWallBuilder.ClassifyWallArt("jas1000.frm") == KlamathWallStyle.ShackCorrugated);
+            Assert(KlamathWallBuilder.ClassifyWallArt("jds2000.frm") == KlamathWallStyle.ShackMetal);
+            Assert(KlamathWallBuilder.ClassifyWallArt("fen7001.frm") == KlamathWallStyle.CorralFence);
+            Assert(KlamathWallBuilder.ClassifyWallArt("block.frm") == KlamathWallStyle.Ignore);
+
+            // Verify all 11 exclusive Klamath signage/poster FRMs resolve cleanly
+            foreach (string frm in new[] { "bucksign.frm", "klasign2.frm", "klasign3.frm", "vicsign.frm", "bladsign.frm", "posts.frm", "wantsign.frm", "girlp005.frm", "girlp011.frm", "girlp017.frm", "elvis.frm" })
+            {
+                KlamathPropSpec? spec = KlamathSceneryCatalog.TryResolveProp(frm, 100);
+                Assert(spec != null && spec.Category == KlamathPropCategory.Signage && spec.AssetPath.StartsWith(KlamathSceneryCatalog.SignDir, StringComparison.Ordinal));
+            }
+            Assert(KlamathSceneryCatalog.TryResolveProp("firehy.frm", 1)?.AssetPath.EndsWith("Kla_Classic_FireHydrant.glb", StringComparison.Ordinal) == true);
+            Assert(KlamathSceneryCatalog.TryResolveProp("sstove1.frm", 1)?.AssetPath.EndsWith("Kla_V13_Stove01.glb", StringComparison.Ordinal) == true);
+            Assert(KlamathSceneryCatalog.TryResolveProp("stop1.frm", 1)?.AssetPath.EndsWith("Kla_Prop_StopSign.glb", StringComparison.Ordinal) == true);
+
+            // Verify wall chaining + doorway opening carving around a Door object
+            MapObject tmpl = WorldTests.Map(3, 4).ObjectLayers[0].Objects[0];
+            PreviewObject MkWall(int off, double x) => new(tmpl with { Key = "w:" + off, Offset = off, Header = tmpl.Header with { Pid = (3 << 24) | off } }, PreviewKind.Wall, new GroundPoint(x, 0), false);
+            PreviewObject MkDoor(int off, double x) => new(tmpl with { Key = "d:" + off, Offset = off, Subtype = 0, Header = tmpl.Header with { Pid = (2 << 24) | off } }, PreviewKind.Door, new GroundPoint(x, 0), false);
+            var objs = new[] { MkWall(1, -2.0), MkWall(2, -1.0), MkDoor(3, 0.0), MkWall(4, 1.0), MkWall(5, 2.0) };
+            KlamathWallPlan wplan = KlamathWallBuilder.Build(
+                objs,
+                _ => "nec053.frm",
+                _ => "wdoor1.frm",
+                o => new[] { new WallSegment(WallAxis.X, new GroundPoint(o.Position.X - 0.6, 0), new GroundPoint(o.Position.X + 0.6, 0)) });
+            Assert(wplan.Doors.Length == 1 && wplan.Doors[0].Axis == WallAxis.X);
+            Assert(wplan.Pieces.Any(p => p.Style == KlamathWallStyle.RedBrick && p.Kind == KlamathWallPieceKind.Doorway));
+            Assert(wplan.Pieces.Count(p => p.Style == KlamathWallStyle.RedBrick && p.Kind == KlamathWallPieceKind.Straight) >= 2);
+        });
     }
 
     private static void WriteEmptyDat(string path)

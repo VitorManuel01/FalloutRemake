@@ -59,9 +59,12 @@ public partial class TemplePreview
     {
         bool showFloor = _hud.Filters["floor"];
         bool arroyoPbr = ArroyoTerrainActive;
+        bool klamathPbr = KlamathTerrainActive;
         if (_arroyoTerrain != null && IsInstanceValid(_arroyoTerrain))
             _arroyoTerrain.Visible = showFloor && arroyoPbr;
-        if (_floor != null) _floor.Visible = showFloor && !_useOriginalFloor && !arroyoPbr;
+        if (_klamathTerrain != null && IsInstanceValid(_klamathTerrain))
+            _klamathTerrain.Visible = showFloor && klamathPbr;
+        if (_floor != null) _floor.Visible = showFloor && !_useOriginalFloor && !arroyoPbr && !klamathPbr;
         if (_originalFloor != null) _originalFloor.Visible = showFloor && _useOriginalFloor;
         foreach (MultiMeshInstance3D chunk in _architectureFloor) chunk.Visible = showFloor && !_useOriginalFloor;
     }

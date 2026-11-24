@@ -651,12 +651,53 @@ public partial class TemplePreview
         bool floor = _hud.Filters["floor"] && !_useOriginalFloor;
         foreach (MultiMeshInstance3D chunk in _architectureFloor) chunk.Visible = floor;
         ApplyTempleCaveVisibility();
+        ApplyKlamathVisibility();
     }
 
     private void ApplyLightingMode()
     {
         if (_environment == null || _sun == null) return;
         bool kit = ArchitectureActive;
+        bool klamathExterior = kit && _campaign != null && KlamathSceneryCatalog.IsKlamathDowntownMap(_campaign.CurrentMap);
+        if (klamathExterior)
+        {
+            // Moody gritty Oregon frontier daylight: true dark charcoal Art-Deco walls, deep terracotta Buckner brick,
+            // dark weathered asphalt streets, cool shadow fill, and warm interior/street lamp pools.
+            _environment.BackgroundColor = new Color("22201d");
+            _environment.AmbientLightColor = new Color("7f90a6");
+            _environment.AmbientLightEnergy = 0.34f;
+            _environment.TonemapMode = Godot.Environment.ToneMapper.Aces;
+            _environment.TonemapExposure = 0.88f;
+            _environment.TonemapWhite = 6.0f;
+            _environment.SsaoEnabled = true;
+            _environment.SsaoRadius = 1.20f;
+            _environment.SsaoIntensity = 2.15f;
+            _environment.SsaoPower = 1.45f;
+            _environment.SsaoDetail = 0.55f;
+            _environment.SsilEnabled = false;
+            _environment.GlowEnabled = true;
+            _environment.GlowIntensity = 0.36f;
+            _environment.GlowBloom = 0.04f;
+            _environment.GlowHdrThreshold = 1.18f;
+            _environment.AdjustmentEnabled = true;
+            _environment.AdjustmentBrightness = 0.98f;
+            _environment.AdjustmentContrast = 1.12f;
+            _environment.AdjustmentSaturation = 1.05f;
+            _environment.FogEnabled = false;
+
+            _sun.RotationDegrees = new Vector3(-44f, -34f, 0f);
+            _sun.LightColor = new Color("ffdfb8");
+            _sun.LightEnergy = 1.48f;
+            _sun.ShadowEnabled = true;
+            _sun.DirectionalShadowMode = DirectionalLight3D.ShadowMode.Parallel2Splits;
+            _sun.DirectionalShadowMaxDistance = 135f;
+            _sun.DirectionalShadowSplit1 = 0.35f;
+            _sun.DirectionalShadowBlendSplits = true;
+            _sun.ShadowBias = 0.03f;
+            _sun.ShadowNormalBias = 1.35f;
+            _sun.ShadowBlur = 1.15f;
+            return;
+        }
         bool arroyoExterior = kit && _campaign != null && ArroyoSceneryCatalog.IsArroyoExteriorMap(_campaign.CurrentMap);
         if (arroyoExterior)
         {
