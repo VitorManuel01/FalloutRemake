@@ -643,3 +643,43 @@ depois. O Godot headless na RPU percorreu o diálogo, a escolta entre elevaçõe
 save/load durante a marcha.
 [KlamathTravelReport.cs](../../tools/TempleInspector/KlamathTravelReport.cs)
 [KlamathTravelPreviewChecks.cs](../../src/Preview/KlamathTravelPreviewChecks.cs)
+
+## 18. Fatia 13 — Keeng Ra’at e a rota de combate das Rat Caves
+
+- A RPU vincula o Keeng Ra’at ao PID `0x01000135`, SID `0x04000029`, offset 487372,
+  no hex 25486/e2 de `klaratcv.map`. O `kcratgod.int` tem 2.108 bytes e SHA-256
+  `F33B642F4976C5BF1212B8A8DA86E56E78443C7554233B1E85AFE05C0021CF65`. O `map_enter_p_proc` fixa
+  equipe 3 e pacote 146. Os 16 ratos do Mall e os 42 roedores vinculados ao `zclrat.int` nas Rat Caves
+  usam equipe 3 e pacote 7. Os encontros usam os vínculos originais dos dois mapas RPU e a percepção do combate.
+  [WorldKlamathRats.cs](../../src/Runtime/WorldKlamathRats.cs)
+- Slim oferece a missão no Mall. A rota de diálogo `Node008 → Node023 → Node024 → Node24a → Node920`
+  põe GVAR 390 em 1 e entrega a chave original PID 298. O bueiro 10690 leva a 16948/e0 e a
+  escada 20090 leva a 18912/e2. Na volta, as escadas 18712 e 16748 deixam o jogador no Mall, de onde
+  a saída original retorna a Downtown. Slim reconhece a conclusão com a fala flutuante de `Node050`.
+- O `destroy_p_proc` em 810 escreve GVAR 390 = 2 se o valor ainda era menor que 2, acrescenta
+  300 XP, 50 de karma e 5 de reputação e atualiza as faixas de karma. O PRO de Keeng concede 220 XP
+  pelo abate direto. A recompensa ocorre na morte. O checkpoint v14 conserva o corpo, as globais e o XP.
+  A restauração exige que o corpo e a conclusão por combate concordem. O limite de registros de combate
+  acomoda os novos roedores com base no elenco autenticado, mantendo as validações de identidade e posição.
+  [WorldCombat.cs](../../src/Runtime/WorldCombat.cs) [WorldKlamathRats.cs](../../src/Runtime/WorldKlamathRats.cs)
+
+**Diferenças para o CE.** O combate reutiliza a colisão dinâmica no hex central. O CE ajusta a distância
+de atores multihex, como Keeng. Os temporizadores de movimento ocioso do `zclrat.int` e os diálogos de
+reconhecimento dos outros moradores permanecem pendentes.
+
+**Alternativa de desabamento auditada.** `ktcavn1`–`4` respondem a uma explosão do tipo 6 em e2.
+Um suporte aciona os demais em cadeia por eventos de 30 ticks. O ramo de conclusão entrega 600 XP uma vez
+e escreve a mesma GVAR 390 = 2. O mapa original guarda uma dinamite PID 51 no recipiente do hex 15885/e1.
+A navegação dos dados originais alcança o recipiente pelo bueiro e pelas escadas 20090 e 17072. A volta
+para e2 usa a escada 14918. O runtime atual aceita apenas os explosivos PID 85/209 na colocação.
+A alternativa precisa integrar a dinamite original, a cadeia de eventos, os escombros e sua persistência.
+
+**Verificação.** O `--klamath-travel-report` na RPU aceitou a missão, usou o bueiro e as escadas originais,
+derrotou Keeng com ataques do jogador e confirmou a fala 85:400 de Slim na volta. Foram 45 save/loads no
+relatório, incluindo o corpo e a conclusão após retornar a Downtown. Um checkpoint com o corpo de Keeng e
+GVAR 390 = 1 foi recusado. No Vanilla, o relatório de travessia passou com 12 save/loads.
+O Godot headless na RPU abriu o combate da elevação 2 com o elenco e os pacotes de IA verificados
+(`KLA001_RAT_ENCOUNTER_OK`). No Vanilla, o `--prl04-test` headless passou. Os 716 grupos do self-test passaram
+antes e depois.
+[KlamathTravelReport.cs](../../tools/TempleInspector/KlamathTravelReport.cs)
+[KlamathTravelPreviewChecks.cs](../../src/Preview/KlamathTravelPreviewChecks.cs)

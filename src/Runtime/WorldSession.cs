@@ -667,6 +667,7 @@ public sealed partial class WorldSession
         candidate.RestoreElderInventory(checkpoint);
         candidate.RestoreCompanionRoster(checkpoint.Companions, companionEligible);
         candidate.RestoreCombat(checkpoint.Combat, checkpoint.Duel?.Outcome == TempleDuelOutcome.Killed);
+        candidate.ValidateKeengDeath();
         candidate.ValidateCompanionCombatPositions();
         candidate.RestoreMerchantCombat(checkpoint.Script);
         foreach (var (area, rows) in bodyLoot) area.Items.RestoreBodyLoot(rows);

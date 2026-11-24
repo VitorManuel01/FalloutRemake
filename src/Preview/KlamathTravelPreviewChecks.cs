@@ -118,6 +118,15 @@ public partial class TemplePreview
         Assert(_campaign!.Location == new ActorLocation(PrologueWorldMap.RatCaves, 0, 16948, 3), $"The manhole left the dude at {_campaign.Location}.");
         await Climb(20090, "Rat Caves ladder down");
         Arrived(PrologueWorldMap.RatCaves, 2, "Rat Caves 0→2");
+        var keeng = _layout!.Objects.Single(o => o.Source.Header.Sid == KlamathRats.KeengSid && o.Source.Header.Pid == KlamathRats.KeengPid);
+        var ratEncounter = _campaign.FindManualEncounter(_campaign.Location)
+            ?? throw new InvalidOperationException("The lower Rat Caves have no encounter.");
+        StartCombat(ratEncounter, manual: true);
+        Assert(_combat?.Combatants.SingleOrDefault(c => c.Id == keeng.Source.Key) is { Team: KlamathRats.Team, Ai.Number: KlamathRats.KeengPacket }
+            && _combat.Combatants.Count(c => !c.IsPlayer && c.Team == KlamathRats.Team) > 1,
+            "The Rat Caves combat view did not bind Keeng Ra'at and the original rodents.");
+        DiscardCombat();
+        GD.Print("KLA001_RAT_ENCOUNTER_OK: the lower cave combat view bound Keeng Ra'at and the original rodents to the verified team and AI.");
         await Climb(18712, "Rat Caves ladder up");
         Arrived(PrologueWorldMap.RatCaves, 0, "Rat Caves 2→0");
         await Climb(16748, "Rat Caves ladder to the Mall");

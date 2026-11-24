@@ -207,6 +207,7 @@ public sealed class ScriptDialogueProfile
     public bool GeckosVerified { get; init; }
     /// <summary>argarden's Kill_Brat, acdog's destroy_p_proc and acnagor's departure passed <see cref="ArroyoBratProfile.Verify"/>.</summary>
     public bool BratVerified { get; init; }
+    internal IntProgram? KeengDeathProgram { get; init; }
     public Func<MapObject, string> NameOf { get; }
     public string Fingerprint { get; }
     /// <summary>The fingerprint without the optional programs: saves made before they joined restore unchanged.</summary>
@@ -244,7 +245,8 @@ public sealed class ScriptDialogueProfile
     {
         var profile = new ScriptDialogueProfile(_programs, GlobalDefaults, _listPath, _messages, NameOf, DeclaredLocals, skillMessage)
             { SmokeVerified = SmokeVerified, SporePlantsVerified = SporePlantsVerified, ArgardenVerified = ArgardenVerified, GeckosVerified = GeckosVerified,
-              BratVerified = BratVerified, ReadProgram = ReadProgram, GrazingStart = GrazingStart, ScriptName = ScriptName, _inventoryMessage = inventoryMessage };
+              BratVerified = BratVerified, ReadProgram = ReadProgram, GrazingStart = GrazingStart, ScriptName = ScriptName,
+              KeengDeathProgram = KeengDeathProgram, _inventoryMessage = inventoryMessage };
         foreach (var (path, program) in programs) profile._skillPrograms[path] = program;
         return profile;
     }
@@ -361,9 +363,16 @@ public sealed class ScriptDialogueProfile
             }
         }
         catch (Exception error) when (error is IOException or InvalidDataException or KeyNotFoundException) { }
+        IntProgram? keeng = null;
+        try
+        {
+            var program = IntProgram.Read(data.Read(KlamathRats.KeengProgram));
+            if (program.Source is { Size: 2108, Sha256: KlamathRats.KeengHash }) keeng = program;
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or KeyNotFoundException) { }
         return new ScriptDialogueProfile(programs, globals, ListPath, Messages, Name, Locals)
             { SmokeVerified = smoke, SporePlantsVerified = plants, ArgardenVerified = garden, GeckosVerified = geckos, BratVerified = brat,
-              ReadProgram = path => IntProgram.Read(data.Read(path)), GrazingStart = grazing, ScriptName = ScriptNameLine }
+              ReadProgram = path => IntProgram.Read(data.Read(path)), GrazingStart = grazing, ScriptName = ScriptNameLine, KeengDeathProgram = keeng }
             .WithSkillPrograms(skillPrograms, SkillLine, InventoryLine);
     }
 }
@@ -675,9 +684,9 @@ public sealed partial class WorldSession
         private int? _sulikTeam;
         private bool _startSmileyEscort, _teachGeckoSkinning;
         public ScriptTalk(WorldSession world, ScriptDialogueProfile profile, MapObject npc, IntProgram program, int skill = -1,
-            bool sourceIsDude = true, bool merchantDeath = false)
+            bool sourceIsDude = true, bool merchantDeath = false, int? map = null)
         {
-            _world = world; _profile = profile; _npc = npc; _map = world.CurrentMap; SkillBeingUsed = skill;
+            _world = world; _profile = profile; _npc = npc; _map = map ?? world.CurrentMap; SkillBeingUsed = skill;
             SourceIsDude = sourceIsDude;
             _merchantDeath = merchantDeath;
             _sulik = KlamathSulik.Verified(program) && world.SulikDialogueActor(_map, npc);

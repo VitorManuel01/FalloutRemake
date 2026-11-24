@@ -150,7 +150,7 @@ public sealed partial class WorldSession
     /// <summary>A critter that takes part in fights through a verified Arroyo script or as a spawned argarden gecko.</summary>
     private bool ScriptCombatant(int map, MapObject critter) => HostilityRule(map, critter) != null
         || KlamathCombatant(map, critter) != null || SpawnedCritter(map, critter.Key) != null
-        || GrazingActor(map, critter) == KlamathGrazing.Actor.Brahmin;
+        || GrazingActor(map, critter) == KlamathGrazing.Actor.Brahmin || KlamathRat(map, critter) != KlamathRats.Actor.Other;
 
     private (KlamathMerchants.CombatRule Rule, IntProgram Program)? KlamathCombatant(int map, MapObject critter) =>
         _areas.TryGetValue(map, out var area) ? KlamathCombatant(area.Map, critter) : null;
@@ -168,6 +168,7 @@ public sealed partial class WorldSession
     private bool ScriptHostile(int map, MapObject critter)
     {
         if (SpawnedCritter(map, critter.Key) is { } spawned) return !spawned.Unscripted && (spawned.Pid == ArroyoGeckoProfile.ToughPid || spawned.Provoked);
+        if (KlamathRat(map, critter) != KlamathRats.Actor.Other) return true;
         if (KlamathCombatant(map, critter) is { Rule: var merchant })
             return merchant.HostilityGlobal >= 0 ? GlobalValue(merchant.HostilityGlobal) == 1
                 : LocalBlock(map, critter.Header.Sid)?.ElementAtOrDefault(ArroyoHostilityProfile.CaughtVariable) == ArroyoHostilityProfile.Caught;
@@ -205,8 +206,13 @@ public sealed partial class WorldSession
         {
             KlamathGrazing.Actor.Scorpion => (4, 8),
             KlamathGrazing.Actor.Brahmin => (2, 6),
-            _ => KlamathCombatant(map, source) is { Rule: var merchant } ? (merchant.Team, merchant.Packet)
-                : HostilityRule(map, source) is { Rule: var rule } ? (rule.Team, rule.Packet) : null,
+            _ => KlamathRat(map, source) switch
+            {
+                KlamathRats.Actor.Keeng => (KlamathRats.Team, KlamathRats.KeengPacket),
+                KlamathRats.Actor.Rat => (KlamathRats.Team, KlamathRats.RatPacket),
+                _ => KlamathCombatant(map, source) is { Rule: var merchant } ? (merchant.Team, merchant.Packet)
+                    : HostilityRule(map, source) is { Rule: var rule } ? (rule.Team, rule.Packet) : null,
+            },
         };
         if (traits is not { } combat) return null;
         var state = new Dictionary<string, int>(source.State) { ["team"] = combat.Team, ["aiPacket"] = combat.Packet };
@@ -321,12 +327,12 @@ public sealed partial class WorldSession
     }
 
     /// <summary>Runs one procedure of a verified critter script through the bounded interpreter; effects apply only when it halts.</summary>
-    private bool RunCritterProc(MapObject critter, IntProgram program, string procedure, bool sourceIsDude = true)
+    private bool RunCritterProc(MapObject critter, IntProgram program, string procedure, bool sourceIsDude = true, int? map = null)
     {
         if (ScriptProfile() is not { } profile) return false;
-        UpdateMorlisFlintWatch();
+        if (!map.HasValue || map.Value == CurrentMap) UpdateMorlisFlintWatch();
         var talk = new ScriptTalk(this, profile, critter, program, sourceIsDude: sourceIsDude,
-            merchantDeath: procedure == "destroy_p_proc" && KlamathCombatant(CurrentMap, critter) != null);
+            merchantDeath: procedure == "destroy_p_proc" && KlamathCombatant(map ?? CurrentMap, critter) != null, map: map);
         talk.Machine.Start(procedure);
         if (talk.Machine.Stop != IntDialogueStop.Halted || talk.Commit() != null) return false;
         _deathLines.AddRange(talk.Lines);

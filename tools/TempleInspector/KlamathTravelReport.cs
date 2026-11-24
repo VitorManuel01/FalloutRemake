@@ -2,13 +2,14 @@ using System.Text;
 using FalloutRemake.Geometry;
 using FalloutRemake.Import;
 using FalloutRemake.Runtime;
+using FalloutRemake.Runtime.Combat;
 using FalloutRemake.TempleInspector;
 
 /// <summary>
 /// KLA-001 travel on the installed data, starting in Klamath Downtown: every exit grid of Downtown and back, the Mall manhole
 /// and ladder into the Rat Caves and every Rat Caves ladder (same map for map 0), the Grazing Area by load_map (kcdunton/kctorr
 /// Node975/Node020), the world map from Downtown (map -2 and map 0 exit grids) and the town entrances that open after a visit.
-/// The RPU route also discovers the Toxic Caves from Ardin, escorts Smiley to safety and returns through a native exit.
+/// The RPU routes include Keeng Ra'at's fight and return, as well as Ardin's discovery route and Smiley's rescue.
 /// Each leg is saved and restored. Maps the catalog refuses (Vanilla klaratcv/klagraz, header index -1) are reported unavailable.
 /// </summary>
 public static class KlamathTravelReport
@@ -28,14 +29,30 @@ public static class KlamathTravelReport
                 .Select(g => new { g.Key.Program, g.Key.Locked, g.Key.TrapArmed, Count = g.Count() }).OrderBy(g => g.Program).ToArray(),
             ScriptedDoors = Load(id).ObjectLayers.SelectMany(l => l.Objects).Count(o => o.Header.Pid >> 24 == 2 && o.Subtype == 0 && o.Header.Sid != -1),
         }).ToArray();
-        var world = new WorldSession(Load, PrologueWorldMap.CampaignMaps, PrologueWorldMap.Downtown, scriptProfile: () => profile);
+        bool rpu = data.ResolvedProfile == DataProfile.RestorationProject;
+        var aiPackets = AiPacketCatalog.Read(data.Read("data/ai.txt").Bytes);
+        var world = new WorldSession(Load, PrologueWorldMap.CampaignMaps, rpu ? 3 : PrologueWorldMap.Downtown, aiPackets: aiPackets,
+            scriptProfile: () => profile);
+        if (rpu)
+        {
+            // Stage the route at Downtown with the original Temple starter kit so the fight uses an owned weapon.
+            world.StartNewGame(PlayerCharacter.Create("Escolhido", new Special(10, 5, 5, 4, 4, 10, 2), new[] { CharacterTrait.HeavyHanded },
+                new[] { CharacterSkill.MeleeWeapons, CharacterSkill.Lockpick, CharacterSkill.Speech }, 25, 0));
+            if (world.LoadMapFromScript(PrologueWorldMap.Downtown).Status != ExitStatus.Ready)
+                throw new InvalidOperationException("Could not stage the RPU trip at the Downtown entrance.");
+            world.SetActiveHand(Hand.Right);
+            var spear = world.Carried.Single(i => i.Source.Header.Pid == WorldSession.StartingSpearPid);
+            if (world.Wield(spear, Hand.Right, false) != HandStatus.Ready)
+                throw new InvalidOperationException("Could not wield the Temple spear for the Rat Caves trip.");
+        }
         var legs = new List<object>();
         int saves = 0, ladderRotation = -1;
 
         WorldSession Saved(string leg)
         {
             var checkpoint = CheckpointFile.Decode(CheckpointFile.Encode(world.Capture(catalog.Source.Sha256)));
-            var loaded = WorldSession.Restore(Load, PrologueWorldMap.CampaignMaps, checkpoint, catalog.Source.Sha256, PrologueWorldMap.Downtown, scriptProfile: () => profile);
+            var loaded = WorldSession.Restore(Load, PrologueWorldMap.CampaignMaps, checkpoint, catalog.Source.Sha256, world.InitialMap, aiPackets: aiPackets,
+                scriptProfile: () => profile);
             if (loaded.CurrentMap != world.CurrentMap || loaded.Location != world.Location || !loaded.EnteredMaps.SequenceEqual(world.EnteredMaps)
                 || loaded.OnWorldMap != world.OnWorldMap || loaded.WorldMapPosition != world.WorldMapPosition
                 || loaded.WorldMapTarget != world.WorldMapTarget || loaded.WorldMapTravelTicks != world.WorldMapTravelTicks
@@ -141,6 +158,142 @@ public static class KlamathTravelReport
             return map == 0 ? Packed(ladder, currentMap, -1) : Packed(ladder, map, (ladder.State["destinationBuiltTile"] >> 26) & 7);
         }
 
+        object RatQuest()
+        {
+            const int downtown = PrologueWorldMap.Downtown, mall = PrologueWorldMap.Mall, caves = PrologueWorldMap.RatCaves;
+            const int questGlobal = 390, karmaGlobal = 0, reputationGlobal = 48, reward = 300;
+            const int bossPid = 0x01000135, bossSid = 0x04000029, throne = 25486;
+            const int manhole = 10690, caveDown = 20090, caveUp = 18712, mallLadder = 16748;
+            int Global(int index) => world.ScriptVariable(IntVariableScope.GameGlobal, index);
+            int[] Beside(int tile) => Enumerable.Range(0, 6).Select(i => FalloutGrid.Neighbor(tile, i)).OfType<int>().ToArray();
+            MapObject Slim() => world.Current.Map.AllObjects.Single(o => world.Current.Map.ScriptBindings.Any(b =>
+                b.Sid == o.Header.Sid && b.Program.Path == "scripts/kcslim.int"));
+            ScriptTalkView Choose(ScriptTalkView view, string procedure)
+            {
+                int index = Array.IndexOf(view.OptionProcedureNames, procedure);
+                if (index < 0) throw new InvalidOperationException($"Slim did not offer {procedure}: {view.Stop} {view.Problem}; {string.Join(", ", view.OptionProcedureNames)}.");
+                return world.ChooseScriptTalk(index) ?? throw new InvalidOperationException($"Slim's conversation vanished after {procedure}.");
+            }
+
+            var mallEntry = ExitArrival(mall);
+            Leg("rat quest Downtown→Mall", TakeExit(mall, allowPlacement: false), mallEntry);
+            var slim = Slim();
+            Reach("walk to Slim for the rat quest", Beside(slim.Header.Tile), allowPlacement: false);
+            int karmaBefore = Global(karmaGlobal), repBefore = Global(reputationGlobal), xpBefore = world.Experience, pickedBefore = pickedXp;
+            world.ScriptRandom = (min, _) => min;
+            var talk = world.BeginScriptTalk(slim.Key, false) ?? throw new InvalidOperationException("Slim refused the rat quest conversation.");
+            string[] offer = { "Node008", "Node023", "Node024", "Node24a", "Node920", "Node999" };
+            foreach (string procedure in offer) talk = Choose(talk, procedure);
+            if (talk.Stop != IntDialogueStop.Halted || Global(questGlobal) != 1 || world.Experience != xpBefore
+                || world.Carried.Where(i => i.Source.Header.Pid == 298).Sum(i => i.Quantity) != 1)
+                throw new InvalidOperationException($"Slim's rat quest offer did not finish without a reward: {talk.Stop} {talk.Problem}.");
+            world = Saved("Slim assigned the rat quest");
+
+            var fights = new List<object>();
+            int combatXp = 0, bossXp = 0;
+            bool IsRatKey(string key) => world.Current.Map.AllObjects.Any(o => o.Key == key
+                && world.Current.Map.ScriptBindings.Any(b => b.Sid == o.Header.Sid && b.Program.Path is "scripts/zclrat.int" or "scripts/kcratgod.int"));
+            void ResolveRats()
+            {
+                for (int guard = 0; world.FindEncounter(world.Location) is { } encounter; guard++)
+                {
+                    if (guard >= 20 || !IsRatKey(encounter.InitiatorKey))
+                        throw new InvalidOperationException($"Unexpected or repeated non-rat encounter during the quest: {encounter.InitiatorKey}.");
+                    var dice = new KlamathTalkReport.FightDice();
+                    var fight = world.BeginCombat(encounter, world.PlayerWeapon(), dice);
+                    int actions = KlamathTalkReport.FightToCompletion(fight, dice, (actor, targets) => targets
+                        .Where(c => !c.Passive && IsRatKey(c.Id)).OrderByDescending(c => c.Pid == bossPid)
+                        .ThenBy(c => FalloutGrid.Distance(actor.Hex, c.Hex)).FirstOrDefault());
+                    var killed = fight.Log.OfType<CombatantDied>().ToArray();
+                    int xp = world.Experience, engineAward = killed.Sum(d => d.Experience);
+                    var ruler = killed.SingleOrDefault(d => fight.Combatants.Single(c => c.Id == d.CombatantId).Pid == bossPid);
+                    if (!fight.Turn.Over || killed.Length == 0 || killed.Any(d => d.KillerId != "player" || !IsRatKey(d.CombatantId))
+                        || world.CommitCombat(fight) != CombatCommitStatus.Ready
+                        || world.Experience != xp + engineAward + (ruler == null ? 0 : reward))
+                        throw new InvalidOperationException($"The rat fight did not commit ordinary player kills and the expected award ({actions} actions). "
+                            + string.Join(" | ", fight.Log.Where(e => e is CombatantFleeing or CombatantDied or AttackResolved).TakeLast(8)));
+                    if (ruler != null)
+                    {
+                        if (bossXp != 0 || ruler.Experience != 220 || !fight.Log.OfType<AttackResolved>()
+                            .Any(a => a.AttackerId == "player" && a.TargetId == ruler.CombatantId && a.Damage > 0))
+                            throw new InvalidOperationException("Keeng Ra'at did not yield his verified 220 engine XP from a normal player attack.");
+                        bossXp = ruler.Experience;
+                    }
+                    combatXp += engineAward;
+                    fights.Add(new { Map = world.CurrentMap, Elevation = world.Location.Elevation, encounter.InitiatorKey, Actions = actions,
+                        Defeated = killed.Select(k => k.CombatantId).ToArray(), CombatExperience = engineAward, BossReward = ruler == null ? 0 : reward });
+                }
+            }
+            void Climb(int tile, string label)
+            {
+                var expected = LadderArrival(tile, world.CurrentMap);
+                Leg(label, TakeLadder(tile, allowPlacement: false), expected);
+                if (world.CurrentMap is mall or caves) ResolveRats();
+            }
+            ResolveRats();
+            Climb(manhole, "rat quest Mall manhole");
+            Climb(caveDown, "rat quest descend to the lower cave");
+            var boss = world.Current.Map.AllObjects.Single(o => o.Header is { Pid: bossPid, Sid: bossSid, Tile: throne, Elevation: 2 }
+                && world.Current.Map.ScriptBindings.Any(b => b.Sid == o.Header.Sid && b.Program.Path == "scripts/kcratgod.int"));
+            int walked = 0;
+            while (!world.IsDefeated(caves, boss.Key) && walked++ < 200)
+            {
+                var nav = world.Current.Doors.Navigation(world.Location.Elevation);
+                var reach = nav.ReachableFrom(world.Location.Hex);
+                var approach = Enumerable.Range(0, 40000).Where(h => reach.Distance(h) > 0 && !nav.IsExit(h)
+                    && FalloutGrid.Distance(h, boss.Header.Tile) == 2).OrderBy(h => reach.Distance(h)).FirstOrDefault(-1);
+                if (approach < 0 || nav.FindRoute(world.Location.Hex, approach) is not { Status: RouteStatus.Ready } path)
+                    throw new InvalidOperationException("No native route to the edge of Keeng Ra'at's multihex footprint.");
+                world.Current.Travel.MoveTo(path.Tiles[1]);
+                ResolveRats();
+            }
+            if (!world.IsDefeated(caves, boss.Key) || bossXp != 220)
+                throw new InvalidOperationException("The native lower cave route did not reach and defeat Keeng Ra'at.");
+            var body = world.Defeated.Single(d => d.Map == caves && d.Key == boss.Key);
+            void Completed()
+            {
+                if (Global(questGlobal) != 2 || Global(karmaGlobal) != karmaBefore + 50 || Global(reputationGlobal) != repBefore + 5
+                    || world.Experience != xpBefore + (pickedXp - pickedBefore) + combatXp + reward
+                    || world.Defeated.SingleOrDefault(d => d.Map == caves && d.Key == boss.Key) != body)
+                    throw new InvalidOperationException($"The rat quest did not preserve its body, reputation and one reward "
+                        + $"(G390={Global(questGlobal)}, karma={Global(karmaGlobal)}, reputation={Global(reputationGlobal)}, XP={world.Experience}).");
+            }
+            Completed();
+            world = Saved("Keeng Ra'at defeated in the lower Rat Caves");
+            Completed();
+            var defeatedCheckpoint = world.Capture(catalog.Source.Sha256);
+            var scriptState = defeatedCheckpoint.Script ?? throw new InvalidOperationException("The defeated Keeng save lacks its script state.");
+            var forged = defeatedCheckpoint with
+            {
+                Script = scriptState with { Globals = scriptState.Globals.Select(g => g.Index == questGlobal ? g with { Value = 1 } : g).ToArray() }
+            };
+            bool rejected = false;
+            try
+            {
+                WorldSession.Restore(Load, PrologueWorldMap.CampaignMaps, CheckpointFile.Decode(CheckpointFile.Encode(forged)), catalog.Source.Sha256,
+                    world.InitialMap, aiPackets: aiPackets, scriptProfile: () => profile);
+            }
+            catch (InvalidDataException e) when (e.Message.Contains("Checkpoint rat quest state", StringComparison.Ordinal)) { rejected = true; }
+            if (!rejected) throw new InvalidOperationException("A checkpoint with Keeng Ra'at's corpse accepted an unfinished quest state.");
+            Climb(caveUp, "rat quest ascend from the lower cave");
+            Climb(mallLadder, "rat quest ladder out to the Mall");
+            Reach("return to Slim after Keeng Ra'at", Beside(slim.Header.Tile), allowPlacement: false);
+            ResolveRats();
+            world.ScriptRandom = (min, _) => min;
+            talk = world.BeginScriptTalk(slim.Key, false) ?? throw new InvalidOperationException("Slim refused his verified post-quest interaction.");
+            if (talk.Stop != IntDialogueStop.Halted || !talk.Lines.Contains(profile.Message(85, 400), StringComparer.Ordinal))
+                throw new InvalidOperationException($"Slim did not finish the post-quest acknowledgement: {talk.Stop} {talk.Problem}.");
+            Completed();
+            var downtownReturn = ExitArrival(downtown);
+            Leg("rat quest Mall→Downtown", TakeExit(downtown, allowPlacement: false), downtownReturn);
+            world = Saved("returning to Downtown after Keeng Ra'at");
+            Completed();
+            return new { Status = "KEENG_RAAT_QUEST_OK", Offer = offer, Key = boss.Key, OriginalHex = throne, Body = body,
+                CombatExperience = combatXp, BossCombatExperience = bossXp, QuestExperience = reward, Karma = 50, Reputation = 5,
+                QuestState = Global(questGlobal), Fights = fights, EnteredMall = mallEntry, ReturnedToDowntown = downtownReturn,
+                SlimAcknowledged = true, RepeatedReward = false, ContradictorySaveRejected = true, Restored = true };
+        }
+
         Saved("start");
         // Downtown's exit grids (Mall, Trapping Caves, Canyon) and each map's way back.
         foreach (int to in new[] { PrologueWorldMap.Mall, PrologueWorldMap.TrappingCaves, PrologueWorldMap.Canyon })
@@ -150,6 +303,7 @@ public static class KlamathTravelReport
             var back = ExitArrival(PrologueWorldMap.Downtown);
             Leg($"{to}→9", TakeExit(PrologueWorldMap.Downtown), back);
         }
+        object? ratQuest = rpu ? RatQuest() : null;
         // The Mall's manhole and ladder into the Rat Caves; every Rat Caves ladder; up again to the Mall.
         var mall = ExitArrival(PrologueWorldMap.Mall);
         Leg("9→10 (again)", TakeExit(PrologueWorldMap.Mall), mall);
@@ -462,7 +616,7 @@ public static class KlamathTravelReport
         {
             Status = "KLAMATH_TRAVEL_OK", Unavailable = unavailable, Legs = legs, LadderRoutes = ladderRoutes, WorldExits = worldExits,
             OnFoot = onFoot, PickedExperience = pickedXp, world.Experience, TemplateDoors = templateDoors, Entrances = entrances, EnteredMaps = world.EnteredMaps, Saves = saves,
-            ToxicCavesWorldMapClosed = toxicWorldClosed, ToxicCaves = toxicTrip,
+            RatQuest = ratQuest, ToxicCavesWorldMapClosed = toxicWorldClosed, ToxicCaves = toxicTrip,
         };
     }
 }

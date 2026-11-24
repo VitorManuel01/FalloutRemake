@@ -235,7 +235,8 @@ public sealed partial class WorldSession
     {
         ResetCombat();
         if (saved == null) return;
-        if (saved.Defeated is not { Length: <= 64 } defeated || saved.Experience < 0 || saved.PlayerHitPoints is < 1)
+        int recordLimit = CombatRecordLimit();
+        if (saved.Defeated is not { } defeated || defeated.Length > recordLimit || saved.Experience < 0 || saved.PlayerHitPoints is < 1)
             throw new InvalidDataException("Checkpoint combat outcome is malformed.");
         int experience = 0;
         foreach (DefeatedCritter dead in defeated)
@@ -264,7 +265,7 @@ public sealed partial class WorldSession
         if (experience != saved.Experience) throw new InvalidDataException("Checkpoint combat experience differs from its defeated critters.");
         _combatExperience = experience;
         // Survivors: living encounter critters of a restored area, standing where a critter can stand, one per hex.
-        if (saved.Survivors is { Length: > 64 }) throw new InvalidDataException("Checkpoint survivors are malformed.");
+        if (saved.Survivors != null && saved.Survivors.Length > recordLimit) throw new InvalidDataException("Checkpoint survivors are malformed.");
         foreach (SurvivingCritter alive in saved.Survivors ?? Array.Empty<SurvivingCritter>())
         {
             if (alive?.Key == null || _survivors.ContainsKey((alive.Map, alive.Key)) || _defeated.ContainsKey((alive.Map, alive.Key))

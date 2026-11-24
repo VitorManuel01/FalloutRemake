@@ -24,7 +24,7 @@ public static class KlamathTalkReport
         int[]? FirstGrazingPath = null, IReadOnlyDictionary<int, int[]>? Experience = null);
 
     // Deterministic hit and damage rolls without changing actors' HP, damage rules or action points.
-    private sealed class FightDice : ICombatRandom
+    internal sealed class FightDice : ICombatRandom
     {
         private bool _nextPlayerHit;
         public void PlayerAttack() => _nextPlayerHit = true;
@@ -38,7 +38,7 @@ public static class KlamathTalkReport
         }
     }
 
-    private static int FightToCompletion(CombatSession fight, FightDice dice,
+    internal static int FightToCompletion(CombatSession fight, FightDice dice,
         Func<CombatantState, IEnumerable<CombatantState>, CombatantState?> pickTarget)
     {
         int actions = 0;

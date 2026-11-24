@@ -82,6 +82,7 @@ public sealed partial class WorldSession
             // acgecko and the Arroyo NPC scripts (WorldArgardenGeckos / WorldArroyoHostility) have their own destroy_p_proc.
             RunGeckoDeath(map, key); RunScriptDeath(map, key, playerCaused); RunPartyDeath(map, key);
             RunGrazingDeath(map, key, playerCaused);
+            RunKeengDeath(map, key);
             if (!IsVerifiedPlant(map, key, out _)) continue;
             int count = ScriptVariable(IntVariableScope.Map, ArroyoSporePlantProfile.CounterVariable, map) + 1;
             _scriptMapVars[(map, ArroyoSporePlantProfile.CounterVariable)] = count;
