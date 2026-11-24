@@ -9,7 +9,7 @@ using FalloutRemake.TempleInspector;
 /// KLA-001 travel on the installed data, starting in Klamath Downtown: every exit grid of Downtown and back, the Mall manhole
 /// and ladder into the Rat Caves and every Rat Caves ladder (same map for map 0), the Grazing Area by load_map (kcdunton/kctorr
 /// Node975/Node020), the world map from Downtown (map -2 and map 0 exit grids) and the town entrances that open after a visit.
-/// The RPU routes include both outcomes for Keeng Ra'at, as well as Ardin's discovery route and Smiley's rescue.
+/// The RPU routes include both outcomes for Keeng Ra'at, Ardin's discovery, Smiley's rescue and the cave gecko hunts.
 /// Each leg is saved and restored. Maps the catalog refuses (Vanilla klaratcv/klagraz, header index -1) are reported unavailable.
 /// </summary>
 public static class KlamathTravelReport
@@ -586,6 +586,159 @@ public static class KlamathTravelReport
             var caveEntry = Enter(caveArea, caveMap);
             world = Saved("entering the Toxic Caves");
 
+            int[] Beside(int tile) => Enumerable.Range(0, 6).Select(i => FalloutGrid.Neighbor(tile, i)).OfType<int>().ToArray();
+            object GeckoHunt(string stage, int[] markers, bool skinning, bool? radioactiveBite = null)
+            {
+                const int little = 0x01000050, tough = 0x01000051, golden = 0x01000053;
+                const string gecko = "scripts/zcgecko.int", lessGecko = "scripts/zclgecko.int";
+                int map = world.CurrentMap;
+                string ProgramFor(MapObject actor) => map == caveMap || actor.Header.Pid == golden ? gecko : lessGecko;
+                var native = world.Current.Map.AllObjects.Where(o => o.Header.Elevation == world.Location.Elevation
+                    && o.Header.Pid is little or tough or golden && world.Current.Map.ScriptBindings.Any(b => b.Sid == o.Header.Sid
+                        && b.Program.Path == ProgramFor(o)))
+                    .ToDictionary(o => o.Key);
+                var targets = markers.Select(tile => native.Values.Single(o => o.Header.Tile == tile)).ToArray();
+                if (world.Sheet.Perks.Rank(Perk.GeckoSkinning) != (skinning ? 1 : 0)
+                    || targets.Any(o => world.IsDefeated(map, o.Key) || o.Inventory.Length != 0))
+                    throw new InvalidOperationException($"{stage}: expected untouched native geckos and Gecko Skinning={skinning}.");
+
+                var killed = new List<(string Key, int Pid, int Experience)>();
+                var encounters = new List<string>();
+                int startXp = world.Experience;
+                int startDose = world.Radiation;
+                string? bitingGecko = null;
+                string TakeBite(CombatSession fight, KlamathTalkReport.FightDice dice, string program)
+                {
+                    for (int step = 0; !fight.Turn.Over && step < 40; step++)
+                    {
+                        var actor = fight.Active!;
+                        if (actor.IsPlayer) { fight.Execute(CombatActionProposal.EndTurn(actor.Id)); continue; }
+                        var bite = CombatActionProposal.Attack(actor.Id, "player");
+                        if (native.TryGetValue(actor.Id, out var source) && ProgramFor(source) == program
+                            && fight.Preview(bite) is { Status: CombatActionStatus.Ready, ToHit.Chance: > 0 })
+                        {
+                            var result = dice.Attack(fight, bite);
+                            if (result.Events.OfType<AttackResolved>().Any(a => a.AttackerId == actor.Id && a.TargetId == "player" && a.Hit))
+                            {
+                                var exposure = result.Events.OfType<RadiationExposure>().ToArray();
+                                if (program == gecko ? exposure is not [{ Dose: 1 }] || exposure[0].AttackerId != actor.Id : exposure.Length != 0)
+                                    throw new InvalidOperationException($"{stage}: the verified bite did not match {program}'s radiation rules.");
+                                return actor.Id;
+                            }
+                        }
+                        CombatAi.TakeTurn(fight);
+                    }
+                    throw new InvalidOperationException($"{stage}: no {program} gecko could land a verified bite.");
+                }
+                foreach (var target in targets)
+                {
+                    for (int attempt = 0; !world.IsDefeated(map, target.Key); attempt++)
+                    {
+                        if (attempt >= native.Count) throw new InvalidOperationException($"{stage}: could not reach and kill {target.Key}.");
+                        var live = world.EffectiveObject(map, target);
+                        if (world.FindEncounter(world.Location) is not { } encounter)
+                        {
+                            Reach($"{stage}: walk towards gecko at {live.Header.Tile}", Beside(live.Header.Tile), allowPlacement: false);
+                            encounter = world.FindEncounter(world.Location)
+                                ?? throw new InvalidOperationException($"{stage}: nearby native gecko {target.Key} did not attack on sight.");
+                        }
+                        if (!native.ContainsKey(encounter.InitiatorKey))
+                            throw new InvalidOperationException($"{stage}: {encounter.InitiatorKey} started combat instead of a gecko.");
+                        var dice = new KlamathTalkReport.FightDice();
+                        var fight = world.BeginCombat(encounter, world.PlayerWeapon(), dice);
+                        var attacker = fight.Combatants.Single(c => c.Id == encounter.InitiatorKey);
+                        if (attacker.Passive || attacker.Team != 49 || attacker.Ai?.Number != 26)
+                            throw new InvalidOperationException($"{stage}: native gecko combat did not use team 49 and AI 26.");
+                        if (bitingGecko == null && radioactiveBite.HasValue && encounter.FoeKeys.Any(k => native.TryGetValue(k, out var source)
+                            && ProgramFor(source) == (radioactiveBite.Value ? gecko : lessGecko)))
+                            bitingGecko = TakeBite(fight, dice, radioactiveBite.Value ? gecko : lessGecko);
+                        int actions = KlamathTalkReport.FightToCompletion(fight, dice, (actor, foes) => foes
+                            .Where(c => !c.Passive && native.ContainsKey(c.Id)).OrderByDescending(c => c.Id == target.Key)
+                            .ThenBy(c => FalloutGrid.Distance(actor.Hex, c.Hex)).FirstOrDefault());
+                        var deaths = fight.Log.OfType<CombatantDied>().ToArray();
+                        if (!fight.Turn.Over || deaths.Length == 0 || deaths.Any(d => d.KillerId != "player" || !native.ContainsKey(d.CombatantId))
+                            || world.CommitCombat(fight) != CombatCommitStatus.Ready)
+                            throw new InvalidOperationException($"{stage}: gecko combat did not finish with native player kills ({actions} actions). "
+                                + string.Join(" | ", fight.Log.OfType<AttackResolved>().TakeLast(5)));
+                        encounters.Add(encounter.InitiatorKey);
+                        foreach (var death in deaths)
+                        {
+                            int pid = native[death.CombatantId].Header.Pid;
+                            int expectedXp = pid == golden ? 135 : pid == tough ? 60 : 55;
+                            if (death.Experience != expectedXp || killed.Any(k => k.Key == death.CombatantId))
+                                throw new InvalidOperationException($"{stage}: unexpected or duplicate XP for gecko {death.CombatantId}: {death.Experience}.");
+                            killed.Add((death.CombatantId, pid, expectedXp));
+                        }
+                    }
+                }
+                int experience = killed.Sum(g => g.Experience);
+                if (world.Experience != startXp + experience) throw new InvalidOperationException($"{stage}: gecko XP did not match the native prototypes.");
+                int dose = radioactiveBite == true ? 1 : 0;
+                if ((radioactiveBite.HasValue && bitingGecko == null) || world.Radiation != startDose + dose)
+                    throw new InvalidOperationException($"{stage}: bite from {bitingGecko} gave {world.Radiation - startDose} rads, expected {dose}.");
+
+                world = Saved($"{stage}: gecko corpses before loot");
+                var pelts = new List<object>();
+                int CountCarried(int pid) => world.Carried.Where(i => i.Source.Header.Pid == pid).Sum(i => i.Quantity);
+                int littleBefore = CountCarried(276), goldenBefore = CountCarried(277);
+                foreach (var dead in killed)
+                {
+                    var body = world.Defeated.Single(d => d.Map == map && d.Key == dead.Key);
+                    var stock = world.ContainerContents(body.Key).Where(i => i.Quantity > 0).ToArray();
+                    if (!skinning && stock.Length == 0) continue;
+                    int expectedPelt = dead.Pid == golden ? 277 : 276;
+                    if (!skinning || stock.Length != 1 || stock[0].Source.Header.Pid != expectedPelt || stock[0].Quantity != 1)
+                        throw new InvalidOperationException($"{stage}: gecko {body.Key} did not have the expected Gecko Skinning loot.");
+                    int before = CountCarried(expectedPelt);
+                    Reach($"{stage}: walk to loot gecko at {body.Hex}", Beside(body.Hex), allowPlacement: false);
+                    if (world.TakeItem(body.Key, stock[0].Key, 1, false) != ItemTakeStatus.Ready || CountCarried(expectedPelt) != before + 1)
+                        throw new InvalidOperationException($"{stage}: could not take the native pelt PID {expectedPelt} from {body.Key}.");
+                    pelts.Add(new { Body = body.Key, Pid = expectedPelt, stock[0].Source.Key });
+                }
+                int littlePelts = skinning ? killed.Count(g => g.Pid != golden) : 0;
+                int goldenPelts = skinning ? killed.Count(g => g.Pid == golden) : 0;
+                world = Saved($"{stage}: gecko corpses and loot after save/load");
+                if (killed.Any(g => !world.IsDefeated(map, g.Key) || world.ContainerContents(g.Key).Any(i => i.Quantity > 0))
+                    || CountCarried(276) != littleBefore + littlePelts || CountCarried(277) != goldenBefore + goldenPelts
+                    || world.Radiation != startDose + dose)
+                    throw new InvalidOperationException($"{stage}: reload changed the corpses or regenerated looted pelts.");
+                return new { Stage = stage, Map = map, GeckoSkinning = skinning, Attackers = encounters,
+                    Defeated = killed.Select(g => new { g.Key, g.Pid, g.Experience }).ToArray(), Experience = experience, Pelts = pelts,
+                    BitingGecko = bitingGecko, RadiationGained = dose, Restored = true };
+            }
+
+            void CheckForgedPelts()
+            {
+                var checkpoint = world.Capture(catalog.Source.Sha256);
+                if (checkpoint.Combat is not { GeckoPelts: { Length: > 0 } receipts } combat)
+                    throw new InvalidOperationException("The trained cave hunt did not record its original pelt corpses.");
+                var live = world.Current.Map.AllObjects.First(o => o.Header.Pid == 0x01000053 && !world.IsDefeated(caveMap, o.Key));
+                foreach (var forgedReceipt in new[] { receipts[0], new SavedKlamathGeckoPelt(caveMap, live.Key) })
+                {
+                    var forged = checkpoint with { Combat = combat with { GeckoPelts = receipts.Append(forgedReceipt).ToArray() } };
+                    try
+                    {
+                        WorldSession.Restore(Load, PrologueWorldMap.CampaignMaps, CheckpointFile.Decode(CheckpointFile.Encode(forged)),
+                            catalog.Source.Sha256, world.InitialMap, runtimePrototype: prototypes.Get, aiPackets: aiPackets, scriptProfile: () => profile);
+                    }
+                    catch (InvalidDataException e) when (e.Message.Contains("gecko pelt", StringComparison.Ordinal)) { continue; }
+                    throw new InvalidOperationException($"A duplicate or living gecko generated a pelt in a forged checkpoint ({forgedReceipt.Key}).");
+                }
+            }
+
+            const int untrainedTarget = 20314;
+            string untrainedKey = world.Current.Map.AllObjects.Single(o => o.Header.Tile == untrainedTarget
+                && o.Header.Elevation == caveEntry.Elevation && o.Header.Pid == 0x01000050).Key;
+            var untrainedHunt = GeckoHunt("Toxic without Gecko Skinning", new[] { untrainedTarget }, skinning: false, radioactiveBite: true);
+            var unskinnedBody = world.Defeated.Single(d => d.Map == caveMap && d.Key == untrainedKey);
+
+            void CheckUnskinned()
+            {
+                if (!world.Defeated.Contains(unskinnedBody) || world.ContainerContents(untrainedKey).Any(i => i.Quantity > 0)
+                    || world.Radiation != 1)
+                    throw new InvalidOperationException("After the Gecko Skinning lesson, the previously killed Little Gecko should still have an empty corpse and its bite should still account for one rad.");
+            }
+
             var reach = world.Current.Doors.Navigation(caveEntry.Elevation).ReachableFrom(caveEntry.Hex);
             var mapZero = Exits(0).Select(o => new
             {
@@ -606,7 +759,6 @@ public static class KlamathTravelReport
             lowerCave = world.Location;
             var smiley = world.Current.Map.AllObjects.Single(o => o.Header.Pid == 0x0100005F && o.Header.Sid == 0x04000002
                 && world.Current.Map.ScriptBindings.Any(b => b.Sid == o.Header.Sid && b.Program.Path == "scripts/kcsmiley.int"));
-            int[] Beside(int tile) => Enumerable.Range(0, 6).Select(i => FalloutGrid.Neighbor(tile, i)).OfType<int>().ToArray();
             Reach("walk to cave Smiley", Beside(smiley.Header.Tile), allowPlacement: false);
             int experience = world.Experience;
             int Global(int index) => world.ScriptVariable(IntVariableScope.GameGlobal, index);
@@ -711,6 +863,23 @@ public static class KlamathTravelReport
             Rescued(3);
             if (world.Sheet.Perks.Rank(Perk.GeckoSkinning) != 1)
                 throw new InvalidOperationException("Talking to Smiley again changed the Gecko Skinning rank.");
+
+            Open(TempleTravel.WorldMapDestination, PrologueWorldMap.Klamath);
+            March(caveCenter);
+            Enter(caveArea, caveMap);
+            CheckUnskinned();
+            var toxicHunt = GeckoHunt("Toxic with Gecko Skinning", new[] { 19123, 17908 }, skinning: true);
+            CheckUnskinned();
+            CheckForgedPelts();
+            Open(TempleTravel.WorldMapDestination, caveCenter);
+            March(PrologueWorldMap.Klamath);
+            Enter(PrologueWorldMap.KlamathArea, downtown);
+            int trapping = PrologueWorldMap.TrappingCaves;
+            var trappingEntry = ExitArrival(trapping);
+            Leg("hunt Downtown→Trapping Caves", TakeExit(trapping, allowPlacement: false), trappingEntry);
+            var trappingHunt = GeckoHunt("Trapping with Gecko Skinning", new[] { 9495, 13112, 18309 }, skinning: true, radioactiveBite: false);
+            var trappingReturn = ExitArrival(downtown);
+            Leg("hunt Trapping Caves→Downtown", TakeExit(downtown, allowPlacement: false), trappingReturn);
             toxicTrip = new { Status = "TOXIC_CAVES_TRAVEL_OK", Ardin = ardin.Key, Dialogue = route, Area = caveArea, Position = caveCenter,
                 RefusedBeforeDiscovery = true, KnownAfterDiscovery = true, CaveEntry = caveEntry, ExitHex = exitHex,
                 CitySource = entrancesFile.Source, CityEntrance = caveEntrance, MapZeroMarkers = mapZero, Returned = returned, Restored = true,
@@ -718,7 +887,9 @@ public static class KlamathTravelReport
                     EscortStart = escortStart, EscortAtLadder = escortAtLadder, SurfaceArrival = surfaceArrival, EscortOnSurface = escortSurface,
                     SafetyHex = safetyHex, SmileySafeAt = savedInSafety.Header.Tile, Experience = 1000, Karma = 75, Reputation = 8,
                     DowntownState = Global(rescueGlobal), DowntownActor = new { townSmiley.Key, townSmiley.Header.Tile, townSmiley.Header.Elevation },
-                    ArdinAcknowledged = true, GeckoSkinning = world.Sheet.Perks.Rank(Perk.GeckoSkinning), Restored = true } };
+                    ArdinAcknowledged = true, GeckoSkinning = world.Sheet.Perks.Rank(Perk.GeckoSkinning), Restored = true },
+                GeckoHunts = new { Status = "KLAMATH_GECKOS_OK", Untrained = untrainedHunt, Toxic = toxicHunt, Trapping = trappingHunt,
+                    UnskinnedCorpseRemainedEmpty = true, RadiationAfterLesson = world.Radiation, ForgedPeltsRejected = true } };
             toxicWorldClosed = false;
         }
         else

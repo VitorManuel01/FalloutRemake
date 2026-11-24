@@ -65,6 +65,7 @@ public sealed partial class CombatSession : ICombatSession
     /// there, the damage the mover takes, what to log and whether it consumed a random roll. Null runs none.
     /// </summary>
     internal Func<CombatantState, int, (bool Stop, int Damage, CombatEvent[] Events, bool Rolled)>? Entered { get; set; }
+    internal Func<CombatantState, CombatantState, int>? ScriptedPlayerExposure { get; set; }
     // CE draws the AI's choices (called shots) from the same generator as the attacks.
     internal ICombatRandom Random => _random;
     /// <summary>
@@ -442,6 +443,8 @@ public sealed partial class CombatSession : ICombatSession
         AfterAttack(actor, target, damage);
         // CE runs the attacker's combat_p_proc (fixed_param 2) after every hit on a critter that stood before it.
         if (hit && actor.PoisonsOnHit && target.IsPlayer) Sting(actor, target);
+        if (hit && target.IsPlayer && ScriptedPlayerExposure?.Invoke(actor, target) is int dose and > 0)
+            _log.Add(new RadiationExposure(actor.Id, dose));
         if (!target.Alive)
         {
             int experience = actor.IsPlayer && !target.PartyMember ? target.Experience : 0;

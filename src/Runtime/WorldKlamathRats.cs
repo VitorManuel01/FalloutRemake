@@ -38,10 +38,6 @@ public sealed partial class WorldSession
         && _areas.TryGetValue(map, out var area) && ScriptProfile()?.KeengDeathProgram != null
         ? KlamathRats.Role(area.Map, actor) : KlamathRats.Actor.Other;
 
-    // Older checkpoints were capped at 64 without scripted rats. Admit the additional source-verified roster.
-    private int CombatRecordLimit() => 64 + _areas.Values.Where(a => KlamathRats.VerifiedMap(a.Map))
-        .Sum(a => a.Map.AllObjects.Count(o => KlamathRat(a.Map.Prefix.Header.MapIndex, o) != KlamathRats.Actor.Other));
-
     private void RunKeengDeath(int map, string key)
     {
         if (map != PrologueWorldMap.RatCaves || GlobalValue(KlamathRats.Quest) >= KlamathRats.Resolved

@@ -74,6 +74,14 @@ public sealed partial class ItemTransferSession
         foreach (Prototype proto in items) _prototypes.TryAdd(proto.Pid, proto);
         if (changed) Revision++;
     }
+    internal void InstallCorpseItem(MapObject body, MapObject item, Prototype prototype)
+    {
+        _owners.Add(body.Key, body with { Inventory = new[] { new InventoryEntry(-1, 1, item) }, InventoryCount = 1, InventoryCapacity = 1 });
+        _bodies.Add(body.Key);
+        _prototypes.TryAdd(prototype.Pid, prototype);
+        Revision++;
+    }
+    internal void RemoveCorpseItemOwner(string key) { _owners.Remove(key); _bodies.Remove(key); Revision++; }
     public IReadOnlyList<MapObject> Containers =>_owners.Values.Where(o => !_bodies.Contains(o.Key) && !_startingKits.Contains(o.Key)).OrderBy(o => o.Offset).ToArray();
     public bool IsBody(string key) => _bodies.Contains(key);
     /// <summary>A container, or a critter with items at the hex where it lies dead.</summary>

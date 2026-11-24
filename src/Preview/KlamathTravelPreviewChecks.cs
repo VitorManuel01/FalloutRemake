@@ -198,6 +198,21 @@ public partial class TemplePreview
         Arrived(PrologueWorldMap.ToxicCaves, 0, "Toxic Caves direct entry");
         Assert(_campaign.Location == new ActorLocation(PrologueWorldMap.ToxicCaves, 0, 20100, 0), "Toxic Caves used the wrong MAP entry.");
 
+        var caveGeckos = _layout!.Objects.Where(o => o.Source.Header.Pid is LittleGeckoPid or GoldenGeckoPid).ToArray();
+        Assert(caveGeckos.Count(o => o.Source.Header.Pid == LittleGeckoPid) == 2
+            && caveGeckos.Count(o => o.Source.Header.Pid == GoldenGeckoPid) == 3, "The Toxic Caves entrance did not show the five native geckos.");
+        var entranceGecko = caveGeckos.Single(o => o.Source.Header.Tile == 20314);
+        Assert(_campaign.FindEncounter(_campaign.Location)?.InitiatorKey == entranceGecko.Source.Key,
+            "The Little Gecko that sees the original Toxic Caves arrival did not request combat.");
+        var geckoEncounter = _campaign.FindManualEncounter(_campaign.Location)
+            ?? throw new InvalidOperationException("The Toxic Caves entrance has no gecko encounter.");
+        StartCombat(geckoEncounter, manual: true);
+        Assert(_combat != null && caveGeckos.All(o => _bodies[o.Source.Key].Visible && _combat.Combatants.Any(c => c.Id == o.Source.Key
+            && c.Team == 49 && c.Ai?.Number == 26 && c.HitPoints == (o.Source.Header.Pid == GoldenGeckoPid ? 45 : 25))),
+            "The Toxic Caves combat view did not bind the native Little and Golden Geckos to their team and AI.");
+        DiscardCombat();
+        GD.Print("KLA001_TOXIC_GECKOS_OK: the entrance Little Gecko noticed the player, and the combat view bound both native species to team 49 and AI packet 26.");
+
         await Climb(20879, "Toxic Caves ladder down");
         Arrived(PrologueWorldMap.ToxicCaves, 1, "Toxic Caves 0→1");
         Assert(_campaign.Location.Hex == 15348, $"The cave ladder left the player at {_campaign.Location}.");

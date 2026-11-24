@@ -26,14 +26,18 @@ public static class KlamathTalkReport
     // Deterministic hit and damage rolls without changing actors' HP, damage rules or action points.
     internal sealed class FightDice : ICombatRandom
     {
-        private bool _nextPlayerHit;
-        public void PlayerAttack() => _nextPlayerHit = true;
-        public void EndAttack() => _nextPlayerHit = false;
+        private bool _nextHit;
+        public CombatActionResult Attack(CombatSession fight, CombatActionProposal attack)
+        {
+            _nextHit = true;
+            try { return fight.Execute(attack); }
+            finally { _nextHit = false; }
+        }
         public int Between(int min, int max)
         {
             if ((min, max) != (1, 100)) return max;
-            if (!_nextPlayerHit) return max;
-            _nextPlayerHit = false;
+            if (!_nextHit) return max;
+            _nextHit = false;
             return min;
         }
     }
@@ -49,9 +53,7 @@ public static class KlamathTalkReport
             var target = pickTarget(actor, fight.Combatants.Where(c => !c.IsPlayer && c.InFight));
             if (target != null)
             {
-                dice.PlayerAttack();
-                var attack = fight.Execute(CombatActionProposal.Attack(actor.Id, target.Id));
-                dice.EndAttack();
+                var attack = dice.Attack(fight, CombatActionProposal.Attack(actor.Id, target.Id));
                 if (attack.Status == CombatActionStatus.Ready) continue;
                 if (attack.Status is CombatActionStatus.OutOfRange or CombatActionStatus.AimBlocked
                     && fight.Movement.Path(actor, t => FalloutGrid.Distance(t, target.Hex) <= CombatSession.Range(actor)) is { Length: > 0 } path

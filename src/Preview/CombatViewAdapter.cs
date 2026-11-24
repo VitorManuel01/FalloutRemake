@@ -731,6 +731,8 @@ public partial class TemplePreview
                 case PoisonChecked sting:
                     lines.Add(sting.Poisoned ? $"Ferroada: Sorte {sting.LuckRoll} acima de {sting.Needed} · veneno {sting.Rolled}, {sting.Absorbed} após resistência · nível {sting.Level}"
                         : $"Ferroada: Sorte {sting.LuckRoll} até {sting.Needed} · você resistiu ao veneno"); break;
+                case RadiationExposure exposure:
+                    lines.Add($"{CombatName(exposure.AttackerId)}: +{exposure.Dose} rad"); break;
                 case PoisonDamage poisoned:
                     lines.Add($"Veneno: −{poisoned.Lost} HP ({poisoned.HitPoints} HP) · nível {poisoned.Level}"); break;
                 case CriticalFailure failure when failure.Flags != DamageFlags.None:
@@ -816,6 +818,8 @@ public partial class TemplePreview
             case BurstFired burst:
                 return $"{roundTag} {CombatName(burst.AttackerId)} -> {CombatName(burst.TargetId)} (Rajada {burst.RoundsFired} tiros): rol {burst.Roll} vs {burst.Chance}% · {burst.MainHits} acertos no alvo"
                     + (burst.Others.Length > 0 ? " · " + string.Join(", ", burst.Others.Select(o => $"{CombatName(o.TargetId)}: {o.Rounds} tiro(s), {o.Damage} dano (HP {o.HitPoints})")) : "");
+            case RadiationExposure exposure:
+                return $"{roundTag} {CombatName(exposure.AttackerId)}: +{exposure.Dose} rad";
             case PoisonChecked sting:
                 return sting.Poisoned
                     ? $"{roundTag} {CombatName(sting.TargetId)}: VENENO (Sorte {sting.LuckRoll} > {sting.Needed}) · bruto {sting.Rolled}, após res. {sting.Absorbed} · nível {sting.Level}"

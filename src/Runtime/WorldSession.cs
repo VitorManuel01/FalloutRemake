@@ -616,6 +616,7 @@ public sealed partial class WorldSession
             || checkpoint.Version < 12 && checkpoint.Duel != null || checkpoint.Version >= 12 && checkpoint.Duel == null
             || checkpoint.CatalogHash != catalogHash
             || checkpoint.Version < 10 && checkpoint.Combat != null || checkpoint.Version >= 10 && checkpoint.Combat == null
+            || checkpoint.Version < 14 && (checkpoint.Combat?.Radiation != null || checkpoint.Combat?.GeckoPelts != null)
             || checkpoint.Version < 10 && checkpoint.Elder != null
             || checkpoint.Version < 13 && checkpoint.Firearms != null
             || checkpoint.Version < 6 && checkpoint.Temple != null
@@ -655,8 +656,10 @@ public sealed partial class WorldSession
                 throw new InvalidDataException("Checkpoint item state does not match its schema version.");
             // Items taken from bodies wait for the corpses, which the combat block restores below.
             TakenItem[] taken = saved.Taken ?? Array.Empty<TakenItem>();
-            // Script-created bodies (argarden's spawned critters) are installed with the script state, later still.
-            bool Body(TakenItem t) => t?.OwnerKey != null && (area.Items.IsBody(t.OwnerKey) || t.OwnerKey.StartsWith(SpawnedKeyPrefix(saved.Map), StringComparison.Ordinal));
+            // Script-created bodies and pelts on native geckos are installed after their scripts and combat outcomes.
+            bool Body(TakenItem t) => t?.OwnerKey != null && (area.Items.IsBody(t.OwnerKey)
+                || t.OwnerKey.StartsWith(SpawnedKeyPrefix(saved.Map), StringComparison.Ordinal)
+                || candidate.KlamathGeckoSource(saved.Map, t.OwnerKey) != null);
             bodyLoot.Add((area, taken.Where(Body).ToArray()));
             var nativeTaken = taken.Where(t => !Body(t)).ToArray();
             var nativeKeys = nativeTaken.Where(t => t?.ItemKey != null).Select(t => t.ItemKey).ToHashSet(StringComparer.Ordinal);
@@ -685,6 +688,7 @@ public sealed partial class WorldSession
         candidate.ValidateKeengDeath();
         candidate.ValidateCompanionCombatPositions();
         candidate.RestoreMerchantCombat(checkpoint.Script);
+        candidate.RestoreKlamathGeckoPelts(checkpoint.Combat?.GeckoPelts);
         foreach (var (area, rows) in bodyLoot) area.Items.RestoreBodyLoot(rows);
         // Script grants and takes act on carried items, which body loot completes; dropped or stored grants follow.
         candidate.RestoreScriptItems(checkpoint.Script);

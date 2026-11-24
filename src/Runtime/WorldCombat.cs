@@ -54,7 +54,7 @@ public sealed partial class WorldSession
 
     /// <summary>Player HP when hurt; null means unhurt. Healing comes from level-ups and drugs (<see cref="UseDrug"/>).</summary>
     public int? PlayerHitPoints => _playerDamage == 0 ? null : HitPoints;
-    public bool HasCombatOutcome => _defeated.Count != 0 || _survivors.Count != 0 || _playerDamage != 0 || _poison.Active || _playerCrippled != DamageFlags.None;
+    public bool HasCombatOutcome => _defeated.Count != 0 || _survivors.Count != 0 || _playerDamage != 0 || _poison.Active || Radiation != 0 || _playerCrippled != DamageFlags.None;
     // The dude's poison (radscorpion stings): it runs on game time, in combat rounds and in exploration (AdvanceTime).
     private PoisonState _poison;
     public PoisonState Poison => _poison;
@@ -207,6 +207,7 @@ public sealed partial class WorldSession
         _combatExperience += awarded; GainExperience(awarded);
         _playerDamage = players[0].Stats.MaxHitPoints - players[0].HitPoints;
         _poison = players[0].Poison;
+        _radiation = (int)Math.Min(int.MaxValue, (long)_radiation + fight.Log.OfType<RadiationExposure>().Sum(e => e.Dose));
         _gameTime = fight.GameTime; _playerCrippled = players[0].Conditions; KeepHand(players[0]);
         // The doses' timed effects start when each was taken; those already due by the fight's end apply now.
         foreach (HealingUsed dose in taken) TakeHealingPowderPenalty(Math.Max(dose.GameTime, CriticalRules.GameStartTicks));
@@ -225,6 +226,7 @@ public sealed partial class WorldSession
 
     private void ResetCombat()
     {
+        ResetKlamathGeckos();
         _defeated.Clear(); _survivors.Clear(); _combatExperience = 0; _playerDamage = 0; _poison = PoisonState.None; _activeFight = null; ResetWandering();
         _explosionStruck = null; _critterRuns.Clear();
         _gameTime = CriticalRules.GameStartTicks; _playerCrippled = DamageFlags.None; ResetHands(); ResetDrugs();
@@ -232,7 +234,13 @@ public sealed partial class WorldSession
 
     private SavedCombat CaptureCombat() => new(Defeated.ToArray(), _combatExperience, PlayerHitPoints, _survivors.Count == 0 ? null : Survivors.ToArray(),
         _poison.Active ? new SavedPoison(_poison.Level, _poison.TicksLeft) : null, _gameTime == CriticalRules.GameStartTicks ? null : _gameTime,
-        _playerCrippled == DamageFlags.None ? null : (int)_playerCrippled, CaptureHands());
+        _playerCrippled == DamageFlags.None ? null : (int)_playerCrippled, CaptureHands(),
+        _radiation == 0 ? null : _radiation, CaptureKlamathGeckoPelts());
+
+    // Older checkpoints were capped at 64. Admit the additional source-verified Klamath rosters.
+    private int CombatRecordLimit() => 64 + _areas.Values.Where(a => KlamathRats.VerifiedMap(a.Map) || KlamathGeckos.VerifiedMap(a.Map))
+        .Sum(a => a.Map.AllObjects.Count(o => KlamathRat(a.Map.Prefix.Header.MapIndex, o) != KlamathRats.Actor.Other
+            || KlamathGeckos.Role(a.Map, o) != KlamathGeckos.Script.Other));
 
     // Atomic with the rest of Restore (runs on the candidate session). Every corpse must be an encounter critter of a
     // restored area lying on geometry it could reach, and the XP must be exactly what those kills award.
@@ -307,6 +315,12 @@ public sealed partial class WorldSession
         if (saved.PlayerCrippled is int crippled && (crippled == 0 || (crippled & ~(int)DamageFlags.Crippled) != 0))
             throw new InvalidDataException("Checkpoint crippled limbs are malformed.");
         _playerCrippled = (DamageFlags)(saved.PlayerCrippled ?? 0);
+        if (saved.Radiation is int exposure)
+        {
+            if (exposure <= 0 || !_areas.Values.Any(area => KlamathGeckos.VerifiedMap(area.Map)))
+                throw new InvalidDataException("Checkpoint radiation has no exposure in a verified Klamath cave.");
+            _radiation = exposure;
+        }
     }
 
     // Hostile temple creatures: Giant Ant (PID 382) and Radscorpion (PID 5). Dumar keeps his Speech role.
@@ -541,6 +555,7 @@ public sealed partial class WorldSession
             smartEndRules: true, joinPerceivingHostiles: TryJoinNearbyEncounterCritters, compound: walls,
             onTurn: PrologueWorldMap.KlamathMaps.Contains(combatMap) ? RunKlamathCombatTurn : null);
         _activeFight = session; _activeFightMap = CurrentMap; _fightLogCursor = 0; session.Thrown = OnThrown;
+        BeginKlamathGeckoCombat(session, Current.Map);
         session.SetPlayerDrugState(Sheet.EffectiveUnclamped, _drugEvents);
         if (LiveWorldRandom != null) session.WorldElapsed = AdvanceWorldDuringCombat;
         session.ThrownObstacleClassifier = blocker => ClassifyThrownObstacle(combatMap, blocker); _fightLoads = new(_loads);

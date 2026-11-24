@@ -716,3 +716,45 @@ O Godot headless na RPU confirmou a dinamite armada pela janela de temporizador 
 original da barreira do Templo na RPU e no Vanilla. O self-test passou com 716 grupos antes e depois.
 [KlamathTravelReport.cs](../../tools/TempleInspector/KlamathTravelReport.cs)
 [KlamathTravelPreviewChecks.cs](../../src/Preview/KlamathTravelPreviewChecks.cs)
+
+## 20. Fatia 15 — geckos das Toxic Caves e Trapping Caves
+
+| MAP da RPU | Vínculos nativos | SHA-256 |
+| --- | --- | --- |
+| `klatoxcv.map` | 12 Golden e 2 Little, todos `zcgecko.int` | `233118CB446DB13340ED3C421EE908FE6E639CF5985A5ED682C606F99C795D5C` |
+| `klatrap.map` | 4 Golden com `zcgecko.int`, 7 Little e 2 Tough com `zclgecko.int` | `B42F587D68216334A9F3D5FC00DDAF7A65957736F5CA48DBD057E64E0541CA07` |
+
+`zcgecko.int` tem 1432 bytes e SHA-256 `69FD75D646DF4D33F15597D66EE2D0809EF1F77394E5E1072A08A338858BEE8D`.
+`zclgecko.int` tem 1158 bytes e SHA-256 `124FEF034972964E65C76236EAA9FE1B26C802777B7CAB30A4059FCAF19FF20A`.
+
+- O combate reconhece os MAPs e vínculos INT acima. `critter_p_proc` pede combate quando a criatura vê o jogador.
+  `map_enter_p_proc` põe todos na equipe 49 e atribui o pacote de IA 26. Os PROs dão 55, 60 e 135 XP
+  para Little, Tough e Golden, respectivamente. [WorldKlamathGeckos.cs](../../src/Runtime/WorldKlamathGeckos.cs)
+  [WorldArroyoHostility.cs](../../src/Runtime/WorldArroyoHostility.cs)
+- No `combat_p_proc` de `zcgecko.int`, um acerto no jogador roda o teste de Sorte −1, inclusive quando a
+  armadura absorveu todo o dano. Se o teste falha, o script consome o sorteio genérico e usa o sorteio da área
+  2 ou 23, com 0–1 rad antes da resistência. A radiação passa para a sessão quando o combate é liquidado e é
+  salva no bloco opcional `Combat.Radiation` do checkpoint v14. [CombatSession.cs](../../src/Runtime/Combat/CombatSession.cs)
+  [WorldCombat.cs](../../src/Runtime/WorldCombat.cs)
+- `destroy_p_proc` verifica Gecko Skinning no momento da morte. Os Little e Tough geram um pelt PID 276,
+  e os Golden geram um pelt PID 277. O recibo opcional `Combat.GeckoPelts` em v14 identifica o corpo de origem.
+  O carregamento valida o cadáver e o perk, recria o item e depois restaura a retirada e a custódia.
+  Corpos de mortes anteriores à lição de Smiley continuam vazios. [WorldKlamathGeckos.cs](../../src/Runtime/WorldKlamathGeckos.cs)
+  [WorldSession.cs](../../src/Runtime/WorldSession.cs)
+
+**Diferenças para o CE.** O início da luta usa as regras de alcance e trajeto do combate do remake. O passeio
+aleatório do `critter_p_proc` e a reação de `pickup_p_proc` seguem sem implementação. A dose acumula e aparece
+no log. Os estágios de doença e o tratamento da radiação seguem pendentes. As poças (`ktgoo.int`) são uma
+rotina diferente, com dano de plasma, proteção das botas e contadores de mutação. As poças, o elevador e a
+participação de Smiley no combate ficam fora desta fatia.
+
+**Verificação.** O `--klamath-travel-report` da RPU passou com 67 save/loads e o marcador `KLAMATH_GECKOS_OK`.
+Na entrada original, o Little do hex 20314 aplicou 1 rad e morreu antes da lição. Na volta após aprender
+Gecko Skinning, a mesma partida ainda tinha o corpo vazio e 1 rad. As caças seguintes renderam seis peles
+de Little, Tough e Golden, com saque preservado após recarregar. O Tough de `zclgecko.int` acertou sem
+irradiar. O relatório também recusou recibos duplicados e vinculados a geckos vivos.
+O Godot headless na RPU passou `--klamath-test` e confirmou o encontro na entrada e os geckos na tela de combate
+(`KLA001_TOXIC_GECKOS_OK`). O Vanilla passou no relatório de travessia com 12 save/loads e no Godot headless
+`--prl04-test`. O self-test passou com 716 grupos antes e depois.
+[KlamathTravelReport.cs](../../tools/TempleInspector/KlamathTravelReport.cs)
+[KlamathTravelPreviewChecks.cs](../../src/Preview/KlamathTravelPreviewChecks.cs)
