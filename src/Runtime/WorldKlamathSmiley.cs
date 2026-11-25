@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using FalloutRemake.Geometry;
 using FalloutRemake.Import;
+using FalloutRemake.Runtime.Combat;
 
 namespace FalloutRemake.Runtime;
 
@@ -14,7 +15,11 @@ internal static class KlamathSmiley
     internal const int ProgramSize = 12060, LocalCount = 18;
     internal const int Pid = 0x0100005F, CaveSid = 0x04000002, TownSid = 0x04FFFFFE;
     internal const string TownKey = "script:kladwtwn:smiley";
-    internal const int Status = 197, Following = 10, Rescued = 2, InTown = 3;
+    internal const int Status = 197, Following = 10, Rescued = 2, InTown = 3, Dead = 4;
+    /// <summary>GVAR 205: the dude hurt Smiley (damage_p_proc); combat_p_proc then no longer puts him on the dude's team.</summary>
+    internal const int HurtByDude = 205;
+    /// <summary>map_enter_p_proc: critter_add_trait team 43 and AI packet 24; combat_p_proc: team 0 within 7 hexes of the dude.</summary>
+    internal const int Team = 43, Packet = 24, JoinDistance = 7;
     internal const int RescueHex = 18335, RescueDistance = 7, FollowDistance = 5, TownHex = 23686;
     internal const string CaveHash = "233118CB446DB13340ED3C421EE908FE6E639CF5985A5ED682C606F99C795D5C";
     internal const string DowntownProgramHash = "5A27DC451C7AA62E6F295E579472BD4ADB951C16E5A912B085E912B8E168835C";
@@ -26,7 +31,60 @@ public sealed partial class WorldSession
     private bool _smileySkinning;
     private readonly List<string> _smileyLines = new();
 
-    public ActorLocation? SmileyEscort => SmileyRescued ? null : _smileyPosition;
+    public ActorLocation? SmileyEscort => SmileyRescued || SmileyDead ? null : _smileyPosition;
+    public bool SmileyDead => GlobalValue(KlamathSmiley.Status) == KlamathSmiley.Dead;
+
+    /// <summary>The cave Smiley fighting as the dude's escort (or lying where that fight left him).</summary>
+    public bool IsSmileyCombatant(int map, string key) => map == PrologueWorldMap.ToxicCaves && _smileyPosition != null
+        && SmileyCaveActor()?.Key == key;
+
+    private IntProgram? SmileyProgram(int map, MapObject critter) => IsCaveSmiley(map, critter) && _smileyPosition != null
+        ? ScriptProfile()?.Program(KlamathSmiley.Program) : null;
+
+    /// <summary>
+    /// The escort in the dude's fight (CE puts every critter of the elevation in it): map_enter_p_proc's team 43 and AI
+    /// packet 24, and combat_p_proc's team 0 on map 12 while he is not rescued (GVAR 197 &lt; 2), the dude never hurt him
+    /// (GVAR 205 == 0) and he stands within 7 hexes. On team 0 he plays his own turns; on 43 he stands passive until hit.
+    /// The team is taken when the fight opens (CE runs combat_p_proc on each turn too; this team does not change mid-fight).
+    /// </summary>
+    private CombatantState? SmileyCombatant(ISet<int> occupied)
+    {
+        if (CurrentMap != PrologueWorldMap.ToxicCaves || SmileyEscort is not { } position || position.Elevation != Location.Elevation
+            || SmileyCaveActor() is not { } source || IsDefeated(CurrentMap, source.Key) || occupied.Contains(position.Hex)
+            || Current.Map.Prototypes.FirstOrDefault(p => p.Pid == source.Header.Pid) is not { } prototype) return null;
+        occupied.Add(position.Hex);
+        var actual = EffectiveObject(CurrentMap, source);
+        var data = CritterPrototypeData.Read(prototype);
+        string name = $"PID {source.Header.Pid:X8}";
+        bool joins = GlobalValue(KlamathSmiley.Status) < KlamathSmiley.Rescued && GlobalValue(KlamathSmiley.HurtByDude) == 0
+            && FalloutGrid.Distance(position.Hex, Location.Hex) < KlamathSmiley.JoinDistance;
+        CombatantState smiley = joins
+            ? CombatantState.FromEscort(actual, data, name, position.Hex, position.Elevation, Packet(KlamathSmiley.Packet))
+            : CombatantState.FromMapCritter(actual with { State = new Dictionary<string, int>(actual.State) { ["team"] = KlamathSmiley.Team } },
+                data, name, ai: Packet(KlamathSmiley.Packet));
+        smiley.Rotation = position.Rotation;
+        smiley.Passive = !joins;
+        if (_survivors.TryGetValue((CurrentMap, source.Key), out SurvivingCritter? hurt)) smiley.SetConditions(hurt.Crippled);
+        return smiley;
+    }
+
+    /// <summary>The escort after a fight: he walks on from where he stood, or lies there (his destroy_p_proc set GVAR 197 = 4).</summary>
+    private void SettleSmileyAfterCombat(IEnumerable<DefeatedCritter> dead, IEnumerable<SurvivingCritter> standing)
+    {
+        if (CurrentMap != PrologueWorldMap.ToxicCaves || SmileyCaveActor() is not { } source) return;
+        var end = standing.FirstOrDefault(s => s.Key == source.Key) is { } alive ? (alive.Elevation, alive.Hex, alive.Rotation)
+            : dead.FirstOrDefault(d => d.Key == source.Key) is { } fallen ? (fallen.Elevation, fallen.Hex, _smileyPosition?.Rotation ?? 0) : default((int, int, int)?);
+        if (end is not var (elevation, hex, rotation)) return;
+        _smileyPosition = new(PrologueWorldMap.ToxicCaves, elevation, hex, rotation);
+        TempleRevision++;
+    }
+
+    /// <summary>Smiley's saved survivor row stands where the escort is (it moves with him).</summary>
+    private void MoveSmileySurvivor(ActorLocation position)
+    {
+        if (SmileyCaveActor() is { } source && _survivors.TryGetValue((PrologueWorldMap.ToxicCaves, source.Key), out var hurt))
+            _survivors[(PrologueWorldMap.ToxicCaves, source.Key)] = hurt with { Elevation = position.Elevation, Hex = position.Hex, Rotation = position.Rotation };
+    }
     public bool SmileyRescued => GlobalValue(KlamathSmiley.Status) is KlamathSmiley.Rescued or KlamathSmiley.InTown;
 
     public string[] TakeSmileyLines()
@@ -81,6 +139,12 @@ public sealed partial class WorldSession
     {
         if (CurrentMap != PrologueWorldMap.ToxicCaves || player.Map != CurrentMap || InCombat || HitPoints <= 0
             || SmileyEscort is not { } position || SmileyCaveActor() is not { } source || IsDefeated(CurrentMap, source.Key)) return;
+        try { StepSmileyCore(player, routeAhead, position, source); }
+        finally { if (_smileyPosition is { } moved) MoveSmileySurvivor(moved); }
+    }
+
+    private void StepSmileyCore(ActorLocation player, IEnumerable<int> routeAhead, ActorLocation position, MapObject source)
+    {
         if (CompleteSmileyAtExit(source, position)) return;
         bool changeElevation = position.Elevation != player.Elevation;
         if (!changeElevation && FalloutGrid.Distance(position.Hex, player.Hex) is > 0 and <= KlamathSmiley.FollowDistance) return;
@@ -154,5 +218,14 @@ public sealed partial class WorldSession
                     || FalloutGrid.Distance(position.Hex, KlamathSmiley.RescueHex) >= KlamathSmiley.RescueDistance)))
             throw new InvalidDataException("Checkpoint Smiley escort position is invalid.");
         _smileyPosition = position;
+        // His fight outcome follows the escort: a survivor row stands where he is; a corpse lies where he walks no more.
+        if (source != null && position != null && _survivors.TryGetValue((PrologueWorldMap.ToxicCaves, source.Key), out var hurt)
+            && (hurt.Elevation != position.Elevation || hurt.Hex != position.Hex || hurt.Rotation != position.Rotation))
+            throw new InvalidDataException("Checkpoint Smiley survivor stands apart from his escort.");
+        bool fallen = source != null && IsDefeated(PrologueWorldMap.ToxicCaves, source.Key);
+        if (source != null && fallen != SmileyDead
+            || fallen && (position == null || _defeated[(PrologueWorldMap.ToxicCaves, source!.Key)] is var corpse
+                && (corpse.Elevation != position.Elevation || corpse.Hex != position.Hex)))
+            throw new InvalidDataException("Checkpoint Smiley death does not match his escort.");
     }
 }

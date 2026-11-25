@@ -198,6 +198,17 @@ public sealed class CombatantState
     /// </summary>
     public static CombatantState FromPartyMember(MapObject source, CritterPrototypeData prototype, string name, int hex, int elevation,
         CombatWeapon? weapon = null, IReadOnlyList<CombatAmmo>? ammunition = null)
+        => Ally(source, prototype, name, hex, elevation, weapon, ammunition, partyMember: true, ai: null);
+
+    /// <summary>
+    /// A script escort on the dude's side (KLA-001: Smiley, whose combat_p_proc sets team 0): the party member's stats,
+    /// but its own AI packet plays its turns.
+    /// </summary>
+    public static CombatantState FromEscort(MapObject source, CritterPrototypeData prototype, string name, int hex, int elevation, AiPacket? ai)
+        => Ally(source, prototype, name, hex, elevation, null, null, partyMember: false, ai);
+
+    private static CombatantState Ally(MapObject source, CritterPrototypeData prototype, string name, int hex, int elevation,
+        CombatWeapon? weapon, IReadOnlyList<CombatAmmo>? ammunition, bool partyMember, AiPacket? ai)
     {
         ArgumentNullException.ThrowIfNull(source); ArgumentNullException.ThrowIfNull(prototype);
         if (source.Header.Pid != prototype.Pid) throw new InvalidDataException("Critter instance and prototype differ.");
@@ -208,7 +219,7 @@ public sealed class CombatantState
         if ((prototype.Flags & LongLimbs) != 0) natural = natural with { Range = 2 };
         return new(source.Key, name, prototype.Pid, 0, false, hex, elevation, stats, weapon ?? natural, hp, prototype.Experience)
         {
-            Rotation = source.Header.Rotation, KillType = prototype.KillType, PartyMember = true, Ammunition = ammunition ?? Array.Empty<CombatAmmo>(),
+            Rotation = source.Header.Rotation, KillType = prototype.KillType, PartyMember = partyMember, Ai = ai, Ammunition = ammunition ?? Array.Empty<CombatAmmo>(),
             Immobile = IsImmobile(prototype.Pid, prototype.Fid), NoKnockback = (prototype.Flags & NoKnockbackFlag) != 0,
         };
     }

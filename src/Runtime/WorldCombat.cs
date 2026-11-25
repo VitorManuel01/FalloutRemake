@@ -27,6 +27,9 @@ public sealed record DefeatedCritter([property: JsonRequired] int Map, [property
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? PartyKiller { get; init; }
+    /// <summary>KLA-001: the XP Smiley's death gave (0 or his PRO's), written only for him: geckos kill him too.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Experience { get; init; }
 }
 /// <summary>
 /// A living source critter standing away from its MAP record (left behind by a fight the player left, or wandered off):
@@ -148,9 +151,20 @@ public sealed partial class WorldSession
         var standing = new List<SurvivingCritter>();
         foreach (CombatantState foe in fight.Combatants.Where(c => !c.IsPlayer))
         {
-            if (!roots.TryGetValue(foe.Id, out MapObject? source) || SulikAwayFromHome(CurrentMap, foe.Id) || source.Header.Pid != foe.Pid || source.Header.Elevation != foe.Elevation
-                || (source.Header.Pid >> 24) != 1) return CombatCommitStatus.StaleSource;
+            bool escort = IsSmileyCombatant(CurrentMap, foe.Id);
+            if (!roots.TryGetValue(foe.Id, out MapObject? source) || SulikAwayFromHome(CurrentMap, foe.Id) || source.Header.Pid != foe.Pid
+                || source.Header.Elevation != foe.Elevation && !escort || (source.Header.Pid >> 24) != 1) return CombatCommitStatus.StaleSource;
             if (IsDefeated(CurrentMap, foe.Id)) return CombatCommitStatus.AlreadyDefeated;
+            if (escort)
+            {
+                if (foe.Alive)
+                    standing.Add(new SurvivingCritter(CurrentMap, foe.Id, source.Header.Pid, foe.Elevation, foe.Hex, foe.HitPoints, foe.Rotation,
+                        foe.Conditions & DamageFlags.Crippled));
+                else
+                    dead.Add(new DefeatedCritter(CurrentMap, foe.Id, source.Header.Pid, foe.Elevation, foe.Hex)
+                        { Experience = fight.Log.OfType<CombatantDied>().FirstOrDefault(d => d.CombatantId == foe.Id)?.Experience ?? 0 });
+                continue;
+            }
             if (foe.PartyMember)
             {
                 if (PartyOutcome(foe, source) is not var (ally, fallen)) return CombatCommitStatus.InvalidFight;
@@ -205,6 +219,7 @@ public sealed partial class WorldSession
         }
         else RunDeathScripts(dead.Select(d => (d.Map, d.Key)));
         foreach (SurvivingCritter critter in standing) _survivors[(critter.Map, critter.Key)] = critter;
+        SettleSmileyAfterCombat(dead, standing);
         RememberSulikCombatPosition();
         _combatExperience += awarded; GainExperience(awarded);
         _playerDamage = players[0].Stats.MaxHitPoints - players[0].HitPoints;
@@ -271,9 +286,13 @@ public sealed partial class WorldSession
             Prototype? prototype = source == null ? null : PartyActorPrototype(dead.Map, source) ?? area.Map.Prototypes.FirstOrDefault(p => p.Pid == dead.Pid);
             bool cameron = cameronKilled && dead.Map == 3 && (source?.Offset == 425776 || (source?.Header.Elevation == 2 && source?.Header.Tile == 13728 && source?.Header.Pid == 16777490));
             bool party = source != null && PartyCritter(dead.Map, source);
+            bool smiley = source != null && IsCaveSmiley(dead.Map, source);
             if (source == null || prototype == null || SulikAwayFromHome(dead.Map, dead.Key) || source.Header.Pid != dead.Pid
-                || !(EncounterPids.Contains(dead.Pid) || cameron || ScriptCombatant(dead.Map, source) || party)
-                || source.Header.Elevation != dead.Elevation || !HexNavigation.Valid(dead.Hex) || (source.Header.Flags & HexNavigation.Hidden) != 0)
+                || !(EncounterPids.Contains(dead.Pid) || cameron || ScriptCombatant(dead.Map, source) || party || smiley)
+                || source.Header.Elevation != dead.Elevation && !smiley || dead.Elevation is < 0 or > 2 || !HexNavigation.Valid(dead.Hex)
+                || (source.Header.Flags & HexNavigation.Hidden) != 0
+                || dead.Experience is int escortXp && (!smiley || escortXp != 0 && escortXp != CritterPrototypeData.Read(prototype).Experience)
+                || smiley && (dead.Experience == null || dead.Trapped || dead.ByScript || dead.PartyKiller != null))
                 throw new InvalidDataException("Checkpoint corpse does not match an encounter critter of its MAP.");
             HexNavigation navigation = area.Doors.Navigation(dead.Elevation);
             if (navigation.IsExit(dead.Hex) || navigation.BlockersAt(dead.Hex).Any(b => b.FidType != 1 && !b.IsDoor && !IsRatRubble(b.Key)))
@@ -282,7 +301,8 @@ public sealed partial class WorldSession
                 throw new InvalidDataException("Checkpoint script kill does not match a script-created critter.");
             if (dead.PartyKiller is { } killer && (dead.Trapped || dead.ByScript || party || !ValidPartyKiller(dead.Map, dead.Elevation, killer)))
                 throw new InvalidDataException("Checkpoint party kill does not match a party member on the corpse's elevation.");
-            if (!dead.Trapped && !dead.ByScript && !party && dead.PartyKiller == null)
+            if (dead.Experience is int recorded) experience += recorded;
+            else if (!dead.Trapped && !dead.ByScript && !party && dead.PartyKiller == null)
                 experience += CritterPrototypeData.Read(prototype).Experience;
             _defeated.Add((dead.Map, dead.Key), dead);
         }
@@ -299,9 +319,10 @@ public sealed partial class WorldSession
                 throw new InvalidDataException("Checkpoint survivor is duplicated, already dead or outside the restored areas.");
             MapObject? source = CompanionActor(alive.Map, alive.Key) ?? area.Map.ObjectLayers.SelectMany(l => l.Objects).FirstOrDefault(o => o.Key == alive.Key);
             Prototype? prototype = source == null ? null : PartyActorPrototype(alive.Map, source) ?? area.Map.Prototypes.FirstOrDefault(p => p.Pid == alive.Pid);
+            bool escortSurvivor = source != null && IsCaveSmiley(alive.Map, source);
             if (source == null || prototype == null || SulikAwayFromHome(alive.Map, alive.Key) || source.Header.Pid != alive.Pid
-                || !(EncounterPids.Contains(alive.Pid) || ScriptCombatant(alive.Map, source) || PartyCritter(alive.Map, source))
-                || source.Header.Elevation != alive.Elevation || (source.Header.Flags & HexNavigation.Hidden) != 0
+                || !(EncounterPids.Contains(alive.Pid) || ScriptCombatant(alive.Map, source) || PartyCritter(alive.Map, source) || escortSurvivor)
+                || source.Header.Elevation != alive.Elevation && !escortSurvivor || alive.Elevation is < 0 or > 2 || (source.Header.Flags & HexNavigation.Hidden) != 0
                 || alive.HitPoints < 1 || alive.HitPoints > DerivedCombatStats.FromCritter(CritterPrototypeData.Read(prototype)).MaxHitPoints)
                 throw new InvalidDataException("Checkpoint survivor does not match an encounter critter of its MAP.");
             HexNavigation navigation = area.Doors.Navigation(alive.Elevation);
@@ -557,6 +578,7 @@ public sealed partial class WorldSession
             if (!foe.Passive && encounter.UnawareKeys?.Contains(key) != true) MarkScriptAttack(CurrentMap, effective);
             combatants.Add(foe);
         }
+        if (SmileyCombatant(hexes) is { } escort) combatants.Add(escort);
         // CMP-001: the party fights beside the dude, played by hand.
         combatants.AddRange(PartyCombatants(hexes));
         int combatMap = CurrentMap, combatElevation = Location.Elevation;

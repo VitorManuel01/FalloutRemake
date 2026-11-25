@@ -139,7 +139,7 @@ public partial class CombatInitiativeBar : PanelContainer
         _activeStyle.BgColor = new Color("222c1f").Lerp(new Color("334424"), t * 0.45f);
     }
 
-    public void Refresh(CombatSession? combat, Func<string, string> resolveName, Texture2D? playerPortrait)
+    public void Refresh(CombatSession? combat, Func<string, string> resolveName, Texture2D? playerPortrait, Func<CombatantState, bool>? autonomousAlly = null)
     {
         ClearChildren(_slotsRow);
         ClearChildren(_nextRoundRow);
@@ -170,7 +170,8 @@ public partial class CombatInitiativeBar : PanelContainer
             CombatantState c = combat.Get(id);
             _slotIds.Add(id);
             bool active = combat.Turn.ActiveId == id;
-            Button slot = BuildSlotCard(c, resolveName(id), playerPortrait, active, combat.ReservedOverwatchActionPoints(c));
+            bool ally = c.PlayerControlled || autonomousAlly?.Invoke(c) == true;
+            Button slot = BuildSlotCard(c, resolveName(id), playerPortrait, active, ally, combat.ReservedOverwatchActionPoints(c));
             _slotsRow.AddChild(slot);
         }
 
@@ -195,7 +196,7 @@ public partial class CombatInitiativeBar : PanelContainer
 
     public Color ActivePulseBorderColor => _hasActiveSlot ? _activeStyle.BorderColor : Colors.Transparent;
 
-    private Button BuildSlotCard(CombatantState combatant, string displayName, Texture2D? playerPortrait, bool active, int? reservedAp)
+    private Button BuildSlotCard(CombatantState combatant, string displayName, Texture2D? playerPortrait, bool active, bool ally, int? reservedAp)
     {
         var button = new Button
         {
@@ -208,7 +209,7 @@ public partial class CombatInitiativeBar : PanelContainer
 
         var (normalStyle, hoverStyle) = active
             ? (_activeStyle, _activeHoverStyle)
-            : combatant.PlayerControlled ? (_playerStyle, _playerHoverStyle) : (_enemyStyle, _enemyHoverStyle);
+            : ally ? (_playerStyle, _playerHoverStyle) : (_enemyStyle, _enemyHoverStyle);
         button.AddThemeStyleboxOverride("normal", normalStyle);
         button.AddThemeStyleboxOverride("hover", hoverStyle);
         button.AddThemeStyleboxOverride("pressed", hoverStyle);
@@ -248,7 +249,7 @@ public partial class CombatInitiativeBar : PanelContainer
             MouseFilter = MouseFilterEnum.Ignore
         };
         nameLbl.AddThemeFontSizeOverride("font_size", 11);
-        nameLbl.AddThemeColorOverride("font_color", active ? new Color("fff0a8") : combatant.PlayerControlled ? new Color("9ff788") : new Color("f0b7ac"));
+        nameLbl.AddThemeColorOverride("font_color", active ? new Color("fff0a8") : ally ? new Color("9ff788") : new Color("f0b7ac"));
         info.AddChild(nameLbl);
 
         var hpLbl = new Label

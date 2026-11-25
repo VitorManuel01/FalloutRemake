@@ -893,3 +893,37 @@ de 19701 e verificou o abate, GVAR 41 e o cartão após retornar a Downtown e re
 (`KLA001_CANYON_OK`). O Vanilla passou no relatório de travessia com 12 save/loads e no headless `--prl04-test`.
 O self-test passou com 716 grupos antes e depois. [KlamathTravelReport.cs](../../tools/TempleInspector/KlamathTravelReport.cs)
 [KlamathTravelPreviewChecks.cs](../../src/Preview/KlamathTravelPreviewChecks.cs)
+
+## 25. Fatia 20 — Smiley no combate da escolta
+
+Começada pelo Codex (preview e teste Godot) e terminada pelo Claude (runtime, checkpoint e relatório), em 25/11/2026.
+
+- O `kcsmiley.int` RPU (12060 bytes, SHA-256 `7A2A45D3D91CEE9DB59DAACC3C84384B5F284301B06BD706BC48A6DA514F75FF`)
+  coloca o Smiley na equipe 43 com IA 24 no `map_enter_p_proc`. O `combat_p_proc` muda a equipe para 0 no
+  mapa 12 enquanto GVAR 197 < 2, GVAR 205 == 0 e a distância até o jogador fica abaixo de 7 hexes.
+  [WorldKlamathSmiley.cs](../../src/Runtime/WorldKlamathSmiley.cs)
+- Durante a escolta, o Smiley entra na luta da elevação do jogador, na posição projetada da escolta:
+  - Na equipe 0, joga os próprios turnos com a IA 24 (`CombatantState.FromEscort`). Não é membro do grupo, nem fica sob controle do jogador.
+  - Na equipe 43, entra passivo e só age se for atingido.
+  - A equipe é decidida na abertura da luta. O CE também roda o `combat_p_proc` a cada turno, e a troca no meio da luta não é modelada.
+  [CombatantState.cs](../../src/Runtime/Combat/CombatantState.cs) [WorldCombat.cs](../../src/Runtime/WorldCombat.cs)
+- Golpes do jogador rodam o `damage_p_proc`, que grava GVAR 205 = 1. A morte roda o `destroy_p_proc` no
+  intérprete auditado. Ele grava GVAR 197 = 4 e, se o jogador foi a fonte, aplica as faixas de karma.
+  A escolta termina e o corpo fica onde ele caiu. [WorldArroyoHostility.cs](../../src/Runtime/WorldArroyoHostility.cs)
+- Ao fim da luta, o Smiley vivo segue a escolta do hex em que terminou. Os HP e membros aleijados ficam numa
+  linha de sobrevivente que acompanha a escolta.
+- O corpo grava o XP que a morte deu, no campo opcional `DefeatedCritter.Experience` (v14), escrito só para
+  o Smiley, porque um gecko também pode matá-lo. O carregamento aceita o corpo e o sobrevivente na elevação da escolta.
+  Também confere que GVAR 197 = 4 corresponde ao corpo e que a linha de sobrevivente fica na posição da escolta.
+
+**Diferenças para o CE.** A equipe não muda no meio da luta. O passeio do `critter_p_proc` em combate segue o
+da escolta (fatia 12). O ramo de furto pego (LVAR 5 == 2 → ataque) não é modelado para o Smiley.
+
+O `--klamath-travel-report` da RPU passou com 89 save/loads e `SMILEY_COMBAT_OK`, a partir do save da escolta
+na superfície (e0):
+- **Luta contra os geckos:** o Smiley entrou na equipe 0 com IA 24 e deu 4 golpes, todos em geckos. Terminou com 50 HP e a escolta seguiu do hex 20683.
+- **Traição:** o jogador o atacou. GVAR 205 = 1, GVAR 197 = 4, karma −10, e a morte deu os 100 XP do PRO. O save/load manteve o corpo e o XP.
+- **Self-test:** 716 grupos.
+[KlamathTravelReport.cs](../../tools/TempleInspector/KlamathTravelReport.cs)
+[KlamathTravelPreviewChecks.cs](../../src/Preview/KlamathTravelPreviewChecks.cs)
+

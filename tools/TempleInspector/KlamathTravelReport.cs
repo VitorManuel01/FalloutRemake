@@ -1255,6 +1255,74 @@ public static class KlamathTravelReport
             if (world.SmileyEscort != escortSurface || SmileyLocal() != 1 || world.SmileyRescued)
                 throw new InvalidOperationException("Reload changed the active surface escort.");
 
+            // Slice 20: the escort fights. On the surface the geckos' fight takes Smiley in on the dude's team (kcsmiley
+            // combat_p_proc: team 0 within 7 hexes, AI packet 24 from map_enter_p_proc), playing his own turns. Two copies of
+            // this save: in one the dude fights the geckos beside him; in the other he turns on Smiley, whose damage_p_proc
+            // sets GVAR 205 and whose destroy_p_proc sets GVAR 197 = 4 (dead), ending the escort.
+            object SmileyCombatTrial()
+            {
+                WorldSession Copy(WorldSession from) => WorldSession.Restore(Load, PrologueWorldMap.CampaignMaps,
+                    CheckpointFile.Decode(CheckpointFile.Encode(from.Capture(catalog.Source.Sha256))), catalog.Source.Sha256, from.InitialMap,
+                    runtimePrototype: prototypes.Get, aiPackets: aiPackets, scriptProfile: () => profile);
+                static bool Gecko(CombatantState c) => c.Pid is 0x01000050 or 0x01000051 or 0x01000053;
+                int G(WorldSession w, int index) => w.ScriptVariable(IntVariableScope.GameGlobal, index);
+                (CombatSession Fight, CombatantState Escort, KlamathTalkReport.FightDice Dice) Open(WorldSession w)
+                {
+                    var encounter = w.FindManualEncounter(w.Location) ?? throw new InvalidOperationException("The surface offered no live geckos for Smiley's fight.");
+                    var dice = new KlamathTalkReport.FightDice();
+                    var fight = w.BeginCombat(encounter, w.PlayerWeapon(), dice);
+                    var escort = fight.Combatants.SingleOrDefault(c => c.Id == smiley.Key);
+                    if (escort is not { IsPlayer: false, PartyMember: false, Passive: false, Elevation: 0, Ai.Number: 24 } || escort.Team != fight.Get("player").Team
+                        || escort.Hex != w.SmileyEscort?.Hex || !w.IsSmileyCombatant(caveMap, smiley.Key))
+                        throw new InvalidOperationException($"Smiley did not join the gecko fight as the dude's autonomous ally: {escort?.Team} {escort?.Ai?.Number}.");
+                    return (fight, escort, dice);
+                }
+
+                var ally = Copy(world);
+                int allyXp = ally.Experience;
+                var (allyFight, allyEscort, allyDice) = Open(ally);
+                int allyActions = KlamathTalkReport.FightToCompletion(allyFight, allyDice, (player, foes) => foes.Where(c => Gecko(c) && c.Team != player.Team)
+                    .OrderBy(c => FalloutGrid.Distance(player.Hex, c.Hex)).FirstOrDefault());
+                var smileyBlows = allyFight.Log.OfType<AttackResolved>().Where(a => a.AttackerId == smiley.Key).ToArray();
+                var allyStatus = ally.CommitCombat(allyFight);
+                if (!allyFight.Turn.Over || allyStatus != CombatCommitStatus.Ready || smileyBlows.Length == 0 || smileyBlows.Any(a => !Gecko(allyFight.Get(a.TargetId))))
+                    throw new InvalidOperationException($"The ally fight: {allyStatus}, {allyActions} actions, Smiley struck {smileyBlows.Length} times.");
+                bool allySurvived = allyEscort.Alive;
+                if (allySurvived ? ally.SmileyEscort != new ActorLocation(caveMap, 0, allyEscort.Hex, allyEscort.Rotation) || ally.SmileyDead || G(ally, 205) != 0
+                    : !ally.SmileyDead || ally.SmileyEscort != null)
+                    throw new InvalidOperationException("Smiley's escort did not carry on from where the ally fight left him.");
+                var allyLoaded = Copy(ally);
+                if (allyLoaded.SmileyEscort != ally.SmileyEscort || allyLoaded.SmileyDead != ally.SmileyDead || allyLoaded.Experience != ally.Experience)
+                    throw new InvalidOperationException("Save/load changed Smiley after the ally fight.");
+                saves++;
+
+                var traitor = Copy(world);
+                int startXp = traitor.Experience, startKarma = G(traitor, 0);
+                var (betrayal, betrayed, betrayalDice) = Open(traitor);
+                int betrayalActions = KlamathTalkReport.FightToCompletion(betrayal, betrayalDice, (player, foes) =>
+                    foes.FirstOrDefault(c => c.Id == smiley.Key && c.Alive) ?? foes.Where(c => Gecko(c) && c.Team != player.Team)
+                        .OrderBy(c => FalloutGrid.Distance(player.Hex, c.Hex)).FirstOrDefault());
+                var death = betrayal.Log.OfType<CombatantDied>().FirstOrDefault(d => d.CombatantId == smiley.Key);
+                var betrayalStatus = traitor.CommitCombat(betrayal);
+                if (!betrayal.Turn.Over || betrayalStatus != CombatCommitStatus.Ready || death?.KillerId != "player")
+                    throw new InvalidOperationException($"The betrayal: {betrayalStatus}, {betrayalActions} actions, killer {death?.KillerId}.");
+                var corpse = traitor.Defeated.SingleOrDefault(d => d.Key == smiley.Key);
+                if (G(traitor, 205) != 1 || G(traitor, rescueGlobal) != 4 || !traitor.SmileyDead || traitor.SmileyEscort != null || traitor.SmileyRescued
+                    || corpse is not { Elevation: 0 } || corpse.Hex != betrayed.Hex || corpse.Experience != death.Experience)
+                    throw new InvalidOperationException($"Smiley's death: G205={G(traitor, 205)} G197={G(traitor, rescueGlobal)}, corpse {corpse}.");
+                var traitorLoaded = Copy(traitor);
+                if (!traitorLoaded.SmileyDead || traitorLoaded.SmileyEscort != null || traitorLoaded.Experience != traitor.Experience
+                    || traitorLoaded.Defeated.SingleOrDefault(d => d.Key == smiley.Key) != corpse || G(traitorLoaded, 0) != G(traitor, 0))
+                    throw new InvalidOperationException("Save/load changed Smiley's death.");
+                saves++;
+                return new { Status = "SMILEY_COMBAT_OK", Team = allyEscort.Team, Packet = allyEscort.Ai!.Number,
+                    Ally = new { Actions = allyActions, SmileyBlows = smileyBlows.Length, Survived = allySurvived, HitPoints = allyEscort.HitPoints,
+                        EscortAfter = ally.SmileyEscort, Experience = ally.Experience - allyXp },
+                    Betrayal = new { Actions = betrayalActions, Hurt = G(traitor, 205), Status197 = G(traitor, rescueGlobal), Corpse = corpse,
+                        Experience = traitor.Experience - startXp, KillExperience = death.Experience, Karma = G(traitor, 0) - startKarma } };
+            }
+            var smileyCombat = SmileyCombatTrial();
+
             Reach("walk Smiley to the safety sector", new[] { safetyHex }, allowPlacement: false);
             void Rescued(int status)
             {
@@ -1352,7 +1420,7 @@ public static class KlamathTravelReport
                     EscortStart = escortStart, EscortAtLadder = escortAtLadder, SurfaceArrival = surfaceArrival, EscortOnSurface = escortSurface,
                     SafetyHex = safetyHex, SmileySafeAt = savedInSafety.Header.Tile, Experience = 1000, Karma = 75, Reputation = 8,
                     DowntownState = Global(rescueGlobal), DowntownActor = new { townSmiley.Key, townSmiley.Header.Tile, townSmiley.Header.Elevation },
-                    ArdinAcknowledged = true, GeckoSkinning = world.Sheet.Perks.Rank(Perk.GeckoSkinning), Restored = true },
+                    ArdinAcknowledged = true, GeckoSkinning = world.Sheet.Perks.Rank(Perk.GeckoSkinning), Restored = true, Combat = smileyCombat },
                 Goo = gooTrial, Elevator = elevatorTrial, GeckoHunts = new { Status = "KLAMATH_GECKOS_OK", Untrained = untrainedHunt, Toxic = toxicHunt, Trapping = trappingHunt,
                     UnskinnedCorpseRemainedEmpty = true, RadiationAfterLesson = world.Radiation, ForgedPeltsRejected = true } };
             toxicWorldClosed = false;

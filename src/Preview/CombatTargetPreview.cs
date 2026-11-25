@@ -31,7 +31,7 @@ public partial class TemplePreview
         if (!canAim) { _hoveredCombatEnemy = null; _combatTargets.SetReticleBadge(null, null, Colors.White); }
         foreach (var fighter in _combat.Combatants)
         {
-            if (fighter.IsPlayer || !fighter.Alive || !_bodies.TryGetValue(fighter.Id, out var body)) continue;
+            if (fighter.IsPlayer || IsSmileyCombatAlly(fighter) || !fighter.Alive || !_bodies.TryGetValue(fighter.Id, out var body)) continue;
             var rig = _creatureModels.GetValueOrDefault(fighter.Id);
             Vector3 position = rig?.Model.GlobalPosition ?? body.GlobalPosition;
             if (_combatEnemyPositions.TryGetValue(fighter.Id, out Vector3 previous) && position.DistanceSquaredTo(previous) > 1e-6f)

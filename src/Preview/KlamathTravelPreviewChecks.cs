@@ -356,6 +356,34 @@ public partial class TemplePreview
         await Climb(15148, "Toxic Caves ladder up with Smiley");
         Arrived(PrologueWorldMap.ToxicCaves, 0, "Smiley follows Toxic Caves 1→0");
         CheckShownEscort();
+        if (IsRpu)
+        {
+            OpenBag(); await Frames();
+            Assert(_bag?.FindChild("BagCompanionsAction", true, false) is Button { Visible: false },
+                "The temporary escort appeared in the companion inventory.");
+            CloseBag();
+
+            var escortNode = _bodies[smileyKey];
+            var encounter = _campaign.FindManualEncounter(_campaign.Location)
+                ?? throw new InvalidOperationException("The upper cave offered no live geckos for Smiley's escort combat check.");
+            StartCombat(encounter, manual: true);
+            try
+            {
+                var fighter = _combat!.Combatants.SingleOrDefault(c => c.Id == smileyKey);
+                Assert(fighter is { IsPlayer: false, PartyMember: false, Ai.Number: 24, Elevation: 0 }
+                    && fighter.Team == _combat.Get("player").Team
+                    && _hud.InitiativeBar.SlotButtonFor(smileyKey) != null
+                    && ReferenceEquals(_bodies[smileyKey], escortNode)
+                    && _lookup[escortNode.GetInstanceId()].Source.Header.Tile == fighter.Hex
+                    && escortNode.Position.DistanceTo(CombatPoint(fighter, fighter.Hex)) < .01f,
+                    "The original Smiley body did not join as an autonomous ally on the new elevation.");
+                var escortScreen = _camera.UnprojectPosition(escortNode.GlobalPosition);
+                Assert(EnemyAtScreen(escortScreen)?.Id != smileyKey, "The combat picker offered the allied escort as an enemy.");
+            }
+            finally { DiscardCombat(); SyncWorldAfterCombat(); }
+            CheckShownEscort();
+            GD.Print("KLA001_SMILEY_COMBAT_OK: the same visible escort joined the gecko fight on the upper level as an autonomous ally, outside the companion inventory.");
+        }
         Assert(RequestWalk(KlamathSmiley.RescueHex).Status == RouteStatus.Ready, "The route to Smiley's departure point was unavailable.");
         _walker!.Advance(2000); UpdateWalkerPosition(); AdvanceCritterRuns(1000);
         Assert(_campaign.SmileyRescued && _campaign.SmileyEscort == null && _bodies[smileyKey].Visible,

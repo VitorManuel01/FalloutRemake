@@ -268,7 +268,7 @@ public sealed partial class WorldSession
         {
             if (!roots.TryGetValue(key, out MapObject? critter)) continue;
             if (SpawnedCritter(CurrentMap, key) is { Provoked: false, Unscripted: false } gecko) { SetSpawnedCritter(gecko with { Provoked = true }); continue; }
-            var program = KlamathCombatant(CurrentMap, critter)?.Program ?? HostilityRule(CurrentMap, critter)?.Program;
+            var program = KlamathCombatant(CurrentMap, critter)?.Program ?? HostilityRule(CurrentMap, critter)?.Program ?? SmileyProgram(CurrentMap, critter);
             if (program != null && program.Procedures.Any(p => p.Name == "damage_p_proc"))
                 RunCritterProc(critter, program, "damage_p_proc");
         }
@@ -352,8 +352,9 @@ public sealed partial class WorldSession
         if (map != CurrentMap || Current.Map.AllObjects.FirstOrDefault(o => o.Key == key) is not { } critter) return;
         var merchant = KlamathCombatant(map, critter);
         bool canyonRobot = IsCanyonRobot(map, critter);
-        var program = canyonRobot ? ScriptProfile()?.CanyonRobotProgram : merchant?.Program ?? HostilityRule(map, critter)?.Program;
+        var smiley = SmileyProgram(map, critter);
+        var program = canyonRobot ? ScriptProfile()?.CanyonRobotProgram : merchant?.Program ?? smiley ?? HostilityRule(map, critter)?.Program;
         if (program != null && program.Procedures.Any(p => p.Name == "destroy_p_proc"))
-            RunCritterProc(critter, program, "destroy_p_proc", merchant == null && !canyonRobot || sourceIsDude);
+            RunCritterProc(critter, program, "destroy_p_proc", merchant == null && !canyonRobot && smiley == null || sourceIsDude);
     }
 }
