@@ -964,3 +964,33 @@ O `--klamath-talk-report` da RPU passou com 59 save/loads e `KLAMATH_TALK_OK`:
 
 No Vanilla, os quatro ficam calados (`NoScript`). O self-test passou com 716 grupos.
 [KlamathTalkReport.cs](../../tools/TempleInspector/KlamathTalkReport.cs)
+
+## 27. Fatia 22 — os demais moradores de Downtown e os tramperos do Mall
+
+- Mais oito programas RPU fixados (`rpu.dat`) rodam no intérprete auditado, em 37 personagens, dos quais 14 no Mall:
+
+  | Script | Bytes | SHA-256 | Quem |
+  | --- | --- | --- | --- |
+  | `kcitizen.int` | 4208 | `C41945707A4B31E92AF2E580C2850F9D976A3BFE598C596DD5412C8A723FC823` | cidadãos (Downtown e Mall) |
+  | `kchild.int` | 5362 | `189D9BB70672F8D932F8D9633BC4279F72E77271741CD8B781ECD219748EEE6B` | crianças (Downtown e Mall) |
+  | `kcbgirl.int` | 4370 | `4242469D3B40E6BC78F93F8C77EC64BD99430276A608C029575CF6BE00F26BA8` | atendentes dos banhos |
+  | `kcbhcust.int` | 4480 | `DB2578CE1C05FD6B901B4715888BEF927B926E661FAFC724A75E046E25D69652` | fregueses do Buckhorn |
+  | `kcggcust.int` | 4400 | `3FAD194895A71CD45948B7BD3AEB66FD7BDCA2F611DC3A6AE34FB99D4A4F4DF1` | fregueses do Golden Gecko |
+  | `kcyellow.int` | 7896 | `51A98E68CE04A7797FFE38EE8985262370DCA54B9432A68965E2A06C7B37639C` | o cão Yellow |
+  | `hcsulvan.int` | 12524 | `838A9BB69191F6255BE5C8001EC13580D83B34B5C98DE141460D560FF4E14D9B` | John Sullivan |
+  | `kctrapr.int` | 6298 | `35F96525162ECC9F94954076601E1635BE6B8E6A009C95DE317242A99E8EC90C` | tramperos do Mall |
+
+  [KlamathTownsfolk.cs](../../src/Runtime/KlamathTownsfolk.cs) [WorldScriptDialogue.cs](../../src/Runtime/WorldScriptDialogue.cs)
+- Os cidadãos, crianças, fregueses, atendentes e tramperos só falam por `float_msg`. A conversa termina na hora e a
+  fala vai para o log de diálogo do HUD. O balão sobre a cabeça não é desenhado.
+- O Yellow tem uma conversa curta, de 9 caminhos. John Sullivan tem 52 caminhos, e um deles (`[0,1,0,0,2]`) dá 150 XP
+  e mexe no karma (GVAR 0).
+- Os saves continuam válidos: o perfil aceita a impressão digital anterior à fatia 21 e a da fatia 21
+  (`FirstTownsfolkFingerprint`).
+
+**Diferenças para o CE.** O balão flutuante e o `critter_p_proc` desses moradores (passeios, falas espontâneas)
+não estão modelados. O que a aula de John Sullivan ensina, além do XP e do karma, não foi lido.
+
+O `--klamath-talk-report` da RPU passou com `KLAMATH_TALK_OK`. Os 41 falantes cobertos pelos 12 programas dos moradores
+(27 em Downtown e 14 no Mall) rodam sem opcode faltando, e cada um produz pelo menos uma fala. No Vanilla, os 41
+ficam calados (`NoScript`). O self-test passou com 716 grupos. [KlamathTalkReport.cs](../../tools/TempleInspector/KlamathTalkReport.cs)

@@ -1220,7 +1220,7 @@ public static class KlamathTalkReport
                     var experience = new SortedDictionary<int, int[]>();
                     var areas = new SortedDictionary<int, int[]>();
                     var globals = new SortedDictionary<int, int[]>();
-                    int paths = 0;
+                    int paths = 0, spoken = 0;
                     var queue = new Queue<int[]>();
                     queue.Enqueue(Array.Empty<int>());
                     while (queue.Count > 0 && paths < MaxPaths)
@@ -1240,6 +1240,7 @@ public static class KlamathTalkReport
                             throw new InvalidOperationException($"{program} on map {mapId}, path [{string.Join(",", path)}]: {view.Problem}");
                         stops[view.Stop.ToString()] = stops.GetValueOrDefault(view.Stop.ToString()) + 1;
                         if (view.ReplyMessage >= 0) replies.Add(view.ReplyMessage);
+                        if (view.Lines.Any(l => l.Length > 0) || view.ReplyMessage >= 0) spoken++;
                         if (view.Stop == IntDialogueStop.Halted)
                         {
                             if (world.Experience > xp) experience.TryAdd(world.Experience - xp, path);
@@ -1251,9 +1252,11 @@ public static class KlamathTalkReport
                         else if (view.Stop == IntDialogueStop.Halted && world.CurrentMap == mapId && path.Count(c => c == Again) < MaxTalks - 1 && path.Length < MaxDepth)
                             queue.Enqueue(path.Append(Again).ToArray());
                     }
+                    // A float-only speaker (citizens, children, customers, trappers) still says something: its float_msg line.
+                    if (spoken == 0) throw new InvalidOperationException($"{program} ({npc.Key}) said nothing on any path.");
                     if (program == KlamathTownsfolk.Jenny && areas.TryGetValue(1, out int[]? den)) { denPath = den; jennyKey = npc.Key; }
                     townsfolk.Add(new { Program = program, Map = mapId, Npc = npc.Key, Name = profile.CritterName(map, npc), Status = "Ready", Paths = paths,
-                        Exhausted = queue.Count == 0, Stops = stops, Replies = replies.Count, Experience = experience, KnownAreas = areas, Globals = globals });
+                        Exhausted = queue.Count == 0, Stops = stops, Replies = replies.Count, Spoken = spoken, Experience = experience, KnownAreas = areas, Globals = globals });
                 }
             }
         }

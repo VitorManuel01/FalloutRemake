@@ -99,6 +99,15 @@ public sealed class ScriptDialogueProfile
             [KlamathTownsfolk.Jenny] = (10326, "F71E72742DF7F51EE729336DE9853C68C16774C599B95F49CC884C85E611797B"),
             [KlamathTownsfolk.Aldo] = (10194, "EAC808A23F544E78658FCE3E24260332F0007A53A1A4851C44F677414A64C47C"),
             [KlamathTownsfolk.Sally] = (13102, "F97E24B28743C3D49333CDC621DA86D8EA2A1081DA17776AB6FC88F5C0C32323"),
+            // KLA-001 slice 22: the rest of Downtown's townsfolk and the Mall's trappers.
+            [KlamathTownsfolk.Citizen] = (4208, "C41945707A4B31E92AF2E580C2850F9D976A3BFE598C596DD5412C8A723FC823"),
+            [KlamathTownsfolk.Child] = (5362, "189D9BB70672F8D932F8D9633BC4279F72E77271741CD8B781ECD219748EEE6B"),
+            [KlamathTownsfolk.BarGirl] = (4370, "4242469D3B40E6BC78F93F8C77EC64BD99430276A608C029575CF6BE00F26BA8"),
+            [KlamathTownsfolk.BuckhornCustomer] = (4480, "DB2578CE1C05FD6B901B4715888BEF927B926E661FAFC724A75E046E25D69652"),
+            [KlamathTownsfolk.GoldenGeckoCustomer] = (4400, "3FAD194895A71CD45948B7BD3AEB66FD7BDCA2F611DC3A6AE34FB99D4A4F4DF1"),
+            [KlamathTownsfolk.Yellow] = (7896, "51A98E68CE04A7797FFE38EE8985262370DCA54B9432A68965E2A06C7B37639C"),
+            [KlamathTownsfolk.Sulvan] = (12524, "838A9BB69191F6255BE5C8001EC13580D83B34B5C98DE141460D560FF4E14D9B"),
+            [KlamathTownsfolk.Trapper] = (6298, "35F96525162ECC9F94954076601E1635BE6B8E6A009C95DE317242A99E8EC90C"),
         };
     /// <summary>
     /// The Restoration Project's copies (rpu.dat), the content's source of truth (AGENTS.md section 10): each path runs
@@ -223,9 +232,10 @@ public sealed class ScriptDialogueProfile
     private string BeforeArdinFingerprint { get; }
     private string BeforeSmileyFingerprint { get; }
     private string BeforeTownsfolkFingerprint { get; }
+    private string FirstTownsfolkFingerprint { get; }
     internal bool MatchesCheckpoint(string fingerprint) => fingerprint == Fingerprint || fingerprint == BaseFingerprint
         || fingerprint == BeforeSulikFingerprint || fingerprint == BeforeArdinFingerprint || fingerprint == BeforeSmileyFingerprint
-        || fingerprint == BeforeTownsfolkFingerprint;
+        || fingerprint == BeforeTownsfolkFingerprint || fingerprint == FirstTownsfolkFingerprint;
     public ScriptDialogueProfile(IReadOnlyDictionary<string, IntProgram> programs, IReadOnlyDictionary<int, int> globals,
         Func<int, string?> listPath, Func<string, MessageTextFile?> messages, Func<MapObject, string> nameOf, Func<int, int?> declaredLocals,
         Func<int, string>? skillMessage = null)
@@ -242,6 +252,7 @@ public sealed class ScriptDialogueProfile
         BeforeArdinFingerprint = Print(beforeArdin);
         BeforeSmileyFingerprint = Print(beforeTownsfolk.Where(p => p.Key != KlamathSmiley.Program));
         BeforeTownsfolkFingerprint = Print(beforeTownsfolk);
+        FirstTownsfolkFingerprint = Print(_programs.Where(p => !KlamathTownsfolk.Programs.Contains(p.Key) || KlamathTownsfolk.FirstPrograms.Contains(p.Key)));
     }
     public IntProgram? Program(string path) => _programs.GetValueOrDefault(path);
     /// <summary>A verified program whose use_skill_on_p_proc / pickup_p_proc the Skilldex runs (dialogue programs included).</summary>
