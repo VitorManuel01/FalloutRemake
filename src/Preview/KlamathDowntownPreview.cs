@@ -162,6 +162,16 @@ public partial class TemplePreview
             }
         }
 
+        // 1c.3. Batch 2K Fallout 4 Exterior Facade Wear Modules aligned to Art-Deco coffer panels & Buckner brick bays!
+        if (_klamathWallPlan.ExteriorWears != null)
+        {
+            foreach (KlamathExteriorWearPlacement extWear in _klamathWallPlan.ExteriorWears)
+            {
+                string extAsset = KlamathSceneryCatalog.ExteriorWearAsset(extWear.VariantSeed);
+                AddBatchTransform(wallBatches, extAsset, new Transform3D(new Basis(Vector3.Up, extWear.YawRadians), Point(extWear.WallFacePos, 0f)));
+            }
+        }
+
         // 1d. Batch corral fences
         foreach (KlamathWallPiece piece in _klamathWallPlan.Pieces)
         {
@@ -632,15 +642,28 @@ public partial class TemplePreview
                 {
                     if (assetPath.StartsWith(KlamathSceneryCatalog.KitV2Dir, StringComparison.OrdinalIgnoreCase))
                     {
-                        bool isAtlasDecay = assetPath.Contains("Spall", StringComparison.OrdinalIgnoreCase)
-                            || assetPath.Contains("LathWall", StringComparison.OrdinalIgnoreCase);
-                        if (isAtlasDecay)
+                        bool isWearModule = assetPath.Contains("Spall", StringComparison.OrdinalIgnoreCase)
+                            || assetPath.Contains("LathWall", StringComparison.OrdinalIgnoreCase)
+                            || assetPath.Contains("WallHole", StringComparison.OrdinalIgnoreCase)
+                            || assetPath.Contains("Exterior_Wear", StringComparison.OrdinalIgnoreCase);
+                        bool isInteriorWear = isWearModule && !assetPath.Contains("Exterior_Wear", StringComparison.OrdinalIgnoreCase);
+
+                        BaseMaterial3D? primaryMat = (mmi.MaterialOverride as BaseMaterial3D)
+                            ?? (part.Mesh.GetSurfaceCount() > 0 ? part.Mesh.SurfaceGetMaterial(0) as BaseMaterial3D : null);
+                        bool isAlphaDecalPart = isWearModule
+                            && primaryMat?.Transparency is BaseMaterial3D.TransparencyEnum.Alpha or BaseMaterial3D.TransparencyEnum.AlphaDepthPrePass;
+                        if (isAlphaDecalPart)
                             mmi.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
-                        float wMode = isAtlasDecay ? 0f : (assetPath.Contains("Interior", StringComparison.OrdinalIgnoreCase) ? 2f : 1f);
+
+                        // urban_weathering = 3f applies world-space floor-damp & ceiling-smoke height shading WITHOUT scrambling UVs!
+                        float wMode = isWearModule
+                            ? (isInteriorWear ? 3f : 0f)
+                            : (assetPath.Contains("Interior", StringComparison.OrdinalIgnoreCase) ? 2f : 1f);
+
                         if (mmi.MaterialOverride is BaseMaterial3D kitMat)
                         {
                             kitMat.SetMeta("urban_weathering", wMode);
-                            if (isAtlasDecay && kitMat.Transparency == BaseMaterial3D.TransparencyEnum.Alpha)
+                            if (isWearModule && kitMat.Transparency is BaseMaterial3D.TransparencyEnum.Alpha or BaseMaterial3D.TransparencyEnum.AlphaDepthPrePass)
                                 kitMat.SetMeta("decal_blend", true);
                         }
                         int sc = part.Mesh.GetSurfaceCount();
@@ -648,8 +671,10 @@ public partial class TemplePreview
                         {
                             if (part.Mesh.SurfaceGetMaterial(s) is BaseMaterial3D surfMat)
                             {
+                                bool surfDecal = isWearModule
+                                    && surfMat.Transparency is BaseMaterial3D.TransparencyEnum.Alpha or BaseMaterial3D.TransparencyEnum.AlphaDepthPrePass;
                                 surfMat.SetMeta("urban_weathering", wMode);
-                                if (isAtlasDecay && surfMat.Transparency == BaseMaterial3D.TransparencyEnum.Alpha)
+                                if (surfDecal)
                                     surfMat.SetMeta("decal_blend", true);
                             }
                         }
@@ -910,6 +935,17 @@ public partial class TemplePreview
             UpdateCamera();
             await Frames(4);
             await Capture(Path.ChangeExtension(_capture, "critique-plaster-closeup.png"));
+
+            // Ultra-Close-Up: Blades NE Ruined Room 2K Fallout 4 Wood-Lath Heavy Breach + 3D Floor Rubble & Brick Spall!
+            _walkerNode.Position = TilePos(22934);
+            _occlusionDirty = true;
+            UpdateWallOcclusion();
+            await Frames(3);
+            _camera.Size = 6.4f;
+            _focus = new Vector3(-47.5f, 0f, -15.8f);
+            UpdateCamera();
+            await Frames(4);
+            await Capture(Path.ChangeExtension(_capture, "critique-fo4-lath-rubble-closeup.png"));
 
             // Restore walker outside for exterior ruin & corner close-ups
             _walkerNode.Position = savedWalkerPos;

@@ -116,15 +116,24 @@ public static class KlamathSceneryCatalog
         KlamathInteriorDecayKind.BrickSpall => KitV2Dir + ((Math.Abs(variantSeed) & 1) == 0
             ? "Kla_V2_Interior_BrickSpall.glb"
             : "Kla_V2_Interior_BrickSpall_B.glb"),
-        _ => KitV2Dir + (Math.Abs(variantSeed) % 6) switch
+        _ => KitV2Dir + (Math.Abs(variantSeed) % 7) switch
         {
             0 => "Kla_V2_Interior_LathSpall_A.glb",
             1 => "Kla_V2_Interior_LathSpall_B.glb",
             2 => "Kla_V2_Interior_LathSpall_C.glb",
             3 => "Kla_V2_Interior_LathSpall_D.glb",
             4 => "Kla_V2_Interior_LathSpall_E.glb",
-            _ => "Kla_V2_Interior_LathSpall_F.glb"
+            5 => "Kla_V2_Interior_LathSpall_F.glb",
+            _ => "Kla_V2_Interior_LathSpall_G.glb"
         }
+    };
+
+    public static string ExteriorWearAsset(int variantSeed) => KitV2Dir + (Math.Abs(variantSeed) & 3) switch
+    {
+        0 => "Kla_V2_Exterior_Wear_A.glb",
+        1 => "Kla_V2_Exterior_Wear_B.glb",
+        2 => "Kla_V2_Exterior_Wear_C.glb",
+        _ => "Kla_V2_Exterior_Wear_D.glb"
     };
 
     /// <summary>Resolves the 3D GLB path for standalone ruins, cinderblock columns, and corral fence pieces.</summary>

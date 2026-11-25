@@ -138,6 +138,41 @@ internal static class KlamathTests
                 Assert(refused, $"A checkpoint with an impossible {bad.Key} was accepted.");
             }
         });
+        check("KLA-003 Fallout 4 2K interior & exterior wear catalog resolves all 12 sculpted/feathered GLBs and 2K PBR textures", () =>
+        {
+            var intVariants = Enumerable.Range(0, 7)
+                .Select(i => KlamathSceneryCatalog.InteriorDecayAsset(KlamathInteriorDecayKind.WoodLathSpall, i))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+            Assert(intVariants.Length == 7, $"Expected 7 distinct WoodLathSpall variants (A..G), got {intVariants.Length}.");
+
+            var extVariants = Enumerable.Range(0, 4)
+                .Select(i => KlamathSceneryCatalog.ExteriorWearAsset(i))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+            Assert(extVariants.Length == 4, $"Expected 4 distinct ExteriorWear variants (A..D), got {extVariants.Length}.");
+
+            string repoRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", ".."));
+            if (!Directory.Exists(Path.Combine(repoRoot, "Assets")))
+                repoRoot = @"C:\Dev\FalloutRemakeGemini";
+
+            foreach (string resPath in intVariants.Concat(extVariants).Append(
+                KlamathSceneryCatalog.InteriorDecayAsset(KlamathInteriorDecayKind.WoodLathHeavy, 0)).Append(
+                KlamathSceneryCatalog.InteriorDecayAsset(KlamathInteriorDecayKind.BrickSpall, 0)).Append(
+                KlamathSceneryCatalog.InteriorDecayAsset(KlamathInteriorDecayKind.BrickSpall, 1)))
+            {
+                string diskPath = Path.Combine(repoRoot, resPath.Replace("res://", "").Replace('/', Path.DirectorySeparatorChar));
+                Assert(File.Exists(diskPath), $"Missing KitV2 2K wear GLB on disk: {diskPath}");
+            }
+
+            foreach (string texPrefix in new[] { "KlaFO4_WoodLath", "KlaFO4_ExposedBrick", "KlaFO4_RubbleChunks", "KlaWall_InteriorDecayAtlas", "KlaFO4_ExteriorWearAtlas" })
+            {
+                string alb = Path.Combine(repoRoot, "Assets", "Klamath", "Downtown", "Textures", $"{texPrefix}_albedo.png");
+                string nrm = Path.Combine(repoRoot, "Assets", "Klamath", "Downtown", "Textures", $"{texPrefix}_normal.png");
+                string orm = Path.Combine(repoRoot, "Assets", "Klamath", "Downtown", "Textures", $"{texPrefix}_orm.png");
+                Assert(File.Exists(alb) && File.Exists(nrm) && File.Exists(orm), $"Missing 2K FO4 PBR texture set for {texPrefix}.");
+            }
+        });
     }
 
     // Scenery stairs/ladders with their prototypes (type 2, subtype 1/3/4) added to a synthetic map; layers up to `elevations`.

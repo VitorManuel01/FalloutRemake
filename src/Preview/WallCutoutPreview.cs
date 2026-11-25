@@ -122,7 +122,21 @@ void fragment() {
     }
     float weather_rough_add = 0.0;
     float weather_ao_mul = 1.0;
-    if (urban_weathering > 1.5) {
+    float dec_nrm_fade = 1.0;
+    if (urban_weathering > 2.5) {
+        // Interior Feathered 2K Decal Mode (urban_weathering = 3.0):
+        // Matches world-space height floor-damp & ceiling-smoke gradation of InteriorPlaster WITHOUT scrambling atlas UVs!
+        float im1 = klaNoise2D(v_cutout_world_pos.xz * 0.14 + vec2(v_cutout_world_pos.y * 0.08));
+        float base_h = 0.24 + 0.28 * im1;
+        float base_damp = 1.0 - smoothstep(0.02, base_h, v_cutout_world_pos.y);
+        col *= mix(1.0, 0.76, base_damp);
+        weather_ao_mul *= mix(1.0, 0.68, base_damp);
+        weather_rough_add += base_damp * 0.04;
+
+        float ceil_smoke = smoothstep(1.82, 2.36, v_cutout_world_pos.y);
+        col *= (1.0 - ceil_smoke * 0.15);
+        weather_ao_mul *= (1.0 - ceil_smoke * 0.16);
+    } else if (urban_weathering > 1.5) {
         // Interior Post-War Aging Mode (urban_weathering = 2.0):
         // Clean Fallout 2 neutral-grey plaster with smooth greyscale time-aging gradation (ZERO brown blotches or wiggly lines!)
         if (has_albedo_tex > 0.5) {
@@ -177,7 +191,7 @@ void fragment() {
 
     if (has_normal_tex > 0.5) {
         NORMAL_MAP = texture(normal_tex, uv).rgb;
-        NORMAL_MAP_DEPTH = alpha_scissor_threshold > 0.001 ? normal_scale * 0.65 : normal_scale;
+        NORMAL_MAP_DEPTH = (alpha_scissor_threshold > 0.001 ? normal_scale * 0.65 : normal_scale) * dec_nrm_fade;
     }
     ROUGHNESS = clamp((has_roughness_tex > 0.5 ? dot(texture(roughness_tex, uv), roughness_channel) * roughness_val : roughness_val) + weather_rough_add, 0.08, 0.99);
     METALLIC = has_metallic_tex > 0.5 ? dot(texture(metallic_tex, uv), metallic_channel) * metallic_val : metallic_val;
@@ -222,7 +236,9 @@ void fragment() {
         + WallCutoutShaderBody.Replace("//DECAL_ALPHA_OUTPUT", "").Replace("//DOUBLE_SIDED_FOLIAGE_GUARD", WallCutoutDoubleSidedNormalGuard);
     private static readonly string WallCutoutShaderDecalBlend =
         "shader_type spatial;\nrender_mode blend_mix, depth_draw_never, cull_back, diffuse_burley, specular_schlick_ggx;\n"
-        + WallCutoutShaderBody.Replace("//DECAL_ALPHA_OUTPUT", "ALPHA = clamp(tex.a * albedo_color.a, 0.0, 1.0);").Replace("//DOUBLE_SIDED_FOLIAGE_GUARD", "");
+        + WallCutoutShaderBody
+            .Replace("//DECAL_ALPHA_OUTPUT", "float dec_alpha = clamp(tex.a * albedo_color.a, 0.0, 1.0);\n    if (dec_alpha < 0.008) { discard; }\n    ALPHA = dec_alpha;\n    dec_nrm_fade = smoothstep(0.02, 0.25, dec_alpha);")
+            .Replace("//DOUBLE_SIDED_FOLIAGE_GUARD", "");
 
     private Shader? _wallCutoutShaderBack;
     private Shader? _wallCutoutShaderDouble;

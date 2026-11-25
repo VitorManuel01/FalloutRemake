@@ -151,6 +151,13 @@ public sealed record KlamathInteriorDecayPlacement(
     float YawRadians,
     int VariantSeed);
 
+/// <summary>Localized 2K Fallout 4 exterior facade wear module placed cleanly inside sunken Art-Deco coffer panels &amp; brick bays.</summary>
+public sealed record KlamathExteriorWearPlacement(
+    WallAxis Axis,
+    GroundPoint WallFacePos,
+    float YawRadians,
+    int VariantSeed);
+
 public sealed record KlamathWallPlan(
     KlamathWallRun[] Runs,
     KlamathCornerJoint[] Corners,
@@ -158,7 +165,8 @@ public sealed record KlamathWallPlan(
     KlamathWallPiece[] Pieces,
     KlamathDoorPlacement[] Doors,
     HashSet<string> CoveredWallKeys,
-    KlamathInteriorDecayPlacement[]? InteriorDecays = null);
+    KlamathInteriorDecayPlacement[]? InteriorDecays = null,
+    KlamathExteriorWearPlacement[]? ExteriorWears = null);
 
 /// <summary>
 /// Pure .NET continuous architectural wall, corner, crumbled-ruin, narrow-window, shack-window, doorway,
@@ -397,6 +405,7 @@ public static class KlamathWallBuilder
         var vicBulkheadAnchors = new List<GroundPoint>();
         var interiorWallHoleAnchors = new List<GroundPoint>();
         var rawInteriorDecayAnchors = new List<(GroundPoint Pos, KlamathInteriorDecayKind Kind, int Num)>();
+        var wallMountedAvoid = new List<(GroundPoint Pos, double ClearHalf)>();
 
         foreach (PreviewObject obj in objects)
         {
@@ -404,6 +413,17 @@ public static class KlamathWallBuilder
             if (obj.Kind == PreviewKind.Door)
             {
                 doorPositions.Add(obj.Position);
+                continue;
+            }
+            if (obj.Kind == PreviewKind.Scenery)
+            {
+                string sArt = StripFrm(doorArtName(obj) ?? "");
+                if (sArt is "bucksign" or "klasign2" or "klasign3" or "vicsign" or "bladsign")
+                    wallMountedAvoid.Add((obj.Position, 1.45));
+                else if (sArt.StartsWith("girlp", StringComparison.Ordinal) || sArt is "wantsign" or "bath01" or "bath02")
+                    wallMountedAvoid.Add((obj.Position, 0.78));
+                else if (sArt is "wlamp3" or "wlamp7")
+                    wallMountedAvoid.Add((obj.Position, 0.46));
                 continue;
             }
             if (obj.Kind != PreviewKind.Wall) continue;
@@ -1485,8 +1505,32 @@ public static class KlamathWallBuilder
 
             var opCuts = run.Openings
                 .Select(o => (o.CenterAlong - o.Width * 0.5 - 0.62, o.CenterAlong + o.Width * 0.5 + 0.62))
-                .OrderBy(c => c.Item1)
                 .ToList();
+
+            // Also avoid 32mm structural interior plaster piers (placed on solid spans >= 5.2m) & wall-mounted posters/mirrors/lamps!
+            var rawSolidSpans = SubtractIntervals(run.From, run.To,
+                run.Openings.Select(o => (o.CenterAlong - o.Width * 0.5, o.CenterAlong + o.Width * 0.5)).OrderBy(x => x.Item1).ToList());
+            foreach (var (s0, s1) in rawSolidSpans)
+            {
+                double sLen = s1 - s0;
+                if (sLen < 5.2) continue;
+                int piers = Math.Max(1, (int)Math.Floor(sLen / 3.8));
+                double pStep = sLen / (piers + 1);
+                for (int pk = 1; pk <= piers; pk++)
+                {
+                    double px = s0 + pk * pStep;
+                    opCuts.Add((px - 0.16, px + 0.16));
+                }
+            }
+            foreach (var (wPos, clearH) in wallMountedAvoid)
+            {
+                double wPerp = run.Axis == WallAxis.X ? wPos.Z : wPos.X;
+                double wAlong = run.Axis == WallAxis.X ? wPos.X : wPos.Z;
+                if (Math.Abs(wPerp - run.Perp) <= 0.95 && wAlong >= run.From - 0.5 && wAlong <= run.To + 0.5)
+                    opCuts.Add((wAlong - clearH, wAlong + clearH));
+            }
+            opCuts = opCuts.OrderBy(c => c.Item1).ToList();
+
             var clearBays = SubtractIntervals(run.From + 0.52, run.To - 0.52, opCuts)
                 .Where(b => b.To - b.From >= 1.18)
                 .ToList();
@@ -1558,7 +1602,7 @@ public static class KlamathWallBuilder
                     candA = Math.Clamp(candA, b0 + 0.68, b1 - 0.68);
                     if (matchedAlong.Any(m => Math.Abs(m - candA) < 3.10)) continue;
                     matchedAlong.Add(candA);
-                    KlamathInteriorDecayKind accentKind = (isBrickBldg && (hVal & 1) == 0) || (hVal % 5 == 0)
+                    KlamathInteriorDecayKind accentKind = (isBrickBldg && (hVal & 1) == 0)
                         ? KlamathInteriorDecayKind.BrickSpall
                         : KlamathInteriorDecayKind.WoodLathSpall;
                     EmitOnInteriorFaces(candA, accentKind, bothSidesIfDivider: true, hVal);
@@ -1566,7 +1610,94 @@ public static class KlamathWallBuilder
             }
         }
 
-        return new KlamathWallPlan(runs.ToArray(), corners.ToArray(), ruins.ToArray(), pieces.ToArray(), doorPlacements.ToArray(), covered, interiorDecays.ToArray());
+        // 8b. Emit sparse, architectural-panel-aligned 2K Fallout 4 Exterior Facade Wear Placements
+        var exteriorWears = new List<KlamathExteriorWearPlacement>();
+        int extSeed = 41;
+        foreach (KlamathWallRun run in runs)
+        {
+            if (run.IsInteriorDivider || IsShackStyle(run.PosFaceStyle) || IsShackStyle(run.NegFaceStyle)) continue;
+            bool posExt = !run.PosIsInside && run.PosFaceStyle is KlamathWallStyle.DarkArtDeco or KlamathWallStyle.RedBrick;
+            bool negExt = !run.NegIsInside && run.NegFaceStyle is KlamathWallStyle.DarkArtDeco or KlamathWallStyle.RedBrick;
+            if (!posExt && !negExt) continue;
+
+            double ht = run.Thickness * 0.5;
+            var rawOpCuts = run.Openings
+                .Select(o => (o.CenterAlong - o.Width * 0.5, o.CenterAlong + o.Width * 0.5))
+                .OrderBy(c => c.Item1)
+                .ToList();
+            var solidSpans = SubtractIntervals(run.From, run.To, rawOpCuts);
+
+            bool OverlapsWallProp(double along) => wallMountedAvoid.Any(w =>
+            {
+                double wp = run.Axis == WallAxis.X ? w.Pos.Z : w.Pos.X;
+                double wa = run.Axis == WallAxis.X ? w.Pos.X : w.Pos.Z;
+                return Math.Abs(wp - run.Perp) <= 1.25 && Math.Abs(wa - along) < w.ClearHalf + 0.42;
+            });
+
+            void EmitExtAt(double along, bool onPosFace, int vSeed)
+            {
+                if (onPosFace)
+                {
+                    GroundPoint fp = run.Axis == WallAxis.X ? new GroundPoint(along, run.Perp + ht) : new GroundPoint(run.Perp + ht, along);
+                    float yaw = run.Axis == WallAxis.X ? 0f : MathF.PI * 0.5f;
+                    exteriorWears.Add(new KlamathExteriorWearPlacement(run.Axis, fp, yaw, vSeed));
+                }
+                else
+                {
+                    GroundPoint fp = run.Axis == WallAxis.X ? new GroundPoint(along, run.Perp - ht) : new GroundPoint(run.Perp - ht, along);
+                    float yaw = run.Axis == WallAxis.X ? MathF.PI : -MathF.PI * 0.5f;
+                    exteriorWears.Add(new KlamathExteriorWearPlacement(run.Axis, fp, yaw, vSeed));
+                }
+            }
+
+            foreach (bool sidePos in new[] { true, false })
+            {
+                if (sidePos && !posExt) continue;
+                if (!sidePos && !negExt) continue;
+                KlamathWallStyle fStyle = sidePos ? run.PosFaceStyle : run.NegFaceStyle;
+                double lastEmitted = -9999.0;
+
+                foreach (var (s0, s1) in solidSpans)
+                {
+                    double span = s1 - s0;
+                    if (span < 1.65) continue;
+
+                    if (fStyle == KlamathWallStyle.DarkArtDeco)
+                    {
+                        // Align strictly to the exact midpoint between 8.2cm Art-Deco vertical pilasters!
+                        int pCount = Math.Max(1, (int)Math.Floor(span / 0.98));
+                        double pStep = span / (pCount + 1);
+                        if (pStep < 0.88) continue;
+                        for (int bIdx = 0; bIdx <= pCount; bIdx++)
+                        {
+                            double mid = s0 + (bIdx + 0.5) * pStep;
+                            if (mid - run.From < 0.72 || run.To - mid < 0.72) continue;
+                            if (mid - lastEmitted < 2.95 || OverlapsWallProp(mid)) continue;
+                            int hVal = Math.Abs((int)Math.Round((mid * 11.3 + run.Perp * 7.9) * 10.0) + extSeed++);
+                            if ((hVal % 3) != 0) continue;
+                            lastEmitted = mid;
+                            EmitExtAt(mid, sidePos, hVal);
+                        }
+                    }
+                    else
+                    {
+                        int slots = Math.Max(1, (int)Math.Floor(span / 3.2));
+                        for (int k = 0; k < slots; k++)
+                        {
+                            double mid = s0 + (k + 0.5) * (span / slots);
+                            if (mid - run.From < 0.75 || run.To - mid < 0.75) continue;
+                            if (mid - lastEmitted < 3.10 || OverlapsWallProp(mid)) continue;
+                            int hVal = Math.Abs((int)Math.Round((mid * 9.7 + run.Perp * 13.1) * 10.0) + extSeed++);
+                            if ((hVal % 5) >= 3) continue;
+                            lastEmitted = mid;
+                            EmitExtAt(mid, sidePos, hVal);
+                        }
+                    }
+                }
+            }
+        }
+
+        return new KlamathWallPlan(runs.ToArray(), corners.ToArray(), ruins.ToArray(), pieces.ToArray(), doorPlacements.ToArray(), covered, interiorDecays.ToArray(), exteriorWears.ToArray());
     }
 
     private static bool IsShackStyle(KlamathWallStyle style) =>
