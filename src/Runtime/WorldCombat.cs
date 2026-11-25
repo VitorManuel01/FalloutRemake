@@ -244,7 +244,7 @@ public sealed partial class WorldSession
     // Older checkpoints were capped at 64. Admit the additional source-verified Klamath rosters.
     private int CombatRecordLimit() => 64 + _areas.Values.Where(a => KlamathRats.VerifiedMap(a.Map) || KlamathGeckos.VerifiedMap(a.Map))
         .Sum(a => a.Map.AllObjects.Count(o => KlamathRat(a.Map.Prefix.Header.MapIndex, o) != KlamathRats.Actor.Other
-            || KlamathGeckos.Role(a.Map, o) != KlamathGeckos.Script.Other));
+            || KlamathGeckos.Role(a.Map, o) != KlamathGeckos.Script.Other || KlamathSentry.Matches(a.Map, o)));
 
     // Atomic with the rest of Restore (runs on the candidate session). Every corpse must be an encounter critter of a
     // restored area lying on geometry it could reach, and the XP must be exactly what those kills award.

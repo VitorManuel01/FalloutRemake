@@ -151,7 +151,7 @@ public sealed partial class WorldSession
     private bool ScriptCombatant(int map, MapObject critter) => HostilityRule(map, critter) != null
         || KlamathCombatant(map, critter) != null || SpawnedCritter(map, critter.Key) != null
         || GrazingActor(map, critter) == KlamathGrazing.Actor.Brahmin || KlamathRat(map, critter) != KlamathRats.Actor.Other
-        || KlamathGecko(map, critter) != KlamathGeckos.Script.Other;
+        || KlamathGecko(map, critter) != KlamathGeckos.Script.Other || IsKlamathSentry(map, critter);
 
     private (KlamathMerchants.CombatRule Rule, IntProgram Program)? KlamathCombatant(int map, MapObject critter) =>
         _areas.TryGetValue(map, out var area) ? KlamathCombatant(area.Map, critter) : null;
@@ -170,7 +170,7 @@ public sealed partial class WorldSession
     {
         if (SpawnedCritter(map, critter.Key) is { } spawned) return !spawned.Unscripted && (spawned.Pid == ArroyoGeckoProfile.ToughPid || spawned.Provoked);
         if (KlamathRat(map, critter) != KlamathRats.Actor.Other) return true;
-        if (KlamathGecko(map, critter) != KlamathGeckos.Script.Other) return true;
+        if (KlamathGecko(map, critter) != KlamathGeckos.Script.Other || IsKlamathSentry(map, critter)) return true;
         if (KlamathCombatant(map, critter) is { Rule: var merchant })
             return merchant.HostilityGlobal >= 0 ? GlobalValue(merchant.HostilityGlobal) == 1
                 : LocalBlock(map, critter.Header.Sid)?.ElementAtOrDefault(ArroyoHostilityProfile.CaughtVariable) == ArroyoHostilityProfile.Caught;
@@ -204,7 +204,8 @@ public sealed partial class WorldSession
     private (MapObject Source, AiPacket? Packet)? ScriptCombatSource(int map, MapObject source)
     {
         if (SpawnedCritter(map, source.Key) is { } spawned) return (source, spawned.Unscripted ? null : Packet(ArroyoGeckoProfile.Packet));
-        (int Team, int Packet)? traits = KlamathGecko(map, source) != KlamathGeckos.Script.Other ? (KlamathGeckos.Team, KlamathGeckos.Packet)
+        (int Team, int Packet)? traits = IsKlamathSentry(map, source) ? (KlamathSentry.Team, source.State["aiPacket"])
+            : KlamathGecko(map, source) != KlamathGeckos.Script.Other ? (KlamathGeckos.Team, KlamathGeckos.Packet)
             : GrazingActor(map, source) switch
         {
             KlamathGrazing.Actor.Scorpion => (4, 8),

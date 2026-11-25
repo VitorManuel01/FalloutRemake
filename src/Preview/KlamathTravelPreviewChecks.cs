@@ -293,6 +293,32 @@ public partial class TemplePreview
                 && _doors!.Get(liftDoor.Source.Key) is { IsLocked: true, IsOpen: false } && _toxicElevator == null,
                 "Skilldex opened the powered electronic lock or showed the lift outside its native spatial.");
             GD.Print("KLA001_TOXIC_GENERATOR_OK: native Skilldex Repair powered the lift; its electronic door rejected ordinary Lockpick before and after repair.");
+
+            // The authentic lockpick sources are outside the campaign. Stage only this presentation check at the original lift arrival.
+            ActorLocation atGeneratorLevel = _campaign.Location;
+            try
+            {
+                _campaign.Current.Travel.Arrive(new ActorLocation(PrologueWorldMap.ToxicCaves, 2, 14480, 2));
+                ChangeElevation(2);
+                await Frames();
+                var sentry = _layout!.Objects.Single(o => o.Source.Header is { Pid: 0x0100004E, Sid: 0x04000010 });
+                Assert(_bodies[sentry.Source.Key].Visible, "The native Sentry Bot was not shown at the basement arrival.");
+                Assert(RequestWalk(15074).Status == RouteStatus.Ready, "The basement corridor was not reachable from the lift.");
+                _walker!.Advance(2000); UpdateWalkerPosition();
+                var encounter = _campaign.FindEncounter(_campaign.Location);
+                Assert(encounter?.InitiatorKey == sentry.Source.Key, "The native Sentry Bot did not detect the approaching player.");
+                StartCombat(encounter!);
+                Assert(_combat?.Active is { HitPoints: 120, Team: 154, Ai.Number: 32, Weapon: { Pid: 270, Rounds: 6 } } bot
+                    && bot.Id == sentry.Source.Key, "The combat view did not bind the native Sentry Bot and loaded launcher.");
+                GD.Print("KLA001_TOXIC_SENTRY_OK: the displayed native Sentry initiated combat with team 154, packet 32 and its loaded rocket launcher.");
+            }
+            finally
+            {
+                DiscardCombat();
+                _campaign.Current.Travel.Arrive(atGeneratorLevel);
+                ChangeElevation(atGeneratorLevel.Elevation);
+                await Frames();
+            }
         }
         await TalkTo(SmileyView());
         foreach (string node in new[] { "Node005", "Node007", "Node008", "Node009", "Node970" }) await Choose(node);

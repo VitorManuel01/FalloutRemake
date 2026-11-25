@@ -829,3 +829,35 @@ No Vanilla, o relatório de travessia passou com 12 save/loads e o headless `--p
 O self-test passou com 716 grupos antes e depois.
 [KlamathTravelReport.cs](../../tools/TempleInspector/KlamathTravelReport.cs)
 [KlamathTravelPreviewChecks.cs](../../src/Preview/KlamathTravelPreviewChecks.cs)
+
+## 23. Fatia 18 — Sentry Bot do subsolo das Toxic Caves
+
+- O ator da RPU está em 15073/e2, offset 411364, PID `0x0100004E`, SID `0x04000010`. O INT
+  `kcwupass.int`, índice 1235, tem 832 bytes e SHA-256 `D02351D83953808B0740EDD69131D0A1557AACC8295169C24C06D6740EFC7CDD`.
+  `critter_p_proc` ataca o jogador ao vê-lo e `damage_p_proc` pede ataque ao jogador. `map_enter_p_proc`
+  aplica a equipe 154. O combate lê do MAP o pacote de IA 32 e os 120 HP originais.
+  [WorldKlamathSentry.cs](../../src/Runtime/WorldKlamathSentry.cs) [WorldArroyoHostility.cs](../../src/Runtime/WorldArroyoHostility.cs)
+- O lançador Robo Rocket Launcher PID 270 já está equipado na mão direita do MAP. A arma usa 3 PA, tem
+  alcance 30 e rola 10–30 de dano explosivo antes da mitigação. Começa com seis foguetes PID 14 e três
+  pilhas de seis PID 274 para recarga. O PRO do ator concede 600 XP ao jogador que o derrota.
+  [WorldFirearms.cs](../../src/Runtime/WorldFirearms.cs) [WorldCombat.cs](../../src/Runtime/WorldCombat.cs)
+- `destroy_p_proc` está vazio. O CE elimina os itens internos (`ITEM_HIDDEN`) e o PRO do ator também
+  bloqueia saque (`CRITTER_NO_STEAL`). O remake mantém as identidades MAP na contabilidade interna,
+  recusa abrir o saque do cadáver e preserva o desfecho e a munição gasta no checkpoint v14. O armário
+  original em 21671/e2 contém Combat Armor Mark II (PID 381) e Bozar (350).
+  [ItemTransferSession.cs](../../src/Runtime/ItemTransferSession.cs) [WorldSession.cs](../../src/Runtime/WorldSession.cs)
+
+**Diferenças para o CE.** O lançador usa a resolução de impacto direto explosivo existente. Faltam a explosão
+em área no impacto ou erro do foguete e o contador de baixas por tipo. A cena usa a representação genérica
+de criatura enquanto o Sentry carece de modelo 3D no projeto. O acesso ao Electronic Lockpick no jogo
+depende dos mapas descritos na fatia anterior.
+
+O `--klamath-travel-report` da RPU passou com 81 save/loads e `TOXIC_SENTRY_OK`. O percurso desceu pelo elevador,
+entrou em combate por detecção do Sentry e usou rolagens determinísticas. A IA acertou o jogador com um foguete
+de 30 HP e fez três recargas de seis foguetes PID 274. O jogador derrotou o robô, recebeu 600 XP, saqueou a armadura
+e o Bozar do armário e voltou pelo elevador. O save/load preservou o cadáver, a carga final vazia, os itens recolhidos
+e o XP. O headless RPU `--klamath-test` posicionou o jogador na chegada nativa 14480/e2 para verificar a apresentação
+do Sentry e o início do combate com o lançador carregado. O self-test passou com 716 grupos antes e depois.
+No Vanilla, o relatório de travessia passou com 12 save/loads e o headless `--prl04-test` passou.
+[KlamathTravelReport.cs](../../tools/TempleInspector/KlamathTravelReport.cs)
+[KlamathTravelPreviewChecks.cs](../../src/Preview/KlamathTravelPreviewChecks.cs)

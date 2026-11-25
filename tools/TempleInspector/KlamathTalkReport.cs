@@ -27,10 +27,13 @@ public static class KlamathTalkReport
     internal sealed class FightDice : ICombatRandom
     {
         private bool _nextHit;
-        public CombatActionResult Attack(CombatSession fight, CombatActionProposal attack)
+        public CombatActionResult Attack(CombatSession fight, CombatActionProposal attack) => WithHit(() => fight.Execute(attack));
+        public CombatEvent[] AiTurnWithHit(CombatSession fight) => WithHit(() => CombatAi.TakeTurn(fight));
+
+        private T WithHit<T>(Func<T> action)
         {
             _nextHit = true;
-            try { return fight.Execute(attack); }
+            try { return action(); }
             finally { _nextHit = false; }
         }
         public int Between(int min, int max)

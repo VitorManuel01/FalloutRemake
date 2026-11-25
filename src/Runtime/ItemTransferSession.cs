@@ -30,6 +30,7 @@ public sealed partial class ItemTransferSession
     private readonly HashSet<string> _critters;
     // Critters that carry items: their inventory can be looted once they lie dead (Cameron carries the Temple Key).
     private readonly HashSet<string> _bodies;
+    private readonly string? _unlootableSentry;
     /// <summary>Hex of a critter's corpse, or null while it lives; set by the world, which owns the fight outcomes.</summary>
     internal Func<string, int?>? CorpseHex { get; set; }
     private readonly Dictionary<int, Prototype> _prototypes;
@@ -51,6 +52,7 @@ public sealed partial class ItemTransferSession
         _owners = map.ObjectLayers.SelectMany(l => l.Objects).Where(o => o.Header.Pid >> 24 == 0 && o.Subtype == 1
             || o.Header.Pid >> 24 == 1 && o.Inventory.Length != 0).ToDictionary(o => o.Key);
         _bodies = _owners.Values.Where(o => o.Header.Pid >> 24 == 1).Select(o => o.Key).ToHashSet(StringComparer.Ordinal);
+        _unlootableSentry = _owners.Values.SingleOrDefault(owner => KlamathSentry.Matches(map, owner))?.Key;
         _critters = map.ObjectLayers.SelectMany(l => l.Objects).Where(o => o.Header.Pid >> 24 == 1).Select(o => o.Key).ToHashSet(StringComparer.Ordinal);
         _prototypes = map.Prototypes.ToDictionary(p => p.Pid);
         foreach (MapObject owner in _owners.Values)
@@ -89,7 +91,7 @@ public sealed partial class ItemTransferSession
         : _bodies.Contains(key) && CorpseHex?.Invoke(key) is int hex ? owner with { Header = owner.Header with { Tile = hex } } : owner;
     public ContainerItem[] Contents(string ownerKey)
     {
-        if (!_owners.TryGetValue(ownerKey, out MapObject? owner)) return Array.Empty<ContainerItem>();
+        if (ownerKey == _unlootableSentry || !_owners.TryGetValue(ownerKey, out MapObject? owner)) return Array.Empty<ContainerItem>();
         ContainerItem[] Own(MapObject holder) => holder.Inventory.Select(e => new ContainerItem(e.Object,
             e.Quantity - (_taken.GetValueOrDefault(e.Object.Key)?.Quantity ?? 0) - DestroyedQuantity(e.Object.Key))).ToArray();
         IEnumerable<ContainerItem> Stock(string box) => _boxStock.Values.Where(s => s.OwnerKey == box && s.Quantity > 0)
@@ -216,7 +218,8 @@ public sealed partial class ItemTransferSession
     {
         MapObject? owner = _owners.GetValueOrDefault(ownerKey);
         if (owner == null) return ItemTakeStatus.NoItem;
-        if (_startingKits.Contains(ownerKey)) return ItemTakeStatus.Unavailable;
+        // The Sentry has CRITTER_NO_STEAL; its hidden launcher and rockets are destroyed at death in the CE.
+        if (ownerKey == _unlootableSentry || _startingKits.Contains(ownerKey)) return ItemTakeStatus.Unavailable;
         // A body is looted without its script, as the CE loot screen; a living critter keeps its inventory.
         if (_bodies.Contains(ownerKey)) return CorpseHex?.Invoke(ownerKey) is int hex && HexNavigation.Valid(hex) ? ItemTakeStatus.Ready : ItemTakeStatus.Unavailable;
         if (Scripted(owner)) return ItemTakeStatus.ScriptRequired;

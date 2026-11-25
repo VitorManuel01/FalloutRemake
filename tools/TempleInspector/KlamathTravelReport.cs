@@ -750,17 +750,98 @@ public static class KlamathTravelReport
                 if (world.Location != down || !world.ToxicElevatorPowered || Power() != 1 || Door(gate.Key).IsLocked || Door(gate.Key).IsOpen
                     || world.Experience != lockXp + 85)
                     throw new InvalidOperationException("Save/load on elevator level 2 changed the trip, power, lock or XP.");
+
+                const int sentryPid = 0x0100004E, sentrySid = 0x04000010, rocketLauncher = 270, reserveAmmo = 274, sentryAward = 600;
+                var basement = world.Current.Map.ObjectLayers.Single(l => l.Elevation == 2);
+                var sentry = basement.Objects.Single(o => o.Header.Pid == sentryPid && o.Header.Sid == sentrySid && o.Header.Tile == 15073
+                    && world.Current.Map.ScriptBindings.Any(b => b.Sid == o.Header.Sid && b.Program.Path == "scripts/kcwupass.int"));
+                var approach = Beside(sentry.Header.Tile).Select(hex => world.Current.Doors.Navigation(2).FindRoute(world.Location.Hex, hex))
+                    .Where(r => r.Status == RouteStatus.Ready).OrderBy(r => r.Tiles.Length).First();
+                var encounter = world.FindEncounter(world.Location);
+                foreach (int tile in approach.Tiles.Skip(1))
+                {
+                    if (encounter != null) break;
+                    world.Current.Travel.MoveTo(tile);
+                    encounter = world.FindEncounter(world.Location);
+                }
+                if (encounter?.InitiatorKey != sentry.Key)
+                    throw new InvalidOperationException("The native basement sentry did not spot the player along the original route.");
+                var engagedAt = world.Location;
+                var fight = world.BeginCombat(encounter, world.PlayerWeapon(), dice);
+                var bot = fight.Combatants.Single(c => c.Id == sentry.Key);
+                var launcher = bot.Weapon;
+                if (!ReferenceEquals(fight.Active, bot) || bot.Passive || bot.HitPoints != 120 || bot.Team != 154 || bot.Ai?.Number != 32
+                    || launcher is not { Pid: rocketLauncher, DamageType: DamageType.Explosion, MinDamage: 10, MaxDamage: 30, Range: 30, ActionPoints: 3, Rounds: 6, AmmoPid: 14 }
+                    || bot.Ammunition.Where(a => a.Data.Pid == reserveAmmo).Sum(a => a.Rounds) != 18)
+                    throw new InvalidOperationException("The native basement sentry did not start hostile with its RPU launcher, health and ammunition.");
+
+                int startingDamage = world.MaxHitPoints - world.HitPoints;
+                var botTurn = dice.AiTurnWithHit(fight);
+                var rocketHit = botTurn.OfType<AttackResolved>().FirstOrDefault(a => a.AttackerId == bot.Id && a.TargetId == "player" && a.Hit);
+                var spent = botTurn.OfType<AmmoSpent>().FirstOrDefault(a => a.CombatantId == bot.Id);
+                if (rocketHit is not { DamageRoll: 30, Damage: 30, ActionPointsSpent: 3 } || spent is not { Rounds: 1, Left: 5 })
+                    throw new InvalidOperationException("The sentry's first turn did not use the native explosive shot against the player. "
+                        + string.Join<CombatEvent>(" | ", botTurn));
+                int sentryXp = world.Experience;
+                int actions = KlamathTalkReport.FightToCompletion(fight, dice, (_, foes) => foes.SingleOrDefault(c => c.Id == sentry.Key));
+                var death = fight.Log.OfType<CombatantDied>().SingleOrDefault(d => d.CombatantId == sentry.Key);
+                if (!fight.Turn.Over || death is not { KillerId: "player", Experience: sentryAward }
+                    || world.CommitCombat(fight) != CombatCommitStatus.Ready || world.Experience != sentryXp + sentryAward
+                    || world.MaxHitPoints - world.HitPoints != startingDamage + rocketHit.Damage)
+                    throw new InvalidOperationException($"The native sentry fight did not apply the rocket hit, corpse and {sentryAward} XP ({actions} actions). "
+                        + string.Join(" | ", fight.Log.OfType<AttackResolved>().TakeLast(4)));
+
+                var body = world.Defeated.Single(d => d.Map == caveMap && d.Key == sentry.Key);
+                var launcherItem = sentry.Inventory.Single(i => i.Object.Header.Pid == rocketLauncher).Object;
+                var finalLoad = world.WeaponLoad(caveMap, launcherItem);
+                if (finalLoad == (launcher.AmmoPid, launcher.Rounds)) throw new InvalidOperationException("The sentry's original launcher did not persist its spent ammunition.");
+                void SentryRemains()
+                {
+                    if (!world.Defeated.Contains(body) || world.ContainerContents(sentry.Key).Any(i => i.Quantity > 0)
+                        || sentry.Inventory.Any(i => world.CanTakeItem(sentry.Key, i.Object.Key, 1, false) != ItemTakeStatus.Unavailable)
+                        || world.Experience != sentryXp + sentryAward || world.WeaponLoad(caveMap, launcherItem) != finalLoad)
+                        throw new InvalidOperationException("The sentry corpse, restricted arms or combat award changed.");
+                }
+                SentryRemains();
+                world = Saved("Toxic Caves sentry corpse after genuine combat", fixtureMaps);
+                SentryRemains();
+
+                var armory = basement.Objects.Single(o => o.Header.Tile == 21671 && o.Header.Pid == 189);
+                var equipment = armory.Inventory.Where(i => i.Object.Header.Pid is 381 or 350).ToArray();
+                if (equipment.Length != 2) throw new InvalidOperationException("The RPU basement armory did not contain its original gear.");
+                Walk("elevator: walk to the original basement armory", Beside(armory.Header.Tile));
+                foreach (var item in equipment)
+                    if (world.TakeItem(armory.Key, item.Object.Key, 1, false) != ItemTakeStatus.Ready)
+                        throw new InvalidOperationException($"The original basement armory gear PID {item.Object.Header.Pid} could not be taken.");
+                world = Saved("Toxic Caves basement armory looted", fixtureMaps);
+                void ArmoryLoot()
+                {
+                    if (equipment.Any(i => !world.Carried.Any(c => c.Source.Key == i.Object.Key && c.Map == caveMap && c.Quantity == 1)))
+                        throw new InvalidOperationException("The basement armory loot did not survive travel or save/load.");
+                }
+                ArmoryLoot();
+                SentryRemains();
+                if (world.ContainerContents(armory.Key).Any(i => i.Quantity > 0 && equipment.Any(e => e.Object.Key == i.Key)))
+                    throw new InvalidOperationException("Reload returned the native armory's looted gear to its original container.");
+                var sentryResult = new { Status = "TOXIC_SENTRY_OK", Key = sentry.Key, EngagedAt = engagedAt, Team = bot.Team, AiPacket = bot.Ai?.Number,
+                    RocketHit = rocketHit, InitialAmmo = launcher.Rounds, Spent = spent, FinalLoad = new { finalLoad.AmmoPid, finalLoad.Rounds },
+                    Reloaded = fight.Log.OfType<WeaponReloaded>().Where(a => a.CombatantId == bot.Id).ToArray(), Actions = actions,
+                    Experience = sentryAward, Body = body, CorpseEquipmentUnavailable = true, Armory = armory.Key,
+                    Loot = equipment.Select(i => new { i.Object.Key, i.Object.Header.Pid }).ToArray(), Restored = true };
+
                 Walk("elevator: approach the basement door for return", Beside(basementDoor.Header.Tile));
                 var ascended = Ride(upperSpatial, 1, up, basementDoor.Key);
                 Walk("elevator: return to the unlocked gate", Beside(gate.Header.Tile));
                 if (world.UseToxicTool(gate.Key, CarriedPick(), false, Roll(true)) is not { Status: DoorUseStatus.Ready, MessageId: 189, Experience: 0 }
                     || !Door(gate.Key).IsLocked
                     || world.UseToxicTool(gate.Key, CarriedPick(), false, Roll(true)) is not { Status: DoorUseStatus.Ready, MessageId: 170, Experience: 0 }
-                    || Door(gate.Key).IsLocked || world.Experience != lockXp + 85)
+                    || Door(gate.Key).IsLocked || world.Experience != sentryXp + sentryAward)
                     throw new InvalidOperationException("Relocking the Toxic Caves gate repeated its XP or failed to preserve the electronic lock.");
                 world = Saved("Toxic Caves elevator returned and reran the electronic lock", fixtureMaps);
-                if (world.Experience != lockXp + 85 || Power() != 1 || Door(gate.Key).IsLocked || Door(basementDoor.Key).IsOpen)
+                if (world.Experience != sentryXp + sentryAward || Power() != 1 || Door(gate.Key).IsLocked || Door(basementDoor.Key).IsOpen)
                     throw new InvalidOperationException("The return checkpoint lost generator power, the result of the elevator trip or the XP guard.");
+                SentryRemains();
+                ArmoryLoot();
                 CarriedPick();
                 if (!world.Carried.Any(i => i.Source.Key == boots.Key && i.Quantity == 1))
                     throw new InvalidOperationException("The Rubber Boots from the Mall did not survive the elevator trip.");
@@ -768,7 +849,8 @@ public static class KlamathTravelReport
                 return new { Status = "TOXIC_ELEVATOR_OK", ItemSource = new { Map = toolMap, Entry = toolEntry, Locker = locker.Key, Item = pick.Key,
                     Pid = electronicPick, StagedOutsideCampaign = true }, BootsSource = new { Locker = bootLocker.Key, Boots = boots.Key }, CaveEntry = entered,
                     Generator = generator.Key, Gate = gate.Key, Repair = repair.Check, Descended = descended, Ascended = ascended,
-                    LockExperience = picked.Experience, GeckoFights = geckoFights, GooSteps = roamingHits, LegacyV14Restored = true, Restored = true };
+                    LockExperience = picked.Experience, GeckoFights = geckoFights, GooSteps = roamingHits, LegacyV14Restored = true,
+                    Sentry = sentryResult, Restored = true };
             }
 
             object GooTrial()
