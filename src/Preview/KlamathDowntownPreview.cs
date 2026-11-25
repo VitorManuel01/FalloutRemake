@@ -122,6 +122,7 @@ public partial class TemplePreview
         foreach (KlamathWallRun run in _klamathWallPlan.Runs)
         {
             bool isBrick = run.NegFaceStyle == KlamathWallStyle.RedBrick || run.PosFaceStyle == KlamathWallStyle.RedBrick;
+            bool isShackRun = IsShackStyle(run.NegFaceStyle) || IsShackStyle(run.PosFaceStyle);
             float openYaw = run.Axis == WallAxis.X
                 ? ((run.PosIsInside && !run.NegIsInside) ? Mathf.Pi : 0f)
                 : ((run.NegIsInside && !run.PosIsInside) ? Mathf.Pi * 0.5f : -Mathf.Pi * 0.5f);
@@ -129,7 +130,9 @@ public partial class TemplePreview
             foreach (KlamathWallOpening op in run.Openings)
             {
                 int vSeed = (int)HashU32((int)Math.Round((op.CenterAlong + run.Perp * 3.1) * 10.0) + openSeed++);
-                string? opAsset = KlamathSceneryCatalog.OpeningModuleAsset(op.Kind, isBrick, vSeed);
+                string? opAsset = (op.Kind == KlamathOpeningKind.Door && !isShackRun)
+                    ? KlamathSceneryCatalog.DoorwayInteriorAsset
+                    : KlamathSceneryCatalog.OpeningModuleAsset(op.Kind, isBrick, vSeed);
                 if (opAsset == null) continue;
                 AddBatchTransform(wallBatches, opAsset, new Transform3D(new Basis(Vector3.Up, openYaw), Point(run.PointAt(op.CenterAlong), 0f)));
             }
@@ -159,6 +162,16 @@ public partial class TemplePreview
                 : new GroundPoint(ruin.Perp, (ruin.From + ruin.To) * 0.5);
             AddBatchTransform(wallBatches, rAsset,
                 new Transform3D(new Basis(Vector3.Up, rYaw) * Basis.FromScale(new Vector3(sx, 1f, 1f)), Point(rMid, 0f)));
+        }
+
+        // 1c.2. Batch sculpted 3D Interior Wood-Lath & Brick-Under-Plaster Decay Modules (nec071..089 & nec115..124)!
+        if (_klamathWallPlan.InteriorDecays != null)
+        {
+            foreach (KlamathInteriorDecayPlacement dec in _klamathWallPlan.InteriorDecays)
+            {
+                string decAsset = KlamathSceneryCatalog.InteriorDecayAsset(dec.Kind, dec.VariantSeed);
+                AddBatchTransform(wallBatches, decAsset, new Transform3D(new Basis(Vector3.Up, dec.YawRadians), Point(dec.WallFacePos, 0f)));
+            }
         }
 
         // 1d. Batch corral fences
@@ -250,12 +263,26 @@ public partial class TemplePreview
             var meshRootTf = new Transform3D(meshBasis, Vector3.Zero)
                 * new Transform3D(Basis.Identity, centerOff);
 
+            bool isUrbanWoodDoor = !isVicMainDoor && !dp.IsFenceGate && doorPath.Contains("Wood", StringComparison.OrdinalIgnoreCase);
+            bool isUrbanMetalDoor = !isVicMainDoor && !dp.IsFenceGate && !isUrbanWoodDoor;
             foreach (ArroyoPart part in asset.Parts)
             {
+                Material? rawDoorMat = part.Material ?? (part.Mesh.GetSurfaceCount() > 0 ? part.Mesh.SurfaceGetMaterial(0) : null);
+                Material? doorMat = part.Material;
+                if ((isUrbanWoodDoor || isUrbanMetalDoor) && rawDoorMat is BaseMaterial3D srcDoorMat)
+                {
+                    var dMat = _worldResources.Own((BaseMaterial3D)srcDoorMat.Duplicate());
+                    // Authentic FO2 dark weathered mahogany/walnut wood doors & dark oiled gunmetal doors!
+                    dMat.AlbedoColor = isUrbanWoodDoor
+                        ? new Color(srcDoorMat.AlbedoColor.R * 0.22f, srcDoorMat.AlbedoColor.G * 0.13f, srcDoorMat.AlbedoColor.B * 0.095f)
+                        : new Color(srcDoorMat.AlbedoColor.R * 0.38f, srcDoorMat.AlbedoColor.G * 0.38f, srcDoorMat.AlbedoColor.B * 0.40f);
+                    dMat.Roughness = MathF.Max(srcDoorMat.Roughness, 0.88f);
+                    doorMat = dMat;
+                }
                 var mi = new MeshInstance3D
                 {
                     Mesh = part.Mesh,
-                    MaterialOverride = part.Material,
+                    MaterialOverride = doorMat,
                     Transform = meshRootTf * part.Transform,
                     CastShadow = GeometryInstance3D.ShadowCastingSetting.On
                 };
@@ -353,9 +380,9 @@ public partial class TemplePreview
                 {
                     Name = $"KlaLight_{obj.Source.Offset}",
                     Position = Point(obj.Position, lightY),
-                    LightColor = spec.AnimatedFlame ? new Color("ff9e4a") : new Color("ffd494"),
-                    LightEnergy = spec.AnimatedFlame ? 1.85f : 1.15f,
-                    OmniRange = spec.AnimatedFlame ? 6.5f : 7.5f,
+                    LightColor = spec.AnimatedFlame ? new Color("ff9e4a") : new Color("ffe6cc"),
+                    LightEnergy = spec.AnimatedFlame ? 1.85f : (spec.WallMounted ? 0.54f : 0.95f),
+                    OmniRange = spec.AnimatedFlame ? 6.5f : (spec.WallMounted ? 5.2f : 7.0f),
                     OmniAttenuation = 1.65f,
                     ShadowEnabled = false
                 };
@@ -376,8 +403,8 @@ public partial class TemplePreview
         {
             var mireMat = _worldResources.Own(new StandardMaterial3D
             {
-                AlbedoColor = new Color("473828"),
-                Roughness = 0.88f,
+                AlbedoColor = new Color("231b17"),
+                Roughness = 0.95f,
                 Metallic = 0f
             });
             EmitKlamathMultiMeshBatches(propsNode, brownBatches, applyWallCutout: false, castShadow: false, materialOverride: mireMat);
@@ -578,10 +605,17 @@ public partial class TemplePreview
                 };
                 if (applyWallCutout)
                 {
-                    if (assetPath.StartsWith(KlamathSceneryCatalog.KitV2Dir, StringComparison.OrdinalIgnoreCase)
-                        && mmi.MaterialOverride is StandardMaterial3D kitStd)
+                    if (assetPath.StartsWith(KlamathSceneryCatalog.KitV2Dir, StringComparison.OrdinalIgnoreCase))
                     {
-                        kitStd.SetMeta("urban_weathering", 1f);
+                        float wMode = assetPath.Contains("Interior", StringComparison.OrdinalIgnoreCase) ? 2f : 1f;
+                        if (mmi.MaterialOverride is BaseMaterial3D kitMat)
+                            kitMat.SetMeta("urban_weathering", wMode);
+                        int sc = part.Mesh.GetSurfaceCount();
+                        for (int s = 0; s < sc; s++)
+                        {
+                            if (part.Mesh.SurfaceGetMaterial(s) is BaseMaterial3D surfMat)
+                                surfMat.SetMeta("urban_weathering", wMode);
+                        }
                     }
                     ApplyWallCutoutToMultiMesh(mmi);
                 }
@@ -778,6 +812,24 @@ public partial class TemplePreview
             UpdateCamera();
             await Frames(4);
             await Capture(Path.ChangeExtension(_capture, "buckner-interior.png"));
+
+            // Buckner Interior Close-up (matching user screenshot 1 media_1795573371886_7843d778.jpg!)
+            _camera.Size = 9.8f;
+            _focus = Point(bucknerRoof.Cluster.Center, 0f) + new Vector3(1.5f, 0f, -1.5f);
+            UpdateCamera();
+            await Frames(4);
+            await Capture(Path.ChangeExtension(_capture, "buckner-interior-closeup.png"));
+
+            // Blades Razors Interior (exact match to original Fallout 2 reference media_1795573386374_bab1d616.jpg!)
+            _walkerNode.Position = TilePos(22934);
+            _occlusionDirty = true;
+            UpdateWallOcclusion();
+            await Frames(3);
+            _camera.Size = 13.2f;
+            _focus = new Vector3(-47.2f, 0f, -11.5f);
+            UpdateCamera();
+            await Frames(4);
+            await Capture(Path.ChangeExtension(_capture, "blades-interior.png"));
 
             // Vic's Shack interior (roof revealed — shows interior timber framing, diamond mesh window, bulkhead & shutter!)
             _walkerNode.Position = TilePos(18052);

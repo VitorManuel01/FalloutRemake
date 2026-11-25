@@ -741,6 +741,11 @@ internal static class Prl04Tests
             Assert(KlamathSceneryCatalog.UpperBlastParapetVariantAsset(3).EndsWith("Kla_V2_UpperBlastParapet_D.glb", StringComparison.Ordinal));
             Assert(KlamathSceneryCatalog.PilasterBronzeCofferAsset.StartsWith(KlamathSceneryCatalog.KitV2Dir, StringComparison.Ordinal));
             Assert(KlamathSceneryCatalog.VicIndustrialDoorAsset.StartsWith(KlamathSceneryCatalog.KitV2Dir, StringComparison.Ordinal));
+            Assert(KlamathSceneryCatalog.DoorwayInteriorAsset.EndsWith("Kla_V2_Doorway_Interior.glb", StringComparison.Ordinal));
+            Assert(KlamathSceneryCatalog.InteriorDecayAsset(KlamathInteriorDecayKind.WoodLathHeavy, 0).EndsWith("Kla_V2_Interior_LathWall_Heavy.glb", StringComparison.Ordinal));
+            Assert(KlamathSceneryCatalog.InteriorDecayAsset(KlamathInteriorDecayKind.BrickSpall, 0).EndsWith("Kla_V2_Interior_BrickSpall.glb", StringComparison.Ordinal));
+            Assert(KlamathSceneryCatalog.InteriorDecayAsset(KlamathInteriorDecayKind.WoodLathSpall, 0).EndsWith("Kla_V2_Interior_LathSpall_A.glb", StringComparison.Ordinal));
+            Assert(KlamathSceneryCatalog.InteriorDecayAsset(KlamathInteriorDecayKind.WoodLathSpall, 1).EndsWith("Kla_V2_Interior_LathSpall_B.glb", StringComparison.Ordinal));
 
             // 3. Multi-segment nec130 (Axis.X ruin with jagged base rubble) must NEVER emit a perpendicular Axis.Z sideways ruin!
             MapObject tmpl = WorldTests.Map(3, 4).ObjectLayers[0].Objects[0];

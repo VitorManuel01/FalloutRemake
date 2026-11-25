@@ -122,7 +122,35 @@ void fragment() {
     }
     float weather_rough_add = 0.0;
     float weather_ao_mul = 1.0;
-    if (urban_weathering > 0.5) {
+    if (urban_weathering > 1.5) {
+        // Interior Post-War Decay Mode (urban_weathering = 2.0):
+        // 1. Dual-scale stochastic UV breakup so 2048px dark-slate plaster NEVER repeats down long hallways!
+        if (has_albedo_tex > 0.5) {
+            vec2 uv_alt = uv * 0.41 + vec2(3.17, 5.89);
+            float st_blend = smoothstep(0.30, 0.70, klaNoise2D(v_cutout_world_pos.xz * 0.24 + vec2(v_cutout_world_pos.y * 0.18)));
+            col = mix(col, albedo_color.rgb * texture(albedo_tex, uv_alt).rgb, st_blend * 0.58);
+        }
+        float im1 = klaNoise2D(v_cutout_world_pos.xz * 0.19 + vec2(v_cutout_world_pos.y * 0.11));
+        float im2 = klaNoise2D(v_cutout_world_pos.xz * 0.62 - vec2(v_cutout_world_pos.y * 0.34));
+        float im = im1 * 0.62 + im2 * 0.38;
+        col *= mix(0.76, 1.18, im);
+
+        // 2. Rising floor damp & soot stain along baseboard (y = 0..0.62m)
+        float base_h = 0.28 + 0.36 * im1;
+        float base_damp = 1.0 - smoothstep(0.02, base_h, v_cutout_world_pos.y);
+        col = mix(col, col * vec3(0.46, 0.45, 0.44), base_damp * 0.68);
+        weather_ao_mul *= mix(1.0, 0.58, base_damp);
+        weather_rough_add += base_damp * 0.07;
+
+        // 3. Ceiling smoke & water-leak darkening near wall top + localized vertical rust/damp streaks
+        float ceil_smoke = smoothstep(1.78, 2.34, v_cutout_world_pos.y);
+        float leak_n = klaNoise2D(vec2((v_cutout_world_pos.x - v_cutout_world_pos.z) * 1.35, v_cutout_world_pos.y * 0.20));
+        float leak = smoothstep(0.62, 0.86, leak_n) * smoothstep(0.55, 2.25, v_cutout_world_pos.y);
+        col = mix(col, vec3(0.055, 0.036, 0.026), leak * 0.32);
+        col *= (1.0 - ceil_smoke * 0.22);
+        weather_ao_mul *= (1.0 - ceil_smoke * 0.20 - leak * 0.18);
+        weather_rough_add += (im - 0.5) * 0.08;
+    } else if (urban_weathering > 0.5) {
         // Non-repeating world-space macro weathering: localized grime blotches, ground splashback dust/damp, and cornice/sill rust drips!
         float macro1 = klaNoise2D(v_cutout_world_pos.xz * 0.13 + vec2(v_cutout_world_pos.y * 0.07));
         float macro2 = klaNoise2D(v_cutout_world_pos.xz * 0.42 - vec2(v_cutout_world_pos.y * 0.19));
@@ -212,7 +240,7 @@ void fragment() {
 
     private ShaderMaterial? GetOrCreateWallCutoutMaterial(Material? source)
     {
-        if (source is not StandardMaterial3D std) return null;
+        if (source is not BaseMaterial3D std) return null;
         // Skip transparent/additive FX materials (flames, smoke, glass, water) — only convert opaque/alpha-scissor occluders.
         if (std.Transparency is BaseMaterial3D.TransparencyEnum.Alpha or BaseMaterial3D.TransparencyEnum.AlphaDepthPrePass
             || std.ShadingMode == BaseMaterial3D.ShadingModeEnum.Unshaded)
@@ -245,29 +273,45 @@ void fragment() {
             mat.SetShaderParameter("normal_scale", std.NormalScale);
         }
         mat.SetShaderParameter("roughness_val", std.Roughness);
-        if (std.RoughnessTexture != null)
-        {
-            mat.SetShaderParameter("has_roughness_tex", 1f);
-            mat.SetShaderParameter("roughness_tex", std.RoughnessTexture);
-            mat.SetShaderParameter("roughness_channel", ChannelMask(std.RoughnessTextureChannel));
-        }
         mat.SetShaderParameter("metallic_val", std.Metallic);
         mat.SetShaderParameter("specular_val", std.MetallicSpecular);
-        if (std.MetallicTexture != null)
-        {
-            mat.SetShaderParameter("has_metallic_tex", 1f);
-            mat.SetShaderParameter("metallic_tex", std.MetallicTexture);
-            mat.SetShaderParameter("metallic_channel", ChannelMask(std.MetallicTextureChannel));
-        }
-        if (std.AOEnabled && std.AOTexture != null)
+        if (std is OrmMaterial3D ormMat && ormMat.OrmTexture != null)
         {
             mat.SetShaderParameter("has_ao_tex", 1f);
-            mat.SetShaderParameter("ao_tex", std.AOTexture);
-            mat.SetShaderParameter("ao_channel", ChannelMask(std.AOTextureChannel));
+            mat.SetShaderParameter("ao_tex", ormMat.OrmTexture);
+            mat.SetShaderParameter("ao_channel", new Vector4(1f, 0f, 0f, 0f));
             mat.SetShaderParameter("ao_light_affect", std.AOLightAffect);
+            mat.SetShaderParameter("has_roughness_tex", 1f);
+            mat.SetShaderParameter("roughness_tex", ormMat.OrmTexture);
+            mat.SetShaderParameter("roughness_channel", new Vector4(0f, 1f, 0f, 0f));
+            mat.SetShaderParameter("has_metallic_tex", 1f);
+            mat.SetShaderParameter("metallic_tex", ormMat.OrmTexture);
+            mat.SetShaderParameter("metallic_channel", new Vector4(0f, 0f, 1f, 0f));
+        }
+        else if (std is StandardMaterial3D sMat)
+        {
+            if (sMat.RoughnessTexture != null)
+            {
+                mat.SetShaderParameter("has_roughness_tex", 1f);
+                mat.SetShaderParameter("roughness_tex", sMat.RoughnessTexture);
+                mat.SetShaderParameter("roughness_channel", ChannelMask(sMat.RoughnessTextureChannel));
+            }
+            if (sMat.MetallicTexture != null)
+            {
+                mat.SetShaderParameter("has_metallic_tex", 1f);
+                mat.SetShaderParameter("metallic_tex", sMat.MetallicTexture);
+                mat.SetShaderParameter("metallic_channel", ChannelMask(sMat.MetallicTextureChannel));
+            }
+            if (sMat.AOEnabled && sMat.AOTexture != null)
+            {
+                mat.SetShaderParameter("has_ao_tex", 1f);
+                mat.SetShaderParameter("ao_tex", sMat.AOTexture);
+                mat.SetShaderParameter("ao_channel", ChannelMask(sMat.AOTextureChannel));
+                mat.SetShaderParameter("ao_light_affect", sMat.AOLightAffect);
+            }
         }
         if (std.HasMeta("urban_weathering"))
-            mat.SetShaderParameter("urban_weathering", 1f);
+            mat.SetShaderParameter("urban_weathering", (float)std.GetMeta("urban_weathering").AsDouble());
 
         // Seed with current camera/player cutout state so freshly built meshes match immediately.
         mat.SetShaderParameter("cutout_active", _lastCutoutActive ? 1f : 0f);

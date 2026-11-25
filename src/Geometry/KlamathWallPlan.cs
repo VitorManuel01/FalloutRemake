@@ -135,13 +135,29 @@ public sealed record KlamathDoorPlacement(
     string ArtName,
     bool IsFenceGate);
 
+/// <summary>Data-driven interior post-war decay module derived from Fallout 2 <c>nec071..089</c> &amp; <c>nec115..124</c> walls.</summary>
+public enum KlamathInteriorDecayKind : byte
+{
+    WoodLathSpall = 0,  // nec071..089: Crumbled dark plaster exposing 3D vertical wooden lath slats & hollow cavity
+    WoodLathHeavy = 1,  // nec074..077: Full-height torn plaster bay exposing structural timber studs & broken lath (Blades NE!)
+    BrickSpall = 2      // nec115..124 & RedBrick interiors: Broken dark plaster exposing recessed masonry brick courses
+}
+
+public sealed record KlamathInteriorDecayPlacement(
+    KlamathInteriorDecayKind Kind,
+    WallAxis Axis,
+    GroundPoint WallFacePos,
+    float YawRadians,
+    int VariantSeed);
+
 public sealed record KlamathWallPlan(
     KlamathWallRun[] Runs,
     KlamathCornerJoint[] Corners,
     KlamathRuinRun[] Ruins,
     KlamathWallPiece[] Pieces,
     KlamathDoorPlacement[] Doors,
-    HashSet<string> CoveredWallKeys);
+    HashSet<string> CoveredWallKeys,
+    KlamathInteriorDecayPlacement[]? InteriorDecays = null);
 
 /// <summary>
 /// Pure .NET continuous architectural wall, corner, crumbled-ruin, narrow-window, shack-window, doorway,
@@ -378,6 +394,7 @@ public static class KlamathWallBuilder
         var lintelPositions = new List<GroundPoint>();
         var artDecoDoorAnchors = new List<GroundPoint>();
         var vicBulkheadAnchors = new List<GroundPoint>();
+        var rawInteriorDecayAnchors = new List<(GroundPoint Pos, KlamathInteriorDecayKind Kind, int Num)>();
 
         foreach (PreviewObject obj in objects)
         {
@@ -412,6 +429,18 @@ public static class KlamathWallBuilder
 
             KlamathWallStyle style = ClassifyWallArt(stripped);
             if (style == KlamathWallStyle.Ignore) continue;
+
+            // Record exact Fallout 2 nec071..089 (exposed wood-lath & broken plaster!) and nec115..124 (spalled stucco) coordinates!
+            if (style == KlamathWallStyle.InteriorPlaster && stripped.StartsWith("nec", StringComparison.Ordinal))
+            {
+                int inum = ParseLeadingDigits(stripped.AsSpan(3));
+                if (inum is 75 or 76 or 77)
+                    rawInteriorDecayAnchors.Add((obj.Position, KlamathInteriorDecayKind.WoodLathHeavy, inum));
+                else if (inum is >= 71 and <= 89)
+                    rawInteriorDecayAnchors.Add((obj.Position, KlamathInteriorDecayKind.WoodLathSpall, inum));
+                else if (inum is >= 115 and <= 124)
+                    rawInteriorDecayAnchors.Add((obj.Position, KlamathInteriorDecayKind.BrickSpall, inum));
+            }
 
             if (style == KlamathWallStyle.CinderColumn)
             {
@@ -1294,7 +1323,101 @@ public static class KlamathWallBuilder
             }
         }
 
-        return new KlamathWallPlan(runs.ToArray(), corners.ToArray(), ruins.ToArray(), pieces.ToArray(), doorPlacements.ToArray(), covered);
+        // 8. Emit data-driven 3D Interior Wood-Lath & Brick-Under-Plaster Decay Placements (nec071..089, nec115..124 + long room accents)
+        var interiorDecays = new List<KlamathInteriorDecayPlacement>();
+        int decaySeed = 17;
+        foreach (KlamathWallRun run in runs)
+        {
+            bool negPlaster = run.NegFaceStyle == KlamathWallStyle.InteriorPlaster && run.NegIsInside;
+            bool posPlaster = run.PosFaceStyle == KlamathWallStyle.InteriorPlaster && run.PosIsInside;
+            if (!negPlaster && !posPlaster) continue;
+
+            bool isBrickBldg = run.NegFaceStyle == KlamathWallStyle.RedBrick || run.PosFaceStyle == KlamathWallStyle.RedBrick;
+            double ht = run.Thickness * 0.5;
+
+            var opCuts = run.Openings
+                .Select(o => (o.CenterAlong - o.Width * 0.5 - 0.62, o.CenterAlong + o.Width * 0.5 + 0.62))
+                .OrderBy(c => c.Item1)
+                .ToList();
+            var clearBays = SubtractIntervals(run.From + 0.52, run.To - 0.52, opCuts)
+                .Where(b => b.To - b.From >= 1.18)
+                .ToList();
+            if (clearBays.Count == 0) continue;
+
+            void EmitOnInteriorFaces(double along, KlamathInteriorDecayKind kind, bool bothSidesIfDivider)
+            {
+                // Face orientations so Blender -Y (+Z in Godot at Yaw=0) points strictly INTO the room!
+                if (posPlaster && (!negPlaster || bothSidesIfDivider || run.Axis == WallAxis.X))
+                {
+                    GroundPoint fp = run.Axis == WallAxis.X
+                        ? new GroundPoint(along, run.Perp + ht)
+                        : new GroundPoint(run.Perp + ht, along);
+                    float yaw = run.Axis == WallAxis.X ? 0f : MathF.PI * 0.5f;
+                    interiorDecays.Add(new KlamathInteriorDecayPlacement(kind, run.Axis, fp, yaw, decaySeed++));
+                }
+                if (negPlaster && (!posPlaster || (bothSidesIfDivider && run.Axis == WallAxis.Z)))
+                {
+                    GroundPoint fp = run.Axis == WallAxis.X
+                        ? new GroundPoint(along, run.Perp - ht)
+                        : new GroundPoint(run.Perp - ht, along);
+                    float yaw = run.Axis == WallAxis.X ? MathF.PI : -MathF.PI * 0.5f;
+                    interiorDecays.Add(new KlamathInteriorDecayPlacement(kind, run.Axis, fp, yaw, decaySeed++));
+                }
+            }
+
+            // Match map-authored nec071..089 & nec115..124 anchors along this run
+            var matchedAlong = new List<double>();
+            var runAnchors = rawInteriorDecayAnchors
+                .Where(a =>
+                {
+                    double aPerp = run.Axis == WallAxis.X ? a.Pos.Z : a.Pos.X;
+                    double aAlong = run.Axis == WallAxis.X ? a.Pos.X : a.Pos.Z;
+                    return Math.Abs(aPerp - run.Perp) <= 1.25 && aAlong >= run.From - 0.25 && aAlong <= run.To + 0.25;
+                })
+                .OrderBy(a => a.Kind == KlamathInteriorDecayKind.WoodLathHeavy ? 0 : 1)
+                .ToList();
+
+            foreach (var anc in runAnchors)
+            {
+                double rawA = run.Axis == WallAxis.X ? anc.Pos.X : anc.Pos.Z;
+                double reqHalf = anc.Kind == KlamathInteriorDecayKind.WoodLathHeavy ? 0.86 : 0.58;
+                foreach (var (b0, b1) in clearBays)
+                {
+                    if (b1 - b0 < reqHalf * 2.0) continue;
+                    if (rawA < b0 - 0.45 || rawA > b1 + 0.45) continue;
+                    double snappedA = Math.Clamp(rawA, b0 + reqHalf, b1 - reqHalf);
+                    double minSpacing = anc.Kind == KlamathInteriorDecayKind.WoodLathHeavy ? 1.85 : 1.55;
+                    if (matchedAlong.Any(m => Math.Abs(m - snappedA) < minSpacing)) break;
+                    matchedAlong.Add(snappedA);
+                    EmitOnInteriorFaces(snappedA, anc.Kind, bothSidesIfDivider: true);
+                    break;
+                }
+            }
+
+            // On long plain nec094..109 interior bays (>= 4.2m) with no explicit anchor yet, add subtle non-repetitive
+            // structural spall accents (BrickSpall inside Buckner RedBrick, WoodLathSpall/BrickSpall inside Art-Deco rooms)
+            foreach (var (b0, b1) in clearBays)
+            {
+                double span = b1 - b0;
+                if (span < 4.20) continue;
+                int slots = Math.Max(1, (int)Math.Floor(span / 5.4));
+                for (int s = 0; s < slots; s++)
+                {
+                    int hVal = Math.Abs((int)Math.Round((b0 * 7.3 + run.Perp * 11.7) * 10.0) + s * 31);
+                    if ((hVal % 3) == 0) continue;
+                    double candA = b0 + (s + 0.35 + ((hVal % 7) / 20.0)) * (span / slots);
+                    candA = Math.Clamp(candA, b0 + 0.68, b1 - 0.68);
+                    if (matchedAlong.Any(m => Math.Abs(m - candA) < 3.20)) continue;
+                    matchedAlong.Add(candA);
+                    KlamathInteriorDecayKind accentKind = isBrickBldg || (hVal % 3 == 0)
+                        ? KlamathInteriorDecayKind.BrickSpall
+                        : KlamathInteriorDecayKind.WoodLathSpall;
+                    EmitOnInteriorFaces(candA, accentKind, bothSidesIfDivider: true);
+                }
+            }
+        }
+
+        return new KlamathWallPlan(runs.ToArray(), corners.ToArray(), ruins.ToArray(), pieces.ToArray(), doorPlacements.ToArray(), covered, interiorDecays.ToArray());
     }
 
     private static bool IsShackStyle(KlamathWallStyle style) =>

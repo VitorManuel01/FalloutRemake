@@ -112,16 +112,17 @@ void fragment() {
     float furrow = sin(v_world_pos.x * 8.5 + k_vnoise(v_world_pos.xz * 1.4) * 1.8) * 0.5 + 0.5;
     vec3 garden_col = gard_tex * vec3(0.44, 0.39, 0.32) * mix(0.74, 1.14, furrow);
 
-    // 4. Dark Interior Wood Plank Floorboards (aged dark walnut Buckner / Golden Gecko / Bathhouse floors)
-    vec2 plank_coord = v_world_pos.xz * vec2(1.0 / 0.24, 1.0 / 1.45);
+    // 4. Authentic FO2 Dark Soot-Stained Narrow Strip Floorboards (tp153..tp164 — deep espresso/charred dark walnut!)
+    vec2 plank_coord = v_world_pos.xz * vec2(1.0 / 0.098, 1.0 / 1.35);
     float plank_row = floor(plank_coord.x);
     float plank_j = floor(plank_coord.y + k_hash21(vec2(plank_row, 3.1)) * 1.7);
     float plank_var = k_hash21(vec2(plank_row, plank_j));
-    float plank_edge_x = smoothstep(0.09, 0.02, min(fract(plank_coord.x), 1.0 - fract(plank_coord.x)));
+    float plank_edge_x = smoothstep(0.11, 0.02, min(fract(plank_coord.x), 1.0 - fract(plank_coord.x)));
     float plank_edge_y = smoothstep(0.025, 0.005, min(fract(plank_coord.y + k_hash21(vec2(plank_row, 3.1)) * 1.7), 1.0 - fract(plank_coord.y + k_hash21(vec2(plank_row, 3.1)) * 1.7)));
-    float wood_grain = k_vnoise(vec2(v_world_pos.x * 26.0, v_world_pos.z * 3.8 + plank_var * 9.0));
-    vec3 wood_col = mix(vec3(0.082, 0.058, 0.040), vec3(0.140, 0.098, 0.068), wood_grain * 0.6 + plank_var * 0.4);
-    wood_col *= (1.0 - max(plank_edge_x * 0.55, plank_edge_y * 0.40));
+    float wood_grain = k_vnoise(vec2(v_world_pos.x * 32.0, v_world_pos.z * 4.2 + plank_var * 9.0));
+    vec3 wood_col = mix(vec3(0.015, 0.013, 0.011), vec3(0.030, 0.025, 0.022), wood_grain * 0.55 + plank_var * 0.45);
+    wood_col = mix(wood_col, vec3(0.038, 0.035, 0.033), smoothstep(0.58, 0.88, macro) * 0.32);
+    wood_col *= (1.0 - max(plank_edge_x * 0.62, plank_edge_y * 0.45));
 
     vec3 albedo = dirt_col * w_dirt
         + asphalt_col * w_asphalt
@@ -147,7 +148,87 @@ void fragment() {
 }
 ";
 
+    private const string KlamathInteriorFloorShaderCode = @"
+shader_type spatial;
+render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_schlick_ggx;
+
+uniform vec4 albedo_tint : source_color = vec4(1.0);
+uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D orm_tex : hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D splat_map : filter_linear, repeat_disable;
+uniform float uv_world_scale = 0.44;
+uniform float normal_strength = 1.15;
+uniform float roughness_scale = 0.90;
+uniform float metallic_scale = 0.0;
+uniform float specular_val = 0.14;
+uniform float use_perimeter_ao = 1.0;
+
+varying vec3 v_world_pos;
+varying vec2 v_splat_uv;
+
+float flHash(vec2 p) {
+    p = fract(p * vec2(127.1, 311.7));
+    p += dot(p, p + 34.23);
+    return fract(p.x * p.y);
+}
+
+float flNoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(
+        mix(flHash(i), flHash(i + vec2(1.0, 0.0)), f.x),
+        mix(flHash(i + vec2(0.0, 1.0)), flHash(i + vec2(1.0, 1.0)), f.x),
+        f.y);
+}
+
+void vertex() {
+    v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+    v_splat_uv = UV2;
+}
+
+void fragment() {
+    vec2 wp = v_world_pos.xz;
+    // Keep narrow strip spacing crisp along X while jittering longitudinal board phase & blending non-periodic wear!
+    float cell_rnd = flHash(floor(wp * vec2(0.44, 0.30)));
+    vec2 uv1 = wp * uv_world_scale + vec2(0.0, cell_rnd * 0.67);
+    vec2 uv2 = wp * uv_world_scale + vec2(0.5, 0.37 + cell_rnd * 0.29);
+
+    float n_macro = flNoise(wp * 0.14);
+    float n_wear = flNoise(wp * 0.42 + vec2(4.7, 9.1));
+    float blend = smoothstep(0.32, 0.68, n_wear);
+
+    vec3 col = mix(texture(albedo_tex, uv1).rgb, texture(albedo_tex, uv2).rgb, blend * 0.48) * albedo_tint.rgb;
+    vec3 nrm = normalize(mix(texture(normal_tex, uv1).rgb * 2.0 - 1.0, texture(normal_tex, uv2).rgb * 2.0 - 1.0, blend * 0.45));
+    vec3 orm = mix(texture(orm_tex, uv1).rgb, texture(orm_tex, uv2).rgb, blend * 0.48);
+
+    // Localized dusty footpath scuffing + dark soot/oil puddles in post-war rooms
+    float dust_path = smoothstep(0.56, 0.85, n_macro);
+    float soot_spot = smoothstep(0.64, 0.88, flNoise(wp * 0.26 + vec2(12.4, 3.3)));
+    col = mix(col, col * vec3(1.22, 1.18, 1.14) + vec3(0.008, 0.007, 0.006), dust_path * 0.36);
+    col *= (1.0 - soot_spot * 0.38);
+
+    float edge_ao = 1.0;
+    if (use_perimeter_ao > 0.5) {
+        float w_in = texture(splat_map, clamp(v_splat_uv, vec2(0.001), vec2(0.999))).a;
+        edge_ao = mix(0.52, 1.0, smoothstep(0.35, 0.92, w_in));
+        col *= edge_ao;
+    }
+
+    ALBEDO = col;
+    NORMAL_MAP = nrm * 0.5 + 0.5;
+    NORMAL_MAP_DEPTH = normal_strength;
+    AO = orm.r * edge_ao * (1.0 - soot_spot * 0.22);
+    AO_LIGHT_AFFECT = 0.62;
+    ROUGHNESS = clamp(orm.g * roughness_scale + dust_path * 0.06, 0.62, 0.98);
+    METALLIC = orm.b * metallic_scale;
+    SPECULAR = specular_val;
+}
+";
+
     private Shader? _klamathTerrainShader;
+    private Shader? _klamathInteriorFloorShader;
     private MeshInstance3D? _klamathTerrain;
     private KlamathTerrainPlan? _klamathTerrainPlan;
 
@@ -241,6 +322,93 @@ void fragment() {
         };
         _klamathTerrain.AddChild(skirt);
 
+        // Emit precision 2K PBR Interior Floor Decks (tp153..164 DarkWoodPlanks & cmt1000..8000 ShackIronPlates)
+        // as children of _klamathTerrain so [O] Original Floor toggle hides/restores them automatically!
+        BuildKlamathInteriorFloorDecks(_klamathTerrain, _layout.Floors, _layout.Origin, splatTex);
+
         GD.Print($"KLAMATH_TERRAIN_OK: {_klamathTerrainPlan.TileCount} floor tiles, {_klamathTerrainPlan.RoofTileCount} roof tiles across {_klamathTerrainPlan.RoofClusters.Length} buildings.");
+    }
+
+    private void BuildKlamathInteriorFloorDecks(Node3D terrainParent, IReadOnlyList<PreviewFloor> floors, GroundPoint origin, Texture2D splatTex)
+    {
+        const string texDir = "res://Assets/Klamath/Downtown/Textures/";
+        if (!ResourceLoader.Exists(texDir + "KlaFloor_DarkWoodPlanks_albedo.png")) return;
+
+        _klamathInteriorFloorShader ??= _resources.Own(new Shader { Code = KlamathInteriorFloorShaderCode });
+        float halfW = (float)(FalloutGrid.FloorWidth * 0.5);
+        float halfD = (float)(FalloutGrid.FloorDepth * 0.5);
+
+        void EmitDeck(string nodeName, List<PreviewFloor> tiles, string texPrefix, Color tint, float uvScale, float rough, float metal, float spec, bool perimAo)
+        {
+            if (tiles.Count == 0) return;
+            var st = new SurfaceTool();
+            st.Begin(Mesh.PrimitiveType.Triangles);
+            const float y = 0.0045f;
+            foreach (PreviewFloor f in tiles)
+            {
+                int gx = 99 - (f.Square % 100);
+                int gz = f.Square / 100;
+                if ((uint)gx >= KlamathTerrainBuilder.GridSize || (uint)gz >= KlamathTerrainBuilder.GridSize) continue;
+                GroundPoint c = FalloutGrid.SquareCenter(f.Square) - origin;
+                float x0 = (float)c.X - halfW, x1 = (float)c.X + halfW;
+                float z0 = (float)c.Z - halfD, z1 = (float)c.Z + halfD;
+                float u0 = gx / (float)KlamathTerrainBuilder.GridSize, u1 = (gx + 1) / (float)KlamathTerrainBuilder.GridSize;
+                float v0 = gz / (float)KlamathTerrainBuilder.GridSize, v1 = (gz + 1) / (float)KlamathTerrainBuilder.GridSize;
+
+                void V(float px, float pz, float su, float sv)
+                {
+                    st.SetNormal(Vector3.Up);
+                    st.SetUV(new Vector2(px * uvScale, pz * uvScale));
+                    st.SetUV2(new Vector2(su, sv));
+                    st.AddVertex(new Vector3(px, y, pz));
+                }
+                V(x0, z0, u0, v0); V(x1, z0, u1, v0); V(x1, z1, u1, v1);
+                V(x0, z0, u0, v0); V(x1, z1, u1, v1); V(x0, z1, u0, v1);
+            }
+            st.Index();
+            st.GenerateTangents();
+            ArrayMesh mesh = _worldResources.Own(st.Commit());
+
+            var mat = _worldResources.Own(new ShaderMaterial { Shader = _klamathInteriorFloorShader });
+            mat.SetShaderParameter("albedo_tint", tint);
+            mat.SetShaderParameter("uv_world_scale", uvScale);
+            mat.SetShaderParameter("roughness_scale", rough);
+            mat.SetShaderParameter("metallic_scale", metal);
+            mat.SetShaderParameter("specular_val", spec);
+            mat.SetShaderParameter("use_perimeter_ao", perimAo ? 1f : 0f);
+            mat.SetShaderParameter("splat_map", splatTex);
+            if (ResourceLoader.Exists($"{texDir}{texPrefix}_albedo.png"))
+                mat.SetShaderParameter("albedo_tex", ResourceLoader.Load<Texture2D>($"{texDir}{texPrefix}_albedo.png"));
+            if (ResourceLoader.Exists($"{texDir}{texPrefix}_normal.png"))
+                mat.SetShaderParameter("normal_tex", ResourceLoader.Load<Texture2D>($"{texDir}{texPrefix}_normal.png"));
+            if (ResourceLoader.Exists($"{texDir}{texPrefix}_orm.png"))
+                mat.SetShaderParameter("orm_tex", ResourceLoader.Load<Texture2D>($"{texDir}{texPrefix}_orm.png"));
+
+            terrainParent.AddChild(new MeshInstance3D
+            {
+                Name = nodeName,
+                Mesh = mesh,
+                MaterialOverride = mat,
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+            });
+        }
+
+        var woodTiles = new List<PreviewFloor>();
+        var ironTiles = new List<PreviewFloor>();
+        for (int i = 0; i < floors.Count; i++)
+        {
+            string art = ArtName("art/tiles/tiles.lst", (int)(floors[i].Raw & 0xFFF));
+            if (art.StartsWith("tp", StringComparison.OrdinalIgnoreCase)
+                || art.StartsWith("capb", StringComparison.OrdinalIgnoreCase)
+                || art.StartsWith("carpt", StringComparison.OrdinalIgnoreCase))
+                woodTiles.Add(floors[i]);
+            else if (art.StartsWith("cmt", StringComparison.OrdinalIgnoreCase))
+                ironTiles.Add(floors[i]);
+        }
+
+        EmitDeck("KlamathFloor_DarkWood2K", woodTiles, "KlaFloor_DarkWoodPlanks",
+            new Color(0.80f, 0.80f, 0.80f), uvScale: 0.44f, rough: 0.94f, metal: 0.0f, spec: 0.10f, perimAo: true);
+        EmitDeck("KlamathFloor_ShackIron2K", ironTiles, "KlaFloor_ShackIronPlates",
+            new Color(0.92f, 0.90f, 0.88f), uvScale: 0.48f, rough: 0.88f, metal: 0.62f, spec: 0.28f, perimAo: false);
     }
 }

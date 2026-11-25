@@ -86,7 +86,8 @@ public static class KlamathTerrainBuilder
             return KlamathTerrainLayer.Sidewalk;
         if (artName.StartsWith("gar", StringComparison.OrdinalIgnoreCase))
             return KlamathTerrainLayer.Garden;
-        if (artName.StartsWith("tp", StringComparison.OrdinalIgnoreCase))
+        if (artName.StartsWith("tp", StringComparison.OrdinalIgnoreCase)
+            || artName.StartsWith("capb", StringComparison.OrdinalIgnoreCase))
             return KlamathTerrainLayer.WoodInterior;
         return KlamathTerrainLayer.Dirt;
     }

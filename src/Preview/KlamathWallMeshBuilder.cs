@@ -109,10 +109,12 @@ void fragment() {
         WallCap = 6,
         TrimDark = 7,
         TrimBrickStone = 8,
-        CavityShadow = 9,
-        BronzeAccent = 10,
-        ShackWood = 11,
-        RustyRebar = 12
+        TrimInteriorCap = 9,
+        TrimInteriorBase = 10,
+        CavityShadow = 11,
+        BronzeAccent = 12,
+        ShackWood = 13,
+        RustyRebar = 14
     }
 
     private sealed class WallMeshAccum
@@ -427,7 +429,7 @@ void fragment() {
         float normalScale,
         bool useMetallicMap,
         float specular = 0.20f,
-        bool enableUrbanWeathering = true)
+        float weatheringMode = 1f)
     {
         var mat = _worldResources.Own(new StandardMaterial3D
         {
@@ -441,8 +443,8 @@ void fragment() {
             AOLightAffect = 0.58f,
             TextureFilter = BaseMaterial3D.TextureFilterEnum.LinearWithMipmapsAnisotropic
         });
-        if (enableUrbanWeathering)
-            mat.SetMeta("urban_weathering", 1f);
+        if (weatheringMode > 0.1f)
+            mat.SetMeta("urban_weathering", weatheringMode);
 
         string albedoPath = $"{KlamathWallTexDir}{prefix}_albedo.png";
         string normalPath = $"{KlamathWallTexDir}{prefix}_normal.png";
@@ -508,7 +510,7 @@ void fragment() {
             [KlamathMatSlot.RedBrick] = LoadKlamathWallPbrMaterial(
                 "KlaWall_RedBrick", new Color(0.84f, 0.80f, 0.77f), roughnessScale: 0.96f, metallic: 0.0f, normalScale: 1.15f, useMetallicMap: false, specular: 0.16f),
             [KlamathMatSlot.InteriorPlaster] = LoadKlamathWallPbrMaterial(
-                "KlaWall_InteriorPlaster", new Color(0.96f, 0.95f, 0.93f), roughnessScale: 0.97f, metallic: 0.0f, normalScale: 0.88f, useMetallicMap: false, specular: 0.12f, enableUrbanWeathering: false),
+                "KlaWall_InteriorPlaster", new Color(0.86f, 0.88f, 0.91f), roughnessScale: 0.97f, metallic: 0.0f, normalScale: 1.08f, useMetallicMap: false, specular: 0.12f, weatheringMode: 2f),
             // True metallic galvanized zinc vs matte flaky rust!
             [KlamathMatSlot.ShackCorrugated] = LoadKlamathWallPbrMaterial(
                 "KlaWall_ShackCorrugated", new Color(0.95f, 0.93f, 0.91f), roughnessScale: 0.92f, metallic: 0.82f, normalScale: 1.10f, useMetallicMap: true, specular: 0.42f),
@@ -518,11 +520,20 @@ void fragment() {
                 "KlaWall_Cinderblock", new Color(0.88f, 0.88f, 0.90f), roughnessScale: 0.96f, metallic: 0.0f, normalScale: 0.90f, useMetallicMap: false, specular: 0.16f),
 
             [KlamathMatSlot.WallCap] = LoadKlamathWallPbrMaterial(
-                "KlaWall_DarkArtDeco", new Color(0.74f, 0.76f, 0.80f), roughnessScale: 0.96f, metallic: 0.0f, normalScale: 0.80f, useMetallicMap: false, specular: 0.16f),
+                "KlaWall_DarkArtDeco", new Color(0.96f, 0.98f, 1.02f), roughnessScale: 0.94f, metallic: 0.0f, normalScale: 0.80f, useMetallicMap: false, specular: 0.18f, weatheringMode: 0f),
             [KlamathMatSlot.TrimDark] = LoadKlamathWallPbrMaterial(
                 "KlaWall_DarkArtDeco", new Color(1.16f, 1.18f, 1.22f), roughnessScale: 0.90f, metallic: 0.0f, normalScale: 0.85f, useMetallicMap: false, specular: 0.24f),
             [KlamathMatSlot.TrimBrickStone] = LoadKlamathWallPbrMaterial(
                 "KlaWall_DarkArtDeco", new Color(1.04f, 1.02f, 1.02f), roughnessScale: 0.93f, metallic: 0.0f, normalScale: 0.88f, useMetallicMap: false, specular: 0.20f),
+            [KlamathMatSlot.TrimInteriorCap] = LoadKlamathWallPbrMaterial(
+                "KlaWall_DarkArtDeco", new Color(1.10f, 1.13f, 1.17f), roughnessScale: 0.92f, metallic: 0.0f, normalScale: 0.78f, useMetallicMap: false, specular: 0.20f, weatheringMode: 0f),
+            [KlamathMatSlot.TrimInteriorBase] = _worldResources.Own(new StandardMaterial3D
+            {
+                AlbedoColor = new Color(0.068f, 0.065f, 0.063f),
+                Roughness = 0.95f,
+                Metallic = 0.0f,
+                MetallicSpecular = 0.12f
+            }),
             [KlamathMatSlot.CavityShadow] = _worldResources.Own(new StandardMaterial3D
             {
                 AlbedoColor = new Color(0.035f, 0.038f, 0.042f),
@@ -604,7 +615,7 @@ void fragment() {
         foreach (var (slot, accum) in accums)
         {
             if (!accum.HasGeometry) continue;
-            bool hasNormalMap = slot <= KlamathMatSlot.TrimBrickStone;
+            bool hasNormalMap = slot <= KlamathMatSlot.TrimInteriorCap;
             ArrayMesh mesh = _worldResources.Own(accum.Commit(generateTangents: hasNormalMap));
             var mi = new MeshInstance3D
             {
@@ -751,24 +762,13 @@ void fragment() {
             if (ot < h - 0.02f)
                 EmitDualWallSlab(o0, o1, ot, h, emitTop: true, emitBottom: true, emitStartCap: false, emitEndCap: false);
 
-            if (op.Kind == KlamathOpeningKind.Door)
+            if (op.Kind == KlamathOpeningKind.Door && isShack)
             {
-                if (isShack)
-                {
-                    float frameW = 0.048f;
-                    float frameOut = 0.052f;
-                    EmitChamferedLocal(KlamathMatSlot.ShackWood, o0, o0 + frameW, 0f, ot, -frameOut, frameOut, bevel: 0.008f);
-                    EmitChamferedLocal(KlamathMatSlot.ShackWood, o1 - frameW, o1, 0f, ot, -frameOut, frameOut, bevel: 0.008f);
-                    EmitChamferedLocal(KlamathMatSlot.ShackWood, o0 - 0.025f, o1 + 0.025f, ot - 0.038f, ot + 0.038f, -frameOut, frameOut, bevel: 0.008f, emitBottom: true);
-                }
-                else
-                {
-                    float frameW = 0.072f;
-                    float frameOut = ht + 0.048f;
-                    EmitChamferedLocal(KlamathMatSlot.TrimDark, o0, o0 + frameW, 0f, ot, -frameOut, frameOut, bevel: 0.015f);
-                    EmitChamferedLocal(KlamathMatSlot.TrimDark, o1 - frameW, o1, 0f, ot, -frameOut, frameOut, bevel: 0.015f);
-                    EmitChamferedLocal(KlamathMatSlot.TrimDark, o0 - 0.06f, o1 + 0.06f, ot - 0.02f, ot + 0.105f, -(ht + 0.065f), ht + 0.065f, bevel: 0.018f, emitBottom: true);
-                }
+                float frameW = 0.048f;
+                float frameOut = 0.052f;
+                EmitChamferedLocal(KlamathMatSlot.ShackWood, o0, o0 + frameW, 0f, ot, -frameOut, frameOut, bevel: 0.008f);
+                EmitChamferedLocal(KlamathMatSlot.ShackWood, o1 - frameW, o1, 0f, ot, -frameOut, frameOut, bevel: 0.008f);
+                EmitChamferedLocal(KlamathMatSlot.ShackWood, o0 - 0.025f, o1 + 0.025f, ot - 0.038f, ot + 0.038f, -frameOut, frameOut, bevel: 0.008f, emitBottom: true);
             }
 
             cur = o1;
@@ -852,6 +852,63 @@ void fragment() {
                 }
             }
             return;
+        }
+
+        // 3D Interior Architectural Relief on ALL InteriorPlaster faces (both dividers & room-facing exterior walls!):
+        // - Dark soot-stained 3D baseboard skirting (y = 0..0.18m)
+        // - Upper shadow picture-rail reveal + continuous beveled medium-slate stone wall coping cap (eliminating black strips & T-dots!)
+        // - Structural plaster piers on long interior walls (> 5.2m)
+        {
+            var baseSpansInt = new List<(float A0, float A1)>();
+            float bCur = from;
+            foreach (KlamathWallOpening op in run.Openings)
+            {
+                if (!IsDoorOpeningKind(op.Kind)) continue;
+                float d0 = MathF.Max(bCur, (float)(op.CenterAlong - op.Width * 0.5) - 0.14f);
+                float d1 = MathF.Min(to, (float)(op.CenterAlong + op.Width * 0.5) + 0.14f);
+                if (d0 > bCur + 0.06f) baseSpansInt.Add((bCur, d0));
+                bCur = d1;
+            }
+            if (to > bCur + 0.06f) baseSpansInt.Add((bCur, to));
+
+            void EmitInteriorFaceTrim(KlamathWallStyle faceStyle, float faceSign)
+            {
+                if (faceStyle != KlamathWallStyle.InteriorPlaster) return;
+                float p0 = faceSign > 0f ? ht - 0.005f : -ht - 0.024f;
+                float p1 = faceSign > 0f ? ht + 0.024f : -ht + 0.005f;
+                foreach (var (b0, b1) in baseSpansInt)
+                    EmitChamferedLocal(KlamathMatSlot.TrimInteriorBase, b0, b1, 0.00f, 0.18f, p0, p1, bevel: 0.009f);
+
+                // Upper interior cornice shadow molding below ceiling/coping
+                float c0 = faceSign > 0f ? ht - 0.005f : -ht - 0.020f;
+                float c1 = faceSign > 0f ? ht + 0.020f : -ht + 0.005f;
+                EmitChamferedLocal(KlamathMatSlot.TrimInteriorBase, from, to, 2.24f, 2.29f, c0, c1, bevel: 0.006f, emitBottom: true);
+
+                // Subtle vertical structural wall piers on long room spans (> 5.2m)
+                foreach (var (s0, s1) in solidIntervals)
+                {
+                    float span = s1 - s0;
+                    if (span < 5.2f) continue;
+                    int piers = Math.Max(1, (int)MathF.Floor(span / 3.8f));
+                    float step = span / (piers + 1);
+                    for (int k = 1; k <= piers; k++)
+                    {
+                        float px = s0 + k * step;
+                        float pp0 = faceSign > 0f ? ht - 0.005f : -ht - 0.032f;
+                        float pp1 = faceSign > 0f ? ht + 0.032f : -ht + 0.005f;
+                        EmitChamferedLocal(KlamathMatSlot.InteriorPlaster, px - 0.095f, px + 0.095f, 0.18f, 2.24f, pp0, pp1, bevel: 0.012f, uvScale: 2.1f);
+                    }
+                }
+            }
+
+            EmitInteriorFaceTrim(run.NegFaceStyle, -1f);
+            EmitInteriorFaceTrim(run.PosFaceStyle, +1f);
+
+            if (run.IsInteriorDivider)
+            {
+                // Continuous beveled cool-slate stone wall coping along top of interior dividers (matches FO2 nec094..124!)
+                EmitChamferedLocal(KlamathMatSlot.TrimInteriorCap, from, to, h - 0.09f, h + 0.016f, -(ht + 0.028f), ht + 0.028f, bevel: 0.015f, uvScale: 1.8f, emitBottom: true);
+            }
         }
 
         // Deep Monumental Urban Architectural Relief:
@@ -953,6 +1010,14 @@ void fragment() {
         }
 
         KlamathMatSlot bodySlot = StyleToMatSlot(corner.Style);
+        if (corner.Style == KlamathWallStyle.InteriorPlaster)
+        {
+            // Interior L/T/X corner pilaster: dark baseboard + slate plaster shaft + continuous beveled slate coping cap!
+            accums[KlamathMatSlot.TrimInteriorBase].AddChamferedBox(cx - hs - 0.020f, cx + hs + 0.020f, 0f, 0.18f, cz - hs - 0.020f, cz + hs + 0.020f, bevel: 0.009f);
+            accums[bodySlot].AddChamferedBox(cx - hs, cx + hs, 0f, h - 0.09f, cz - hs, cz + hs, bevel: 0.014f, uvScale: StyleUvScale(corner.Style));
+            accums[KlamathMatSlot.TrimInteriorCap].AddChamferedBox(cx - hs - 0.028f, cx + hs + 0.028f, h - 0.09f, h + 0.018f, cz - hs - 0.028f, cz + hs + 0.028f, bevel: 0.015f, uvScale: 1.8f, emitBottom: true);
+            return;
+        }
         accums[bodySlot].AddChamferedBox(cx - hs, cx + hs, 0f, h, cz - hs, cz + hs, bevel: 0.016f, uvScale: StyleUvScale(corner.Style));
     }
 
@@ -1060,7 +1125,7 @@ void fragment() {
             if (sheetAccum.HasGeometry)
             {
                 StandardMaterial3D sheetMat = LoadKlamathWallPbrMaterial(
-                    "KlaWall_ShackCorrugated", new Color(0.96f, 0.94f, 0.92f), roughnessScale: 0.88f, metallic: 0.78f, normalScale: 1.08f, useMetallicMap: true, specular: 0.42f, enableUrbanWeathering: false);
+                    "KlaWall_ShackCorrugated", new Color(0.96f, 0.94f, 0.92f), roughnessScale: 0.88f, metallic: 0.78f, normalScale: 1.08f, useMetallicMap: true, specular: 0.42f, weatheringMode: 0f);
                 bldgNode.AddChild(new MeshInstance3D
                 {
                     Name = $"{cluster.Id}_CorrugatedSheet",
@@ -1072,7 +1137,7 @@ void fragment() {
             if (patchAccum.HasGeometry)
             {
                 StandardMaterial3D patchMat = LoadKlamathWallPbrMaterial(
-                    "KlaWall_ShackMetal", new Color(0.84f, 0.68f, 0.56f), roughnessScale: 0.92f, metallic: 0.45f, normalScale: 1.15f, useMetallicMap: true, specular: 0.30f, enableUrbanWeathering: false);
+                    "KlaWall_ShackMetal", new Color(0.84f, 0.68f, 0.56f), roughnessScale: 0.92f, metallic: 0.45f, normalScale: 1.15f, useMetallicMap: true, specular: 0.30f, weatheringMode: 0f);
                 bldgNode.AddChild(new MeshInstance3D
                 {
                     Name = $"{cluster.Id}_RustPatches",
@@ -1235,7 +1300,7 @@ void fragment() {
         if (trimAccum.HasGeometry)
         {
             var trimMat = LoadKlamathWallPbrMaterial(
-                "KlaWall_DarkArtDeco", new Color(0.84f, 0.85f, 0.88f), roughnessScale: 0.95f, metallic: 0.0f, normalScale: 0.82f, useMetallicMap: false, specular: 0.16f, enableUrbanWeathering: false);
+                "KlaWall_DarkArtDeco", new Color(0.84f, 0.85f, 0.88f), roughnessScale: 0.95f, metallic: 0.0f, normalScale: 0.82f, useMetallicMap: false, specular: 0.16f, weatheringMode: 0f);
             bldgNode.AddChild(new MeshInstance3D
             {
                 Name = $"{cluster.Id}_ParapetFlashing",

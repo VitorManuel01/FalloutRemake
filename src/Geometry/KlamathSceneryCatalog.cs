@@ -105,8 +105,16 @@ public static class KlamathSceneryCatalog
 
     public const string PilasterBronzeCofferAsset = KitV2Dir + "Kla_V2_Pilaster_BronzeCoffer.glb";
     public const string VicIndustrialDoorAsset = KitV2Dir + "Kla_V2_Door_VicIndustrial.glb";
+    public const string DoorwayInteriorAsset = KitV2Dir + "Kla_V2_Doorway_Interior.glb";
     public const string UpperBlastParapetAsset = KitV2Dir + "Kla_V2_UpperBlastParapet_2m.glb";
     public const string RuinedRoofCraterRimAsset = KitV2Dir + "Kla_V2_RuinedRoof_CraterRim_2m.glb";
+
+    public static string InteriorDecayAsset(KlamathInteriorDecayKind kind, int variantSeed) => kind switch
+    {
+        KlamathInteriorDecayKind.WoodLathHeavy => KitV2Dir + "Kla_V2_Interior_LathWall_Heavy.glb",
+        KlamathInteriorDecayKind.BrickSpall => KitV2Dir + "Kla_V2_Interior_BrickSpall.glb",
+        _ => KitV2Dir + ((Math.Abs(variantSeed) & 1) == 0 ? "Kla_V2_Interior_LathSpall_A.glb" : "Kla_V2_Interior_LathSpall_B.glb")
+    };
 
     /// <summary>Resolves the 3D GLB path for standalone ruins, cinderblock columns, and corral fence pieces.</summary>
     public static string WallModuleAsset(KlamathWallStyle style, KlamathWallPieceKind kind, int seed)
@@ -335,7 +343,7 @@ public static class KlamathSceneryCatalog
         if (s is "arbones" or "bone05")
             return new(ContainersDir + "BonesRibCagePelvis.glb", 0.85f, 0.32f, KlamathPropCategory.Clutter, "Bones");
         if (s == "rug2")
-            return new(ArroyoOverhaulDir + "ArroyoRug01.glb", 1.80f, 0.04f, KlamathPropCategory.Clutter, "Rug");
+            return new(ArroyoOverhaulDir + "ArroyoRug01.glb", 1.75f, 0.025f, KlamathPropCategory.Clutter, "Rug", TintEarthBrown: true);
         if (s is "gbridge1" or "brace1" or "brace2")
             return new(ArroyoOverhaulDir + "ArroyoGardenPlanks.glb", 1.60f, 0.18f, KlamathPropCategory.Clutter, "Wood Planks");
         if (s is "rake1" or "rake3")
