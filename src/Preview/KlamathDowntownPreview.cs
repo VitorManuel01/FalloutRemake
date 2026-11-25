@@ -117,7 +117,8 @@ public partial class TemplePreview
             AddBatchTransform(wallBatches, cAsset, new Transform3D(new Basis(Vector3.Up, corner.YawRadians), Point(corner.Center, 0f)));
         }
 
-        // 1b. Batch sculpted Blender KitV2 windows, Art-Deco doorways, Vic's Vault bulkhead doorway & armored shutter hatch!
+        // 1b. Batch sculpted Blender KitV2 windows (3 broken-glass variants!), Art-Deco doorways, inline bronze-coffer pilasters, & Vic's hero modules!
+        int openSeed = 1;
         foreach (KlamathWallRun run in _klamathWallPlan.Runs)
         {
             bool isBrick = run.NegFaceStyle == KlamathWallStyle.RedBrick || run.PosFaceStyle == KlamathWallStyle.RedBrick;
@@ -127,16 +128,29 @@ public partial class TemplePreview
 
             foreach (KlamathWallOpening op in run.Openings)
             {
-                string? opAsset = KlamathSceneryCatalog.OpeningModuleAsset(op.Kind, isBrick);
+                int vSeed = (int)HashU32((int)Math.Round((op.CenterAlong + run.Perp * 3.1) * 10.0) + openSeed++);
+                string? opAsset = KlamathSceneryCatalog.OpeningModuleAsset(op.Kind, isBrick, vSeed);
                 if (opAsset == null) continue;
                 AddBatchTransform(wallBatches, opAsset, new Transform3D(new Basis(Vector3.Up, openYaw), Point(run.PointAt(op.CenterAlong), 0f)));
             }
+
+            // Place inline 4-coffer sunken brass pilasters (Image 2 Mom's Diner / Blades style!) between bays on long DarkArtDeco facades!
+            bool isDarkExt = !run.IsInteriorDivider && !isBrick
+                && (run.NegFaceStyle == KlamathWallStyle.DarkArtDeco || run.PosFaceStyle == KlamathWallStyle.DarkArtDeco);
+            if (isDarkExt && run.Length >= 8.5)
+            {
+                double midA = 0.5 * (run.From + run.To);
+                bool clearOfOpenings = run.Openings.All(o => Math.Abs(o.CenterAlong - midA) > o.Width * 0.5 + 0.65);
+                if (clearOfOpenings)
+                    AddBatchTransform(wallBatches, KlamathSceneryCatalog.PilasterBronzeCofferAsset,
+                        new Transform3D(new Basis(Vector3.Up, openYaw), Point(run.PointAt(midA), 0f)));
+            }
         }
 
-        // 1c. Batch sculpted Blender KitV2 organic fractured diagonal concrete & curved S-bent rebar ruins!
+        // 1c. Batch sculpted Blender KitV2 non-repetitive angular concrete-shear & rebar ruins (_A / _B variants)!
         foreach (KlamathRuinRun ruin in _klamathWallPlan.Ruins)
         {
-            string rAsset = KlamathSceneryCatalog.RuinSlopeAsset(ruin.ConnectsAtFrom, ruin.ConnectsAtTo);
+            string rAsset = KlamathSceneryCatalog.RuinSlopeAsset(ruin.ConnectsAtFrom, ruin.ConnectsAtTo, ruin.VariantSeed);
             float nativeLen = (ruin.ConnectsAtFrom != ruin.ConnectsAtTo) ? 1.65f : 1.45f;
             float sx = Math.Clamp((float)((ruin.To - ruin.From) / nativeLen), 0.45f, 2.6f);
             float rYaw = ruin.Axis == WallAxis.X ? 0f : -Mathf.Pi * 0.5f;
@@ -195,7 +209,10 @@ public partial class TemplePreview
         foreach (KlamathDoorPlacement dp in _klamathWallPlan.Doors)
         {
             if (!doorsByKey.TryGetValue(dp.SourceKey, out PreviewObject? doorObj)) continue;
-            string doorPath = KlamathSceneryCatalog.DoorAsset(dp.ArtName, dp.IsFenceGate);
+            bool isVicMainDoor = Math.Abs(dp.Center.X - 14.59) < 1.5 && Math.Abs(dp.Center.Z - (-33.50)) < 1.5;
+            string doorPath = isVicMainDoor
+                ? KlamathSceneryCatalog.VicIndustrialDoorAsset
+                : KlamathSceneryCatalog.DoorAsset(dp.ArtName, dp.IsFenceGate);
             ArroyoAsset? asset = LoadArroyoAsset(doorPath);
             if (asset == null) { _klamathMissingCount++; continue; }
 
@@ -331,7 +348,7 @@ public partial class TemplePreview
             if (spec.EmitWarmLight && warmLightsAdded < 18)
             {
                 float lightY = spec.Category == KlamathPropCategory.StreetFixture && !spec.AnimatedFlame && !spec.WallMounted
-                    ? 2.65f : spec.HeightOffset + 0.85f;
+                    ? 2.65f : MathF.Min(2.02f, spec.HeightOffset + 0.35f);
                 var light = new OmniLight3D
                 {
                     Name = $"KlaLight_{obj.Source.Offset}",
@@ -560,7 +577,14 @@ public partial class TemplePreview
                     CastShadow = castShadow ? GeometryInstance3D.ShadowCastingSetting.On : GeometryInstance3D.ShadowCastingSetting.Off
                 };
                 if (applyWallCutout)
+                {
+                    if (assetPath.StartsWith(KlamathSceneryCatalog.KitV2Dir, StringComparison.OrdinalIgnoreCase)
+                        && mmi.MaterialOverride is StandardMaterial3D kitStd)
+                    {
+                        kitStd.SetMeta("urban_weathering", 1f);
+                    }
                     ApplyWallCutoutToMultiMesh(mmi);
+                }
                 parent.AddChild(mmi);
             }
         }
@@ -702,12 +726,35 @@ public partial class TemplePreview
             await Frames(4);
             await Capture(Path.ChangeExtension(_capture, "critique-blades-se-ruin.png"));
 
-            // Critique 3: Vic's Shack exterior close-up (Bulkhead Door, Exhaust Pipe, Tanks, Bolted Corner, Shutter Hatch!)
+            // Critique 3: Vic's Shack exterior close-up (Industrial White Door, Exhaust Pipe, Tanks, Bolted Corner, Shutter Hatch!)
             _camera.Size = 9.5f;
             _focus = new Vector3(17.5f, 0f, -31.5f);
             UpdateCamera();
             await Frames(4);
             await Capture(Path.ChangeExtension(_capture, "critique-vics-exterior.png"));
+
+            // Critique 4: 2K Art-Deco Relief + BrassSlot 4-coffer corner + broken-glass 2x6 windows close-up
+            KlamathCornerJoint? brassCorner = _klamathWallPlan!.Corners.FirstOrDefault(c => c.Kind == KlamathCornerKind.BrassSlot);
+            if (brassCorner != null)
+            {
+                _camera.Size = 7.4f;
+                _focus = Point(brassCorner.Center, 0f) + new Vector3(1.5f, 0f, -1.2f);
+                UpdateCamera();
+                await Frames(4);
+                await Capture(Path.ChangeExtension(_capture, "critique-artdeco-closeup.png"));
+            }
+
+            // Critique 5: RingCage 5-disc bronze & vertical bar corner (or Fins corner) close-up
+            KlamathCornerJoint? ringCorner = _klamathWallPlan.Corners.FirstOrDefault(c => c.Kind == KlamathCornerKind.RingCage)
+                ?? _klamathWallPlan.Corners.FirstOrDefault(c => c.Kind == KlamathCornerKind.Fins);
+            if (ringCorner != null)
+            {
+                _camera.Size = 7.4f;
+                _focus = Point(ringCorner.Center, 0f) + new Vector3(1.2f, 0f, -1.0f);
+                UpdateCamera();
+                await Frames(4);
+                await Capture(Path.ChangeExtension(_capture, "critique-ringcage-closeup.png"));
+            }
         }
 
         // 6. Test per-building roof reveal by placing player inside Buckner House

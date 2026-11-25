@@ -661,41 +661,44 @@ public partial class TemplePreview
         bool klamathExterior = kit && _campaign != null && KlamathSceneryCatalog.IsKlamathDowntownMap(_campaign.CurrentMap);
         if (klamathExterior)
         {
-            // Moody gritty Oregon frontier daylight: true dark charcoal Art-Deco walls, deep terracotta Buckner brick,
-            // dark weathered asphalt streets, cool shadow fill, and warm interior/street lamp pools.
+            // 2K-4K Modern Remake Klamath Daylight: crisp 4-cascade architectural contact shadows on 6-8cm Art-Deco pilasters,
+            // overhanging cornices & scalloped shack eaves, high-detail micro-SSAO, and balanced cool-slate sky vs warm key sun.
             _environment.BackgroundColor = new Color("22201d");
-            _environment.AmbientLightColor = new Color("7f90a6");
-            _environment.AmbientLightEnergy = 0.34f;
+            _environment.AmbientLightColor = new Color("8698b0");
+            _environment.AmbientLightEnergy = 0.40f;
             _environment.TonemapMode = Godot.Environment.ToneMapper.Aces;
-            _environment.TonemapExposure = 0.88f;
-            _environment.TonemapWhite = 6.0f;
+            _environment.TonemapExposure = 0.95f;
+            _environment.TonemapWhite = 6.2f;
             _environment.SsaoEnabled = true;
-            _environment.SsaoRadius = 1.20f;
-            _environment.SsaoIntensity = 2.15f;
-            _environment.SsaoPower = 1.45f;
-            _environment.SsaoDetail = 0.55f;
+            _environment.SsaoRadius = 0.82f;
+            _environment.SsaoIntensity = 2.75f;
+            _environment.SsaoPower = 1.55f;
+            _environment.SsaoDetail = 0.92f;
+            _environment.SsaoHorizon = 0.12f;
             _environment.SsilEnabled = false;
             _environment.GlowEnabled = true;
-            _environment.GlowIntensity = 0.36f;
-            _environment.GlowBloom = 0.04f;
-            _environment.GlowHdrThreshold = 1.18f;
+            _environment.GlowIntensity = 0.32f;
+            _environment.GlowBloom = 0.035f;
+            _environment.GlowHdrThreshold = 1.22f;
             _environment.AdjustmentEnabled = true;
-            _environment.AdjustmentBrightness = 0.98f;
-            _environment.AdjustmentContrast = 1.12f;
-            _environment.AdjustmentSaturation = 1.05f;
+            _environment.AdjustmentBrightness = 1.00f;
+            _environment.AdjustmentContrast = 1.13f;
+            _environment.AdjustmentSaturation = 1.04f;
             _environment.FogEnabled = false;
 
-            _sun.RotationDegrees = new Vector3(-44f, -34f, 0f);
-            _sun.LightColor = new Color("ffdfb8");
-            _sun.LightEnergy = 1.48f;
+            _sun.RotationDegrees = new Vector3(-46f, -36f, 0f);
+            _sun.LightColor = new Color("ffe2be");
+            _sun.LightEnergy = 1.72f;
             _sun.ShadowEnabled = true;
-            _sun.DirectionalShadowMode = DirectionalLight3D.ShadowMode.Parallel2Splits;
-            _sun.DirectionalShadowMaxDistance = 135f;
-            _sun.DirectionalShadowSplit1 = 0.35f;
+            _sun.DirectionalShadowMode = DirectionalLight3D.ShadowMode.Parallel4Splits;
+            _sun.DirectionalShadowMaxDistance = 92f;
+            _sun.DirectionalShadowSplit1 = 0.16f;
+            _sun.DirectionalShadowSplit2 = 0.36f;
+            _sun.DirectionalShadowSplit3 = 0.64f;
             _sun.DirectionalShadowBlendSplits = true;
-            _sun.ShadowBias = 0.03f;
-            _sun.ShadowNormalBias = 1.35f;
-            _sun.ShadowBlur = 1.15f;
+            _sun.ShadowBias = 0.012f;
+            _sun.ShadowNormalBias = 0.52f;
+            _sun.ShadowBlur = 0.72f;
             return;
         }
         bool arroyoExterior = kit && _campaign != null && ArroyoSceneryCatalog.IsArroyoExteriorMap(_campaign.CurrentMap);

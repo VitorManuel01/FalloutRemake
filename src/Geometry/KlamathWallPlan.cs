@@ -34,13 +34,16 @@ public enum KlamathOpeningKind : byte
 public enum KlamathCornerKind : byte
 {
     Plain = 0,
-    Boss = 1,          // nec040: Circular oxidized-bronze turbine boss + wing ears + bullet domes
-    Fins = 2,          // necrn05..08/19: 3 diagonal swept bronze streamline fins
-    BrassSlot = 3,     // necrn17/18/20: Blades vertical brass-inlay fluted basalt column
+    Boss = 1,          // nec040/043/044: Circular oxidized-bronze turbine boss + wing ears + bullet domes
+    Fins = 2,          // necrn05..08/19: 3 deep sunken fluted bronze chambers + 4 streamline stone hoods
+    BrassSlot = 3,     // necrn17..20: Fluted spine + 4 deep sunken stacked warm-brass coffers on both faces
     StoneBeetle = 4,   // nec001/002: Dunton's Shop cylindrical basalt column w/ scarab medallion
-    StackedQuoin = 5,  // nec012/043/044: Alternating rounded dark stone quoin blocks w/ iron straps
+    StackedQuoin = 5,  // nec012/020/cnx1002: Alternating rounded dark stone quoin blocks w/ iron hoops
     BrickQuoin = 6,    // nec050/067/068: Buckner House terracotta brick quoins over dark stone dado
-    ShackBolted = 7    // corn000/001, cni*, cnx2000: Corrugated tin corner w/ 2 heavy 4-bolt iron straps
+    ShackBolted = 7,   // corn000/001, cni*, cnx2000: Corrugated tin corner w/ 2 heavy 4-bolt iron straps
+    RingCage = 8,      // necrn13..16: 5 circular rusted-bronze collar discs clamping 7 vertical cage bars
+    AtlasGlobe = 9,    // necrn01..04: Stylized Art-Deco Atlas figure supporting weathered bronze globe
+    TubeReactor = 10   // necrn09..12: Industrial reactor tube w/ stone clamp collars, copper rods & vent
 }
 
 /// <summary>A cleanly carved opening (doorway, narrow FO2 urban window, or compact shack window/hatch) along a wall run.</summary>
@@ -186,11 +189,14 @@ public static class KlamathWallBuilder
     public static KlamathCornerKind ClassifyCornerKind(string artName)
     {
         string s = StripFrm(artName);
-        if (s == "nec040") return KlamathCornerKind.Boss;
+        if (s is "nec040" or "nec043" or "nec044") return KlamathCornerKind.Boss;
         if (s is "necrn05" or "necrn06" or "necrn07" or "necrn08" or "necrn19") return KlamathCornerKind.Fins;
         if (s is "necrn17" or "necrn18" or "necrn20") return KlamathCornerKind.BrassSlot;
+        if (s is "necrn13" or "necrn14" or "necrn15" or "necrn16") return KlamathCornerKind.RingCage;
+        if (s is "necrn01" or "necrn02" or "necrn03" or "necrn04") return KlamathCornerKind.AtlasGlobe;
+        if (s is "necrn09" or "necrn10" or "necrn11" or "necrn12") return KlamathCornerKind.TubeReactor;
         if (s is "nec001" or "nec002") return KlamathCornerKind.StoneBeetle;
-        if (s is "nec012" or "nec043" or "nec044" or "cnx1002") return KlamathCornerKind.StackedQuoin;
+        if (s is "nec012" or "nec020" or "cnx1002") return KlamathCornerKind.StackedQuoin;
         return KlamathCornerKind.Boss;
     }
 

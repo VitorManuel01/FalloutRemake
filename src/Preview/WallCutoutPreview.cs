@@ -39,6 +39,7 @@ uniform float has_ao_tex = 0.0;
 uniform sampler2D ao_tex : hint_default_white, filter_linear_mipmap, repeat_enable;
 uniform vec4 ao_channel = vec4(1.0, 0.0, 0.0, 0.0);
 uniform float ao_light_affect = 0.0;
+uniform float urban_weathering = 0.0;
 
 uniform float cutout_active = 0.0;
 uniform vec3 cutout_player_pos = vec3(0.0);
@@ -56,6 +57,23 @@ float bayer8x8(vec2 p) {
           | (((y & 2) | ((z & 2) >> 1)) << 2)
           | (((y & 4) >> 1) | ((z & 4) >> 2));
     return (float(b) + 0.5) / 64.0;
+}
+
+float klaHash21(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+}
+
+float klaNoise2D(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = klaHash21(i);
+    float b = klaHash21(i + vec2(1.0, 0.0));
+    float c = klaHash21(i + vec2(0.0, 1.0));
+    float d = klaHash21(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 
 void vertex() {
@@ -102,6 +120,30 @@ void fragment() {
     if (use_vertex_color > 0.5) {
         col *= COLOR.rgb;
     }
+    float weather_rough_add = 0.0;
+    float weather_ao_mul = 1.0;
+    if (urban_weathering > 0.5) {
+        // Non-repeating world-space macro weathering: localized grime blotches, ground splashback dust/damp, and cornice/sill rust drips!
+        float macro1 = klaNoise2D(v_cutout_world_pos.xz * 0.13 + vec2(v_cutout_world_pos.y * 0.07));
+        float macro2 = klaNoise2D(v_cutout_world_pos.xz * 0.42 - vec2(v_cutout_world_pos.y * 0.19));
+        float macro = macro1 * 0.65 + macro2 * 0.35;
+        col *= mix(0.82, 1.16, macro);
+
+        // Lower ground splashback dirt & damp tide mark (y = 0..0.58m)
+        float splash_h = 0.28 + 0.34 * macro1;
+        float splash = 1.0 - smoothstep(0.02, splash_h, v_cutout_world_pos.y);
+        col = mix(col, col * vec3(0.58, 0.52, 0.45) + vec3(0.032, 0.024, 0.016), splash * 0.62);
+        weather_ao_mul *= mix(1.0, 0.66, splash);
+        weather_rough_add += splash * 0.08;
+
+        // Localized vertical rainwater/rust streaks below cornice (y = 1.65..2.46m)
+        float drip_n = klaNoise2D(vec2((v_cutout_world_pos.x + v_cutout_world_pos.z) * 1.85, v_cutout_world_pos.y * 0.22));
+        float cornice_band = smoothstep(1.55, 2.38, v_cutout_world_pos.y) * (1.0 - smoothstep(2.42, 2.56, v_cutout_world_pos.y));
+        float rust_drip = smoothstep(0.64, 0.88, drip_n) * cornice_band;
+        col = mix(col, vec3(0.16, 0.075, 0.042), rust_drip * 0.42);
+        weather_ao_mul *= (1.0 - cornice_band * 0.18 - rust_drip * 0.20);
+        weather_rough_add += (macro - 0.5) * 0.09 + rust_drip * 0.08;
+    }
     ALBEDO = col;
 
     //DOUBLE_SIDED_FOLIAGE_GUARD
@@ -110,12 +152,13 @@ void fragment() {
         NORMAL_MAP = texture(normal_tex, uv).rgb;
         NORMAL_MAP_DEPTH = alpha_scissor_threshold > 0.001 ? normal_scale * 0.65 : normal_scale;
     }
-    ROUGHNESS = has_roughness_tex > 0.5 ? dot(texture(roughness_tex, uv), roughness_channel) * roughness_val : roughness_val;
+    ROUGHNESS = clamp((has_roughness_tex > 0.5 ? dot(texture(roughness_tex, uv), roughness_channel) * roughness_val : roughness_val) + weather_rough_add, 0.08, 0.99);
     METALLIC = has_metallic_tex > 0.5 ? dot(texture(metallic_tex, uv), metallic_channel) * metallic_val : metallic_val;
     SPECULAR = specular_val;
-    if (has_ao_tex > 0.5) {
-        AO = dot(texture(ao_tex, uv), ao_channel);
-        AO_LIGHT_AFFECT = ao_light_affect;
+    if (has_ao_tex > 0.5 || urban_weathering > 0.5) {
+        float base_ao = has_ao_tex > 0.5 ? dot(texture(ao_tex, uv), ao_channel) : 1.0;
+        AO = base_ao * weather_ao_mul;
+        AO_LIGHT_AFFECT = max(ao_light_affect, urban_weathering > 0.5 ? 0.62 : 0.0);
     }
 }
 ";
@@ -223,6 +266,8 @@ void fragment() {
             mat.SetShaderParameter("ao_channel", ChannelMask(std.AOTextureChannel));
             mat.SetShaderParameter("ao_light_affect", std.AOLightAffect);
         }
+        if (std.HasMeta("urban_weathering"))
+            mat.SetShaderParameter("urban_weathering", 1f);
 
         // Seed with current camera/player cutout state so freshly built meshes match immediately.
         mat.SetShaderParameter("cutout_active", _lastCutoutActive ? 1f : 0f);

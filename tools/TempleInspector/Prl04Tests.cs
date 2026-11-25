@@ -706,21 +706,41 @@ internal static class Prl04Tests
             foreach (string solid in new[] { "grof025.frm", "enfl045.frm", "plk1000.frm", "ruf1000.frm", "tp107.frm" })
                 Assert(!KlamathTerrainBuilder.IsEmptyOrRuinTrimRoofArt(solid));
 
-            // 2. nec091 interior lintel & KitV2 corner/opening/ruin asset mappings
+            // 2. nec091 interior lintel & KitV2 corner/opening/ruin/parapet 2K asset mappings
             Assert(KlamathWallBuilder.IsOverheadLintelArt("nec091.frm"));
             Assert(KlamathWallBuilder.ClassifyCornerKind("nec040.frm") == KlamathCornerKind.Boss);
+            Assert(KlamathWallBuilder.ClassifyCornerKind("nec043.frm") == KlamathCornerKind.Boss);
+            Assert(KlamathWallBuilder.ClassifyCornerKind("nec044.frm") == KlamathCornerKind.Boss);
+            Assert(KlamathWallBuilder.ClassifyCornerKind("necrn01.frm") == KlamathCornerKind.AtlasGlobe);
             Assert(KlamathWallBuilder.ClassifyCornerKind("necrn05.frm") == KlamathCornerKind.Fins);
+            Assert(KlamathWallBuilder.ClassifyCornerKind("necrn09.frm") == KlamathCornerKind.TubeReactor);
+            Assert(KlamathWallBuilder.ClassifyCornerKind("necrn13.frm") == KlamathCornerKind.RingCage);
             Assert(KlamathWallBuilder.ClassifyCornerKind("necrn17.frm") == KlamathCornerKind.BrassSlot);
             Assert(KlamathWallBuilder.ClassifyCornerKind("nec001.frm") == KlamathCornerKind.StoneBeetle);
             Assert(KlamathWallBuilder.ClassifyCornerKind("nec012.frm") == KlamathCornerKind.StackedQuoin);
-            foreach (KlamathCornerKind ck in new[] { KlamathCornerKind.Boss, KlamathCornerKind.Fins, KlamathCornerKind.BrassSlot, KlamathCornerKind.StoneBeetle, KlamathCornerKind.StackedQuoin, KlamathCornerKind.BrickQuoin, KlamathCornerKind.ShackBolted })
+            Assert(KlamathWallBuilder.ClassifyCornerKind("nec020.frm") == KlamathCornerKind.StackedQuoin);
+            foreach (KlamathCornerKind ck in new[] {
+                KlamathCornerKind.Boss, KlamathCornerKind.Fins, KlamathCornerKind.BrassSlot,
+                KlamathCornerKind.StoneBeetle, KlamathCornerKind.StackedQuoin, KlamathCornerKind.BrickQuoin,
+                KlamathCornerKind.ShackBolted, KlamathCornerKind.RingCage, KlamathCornerKind.AtlasGlobe, KlamathCornerKind.TubeReactor })
+            {
                 Assert(KlamathSceneryCatalog.CornerModuleAsset(ck)?.StartsWith(KlamathSceneryCatalog.KitV2Dir, StringComparison.Ordinal) == true);
+            }
             Assert(KlamathSceneryCatalog.CornerModuleAsset(KlamathCornerKind.Plain) == null);
             Assert(KlamathSceneryCatalog.OpeningModuleAsset(KlamathOpeningKind.VicBulkheadDoor, false)?.EndsWith("Kla_V2_Vic_BulkheadDoorway.glb", StringComparison.Ordinal) == true);
             Assert(KlamathSceneryCatalog.OpeningModuleAsset(KlamathOpeningKind.VicShutterHatch, false)?.EndsWith("Kla_V2_Vic_ShutterWall.glb", StringComparison.Ordinal) == true);
             Assert(KlamathSceneryCatalog.OpeningModuleAsset(KlamathOpeningKind.Window, true)?.EndsWith("Kla_V2_Window_Brick2x6.glb", StringComparison.Ordinal) == true);
+            Assert(KlamathSceneryCatalog.OpeningModuleAsset(KlamathOpeningKind.Window, false, 0)?.EndsWith("Kla_V2_Window_ArtDeco2x6_A.glb", StringComparison.Ordinal) == true);
+            Assert(KlamathSceneryCatalog.OpeningModuleAsset(KlamathOpeningKind.Window, false, 1)?.EndsWith("Kla_V2_Window_ArtDeco2x6_B.glb", StringComparison.Ordinal) == true);
+            Assert(KlamathSceneryCatalog.OpeningModuleAsset(KlamathOpeningKind.Window, false, 2)?.EndsWith("Kla_V2_Window_ArtDeco2x6_C.glb", StringComparison.Ordinal) == true);
             Assert(KlamathSceneryCatalog.RuinSlopeAsset(true, false).EndsWith("Kla_V2_Ruin_SlopeRight.glb", StringComparison.Ordinal));
             Assert(KlamathSceneryCatalog.RuinSlopeAsset(false, true).EndsWith("Kla_V2_Ruin_SlopeLeft.glb", StringComparison.Ordinal));
+            Assert(KlamathSceneryCatalog.RuinSlopeAsset(true, false, 0).EndsWith("Kla_V2_Ruin_SlopeRight_A.glb", StringComparison.Ordinal));
+            Assert(KlamathSceneryCatalog.RuinSlopeAsset(true, false, 1).EndsWith("Kla_V2_Ruin_SlopeRight_B.glb", StringComparison.Ordinal));
+            Assert(KlamathSceneryCatalog.UpperBlastParapetVariantAsset(0).EndsWith("Kla_V2_UpperBlastParapet_A.glb", StringComparison.Ordinal));
+            Assert(KlamathSceneryCatalog.UpperBlastParapetVariantAsset(3).EndsWith("Kla_V2_UpperBlastParapet_D.glb", StringComparison.Ordinal));
+            Assert(KlamathSceneryCatalog.PilasterBronzeCofferAsset.StartsWith(KlamathSceneryCatalog.KitV2Dir, StringComparison.Ordinal));
+            Assert(KlamathSceneryCatalog.VicIndustrialDoorAsset.StartsWith(KlamathSceneryCatalog.KitV2Dir, StringComparison.Ordinal));
 
             // 3. Multi-segment nec130 (Axis.X ruin with jagged base rubble) must NEVER emit a perpendicular Axis.Z sideways ruin!
             MapObject tmpl = WorldTests.Map(3, 4).ObjectLayers[0].Objects[0];

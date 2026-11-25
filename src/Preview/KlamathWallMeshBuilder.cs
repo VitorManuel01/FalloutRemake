@@ -7,15 +7,96 @@ using Godot;
 namespace FalloutRemake.Preview;
 
 /// <summary>
-/// Procedural architectural wall &amp; wall-snapped roof mesh builder for Klamath Downtown (<c>maps/kladwtwn.map</c>, Map 9).
-/// Pairs continuous dual-sided PBR walls (45°-beveled Dark Art-Deco basalt panels, 3-zone Buckner terracotta masonry over
-/// dark stone dado &amp; parapet coping, smooth sinusoidal corrugated tin shacks with interior timber framing &amp; cross-braces)
-/// with sculpted Blender <c>KitV2</c> corners, windows, doorways, organic fractured ruins, recessed parapet roofs, and
-/// vaporized 2nd-story blasted roofs with crater-rim joists &amp; sheared rebar parapets.
+/// 2K-4K Remake Grade procedural architectural wall &amp; anti-tiled roof mesh builder for Klamath Downtown (<c>maps/kladwtwn.map</c>, Map 9).
+/// Features:
+/// - Deep monumental Art-Deco facade relief (8.2cm stepped pilasters, dark coffer soffits, 8.8cm overhanging cornices, zero horizontal lines)
+/// - Full-depth open window voids for 22cm-recessed broken-glass <c>KitV2</c> casements
+/// - 100% sinusoidal corrugated &amp; bolted scrap-patch sheet-metal shacks (eliminating flat cement-like walls on Vic's Shack &amp; Dunton's Shed)
+/// - Scalloped uneven corrugated shack eaves + overlapped 3D rusty roof patch sheets
+/// - Dual-scale rotated stochastic UV roof shader eliminating perceptible texture tiling + 4 asymmetric blast-parapet silhouettes.
 /// </summary>
 public partial class TemplePreview
 {
     private const string KlamathWallTexDir = "res://Assets/Klamath/Downtown/Textures/";
+
+    private const string KlamathRoofAntiTileShaderCode = @"
+shader_type spatial;
+render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_schlick_ggx;
+
+uniform vec4 albedo_tint : source_color = vec4(1.0);
+uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D orm_tex : hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform float uv_world_scale = 0.38;
+uniform float normal_strength = 1.0;
+uniform float roughness_scale = 0.92;
+uniform float metallic_scale = 0.0;
+uniform float specular_val = 0.20;
+
+varying vec3 v_world_pos;
+
+float roofHash(vec2 p) {
+    p = fract(p * vec2(127.1, 311.7));
+    p += dot(p, p + 34.23);
+    return fract(p.x * p.y);
+}
+
+float roofNoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(
+        mix(roofHash(i), roofHash(i + vec2(1.0, 0.0)), f.x),
+        mix(roofHash(i + vec2(0.0, 1.0)), roofHash(i + vec2(1.0, 1.0)), f.x),
+        f.y);
+}
+
+void vertex() {
+    v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+
+void fragment() {
+    // Stochastic per-sheet UV phase jitter + multi-scale world-space tar/soot/bleach modulation -> ZERO perceptible tiling!
+    vec2 wp = v_world_pos.xz;
+    vec2 sheet_cell = floor(wp * vec2(0.42, 0.24));
+    float sheet_rnd = roofHash(sheet_cell);
+    float sheet_rnd2 = roofHash(sheet_cell + vec2(17.3, 9.1));
+
+    vec2 uv1 = wp * uv_world_scale + vec2(0.0, sheet_rnd * 0.73);
+    vec2 uv2 = wp * (uv_world_scale * 0.57) + vec2(3.71 + sheet_rnd2 * 0.41, 7.13);
+
+    float n_low = roofNoise(wp * 0.075);
+    float n_mid = roofNoise(wp * 0.21 + vec2(5.2, 1.9));
+    float n_detail = roofNoise(wp * 0.65 + vec2(2.4, 8.8));
+    float blend = smoothstep(0.28, 0.72, n_low * 0.60 + n_mid * 0.40);
+
+    vec3 alb1 = texture(albedo_tex, uv1).rgb;
+    vec3 alb2 = texture(albedo_tex, uv2).rgb;
+    vec3 orm1 = texture(orm_tex, uv1).rgb;
+    vec3 orm2 = texture(orm_tex, uv2).rgb;
+    vec3 nrm1 = texture(normal_tex, uv1).rgb;
+    vec3 nrm2 = texture(normal_tex, uv2).rgb;
+
+    vec3 col = mix(alb1, alb2, blend * 0.62) * albedo_tint.rgb;
+    // Per-sheet weathered age variation + localized bitumen tar patches & rainwater soot ponding
+    col *= mix(0.87, 1.13, sheet_rnd * 0.45 + n_low * 0.55);
+    float tar_patch = smoothstep(0.56, 0.80, roofNoise(wp * 0.16 + vec2(11.3, 4.7)) * 0.75 + n_detail * 0.25);
+    col = mix(col, vec3(0.075, 0.068, 0.062), tar_patch * 0.52);
+
+    ALBEDO = col;
+    NORMAL_MAP = normalize(mix(nrm1 * 2.0 - 1.0, nrm2 * 2.0 - 1.0, blend * 0.55) * mix(1.0, 0.45, tar_patch)) * 0.5 + 0.5;
+    NORMAL_MAP_DEPTH = normal_strength;
+
+    vec3 orm = mix(orm1, orm2, blend * 0.55);
+    AO = orm.r * mix(1.0, 0.76, tar_patch);
+    AO_LIGHT_AFFECT = 0.60;
+    ROUGHNESS = clamp(orm.g * roughness_scale + tar_patch * 0.05, 0.80, 0.99);
+    METALLIC = orm.b * metallic_scale * (1.0 - tar_patch * 0.8);
+    SPECULAR = specular_val;
+}
+";
+
+    private Shader? _klamathRoofAntiTileShader;
 
     private enum KlamathMatSlot : byte
     {
@@ -28,8 +109,8 @@ public partial class TemplePreview
         WallCap = 6,
         TrimDark = 7,
         TrimBrickStone = 8,
-        BronzeAccent = 9,
-        WindowGlass = 10,
+        CavityShadow = 9,
+        BronzeAccent = 10,
         ShackWood = 11,
         RustyRebar = 12
     }
@@ -119,10 +200,6 @@ public partial class TemplePreview
                     Vector3.Down);
         }
 
-        /// <summary>
-        /// Emits a 45°-chamfered architectural stone/metal trim block (pilasters, plinths, belt-courses, copings)
-        /// so edges catch natural Fallout-grade bevel speculars instead of sharp voxel 90° corners.
-        /// </summary>
         public void AddChamferedBox(
             float x0, float x1, float y0, float y1, float z0, float z1,
             float bevel = 0.018f,
@@ -203,21 +280,17 @@ public partial class TemplePreview
             }
         }
 
-        /// <summary>
-        /// Emits a true smooth sinusoidal vertical corrugated tin sheet span (front &amp; back faces + thin top lip)
-        /// with continuous analytical normals instead of blocky square ribs.
-        /// </summary>
         public void AddSinusoidalCorrugatedWall(
             bool axisX, float perp, float a0, float a1, float y0, float y1,
-            float halfThick = 0.013f, float waveAmp = 0.022f, float wavePitch = 0.155f, float uvScale = 2.4f)
+            float halfThick = 0.013f, float waveAmp = 0.025f, float wavePitch = 0.15f, float uvScale = 2.3f, float uvPhase = 0f)
         {
             float span = a1 - a0;
             if (span < 0.012f || y1 - y0 < 0.012f) return;
-            int steps = Math.Max(2, (int)MathF.Ceiling(span / 0.036f));
+            int steps = Math.Max(2, (int)MathF.Ceiling(span / 0.034f));
             float da = span / steps;
             float k = MathF.Tau / wavePitch;
             float inv = 1f / uvScale;
-            float vy0 = 1f - y0 * inv, vy1 = 1f - y1 * inv;
+            float vy0 = 1f - y0 * inv + uvPhase, vy1 = 1f - y1 * inv + uvPhase;
 
             for (int i = 0; i < steps; i++)
             {
@@ -237,11 +310,11 @@ public partial class TemplePreview
 
                     AddQuadSmooth(
                         new(u0, y0, zPos0), new(u1, y0, zPos1), new(u1, y1, zPos1), new(u0, y1, zPos0),
-                        new(u0 * inv, vy0), new(u1 * inv, vy0), new(u1 * inv, vy1), new(u0 * inv, vy1),
+                        new((u0 + uvPhase) * inv, vy0), new((u1 + uvPhase) * inv, vy0), new((u1 + uvPhase) * inv, vy1), new((u0 + uvPhase) * inv, vy1),
                         nPos0, nPos1, nPos1, nPos0);
                     AddQuadSmooth(
                         new(u1, y0, zNeg1), new(u0, y0, zNeg0), new(u0, y1, zNeg0), new(u1, y1, zNeg1),
-                        new(u1 * inv, vy0), new(u0 * inv, vy0), new(u0 * inv, vy1), new(u1 * inv, vy1),
+                        new((u1 + uvPhase) * inv, vy0), new((u0 + uvPhase) * inv, vy0), new((u0 + uvPhase) * inv, vy1), new((u1 + uvPhase) * inv, vy1),
                         -nPos1, -nPos0, -nPos0, -nPos1);
                     AddQuad(
                         new(u0, y1, zNeg0), new(u1, y1, zNeg1), new(u1, y1, zPos1), new(u0, y1, zPos0),
@@ -257,11 +330,11 @@ public partial class TemplePreview
 
                     AddQuadSmooth(
                         new(xPos1, y0, u1), new(xPos0, y0, u0), new(xPos0, y1, u0), new(xPos1, y1, u1),
-                        new(u1 * inv, vy0), new(u0 * inv, vy0), new(u0 * inv, vy1), new(u1 * inv, vy1),
+                        new((u1 + uvPhase) * inv, vy0), new((u0 + uvPhase) * inv, vy0), new((u0 + uvPhase) * inv, vy1), new((u1 + uvPhase) * inv, vy1),
                         nPos1, nPos0, nPos0, nPos1);
                     AddQuadSmooth(
                         new(xNeg0, y0, u0), new(xNeg1, y0, u1), new(xNeg1, y1, u1), new(xNeg0, y1, u0),
-                        new(u0 * inv, vy0), new(u1 * inv, vy0), new(u1 * inv, vy1), new(u0 * inv, vy1),
+                        new((u0 + uvPhase) * inv, vy0), new((u1 + uvPhase) * inv, vy0), new((u1 + uvPhase) * inv, vy1), new((u0 + uvPhase) * inv, vy1),
                         -nPos0, -nPos1, -nPos1, -nPos0);
                     AddQuad(
                         new(xNeg0, y1, u0), new(xPos0, y1, u0), new(xPos1, y1, u1), new(xNeg1, y1, u1),
@@ -271,16 +344,13 @@ public partial class TemplePreview
             }
         }
 
-        /// <summary>
-        /// Emits a true smooth sinusoidal corrugated sheet-metal roof patch over [x0..x1] x [z0..z1] with visible undulating eaves.
-        /// </summary>
         public void AddSinusoidalCorrugatedRoof(
             float x0, float x1, float z0, float z1, float baseY,
             bool emitNegX, bool emitPosX, bool emitNegZ, bool emitPosZ,
-            float sheetThick = 0.024f, float waveAmp = 0.022f, float wavePitch = 0.17f, float uvScale = 2.2f)
+            float sheetThick = 0.024f, float waveAmp = 0.024f, float wavePitch = 0.165f, float uvScale = 2.4f, float uvOffset = 0f)
         {
             if (x1 - x0 < 0.02f || z1 - z0 < 0.02f) return;
-            int steps = Math.Max(3, (int)MathF.Ceiling((x1 - x0) / 0.042f));
+            int steps = Math.Max(3, (int)MathF.Ceiling((x1 - x0) / 0.040f));
             float dx = (x1 - x0) / steps;
             float k = MathF.Tau / wavePitch;
             float inv = 1f / uvScale;
@@ -301,7 +371,10 @@ public partial class TemplePreview
 
                 AddQuadSmooth(
                     new(u0, yt0, z0), new(u1, yt1, z0), new(u1, yt1, z1), new(u0, yt0, z1),
-                    new(u0 * inv, z0 * inv), new(u1 * inv, z0 * inv), new(u1 * inv, z1 * inv), new(u0 * inv, z1 * inv),
+                    new((u0 + uvOffset) * inv, (z0 + uvOffset * 0.7f) * inv),
+                    new((u1 + uvOffset) * inv, (z0 + uvOffset * 0.7f) * inv),
+                    new((u1 + uvOffset) * inv, (z1 + uvOffset * 0.7f) * inv),
+                    new((u0 + uvOffset) * inv, (z1 + uvOffset * 0.7f) * inv),
                     nTop0, nTop1, nTop1, nTop0);
                 AddQuadSmooth(
                     new(u0, yb0, z1), new(u1, yb1, z1), new(u1, yb1, z0), new(u0, yb0, z0),
@@ -353,7 +426,8 @@ public partial class TemplePreview
         float metallic,
         float normalScale,
         bool useMetallicMap,
-        float specular = 0.22f)
+        float specular = 0.20f,
+        bool enableUrbanWeathering = true)
     {
         var mat = _worldResources.Own(new StandardMaterial3D
         {
@@ -364,9 +438,11 @@ public partial class TemplePreview
             NormalEnabled = true,
             NormalScale = normalScale,
             AOEnabled = true,
-            AOLightAffect = 0.55f,
+            AOLightAffect = 0.58f,
             TextureFilter = BaseMaterial3D.TextureFilterEnum.LinearWithMipmapsAnisotropic
         });
+        if (enableUrbanWeathering)
+            mat.SetMeta("urban_weathering", 1f);
 
         string albedoPath = $"{KlamathWallTexDir}{prefix}_albedo.png";
         string normalPath = $"{KlamathWallTexDir}{prefix}_normal.png";
@@ -392,56 +468,87 @@ public partial class TemplePreview
         return mat;
     }
 
+    private ShaderMaterial CreateKlamathAntiTiledRoofMaterial(
+        string prefix,
+        Color tint,
+        float uvWorldScale,
+        float roughnessScale,
+        float metallicScale,
+        float normalStrength,
+        float specular = 0.18f)
+    {
+        _klamathRoofAntiTileShader ??= _resources.Own(new Shader { Code = KlamathRoofAntiTileShaderCode });
+        var mat = _worldResources.Own(new ShaderMaterial { Shader = _klamathRoofAntiTileShader });
+        mat.SetShaderParameter("albedo_tint", tint);
+        mat.SetShaderParameter("uv_world_scale", uvWorldScale);
+        mat.SetShaderParameter("roughness_scale", roughnessScale);
+        mat.SetShaderParameter("metallic_scale", metallicScale);
+        mat.SetShaderParameter("normal_strength", normalStrength);
+        mat.SetShaderParameter("specular_val", specular);
+
+        string albedoPath = $"{KlamathWallTexDir}{prefix}_albedo.png";
+        string normalPath = $"{KlamathWallTexDir}{prefix}_normal.png";
+        string ormPath = $"{KlamathWallTexDir}{prefix}_orm.png";
+        if (ResourceLoader.Exists(albedoPath))
+            mat.SetShaderParameter("albedo_tex", ResourceLoader.Load<Texture2D>(albedoPath));
+        if (ResourceLoader.Exists(normalPath))
+            mat.SetShaderParameter("normal_tex", ResourceLoader.Load<Texture2D>(normalPath));
+        if (ResourceLoader.Exists(ormPath))
+            mat.SetShaderParameter("orm_tex", ResourceLoader.Load<Texture2D>(ormPath));
+        return mat;
+    }
+
     private Dictionary<KlamathMatSlot, StandardMaterial3D> CreateKlamathWallMaterials()
     {
         var mats = new Dictionary<KlamathMatSlot, StandardMaterial3D>
         {
-            // Matte pitted pre-war dark basalt/cast-stone (metallic=0, specular=0.18 -> ZERO plastic sheen!)
+            // Cool dark slate-charcoal pre-war basalt/concrete (ZERO horizontal lines, crisp aggregate normal!)
             [KlamathMatSlot.DarkArtDeco] = LoadKlamathWallPbrMaterial(
-                "KlaWall_DarkArtDeco", new Color(0.94f, 0.96f, 0.99f), roughnessScale: 0.96f, metallic: 0.0f, normalScale: 0.92f, useMetallicMap: false, specular: 0.18f),
+                "KlaWall_DarkArtDeco", new Color(0.90f, 0.93f, 0.97f), roughnessScale: 0.95f, metallic: 0.0f, normalScale: 1.05f, useMetallicMap: false, specular: 0.18f),
             [KlamathMatSlot.RedBrick] = LoadKlamathWallPbrMaterial(
-                "KlaWall_RedBrick", new Color(0.82f, 0.76f, 0.73f), roughnessScale: 0.96f, metallic: 0.0f, normalScale: 0.98f, useMetallicMap: false, specular: 0.16f),
+                "KlaWall_RedBrick", new Color(0.84f, 0.80f, 0.77f), roughnessScale: 0.96f, metallic: 0.0f, normalScale: 1.15f, useMetallicMap: false, specular: 0.16f),
             [KlamathMatSlot.InteriorPlaster] = LoadKlamathWallPbrMaterial(
-                "KlaWall_InteriorPlaster", new Color(0.92f, 0.93f, 0.95f), roughnessScale: 0.96f, metallic: 0.0f, normalScale: 0.80f, useMetallicMap: false, specular: 0.16f),
+                "KlaWall_InteriorPlaster", new Color(0.96f, 0.95f, 0.93f), roughnessScale: 0.97f, metallic: 0.0f, normalScale: 0.88f, useMetallicMap: false, specular: 0.12f, enableUrbanWeathering: false),
+            // True metallic galvanized zinc vs matte flaky rust!
             [KlamathMatSlot.ShackCorrugated] = LoadKlamathWallPbrMaterial(
-                "KlaWall_ShackCorrugated", new Color(0.92f, 0.90f, 0.88f), roughnessScale: 0.84f, metallic: 0.34f, normalScale: 1.05f, useMetallicMap: true, specular: 0.34f),
+                "KlaWall_ShackCorrugated", new Color(0.95f, 0.93f, 0.91f), roughnessScale: 0.92f, metallic: 0.82f, normalScale: 1.10f, useMetallicMap: true, specular: 0.42f),
             [KlamathMatSlot.ShackMetal] = LoadKlamathWallPbrMaterial(
-                "KlaWall_ShackMetal", new Color(0.92f, 0.90f, 0.88f), roughnessScale: 0.84f, metallic: 0.36f, normalScale: 1.02f, useMetallicMap: true, specular: 0.34f),
+                "KlaWall_ShackMetal", new Color(0.95f, 0.92f, 0.88f), roughnessScale: 0.92f, metallic: 0.78f, normalScale: 1.10f, useMetallicMap: true, specular: 0.40f),
             [KlamathMatSlot.Cinderblock] = LoadKlamathWallPbrMaterial(
-                "KlaWall_Cinderblock", new Color(0.88f, 0.88f, 0.90f), roughnessScale: 0.96f, metallic: 0.0f, normalScale: 0.85f, useMetallicMap: false, specular: 0.18f),
+                "KlaWall_Cinderblock", new Color(0.88f, 0.88f, 0.90f), roughnessScale: 0.96f, metallic: 0.0f, normalScale: 0.90f, useMetallicMap: false, specular: 0.16f),
 
             [KlamathMatSlot.WallCap] = LoadKlamathWallPbrMaterial(
-                "KlaWall_DarkArtDeco", new Color(0.76f, 0.78f, 0.82f), roughnessScale: 0.96f, metallic: 0.0f, normalScale: 0.72f, useMetallicMap: false, specular: 0.16f),
+                "KlaWall_DarkArtDeco", new Color(0.74f, 0.76f, 0.80f), roughnessScale: 0.96f, metallic: 0.0f, normalScale: 0.80f, useMetallicMap: false, specular: 0.16f),
             [KlamathMatSlot.TrimDark] = LoadKlamathWallPbrMaterial(
-                "KlaWall_DarkArtDeco", new Color(1.14f, 1.15f, 1.18f), roughnessScale: 0.92f, metallic: 0.0f, normalScale: 0.78f, useMetallicMap: false, specular: 0.22f),
+                "KlaWall_DarkArtDeco", new Color(1.16f, 1.18f, 1.22f), roughnessScale: 0.90f, metallic: 0.0f, normalScale: 0.85f, useMetallicMap: false, specular: 0.24f),
             [KlamathMatSlot.TrimBrickStone] = LoadKlamathWallPbrMaterial(
-                "KlaWall_DarkArtDeco", new Color(1.06f, 1.04f, 1.04f), roughnessScale: 0.94f, metallic: 0.0f, normalScale: 0.80f, useMetallicMap: false, specular: 0.20f),
+                "KlaWall_DarkArtDeco", new Color(1.04f, 1.02f, 1.02f), roughnessScale: 0.93f, metallic: 0.0f, normalScale: 0.88f, useMetallicMap: false, specular: 0.20f),
+            [KlamathMatSlot.CavityShadow] = _worldResources.Own(new StandardMaterial3D
+            {
+                AlbedoColor = new Color(0.035f, 0.038f, 0.042f),
+                Roughness = 0.98f,
+                Metallic = 0.0f,
+                MetallicSpecular = 0.08f
+            }),
             [KlamathMatSlot.BronzeAccent] = _worldResources.Own(new StandardMaterial3D
             {
-                AlbedoColor = new Color(0.50f, 0.36f, 0.20f),
-                Roughness = 0.50f,
-                Metallic = 0.64f,
-                MetallicSpecular = 0.55f
-            }),
-            [KlamathMatSlot.WindowGlass] = _worldResources.Own(new StandardMaterial3D
-            {
-                AlbedoColor = new Color(0.28f, 0.31f, 0.34f),
-                Roughness = 0.26f,
-                Metallic = 0.18f,
-                MetallicSpecular = 0.65f
+                AlbedoColor = new Color(0.46f, 0.31f, 0.16f),
+                Roughness = 0.44f,
+                Metallic = 0.78f,
+                MetallicSpecular = 0.60f
             }),
             [KlamathMatSlot.ShackWood] = _worldResources.Own(new StandardMaterial3D
             {
-                AlbedoColor = new Color(0.30f, 0.20f, 0.13f),
-                Roughness = 0.93f,
+                AlbedoColor = new Color(0.28f, 0.185f, 0.12f),
+                Roughness = 0.94f,
                 Metallic = 0.0f,
-                MetallicSpecular = 0.14f
+                MetallicSpecular = 0.12f
             }),
             [KlamathMatSlot.RustyRebar] = _worldResources.Own(new StandardMaterial3D
             {
-                AlbedoColor = new Color(0.18f, 0.11f, 0.08f),
+                AlbedoColor = new Color(0.20f, 0.105f, 0.068f),
                 Roughness = 0.84f,
-                Metallic = 0.38f,
+                Metallic = 0.36f,
                 MetallicSpecular = 0.30f
             })
         };
@@ -460,12 +567,12 @@ public partial class TemplePreview
 
     private static float StyleUvScale(KlamathWallStyle style) => style switch
     {
-        KlamathWallStyle.RedBrick => 1.65f,
-        KlamathWallStyle.InteriorPlaster => 2.4f,
+        KlamathWallStyle.RedBrick => 1.70f,
+        KlamathWallStyle.InteriorPlaster => 2.5f,
         KlamathWallStyle.Cinderblock => 1.8f,
-        KlamathWallStyle.ShackCorrugated => 2.4f,
-        KlamathWallStyle.ShackMetal => 2.2f,
-        _ => 2.2f
+        KlamathWallStyle.ShackCorrugated => 2.3f,
+        KlamathWallStyle.ShackMetal => 2.3f,
+        _ => 2.35f
     };
 
     private static bool IsShackStyle(KlamathWallStyle s) =>
@@ -474,11 +581,13 @@ public partial class TemplePreview
     private static bool IsDoorOpeningKind(KlamathOpeningKind k) =>
         k is KlamathOpeningKind.Door or KlamathOpeningKind.ArtDecoDoor or KlamathOpeningKind.VicBulkheadDoor;
 
-    /// <summary>
-    /// Builds continuous procedural <see cref="ArrayMesh"/> batches for every <see cref="KlamathWallRun"/> and
-    /// interior <see cref="KlamathCornerJoint"/> (exterior corners, windows, Art-Deco doorways, Vic's hero modules,
-    /// and fractured ruins are spawned as sculpted Blender <c>KitV2</c> GLB batches in <see cref="BuildKlamathDowntown"/>).
-    /// </summary>
+    private static uint HashU32(int seed)
+    {
+        uint x = (uint)seed * 747796405u + 2891336453u;
+        x = ((x >> (int)((x >> 28) + 4u)) ^ x) * 277803737u;
+        return (x >> 22) ^ x;
+    }
+
     private void BuildKlamathWallMeshes(Node3D parent, KlamathWallPlan plan)
     {
         Dictionary<KlamathMatSlot, StandardMaterial3D> materials = CreateKlamathWallMaterials();
@@ -525,18 +634,45 @@ public partial class TemplePreview
         float negUv = StyleUvScale(run.NegFaceStyle);
         float posUv = StyleUvScale(run.PosFaceStyle);
         bool isShack = IsShackStyle(run.NegFaceStyle) || IsShackStyle(run.PosFaceStyle);
-        bool isCorrugated = run.NegFaceStyle == KlamathWallStyle.ShackCorrugated || run.PosFaceStyle == KlamathWallStyle.ShackCorrugated;
         KlamathMatSlot capSlot = isShack ? negSlot : KlamathMatSlot.WallCap;
         KlamathMatSlot jambSlot = isShack ? KlamathMatSlot.ShackWood : KlamathMatSlot.TrimDark;
+
+        void EmitChamferedLocal(KlamathMatSlot slot, float a0, float a1, float y0, float y1, float p0, float p1, float bevel = 0.016f, float uvScale = 1.6f, bool emitBottom = false)
+        {
+            if (a1 - a0 < 0.003f || y1 - y0 < 0.003f || p1 - p0 < 0.003f) return;
+            if (axisX)
+                accums[slot].AddChamferedBox(a0, a1, y0, y1, perp + p0, perp + p1, bevel, uvScale, emitBottom);
+            else
+                accums[slot].AddChamferedBox(perp + p0, perp + p1, y0, y1, a0, a1, bevel, uvScale, emitBottom);
+        }
 
         void EmitDualWallSlab(
             float a0, float a1, float y0, float y1,
             bool emitTop, bool emitBottom, bool emitStartCap, bool emitEndCap)
         {
             if (a1 - a0 < 0.005f || y1 - y0 < 0.005f) return;
-            if (isCorrugated)
+
+            // ALL shack walls (BOTH ShackCorrugated AND ShackMetal!) render as thin 3D mismatched corrugated & scrap sheet metal!
+            // Eliminates 100% of flat cement-like box walls on Vic's Shack, Dunton's Shed, and Outhouses!
+            if (isShack)
             {
-                accums[KlamathMatSlot.ShackCorrugated].AddSinusoidalCorrugatedWall(axisX, perp, a0, a1, y0, y1, uvScale: negUv);
+                const float sheetPanelW = 1.15f;
+                int panels = Math.Max(1, (int)MathF.Round((a1 - a0) / sheetPanelW));
+                float pw = (a1 - a0) / panels;
+                for (int p = 0; p < panels; p++)
+                {
+                    float pa0 = a0 + p * pw;
+                    float pa1 = pa0 + pw;
+                    uint ph = HashU32((int)MathF.Round((pa0 + perp * 3.7f) * 10f) + p * 17);
+                    KlamathMatSlot sheetSlot = (ph % 3u) == 0u ? KlamathMatSlot.ShackMetal : KlamathMatSlot.ShackCorrugated;
+                    float uvShift = ((ph >> 4) & 31u) * 0.13f;
+                    float amp = 0.021f + ((ph >> 9) & 3u) * 0.003f;
+                    accums[sheetSlot].AddSinusoidalCorrugatedWall(axisX, perp, pa0, pa1, y0, y1, waveAmp: amp, uvScale: negUv, uvPhase: uvShift);
+
+                    // Overlapping sheet lap-seam strap between adjacent corrugated sheets
+                    if (p > 0 && y1 - y0 > 1.2f)
+                        EmitChamferedLocal(KlamathMatSlot.ShackMetal, pa0 - 0.022f, pa0 + 0.022f, y0, y1, -0.042f, 0.042f, bevel: 0.005f);
+                }
                 return;
             }
 
@@ -573,21 +709,11 @@ public partial class TemplePreview
             }
         }
 
-        void EmitChamferedLocal(KlamathMatSlot slot, float a0, float a1, float y0, float y1, float p0, float p1, float bevel = 0.016f, float uvScale = 1.6f, bool emitBottom = false)
-        {
-            if (a1 - a0 < 0.003f || y1 - y0 < 0.003f || p1 - p0 < 0.003f) return;
-            if (axisX)
-                accums[slot].AddChamferedBox(a0, a1, y0, y1, perp + p0, perp + p1, bevel, uvScale, emitBottom);
-            else
-                accums[slot].AddChamferedBox(perp + p0, perp + p1, y0, y1, a0, a1, bevel, uvScale, emitBottom);
-        }
-
         var solidIntervals = new List<(float A0, float A1)>();
         float cur = from;
 
         foreach (KlamathWallOpening op in run.Openings)
         {
-            // VicBulkheadDoor & VicShutterHatch are full-height sculpted Blender hero wall bays!
             float carve0 = op.Kind == KlamathOpeningKind.VicBulkheadDoor
                 ? (float)op.CenterAlong - 1.62f
                 : op.Kind == KlamathOpeningKind.VicShutterHatch
@@ -618,31 +744,30 @@ public partial class TemplePreview
             float ob = Math.Clamp((float)op.BottomY, 0f, h - 0.15f);
             float ot = Math.Clamp((float)op.TopY, ob + 0.15f, h - 0.08f);
 
+            // Emit solid wall ONLY below sill (0..ob) and above lintel (ot..h) so windows & doorways are true full-depth hollow reveals!
             if (ob > 0.02f)
                 EmitDualWallSlab(o0, o1, 0f, ob, emitTop: true, emitBottom: false, emitStartCap: false, emitEndCap: false);
 
             if (ot < h - 0.02f)
                 EmitDualWallSlab(o0, o1, ot, h, emitTop: true, emitBottom: true, emitStartCap: false, emitEndCap: false);
 
-            // Standard interior / brick / shack doorways get 45°-chamfered doorframes;
-            // ArtDecoDoor, Window, and ShackWindow use sculpted Blender KitV2 GLBs!
             if (op.Kind == KlamathOpeningKind.Door)
             {
                 if (isShack)
                 {
-                    float frameW = 0.045f;
-                    float frameOut = ht + 0.028f;
+                    float frameW = 0.048f;
+                    float frameOut = 0.052f;
                     EmitChamferedLocal(KlamathMatSlot.ShackWood, o0, o0 + frameW, 0f, ot, -frameOut, frameOut, bevel: 0.008f);
                     EmitChamferedLocal(KlamathMatSlot.ShackWood, o1 - frameW, o1, 0f, ot, -frameOut, frameOut, bevel: 0.008f);
-                    EmitChamferedLocal(KlamathMatSlot.ShackWood, o0 - 0.02f, o1 + 0.02f, ot - 0.035f, ot + 0.035f, -frameOut, frameOut, bevel: 0.008f, emitBottom: true);
+                    EmitChamferedLocal(KlamathMatSlot.ShackWood, o0 - 0.025f, o1 + 0.025f, ot - 0.038f, ot + 0.038f, -frameOut, frameOut, bevel: 0.008f, emitBottom: true);
                 }
                 else
                 {
-                    float frameW = 0.068f;
-                    float frameOut = ht + 0.036f;
-                    EmitChamferedLocal(KlamathMatSlot.TrimDark, o0, o0 + frameW, 0f, ot, -frameOut, frameOut, bevel: 0.014f);
-                    EmitChamferedLocal(KlamathMatSlot.TrimDark, o1 - frameW, o1, 0f, ot, -frameOut, frameOut, bevel: 0.014f);
-                    EmitChamferedLocal(KlamathMatSlot.TrimDark, o0 - 0.045f, o1 + 0.045f, ot - 0.03f, ot + 0.085f, -(ht + 0.046f), ht + 0.046f, bevel: 0.016f, emitBottom: true);
+                    float frameW = 0.072f;
+                    float frameOut = ht + 0.048f;
+                    EmitChamferedLocal(KlamathMatSlot.TrimDark, o0, o0 + frameW, 0f, ot, -frameOut, frameOut, bevel: 0.015f);
+                    EmitChamferedLocal(KlamathMatSlot.TrimDark, o1 - frameW, o1, 0f, ot, -frameOut, frameOut, bevel: 0.015f);
+                    EmitChamferedLocal(KlamathMatSlot.TrimDark, o0 - 0.06f, o1 + 0.06f, ot - 0.02f, ot + 0.105f, -(ht + 0.065f), ht + 0.065f, bevel: 0.018f, emitBottom: true);
                 }
             }
 
@@ -655,21 +780,42 @@ public partial class TemplePreview
             solidIntervals.Add((cur, to));
         }
 
-        // Shack interior wooden rails, vertical studs & standing seams (strictly on interior face(s), 12cm below tin lip!)
+        // Shack exterior scrap-metal repair plates (matching Fallout 2 jcs3002/jds3000!) + interior-only timber framing!
         if (isShack)
         {
-            if (!isCorrugated)
+            if (!run.IsInteriorDivider)
             {
-                // Riveted steel panel standing seams on ShackMetal runs (outside Vic's bulkhead bay)
+                float extSign = (run.PosIsInside && !run.NegIsInside) ? -1f : 1f;
+                float pIn = extSign > 0f ? 0.020f : -0.056f;
+                float pOut = extSign > 0f ? 0.056f : -0.020f;
+                float boltIn = extSign > 0f ? 0.048f : -0.072f;
+                float boltOut = extSign > 0f ? 0.072f : -0.048f;
+
                 foreach (var (s0, s1) in solidIntervals)
                 {
-                    for (float sx = s0 + 0.95f; sx < s1 - 0.35f; sx += 0.95f)
-                        EmitChamferedLocal(KlamathMatSlot.TrimDark, sx - 0.022f, sx + 0.022f, 0f, h, -(ht + 0.014f), ht + 0.014f, bevel: 0.006f);
+                    float span = s1 - s0;
+                    if (span < 1.35f) continue;
+                    int patchSlots = Math.Max(1, (int)MathF.Floor(span / 2.35f));
+                    for (int k = 0; k < patchSlots; k++)
+                    {
+                        uint sh = HashU32((int)MathF.Round((s0 + perp * 5.1f) * 10f) + k * 43);
+                        if ((sh % 3u) == 2u) continue;
+                        float cx = s0 + (k + 0.52f) * (span / patchSlots);
+                        float pw = MathF.Min(span * 0.42f, 0.78f + ((sh >> 4) & 7u) * 0.08f);
+                        float py0 = (sh & 1u) == 0u ? 0.04f : 0.88f;
+                        float py1 = MathF.Min(h - 0.06f, py0 + 1.05f + ((sh >> 8) & 3u) * 0.16f);
+                        float patchUv = 1.45f + (sh & 3u) * 0.37f;
+                        EmitChamferedLocal(KlamathMatSlot.ShackMetal, cx - pw * 0.5f, cx + pw * 0.5f, py0, py1, pIn, pOut, bevel: 0.007f, uvScale: patchUv);
+                        // Corner rivets on bolted scrap-metal patch plate
+                        foreach (float bx in new[] { cx - pw * 0.42f, cx + pw * 0.42f })
+                            foreach (float by in new[] { py0 + 0.08f, py1 - 0.08f })
+                                EmitChamferedLocal(KlamathMatSlot.RustyRebar, bx - 0.018f, bx + 0.018f, by - 0.018f, by + 0.018f, boltIn, boltOut, bevel: 0.004f);
+                    }
                 }
             }
 
-            float beamIn = ht + 0.014f;
-            float beamOut = ht + 0.092f;
+            float beamIn = ht + 0.016f;
+            float beamOut = ht + 0.095f;
             bool emitNegBeam = run.NegIsInside;
             bool emitPosBeam = run.PosIsInside;
 
@@ -699,7 +845,6 @@ public partial class TemplePreview
                     if (emitPosBeam) EmitChamferedLocal(KlamathMatSlot.ShackWood, sx - 0.044f, sx + 0.044f, 0.09f, h - 0.24f, beamIn, beamOut, bevel: 0.009f);
                 }
 
-                // Mid-height horizontal waist girt on interior dividers (matching Vic's interior partition!)
                 if (run.IsInteriorDivider && span > 1.35f)
                 {
                     if (emitNegBeam) EmitChamferedLocal(KlamathMatSlot.ShackWood, s0, s1, 1.08f, 1.17f, -beamOut, -beamIn, bevel: 0.009f, emitBottom: true);
@@ -709,9 +854,9 @@ public partial class TemplePreview
             return;
         }
 
-        // Exterior urban architectural detailing:
-        // - Buckner House (RedBrick): 3-zone dark stone dado (0..0.56) + belt-course (0.56..0.68) + terracotta blocks + entablature (2.30..2.46) + coping (2.46..2.60)
-        // - Dark Art-Deco: beveled plinth (0..0.36), recessed basalt panels w/ chamfered vertical pilasters & upper panel header (2.28..2.38), stepped parapet coping (2.38..2.60)
+        // Deep Monumental Urban Architectural Relief:
+        // - Buckner House (RedBrick): stepped stone dado + projecting water-table + multi-tone terracotta masonry + entablature + coping
+        // - Dark Art-Deco: bold 7.2cm stepped plinth, 8.2cm deep twin-stepped pilasters, deep dark coffer shadow soffit, and 8.8cm overhanging cornice!
         if (!run.IsInteriorDivider)
         {
             void EmitExteriorDetailing(KlamathWallStyle faceStyle, float faceSign)
@@ -726,14 +871,13 @@ public partial class TemplePreview
                     EmitChamferedLocal(mat, a0, a1, y0, y1, p0, p1, bevel, 1.6f, bottom);
                 }
 
-                // Non-door intervals along the lower wall for plinth/dado moldings
                 var baseSpans = new List<(float A0, float A1)>();
                 float pCur = from;
                 foreach (KlamathWallOpening op in run.Openings)
                 {
                     if (!IsDoorOpeningKind(op.Kind)) continue;
-                    float d0 = MathF.Max(pCur, (float)(op.CenterAlong - op.Width * 0.5) - 0.04f);
-                    float d1 = MathF.Min(to, (float)(op.CenterAlong + op.Width * 0.5) + 0.04f);
+                    float d0 = MathF.Max(pCur, (float)(op.CenterAlong - op.Width * 0.5) - 0.05f);
+                    float d1 = MathF.Min(to, (float)(op.CenterAlong + op.Width * 0.5) + 0.05f);
                     if (d0 > pCur + 0.05f) baseSpans.Add((pCur, d0));
                     pCur = d1;
                 }
@@ -741,46 +885,46 @@ public partial class TemplePreview
 
                 if (!isArtDeco)
                 {
-                    // Buckner House 3-zone elevation (exact match to nec058 & Kla_V2_Corner_BrickQuoin!)
                     foreach (var (b0, b1) in baseSpans)
                     {
-                        FaceBand(KlamathMatSlot.TrimBrickStone, b0, b1, 0.00f, 0.56f, 0.036f, bevel: 0.018f);
-                        FaceBand(KlamathMatSlot.TrimBrickStone, b0, b1, 0.56f, 0.68f, 0.052f, bevel: 0.015f, bottom: true);
+                        FaceBand(KlamathMatSlot.TrimBrickStone, b0, b1, 0.00f, 0.56f, 0.045f, bevel: 0.018f);
+                        FaceBand(KlamathMatSlot.TrimBrickStone, b0, b1, 0.56f, 0.68f, 0.068f, bevel: 0.016f, bottom: true);
                     }
-                    FaceBand(KlamathMatSlot.TrimBrickStone, from, to, h - 0.30f, h - 0.14f, 0.038f, bevel: 0.014f, bottom: true);
-                    // Full-width parapet coping cap across top of wall
-                    EmitChamferedLocal(KlamathMatSlot.TrimBrickStone, from, to, h - 0.14f, h + 0.01f, -(ht + 0.052f), ht + 0.052f, bevel: 0.018f, emitBottom: true);
+                    FaceBand(KlamathMatSlot.TrimBrickStone, from, to, h - 0.30f, h - 0.14f, 0.048f, bevel: 0.015f, bottom: true);
+                    EmitChamferedLocal(KlamathMatSlot.TrimBrickStone, from, to, h - 0.14f, h + 0.015f, -(ht + 0.072f), ht + 0.072f, bevel: 0.018f, emitBottom: true);
                 }
                 else
                 {
-                    // Dark Art-Deco stepped plinth, sunken panel header, chamfered pilasters, and stepped parapet coping!
+                    // Bold stepped Art-Deco plinth (7.2cm proud at base, 4.8cm water-table ledge)
                     foreach (var (b0, b1) in baseSpans)
                     {
-                        FaceBand(KlamathMatSlot.TrimDark, b0, b1, 0.00f, 0.30f, 0.042f, bevel: 0.018f);
-                        FaceBand(KlamathMatSlot.TrimDark, b0, b1, 0.30f, 0.37f, 0.028f, bevel: 0.012f);
+                        FaceBand(KlamathMatSlot.TrimDark, b0, b1, 0.00f, 0.32f, 0.072f, bevel: 0.020f);
+                        FaceBand(KlamathMatSlot.TrimDark, b0, b1, 0.32f, 0.40f, 0.048f, bevel: 0.014f);
                     }
 
-                    // Stepped upper frieze + full-width overhanging stone parapet coping
-                    FaceBand(KlamathMatSlot.TrimDark, from, to, h - 0.22f, h - 0.11f, 0.034f, bevel: 0.014f, bottom: true);
-                    EmitChamferedLocal(KlamathMatSlot.TrimDark, from, to, h - 0.11f, h + 0.01f, -(ht + 0.050f), ht + 0.050f, bevel: 0.018f, emitBottom: true);
+                    // Deep overhanging Art-Deco frieze (+5.5cm) & crown cornice coping (+8.8cm!) casting strong facade shadow!
+                    FaceBand(KlamathMatSlot.TrimDark, from, to, h - 0.24f, h - 0.12f, 0.055f, bevel: 0.015f, bottom: true);
+                    EmitChamferedLocal(KlamathMatSlot.TrimDark, from, to, h - 0.12f, h + 0.015f, -(ht + 0.088f), ht + 0.088f, bevel: 0.020f, emitBottom: true);
 
-                    const float pitch = 1.05f;
+                    const float pitch = 0.98f;
                     foreach (var (s0, s1) in solidIntervals)
                     {
                         float span = s1 - s0;
-                        if (span < 0.52f) continue;
-                        // Upper recessed panel header bar framing each solid Art-Deco panel bay
-                        FaceBand(KlamathMatSlot.TrimDark, s0 + 0.04f, s1 - 0.04f, h - 0.31f, h - 0.22f, 0.020f, bevel: 0.010f, bottom: true);
+                        if (span < 0.48f) continue;
+
+                        // Deep recessed dark coffer soffit header at top of each sunken panel bay (matches nec003/nec014!)
+                        FaceBand(KlamathMatSlot.CavityShadow, s0 + 0.03f, s1 - 0.03f, h - 0.33f, h - 0.24f, 0.026f, bevel: 0.006f, bottom: true);
+                        FaceBand(KlamathMatSlot.TrimDark, s0 + 0.02f, s1 - 0.02f, h - 0.27f, h - 0.23f, 0.044f, bevel: 0.008f, bottom: true);
 
                         int count = Math.Max(1, (int)MathF.Floor(span / pitch));
                         float step = span / (count + 1);
                         for (int k = 1; k <= count; k++)
                         {
                             float cx = s0 + k * step;
-                            if (cx - from < 0.30f || to - cx < 0.30f) continue;
-                            // Twin-stepped chamfered Art-Deco vertical pilaster
-                            FaceBand(KlamathMatSlot.TrimDark, cx - 0.068f, cx + 0.068f, 0.36f, h - 0.22f, 0.026f, bevel: 0.012f);
-                            FaceBand(KlamathMatSlot.TrimDark, cx - 0.034f, cx + 0.034f, 0.40f, h - 0.26f, 0.042f, bevel: 0.010f);
+                            if (cx - from < 0.28f || to - cx < 0.28f) continue;
+                            // Deep 8.2cm twin-stepped Art-Deco vertical buttress pilaster!
+                            FaceBand(KlamathMatSlot.TrimDark, cx - 0.084f, cx + 0.084f, 0.38f, h - 0.23f, 0.048f, bevel: 0.014f);
+                            FaceBand(KlamathMatSlot.TrimDark, cx - 0.044f, cx + 0.044f, 0.40f, h - 0.24f, 0.082f, bevel: 0.012f);
                         }
                     }
                 }
@@ -793,7 +937,6 @@ public partial class TemplePreview
 
     private static void EmitCornerJointGeometry(KlamathCornerJoint corner, Dictionary<KlamathMatSlot, WallMeshAccum> accums)
     {
-        // All exterior urban, brick & shack corners use sculpted Blender KitV2 GLBs!
         if (KlamathSceneryCatalog.CornerModuleAsset(corner.Kind) != null)
             return;
 
@@ -805,7 +948,7 @@ public partial class TemplePreview
         if (corner.IsShackCorner)
         {
             accums[KlamathMatSlot.ShackWood].AddChamferedBox(cx - 0.052f, cx + 0.052f, 0f, h - 0.12f, cz - 0.052f, cz + 0.052f, bevel: 0.010f);
-            accums[StyleToMatSlot(corner.Style)].AddChamferedBox(cx - 0.036f, cx + 0.036f, 0f, h, cz - 0.036f, cz + 0.036f, bevel: 0.008f);
+            accums[StyleToMatSlot(corner.Style)].AddChamferedBox(cx - 0.038f, cx + 0.038f, 0f, h, cz - 0.038f, cz + 0.038f, bevel: 0.008f);
             return;
         }
 
@@ -813,13 +956,6 @@ public partial class TemplePreview
         accums[bodySlot].AddChamferedBox(cx - hs, cx + hs, 0f, h, cz - hs, cz + hs, bevel: 0.016f, uvScale: StyleUvScale(corner.Style));
     }
 
-    /// <summary>
-    /// Builds a precision wall-snapped 3D roof for <paramref name="cluster"/>:
-    /// - <see cref="KlamathRoofStyle.FlatWoodMetal"/> &amp; <see cref="KlamathRoofStyle.FlatTar"/>: recessed 15cm inside enclosing parapet walls (ZERO street overhang!).
-    /// - <see cref="KlamathRoofStyle.CorrugatedShack"/>: sinusoidal corrugated tin sheet snapped to exact shack walls + crisp 22cm eaves + wooden rafters.
-    /// - <see cref="KlamathRoofStyle.RuinedRoof"/>: scorched 2nd-story floor rubble snapped inside enclosing walls, sagging toward open blast craters,
-    ///   paired with <c>Kla_V2_RuinedRoof_CraterRim_2m.glb</c> cantilevered charred joists and <c>Kla_V2_UpperBlastParapet_2m.glb</c> sheared 2nd-story rebar parapets!
-    /// </summary>
     private void BuildKlamathFittedRoof(Node3D bldgNode, KlamathRoofCluster cluster, KlamathWallPlan wallPlan, GroundPoint origin)
     {
         float halfW = (float)(FalloutGrid.FloorWidth * 0.5);
@@ -851,9 +987,9 @@ public partial class TemplePreview
         if (cluster.Style == KlamathRoofStyle.CorrugatedShack)
         {
             var sheetAccum = new WallMeshAccum();
+            var patchAccum = new WallMeshAccum();
             var woodAccum = new WallMeshAccum();
             float roofBaseY = (float)KlamathWallBuilder.ShackWallHeight - 0.015f;
-            const float eaveOverhang = 0.22f;
 
             foreach (int sq in cluster.Squares)
             {
@@ -874,18 +1010,49 @@ public partial class TemplePreview
                 if (!hasPosZ && TryFindBoundaryWall(WallAxis.X, z1, x0, x1, true, out var wpz)) z1 = (float)wpz.Perp;
                 if (x1 <= x0 + 0.10f || z1 <= z0 + 0.10f) continue;
 
-                float ex0 = x0 - (hasNegX ? 0f : eaveOverhang);
-                float ex1 = x1 + (hasPosX ? 0f : eaveOverhang);
-                float ez0 = z0 - (hasNegZ ? 0f : eaveOverhang);
-                float ez1 = z1 + (hasPosZ ? 0f : eaveOverhang);
+                // Split each cell along X into 2 individual ~0.86m corrugated sheets with stepped Z-course lap & scalloped ragged eaves (matching Image 3!)
+                uint sqHash = HashU32(sq);
+                float courseStepY = ((gz & 1) == 0) ? 0.016f : 0f;
+                float ex0 = x0 - (hasNegX ? 0f : (0.17f + (sqHash & 3u) * 0.03f));
+                float ex1 = x1 + (hasPosX ? 0f : (0.17f + ((sqHash >> 2) & 3u) * 0.03f));
+                float midX = 0.5f * (ex0 + ex1);
 
-                sheetAccum.AddSinusoidalCorrugatedRoof(
-                    ex0, ex1, ez0, ez1, roofBaseY,
-                    emitNegX: !hasNegX, emitPosX: !hasPosX, emitNegZ: !hasNegZ, emitPosZ: !hasPosZ);
+                for (int strip = 0; strip < 2; strip++)
+                {
+                    uint stHash = HashU32(sq * 7 + strip * 31);
+                    float sx0 = strip == 0 ? ex0 : midX;
+                    float sx1 = strip == 0 ? midX : ex1;
+                    // Ragged scalloped eave extension varying 0.15..0.32m per individual corrugated tin sheet!
+                    float southEave = hasPosZ ? 0f : (0.15f + (stHash & 7u) * 0.024f);
+                    float northEave = hasNegZ ? 0f : (0.15f + ((stHash >> 4) & 7u) * 0.022f);
+                    float sz0 = z0 - northEave;
+                    float sz1 = z1 + southEave;
+                    float uvShift = ((stHash >> 8) & 31u) * 0.19f;
+
+                    sheetAccum.AddSinusoidalCorrugatedRoof(
+                        sx0, sx1, sz0, sz1, roofBaseY + courseStepY,
+                        emitNegX: strip == 0 && !hasNegX,
+                        emitPosX: strip == 1 && !hasPosX,
+                        emitNegZ: !hasNegZ,
+                        emitPosZ: !hasPosZ,
+                        uvOffset: uvShift);
+                }
+
+                // 3D Overlapped Rusty Corrugated Repair Patch Sheets (~24% of cells, sitting 2.8cm proud just like Vic's roof in Image 3!)
+                if ((sqHash % 4u) == 1u)
+                {
+                    float px0 = x0 + 0.12f, px1 = x1 - 0.08f;
+                    float pz0 = z0 + 0.10f, pz1 = z1 + (hasPosZ ? -0.12f : 0.18f);
+                    if (px1 - px0 > 0.4f && pz1 - pz0 > 0.4f)
+                        patchAccum.AddSinusoidalCorrugatedRoof(
+                            px0, px1, pz0, pz1, roofBaseY + courseStepY + 0.028f,
+                            emitNegX: true, emitPosX: true, emitNegZ: true, emitPosZ: true,
+                            uvOffset: 1.37f);
+                }
 
                 // Under-eave timber purlin rafters tucked cleanly along exterior edges
-                if (!hasPosZ) woodAccum.AddChamferedBox(ex0 + 0.04f, ex1 - 0.04f, roofBaseY - 0.055f, roofBaseY + 0.005f, z1 - 0.08f, ez1 - 0.04f, bevel: 0.008f, emitBottom: true);
-                if (!hasNegZ) woodAccum.AddChamferedBox(ex0 + 0.04f, ex1 - 0.04f, roofBaseY - 0.055f, roofBaseY + 0.005f, ez0 + 0.04f, z0 + 0.08f, bevel: 0.008f, emitBottom: true);
+                if (!hasPosZ) woodAccum.AddChamferedBox(ex0 + 0.04f, ex1 - 0.04f, roofBaseY - 0.055f, roofBaseY + 0.005f, z1 - 0.08f, z1 + 0.13f, bevel: 0.008f, emitBottom: true);
+                if (!hasNegZ) woodAccum.AddChamferedBox(ex0 + 0.04f, ex1 - 0.04f, roofBaseY - 0.055f, roofBaseY + 0.005f, z0 - 0.13f, z0 + 0.08f, bevel: 0.008f, emitBottom: true);
                 if (!hasNegX) woodAccum.AddChamferedBox(ex0 + 0.04f, x0 + 0.08f, roofBaseY - 0.055f, roofBaseY + 0.005f, z0, z1, bevel: 0.008f, emitBottom: true);
                 if (!hasPosX) woodAccum.AddChamferedBox(x1 - 0.08f, ex1 - 0.04f, roofBaseY - 0.055f, roofBaseY + 0.005f, z0, z1, bevel: 0.008f, emitBottom: true);
             }
@@ -893,7 +1060,7 @@ public partial class TemplePreview
             if (sheetAccum.HasGeometry)
             {
                 StandardMaterial3D sheetMat = LoadKlamathWallPbrMaterial(
-                    "KlaWall_ShackCorrugated", new Color(0.90f, 0.88f, 0.86f), roughnessScale: 0.80f, metallic: 0.38f, normalScale: 1.05f, useMetallicMap: true, specular: 0.36f);
+                    "KlaWall_ShackCorrugated", new Color(0.96f, 0.94f, 0.92f), roughnessScale: 0.88f, metallic: 0.78f, normalScale: 1.08f, useMetallicMap: true, specular: 0.42f, enableUrbanWeathering: false);
                 bldgNode.AddChild(new MeshInstance3D
                 {
                     Name = $"{cluster.Id}_CorrugatedSheet",
@@ -902,9 +1069,21 @@ public partial class TemplePreview
                     CastShadow = GeometryInstance3D.ShadowCastingSetting.On
                 });
             }
+            if (patchAccum.HasGeometry)
+            {
+                StandardMaterial3D patchMat = LoadKlamathWallPbrMaterial(
+                    "KlaWall_ShackMetal", new Color(0.84f, 0.68f, 0.56f), roughnessScale: 0.92f, metallic: 0.45f, normalScale: 1.15f, useMetallicMap: true, specular: 0.30f, enableUrbanWeathering: false);
+                bldgNode.AddChild(new MeshInstance3D
+                {
+                    Name = $"{cluster.Id}_RustPatches",
+                    Mesh = _worldResources.Own(patchAccum.Commit(generateTangents: true)),
+                    MaterialOverride = patchMat,
+                    CastShadow = GeometryInstance3D.ShadowCastingSetting.On
+                });
+            }
             if (woodAccum.HasGeometry)
             {
-                var woodMat = _worldResources.Own(new StandardMaterial3D { AlbedoColor = new Color(0.28f, 0.19f, 0.12f), Roughness = 0.93f });
+                var woodMat = _worldResources.Own(new StandardMaterial3D { AlbedoColor = new Color(0.28f, 0.19f, 0.12f), Roughness = 0.94f });
                 bldgNode.AddChild(new MeshInstance3D
                 {
                     Name = $"{cluster.Id}_Rafters",
@@ -919,10 +1098,15 @@ public partial class TemplePreview
         var deckAccum = new WallMeshAccum();
         var trimAccum = new WallMeshAccum();
         bool isRuined = cluster.Style == KlamathRoofStyle.RuinedRoof;
-        var parapetTransforms = new List<Transform3D>();
-        var craterTransforms = new List<Transform3D>();
+        var roofKitBatches = new Dictionary<string, List<Transform3D>>(StringComparer.OrdinalIgnoreCase);
 
-        // Recessed at Y = 2.39..2.45m so 2.60m exterior walls form a crisp 15cm 4-sided raised parapet!
+        void AddRoofKit(string assetPath, Transform3D tf)
+        {
+            if (!roofKitBatches.TryGetValue(assetPath, out var list))
+                roofKitBatches[assetPath] = list = new List<Transform3D>();
+            list.Add(tf);
+        }
+
         const float deckBottomY = 2.39f;
         const float deckTopY = 2.45f;
 
@@ -957,11 +1141,10 @@ public partial class TemplePreview
                     emitTop: true, emitBottom: true,
                     emitNegX: !hasNegX, emitPosX: !hasPosX, emitNegZ: !hasNegZ, emitPosZ: !hasPosZ);
 
-                // Dark inner parapet flashing cant-strip along wall perimeter (grounds roof cleanly into parapet!)
-                if (wallNegX) trimAccum.AddChamferedBox(x0, x0 + 0.22f, deckTopY, deckTopY + 0.045f, z0, z1, bevel: 0.012f);
-                if (wallPosX) trimAccum.AddChamferedBox(x1 - 0.22f, x1, deckTopY, deckTopY + 0.045f, z0, z1, bevel: 0.012f);
-                if (wallNegZ) trimAccum.AddChamferedBox(x0, x1, deckTopY, deckTopY + 0.045f, z0, z0 + 0.22f, bevel: 0.012f);
-                if (wallPosZ) trimAccum.AddChamferedBox(x0, x1, deckTopY, deckTopY + 0.045f, z1 - 0.22f, z1, bevel: 0.012f);
+                if (wallNegX) trimAccum.AddChamferedBox(x0, x0 + 0.22f, deckTopY, deckTopY + 0.048f, z0, z1, bevel: 0.012f);
+                if (wallPosX) trimAccum.AddChamferedBox(x1 - 0.22f, x1, deckTopY, deckTopY + 0.048f, z0, z1, bevel: 0.012f);
+                if (wallNegZ) trimAccum.AddChamferedBox(x0, x1, deckTopY, deckTopY + 0.048f, z0, z0 + 0.22f, bevel: 0.012f);
+                if (wallPosZ) trimAccum.AddChamferedBox(x0, x1, deckTopY, deckTopY + 0.048f, z1 - 0.22f, z1, bevel: 0.012f);
             }
             else
             {
@@ -970,7 +1153,6 @@ public partial class TemplePreview
                 bool craterNegZ = !hasNegZ && !wallNegZ;
                 bool craterPosZ = !hasPosZ && !wallPosZ;
 
-                // Sag roof corners organically downward (-7cm) wherever the 2nd-story floor collapsed into a blast crater!
                 float y00 = deckTopY - ((craterNegX || craterNegZ) ? 0.07f : 0f);
                 float y10 = deckTopY - ((craterPosX || craterNegZ) ? 0.07f : 0f);
                 float y11 = deckTopY - ((craterPosX || craterPosZ) ? 0.07f : 0f);
@@ -986,53 +1168,60 @@ public partial class TemplePreview
                     new(x0 * inv, z1 * inv), new(x1 * inv, z1 * inv), new(x1 * inv, z0 * inv), new(x0 * inv, z0 * inv),
                     Vector3.Down);
 
-                // Scorched collapsed 2nd-story beam / rubble mound relief on surviving roof squares
-                uint hSeed = (uint)(sq * 2654435761u);
-                if ((hSeed % 5u) == 0u && !craterNegX && !craterPosX && !craterNegZ && !craterPosZ)
+                uint hSeed = HashU32(sq);
+                if ((hSeed % 6u) == 0u && !craterNegX && !craterPosX && !craterNegZ && !craterPosZ)
                 {
                     float mx = 0.5f * (x0 + x1) + (((hSeed >> 8) & 15) / 15f - 0.5f) * 0.45f;
                     float mz = 0.5f * (z0 + z1) + (((hSeed >> 12) & 15) / 15f - 0.5f) * 0.45f;
-                    trimAccum.AddChamferedBox(mx - 0.55f, mx + 0.55f, deckTopY - 0.01f, deckTopY + 0.085f, mz - 0.14f, mz + 0.14f, bevel: 0.022f);
+                    trimAccum.AddChamferedBox(mx - 0.48f, mx + 0.48f, deckTopY - 0.01f, deckTopY + 0.075f, mz - 0.13f, mz + 0.13f, bevel: 0.022f);
                 }
 
-                // Queue sheared-off 2nd-story concrete + bent rebar parapets on exterior walls, and cantilevered charred joists on crater rims!
-                const float parapetBaseY = 2.55f;
+                // Distribute across 4 distinct asymmetric UpperBlastParapet variants (A/B/C/D) — ZERO repetitive sawtooth pattern!
+                const float parapetBaseY = 2.56f;
                 const float craterRimY = 2.39f;
                 float spanZ = z1 - z0, spanX = x1 - x0;
                 float midZ = 0.5f * (z0 + z1), midX = 0.5f * (x0 + x1);
 
                 if (wallNegX)
-                    parapetTransforms.Add(new Transform3D(new Basis(Vector3.Up, -Mathf.Pi * 0.5f) * Basis.FromScale(new Vector3(spanZ / 2.0f, 1f, 1f)), new Vector3((float)wnx.Perp, parapetBaseY, midZ)));
+                    AddRoofKit(KlamathSceneryCatalog.UpperBlastParapetVariantAsset((int)HashU32(sq * 11 + 1)),
+                        new Transform3D(new Basis(Vector3.Up, -Mathf.Pi * 0.5f) * Basis.FromScale(new Vector3(spanZ / 2.0f, 1f, 1f)), new Vector3((float)wnx.Perp, parapetBaseY, midZ)));
                 else if (craterNegX)
-                    craterTransforms.Add(new Transform3D(new Basis(Vector3.Up, -Mathf.Pi * 0.5f) * Basis.FromScale(new Vector3(spanZ / 1.8f, 1f, 1f)), new Vector3(x0, craterRimY, midZ)));
+                    AddRoofKit(KlamathSceneryCatalog.RuinedRoofCraterRimAsset,
+                        new Transform3D(new Basis(Vector3.Up, -Mathf.Pi * 0.5f) * Basis.FromScale(new Vector3(spanZ / 1.8f, 1f, 1f)), new Vector3(x0, craterRimY, midZ)));
 
                 if (wallPosX)
-                    parapetTransforms.Add(new Transform3D(new Basis(Vector3.Up, Mathf.Pi * 0.5f) * Basis.FromScale(new Vector3(spanZ / 2.0f, 1f, 1f)), new Vector3((float)wpx.Perp, parapetBaseY, midZ)));
+                    AddRoofKit(KlamathSceneryCatalog.UpperBlastParapetVariantAsset((int)HashU32(sq * 11 + 2)),
+                        new Transform3D(new Basis(Vector3.Up, Mathf.Pi * 0.5f) * Basis.FromScale(new Vector3(spanZ / 2.0f, 1f, 1f)), new Vector3((float)wpx.Perp, parapetBaseY, midZ)));
                 else if (craterPosX)
-                    craterTransforms.Add(new Transform3D(new Basis(Vector3.Up, Mathf.Pi * 0.5f) * Basis.FromScale(new Vector3(spanZ / 1.8f, 1f, 1f)), new Vector3(x1, craterRimY, midZ)));
+                    AddRoofKit(KlamathSceneryCatalog.RuinedRoofCraterRimAsset,
+                        new Transform3D(new Basis(Vector3.Up, Mathf.Pi * 0.5f) * Basis.FromScale(new Vector3(spanZ / 1.8f, 1f, 1f)), new Vector3(x1, craterRimY, midZ)));
 
                 if (wallNegZ)
-                    parapetTransforms.Add(new Transform3D(new Basis(Vector3.Up, Mathf.Pi) * Basis.FromScale(new Vector3(spanX / 2.0f, 1f, 1f)), new Vector3(midX, parapetBaseY, (float)wnz.Perp)));
+                    AddRoofKit(KlamathSceneryCatalog.UpperBlastParapetVariantAsset((int)HashU32(sq * 11 + 3)),
+                        new Transform3D(new Basis(Vector3.Up, Mathf.Pi) * Basis.FromScale(new Vector3(spanX / 2.0f, 1f, 1f)), new Vector3(midX, parapetBaseY, (float)wnz.Perp)));
                 else if (craterNegZ)
-                    craterTransforms.Add(new Transform3D(new Basis(Vector3.Up, Mathf.Pi) * Basis.FromScale(new Vector3(spanX / 1.8f, 1f, 1f)), new Vector3(midX, craterRimY, z0)));
+                    AddRoofKit(KlamathSceneryCatalog.RuinedRoofCraterRimAsset,
+                        new Transform3D(new Basis(Vector3.Up, Mathf.Pi) * Basis.FromScale(new Vector3(spanX / 1.8f, 1f, 1f)), new Vector3(midX, craterRimY, z0)));
 
                 if (wallPosZ)
-                    parapetTransforms.Add(new Transform3D(Basis.FromScale(new Vector3(spanX / 2.0f, 1f, 1f)), new Vector3(midX, parapetBaseY, (float)wpz.Perp)));
+                    AddRoofKit(KlamathSceneryCatalog.UpperBlastParapetVariantAsset((int)HashU32(sq * 11 + 4)),
+                        new Transform3D(Basis.FromScale(new Vector3(spanX / 2.0f, 1f, 1f)), new Vector3(midX, parapetBaseY, (float)wpz.Perp)));
                 else if (craterPosZ)
-                    craterTransforms.Add(new Transform3D(Basis.FromScale(new Vector3(spanX / 1.8f, 1f, 1f)), new Vector3(midX, craterRimY, z1)));
+                    AddRoofKit(KlamathSceneryCatalog.RuinedRoofCraterRimAsset,
+                        new Transform3D(Basis.FromScale(new Vector3(spanX / 1.8f, 1f, 1f)), new Vector3(midX, craterRimY, z1)));
             }
         }
 
         if (deckAccum.HasGeometry)
         {
-            StandardMaterial3D deckMat = cluster.Style switch
+            ShaderMaterial deckMat = cluster.Style switch
             {
-                KlamathRoofStyle.FlatTar => LoadKlamathWallPbrMaterial(
-                    "KlaRoof_TarGravel", new Color(0.92f, 0.92f, 0.94f), roughnessScale: 0.96f, metallic: 0.0f, normalScale: 0.92f, useMetallicMap: false, specular: 0.16f),
-                KlamathRoofStyle.RuinedRoof => LoadKlamathWallPbrMaterial(
-                    "KlaRoof_Blasted2F", new Color(0.95f, 0.92f, 0.90f), roughnessScale: 0.97f, metallic: 0.0f, normalScale: 1.05f, useMetallicMap: false, specular: 0.14f),
-                _ => LoadKlamathWallPbrMaterial(
-                    "KlaRoof_RibbedRust", new Color(0.92f, 0.90f, 0.88f), roughnessScale: 0.88f, metallic: 0.18f, normalScale: 0.96f, useMetallicMap: true, specular: 0.24f)
+                KlamathRoofStyle.FlatTar => CreateKlamathAntiTiledRoofMaterial(
+                    "KlaRoof_TarGravel", new Color(0.94f, 0.94f, 0.95f), uvWorldScale: 0.34f, roughnessScale: 0.96f, metallicScale: 0.0f, normalStrength: 1.05f, specular: 0.16f),
+                KlamathRoofStyle.RuinedRoof => CreateKlamathAntiTiledRoofMaterial(
+                    "KlaRoof_Blasted2F", new Color(0.96f, 0.93f, 0.91f), uvWorldScale: 0.36f, roughnessScale: 0.97f, metallicScale: 0.0f, normalStrength: 1.15f, specular: 0.14f),
+                _ => CreateKlamathAntiTiledRoofMaterial(
+                    "KlaRoof_RibbedRust", new Color(0.94f, 0.91f, 0.88f), uvWorldScale: 0.38f, roughnessScale: 0.88f, metallicScale: 0.32f, normalStrength: 1.08f, specular: 0.24f)
             };
             bldgNode.AddChild(new MeshInstance3D
             {
@@ -1046,7 +1235,7 @@ public partial class TemplePreview
         if (trimAccum.HasGeometry)
         {
             var trimMat = LoadKlamathWallPbrMaterial(
-                "KlaWall_DarkArtDeco", new Color(0.86f, 0.86f, 0.88f), roughnessScale: 0.95f, metallic: 0.0f, normalScale: 0.78f, useMetallicMap: false, specular: 0.16f);
+                "KlaWall_DarkArtDeco", new Color(0.84f, 0.85f, 0.88f), roughnessScale: 0.95f, metallic: 0.0f, normalScale: 0.82f, useMetallicMap: false, specular: 0.16f, enableUrbanWeathering: false);
             bldgNode.AddChild(new MeshInstance3D
             {
                 Name = $"{cluster.Id}_ParapetFlashing",
@@ -1056,14 +1245,7 @@ public partial class TemplePreview
             });
         }
 
-        if (parapetTransforms.Count > 0 || craterTransforms.Count > 0)
-        {
-            var roofKitBatches = new Dictionary<string, List<Transform3D>>(StringComparer.OrdinalIgnoreCase);
-            if (parapetTransforms.Count > 0)
-                roofKitBatches[KlamathSceneryCatalog.UpperBlastParapetAsset] = parapetTransforms;
-            if (craterTransforms.Count > 0)
-                roofKitBatches[KlamathSceneryCatalog.RuinedRoofCraterRimAsset] = craterTransforms;
+        if (roofKitBatches.Count > 0)
             EmitKlamathMultiMeshBatches(bldgNode, roofKitBatches, applyWallCutout: false, castShadow: true);
-        }
     }
 }

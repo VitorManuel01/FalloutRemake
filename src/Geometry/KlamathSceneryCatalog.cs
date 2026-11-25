@@ -64,19 +64,30 @@ public static class KlamathSceneryCatalog
         KlamathCornerKind.StackedQuoin => KitV2Dir + "Kla_V2_Corner_StackedQuoin.glb",
         KlamathCornerKind.BrickQuoin => KitV2Dir + "Kla_V2_Corner_BrickQuoin.glb",
         KlamathCornerKind.ShackBolted => KitV2Dir + "Kla_V2_Corner_ShackBolted.glb",
+        KlamathCornerKind.RingCage => KitV2Dir + "Kla_V2_Corner_RingCage.glb",
+        KlamathCornerKind.AtlasGlobe => KitV2Dir + "Kla_V2_Corner_AtlasGlobe.glb",
+        KlamathCornerKind.TubeReactor => KitV2Dir + "Kla_V2_Corner_TubeReactor.glb",
         _ => null
     };
 
-    public static string RuinSlopeAsset(bool connectsAtFrom, bool connectsAtTo)
+    public static string RuinSlopeAsset(bool connectsAtFrom, bool connectsAtTo) =>
+        RuinSlopeAsset(connectsAtFrom, connectsAtTo, 0, useLegacyAlias: true);
+
+    public static string RuinSlopeAsset(bool connectsAtFrom, bool connectsAtTo, int variantSeed, bool useLegacyAlias = false)
     {
-        if (connectsAtFrom && !connectsAtTo) return KitV2Dir + "Kla_V2_Ruin_SlopeRight.glb";
-        if (connectsAtTo && !connectsAtFrom) return KitV2Dir + "Kla_V2_Ruin_SlopeLeft.glb";
-        return KitV2Dir + "Kla_V2_Ruin_Standalone.glb";
+        string sfx = useLegacyAlias ? "" : ((Math.Abs(variantSeed) & 1) == 0 ? "_A" : "_B");
+        if (connectsAtFrom && !connectsAtTo) return KitV2Dir + $"Kla_V2_Ruin_SlopeRight{sfx}.glb";
+        if (connectsAtTo && !connectsAtFrom) return KitV2Dir + $"Kla_V2_Ruin_SlopeLeft{sfx}.glb";
+        return KitV2Dir + $"Kla_V2_Ruin_Standalone{sfx}.glb";
     }
 
-    public static string? OpeningModuleAsset(KlamathOpeningKind kind, bool isBrick) => kind switch
+    public static string? OpeningModuleAsset(KlamathOpeningKind kind, bool isBrick) =>
+        OpeningModuleAsset(kind, isBrick, 0, useLegacyAlias: true);
+
+    public static string? OpeningModuleAsset(KlamathOpeningKind kind, bool isBrick, int variantSeed, bool useLegacyAlias = false) => kind switch
     {
-        KlamathOpeningKind.Window => KitV2Dir + (isBrick ? "Kla_V2_Window_Brick2x6.glb" : "Kla_V2_Window_ArtDeco2x6.glb"),
+        KlamathOpeningKind.Window => KitV2Dir + (isBrick ? "Kla_V2_Window_Brick2x6" : "Kla_V2_Window_ArtDeco2x6")
+            + (useLegacyAlias ? ".glb" : (Math.Abs(variantSeed) % 3) switch { 0 => "_A.glb", 1 => "_B.glb", _ => "_C.glb" }),
         KlamathOpeningKind.ShackWindow => KitV2Dir + "Kla_V2_Shack_MeshWindow.glb",
         KlamathOpeningKind.ArtDecoDoor => KitV2Dir + "Kla_V2_Doorway_ArtDeco.glb",
         KlamathOpeningKind.VicBulkheadDoor => KitV2Dir + "Kla_V2_Vic_BulkheadDoorway.glb",
@@ -84,6 +95,16 @@ public static class KlamathSceneryCatalog
         _ => null
     };
 
+    public static string UpperBlastParapetVariantAsset(int variantSeed) => (Math.Abs(variantSeed) & 3) switch
+    {
+        0 => KitV2Dir + "Kla_V2_UpperBlastParapet_A.glb",
+        1 => KitV2Dir + "Kla_V2_UpperBlastParapet_B.glb",
+        2 => KitV2Dir + "Kla_V2_UpperBlastParapet_C.glb",
+        _ => KitV2Dir + "Kla_V2_UpperBlastParapet_D.glb"
+    };
+
+    public const string PilasterBronzeCofferAsset = KitV2Dir + "Kla_V2_Pilaster_BronzeCoffer.glb";
+    public const string VicIndustrialDoorAsset = KitV2Dir + "Kla_V2_Door_VicIndustrial.glb";
     public const string UpperBlastParapetAsset = KitV2Dir + "Kla_V2_UpperBlastParapet_2m.glb";
     public const string RuinedRoofCraterRimAsset = KitV2Dir + "Kla_V2_RuinedRoof_CraterRim_2m.glb";
 
