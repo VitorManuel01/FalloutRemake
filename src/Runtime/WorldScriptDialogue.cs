@@ -94,6 +94,11 @@ public sealed class ScriptDialogueProfile
         {
             [ArdinProgram] = (21240, "65AD38CC927AC08617992D65E50C9066B22D25097ACB9F8C6BB49C7837441668"),
             [KlamathSmiley.Program] = (KlamathSmiley.ProgramSize, KlamathSmiley.ProgramHash),
+            // KLA-001 slice 21: Downtown's townsfolk (Whiskey Bob, Jenny, Aldo, Sally), RPU rpu.dat copies.
+            [KlamathTownsfolk.Bob] = (14010, "F13E4E3F1F0C5975719B1DAE79C6CA9D7F0BF61B016F988C36AB0A3938BFA224"),
+            [KlamathTownsfolk.Jenny] = (10326, "F71E72742DF7F51EE729336DE9853C68C16774C599B95F49CC884C85E611797B"),
+            [KlamathTownsfolk.Aldo] = (10194, "EAC808A23F544E78658FCE3E24260332F0007A53A1A4851C44F677414A64C47C"),
+            [KlamathTownsfolk.Sally] = (13102, "F97E24B28743C3D49333CDC621DA86D8EA2A1081DA17776AB6FC88F5C0C32323"),
         };
     /// <summary>
     /// The Restoration Project's copies (rpu.dat), the content's source of truth (AGENTS.md section 10): each path runs
@@ -217,8 +222,10 @@ public sealed class ScriptDialogueProfile
     private string BeforeSulikFingerprint { get; }
     private string BeforeArdinFingerprint { get; }
     private string BeforeSmileyFingerprint { get; }
+    private string BeforeTownsfolkFingerprint { get; }
     internal bool MatchesCheckpoint(string fingerprint) => fingerprint == Fingerprint || fingerprint == BaseFingerprint
-        || fingerprint == BeforeSulikFingerprint || fingerprint == BeforeArdinFingerprint || fingerprint == BeforeSmileyFingerprint;
+        || fingerprint == BeforeSulikFingerprint || fingerprint == BeforeArdinFingerprint || fingerprint == BeforeSmileyFingerprint
+        || fingerprint == BeforeTownsfolkFingerprint;
     public ScriptDialogueProfile(IReadOnlyDictionary<string, IntProgram> programs, IReadOnlyDictionary<int, int> globals,
         Func<int, string?> listPath, Func<string, MessageTextFile?> messages, Func<MapObject, string> nameOf, Func<int, int?> declaredLocals,
         Func<int, string>? skillMessage = null)
@@ -229,10 +236,12 @@ public sealed class ScriptDialogueProfile
             set.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => p.Key + ":" + p.Value.Source.Sha256)) + "|script-dialogue-v1")));
         Fingerprint = Print(_programs);
         var beforeArdin = _programs.Where(p => !RpuKlamathOptionalPrograms.ContainsKey(p.Key));
+        var beforeTownsfolk = _programs.Where(p => !KlamathTownsfolk.Programs.Contains(p.Key)).ToArray();
         BaseFingerprint = Print(beforeArdin.Where(p => !OptionalPrograms.ContainsKey(p.Key) && !KlamathMerchants.RpuPrograms.ContainsKey(p.Key) && p.Key != KlamathSulik.Program));
         BeforeSulikFingerprint = Print(beforeArdin.Where(p => p.Key != KlamathSulik.Program));
         BeforeArdinFingerprint = Print(beforeArdin);
-        BeforeSmileyFingerprint = Print(_programs.Where(p => p.Key != KlamathSmiley.Program));
+        BeforeSmileyFingerprint = Print(beforeTownsfolk.Where(p => p.Key != KlamathSmiley.Program));
+        BeforeTownsfolkFingerprint = Print(beforeTownsfolk);
     }
     public IntProgram? Program(string path) => _programs.GetValueOrDefault(path);
     /// <summary>A verified program whose use_skill_on_p_proc / pickup_p_proc the Skilldex runs (dialogue programs included).</summary>
@@ -848,8 +857,9 @@ public sealed partial class WorldSession
         private bool SulikRegistered => _world.CompanionAt(_map, _npc.Key) != null;
         private bool SulikWasActive => SulikRegistered && !_world.SulikWaiting(_map, _npc.Key);
         private bool SulikInParty => _sulikPartyChange ?? SulikWasActive;
+        // CE metarule 16 (_getPartyMemberCount): the dude and his party; in Sulik's own talk, the change it is making.
         public int PartyCount() => _sulik ? _world.PartyMembers().Count + 1 - (SulikWasActive ? 1 : 0) + (SulikInParty ? 1 : 0)
-            : throw new InvalidDataException("party_count outside the dialogue subset.");
+            : _world.PartyMembers().Count + 1;
         public IntObject? PartyMember(int pid)
         {
             if (!_sulik) throw new InvalidDataException("party_member_obj outside the dialogue subset.");

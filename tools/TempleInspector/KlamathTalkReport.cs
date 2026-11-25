@@ -113,8 +113,12 @@ public static class KlamathTalkReport
 
         var prototypes = new PrototypeCatalog(new ResourceCatalog(data.Read));
         var aiPackets = AiPacketCatalog.Read(data.Read("data/ai.txt").Bytes);
-        WorldSession Fresh(int map) => new(Load, PrologueWorldMap.CampaignMaps, map, runtimePrototype: prototypes.Get, aiPackets: aiPackets,
-            scriptProfile: () => profile);
+        // Reproducible script rolls (random, do_check, roll_vs_skill): the sessions the report opens draw from one seeded
+        // sequence, so the paths still meet both outcomes of a roll (Slim's barter) and every run meets the same ones.
+        var rolls = new Random(20261125);
+        WorldSession Seeded(WorldSession w) { w.ScriptRandom = (min, max) => rolls.Next(min, max + 1); return w; }
+        WorldSession Fresh(int map) => Seeded(new(Load, PrologueWorldMap.CampaignMaps, map, runtimePrototype: prototypes.Get, aiPackets: aiPackets,
+            scriptProfile: () => profile));
         // Downtown's unscripted containers that hold caps (RPU: two, 56 + 45): the dude walks next to each and takes them,
         // as a player would, so the paths that cost money (Sajag's room, his drinks) can run.
         // Walks the dude next to a tile, opening only unlocked doors (no lockpicks: their XP would mix in).
@@ -175,8 +179,8 @@ public static class KlamathTalkReport
         WorldSession Funded(int map)
         {
             if (fundedSave != null)
-                return WorldSession.Restore(Load, PrologueWorldMap.CampaignMaps, CheckpointFile.Decode(fundedSave), catalog.Source.Sha256,
-                    PrologueWorldMap.Downtown, runtimePrototype: prototypes.Get, aiPackets: aiPackets, scriptProfile: () => profile);
+                return Seeded(WorldSession.Restore(Load, PrologueWorldMap.CampaignMaps, CheckpointFile.Decode(fundedSave), catalog.Source.Sha256,
+                    PrologueWorldMap.Downtown, runtimePrototype: prototypes.Get, aiPackets: aiPackets, scriptProfile: () => profile));
             var world = Fresh(map);
             fundedCaps = CollectOpenCaps(world); fundingDoors = doorsOpened.ToArray();
             fundedSave = CheckpointFile.Encode(world.Capture(catalog.Source.Sha256));
@@ -1190,6 +1194,90 @@ public static class KlamathTalkReport
             }
         }
 
+        // KLA-001 slice 21: Downtown's townsfolk, every talk path up to MaxDepth from the funded session (two talks in a row),
+        // with what each path left behind: XP, known world map areas and the game globals it changed.
+        var townsfolk = new List<object>();
+        int[]? denPath = null; string? jennyKey = null;
+        foreach (string program in KlamathTownsfolk.Programs.OrderBy(p => p, StringComparer.Ordinal))
+        {
+            bool audit = profile.Program(program) != null;
+            foreach (int mapId in PrologueWorldMap.KlamathMaps)
+            {
+                MapDocument map;
+                try { map = Load(mapId); } catch (InvalidDataException) { continue; }
+                var sids = map.ScriptBindings.Where(b => string.Equals(b.Program.Path, program, StringComparison.OrdinalIgnoreCase)).Select(b => b.Sid).ToHashSet();
+                foreach (var npc in map.AllObjects.Where(o => o.Header.Pid >> 24 == 1 && sids.Contains(o.Header.Sid)))
+                {
+                    if (!audit)
+                    {
+                        var silent = Fresh(mapId).CanBeginScriptTalk(npc.Key, false);
+                        if (silent != ScriptTalkStatus.NoScript) throw new InvalidOperationException($"{program} talks without an audited copy ({silent}).");
+                        townsfolk.Add(new { Program = program, Map = mapId, Npc = npc.Key, Status = silent.ToString() });
+                        continue;
+                    }
+                    var stops = new SortedDictionary<string, int>(StringComparer.Ordinal);
+                    var replies = new HashSet<int>();
+                    var experience = new SortedDictionary<int, int[]>();
+                    var areas = new SortedDictionary<int, int[]>();
+                    var globals = new SortedDictionary<int, int[]>();
+                    int paths = 0;
+                    var queue = new Queue<int[]>();
+                    queue.Enqueue(Array.Empty<int>());
+                    while (queue.Count > 0 && paths < MaxPaths)
+                    {
+                        int[] path = queue.Dequeue(); paths++;
+                        var world = mapId == PrologueWorldMap.Downtown ? Funded(mapId) : Fresh(mapId);
+                        int xp = world.Experience;
+                        var known = world.KnownAreas.ToHashSet();
+                        var before = Enumerable.Range(0, 700).ToDictionary(i => i, i => world.ScriptVariable(IntVariableScope.GameGlobal, i));
+                        ScriptTalkView view = world.BeginScriptTalk(npc.Key, false)
+                            ?? throw new InvalidOperationException($"{program} on map {mapId} refused: {world.CanBeginScriptTalk(npc.Key, false)}.");
+                        foreach (int choice in path)
+                            if (choice == Again && view.Stop == IntDialogueStop.Halted && world.CurrentMap == mapId)
+                                view = world.BeginScriptTalk(npc.Key, false) ?? throw new InvalidOperationException($"{program}: the next talk refused.");
+                            else if (view.Open) view = world.ChooseScriptTalk(choice) ?? throw new InvalidOperationException($"{program}: the talk vanished.");
+                        if (view.Stop == IntDialogueStop.Unsupported)
+                            throw new InvalidOperationException($"{program} on map {mapId}, path [{string.Join(",", path)}]: {view.Problem}");
+                        stops[view.Stop.ToString()] = stops.GetValueOrDefault(view.Stop.ToString()) + 1;
+                        if (view.ReplyMessage >= 0) replies.Add(view.ReplyMessage);
+                        if (view.Stop == IntDialogueStop.Halted)
+                        {
+                            if (world.Experience > xp) experience.TryAdd(world.Experience - xp, path);
+                            foreach (int area in world.KnownAreas.Where(a => !known.Contains(a))) areas.TryAdd(area, path);
+                            foreach (var (index, value) in before) if (world.ScriptVariable(IntVariableScope.GameGlobal, index) != value) globals.TryAdd(index, path);
+                        }
+                        if (view.Open && path.Length < MaxDepth)
+                            for (int i = 0; i < Math.Max(1, view.Options.Length); i++) queue.Enqueue(path.Append(i).ToArray());
+                        else if (view.Stop == IntDialogueStop.Halted && world.CurrentMap == mapId && path.Count(c => c == Again) < MaxTalks - 1 && path.Length < MaxDepth)
+                            queue.Enqueue(path.Append(Again).ToArray());
+                    }
+                    if (program == KlamathTownsfolk.Jenny && areas.TryGetValue(1, out int[]? den)) { denPath = den; jennyKey = npc.Key; }
+                    townsfolk.Add(new { Program = program, Map = mapId, Npc = npc.Key, Name = profile.CritterName(map, npc), Status = "Ready", Paths = paths,
+                        Exhausted = queue.Count == 0, Stops = stops, Replies = replies.Count, Experience = experience, KnownAreas = areas, Globals = globals });
+                }
+            }
+        }
+
+        // Jenny's mark_area_known(0, 1, 1): the Den (city.txt area 1) is known, and a save keeps it.
+        object? denKnown = null;
+        if (profile.Program(KlamathTownsfolk.Jenny) != null)
+        {
+            if (KlamathTownsfolk.Programs.Any(p => profile.Program(p) == null))
+                throw new InvalidOperationException("Only part of Downtown's townsfolk is audited.");
+            if (denPath == null || jennyKey == null) throw new InvalidOperationException("No path of Jenny's talk marked the Den known.");
+            var world = Funded(PrologueWorldMap.Downtown);
+            var view = world.BeginScriptTalk(jennyKey, false)!;
+            foreach (int choice in denPath)
+                if (choice == Again && view.Stop == IntDialogueStop.Halted) view = world.BeginScriptTalk(jennyKey, false)!;
+                else if (view.Open) view = world.ChooseScriptTalk(choice)!;
+            if (!world.KnownAreas.Contains(1)) throw new InvalidOperationException("Replaying Jenny's path did not mark the Den known.");
+            var loaded = WorldSession.Restore(Load, PrologueWorldMap.CampaignMaps, CheckpointFile.Decode(CheckpointFile.Encode(world.Capture(catalog.Source.Sha256))),
+                catalog.Source.Sha256, PrologueWorldMap.Downtown, runtimePrototype: prototypes.Get, aiPackets: aiPackets, scriptProfile: () => profile);
+            if (!loaded.KnownAreas.Contains(1)) throw new InvalidOperationException("Save/load forgot the Den Jenny named.");
+            saves++;
+            denKnown = new { Speaker = jennyKey, Path = denPath, Restored = true };
+        }
+
         // Guided runs: the option that is statically closest to a target procedure (option and call edges of the INT), with
         // up to three conversations in a row, from the funded Downtown session. They report what each target gave.
         var guided = new List<object>();
@@ -1510,7 +1598,7 @@ public static class KlamathTalkReport
             }
 
         }
-        return new { Status = "KLAMATH_TALK_OK", TorrGrazing = grazingQuest, DuntonRustling = duntonRustling, Sulik = sulikRecruitment,
+        return new { Status = "KLAMATH_TALK_OK", Townsfolk = townsfolk, DenKnown = denKnown, TorrGrazing = grazingQuest, DuntonRustling = duntonRustling, Sulik = sulikRecruitment,
             BoxPlacement = boxPlacement, Surplus = surplusCheck, MerchantCorpse = corpseCheck, MerchantFights = merchantFights,
             InaccessibleFights = inaccessibleFights,
             FundingDoors = fundingDoors, Restocked = restocked, Trades = trades, Boxes = boxes, FundedCaps = fundedCaps, Guided = guided, AuditedPrograms = audited,

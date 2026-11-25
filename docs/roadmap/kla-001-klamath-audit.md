@@ -927,3 +927,40 @@ na superfície (e0):
 [KlamathTravelReport.cs](../../tools/TempleInspector/KlamathTravelReport.cs)
 [KlamathTravelPreviewChecks.cs](../../src/Preview/KlamathTravelPreviewChecks.cs)
 
+## 26. Fatia 21 — Whiskey Bob, Jenny, Aldo e Sally em Downtown
+
+- As conversas RPU de quatro moradores de Downtown rodam no intérprete auditado. Os programas entram como cópias fixadas
+  de `rpu.dat`, e outras cópias deixam o morador calado:
+
+  | Script | Bytes | SHA-256 |
+  | --- | --- | --- |
+  | `kcbob.int` (Whiskey Bob) | 14010 | `F13E4E3F1F0C5975719B1DAE79C6CA9D7F0BF61B016F988C36AB0A3938BFA224` |
+  | `kcjenny.int` | 10326 | `F71E72742DF7F51EE729336DE9853C68C16774C599B95F49CC884C85E611797B` |
+  | `kcaldo.int` | 10194 | `EAC808A23F544E78658FCE3E24260332F0007A53A1A4851C44F677414A64C47C` |
+  | `kcsally.int` | 13102 | `F97E24B28743C3D49333CDC621DA86D8EA2A1081DA17776AB6FC88F5C0C32323` |
+
+  [KlamathTownsfolk.cs](../../src/Runtime/KlamathTownsfolk.cs) [WorldScriptDialogue.cs](../../src/Runtime/WorldScriptDialogue.cs)
+- Saves feitos antes desta fatia continuam válidos: o perfil aceita a impressão digital anterior (`BeforeTownsfolkFingerprint`).
+- `party_count` (metarule 16) vale fora da conversa do Sulik, como no CE: o jogador mais o grupo. A Sally lê esse valor.
+- A Jenny marca a área 1 (Den) como conhecida (`mark_area_known(0, 1, 1)`). O save guarda o estado em `KnownAreas`.
+  O Den ainda não aparece no mapa-múndi, porque a área e os mapas dele estão fora do escopo do KLA-001.
+- Nenhum dos quatro dá XP nos caminhos explorados. Bob grava os GVARs 198 e 458, Sally os GVARs 194 e 358.
+  O significado dessas variáveis não foi lido.
+
+**Relatório.** O `--klamath-talk-report` sorteia as rolagens de script (`random`, `do_check`, `roll_vs_skill`) de
+uma única sequência com semente fixa. Antes, o barter do Slim às vezes não era alcançado, porque dependia de
+`Random.Shared`, e isso derrubava o passo `klamath-talk` da validação de vez em quando.
+
+**Diferenças para o CE.** Os ramos de cada conversa além da profundidade 7 não foram percorridos: o Aldo parou nos
+400 caminhos sem esgotar a árvore. O `critter_p_proc` (passeios e falas flutuantes) desses moradores não roda.
+O mesmo vale para os demais moradores de Downtown (`kcitizen`, `kchild`, `kcbgirl`, `kcbhcust`, `kcggcust`,
+`kcyellow`, `hcsulvan`) e para os tramperos do Mall (`kctrapr`).
+
+O `--klamath-talk-report` da RPU passou com 59 save/loads e `KLAMATH_TALK_OK`:
+- Bob: 196 caminhos, árvore esgotada.
+- Jenny: 336 caminhos, árvore esgotada. O caminho `[2,1,1,1,2,0]` marca o Den, e o save/load mantém a marca.
+- Sally: 363 caminhos, árvore esgotada.
+- Aldo: 400 caminhos, árvore não esgotada.
+
+No Vanilla, os quatro ficam calados (`NoScript`). O self-test passou com 716 grupos.
+[KlamathTalkReport.cs](../../tools/TempleInspector/KlamathTalkReport.cs)
