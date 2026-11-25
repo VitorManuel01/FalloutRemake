@@ -123,33 +123,31 @@ void fragment() {
     float weather_rough_add = 0.0;
     float weather_ao_mul = 1.0;
     if (urban_weathering > 1.5) {
-        // Interior Post-War Decay Mode (urban_weathering = 2.0):
-        // 1. Dual-scale stochastic UV breakup so 2048px dark-slate plaster NEVER repeats down long hallways!
+        // Interior Post-War Aging Mode (urban_weathering = 2.0):
+        // Clean Fallout 2 neutral-grey plaster with smooth greyscale time-aging gradation (ZERO brown blotches or wiggly lines!)
         if (has_albedo_tex > 0.5) {
-            vec2 uv_alt = uv * 0.41 + vec2(3.17, 5.89);
-            float st_blend = smoothstep(0.30, 0.70, klaNoise2D(v_cutout_world_pos.xz * 0.24 + vec2(v_cutout_world_pos.y * 0.18)));
-            col = mix(col, albedo_color.rgb * texture(albedo_tex, uv_alt).rgb, st_blend * 0.58);
+            vec2 uv_alt = uv * 0.43 + vec2(3.17, 5.89);
+            float st_blend = smoothstep(0.25, 0.75, klaNoise2D(v_cutout_world_pos.xz * 0.16 + vec2(v_cutout_world_pos.y * 0.10)));
+            col = mix(col, albedo_color.rgb * texture(albedo_tex, uv_alt).rgb, st_blend * 0.46);
         }
-        float im1 = klaNoise2D(v_cutout_world_pos.xz * 0.19 + vec2(v_cutout_world_pos.y * 0.11));
-        float im2 = klaNoise2D(v_cutout_world_pos.xz * 0.62 - vec2(v_cutout_world_pos.y * 0.34));
-        float im = im1 * 0.62 + im2 * 0.38;
-        col *= mix(0.76, 1.18, im);
+        float im1 = klaNoise2D(v_cutout_world_pos.xz * 0.14 + vec2(v_cutout_world_pos.y * 0.08));
+        float im2 = klaNoise2D(v_cutout_world_pos.xz * 0.45 - vec2(v_cutout_world_pos.y * 0.22));
+        float v_streak = klaNoise2D(vec2((v_cutout_world_pos.x - v_cutout_world_pos.z) * 1.15, v_cutout_world_pos.y * 0.14));
+        float im = im1 * 0.55 + im2 * 0.25 + v_streak * 0.20;
+        // Smooth pure greyscale gradation showing passage of time
+        col *= mix(0.90, 1.07, im);
 
-        // 2. Rising floor damp & soot stain along baseboard (y = 0..0.62m)
-        float base_h = 0.28 + 0.36 * im1;
+        // Subtle pure-greyscale rising floor shadow/damp & upper ceiling smoke gradation
+        float base_h = 0.24 + 0.28 * im1;
         float base_damp = 1.0 - smoothstep(0.02, base_h, v_cutout_world_pos.y);
-        col = mix(col, col * vec3(0.46, 0.45, 0.44), base_damp * 0.68);
-        weather_ao_mul *= mix(1.0, 0.58, base_damp);
-        weather_rough_add += base_damp * 0.07;
+        col *= mix(1.0, 0.76, base_damp);
+        weather_ao_mul *= mix(1.0, 0.68, base_damp);
+        weather_rough_add += base_damp * 0.04;
 
-        // 3. Ceiling smoke & water-leak darkening near wall top + localized vertical rust/damp streaks
-        float ceil_smoke = smoothstep(1.78, 2.34, v_cutout_world_pos.y);
-        float leak_n = klaNoise2D(vec2((v_cutout_world_pos.x - v_cutout_world_pos.z) * 1.35, v_cutout_world_pos.y * 0.20));
-        float leak = smoothstep(0.62, 0.86, leak_n) * smoothstep(0.55, 2.25, v_cutout_world_pos.y);
-        col = mix(col, vec3(0.055, 0.036, 0.026), leak * 0.32);
-        col *= (1.0 - ceil_smoke * 0.22);
-        weather_ao_mul *= (1.0 - ceil_smoke * 0.20 - leak * 0.18);
-        weather_rough_add += (im - 0.5) * 0.08;
+        float ceil_smoke = smoothstep(1.82, 2.36, v_cutout_world_pos.y);
+        col *= (1.0 - ceil_smoke * 0.15);
+        weather_ao_mul *= (1.0 - ceil_smoke * 0.16);
+        weather_rough_add += (im - 0.5) * 0.05;
     } else if (urban_weathering > 0.5) {
         // Non-repeating world-space macro weathering: localized grime blotches, ground splashback dust/damp, and cornice/sill rust drips!
         float macro1 = klaNoise2D(v_cutout_world_pos.xz * 0.13 + vec2(v_cutout_world_pos.y * 0.07));
@@ -173,6 +171,7 @@ void fragment() {
         weather_rough_add += (macro - 0.5) * 0.09 + rust_drip * 0.08;
     }
     ALBEDO = col;
+    //DECAL_ALPHA_OUTPUT
 
     //DOUBLE_SIDED_FOLIAGE_GUARD
 
@@ -217,13 +216,17 @@ void fragment() {
 
     private static readonly string WallCutoutShaderBack =
         "shader_type spatial;\nrender_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_schlick_ggx;\n"
-        + WallCutoutShaderBody.Replace("//DOUBLE_SIDED_FOLIAGE_GUARD", "");
+        + WallCutoutShaderBody.Replace("//DECAL_ALPHA_OUTPUT", "").Replace("//DOUBLE_SIDED_FOLIAGE_GUARD", "");
     private static readonly string WallCutoutShaderDoubleSided =
         "shader_type spatial;\nrender_mode blend_mix, depth_draw_opaque, cull_disabled, diffuse_burley, specular_schlick_ggx;\n"
-        + WallCutoutShaderBody.Replace("//DOUBLE_SIDED_FOLIAGE_GUARD", WallCutoutDoubleSidedNormalGuard);
+        + WallCutoutShaderBody.Replace("//DECAL_ALPHA_OUTPUT", "").Replace("//DOUBLE_SIDED_FOLIAGE_GUARD", WallCutoutDoubleSidedNormalGuard);
+    private static readonly string WallCutoutShaderDecalBlend =
+        "shader_type spatial;\nrender_mode blend_mix, depth_draw_never, cull_back, diffuse_burley, specular_schlick_ggx;\n"
+        + WallCutoutShaderBody.Replace("//DECAL_ALPHA_OUTPUT", "ALPHA = clamp(tex.a * albedo_color.a, 0.0, 1.0);").Replace("//DOUBLE_SIDED_FOLIAGE_GUARD", "");
 
     private Shader? _wallCutoutShaderBack;
     private Shader? _wallCutoutShaderDouble;
+    private Shader? _wallCutoutShaderDecal;
     private readonly Dictionary<ulong, ShaderMaterial> _cutoutMaterialCache = new();
     private readonly List<ShaderMaterial> _cutoutMaterials = new();
     private readonly Dictionary<ulong, Mesh> _cutoutMeshCache = new();
@@ -241,9 +244,10 @@ void fragment() {
     private ShaderMaterial? GetOrCreateWallCutoutMaterial(Material? source)
     {
         if (source is not BaseMaterial3D std) return null;
-        // Skip transparent/additive FX materials (flames, smoke, glass, water) — only convert opaque/alpha-scissor occluders.
-        if (std.Transparency is BaseMaterial3D.TransparencyEnum.Alpha or BaseMaterial3D.TransparencyEnum.AlphaDepthPrePass
-            || std.ShadingMode == BaseMaterial3D.ShadingModeEnum.Unshaded)
+        bool isDecalBlend = std.HasMeta("decal_blend") && std.GetMeta("decal_blend").AsBool();
+        // Skip transparent/additive FX materials (flames, smoke, glass, water) unless marked as a wall-mounted feathered decal!
+        if (!isDecalBlend && (std.Transparency is BaseMaterial3D.TransparencyEnum.Alpha or BaseMaterial3D.TransparencyEnum.AlphaDepthPrePass
+            || std.ShadingMode == BaseMaterial3D.ShadingModeEnum.Unshaded))
             return null;
 
         ulong id = std.GetInstanceId();
@@ -252,8 +256,11 @@ void fragment() {
 
         _wallCutoutShaderBack ??= _resources.Own(new Shader { Code = WallCutoutShaderBack });
         _wallCutoutShaderDouble ??= _resources.Own(new Shader { Code = WallCutoutShaderDoubleSided });
+        _wallCutoutShaderDecal ??= _resources.Own(new Shader { Code = WallCutoutShaderDecalBlend });
 
-        Shader shader = std.CullMode == BaseMaterial3D.CullModeEnum.Disabled ? _wallCutoutShaderDouble : _wallCutoutShaderBack;
+        Shader shader = isDecalBlend
+            ? _wallCutoutShaderDecal
+            : (std.CullMode == BaseMaterial3D.CullModeEnum.Disabled ? _wallCutoutShaderDouble : _wallCutoutShaderBack);
         var mat = _resources.Own(new ShaderMaterial { Shader = shader });
         mat.SetShaderParameter("albedo_color", std.AlbedoColor);
         mat.SetShaderParameter("use_vertex_color", std.VertexColorUseAsAlbedo ? 1f : 0f);

@@ -92,6 +92,7 @@ public static class KlamathSceneryCatalog
         KlamathOpeningKind.ArtDecoDoor => KitV2Dir + "Kla_V2_Doorway_ArtDeco.glb",
         KlamathOpeningKind.VicBulkheadDoor => KitV2Dir + "Kla_V2_Vic_BulkheadDoorway.glb",
         KlamathOpeningKind.VicShutterHatch => KitV2Dir + "Kla_V2_Vic_ShutterWall.glb",
+        KlamathOpeningKind.InteriorWallHole => KitV2Dir + "Kla_V2_Interior_WallHole.glb",
         _ => null
     };
 
@@ -112,8 +113,18 @@ public static class KlamathSceneryCatalog
     public static string InteriorDecayAsset(KlamathInteriorDecayKind kind, int variantSeed) => kind switch
     {
         KlamathInteriorDecayKind.WoodLathHeavy => KitV2Dir + "Kla_V2_Interior_LathWall_Heavy.glb",
-        KlamathInteriorDecayKind.BrickSpall => KitV2Dir + "Kla_V2_Interior_BrickSpall.glb",
-        _ => KitV2Dir + ((Math.Abs(variantSeed) & 1) == 0 ? "Kla_V2_Interior_LathSpall_A.glb" : "Kla_V2_Interior_LathSpall_B.glb")
+        KlamathInteriorDecayKind.BrickSpall => KitV2Dir + ((Math.Abs(variantSeed) & 1) == 0
+            ? "Kla_V2_Interior_BrickSpall.glb"
+            : "Kla_V2_Interior_BrickSpall_B.glb"),
+        _ => KitV2Dir + (Math.Abs(variantSeed) % 6) switch
+        {
+            0 => "Kla_V2_Interior_LathSpall_A.glb",
+            1 => "Kla_V2_Interior_LathSpall_B.glb",
+            2 => "Kla_V2_Interior_LathSpall_C.glb",
+            3 => "Kla_V2_Interior_LathSpall_D.glb",
+            4 => "Kla_V2_Interior_LathSpall_E.glb",
+            _ => "Kla_V2_Interior_LathSpall_F.glb"
+        }
     };
 
     /// <summary>Resolves the 3D GLB path for standalone ruins, cinderblock columns, and corral fence pieces.</summary>
@@ -180,7 +191,7 @@ public static class KlamathSceneryCatalog
             case "bucksign":
                 return new(SignDir + "Kla_Sign_BucknerHouse.glb", 1.72f, 1.05f, KlamathPropCategory.Signage, "Buckner House Sign", YawRadians: -HalfPi, HeightOffset: 1.24f, WallMounted: true, PreserveNativeScale: true);
             case "klasign2":
-                return new(SignDir + "Kla_Sign_GoldenGecko.glb", 1.95f, 1.20f, KlamathPropCategory.Signage, "Golden Gecko Sign", YawRadians: 0f, HeightOffset: 1.18f, WallMounted: true, PreserveNativeScale: true);
+                return new(SignDir + "Kla_Sign_GoldenGecko.glb", 1.95f, 1.20f, KlamathPropCategory.Signage, "Golden Gecko Sign", YawRadians: 0f, HeightOffset: 0.92f, WallMounted: true, PreserveNativeScale: true);
             case "klasign3":
                 return new(SignDir + "Kla_Sign_Bathhouse.glb", 1.48f, 0.56f, KlamathPropCategory.Signage, "Bathhouse Sign", YawRadians: 0f, HeightOffset: 1.56f, WallMounted: true, PreserveNativeScale: true);
             case "vicsign":

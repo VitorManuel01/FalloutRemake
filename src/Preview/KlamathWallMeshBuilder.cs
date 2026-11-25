@@ -510,7 +510,7 @@ void fragment() {
             [KlamathMatSlot.RedBrick] = LoadKlamathWallPbrMaterial(
                 "KlaWall_RedBrick", new Color(0.84f, 0.80f, 0.77f), roughnessScale: 0.96f, metallic: 0.0f, normalScale: 1.15f, useMetallicMap: false, specular: 0.16f),
             [KlamathMatSlot.InteriorPlaster] = LoadKlamathWallPbrMaterial(
-                "KlaWall_InteriorPlaster", new Color(0.86f, 0.88f, 0.91f), roughnessScale: 0.97f, metallic: 0.0f, normalScale: 1.08f, useMetallicMap: false, specular: 0.12f, weatheringMode: 2f),
+                "KlaWall_InteriorPlaster", new Color(0.84f, 0.91f, 0.99f), roughnessScale: 0.96f, metallic: 0.0f, normalScale: 0.72f, useMetallicMap: false, specular: 0.10f, weatheringMode: 2f),
             // True metallic galvanized zinc vs matte flaky rust!
             [KlamathMatSlot.ShackCorrugated] = LoadKlamathWallPbrMaterial(
                 "KlaWall_ShackCorrugated", new Color(0.95f, 0.93f, 0.91f), roughnessScale: 0.92f, metallic: 0.82f, normalScale: 1.10f, useMetallicMap: true, specular: 0.42f),

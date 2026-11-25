@@ -716,6 +716,7 @@ internal static class Prl04Tests
             Assert(KlamathWallBuilder.ClassifyCornerKind("necrn09.frm") == KlamathCornerKind.TubeReactor);
             Assert(KlamathWallBuilder.ClassifyCornerKind("necrn13.frm") == KlamathCornerKind.RingCage);
             Assert(KlamathWallBuilder.ClassifyCornerKind("necrn17.frm") == KlamathCornerKind.BrassSlot);
+            Assert(KlamathWallBuilder.ClassifyCornerKind("necrn19.frm") == KlamathCornerKind.BrassSlot);
             Assert(KlamathWallBuilder.ClassifyCornerKind("nec001.frm") == KlamathCornerKind.StoneBeetle);
             Assert(KlamathWallBuilder.ClassifyCornerKind("nec012.frm") == KlamathCornerKind.StackedQuoin);
             Assert(KlamathWallBuilder.ClassifyCornerKind("nec020.frm") == KlamathCornerKind.StackedQuoin);
@@ -744,8 +745,11 @@ internal static class Prl04Tests
             Assert(KlamathSceneryCatalog.DoorwayInteriorAsset.EndsWith("Kla_V2_Doorway_Interior.glb", StringComparison.Ordinal));
             Assert(KlamathSceneryCatalog.InteriorDecayAsset(KlamathInteriorDecayKind.WoodLathHeavy, 0).EndsWith("Kla_V2_Interior_LathWall_Heavy.glb", StringComparison.Ordinal));
             Assert(KlamathSceneryCatalog.InteriorDecayAsset(KlamathInteriorDecayKind.BrickSpall, 0).EndsWith("Kla_V2_Interior_BrickSpall.glb", StringComparison.Ordinal));
+            Assert(KlamathSceneryCatalog.InteriorDecayAsset(KlamathInteriorDecayKind.BrickSpall, 1).EndsWith("Kla_V2_Interior_BrickSpall_B.glb", StringComparison.Ordinal));
             Assert(KlamathSceneryCatalog.InteriorDecayAsset(KlamathInteriorDecayKind.WoodLathSpall, 0).EndsWith("Kla_V2_Interior_LathSpall_A.glb", StringComparison.Ordinal));
             Assert(KlamathSceneryCatalog.InteriorDecayAsset(KlamathInteriorDecayKind.WoodLathSpall, 1).EndsWith("Kla_V2_Interior_LathSpall_B.glb", StringComparison.Ordinal));
+            Assert(KlamathSceneryCatalog.InteriorDecayAsset(KlamathInteriorDecayKind.WoodLathSpall, 5).EndsWith("Kla_V2_Interior_LathSpall_F.glb", StringComparison.Ordinal));
+            Assert(KlamathSceneryCatalog.OpeningModuleAsset(KlamathOpeningKind.InteriorWallHole, false)?.EndsWith("Kla_V2_Interior_WallHole.glb", StringComparison.Ordinal) == true);
 
             // 3. Multi-segment nec130 (Axis.X ruin with jagged base rubble) must NEVER emit a perpendicular Axis.Z sideways ruin!
             MapObject tmpl = WorldTests.Map(3, 4).ObjectLayers[0].Objects[0];

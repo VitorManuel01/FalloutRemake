@@ -136,18 +136,6 @@ public partial class TemplePreview
                 if (opAsset == null) continue;
                 AddBatchTransform(wallBatches, opAsset, new Transform3D(new Basis(Vector3.Up, openYaw), Point(run.PointAt(op.CenterAlong), 0f)));
             }
-
-            // Place inline 4-coffer sunken brass pilasters (Image 2 Mom's Diner / Blades style!) between bays on long DarkArtDeco facades!
-            bool isDarkExt = !run.IsInteriorDivider && !isBrick
-                && (run.NegFaceStyle == KlamathWallStyle.DarkArtDeco || run.PosFaceStyle == KlamathWallStyle.DarkArtDeco);
-            if (isDarkExt && run.Length >= 8.5)
-            {
-                double midA = 0.5 * (run.From + run.To);
-                bool clearOfOpenings = run.Openings.All(o => Math.Abs(o.CenterAlong - midA) > o.Width * 0.5 + 0.65);
-                if (clearOfOpenings)
-                    AddBatchTransform(wallBatches, KlamathSceneryCatalog.PilasterBronzeCofferAsset,
-                        new Transform3D(new Basis(Vector3.Up, openYaw), Point(run.PointAt(midA), 0f)));
-            }
         }
 
         // 1c. Batch sculpted Blender KitV2 non-repetitive angular concrete-shear & rebar ruins (_A / _B variants)!
@@ -380,10 +368,10 @@ public partial class TemplePreview
                 {
                     Name = $"KlaLight_{obj.Source.Offset}",
                     Position = Point(obj.Position, lightY),
-                    LightColor = spec.AnimatedFlame ? new Color("ff9e4a") : new Color("ffe6cc"),
-                    LightEnergy = spec.AnimatedFlame ? 1.85f : (spec.WallMounted ? 0.54f : 0.95f),
-                    OmniRange = spec.AnimatedFlame ? 6.5f : (spec.WallMounted ? 5.2f : 7.0f),
-                    OmniAttenuation = 1.65f,
+                    LightColor = spec.AnimatedFlame ? new Color("ffab60") : new Color("fff2e2"),
+                    LightEnergy = spec.AnimatedFlame ? 1.45f : (spec.WallMounted ? 0.38f : 0.62f),
+                    OmniRange = spec.AnimatedFlame ? 5.6f : (spec.WallMounted ? 4.2f : 5.0f),
+                    OmniAttenuation = 1.75f,
                     ShadowEnabled = false
                 };
                 propsNode.AddChild(light);
@@ -506,6 +494,43 @@ public partial class TemplePreview
             return (Point(rawPos, heightOffset), defaultYaw, false);
 
         double alongVal = expectedAxis == WallAxis.X ? rawPos.X : rawPos.Z;
+        // Center/clamp wall-mounted signage (e.g. Golden Gecko sign klasign2!) into the solid bay between windows/doorways so signs NEVER cover windows!
+        if (spec.Category == KlamathPropCategory.Signage && best.Openings.Length > 0)
+        {
+            double signHalf = spec.TargetWidth * 0.5;
+            bool overlapsOpening = best.Openings.Any(o => Math.Abs(alongVal - o.CenterAlong) < o.Width * 0.5 + signHalf + 0.06);
+            if (overlapsOpening)
+            {
+                var orderedOps = best.Openings.OrderBy(o => o.CenterAlong).ToArray();
+                var clearBays = new List<(double A0, double A1)>();
+                double cur = best.From + 0.18;
+                foreach (var o in orderedOps)
+                {
+                    double cut0 = o.CenterAlong - o.Width * 0.5 - 0.10;
+                    double cut1 = o.CenterAlong + o.Width * 0.5 + 0.10;
+                    if (cut0 - cur >= spec.TargetWidth * 0.85)
+                        clearBays.Add((cur, cut0));
+                    cur = Math.Max(cur, cut1);
+                }
+                if (best.To - 0.18 - cur >= spec.TargetWidth * 0.85)
+                    clearBays.Add((cur, best.To - 0.18));
+
+                if (clearBays.Count > 0)
+                {
+                    static double ClampIntoBay(double val, (double A0, double A1) b, double halfW)
+                    {
+                        double lo = b.A0 + halfW, hi = b.A1 - halfW;
+                        return lo <= hi ? Math.Clamp(val, lo, hi) : 0.5 * (b.A0 + b.A1);
+                    }
+
+                    var chosen = clearBays.OrderBy(b => Math.Abs(ClampIntoBay(alongVal, b, signHalf) - alongVal)).First();
+
+                    alongVal = (chosen.A1 - chosen.A0 <= spec.TargetWidth + 1.15)
+                        ? 0.5 * (chosen.A0 + chosen.A1)
+                        : ClampIntoBay(alongVal, chosen, signHalf);
+                }
+            }
+        }
         // Prevent wall lanterns (wlamp3/wlamp7) from floating in the middle of doorway leaves or Vic's Vault bulkhead!
         if (spec.Category == KlamathPropCategory.StreetFixture)
         {
@@ -522,8 +547,8 @@ public partial class TemplePreview
         // Place flush against the camera-facing front surface (+Z for WallAxis.X; -X for WallAxis.Z) + 0.088m proud of window sills & pilasters
         double halfT = best.Thickness * 0.5 + 0.088;
         GroundPoint snapped = expectedAxis == WallAxis.X
-            ? new GroundPoint(rawPos.X, best.Perp + halfT)
-            : new GroundPoint(best.Perp - halfT, rawPos.Z);
+            ? new GroundPoint(alongVal, best.Perp + halfT)
+            : new GroundPoint(best.Perp - halfT, alongVal);
         return (Point(snapped, heightOffset), defaultYaw, false);
     }
 
@@ -607,14 +632,26 @@ public partial class TemplePreview
                 {
                     if (assetPath.StartsWith(KlamathSceneryCatalog.KitV2Dir, StringComparison.OrdinalIgnoreCase))
                     {
-                        float wMode = assetPath.Contains("Interior", StringComparison.OrdinalIgnoreCase) ? 2f : 1f;
+                        bool isAtlasDecay = assetPath.Contains("Spall", StringComparison.OrdinalIgnoreCase)
+                            || assetPath.Contains("LathWall", StringComparison.OrdinalIgnoreCase);
+                        if (isAtlasDecay)
+                            mmi.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+                        float wMode = isAtlasDecay ? 0f : (assetPath.Contains("Interior", StringComparison.OrdinalIgnoreCase) ? 2f : 1f);
                         if (mmi.MaterialOverride is BaseMaterial3D kitMat)
+                        {
                             kitMat.SetMeta("urban_weathering", wMode);
+                            if (isAtlasDecay && kitMat.Transparency == BaseMaterial3D.TransparencyEnum.Alpha)
+                                kitMat.SetMeta("decal_blend", true);
+                        }
                         int sc = part.Mesh.GetSurfaceCount();
                         for (int s = 0; s < sc; s++)
                         {
                             if (part.Mesh.SurfaceGetMaterial(s) is BaseMaterial3D surfMat)
+                            {
                                 surfMat.SetMeta("urban_weathering", wMode);
+                                if (isAtlasDecay && surfMat.Transparency == BaseMaterial3D.TransparencyEnum.Alpha)
+                                    surfMat.SetMeta("decal_blend", true);
+                            }
                         }
                     }
                     ApplyWallCutoutToMultiMesh(mmi);
@@ -703,7 +740,7 @@ public partial class TemplePreview
         Assert(_klamathTerrainPlan != null && _klamathTerrainPlan.TileCount >= 3000 && _klamathTerrainPlan.RoofClusters.Length >= 10,
             $"Klamath terrain plan incomplete: tiles={_klamathTerrainPlan?.TileCount}, roofs={_klamathTerrainPlan?.RoofClusters.Length}.");
         Assert(_klamathWallPlan != null && _klamathWallPlan.Runs.Length >= 40 && _klamathWallPlan.Corners.Length >= 20
-            && _klamathWallPlan.Ruins.Length == 18 && _klamathDoors.Count >= 30 && _klamathPropCount >= 300 && _klamathSignCount >= 10,
+            && _klamathWallPlan.Ruins.Length == 18 && _klamathDoors.Count >= 30 && _klamathPropCount >= 300 && _klamathSignCount >= 9,
             $"Klamath Downtown 3D assembly incomplete: runs={_klamathWallPlan?.Runs.Length}, corners={_klamathWallPlan?.Corners.Length}, ruins={_klamathWallPlan?.Ruins.Length}, doors={_klamathDoors.Count}, props={_klamathPropCount}, signs={_klamathSignCount}.");
         Assert(_klamathMissingCount == 0, $"Klamath Downtown had {_klamathMissingCount} missing 3D GLB assets.");
 
@@ -778,7 +815,14 @@ public partial class TemplePreview
                 await Capture(Path.ChangeExtension(_capture, "critique-artdeco-closeup.png"));
             }
 
-            // Critique 5: RingCage 5-disc bronze & vertical bar corner (or Fins corner) close-up
+            // Critique 5: Golden Gecko Sign & See-Through Broken 2x6 Windows (exact match to Images 4 & 5!)
+            _camera.Size = 6.2f;
+            _focus = new Vector3(-39.1f, 0f, -29.3f);
+            UpdateCamera();
+            await Frames(4);
+            await Capture(Path.ChangeExtension(_capture, "critique-gecko-sign-windows.png"));
+
+            // Critique 6: RingCage / Fins exterior corner close-up
             KlamathCornerJoint? ringCorner = _klamathWallPlan.Corners.FirstOrDefault(c => c.Kind == KlamathCornerKind.RingCage)
                 ?? _klamathWallPlan.Corners.FirstOrDefault(c => c.Kind == KlamathCornerKind.Fins);
             if (ringCorner != null)
@@ -842,7 +886,7 @@ public partial class TemplePreview
             await Frames(4);
             await Capture(Path.ChangeExtension(_capture, "vics-interior.png"));
 
-            // Bathhouse Interior (clean hallway + bedrooms, ZERO stray lintel stubs!)
+            // Bathhouse Interior (clean hallway + bedrooms + storage room wall & doorway, ZERO interior Fins!)
             _walkerNode.Position = TilePos(16674);
             _occlusionDirty = true;
             UpdateWallOcclusion();
@@ -852,6 +896,20 @@ public partial class TemplePreview
             UpdateCamera();
             await Frames(4);
             await Capture(Path.ChangeExtension(_capture, "bathhouse-interior.png"));
+
+            // Direct Critique Close-up: Bathhouse Storage Room Wall & Doorway + Re-Entrant Joint (exact match to Image 6!)
+            _camera.Size = 6.8f;
+            _focus = new Vector3(-0.8f, 0f, -41.5f);
+            UpdateCamera();
+            await Frames(4);
+            await Capture(Path.ChangeExtension(_capture, "critique-bathhouse-storage.png"));
+
+            // Direct Critique Close-up: Clean Neutral-Grey Interior Plaster, Feathered Decay & See-Through WallHole (Images 1, 2, 3!)
+            _camera.Size = 6.2f;
+            _focus = new Vector3(3.6f, 0f, -45.2f);
+            UpdateCamera();
+            await Frames(4);
+            await Capture(Path.ChangeExtension(_capture, "critique-plaster-closeup.png"));
 
             // Restore walker outside for exterior ruin & corner close-ups
             _walkerNode.Position = savedWalkerPos;

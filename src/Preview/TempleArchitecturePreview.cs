@@ -663,9 +663,9 @@ public partial class TemplePreview
         {
             // 2K-4K Modern Remake Klamath Daylight: crisp 4-cascade architectural contact shadows on 6-8cm Art-Deco pilasters,
             // overhanging cornices & scalloped shack eaves, high-detail micro-SSAO, and balanced cool-slate sky vs warm key sun.
-            _environment.BackgroundColor = new Color("22201d");
-            _environment.AmbientLightColor = new Color("8698b0");
-            _environment.AmbientLightEnergy = 0.40f;
+            _environment.BackgroundColor = new Color("202020");
+            _environment.AmbientLightColor = new Color("8fa2ba");
+            _environment.AmbientLightEnergy = 0.44f;
             _environment.TonemapMode = Godot.Environment.ToneMapper.Aces;
             _environment.TonemapExposure = 0.95f;
             _environment.TonemapWhite = 6.2f;
@@ -682,13 +682,13 @@ public partial class TemplePreview
             _environment.GlowHdrThreshold = 1.22f;
             _environment.AdjustmentEnabled = true;
             _environment.AdjustmentBrightness = 1.00f;
-            _environment.AdjustmentContrast = 1.13f;
-            _environment.AdjustmentSaturation = 1.04f;
+            _environment.AdjustmentContrast = 1.12f;
+            _environment.AdjustmentSaturation = 1.01f;
             _environment.FogEnabled = false;
 
             _sun.RotationDegrees = new Vector3(-46f, -36f, 0f);
-            _sun.LightColor = new Color("ffe2be");
-            _sun.LightEnergy = 1.72f;
+            _sun.LightColor = new Color("fff1df");
+            _sun.LightEnergy = 1.66f;
             _sun.ShadowEnabled = true;
             _sun.DirectionalShadowMode = DirectionalLight3D.ShadowMode.Parallel4Splits;
             _sun.DirectionalShadowMaxDistance = 92f;
@@ -696,9 +696,9 @@ public partial class TemplePreview
             _sun.DirectionalShadowSplit2 = 0.36f;
             _sun.DirectionalShadowSplit3 = 0.64f;
             _sun.DirectionalShadowBlendSplits = true;
-            _sun.ShadowBias = 0.012f;
-            _sun.ShadowNormalBias = 0.52f;
-            _sun.ShadowBlur = 0.72f;
+            _sun.ShadowBias = 0.026f;
+            _sun.ShadowNormalBias = 1.15f;
+            _sun.ShadowBlur = 0.85f;
             return;
         }
         bool arroyoExterior = kit && _campaign != null && ArroyoSceneryCatalog.IsArroyoExteriorMap(_campaign.CurrentMap);
