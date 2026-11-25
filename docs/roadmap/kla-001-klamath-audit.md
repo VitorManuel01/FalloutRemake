@@ -861,3 +861,35 @@ do Sentry e o início do combate com o lançador carregado. O self-test passou c
 No Vanilla, o relatório de travessia passou com 12 save/loads e o headless `--prl04-test` passou.
 [KlamathTravelReport.cs](../../tools/TempleInspector/KlamathTravelReport.cs)
 [KlamathTravelPreviewChecks.cs](../../src/Preview/KlamathTravelPreviewChecks.cs)
+
+## 24. Fatia 19 — Mr. Handy e cartão amarelo no Canyon
+
+- O Canyon RPU (`klacanyn.map`, mapa 48, SHA-256 `8B588AC5C5C03485E053321E29F937D8304CC45C9683869647EBA7D2FDF0F08D`)
+  recebe o jogador de Downtown no hex 20060/e0 com rotação 3. A saída original 19452 retorna a 17935/e0
+  de Downtown com rotação 2. O Weak Mr. Handy nativo está em 18472/e0 (PID `0x010000AC`, SID `0x04000002`,
+  offset 143532). O `kcrob.int` original tem 2836 bytes e SHA-256
+  `0767B9883236484DC7145337A8FBE1399F66DC93F37B546FF00F70C08D0FBCC9`.
+  [WorldKlamathCanyon.cs](../../src/Runtime/WorldKlamathCanyon.cs)
+- O `map_enter_p_proc` arma LVAR 0 = 2 e define equipe 80 e IA 145. A lesão inicial usa `critter_injure(self, 8)`
+  e faz o movimento custar 4 PA por hex. O `critter_p_proc` troca LVAR 0 para 1 ao detectar o jogador e
+  pedir combate. A morte dá 200 XP do PRO. O `destroy_p_proc` original roda no intérprete auditado e
+  atualiza as faixas de karma quando o jogador é a fonte. No cenário neutro do relatório, GVAR 41 passa a 1
+  e os valores de karma e reputação ficam iguais. [WorldArroyoHostility.cs](../../src/Runtime/WorldArroyoHostility.cs)
+  [WorldCombat.cs](../../src/Runtime/WorldCombat.cs)
+- Os corpos do Enclave em 17102 e 19701/e0 já estão mortos no MAP. O oficial em 19701 (offset 157140)
+  traz o Yellow Reactor Keycard (PID 305). O razão restaura o saque como retirada desse corpo original,
+  sem lançar uma morte de combate ou XP. O robô tem inventário vazio. Os seis componentes do destroço
+  são cenário inspecionável e o cartão pode ser recolhido independentemente do `destroy_p_proc` do robô.
+  [WorldSession.cs](../../src/Runtime/WorldSession.cs) [ItemTransferSession.cs](../../src/Runtime/ItemTransferSession.cs)
+
+**Diferenças para o CE.** A cena usa representações genéricas para o robô e o destroço. O combate reaproveita
+a movimentação existente. A pegada multihex na exploração vem do MAP, enquanto a movimentação em combate usa
+o centro do ator. A iluminação sazonal, a mensagem de entrada e o reset do GVAR 27 do `klacanyn.int` ficam fora da fatia.
+
+O `--klamath-travel-report` da RPU passou com 87 save/loads e `KLAMATH_CANYON_OK`. O robô detectou o jogador
+em 19269/e0 na rota desde a entrada, morreu na luta e concedeu 200 XP. O relatório recolheu o cartão do corpo
+de 19701 e verificou o abate, GVAR 41 e o cartão após retornar a Downtown e recarregar. O Godot headless RPU
+`--klamath-test` confirmou os seis destroços, os dois corpos originais, o saque pela interface e o início do combate
+(`KLA001_CANYON_OK`). O Vanilla passou no relatório de travessia com 12 save/loads e no headless `--prl04-test`.
+O self-test passou com 716 grupos antes e depois. [KlamathTravelReport.cs](../../tools/TempleInspector/KlamathTravelReport.cs)
+[KlamathTravelPreviewChecks.cs](../../src/Preview/KlamathTravelPreviewChecks.cs)

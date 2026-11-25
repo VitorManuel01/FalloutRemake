@@ -354,6 +354,7 @@ public sealed partial class WorldSession
         _enteredMaps.Add(initialMap);
         TakeStartingInventory();
         RunKlamathRestock();
+        EnterKlamathCanyon();
         RunGrazingEnter(firstVisit: true);
     }
     private WorldArea EnsureArea(int id)
@@ -375,7 +376,8 @@ public sealed partial class WorldSession
         // their consolidated handling (Temple adapters, refusal) and their checkpoint baseline.
         if (PrologueWorldMap.KlamathMaps.Contains(id) && ScriptProfile() is { } doorProfile) doors.UseTemplateDoors(doorProfile.TemplateDoors(map));
         if (id == KlamathElevatorProfile.Map) BindToxicElevator(map, doors);
-        var items = new ItemTransferSession(map) { CorpseHex = key => _defeated.TryGetValue((id, key), out DefeatedCritter? dead) ? dead.Hex : null };
+        if (id == KlamathCanyon.Map) BindCanyonCorpses(map);
+        var items = new ItemTransferSession(map) { CorpseHex = key => _defeated.TryGetValue((id, key), out DefeatedCritter? dead) ? dead.Hex : CanyonCorpseHex(id, key) };
         InstallKlamathMerchants(map, items);
         items.Changed += ReleaseHands;
         doors.ExperienceGained += GainExperience;
@@ -474,6 +476,7 @@ public sealed partial class WorldSession
         RunSmileyTownArrival();
         LeaveRatCave(previousMap);
         EnterRatCave();
+        EnterKlamathCanyon();
         RunArgardenEnter(); RunSmokeEnter(); RunKlamathRestock();
         if (reward is { } entry) { _arroyoReward = entry.Reward; _arroyoGlobals = entry.Globals; GainExperience(entry.Reward.Experience); }
         return option;
@@ -539,6 +542,7 @@ public sealed partial class WorldSession
         TakeStartingInventory();
         CurrentMap = InitialMap;
         RunKlamathRestock();
+        EnterKlamathCanyon();
         _grazingLines.Clear();
         RunGrazingEnter(firstVisit: true);
     }

@@ -76,7 +76,7 @@ public partial class TemplePreview
         : FriendlyHasSpeech(_friendlyHovered) ? "Conversar" : _friendlyHovered.Source.Header.Pid >> 24 == 1 ? "Recolher itens" : "Abrir recipiente";
 
     private bool FriendlyIsCorpse(PreviewObject obj) => obj.Kind == PreviewKind.Critter
-        && _campaign?.Defeated.Any(d => d.Map == _campaign.CurrentMap && d.Key == obj.Source.Key) == true;
+        && _campaign?.IsCorpse(_campaign.CurrentMap, obj.Source.Key) == true;
 
     private bool FriendlyContainsLoot(PreviewObject obj) => _campaign != null
         && (IsContainer(obj) || FriendlyIsCorpse(obj) && _campaign.Current.Items.IsBody(obj.Source.Key))

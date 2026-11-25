@@ -239,7 +239,7 @@ public partial class TemplePreview
         await Climb(20879, "Toxic Caves ladder down");
         Arrived(PrologueWorldMap.ToxicCaves, 1, "Toxic Caves 0→1");
         Assert(_campaign.Location.Hex == 15348, $"The cave ladder left the player at {_campaign.Location}.");
-        async Task UseToxicSkill(PreviewObject target, int skill, string hint)
+        async Task<Vector2> FrameInteractionObject(PreviewObject target)
         {
             var position = _bodies[target.Source.Key].GlobalPosition;
             SetCameraFollow(false);
@@ -250,11 +250,16 @@ public partial class TemplePreview
             Vector2 centre = _camera.UnprojectPosition(position);
             var candidates = from y in Enumerable.Range(-4, 9) from x in Enumerable.Range(-4, 9)
                 orderby x * x + y * y select centre + new Vector2(x * 3, y * 3);
-            Vector2? picked = candidates.Cast<Vector2?>().FirstOrDefault(p => !_hud.MouseOverPanelAt(p!.Value)
-                && InteractionObjectAtScreen(p.Value)?.Source.Key == target.Source.Key);
-            Assert(picked.HasValue, $"The Toxic Caves object at {target.Source.Header.Tile} was not pickable on screen"
+            Vector2? picked = candidates.Where(p => !_hud.MouseOverPanelAt(p)
+                && InteractionObjectAtScreen(p)?.Source.Key == target.Source.Key).Select(p => (Vector2?)p).FirstOrDefault();
+            Assert(picked.HasValue, $"The object at {target.Source.Header.Tile} was not pickable on screen"
                 + $" (centre {centre}, picked {InteractionObjectAtScreen(centre)?.Source.Header.Tile}, shown {VisibleObject(target)}).");
-            Vector2 screen = picked!.Value;
+            return picked!.Value;
+        }
+
+        async Task UseToxicSkill(PreviewObject target, int skill, string hint)
+        {
+            Vector2 screen = await FrameInteractionObject(target);
             BeginSkilldexTargeting(skill);
             UpdateFriendlyHover(screen, FriendlyHoverDelay + .05);
             Assert(FriendlyInteractionHint.Contains(hint) && TryFriendlyClick(screen), "Skilldex did not target the Toxic Caves object.");
@@ -579,6 +584,66 @@ public partial class TemplePreview
                 && CountItem(41) == beforeCaps + 50 && CountItem(284) == beforeMeat + 5,
                 "Finishing Dunton's payout did not award the verified caps, meat and XP.");
             GD.Print("KLA001_DUNTON_RUSTLING_OK: Dunton offered the job, Torr left the Grazing after both timers, and the Downtown dialogue paid.");
+        }
+        if (IsRpu)
+        {
+            Exit(PrologueWorldMap.Canyon); await Frames();
+            Arrived(PrologueWorldMap.Canyon, 0, "Downtown→Canyon");
+            Assert(_campaign.Location == new ActorLocation(PrologueWorldMap.Canyon, 0, 20060, 3),
+                "Downtown's Canyon exit did not reach the authored arrival hex.");
+
+            PreviewObject CanyonObject(int tile, int pid) => _layout!.Objects.Single(o => o.Source.Header.Tile == tile && o.Source.Header.Pid == pid);
+            var robot = CanyonObject(18472, 0x010000AC);
+            var body = CanyonObject(19701, 0x01000124);
+            var otherBody = CanyonObject(17102, 0x01000123);
+            var wreck = CanyonObject(17699, 0x020006A1);
+            Assert(_bodies[robot.Source.Key] is { Visible: true, CollisionLayer: 1 } robotBody
+                && robotBody.GetChild<MeshInstance3D>(0) is { Visible: true, Mesh: CapsuleMesh }
+                && !robotBody.HasMeta("defeated"), "Mr. Handy did not show its active, selectable fallback.");
+            Assert(new[] { body, otherBody }.All(source => FriendlyIsCorpse(source)
+                && _bodies[source.Source.Key] is { Visible: true, CollisionLayer: 1 } corpse
+                && corpse.HasMeta("defeated") && Mathf.IsEqualApprox(corpse.GetChild<MeshInstance3D>(0).RotationDegrees.Z, 90))
+                && !_campaign.Defeated.Any(entry => entry.Map == PrologueWorldMap.Canyon),
+                "The two original Enclave bodies were not presented as native corpses.");
+            Assert(_layout!.Objects.Count(o => o.Source.Header.Pid is >= 0x020006A1 and <= 0x020006A6 && _bodies[o.Source.Key].Visible) == 6,
+                "The six native wreck pieces were not visible.");
+            Vector2 wreckScreen = await FrameInteractionObject(wreck);
+            Assert(TryFriendlyClick(wreckScreen) && _selected?.Source.Key == wreck.Source.Key
+                && OriginalText(wreck.Source) is { MessageId: 169700 }, "The wreck was not selectable with the original scenery text.");
+
+            void WalkCanyon(int tile)
+            {
+                Assert(RequestWalk(tile).Status == RouteStatus.Ready, $"No Canyon route to {tile} from {_walker!.CurrentHex}.");
+                _walker!.Advance(2000); UpdateWalkerPosition(); RefreshReachability();
+                Assert(_campaign.Location.Hex == tile, $"The Canyon walk stopped at {_campaign.Location.Hex} before {tile}.");
+            }
+            WalkCanyon(19500);
+            Vector2 bodyScreen = await FrameInteractionObject(body);
+            UpdateFriendlyHover(bodyScreen, FriendlyHoverDelay + .05);
+            Assert(FriendlyHandReady && TryFriendlyClick(bodyScreen), "The Enclave body did not offer the usual loot interaction.");
+            for (int i = 0; i < 40 && _friendlyPending != null; i++)
+            { _walker!.Advance(1000); UpdateWalkerPosition(); CompleteFriendlyApproach(); await Frames(1); }
+            var keycard = body.Source.Inventory.Single(entry => entry.Object.Header.Pid == 305).Object;
+            Assert(_loot is { Visible: true } loot && _lootOwner == body.Source.Key && loot.SelectedKey == keycard.Key
+                && loot.FindChild("TakeOneAction", true, false) is Button { Disabled: false }, "The Enclave corpse did not offer its original keycard.");
+            ((Button)_loot!.FindChild("TakeOneAction", true, false)).EmitSignal(Button.SignalName.Pressed);
+            Assert(_campaign.Carried.Any(item => item.OwnerKey == body.Source.Key && item.Source.Key == keycard.Key && item.Quantity == 1)
+                && !_campaign.ContainerContents(body.Source.Key).Any(item => item.Quantity > 0), "Taking the keycard did not transfer the original item.");
+            CloseLoot();
+
+            WalkCanyon(18670);
+            bool encounters = _combatEncounters;
+            try
+            {
+                _combatEncounters = true;
+                CheckEncounter();
+                Assert(_combat?.Active is { Team: 80, Ai.Number: 145, HitPoints: 60 } attacker && attacker.Id == robot.Source.Key,
+                    "The native Mr. Handy did not start the Canyon encounter.");
+            }
+            finally { _combatEncounters = encounters; DiscardCombat(); }
+            Exit(PrologueWorldMap.Downtown); await Frames();
+            Arrived(PrologueWorldMap.Downtown, 0, "Canyon→Downtown");
+            GD.Print("KLA001_CANYON_OK: native exits, six visible wreck pieces, both Enclave bodies, a looted keycard and the Mr. Handy encounter.");
         }
         GD.Print($"KLA001_TRAVEL_OK: Downtown→Mall on foot through 4 doors (ksmalldr picked, +45 XP), manhole→Rat Caves, ladders 0→2→0, back to the Mall and Downtown.");
     }

@@ -1249,7 +1249,7 @@ public partial class TemplePreview
             ConfigureActiveTempleBody(obj, body);
             if (obj.Kind == PreviewKind.Critter)
             {
-                bool defeated = _campaign.IsDefeated(_campaign.CurrentMap, obj.Source.Key);
+                bool defeated = FriendlyIsCorpse(obj);
                 if (_creatureModels.TryGetValue(obj.Source.Key, out ActorRig? rig) && IsInstanceValid(rig.Model))
                 {
                     rig.Last = body.Position;
@@ -1347,7 +1347,7 @@ public partial class TemplePreview
     private void ApplyCombatCorpses()
     {
         if (_campaign == null || _layout == null) return;
-        foreach (PreviewObject obj in _layout.Objects.Where(o => o.Kind == PreviewKind.Critter && _campaign.IsDefeated(_campaign.CurrentMap, o.Source.Key)))
+        foreach (PreviewObject obj in _layout.Objects.Where(FriendlyIsCorpse))
         {
             StaticBody3D body = _bodies[obj.Source.Key];
             body.SetMeta("defeated", true);

@@ -209,6 +209,7 @@ public sealed class ScriptDialogueProfile
     /// <summary>argarden's Kill_Brat, acdog's destroy_p_proc and acnagor's departure passed <see cref="ArroyoBratProfile.Verify"/>.</summary>
     public bool BratVerified { get; init; }
     internal IntProgram? KeengDeathProgram { get; init; }
+    internal IntProgram? CanyonRobotProgram { get; init; }
     public Func<MapObject, string> NameOf { get; }
     public string Fingerprint { get; }
     /// <summary>The fingerprint without the optional programs: saves made before they joined restore unchanged.</summary>
@@ -247,7 +248,7 @@ public sealed class ScriptDialogueProfile
         var profile = new ScriptDialogueProfile(_programs, GlobalDefaults, _listPath, _messages, NameOf, DeclaredLocals, skillMessage)
             { SmokeVerified = SmokeVerified, SporePlantsVerified = SporePlantsVerified, ArgardenVerified = ArgardenVerified, GeckosVerified = GeckosVerified,
               BratVerified = BratVerified, ReadProgram = ReadProgram, GrazingStart = GrazingStart, ScriptName = ScriptName,
-              KeengDeathProgram = KeengDeathProgram, _inventoryMessage = inventoryMessage };
+              KeengDeathProgram = KeengDeathProgram, CanyonRobotProgram = CanyonRobotProgram, _inventoryMessage = inventoryMessage };
         foreach (var (path, program) in programs) profile._skillPrograms[path] = program;
         return profile;
     }
@@ -364,16 +365,21 @@ public sealed class ScriptDialogueProfile
             }
         }
         catch (Exception error) when (error is IOException or InvalidDataException or KeyNotFoundException) { }
-        IntProgram? keeng = null;
-        try
+        IntProgram? VerifiedStandaloneProgram(string path, int size, string hash)
         {
-            var program = IntProgram.Read(data.Read(KlamathRats.KeengProgram));
-            if (program.Source is { Size: 2108, Sha256: KlamathRats.KeengHash }) keeng = program;
+            try
+            {
+                var program = IntProgram.Read(data.Read(path));
+                if (program.Source.Size == size && program.Source.Sha256 == hash) return program;
+            }
+            catch (Exception error) when (error is IOException or InvalidDataException or KeyNotFoundException) { }
+            return null;
         }
-        catch (Exception error) when (error is IOException or InvalidDataException or KeyNotFoundException) { }
         return new ScriptDialogueProfile(programs, globals, ListPath, Messages, Name, Locals)
             { SmokeVerified = smoke, SporePlantsVerified = plants, ArgardenVerified = garden, GeckosVerified = geckos, BratVerified = brat,
-              ReadProgram = path => IntProgram.Read(data.Read(path)), GrazingStart = grazing, ScriptName = ScriptNameLine, KeengDeathProgram = keeng }
+              ReadProgram = path => IntProgram.Read(data.Read(path)), GrazingStart = grazing, ScriptName = ScriptNameLine,
+              KeengDeathProgram = VerifiedStandaloneProgram(KlamathRats.KeengProgram, 2108, KlamathRats.KeengHash),
+              CanyonRobotProgram = VerifiedStandaloneProgram(KlamathCanyon.RobotProgram, 2836, KlamathCanyon.RobotHash) }
             .WithSkillPrograms(skillPrograms, SkillLine, InventoryLine);
     }
 }

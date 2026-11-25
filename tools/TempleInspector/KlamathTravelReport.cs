@@ -9,7 +9,8 @@ using FalloutRemake.TempleInspector;
 /// KLA-001 travel on the installed data, starting in Klamath Downtown: every exit grid of Downtown and back, the Mall manhole
 /// and ladder into the Rat Caves and every Rat Caves ladder (same map for map 0), the Grazing Area by load_map (kcdunton/kctorr
 /// Node975/Node020), the world map from Downtown (map -2 and map 0 exit grids) and the town entrances that open after a visit.
-/// The RPU routes include both outcomes for Keeng Ra'at, Ardin's discovery, Smiley's rescue, geckos, goo and the Toxic Caves elevator.
+/// The RPU routes include both outcomes for Keeng Ra'at, Ardin's discovery, Smiley's rescue, geckos, goo, the Toxic Caves elevator,
+/// the Sentry Bot and the Canyon's Mr. Handy and Vertibird keycard.
 /// Each leg is saved and restored. Maps the catalog refuses (Vanilla klaratcv/klagraz, header index -1) are reported unavailable.
 /// </summary>
 public static class KlamathTravelReport
@@ -428,6 +429,88 @@ public static class KlamathTravelReport
                 SlimAcknowledged = true, RepeatedReward = false, ContradictorySaveRejected = true, Restored = true, Collapse = collapse };
         }
 
+        object CanyonTrial()
+        {
+            const int canyon = PrologueWorldMap.Canyon, town = PrologueWorldMap.Downtown, robotPid = 0x010000AC, robotSid = 0x04000002;
+            const int keycardPid = 305, sightHex = 18670, engineXp = 200;
+            int G(int index) => world.ScriptVariable(IntVariableScope.GameGlobal, index);
+            int RobotLocal() => world.ScriptVariable(IntVariableScope.ScriptLocal, 0, canyon, robotSid);
+            int[] Beside(int tile) => Enumerable.Range(0, 6).Select(i => FalloutGrid.Neighbor(tile, i)).OfType<int>().ToArray();
+            var before = Saved("Downtown before the Canyon gameplay route");
+            int beforeXp = world.Experience, beforeKarma = G(0), beforeRep = G(48);
+            var arrival = ExitArrival(canyon);
+            Leg("Canyon gameplay Downtown→Canyon", TakeExit(canyon, allowPlacement: false), arrival);
+            if (arrival is not { Map: canyon, Elevation: 0, Hex: 20060, Rotation: 3 } || RobotLocal() != 2)
+                throw new InvalidOperationException("The Canyon route did not enter on its original grid with the scripted robot armed for sight.");
+            var roots = world.Current.Map.ObjectLayers.Single(l => l.Elevation == 0).Objects;
+            var robot = roots.Single(o => o.Header.Pid == robotPid && o.Header.Sid == robotSid && o.Header.Tile == 18472
+                && world.Current.Map.ScriptBindings.Any(b => b.Sid == robotSid && b.Program.Path == "scripts/kcrob.int"));
+            var pilot = roots.Single(o => o.Header.Pid == 0x01000124 && o.Header.Tile == 19701);
+            var card = pilot.Inventory.Single(i => i.Object.Header.Pid == keycardPid).Object;
+            if (!world.IsCorpse(canyon, pilot.Key) || world.IsDefeated(canyon, pilot.Key) || robot.Inventory.Length != 0
+                || world.ContainerContents(pilot.Key).SingleOrDefault(i => i.Source.Key == card.Key) is not { Quantity: 1 })
+                throw new InvalidOperationException("The original keycard did not belong to the authored Vertibird corpse before the robot fight.");
+
+            var approach = world.Current.Doors.Navigation(0).FindRoute(world.Location.Hex, sightHex);
+            if (approach.Status != RouteStatus.Ready) throw new InvalidOperationException("No walkable approach to the original Canyon robot.");
+            var encounter = world.FindEncounter(world.Location);
+            var walked = new List<int>();
+            foreach (int tile in approach.Tiles.Skip(1))
+            {
+                if (encounter != null) break;
+                world.Current.Travel.MoveTo(tile);
+                walked.Add(tile);
+                encounter = world.FindEncounter(world.Location);
+            }
+            if (encounter?.InitiatorKey != robot.Key || walked.Count == 0)
+                throw new InvalidOperationException("The original Canyon robot did not start combat when approached on foot.");
+            var engagedAt = world.Location;
+            var dice = new KlamathTalkReport.FightDice();
+            var fight = world.BeginCombat(encounter, world.PlayerWeapon(), dice);
+            var actor = fight.Combatants.Single(c => c.Id == robot.Key);
+            if (fight.Active != actor || actor.Passive || actor.Team != 80 || actor.Ai?.Number != 145 || actor.HitPoints != 60
+                || actor.ActionPointsPerHex != 4 || actor.Immobile || actor.Conditions != DamageFlags.CrippledRightLeg
+                || RobotLocal() != 1)
+                throw new InvalidOperationException("The Canyon robot did not enter with its original AI, team, injury and hostile local state.");
+            int actions = KlamathTalkReport.FightToCompletion(fight, dice, (_, foes) => foes.SingleOrDefault(c => c.Id == robot.Key));
+            if (!fight.Turn.Over || fight.Log.OfType<CombatantDied>().SingleOrDefault() is not { KillerId: "player", Experience: engineXp } death
+                || death.CombatantId != robot.Key || !fight.Log.OfType<AttackResolved>().Any(a => a.AttackerId == "player" && a.TargetId == robot.Key && a.Damage > 0)
+                || world.CommitCombat(fight) != CombatCommitStatus.Ready)
+                throw new InvalidOperationException($"The Canyon robot did not die in a native player fight ({actions} actions). "
+                    + string.Join(" | ", fight.Log.OfType<AttackResolved>().TakeLast(5)));
+
+            var body = world.Defeated.Single(d => d.Map == canyon && d.Key == robot.Key);
+            void VerifyOutcome()
+            {
+                if (!world.Defeated.Contains(body) || !world.IsCorpse(canyon, robot.Key) || !world.IsCorpse(canyon, pilot.Key) || world.IsDefeated(canyon, pilot.Key)
+                    || world.Experience != beforeXp + engineXp || G(0) != beforeKarma || G(48) != beforeRep || G(41) != 1
+                    || Enumerable.Range(37, 9).Any(g => g != 41 && G(g) != 0) || RobotLocal() != 1)
+                    throw new InvalidOperationException("The Canyon fight lost its corpse, XP, attack local or original karma effects.");
+            }
+            world = Saved("Canyon robot corpse after combat");
+            VerifyOutcome();
+            if (world.ContainerContents(robot.Key).Any(i => i.Quantity > 0)) throw new InvalidOperationException("The Canyon robot yielded invented equipment.");
+            Reach("Canyon: walk to the original Vertibird crew body", Beside(pilot.Header.Tile), allowPlacement: false);
+            if (world.TakeItem(pilot.Key, card.Key, 1, false) != ItemTakeStatus.Ready)
+                throw new InvalidOperationException("The original Yellow Reactor Keycard could not be looted from the Canyon crew body.");
+            int CarriedCard() => world.Carried.Where(i => i.Source.Key == card.Key && i.Map == canyon).Sum(i => i.Quantity);
+            world = Saved("Canyon Yellow Reactor Keycard after looting");
+            VerifyOutcome();
+            if (CarriedCard() != 1 || world.ContainerContents(pilot.Key).Any(i => i.Quantity > 0))
+                throw new InvalidOperationException("Reload changed the original card's source or duplicated its quantity.");
+            var returned = ExitArrival(town);
+            Leg("Canyon gameplay Canyon→Downtown", TakeExit(town, allowPlacement: false), returned);
+            world = Saved("Canyon body and keycard after returning to Downtown");
+            VerifyOutcome();
+            if (returned is not { Map: town, Elevation: 0, Hex: 17935, Rotation: 2 } || CarriedCard() != 1)
+                throw new InvalidOperationException("The return grid or carried Canyon keycard did not survive travel.");
+
+            world = before;
+            return new { Status = "KLAMATH_CANYON_OK", Entered = arrival, Robot = robot.Key, EngagedAt = engagedAt, Walked = walked, Team = actor.Team,
+                AiPacket = actor.Ai?.Number, Actions = actions, Body = body, Experience = engineXp, KarmaTier = 41,
+                Keycard = new { Pid = keycardPid, Body = pilot.Key, Item = card.Key }, Returned = returned, Restored = true };
+        }
+
         Saved("start");
         // Downtown's exit grids (Mall, Trapping Caves, Canyon) and each map's way back.
         foreach (int to in new[] { PrologueWorldMap.Mall, PrologueWorldMap.TrappingCaves, PrologueWorldMap.Canyon })
@@ -437,6 +520,7 @@ public static class KlamathTravelReport
             var back = ExitArrival(PrologueWorldMap.Downtown);
             Leg($"{to}→9", TakeExit(PrologueWorldMap.Downtown), back);
         }
+        object? canyonTrial = rpu ? CanyonTrial() : null;
         object? ratQuest = rpu ? RatQuest() : null;
         // The Mall's manhole and ladder into the Rat Caves; every Rat Caves ladder; up again to the Mall.
         var mall = ExitArrival(PrologueWorldMap.Mall);
@@ -1288,7 +1372,7 @@ public static class KlamathTravelReport
         {
             Status = "KLAMATH_TRAVEL_OK", Unavailable = unavailable, Legs = legs, LadderRoutes = ladderRoutes, WorldExits = worldExits,
             OnFoot = onFoot, PickedExperience = pickedXp, world.Experience, TemplateDoors = templateDoors, Entrances = entrances, EnteredMaps = world.EnteredMaps, Saves = saves,
-            RatQuest = ratQuest, ToxicCavesWorldMapClosed = toxicWorldClosed, ToxicCaves = toxicTrip,
+            Canyon = canyonTrial, RatQuest = ratQuest, ToxicCavesWorldMapClosed = toxicWorldClosed, ToxicCaves = toxicTrip,
         };
     }
 }

@@ -242,9 +242,15 @@ public sealed partial class WorldSession
         _radiation == 0 ? null : _radiation, CaptureKlamathGeckoPelts(), _goo == NoGooEffects ? null : _goo);
 
     // Older checkpoints were capped at 64. Admit the additional source-verified Klamath rosters.
-    private int CombatRecordLimit() => 64 + _areas.Values.Where(a => KlamathRats.VerifiedMap(a.Map) || KlamathGeckos.VerifiedMap(a.Map))
+    private int CombatRecordLimit() => 64 + _areas.Values.Where(a => KlamathRats.VerifiedMap(a.Map) || KlamathGeckos.VerifiedMap(a.Map) || KlamathCanyon.VerifiedMap(a.Map))
         .Sum(a => a.Map.AllObjects.Count(o => KlamathRat(a.Map.Prefix.Header.MapIndex, o) != KlamathRats.Actor.Other
-            || KlamathGeckos.Role(a.Map, o) != KlamathGeckos.Script.Other || KlamathSentry.Matches(a.Map, o)));
+            || KlamathGeckos.Role(a.Map, o) != KlamathGeckos.Script.Other || KlamathSentry.Matches(a.Map, o) || KlamathCanyon.Robot(a.Map, o)));
+
+    private void BeginCritterConditions(int map, MapObject source, CombatantState actor)
+    {
+        if (_survivors.TryGetValue((map, source.Key), out SurvivingCritter? standing)) actor.SetConditions(standing.Crippled);
+        else if (IsCanyonRobot(map, source)) actor.SetConditions(DamageFlags.CrippledRightLeg);
+    }
 
     // Atomic with the rest of Restore (runs on the candidate session). Every corpse must be an encounter critter of a
     // restored area lying on geometry it could reach, and the XP must be exactly what those kills award.
@@ -545,7 +551,7 @@ public sealed partial class WorldSession
             CombatantState foe = CombatantState.FromMapCritter(scripted?.Source ?? effective, CritterPrototypeData.Read(prototype), $"PID {source.Header.Pid:X8}",
                 arms?.Weapon, source.Header.Pid == RadscorpionPid, scripted != null ? scripted.Value.Packet : Packet(ScriptPackets.GetValueOrDefault(source.Header.Pid, -1)),
                 arms?.Second, arms?.Ammunition);
-            if (_survivors.TryGetValue((CurrentMap, key), out SurvivingCritter? standing)) foe.SetConditions(standing.Crippled);
+            BeginCritterConditions(CurrentMap, effective, foe);
             foe.Immobile = foe.Immobile || CombatantState.IsImmobile(source.Header.Pid, prototype.Fid);
             foe.Passive = encounter.PassiveKeys?.Contains(key) == true;
             if (!foe.Passive && encounter.UnawareKeys?.Contains(key) != true) MarkScriptAttack(CurrentMap, effective);
@@ -617,7 +623,7 @@ public sealed partial class WorldSession
             CombatantState newcomer = CombatantState.FromMapCritter(scripted?.Source ?? foe, protoData, $"PID {foe.Header.Pid:X8}",
                 arms?.Weapon, foe.Header.Pid == RadscorpionPid, scripted != null ? scripted.Value.Packet : Packet(ScriptPackets.GetValueOrDefault(foe.Header.Pid, -1)),
                 arms?.Second, arms?.Ammunition);
-            if (_survivors.TryGetValue((CurrentMap, foe.Key), out SurvivingCritter? standing)) newcomer.SetConditions(standing.Crippled);
+            BeginCritterConditions(CurrentMap, foe, newcomer);
             newcomer.Immobile = newcomer.Immobile || CombatantState.IsImmobile(foe.Header.Pid, prototype.Fid);
             if (newcomer.Immobile && FalloutGrid.Distance(newcomer.Hex, playerCombatant.Hex) > Math.Max(1, CombatSession.Range(newcomer))) continue;
             if (session.Movement.Path(newcomer, h => FalloutGrid.Distance(h, playerCombatant.Hex) <= Math.Max(1, CombatSession.Range(newcomer))) == null) continue;

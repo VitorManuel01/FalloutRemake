@@ -151,7 +151,7 @@ public sealed partial class WorldSession
     private bool ScriptCombatant(int map, MapObject critter) => HostilityRule(map, critter) != null
         || KlamathCombatant(map, critter) != null || SpawnedCritter(map, critter.Key) != null
         || GrazingActor(map, critter) == KlamathGrazing.Actor.Brahmin || KlamathRat(map, critter) != KlamathRats.Actor.Other
-        || KlamathGecko(map, critter) != KlamathGeckos.Script.Other || IsKlamathSentry(map, critter);
+        || KlamathGecko(map, critter) != KlamathGeckos.Script.Other || IsKlamathSentry(map, critter) || IsCanyonRobot(map, critter);
 
     private (KlamathMerchants.CombatRule Rule, IntProgram Program)? KlamathCombatant(int map, MapObject critter) =>
         _areas.TryGetValue(map, out var area) ? KlamathCombatant(area.Map, critter) : null;
@@ -171,6 +171,7 @@ public sealed partial class WorldSession
         if (SpawnedCritter(map, critter.Key) is { } spawned) return !spawned.Unscripted && (spawned.Pid == ArroyoGeckoProfile.ToughPid || spawned.Provoked);
         if (KlamathRat(map, critter) != KlamathRats.Actor.Other) return true;
         if (KlamathGecko(map, critter) != KlamathGeckos.Script.Other || IsKlamathSentry(map, critter)) return true;
+        if (IsCanyonRobot(map, critter)) return CanyonRobotArmed;
         if (KlamathCombatant(map, critter) is { Rule: var merchant })
             return merchant.HostilityGlobal >= 0 ? GlobalValue(merchant.HostilityGlobal) == 1
                 : LocalBlock(map, critter.Header.Sid)?.ElementAtOrDefault(ArroyoHostilityProfile.CaughtVariable) == ArroyoHostilityProfile.Caught;
@@ -205,6 +206,7 @@ public sealed partial class WorldSession
     {
         if (SpawnedCritter(map, source.Key) is { } spawned) return (source, spawned.Unscripted ? null : Packet(ArroyoGeckoProfile.Packet));
         (int Team, int Packet)? traits = IsKlamathSentry(map, source) ? (KlamathSentry.Team, source.State["aiPacket"])
+            : IsCanyonRobot(map, source) ? (KlamathCanyon.Team, KlamathCanyon.Packet)
             : KlamathGecko(map, source) != KlamathGeckos.Script.Other ? (KlamathGeckos.Team, KlamathGeckos.Packet)
             : GrazingActor(map, source) switch
         {
@@ -226,6 +228,7 @@ public sealed partial class WorldSession
     /// <summary>The script ran attack_complex: set_local_var(5, 1) first, so the next sight does not start another fight.</summary>
     private void MarkScriptAttack(int map, MapObject critter)
     {
+        if (IsCanyonRobot(map, critter)) { SetCanyonRobotState(1); return; }
         bool respondsLocally = HostilityRule(map, critter) is { Rule.AttacksWhenCaught: true }
             || KlamathCombatant(map, critter) is { Rule.HostilityGlobal: < 0 };
         if (!respondsLocally || LocalBlock(map, critter.Header.Sid)?.ToArray() is not { } locals
@@ -348,8 +351,9 @@ public sealed partial class WorldSession
     {
         if (map != CurrentMap || Current.Map.AllObjects.FirstOrDefault(o => o.Key == key) is not { } critter) return;
         var merchant = KlamathCombatant(map, critter);
-        var program = merchant?.Program ?? HostilityRule(map, critter)?.Program;
+        bool canyonRobot = IsCanyonRobot(map, critter);
+        var program = canyonRobot ? ScriptProfile()?.CanyonRobotProgram : merchant?.Program ?? HostilityRule(map, critter)?.Program;
         if (program != null && program.Procedures.Any(p => p.Name == "destroy_p_proc"))
-            RunCritterProc(critter, program, "destroy_p_proc", merchant == null || sourceIsDude);
+            RunCritterProc(critter, program, "destroy_p_proc", merchant == null && !canyonRobot || sourceIsDude);
     }
 }
