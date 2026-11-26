@@ -116,6 +116,8 @@ public static class KlamathSceneryCatalog
         KlamathInteriorDecayKind.BrickSpall => KitV2Dir + ((Math.Abs(variantSeed) & 1) == 0
             ? "Kla_V2_Interior_BrickSpall.glb"
             : "Kla_V2_Interior_BrickSpall_B.glb"),
+        KlamathInteriorDecayKind.CeilingSoot => KitV2Dir + "Kla_V2_Interior_CeilingSoot_2m.glb",
+        KlamathInteriorDecayKind.BaseRot => KitV2Dir + "Kla_V2_Interior_BaseRot_2m.glb",
         _ => KitV2Dir + (Math.Abs(variantSeed) % 7) switch
         {
             0 => "Kla_V2_Interior_LathSpall_A.glb",
@@ -128,13 +130,17 @@ public static class KlamathSceneryCatalog
         }
     };
 
-    public static string ExteriorWearAsset(int variantSeed) => KitV2Dir + (Math.Abs(variantSeed) & 3) switch
+    public static string ExteriorWearAsset(int variantSeed, bool heavyDamage = false)
     {
-        0 => "Kla_V2_Exterior_Wear_A.glb",
-        1 => "Kla_V2_Exterior_Wear_B.glb",
-        2 => "Kla_V2_Exterior_Wear_C.glb",
-        _ => "Kla_V2_Exterior_Wear_D.glb"
-    };
+        string prefix = heavyDamage ? "Kla_V2_Exterior_HeavyDmg_" : "Kla_V2_Exterior_Wear_";
+        return KitV2Dir + prefix + (Math.Abs(variantSeed) & 3) switch
+        {
+            0 => "A.glb",
+            1 => "B.glb",
+            2 => "C.glb",
+            _ => "D.glb"
+        };
+    }
 
     /// <summary>Resolves the 3D GLB path for standalone ruins, cinderblock columns, and corral fence pieces.</summary>
     public static string WallModuleAsset(KlamathWallStyle style, KlamathWallPieceKind kind, int seed)
