@@ -104,11 +104,13 @@ public partial class TemplePreview
             return _walker != null && HexNavigation.Valid(_walker.CurrentHex)
                 && _doors != null && !IsDoorAnimating(obj.Source.Key)
                 && _doors.IsAvailableDoor(obj.Source.Key, _elevation);
-        return IsToxicGenerator(obj.Source.Key) || IsLadder(obj) || IsContainer(obj) || FriendlyHasSpeech(obj) || FriendlyIsCorpse(obj)
+        return IsToxicGenerator(obj.Source.Key) || IsLadder(obj) || IsScriptedUse(obj) || IsContainer(obj) || FriendlyHasSpeech(obj) || FriendlyIsCorpse(obj)
             && _campaign.Current.Items.IsBody(obj.Source.Key) && Lootable(obj.Source) && FriendlyContainsLoot(obj);
     }
 
     private bool IsLadder(PreviewObject obj) => _campaign != null && obj.Kind == PreviewKind.Scenery && _campaign.IsLadder(obj.Source.Key);
+    // KLA-001 slice 28: scenery whose use_p_proc talks (Klamath's bulletin board).
+    private bool IsScriptedUse(PreviewObject obj) => _campaign != null && obj.Kind == PreviewKind.Scenery && _campaign.HasScriptedUse(obj.Source.Key);
 
     private bool FriendlyHasSpeech(PreviewObject obj) => _campaign != null && obj.Kind == PreviewKind.Critter
         && !FriendlyIsCorpse(obj)
@@ -369,7 +371,7 @@ public partial class TemplePreview
         int? destination = obj.Kind == PreviewKind.Door
             ? (skill == CharacterSkill.Lockpick ? LockpickStatus(obj.Source.Key) : DoorStatus(obj.Source.Key)) == DoorUseStatus.TooFar
                 ? ClosestDoorApproach(obj, _navigation.ReachableFrom(_walker.CurrentHex), _navigation) : _walker.CurrentHex
-            : tool != null || IsToxicGenerator(obj.Source.Key) || IsLadder(obj) || FriendlyHasSpeech(obj) || skill is CharacterSkill.Repair or CharacterSkill.Science or CharacterSkill.Steal
+            : tool != null || IsToxicGenerator(obj.Source.Key) || IsLadder(obj) || IsScriptedUse(obj) || FriendlyHasSpeech(obj) || skill is CharacterSkill.Repair or CharacterSkill.Science or CharacterSkill.Steal
                 ? FriendlyTalkApproach(obj) : ContainerApproach(obj.Source);
         if (!destination.HasValue) { NavigationStatus("Não há caminho até esse objeto."); return; }
         if (destination.Value == _walker.CurrentHex) { ExecuteFriendlyInteraction(obj, skill, tool); return; }
@@ -413,6 +415,11 @@ public partial class TemplePreview
             else if (!IsDoorAnimating(obj.Source.Key)) UseDoor(obj.Source.Key);
         }
         else if (IsLadder(obj)) UseLadder(obj.Source.Key);
+        else if (IsScriptedUse(obj))
+        {
+            if (_campaign.BeginScriptUse(obj.Source.Key, false) is { } notices) OpenScriptDialogue(obj, notices);
+            else NavigationStatus("Não é possível usar isto agora.");
+        }
         else if (FriendlyHasSpeech(obj))
         {
             if (IsJordan(obj)) OpenJordanDialogue();

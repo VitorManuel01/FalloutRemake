@@ -338,6 +338,8 @@ public sealed class IntDialogueMachine
             case 0x80BD: Push(_host.SourceIsDude ? new IntValue(0, null, new IntObject(IntObjectKind.Dude)) : IntValue.Zero); return true;
             case 0x80FA: Push(_host.SkillBeingUsed); return true;
             case 0x80B9: _host.Override(); return true;
+            // combat_is_initialized (KLA-001 slice 28, ksbboard's use_p_proc): talks never open in combat (InCombat refuses them).
+            case 0x8128: Push(0); return true;
             case 0x80C1: Push(_host.Variable(IntVariableScope.ScriptLocal, PopInt())); return true;
             case 0x80C3: Push(_host.Variable(IntVariableScope.Map, PopInt())); return true;
             case 0x80C5: Push(_host.Variable(IntVariableScope.GameGlobal, PopInt())); return true;

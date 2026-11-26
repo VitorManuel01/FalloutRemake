@@ -1178,8 +1178,8 @@ A `Validate-Temple` passou com 35/35 na RPU e 34/34 no Vanilla.
 
   Os dois só chegam a esses nós depois de uma bebida paga (`Node910` do Bob e `Node904`/`Node905` do Sajag tiram caps).
 
-**Diferenças para o CE.** O quadro de avisos do Mall (`ksbboard.int`, que esconde o aviso dos ratos com o GVAR 390 em 2)
-é uma conversa de cenário pelo `use_p_proc`, que o remake ainda não abre. Os ratos do Mall no Vanilla não andam: lá o
+**Diferenças para o CE.** O quadro de avisos de Downtown (`ksbboard.int`, que esconde o aviso dos ratos com o GVAR 390
+em 2) entrou na fatia 28 (seção 33). Os ratos do Mall no Vanilla não andam: lá o
 `zclrat.int` não é a cópia RPU fixada.
 
 No `--klamath-travel-report` da RPU (`KLAMATH_TRAVEL_OK`, 102 save/loads):
@@ -1194,3 +1194,38 @@ da fatia 23, o teste do Mall agora deixa de fora os ratos, que andam pelo seu pr
 com 726 grupos.
 A `Validate-Temple` passou com 35/35 na RPU e 34/34 no Vanilla. Duas rodadas anteriores do Vanilla caíram em passos que leem e gravam arquivos de teste em `.local` (`godot-cover` e `godot-preview`), sem relação com a fatia; o mesmo `--preview-test` passou ao repetir.
 [KlamathTravelReport.cs](../../tools/TempleInspector/KlamathTravelReport.cs)
+
+## 33. Fatia 28 — o quadro de avisos de Klamath
+
+- O quadro de avisos fica em Downtown (cenário PID `0x2000254`, hex 25086/e0, perto da entrada). Ele roda a cópia RPU
+  fixada do `ksbboard.int` (2302 bytes, SHA-256 `1DDA6BC1FFB30B02AEBFED05400EC1AA0E9C09D6CC81CD774BDA7274A68BC19A`).
+  O programa fica fora do conjunto de diálogos do perfil (`BoardProgram`, como o `KeengDeathProgram`), então a
+  impressão digital do perfil e os saves anteriores não mudam. [WorldKlamathBoard.cs](../../src/Runtime/WorldKlamathBoard.cs)
+- **Uso.** O `use_p_proc` abre a conversa pelo intérprete auditado (`BeginScriptUse`):
+  `start_gdialog(265, self, 4, -1, -1)`, depois `Node009` para IQ abaixo de 4 e `Node001` nos demais.
+  - O `Node001` lista os avisos (mensagens 120–190). Ele esconde o aviso dos ratos do Slim (160, `Node006`) com o
+    GVAR 390 em 2, e o do Smiley desaparecido (180, `Node004`) quando o GVAR 197 não é 0, 1 nem 4.
+  - O `Node004` grava o GVAR 465 = 1.
+  - O `Node009` (IQ baixo) mostra só o desenho do Torr (460).
+- **Intérprete.** O `combat_is_initialized` (`0x8128`) entrou no subconjunto de diálogo com o valor 0: conversa
+  nenhuma abre em combate. [IntDialogueMachine.cs](../../src/Runtime/IntDialogueMachine.cs)
+- **Prévia.** O quadro entra nos objetos interativos. Clicar nele leva o dude até o lado do quadro e abre a janela de
+  diálogo clássica. [FriendlyInteractionPreview.cs](../../src/Preview/FriendlyInteractionPreview.cs)
+  [InteractionHighlights.cs](../../src/Preview/InteractionHighlights.cs)
+
+**Diferenças para o CE.** No Vanilla, o `ksbboard.int` (4198 bytes) não é a cópia fixada, e o quadro continua como
+cenário comum.
+
+**Verificação.**
+- `--klamath-talk-report` da RPU (`KLAMATH_TALK_OK`): com IQ 6, o quadro abriu os 8 avisos. Cada um respondeu com a sua
+  mensagem e fechou sem XP, e só o `Node004` gravou o GVAR 465, que voltou igual depois do save/load. Com IQ 3, abriu o
+  `Node009` e o desenho do Torr. No Vanilla, o quadro não abre.
+- `--klamath-travel-report` da RPU (`KLAMATH_TRAVEL_OK`, 104 save/loads): na rota real, o aviso dos ratos aparece antes
+  da missão e some depois da morte do Keeng.
+- Godot headless na RPU (`KLA001_BULLETIN_BOARD_OK`): o clique no quadro abriu a janela com 6 avisos. Naquele ponto do
+  teste, o desabamento já tinha posto o GVAR 390 em 2 e o resgate do Smiley tinha posto o GVAR 197 em 3. A janela leu o
+  desenho do Torr e fechou.
+- Os relatórios também passaram no Vanilla. O self-test passou com 726 grupos.
+A `Validate-Temple` passou com 35/35 na RPU (com o marcador `KLA001_BULLETIN_BOARD_OK` no `godot-klamath`) e 34/34 no Vanilla.
+[KlamathTalkReport.cs](../../tools/TempleInspector/KlamathTalkReport.cs)
+[KlamathTravelPreviewChecks.cs](../../src/Preview/KlamathTravelPreviewChecks.cs)

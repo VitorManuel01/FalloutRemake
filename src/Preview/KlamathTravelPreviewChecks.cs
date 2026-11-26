@@ -535,6 +535,34 @@ public partial class TemplePreview
             GD.Print("KLA001_SULIK_TRAVEL_OK: Sulik followed on foot and returned from the Mall with one identity and the same bag.");
             GD.Print("KLA001_SULIK_WAIT_OK: Sulik waited in the Mall, stayed visible there, rejoined through dialogue, and crossed back into Downtown.");
         }
+        // KLA-001 slice 28: the bulletin board's ksbboard.int (RPU) use_p_proc opens the dialogue window. Node001 hides Slim's
+        // rat notice (Node006) once GVAR 390 = 2 and Smiley's missing-person notice (Node004) unless GVAR 197 is at most 1 or 4;
+        // Node004 sets GVAR 465. The check reads Smiley's notice when it is up, the Torr drawing (Node002) otherwise.
+        if (_campaign.CurrentMap == PrologueWorldMap.Downtown
+            && _layout!.Objects.FirstOrDefault(o => o.Kind == PreviewKind.Scenery && _campaign.HasScriptedUse(o.Source.Key)) is { } board)
+        {
+            Assert(FriendlyCanInteract(board) && FriendlyTalkApproach(board) != null, "The bulletin board cannot be reached.");
+            BeginFriendlyInteraction(board);
+            for (int i = 0; i < 60 && _villageDialogue == null; i++) { _walker!.Advance(1000); UpdateWalkerPosition(); CompleteFriendlyApproach(); await Frames(1); }
+            int rats = _campaign.ScriptVariable(IntVariableScope.GameGlobal, 390), smileyState = _campaign.ScriptVariable(IntVariableScope.GameGlobal, 197);
+            int noted = _campaign.ScriptVariable(IntVariableScope.GameGlobal, 465);
+            bool missing = smileyState <= 1 || smileyState == 4;
+            int expected = 6 + (rats != 2 ? 1 : 0) + (missing ? 1 : 0);
+            Assert(_villageDialogue is ClassicDialogueWindow && _campaign.ActiveScriptTalk is { ReplyMessage: 110 } opened && opened.Options.Length == expected
+                    && opened.OptionProcedureNames.Contains("Node006") == (rats != 2) && opened.OptionProcedureNames.Contains("Node004") == missing,
+                $"The bulletin board did not open its {expected} notices (GVAR 390 = {rats}, GVAR 197 = {smileyState}): "
+                + string.Join(",", _campaign.ActiveScriptTalk?.OptionProcedureNames ?? Array.Empty<string>()));
+            await Choose(missing ? "Node004" : "Node002");
+            if (_campaign.ActiveScriptTalk is not { } notice || notice.ReplyMessage != (missing ? 270 : 210) || _villageDialogue is not ClassicDialogueWindow notices)
+                throw new System.IO.InvalidDataException("The bulletin board did not show the chosen notice.");
+            notices.Choose(notice.Options.Length - 1);
+            await Frames(1);
+            Assert(_villageDialogue == null && _campaign.ActiveScriptTalk == null
+                    && _campaign.ScriptVariable(IntVariableScope.GameGlobal, 465) == (missing ? 1 : noted),
+                "Leaving the bulletin board did not close the window with the notice's effect (GVAR 465).");
+            GD.Print($"KLA001_BULLETIN_BOARD_OK: ksbboard.int's use_p_proc opened {expected} notices (GVAR 390 = {rats}, GVAR 197 = {smileyState}), "
+                + $"read {(missing ? "Smiley's Node004" : "the Torr drawing")} and closed the window.");
+        }
         // KLA-001 slice 4: Torr's own kctorr.int (RPU) through the dialogue window; Node020's load_map(14, 13) takes the dude
         // to the Grazing start klagraz.int overrides (17704, elevation 0, rotation 1) once the talk ends.
         if (_campaign.HasScriptedDialogue(ScriptedKey("scripts/kctorr.int")))

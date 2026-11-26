@@ -275,6 +275,15 @@ public static class KlamathTravelReport
                             if (world.TakeItem(box.Key, coins.Object.Key, coins.Quantity, false) == ItemTakeStatus.Ready) caps += coins.Quantity;
                     }
                     var funded = world;
+                    // Slice 28: the bulletin board (ksbboard.int) drops Slim's rat notice (option 160) once GVAR 390 = 2.
+                    world = Saved($"bulletin board {label}");
+                    var board = world.Current.Map.AllObjects.Single(o => o.Header.Pid >> 24 == 2
+                        && world.Current.Map.ScriptBindings.Any(b => b.Sid == o.Header.Sid && b.Program.Path == "scripts/ksbboard.int"));
+                    var notices = world.BeginScriptUse(board.Key, false) ?? throw new InvalidOperationException($"The bulletin board refused its use {label}.");
+                    bool ratNotice = notices.Options.Contains(profile.Message(265, 160), StringComparer.Ordinal);
+                    if (notices.ReplyMessage != 110 || ratNotice == done)
+                        throw new InvalidOperationException($"The bulletin board {label} showed reply {notices.ReplyMessage}, rat notice {ratNotice}.");
+                    world.ChooseScriptTalk(notices.Options.Length - 1);
                     var topics = new List<object>();
                     foreach (var (program, node, list, option, fragment) in new[] { (KlamathTownsfolk.Bob, "Node019", 74, 293, 2903), ("scripts/kcsajag.int", "Node018", 81, 292, 2902) })
                     {
@@ -288,7 +297,7 @@ public static class KlamathTravelReport
                             throw new InvalidOperationException($"{program} {node} {label} offered={offered} told={told} the rats (GVAR 390 = {Global(questGlobal)}).");
                         topics.Add(new { Program = program, Node = node, RatOption = offered, RatFragment = told, Options = view.Options.Length });
                     }
-                    result = new { Map = route.CurrentMap, Caps = caps, Topics = topics };
+                    result = new { Map = route.CurrentMap, Caps = caps, Topics = topics, BoardRatNotice = ratNotice };
                 }
                 world = route;
                 return result;

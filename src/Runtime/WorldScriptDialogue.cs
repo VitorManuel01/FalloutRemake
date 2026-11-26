@@ -228,6 +228,8 @@ public sealed class ScriptDialogueProfile
     public bool BratVerified { get; init; }
     internal IntProgram? KeengDeathProgram { get; init; }
     internal IntProgram? CanyonRobotProgram { get; init; }
+    // KLA-001 slice 28: kept apart from the dialogue programs so the profile fingerprint (and older saves) stay as they were.
+    internal IntProgram? BoardProgram { get; init; }
     public Func<MapObject, string> NameOf { get; }
     public string Fingerprint { get; }
     /// <summary>The fingerprint without the optional programs: saves made before they joined restore unchanged.</summary>
@@ -272,7 +274,7 @@ public sealed class ScriptDialogueProfile
         var profile = new ScriptDialogueProfile(_programs, GlobalDefaults, _listPath, _messages, NameOf, DeclaredLocals, skillMessage)
             { SmokeVerified = SmokeVerified, SporePlantsVerified = SporePlantsVerified, ArgardenVerified = ArgardenVerified, GeckosVerified = GeckosVerified,
               BratVerified = BratVerified, ReadProgram = ReadProgram, GrazingStart = GrazingStart, ScriptName = ScriptName,
-              KeengDeathProgram = KeengDeathProgram, CanyonRobotProgram = CanyonRobotProgram, _inventoryMessage = inventoryMessage };
+              KeengDeathProgram = KeengDeathProgram, CanyonRobotProgram = CanyonRobotProgram, BoardProgram = BoardProgram, _inventoryMessage = inventoryMessage };
         foreach (var (path, program) in programs) profile._skillPrograms[path] = program;
         return profile;
     }
@@ -408,7 +410,8 @@ public sealed class ScriptDialogueProfile
             { SmokeVerified = smoke, SporePlantsVerified = plants, ArgardenVerified = garden, GeckosVerified = geckos, BratVerified = brat,
               ReadProgram = path => IntProgram.Read(data.Read(path)), GrazingStart = grazing, ScriptName = ScriptNameLine,
               KeengDeathProgram = VerifiedStandaloneProgram(KlamathRats.KeengProgram, 2108, KlamathRats.KeengHash),
-              CanyonRobotProgram = VerifiedStandaloneProgram(KlamathCanyon.RobotProgram, 2836, KlamathCanyon.RobotHash) }
+              CanyonRobotProgram = VerifiedStandaloneProgram(KlamathCanyon.RobotProgram, 2836, KlamathCanyon.RobotHash),
+              BoardProgram = VerifiedStandaloneProgram(KlamathBoard.Program, KlamathBoard.Size, KlamathBoard.Hash) }
             .WithSkillPrograms(skillPrograms, SkillLine, InventoryLine);
         if (data.IsCachedInstallation)
             CachedProfiles[(data.Root, data.ResolvedProfile)] = createdProfile;

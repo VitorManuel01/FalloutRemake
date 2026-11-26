@@ -1323,6 +1323,66 @@ public static class KlamathTalkReport
         // walker's, with seeded rolls: the citizens and Yellow stroll from where they stand and a save keeps where they
         // stopped; next to a bath girl and to a customer of each bar the dude hears their float_msg remarks; after Sally's
         // path that sets MVAR 16 the bath girl next to him rates him (rate_dude) and clears it.
+        // KLA-001 slice 28: Klamath's bulletin board (ksbboard.int RPU, scenery): its use_p_proc talks through the interpreter.
+        object? bulletinBoard = null;
+        if (audited == 5)
+        {
+            const int boardList = 265, notedSmiley = 465;
+            var downtownMap = Load(PrologueWorldMap.Downtown);
+            var boardSid = downtownMap.ScriptBindings.Single(b => b.Program.Path == "scripts/ksbboard.int").Sid;
+            var board = downtownMap.AllObjects.Single(o => o.Header.Pid >> 24 == 2 && o.Header.Sid == boardSid);
+            WorldSession Reader(int iq)
+            {
+                var world = Fresh(3);
+                world.StartNewGame(PlayerCharacter.Create("Escolhido", iq < 4 ? new Special(10, 5, 5, 4, 3, 10, 3) : new Special(10, 5, 5, 4, 6, 7, 3),
+                    new[] { CharacterTrait.HeavyHanded }, new[] { CharacterSkill.MeleeWeapons, CharacterSkill.Unarmed, CharacterSkill.Speech }, 25, 0));
+                if (world.LoadMapFromScript(PrologueWorldMap.Downtown, null).Status != ExitStatus.Ready || !world.HasScriptedUse(board.Key))
+                    throw new InvalidOperationException("The bulletin board did not run its RPU use_p_proc in Downtown.");
+                return Seeded(world);
+            }
+            string Msg(int id) => profile.Message(boardList, id);
+            var read = Reader(6);
+            var first = read.BeginScriptUse(board.Key, false) ?? throw new InvalidOperationException("The bulletin board refused its use_p_proc.");
+            if (first.Stop != IntDialogueStop.AwaitingChoice || first.ReplyMessage != 110
+                || !first.Options.SequenceEqual(new[] { 120, 130, 140, 150, 160, 170, 180, 190 }.Select(Msg)))
+                throw new InvalidOperationException($"The bulletin board opened {first.Stop} {first.Problem} {first.ReplyMessage}: {string.Join(" / ", first.Options)}.");
+            read.ChooseScriptTalk(first.Options.Length - 1);
+            if (read.ActiveScriptTalk != null) throw new InvalidOperationException("Walking away from the bulletin board left the talk open.");
+            var notices = new List<object>();
+            for (int i = 0; i < first.Options.Length - 1; i++)
+            {
+                var world = Reader(6);
+                int xp = world.Experience;
+                var view = world.BeginScriptUse(board.Key, false)!;
+                string node = view.OptionProcedureNames[i];
+                view = world.ChooseScriptTalk(i)!;
+                int reply = view.ReplyMessage;
+                for (int step = 0; view is { Open: true } && step < 4; step++) view = world.ChooseScriptTalk(view.Options.Length - 1)!;
+                int noted = world.ScriptVariable(IntVariableScope.GameGlobal, notedSmiley);
+                if (view.Stop != IntDialogueStop.Halted || reply < 200 || Msg(reply).StartsWith("[msg", StringComparison.Ordinal)
+                    || world.Experience != xp || noted != (node == "Node004" ? 1 : 0))
+                    throw new InvalidOperationException($"Bulletin board {node} ended {view.Stop} {view.Problem} (reply {reply}, GVAR {notedSmiley} = {noted}).");
+                if (node == "Node004")
+                {
+                    var checkpoint = CheckpointFile.Decode(CheckpointFile.Encode(world.Capture(catalog.Source.Sha256)));
+                    var loaded = WorldSession.Restore(Load, PrologueWorldMap.CampaignMaps, checkpoint, catalog.Source.Sha256, world.InitialMap,
+                        runtimePrototype: prototypes.Get, aiPackets: aiPackets, scriptProfile: () => profile);
+                    saves++;
+                    if (loaded.ScriptVariable(IntVariableScope.GameGlobal, notedSmiley) != 1 || !loaded.HasScriptedUse(board.Key))
+                        throw new InvalidOperationException("Save/load lost Smiley's notice or the bulletin board.");
+                }
+                notices.Add(new { Option = first.Options[i], Node = node, Reply = reply, SetsGvar465 = noted == 1 });
+            }
+            var dim = Reader(3);
+            var simple = dim.BeginScriptUse(board.Key, false)!;
+            if (simple.ReplyMessage != 430 || !simple.Options.SequenceEqual(new[] { 440, 450 }.Select(Msg)))
+                throw new InvalidOperationException($"The bulletin board did not open Node009 for IQ 3: {simple.ReplyMessage}.");
+            var torr = dim.ChooseScriptTalk(0)!;
+            if (torr.ReplyMessage != 460) throw new InvalidOperationException($"The IQ 3 board did not show the Torr drawing: {torr.ReplyMessage}.");
+            bulletinBoard = new { Board = board.Key, board.Header.Tile, board.Header.Pid, Options = first.Options.Length, Notices = notices,
+                LowIntelligence = new { Reply = simple.ReplyMessage, Options = simple.Options.Length, Torr = torr.ReplyMessage } };
+        }
+
         object? ambient = null;
         if (KlamathTownsfolk.Programs.All(p => profile.Program(p) != null))
         {
@@ -1815,7 +1875,7 @@ public static class KlamathTalkReport
             }
 
         }
-        return new { Status = "KLAMATH_TALK_OK", Townsfolk = townsfolk, Ambient = ambient, DenKnown = denKnown, TorrGrazing = grazingQuest, DuntonRustling = duntonRustling, Sulik = sulikRecruitment,
+        return new { Status = "KLAMATH_TALK_OK", Townsfolk = townsfolk, BulletinBoard = bulletinBoard, Ambient = ambient, DenKnown = denKnown, TorrGrazing = grazingQuest, DuntonRustling = duntonRustling, Sulik = sulikRecruitment,
             BoxPlacement = boxPlacement, Surplus = surplusCheck, MerchantCorpse = corpseCheck, MerchantFights = merchantFights,
             InaccessibleFights = inaccessibleFights,
             FundingDoors = fundingDoors, Restocked = restocked, Trades = trades, Boxes = boxes, FundedCaps = fundedCaps, Guided = guided, AuditedPrograms = audited,
