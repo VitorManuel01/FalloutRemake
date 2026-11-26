@@ -57,11 +57,13 @@ public static class KlamathSceneryCatalog
 
     public static string? CornerModuleAsset(KlamathCornerKind kind) => kind switch
     {
-        KlamathCornerKind.Boss => KitV2Dir + "Kla_V2_Corner_Boss.glb",
-        KlamathCornerKind.Fins => KitV2Dir + "Kla_V2_Corner_Fins.glb",
+        // V3 corners rebuilt from the upscaled Fallout 2 ornaments; the V2 sources stay next to them.
+        KlamathCornerKind.Boss => KitV2Dir + "Kla_V4_Corner_Boss.glb",
+        KlamathCornerKind.Fins => KitV2Dir + "Kla_V4_Corner_Fins.glb",
         KlamathCornerKind.BrassSlot => KitV2Dir + "Kla_V2_Corner_BrassSlot.glb",
-        KlamathCornerKind.StoneBeetle => KitV2Dir + "Kla_V2_Corner_StoneBeetle.glb",
-        KlamathCornerKind.StackedQuoin => KitV2Dir + "Kla_V2_Corner_StackedQuoin.glb",
+        KlamathCornerKind.StoneBeetle => KitV2Dir + "Kla_V6_Corner_StoneBeetle.glb",
+        // nec012/020 have no stacked-quoin corner in the game: they use the round column with quoins.
+        KlamathCornerKind.StackedQuoin => KitV2Dir + "Kla_V6_Corner_StoneBeetle.glb",
         KlamathCornerKind.BrickQuoin => KitV2Dir + "Kla_V2_Corner_BrickQuoin.glb",
         KlamathCornerKind.ShackBolted => KitV2Dir + "Kla_V2_Corner_ShackBolted.glb",
         KlamathCornerKind.RingCage => KitV2Dir + "Kla_V2_Corner_RingCage.glb",

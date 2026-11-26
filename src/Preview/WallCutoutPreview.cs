@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using Godot;
 
@@ -139,12 +139,8 @@ void fragment() {
     } else if (urban_weathering > 1.5) {
         // Authentic Fallout 2 Surface-Integrated Vertical Interior Aging (urban_weathering = 2.0):
         // Granular neutral dark-grey plaster w/ localized vertical moisture stains, accumulated base grime & subtle patina!
-        float wall_along = uv.x * 2.45 + floor(v_cutout_world_pos.x * 0.13 + v_cutout_world_pos.z * 0.19) * 3.71;
-        if (has_albedo_tex > 0.5) {
-            vec2 uv_alt = vec2(uv.x * 0.43 + 2.73, uv.y * 0.87 + 1.19);
-            float st_blend = smoothstep(0.30, 0.70, klaNoise2D(vec2(wall_along * 0.22, v_cutout_world_pos.y * 0.14)));
-            col = mix(col, albedo_color.rgb * texture(albedo_tex, uv_alt).rgb, st_blend * 0.40);
-        }
+        // UV (not the scaled uv): the plaster panorama spans several metres per repeat, the noise keeps metre units.
+        float wall_along = UV.x * 2.45 + floor(v_cutout_world_pos.x * 0.13 + v_cutout_world_pos.z * 0.19) * 3.71;
         float v_zone  = klaNoise2D(vec2(wall_along * 0.34, 1.7));
         float v_broad = klaNoise2D(vec2(wall_along * 0.65, v_cutout_world_pos.y * 0.16));
         float v_med   = klaNoise2D(vec2(wall_along * 1.55 + 4.3, v_cutout_world_pos.y * 0.24));

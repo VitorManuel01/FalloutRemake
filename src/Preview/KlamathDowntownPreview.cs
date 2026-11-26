@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -140,19 +140,8 @@ public partial class TemplePreview
             }
         }
 
-        // 1c. Batch sculpted Blender KitV2 non-repetitive angular concrete-shear & rebar ruins (_A / _B variants)!
-        foreach (KlamathRuinRun ruin in _klamathWallPlan.Ruins)
-        {
-            string rAsset = KlamathSceneryCatalog.RuinSlopeAsset(ruin.ConnectsAtFrom, ruin.ConnectsAtTo, ruin.VariantSeed);
-            float nativeLen = (ruin.ConnectsAtFrom != ruin.ConnectsAtTo) ? 1.65f : 1.45f;
-            float sx = Math.Clamp((float)((ruin.To - ruin.From) / nativeLen), 0.45f, 2.6f);
-            float rYaw = ruin.Axis == WallAxis.X ? 0f : -Mathf.Pi * 0.5f;
-            GroundPoint rMid = ruin.Axis == WallAxis.X
-                ? new GroundPoint((ruin.From + ruin.To) * 0.5, ruin.Perp)
-                : new GroundPoint(ruin.Perp, (ruin.From + ruin.To) * 0.5);
-            AddBatchTransform(wallBatches, rAsset,
-                new Transform3D(new Basis(Vector3.Up, rYaw) * Basis.FromScale(new Vector3(sx, 1f, 1f)), Point(rMid, 0f)));
-        }
+        // 1c. Ruined wall segments are built procedurally by EmitRuinGeometry together with the intact walls
+        //     (same materials and world-space UVs), so they no longer come from the KitV2 ruin GLBs.
 
         // 1c.2. Batch sculpted 3D Interior Wood-Lath & Brick-Under-Plaster Decay Modules (nec071..089 & nec115..124)!
         if (_klamathWallPlan.InteriorDecays != null)
@@ -873,6 +862,62 @@ public partial class TemplePreview
                 UpdateCamera();
                 await Frames(4);
                 await Capture(Path.ChangeExtension(_capture, "critique-ringcage-closeup.png"));
+            }
+
+            // V3 corner close-ups: of each kind, the corner whose ornament faces the camera best.
+            var toCamera = new Vector2(Mathf.Sin(_yaw), Mathf.Cos(_yaw));
+            foreach (KlamathCornerKind kind in new[] { KlamathCornerKind.Boss, KlamathCornerKind.Fins, KlamathCornerKind.StoneBeetle, KlamathCornerKind.StackedQuoin })
+            {
+                KlamathCornerJoint? best = _klamathWallPlan.Corners
+                    .Where(c => c.Kind == kind)
+                    .OrderByDescending(c => new Vector2(-Mathf.Cos(c.YawRadians) + Mathf.Sin(c.YawRadians), Mathf.Sin(c.YawRadians) + Mathf.Cos(c.YawRadians)).Normalized().Dot(toCamera))
+                    .FirstOrDefault();
+                if (best == null) continue;
+                _camera.Size = 4.6f;
+                _focus = Point(best.Center, 0f) + new Vector3(0f, 1.1f, 0f);
+                UpdateCamera();
+                await Frames(4);
+                await Capture(Path.ChangeExtension(_capture, $"corner-{kind.ToString().ToLowerInvariant()}.png"));
+                _camera.Size = 2.9f;
+                _focus = Point(best.Center, 0f) + new Vector3(0f, 1.3f, 0f);
+                UpdateCamera();
+                await Frames(4);
+                await Capture(Path.ChangeExtension(_capture, $"corner-{kind.ToString().ToLowerInvariant()}-close.png"));
+            }
+
+            // Ruin close-ups: the free broken ends of the first ruins.
+            int ruinShot = 0;
+            foreach (KlamathRuinRun ruin in _klamathWallPlan.Ruins.Where(r => !r.ConnectsAtFrom || !r.ConnectsAtTo).Take(3))
+            {
+                double end = !ruin.ConnectsAtTo ? ruin.To : ruin.From;
+                var gp = ruin.Axis == WallAxis.X ? new GroundPoint(end, ruin.Perp) : new GroundPoint(ruin.Perp, end);
+                _camera.Size = 5.2f;
+                _focus = Point(gp, 0f) + new Vector3(0f, 0.9f, 0f);
+                UpdateCamera();
+                await Frames(4);
+                await Capture(Path.ChangeExtension(_capture, $"ruin-end-{ruinShot++}.png"));
+            }
+            int allShot = 0;
+            foreach (KlamathRuinRun ruin in _klamathWallPlan.Ruins)
+            {
+                double mid = 0.5 * (ruin.From + ruin.To);
+                var gp = ruin.Axis == WallAxis.X ? new GroundPoint(mid, ruin.Perp) : new GroundPoint(ruin.Perp, mid);
+                _camera.Size = 6.0f;
+                _focus = Point(gp, 0f) + new Vector3(0f, 0.9f, 0f);
+                UpdateCamera();
+                await Frames(3);
+                await Capture(Path.ChangeExtension(_capture, $"ruin-all-{allShot++:00}.png"));
+            }
+            int breachShot = 0;
+            foreach (KlamathRuinRun ruin in _klamathWallPlan.Ruins.Where(r => r.ConnectsAtFrom && r.ConnectsAtTo && r.To - r.From > 0.9).Take(2))
+            {
+                double mid = 0.5 * (ruin.From + ruin.To);
+                var gp = ruin.Axis == WallAxis.X ? new GroundPoint(mid, ruin.Perp) : new GroundPoint(ruin.Perp, mid);
+                _camera.Size = 4.2f;
+                _focus = Point(gp, 0f) + new Vector3(0f, 1.0f, 0f);
+                UpdateCamera();
+                await Frames(4);
+                await Capture(Path.ChangeExtension(_capture, $"ruin-breach-{breachShot++}.png"));
             }
         }
 
