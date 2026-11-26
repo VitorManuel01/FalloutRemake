@@ -33,10 +33,12 @@ public sealed partial class WorldSession
     private CarriedItem? CarriedHeld(HeldItem held) => Carried.FirstOrDefault(c => c.Map == held.Map && c.Source.Key == held.ItemKey);
     private int HandsHolding(HeldItem held) => (_leftHand == held ? 1 : 0) + (_rightHand == held ? 1 : 0);
 
-    // An item a script created (Mynoc's sharpened spear, PID 280) is not among the MAP's dependencies: its grant carries the PRO.
+    // Script grants and debug stock may bring a weapon PRO that the source MAP does not use.
     private Prototype? PrototypeOf(CarriedItem item) =>
         _areas.TryGetValue(item.Map, out WorldArea? area)
-            ? area.Map.Prototypes.FirstOrDefault(p => p.Pid == item.Source.Header.Pid) ?? (area.Items.IsScriptGrant(item.Source.Key) ? area.Items.PrototypeOf(item.Source) : null)
+            ? area.Map.Prototypes.FirstOrDefault(p => p.Pid == item.Source.Header.Pid)
+                ?? (area.Items.IsScriptGrant(item.Source.Key) || item.OwnerKey == ItemTransferSession.DebugArsenalOwner
+                    ? area.Items.PrototypeOf(item.Source) : null)
             : null;
 
     public HandStatus CanWield(CarriedItem item, Hand hand, bool moving)

@@ -265,7 +265,8 @@ public sealed partial class WorldSession
     // Older checkpoints were capped at 64. Admit the additional source-verified Klamath rosters.
     private int CombatRecordLimit() => 64 + _areas.Values.Where(a => KlamathRats.VerifiedMap(a.Map) || KlamathGeckos.VerifiedMap(a.Map) || KlamathCanyon.VerifiedMap(a.Map))
         .Sum(a => a.Map.AllObjects.Count(o => KlamathRat(a.Map.Prefix.Header.MapIndex, o) != KlamathRats.Actor.Other
-            || KlamathGeckos.Role(a.Map, o) != KlamathGeckos.Script.Other || KlamathSentry.Matches(a.Map, o) || KlamathCanyon.Robot(a.Map, o)));
+            || KlamathGeckos.Role(a.Map, o) != KlamathGeckos.Script.Other || KlamathSentry.Matches(a.Map, o) || KlamathCanyon.Robot(a.Map, o)))
+        + _areas.Values.Sum(a => a.Map.AllObjects.Count(o => IsDebugKlamathTrainingSource(a.Map, o)));
 
     private void BeginCritterConditions(int map, MapObject source, CombatantState actor)
     {
@@ -294,7 +295,8 @@ public sealed partial class WorldSession
             bool party = source != null && PartyCritter(dead.Map, source);
             bool smiley = source != null && IsCaveSmiley(dead.Map, source);
             if (source == null || prototype == null || SulikAwayFromHome(dead.Map, dead.Key) || source.Header.Pid != dead.Pid
-                || !(EncounterPids.Contains(dead.Pid) || cameron || ScriptCombatant(dead.Map, source) || party || smiley)
+                || !(EncounterPids.Contains(dead.Pid) || cameron || ScriptCombatant(dead.Map, source) || party || smiley
+                    || IsDebugKlamathTrainingSource(area.Map, source))
                 || source.Header.Elevation != dead.Elevation && !smiley || dead.Elevation is < 0 or > 2 || !HexNavigation.Valid(dead.Hex)
                 || (source.Header.Flags & HexNavigation.Hidden) != 0
                 || dead.Experience is int escortXp && (!smiley || escortXp != 0 && escortXp != CritterPrototypeData.Read(prototype).Experience)
@@ -328,7 +330,7 @@ public sealed partial class WorldSession
             bool escortSurvivor = source != null && IsCaveSmiley(alive.Map, source);
             if (source == null || prototype == null || SulikAwayFromHome(alive.Map, alive.Key) || source.Header.Pid != alive.Pid
                 || !(EncounterPids.Contains(alive.Pid) || ScriptCombatant(alive.Map, source) || PartyCritter(alive.Map, source) || escortSurvivor
-                    || AmbientWalker(alive.Map, source))
+                    || AmbientWalker(alive.Map, source) || IsDebugKlamathTrainingSource(area.Map, source))
                 || source.Header.Elevation != alive.Elevation && !escortSurvivor || alive.Elevation is < 0 or > 2 || (source.Header.Flags & HexNavigation.Hidden) != 0
                 || alive.HitPoints < 1 || alive.HitPoints > DerivedCombatStats.FromCritter(CritterPrototypeData.Read(prototype)).MaxHitPoints)
                 throw new InvalidDataException("Checkpoint survivor does not match an encounter critter of its MAP.");

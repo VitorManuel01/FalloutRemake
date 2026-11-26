@@ -200,6 +200,7 @@ public partial class TemplePreview : Node3D
 				else if (args[i] == "--cover-hud-test") { _test = true; _coverHudTest = true; }
 				else if (args[i] == "--prologue-test") { _test = true; _prologueTest = true; }
 				else if (args[i] == "--klamath-test") { _test = true; _klamathTest = true; }
+				else if (args[i] == "--debug-arsenal-test") { _test = true; _debugArsenalTest = true; }
 				else if (args[i] == "--klamath-scene-test") { _test = true; _klamathSceneTest = true; }
 				else if (args[i] == "--nature-test") { _test = true; _natureTest = true; }
 				else if (args[i] == "--explosive-preparation-test") { _test = true; _explosivePreparationTest = true; }
@@ -271,6 +272,7 @@ public partial class TemplePreview : Node3D
 				if (_coverHudTest) { await CheckCombatCoverHud(); await Shutdown(0); return; }
 				if (_prologueTest) { await CheckArroyoPrologue(); await Shutdown(0); return; }
 				if (_klamathTest) { await CheckKlamathTravel(); await Shutdown(0); return; }
+				if (_debugArsenalTest) { await CheckDebugArsenal(); await Shutdown(0); return; }
 				if (_klamathSceneTest) { await CheckKlamathDowntownScene(); await Shutdown(0); return; }
 				if (_natureTest) { await CheckNatureModels(); await Shutdown(0); return; }
 				if (_explosivePreparationTest) { await CheckPlacedUsePreview(); await Shutdown(0); return; }
@@ -843,6 +845,7 @@ public partial class TemplePreview : Node3D
 	{
 		_elevation = elevation; _hud.Elevation(elevation);
 		if (_map != null) { BuildWorld(); FrameAll(); }
+		if (_debugPanel?.Visible == true) RefreshDebugPanel();
 	}
 	private bool TryInspectionElevation(int elevation)
 	{
