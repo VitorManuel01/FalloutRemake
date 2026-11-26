@@ -625,10 +625,11 @@ public partial class TemplePreview
             for (int pi = 0; pi < asset.Parts.Length; pi++)
             {
                 ArroyoPart part = asset.Parts[pi];
+                bool isKitV2 = assetPath.StartsWith(KlamathSceneryCatalog.KitV2Dir, StringComparison.OrdinalIgnoreCase);
                 var mm = _worldResources.Own(new MultiMesh
                 {
                     TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
-                    Mesh = part.Mesh,
+                    Mesh = isKitV2 && materialOverride == null ? UnifyKlamathKitMesh(part.Mesh) : part.Mesh,
                     InstanceCount = transforms.Count
                 });
                 for (int i = 0; i < transforms.Count; i++)

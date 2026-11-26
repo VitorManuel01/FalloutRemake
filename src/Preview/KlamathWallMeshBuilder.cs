@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using FalloutRemake.Geometry;
 using FalloutRemake.Import;
@@ -523,7 +523,7 @@ void fragment() {
             // Uniform, thick, ultra-matte neutral dark charcoal Fallout 2 wall top cut plane (ZERO blue sky sheen, ZERO #000 void!)
             [KlamathMatSlot.WallCap] = _worldResources.Own(new StandardMaterial3D
             {
-                AlbedoColor = new Color(0.155f, 0.158f, 0.162f),
+                AlbedoColor = new Color(0.18f, 0.18f, 0.185f),
                 Roughness = 0.99f,
                 Metallic = 0.0f,
                 MetallicSpecular = 0.02f
@@ -534,7 +534,7 @@ void fragment() {
                 "KlaWall_TrimDark", new Color(0.92f, 0.94f, 0.96f), roughnessScale: 0.97f, metallic: 0.0f, normalScale: 0.92f, useMetallicMap: false, specular: 0.08f),
             [KlamathMatSlot.TrimInteriorCap] = _worldResources.Own(new StandardMaterial3D
             {
-                AlbedoColor = new Color(0.155f, 0.158f, 0.162f),
+                AlbedoColor = new Color(0.18f, 0.18f, 0.185f),
                 Roughness = 0.99f,
                 Metallic = 0.0f,
                 MetallicSpecular = 0.02f
@@ -611,9 +611,55 @@ void fragment() {
         return (x >> 22) ^ x;
     }
 
+    // Materials of the procedural walls of the current Klamath build. The sculpted KitV2 GLBs (ruins, corners,
+    // windows, parapets) are remapped onto them so every variant shares one material family.
+    private Dictionary<KlamathMatSlot, StandardMaterial3D>? _klamathWallMaterials;
+    private StandardMaterial3D? _klamathKitRebarMaterial;
+    private readonly Dictionary<ulong, Mesh> _klamathUnifiedKitMeshes = new();
+
+    /// <summary>
+    /// Returns the KitV2 mesh with its stone, trim, brick and wall-top surfaces replaced by the procedural wall
+    /// materials, and its rebar by a subdued shared iron. The GLBs embed their own uncalibrated texture copies, which
+    /// made ruins and corners read as a different, darker material than the walls they continue.
+    /// </summary>
+    private Mesh UnifyKlamathKitMesh(Mesh mesh)
+    {
+        if (_klamathWallMaterials == null || mesh is not ArrayMesh) return mesh;
+        ulong id = mesh.GetInstanceId();
+        if (_klamathUnifiedKitMeshes.TryGetValue(id, out Mesh? cached) && IsInstanceValid(cached)) return cached;
+        Mesh result = mesh;
+        for (int s = 0; s < mesh.GetSurfaceCount(); s++)
+        {
+            Material? shared = mesh.SurfaceGetMaterial(s)?.ResourceName switch
+            {
+                "KlaV2_DarkStone" => _klamathWallMaterials[KlamathMatSlot.DarkArtDeco],
+                "KlaV2_TrimBasalt" => _klamathWallMaterials[KlamathMatSlot.TrimDark],
+                "KlaV2_RedBrick" => _klamathWallMaterials[KlamathMatSlot.RedBrick],
+                "KlaV2_WallTopCap" => _klamathWallMaterials[KlamathMatSlot.WallCap],
+                "KlaV2_RustyIron" => _klamathKitRebarMaterial,
+                _ => null
+            };
+            if (shared == null) continue;
+            if (ReferenceEquals(result, mesh)) result = _worldResources.Own((Mesh)mesh.Duplicate(false));
+            result.SurfaceSetMaterial(s, shared);
+        }
+        _klamathUnifiedKitMeshes[id] = result;
+        return result;
+    }
+
     private void BuildKlamathWallMeshes(Node3D parent, KlamathWallPlan plan)
     {
         Dictionary<KlamathMatSlot, StandardMaterial3D> materials = CreateKlamathWallMaterials();
+        _klamathWallMaterials = materials;
+        _klamathUnifiedKitMeshes.Clear();
+        // Exposed rebar stays a dark, barely rusty accent of the broken wall instead of a saturated orange highlight.
+        _klamathKitRebarMaterial = _worldResources.Own(new StandardMaterial3D
+        {
+            AlbedoColor = new Color(0.135f, 0.105f, 0.090f),
+            Roughness = 0.86f,
+            Metallic = 0.25f,
+            MetallicSpecular = 0.18f
+        });
         var accums = new Dictionary<KlamathMatSlot, WallMeshAccum>();
         foreach (KlamathMatSlot slot in materials.Keys)
             accums[slot] = new WallMeshAccum();

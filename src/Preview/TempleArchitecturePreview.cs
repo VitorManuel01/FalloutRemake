@@ -435,7 +435,12 @@ public partial class TemplePreview
         // campfire flames, entrance braziers, and subtle green toxic-pool glows in ArroyoSceneryModels /
         // ArroyoTempleEntrancePreview. Suppress provisional LightBulb placeholders here without spawning floating
         // 4.6-energy Temple Torch OmniLight3Ds over argarden.map's radioactive goo pools or duplicating campfires!
-        if (_campaign != null && ArroyoSceneryCatalog.IsArroyoExteriorMap(_campaign.CurrentMap) && torches.Length == 0)
+        // Klamath Downtown is a daylight map too: its lamps, stoves and fire barrels get their own lights in
+        // KlamathDowntownPreview. Turning every original light-source object into an orange Temple torch light
+        // (energy up to 4.6, range >= 11.5 m) tinted all interiors orange, unlike the neutral grey rooms of Fallout 2.
+        bool ownDaylightLights = _campaign != null
+            && (ArroyoSceneryCatalog.IsArroyoExteriorMap(_campaign.CurrentMap) || KlamathSceneryCatalog.IsKlamathDowntownMap(_campaign.CurrentMap));
+        if (ownDaylightLights && torches.Length == 0)
         {
             foreach (PreviewObject light in lights)
             {
@@ -661,11 +666,12 @@ public partial class TemplePreview
         bool klamathExterior = kit && _campaign != null && KlamathSceneryCatalog.IsKlamathDowntownMap(_campaign.CurrentMap);
         if (klamathExterior)
         {
-            // 2K-4K Modern Remake Klamath Daylight: crisp 4-cascade architectural contact shadows on 6-8cm Art-Deco pilasters,
-            // overhanging cornices & scalloped shack eaves, high-detail micro-SSAO, and balanced cool-slate sky vs warm key sun.
+            // Klamath daylight calibrated against Fallout 2 screenshots: the original lights rooms almost as evenly as the
+            // street, so the roofless interiors (which the sun never reaches) need a strong, near-neutral sky fill.
+            // Sun shadows and SSAO keep the 3D contact depth.
             _environment.BackgroundColor = new Color("202020");
-            _environment.AmbientLightColor = new Color("8fa2ba");
-            _environment.AmbientLightEnergy = 0.44f;
+            _environment.AmbientLightColor = new Color("aab0b6");
+            _environment.AmbientLightEnergy = 1.05f;
             _environment.TonemapMode = Godot.Environment.ToneMapper.Aces;
             _environment.TonemapExposure = 0.95f;
             _environment.TonemapWhite = 6.2f;
@@ -682,8 +688,8 @@ public partial class TemplePreview
             _environment.GlowHdrThreshold = 1.22f;
             _environment.AdjustmentEnabled = true;
             _environment.AdjustmentBrightness = 1.00f;
-            _environment.AdjustmentContrast = 1.12f;
-            _environment.AdjustmentSaturation = 1.01f;
+            _environment.AdjustmentContrast = 1.04f;
+            _environment.AdjustmentSaturation = 1.00f;
             _environment.FogEnabled = false;
 
             _sun.RotationDegrees = new Vector3(-46f, -36f, 0f);
