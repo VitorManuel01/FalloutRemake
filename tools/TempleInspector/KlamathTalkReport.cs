@@ -69,7 +69,7 @@ public static class KlamathTalkReport
     }
 
     /// <summary>Option and call steps from each procedure to <paramref name="target"/> (procedure index to distance).</summary>
-    private static Dictionary<int, int> StaticDistance(IntProgram program, string target)
+    internal static Dictionary<int, int> StaticDistance(IntProgram program, string target)
     {
         var edges = new Dictionary<int, HashSet<int>>();
         foreach (var procedure in program.Procedures)
@@ -1347,7 +1347,9 @@ public static class KlamathTalkReport
                 var world = Fresh(mapId);
                 var walkers = new[] { KlamathTownsfolk.Citizen, KlamathTownsfolk.Yellow, KlamathTownsfolk.Child }
                     .SelectMany(p => Speakers(world, p).Select(o => (Program: p, o.Key, From: o.Header.Tile))).ToArray();
-                string[] moved = Pass(world, 30);
+                // Slice 27: the Mall's zclrat rodents also walk on their own timers (WorldWander, checked by the travel report).
+                var rats = Speakers(world, "scripts/zclrat.int").Select(o => o.Key).ToHashSet(StringComparer.Ordinal);
+                string[] moved = Pass(world, 30).Where(k => !rats.Contains(k)).ToArray();
                 var stopped = walkers.Select(w => (w.Program, w.Key, w.From, To: Tile(world, w.Key))).ToArray();
                 if (moved.Any(k => walkers.All(w => w.Key != k)))
                     throw new InvalidOperationException($"Someone other than the citizens, the children and Yellow strolled on map {mapId}: {string.Join(",", moved)}.");

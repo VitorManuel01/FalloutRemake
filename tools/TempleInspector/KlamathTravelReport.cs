@@ -194,8 +194,110 @@ public static class KlamathTravelReport
                 return world.ChooseScriptTalk(index) ?? throw new InvalidOperationException($"Slim's conversation vanished after {procedure}.");
             }
 
+            // KLA-001 slice 27: what the town says about the rats before and after the quest (GVAR 390 < 2 / = 2), in forks of
+            // the route. kctrapr's talk_p_proc floats Node004 (msg 170..181) once GVAR 390 = 2; Bob's Node019 and Sajag's Node018
+            // drop their rat topic (reply fragment and option) then.
+            // Breadth-first over the choices (closest options to the target first), each path replayed on a restored copy.
+            ScriptTalkView? Guide(string program, string target)
+            {
+                var code = profile.Program(program) ?? throw new InvalidOperationException($"{program} is not in the RPU profile.");
+                var distance = KlamathTalkReport.StaticDistance(code, target);
+                int goal = code.Procedures.First(p => p.Name == target).Index;
+                var npc = world.Current.Map.AllObjects.First(o => o.Header.Pid >> 24 == 1
+                    && world.Current.Map.ScriptBindings.Any(b => b.Sid == o.Header.Sid && b.Program.Path == program));
+                byte[] snapshot = CheckpointFile.Encode(world.Capture(catalog.Source.Sha256));
+                WorldSession Copy()
+                {
+                    var copy = WorldSession.Restore(Load, PrologueWorldMap.CampaignMaps, CheckpointFile.Decode(snapshot), catalog.Source.Sha256, world.InitialMap,
+                        runtimePrototype: prototypes.Get, aiPackets: aiPackets, scriptProfile: () => profile);
+                    copy.ScriptRandom = (min, _) => min;
+                    return copy;
+                }
+                var queue = new Queue<int[]>();
+                queue.Enqueue(Array.Empty<int>());
+                for (int tried = 0; queue.Count > 0 && tried < 300; tried++)
+                {
+                    int[] path = queue.Dequeue();
+                    var copy = Copy();
+                    var view = copy.BeginScriptTalk(npc.Key, false) ?? throw new InvalidOperationException($"{program} refused to talk.");
+                    foreach (int choice in path) view = view.Open ? copy.ChooseScriptTalk(choice) ?? view : view;
+                    if (view.Stop == IntDialogueStop.Unsupported) throw new InvalidOperationException($"{program} guided to {target}: {view.Problem}");
+                    if (!view.Open || path.Length >= 8) continue;
+                    if (view.Stop == IntDialogueStop.AwaitingChoice && Array.IndexOf(view.OptionProcedures, goal) is int at and >= 0)
+                    {
+                        world = copy;
+                        return copy.ChooseScriptTalk(at);
+                    }
+                    int count = view.Stop == IntDialogueStop.AwaitingChoice ? view.OptionProcedures.Length : 1;
+                    foreach (int i in Enumerable.Range(0, count).OrderBy(i => view.Stop == IntDialogueStop.AwaitingChoice
+                        ? distance.GetValueOrDefault(view.OptionProcedures[i], int.MaxValue) : 0))
+                        queue.Enqueue(path.Append(i).ToArray());
+                }
+                return null;
+            }
+            object Recognition(string label)
+            {
+                var route = world;
+                bool done = Global(questGlobal) == 2;
+                object result;
+                if (world.CurrentMap == mall)
+                {
+                    world = Saved($"town talk {label}");
+                    world.ScriptRandom = (min, _) => min;
+                    var trappers = world.Current.Map.AllObjects.Where(o => o.Header.Pid >> 24 == 1 && !world.IsDefeated(mall, o.Key)
+                        && world.Current.Map.ScriptBindings.Any(b => b.Sid == o.Header.Sid && b.Program.Path == KlamathTownsfolk.Trapper)).ToArray();
+                    string[] relieved = Enumerable.Range(170, 12).Select(i => profile.Message(114, i)).ToArray();
+                    var heard = new List<string>();
+                    foreach (var trapper in trappers)
+                    {
+                        var view = world.BeginScriptTalk(trapper.Key, false) ?? throw new InvalidOperationException($"Trapper {trapper.Key} refused to talk {label}.");
+                        string? line = view.Lines.SingleOrDefault(l => l.Length > 0);
+                        if (view.Stop != IntDialogueStop.Halted || line == null || relieved.Contains(line) != done || done && line != relieved[0])
+                            throw new InvalidOperationException($"Trapper {trapper.Key} {label} floated '{line}' ({view.Stop} {view.Problem}).");
+                        heard.Add(line);
+                    }
+                    if (trappers.Length == 0) throw new InvalidOperationException("No Mall trapper runs kctrapr.int.");
+                    result = new { Map = mall, Trappers = trappers.Length, Lines = heard.Distinct().ToArray() };
+                }
+                else
+                {
+                    // Both topics follow a paid drink (Bob's Node910, Sajag's Node904/905 take caps): the dude takes the caps of
+                    // Downtown's open, unscripted containers first, as the talk report does.
+                    world = Saved($"town talk {label}");
+                    int caps = 0;
+                    foreach (var box in world.Current.Map.AllObjects.Where(o => o.Header.Pid >> 24 == 0 && o.Header.Sid == -1
+                        && o.Header.Elevation == world.Location.Elevation && HexNavigation.Valid(o.Header.Tile)
+                        && o.Inventory.Any(e => e.Object.Header.Pid == 41)).OrderBy(o => o.Header.Tile).ToArray())
+                    {
+                        try { Reach($"fund the town talk from {box.Key}", Beside(box.Header.Tile), allowPlacement: false); }
+                        catch (InvalidOperationException) { continue; }
+                        foreach (var coins in box.Inventory.Where(e => e.Object.Header.Pid == 41).ToArray())
+                            if (world.TakeItem(box.Key, coins.Object.Key, coins.Quantity, false) == ItemTakeStatus.Ready) caps += coins.Quantity;
+                    }
+                    var funded = world;
+                    var topics = new List<object>();
+                    foreach (var (program, node, list, option, fragment) in new[] { (KlamathTownsfolk.Bob, "Node019", 74, 293, 2903), ("scripts/kcsajag.int", "Node018", 81, 292, 2902) })
+                    {
+                        world = funded;
+                        world = Saved($"town talk {label} with {program}");
+                        world.ScriptRandom = (min, _) => min;
+                        var view = Guide(program, node) ?? throw new InvalidOperationException($"No route reached {program} {node} {label}.");
+                        bool offered = view.Options.Contains(profile.Message(list, option), StringComparer.Ordinal);
+                        bool told = view.Reply.Contains(profile.Message(list, fragment), StringComparison.Ordinal);
+                        if (offered == done || told == done)
+                            throw new InvalidOperationException($"{program} {node} {label} offered={offered} told={told} the rats (GVAR 390 = {Global(questGlobal)}).");
+                        topics.Add(new { Program = program, Node = node, RatOption = offered, RatFragment = told, Options = view.Options.Length });
+                    }
+                    result = new { Map = route.CurrentMap, Caps = caps, Topics = topics };
+                }
+                world = route;
+                return result;
+            }
+
+            var recognition = new List<object> { Recognition("before the rat quest") };
             var mallEntry = ExitArrival(mall);
             Leg("rat quest Downtown→Mall", TakeExit(mall, allowPlacement: false), mallEntry);
+            recognition.Add(Recognition("before the rat quest"));
             var slim = Slim();
             Reach("walk to Slim for the rat quest", Beside(slim.Header.Tile), allowPlacement: false);
             int karmaBefore = Global(karmaGlobal), repBefore = Global(reputationGlobal), xpBefore = world.Experience, pickedBefore = pickedXp;
@@ -357,8 +459,57 @@ public static class KlamathTravelReport
                     ReturnedToDowntown = returnToTown, Restored = true, SlimAcknowledged = true };
             }
 
+            // KLA-001 slice 27: zclrat's idle walk (map_enter: first timed event in 1..5 s; timed_event_p_proc: a 1..3 hex walk
+            // every 3..5 s while no fight is open). A fork, so the scripted route below keeps its native positions.
+            object IdleRats(string label)
+            {
+                var route = world;
+                world = Saved($"idle rats before time runs in {label}");
+                int map = world.CurrentMap;
+                var rats = world.Current.Map.AllObjects.Where(o => (o.Header.Flags & HexNavigation.Hidden) == 0 && !world.IsDefeated(map, o.Key)
+                    && world.Current.Map.ScriptBindings.Any(b => b.Sid == o.Header.Sid && b.Program.Path == "scripts/zclrat.int"))
+                    .ToDictionary(o => o.Key, StringComparer.Ordinal);
+                var keeng = world.Current.Map.AllObjects.Where(o => o.Header.Pid == bossPid).Select(o => o.Key).ToArray();
+                (int Elevation, int Tile) At(string key) { var o = world.EffectiveObject(map, rats[key]); return (o.Header.Elevation, o.Header.Tile); }
+                var start = rats.Keys.ToDictionary(k => k, At, StringComparer.Ordinal);
+                if (rats.Count == 0 || world.WanderTimers.Count != 0)
+                    throw new InvalidOperationException($"The {label} rats had queued timed events before time ran.");
+                var random = new SeededCombatRandom(0x5A27);
+                int maxFirst = WorldSession.WanderFirstMax * PoisonRules.TicksPerSecond, maxNext = WorldSession.WanderNextMax * PoisonRules.TicksPerSecond;
+                world.AdvanceTime(1, random);
+                if (!world.WanderTimers.Keys.Order(StringComparer.Ordinal).SequenceEqual(rats.Keys.Order(StringComparer.Ordinal))
+                    || world.WanderTimers.Values.Any(t => t < WorldSession.WanderFirstMin * PoisonRules.TicksPerSecond - 1 || t > maxFirst - 1)
+                    || keeng.Any(world.WanderTimers.ContainsKey))
+                    throw new InvalidOperationException($"map_enter did not queue one 1..5 s timed event per zclrat rodent in {label} (and none for Keeng).");
+                var walked = new HashSet<string>(StringComparer.Ordinal);
+                for (int second = 0; second < 6; second++)
+                {
+                    var step = world.AdvanceTime(PoisonRules.TicksPerSecond, random);
+                    if (step.Died || world.InCombat) throw new InvalidOperationException($"Idle time in {label} hurt the dude or opened a fight.");
+                    walked.UnionWith(step.Wandered);
+                }
+                var now = rats.Keys.ToDictionary(k => k, At, StringComparer.Ordinal);
+                var moved = now.Where(p => p.Value != start[p.Key]).Select(p => p.Key).ToArray();
+                if (walked.Count == 0 || walked.Any(k => !rats.ContainsKey(k)) || moved.Length == 0 || moved.Any(k => !walked.Contains(k))
+                    || walked.Any(k => now[k].Elevation != start[k].Elevation || FalloutGrid.Distance(now[k].Tile, start[k].Tile) > 2 * WorldSession.WanderStepsMax)
+                    || world.WanderTimers.Values.Any(t => t < 1 || t > maxNext))
+                    throw new InvalidOperationException($"The {label} rats did not walk 1..3 hexes on their own elevation and requeue 3..5 s.");
+                var timers = world.WanderTimers.OrderBy(p => p.Key, StringComparer.Ordinal).ToArray();
+                world = Saved($"idle rats walking in {label}");
+                if (!world.WanderTimers.OrderBy(p => p.Key, StringComparer.Ordinal).SequenceEqual(timers)
+                    || rats.Keys.Any(k => At(k) != now[k]))
+                    throw new InvalidOperationException($"Save/load lost the {label} rats' positions or queued timed events.");
+                var result = new { Map = map, Rats = rats.Count, Walked = walked.Count, Moved = moved.Length,
+                    MaxDistance = moved.Max(k => FalloutGrid.Distance(now[k].Tile, start[k].Tile)),
+                    Elevations = moved.Select(k => now[k].Elevation).Distinct().Order().ToArray(), Restored = true };
+                world = route;
+                return result;
+            }
+
             ResolveRats();
+            object mallRats = IdleRats("the Mall");
             Climb(manhole, "rat quest Mall manhole");
+            object caveRats = IdleRats("the Rat Caves");
             Climb(caveDown, "rat quest descend to the lower cave");
             var boss = world.Current.Map.AllObjects.Single(o => o.Header is { Pid: bossPid, Sid: bossSid, Tile: throne, Elevation: 2 }
                 && world.Current.Map.ScriptBindings.Any(b => b.Sid == o.Header.Sid && b.Program.Path == "scripts/kcratgod.int"));
@@ -419,14 +570,17 @@ public static class KlamathTravelReport
             if (talk.Stop != IntDialogueStop.Halted || !talk.Lines.Contains(profile.Message(85, 400), StringComparer.Ordinal))
                 throw new InvalidOperationException($"Slim did not finish the post-quest acknowledgement: {talk.Stop} {talk.Problem}.");
             Completed();
+            recognition.Add(Recognition("after Keeng Ra'at"));
             var downtownReturn = ExitArrival(downtown);
             Leg("rat quest Mall→Downtown", TakeExit(downtown, allowPlacement: false), downtownReturn);
             world = Saved("returning to Downtown after Keeng Ra'at");
             Completed();
+            recognition.Add(Recognition("after Keeng Ra'at"));
             return new { Status = "KEENG_RAAT_QUEST_OK", Offer = offer, Key = boss.Key, OriginalHex = throne, Body = body,
                 CombatExperience = combatXp, BossCombatExperience = bossXp, QuestExperience = reward, Karma = 50, Reputation = 5,
                 QuestState = Global(questGlobal), Fights = fights, EnteredMall = mallEntry, ReturnedToDowntown = downtownReturn,
-                SlimAcknowledged = true, RepeatedReward = false, ContradictorySaveRejected = true, Restored = true, Collapse = collapse };
+                SlimAcknowledged = true, RepeatedReward = false, ContradictorySaveRejected = true, Restored = true, Collapse = collapse,
+                IdleRats = new[] { mallRats, caveRats }, Recognition = recognition };
         }
 
         object CanyonTrial()

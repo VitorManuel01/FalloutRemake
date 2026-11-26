@@ -14,6 +14,8 @@ namespace FalloutRemake.Runtime;
 /// walks it to tile_num_in_direction(tile, random(0, 5), random(1, 3)) and always queues the next event random(3, 5)
 /// seconds ahead. zclscorp skips the walk on map 3 while the dude stands on another elevation. The walk follows CE
 /// pathfinderFindPath (OriginalPathfinder) around blockers and the dude; the critter ends facing along its last step.
+/// KLA-001 slice 27: the Mall's and Rat Caves' rodents bound to the verified RPU zclrat.int (KlamathRats.Actor.Rat) run the
+/// same timers; Keeng Ra'at (kcratgod.int) queues none.
 /// </summary>
 public sealed partial class WorldSession
 {
@@ -43,7 +45,8 @@ public sealed partial class WorldSession
     }
 
     private IEnumerable<MapObject> WanderingCritters() => Current.Map.ObjectLayers.SelectMany(l => l.Objects)
-        .Where(o => EncounterPids.Contains(o.Header.Pid) && !ImmobilePids.Contains(o.Header.Pid)
+        .Where(o => (EncounterPids.Contains(o.Header.Pid) || KlamathRat(CurrentMap, o) == KlamathRats.Actor.Rat)
+            && !ImmobilePids.Contains(o.Header.Pid)
             && !CombatantState.IsImmobile(o.Header.Pid, o.Header.Fid)
             && HexNavigation.Valid(o.Header.Tile) && (o.Header.Flags & HexNavigation.Hidden) == 0
             && !IsDefeated(CurrentMap, o.Key));

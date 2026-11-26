@@ -663,8 +663,8 @@ save/load durante a marcha.
   [WorldCombat.cs](../../src/Runtime/WorldCombat.cs) [WorldKlamathRats.cs](../../src/Runtime/WorldKlamathRats.cs)
 
 **Diferenças para o CE.** O combate reutiliza a colisão dinâmica no hex central. O CE ajusta a distância
-de atores multihex, como Keeng. Os temporizadores de movimento ocioso do `zclrat.int` e os diálogos de
-reconhecimento dos outros moradores permanecem pendentes.
+de atores multihex, como Keeng. Os temporizadores de movimento ocioso do `zclrat.int` e o reconhecimento dos
+outros moradores entraram na fatia 27 (seção 32).
 
 **Alternativa de desabamento auditada.** `ktcavn1`–`4` respondem a uma explosão do tipo 6 em e2.
 Um suporte aciona os demais em cadeia por eventos de 30 ticks. O ramo de conclusão entrega 600 XP uma vez
@@ -1157,4 +1157,40 @@ Trapping Caves, Canyon, Rat Caves e Toxic Caves:
 
 O relatório também passou no Vanilla, assim como o `--klamath-talk-report` da RPU. O self-test passou com 726 grupos.
 A `Validate-Temple` passou com 35/35 na RPU e 34/34 no Vanilla.
+[KlamathTravelReport.cs](../../tools/TempleInspector/KlamathTravelReport.cs)
+
+## 32. Fatia 27 — os ratos ociosos e o reconhecimento da cidade
+
+- **Ratos ociosos.** Os 16 roedores do Mall e os 42 das Rat Caves ligados ao `zclrat.int` RPU (1286 bytes, SHA-256
+  `96D8BEA9…`, `KlamathRats.Actor.Rat`) andam sozinhos, como as criaturas do Templo:
+  - o `map_enter_p_proc` agenda o primeiro evento para daqui a `random(1, 5)` segundos;
+  - o `timed_event_p_proc`, fora de combate e com o rato vivo, anda até
+    `tile_num_in_direction(hex, random(0, 5), random(1, 3))` e reagenda o próximo para `random(3, 5)` segundos.
+
+  O caminho é o do `WorldWander` (pathfinder do CE, posição final salva como sobrevivente, eventos pendentes no
+  checkpoint). O Keeng Ra'at (`kcratgod.int`) não agenda nada. [WorldWander.cs](../../src/Runtime/WorldWander.cs)
+- **Reconhecimento.** Com o GVAR 390 em 2 (Keeng morto ou soterrado), as conversas RPU fixadas reconhecem o fim dos
+  ratos, sem código novo no intérprete:
+  - os tramperos do Mall (`kctrapr`, `talk_p_proc` @3568) passam ao `Node004`, com as falas 170–181
+    ("I hated the rats here. I'm sure glad they're gone.");
+  - o `Node019` do Whiskey Bob tira a opção 293 e o trecho 2903 ("gigantical rats");
+  - o `Node018` do Sajag tira a opção 292 e o trecho 2902 ("rodents of unusual size").
+
+  Os dois só chegam a esses nós depois de uma bebida paga (`Node910` do Bob e `Node904`/`Node905` do Sajag tiram caps).
+
+**Diferenças para o CE.** O quadro de avisos do Mall (`ksbboard.int`, que esconde o aviso dos ratos com o GVAR 390 em 2)
+é uma conversa de cenário pelo `use_p_proc`, que o remake ainda não abre. Os ratos do Mall no Vanilla não andam: lá o
+`zclrat.int` não é a cópia RPU fixada.
+
+No `--klamath-travel-report` da RPU (`KLAMATH_TRAVEL_OK`, 102 save/loads):
+- **ratos:** em cópias da rota, 11 dos 16 ratos do Mall e 31 dos 42 das Rat Caves andaram em 6 s, nas três elevações das
+  cavernas. Cada um ficou na sua elevação, a até 6 hexes. Os eventos e as posições voltaram iguais depois do save/load;
+- **reconhecimento:** antes da missão, Bob e Sajag falam dos ratos, e os 6 tramperos dizem outras falas. Depois de
+  derrotar o Keeng, os dois deixam o assunto, e os 6 tramperos dizem a fala 170. Os caps das bebidas são os 101 dos
+  recipientes abertos de Downtown.
+
+O `--klamath-travel-report` também passou no Vanilla, e o `--klamath-talk-report` passou na RPU e no Vanilla. No passeio
+da fatia 23, o teste do Mall agora deixa de fora os ratos, que andam pelo seu próprio temporizador. O self-test passou
+com 726 grupos.
+A `Validate-Temple` passou com 35/35 na RPU e 34/34 no Vanilla. Duas rodadas anteriores do Vanilla caíram em passos que leem e gravam arquivos de teste em `.local` (`godot-cover` e `godot-preview`), sem relação com a fatia; o mesmo `--preview-test` passou ao repetir.
 [KlamathTravelReport.cs](../../tools/TempleInspector/KlamathTravelReport.cs)
