@@ -339,7 +339,10 @@ public partial class TemplePreview
             ArroyoAsset? asset = LoadArroyoAsset(spec.AssetPath);
             if (asset == null) { _klamathMissingCount++; continue; }
 
-            Vector3 worldPos = Point(obj.Position, spec.HeightOffset);
+            float sidewalkY = !spec.WallMounted && _klamathTerrainPlan?.StreetPlan != null
+                ? _klamathTerrainPlan.StreetPlan.SampleSidewalkElevation(obj.Position, _layout.Origin)
+                : 0f;
+            Vector3 worldPos = Point(obj.Position, spec.HeightOffset + sidewalkY);
             float yaw = spec.YawRadians;
             bool skipMeshOverDoor = false;
 

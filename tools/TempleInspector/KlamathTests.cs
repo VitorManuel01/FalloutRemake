@@ -219,6 +219,40 @@ internal static class KlamathTests
             Assert(Math.Abs(KlamathWallBuilder.InteriorWallThickness - KlamathWallBuilder.UrbanWallThickness) < 1e-6,
                 "Interior and exterior urban walls must share uniform FO2 wall-top thickness.");
         });
+        check("KLA-004 Fallout 4 2K street/sidewalk/curb kit classifies epagh asphalt, builds rounded corners, and resolves all FO4 street GLBs & textures", () =>
+        {
+            Assert(KlamathTerrainBuilder.ClassifyFloorArt("epagh077.frm") == KlamathTerrainLayer.Asphalt, "epagh077 must classify as Asphalt.");
+            Assert(KlamathTerrainBuilder.ClassifyFloorArt("epagh012.frm") == KlamathTerrainLayer.Asphalt, "epagh012 must classify as Asphalt.");
+            Assert(KlamathTerrainBuilder.ClassifyFloorArt("road05.frm") == KlamathTerrainLayer.Asphalt, "road05 must classify as Asphalt.");
+            Assert(KlamathTerrainBuilder.ClassifyFloorArt("rndcrn06.frm") == KlamathTerrainLayer.Sidewalk, "rndcrn06 must classify as Sidewalk.");
+
+            string repoRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", ".."));
+            if (!Directory.Exists(Path.Combine(repoRoot, "Assets")))
+                repoRoot = @"C:\Dev\FalloutRemakeGemini";
+
+            foreach (KlamathStreetPropKind kind in Enum.GetValues<KlamathStreetPropKind>())
+            {
+                for (int v = 0; v < 2; v++)
+                {
+                    string resPath = KlamathSceneryCatalog.StreetPropAsset(kind, v);
+                    string diskPath = Path.Combine(repoRoot, resPath.Replace("res://", "").Replace('/', Path.DirectorySeparatorChar));
+                    Assert(File.Exists(diskPath), $"Missing FO4 street KitV2 GLB on disk: {diskPath}");
+                }
+            }
+
+            foreach (string texPrefix in new[]
+            {
+                "KlaStreet_FO4Asphalt", "KlaStreet_FO4AsphaltDamaged", "KlaStreet_FO4Sidewalk",
+                "KlaStreet_FO4SidewalkCracked", "KlaStreet_FO4Curb", "KlaStreet_FO4Rubble",
+                "KlaStreet_FO4GrateIron", "KlaStreet_FO4PotholeDecals", "KlaStreet_FO4Manhole"
+            })
+            {
+                string alb = Path.Combine(repoRoot, "Assets", "Klamath", "Downtown", "Textures", $"{texPrefix}_albedo.png");
+                string nrm = Path.Combine(repoRoot, "Assets", "Klamath", "Downtown", "Textures", $"{texPrefix}_normal.png");
+                string orm = Path.Combine(repoRoot, "Assets", "Klamath", "Downtown", "Textures", $"{texPrefix}_orm.png");
+                Assert(File.Exists(alb) && File.Exists(nrm) && File.Exists(orm), $"Missing 2K FO4 street PBR texture set for {texPrefix}.");
+            }
+        });
     }
 
     // Scenery stairs/ladders with their prototypes (type 2, subtype 1/3/4) added to a synthetic map; layers up to `elevations`.

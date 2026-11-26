@@ -110,6 +110,26 @@ public static class KlamathSceneryCatalog
     public const string UpperBlastParapetAsset = KitV2Dir + "Kla_V2_UpperBlastParapet_2m.glb";
     public const string RuinedRoofCraterRimAsset = KitV2Dir + "Kla_V2_RuinedRoof_CraterRim_2m.glb";
 
+    /// <summary>Resolves genuine Fallout 4 sculpted 3D street, broken curb, storm drain, manhole, and asphalt rubble KitV2 GLBs.</summary>
+    public static string StreetPropAsset(KlamathStreetPropKind kind, int variantSeed) => kind switch
+    {
+        KlamathStreetPropKind.StormDrain => KitV2Dir + "Kla_V2_Street_StormDrain.glb",
+        KlamathStreetPropKind.Manhole => KitV2Dir + "Kla_V2_Street_Manhole.glb",
+        KlamathStreetPropKind.BrokenCurb => KitV2Dir + ((Math.Abs(variantSeed) & 1) == 0
+            ? "Kla_V2_Street_BrokenCurb_A.glb"
+            : "Kla_V2_Street_BrokenCurb_B.glb"),
+        KlamathStreetPropKind.AsphaltChunk => KitV2Dir + ((Math.Abs(variantSeed) & 1) == 0
+            ? "Kla_V2_Street_AsphaltChunk_A.glb"
+            : "Kla_V2_Street_AsphaltChunk_B.glb"),
+        KlamathStreetPropKind.ConcreteChunk => KitV2Dir + ((Math.Abs(variantSeed) & 1) == 0
+            ? "Kla_V2_Street_ConcreteChunk_A.glb"
+            : "Kla_V2_Street_ConcreteChunk_B.glb"),
+        KlamathStreetPropKind.PotholeDecal => KitV2Dir + ((Math.Abs(variantSeed) & 1) == 0
+            ? "Kla_V2_Street_Pothole_A.glb"
+            : "Kla_V2_Street_Pothole_B.glb"),
+        _ => KitV2Dir + "Kla_V2_Street_AsphaltChunk_A.glb"
+    };
+
     public static string InteriorDecayAsset(KlamathInteriorDecayKind kind, int variantSeed) => kind switch
     {
         KlamathInteriorDecayKind.WoodLathHeavy => KitV2Dir + "Kla_V2_Interior_LathWall_Heavy.glb",

@@ -7,11 +7,11 @@ namespace FalloutRemake.Geometry;
 /// <summary>PBR material layers for Klamath Downtown (Map 9) continuous 3D ground.</summary>
 public enum KlamathTerrainLayer : byte
 {
-    Dirt = 0,         // edg*, edgs*, epagh*: dry Oregon frontier dirt/earth (base)
-    Asphalt = 1,      // road*: cracked weathered pre-war street asphalt (R)
+    Dirt = 0,         // edg*, edgs*: dry Oregon frontier dirt/earth (base)
+    Asphalt = 1,      // road*, epagh*: cracked weathered pre-war street asphalt & gutter edges (R)
     Sidewalk = 2,     // curb*, rndcrn*, cmt*: pre-war concrete sidewalk slabs & curbs (G)
     Garden = 3,       // gar*: tilled dark garden & cornfield soil (B)
-    WoodInterior = 4  // tp*, carpt*: dark interior wood plank floors (A)
+    WoodInterior = 4  // tp*, capb*: dark interior wood plank floors (A)
 }
 
 /// <summary>Architectural roof type inferred from Fallout 2 roof tile art prefixes.</summary>
@@ -21,6 +21,107 @@ public enum KlamathRoofStyle : byte
     FlatTar = 1,        // enfl*, rofgy*: Dunton's Shop, SW flat concrete/tar roofs
     CorrugatedShack = 2,// plk*, jrt*, ruf*: Dunton's Slaughterhouse, Vic's Shack, Outhouses
     RuinedRoof = 3      // tp*, fom*: Blades Razors building & ruined SE/NW buildings
+}
+
+/// <summary>Cardinal direction facing the street/gutter for straight curbs and storm drains.</summary>
+public enum KlamathCurbDir : byte
+{
+    None = 0,
+    North = 1, // -Z (gz - 1)
+    South = 2, // +Z (gz + 1)
+    West = 3,  // -X (gx - 1)
+    East = 4   // +X (gx + 1)
+}
+
+/// <summary>Quarter-ellipse rounded intersection sidewalk corner quadrant (rndcrn05..08).</summary>
+public enum KlamathRoundedCornerKind : byte
+{
+    None = 0,
+    SouthWest = 1, // rndcrn05: concrete in NE, curves smoothly around SW road corner
+    NorthWest = 2, // rndcrn06: concrete in SE, curves smoothly around NW road corner
+    NorthEast = 3, // rndcrn07: concrete in SW, curves smoothly around NE road corner
+    SouthEast = 4  // rndcrn08: concrete in NW, curves smoothly around SE road corner
+}
+
+/// <summary>3D Fallout 4 street/sidewalk KitV2 asset placement derived deterministically from FO2 floor tiles.</summary>
+public enum KlamathStreetPropKind : byte
+{
+    StormDrain = 0,     // curb09 / curb12: recessed cast-iron gutter storm drain grate
+    Manhole = 1,        // road35 / road39: cast-iron street manhole cover
+    BrokenCurb = 2,     // curb36..43b: shattered FO4 concrete curb block + gutter rubble
+    AsphaltChunk = 3,   // road10..33, epagh021..052: broken FO4 jagged asphalt chunks along crumbling road edges
+    ConcreteChunk = 4,  // curb20..35: broken FO4 concrete sidewalk chunks along ragged dirt transitions
+    PotholeDecal = 5    // epagh053..072, road10..19: feathered 2K FO4 dirt-filled asphalt crater decal
+}
+
+public sealed record KlamathSidewalkTile(
+    int Gx,
+    int Gz,
+    GroundPoint Center,
+    bool IsCracked,
+    bool IsBrokenCurbTile,
+    KlamathCurbDir CurbDir,
+    bool HasStormDrain,
+    KlamathRoundedCornerKind RoundedCorner);
+
+public sealed record KlamathStreetPropPlacement(
+    KlamathStreetPropKind Kind,
+    GroundPoint Position,
+    float YawRadians,
+    float Scale,
+    int VariantSeed);
+
+/// <summary>
+/// Pure .NET 3D street, raised concrete sidewalk, beveled curb, rounded intersection corner, and Fallout 4
+/// street prop/rubble layout extracted directly from Fallout 2 <c>road*</c>, <c>epagh*</c>, <c>curb*</c> and <c>rndcrn*</c> tiles.
+/// </summary>
+public sealed record KlamathStreetPlan(
+    KlamathSidewalkTile[] SidewalkTiles,
+    KlamathStreetPropPlacement[] StreetProps,
+    byte[] RaisedSidewalkMask,
+    byte[] DetailRgba,
+    int DetailWidth,
+    int DetailHeight)
+{
+    public const float SidewalkDeckY = 0.045f;
+    public const float CurbTopY = 0.062f;
+
+    /// <summary>Returns <see cref="SidewalkDeckY"/> when <paramref name="localPos"/> lies on an intact raised concrete sidewalk, else 0.</summary>
+    public float SampleSidewalkElevation(GroundPoint localPos, GroundPoint origin)
+    {
+        int? sq = FalloutGrid.SquareAt(new GroundPoint(localPos.X + origin.X, localPos.Z + origin.Z));
+        if (!sq.HasValue) return 0f;
+        int gx = 99 - (sq.Value % 100);
+        int gz = sq.Value / 100;
+        if ((uint)gx >= KlamathTerrainBuilder.GridSize || (uint)gz >= KlamathTerrainBuilder.GridSize) return 0f;
+        byte m = RaisedSidewalkMask[gz * KlamathTerrainBuilder.GridSize + gx];
+        if (m == 0) return 0f;
+        if (m == 1) return SidewalkDeckY;
+
+        // Rounded corner quarter-ellipse elevation check (m = 2..5 encodes KlamathRoundedCornerKind + 1)
+        GroundPoint c = FalloutGrid.SquareCenter(sq.Value) - origin;
+        double halfW = FalloutGrid.FloorWidth * 0.5;
+        double halfD = FalloutGrid.FloorDepth * 0.5;
+        double lx = Math.Clamp((localPos.X - (c.X - halfW)) / FalloutGrid.FloorWidth, 0.0, 1.0);
+        double lz = Math.Clamp((localPos.Z - (c.Z - halfD)) / FalloutGrid.FloorDepth, 0.0, 1.0);
+        return IsInsideRoundedCorner((KlamathRoundedCornerKind)(m - 1), lx, lz) ? SidewalkDeckY : 0f;
+    }
+
+    public static bool IsInsideRoundedCorner(KlamathRoundedCornerKind kind, double u, double v)
+    {
+        // Pivot sits at the inner sidewalk vertex; curve has radius 1.0 in tile UV so it joins adjacent curbs C1-tangentially!
+        (double cx, double cz) = kind switch
+        {
+            KlamathRoundedCornerKind.SouthWest => (1.0, 0.0), // NE inner vertex -> road on SW
+            KlamathRoundedCornerKind.NorthWest => (1.0, 1.0), // SE inner vertex -> road on NW
+            KlamathRoundedCornerKind.NorthEast => (0.0, 1.0), // SW inner vertex -> road on NE
+            KlamathRoundedCornerKind.SouthEast => (0.0, 0.0), // NW inner vertex -> road on SE
+            _ => (0.5, 0.5)
+        };
+        double dx = u - cx;
+        double dz = v - cz;
+        return dx * dx + dz * dz <= 1.0;
+    }
 }
 
 /// <summary>Connected cluster of roof tiles representing one distinct Klamath building roof for interior reveal.</summary>
@@ -53,8 +154,8 @@ public sealed record KlamathRoofCluster(
 }
 
 /// <summary>
-/// Pure .NET continuous 3D terrain mesh, 5-layer RGBA splatmap, and per-building roof cluster plan
-/// for Klamath Downtown (<c>maps/kladwtwn.map</c>, Map 9).
+/// Pure .NET continuous 3D terrain mesh, sub-tile 400x400 RGBA splatmap, per-building roof cluster plan,
+/// and Fallout 4 3D street/sidewalk/curb plan for Klamath Downtown (<c>maps/kladwtwn.map</c>, Map 9).
 /// </summary>
 public sealed record KlamathTerrainPlan(
     int MapId,
@@ -69,16 +170,34 @@ public sealed record KlamathTerrainPlan(
     byte[] SplatRgba,
     int SplatWidth,
     int SplatHeight,
-    KlamathRoofCluster[] RoofClusters);
+    KlamathRoofCluster[] RoofClusters,
+    KlamathStreetPlan? StreetPlan = null);
 
 public static class KlamathTerrainBuilder
 {
     public const int GridSize = 100;
+    public const int SubRes = 4; // 4x4 sub-texels per FO2 tile -> 400x400 crisp organic street/curb/dirt transitions!
+
+    private static string CleanArt(string? artName)
+    {
+        if (string.IsNullOrWhiteSpace(artName)) return "";
+        string s = artName.Trim().ToLowerInvariant();
+        return s.EndsWith(".frm", StringComparison.Ordinal) ? s[..^4] : s;
+    }
+
+    private static int TrailingNumber(string s, int prefixLen)
+    {
+        int n = 0;
+        for (int i = prefixLen; i < s.Length && char.IsDigit(s[i]); i++)
+            n = n * 10 + (s[i] - '0');
+        return n;
+    }
 
     public static KlamathTerrainLayer ClassifyFloorArt(string artName)
     {
         if (string.IsNullOrEmpty(artName)) return KlamathTerrainLayer.Dirt;
-        if (artName.StartsWith("road", StringComparison.OrdinalIgnoreCase))
+        if (artName.StartsWith("road", StringComparison.OrdinalIgnoreCase)
+            || artName.StartsWith("epagh", StringComparison.OrdinalIgnoreCase))
             return KlamathTerrainLayer.Asphalt;
         if (artName.StartsWith("curb", StringComparison.OrdinalIgnoreCase)
             || artName.StartsWith("rndcrn", StringComparison.OrdinalIgnoreCase)
@@ -101,8 +220,7 @@ public static class KlamathTerrainBuilder
     public static bool IsEmptyOrRuinTrimRoofArt(string artName)
     {
         if (string.IsNullOrWhiteSpace(artName)) return true;
-        string s = artName.Trim().ToLowerInvariant();
-        if (s.EndsWith(".frm", StringComparison.Ordinal)) s = s[..^4];
+        string s = CleanArt(artName);
         if (s.StartsWith("fom", StringComparison.Ordinal)
             || s.StartsWith("reserved", StringComparison.Ordinal)
             || s.StartsWith("road", StringComparison.Ordinal)
@@ -112,9 +230,7 @@ public static class KlamathTerrainBuilder
             return true;
         if (s.StartsWith("tp", StringComparison.Ordinal))
         {
-            int num = 0;
-            for (int i = 2; i < s.Length && char.IsDigit(s[i]); i++)
-                num = num * 10 + (s[i] - '0');
+            int num = TrailingNumber(s, 2);
             if (num > 0 && (num <= 76 || num is 84 or 92 or 100 or 108 or 116 or 118 or 126 or 141 or 143 or 144))
                 return true;
         }
@@ -137,6 +253,107 @@ public static class KlamathTerrainBuilder
         return KlamathRoofStyle.FlatWoodMetal;
     }
 
+    private static uint StreetHash(int gx, int gz, int salt)
+    {
+        uint h = (uint)(gx * 73856093 ^ gz * 19349663 ^ salt * 83492791);
+        h ^= h >> 16;
+        h *= 0x85EBCA6Bu;
+        h ^= h >> 13;
+        return h;
+    }
+
+    private static (bool Raised, bool Cracked, bool BrokenCurb, KlamathCurbDir CurbDir, bool StormDrain, KlamathRoundedCornerKind RoundKind) ClassifySidewalkTile(string s)
+    {
+        if (s.StartsWith("rndcrn", StringComparison.Ordinal))
+        {
+            KlamathRoundedCornerKind rk = TrailingNumber(s, 6) switch
+            {
+                5 => KlamathRoundedCornerKind.SouthWest,
+                6 => KlamathRoundedCornerKind.NorthWest,
+                7 => KlamathRoundedCornerKind.NorthEast,
+                8 => KlamathRoundedCornerKind.SouthEast,
+                _ => KlamathRoundedCornerKind.None
+            };
+            return (rk != KlamathRoundedCornerKind.None, false, false, KlamathCurbDir.None, false, rk);
+        }
+        if (!s.StartsWith("curb", StringComparison.Ordinal))
+            return (false, false, false, KlamathCurbDir.None, false, KlamathRoundedCornerKind.None);
+
+        int n = TrailingNumber(s, 4);
+        // curb20..35 are crumbling concrete-to-dirt yard borders (NOT elevated street sidewalks!)
+        if (n is >= 20 and <= 35)
+            return (false, true, false, KlamathCurbDir.None, false, KlamathRoundedCornerKind.None);
+
+        // Straight raised curbs facing each cardinal direction (verified against kladwtwn.map neighbor topology!)
+        return n switch
+        {
+            2 or 5 or 6 => (true, false, false, KlamathCurbDir.South, false, KlamathRoundedCornerKind.None),
+            7 => (true, true, false, KlamathCurbDir.South, false, KlamathRoundedCornerKind.None),
+            8 or 44 => (true, false, false, KlamathCurbDir.West, false, KlamathRoundedCornerKind.None),
+            9 => (true, false, false, KlamathCurbDir.West, true, KlamathRoundedCornerKind.None),
+            11 => (true, false, false, KlamathCurbDir.East, false, KlamathRoundedCornerKind.None),
+            12 => (true, false, false, KlamathCurbDir.East, true, KlamathRoundedCornerKind.None),
+            13 or 48 => (true, false, false, KlamathCurbDir.North, false, KlamathRoundedCornerKind.None),
+            16 or 17 or 54 => (true, false, false, KlamathCurbDir.None, false, KlamathRoundedCornerKind.None),
+            18 or 19 => (true, true, false, KlamathCurbDir.None, false, KlamathRoundedCornerKind.None),
+            36 or 38 => (true, true, true, KlamathCurbDir.South, false, KlamathRoundedCornerKind.None),
+            37 or 39 => (true, true, true, KlamathCurbDir.West, false, KlamathRoundedCornerKind.None),
+            40 or 41 => (true, true, true, KlamathCurbDir.East, false, KlamathRoundedCornerKind.None),
+            42 or 43 => (true, true, true, KlamathCurbDir.North, false, KlamathRoundedCornerKind.None),
+            _ => (true, false, false, KlamathCurbDir.None, false, KlamathRoundedCornerKind.None)
+        };
+    }
+
+    /// <summary>
+    /// Evaluates directional concrete-vs-dirt weight at sub-tile UV (<paramref name="u"/>,<paramref name="v"/> in [0..1])
+    /// for FO2 <c>curb20..35</c> crumbling concrete-to-dirt edge tiles (eliminating big square sidewalk blocks in dirt yards!).
+    /// </summary>
+    private static float BrokenSidewalkSubMask(string s, double u, double v)
+    {
+        if (!s.StartsWith("curb", StringComparison.Ordinal)) return 0f;
+        int n = TrailingNumber(s, 4);
+        double d = n switch
+        {
+            20 or 21 => 0.72 - 0.35 * v,            // mostly concrete w/ eroded south/rubble edge
+            22 or 23 => 0.68 - 0.35 * (1.0 - v),    // mostly concrete w/ eroded north edge
+            24 or 25 => 1.0 - u,                    // concrete on West (-X), dirt on East (+X)
+            26 or 27 => u,                          // concrete on East (+X), dirt on West (-X)
+            28 or 29 => v,                          // concrete on South (+Z), dirt on North (-Z)
+            30 or 31 => 1.0 - v,                    // concrete on North (-Z), dirt on South (+Z)
+            32 => Math.Min(u, 1.0 - v) * 0.72,      // tiny NE concrete corner, 80% dirt (S & W dirt)
+            33 => Math.Min(u, v) * 0.68,            // tiny SE concrete corner, 80% dirt (N & W dirt)
+            34 => Math.Min(1.0 - u, 1.0 - v) * 0.68,// tiny NW concrete corner, 80% dirt (S & E dirt)
+            35 => Math.Min(1.0 - u, v) * 0.72,      // tiny SW concrete corner, 80% dirt (N & E dirt)
+            _ => 0.0
+        };
+        return (float)Math.Clamp((d - 0.36) / 0.30, 0.0, 1.0);
+    }
+
+    /// <summary>Returns (asphaltWeight [0..1], damageWeight [0..1], hasGutterStripe, hasPothole, hasManhole) for road*/epagh* tiles.</summary>
+    private static (float Asphalt, float Damage, bool GutterStripe, bool Pothole, bool Manhole) ClassifyAsphaltTile(string s)
+    {
+        if (s.StartsWith("road", StringComparison.Ordinal))
+        {
+            int n = TrailingNumber(s, 4);
+            if (n is 35 or 39) return (0.95f, 0.55f, false, false, true);
+            if (n <= 9) return (1.00f, 0.14f, n is 1 or 2 or 3 or 5 or 9, false, false);
+            if (n <= 18) return (0.82f, 0.62f, false, n is 10 or 13 or 16, false);
+            if (n <= 28) return (0.52f, 0.85f, false, false, false);
+            return (0.34f, 0.92f, false, false, false);
+        }
+        if (s.StartsWith("epagh", StringComparison.Ordinal))
+        {
+            int n = TrailingNumber(s, 5);
+            if (n >= 77) return (1.00f, 0.12f, true, false, false);         // pure intersection asphalt next to rndcrn*!
+            if (n is >= 61 and <= 64) return (0.96f, 0.38f, true, true, false);
+            if (n is >= 53 and <= 72) return (0.84f, 0.65f, true, n is 53 or 54 or 56 or 57 or 65 or 67, false);
+            if (n <= 20) return (0.72f, 0.52f, true, false, false);         // dark asphalt along curb w/ light dirt edge
+            if (n <= 44) return (0.48f, 0.82f, true, false, false);         // half-asphalt / half-dirt crumbling road
+            return (0.24f, 0.90f, false, false, false);                     // epagh045..052: mostly dirt w/ broken asphalt rim
+        }
+        return (0f, 0f, false, false, false);
+    }
+
     public static KlamathTerrainPlan Build(
         int mapId,
         MapLayer? layer,
@@ -146,6 +363,8 @@ public static class KlamathTerrainBuilder
     {
         var occupied = new bool[GridSize, GridSize];
         var floorLayers = new KlamathTerrainLayer[GridSize, GridSize];
+        var floorArts = new string[GridSize, GridSize];
+        var raisedMask = new byte[GridSize * GridSize];
 
         for (int i = 0; i < floors.Count; i++)
         {
@@ -153,54 +372,249 @@ public static class KlamathTerrainBuilder
             int gx = 99 - (f.Square % 100);
             int gz = f.Square / 100;
             if ((uint)gx >= GridSize || (uint)gz >= GridSize) continue;
+            string art = CleanArt(tileArtName((int)(f.Raw & 0xFFF)));
             occupied[gx, gz] = true;
-            floorLayers[gx, gz] = ClassifyFloorArt(tileArtName((int)(f.Raw & 0xFFF)));
+            floorArts[gx, gz] = art;
+            floorLayers[gx, gz] = ClassifyFloorArt(art);
         }
 
-        // Build softened 100x100 RGBA splatmap: R=Asphalt, G=Sidewalk, B=Garden, A=WoodInterior (base=Dirt)
-        var raw = new float[GridSize * GridSize * 4];
+        // First pass: extract raised concrete sidewalk tiles, curbs, rounded corners & street prop placements
+        var sidewalkTiles = new List<KlamathSidewalkTile>(512);
+        var streetProps = new List<KlamathStreetPropPlacement>(256);
+
         for (int gz = 0; gz < GridSize; gz++)
         {
             for (int gx = 0; gx < GridSize; gx++)
             {
                 if (!occupied[gx, gz]) continue;
-                int baseIdx = (gz * GridSize + gx) * 4;
-                switch (floorLayers[gx, gz])
+                string art = floorArts[gx, gz] ?? "";
+                int sq = gz * 100 + (99 - gx);
+                GroundPoint center = FalloutGrid.SquareCenter(sq) - origin;
+                var sw = ClassifySidewalkTile(art);
+
+                if (sw.Raised)
                 {
-                    case KlamathTerrainLayer.Asphalt: raw[baseIdx + 0] = 1f; break;
-                    case KlamathTerrainLayer.Sidewalk: raw[baseIdx + 1] = 1f; break;
-                    case KlamathTerrainLayer.Garden: raw[baseIdx + 2] = 1f; break;
-                    case KlamathTerrainLayer.WoodInterior: raw[baseIdx + 3] = 1f; break;
+                    raisedMask[gz * GridSize + gx] = sw.RoundKind != KlamathRoundedCornerKind.None
+                        ? (byte)((byte)sw.RoundKind + 1)
+                        : (byte)1;
+
+                    sidewalkTiles.Add(new KlamathSidewalkTile(
+                        gx, gz, center, sw.Cracked, sw.BrokenCurb, sw.CurbDir, sw.StormDrain, sw.RoundKind));
+
+                    // Place 3D FO4 recessed storm drain grate on exact FO2 curb09 / curb12 tiles!
+                    if (sw.StormDrain && sw.CurbDir != KlamathCurbDir.None)
+                    {
+                        (GroundPoint edgePos, float yaw) = CurbEdgeAnchor(center, sw.CurbDir);
+                        streetProps.Add(new KlamathStreetPropPlacement(KlamathStreetPropKind.StormDrain, edgePos, yaw, 1.0f, gx * 31 + gz));
+                    }
+                    // Place 3D FO4 shattered concrete curb blocks on exact FO2 curb36..43b tiles!
+                    else if (sw.BrokenCurb && sw.CurbDir != KlamathCurbDir.None)
+                    {
+                        (GroundPoint edgePos, float yaw) = CurbEdgeAnchor(center, sw.CurbDir);
+                        uint h = StreetHash(gx, gz, 11);
+                        streetProps.Add(new KlamathStreetPropPlacement(KlamathStreetPropKind.BrokenCurb, edgePos, yaw, 0.96f, (int)(h & 0x7FFF)));
+                    }
+                }
+                else if (art.StartsWith("curb", StringComparison.Ordinal))
+                {
+                    // Crumbling concrete-to-dirt edge (curb20..35): scatter FO4 broken concrete chunks on ~50% of tiles!
+                    uint h = StreetHash(gx, gz, 23);
+                    if ((h % 2u) == 0u)
+                    {
+                        double jx = (((h >> 4) & 31u) / 31.0 - 0.5) * 0.90;
+                        double jz = (((h >> 9) & 31u) / 31.0 - 0.5) * 1.00;
+                        float yaw = ((h >> 14) & 63u) * (MathF.Tau / 64f);
+                        float sc = 0.65f + (((h >> 20) & 15u) / 15f) * 0.40f;
+                        streetProps.Add(new KlamathStreetPropPlacement(
+                            KlamathStreetPropKind.ConcreteChunk,
+                            new GroundPoint(center.X + jx, center.Z + jz),
+                            yaw, sc, (int)(h & 0x7FFF)));
+                    }
+                }
+                else if (floorLayers[gx, gz] == KlamathTerrainLayer.Asphalt)
+                {
+                    var asph = ClassifyAsphaltTile(art);
+                    uint h = StreetHash(gx, gz, 37);
+                    if (asph.Manhole)
+                    {
+                        streetProps.Add(new KlamathStreetPropPlacement(KlamathStreetPropKind.Manhole, center, 0f, 1.0f, (int)(h & 0x7FFF)));
+                    }
+                    else if (asph.Pothole && (h % 2u) == 0u)
+                    {
+                        double jx = (((h >> 4) & 15u) / 15.0 - 0.5) * 0.55;
+                        double jz = (((h >> 8) & 15u) / 15.0 - 0.5) * 0.65;
+                        float yaw = ((h >> 12) & 31u) * (MathF.Tau / 32f);
+                        float sc = 0.76f + (((h >> 17) & 7u) / 7f) * 0.30f;
+                        var potPos = new GroundPoint(center.X + jx, center.Z + jz);
+                        streetProps.Add(new KlamathStreetPropPlacement(
+                            KlamathStreetPropKind.PotholeDecal,
+                            potPos,
+                            yaw, sc, (int)(h & 0x7FFF)));
+                        // Pair major road craters with a real 3D shattered FO4 asphalt chunk right on the rim!
+                        double rx = Math.Cos(yaw) * 0.42;
+                        double rz = Math.Sin(yaw) * 0.42;
+                        streetProps.Add(new KlamathStreetPropPlacement(
+                            KlamathStreetPropKind.AsphaltChunk,
+                            new GroundPoint(potPos.X + rx, potPos.Z + rz),
+                            yaw + 1.15f, 0.50f + (((h >> 20) & 7u) / 7f) * 0.24f, (int)((h >> 3) & 0x7FFF)));
+                    }
+                    else if (asph.Asphalt is > 0.18f and < 0.68f && (h % 3u) == 0u)
+                    {
+                        // Crumbling asphalt-to-dirt road border: scatter FO4 jagged asphalt slab chunks!
+                        double jx = (((h >> 4) & 31u) / 31.0 - 0.5) * 0.95;
+                        double jz = (((h >> 9) & 31u) / 31.0 - 0.5) * 1.05;
+                        float yaw = ((h >> 14) & 63u) * (MathF.Tau / 64f);
+                        float sc = 0.68f + (((h >> 20) & 15u) / 15f) * 0.42f;
+                        streetProps.Add(new KlamathStreetPropPlacement(
+                            KlamathStreetPropKind.AsphaltChunk,
+                            new GroundPoint(center.X + jx, center.Z + jz),
+                            yaw, sc, (int)(h & 0x7FFF)));
+                    }
                 }
             }
         }
 
-        // Crisp blur for urban architecture: keep sidewalks & interior wood sharp (center weight 0.72),
-        // soften dirt-to-asphalt / dirt-to-garden transitions organically.
-        var splat = new byte[GridSize * GridSize * 4];
+        // Build high-precision 400x400 sub-tile splatmap (R=Asphalt, G=Sidewalk, B=Garden, A=WoodInterior, Base=Dirt)
+        // AND 400x400 detail map (R=AsphaltDamage, G=PreWarGutterLine, B=CurbContactAO, A=CrackedSidewalk)
+        const int sW = GridSize * SubRes;
+        const int sH = GridSize * SubRes;
+        var rawSplat = new float[sW * sH * 4];
+        var rawDetail = new float[sW * sH * 4];
+
+        bool HasRaised(int tx, int tz) => (uint)tx < GridSize && (uint)tz < GridSize && raisedMask[tz * GridSize + tx] != 0;
+
         for (int gz = 0; gz < GridSize; gz++)
         {
             for (int gx = 0; gx < GridSize; gx++)
             {
-                int dst = (gz * GridSize + gx) * 4;
-                KlamathTerrainLayer centerLayer = floorLayers[gx, gz];
-                bool keepCrisp = centerLayer is KlamathTerrainLayer.WoodInterior or KlamathTerrainLayer.Sidewalk;
-                float cWeight = keepCrisp ? 0.84f : 0.62f;
-                float nWeight = (1f - cWeight) * 0.25f;
+                if (!occupied[gx, gz]) continue;
+                string art = floorArts[gx, gz] ?? "";
+                KlamathTerrainLayer layerKind = floorLayers[gx, gz];
+                var sw = ClassifySidewalkTile(art);
+                var asph = layerKind == KlamathTerrainLayer.Asphalt ? ClassifyAsphaltTile(art) : default;
+
+                // Neighboring raised curbs around an asphalt tile -> crisp gutter contact AO & subtle faded edge stripe!
+                bool curbN = HasRaised(gx, gz - 1);
+                bool curbS = HasRaised(gx, gz + 1);
+                bool curbW = HasRaised(gx - 1, gz);
+                bool curbE = HasRaised(gx + 1, gz);
+
+                for (int sz = 0; sz < SubRes; sz++)
+                {
+                    double v = (sz + 0.5) / SubRes;
+                    int py = gz * SubRes + sz;
+                    for (int sx = 0; sx < SubRes; sx++)
+                    {
+                        double u = (sx + 0.5) / SubRes;
+                        int px = gx * SubRes + sx;
+                        int idx = (py * sW + px) * 4;
+
+                        if (layerKind == KlamathTerrainLayer.WoodInterior)
+                        {
+                            rawSplat[idx + 3] = 1f;
+                        }
+                        else if (layerKind == KlamathTerrainLayer.Garden)
+                        {
+                            rawSplat[idx + 2] = 1f;
+                        }
+                        else if (layerKind == KlamathTerrainLayer.Sidewalk)
+                        {
+                            if (sw.RoundKind != KlamathRoundedCornerKind.None)
+                            {
+                                // Rounded intersection corner: concrete inside quarter-ellipse, pure dark asphalt outside!
+                                bool inside = KlamathStreetPlan.IsInsideRoundedCorner(sw.RoundKind, u, v);
+                                if (inside)
+                                    rawSplat[idx + 1] = 1f;
+                                else
+                                {
+                                    rawSplat[idx + 0] = 1f; // dark FO4 asphalt in outer corner spandrel!
+                                    rawDetail[idx + 2] = 0.72f; // crisp curved curb shadow right along the arc!
+                                }
+                            }
+                            else if (sw.Raised)
+                            {
+                                rawSplat[idx + 1] = 1f;
+                                if (sw.Cracked) rawDetail[idx + 3] = 1f;
+                            }
+                            else if (art.StartsWith("cmt", StringComparison.Ordinal))
+                            {
+                                rawSplat[idx + 1] = 0.85f;
+                            }
+                            else
+                            {
+                                // curb20..35: directional broken concrete tapering cleanly into Oregon frontier dirt!
+                                float cw = BrokenSidewalkSubMask(art, u, v);
+                                rawSplat[idx + 1] = cw;
+                                rawDetail[idx + 3] = cw > 0.05f ? 1f : 0f;
+                            }
+                        }
+                        else if (layerKind == KlamathTerrainLayer.Asphalt)
+                        {
+                            // For partial crumbling asphalt tiles (asph.Asphalt < 0.85), bias asphalt toward adjacent curbs/intact road
+                            float aw = asph.Asphalt;
+                            if (aw < 0.85f)
+                            {
+                                float dirBias = 0f;
+                                if (curbN) dirBias += (float)(1.0 - v) * 0.45f;
+                                if (curbS) dirBias += (float)v * 0.45f;
+                                if (curbW) dirBias += (float)(1.0 - u) * 0.45f;
+                                if (curbE) dirBias += (float)u * 0.45f;
+                                aw = Math.Clamp(aw + dirBias - 0.14f, 0f, 1f);
+                            }
+                            rawSplat[idx + 0] = aw;
+                            rawDetail[idx + 0] = asph.Damage;
+
+                            // Compute curb gutter contact AO (0..0.38 tile inward from curb) & faded FO2 gutter edge stripe!
+                            float distCurb = 1f;
+                            if (curbN) distCurb = MathF.Min(distCurb, (float)v);
+                            if (curbS) distCurb = MathF.Min(distCurb, (float)(1.0 - v));
+                            if (curbW) distCurb = MathF.Min(distCurb, (float)u);
+                            if (curbE) distCurb = MathF.Min(distCurb, (float)(1.0 - u));
+
+                            if (distCurb < 0.45f)
+                            {
+                                rawDetail[idx + 2] = Math.Clamp((0.42f - distCurb) / 0.42f, 0f, 1f);
+                                // Subtle weathered pre-war gutter edge band (like FO2 road01/02/05/09 & epagh077..084!)
+                                if (asph.GutterStripe && distCurb is >= 0.08f and <= 0.28f)
+                                    rawDetail[idx + 1] = 0.85f;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Single-pass organic smoothing on 400x400 splat (keep raised sidewalks & interiors sharp, soften dirt/asphalt edges!)
+        var splat = new byte[sW * sH * 4];
+        var detail = new byte[sW * sH * 4];
+        for (int py = 0; py < sH; py++)
+        {
+            int gz = py / SubRes;
+            for (int px = 0; px < sW; px++)
+            {
+                int gx = px / SubRes;
+                int dst = (py * sW + px) * 4;
+                bool crisp = raisedMask[gz * GridSize + gx] != 0 || floorLayers[gx, gz] == KlamathTerrainLayer.WoodInterior;
+                float cW = crisp ? 0.88f : 0.56f;
+                float nW = (1f - cW) * 0.25f;
 
                 for (int ch = 0; ch < 4; ch++)
                 {
-                    float sum = raw[dst + ch] * cWeight;
-                    float wSum = cWeight;
-                    void AddN(int nx, int nz)
+                    float sSum = rawSplat[dst + ch] * cW;
+                    float dSum = rawDetail[dst + ch] * 0.64f;
+                    float wS = cW, wD = 0.64f;
+                    void Acc(int nx, int ny)
                     {
-                        if ((uint)nx >= GridSize || (uint)nz >= GridSize || !occupied[nx, nz]) return;
-                        sum += raw[(nz * GridSize + nx) * 4 + ch] * nWeight;
-                        wSum += nWeight;
+                        if ((uint)nx >= sW || (uint)ny >= sH) return;
+                        int ni = (ny * sW + nx) * 4;
+                        sSum += rawSplat[ni + ch] * nW;
+                        wS += nW;
+                        dSum += rawDetail[ni + ch] * 0.09f;
+                        wD += 0.09f;
                     }
-                    AddN(gx - 1, gz); AddN(gx + 1, gz); AddN(gx, gz - 1); AddN(gx, gz + 1);
-                    float v = wSum > 0f ? sum / wSum : 0f;
-                    splat[dst + ch] = (byte)Math.Clamp((int)MathF.Round(v * 255f), 0, 255);
+                    Acc(px - 1, py); Acc(px + 1, py); Acc(px, py - 1); Acc(px, py + 1);
+                    splat[dst + ch] = (byte)Math.Clamp((int)MathF.Round((sSum / wS) * 255f), 0, 255);
+                    detail[dst + ch] = (byte)Math.Clamp((int)MathF.Round((dSum / wD) * 255f), 0, 255);
                 }
             }
         }
@@ -318,6 +732,14 @@ public static class KlamathTerrainBuilder
             }
         }
 
+        var streetPlan = new KlamathStreetPlan(
+            sidewalkTiles.ToArray(),
+            streetProps.ToArray(),
+            raisedMask,
+            detail,
+            sW,
+            sH);
+
         return new KlamathTerrainPlan(
             mapId,
             tileCount,
@@ -329,8 +751,25 @@ public static class KlamathTerrainBuilder
             uvs.ToArray(),
             indices.ToArray(),
             splat,
-            GridSize,
-            GridSize,
-            roofClusters.ToArray());
+            sW,
+            sH,
+            roofClusters.ToArray(),
+            streetPlan);
+    }
+
+    private static (GroundPoint Pos, float Yaw) CurbEdgeAnchor(GroundPoint tileCenter, KlamathCurbDir dir)
+    {
+        // GLB local convention (Blender -Y exported to Godot +Z): Yaw=0 faces +Z (South); Yaw=PI faces -Z (North);
+        // Yaw=-PI/2 faces -X (West); Yaw=+PI/2 faces +X (East).
+        double halfW = FalloutGrid.FloorWidth * 0.5;
+        double halfD = FalloutGrid.FloorDepth * 0.5;
+        return dir switch
+        {
+            KlamathCurbDir.South => (new GroundPoint(tileCenter.X, tileCenter.Z + halfD - 0.08), 0f),
+            KlamathCurbDir.North => (new GroundPoint(tileCenter.X, tileCenter.Z - halfD + 0.08), MathF.PI),
+            KlamathCurbDir.West => (new GroundPoint(tileCenter.X - halfW + 0.08, tileCenter.Z), -MathF.PI * 0.5f),
+            KlamathCurbDir.East => (new GroundPoint(tileCenter.X + halfW - 0.08, tileCenter.Z), MathF.PI * 0.5f),
+            _ => (tileCenter, 0f)
+        };
     }
 }

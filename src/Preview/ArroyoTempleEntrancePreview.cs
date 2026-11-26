@@ -110,7 +110,9 @@ void fragment() {
     private float SampleWalkableGroundY(GroundPoint localPos) =>
         TempleEntranceElevationActive
             ? ArroyoTempleEntrance.SampleWalkableY(localPos, _arroyoTempleEntranceAnchor!.Value)
-            : 0f;
+            : (KlamathTerrainActive && _klamathTerrainPlan?.StreetPlan != null && _layout != null
+                ? _klamathTerrainPlan.StreetPlan.SampleSidewalkElevation(localPos, _layout.Origin)
+                : 0f);
 
     /// <summary>
     /// Intersects a screen-space picking ray against the elevated Temple of Trials central staircase &amp; upper
