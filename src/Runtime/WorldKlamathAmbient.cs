@@ -22,14 +22,37 @@ namespace FalloutRemake.Runtime;
 /// Each critter_p_proc opens with a branch this subset does not run: the flight of a hurt citizen, customer or bath
 /// girl (LVAR 4 == 2 or LVAR 5 == 1; the girls: GVAR 68, GVAR 603 or LVAR 0 == 1) and Yellow's attack (LVAR 5 == 2)
 /// or his following (LVAR 7 == 1, which no audited script sets). While those hold the critter is left where it is.
-/// kchild (following and pickpocketing), kctrapr and the named townsfolk (only their fight or flight) are not covered.
+/// Slice 24 adds:
+/// <list type="bullet">
+/// <item>kchild (@1104): the same roll as Yellow (random(0,100), random(6,21)) and a timer that counts down its rest
+/// (var 11) and, while var 7 (1 at start) holds, runs 3..7 hexes off. Then, by the town's opinion of the dude (GVAR 48,
+/// its absolute value under perk 39): below 6 the child keeps away, otherwise it tags along.
+/// <list type="bullet">
+/// <item>Wary: when the dude has moved (var 13) to within 2 hexes and the child sees him, it marks itself (var 8); the
+/// next call it picks a tile random(0,5)/random(3,7) off and runs there only when that is farther from the dude; on
+/// reaching it, Node901 floats (msgs 150..168).</item>
+/// <item>Tagging along: within 5 hexes the child counts random(3,6) approaches (var 10); each time it is within 6 it
+/// floats Node903 (msgs 190..223) once, and when the dude gets farther than 5 it runs next to him; at the last approach
+/// it rests for 3 timers (var 11) and goes back to its runs.</item>
+/// </list></item>
+/// <item>kcjenny (@1976): if (map_var(16) == 1 and tile_distance(self, dude) &lt; 3) dialogue_system_enter; her talk
+/// (@4734) clears MVAR 16 and opens Node001.. (Sally's Node018..020 set it).</item>
+/// </list>
+/// The script variables (fetch_global/store_global) live in the program, as CE's do, and start over with the map; they
+/// are not saved. kchild has no pickpocketing (only pickup_p_proc, which marks LVAR 4 = 2 when the dude takes from it);
+/// its push_p_proc (a push restarts the count) is not covered and its talk (Node901/Node902) runs as a dialogue.
+/// kctrapr and the named townsfolk other than Jenny (only their fight or flight) are not covered.
 /// </summary>
 internal static class KlamathAmbient
 {
     internal sealed record Rule(int RollMax, int DelayMin, int DelayMax, bool Strolls, bool Runs, string? Remark,
-        int SignalVariable, int SignalDistance, string? SignalProcedure, Func<Func<int, int>, Func<int, int>, bool> Busy);
+        int SignalVariable, int SignalDistance, string? SignalProcedure, Func<Func<int, int>, Func<int, int>, bool> Busy,
+        bool SignalTalks = false, bool Child = false);
 
-    internal const int StepsMin = 3, StepsMax = 7, RemarkDistance = 3, NoDistance = int.MaxValue;
+    internal const int StepsMin = 3, StepsMax = 7, RemarkDistance = 3, NoDistance = int.MaxValue, NoRoll = -1;
+    // kchild: its program variables (14, var 7 starting at 1), the town reputation and the perk that takes its absolute value.
+    internal const int ChildVariables = 14, ChildStrolls = 7, ReputationGlobal = 48, ReputationPerk = 39, Liked = 6,
+        WaryDistance = 2, NearDistance = 5, FollowMin = 3, FollowMax = 6, Rest = 3;
 
     private static bool Hurt(Func<int, int> local, Func<int, int> _) => local(4) == 2 || local(5) == 1;
 
@@ -41,6 +64,9 @@ internal static class KlamathAmbient
             (local, global) => global(68) == 1 || global(603) == 1 || local(0) == 1),
         [KlamathTownsfolk.BuckhornCustomer] = new(200, 17, 37, false, false, "saysomething", 6, NoDistance, "thanks", Hurt),
         [KlamathTownsfolk.GoldenGeckoCustomer] = new(200, 17, 37, false, false, "saysomething", 6, NoDistance, "thanks", Hurt),
+        [KlamathTownsfolk.Child] = new(100, 6, 21, true, true, null, -1, 0, null, Hurt, Child: true),
+        [KlamathTownsfolk.Jenny] = new(NoRoll, 0, 0, false, false, null, 16, RemarkDistance, null,
+            (local, global) => global(68) == 1 || global(603) == 1 || local(5) == 1, SignalTalks: true),
     };
 }
 
@@ -50,18 +76,34 @@ public sealed partial class WorldSession
     // remark that had not happened; where the townsfolk stand is saved (survivors).
     private readonly Dictionary<string, int> _ambientTimers = new(StringComparer.Ordinal);
     private int _ambientMap = -1, _ambientProcTicks;
-    private readonly List<string> _townsfolkLines = new();
+    private readonly List<(string Speaker, string Line)> _townsfolkLines = new();
+    private readonly Dictionary<string, int[]> _childVariables = new(StringComparer.Ordinal);
+    private string? _townsfolkTalkRequest;
 
     /// <summary>Lines the townsfolk floated on their own since the last call (the HUD log shows them).</summary>
-    public string[] TakeTownsfolkLines()
+    public string[] TakeTownsfolkLines() => TakeTownsfolkRemarks().Select(r => r.Line).ToArray();
+
+    /// <summary>The same lines with the key of the critter that floated each one.</summary>
+    public (string Speaker, string Line)[] TakeTownsfolkRemarks()
     {
-        string[] lines = _townsfolkLines.ToArray();
+        var lines = _townsfolkLines.ToArray();
         _townsfolkLines.Clear();
         return lines;
     }
 
+    /// <summary>A townsperson's dialogue_system_enter (Jenny after Sally's talk): the key whose talk should open now. The
+    /// townsfolk wait while it is pending.</summary>
+    public string? TownsfolkTalkRequest => _townsfolkTalkRequest is { } key && _ambientMap == CurrentMap && !IsDefeated(CurrentMap, key) ? key : null;
+
+    public string? TakeTownsfolkTalkRequest()
+    {
+        string? key = TownsfolkTalkRequest;
+        _townsfolkTalkRequest = null;
+        return key;
+    }
+
     /// <summary>The townsfolk of the current map that run a covered routine (pinned copy, living, drawn).</summary>
-    private IEnumerable<(MapObject Npc, IntProgram Program, KlamathAmbient.Rule Rule)> AmbientTownsfolk()
+    private IEnumerable<(MapObject Source, MapObject Npc, IntProgram Program, KlamathAmbient.Rule Rule)> AmbientTownsfolk()
     {
         if (ScriptProfile() is not { } profile) yield break;
         foreach (ScriptBinding binding in Current.Map.ScriptBindings)
@@ -72,7 +114,7 @@ public sealed partial class WorldSession
             {
                 MapObject npc = EffectiveObject(CurrentMap, source);
                 if (HexNavigation.Valid(npc.Header.Tile) && (npc.Header.Flags & HexNavigation.Hidden) == 0 && !IsDefeated(CurrentMap, npc.Key))
-                    yield return (npc, program, rule);
+                    yield return (source, npc, program, rule);
             }
         }
     }
@@ -83,8 +125,12 @@ public sealed partial class WorldSession
     /// </summary>
     private string[] AdvanceKlamathAmbient(int ticks, ICombatRandom random, IReadOnlyCollection<int>? reserved)
     {
-        if (_ambientMap != CurrentMap) { _ambientTimers.Clear(); _ambientProcTicks = 0; _ambientMap = CurrentMap; }
-        if (InCombat || _talk != null || ticks <= 0 || !PrologueWorldMap.KlamathMaps.Contains(CurrentMap)) return Array.Empty<string>();
+        if (_ambientMap != CurrentMap)
+        {
+            _ambientTimers.Clear(); _childVariables.Clear(); _townsfolkTalkRequest = null; _ambientProcTicks = 0; _ambientMap = CurrentMap;
+        }
+        if (InCombat || _talk != null || ticks <= 0 || _townsfolkTalkRequest != null || !PrologueWorldMap.KlamathMaps.Contains(CurrentMap))
+            return Array.Empty<string>();
         var townsfolk = AmbientTownsfolk().ToArray();
         if (townsfolk.Length == 0) return Array.Empty<string>();
         var moved = new List<string>();
@@ -93,21 +139,29 @@ public sealed partial class WorldSession
         int rounds = Math.Min(_ambientProcTicks / scripts, 600);
         _ambientProcTicks %= scripts;
         for (int round = 0; round < rounds; round++)
-            foreach (var (npc, program, rule) in townsfolk)
+            foreach (var (source, snapshot, program, rule) in townsfolk)
             {
+                MapObject npc = rule.Child ? EffectiveObject(CurrentMap, source) : snapshot;
                 int[] locals = LocalBlock(CurrentMap, npc.Header.Sid) ?? Array.Empty<int>();
                 if (rule.Busy(i => locals.ElementAtOrDefault(i), GlobalValue)) continue;
-                if (rule.SignalProcedure != null && ScriptVariable(IntVariableScope.Map, rule.SignalVariable, CurrentMap) == 1)
+                if (rule.Child)
+                {
+                    if (ChildRound(npc, program, random, reserved)) moved.Add(npc.Key);
+                    continue;
+                }
+                if ((rule.SignalProcedure != null || rule.SignalTalks) && ScriptVariable(IntVariableScope.Map, rule.SignalVariable, CurrentMap) == 1)
                 {
                     if (FalloutGrid.Distance(npc.Header.Tile, Location.Hex) < rule.SignalDistance)
                     {
+                        // dialogue_system_enter: the talk opens once this script returns; every script waits for it.
+                        if (rule.SignalTalks) { _townsfolkTalkRequest = npc.Key; return moved.Distinct().ToArray(); }
                         _scriptMapVars[(CurrentMap, rule.SignalVariable)] = 0;
                         TempleRevision++;
-                        RunTownsfolkRemark(npc, program, rule.SignalProcedure);
+                        RunTownsfolkRemark(npc, program, rule.SignalProcedure!);
                     }
                     continue;
                 }
-                if (!_ambientTimers.ContainsKey(npc.Key) && random.Between(0, rule.RollMax) == 1)
+                if (rule.RollMax != KlamathAmbient.NoRoll && !_ambientTimers.ContainsKey(npc.Key) && random.Between(0, rule.RollMax) == 1)
                     _ambientTimers[npc.Key] = random.Between(rule.DelayMin, rule.DelayMax) * PoisonRules.TicksPerSecond;
             }
         foreach (string key in _ambientTimers.Keys.ToArray())
@@ -115,8 +169,21 @@ public sealed partial class WorldSession
             if ((_ambientTimers[key] -= ticks) > 0) continue;
             _ambientTimers.Remove(key);
             if (townsfolk.FirstOrDefault(t => t.Npc.Key == key) is not { Npc: not null } due) continue;
-            var (npc, program, rule) = due;
-            if (rule.Strolls)
+            var (source, snapshot, program, rule) = due;
+            MapObject npc = rule.Child ? EffectiveObject(CurrentMap, source) : snapshot;
+            if (rule.Child)
+            {
+                // timed_event_p_proc (fixed_param 1): if (var 11 > 0) var 11 -= 1; if (var 7) run off; var 3 (pending) = 0.
+                int[] v = ChildVariables(npc.Key);
+                if (v[11] > 0) v[11]--;
+                if (v[KlamathAmbient.ChildStrolls] != 0)
+                {
+                    int target = OriginalPathfinder.TileInDirection(npc.Header.Tile, random.Between(0, 5), random.Between(KlamathAmbient.StepsMin, KlamathAmbient.StepsMax));
+                    if (WalkCritterTo(npc, target, running: true, reserved)) moved.Add(key);
+                }
+                v[3] = 0;
+            }
+            else if (rule.Strolls)
             {
                 int target = OriginalPathfinder.TileInDirection(npc.Header.Tile, random.Between(0, 5), random.Between(KlamathAmbient.StepsMin, KlamathAmbient.StepsMax));
                 if (WalkCritterTo(npc, target, rule.Runs, reserved)) moved.Add(key);
@@ -124,8 +191,73 @@ public sealed partial class WorldSession
             else if (rule.Remark != null && FalloutGrid.Distance(Location.Hex, npc.Header.Tile) < KlamathAmbient.RemarkDistance)
                 RunTownsfolkRemark(npc, program, rule.Remark);
         }
-        return moved.ToArray();
+        return moved.Distinct().ToArray();
     }
+
+    private int[] ChildVariables(string key)
+    {
+        if (!_childVariables.TryGetValue(key, out int[]? v))
+        {
+            _childVariables[key] = v = new int[KlamathAmbient.ChildVariables];
+            v[KlamathAmbient.ChildStrolls] = 1;
+        }
+        return v;
+    }
+
+    /// <summary>One call of kchild's critter_p_proc past its flight (<see cref="KlamathAmbient"/>). True when it ran.</summary>
+    private bool ChildRound(MapObject child, IntProgram program, ICombatRandom random, IReadOnlyCollection<int>? reserved)
+    {
+        int[] v = ChildVariables(child.Key);
+        // if (random(0,100) == 1 and var 3 == 0): both operands are evaluated.
+        if (random.Between(0, 100) == 1 && v[3] == 0)
+        {
+            v[3] = 1;
+            _ambientTimers[child.Key] = random.Between(6, 21) * PoisonRules.TicksPerSecond;
+        }
+        int reputation = GlobalValue(KlamathAmbient.ReputationGlobal);
+        bool wary = Perks.Rank(KlamathAmbient.ReputationPerk) != 0 ? Math.Abs(reputation) < KlamathAmbient.Liked : reputation < KlamathAmbient.Liked;
+        static int Distance(int a, int b) => FalloutGrid.Distance(a, b);
+        if (wary)
+        {
+            v[4] = Location.Hex; v[5] = child.Header.Tile;
+            if (v[8] == 0)
+            {
+                if (v[13] != v[4] && Distance(v[5], v[4]) < KlamathAmbient.WaryDistance && ChildSeesDude(child)) { v[7] = 0; v[8] = 1; v[13] = v[4]; }
+                if (v[5] == v[9]) { v[9] = 0; RunTownsfolkRemark(child, program, "Node901"); }
+                return false;
+            }
+            v[9] = OriginalPathfinder.TileInDirection(v[5], random.Between(0, 5), random.Between(KlamathAmbient.StepsMin, KlamathAmbient.StepsMax));
+            if (Distance(v[9], v[4]) <= Distance(v[5], v[4])) return false;
+            v[8] = 0; v[7] = 1;
+            return WalkCritterTo(child, v[9], running: true, reserved);
+        }
+        if (v[11] < 1)
+        {
+            v[6] = Location.Hex; v[5] = child.Header.Tile;
+            if (Distance(v[5], v[6]) < KlamathAmbient.NearDistance)
+            {
+                v[7] = 0;
+                if (v[10] < 1) v[10] = random.Between(KlamathAmbient.FollowMin, KlamathAmbient.FollowMax);
+            }
+        }
+        if (v[10] > 1)
+        {
+            if (Distance(v[5], v[6]) < KlamathAmbient.NearDistance + 1 && v[12] == 0) { v[12] = 1; v[10]--; RunTownsfolkRemark(child, program, "Node903"); }
+            else if (Distance(v[5], v[6]) > KlamathAmbient.NearDistance)
+            {
+                v[12] = 0;
+                v[9] = OriginalPathfinder.TileInDirection(v[6], random.Between(0, 5), 1);
+                return WalkCritterTo(child, v[9], running: true, reserved);
+            }
+        }
+        else if (v[10] == 1) { v[10] = 0; v[11] = KlamathAmbient.Rest; v[7] = 1; }
+        return false;
+    }
+
+    /// <summary>obj_can_see_obj(self, dude) for a child on the dude's elevation (CE's perception cone and line).</summary>
+    private bool ChildSeesDude(MapObject child) => child.Header.Elevation == Location.Elevation
+        && Current.Map.Prototypes.FirstOrDefault(p => p.Pid == child.Header.Pid) is { } prototype
+        && CritterSight.Sees(child, CritterSight.Perception(CritterPrototypeData.Read(prototype)), Location.Hex, Current.Doors.Navigation(Location.Elevation), Sneak);
 
     /// <summary>A Klamath citizen or Yellow whose pinned copy strolls: a checkpoint may keep it where its walk ended.</summary>
     private bool AmbientWalker(int map, MapObject source) => PrologueWorldMap.KlamathMaps.Contains(map) && source.Header.Pid >> 24 == 1
@@ -139,6 +271,6 @@ public sealed partial class WorldSession
         var talk = new ScriptTalk(this, ScriptProfile()!, npc, program);
         talk.Machine.Start(procedure);
         if (talk.Machine.Stop != IntDialogueStop.Halted || talk.Commit() != null) return;
-        _townsfolkLines.AddRange(talk.View().Lines);
+        _townsfolkLines.AddRange(talk.View().Lines.Select(line => (npc.Key, line)));
     }
 }

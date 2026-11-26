@@ -49,6 +49,16 @@ public partial class TemplePreview
         foreach (string line in _campaign.TakeTownsfolkLines()) _hud.Modular.AppendLog("exploration", line, repeat: true);
     }
 
+    /// <summary>KLA-001 slice 24: a townsperson's dialogue_system_enter (Jenny after Sally's talk). The dude stops at his
+    /// next hex and the talk opens as a click would open it.</summary>
+    private void OpenTownsfolkTalkRequest()
+    {
+        if (_campaign?.TownsfolkTalkRequest is not { } key || InspectorOpen) return;
+        if (_walker?.Moving == true) { _walker.RequestStop(); return; }
+        _campaign.TakeTownsfolkTalkRequest();
+        if (_layout?.Objects.FirstOrDefault(o => o.Source.Key == key) is { } npc) OpenScriptDialogue(npc);
+    }
+
     private void ShowSmileyLines()
     {
         if (_campaign == null) return;

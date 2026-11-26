@@ -40,6 +40,7 @@ public partial class TemplePreview
         }
         ShowWanderers(step.Wandered);
         StartCritterRuns();
+        OpenTownsfolkTalkRequest();
         ShowWanderTraps();
         if (_campaign.ItemUses.Any(u => u.Allocation.Phase == ItemUsePhase.Placed))
             AdvanceLiveExplosiveTime(ticks);

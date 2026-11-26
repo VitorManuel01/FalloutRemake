@@ -1019,8 +1019,8 @@ ficam calados (`NoScript`). O self-test passou com 716 grupos. [KlamathTalkRepor
 Enquanto essas condições valem, o morador fica parado. Hoje nenhum caminho de jogo as liga, porque não há combate
 contra moradores. O Yellow seguindo o dude (LVAR 7 == 1) também fica de fora, já que nenhum script auditado liga essa
 variável. Ficam fora ainda:
-- as crianças (`kchild`), que seguem o dude e batem carteira;
-- a Jenny, que com a MVAR 16 em 1 abre a conversa sozinha (`dialogue_system_enter`);
+- as crianças (`kchild`), que seguem o dude ou fogem dele (cobertas na fatia 24, seção 29; o bytecode não tem furto);
+- a Jenny, que com a MVAR 16 em 1 abre a conversa sozinha (`dialogue_system_enter`, também na fatia 24);
 - o balão sobre a cabeça.
 
 Os tramperos e os moradores com nome não têm rotina ambiente: o `critter_p_proc` deles só ataca ou foge.
@@ -1031,4 +1031,53 @@ posições. Ao lado de uma atendente e de um freguês de cada bar, o dude ouviu 
 `[0,0,0,0,0]` da Sally, a atendente ao lado avaliou o dude e zerou a MVAR 16, e o save/load manteve a MVAR zerada.
 No Vanilla, os programas não estão fixados e nada disso roda. O self-test passou com 716 grupos, e a `Validate-Temple`
 passou com 35/35 na RPU e 34/34 no Vanilla.
+[KlamathTalkReport.cs](../../tools/TempleInspector/KlamathTalkReport.cs)
+
+## 29. Fatia 24 — as crianças e a Jenny
+
+- **Crianças (`kchild`, @1104, cópia RPU fixada).** O bytecode não tem furto: o único gancho de item é o
+  `pickup_p_proc`, que marca LVAR 4 = 2 quando o dude pega algo da criança. O que roda agora
+  ([WorldKlamathAmbient.cs](../../src/Runtime/WorldKlamathAmbient.cs), `ChildRound`):
+  - **Corrida no temporizador:** o mesmo sorteio do Yellow (`random(0,100) == 1`, `random(6,21)` s). O
+    `timed_event_p_proc` desconta o descanso (var 11) e, com a var 7 ligada (1 na inicialização), corre 3 a 7 hexes.
+  - **Reputação de Klamath (GVAR 48; com o perk 39, o valor absoluto):** abaixo de 6 a criança desconfia, de 6 em
+    diante ela acompanha o dude.
+  - **Desconfiada:** quando o dude mudou de hex (var 13) e está a menos de 2 hexes, à vista (`obj_can_see_obj`, pela
+    `CritterSight`), ela se marca (var 8). Na chamada seguinte sorteia um hex `random(0,5)`/`random(3,7)` adiante e
+    só corre até ele se ficar mais longe do dude. Ao chegar, flutua o `Node901` (msgs 150 a 168).
+  - **Acompanhando:** a menos de 5 hexes ela conta `random(3,6)` aproximações (var 10). A menos de 6 hexes flutua uma
+    vez o `Node903` (msgs 190 a 223); se o dude se afasta mais de 5, corre para um hex vizinho dele. Na última
+    aproximação descansa 3 temporizadores (var 11) e volta às corridas.
+- **Jenny (`kcjenny`, @2440).** Com a MVAR 16 em 1 (nós 18 a 20 da Sally) e o dude a menos de 3 hexes, o
+  `critter_p_proc` chama `dialogue_system_enter`. O runtime guarda o pedido (`TownsfolkTalkRequest`) e pausa os
+  moradores. O preview para o dude no próximo hex e abre a conversa como um clique
+  ([CritterRunPreview.cs](../../src/Preview/CritterRunPreview.cs), `OpenTownsfolkTalkRequest`). O `talk_p_proc` dela
+  (@4734) zera a MVAR 16, então ela não pede de novo.
+- As variáveis de programa (`fetch_global`/`store_global`) vivem no programa e recomeçam com o mapa, como no CE. Não
+  são salvas; as posições, sim (sobreviventes).
+- As falas espontâneas agora levam a chave de quem falou (`TakeTownsfolkRemarks`).
+
+**Diferenças para o CE.** Continua de fora a fuga da criança ferida ou roubada (LVAR 4 == 2 ou LVAR 5 == 1): enquanto
+vale, ela fica parada. Também ficam de fora o `push_p_proc` (empurrar reinicia a contagem), o temporizador
+`fixed_param 2` (nenhum script auditado o agenda) e o balão sobre a cabeça. No CE a fala do `Node901` sai quando o
+corpo chega; aqui o mundo move a criança de uma vez e a fala sai na rodada seguinte, enquanto a corrida ainda é
+desenhada. Quem pede a conversa primeiro entre a Jenny e uma atendente (as duas leem a MVAR 16) segue a ordem dos
+scripts no mapa.
+
+No `--klamath-talk-report` da RPU (`KLAMATH_TALK_OK`):
+- **Passeio:** em 30 minutos andaram 12 de 13 andantes no Downtown (5 crianças e o Yellow entre eles) e 8 de 8 no
+  Mall (4 crianças).
+- **Falas e avaliação:** só contam falas de quem tem o programa testado. A avaliação depois da Sally continua igual.
+- **Criança desconfiada (GVAR 48 = 0):** a criança `:155428` correu de 15058 para 15652, a 7 hexes do dude, e disse
+  "I'm not afraid of you!".
+- **Criança que acompanha (fixture GVAR 48 = 10, como depois de pagar a dívida do Sulik):** a mesma criança disse
+  "Are you from far away?". O dude andou 8 hexes; ela correu até ficar a 1 hex dele, disse "Whatcha doing?", e o
+  save/load manteve a posição.
+- **Jenny:** depois do caminho da Sally, ao lado dela, a conversa abriu sozinha. Cinco escolhas a levaram ao fim, a
+  MVAR 16 ficou em 0 e ela não pediu de novo.
+
+No Vanilla o relatório passa sem o bloco ambiente. O self-test passou com 726 grupos, e a `Validate-Temple` passou com
+35/35 na RPU e 34/34 no Vanilla. A primeira rodada no Vanilla falhou no `godot-prologue`, em `CheckPartyFight`
+(nenhum hex alcançável ao lado do Tough Lil Gecko de argarden). Esse caminho não passa por Klamath, e a segunda rodada
+passou: é uma instabilidade do teste, não desta fatia.
 [KlamathTalkReport.cs](../../tools/TempleInspector/KlamathTalkReport.cs)
