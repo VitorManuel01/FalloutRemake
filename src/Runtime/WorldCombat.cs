@@ -89,7 +89,8 @@ public sealed partial class WorldSession
         ProcessDrugEvents(_gameTime);
         AdvanceSneak(sneakRandom ?? random);
         UpdateMorlisFlintWatch();
-        string[] moved = random == null ? Array.Empty<string>() : Wander(ticks, random, reserved).Concat(AdvanceVillageStrolls(ticks, random, reserved)).ToArray();
+        string[] moved = random == null ? Array.Empty<string>() : Wander(ticks, random, reserved).Concat(AdvanceVillageStrolls(ticks, random, reserved))
+            .Concat(AdvanceKlamathAmbient(ticks, random, reserved)).ToArray();
         if (AdvanceTorrDiversion(reserved) is { } torr) moved = moved.Append(torr).ToArray();
         return new(lost, false, _poison, moved);
     }
@@ -321,7 +322,8 @@ public sealed partial class WorldSession
             Prototype? prototype = source == null ? null : PartyActorPrototype(alive.Map, source) ?? area.Map.Prototypes.FirstOrDefault(p => p.Pid == alive.Pid);
             bool escortSurvivor = source != null && IsCaveSmiley(alive.Map, source);
             if (source == null || prototype == null || SulikAwayFromHome(alive.Map, alive.Key) || source.Header.Pid != alive.Pid
-                || !(EncounterPids.Contains(alive.Pid) || ScriptCombatant(alive.Map, source) || PartyCritter(alive.Map, source) || escortSurvivor)
+                || !(EncounterPids.Contains(alive.Pid) || ScriptCombatant(alive.Map, source) || PartyCritter(alive.Map, source) || escortSurvivor
+                    || AmbientWalker(alive.Map, source))
                 || source.Header.Elevation != alive.Elevation && !escortSurvivor || alive.Elevation is < 0 or > 2 || (source.Header.Flags & HexNavigation.Hidden) != 0
                 || alive.HitPoints < 1 || alive.HitPoints > DerivedCombatStats.FromCritter(CritterPrototypeData.Read(prototype)).MaxHitPoints)
                 throw new InvalidDataException("Checkpoint survivor does not match an encounter critter of its MAP.");

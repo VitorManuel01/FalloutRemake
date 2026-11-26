@@ -1197,7 +1197,7 @@ public static class KlamathTalkReport
         // KLA-001 slice 21: Downtown's townsfolk, every talk path up to MaxDepth from the funded session (two talks in a row),
         // with what each path left behind: XP, known world map areas and the game globals it changed.
         var townsfolk = new List<object>();
-        int[]? denPath = null; string? jennyKey = null;
+        int[]? denPath = null; string? jennyKey = null; int[]? bathPath = null; string? sallyKey = null;
         foreach (string program in KlamathTownsfolk.Programs.OrderBy(p => p, StringComparer.Ordinal))
         {
             bool audit = profile.Program(program) != null;
@@ -1246,6 +1246,9 @@ public static class KlamathTalkReport
                             if (world.Experience > xp) experience.TryAdd(world.Experience - xp, path);
                             foreach (int area in world.KnownAreas.Where(a => !known.Contains(a))) areas.TryAdd(area, path);
                             foreach (var (index, value) in before) if (world.ScriptVariable(IntVariableScope.GameGlobal, index) != value) globals.TryAdd(index, path);
+                            // Sally's Node018-020 set_map_var(16, 1): the bath girls rate the dude next (slice 23).
+                            if (program == KlamathTownsfolk.Sally && bathPath == null && world.CurrentMap == mapId
+                                && world.ScriptVariable(IntVariableScope.Map, 16, mapId) == 1) { bathPath = path; sallyKey = npc.Key; }
                         }
                         if (view.Open && path.Length < MaxDepth)
                             for (int i = 0; i < Math.Max(1, view.Options.Length); i++) queue.Enqueue(path.Append(i).ToArray());
@@ -1279,6 +1282,89 @@ public static class KlamathTalkReport
             if (!loaded.KnownAreas.Contains(1)) throw new InvalidOperationException("Save/load forgot the Den Jenny named.");
             saves++;
             denKnown = new { Speaker = jennyKey, Path = denPath, Restored = true };
+        }
+
+        // KLA-001 slice 23: the townsfolk between talks (WorldKlamathAmbient). Game time passes in 10-tick steps, as the
+        // walker's, with seeded rolls: the citizens and Yellow stroll from where they stand and a save keeps where they
+        // stopped; next to a bath girl and to a customer of each bar the dude hears their float_msg remarks; after Sally's
+        // path that sets MVAR 16 the bath girl next to him rates him (rate_dude) and clears it.
+        object? ambient = null;
+        if (KlamathTownsfolk.Programs.All(p => profile.Program(p) != null))
+        {
+            var dice = new SeededCombatRandom(20261125);
+            string[] Pass(WorldSession world, int minutes, Func<bool>? until = null)
+            {
+                var moved = new HashSet<string>(StringComparer.Ordinal);
+                for (int t = 0; t < minutes * 600 && until?.Invoke() != true; t += 10)
+                    foreach (string key in world.AdvanceTime(10, dice).Wandered) moved.Add(key);
+                return moved.OrderBy(k => k, StringComparer.Ordinal).ToArray();
+            }
+            MapObject[] Speakers(WorldSession world, string program)
+            {
+                var sids = world.Current.Map.ScriptBindings.Where(b => string.Equals(b.Program.Path, program, StringComparison.OrdinalIgnoreCase)).Select(b => b.Sid).ToHashSet();
+                return world.Current.Map.ObjectLayers.SelectMany(l => l.Objects).Where(o => o.Header.Pid >> 24 == 1 && sids.Contains(o.Header.Sid))
+                    .Select(o => world.EffectiveObject(world.CurrentMap, o)).ToArray();
+            }
+            int Tile(WorldSession world, string key) => world.EffectiveObject(world.CurrentMap, world.Current.Map.AllObjects.First(o => o.Key == key)).Header.Tile;
+            var strolls = new List<object>();
+            foreach (int mapId in new[] { PrologueWorldMap.Downtown, PrologueWorldMap.Mall })
+            {
+                var world = Fresh(mapId);
+                var walkers = new[] { KlamathTownsfolk.Citizen, KlamathTownsfolk.Yellow }
+                    .SelectMany(p => Speakers(world, p).Select(o => (Program: p, o.Key, From: o.Header.Tile))).ToArray();
+                string[] moved = Pass(world, 30);
+                var stopped = walkers.Select(w => (w.Program, w.Key, w.From, To: Tile(world, w.Key))).ToArray();
+                if (moved.Any(k => walkers.All(w => w.Key != k)))
+                    throw new InvalidOperationException($"Someone other than the citizens and Yellow strolled on map {mapId}: {string.Join(",", moved)}.");
+                if (!stopped.Any(s => s.From != s.To)
+                    || walkers.Any(w => w.Program == KlamathTownsfolk.Yellow) && !stopped.Any(s => s.Program == KlamathTownsfolk.Yellow && s.From != s.To))
+                    throw new InvalidOperationException($"The townsfolk of map {mapId} did not stroll in 30 minutes.");
+                var loaded = WorldSession.Restore(Load, PrologueWorldMap.CampaignMaps, CheckpointFile.Decode(CheckpointFile.Encode(world.Capture(catalog.Source.Sha256))),
+                    catalog.Source.Sha256, mapId, runtimePrototype: prototypes.Get, aiPackets: aiPackets, scriptProfile: () => profile);
+                if (stopped.Any(s => Tile(loaded, s.Key) != s.To))
+                    throw new InvalidOperationException($"Save/load moved the townsfolk of map {mapId} back.");
+                saves++;
+                strolls.Add(new { Map = mapId, Walkers = walkers.Length, Moved = stopped.Count(s => s.From != s.To),
+                    YellowMoved = stopped.Count(s => s.Program == KlamathTownsfolk.Yellow && s.From != s.To) });
+            }
+
+            var remarks = new List<object>();
+            foreach (string program in new[] { KlamathTownsfolk.BarGirl, KlamathTownsfolk.BuckhornCustomer, KlamathTownsfolk.GoldenGeckoCustomer })
+            {
+                var world = Fresh(PrologueWorldMap.Downtown);
+                var speaker = Speakers(world, program).FirstOrDefault(o => WalkNextTo(world, o.Header.Tile))
+                    ?? throw new InvalidOperationException($"No route next to any {program} speaker.");
+                var heard = new List<string>();
+                Pass(world, 60, () => { heard.AddRange(world.TakeTownsfolkLines()); return heard.Count > 0; });
+                if (heard.Count == 0) throw new InvalidOperationException($"Next to {speaker.Key} ({program}) the dude heard nothing in an hour.");
+                remarks.Add(new { Program = program, Speaker = speaker.Key, Line = heard[0] });
+            }
+
+            if (bathPath == null || sallyKey == null) throw new InvalidOperationException("No path of Sally's talk set MVAR 16.");
+            object rating;
+            {
+                var world = Funded(PrologueWorldMap.Downtown);
+                var view = world.BeginScriptTalk(sallyKey, false)!;
+                foreach (int choice in bathPath)
+                    if (choice == Again && view.Stop == IntDialogueStop.Halted) view = world.BeginScriptTalk(sallyKey, false)!;
+                    else if (view.Open) view = world.ChooseScriptTalk(choice)!;
+                if (view.Stop != IntDialogueStop.Halted || world.ScriptVariable(IntVariableScope.Map, 16, PrologueWorldMap.Downtown) != 1)
+                    throw new InvalidOperationException("Replaying Sally's path did not leave MVAR 16 set.");
+                var girl = Speakers(world, KlamathTownsfolk.BarGirl).FirstOrDefault(o => WalkNextTo(world, o.Header.Tile))
+                    ?? throw new InvalidOperationException("No route next to a bath girl after Sally's talk.");
+                var heard = new List<string>();
+                Pass(world, 10, () => { heard.AddRange(world.TakeTownsfolkLines());
+                    return world.ScriptVariable(IntVariableScope.Map, 16, PrologueWorldMap.Downtown) == 0; });
+                heard.AddRange(world.TakeTownsfolkLines());
+                if (world.ScriptVariable(IntVariableScope.Map, 16, PrologueWorldMap.Downtown) != 0 || heard.Count == 0)
+                    throw new InvalidOperationException("The bath girl did not rate the dude after Sally's talk.");
+                var loaded = WorldSession.Restore(Load, PrologueWorldMap.CampaignMaps, CheckpointFile.Decode(CheckpointFile.Encode(world.Capture(catalog.Source.Sha256))),
+                    catalog.Source.Sha256, PrologueWorldMap.Downtown, runtimePrototype: prototypes.Get, aiPackets: aiPackets, scriptProfile: () => profile);
+                if (loaded.ScriptVariable(IntVariableScope.Map, 16, PrologueWorldMap.Downtown) != 0) throw new InvalidOperationException("Save/load brought MVAR 16 back.");
+                saves++;
+                rating = new { Sally = sallyKey, Path = bathPath, Girl = girl.Key, Line = heard[0], Cleared = true };
+            }
+            ambient = new { Strolls = strolls, Remarks = remarks, Rating = rating };
         }
 
         // Guided runs: the option that is statically closest to a target procedure (option and call edges of the INT), with
@@ -1601,7 +1687,7 @@ public static class KlamathTalkReport
             }
 
         }
-        return new { Status = "KLAMATH_TALK_OK", Townsfolk = townsfolk, DenKnown = denKnown, TorrGrazing = grazingQuest, DuntonRustling = duntonRustling, Sulik = sulikRecruitment,
+        return new { Status = "KLAMATH_TALK_OK", Townsfolk = townsfolk, Ambient = ambient, DenKnown = denKnown, TorrGrazing = grazingQuest, DuntonRustling = duntonRustling, Sulik = sulikRecruitment,
             BoxPlacement = boxPlacement, Surplus = surplusCheck, MerchantCorpse = corpseCheck, MerchantFights = merchantFights,
             InaccessibleFights = inaccessibleFights,
             FundingDoors = fundingDoors, Restocked = restocked, Trades = trades, Boxes = boxes, FundedCaps = fundedCaps, Guided = guided, AuditedPrograms = audited,

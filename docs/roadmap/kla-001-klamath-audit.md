@@ -994,3 +994,41 @@ não estão modelados. O que a aula de John Sullivan ensina, além do XP e do ka
 O `--klamath-talk-report` da RPU passou com `KLAMATH_TALK_OK`. Os 41 falantes cobertos pelos 12 programas dos moradores
 (27 em Downtown e 14 no Mall) rodam sem opcode faltando, e cada um produz pelo menos uma fala. No Vanilla, os 41
 ficam calados (`NoScript`). O self-test passou com 716 grupos. [KlamathTalkReport.cs](../../tools/TempleInspector/KlamathTalkReport.cs)
+
+## 28. Fatia 23 — os moradores entre uma conversa e outra
+
+- O `critter_p_proc` e o `timed_event_p_proc` das cópias RPU fixadas na fatia 22 rodam no tempo de exploração, no
+  mesmo ritmo do passeio dos aldeões de Arroyo. No CE, um script de critter roda por tick de fundo, fora de combate e
+  de diálogo, sem filtro de elevação (`_script_chk_critters`). [WorldKlamathAmbient.cs](../../src/Runtime/WorldKlamathAmbient.cs)
+  - **Passeio:** os cidadãos (`kcitizen`, @1306) e o Yellow (`kcyellow`, @1680) sorteiam `random(0,100) == 1`. Depois
+    de `random(17,37)` segundos (no Yellow, `random(6,21)`), vão até `tile_num_in_direction(hex atual, random(0,5),
+    random(3,7))`. O cidadão anda e o Yellow corre. A posição final é salva como sobrevivente, e o restore aceita esses
+    andantes (`AmbientWalker`). O trecho de caminhada foi extraído do passeio de Arroyo (`WalkCritterTo`).
+  - **Falas espontâneas:** as atendentes dos banhos (`kcbgirl`) e os fregueses do Buckhorn e do Golden Gecko
+    (`kcbhcust`, `kcggcust`) sorteiam `random(0,200) == 1`. Depois de `random(17,37)` segundos, rodam `saysomething`
+    no intérprete auditado se o dude estiver a menos de 3 hexes. A linha vai para o log do HUD
+    (`TakeTownsfolkLines`, [CritterRunPreview.cs](../../src/Preview/CritterRunPreview.cs)).
+  - **Avaliação nos banhos:** os nós 18 a 20 da Sally fazem `set_map_var(16, 1)`. Com a MVAR 16 em 1 e o dude a menos
+    de 3 hexes, a atendente zera a MVAR e roda `rate_dude`, que comenta o dude pelo sexo, pela força e pelo carisma.
+  - O ramo de `map_var(6) == 1` dos fregueses (`thanks`) está no runtime, mas nenhum script auditado liga a MVAR 6.
+- Os temporizadores pendentes não são salvos, como no passeio de Arroyo. Um reload descarta um passeio ou uma fala
+  que ainda não tinha acontecido.
+
+**Diferenças para o CE.** O primeiro ramo de cada `critter_p_proc` não roda: a fuga do morador ferido
+(LVAR 4 == 2 ou LVAR 5 == 1; nas atendentes, GVAR 68, GVAR 603 ou LVAR 0 == 1) e o ataque do Yellow (LVAR 5 == 2).
+Enquanto essas condições valem, o morador fica parado. Hoje nenhum caminho de jogo as liga, porque não há combate
+contra moradores. O Yellow seguindo o dude (LVAR 7 == 1) também fica de fora, já que nenhum script auditado liga essa
+variável. Ficam fora ainda:
+- as crianças (`kchild`), que seguem o dude e batem carteira;
+- a Jenny, que com a MVAR 16 em 1 abre a conversa sozinha (`dialogue_system_enter`);
+- o balão sobre a cabeça.
+
+Os tramperos e os moradores com nome não têm rotina ambiente: o `critter_p_proc` deles só ataca ou foge.
+
+No `--klamath-talk-report` da RPU (`KLAMATH_TALK_OK`, rolagens com semente fixa e tempo em passos de 10 ticks), em
+30 minutos andaram 7 de 7 andantes no Downtown (o Yellow entre eles) e 4 de 4 no Mall, e o save/load manteve as
+posições. Ao lado de uma atendente e de um freguês de cada bar, o dude ouviu uma fala de cada um. Depois do caminho
+`[0,0,0,0,0]` da Sally, a atendente ao lado avaliou o dude e zerou a MVAR 16, e o save/load manteve a MVAR zerada.
+No Vanilla, os programas não estão fixados e nada disso roda. O self-test passou com 716 grupos, e a `Validate-Temple`
+passou com 35/35 na RPU e 34/34 no Vanilla.
+[KlamathTalkReport.cs](../../tools/TempleInspector/KlamathTalkReport.cs)

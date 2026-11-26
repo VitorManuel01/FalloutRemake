@@ -123,13 +123,21 @@ public sealed partial class WorldSession
         int from = villager.Header.Tile;
         int center = FalloutGrid.Distance(from, home) < VillageWanderProfile.HomeRange ? from : home;
         int target = OriginalPathfinder.TileInDirection(center, random.Between(0, 5), random.Between(VillageWanderProfile.StepsMin, VillageWanderProfile.StepsMax));
+        return WalkCritterTo(villager, target, running: false, reserved);
+    }
+
+    /// <summary>animate_move_obj_to_tile for a map critter out of combat: it walks (or runs) as far as its path goes and
+    /// stays there as a saved survivor.</summary>
+    private bool WalkCritterTo(MapObject villager, int target, bool running, IReadOnlyCollection<int>? reserved)
+    {
+        int from = villager.Header.Tile;
         if (CritterMovePath(villager.Key, from, target, reserved) is not { } steps
             || Current.Map.Prototypes.FirstOrDefault(p => p.Pid == villager.Header.Pid) is not { } prototype) return false;
-        int end = new CritterRun(CurrentMap, villager.Key, from, steps, false, false).Tiles()[^1];
+        int end = new CritterRun(CurrentMap, villager.Key, from, steps, running, false).Tiles()[^1];
         int hp = villager.State.TryGetValue("hp", out int stored) ? stored : DerivedCombatStats.FromCritter(CritterPrototypeData.Read(prototype)).MaxHitPoints;
         DamageFlags crippled = _survivors.TryGetValue((CurrentMap, villager.Key), out SurvivingCritter? before) ? before.Crippled : DamageFlags.None;
         _survivors[(CurrentMap, villager.Key)] = new SurvivingCritter(CurrentMap, villager.Key, villager.Header.Pid, villager.Header.Elevation, end, hp, steps[^1], crippled);
-        RecordCritterRun(villager.Key, from, steps, running: false, leavesAtEnd: false);
+        RecordCritterRun(villager.Key, from, steps, running, leavesAtEnd: false);
         TempleRevision++;
         return true;
     }

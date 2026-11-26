@@ -45,6 +45,8 @@ public partial class TemplePreview
         }
         if (_campaign.CurrentMap == PrologueWorldMap.ToxicCaves)
             ShowSmileyLines();
+        // KLA-001 slice 23: what the townsfolk floated on their own (the balloon over the head is not drawn).
+        foreach (string line in _campaign.TakeTownsfolkLines()) _hud.Modular.AppendLog("exploration", line, repeat: true);
     }
 
     private void ShowSmileyLines()
