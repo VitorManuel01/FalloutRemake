@@ -122,7 +122,8 @@ public sealed partial class WorldSession
     {
         int flags = System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(proto.RawBytes.AsSpan(20, 4));
         var header = new ObjectHeader(id, critter.Tile, 0, 0, 0, 0, 0, critter.Rotation, proto.Fid, flags & ~HexNavigation.Hidden, 0, critter.Pid, -1, 0, 0, 0, -1, -1);
-        var state = critter.Unscripted ? new Dictionary<string, int>() : new Dictionary<string, int> { ["team"] = ArroyoGeckoProfile.Team, ["aiPacket"] = ArroyoGeckoProfile.Packet };
+        var state = RustledBrahmin(critter) ? new Dictionary<string, int> { ["team"] = KlamathGrazing.RustledBrahminTeam }
+            : critter.Unscripted ? new Dictionary<string, int>() : new Dictionary<string, int> { ["team"] = ArroyoGeckoProfile.Team, ["aiPacket"] = ArroyoGeckoProfile.Packet };
         var items = (critter.Items ?? Array.Empty<int>()).Select((pid, i) => ItemPrototype(critter.Map, pid) is { } item
             ? new InventoryEntry(-1, 1, SpawnedItem($"{critter.Key}:item:{i + 1}", critter.Map, item))
             : throw new InvalidDataException($"Spawned critter item PID {pid} has no prototype.")).ToArray();
@@ -211,11 +212,14 @@ public sealed partial class WorldSession
     private void RestoreSpawnedCritters(SavedSpawnedCritter[]? saved)
     {
         if (saved == null) return;
-        if (saved.Length > 64 || ScriptProfile() is not { GeckosVerified: true } || saved.Any(c => c?.Key == null))
-            throw new InvalidDataException("Checkpoint spawned critters need the verified gecko profile.");
+        if (saved.Length > 64 || saved.Any(c => c?.Key == null)) throw new InvalidDataException("Checkpoint spawned critters are malformed.");
         foreach (int map in saved.Select(c => c.Map).Distinct())
         {
             var rows = saved.Where(c => c.Map == map).ToArray();
+            // KLA-001 slice 25: the rustled herd kladwtwn created in Downtown's pen.
+            if (map == PrologueWorldMap.Downtown) { ValidateRustledHerd(rows); continue; }
+            if (ScriptProfile() is not { GeckosVerified: true })
+                throw new InvalidDataException("Checkpoint spawned critters need the verified gecko profile.");
             for (int i = 0; i < rows.Length; i++)
                 if (rows[i].Key != SpawnedKeyPrefix(map) + (i + 1) || rows[i].Rotation is < 0 or > 5
                     || (rows[i].Unscripted ? !ArroyoBratProfile.CreatedPids.Contains(rows[i].Pid)
@@ -243,12 +247,13 @@ public sealed partial class WorldSession
     /// </summary>
     private void ValidateGeckoCounts()
     {
-        foreach (int map in _spawnedCritters.Select(c => c.Map).Distinct())
+        // Downtown's created critters are the rustled herd (ValidateRustledHerd), alive or killed in combat.
+        foreach (int map in _spawnedCritters.Select(c => c.Map).Distinct().Where(m => m != PrologueWorldMap.Downtown))
             foreach (var (pid, counter) in new[] { (ArroyoGeckoProfile.LittlePid, ArroyoGeckoProfile.LittleCounter), (ArroyoGeckoProfile.ToughPid, ArroyoGeckoProfile.ToughCounter) })
                 if (ScriptVariable(IntVariableScope.Map, counter, map) != _spawnedCritters.Count(c => c.Map == map && !c.Unscripted && c.Pid == pid && !IsDefeated(map, c.Key)))
                     throw new InvalidDataException("Checkpoint gecko counters differ from the geckos alive.");
-        foreach (var c in _spawnedCritters)
-            if (c.Unscripted != (_defeated.GetValueOrDefault((c.Map, c.Key))?.ByScript == true)
+        foreach (var c in _spawnedCritters.Where(c => !RustledBrahmin(c)))
+            if (c.Unscripted !=(_defeated.GetValueOrDefault((c.Map, c.Key))?.ByScript == true)
                 || !c.Unscripted && c.Items != null && (!IsDefeated(c.Map, c.Key) || !Sheet.Perks.Has(Perk.GeckoSkinning)))
                 throw new InvalidDataException("Checkpoint script-created critter state is invalid.");
     }

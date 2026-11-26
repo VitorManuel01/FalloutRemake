@@ -20,6 +20,12 @@ internal static class KlamathGrazing
     internal const int TorrMissing = 71, HerdStatus = 77, RustleQuest = 102, RustlersLeaving = 184;
     internal const int HerdRustled = 1, HerdInDowntown = 2;
     internal const int ScamperDelay = 10, ScamperRun = 3, ScamperHide = 4;
+    // KLA-001 slice 25: kladwtwn @9738 creates the rustled herd in Downtown's pen: create_object_sid(0x100000A, 0, 0,
+    // 1389 = kcdunbra), team 6, critter_attempt_placement at 12093, then at 11700, 12483 and 13100 while 4 - GVAR 74
+    // (the herd less the brahmin that died) exceeds 1, 2 and 3. The first is created whatever GVAR 74 holds.
+    internal const int RustledBrahminPid = 0x100000A, RustledBrahminTeam = 6, HerdSize = 4;
+    internal static readonly int[] RustledPens = { 12093, 11700, 12483, 13100 };
+    internal const int DuntonJob = 180, Paid = 181;
 
     internal static bool Verified(MapDocument map) => map.Source is
         { Path: "maps/klagraz.map", Sha256: "FA1068AED475025ECA0B81CE4CEFD18BD2D11D186A6E95B758ED5BDD564728B4" }
@@ -77,6 +83,20 @@ public sealed partial class WorldSession
         && !(GlobalValue(KlamathGrazing.HerdStatus) == KlamathGrazing.HerdRustled
             && GlobalValue(KlamathGrazing.RustleQuest) == KlamathGrazing.Success);
 
+    // kcdunton.map_enter_p_proc: rustle_status (@12328) sets var 16 when GVAR 179, 180 or 182 is 1 and clears it when
+    // GVAR 77, 76, 70, 188 or 184 is 1; should_i_be_here (@12658) shows or hides the brother by it. Nothing else runs it
+    // while the map stays loaded (scamper needs a timer the Grazing never queues), so the brothers who saw Torr diverted
+    // stay until the dude leaves: their talk (var 10 = 3 on map 14) then reaches Node008 and pays the cut there.
+    private bool GrazingDuntonsAtEntry() =>
+        (GlobalValue(KlamathGrazing.Rustling) == 1 || GlobalValue(KlamathGrazing.DuntonJob) == 1 || GlobalValue(KlamathGrazing.GuardStatus) == KlamathGrazing.Active)
+        && GlobalValue(KlamathGrazing.HerdStatus) != KlamathGrazing.HerdRustled && GlobalValue(KlamathGrazing.Enemy) != 1
+        && GlobalValue(70) != 1 && GlobalValue(188) != 1 && GlobalValue(KlamathGrazing.RustlersLeaving) != 1;
+
+    // Torr's Node930 set GVAR 77 = 1 and GVAR 102 = 2 in this visit; the only way out of the Grazing is Downtown, whose
+    // kladwtwn turns GVAR 77 into 2, so the pair holds only until the dude leaves.
+    private bool GrazingJustRustled() => GlobalValue(KlamathGrazing.HerdStatus) == KlamathGrazing.HerdRustled
+        && GlobalValue(KlamathGrazing.RustleQuest) == KlamathGrazing.Success;
+
     private MapObject ProjectGrazing(int map, MapObject actor)
     {
         var role = GrazingActor(map, actor);
@@ -85,7 +105,7 @@ public sealed partial class WorldSession
         {
             KlamathGrazing.Actor.Brahmin => GrazingHerdMoved(),
             KlamathGrazing.Actor.Torr => !GrazingDutyRequested() || GrazingVariable(KlamathGrazing.TorrPresent) != 1,
-            KlamathGrazing.Actor.Dunton => !GrazingTorrOnDuty() || GlobalValue(70) == 1 || GlobalValue(188) == 1,
+            KlamathGrazing.Actor.Dunton => !GrazingDuntonsAtEntry() && !GrazingJustRustled(),
             _ => false,
         };
         if (hidden) return actor with { Header = actor.Header with { Flags = actor.Header.Flags | HexNavigation.Hidden } };
@@ -150,7 +170,29 @@ public sealed partial class WorldSession
             || Current.Map.MapProgram is not { Path: "scripts/kladwtwn.int", Size: 11982,
                 Sha256: "5A27DC451C7AA62E6F295E579472BD4ADB951C16E5A912B085E912B8E168835C" }) return;
         _scriptGlobals[KlamathGrazing.HerdStatus] = KlamathGrazing.HerdInDowntown;
+        int herd = KlamathGrazing.HerdSize - GlobalValue(KlamathGrazing.BrahminKilled);
+        for (int i = 0; i < KlamathGrazing.RustledPens.Length; i++)
+            if (i == 0 || herd > i)
+                PlaceSpawnedCritter(PrologueWorldMap.Downtown, KlamathGrazing.RustledBrahminPid, KlamathGrazing.RustledPens[i], scripted: false);
         TempleRevision++;
+    }
+
+    /// <summary>A brahmin kladwtwn created in Downtown's pen (kcdunbra; its dung timer and moos are not run).</summary>
+    private static bool RustledBrahmin(SavedSpawnedCritter critter) => critter.Map == PrologueWorldMap.Downtown
+        && critter.Unscripted && critter.Pid == KlamathGrazing.RustledBrahminPid;
+
+    /// <summary>The checkpoint's Downtown pen: up to four brahmin, created once GVAR 77 reached 2 by the verified kladwtwn.</summary>
+    private void ValidateRustledHerd(SavedSpawnedCritter[] rows)
+    {
+        if (rows.Length is < 1 or > KlamathGrazing.HerdSize || GlobalValue(KlamathGrazing.HerdStatus) != KlamathGrazing.HerdInDowntown
+            || !_areas.TryGetValue(PrologueWorldMap.Downtown, out var area) || (_unspawnedMaps.TryGetValue(PrologueWorldMap.Downtown, out var original) ? original : area.Map).MapProgram
+                is not { Path: "scripts/kladwtwn.int", Size: 11982, Sha256: "5A27DC451C7AA62E6F295E579472BD4ADB951C16E5A912B085E912B8E168835C" })
+            throw new InvalidDataException("Checkpoint Downtown brahmin need the rustled herd of the verified kladwtwn.");
+        for (int i = 0; i < rows.Length; i++)
+            if (rows[i].Key != SpawnedKeyPrefix(PrologueWorldMap.Downtown) + (i + 1) || !RustledBrahmin(rows[i]) || rows[i].Rotation != 0
+                || rows[i].Items != null || rows[i].Provoked || !HexNavigation.Valid(rows[i].Tile)
+                || CritterPrototype(PrologueWorldMap.Downtown, rows[i].Pid) == null)
+                throw new InvalidDataException("Checkpoint Downtown brahmin is invalid.");
     }
 
     private void RunGrazingEnter(bool firstVisit)

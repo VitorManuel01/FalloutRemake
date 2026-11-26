@@ -488,12 +488,47 @@ public static class KlamathTalkReport
             if (fieldHerd.Length != 4 || fieldHerd.Any(o => world.IsDefeated(grazing, o.Key)) || Global(world, 74) != 0)
                 throw new InvalidOperationException("The successfully rustled herd was counted as dead.");
             world = Reload(world, "Torr leaving before the return");
+
+            // KLA-001 slice 25: the brothers who saw Torr diverted stay for this visit (kcdunton decides at map_enter);
+            // their talk (var 10 = 3 on map 14) reaches Node008 with GVAR 77 = 1 and pays the cut in the Grazing
+            // (Node985 → Node009). Back in Downtown neither brother pays again, and kladwtwn still fills the pen.
+            object fieldCut;
+            {
+                var field = Reload(world, "isolating the cut paid in the Grazing");
+                var brothers = Actors(field, duntons);
+                if (brothers.Length == 0 || brothers.Any(o => (field.EffectiveObject(grazing, o).Header.Flags & HexNavigation.Hidden) != 0))
+                    throw new InvalidOperationException("The Duntons left the Grazing as soon as Torr was diverted.");
+                Close(field, Choose(field, Begin(field, brothers[0]), "Node985"));
+                if (Global(field, paid) != 1 || Global(field, guardQuest) != 3 || Global(field, herd) != 1 || Count(field, caps) != beforeCaps + 50
+                    || Count(field, dryMeat) != beforeMeat + 5 || field.Experience != beforeXp + combatXp + 150 || Global(field, karma) != beforeKarma - 70)
+                    throw new InvalidOperationException($"The Duntons did not pay the cut in the Grazing: G181={Global(field, paid)}, caps={Count(field, caps) - beforeCaps}.");
+                field = Reload(field, "the cut paid in the Grazing");
+                var back = WalkExit(field, downtown);
+                foreach (var npc in Actors(field, duntons))
+                {
+                    var again = Begin(field, npc);
+                    if (again.OptionProcedureNames.Contains("Node985")) throw new InvalidOperationException("A Downtown Dunton paid again after the Grazing cut.");
+                    Close(field, again);
+                }
+                int pen = field.SpawnedCritters.Count(c => c.Map == downtown && c.Pid == KlamathGrazing.RustledBrahminPid);
+                if (Count(field, caps) != beforeCaps + 50 || field.Experience != beforeXp + combatXp + 150 || Global(field, herd) != 2 || pen != 4)
+                    throw new InvalidOperationException("Downtown after the Grazing cut changed the payout or left the pen empty.");
+                field = Reload(field, "Downtown after the Grazing cut");
+                fieldCut = new { Speaker = brothers[0].Key, Payout = "Node008 → Node985 → Node009", Caps = 50, DryMeat = 5, Experience = 150,
+                    Return = back, PenBrahmin = pen, RepeatedPayout = false, Restored = true };
+            }
+
             var returned = WalkExit(world, downtown);
             if (Global(world, quest) != 2 || Global(world, herd) != 2 || Global(world, suspicion) != 0 || Global(world, paid) != 0
                 || world.Experience != beforeXp + combatXp
                 || fieldHerd.Any(o => (world.EffectiveObject(grazing, o).Header.Flags & HexNavigation.Hidden) == 0))
                 throw new InvalidOperationException("Downtown map entry did not acknowledge the stolen herd without awarding the payout.");
             world = Reload(world, "the stolen herd returned to Downtown");
+            // KLA-001 slice 25: kladwtwn @9738 created 4 - GVAR 74 brahmin in the pen; the save kept them as created critters.
+            var penHerd = world.SpawnedCritters.Where(c => c.Map == downtown).ToArray();
+            if (penHerd.Length != KlamathGrazing.HerdSize || penHerd.Any(c => c.Pid != KlamathGrazing.RustledBrahminPid || !c.Unscripted)
+                || penHerd.Any(c => world.Current.Map.AllObjects.All(o => o.Key != c.Key)))
+                throw new InvalidOperationException($"Downtown's pen holds {penHerd.Length} rustled brahmin instead of {KlamathGrazing.HerdSize}.");
             var localDuntons = Actors(world, duntons);
             Close(world, Choose(world, Begin(world, localDuntons[0]), "Node985"));
 
@@ -520,7 +555,7 @@ public static class KlamathTalkReport
             return new { Status = "DUNTON_RUSTLING_OK", Accept = accept, Arrival = atGrazing, Bluff = "Node018", Completion = "Node930",
                 Payout = "Node985 → Node009", PaidCaps = 50, DryMeat = 5, QuestExperience = 150, CombatExperience = combatXp,
                 Outcome = Global(world, quest), Karma = Global(world, karma), Reputation = Global(world, reputation), Return = returned,
-                BrahminRustled = fieldHerd.Length,
+                BrahminRustled = fieldHerd.Length, PenBrahmin = penHerd.Select(c => new { c.Key, c.Tile }).ToArray(), FieldCut = fieldCut,
                 Timers = new { RunAtTicks = stepTicks, HiddenAtTicks = 2 * stepTicks, FlightFrom = flight.From, FlightTo = flight.Tiles()[^1], Restored = true },
                 EarlyExit = new { Return = failedArrival, Outcome = Global(abandoned, quest), Paid = Global(abandoned, paid), Restored = true },
                 Restored = true, RepeatedPayout = false };

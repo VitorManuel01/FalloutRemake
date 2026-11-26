@@ -543,9 +543,8 @@ Os 715 grupos sintéticos passaram antes e depois e o relatório de Klamath tamb
   [WorldScriptDialogue.cs](../../src/Runtime/WorldScriptDialogue.cs)
 
 **Diferenças para o CE.** O caminho coberto cobra em Downtown. A aparição dos brâmanes roubados no curral de Downtown
-e a cobrança alternativa em Grazing dependem de mais rotinas de criação e fuga dos NPCs. Nocautear Torr é uma
-alternativa mencionada no diálogo que ainda carece de confirmação no bytecode. A fuga reutiliza o movimento animado
-do remake. O fade de tela durante a fuga permanece pendente.
+e a cobrança alternativa em Grazing foram feitas na fatia 25 (seção 30). Nocautear o Torr não existe no bytecode RPU
+(seção 30). A fuga reutiliza o movimento animado do remake. O fade de tela durante a fuga permanece pendente.
 
 **Verificação.** `--klamath-talk-report` percorreu a aceitação e o blefe após um combate normal. O relatório recarregou
 antes de cada evento, verificou a corrida do hex 17701 ao 18913 e o sumiço após 20 ticks, voltou pela saída original e
@@ -1080,4 +1079,43 @@ No Vanilla o relatório passa sem o bloco ambiente. O self-test passou com 726 g
 35/35 na RPU e 34/34 no Vanilla. A primeira rodada no Vanilla falhou no `godot-prologue`, em `CheckPartyFight`
 (nenhum hex alcançável ao lado do Tough Lil Gecko de argarden). Esse caminho não passa por Klamath, e a segunda rodada
 passou: é uma instabilidade do teste, não desta fatia.
+[KlamathTalkReport.cs](../../tools/TempleInspector/KlamathTalkReport.cs)
+
+## 30. Fatia 25 — o fim do roubo de gado
+
+- **A parte paga na Grazing.** O `kcdunton` decide se o irmão aparece só no `map_enter_p_proc`. O `rustle_status`
+  (@12328) liga a var 16 com GVAR 179, 180 ou 182 em 1 e a desliga com GVAR 77, 76, 70, 188 ou 184 em 1; o
+  `should_i_be_here` (@12658) mostra ou esconde o irmão por ela. Nada mais o chama com o mapa carregado: o `scamper`
+  depende de um temporizador que a Grazing nunca agenda depois do roubo. Os irmãos que viram o Torr ser distraído
+  ficam até o dude sair. A conversa deles (var 10 = 3 no mapa 14, `checkarea`) chega ao `Node008` com GVAR 77 = 1 e
+  paga ali: `Node985 → Node009`, com 50 caps, cinco carnes secas, 150 XP, karma −60, GVAR 181 = 1 e GVAR 182 = 3. A
+  projeção dos Duntons (`GrazingDuntonsAtEntry`, `GrazingJustRustled`) segue isso e passou a ler o GVAR 180, ligado pelo
+  outro acordo com os irmãos (`Node993`/`Node012`). [WorldKlamathGrazing.cs](../../src/Runtime/WorldKlamathGrazing.cs)
+- **Os brâmanes no curral do Downtown.** Com GVAR 77 = 1, o `kladwtwn` (@9738) cria `create_object_sid(0x100000A, 0,
+  0, 1389)` com equipe 6 e `critter_attempt_placement` em 12093. Cria outro em 11700, 12483 e 13100 enquanto
+  `4 − GVAR 74` (a manada menos os brâmanes mortos) passar de 1, 2 e 3; o primeiro sai sempre. O SID 1389 é a linha
+  1388 do `scripts.lst` da RPU (`sid − 1`, como no CE): `kcdunbra.int`, "Dunton's brahmin in Klamath". O runtime usa
+  `PlaceSpawnedCritter`. O checkpoint guarda o curral como critters criados, e o restore aceita até quatro brâmanes
+  no Downtown com GVAR 77 = 2 e o `kladwtwn` verificado (`ValidateRustledHerd`,
+  [WorldArgardenGeckos.cs](../../src/Runtime/WorldArgardenGeckos.cs)).
+- **Nocaute do Torr: não existe no bytecode.** Só o texto 405 do Dunton o menciona ("knock him unconscious").
+  - Nem o `kctorr`, o `kcdunton`, o `klagraz` ou o `kladwtwn` leem `critter_state`.
+  - O `map_exit_p_proc` do `klagraz` (@2180) só olha a MVAR 4: com o Torr no mapa e GVAR 179 = 1, grava GVAR 76 = 1 e
+    GVAR 102 = 3.
+  - Nocautear o Torr e sair, portanto, falha o roubo, no CE e aqui.
+
+**Diferenças para o CE.** O `kcdunbra` dos brâmanes criados não roda. No CE, o `map_enter_p_proc` dele agenda o
+esterco a cada 120 a 300 segundos; os mugidos e o passeio nunca são agendados. A descrição (`description_p_proc`, com
+o teste de Percepção e a MVAR 19 da RPU) e as reações a empurrões e itens também não rodam. Os brâmanes ficam parados
+no curral e podem ser atacados como os outros critters criados.
+
+No `--klamath-talk-report` da RPU (`KLAMATH_TALK_OK`, `DUNTON_RUSTLING_OK`):
+- **Cobrança na Grazing:** depois do `Node930` e da saída do Torr, os irmãos continuaram visíveis na Grazing.
+  `Node008 → Node985 → Node009` pagou 50 caps, cinco carnes secas e 150 XP, com karma −70 no total. De volta ao
+  Downtown, nenhum irmão ofereceu o `Node985`, e o curral tinha quatro brâmanes. O save/load conferiu cada etapa.
+- **Curral no caminho original:** depois do save/load, os quatro brâmanes estavam em 12093, 11700, 12483 e 13100
+  (`spawn:9:critter:1` a `4`).
+
+No Vanilla o relatório passa, e o `kladwtwn` não verificado não cria o curral. O self-test passou com 726 grupos.
+A `Validate-Temple` passou com 35/35 na RPU e 34/34 no Vanilla.
 [KlamathTalkReport.cs](../../tools/TempleInspector/KlamathTalkReport.cs)
