@@ -85,7 +85,8 @@ public sealed record KlamathStreetPlan(
     int DetailHeight,
     KlamathSculptedMeshData? AsphaltMesh = null,
     KlamathSculptedMeshData? BrokenConcreteMesh = null,
-    KlamathPotholeCrater[]? PotholeCraters = null)
+    KlamathPotholeCrater[]? PotholeCraters = null,
+    KlamathCropMoundSegment[]? CropMounds = null)
 {
     public const float SidewalkDeckY = 0.045f;
     public const float CurbTopY = 0.062f;
@@ -179,7 +180,8 @@ public sealed record KlamathTerrainPlan(
     float[]? TerrainHeights = null,
     float[]? SurfaceHeights = null,
     int HeightGridWidth = 0,
-    int HeightGridHeight = 0)
+    int HeightGridHeight = 0,
+    float[]? VertexColors = null)
 {
     /// <summary>Bilinearly samples the raw sculpted 3D terrain earth elevation at layout-local coordinates.</summary>
     public float SampleTerrainHeight(GroundPoint localPos) =>
@@ -333,28 +335,50 @@ public static class KlamathTerrainBuilder
     }
 
     /// <summary>
-    /// Evaluates directional concrete-vs-dirt weight at sub-tile UV (<paramref name="u"/>,<paramref name="v"/> in [0..1])
-    /// for FO2 <c>curb20..35</c> crumbling concrete-to-dirt edge tiles (eliminating big square sidewalk blocks in dirt yards!).
+    /// Evaluates topology-exact concrete-vs-dirt weight at sub-tile UV (<paramref name="u"/>,<paramref name="v"/> in [0..1])
+    /// for FO2 <c>curb20..35</c> crumbling concrete-to-dirt edge tiles directly from neighboring raised concrete slabs
+    /// so broken concrete ALWAYS fuses onto its parent sidewalk/island and crumbles outward into dirt (ZERO floating rings or moats!).
     /// </summary>
-    private static float BrokenSidewalkSubMask(string s, double u, double v)
+    private static float BrokenSidewalkSubMask(
+        string s, double u, double v,
+        bool rN, bool rS, bool rW, bool rE,
+        bool rNW, bool rNE, bool rSW, bool rSE)
     {
         if (!s.StartsWith("curb", StringComparison.Ordinal)) return 0f;
         int n = TrailingNumber(s, 4);
-        double d = n switch
+
+        // 1) Cardinal attachment to adjacent intact raised concrete sidewalk/island -> full concrete at shared edge, crumbling outward!
+        double d = 0.0;
+        if (rW) d = Math.Max(d, 1.0 - u);
+        if (rE) d = Math.Max(d, u);
+        if (rN) d = Math.Max(d, 1.0 - v);
+        if (rS) d = Math.Max(d, v);
+
+        // 2) Diagonal-only outer corner tile (e.g. the 4 corners around the center concrete island in the garden):
+        //    rounded crumbling lobe tightly anchored to the touching corner vertex, tapering smoothly into bare dirt!
+        if (d <= 0.0)
         {
-            20 or 21 => 0.72 - 0.35 * v,            // mostly concrete w/ eroded south/rubble edge
-            22 or 23 => 0.68 - 0.35 * (1.0 - v),    // mostly concrete w/ eroded north edge
-            24 or 25 => 1.0 - u,                    // concrete on West (-X), dirt on East (+X)
-            26 or 27 => u,                          // concrete on East (+X), dirt on West (-X)
-            28 or 29 => v,                          // concrete on South (+Z), dirt on North (-Z)
-            30 or 31 => 1.0 - v,                    // concrete on North (-Z), dirt on South (+Z)
-            32 => Math.Min(u, 1.0 - v) * 0.72,      // tiny NE concrete corner, 80% dirt (S & W dirt)
-            33 => Math.Min(u, v) * 0.68,            // tiny SE concrete corner, 80% dirt (N & W dirt)
-            34 => Math.Min(1.0 - u, 1.0 - v) * 0.68,// tiny NW concrete corner, 80% dirt (S & E dirt)
-            35 => Math.Min(1.0 - u, v) * 0.72,      // tiny SW concrete corner, 80% dirt (N & E dirt)
-            _ => 0.0
-        };
-        return (float)Math.Clamp((d - 0.36) / 0.30, 0.0, 1.0);
+            double diag = 0.0;
+            if (rNW) diag = Math.Max(diag, 1.0 - Math.Sqrt(u * u + v * v));
+            if (rNE) diag = Math.Max(diag, 1.0 - Math.Sqrt((1.0 - u) * (1.0 - u) + v * v));
+            if (rSW) diag = Math.Max(diag, 1.0 - Math.Sqrt(u * u + (1.0 - v) * (1.0 - v)));
+            if (rSE) diag = Math.Max(diag, 1.0 - Math.Sqrt((1.0 - u) * (1.0 - u) + (1.0 - v) * (1.0 - v)));
+            if (diag > 0.0)
+                return (float)Math.Clamp((diag - 0.18) / 0.42, 0.0, 1.0);
+        }
+
+        if (d > 0.0)
+        {
+            // curb20..23 are fuller worn concrete slabs; curb24..35 taper more aggressively into dirt
+            double thresh = n <= 23 ? 0.22 : 0.34;
+            return (float)Math.Clamp((d - thresh) / 0.32, 0.0, 1.0);
+        }
+
+        // 3) Standalone crumbling concrete patch with no raised neighbor (synthetic tests or isolated debris slabs):
+        //    organic centered broken concrete fragment tapering cleanly on all sides!
+        double cx = u - 0.5, cz = v - 0.5;
+        double rad = 1.0 - Math.Sqrt(cx * cx + cz * cz) * 1.65;
+        return (float)Math.Clamp((rad - 0.12) / 0.36, 0.0, 1.0);
     }
 
     /// <summary>Returns (asphaltWeight [0..1], damageWeight [0..1], hasGutterStripe, hasPothole, hasManhole) for road*/epagh* tiles.</summary>
@@ -387,7 +411,8 @@ public static class KlamathTerrainBuilder
         MapLayer? layer,
         IReadOnlyList<PreviewFloor> floors,
         GroundPoint origin,
-        Func<int, string> tileArtName)
+        Func<int, string> tileArtName,
+        IReadOnlyList<GroundPoint>? cropPositions = null)
     {
         var occupied = new bool[GridSize, GridSize];
         var floorLayers = new KlamathTerrainLayer[GridSize, GridSize];
@@ -404,6 +429,23 @@ public static class KlamathTerrainBuilder
             occupied[gx, gz] = true;
             floorArts[gx, gz] = art;
             floorLayers[gx, gz] = ClassifyFloorArt(art);
+        }
+
+        // Demote stray 1x1 orphan WoodInterior tiles sitting isolated in bare wasteland dirt (e.g. capb000 at gx=4,gz=67)
+        // so they never paint a pitch-black 1x1 square stain on open dirt outside ruins!
+        for (int gz = 0; gz < GridSize; gz++)
+        {
+            for (int gx = 0; gx < GridSize; gx++)
+            {
+                if (!occupied[gx, gz] || floorLayers[gx, gz] != KlamathTerrainLayer.WoodInterior) continue;
+                bool hasAdjInterior =
+                    (gx > 0 && occupied[gx - 1, gz] && floorLayers[gx - 1, gz] == KlamathTerrainLayer.WoodInterior)
+                    || (gx + 1 < GridSize && occupied[gx + 1, gz] && floorLayers[gx + 1, gz] == KlamathTerrainLayer.WoodInterior)
+                    || (gz > 0 && occupied[gx, gz - 1] && floorLayers[gx, gz - 1] == KlamathTerrainLayer.WoodInterior)
+                    || (gz + 1 < GridSize && occupied[gx, gz + 1] && floorLayers[gx, gz + 1] == KlamathTerrainLayer.WoodInterior);
+                if (!hasAdjInterior)
+                    floorLayers[gx, gz] = KlamathTerrainLayer.Dirt;
+            }
         }
 
         // First pass: extract raised concrete sidewalk tiles, curbs, rounded corners & street prop placements
@@ -483,7 +525,12 @@ public static class KlamathTerrainBuilder
             }
         }
 
-        // Build high-precision 400x400 sub-tile splatmap (R=Asphalt, G=Sidewalk, B=Garden, A=WoodInterior, Base=Dirt)
+        // Build individual narrow 3D hand-hoed crop soil beds BEFORE filling splatmap B channel
+        // so splat.B marks ONLY the lumpy raised crop rows (leaving clean dry frontier earth walkways between rows!)
+        KlamathCropMoundSegment[] cropMounds = KlamathStreetMeshBuilder.BuildCropMoundSegments(
+            cropPositions, occupied, floorLayers, origin);
+
+        // Build high-precision 400x400 sub-tile splatmap (R=Asphalt, G=Sidewalk, B=CropRowTilledSoil, A=WoodInterior, Base=Dirt)
         // AND 400x400 detail map (R=AsphaltDamage, G=PreWarGutterLine, B=CurbContactAO, A=CrackedSidewalk)
         const int sW = GridSize * SubRes;
         const int sH = GridSize * SubRes;
@@ -512,11 +559,15 @@ public static class KlamathTerrainBuilder
                 {
                     double v = (sz + 0.5) / SubRes;
                     int py = gz * SubRes + sz;
+                    double fz = gz + v;
+                    double wz = (fz - 0.5) * FalloutGrid.FloorDepth - origin.Z;
                     for (int sx = 0; sx < SubRes; sx++)
                     {
                         double u = (sx + 0.5) / SubRes;
                         int px = gx * SubRes + sx;
                         int idx = (py * sW + px) * 4;
+                        double fx = gx + u;
+                        double wx = (fx - 0.5) * FalloutGrid.FloorWidth - origin.X;
 
                         if (layerKind == KlamathTerrainLayer.WoodInterior)
                         {
@@ -524,7 +575,15 @@ public static class KlamathTerrainBuilder
                         }
                         else if (layerKind == KlamathTerrainLayer.Garden)
                         {
-                            rawSplat[idx + 2] = 1f;
+                            // Narrow organic tilled soil row ONLY under the actual crop rows (ZERO square dark mud carpets!)
+                            var (moundSoilW, _, _) = KlamathStreetMeshBuilder.EvalCropMound(wx, wz, cropMounds);
+                            rawSplat[idx + 2] = moundSoilW;
+                        }
+                        else if (layerKind == KlamathTerrainLayer.Dirt && cropMounds.Length > 0)
+                        {
+                            // Allow crop row tapered pillow ends to feather seamlessly onto adjacent dirt tiles
+                            var (moundSoilW, _, _) = KlamathStreetMeshBuilder.EvalCropMound(wx, wz, cropMounds);
+                            if (moundSoilW > 0.01f) rawSplat[idx + 2] = moundSoilW;
                         }
                         else if (layerKind == KlamathTerrainLayer.Sidewalk)
                         {
@@ -551,8 +610,12 @@ public static class KlamathTerrainBuilder
                             }
                             else
                             {
-                                // curb20..35: directional broken concrete tapering cleanly into Oregon frontier dirt!
-                                float cw = BrokenSidewalkSubMask(art, u, v);
+                                // curb20..35: topology-exact broken concrete anchored to neighboring raised slabs, tapering into dirt!
+                                float cw = BrokenSidewalkSubMask(
+                                    art, u, v,
+                                    curbN, curbS, curbW, curbE,
+                                    HasRaised(gx - 1, gz - 1), HasRaised(gx + 1, gz - 1),
+                                    HasRaised(gx - 1, gz + 1), HasRaised(gx + 1, gz + 1));
                                 rawSplat[idx + 1] = cw;
                                 rawDetail[idx + 3] = cw > 0.05f ? 1f : 0f;
                             }
@@ -654,9 +717,9 @@ public static class KlamathTerrainBuilder
         KlamathPotholeCrater[] potholeCraters = KlamathStreetMeshBuilder.BuildPotholeCraters(
             occupied, floorLayers, floorArts, raisedMask, origin, ClassifyAsphaltTile);
 
-        // 2) Build high-resolution 5x5-per-tile sculpted 3D terrain mesh (hills, gullies, furrows, sediment drifts, crater bowls!)
+        // 2) Build high-resolution 6x6-per-tile sculpted 3D terrain mesh (hills, gullies, crop mounds, sediment drifts, crater bowls!)
         KlamathStreetMeshBuilder.SculptedTerrainResult sculptedTerrain = KlamathStreetMeshBuilder.BuildSculptedTerrainMesh(
-            occupied, floorLayers, floorArts, raisedMask, subAsphalt, subAsphaltDmg, subCrumbleConc, potholeCraters, origin);
+            occupied, floorLayers, floorArts, raisedMask, subAsphalt, subAsphaltDmg, subCrumbleConc, potholeCraters, cropMounds, origin);
 
         var surfaceHeights = (float[])sculptedTerrain.HeightGrid.Clone();
 
@@ -761,7 +824,8 @@ public static class KlamathTerrainBuilder
             sH,
             asphalt3D.Mesh,
             concrete3D.Mesh,
-            potholeCraters);
+            potholeCraters,
+            cropMounds);
 
         return new KlamathTerrainPlan(
             mapId,
@@ -781,7 +845,8 @@ public static class KlamathTerrainBuilder
             sculptedTerrain.HeightGrid,
             surfaceHeights,
             sculptedTerrain.HeightGridWidth,
-            sculptedTerrain.HeightGridHeight);
+            sculptedTerrain.HeightGridHeight,
+            sculptedTerrain.VertexColors);
     }
 
     private static (GroundPoint Pos, float Yaw) CurbEdgeAnchor(GroundPoint tileCenter, KlamathCurbDir dir)

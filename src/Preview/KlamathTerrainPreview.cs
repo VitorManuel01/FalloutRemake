@@ -39,11 +39,17 @@ uniform float world_uv_scale = 0.24;
 
 varying vec3 v_world_pos;
 varying vec3 v_world_nrm;
+varying vec4 v_vcol;
 
 float k_hash21(vec2 p) {
     p = fract(p * vec2(123.34, 456.21));
     p += dot(p, p + 45.32);
     return fract(p.x * p.y);
+}
+
+vec2 k_hash22(vec2 p) {
+    float n = sin(dot(p, vec2(41.0, 289.0)));
+    return fract(vec2(262144.0, 32768.0) * n);
 }
 
 float k_vnoise(vec2 p) {
@@ -68,9 +74,26 @@ float k_fbm(vec2 p) {
     return v;
 }
 
+// Procedural overturned hand-hoed soil clods (chunky cellular earth lumps + shaded crevices!)
+float k_clod_cell(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    float md = 4.0;
+    for (int y = -1; y <= 1; y++) {
+        for (int x = -1; x <= 1; x++) {
+            vec2 o = vec2(float(x), float(y));
+            vec2 r = o + 0.14 + 0.72 * k_hash22(i + o) - f;
+            float d = dot(r, r);
+            if (d < md) md = d;
+        }
+    }
+    return clamp(1.0 - sqrt(md) * 1.42, 0.0, 1.0);
+}
+
 void vertex() {
     v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
     v_world_nrm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+    v_vcol = COLOR;
 }
 
 void fragment() {
@@ -82,12 +105,21 @@ void fragment() {
     float mid_n = k_fbm(wp * 0.48 + vec2(4.1, 7.3));
 
     vec4 raw_splat = texture(splat_map, clamp(UV, vec2(0.0005), vec2(0.9995)));
-    vec4 jit_splat = texture(splat_map, clamp(UV + vec2(n1, n2) * 0.0028, vec2(0.0005), vec2(0.9995)));
+    // Multi-scale domain-warped UV jitter eliminates ANY faint rectangular splat tile borders on bare dirt!
+    vec2 fbm_jit = vec2(k_fbm(wp * 0.34) - 0.5, k_fbm(wp * 0.34 + vec2(11.3, 5.7)) - 0.5);
+    vec4 jit_splat = texture(splat_map, clamp(UV + fbm_jit * 0.0095 + vec2(n1, n2) * 0.0030, vec2(0.0005), vec2(0.9995)));
 
     float w_wood = smoothstep(0.35, 0.72, raw_splat.a);
-    float w_garden = smoothstep(0.24, 0.62, jit_splat.b) * (1.0 - w_wood);
-    // Roadbed / sub-base gravel weight wherever sculpted earth lies under or around fractured 3D asphalt & broken concrete!
-    float w_roadbed = clamp(jit_splat.r * 0.92 + jit_splat.g * 0.48, 0.0, 1.0) * (1.0 - w_wood) * (1.0 - w_garden);
+    // Razor-crisp high-res per-vertex crop mound mask (v_vcol.r at 6x6 mesh resolution, zero 400x400 splat blur!)
+    // modulated by organic clod-edge lumpiness so beds read as lumpy hand-hoed rows with crisp dry walkways between!
+    float edge_clod = (k_vnoise(wp * 4.4 + vec2(3.1, 1.7)) - 0.5) * 0.24;
+    float mound_raw = max(v_vcol.r, raw_splat.b * 0.20) + edge_clod * smoothstep(0.02, 0.22, v_vcol.r);
+    float w_garden = smoothstep(0.16, 0.56, mound_raw) * (1.0 - w_wood);
+    float furrow_toe = v_vcol.g * (1.0 - w_garden) * (1.0 - w_wood);
+
+    // Roadbed / sub-base gravel weight ONLY where actual fractured 3D slabs sit (thresholded so stray low-weight tiles leave zero square stains!)
+    float rb_raw = jit_splat.r * 0.92 + jit_splat.g * 0.34 + (mid_n - 0.5) * 0.24;
+    float w_roadbed = smoothstep(0.28, 0.76, rb_raw) * (1.0 - w_wood) * (1.0 - w_garden);
     float w_dirt = max(0.0, 1.0 - (w_wood + w_garden));
 
     vec2 uv = wp * world_uv_scale;
@@ -112,6 +144,8 @@ void fragment() {
     dirt_col *= mix(1.0, 0.72, low_pit * 0.90);
     dirt_col *= mix(1.0, 1.13, high_crest * 0.80);
     dirt_col *= mix(1.0, 0.82, smoothstep(0.010, 0.11, slope_steep));
+    // Subtle dark hoed furrow toe shadow grounding each raised plantation ridge cleanly into the dry walkway!
+    dirt_col *= (1.0 - furrow_toe * 0.24);
 
     // 1. Crushed-Stone Gravel Sub-Base & Crumbled Tar Grit exposed inside carved 3D potholes & beneath broken 3D asphalt!
     mat2 rot_uv = mat2(vec2(0.866, 0.500), vec2(-0.500, 0.866));
@@ -126,9 +160,23 @@ void fragment() {
     vec3 earth_col = mix(dirt_col, subbase_col, subbase_mix);
     vec3 earth_nrm = normalize(mix(mix(n_dirt, n_path, 0.35), rub_nrm, subbase_mix * 0.72));
 
-    // 2. Sculpted 3D Tilled Dark Garden Soil (real 3D furrow ridges + damp darkened troughs!)
-    float trough_damp = smoothstep(0.025, -0.032, wy);
-    vec3 garden_col = gard_tex * vec3(0.44, 0.39, 0.33) * mix(1.14, 0.68, trough_damp);
+    // 2. Authentic Fallout 2 Sculpted 3D Hand-Hoed Plantation Soil Beds!
+    // Chunky cellular overturned earth clods (~15cm clods + ~6cm soil crumbs) in warm dusty brown-taupe (matching FO2 Klamath gardens 1:1!)
+    float c0 = k_clod_cell(wp * 6.2 + vec2(1.3, 4.7));
+    float cx = k_clod_cell((wp + vec2(0.028, 0.0)) * 6.2 + vec2(1.3, 4.7));
+    float cz = k_clod_cell((wp + vec2(0.0, 0.028)) * 6.2 + vec2(1.3, 4.7));
+    float clod_fine = k_vnoise(wp * 16.5 + vec2(9.2, 3.6));
+    float clod_dome = clamp(c0 * 0.74 + clod_fine * 0.26, 0.0, 1.0);
+    float mound_crest = clamp(v_vcol.b, 0.0, 1.0);
+
+    // Warm crumbly brown-umber crevices + sunlit dusty-taupe earth clod crowns (ZERO charred-black/wet-mud look!)
+    vec3 hoed_base = mix(dirt_col * 0.72, gard_tex * vec3(0.62, 0.50, 0.38), 0.44);
+    vec3 clod_dust_top = dirt_col * vec3(1.06, 0.99, 0.90);
+    vec3 garden_col = hoed_base * mix(0.54, 1.38, clod_dome) * mix(0.84, 1.14, mound_crest);
+    garden_col = mix(garden_col, clod_dust_top, smoothstep(0.54, 0.92, clod_dome) * 0.56);
+    // Perturb tangent-space normal with real cellular clod slopes so directional sunlight lights each individual soil clod!
+    vec3 clod_nrm = normalize(vec3((c0 - cx) * 3.6, (c0 - cz) * 3.6, 1.0));
+    vec3 garden_nrm = normalize(mix(normalize(mix(n_gard, n_dirt, 0.40)), clod_nrm, 0.62));
 
     // 3. Interior wood fallback (covered by KlamathFloor_DarkWood2K deck at Y=+0.0045m)
     vec3 wood_col = vec3(0.018, 0.015, 0.013);
@@ -139,22 +187,22 @@ void fragment() {
 
     vec3 norm = normalize(
         earth_nrm * (w_dirt + w_wood)
-        + n_gard * w_garden);
+        + garden_nrm * w_garden);
 
     float rough = mix(0.93, clamp(rub_orm.g, 0.86, 0.99), subbase_mix) * w_dirt
-        + mix(0.95, 0.82, trough_damp) * w_garden
+        + mix(0.98, 0.91, clod_dome) * w_garden
         + 0.84 * w_wood;
 
-    float ao = mix(1.0, rub_orm.r, subbase_mix * 0.65) * mix(1.0, 0.62, low_pit) * w_dirt
-        + mix(0.96, 0.66, trough_damp) * w_garden
+    float ao = mix(1.0, rub_orm.r, subbase_mix * 0.65) * mix(1.0, 0.62, low_pit) * (1.0 - furrow_toe * 0.18) * w_dirt
+        + mix(0.52, 1.0, clod_dome) * w_garden
         + 0.85 * w_wood;
 
     ALBEDO = albedo;
     NORMAL_MAP = norm * 0.5 + 0.5;
-    NORMAL_MAP_DEPTH = mix(1.18, 1.38, subbase_mix + w_garden * 0.35);
+    NORMAL_MAP_DEPTH = mix(1.18, 1.62, max(subbase_mix * 0.85, w_garden));
     ROUGHNESS = clamp(rough, 0.78, 0.99);
-    AO = clamp(ao, 0.30, 1.0);
-    AO_LIGHT_AFFECT = 0.66;
+    AO = clamp(ao, 0.26, 1.0);
+    AO_LIGHT_AFFECT = 0.70;
     METALLIC = 0.0;
     SPECULAR = mix(0.08, 0.12, subbase_mix);
 }
@@ -560,29 +608,56 @@ void fragment() {
         if (!EnsureArroyoTerrainTextures())
             return;
 
+        // Collect ALL non-tree flora positions (corn, green bushes, cabbages, garden plants) so 3D hoed soil rows align 1:1 to every crop row!
+        // BuildCropMoundSegments filters strictly to plants on/adjacent to FO2 gar* tiles, keeping trees & non-garden wild weeds clean.
+        var cropPositions = new List<GroundPoint>(64);
+        foreach (PreviewObject obj in _layout.Objects)
+        {
+            if (obj.Hidden || obj.Kind != PreviewKind.Scenery) continue;
+            string sArt = ArtName("art/scenery/scenery.lst", obj.Source.Header.Fid & 0xFFF);
+            if (string.IsNullOrEmpty(sArt)) continue;
+            string clean = sArt.EndsWith(".frm", StringComparison.OrdinalIgnoreCase) ? sArt[..^4] : sArt;
+            if (clean.StartsWith("tree", StringComparison.OrdinalIgnoreCase)) continue;
+            KlamathPropSpec? pSpec = KlamathSceneryCatalog.TryResolveProp(sArt, obj.Source.Header.Tile);
+            if (pSpec?.Category == KlamathPropCategory.Flora
+                || clean.StartsWith("corn", StringComparison.OrdinalIgnoreCase)
+                || clean.StartsWith("cab", StringComparison.OrdinalIgnoreCase)
+                || clean.StartsWith("maryj", StringComparison.OrdinalIgnoreCase)
+                || clean.StartsWith("bush", StringComparison.OrdinalIgnoreCase))
+            {
+                cropPositions.Add(obj.Position);
+            }
+        }
+
         MapLayer? layer = _map.Prefix.Layers.FirstOrDefault(l => l.Elevation == _layout.Elevation);
         _klamathTerrainPlan = KlamathTerrainBuilder.Build(
             _campaign.CurrentMap,
             layer,
             _layout.Floors,
             _layout.Origin,
-            id => ArtName("art/tiles/tiles.lst", id));
+            id => ArtName("art/tiles/tiles.lst", id),
+            cropPositions);
 
         if (_klamathTerrainPlan.Indices.Length == 0)
             return;
 
         _klamathTerrainShader ??= _resources.Own(new Shader { Code = KlamathTerrainShaderCode });
 
-        // Build main seamless ground ArrayMesh
+        // Build main seamless ground ArrayMesh (with high-res per-vertex COLOR carrying exact 6x6 crop-row mound masks!)
         int vCount = _klamathTerrainPlan.Positions.Length / 3;
         var verts = new Vector3[vCount];
         var norms = new Vector3[vCount];
         var uvs = new Vector2[vCount];
+        var cols = new Color[vCount];
+        float[]? vCols = _klamathTerrainPlan.VertexColors;
         for (int i = 0; i < vCount; i++)
         {
             verts[i] = new Vector3(_klamathTerrainPlan.Positions[i * 3], _klamathTerrainPlan.Positions[i * 3 + 1], _klamathTerrainPlan.Positions[i * 3 + 2]);
             norms[i] = new Vector3(_klamathTerrainPlan.Normals[i * 3], _klamathTerrainPlan.Normals[i * 3 + 1], _klamathTerrainPlan.Normals[i * 3 + 2]);
             uvs[i] = new Vector2(_klamathTerrainPlan.SplatUvs[i * 2], _klamathTerrainPlan.SplatUvs[i * 2 + 1]);
+            cols[i] = vCols != null && i * 4 + 3 < vCols.Length
+                ? new Color(vCols[i * 4], vCols[i * 4 + 1], vCols[i * 4 + 2], vCols[i * 4 + 3])
+                : new Color(0f, 0f, 0f, 1f);
         }
 
         var arrays = new Godot.Collections.Array();
@@ -591,6 +666,7 @@ void fragment() {
         arrays[(int)Mesh.ArrayType.Normal] = norms;
         arrays[(int)Mesh.ArrayType.Tangent] = _klamathTerrainPlan.Tangents;
         arrays[(int)Mesh.ArrayType.TexUV] = uvs;
+        arrays[(int)Mesh.ArrayType.Color] = cols;
         arrays[(int)Mesh.ArrayType.Index] = _klamathTerrainPlan.Indices;
 
         var mainMesh = _worldResources.Own(new ArrayMesh());
@@ -1127,7 +1203,8 @@ void fragment() {
             });
         }
 
-        var woodTiles = new List<PreviewFloor>();
+        var woodCandidates = new List<PreviewFloor>();
+        var woodSquares = new HashSet<int>();
         var ironTiles = new List<PreviewFloor>();
         for (int i = 0; i < floors.Count; i++)
         {
@@ -1135,9 +1212,24 @@ void fragment() {
             if (art.StartsWith("tp", StringComparison.OrdinalIgnoreCase)
                 || art.StartsWith("capb", StringComparison.OrdinalIgnoreCase)
                 || art.StartsWith("carpt3", StringComparison.OrdinalIgnoreCase))
-                woodTiles.Add(floors[i]);
+            {
+                woodCandidates.Add(floors[i]);
+                woodSquares.Add(floors[i].Square);
+            }
             else if (art.StartsWith("cmt", StringComparison.OrdinalIgnoreCase))
+            {
                 ironTiles.Add(floors[i]);
+            }
+        }
+
+        // Skip isolated 1x1 orphan interior wood/capb000 tiles sitting alone in open dirt outside ruins
+        var woodTiles = new List<PreviewFloor>(woodCandidates.Count);
+        foreach (PreviewFloor f in woodCandidates)
+        {
+            int sq = f.Square;
+            if (woodSquares.Contains(sq - 1) || woodSquares.Contains(sq + 1)
+                || woodSquares.Contains(sq - 100) || woodSquares.Contains(sq + 100))
+                woodTiles.Add(f);
         }
 
         EmitDeck("KlamathFloor_DarkWood2K", woodTiles, "KlaFloor_DarkWoodPlanks",

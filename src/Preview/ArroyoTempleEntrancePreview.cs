@@ -141,6 +141,7 @@ void fragment() {
         foreach (Node child in _exitGridZonesNode.GetChildren())
         {
             if (child is not MeshInstance3D mi) continue;
+            if (mi.HasMeta("exit_conformed_mesh")) continue;
             if (!mi.HasMeta("exit_cluster_center_x") || !mi.HasMeta("exit_cluster_center_z")) continue;
             float cx = (float)mi.GetMeta("exit_cluster_center_x").AsDouble();
             float cz = (float)mi.GetMeta("exit_cluster_center_z").AsDouble();

@@ -29,6 +29,15 @@ public sealed record KlamathPotholeCrater(
     float Depth,
     int Seed);
 
+/// <summary>Individual hand-hoed 3D raised tilled soil bed directly beneath one row of plantation crops (corn, cabbages, bushes).</summary>
+public sealed record KlamathCropMoundSegment(
+    double Ax,
+    double Az,
+    double Bx,
+    double Bz,
+    float HalfWidth,
+    float Height);
+
 /// <summary>
 /// Pure .NET high-resolution 3D sculpted terrain, Marching-Squares thick fractured 3D asphalt pavement slab,
 /// and thick 3D crumbling concrete slab builder for Fallout 2 urban maps (<c>maps/kladwtwn.map</c> and future urban maps).
@@ -321,6 +330,197 @@ public static class KlamathStreetMeshBuilder
     }
 
     // -------------------------------------------------------------------------
+    // Organic Hand-Hoed 3D Plantation Crop Row Mounds (FO2 Klamath Gardens!)
+    // -------------------------------------------------------------------------
+
+    /// <summary>
+    /// Groups plantation crop objects into individual narrow raised 3D tilled soil beds (<see cref="KlamathCropMoundSegment"/>),
+    /// preserving clean dry dusty walkways between rows instead of flooding whole square <c>gar*</c> tiles with mud.
+    /// </summary>
+    public static KlamathCropMoundSegment[] BuildCropMoundSegments(
+        IReadOnlyList<GroundPoint>? cropPositions,
+        bool[,] occupied,
+        KlamathTerrainLayer[,] floorLayers,
+        GroundPoint origin)
+    {
+        bool NearGarden(GroundPoint localPos)
+        {
+            double fx = (localPos.X + origin.X) / FalloutGrid.FloorWidth + 0.5;
+            double fz = (localPos.Z + origin.Z) / FalloutGrid.FloorDepth + 0.5;
+            int gx = (int)Math.Floor(fx);
+            int gz = (int)Math.Floor(fz);
+            for (int dz = -1; dz <= 1; dz++)
+                for (int dx = -1; dx <= 1; dx++)
+                {
+                    int nx = gx + dx, nz = gz + dz;
+                    if ((uint)nx < GridSize && (uint)nz < GridSize && occupied[nx, nz] && floorLayers[nx, nz] == KlamathTerrainLayer.Garden)
+                        return true;
+                }
+            return false;
+        }
+
+        var gardenCrops = new List<GroundPoint>();
+        if (cropPositions != null)
+        {
+            for (int i = 0; i < cropPositions.Count; i++)
+                if (NearGarden(cropPositions[i]))
+                    gardenCrops.Add(cropPositions[i]);
+        }
+
+        var segments = new List<KlamathCropMoundSegment>(64);
+
+        if (gardenCrops.Count > 0)
+        {
+            // Cluster crops aligned along the same agricultural row (narrow lateral tolerance 0.42m, longitudinal bridge <= 2.35m)
+            // so missing plants inside a row bridge smoothly while parallel rows (~1.45-1.85m apart) stay cleanly separated!
+            var visited = new bool[gardenCrops.Count];
+            for (int i = 0; i < gardenCrops.Count; i++)
+            {
+                if (visited[i]) continue;
+
+                // Determine whether this plant has stronger Z-axis neighbors or X-axis neighbors
+                int zNeighbors = 0, xNeighbors = 0;
+                for (int j = 0; j < gardenCrops.Count; j++)
+                {
+                    if (i == j) continue;
+                    double dx = Math.Abs(gardenCrops[j].X - gardenCrops[i].X);
+                    double dz = Math.Abs(gardenCrops[j].Z - gardenCrops[i].Z);
+                    if (dx < 0.46 && dz > 0.25 && dz <= 2.90) zNeighbors++;
+                    if (dz < 0.46 && dx > 0.25 && dx <= 2.90) xNeighbors++;
+                }
+                bool alongZ = zNeighbors >= xNeighbors;
+
+                var chain = new List<GroundPoint> { gardenCrops[i] };
+                visited[i] = true;
+                var queue = new Queue<int>();
+                queue.Enqueue(i);
+                while (queue.Count > 0)
+                {
+                    int cur = queue.Dequeue();
+                    GroundPoint cp = gardenCrops[cur];
+                    for (int j = 0; j < gardenCrops.Count; j++)
+                    {
+                        if (visited[j]) continue;
+                        double dx = Math.Abs(gardenCrops[j].X - cp.X);
+                        double dz = Math.Abs(gardenCrops[j].Z - cp.Z);
+                        bool aligned = alongZ
+                            ? (dx < 0.46 && dz <= 2.95)
+                            : (dz < 0.46 && dx <= 2.95);
+                        if (aligned)
+                        {
+                            visited[j] = true;
+                            chain.Add(gardenCrops[j]);
+                            queue.Enqueue(j);
+                        }
+                    }
+                }
+
+                if (chain.Count == 1)
+                {
+                    GroundPoint p = chain[0];
+                    segments.Add(new KlamathCropMoundSegment(p.X, p.Z - 0.14, p.X, p.Z + 0.14, 0.45f, 0.155f));
+                }
+                else if (alongZ)
+                {
+                    double meanX = 0.0, minZ = double.MaxValue, maxZ = double.MinValue;
+                    for (int k = 0; k < chain.Count; k++)
+                    {
+                        meanX += chain[k].X;
+                        if (chain[k].Z < minZ) minZ = chain[k].Z;
+                        if (chain[k].Z > maxZ) maxZ = chain[k].Z;
+                    }
+                    meanX /= chain.Count;
+                    segments.Add(new KlamathCropMoundSegment(meanX, minZ - 0.40, meanX, maxZ + 0.40, 0.47f, 0.175f));
+                }
+                else
+                {
+                    double meanZ = 0.0, minX = double.MaxValue, maxX = double.MinValue;
+                    for (int k = 0; k < chain.Count; k++)
+                    {
+                        meanZ += chain[k].Z;
+                        if (chain[k].X < minX) minX = chain[k].X;
+                        if (chain[k].X > maxX) maxX = chain[k].X;
+                    }
+                    meanZ /= chain.Count;
+                    segments.Add(new KlamathCropMoundSegment(minX - 0.40, meanZ, maxX + 0.40, meanZ, 0.47f, 0.175f));
+                }
+            }
+            return segments.ToArray();
+        }
+
+        // Fallback for synthetic test maps with gar* tiles and no crop object list: emit narrow spaced Z-rows inside gar* tiles!
+        for (int gx = 0; gx < GridSize; gx++)
+        {
+            int gz = 0;
+            while (gz < GridSize)
+            {
+                if (!occupied[gx, gz] || floorLayers[gx, gz] != KlamathTerrainLayer.Garden) { gz++; continue; }
+                int zStart = gz;
+                while (gz < GridSize && occupied[gx, gz] && floorLayers[gx, gz] == KlamathTerrainLayer.Garden) gz++;
+                int zEnd = gz - 1;
+                double cx = (gx + 0.5 - 0.5) * FalloutGrid.FloorWidth - origin.X;
+                double z0 = (zStart + 0.25 - 0.5) * FalloutGrid.FloorDepth - origin.Z;
+                double z1 = (zEnd + 0.75 - 0.5) * FalloutGrid.FloorDepth - origin.Z;
+                segments.Add(new KlamathCropMoundSegment(cx, z0, cx, z1, 0.46f, 0.170f));
+            }
+        }
+        return segments.ToArray();
+    }
+
+    /// <summary>
+    /// Evaluates distance to the nearest hand-hoed 3D crop soil row.
+    /// Returns (moundSoilWeight [0..1], moundElevationDeltaMeters, furrowToe [0..1]) with lumpy organic clod edges &amp; dry walkways between rows!
+    /// </summary>
+    public static (float SoilWeight, float HeightDelta, float FurrowToe) EvalCropMound(double wx, double wz, KlamathCropMoundSegment[] mounds)
+    {
+        if (mounds.Length == 0) return (0f, 0f, 0f);
+        float bestNormD = 10f;
+        float bestH = 0f;
+        for (int i = 0; i < mounds.Length; i++)
+        {
+            KlamathCropMoundSegment m = mounds[i];
+            double minX = Math.Min(m.Ax, m.Bx) - m.HalfWidth * 1.9;
+            double maxX = Math.Max(m.Ax, m.Bx) + m.HalfWidth * 1.9;
+            double minZ = Math.Min(m.Az, m.Bz) - m.HalfWidth * 1.9;
+            double maxZ = Math.Max(m.Az, m.Bz) + m.HalfWidth * 1.9;
+            if (wx < minX || wx > maxX || wz < minZ || wz > maxZ) continue;
+
+            double abx = m.Bx - m.Ax, abz = m.Bz - m.Az;
+            double apx = wx - m.Ax, apz = wz - m.Az;
+            double abLenSq = abx * abx + abz * abz;
+            double t = abLenSq > 1e-6 ? Math.Clamp((apx * abx + apz * abz) / abLenSq, 0.0, 1.0) : 0.0;
+            double cx = m.Ax + abx * t;
+            double cz = m.Az + abz * t;
+            double dist = Math.Sqrt((wx - cx) * (wx - cx) + (wz - cz) * (wz - cz));
+
+            // Organic lumpy hand-hoed clod width variation (ZERO rigid straight rectangles!)
+            float edgeWarp = (Fbm2D(wx * 2.5, wz * 2.5, 2, 641 + (i & 31)) - 0.5f) * 0.16f;
+            float normD = (float)dist / MathF.Max(0.24f, m.HalfWidth + edgeWarp);
+            if (normD < bestNormD)
+            {
+                bestNormD = normD;
+                bestH = m.Height;
+            }
+        }
+
+        if (bestNormD >= 1.44f) return (0f, 0f, 0f);
+
+        float soilWeight = SmoothStep(1.10f, 0.24f, bestNormD);
+        float ridge = bestNormD < 1.02f ? MathF.Pow(SmoothStep(1.02f, 0.0f, bestNormD), 1.18f) * bestH : 0f;
+        float clods = bestNormD < 1.08f
+            ? ((ValueNoise2D(wx * 3.4, wz * 3.4, 653) - 0.45f) * 0.048f
+                + (ValueNoise2D(wx * 6.4 + 3.1, wz * 6.4 - 2.7, 673) - 0.5f) * 0.020f)
+                * SmoothStep(1.08f, 0.18f, bestNormD)
+            : 0f;
+        // Shallow hand-hoed furrow groove & shadow rim right along the mound toe!
+        float furrowToe = bestNormD is > 0.86f and < 1.38f
+            ? MathF.Sin(MathF.PI * (bestNormD - 0.86f) / 0.52f)
+            : 0f;
+        float shoulderDip = -furrowToe * 0.028f;
+        return (soilWeight, ridge + clods + shoulderDip, furrowToe);
+    }
+
+    // -------------------------------------------------------------------------
     // 1. High-Resolution 6x6 Sculpted 3D Terrain Mesh + Continuous Heightfield
     // -------------------------------------------------------------------------
 
@@ -329,6 +529,7 @@ public static class KlamathStreetMeshBuilder
         float[] Normals,
         float[] Tangents,
         float[] SplatUvs,
+        float[] VertexColors,
         int[] Indices,
         float[] HeightGrid,
         int HeightGridWidth,
@@ -343,6 +544,7 @@ public static class KlamathStreetMeshBuilder
         float[] subAsphaltDmg,
         float[] subCrumbleConc,
         KlamathPotholeCrater[] craters,
+        KlamathCropMoundSegment[] cropMounds,
         GroundPoint origin)
     {
         const int sub = TerrainSubDiv;
@@ -350,12 +552,36 @@ public static class KlamathStreetMeshBuilder
         const int vH = GridSize * sub + 1;
         const int sRes = GridSize * KlamathTerrainBuilder.SubRes;
 
+        // Expand rendered terrain seamlessly by +10 wasteland margin tiles around full maps so NO sawtooth/zigzag
+        // drop-off edge ever appears at the map perimeter! (Keep exact small footprint on synthetic unit-test maps.)
+        int occupiedCount = 0;
+        for (int gz = 0; gz < GridSize; gz++)
+            for (int gx = 0; gx < GridSize; gx++)
+                if (occupied[gx, gz]) occupiedCount++;
+
+        var renderOccupied = (bool[,])occupied.Clone();
+        if (occupiedCount > 200)
+        {
+            const int margin = 10;
+            for (int gz = 0; gz < GridSize; gz++)
+            {
+                for (int gx = 0; gx < GridSize; gx++)
+                {
+                    if (!occupied[gx, gz]) continue;
+                    int z0 = Math.Max(0, gz - margin), z1 = Math.Min(GridSize - 1, gz + margin);
+                    int x0 = Math.Max(0, gx - margin), x1 = Math.Min(GridSize - 1, gx + margin);
+                    for (int nz = z0; nz <= z1; nz++)
+                        for (int nx = x0; nx <= x1; nx++)
+                            renderOccupied[nx, nz] = true;
+                }
+            }
+        }
+
         var isInteriorTile = new float[GridSize * GridSize];
         var isNearBuilding = new float[GridSize * GridSize];
-        var isGardenTile = new float[GridSize * GridSize];
         var isRaisedTile = new float[GridSize * GridSize];
 
-        bool IsBuildingFloor(int gx, int gz)
+        bool RawBuildingFloor(int gx, int gz)
         {
             if ((uint)gx >= GridSize || (uint)gz >= GridSize || !occupied[gx, gz]) return false;
             string a = floorArts[gx, gz] ?? "";
@@ -370,6 +596,16 @@ public static class KlamathStreetMeshBuilder
             return (floorArts[gx, gz] ?? "").StartsWith("carpt", StringComparison.Ordinal);
         }
 
+        // Ignore stray 1x1 orphan interior tiles sitting isolated in bare dirt so they never carve a square sunken pit!
+        bool IsBuildingFloor(int gx, int gz)
+        {
+            if (!RawBuildingFloor(gx, gz)) return false;
+            return RawBuildingFloor(gx - 1, gz) || RawBuildingFloor(gx + 1, gz)
+                || RawBuildingFloor(gx, gz - 1) || RawBuildingFloor(gx, gz + 1)
+                || IsRuinFloor(gx - 1, gz) || IsRuinFloor(gx + 1, gz)
+                || IsRuinFloor(gx, gz - 1) || IsRuinFloor(gx, gz + 1);
+        }
+
         for (int gz = 0; gz < GridSize; gz++)
         {
             for (int gx = 0; gx < GridSize; gx++)
@@ -378,7 +614,6 @@ public static class KlamathStreetMeshBuilder
                 if (!occupied[gx, gz]) continue;
                 bool bldg = IsBuildingFloor(gx, gz);
                 isInteriorTile[i] = bldg ? 1f : 0f;
-                isGardenTile[i] = floorLayers[gx, gz] == KlamathTerrainLayer.Garden ? 1f : 0f;
                 isRaisedTile[i] = raisedMask[i] != 0 ? 1f : 0f;
 
                 bool near = bldg || IsRuinFloor(gx, gz);
@@ -397,7 +632,7 @@ public static class KlamathStreetMeshBuilder
         {
             for (int gx = 0; gx < GridSize; gx++)
             {
-                if (!occupied[gx, gz]) continue;
+                if (!renderOccupied[gx, gz]) continue;
                 for (int sz = 0; sz <= sub; sz++)
                 {
                     int row = (gz * sub + sz) * vW + gx * sub;
@@ -411,8 +646,9 @@ public static class KlamathStreetMeshBuilder
         var vertMap = new int[vW * vH];
         Array.Fill(vertMap, -1);
 
-        var positions = new List<float>(135000 * 3);
-        var uvs = new List<float>(135000 * 2);
+        var positions = new List<float>(165000 * 3);
+        var uvs = new List<float>(165000 * 2);
+        var vColors = new List<float>(165000 * 4);
 
         for (int vz = 0; vz < vH; vz++)
         {
@@ -431,7 +667,6 @@ public static class KlamathStreetMeshBuilder
 
                 float intMask = SampleFieldBilinear(isInteriorTile, GridSize, GridSize, fx, fz);
                 float nearBldg = SampleFieldBilinear(isNearBuilding, GridSize, GridSize, fx, fz);
-                float gardenMask = SampleFieldBilinear(isGardenTile, GridSize, GridSize, fx, fz);
                 float raisedW = SampleFieldBilinear(isRaisedTile, GridSize, GridSize, fx, fz);
                 float asphW = SampleFieldBilinear(subAsphalt, sRes, sRes, fx, fz);
                 float asphDmg = SampleFieldBilinear(subAsphaltDmg, sRes, sRes, fx, fz);
@@ -448,28 +683,38 @@ public static class KlamathStreetMeshBuilder
                         }
 
                 // 1) Expressive multi-scale 3D sculpted frontier earth relief (~28cm relief range catching isometric light!)
-                float broadUndul = (Fbm2D(wx * 0.080, wz * 0.080, 3, 101) - 0.44f) * 0.27f;        // rolling mounds & basins (-0.11..+0.15m)
-                float midMounds = (Fbm2D(wx * 0.22, wz * 0.22, 3, 211) - 0.48f) * 0.145f;          // localized hummocks & hollows
+                float broadUndul = (Fbm2D(wx * 0.080, wz * 0.080, 3, 101) - 0.44f) * 0.27f;
+                float midMounds = (Fbm2D(wx * 0.22, wz * 0.22, 3, 211) - 0.48f) * 0.145f;
                 double gwX = (Fbm2D(wx * 0.11, wz * 0.11, 2, 307) - 0.5) * 2.4;
                 double gwZ = (Fbm2D(wx * 0.11 + 8.1, wz * 0.11 - 5.4, 2, 313) - 0.5) * 2.4;
                 float gullyRaw = 1f - MathF.Abs(2f * Fbm2D((wx + gwX) * 0.15, (wz + gwZ) * 0.15, 2, 331) - 1f);
-                float gullyCut = -MathF.Pow(gullyRaw, 2.7f) * 0.105f;                               // crisp eroded dry ruts & washouts!
-                float fineClods = (ValueNoise2D(wx * 1.25, wz * 1.25, 409) - 0.5f) * 0.044f;        // tactile rough soil surface!
+                float gullyCut = -MathF.Pow(gullyRaw, 2.7f) * 0.105f;
+                float fineClods = (ValueNoise2D(wx * 1.25, wz * 1.25, 409) - 0.5f) * 0.044f;
 
                 float dirtY = 0.022f + broadUndul + midMounds + gullyCut + fineClods;
 
-                // 2) Windblown sediment drifts piling organically OVER broken road margins & crumbling concrete edges!
-                float roadMargin = SmoothStep(0.05f, 0.42f, asphW) * (1f - SmoothStep(0.58f, 0.94f, asphW));
-                float concMargin = SmoothStep(0.06f, 0.85f, crumbleW);
+                // 2) Windblown sediment drifts piling organically OVER broken road margins, crumbling concrete tips & exposed bare-dirt sidewalk flanks!
+                float roadMargin = SmoothStep(0.08f, 0.45f, asphW) * (1f - SmoothStep(0.60f, 0.94f, asphW));
+                float concOuterTip = SmoothStep(0.10f, 0.52f, crumbleW) * (1f - SmoothStep(0.55f, 0.86f, crumbleW))
+                    * (1f - SmoothStep(0.02f, 0.22f, raisedW));
+                float exposedSwFlank = SmoothStep(0.02f, 0.35f, raisedW) * (1f - SmoothStep(0.35f, 0.65f, raisedW))
+                    * (1f - SmoothStep(0.08f, 0.28f, asphW))
+                    * (1f - SmoothStep(0.04f, 0.22f, crumbleW));
                 float driftNoise = SmoothStep(0.46f, 0.82f, Fbm2D(wx * 0.26 + 2.1, wz * 0.26 - 3.7, 3, 503));
-                float driftBank = (roadMargin * 0.088f + concMargin * 0.068f) * driftNoise;
-                // Outside drift banks right beside eroded asphalt, recess soil slightly (-2.5cm) to reveal dramatic 6cm broken tar thickness!
-                float erosionScour = roadMargin * (1f - driftNoise) * -0.030f;
+                float driftBank = (roadMargin * 0.088f + concOuterTip * 0.055f) * driftNoise + exposedSwFlank * (0.036f + driftNoise * 0.030f);
+                float erosionScour = roadMargin * (1f - driftNoise) * -0.026f;
                 dirtY += driftBank + erosionScour;
 
-                // 3) Sculpted 3D tilled garden furrows (~11cm peak-to-trough physical ridges!)
-                float furrowWave = MathF.Sin((float)(wx * 4.5 + (Fbm2D(wx * 0.45, wz * 0.45, 2, 607) - 0.5) * 1.2));
-                float gardenY = furrowWave * 0.056f + 0.018f + fineClods * 0.5f;
+                // 3) Individual narrow raised 3D hand-hoed plantation soil beds ONLY directly under crop rows!
+                //    Dry walkways between rows stay natural undulating frontier dirt (matching FO2 reference 1:1!)
+                var (moundW, moundDeltaY, furrowToe) = EvalCropMound(wx, wz, cropMounds);
+                float y = dirtY;
+                if (moundW > 0.001f || MathF.Abs(moundDeltaY) > 0.0005f)
+                {
+                    // Dampen deep gullies slightly right under hand-hoed garden beds so crop rows sit evenly
+                    float baseGarden = Lerp(dirtY, 0.024f + broadUndul * 0.45f + fineClods * 0.5f, SmoothStep(0f, 0.45f, moundW));
+                    y = baseGarden + moundDeltaY;
+                }
 
                 // 4) Recessed roadbed sub-base beneath asphalt, deep concave pothole bowls & soil emerging up through fissures!
                 float roadSubBaseY = -0.032f + fineClods * 0.45f;
@@ -480,41 +725,51 @@ public static class KlamathStreetMeshBuilder
                     float gravelLump = (ValueNoise2D(wx * 2.9, wz * 2.9, 709) - 0.5f) * 0.022f;
                     roadSubBaseY -= bowl * crDepth + gravelLump * bowl;
                 }
-                else if (asphW > 0.35f)
+                else if (asphW > 0.42f)
                 {
                     var (_, openSplit, _, _) = EvalAsphaltFractures(wx, wz, asphDmg, asphW);
                     if (openSplit > 0.22f)
                         roadSubBaseY += SmoothStep(0.22f, 0.82f, openSplit) * 0.048f;
                 }
 
-                float y = Lerp(dirtY, gardenY, SmoothStep(0.15f, 0.75f, gardenMask));
-
-                // Under intact road core, drop to recessed sub-base EXCEPT where windblown sediment drifts bury eroded edges!
-                float roadCore = SmoothStep(0.45f, 0.90f, asphW) * (1f - driftNoise * 0.62f * (1f - SmoothStep(0.72f, 0.96f, asphW)));
+                // Organic noise-modulated roadbed & concrete recess ONLY where an actual thick 3D slab sits (ZERO square bare-dirt pits!)
+                float slabWarp = (Fbm2D(wx * 0.45, wz * 0.45, 2, 733) - 0.5f) * 0.24f;
+                float roadCore = SmoothStep(0.50f, 0.90f, asphW + slabWarp * (1f - asphW))
+                    * (1f - driftNoise * 0.62f * (1f - SmoothStep(0.72f, 0.96f, asphW)));
                 if (crDist < 1.18f)
                     roadCore = MathF.Max(roadCore, SmoothStep(1.18f, 0.72f, crDist));
                 y = Lerp(y, roadSubBaseY, roadCore);
 
-                // Under crumbling concrete slabs (curb20..35), dip slightly so broken 4..6cm slab edges pop except under drifts!
-                float concSub = SmoothStep(0.32f, 0.86f, crumbleW) * (1f - driftNoise * 0.80f);
-                y = Lerp(y, MathF.Min(y, -0.012f), concSub * 0.72f);
+                // Tuck terrain cleanly beneath crumbling concrete slabs (and especially along raised-sidewalk seams so dirt NEVER pokes a moat ring through!)
+                // while still allowing soft windblown dust drifts over ragged outer crumbling tips!
+                float concInner = SmoothStep(0.16f, 0.48f, crumbleW);
+                float concDriftAllow = driftNoise * 0.55f * (1f - SmoothStep(0.45f, 0.82f, crumbleW)) * (1f - SmoothStep(0.01f, 0.15f, raisedW));
+                float concSub = SmoothStep(0.28f, 0.72f, crumbleW + slabWarp * 0.48f) * (1f - concDriftAllow);
+                float concSuppress = MathF.Max(concSub * 0.96f, concInner * SmoothStep(0.01f, 0.16f, raisedW));
+                y = Lerp(y, MathF.Min(y, -0.020f), concSuppress);
 
-                // Under intact raised concrete sidewalks, tuck cleanly below deck
-                if (raisedW > 0.05f)
-                    y = Lerp(y, -0.022f, SmoothStep(0.15f, 0.65f, raisedW));
+                // Under intact raised concrete sidewalks, tuck cleanly below deck (while keeping exposed flank drifts!)
+                if (raisedW > 0.45f)
+                    y = Lerp(y, -0.020f, SmoothStep(0.45f, 0.80f, raisedW));
 
-                // Building & ruin foundation safety: zero bottom wall gaps, strictly flat interior wood/iron floors!
+                // Building & ruin foundation safety: zero bottom wall gaps, strictly flat interior wood/iron floors,
+                // and SMOOTH continuous elevation taper around exterior building/ruin aprons (ZERO hard 1-tile staircase cliffs or 1x1 pits!).
                 if (touchInterior)
                 {
                     y = 0f;
+                    moundW = 0f;
+                    furrowToe = 0f;
                 }
-                else if (intMask > 0.01f)
+                else
                 {
-                    y *= (1f - SmoothStep(0f, 0.45f, intMask));
-                }
-                else if (nearBldg > 0.15f && asphW < 0.25f && raisedW < 0.25f)
-                {
-                    y = Math.Clamp(y, 0.004f, 0.095f);
+                    if (intMask > 0.01f)
+                        y *= (1f - SmoothStep(0f, 0.55f, intMask));
+
+                    float bldgClampW = SmoothStep(0.04f, 0.85f, nearBldg)
+                        * (1f - SmoothStep(0.18f, 0.58f, asphW))
+                        * (1f - SmoothStep(0.18f, 0.58f, raisedW));
+                    if (bldgClampW > 0.001f)
+                        y = Lerp(y, Math.Clamp(y, 0.004f, 0.095f), bldgClampW);
                 }
 
                 heightGrid[key] = y;
@@ -525,15 +780,20 @@ public static class KlamathStreetMeshBuilder
                 positions.Add((float)wz);
                 uvs.Add((float)(fx / GridSize));
                 uvs.Add((float)(fz / GridSize));
+                // High-res per-vertex plantation mask (R=moundSoilWeight, G=hoedFurrowToe, B=moundCrest) -> zero 400x400 splat blur!
+                vColors.Add(moundW);
+                vColors.Add(furrowToe);
+                vColors.Add(Math.Clamp(moundDeltaY / 0.175f, 0f, 1f));
+                vColors.Add(1f);
             }
         }
 
-        var indices = new List<int>(3500 * sub * sub * 6);
+        var indices = new List<int>(4500 * sub * sub * 6);
         for (int gz = 0; gz < GridSize; gz++)
         {
             for (int gx = 0; gx < GridSize; gx++)
             {
-                if (!occupied[gx, gz]) continue;
+                if (!renderOccupied[gx, gz]) continue;
                 for (int sz = 0; sz < sub; sz++)
                 {
                     int vz0 = gz * sub + sz;
@@ -570,6 +830,7 @@ public static class KlamathStreetMeshBuilder
             nrmArr,
             tanArr,
             uvs.ToArray(),
+            vColors.ToArray(),
             idxArr,
             heightGrid,
             vW,
@@ -1102,8 +1363,12 @@ public static class KlamathStreetMeshBuilder
             bool suppressSkirt = false;
             if (inRaised)
             {
-                phi = -0.35f;
                 suppressSkirt = true;
+                // Keep asphalt SOLID 1 sub-cell (~22cm) cleanly tucked UNDER straight curbstones & rounded corner arcs (ZERO curb-edge dirt sliver!)
+                float nearAsph = MathF.Max(baseAsph, MathF.Max(
+                    MathF.Max(SampleFieldBilinear(subAsphalt, sRes, sRes, fx - 0.22, fz), SampleFieldBilinear(subAsphalt, sRes, sRes, fx + 0.22, fz)),
+                    MathF.Max(SampleFieldBilinear(subAsphalt, sRes, sRes, fx, fz - 0.22), SampleFieldBilinear(subAsphalt, sRes, sRes, fx, fz + 0.22))));
+                phi = nearAsph > 0.24f ? 0.55f : -0.35f;
             }
 
             // Real 3D asphalt elevation: crowned +4.2cm road center sloping to +1.4cm curb gutter + wheel ruts + plate buckling + deep V-cracks!
@@ -1114,7 +1379,8 @@ public static class KlamathStreetMeshBuilder
             float craterSag = crDist < 1.40f ? -SmoothStep(1.40f, 0.98f, crDist) * 0.020f : 0f;
 
             float topY = crown + settle + wheelRut + plateOffsetY + plateTiltY + crackDrop + craterSag;
-            if (inRaised || curbAo > 0.70f) topY = Math.Clamp(topY, 0.008f, 0.024f);
+            if (inRaised) topY = 0.014f;
+            else if (curbAo > 0.70f) topY = Math.Clamp(topY, 0.010f, 0.024f);
 
             float soilDust = SmoothStep(-0.028f, 0.014f, terrY - topY);
             float rimFactor = crDist < 1.28f ? SmoothStep(1.28f, 1.00f, crDist) * 0.30f : (phi < 0.14f ? SmoothStep(0.14f, 0f, phi) * 0.26f : 0f);
@@ -1236,18 +1502,38 @@ public static class KlamathStreetMeshBuilder
                 phi = MathF.Min(phi, (vp.EdgeDist - 0.044f) * 3.8f);
 
             bool suppressSkirt = false;
+            bool HasRaisedNear(double qx, double qz)
+            {
+                int nx = (int)Math.Floor(qx), nz = (int)Math.Floor(qz);
+                return (uint)nx < GridSize && (uint)nz < GridSize && raisedMask[nz * GridSize + nx] != 0;
+            }
+            bool adjRaised = !inRaised && (
+                HasRaisedNear(fx - 0.26, fz) || HasRaisedNear(fx + 0.26, fz)
+                || HasRaisedNear(fx, fz - 0.26) || HasRaisedNear(fx, fz + 0.26));
+
             if (inRaised)
             {
-                phi = -0.35f;
                 suppressSkirt = true;
+                // Keep broken concrete SOLID 1 sub-cell cleanly tucked UNDER adjacent raised concrete slabs (ZERO dark moat/trench ring!)
+                float nearConc = MathF.Max(baseC, MathF.Max(
+                    MathF.Max(SampleFieldBilinear(subCrumbleConc, sRes, sRes, fx - 0.28, fz), SampleFieldBilinear(subCrumbleConc, sRes, sRes, fx + 0.28, fz)),
+                    MathF.Max(SampleFieldBilinear(subCrumbleConc, sRes, sRes, fx, fz - 0.28), SampleFieldBilinear(subCrumbleConc, sRes, sRes, fx, fz + 0.28))));
+                phi = nearConc > 0.14f ? 0.55f : -0.35f;
+            }
+            else if (adjRaised && baseC > 0.10f)
+            {
+                // Seamless flush concrete bond right along the raised sidewalk perimeter so center island & edges fuse into ONE slab!
+                phi = MathF.Max(phi, baseC - 0.18f);
             }
 
             float crack = 1f - SmoothStep(0.015f, 0.12f, vp.EdgeDist);
             float slabTilt = (vp.CellHash - 0.5f) * 0.022f + (vp.TiltX + vp.TiltZ) * 0.012f;
             float topY = inRaised
-                ? 0.044f
-                : Lerp(0.028f, 0.045f, SmoothStep(0.22f, 0.88f, baseC)) + slabTilt - crack * 0.018f;
-            topY = MathF.Max(topY, MathF.Min(terrY + 0.018f, 0.056f));
+                ? 0.043f
+                : (adjRaised
+                    ? Lerp(0.043f, Lerp(0.032f, 0.045f, SmoothStep(0.22f, 0.88f, baseC)) + slabTilt * 0.4f - crack * 0.010f, 0.35f)
+                    : Lerp(0.028f, 0.045f, SmoothStep(0.22f, 0.88f, baseC)) + slabTilt - crack * 0.018f);
+            topY = inRaised ? 0.043f : MathF.Max(topY, MathF.Min(terrY + 0.018f, 0.056f));
 
             float dustBurial = SmoothStep(-0.024f, 0.012f, terrY - topY);
             float rimFactor = phi < 0.14f ? SmoothStep(0.14f, 0f, phi) * 0.32f : 0f;

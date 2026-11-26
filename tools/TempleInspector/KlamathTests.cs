@@ -307,6 +307,10 @@ internal static class KlamathTests
                 "Thick 3D crumbling concrete slab mesh (curb20..35) was not generated.");
             Assert(sp.PotholeCraters != null && sp.PotholeCraters.Length > 0,
                 "Carved 3D pothole craters were not generated for epagh053 asphalt.");
+            Assert(sp.CropMounds != null && sp.CropMounds.Length > 0,
+                "Individual raised 3D plantation soil rows were not generated for gar* garden tiles.");
+            Assert(plan.VertexColors != null && plan.VertexColors.Length == (plan.Positions.Length / 3) * 4,
+                "High-res per-vertex terrain color mask for crop rows was not generated.");
             Assert(sp.StreetProps.All(p => p.Kind != KlamathStreetPropKind.PotholeDecal),
                 "Flat alpha PotholeDecal quads should be replaced by physical 3D carved craters.");
         });

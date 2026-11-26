@@ -336,6 +336,9 @@ public partial class TemplePreview
             float groundY = !spec.WallMounted && _klamathTerrainPlan != null
                 ? _klamathTerrainPlan.SampleSurfaceHeight(obj.Position)
                 : 0f;
+            // Seat non-tree crops/plants 2cm deeper into curved raised 3D soil mounds so stalks & foliage never hover on slopes
+            if (spec.Category == KlamathPropCategory.Flora && !spec.DisplayLabel.Equals("Tree", StringComparison.Ordinal))
+                groundY -= 0.022f;
             Vector3 worldPos = Point(obj.Position, spec.HeightOffset + groundY);
             float yaw = spec.YawRadians;
             bool skipMeshOverDoor = false;
