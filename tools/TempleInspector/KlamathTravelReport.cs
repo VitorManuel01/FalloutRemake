@@ -1436,9 +1436,44 @@ public static class KlamathTravelReport
             if (!toxicWorldClosed) throw new InvalidOperationException("Vanilla opened the Toxic Caves world-map route without a verified discovery.");
         }
 
+        // KLA-001 slice 26: each Klamath map script's first run displays its "You have entered ..." line (message 100 of
+        // its list) once; kladwtwn's adds Charisma over 5 to Klamath's reputation (GVAR 48). A Charisma 8 dude goes
+        // Downtown → Mall → Downtown → Trapping Caves → Canyon → Rat Caves → Toxic Caves; a save keeps the maps entered.
+        object? entryTrial = null;
+        if (rpu)
+        {
+            var visitor = new WorldSession(Load, PrologueWorldMap.CampaignMaps, 3, runtimePrototype: prototypes.Get, aiPackets: aiPackets, scriptProfile: () => profile);
+            visitor.StartNewGame(PlayerCharacter.Create("Escolhido", new Special(6, 5, 5, 8, 4, 8, 4), new[] { CharacterTrait.HeavyHanded },
+                new[] { CharacterSkill.MeleeWeapons, CharacterSkill.Lockpick, CharacterSkill.Speech }, 25, 0));
+            int reputation = visitor.ScriptVariable(IntVariableScope.GameGlobal, 48);
+            var heard = new List<object>();
+            foreach (var (map, list, first) in new[] { (PrologueWorldMap.Downtown, 219, true), (PrologueWorldMap.Mall, 963, true), (PrologueWorldMap.Downtown, 219, false),
+                (13, 964, true), (48, 342, true), (11, 1486, true), (PrologueWorldMap.ToxicCaves, 311, true) })
+            {
+                if (visitor.LoadMapFromScript(map).Status != ExitStatus.Ready) throw new InvalidOperationException($"Could not load Klamath map {map} for its entry line.");
+                string[] lines = visitor.TakeMapEntryLines();
+                string expected = profile.Message(list, 100);
+                if (first ? lines.Length != 1 || lines[0] != expected || expected.StartsWith("[msg", StringComparison.Ordinal) : lines.Length != 0)
+                    throw new InvalidOperationException($"Map {map} showed [{string.Join(" | ", lines)}] on a {(first ? "first" : "repeated")} entry.");
+                if (first) heard.Add(new { Map = map, List = list, Line = lines[0] });
+                if (map == 11 && visitor.ScriptVariable(IntVariableScope.GameGlobal, KlamathMerchants.LoadMapIndexGlobal) != 0)
+                    throw new InvalidOperationException("klaratcv did not clear GVAR 27.");
+            }
+            int bonus = visitor.ScriptVariable(IntVariableScope.GameGlobal, 48) - reputation;
+            if (bonus != 3) throw new InvalidOperationException($"Downtown's first run added {bonus} to GVAR 48 for Charisma 8 (expected 3).");
+            var reloaded = WorldSession.Restore(Load, PrologueWorldMap.CampaignMaps, CheckpointFile.Decode(CheckpointFile.Encode(visitor.Capture(catalog.Source.Sha256))),
+                catalog.Source.Sha256, visitor.InitialMap, runtimePrototype: prototypes.Get, aiPackets: aiPackets, scriptProfile: () => profile);
+            saves++;
+            if (reloaded.LoadMapFromScript(48).Status != ExitStatus.Ready || reloaded.TakeMapEntryLines().Length != 0
+                || reloaded.LoadMapFromScript(PrologueWorldMap.Downtown).Status != ExitStatus.Ready || reloaded.TakeMapEntryLines().Length != 0
+                || reloaded.ScriptVariable(IntVariableScope.GameGlobal, 48) != reputation + bonus)
+                throw new InvalidOperationException("After save/load a Klamath map ran its first-run entry again.");
+            entryTrial = new { Lines = heard, Charisma = 8, ReputationBonus = bonus, RatCavesLoadMapIndex = 0, RepeatedAfterLoad = false };
+        }
+
         return new
         {
-            Status = "KLAMATH_TRAVEL_OK", Unavailable = unavailable, Legs = legs, LadderRoutes = ladderRoutes, WorldExits = worldExits,
+            Status = "KLAMATH_TRAVEL_OK", Unavailable = unavailable, Entry = entryTrial, Legs = legs, LadderRoutes = ladderRoutes, WorldExits = worldExits,
             OnFoot = onFoot, PickedExperience = pickedXp, world.Experience, TemplateDoors = templateDoors, Entrances = entrances, EnteredMaps = world.EnteredMaps, Saves = saves,
             Canyon = canyonTrial, RatQuest = ratQuest, ToxicCavesWorldMapClosed = toxicWorldClosed, ToxicCaves = toxicTrip,
         };

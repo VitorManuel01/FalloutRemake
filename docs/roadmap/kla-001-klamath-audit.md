@@ -883,7 +883,8 @@ No Vanilla, o relatório de travessia passou com 12 save/loads e o headless `--p
 
 **Diferenças para o CE.** A cena usa representações genéricas para o robô e o destroço. O combate reaproveita
 a movimentação existente. A pegada multihex na exploração vem do MAP, enquanto a movimentação em combate usa
-o centro do ator. A iluminação sazonal, a mensagem de entrada e o reset do GVAR 27 do `klacanyn.int` ficam fora da fatia.
+o centro do ator. A iluminação sazonal e a mensagem de entrada do `klacanyn.int` ficam fora da fatia. A mensagem
+entrou na fatia 26 (seção 31). A cópia RPU do `klacanyn.int` não zera o GVAR 27; quem o zera é o `klaratcv.int`.
 
 O `--klamath-travel-report` da RPU passou com 87 save/loads e `KLAMATH_CANYON_OK`. O robô detectou o jogador
 em 19269/e0 na rota desde a entrada, morreu na luta e concedeu 200 XP. O relatório recolheu o cartão do corpo
@@ -1119,3 +1120,41 @@ No `--klamath-talk-report` da RPU (`KLAMATH_TALK_OK`, `DUNTON_RUSTLING_OK`):
 No Vanilla o relatório passa, e o `kladwtwn` não verificado não cria o curral. O self-test passou com 726 grupos.
 A `Validate-Temple` passou com 35/35 na RPU e 34/34 no Vanilla.
 [KlamathTalkReport.cs](../../tools/TempleInspector/KlamathTalkReport.cs)
+
+## 31. Fatia 26 — a chegada aos mapas de Klamath
+
+- Os scripts de mapa de Klamath (cópias RPU fixadas por tamanho e SHA-256 em `KlamathEntry`) abrem o
+  `map_enter_p_proc` com `if (metarule(14, 0)) display_msg(message_str(LISTA, 100))`. A frase "You have entered ..."
+  vai para o log do HUD na primeira visita (`TakeMapEntryLines`), pelas duas rotas: transição de mapa e mapa-múndi
+  ([TempleTravelPreview.cs](../../src/Preview/TempleTravelPreview.cs),
+  [WorldMapPreview.cs](../../src/Preview/WorldMapPreview.cs)).
+
+  | Mapa | Script | Lista | Mensagem 100 |
+  |---:|---|---:|---|
+  | 9 | `kladwtwn.int` | 219 | You have entered a small town called Klamath. |
+  | 10 | `klamall.int` | 963 | You have entered Trapper Town. |
+  | 11 | `klaratcv.int` | 1486 | You enter a series of tunnels beneath Trapper Town. The smell of rat droppings is quite strong. |
+  | 12 | `klatoxcv.int` | 311 | You have entered the toxic caves. |
+  | 13 | `klatrap.int` | 964 | You have entered a wooded area. |
+  | 48 | `klacanyn.int` | 342 | You have entered a canyon near Klamath. |
+
+  A Grazing já tinha a sua (`RunGrazingEnter`).
+- **Carisma no Downtown.** Na mesma primeira visita, o `kladwtwn` (@980) soma à reputação de Klamath (GVAR 48) o
+  Carisma acima de 5: `var 6 = get_critter_stat(dude, 3); if (var 6 > 5) { var 6 -= 5; GVAR 48 += var 6; }`.
+- **GVAR 27.** O `klaratcv` zera o GVAR_LOAD_MAP_INDEX (27) a cada entrada. O `klacanyn` RPU não o zera.
+- O gancho (`RunKlamathEntry`, [WorldKlamathEntry.cs](../../src/Runtime/WorldKlamathEntry.cs)) roda antes do
+  restante do `kladwtwn` (`RunRustledHerdArrival`). A primeira visita é a do `_enteredMaps`, salvo no checkpoint.
+
+**Diferenças para o CE.** Fica de fora o restante dos `map_enter_p_proc`: a iluminação sazonal, o `override_map_start`
+do Downtown, o GVAR 188 e os ramos do `klatoxcv`. Nada disso roda no Vanilla, onde os scripts de mapa não estão
+fixados.
+
+No `--klamath-travel-report` da RPU (`KLAMATH_TRAVEL_OK`), um dude com Carisma 8 percorreu Downtown, Mall, Downtown,
+Trapping Caves, Canyon, Rat Caves e Toxic Caves:
+- cada mapa mostrou a sua frase uma vez, e o segundo Downtown não mostrou nenhuma;
+- o GVAR 48 subiu 3, e o GVAR 27 ficou em 0 nas Rat Caves;
+- depois do save/load, Canyon e Downtown não repetiram nada.
+
+O relatório também passou no Vanilla, assim como o `--klamath-talk-report` da RPU. O self-test passou com 726 grupos.
+A `Validate-Temple` passou com 35/35 na RPU e 34/34 no Vanilla.
+[KlamathTravelReport.cs](../../tools/TempleInspector/KlamathTravelReport.cs)

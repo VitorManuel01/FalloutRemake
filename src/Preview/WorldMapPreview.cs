@@ -88,6 +88,8 @@ public partial class TemplePreview
         FocusEntry();
         _suppressAutoExitHex = destination.Hex;
         NavigationStatus($"Chegou a {area.Name} · {entrance.MapLookupName}");
+        // KLA-001 slice 26: the map script's first-run "You have entered ..." line.
+        foreach (string line in _campaign.TakeMapEntryLines()) _hud.Modular.AppendLog("exploration", line, repeat: true);
     }
     /// <summary>Loads an Arroyo exterior map (4 Village, 5 Bridge, 35 Garden, 126 Temple) cleanly into the 3D scene.</summary>
     private void LoadArroyoExteriorPreviewMap(int mapId)

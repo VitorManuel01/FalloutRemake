@@ -179,9 +179,10 @@ public sealed partial class WorldSession
         if (!area.Travel.CanArrive(entry)) return null;
         area.Travel.Arrive(entry);
         CurrentMap = mapId;
-        _enteredMaps.Add(mapId);
+        bool firstVisit = _enteredMaps.Add(mapId);
         _worldMap = route with { Active = false };
         ResetSneak();
+        RunKlamathEntry(firstVisit);
         RunRustledHerdArrival();
         RunSmileyTownArrival();
         RunKlamathRestock();

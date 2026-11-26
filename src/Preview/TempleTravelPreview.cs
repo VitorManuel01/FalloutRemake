@@ -117,6 +117,7 @@ public partial class TemplePreview
         int award = _campaign.Experience - xp;
         NavigationStatus(award > 0 ? $"Chegou a {DestinationName(destination)} · recompensa +{award} XP{LevelUpText(level)}"
             : $"Chegou a {DestinationName(destination)} · portas e XP preservados");
+        foreach (string line in _campaign.TakeMapEntryLines()) _hud.Modular.AppendLog("exploration", line, repeat: true);
         foreach (string line in _campaign.TakeGrazingLines()) _hud.Modular.AppendLog("exploration", line, repeat: true);
         ShowSmileyLines();
     }

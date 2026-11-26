@@ -471,6 +471,7 @@ public sealed partial class WorldSession
         bool firstVisit = _enteredMaps.Add(destination.Map);
         RunGrazingExit(previousMap);
         RunGrazingEnter(firstVisit);
+        RunKlamathEntry(firstVisit);
         RunRustledHerdArrival();
         LeaveSmileyCave(previousMap);
         RunSmileyTownArrival();
