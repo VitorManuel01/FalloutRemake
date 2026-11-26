@@ -27,21 +27,18 @@ uniform sampler2DArray albedo_layers : source_color, filter_linear_mipmap_anisot
 uniform sampler2DArray normal_layers : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2DArray orm_layers : filter_linear_mipmap_anisotropic, repeat_enable;
 
-uniform sampler2D asphalt_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2D asphalt_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2D asphalt_orm : hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
-
 uniform sampler2D asphalt_dmg_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D asphalt_dmg_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D asphalt_dmg_orm : hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
 
-uniform sampler2D sidewalk_crk_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2D sidewalk_crk_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2D sidewalk_crk_orm : hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D rubble_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D rubble_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D rubble_orm : hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
 
 uniform float world_uv_scale = 0.24;
 
 varying vec3 v_world_pos;
+varying vec3 v_world_nrm;
 
 float k_hash21(vec2 p) {
     p = fract(p * vec2(123.34, 456.21));
@@ -73,125 +70,295 @@ float k_fbm(vec2 p) {
 
 void vertex() {
     v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+    v_world_nrm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 }
 
 void fragment() {
     vec2 wp = v_world_pos.xz;
+    float wy = v_world_pos.y;
     float n1 = k_vnoise(wp * 0.85) - 0.5;
     float n2 = k_vnoise(wp * 2.10 + 9.2) - 0.5;
     float macro = k_fbm(wp * 0.13);
     float mid_n = k_fbm(wp * 0.48 + vec2(4.1, 7.3));
 
     vec4 raw_splat = texture(splat_map, clamp(UV, vec2(0.0005), vec2(0.9995)));
-    vec4 jit_splat = texture(splat_map, clamp(UV + vec2(n1, n2) * 0.0024, vec2(0.0005), vec2(0.9995)));
-    vec4 det = texture(detail_map, clamp(UV, vec2(0.0005), vec2(0.9995)));
+    vec4 jit_splat = texture(splat_map, clamp(UV + vec2(n1, n2) * 0.0028, vec2(0.0005), vec2(0.9995)));
 
-    // Anti-tiled dual-scale UVs for genuine Fallout 4 2K Asphalt & Cracked Concrete
-    mat2 rot_uv = mat2(vec2(0.866, 0.500), vec2(-0.500, 0.866));
-    vec2 uv_a1 = wp * 0.26;
-    vec2 uv_a2 = (rot_uv * wp) * 0.17 + vec2(3.71, 6.13);
-    float a_mix = smoothstep(0.26, 0.74, macro * 0.62 + mid_n * 0.38);
-
-    vec3 a_intact_col = mix(texture(asphalt_albedo, uv_a1).rgb, texture(asphalt_albedo, uv_a2).rgb, a_mix * 0.58);
-    vec3 a_intact_nrm = normalize(mix(texture(asphalt_normal, uv_a1).rgb * 2.0 - 1.0, texture(asphalt_normal, uv_a2).rgb * 2.0 - 1.0, a_mix * 0.55));
-    vec3 a_intact_orm = mix(texture(asphalt_orm, uv_a1).rgb, texture(asphalt_orm, uv_a2).rgb, a_mix * 0.58);
-
-    vec2 uv_ad1 = wp * 0.31 + vec2(1.13, 2.41);
-    vec2 uv_ad2 = (rot_uv * wp) * 0.21 + vec2(5.19, 0.87);
-    vec3 a_dmg_col = mix(texture(asphalt_dmg_albedo, uv_ad1).rgb, texture(asphalt_dmg_albedo, uv_ad2).rgb, a_mix * 0.55);
-    vec3 a_dmg_nrm = normalize(mix(texture(asphalt_dmg_normal, uv_ad1).rgb * 2.0 - 1.0, texture(asphalt_dmg_normal, uv_ad2).rgb * 2.0 - 1.0, a_mix * 0.52));
-    vec3 a_dmg_orm = mix(texture(asphalt_dmg_orm, uv_ad1).rgb, texture(asphalt_dmg_orm, uv_ad2).rgb, a_mix * 0.55);
-
-    // Height-modulated organic fracture transition between asphalt/cracked concrete and frontier dirt!
-    float height_edge = (a_dmg_orm.r - 0.5) * 0.34 + (mid_n - 0.5) * 0.26;
     float w_wood = smoothstep(0.35, 0.72, raw_splat.a);
-    float w_sw_raw = clamp(jit_splat.g + height_edge * 0.55, 0.0, 1.0);
-    float w_sidewalk = smoothstep(0.34, 0.62, w_sw_raw) * (1.0 - w_wood);
-    float w_asph_raw = clamp(jit_splat.r + height_edge * 0.72, 0.0, 1.0);
-    float w_asphalt = smoothstep(0.28, 0.56, w_asph_raw) * (1.0 - w_wood) * (1.0 - w_sidewalk);
-    float w_garden = smoothstep(0.24, 0.62, jit_splat.b) * (1.0 - w_wood) * (1.0 - w_sidewalk) * (1.0 - w_asphalt);
-    float w_dirt = max(0.0, 1.0 - (w_wood + w_sidewalk + w_asphalt + w_garden));
+    float w_garden = smoothstep(0.24, 0.62, jit_splat.b) * (1.0 - w_wood);
+    // Roadbed / sub-base gravel weight wherever sculpted earth lies under or around fractured 3D asphalt & broken concrete!
+    float w_roadbed = clamp(jit_splat.r * 0.92 + jit_splat.g * 0.48, 0.0, 1.0) * (1.0 - w_wood) * (1.0 - w_garden);
+    float w_dirt = max(0.0, 1.0 - (w_wood + w_garden));
 
-    // Base Oregon frontier dirt & tilled garden soil from Arroyo seamless 1024px layers
     vec2 uv = wp * world_uv_scale;
     vec3 dirt_tex = texture(albedo_layers, vec3(uv, 0.0)).rgb;
     vec3 path_tex = texture(albedo_layers, vec3(uv * 1.25, 1.0)).rgb;
     vec3 gard_tex = texture(albedo_layers, vec3(uv * 1.15, 2.0)).rgb;
     vec3 n_dirt = texture(normal_layers, vec3(uv, 0.0)).rgb * 2.0 - 1.0;
+    vec3 n_path = texture(normal_layers, vec3(uv * 1.25, 1.0)).rgb * 2.0 - 1.0;
     vec3 n_gard = texture(normal_layers, vec3(uv * 1.15, 2.0)).rgb * 2.0 - 1.0;
 
-    // 0. Oregon Frontier Dirt (gritty desaturated dusty taupe-gravel matching FO2 Klamath edg1000..edgs004: L~74..82, R/B~1.36!)
+    // 0. Sculpted Oregon Frontier Dirt (height-driven dust ridges, eroded rut darkening & slope gravel exposure!)
     vec3 dirt_raw = mix(dirt_tex, path_tex, 0.38);
     float dirt_luma = dot(dirt_raw, vec3(0.2126, 0.7152, 0.0722));
     vec3 dirt_desat = mix(dirt_raw, vec3(dirt_luma), 0.54);
     float pebble_grit = (k_vnoise(wp * 5.8) - 0.5) * 0.16 + (k_vnoise(wp * 13.5 + 3.1) - 0.5) * 0.09;
+    float slope_steep = clamp(1.0 - v_world_nrm.y, 0.0, 1.0);
+    float low_pit = smoothstep(0.010, -0.075, wy);
+    float high_crest = smoothstep(0.055, 0.175, wy);
+
     vec3 dirt_col = dirt_desat * vec3(0.41, 0.39, 0.37) * mix(0.84, 1.12, macro) * (1.0 + pebble_grit);
+    // Darker compacted soil inside eroded gullies & depressions; subtle dry windblown dust on raised mounds/drifts!
+    dirt_col *= mix(1.0, 0.72, low_pit * 0.90);
+    dirt_col *= mix(1.0, 1.13, high_crest * 0.80);
+    dirt_col *= mix(1.0, 0.82, smoothstep(0.010, 0.11, slope_steep));
 
-    // 1. Genuine Fallout 4 2K Cracked Asphalt Road (deep charcoal-black L~29..34, R/B~1.01 with organic damage & gutter line)
-    float dmg_w = clamp(det.r * 0.85 + smoothstep(0.52, 0.86, mid_n) * 0.30, 0.0, 1.0);
-    vec3 asphalt_col = mix(a_intact_col, a_dmg_col, dmg_w) * vec3(1.10, 1.06, 0.99) * mix(0.86, 1.14, macro);
-    vec3 asphalt_nrm = normalize(mix(a_intact_nrm, a_dmg_nrm, dmg_w));
-    vec3 asph_orm = mix(a_intact_orm, a_dmg_orm, dmg_w);
+    // 1. Crushed-Stone Gravel Sub-Base & Crumbled Tar Grit exposed inside carved 3D potholes & beneath broken 3D asphalt!
+    mat2 rot_uv = mat2(vec2(0.866, 0.500), vec2(-0.500, 0.866));
+    vec2 uv_r1 = wp * 0.42;
+    vec2 uv_r2 = (rot_uv * wp) * 0.31 + vec2(4.1, 2.7);
+    vec3 rub_col = mix(texture(rubble_albedo, uv_r1).rgb, texture(asphalt_dmg_albedo, uv_r2).rgb, 0.40);
+    vec3 rub_nrm = normalize(mix(texture(rubble_normal, uv_r1).rgb * 2.0 - 1.0, texture(asphalt_dmg_normal, uv_r2).rgb * 2.0 - 1.0, 0.40));
+    vec3 rub_orm = mix(texture(rubble_orm, uv_r1).rgb, texture(asphalt_dmg_orm, uv_r2).rgb, 0.40);
 
-    // Dusty gravel creeping into damaged asphalt edges & subtle weathered FO2 gutter edge stripe
-    float edge_dust = smoothstep(0.45, 0.92, det.r) * smoothstep(0.42, 0.78, mid_n) * 0.28;
-    float gutter_line = det.g * smoothstep(0.28, 0.72, mid_n * 0.7 + a_intact_orm.r * 0.3) * 0.26;
-    float curb_ao = det.b;
-    asphalt_col = mix(asphalt_col, dirt_col * 0.58, edge_dust + curb_ao * 0.12);
-    asphalt_col = mix(asphalt_col, vec3(0.068, 0.068, 0.068), gutter_line);
-    asphalt_col *= (1.0 - curb_ao * 0.44);
-    // Crisp dark fractured asphalt lip right where asphalt dissolves into dirt
-    float asph_fracture_rim = smoothstep(0.18, 0.48, w_asph_raw) * (1.0 - smoothstep(0.48, 0.72, w_asph_raw)) * (1.0 - w_sidewalk);
-    asphalt_col *= (1.0 - asph_fracture_rim * 0.34);
+    float subbase_mix = w_roadbed * clamp(0.32 + low_pit * 0.52 + smoothstep(0.32, 0.78, mid_n) * 0.24, 0.0, 0.86);
+    vec3 subbase_col = mix(dirt_col * 0.72, rub_col * vec3(1.12, 1.05, 0.96), 0.58) * mix(1.0, 0.70, low_pit);
+    vec3 earth_col = mix(dirt_col, subbase_col, subbase_mix);
+    vec3 earth_nrm = normalize(mix(mix(n_dirt, n_path, 0.35), rub_nrm, subbase_mix * 0.72));
 
-    // 2. Crumbling Ground-Level Concrete Edge (curb20..35 transitions) using FO4 KlaStreet_FO4SidewalkCracked
-    vec2 uv_sw1 = wp * 0.32;
-    vec2 uv_sw2 = (rot_uv * wp) * 0.22 + vec2(2.3, 4.7);
-    vec3 sw_col = mix(texture(sidewalk_crk_albedo, uv_sw1).rgb, texture(sidewalk_crk_albedo, uv_sw2).rgb, a_mix * 0.45);
-    vec3 sw_nrm = normalize(mix(texture(sidewalk_crk_normal, uv_sw1).rgb * 2.0 - 1.0, texture(sidewalk_crk_normal, uv_sw2).rgb * 2.0 - 1.0, a_mix * 0.45));
-    vec3 sw_orm = mix(texture(sidewalk_crk_orm, uv_sw1).rgb, texture(sidewalk_crk_orm, uv_sw2).rgb, a_mix * 0.45);
-    sw_col *= vec3(1.03, 1.00, 0.94) * mix(0.86, 1.08, macro);
-    sw_col = mix(sw_col, dirt_col * 0.72, smoothstep(0.46, 0.84, mid_n) * 0.26);
+    // 2. Sculpted 3D Tilled Dark Garden Soil (real 3D furrow ridges + damp darkened troughs!)
+    float trough_damp = smoothstep(0.025, -0.032, wy);
+    vec3 garden_col = gard_tex * vec3(0.44, 0.39, 0.33) * mix(1.14, 0.68, trough_damp);
 
-    // 3. Tilled Dark Garden Soil
-    float furrow = sin(wp.x * 8.5 + k_vnoise(wp * 1.4) * 1.8) * 0.5 + 0.5;
-    vec3 garden_col = gard_tex * vec3(0.42, 0.37, 0.31) * mix(0.74, 1.14, furrow);
-
-    // 4. Interior wood fallback (covered by KlamathFloor_DarkWood2K deck at Y=+0.0045m)
+    // 3. Interior wood fallback (covered by KlamathFloor_DarkWood2K deck at Y=+0.0045m)
     vec3 wood_col = vec3(0.018, 0.015, 0.013);
 
-    vec3 albedo = dirt_col * w_dirt
-        + asphalt_col * w_asphalt
-        + sw_col * w_sidewalk
+    vec3 albedo = earth_col * w_dirt
         + garden_col * w_garden
         + wood_col * w_wood;
 
     vec3 norm = normalize(
-        n_dirt * (w_dirt + w_wood)
-        + asphalt_nrm * w_asphalt
-        + sw_nrm * w_sidewalk
+        earth_nrm * (w_dirt + w_wood)
         + n_gard * w_garden);
 
-    float rough = 0.93 * w_dirt
-        + clamp(asph_orm.g, 0.78, 0.98) * w_asphalt
-        + clamp(sw_orm.g, 0.84, 0.98) * w_sidewalk
-        + 0.94 * w_garden
+    float rough = mix(0.93, clamp(rub_orm.g, 0.86, 0.99), subbase_mix) * w_dirt
+        + mix(0.95, 0.82, trough_damp) * w_garden
         + 0.84 * w_wood;
 
-    float ao = 1.0 * w_dirt
-        + clamp(asph_orm.r * (1.0 - curb_ao * 0.36) * (1.0 - asph_fracture_rim * 0.25), 0.28, 1.0) * w_asphalt
-        + clamp(sw_orm.r, 0.36, 1.0) * w_sidewalk
-        + 0.90 * w_garden
+    float ao = mix(1.0, rub_orm.r, subbase_mix * 0.65) * mix(1.0, 0.62, low_pit) * w_dirt
+        + mix(0.96, 0.66, trough_damp) * w_garden
         + 0.85 * w_wood;
 
     ALBEDO = albedo;
     NORMAL_MAP = norm * 0.5 + 0.5;
-    NORMAL_MAP_DEPTH = mix(1.16, 1.32, w_asphalt + w_sidewalk);
-    ROUGHNESS = clamp(rough, 0.76, 0.99);
-    AO = clamp(ao, 0.28, 1.0);
-    AO_LIGHT_AFFECT = 0.62;
+    NORMAL_MAP_DEPTH = mix(1.18, 1.38, subbase_mix + w_garden * 0.35);
+    ROUGHNESS = clamp(rough, 0.78, 0.99);
+    AO = clamp(ao, 0.30, 1.0);
+    AO_LIGHT_AFFECT = 0.66;
     METALLIC = 0.0;
-    SPECULAR = mix(0.09, 0.13, w_asphalt);
+    SPECULAR = mix(0.08, 0.12, subbase_mix);
+}
+";
+
+    private const string KlamathAsphalt3DShaderCode = @"
+shader_type spatial;
+render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_schlick_ggx;
+
+uniform sampler2D asphalt_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D asphalt_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D asphalt_orm : hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
+
+uniform sampler2D asphalt_dmg_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D asphalt_dmg_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D asphalt_dmg_orm : hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
+
+uniform sampler2D rubble_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D rubble_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D rubble_orm : hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
+
+uniform sampler2D detail_map : filter_linear, repeat_disable;
+
+varying vec3 v_world_pos;
+varying vec3 v_world_nrm;
+varying vec4 v_vcol;
+
+float a_hash21(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+}
+
+float a_vnoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(
+        mix(a_hash21(i), a_hash21(i + vec2(1.0, 0.0)), f.x),
+        mix(a_hash21(i + vec2(0.0, 1.0)), a_hash21(i + vec2(1.0, 1.0)), f.x),
+        f.y);
+}
+
+void vertex() {
+    v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+    v_world_nrm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+    v_vcol = COLOR;
+}
+
+void fragment() {
+    vec2 wp = v_world_pos.xz;
+    vec4 det = texture(detail_map, clamp(UV, vec2(0.0005), vec2(0.9995)));
+
+    float edge_frac = v_vcol.r; // 0 = top asphalt, 0.45..0.80 = beveled chipped lip, 0.90..1.0 = vertical broken tar wall
+    float crack_dep = v_vcol.g; // physical 3D V-crack depth
+    float dust_bury = v_vcol.b; // organic soil-burial proximity where dirt banks over broken asphalt
+    float curb_ao = v_vcol.a;   // gutter contact AO
+
+    float macro = a_vnoise(wp * 0.16) * 0.65 + a_vnoise(wp * 0.44 + 4.3) * 0.35;
+    float grit = a_vnoise(wp * 3.8 + 1.9);
+
+    mat2 rot_uv = mat2(vec2(0.866, 0.500), vec2(-0.500, 0.866));
+    vec2 uv_a1 = wp * 0.27;
+    vec2 uv_a2 = (rot_uv * wp) * 0.18 + vec2(3.71, 6.13);
+    float amix = smoothstep(0.26, 0.74, macro);
+
+    vec3 a_intact_col = mix(texture(asphalt_albedo, uv_a1).rgb, texture(asphalt_albedo, uv_a2).rgb, amix * 0.56);
+    vec3 a_intact_nrm = normalize(mix(texture(asphalt_normal, uv_a1).rgb * 2.0 - 1.0, texture(asphalt_normal, uv_a2).rgb * 2.0 - 1.0, amix * 0.52));
+    vec3 a_intact_orm = mix(texture(asphalt_orm, uv_a1).rgb, texture(asphalt_orm, uv_a2).rgb, amix * 0.56);
+
+    vec2 uv_ad1 = wp * 0.32 + vec2(1.13, 2.41);
+    vec2 uv_ad2 = (rot_uv * wp) * 0.22 + vec2(5.19, 0.87);
+    vec3 a_dmg_col = mix(texture(asphalt_dmg_albedo, uv_ad1).rgb, texture(asphalt_dmg_albedo, uv_ad2).rgb, amix * 0.54);
+    vec3 a_dmg_nrm = normalize(mix(texture(asphalt_dmg_normal, uv_ad1).rgb * 2.0 - 1.0, texture(asphalt_dmg_normal, uv_ad2).rgb * 2.0 - 1.0, amix * 0.50));
+    vec3 a_dmg_orm = mix(texture(asphalt_dmg_orm, uv_ad1).rgb, texture(asphalt_dmg_orm, uv_ad2).rgb, amix * 0.54);
+
+    float dmg_w = clamp(det.r * 0.80 + crack_dep * 0.65 + edge_frac * 0.50, 0.0, 1.0);
+    vec3 top_col = mix(a_intact_col, a_dmg_col, dmg_w) * vec3(1.10, 1.06, 0.99) * mix(0.86, 1.14, macro);
+    vec3 top_nrm = normalize(mix(a_intact_nrm, a_dmg_nrm, dmg_w));
+    vec3 top_orm = mix(a_intact_orm, a_dmg_orm, dmg_w);
+
+    // Triplanar side texture for physical 4..6cm vertical broken asphalt cross-sections (zero UV stretch!)
+    vec2 side_uv = vec2((wp.x + wp.y) * 1.45, v_world_pos.y * 5.2);
+    vec3 side_col = texture(rubble_albedo, side_uv).rgb * vec3(0.72, 0.70, 0.68);
+    vec3 side_nrm = texture(rubble_normal, side_uv).rgb * 2.0 - 1.0;
+    vec3 side_orm = texture(rubble_orm, side_uv).rgb;
+
+    float wall_w = smoothstep(0.42, 0.88, edge_frac);
+    vec3 col = mix(top_col, side_col, wall_w * 0.78);
+    vec3 nrm = normalize(mix(top_nrm, side_nrm, wall_w * 0.80));
+    vec3 orm = mix(top_orm, side_orm, wall_w * 0.75);
+
+    // Subtle chipped stone aggregate highlight right on the 3D fractured bevel shoulder!
+    float shoulder_rim = smoothstep(0.25, 0.55, edge_frac) * (1.0 - smoothstep(0.65, 0.92, edge_frac));
+    col *= (1.0 + shoulder_rim * 0.32 * (0.6 + grit * 0.8));
+
+    // Subtle weathered FO2 gutter edge stripe on intact top road next to curbs
+    float gutter_line = det.g * (1.0 - wall_w) * smoothstep(0.28, 0.72, macro * 0.7 + a_intact_orm.r * 0.3) * 0.24;
+    col = mix(col, vec3(0.068, 0.068, 0.068), gutter_line);
+
+    // Dusty frontier earth accumulating inside deep 3D V-cracks AND along lower edges buried by terrain drifts!
+    vec3 dust_earth = vec3(0.118, 0.098, 0.078) * mix(0.84, 1.12, grit);
+    float crack_dirt = smoothstep(0.38, 0.90, crack_dep) * (1.0 - wall_w) * 0.54;
+    float burial_dust = smoothstep(0.14, 0.86, dust_bury) * (0.38 + wall_w * 0.42);
+    col = mix(col, dust_earth, clamp(crack_dirt + burial_dust, 0.0, 0.82));
+
+    // Deep physical cavity AO inside 3D cracks, at curb gutter foot, and at vertical fracture base
+    float crack_ao = 1.0 - smoothstep(0.12, 0.82, crack_dep) * 0.54;
+    float base_ao = 1.0 - wall_w * smoothstep(0.42, 0.92, dust_bury) * 0.46;
+    col *= (1.0 - curb_ao * 0.42) * mix(1.0, crack_ao, 0.68);
+
+    ALBEDO = col;
+    NORMAL_MAP = nrm * 0.5 + 0.5;
+    NORMAL_MAP_DEPTH = mix(1.30, 1.55, max(wall_w, crack_dep));
+    ROUGHNESS = clamp(orm.g + (crack_dirt + burial_dust) * 0.08, 0.80, 0.99);
+    AO = clamp(orm.r * crack_ao * base_ao * (1.0 - curb_ao * 0.35), 0.24, 1.0);
+    AO_LIGHT_AFFECT = 0.68;
+    METALLIC = 0.0;
+    SPECULAR = mix(0.13, 0.08, max(wall_w, burial_dust));
+}
+";
+
+    private const string KlamathBrokenConcrete3DShaderCode = @"
+shader_type spatial;
+render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_schlick_ggx;
+
+uniform sampler2D cracked_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D cracked_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D cracked_orm : hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
+
+uniform sampler2D rubble_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D rubble_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D rubble_orm : hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
+
+varying vec3 v_world_pos;
+varying vec4 v_vcol;
+
+float c_hash21(vec2 p) {
+    p = fract(p * vec2(127.1, 311.7));
+    p += dot(p, p + 34.23);
+    return fract(p.x * p.y);
+}
+
+float c_vnoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(
+        mix(c_hash21(i), c_hash21(i + vec2(1.0, 0.0)), f.x),
+        mix(c_hash21(i + vec2(0.0, 1.0)), c_hash21(i + vec2(1.0, 1.0)), f.x),
+        f.y);
+}
+
+void vertex() {
+    v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+    v_vcol = COLOR;
+}
+
+void fragment() {
+    vec2 wp = v_world_pos.xz;
+    float edge_frac = v_vcol.r;
+    float crack_dep = v_vcol.g;
+    float dust_bury = v_vcol.b;
+
+    float macro = c_vnoise(wp * 0.20) * 0.6 + c_vnoise(wp * 0.58 + 5.1) * 0.4;
+    float grit = c_vnoise(wp * 4.2 + 2.3);
+
+    mat2 rot_uv = mat2(vec2(0.866, 0.500), vec2(-0.500, 0.866));
+    vec2 uv1 = wp * 0.33;
+    vec2 uv2 = (rot_uv * wp) * 0.24 + vec2(2.3, 4.7);
+    vec3 top_col = mix(texture(cracked_albedo, uv1).rgb, texture(cracked_albedo, uv2).rgb, macro * 0.46) * vec3(1.04, 1.01, 0.94);
+    vec3 top_nrm = normalize(mix(texture(cracked_normal, uv1).rgb * 2.0 - 1.0, texture(cracked_normal, uv2).rgb * 2.0 - 1.0, macro * 0.46));
+    vec3 top_orm = mix(texture(cracked_orm, uv1).rgb, texture(cracked_orm, uv2).rgb, macro * 0.46);
+
+    vec2 side_uv = vec2((wp.x + wp.y) * 1.4, v_world_pos.y * 5.2);
+    vec3 side_col = texture(rubble_albedo, side_uv).rgb * vec3(1.16, 1.13, 1.08);
+    vec3 side_nrm = texture(rubble_normal, side_uv).rgb * 2.0 - 1.0;
+    vec3 side_orm = texture(rubble_orm, side_uv).rgb;
+
+    float wall_w = smoothstep(0.45, 0.90, edge_frac);
+    vec3 col = mix(top_col, side_col, wall_w * 0.80) * mix(0.86, 1.08, macro);
+    vec3 nrm = normalize(mix(top_nrm, side_nrm, wall_w * 0.80));
+    vec3 orm = mix(top_orm, side_orm, wall_w * 0.78);
+
+    // Chipped concrete fracture highlight on broken shoulder
+    float lip = smoothstep(0.28, 0.60, edge_frac) * (1.0 - smoothstep(0.68, 0.92, edge_frac));
+    col *= (1.0 + lip * 0.18);
+
+    // Frontier earth emerging in concrete cracks and dusting soil-buried edges
+    vec3 dust_earth = vec3(0.118, 0.098, 0.080) * mix(0.86, 1.12, grit);
+    float dust_w = clamp(smoothstep(0.42, 0.90, crack_dep) * 0.36 + smoothstep(0.16, 0.86, dust_bury) * (0.36 + wall_w * 0.36), 0.0, 0.78);
+    col = mix(col, dust_earth, dust_w);
+
+    float crack_ao = 1.0 - smoothstep(0.15, 0.85, crack_dep) * 0.42;
+    col *= mix(1.0, crack_ao, 0.55);
+
+    ALBEDO = col;
+    NORMAL_MAP = nrm * 0.5 + 0.5;
+    NORMAL_MAP_DEPTH = mix(1.26, 1.48, max(wall_w, crack_dep));
+    ROUGHNESS = clamp(orm.g + dust_w * 0.06, 0.84, 0.99);
+    AO = clamp(orm.r * crack_ao * (1.0 - wall_w * dust_bury * 0.35), 0.28, 1.0);
+    AO_LIGHT_AFFECT = 0.66;
+    METALLIC = 0.0;
+    SPECULAR = 0.09;
 }
 ";
 
@@ -374,6 +541,8 @@ void fragment() {
 ";
 
     private Shader? _klamathTerrainShader;
+    private Shader? _klamathAsphalt3DShader;
+    private Shader? _klamathBrokenConcrete3DShader;
     private Shader? _klamathSidewalkDeckShader;
     private Shader? _klamathInteriorFloorShader;
     private MeshInstance3D? _klamathTerrain;
@@ -457,20 +626,19 @@ void fragment() {
         mat.SetShaderParameter("orm_layers", _arroyoTerrainOrmArray!);
         mat.SetShaderParameter("world_uv_scale", 0.24f);
 
-        BindKlamathStreetPbr(mat, "asphalt", "KlaStreet_FO4Asphalt");
         BindKlamathStreetPbr(mat, "asphalt_dmg", "KlaStreet_FO4AsphaltDamaged");
-        BindKlamathStreetPbr(mat, "sidewalk_crk", "KlaStreet_FO4SidewalkCracked");
+        BindKlamathStreetPbr(mat, "rubble", "KlaStreet_FO4Rubble");
 
         _klamathTerrain = new MeshInstance3D
         {
             Name = "KlamathShadedTerrain",
             Mesh = mainMesh,
             MaterialOverride = mat,
-            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.On
         };
         _world.AddChild(_klamathTerrain);
 
-        // Wide outer frontier dirt skirt below Y=-0.04 so edges outside tile bounds never show void
+        // Wide outer frontier dirt skirt below Y=-0.22 so sculpted depressions & edges outside tile bounds never show void
         var skirtMesh = _worldResources.Own(new PlaneMesh { Size = new Vector2(260f, 260f) });
         var skirtMat = _worldResources.Own(new StandardMaterial3D
         {
@@ -483,20 +651,91 @@ void fragment() {
             Name = "KlamathOuterSkirt",
             Mesh = skirtMesh,
             MaterialOverride = skirtMat,
-            Position = new Vector3(-20f, -0.045f, -25f),
+            Position = new Vector3(-20f, -0.22f, -25f),
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
         };
         _klamathTerrain.AddChild(skirt);
 
-        // Build raised 3D Fallout 4 concrete sidewalks, sculpted beveled curbs, quarter-ellipse rounded corners & street details
+        // Build thick 3D fractured Fallout 4 asphalt slab + thick 3D crumbling concrete yard slabs + raised sidewalks/curbs/props
         // strictly as children of _klamathTerrain so [O] Original Floor toggle hides/restores them atomically!
         if (streetPlan != null)
+        {
+            BuildKlamathSculptedPavementMeshes(_klamathTerrain, streetPlan, detailTex);
             BuildKlamathSidewalkAndCurbKit(_klamathTerrain, streetPlan, detailTex);
+        }
 
         // Emit precision 2K PBR Interior Floor Decks (tp153..164 DarkWoodPlanks & cmt1000..8000 ShackIronPlates)
         BuildKlamathInteriorFloorDecks(_klamathTerrain, _layout.Floors, _layout.Origin, splatTex);
 
-        GD.Print($"KLAMATH_TERRAIN_OK: {_klamathTerrainPlan.TileCount} floor tiles, {_klamathTerrainPlan.RoofTileCount} roof tiles across {_klamathTerrainPlan.RoofClusters.Length} buildings.");
+        int asphTris = streetPlan?.AsphaltMesh?.TriangleCount ?? 0;
+        int concTris = streetPlan?.BrokenConcreteMesh?.TriangleCount ?? 0;
+        int crCount = streetPlan?.PotholeCraters?.Length ?? 0;
+        GD.Print($"KLAMATH_TERRAIN_OK: {_klamathTerrainPlan.TileCount} floor tiles ({_klamathTerrainPlan.Indices.Length / 3} sculpted terrain tris), {asphTris} 3D asphalt tris ({crCount} carved craters), {concTris} 3D broken-concrete tris, {_klamathTerrainPlan.RoofTileCount} roof tiles across {_klamathTerrainPlan.RoofClusters.Length} buildings.");
+    }
+
+    private ArrayMesh CommitSculptedMesh(KlamathSculptedMeshData data)
+    {
+        int vCount = data.Positions.Length / 3;
+        var verts = new Vector3[vCount];
+        var norms = new Vector3[vCount];
+        var uvs = new Vector2[vCount];
+        var cols = new Color[vCount];
+        for (int i = 0; i < vCount; i++)
+        {
+            verts[i] = new Vector3(data.Positions[i * 3], data.Positions[i * 3 + 1], data.Positions[i * 3 + 2]);
+            norms[i] = new Vector3(data.Normals[i * 3], data.Normals[i * 3 + 1], data.Normals[i * 3 + 2]);
+            uvs[i] = new Vector2(data.Uvs[i * 2], data.Uvs[i * 2 + 1]);
+            cols[i] = new Color(data.Colors[i * 4], data.Colors[i * 4 + 1], data.Colors[i * 4 + 2], data.Colors[i * 4 + 3]);
+        }
+        var arrays = new Godot.Collections.Array();
+        arrays.Resize((int)Mesh.ArrayType.Max);
+        arrays[(int)Mesh.ArrayType.Vertex] = verts;
+        arrays[(int)Mesh.ArrayType.Normal] = norms;
+        arrays[(int)Mesh.ArrayType.Tangent] = data.Tangents;
+        arrays[(int)Mesh.ArrayType.TexUV] = uvs;
+        arrays[(int)Mesh.ArrayType.Color] = cols;
+        arrays[(int)Mesh.ArrayType.Index] = data.Indices;
+        var mesh = _worldResources.Own(new ArrayMesh());
+        mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
+        return mesh;
+    }
+
+    private void BuildKlamathSculptedPavementMeshes(Node3D terrainParent, KlamathStreetPlan streetPlan, ImageTexture? detailTex)
+    {
+        if (streetPlan.AsphaltMesh is { TriangleCount: > 0 } asphData)
+        {
+            _klamathAsphalt3DShader ??= _resources.Own(new Shader { Code = KlamathAsphalt3DShaderCode });
+            var asphMat = _worldResources.Own(new ShaderMaterial { Shader = _klamathAsphalt3DShader });
+            BindKlamathStreetPbr(asphMat, "asphalt", "KlaStreet_FO4Asphalt");
+            BindKlamathStreetPbr(asphMat, "asphalt_dmg", "KlaStreet_FO4AsphaltDamaged");
+            BindKlamathStreetPbr(asphMat, "rubble", "KlaStreet_FO4Rubble");
+            if (detailTex != null)
+                asphMat.SetShaderParameter("detail_map", detailTex);
+
+            terrainParent.AddChild(new MeshInstance3D
+            {
+                Name = "KlamathAsphalt_3DSlab",
+                Mesh = CommitSculptedMesh(asphData),
+                MaterialOverride = asphMat,
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.On
+            });
+        }
+
+        if (streetPlan.BrokenConcreteMesh is { TriangleCount: > 0 } concData)
+        {
+            _klamathBrokenConcrete3DShader ??= _resources.Own(new Shader { Code = KlamathBrokenConcrete3DShaderCode });
+            var concMat = _worldResources.Own(new ShaderMaterial { Shader = _klamathBrokenConcrete3DShader });
+            BindKlamathStreetPbr(concMat, "cracked", "KlaStreet_FO4SidewalkCracked");
+            BindKlamathStreetPbr(concMat, "rubble", "KlaStreet_FO4Rubble");
+
+            terrainParent.AddChild(new MeshInstance3D
+            {
+                Name = "KlamathBrokenConcrete_3DSlab",
+                Mesh = CommitSculptedMesh(concData),
+                MaterialOverride = concMat,
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.On
+            });
+        }
     }
 
     private static void BindKlamathStreetPbr(ShaderMaterial mat, string paramPrefix, string texPrefix)
@@ -572,7 +811,7 @@ void fragment() {
         void EmitCurbSegment(float x0, float x1, float z0, float z1)
         {
             if (x1 - x0 < 0.02f || z1 - z0 < 0.02f) return;
-            curbAccum.AddChamferedBox(x0, x1, -0.005f, curbTopY, z0, z1, bevel: bevel, uvScale: curbUv, emitBottom: false);
+            curbAccum.AddChamferedBox(x0, x1, -0.065f, curbTopY, z0, z1, bevel: bevel, uvScale: curbUv, emitBottom: false);
         }
 
         foreach (KlamathSidewalkTile tile in streetPlan.SidewalkTiles)
@@ -626,8 +865,8 @@ void fragment() {
                     Vector3 cOutT1 = new(pivX + c1 * rxBev, curbTopY, pivZ + s1 * rzBev);
                     Vector3 cOutB0 = new(pivX + c0 * rx, curbTopY - bevel, pivZ + s0 * rz);
                     Vector3 cOutB1 = new(pivX + c1 * rx, curbTopY - bevel, pivZ + s1 * rz);
-                    Vector3 cGutt0 = new(pivX + c0 * rx, -0.005f, pivZ + s0 * rz);
-                    Vector3 cGutt1 = new(pivX + c1 * rx, -0.005f, pivZ + s1 * rz);
+                    Vector3 cGutt0 = new(pivX + c0 * rx, -0.065f, pivZ + s0 * rz);
+                    Vector3 cGutt1 = new(pivX + c1 * rx, -0.065f, pivZ + s1 * rz);
 
                     Vector3 outN0 = new Vector3(c0 / rx, 0f, s0 / rz).Normalized();
                     Vector3 outN1 = new Vector3(c1 / rx, 0f, s1 / rz).Normalized();
@@ -650,15 +889,15 @@ void fragment() {
             // Standard rectangular raised sidewalk deck slab (Y = +0.045m)
             DeckQuad(new(x0, deckY, z0), new(x1, deckY, z0), new(x1, deckY, z1), new(x0, deckY, z1), Vector3.Up);
 
-            // Emit clean vertical bevel skirts on exposed outer edges (where no adjacent raised sidewalk tile sits)
+            // Emit watertight vertical bevel skirts plunging to -0.065m so sculpted earth never exposes a gap under slabs!
             if (!HasRaisedAt(tile.Gx, tile.Gz - 1))
-                DeckQuad(new(x1, 0f, z0), new(x0, 0f, z0), new(x0, deckY, z0), new(x1, deckY, z0), Vector3.Forward);
+                DeckQuad(new(x1, -0.065f, z0), new(x0, -0.065f, z0), new(x0, deckY, z0), new(x1, deckY, z0), Vector3.Forward);
             if (!HasRaisedAt(tile.Gx, tile.Gz + 1))
-                DeckQuad(new(x0, 0f, z1), new(x1, 0f, z1), new(x1, deckY, z1), new(x0, deckY, z1), Vector3.Back);
+                DeckQuad(new(x0, -0.065f, z1), new(x1, -0.065f, z1), new(x1, deckY, z1), new(x0, deckY, z1), Vector3.Back);
             if (!HasRaisedAt(tile.Gx - 1, tile.Gz))
-                DeckQuad(new(x0, 0f, z0), new(x0, 0f, z1), new(x0, deckY, z1), new(x0, deckY, z0), Vector3.Left);
+                DeckQuad(new(x0, -0.065f, z0), new(x0, -0.065f, z1), new(x0, deckY, z1), new(x0, deckY, z0), Vector3.Left);
             if (!HasRaisedAt(tile.Gx + 1, tile.Gz))
-                DeckQuad(new(x1, 0f, z1), new(x1, 0f, z0), new(x1, deckY, z0), new(x1, deckY, z1), Vector3.Right);
+                DeckQuad(new(x1, -0.065f, z1), new(x1, -0.065f, z0), new(x1, deckY, z0), new(x1, deckY, z1), Vector3.Right);
 
             // Emit sculpted 3D concrete curb stones on straight street edges (leave clean opening for StormDrain & BrokenCurb!)
             if (tile.CurbDir != KlamathCurbDir.None && !tile.IsBrokenCurbTile)
@@ -760,7 +999,14 @@ void fragment() {
                 if (!dict.TryGetValue(path, out var list))
                     dict[path] = list = new List<Transform3D>();
                 var basis = new Basis(Vector3.Up, sp.YawRadians).Scaled(Vector3.One * sp.Scale);
-                list.Add(new Transform3D(basis, Point(sp.Position, 0f)));
+                float propY = sp.Kind switch
+                {
+                    KlamathStreetPropKind.Manhole => _klamathTerrainPlan!.SampleSurfaceHeight(sp.Position),
+                    KlamathStreetPropKind.AsphaltChunk or KlamathStreetPropKind.ConcreteChunk =>
+                        _klamathTerrainPlan!.SampleTerrainHeight(sp.Position) - 0.008f,
+                    _ => 0f
+                };
+                list.Add(new Transform3D(basis, Point(sp.Position, propY)));
             }
 
             EmitKlamathStreetPropBatches(terrainParent, solidBatches, castShadow: true);

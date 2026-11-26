@@ -72,8 +72,9 @@ public sealed record KlamathStreetPropPlacement(
     int VariantSeed);
 
 /// <summary>
-/// Pure .NET 3D street, raised concrete sidewalk, beveled curb, rounded intersection corner, and Fallout 4
-/// street prop/rubble layout extracted directly from Fallout 2 <c>road*</c>, <c>epagh*</c>, <c>curb*</c> and <c>rndcrn*</c> tiles.
+/// Pure .NET 3D street, thick fractured 3D asphalt pavement, crumbling 3D concrete yard slabs, raised concrete
+/// sidewalks, beveled curbs, rounded intersection corners, carved 3D pothole craters, and Fallout 4 street prop/rubble
+/// layout extracted directly from Fallout 2 <c>road*</c>, <c>epagh*</c>, <c>curb*</c> and <c>rndcrn*</c> tiles.
 /// </summary>
 public sealed record KlamathStreetPlan(
     KlamathSidewalkTile[] SidewalkTiles,
@@ -81,7 +82,10 @@ public sealed record KlamathStreetPlan(
     byte[] RaisedSidewalkMask,
     byte[] DetailRgba,
     int DetailWidth,
-    int DetailHeight)
+    int DetailHeight,
+    KlamathSculptedMeshData? AsphaltMesh = null,
+    KlamathSculptedMeshData? BrokenConcreteMesh = null,
+    KlamathPotholeCrater[]? PotholeCraters = null)
 {
     public const float SidewalkDeckY = 0.045f;
     public const float CurbTopY = 0.062f;
@@ -154,8 +158,8 @@ public sealed record KlamathRoofCluster(
 }
 
 /// <summary>
-/// Pure .NET continuous 3D terrain mesh, sub-tile 400x400 RGBA splatmap, per-building roof cluster plan,
-/// and Fallout 4 3D street/sidewalk/curb plan for Klamath Downtown (<c>maps/kladwtwn.map</c>, Map 9).
+/// Pure .NET high-resolution sculpted 3D terrain mesh, heightfield, sub-tile 400x400 RGBA splatmap, per-building
+/// roof cluster plan, and thick 3D fractured Fallout 4 street/sidewalk/curb plan for Klamath Downtown (Map 9).
 /// </summary>
 public sealed record KlamathTerrainPlan(
     int MapId,
@@ -171,7 +175,31 @@ public sealed record KlamathTerrainPlan(
     int SplatWidth,
     int SplatHeight,
     KlamathRoofCluster[] RoofClusters,
-    KlamathStreetPlan? StreetPlan = null);
+    KlamathStreetPlan? StreetPlan = null,
+    float[]? TerrainHeights = null,
+    float[]? SurfaceHeights = null,
+    int HeightGridWidth = 0,
+    int HeightGridHeight = 0)
+{
+    /// <summary>Bilinearly samples the raw sculpted 3D terrain earth elevation at layout-local coordinates.</summary>
+    public float SampleTerrainHeight(GroundPoint localPos) =>
+        TerrainHeights != null && HeightGridWidth > 1 && HeightGridHeight > 1
+            ? KlamathStreetMeshBuilder.SampleHeightGrid(TerrainHeights, HeightGridWidth, HeightGridHeight, KlamathStreetMeshBuilder.TerrainSubDiv, localPos, Origin)
+            : 0f;
+
+    /// <summary>
+    /// Samples the exact walkable 3D ground elevation across sculpted earth, thick 3D crowned asphalt,
+    /// carved 3D pothole bowls, crumbling 3D concrete slabs, and raised 3D sidewalks.
+    /// </summary>
+    public float SampleSurfaceHeight(GroundPoint localPos)
+    {
+        float swY = StreetPlan?.SampleSidewalkElevation(localPos, Origin) ?? 0f;
+        if (swY > 0.001f) return swY;
+        if (SurfaceHeights != null && HeightGridWidth > 1 && HeightGridHeight > 1)
+            return KlamathStreetMeshBuilder.SampleHeightGrid(SurfaceHeights, HeightGridWidth, HeightGridHeight, KlamathStreetMeshBuilder.TerrainSubDiv, localPos, Origin);
+        return SampleTerrainHeight(localPos);
+    }
+}
 
 public static class KlamathTerrainBuilder
 {
@@ -439,32 +467,13 @@ public static class KlamathTerrainBuilder
                     {
                         streetProps.Add(new KlamathStreetPropPlacement(KlamathStreetPropKind.Manhole, center, 0f, 1.0f, (int)(h & 0x7FFF)));
                     }
-                    else if (asph.Pothole && (h % 2u) == 0u)
+                    else if (asph.Asphalt is > 0.18f and < 0.68f && (h % 4u) == 0u)
                     {
-                        double jx = (((h >> 4) & 15u) / 15.0 - 0.5) * 0.55;
-                        double jz = (((h >> 8) & 15u) / 15.0 - 0.5) * 0.65;
-                        float yaw = ((h >> 12) & 31u) * (MathF.Tau / 32f);
-                        float sc = 0.76f + (((h >> 17) & 7u) / 7f) * 0.30f;
-                        var potPos = new GroundPoint(center.X + jx, center.Z + jz);
-                        streetProps.Add(new KlamathStreetPropPlacement(
-                            KlamathStreetPropKind.PotholeDecal,
-                            potPos,
-                            yaw, sc, (int)(h & 0x7FFF)));
-                        // Pair major road craters with a real 3D shattered FO4 asphalt chunk right on the rim!
-                        double rx = Math.Cos(yaw) * 0.42;
-                        double rz = Math.Sin(yaw) * 0.42;
-                        streetProps.Add(new KlamathStreetPropPlacement(
-                            KlamathStreetPropKind.AsphaltChunk,
-                            new GroundPoint(potPos.X + rx, potPos.Z + rz),
-                            yaw + 1.15f, 0.50f + (((h >> 20) & 7u) / 7f) * 0.24f, (int)((h >> 3) & 0x7FFF)));
-                    }
-                    else if (asph.Asphalt is > 0.18f and < 0.68f && (h % 3u) == 0u)
-                    {
-                        // Crumbling asphalt-to-dirt road border: scatter FO4 jagged asphalt slab chunks!
-                        double jx = (((h >> 4) & 31u) / 31.0 - 0.5) * 0.95;
-                        double jz = (((h >> 9) & 31u) / 31.0 - 0.5) * 1.05;
+                        // Additional FO4 jagged asphalt chunks scattered slightly into eroded dirt margins
+                        double jx = (((h >> 4) & 31u) / 31.0 - 0.5) * 1.05;
+                        double jz = (((h >> 9) & 31u) / 31.0 - 0.5) * 1.15;
                         float yaw = ((h >> 14) & 63u) * (MathF.Tau / 64f);
-                        float sc = 0.68f + (((h >> 20) & 15u) / 15f) * 0.42f;
+                        float sc = 0.62f + (((h >> 20) & 15u) / 15f) * 0.42f;
                         streetProps.Add(new KlamathStreetPropPlacement(
                             KlamathStreetPropKind.AsphaltChunk,
                             new GroundPoint(center.X + jx, center.Z + jz),
@@ -619,47 +628,58 @@ public static class KlamathTerrainBuilder
             }
         }
 
-        // Shared-vertex flat mesh over all occupied squares (zero seams)
-        const int vSize = GridSize + 1;
-        var vertMap = new int[vSize * vSize];
-        Array.Fill(vertMap, -1);
-        var positions = new List<float>(floors.Count * 6);
-        var normals = new List<float>(floors.Count * 6);
-        var tangents = new List<float>(floors.Count * 8);
-        var uvs = new List<float>(floors.Count * 4);
-        var indices = new List<int>(floors.Count * 6);
-
-        int GetVert(int vx, int vz)
+        // Extract 400x400 single-channel scalar fields for physical 3D terrain sculpting & thick 3D fractured pavement slabs!
+        var subAsphalt = new float[sW * sH];
+        var subAsphaltDmg = new float[sW * sH];
+        var subCurbAo = new float[sW * sH];
+        var subCrumbleConc = new float[sW * sH];
+        for (int py = 0; py < sH; py++)
         {
-            int key = vz * vSize + vx;
-            int idx = vertMap[key];
-            if (idx >= 0) return idx;
-            idx = positions.Count / 3;
-            vertMap[key] = idx;
-            float wx = (float)((vx - 0.5) * FalloutGrid.FloorWidth - origin.X);
-            float wz = (float)((vz - 0.5) * FalloutGrid.FloorDepth - origin.Z);
-            positions.Add(wx); positions.Add(0f); positions.Add(wz);
-            normals.Add(0f); normals.Add(1f); normals.Add(0f);
-            tangents.Add(1f); tangents.Add(0f); tangents.Add(0f); tangents.Add(1f);
-            uvs.Add(vx / (float)GridSize); uvs.Add(vz / (float)GridSize);
-            return idx;
+            int gz = py / SubRes;
+            for (int px = 0; px < sW; px++)
+            {
+                int gx = px / SubRes;
+                int sIdx = py * sW + px;
+                int rawIdx = sIdx * 4;
+                subAsphalt[sIdx] = rawSplat[rawIdx + 0];
+                subAsphaltDmg[sIdx] = rawDetail[rawIdx + 0];
+                subCurbAo[sIdx] = rawDetail[rawIdx + 2];
+                // Crumbling yard concrete = sidewalk weight on NON-raised, NON-cmt tiles (curb20..35)
+                if (raisedMask[gz * GridSize + gx] == 0 && !(floorArts[gx, gz] ?? "").StartsWith("cmt", StringComparison.Ordinal))
+                    subCrumbleConc[sIdx] = rawSplat[rawIdx + 1];
+            }
         }
+
+        // 1) Extract organic jagged 3D pothole craters directly from FO2 road/epagh tiles (replacing flat alpha decals!)
+        KlamathPotholeCrater[] potholeCraters = KlamathStreetMeshBuilder.BuildPotholeCraters(
+            occupied, floorLayers, floorArts, raisedMask, origin, ClassifyAsphaltTile);
+
+        // 2) Build high-resolution 5x5-per-tile sculpted 3D terrain mesh (hills, gullies, furrows, sediment drifts, crater bowls!)
+        KlamathStreetMeshBuilder.SculptedTerrainResult sculptedTerrain = KlamathStreetMeshBuilder.BuildSculptedTerrainMesh(
+            occupied, floorLayers, floorArts, raisedMask, subAsphalt, subAsphaltDmg, subCrumbleConc, potholeCraters, origin);
+
+        var surfaceHeights = (float[])sculptedTerrain.HeightGrid.Clone();
+
+        // 3) Build thick 3D fractured asphalt pavement slab (8x8 sub-cells/tile, physical thickness, V-cracks, holes & vertical lips!)
+        KlamathStreetMeshBuilder.FracturedSlabResult asphalt3D = KlamathStreetMeshBuilder.BuildThickFracturedAsphaltMesh(
+            occupied, raisedMask, subAsphalt, subAsphaltDmg, subCurbAo,
+            sculptedTerrain.HeightGrid, surfaceHeights,
+            sculptedTerrain.HeightGridWidth, sculptedTerrain.HeightGridHeight,
+            potholeCraters, origin);
+        streetProps.AddRange(asphalt3D.EdgeRubbleProps);
+
+        // 4) Build thick 3D fractured crumbling concrete yard slabs (curb20..35, 6x6 sub-cells/tile, physical thickness & cracks!)
+        KlamathStreetMeshBuilder.FracturedSlabResult concrete3D = KlamathStreetMeshBuilder.BuildThickCrumblingConcreteMesh(
+            occupied, raisedMask, subCrumbleConc,
+            sculptedTerrain.HeightGrid, surfaceHeights,
+            sculptedTerrain.HeightGridWidth, sculptedTerrain.HeightGridHeight,
+            origin);
+        streetProps.AddRange(concrete3D.EdgeRubbleProps);
 
         int tileCount = 0;
         for (int gz = 0; gz < GridSize; gz++)
-        {
             for (int gx = 0; gx < GridSize; gx++)
-            {
-                if (!occupied[gx, gz]) continue;
-                tileCount++;
-                int i00 = GetVert(gx, gz);
-                int i10 = GetVert(gx + 1, gz);
-                int i01 = GetVert(gx, gz + 1);
-                int i11 = GetVert(gx + 1, gz + 1);
-                indices.Add(i00); indices.Add(i10); indices.Add(i11);
-                indices.Add(i00); indices.Add(i11); indices.Add(i01);
-            }
-        }
+                if (occupied[gx, gz]) tileCount++;
 
         // Extract connected roof tile clusters directly from the MAP roof layer
         var roofClusters = new List<KlamathRoofCluster>();
@@ -738,23 +758,30 @@ public static class KlamathTerrainBuilder
             raisedMask,
             detail,
             sW,
-            sH);
+            sH,
+            asphalt3D.Mesh,
+            concrete3D.Mesh,
+            potholeCraters);
 
         return new KlamathTerrainPlan(
             mapId,
             tileCount,
             totalRoofTiles,
             origin,
-            positions.ToArray(),
-            normals.ToArray(),
-            tangents.ToArray(),
-            uvs.ToArray(),
-            indices.ToArray(),
+            sculptedTerrain.Positions,
+            sculptedTerrain.Normals,
+            sculptedTerrain.Tangents,
+            sculptedTerrain.SplatUvs,
+            sculptedTerrain.Indices,
             splat,
             sW,
             sH,
             roofClusters.ToArray(),
-            streetPlan);
+            streetPlan,
+            sculptedTerrain.HeightGrid,
+            surfaceHeights,
+            sculptedTerrain.HeightGridWidth,
+            sculptedTerrain.HeightGridHeight);
     }
 
     private static (GroundPoint Pos, float Yaw) CurbEdgeAnchor(GroundPoint tileCenter, KlamathCurbDir dir)

@@ -183,6 +183,11 @@ public partial class TemplePreview
 
             Transform3D tf = BuildKlamathWallTransform(asset.Bounds, piece);
             bool isFence = piece.Kind is KlamathWallPieceKind.FenceRail or KlamathWallPieceKind.FencePost;
+            if (isFence && _klamathTerrainPlan != null)
+            {
+                float fenceY = _klamathTerrainPlan.SampleSurfaceHeight(piece.Center);
+                tf.Origin = new Vector3(tf.Origin.X, tf.Origin.Y + fenceY, tf.Origin.Z);
+            }
             var dict = isFence ? fenceBatches : wallBatches;
             if (!dict.TryGetValue(assetPath, out var list))
                 dict[assetPath] = list = new List<Transform3D>();
@@ -339,10 +344,10 @@ public partial class TemplePreview
             ArroyoAsset? asset = LoadArroyoAsset(spec.AssetPath);
             if (asset == null) { _klamathMissingCount++; continue; }
 
-            float sidewalkY = !spec.WallMounted && _klamathTerrainPlan?.StreetPlan != null
-                ? _klamathTerrainPlan.StreetPlan.SampleSidewalkElevation(obj.Position, _layout.Origin)
+            float groundY = !spec.WallMounted && _klamathTerrainPlan != null
+                ? _klamathTerrainPlan.SampleSurfaceHeight(obj.Position)
                 : 0f;
-            Vector3 worldPos = Point(obj.Position, spec.HeightOffset + sidewalkY);
+            Vector3 worldPos = Point(obj.Position, spec.HeightOffset + groundY);
             float yaw = spec.YawRadians;
             bool skipMeshOverDoor = false;
 
@@ -397,7 +402,7 @@ public partial class TemplePreview
 
             if (spec.AnimatedFlame)
             {
-                AddKlamathFlame(propsNode, Point(obj.Position, spec.Category == KlamathPropCategory.StreetFixture && spec.DisplayLabel.Contains("Barrel") ? 0.92f : 0.28f), obj.Source.Offset);
+                AddKlamathFlame(propsNode, Point(obj.Position, groundY + (spec.Category == KlamathPropCategory.StreetFixture && spec.DisplayLabel.Contains("Barrel") ? 0.92f : 0.28f)), obj.Source.Offset);
             }
         }
 

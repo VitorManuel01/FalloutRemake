@@ -253,6 +253,63 @@ internal static class KlamathTests
                 Assert(File.Exists(alb) && File.Exists(nrm) && File.Exists(orm), $"Missing 2K FO4 street PBR texture set for {texPrefix}.");
             }
         });
+        check("KLA-005 physical 3D sculpted terrain, thick fractured asphalt slab, carved 3D craters, and crumbling concrete slabs preserve flat interiors", () =>
+        {
+            var tiles = new SquareTile[10000];
+            var floors = new List<PreviewFloor>();
+            for (int r = 40; r < 52; r++)
+            {
+                for (int c = 40; c < 52; c++)
+                {
+                    int sq = r * 100 + c;
+                    ushort fid = (r, c) switch
+                    {
+                        ( >= 42 and <= 44, >= 42 and <= 49) => 2, // road01 / epagh53 asphalt road
+                        (45, >= 42 and <= 49) => 3,               // curb20 crumbling concrete
+                        ( >= 46 and <= 48, >= 42 and <= 45) => 4, // tp159 interior wood floor (must stay strictly flat Y=0!)
+                        ( >= 46 and <= 48, >= 47 and <= 50) => 5, // gar2000 3D tilled garden furrows
+                        _ => 6                                     // edg5000 undulating 3D frontier dirt
+                    };
+                    uint raw = (1u << 16) | fid;
+                    tiles[sq] = new SquareTile(raw);
+                    floors.Add(new PreviewFloor(sq, raw, FalloutGrid.SquareCenter(sq)));
+                }
+            }
+            var layer = new MapLayer(0, tiles);
+            KlamathTerrainPlan plan = KlamathTerrainBuilder.Build(9, layer, floors, new GroundPoint(0, 0), id => id switch
+            {
+                2 => "epagh053.frm",
+                3 => "curb20.frm",
+                4 => "tp159.frm",
+                5 => "gar2000.frm",
+                _ => "edg5000.frm"
+            });
+
+            Assert(plan.TerrainHeights != null && plan.SurfaceHeights != null && plan.HeightGridWidth == 601,
+                "High-res 6x6 sculpted 3D terrain heightfield was not generated.");
+            float minY = float.MaxValue, maxY = float.MinValue;
+            for (int i = 1; i < plan.Positions.Length; i += 3)
+            {
+                if (plan.Positions[i] < minY) minY = plan.Positions[i];
+                if (plan.Positions[i] > maxY) maxY = plan.Positions[i];
+            }
+            Assert(maxY - minY > 0.06f, $"Sculpted 3D terrain lacked physical vertical relief (range={maxY - minY:F4}m).");
+
+            // Interior building tile center must remain strictly flat at Y = 0
+            GroundPoint interiorCenter = FalloutGrid.SquareCenter(47 * 100 + 43);
+            Assert(MathF.Abs(plan.SampleTerrainHeight(interiorCenter)) < 0.002f,
+                "Interior building floor terrain must stay strictly flat at Y=0.");
+
+            KlamathStreetPlan sp = plan.StreetPlan!;
+            Assert(sp.AsphaltMesh != null && sp.AsphaltMesh.TriangleCount > 100 && sp.AsphaltMesh.FracturedEdgeCount > 10,
+                "Thick 3D fractured asphalt mesh with vertical broken cross-section lips was not generated.");
+            Assert(sp.BrokenConcreteMesh != null && sp.BrokenConcreteMesh.TriangleCount > 20 && sp.BrokenConcreteMesh.FracturedEdgeCount > 4,
+                "Thick 3D crumbling concrete slab mesh (curb20..35) was not generated.");
+            Assert(sp.PotholeCraters != null && sp.PotholeCraters.Length > 0,
+                "Carved 3D pothole craters were not generated for epagh053 asphalt.");
+            Assert(sp.StreetProps.All(p => p.Kind != KlamathStreetPropKind.PotholeDecal),
+                "Flat alpha PotholeDecal quads should be replaced by physical 3D carved craters.");
+        });
     }
 
     // Scenery stairs/ladders with their prototypes (type 2, subtype 1/3/4) added to a synthetic map; layers up to `elevations`.

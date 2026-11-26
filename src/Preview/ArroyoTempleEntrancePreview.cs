@@ -110,8 +110,8 @@ void fragment() {
     private float SampleWalkableGroundY(GroundPoint localPos) =>
         TempleEntranceElevationActive
             ? ArroyoTempleEntrance.SampleWalkableY(localPos, _arroyoTempleEntranceAnchor!.Value)
-            : (KlamathTerrainActive && _klamathTerrainPlan?.StreetPlan != null && _layout != null
-                ? _klamathTerrainPlan.StreetPlan.SampleSidewalkElevation(localPos, _layout.Origin)
+            : (KlamathTerrainActive && _klamathTerrainPlan != null
+                ? _klamathTerrainPlan.SampleSurfaceHeight(localPos)
                 : 0f);
 
     /// <summary>
