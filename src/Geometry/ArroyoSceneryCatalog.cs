@@ -50,17 +50,19 @@ public sealed record ArroyoStructureCluster(
 
 /// <summary>
 /// Pure .NET catalog mapping verified Fallout 2 PIDs/FIDs in Arroyo exterior maps (<c>maps/arvillag.map</c> Map 4,
-/// <c>maps/arbridge.map</c> Map 5 and <c>maps/argarden.map</c> Map 35) to curated FO4 / Fallout34 / FalloutNV34 /
-/// NukaWorld 3D GLB assets in <c>Assets/Arroyo/Overhaul/</c> without touching <see cref="NaturePresentation"/>
-/// (Maps 4/126 rocks &amp; Temple exterior burnt trees) or original MAP records.
+/// <c>maps/arbridge.map</c> Map 5, <c>maps/argarden.map</c> Map 35 and <c>maps/artemple.map</c> Map 126) to curated
+/// FO4 / Fallout34 / FalloutNV34 / NukaWorld &amp; custom 3D GLB assets in <c>Assets/Arroyo/Overhaul/</c> without
+/// touching <see cref="NaturePresentation"/> (Maps 4/126 rocks &amp; Temple exterior burnt trees) or original MAP records.
 /// </summary>
 public static class ArroyoSceneryCatalog
 {
     public const int VillageMapId = 4;
     public const int BridgeMapId = 5;
     public const int GardenMapId = 35;
+    public const int TempleMapId = 126;
 
     private const string OverhaulDir = "res://Assets/Arroyo/Overhaul/";
+    private const string RevampDir = "res://Assets/Arroyo/Revamp/";
     private const string BridgeDir = "res://Assets/Arroyo/Bridge/";
     private const string Vault13Dir = "res://Assets/Arroyo/Vault13/";
     private const string ArroyoDir = "res://Assets/Arroyo/";
@@ -169,7 +171,7 @@ public static class ArroyoSceneryCatalog
         OverhaulDir + "ArroyoClayPot02.glb"
     };
 
-    public static bool IsArroyoExteriorMap(int mapId) => mapId is VillageMapId or BridgeMapId or GardenMapId;
+    public static bool IsArroyoExteriorMap(int mapId) => mapId is VillageMapId or BridgeMapId or GardenMapId or TempleMapId;
 
     private static int ObjectTypeOf(MapObject obj) => (obj.Header.Pid >> 24) & 0xFF;
     private static double Hypot(double dx, double dz) => Math.Sqrt(dx * dx + dz * dz);
@@ -196,7 +198,7 @@ public static class ArroyoSceneryCatalog
     {
         if (ObjectTypeOf(obj) != 2) return false; // Scenery
         int idx = obj.Header.Fid & 0xFFF;
-        return idx is (>= 920 and <= 933) or 387 or 388; // arwlsc01..14, ypole2..3
+        return idx is (>= 920 and <= 933) or 386 or 387 or 388; // arwlsc01..14, ypole1..3
     }
 
     /// <summary>True for wooden fence wall segments (<c>fen1000..fen9001</c>) around Arroyo's Brahmin pen and gardens.</summary>
@@ -235,6 +237,50 @@ public static class ArroyoSceneryCatalog
     public static bool IsGardenMountainCliff(int mapId, MapObject obj) =>
         mapId == GardenMapId && ObjectTypeOf(obj) == 2 && obj.Header.Pid is 33555123 or 33555124 or 33555125 or 33555126 or 33555127 or 33555128;
 
+    /// <summary>True for the two animated stone braziers (<c>Firepit</c> PIDs 33555797/33555798) flanking the Temple of Trials stairs on <c>artemple.map</c>.</summary>
+    public static bool IsTempleEntranceBrazier(MapObject obj) =>
+        ObjectTypeOf(obj) == 2 && obj.Header.Pid is 33555797 or 33555798;
+
+    /// <summary>
+    /// True for all architectural Temple of Trials facade sprites (<c>PID 33555791..33555796, 33555800..33555801</c>),
+    /// flanking stone braziers (<c>33555797..33555798</c>) and RPU mountain cliff walls (<c>33555123..33555128,
+    /// 33556511..33556512</c>) owned by the unified 3D <c>ArroyoTempleEntrance</c> structure assembly on <c>artemple.map</c> (Map 126).
+    /// </summary>
+    public static bool IsTempleEntranceFacade(int mapId, MapObject obj) =>
+        mapId == TempleMapId && ObjectTypeOf(obj) == 2 && obj.Header.Pid is
+            33555791 or 33555792 or 33555793 or 33555794 or 33555795 or 33555796 or 33555800 or 33555801
+            or 33555797 or 33555798
+            or 33555123 or 33555124 or 33555125 or 33555126 or 33555127 or 33555128 or 33556511 or 33556512;
+
+    /// <summary>
+    /// Resolves authentic Arroyo canyon/desert grove 3D trees for <c>artemple.map</c>'s <c>tree7/8/9</c>
+    /// (<c>PID 33555377..33555379</c>) during live Arroyo 3D exterior rendering, while keeping
+    /// <see cref="NaturePresentation"/> and <c>--nature-test</c> completely untouched.
+    /// </summary>
+    public static ArroyoPropSpec? ResolveTempleEntranceTree(MapObject obj)
+    {
+        if (ObjectTypeOf(obj) != 2) return null;
+        int pid = obj.Header.Pid;
+        if (pid is 33555377 or 33555378)
+        {
+            string tree = CanyonTreesLive[DeterministicIndex(obj, CanyonTreesLive.Length)];
+            float tw = tree.EndsWith("CedarA.glb", StringComparison.Ordinal) ? 2.55f : 2.30f;
+            return new(tree, tw, ArroyoSceneryCategory.Tree, "Árvore do bosque do Templo");
+        }
+        if (pid == 33555379)
+        {
+            string tree = BridgeGroveTrees[DeterministicIndex(obj, BridgeGroveTrees.Length)];
+            float tw = tree.Contains("DeadScrub01", StringComparison.Ordinal) ? 1.42f
+                : tree.Contains("DeadScrub02", StringComparison.Ordinal) ? 1.52f
+                : tree.Contains("DeadScrub03", StringComparison.Ordinal) ? 3.15f
+                : tree.Contains("DeadScrub04", StringComparison.Ordinal) ? 3.25f
+                : tree.Contains("TreeCanyonB", StringComparison.Ordinal) ? 2.45f
+                : 2.95f;
+            return new(tree, tw, ArroyoSceneryCategory.Tree, "Árvore seca do Templo");
+        }
+        return null;
+    }
+
     /// <summary>True for the Arroyo Village well (Vanilla <c>well1.frm</c> 0x0200017F or RPU <c>well2.frm</c> 0x020001C2).</summary>
     public static bool IsVillageWell(MapObject obj) =>
         ObjectTypeOf(obj) == 2
@@ -245,6 +291,26 @@ public static class ArroyoSceneryCatalog
     public static bool IsArroyoGroundShovel(MapObject obj) =>
         ObjectTypeOf(obj) == 0 && obj.Header.Pid == 289;
 
+    /// <summary>True for the loose collectible desert throwing rock (<c>PID 19</c>) on <c>artemple.map</c> beside Klint.</summary>
+    public static bool IsArroyoGroundRock(MapObject obj) =>
+        ObjectTypeOf(obj) == 0 && obj.Header.Pid == 19;
+
+    /// <summary>
+    /// Resolves weathered Mojave boulders for <c>artemple.map</c>'s 23 <see cref="NaturePresentation"/> rocks
+    /// (<c>PID 33554522..33554525</c>) during live Arroyo 3D exterior rendering so Klint's clearing matches
+    /// the surrounding dark Arroyo rock formations while keeping <c>--nature-test</c> untouched.
+    /// </summary>
+    public static ArroyoPropSpec? ResolveTempleEntranceRock(MapObject obj)
+    {
+        if (ObjectTypeOf(obj) != 2) return null;
+        int pid = obj.Header.Pid;
+        if (pid is 33554522 or 33554523)
+            return new(BridgeDarkRocks[DeterministicIndex(obj, BridgeDarkRocks.Length)], 1.18f, ArroyoSceneryCategory.Rock, "Formação rochosa de Arroyo");
+        if (pid is 33554524 or 33554525)
+            return new(BridgeDarkRocks[DeterministicIndex(obj, BridgeDarkRocks.Length)], 0.96f, ArroyoSceneryCategory.Rock, "Pedra do deserto");
+        return null;
+    }
+
     /// <summary>True for radioactive goo / toxic slime pools in Arroyo Wilderness (<c>argarden.map</c> Map 35).</summary>
     public static bool IsToxicPool(MapObject obj) =>
         ObjectTypeOf(obj) == 2 && obj.Header.Pid is 33555033 or 33555034 or 33555035 or 33555419 or 33555420;
@@ -254,12 +320,16 @@ public static class ArroyoSceneryCatalog
         ObjectTypeOf(obj) == 2 && obj.Header.Pid == 33555624;
 
     /// <summary>
-    /// True for Fallout 2 technical border masks (<c>BLACK002/003.frm</c>) and flat scattered-gravel decals
-    /// (<c>eggs5/6/7.frm</c>) whose provisional placeholder cylinders must stay hidden in 3D Arroyo exterior maps.
+    /// True for Fallout 2 technical border masks (<c>BLACK002/003.frm</c>), flat scattered-gravel decals
+    /// (<c>eggs5/6/7.frm</c>), FX-only emitters (<c>smoke01/flies01/atorch5</c>) and flat Brahmin dung decals
+    /// (<c>mstr33..52</c>) whose provisional placeholder cylinders must stay hidden in 3D Arroyo exterior maps.
     /// </summary>
     public static bool IsHiddenTechnicalScenery(MapObject obj) =>
         ObjectTypeOf(obj) == 2
-        && obj.Header.Pid is 33556728 or 33556729 or 33555314 or 33555315 or 33555316;
+        && obj.Header.Pid is 33556728 or 33556729
+            or 33555314 or 33555315 or 33555316
+            or 33556733 or 33556761 or 33555807
+            or (>= 33555161 and <= 33555180);
 
     /// <summary>
     /// Resolves a single-object Arroyo 3D model for <paramref name="obj"/> on Maps 4, 5 or 35.
@@ -271,7 +341,7 @@ public static class ArroyoSceneryCatalog
         if (NaturePresentation.Resolve(mapId, obj) != null) return null;
         if (IsYurtWall(obj) || IsYurtAccessory(obj) || IsBridgeRailing(obj) || IsBridgeCanyon(obj)
             || IsVaultDwellerMonument(obj) || IsVillageTempleExitCliff(mapId, obj)
-            || IsGardenMountainCliff(mapId, obj)) return null;
+            || IsGardenMountainCliff(mapId, obj) || IsTempleEntranceFacade(mapId, obj)) return null;
 
         int type = ObjectTypeOf(obj);
         int pid = obj.Header.Pid;
@@ -296,50 +366,69 @@ public static class ArroyoSceneryCatalog
         if (IsVillageWell(obj))
             return new(Vault13Dir + "V13_ArroyoWell.glb", 2.75f, ArroyoSceneryCategory.Well, "Poço da aldeia", ExtraYawRadians: MathF.PI * 1.35f, MetaPropOverride: "ArroyoWell");
 
-        // Fire pits (arvillag / argarden / arbridge) -> charred stone ring + animated flame/ember/smoke FX
+        // Fire pits (arvillag / argarden / arbridge) -> authentic low stone ring + charred sticks & glowing coals (matching woodfire.frm!)
         if (pid == 33555044 && idx == 622)
-        {
-            string cf = (DeterministicIndex(obj, 2) == 0) ? OverhaulDir + "ArroyoCampfire01.glb" : OverhaulDir + "ArroyoCampfire02.glb";
-            return new(cf, 1.50f, ArroyoSceneryCategory.Campfire, "Fogueira tribal", EmitWarmLight: true);
-        }
+            return new(RevampDir + "ArroyoStoneFirepit.glb", 1.14f, ArroyoSceneryCategory.Campfire, "Fogueira tribal", EmitWarmLight: true);
 
         // Agricultural wooden two-wheeled handcart (replaces iron minecart with weathered wooden plank handcart!)
         if (pid == 33554800 && idx == 369)
             return new(OverhaulDir + "ArroyoWoodCart.glb", 2.35f, ArroyoSceneryCategory.TribalProp, "Carrinho de mão de madeira", ExtraYawRadians: MathF.PI * 0.18f);
 
-        // Skull poles / tribal totems (sklpole1..3.frm -> authentic Honest Hearts bone/wood totem, zero blue Khan rag)
+        // Skull poles / tribal totems (sklpole1..3.frm -> authentic bleached bone & Brahmin skull tripod pole, zero blue Khan rag!)
         if (pid is 33555372 or 33555373 or 33555374)
-            return new(OverhaulDir + "ArroyoTotem.glb", 1.25f, ArroyoSceneryCategory.TribalProp, "Totem tribal de crânios");
+            return new(RevampDir + "ArroyoSkullTotem.glb", 0.70f, ArroyoSceneryCategory.TribalProp, "Totem tribal de crânios", ExtraYawRadians: -0.25f);
 
-        // Tribal woven rugs & bighorner-hide beds (rug1..3.frm, aybed1..2.frm, bed3..4.frm)
+        // Tribal woven rugs (rug1..3.frm & arcanm01/02.frm)
         if (pid is 33554808 or 33554809 or 33554810)
         {
             string rug = (pid == 33554809) ? OverhaulDir + "ArroyoRug02.glb" : OverhaulDir + "ArroyoRug01.glb";
             return new(rug, 1.95f, ArroyoSceneryCategory.TribalProp, "Tapete tribal tecido");
         }
-        if (pid is 33555380 or 33555381 or 33554640 or 33554641)
-            return new(OverhaulDir + "ArroyoHideBed.glb", 1.55f, ArroyoSceneryCategory.TribalProp, "Cama tribal de peles");
+        if (pid == 33556479) // arcanm01.frm (NW-SE woven lodge rug)
+            return new(OverhaulDir + "ArroyoRug01.glb", 2.15f, ArroyoSceneryCategory.TribalProp, "Tapete tribal tecido", ExtraYawRadians: MathF.PI * 0.5f);
+        if (pid == 33556480) // arcanm02.frm (NE-SW woven lodge rug)
+            return new(OverhaulDir + "ArroyoRug02.glb", 2.15f, ArroyoSceneryCategory.TribalProp, "Tapete tribal tecido");
+
+        // Raised tribal wooden beds (aybed1/2.frm -> perpendicular wall orientations!) & outdoor wasteland bedrolls (bed3/4.frm)
+        if (pid == 33555380) // aybed1.frm (aligned along X / North wall)
+            return new(RevampDir + "ArroyoTribalBed.glb", 2.00f, ArroyoSceneryCategory.TribalProp, "Cama tribal de madeira", ExtraYawRadians: 0f);
+        if (pid == 33555381) // aybed2.frm (aligned along Z / East wall)
+            return new(RevampDir + "ArroyoTribalBed.glb", 2.00f, ArroyoSceneryCategory.TribalProp, "Cama tribal de madeira", ExtraYawRadians: MathF.PI * 0.5f);
+        if (pid == 33554640) // bed3.frm (ground bedroll outside SE village)
+            return new(RevampDir + "ArroyoGroundBedroll.glb", 1.85f, ArroyoSceneryCategory.TribalProp, "Colchonete de acampamento", ExtraYawRadians: 0f);
+        if (pid == 33554641) // bed4.frm (ground bedroll in Wilderness camp)
+            return new(RevampDir + "ArroyoGroundBedroll.glb", 1.85f, ArroyoSceneryCategory.TribalProp, "Colchonete de acampamento", ExtraYawRadians: MathF.PI * 0.5f);
 
         // Authentic Fallout 4 long weathered timber planks laid lengthwise across the radioactive pools (gbridge2.frm, ZERO square bridge deck!)
         if (pid == 33554977 && idx == 555)
             return new(OverhaulDir + "ArroyoGardenPlanks.glb", 5.80f, ArroyoSceneryCategory.Bridge, "Tábuas de madeira", ExtraYawRadians: 1.66f);
 
-        // Clay pots, bowls, vases, herbalist mortar & pestle, desert bones
-        if (pid == 33554804)
+        // Bowls, mortar & pestle, tall vases, clay pots, corral hay bedding, and desert bones (matched 1:1 to original FRMs!)
+        if (pid == 33554795) // bowl1.frm -> shallow basin with wooden pestle
             return new(Vault13Dir + "V13_MortarPestle.glb", 0.62f, ArroyoSceneryCategory.TribalProp, "Almofariz e pilão tribal");
-        if (pid is 33554814 or 33554795 or 33554796 or 33556481 or 33556482 or 33556483 or 33556484 or 33556493 or 33556494 or 33556495 or 33556496)
-        {
-            string pot = pid is 33556483 or 33556493 or 33556494 or 33556495 or 33556496
-                ? (pid is 33556493 or 33556496 ? Vault13Dir + "V13_ClayBucket.glb" : Vault13Dir + "V13_VaseShort.glb")
-                : ClayPots[DeterministicIndex(obj, ClayPots.Length)];
-            float pw = pot.Contains("VaseTall", StringComparison.Ordinal) ? 0.44f : 0.58f;
-            return new(pot, pw, ArroyoSceneryCategory.TribalProp, "Vaso de barro tribal");
-        }
+        if (pid == 33554796) // bowl2.frm -> wide shallow basin without pestle
+            return new(RevampDir + "ArroyoShallowBowl.glb", 0.58f, ArroyoSceneryCategory.TribalProp, "Bacia de barro tribal");
+        if (pid == 33554804) // pot1.frm -> small dark round clay pot
+            return new(Vault13Dir + "V13_VaseShort.glb", 0.42f, ArroyoSceneryCategory.TribalProp, "Pote de barro tribal");
+        if (pid == 33554814) // vase1.frm -> tall narrow banded ceremonial vase
+            return new(Vault13Dir + "V13_VaseTall.glb", 0.34f, ArroyoSceneryCategory.TribalProp, "Vaso alto tribal");
+        if (pid is 33556493 or 33556481) // pot001.frm, arcanm03.frm -> tall terracotta clay jars
+            return new(RevampDir + "ArroyoTallClayJar.glb", 0.44f, ArroyoSceneryCategory.TribalProp, "Vaso de barro tribal");
+        if (pid is 33556494 or 33556484) // pot002.frm, arcanm06.frm -> sturdy bulbous red-brown pots
+            return new(ContainersDir + "MS09AncientPot.glb", 0.48f, ArroyoSceneryCategory.TribalProp, "Vaso de barro tribal");
+        if (pid is 33556495 or 33556482) // pot003.frm, arcanm04.frm -> painted/wide tribal clay pots
+            return new(OverhaulDir + "ArroyoClayPot01.glb", 0.44f, ArroyoSceneryCategory.TribalProp, "Vaso de barro tribal");
+        if (pid is 33556496 or 33556483) // pot004.frm, arcanm05.frm -> small ochre/olive tribal pots
+            return new(OverhaulDir + "ArroyoClayPot02.glb", 0.40f, ArroyoSceneryCategory.TribalProp, "Vaso de barro tribal");
+        if (pid is >= 33555680 and <= 33555685) // haybed01..06.frm -> dry corral straw bedding
+            return new(RevampDir + "ArroyoHayPile.glb", 1.38f, ArroyoSceneryCategory.Plant, "Palha do curral");
+        if (pid == 33554516 && idx == 34) // bone03.frm
+            return new(ContainersDir + "BonesRibCagePelvis.glb", 0.78f, ArroyoSceneryCategory.TribalProp, "Ossos do deserto");
         if (pid is 33554517 or 33554518 && idx is 35 or 36)
             return new(ContainersDir + "BonesRibCagePelvis.glb", 0.98f, ArroyoSceneryCategory.TribalProp, "Ossos do deserto");
 
-        // Authentic Mutated Maize, Desert Gourds, Hakunin's Garden rows (gar001..2, GAR2001..3) & Sacred Datura herbs
-        if (pid is 33554801 or 33554802 or 33554803 or 33555397 or 33556295 or 33556296 or 33556297 or 33556316 or 33556317)
+        // Authentic Mutated Maize, Desert Gourds, Hakunin's Garden rows (gar001..2, GAR2001..3, corn1..9) & Sacred Datura herbs
+        if (pid is 33554801 or 33554802 or 33554803 or 33555395 or 33555396 or 33555397 or 33555398 or 33555399 or 33555400 or 33556295 or 33556296 or 33556297 or 33556316 or 33556317)
         {
             string maize = (pid is 33554803 or 33555397 || DeterministicIndex(obj, 3) == 0)
                 ? OverhaulDir + "ArroyoMaizeWithered.glb"
@@ -438,17 +527,17 @@ public static class ArroyoSceneryCatalog
         // Desert rubble / trash piles in Wilderness (trash2/3.frm) & weed09 / ROCKMB01 rocks
         if (pid is 33554744 or 33554745)
             return new(OverhaulDir + "ArroyoRubblePile02.glb", 1.65f, ArroyoSceneryCategory.Rock, "Entulho do deserto");
-        bool useDarkRocks = mapId is BridgeMapId or GardenMapId;
+        bool useDarkRocks = mapId is BridgeMapId or GardenMapId or TempleMapId;
         if (pid is 33554542 or 33556235)
             return new(useDarkRocks ? BridgeDir + "BridgeDarkRock02.glb" : OverhaulDir + "ArroyoBoulder04.glb", 1.05f, ArroyoSceneryCategory.Rock, "Pedras do deserto");
 
-        // Varied Zion Canyon boulders, desert rocks & mountain walls (Maps 4/5/35 non-NaturePresentation PIDs)
+        // Varied Zion Canyon boulders, desert rocks & mountain walls (Maps 4/5/35/126 non-NaturePresentation PIDs)
         if (pid is 33554506 or 33554507 or 33554511 or 33554512 or 33554524 or 33554525 or 33554862 or 33554863 or 33554864 or 33554866 or 33554867)
             return new(useDarkRocks ? BridgeDarkRocks[DeterministicIndex(obj, BridgeDarkRocks.Length)] : CanyonBoulders[DeterministicIndex(obj, CanyonBoulders.Length)],
                 mapId == BridgeMapId ? 0.85f : 1.05f, ArroyoSceneryCategory.Rock, "Pedra do deserto");
         if (pid is 33554510 or 33554522 or 33554523 or 33554710 or 33554711 or 33554712 or 33554860 or 33554861 or 33554893 or 33554894 or 33554896 or 33555120)
             return new(useDarkRocks ? BridgeDarkRocks[DeterministicIndex(obj, BridgeDarkRocks.Length)] : CanyonBoulders[DeterministicIndex(obj, 2)],
-                mapId == BridgeMapId ? 0.92f : 1.48f, ArroyoSceneryCategory.Rock, "Formação rochosa");
+                mapId == BridgeMapId ? 0.92f : mapId == TempleMapId ? 1.28f : 1.48f, ArroyoSceneryCategory.Rock, "Formação rochosa");
         if (pid is 33555123 or 33555124 or 33555125 or 33555126 or 33555127 or 33555128 or 33555802 or 33555803)
         {
             string cliff = (DeterministicIndex(obj, 2) == 0) ? OverhaulDir + "ArroyoCanyonWall01.glb" : OverhaulDir + "ArroyoCanyonWall02.glb";
@@ -623,6 +712,34 @@ public static class ArroyoSceneryCatalog
             }
         }
 
+        // 1e) Temple of Trials Exterior Entrance (artemple.map, Map 126): custom monumental Temple Entrance facade
+        // carved into the Arroyo canyon cliff face, two burning stone braziers (tiles 17294/17278), walkable central
+        // staircase up to hex 16486 / doorway exits (15686/15885/15887) and continuous flanking Mojave cliff walls.
+        if (mapId == TempleMapId)
+        {
+            var templePieces = objects.Where(o => !o.Hidden && IsTempleEntranceFacade(mapId, o.Source)).ToArray();
+            if (templePieces.Length > 0)
+            {
+                var braziers = templePieces.Where(o => IsTempleEntranceBrazier(o.Source)).ToArray();
+                GroundPoint anchor = braziers.Length >= 2
+                    ? new GroundPoint(
+                        braziers.Average(o => o.Position.X) + ArroyoTempleEntrance.AnchorXOffsetFromFirepits,
+                        braziers.Average(o => o.Position.Z) + ArroyoTempleEntrance.AnchorZOffsetFromFirepits)
+                    : ArroyoTempleEntrance.DefaultAnchor;
+                result.Add(new ArroyoStructureCluster(
+                    Id: "ArroyoTempleEntrance",
+                    Category: ArroyoSceneryCategory.Cliff,
+                    AssetPath: OverhaulDir + "ArroyoTempleEntrance.glb",
+                    DisplayLabel: "Entrada do Templo dos Ensaios",
+                    Center: anchor,
+                    Width: 26.5f,
+                    Length: 13.5f,
+                    YawRadians: 0f,
+                    RepeatSegments: 1,
+                    MemberKeys: templePieces.Select(o => o.Source.Key).ToArray()));
+            }
+        }
+
         // 2) Great Suspension Bridge (arbridge.map): bespoke 25.9m x 2.6m weathered timber & braided-rope hero bridge
         // centered strictly on the walkable 2-hex bridge deck (col 105..106, X = rails + 1.30m) spanning Z = 99.1..125.0!
         // Canyon walls, ledges, petroglyphs, dark crags, pale anchor rocks & clothesline are built by ArroyoBridgeCanyonPreview.
@@ -701,6 +818,147 @@ public static class ArroyoSceneryCatalog
         if (obj.Header.Pid == 33554519) return 0.25f;
         return 0f;
     }
+
+    /// <summary>
+    /// Computes a subtle presentation-only XZ adjustment so interior and exterior props around Arroyo's squircle
+    /// tribal lodges (<c>ArroyoLodgeOpenEnd/Side.glb</c>) never clip into <c>TentWalls</c>, while keeping every
+    /// original <c>StaticBody3D</c> hex, collision shape and picking identity completely unchanged.
+    /// </summary>
+    public static GroundPoint ComputeYurtClearancePosition(
+        GroundPoint worldPos,
+        float halfExtentX,
+        float halfExtentZ,
+        IReadOnlyList<ArroyoStructureCluster> yurts)
+    {
+        if (yurts.Count == 0) return worldPos;
+        ArroyoStructureCluster? nearest = null;
+        double bestDistSq = double.PositiveInfinity;
+        for (int i = 0; i < yurts.Count; i++)
+        {
+            ArroyoStructureCluster y = yurts[i];
+            if (y.Category != ArroyoSceneryCategory.Yurt) continue;
+            double dx0 = worldPos.X - y.Center.X;
+            double dz0 = worldPos.Z - y.Center.Z;
+            if (Math.Abs(dx0) > 6.2 || Math.Abs(dz0) > 7.2) continue;
+            double d2 = dx0 * dx0 + dz0 * dz0;
+            if (d2 < bestDistSq) { bestDistSq = d2; nearest = y; }
+        }
+        if (nearest == null) return worldPos;
+
+        bool isSide = nearest.AssetPath.EndsWith("ArroyoLodgeOpenSide.glb", StringComparison.OrdinalIgnoreCase);
+        double dx = worldPos.X - nearest.Center.X;
+        double dz = worldPos.Z - nearest.Center.Z;
+
+        // Classify whether this prop lives INSIDE the lodge or OUTSIDE beside its exterior wall.
+        // Original interior hexes satisfy (|dx|/3.00)^4.2 + (|dz|/4.45)^4.2 < 0.90 (all rel X in [-2.17..+2.17], Z in [-3.50..+3.50]).
+        double wallMetric = Math.Pow(Math.Abs(dx) / 3.00, 4.2) + Math.Pow(Math.Abs(dz) / 4.45, 4.2);
+        bool isInside = wallMetric < 0.90;
+
+        if (isInside)
+        {
+            // Safe inner squircle strictly inside TentWalls (accounting for canvas wall thickness & corner bevels).
+            double rxIn = isSide ? 2.66 : 2.74;
+            double rzIn = 3.96;
+            double hx = Math.Max(0.18, halfExtentX);
+            double hz = Math.Max(0.18, halfExtentZ);
+
+            for (int iter = 0; iter < 12; iter++)
+            {
+                double worstVal = 0.0;
+                double worstCx = 0.0, worstCz = 0.0;
+                for (int sx = -1; sx <= 1; sx += 2)
+                {
+                    for (int sz = -1; sz <= 1; sz += 2)
+                    {
+                        double cx = dx + sx * hx;
+                        double cz = dz + sz * hz;
+                        double v = Math.Pow(Math.Abs(cx) / rxIn, 4.0) + Math.Pow(Math.Abs(cz) / rzIn, 4.0);
+                        if (v > worstVal) { worstVal = v; worstCx = cx; worstCz = cz; }
+                    }
+                }
+                if (worstVal <= 1.0) break;
+                // Push inward along the inward squircle gradient at the worst-violating footprint corner.
+                double gx = 4.0 * Math.Sign(worstCx) * Math.Pow(Math.Abs(worstCx) / rxIn, 3.0) / rxIn;
+                double gz = 4.0 * Math.Sign(worstCz) * Math.Pow(Math.Abs(worstCz) / rzIn, 3.0) / rzIn;
+                double gLen = Math.Sqrt(gx * gx + gz * gz);
+                if (gLen < 1e-6) break;
+                double step = Math.Min(0.16, (worstVal - 0.985) / gLen);
+                dx -= (gx / gLen) * step;
+                dz -= (gz / gLen) * step;
+            }
+            return new GroundPoint(nearest.Center.X + dx, nearest.Center.Z + dz);
+        }
+        else
+        {
+            // Exterior props (pots beside outer hide walls, firepits in front of awning): keep clear of outer canvas skirt & stakes!
+            double marginX = Math.Max(0.22, halfExtentX) + 0.24;
+            double marginZ = Math.Max(0.22, halfExtentZ) + 0.24;
+            double minX = (isSide ? -4.04 : -3.40) - marginX;
+            double maxX = (isSide ? 3.45 : 3.40) + marginX;
+            double minZ = (isSide ? -5.12 : -4.85) - marginZ;
+            double maxZ = (isSide ? 5.20 : 4.92) + marginZ;
+            // End-opening lodges project an entrance awning canopy toward +Z around dx in [-1.5..+1.5].
+            if (!isSide && dz > 4.2 && dx > -1.6 && dx < 1.8)
+                maxZ = Math.Max(maxZ, 5.78 + marginZ);
+
+            // Only push out if the exterior prop actually intrudes into the tent's outer wall/awning zone.
+            if (dx > minX && dx < maxX && dz > minZ && dz < maxZ)
+            {
+                double penLeft = dx - minX;
+                double penRight = maxX - dx;
+                double penNorth = dz - minZ;
+                double penSouth = maxZ - dz;
+                double minPen = Math.Min(Math.Min(penLeft, penRight), Math.Min(penNorth, penSouth));
+                if (minPen == penLeft) dx = minX;
+                else if (minPen == penRight) dx = maxX;
+                else if (minPen == penNorth) dz = minZ;
+                else dz = maxZ;
+            }
+            return new GroundPoint(nearest.Center.X + dx, nearest.Center.Z + dz);
+        }
+    }
+
+    /// <summary>
+    /// Separates visual placement when a shallow bowl shares the exact same hex with a tall clay pot/container
+    /// (e.g. Arroyo Village East tent hexes 22284 &amp; 22286, cave-foot hex 9092) so they sit cleanly side-by-side.
+    /// </summary>
+    public static GroundPoint ComputeSharedHexSeparation(
+        PreviewObject obj,
+        IReadOnlyList<PreviewObject> allObjects,
+        IReadOnlyList<ArroyoStructureCluster> yurts)
+    {
+        if (obj.Source.Header.Pid is not (33554795 or 33554796)) return obj.Position; // bowl1 / bowl2 only
+        bool hasSiblingPot = allObjects.Any(other =>
+            !other.Hidden
+            && other.Source.Key != obj.Source.Key
+            && other.Source.Header.Tile == obj.Source.Header.Tile
+            && ((ObjectTypeOf(other.Source) == 0 && other.Source.Subtype == 1)
+                || other.Source.Header.Pid is 33554804 or 33554814 or 33556481 or 33556482 or 33556483 or 33556484
+                    or 33556493 or 33556494 or 33556495 or 33556496));
+        if (!hasSiblingPot) return obj.Position;
+
+        // Nudge the shallow bowl ~0.48m toward the nearest yurt center (or SW outdoors) so it rests neatly beside the jar.
+        ArroyoStructureCluster? yurt = yurts
+            .Where(y => y.Category == ArroyoSceneryCategory.Yurt)
+            .OrderBy(y => Hypot(obj.Position.X - y.Center.X, obj.Position.Z - y.Center.Z))
+            .FirstOrDefault();
+        if (yurt != null && Hypot(obj.Position.X - yurt.Center.X, obj.Position.Z - yurt.Center.Z) < 6.5)
+        {
+            double vx = yurt.Center.X - obj.Position.X;
+            double vz = yurt.Center.Z - obj.Position.Z;
+            double len = Hypot(vx, vz);
+            if (len > 0.1)
+                return new GroundPoint(obj.Position.X + (vx / len) * 0.50, obj.Position.Z + (vz / len) * 0.50);
+        }
+        return new GroundPoint(obj.Position.X - 0.42, obj.Position.Z + 0.28);
+    }
+
+    /// <summary>
+    /// Canonical interior placement for the Brahmin Corral watering trough &amp; companion water barrel in <c>arvillag.map</c>:
+    /// cleanly inside the North fence rail with &gt;0.55m separation between barrel and trough and clear of all Brahmins &amp; hay piles.
+    /// </summary>
+    public static (GroundPoint TroughPos, float TroughWidth, GroundPoint BarrelPos, float BarrelWidth) BrahminCorralTroughAndBarrel() =>
+        (new GroundPoint(44.15, -36.35), 1.92f, new GroundPoint(42.20, -36.35), 0.74f);
 
     private static List<List<PreviewObject>> ClusterByDistance(PreviewObject[] items, double maxDistance)
     {

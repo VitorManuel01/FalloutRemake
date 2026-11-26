@@ -72,7 +72,7 @@ public partial class MechanicalHudHatch : Control
         {
             Name = name, IgnoreTextureSize = true, TextureNormal = Tex(texture), Position = position, Size = size,
             StretchMode = TextureButton.StretchModeEnum.KeepAspectCentered,
-            TooltipText = hint, MouseDefaultCursorShape = CursorShape.PointingHand, Disabled = true
+            TooltipText = hint, MouseDefaultCursorShape = CursorShape.PointingHand, FocusMode = FocusModeEnum.None, Disabled = true
         };
         parent.AddChild(button);
         button.Pressed += () => { if (IsOpen && AnimationComplete && _playerTurn && !button.Disabled) action(); };

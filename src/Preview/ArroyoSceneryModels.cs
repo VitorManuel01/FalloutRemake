@@ -258,6 +258,8 @@ void fragment() {
     private Shader? _waterfallStreamShader;
     private Shader? _waterfallSeepageShader;
     private Shader? _caveThresholdShadowShader;
+    private ArrayMesh? _goldenGrassMesh0, _goldenGrassMesh1;
+    private StandardMaterial3D? _goldenGrassMaterial;
     private float _arroyoFlickerTime;
     private int _arroyoPropCount, _arroyoStructureCount, _arroyoMissingCount;
 
@@ -387,6 +389,7 @@ void fragment() {
         _arroyoLights.Clear();
         _arroyoOriginals.Clear();
         _arroyoLabels.Clear();
+        _arroyoTempleEntranceAnchor = null;
         _arroyoPropCount = _arroyoStructureCount = _arroyoMissingCount = 0;
         if (_layout == null || _campaign == null || !ArroyoSceneryCatalog.IsArroyoExteriorMap(_campaign.CurrentMap)) return;
 
@@ -402,6 +405,7 @@ void fragment() {
 
         // 1) Multi-hex structures (weathered tribal hide lodges, Vault Dweller monument, Great Bridge & Zion canyon walls).
         ArroyoStructureCluster[] structures = ArroyoSceneryCatalog.BuildStructures(mapId, _layout.Objects);
+        ArroyoStructureCluster[] yurtClusters = structures.Where(c => c.Category == ArroyoSceneryCategory.Yurt).ToArray();
         var structureMembers = new HashSet<string>(StringComparer.Ordinal);
         var yurtCenters = new List<(GroundPoint Center, float Radius, float Yaw)>();
         var campfirePositions = new List<GroundPoint>();
@@ -531,6 +535,10 @@ void fragment() {
             {
                 BuildBrahminCorralAssembly(container, cluster, resources);
             }
+            else if (cluster.Id == "ArroyoTempleEntrance")
+            {
+                BuildTempleEntranceAssembly(container, asset, cluster.Center, resources);
+            }
             else
             {
                 float targetSpan = Math.Max(cluster.Width, cluster.Length);
@@ -549,16 +557,22 @@ void fragment() {
                     DressVaultDwellerMonument(container, cluster.Center, cluster.YawRadians);
                 }
             }
-            if (cluster.Category is ArroyoSceneryCategory.Yurt or ArroyoSceneryCategory.Cliff or ArroyoSceneryCategory.TribalProp or ArroyoSceneryCategory.Fence)
+            if (cluster.Id != "ArroyoTempleEntrance"
+                && cluster.Category is ArroyoSceneryCategory.Yurt or ArroyoSceneryCategory.Cliff or ArroyoSceneryCategory.TribalProp or ArroyoSceneryCategory.Fence)
                 ApplyWallCutoutToNode(container);
             _arroyoStructureCount++;
         }
 
         // 2) Single-object Arroyo props (well, campfires, rustic corral fences, gate, crops, cacti, varied trees, boulders, totems, cart, goo/water).
+        // On Map 126 (artemple.map) outside --nature-test / tall-cover audit, visually upgrade NaturePresentation's
+        // 138 tree7/8/9 trees (burnt stumps) and 23 pale Commonwealth rocks to Arroyo's cohesive desert canyon grove
+        // & dark Mojave boulders while keeping NatureModels counts, picking, descriptions and --nature-test completely intact.
+        bool upgradeTempleGrove = mapId == ArroyoSceneryCatalog.TempleMapId && !_natureTest && !_coverTallAuditTest;
         var fences = _layout.Objects.Where(o => !o.Hidden && ArroyoSceneryCatalog.IsWoodenFenceWall(o.Source)).ToArray();
         var allResolved = _layout.Objects
             .Where(o => !o.Hidden && !structureMembers.Contains(o.Source.Key))
-            .Select(o => (Object: o, Spec: ArroyoSceneryCatalog.ResolveSingle(mapId, o.Source)))
+            .Select(o => (Object: o, Spec: ArroyoSceneryCatalog.ResolveSingle(mapId, o.Source)
+                ?? (upgradeTempleGrove ? ArroyoSceneryCatalog.ResolveTempleEntranceTree(o.Source) ?? ArroyoSceneryCatalog.ResolveTempleEntranceRock(o.Source) : null)))
             .Where(p => p.Spec != null)
             .ToArray();
 
@@ -725,7 +739,7 @@ void fragment() {
                 if (!_bodies.TryGetValue(obj.Source.Key, out StaticBody3D? body)) continue;
 
                 foreach (Node child in body.GetChildren())
-                    if (child is VisualInstance3D visual && !_arroyoOriginals.ContainsKey(visual))
+                    if (child is VisualInstance3D visual && !_natureOriginals.ContainsKey(visual) && !_arroyoOriginals.ContainsKey(visual))
                         _arroyoOriginals.Add(visual, visual.Visible);
 
                 // Full organic 0..2pi rotation on natural flora/boulders so groves never look like cloned stamps!
@@ -747,6 +761,30 @@ void fragment() {
                 GroundPoint visualPos = spec.Category is ArroyoSceneryCategory.Fence or ArroyoSceneryCategory.FenceGate
                     ? new GroundPoint(obj.Position.X, obj.Position.Z + ArroyoSceneryCatalog.FenceVisualZOffset(obj.Source))
                     : obj.Position;
+
+                // Presentation-only anti-clipping: separate bowls sharing a hex with a tall jar, and keep lodge
+                // interior/exterior pots, bowls, beds and firepits cleanly clear of TentWalls without moving colliders.
+                bool isFlatRug = spec.AssetPath.Contains("ArroyoRug", StringComparison.OrdinalIgnoreCase);
+                if (yurtClusters.Length > 0
+                    && !isFlatRug
+                    && spec.Category is ArroyoSceneryCategory.TribalProp or ArroyoSceneryCategory.Campfire)
+                {
+                    visualPos = ArroyoSceneryCatalog.ComputeSharedHexSeparation(obj, _layout.Objects, yurtClusters);
+                    if (asset != null)
+                    {
+                        float sx = asset.Bounds.Size.X * scale;
+                        float sz = asset.Bounds.Size.Z * scale;
+                        float c = MathF.Abs(MathF.Cos(yaw));
+                        float s = MathF.Abs(MathF.Sin(yaw));
+                        float hx = 0.5f * (sx * c + sz * s);
+                        float hz = 0.5f * (sx * s + sz * c);
+                        visualPos = ArroyoSceneryCatalog.ComputeYurtClearancePosition(visualPos, hx, hz, yurtClusters);
+                    }
+                }
+                else if (spec.Category == ArroyoSceneryCategory.TribalProp && !isFlatRug)
+                {
+                    visualPos = ArroyoSceneryCatalog.ComputeSharedHexSeparation(obj, _layout.Objects, yurtClusters);
+                }
                 float groundY;
                 if (mapId == ArroyoSceneryCatalog.BridgeMapId
                     && spec.Category is ArroyoSceneryCategory.Tree or ArroyoSceneryCategory.Cactus
@@ -790,8 +828,8 @@ void fragment() {
 
                 if (spec.EmitWarmLight)
                 {
-                    campfirePositions.Add(obj.Position);
-                    AddLivingCampfireFx(obj, resources);
+                    campfirePositions.Add(visualPos);
+                    AddLivingCampfireFx(obj, visualPos, resources);
                 }
             }
 
@@ -821,6 +859,8 @@ void fragment() {
                 _arroyoBatches.Add(new ArroyoBatch(node, partInstances));
                 continue;
             }
+            bool castPropShadows = group.Any(p => p.Spec!.Category is not (ArroyoSceneryCategory.Plant or ArroyoSceneryCategory.Crop));
+            bool applyCutout = group.Any(p => p.Spec!.Category is ArroyoSceneryCategory.Tree or ArroyoSceneryCategory.Cliff or ArroyoSceneryCategory.Fence or ArroyoSceneryCategory.FenceGate or ArroyoSceneryCategory.Rock or ArroyoSceneryCategory.Well or ArroyoSceneryCategory.TribalProp or ArroyoSceneryCategory.Cactus or ArroyoSceneryCategory.Plant or ArroyoSceneryCategory.Crop);
             foreach (ArroyoPart part in asset!.Parts)
             {
                 ArroyoInstance[] partInstances = placements.Select(p => p with { Transform = p.Transform * part.Transform }).ToArray();
@@ -838,10 +878,10 @@ void fragment() {
                     Name = "Arroyo_" + batchBase,
                     Multimesh = multi,
                     MaterialOverride = part.Material,
-                    CastShadow = GeometryInstance3D.ShadowCastingSetting.On,
+                    CastShadow = castPropShadows ? GeometryInstance3D.ShadowCastingSetting.On : GeometryInstance3D.ShadowCastingSetting.Off,
                     LodBias = 0.75f
                 };
-                if (group.Any(p => p.Spec!.Category is ArroyoSceneryCategory.Tree or ArroyoSceneryCategory.Cliff or ArroyoSceneryCategory.Fence or ArroyoSceneryCategory.FenceGate or ArroyoSceneryCategory.Rock or ArroyoSceneryCategory.Well or ArroyoSceneryCategory.TribalProp or ArroyoSceneryCategory.Cactus))
+                if (applyCutout)
                     ApplyWallCutoutToMultiMesh(node);
                 _world.AddChild(node);
                 _arroyoBatches.Add(new ArroyoBatch(node, partInstances));
@@ -857,7 +897,7 @@ void fragment() {
             {
                 if (!_bodies.TryGetValue(shovelObj.Source.Key, out StaticBody3D? body)) continue;
                 foreach (Node child in body.GetChildren())
-                    if (child is VisualInstance3D visual && !_arroyoOriginals.ContainsKey(visual))
+                    if (child is VisualInstance3D visual && !_natureOriginals.ContainsKey(visual) && !_arroyoOriginals.ContainsKey(visual))
                         _arroyoOriginals.Add(visual, visual.Visible);
                 var shovelNode = shovelAsset.Scene.Instantiate<Node3D>();
                 shovelNode.Name = "ArroyoGroundShovel";
@@ -867,6 +907,28 @@ void fragment() {
                 body.AddChild(shovelNode);
                 _arroyoLabels[shovelObj.Source.Key] = "Pá de madeira";
                 body.SetMeta("arroyo_prop", "ArroyoShovel");
+                _arroyoPropCount++;
+            }
+        }
+
+        // 2d) Replace loose collectible desert throwing rock (PID 19 beside Klint on artemple.map) inside its StaticBody3D
+        // so picking up the stone cleanly hides its 3D mesh instead of showing a bright white provisional box!
+        ArroyoAsset? groundRockAsset = LoadArroyoAsset(ArroyoBridgeDir + "BridgeDarkRock02.glb") ?? LoadArroyoAsset(ArroyoOverhaulDir + "ArroyoBoulder04.glb");
+        if (groundRockAsset != null)
+        {
+            foreach (PreviewObject rockObj in _layout.Objects.Where(o => !o.Hidden && ArroyoSceneryCatalog.IsArroyoGroundRock(o.Source)))
+            {
+                if (!_bodies.TryGetValue(rockObj.Source.Key, out StaticBody3D? body)) continue;
+                foreach (Node child in body.GetChildren())
+                    if (child is VisualInstance3D visual && !_arroyoOriginals.ContainsKey(visual))
+                        _arroyoOriginals.Add(visual, visual.Visible);
+                var rockNode = groundRockAsset.Scene.Instantiate<Node3D>();
+                rockNode.Name = "ArroyoGroundRock";
+                float bodyHalfY = Dimensions(PreviewKind.Item).Y * 0.5f;
+                rockNode.Transform = GroundedTransform(groundRockAsset, new Vector3(0f, -bodyHalfY + 0.01f, 0f), 0.36f, 0.72f, sinkY: 0.02f, scaleYMult: 0.76f);
+                body.AddChild(rockNode);
+                _arroyoLabels[rockObj.Source.Key] = "Pedra do deserto";
+                body.SetMeta("arroyo_prop", "ArroyoGroundRock");
                 _arroyoPropCount++;
             }
         }
@@ -1215,18 +1277,7 @@ void fragment() {
     private void DressVaultDwellerMonument(Node3D container, GroundPoint center, float headYaw)
     {
         // The custom ArroyoChosenOneShrine.glb already integrates the carved Vault Dweller head, rear crag spire,
-        // flanking totemic stone pillars and braided ropes — keep the silhouette unobstructed with only subtle clay pots.
-        Vector3 cWorld = Point(center, 0f);
-        Vector3 right = new(MathF.Cos(headYaw), 0f, -MathF.Sin(headYaw));
-        Vector3 fwd = new(MathF.Sin(headYaw), 0f, MathF.Cos(headYaw));
-        ArroyoAsset? pot = LoadArroyoAsset(ArroyoOverhaulDir + "ArroyoClayPot02.glb");
-        if (pot != null)
-        {
-            var p = pot.Scene.Instantiate<Node3D>();
-            p.Name = "MonumentOfferingPot";
-            p.Transform = GroundedTransform(pot, cWorld + right * 2.15f + fwd * 2.35f, 0.52f, 0.7f);
-            container.AddChild(p);
-        }
+        // flanking totemic stone pillars and braided ropes — keep the silhouette 100% faithful to the original without extra props.
     }
 
     /// <summary>
@@ -1345,20 +1396,20 @@ void fragment() {
         AddRailBay("Corral_SouthGatePanel", gateLeft + 0.04f, maxZ, gateRight - 0.04f, maxZ, railB!, targetRailHeight * 1.06f, slightThick: true);
     }
 
-    private void AddLivingCampfireFx(PreviewObject obj, ResourceScope resources)
+    private void AddLivingCampfireFx(PreviewObject obj, GroundPoint visualPos, ResourceScope resources)
     {
-        Vector3 firePos = Point(obj.Position, 0f);
+        Vector3 firePos = Point(visualPos, 0f);
         float phase = HashFloat(obj.Source.Header.Tile, obj.Source.Offset, 91) * Mathf.Tau;
 
-        // Warm orange flickering firelight illuminating nearby hides, logs and villagers
+        // Warm orange flickering firelight sized cleanly for the low ArroyoStoneFirepit stone ring (woodfire.frm).
         var fireLight = new OmniLight3D
         {
             Name = $"CampfireLight_{obj.Source.Offset}",
-            Position = firePos + new Vector3(0f, 0.85f, 0f),
+            Position = firePos + new Vector3(0f, 0.65f, 0f),
             LightColor = new Color("ff8c34"),
-            LightEnergy = 2.65f,
-            OmniRange = 7.8f,
-            OmniAttenuation = 1.35f,
+            LightEnergy = 2.35f,
+            OmniRange = 7.2f,
+            OmniAttenuation = 1.4f,
             ShadowEnabled = false
         };
         _world.AddChild(fireLight);
@@ -1366,36 +1417,17 @@ void fragment() {
 
         var fxRoot = new Node3D { Name = $"CampfireFx_{obj.Source.Offset}", Position = firePos };
 
-        // Glowing hot ember coal bed nestled inside the stone ring
-        var emberMat = resources.Own(new StandardMaterial3D
-        {
-            AlbedoColor = new Color("2a1106"),
-            EmissionEnabled = true,
-            Emission = new Color("ff4c0a"),
-            EmissionEnergyMultiplier = 3.2f,
-            Roughness = 0.9f
-        });
-        var emberMesh = resources.Own(new CylinderMesh { TopRadius = 0.34f, BottomRadius = 0.44f, Height = 0.08f, RadialSegments = 12 });
-        fxRoot.AddChild(new MeshInstance3D
-        {
-            Name = "EmberBed",
-            Mesh = emberMesh,
-            MaterialOverride = emberMat,
-            Position = new Vector3(0f, 0.06f, 0f),
-            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
-        });
-
-        // Layered dancing flame cones (golden core + orange flame tongues)
+        // Compact dancing flame cones rising cleanly from the glowing coals & crossed sticks inside the stone ring.
         var flameMat = resources.Own(new ShaderMaterial { Shader = _campfireFlameShader });
         flameMat.SetShaderParameter("phase_offset", phase);
-        var flameMeshA = resources.Own(new CylinderMesh { TopRadius = 0.01f, BottomRadius = 0.24f, Height = 0.68f, RadialSegments = 7, Rings = 3 });
-        var flameMeshB = resources.Own(new CylinderMesh { TopRadius = 0.01f, BottomRadius = 0.16f, Height = 0.52f, RadialSegments = 6, Rings = 2 });
+        var flameMeshA = resources.Own(new CylinderMesh { TopRadius = 0.01f, BottomRadius = 0.17f, Height = 0.46f, RadialSegments = 7, Rings = 3 });
+        var flameMeshB = resources.Own(new CylinderMesh { TopRadius = 0.01f, BottomRadius = 0.11f, Height = 0.34f, RadialSegments = 6, Rings = 2 });
         fxRoot.AddChild(new MeshInstance3D
         {
             Name = "FlameCore",
             Mesh = flameMeshA,
             MaterialOverride = flameMat,
-            Position = new Vector3(0f, 0.38f, 0f),
+            Position = new Vector3(0f, 0.25f, 0f),
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
         });
         fxRoot.AddChild(new MeshInstance3D
@@ -1403,24 +1435,24 @@ void fragment() {
             Name = "FlameTongue",
             Mesh = flameMeshB,
             MaterialOverride = flameMat,
-            Position = new Vector3(0.08f, 0.30f, -0.05f),
+            Position = new Vector3(0.06f, 0.20f, -0.04f),
             RotationDegrees = new Vector3(6f, 40f, -8f),
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
         });
 
-        // Soft drifting campfire smoke puffs rising gently into the desert air
-        var smokeQuad = resources.Own(new QuadMesh { Size = new Vector2(0.85f, 0.85f) });
-        for (int s = 0; s < 3; s++)
+        // Subtle drifting campfire smoke puffs rising gently from the stone firepit
+        var smokeQuad = resources.Own(new QuadMesh { Size = new Vector2(0.62f, 0.62f) });
+        for (int s = 0; s < 2; s++)
         {
             var smokeMat = resources.Own(new ShaderMaterial { Shader = _campfireSmokeShader });
-            smokeMat.SetShaderParameter("phase_offset", phase + s * 0.333f);
+            smokeMat.SetShaderParameter("phase_offset", phase + s * 0.5f);
             fxRoot.AddChild(new MeshInstance3D
             {
                 Name = $"SmokeWisp_{s}",
                 Mesh = smokeQuad,
                 MaterialOverride = smokeMat,
-                Position = new Vector3(0f, 0.62f, 0f),
-                RotationDegrees = new Vector3(-28f, -45f + s * 35f, 0f),
+                Position = new Vector3(0f, 0.44f, 0f),
+                RotationDegrees = new Vector3(-28f, -45f + s * 45f, 0f),
                 CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
             });
         }
@@ -1437,7 +1469,10 @@ void fragment() {
     {
         if (_layout == null) return;
 
-        // Build fast lookup of occupied/walkable context so storytelling props hug tent walls & firepits without cluttering paths!
+        // Keep Arroyo Village & Bridge faithful to the original Fallout 2 layouts:
+        // NO invented exterior tent clutter (hide racks, buckets, crates, barrels) or firewood/geckos cutting through
+        // stone firepits. Retain only the clean Brahmin Corral watering trough + companion water barrel with generous
+        // non-overlapping spacing strictly along the North corral rail away from Brahmins and hay piles.
         var dressingRoot = new Node3D { Name = "ArroyoStorytellingDressing" };
         var batchedProps = new Dictionary<string, List<Transform3D>>(StringComparer.OrdinalIgnoreCase);
 
@@ -1451,63 +1486,11 @@ void fragment() {
             list.Add(GroundedTransform(a, pos, targetWidth, yaw, sinkY, scaleYMult));
         }
 
-        // 1) Lived-in tribal vignettes hugging ONLY the solid back-east (+X) or back-north (-Z) walls of each lodge
-        // (keeping EVERY front-right +Z and front-left -X tent doorway 100% clear and unobstructed!)
-        for (int i = 0; i < yurtCenters.Count; i++)
-        {
-            var (yc, _, doorAngle) = yurtCenters[i];
-            bool opensFrontLeft = MathF.Abs(doorAngle) > 0.5f;
-            Vector3 cWorld = Point(yc, 0f);
-
-            if (mapId == ArroyoSceneryCatalog.VillageMapId)
-            {
-                // Always place hide racks on the solid +X (east/back-right) wall away from BOTH +Z and -X doorways!
-                Vector3 rackPos = cWorld + new Vector3(3.85f, 0f, -1.65f);
-                QueueProp(i % 2 == 0 ? "ArroyoHideRackBighorn.glb" : "ArroyoHideRackGecko.glb", rackPos, 1.75f, 0.12f);
-
-                // Vault 13 pottery, woven baskets & herbalist mortar hugging the solid wall away from the entrance
-                Vector3 basketPos = opensFrontLeft
-                    ? cWorld + new Vector3(1.65f, 0f, 5.05f)   // solid +Z wall on yar1* tents
-                    : cWorld + new Vector3(-3.65f, 0f, 2.15f); // solid -X wall on yar2* tents
-                QueueProp(i % 2 == 0 ? ArroyoVault13Dir + "V13_ClayBucket.glb" : ArroyoVault13Dir + "V13_VaseShort.glb", basketPos, 0.54f, 0.6f);
-                QueueProp(i == 0 ? ArroyoVault13Dir + "V13_MortarPestle.glb" : ArroyoVault13Dir + "V13_VaseTall.glb",
-                    basketPos + new Vector3(0.45f, 0f, 0.25f), i == 0 ? 0.56f : 0.42f, 1.4f);
-
-                if (i % 2 == 1)
-                {
-                    Vector3 cratePos = cWorld + new Vector3(3.75f, 0f, 1.85f);
-                    QueueProp("ArroyoWoodCrate.glb", cratePos, 0.84f, 0.25f);
-                    QueueProp("ArroyoWoodBarrel.glb", cratePos + new Vector3(0.55f, 0f, -0.45f), 0.70f, 0.9f);
-                }
-            }
-            else if (mapId == ArroyoSceneryCatalog.BridgeMapId)
-            {
-                // Keep Arroyo Bridge camp silhouettes faithful & uncluttered (subtle clay pot tucked behind back wall only)
-                Vector3 potPos = cWorld + new Vector3(3.65f, 0f, -1.55f);
-                QueueProp(i == 0 ? ArroyoVault13Dir + "V13_ClayBucket.glb" : ArroyoVault13Dir + "V13_VaseShort.glb", potPos, 0.54f, 0.45f);
-            }
-        }
-
-        // 2) Campfire firewood stacks & roasting spitted gecko
-        for (int i = 0; i < campfirePositions.Count; i++)
-        {
-            Vector3 fp = Point(campfirePositions[i], 0f);
-            float a = i * 1.9f + 0.6f;
-            QueueProp("ArroyoFirewood.glb", fp + new Vector3(MathF.Sin(a) * 1.18f, 0f, MathF.Cos(a) * 1.18f), 0.95f, a + 0.8f);
-            if (mapId == ArroyoSceneryCatalog.VillageMapId && i % 3 == 0)
-                QueueProp("ArroyoSpittedGecko.glb", fp + new Vector3(0f, 0f, 0f), 1.38f, a);
-        }
-
-        // 3) Brahmin Corral wooden watering trough (Map 4) placed cleanly beside the first Brahmin pen interior
         if (mapId == ArroyoSceneryCatalog.VillageMapId)
         {
-            PreviewObject? firstBrahmin = _layout.Objects.FirstOrDefault(o => !o.Hidden && o.Source.Header.Pid == CombatSfxResolver.BrahminPid);
-            if (firstBrahmin != null)
-            {
-                Vector3 bp = Point(firstBrahmin.Position, 0f);
-                QueueProp("ArroyoWaterTrough.glb", bp + new Vector3(-1.85f, 0f, -1.65f), 1.95f, 0.08f);
-                QueueProp("ArroyoWoodBarrel.glb", bp + new Vector3(-2.95f, 0f, -1.65f), 0.76f, 0.5f);
-            }
+            var (troughPos, troughWidth, barrelPos, barrelWidth) = ArroyoSceneryCatalog.BrahminCorralTroughAndBarrel();
+            QueueProp("ArroyoWaterTrough.glb", Point(troughPos, 0f), troughWidth, 0.0f);
+            QueueProp("ArroyoWoodBarrel.glb", Point(barrelPos, 0f), barrelWidth, 0.5f);
         }
 
         // Emit one MultiMesh per unique storytelling asset for crisp batched Forward+ rendering
@@ -1517,6 +1500,12 @@ void fragment() {
             ArroyoAsset? asset = LoadArroyoAsset(assetPath);
             if (asset == null) continue;
             string stem = Path.GetFileNameWithoutExtension(assetPath);
+            bool isLargeDressing = stem.Contains("Rack", StringComparison.OrdinalIgnoreCase)
+                || stem.Contains("Crate", StringComparison.OrdinalIgnoreCase)
+                || stem.Contains("Barrel", StringComparison.OrdinalIgnoreCase)
+                || stem.Contains("Boulder", StringComparison.OrdinalIgnoreCase)
+                || stem.Contains("Trough", StringComparison.OrdinalIgnoreCase)
+                || stem.Contains("Spitted", StringComparison.OrdinalIgnoreCase);
             foreach (ArroyoPart part in asset.Parts)
             {
                 var multi = resources.Own(new MultiMesh
@@ -1533,14 +1522,10 @@ void fragment() {
                     Name = "ArroyoDress_" + stem,
                     Multimesh = multi,
                     MaterialOverride = part.Material,
-                    CastShadow = GeometryInstance3D.ShadowCastingSetting.On,
+                    CastShadow = isLargeDressing ? GeometryInstance3D.ShadowCastingSetting.On : GeometryInstance3D.ShadowCastingSetting.Off,
                     LodBias = 0.7f
                 };
-                if (stem.Contains("Rack", StringComparison.OrdinalIgnoreCase)
-                    || stem.Contains("Crate", StringComparison.OrdinalIgnoreCase)
-                    || stem.Contains("Barrel", StringComparison.OrdinalIgnoreCase)
-                    || stem.Contains("Boulder", StringComparison.OrdinalIgnoreCase)
-                    || stem.Contains("Trough", StringComparison.OrdinalIgnoreCase))
+                if (isLargeDressing && !stem.Contains("Spitted", StringComparison.OrdinalIgnoreCase))
                     ApplyWallCutoutToMultiMesh(dressNode);
                 dressingRoot.AddChild(dressNode);
             }
@@ -1563,8 +1548,12 @@ void fragment() {
     /// normals, and ZERO alpha-scissor cutout. Never bleaches white and never collapses into dark sticks at max zoom-out!
     /// Canonical unit footprint: ~0.72m diameter, ~0.58m tall, base flush at Y = 0.
     /// </summary>
-    private static ArrayMesh BuildGoldenDesertGrassMesh(ResourceScope resources, int variant)
+    private ArrayMesh BuildGoldenDesertGrassMesh(ResourceScope resources, int variant)
     {
+        if (variant == 0 && _goldenGrassMesh0 != null && IsInstanceValid(_goldenGrassMesh0))
+            return _goldenGrassMesh0;
+        if (variant != 0 && _goldenGrassMesh1 != null && IsInstanceValid(_goldenGrassMesh1))
+            return _goldenGrassMesh1;
         int bladeCount = variant == 0 ? 22 : 26;
         var verts = new List<Vector3>(bladeCount * 7);
         var norms = new List<Vector3>(bladeCount * 7);
@@ -1638,6 +1627,14 @@ void fragment() {
             indices.Add(v + 2); indices.Add(v + 3); indices.Add(v + 5);
             indices.Add(v + 2); indices.Add(v + 5); indices.Add(v + 4);
             indices.Add(v + 4); indices.Add(v + 5); indices.Add(v + 6);
+
+            // Emit reversed-winding back faces sharing the SAME upward-biased normals with CullMode = Back so
+            // Godot never negates normals downward into the ground / SSAO on blades viewed from behind!
+            indices.Add(v + 0); indices.Add(v + 3); indices.Add(v + 1);
+            indices.Add(v + 0); indices.Add(v + 2); indices.Add(v + 3);
+            indices.Add(v + 2); indices.Add(v + 5); indices.Add(v + 3);
+            indices.Add(v + 2); indices.Add(v + 4); indices.Add(v + 5);
+            indices.Add(v + 4); indices.Add(v + 6); indices.Add(v + 5);
         }
 
         using var arrays = new Godot.Collections.Array();
@@ -1647,10 +1644,10 @@ void fragment() {
         arrays[(int)Mesh.ArrayType.Color] = colors.ToArray();
         arrays[(int)Mesh.ArrayType.Index] = indices.ToArray();
 
-        var mesh = resources.Own(new ArrayMesh());
+        var mesh = _resources.Own(new ArrayMesh());
         mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
 
-        var mat = resources.Own(new StandardMaterial3D
+        _goldenGrassMaterial ??= _resources.Own(new StandardMaterial3D
         {
             VertexColorUseAsAlbedo = true,
             VertexColorIsSrgb = true,
@@ -1658,11 +1655,13 @@ void fragment() {
             Roughness = 0.94f,
             Metallic = 0f,
             SpecularMode = BaseMaterial3D.SpecularModeEnum.Disabled,
-            CullMode = BaseMaterial3D.CullModeEnum.Disabled,
+            CullMode = BaseMaterial3D.CullModeEnum.Back,
             BacklightEnabled = true,
-            Backlight = new Color(0.14f, 0.11f, 0.05f, 1f)
+            Backlight = new Color(0.22f, 0.17f, 0.08f, 1f)
         });
-        mesh.SurfaceSetMaterial(0, mat);
+        mesh.SurfaceSetMaterial(0, _goldenGrassMaterial);
+        if (variant == 0) _goldenGrassMesh0 = mesh;
+        else _goldenGrassMesh1 = mesh;
         return mesh;
     }
 
@@ -1721,6 +1720,9 @@ void fragment() {
                 if (ArroyoBridgeCanyon.IsInsideCanyonBand(sx, sy, rimMarginPx: -12.0)) return false;
                 if (sx >= 3775.0 && sx <= 4335.0 && sy >= 245.0 && sy <= 665.0) return false; // keep central bridge camp clear
             }
+            if (mapId == ArroyoSceneryCatalog.TempleMapId && _arroyoTempleEntranceAnchor.HasValue
+                && ArroyoTempleEntrance.IsInsideTempleFootprint(gp, _arroyoTempleEntranceAnchor.Value))
+                return false;
             return true;
         }
 
@@ -1731,6 +1733,9 @@ void fragment() {
                 var (sx, sy) = FalloutGrid.OriginalScreen(new GroundPoint(gp.X + _layout.Origin.X, gp.Z + _layout.Origin.Z));
                 if (ArroyoBridgeCanyon.IsInsideCanyonBand(sx, sy, rimMarginPx: -8.0)) return;
             }
+            if (mapId == ArroyoSceneryCatalog.TempleMapId && _arroyoTempleEntranceAnchor.HasValue
+                && ArroyoTempleEntrance.IsInsideTempleFootprint(gp, _arroyoTempleEntranceAnchor.Value))
+                return;
             // Keep tufts out of tent interiors & firepits
             foreach (var (yc, rad, _) in yurtCenters)
             {
@@ -1932,6 +1937,31 @@ void fragment() {
             }
             batch.Node.Multimesh.VisibleInstanceCount = idx;
             batch.Node.Visible = idx > 0;
+        }
+
+        // On artemple.map (Map 126) during live Arroyo 3D presentation (outside --nature-test & tall-cover audit),
+        // suppress the legacy Nature burnt-tree-stump & pale rock MultiMesh batches since cohesive Arroyo desert
+        // grove trees & dark Mojave boulders cover those objects cleanly.
+        bool hideLegacyTempleNature = active
+            && !_natureTest
+            && !_coverTallAuditTest
+            && _campaign?.CurrentMap == ArroyoSceneryCatalog.TempleMapId;
+        if (hideLegacyTempleNature)
+        {
+            foreach (NatureBatch nb in _natureBatches)
+            {
+                if (IsInstanceValid(nb.Node)
+                    && (nb.Node.Name == "Nature_BlastedForestBurntTreeStump01"
+                        || nb.Node.Name == "Nature_RockS01"
+                        || nb.Node.Name == "Nature_RiverRock1"))
+                    nb.Node.Visible = false;
+            }
+        }
+        SyncTempleExitZonesElevation();
+        if (_walkerNode != null && _walker != null && _layout != null)
+        {
+            GroundPoint wLocal = _walker.Position - _layout.Origin;
+            _walkerNode.Position = Point(wLocal, SampleWalkableGroundY(wLocal));
         }
     }
 

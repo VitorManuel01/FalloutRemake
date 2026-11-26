@@ -39,6 +39,7 @@ uniform float has_ao_tex = 0.0;
 uniform sampler2D ao_tex : hint_default_white, filter_linear_mipmap, repeat_enable;
 uniform vec4 ao_channel = vec4(1.0, 0.0, 0.0, 0.0);
 uniform float ao_light_affect = 0.0;
+uniform float urban_weathering = 0.0;
 
 uniform float cutout_active = 0.0;
 uniform vec3 cutout_player_pos = vec3(0.0);
@@ -56,6 +57,23 @@ float bayer8x8(vec2 p) {
           | (((y & 2) | ((z & 2) >> 1)) << 2)
           | (((y & 4) >> 1) | ((z & 4) >> 2));
     return (float(b) + 0.5) / 64.0;
+}
+
+float klaHash21(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+}
+
+float klaNoise2D(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = klaHash21(i);
+    float b = klaHash21(i + vec2(1.0, 0.0));
+    float c = klaHash21(i + vec2(0.0, 1.0));
+    float d = klaHash21(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 
 void vertex() {
@@ -102,27 +120,143 @@ void fragment() {
     if (use_vertex_color > 0.5) {
         col *= COLOR.rgb;
     }
+    float weather_rough_add = 0.0;
+    float weather_ao_mul = 1.0;
+    float dec_nrm_fade = 1.0;
+    if (urban_weathering > 2.5) {
+        // Interior Feathered 2K Decal & 3D Rubble Mode (urban_weathering = 3.0):
+        // Matches world-space post-nuclear height floor-rot & ceiling-smoke gradation of InteriorPlaster WITHOUT scrambling atlas UVs!
+        float im1 = klaNoise2D(v_cutout_world_pos.xz * 0.16 + vec2(v_cutout_world_pos.y * 0.08));
+        float base_h = 0.36 + 0.42 * im1;
+        float base_damp = 1.0 - smoothstep(0.02, base_h, v_cutout_world_pos.y);
+        col *= mix(1.0, 0.56, base_damp);
+        weather_ao_mul *= mix(1.0, 0.50, base_damp);
+        weather_rough_add += base_damp * 0.06;
+
+        float ceil_smoke = smoothstep(1.48, 2.36, v_cutout_world_pos.y);
+        col *= (1.0 - ceil_smoke * 0.28);
+        weather_ao_mul *= (1.0 - ceil_smoke * 0.28);
+    } else if (urban_weathering > 1.5) {
+        // Authentic Fallout 2 Surface-Integrated Vertical Interior Aging (urban_weathering = 2.0):
+        // Granular neutral dark-grey plaster w/ localized vertical moisture stains, accumulated base grime & subtle patina!
+        float wall_along = uv.x * 2.45 + floor(v_cutout_world_pos.x * 0.13 + v_cutout_world_pos.z * 0.19) * 3.71;
+        if (has_albedo_tex > 0.5) {
+            vec2 uv_alt = vec2(uv.x * 0.43 + 2.73, uv.y * 0.87 + 1.19);
+            float st_blend = smoothstep(0.30, 0.70, klaNoise2D(vec2(wall_along * 0.22, v_cutout_world_pos.y * 0.14)));
+            col = mix(col, albedo_color.rgb * texture(albedo_tex, uv_alt).rgb, st_blend * 0.40);
+        }
+        float v_zone  = klaNoise2D(vec2(wall_along * 0.34, 1.7));
+        float v_broad = klaNoise2D(vec2(wall_along * 0.65, v_cutout_world_pos.y * 0.16));
+        float v_med   = klaNoise2D(vec2(wall_along * 1.55 + 4.3, v_cutout_world_pos.y * 0.24));
+        float v_fine  = klaNoise2D(vec2(wall_along * 3.10 - 2.1, v_cutout_world_pos.y * 0.34));
+        float v_comp  = v_broad * 0.48 + v_med * 0.34 + v_fine * 0.18;
+
+        // Smooth per-panel & natural greyscale luminosity variation (matches FO2 nec094..109 & nec117..124!)
+        float panel_val = klaHash21(vec2(floor(wall_along / 2.35), 7.3));
+        col *= mix(0.92, 1.06, panel_val) * mix(0.76, 1.12, v_comp);
+
+        // Localized vertical moisture & soot seepage stains (concentrated in damp_zones rather than uniform stripes!)
+        float damp_zone = smoothstep(0.32, 0.70, v_zone);
+        float seep_col  = smoothstep(0.46, 0.78, (1.0 - v_med) * 0.60 + (1.0 - v_fine) * 0.40) * damp_zone;
+        float seep_h    = smoothstep(0.32, 2.45, v_cutout_world_pos.y);
+        float seep      = seep_col * seep_h;
+        col *= (1.0 - seep * 0.30);
+        weather_ao_mul *= (1.0 - seep * 0.26);
+
+        // Irregular vertical-fingered rising floor damp & accumulated dirt (y = 0..0.52m, matching zoomed FO2 wall reference!)
+        float v_tooth   = klaNoise2D(vec2(wall_along * 6.8 + 1.9, v_cutout_world_pos.y * 0.45));
+        float base_h    = 0.14 + 0.36 * (v_broad * 0.45 + v_tooth * 0.55) * (0.45 + 0.55 * damp_zone);
+        float base_damp = 1.0 - smoothstep(0.02, base_h, v_cutout_world_pos.y);
+        col = mix(col, col * vec3(0.56, 0.54, 0.52), base_damp);
+        weather_ao_mul *= mix(1.0, 0.54, base_damp);
+        weather_rough_add += base_damp * 0.05;
+
+        // Crisp dark shadow line right under the thick dark wall top (y = 2.48..2.555m) + subtle upper soot
+        float ceil_grime = smoothstep(2.05, 2.55, v_cutout_world_pos.y);
+        float cap_lip    = smoothstep(2.49, 2.555, v_cutout_world_pos.y);
+        col *= (1.0 - ceil_grime * 0.18) * (1.0 - cap_lip * 0.28);
+        weather_ao_mul *= (1.0 - ceil_grime * 0.18) * (1.0 - cap_lip * 0.25);
+    } else if (urban_weathering > 0.5) {
+        // Authentic Fallout 2 Exterior Masonry & Basalt Aging (integrated vertical rainwater grime, soot & street dust!)
+        float ext_along = uv.x * 2.20 + floor(v_cutout_world_pos.x * 0.11 + v_cutout_world_pos.z * 0.17) * 2.93;
+        float macro1 = klaNoise2D(v_cutout_world_pos.xz * 0.14 + vec2(v_cutout_world_pos.y * 0.09));
+        float v_ext1 = klaNoise2D(vec2(ext_along * 1.25, v_cutout_world_pos.y * 0.20));
+        float v_ext2 = klaNoise2D(vec2(ext_along * 2.90 + 5.1, v_cutout_world_pos.y * 0.30));
+        float macro  = macro1 * 0.50 + v_ext1 * 0.34 + v_ext2 * 0.16;
+        col *= mix(0.80, 1.08, macro);
+
+        // Subtle vertical rainwater soot streaks below upper frieze (y = 1.25..2.52m)
+        float cornice_band = smoothstep(1.25, 2.34, v_cutout_world_pos.y);
+        float rain_streak  = smoothstep(0.56, 0.86, (1.0 - v_ext1) * 0.55 + (1.0 - v_ext2) * 0.45) * cornice_band;
+        col *= (1.0 - rain_streak * 0.24);
+        weather_ao_mul *= (1.0 - rain_streak * 0.20);
+
+        // Lower street dust & dampness along stone plinth dado (y = 0..0.52m)
+        float splash_h = 0.26 + 0.24 * macro1;
+        float splash = 1.0 - smoothstep(0.02, splash_h, v_cutout_world_pos.y);
+        col *= mix(1.0, 0.74, splash);
+        weather_ao_mul *= mix(1.0, 0.70, splash);
+        weather_rough_add += splash * 0.05;
+    }
     ALBEDO = col;
+    //DECAL_ALPHA_OUTPUT
+
+    //DOUBLE_SIDED_FOLIAGE_GUARD
 
     if (has_normal_tex > 0.5) {
         NORMAL_MAP = texture(normal_tex, uv).rgb;
-        NORMAL_MAP_DEPTH = normal_scale;
+        NORMAL_MAP_DEPTH = (alpha_scissor_threshold > 0.001 ? normal_scale * 0.65 : normal_scale) * dec_nrm_fade;
     }
-    ROUGHNESS = has_roughness_tex > 0.5 ? dot(texture(roughness_tex, uv), roughness_channel) * roughness_val : roughness_val;
+    ROUGHNESS = clamp((has_roughness_tex > 0.5 ? dot(texture(roughness_tex, uv), roughness_channel) * roughness_val : roughness_val) + weather_rough_add, 0.08, 0.99);
     METALLIC = has_metallic_tex > 0.5 ? dot(texture(metallic_tex, uv), metallic_channel) * metallic_val : metallic_val;
     SPECULAR = specular_val;
-    if (has_ao_tex > 0.5) {
-        AO = dot(texture(ao_tex, uv), ao_channel);
-        AO_LIGHT_AFFECT = ao_light_affect;
+    if (has_ao_tex > 0.5 || urban_weathering > 0.5) {
+        float base_ao = has_ao_tex > 0.5 ? dot(texture(ao_tex, uv), ao_channel) : 1.0;
+        AO = base_ao * weather_ao_mul;
+        AO_LIGHT_AFFECT = max(ao_light_affect, urban_weathering > 0.5 ? 0.62 : 0.0);
     }
 }
 ";
 
-    private const string WallCutoutShaderBack = "shader_type spatial;\nrender_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_schlick_ggx;\n" + WallCutoutShaderBody;
-    private const string WallCutoutShaderDoubleSided = "shader_type spatial;\nrender_mode blend_mix, depth_draw_opaque, cull_disabled, diffuse_burley, specular_schlick_ggx;\n" + WallCutoutShaderBody;
+    private const string WallCutoutDoubleSidedNormalGuard = @"
+    // Double-sided foliage/bark cards (including NIF->glTF exports whose vertex normals disagree with
+    // triangle winding, such as Yucca TrunkBark/FlowerBeard and DeadScrub/DeadA branches):
+    // keep NORMAL in the camera-facing hemisphere so Forward+ SSAO never shoots rays behind the card
+    // into solid depth and crushes ambient to pitch black, and add soft foliage backlight translucency.
+    if (dot(NORMAL, VIEW) < 0.0) {
+        NORMAL = -NORMAL;
+        TANGENT = -TANGENT;
+        BINORMAL = -BINORMAL;
+    }
+    vec3 world_up_view = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+    if (alpha_scissor_threshold > 0.001) {
+        if (dot(NORMAL, world_up_view) < 0.18) {
+            NORMAL = normalize(mix(NORMAL, world_up_view, 0.55));
+        }
+        BACKLIGHT = col * 0.45;
+    } else {
+        if (dot(NORMAL, world_up_view) < -0.15) {
+            NORMAL = normalize(mix(NORMAL, world_up_view, 0.35));
+        }
+        BACKLIGHT = col * 0.12;
+    }
+";
+
+    private static readonly string WallCutoutShaderBack =
+        "shader_type spatial;\nrender_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_schlick_ggx;\n"
+        + WallCutoutShaderBody.Replace("//DECAL_ALPHA_OUTPUT", "").Replace("//DOUBLE_SIDED_FOLIAGE_GUARD", "");
+    private static readonly string WallCutoutShaderDoubleSided =
+        "shader_type spatial;\nrender_mode blend_mix, depth_draw_opaque, cull_disabled, diffuse_burley, specular_schlick_ggx;\n"
+        + WallCutoutShaderBody.Replace("//DECAL_ALPHA_OUTPUT", "").Replace("//DOUBLE_SIDED_FOLIAGE_GUARD", WallCutoutDoubleSidedNormalGuard);
+    private static readonly string WallCutoutShaderDecalBlend =
+        "shader_type spatial;\nrender_mode blend_mix, depth_draw_never, cull_back, diffuse_burley, specular_schlick_ggx;\n"
+        + WallCutoutShaderBody
+            .Replace("//DECAL_ALPHA_OUTPUT", "float dec_alpha = clamp(tex.a * albedo_color.a, 0.0, 1.0);\n    if (dec_alpha < 0.008) { discard; }\n    ALPHA = dec_alpha;\n    dec_nrm_fade = smoothstep(0.02, 0.25, dec_alpha);")
+            .Replace("//DOUBLE_SIDED_FOLIAGE_GUARD", "");
 
     private Shader? _wallCutoutShaderBack;
     private Shader? _wallCutoutShaderDouble;
+    private Shader? _wallCutoutShaderDecal;
     private readonly Dictionary<ulong, ShaderMaterial> _cutoutMaterialCache = new();
     private readonly List<ShaderMaterial> _cutoutMaterials = new();
     private readonly Dictionary<ulong, Mesh> _cutoutMeshCache = new();
@@ -139,10 +273,11 @@ void fragment() {
 
     private ShaderMaterial? GetOrCreateWallCutoutMaterial(Material? source)
     {
-        if (source is not StandardMaterial3D std) return null;
-        // Skip transparent/additive FX materials (flames, smoke, glass, water) — only convert opaque/alpha-scissor occluders.
-        if (std.Transparency is BaseMaterial3D.TransparencyEnum.Alpha or BaseMaterial3D.TransparencyEnum.AlphaDepthPrePass
-            || std.ShadingMode == BaseMaterial3D.ShadingModeEnum.Unshaded)
+        if (source is not BaseMaterial3D std) return null;
+        bool isDecalBlend = std.HasMeta("decal_blend") && std.GetMeta("decal_blend").AsBool();
+        // Skip transparent/additive FX materials (flames, smoke, glass, water) unless marked as a wall-mounted feathered decal!
+        if (!isDecalBlend && (std.Transparency is BaseMaterial3D.TransparencyEnum.Alpha or BaseMaterial3D.TransparencyEnum.AlphaDepthPrePass
+            || std.ShadingMode == BaseMaterial3D.ShadingModeEnum.Unshaded))
             return null;
 
         ulong id = std.GetInstanceId();
@@ -151,8 +286,11 @@ void fragment() {
 
         _wallCutoutShaderBack ??= _resources.Own(new Shader { Code = WallCutoutShaderBack });
         _wallCutoutShaderDouble ??= _resources.Own(new Shader { Code = WallCutoutShaderDoubleSided });
+        _wallCutoutShaderDecal ??= _resources.Own(new Shader { Code = WallCutoutShaderDecalBlend });
 
-        Shader shader = std.CullMode == BaseMaterial3D.CullModeEnum.Disabled ? _wallCutoutShaderDouble : _wallCutoutShaderBack;
+        Shader shader = isDecalBlend
+            ? _wallCutoutShaderDecal
+            : (std.CullMode == BaseMaterial3D.CullModeEnum.Disabled ? _wallCutoutShaderDouble : _wallCutoutShaderBack);
         var mat = _resources.Own(new ShaderMaterial { Shader = shader });
         mat.SetShaderParameter("albedo_color", std.AlbedoColor);
         mat.SetShaderParameter("use_vertex_color", std.VertexColorUseAsAlbedo ? 1f : 0f);
@@ -172,27 +310,48 @@ void fragment() {
             mat.SetShaderParameter("normal_scale", std.NormalScale);
         }
         mat.SetShaderParameter("roughness_val", std.Roughness);
-        if (std.RoughnessTexture != null)
-        {
-            mat.SetShaderParameter("has_roughness_tex", 1f);
-            mat.SetShaderParameter("roughness_tex", std.RoughnessTexture);
-            mat.SetShaderParameter("roughness_channel", ChannelMask(std.RoughnessTextureChannel));
-        }
         mat.SetShaderParameter("metallic_val", std.Metallic);
-        mat.SetShaderParameter("specular_val", std.MetallicSpecular);
-        if (std.MetallicTexture != null)
-        {
-            mat.SetShaderParameter("has_metallic_tex", 1f);
-            mat.SetShaderParameter("metallic_tex", std.MetallicTexture);
-            mat.SetShaderParameter("metallic_channel", ChannelMask(std.MetallicTextureChannel));
-        }
-        if (std.AOEnabled && std.AOTexture != null)
+        float specOut = std.HasMeta("urban_weathering") && std.GetMeta("urban_weathering").AsDouble() > 0.5
+            ? MathF.Min(std.MetallicSpecular, 0.12f)
+            : std.MetallicSpecular;
+        mat.SetShaderParameter("specular_val", specOut);
+        if (std is OrmMaterial3D ormMat && ormMat.OrmTexture != null)
         {
             mat.SetShaderParameter("has_ao_tex", 1f);
-            mat.SetShaderParameter("ao_tex", std.AOTexture);
-            mat.SetShaderParameter("ao_channel", ChannelMask(std.AOTextureChannel));
+            mat.SetShaderParameter("ao_tex", ormMat.OrmTexture);
+            mat.SetShaderParameter("ao_channel", new Vector4(1f, 0f, 0f, 0f));
             mat.SetShaderParameter("ao_light_affect", std.AOLightAffect);
+            mat.SetShaderParameter("has_roughness_tex", 1f);
+            mat.SetShaderParameter("roughness_tex", ormMat.OrmTexture);
+            mat.SetShaderParameter("roughness_channel", new Vector4(0f, 1f, 0f, 0f));
+            mat.SetShaderParameter("has_metallic_tex", 1f);
+            mat.SetShaderParameter("metallic_tex", ormMat.OrmTexture);
+            mat.SetShaderParameter("metallic_channel", new Vector4(0f, 0f, 1f, 0f));
         }
+        else if (std is StandardMaterial3D sMat)
+        {
+            if (sMat.RoughnessTexture != null)
+            {
+                mat.SetShaderParameter("has_roughness_tex", 1f);
+                mat.SetShaderParameter("roughness_tex", sMat.RoughnessTexture);
+                mat.SetShaderParameter("roughness_channel", ChannelMask(sMat.RoughnessTextureChannel));
+            }
+            if (sMat.MetallicTexture != null)
+            {
+                mat.SetShaderParameter("has_metallic_tex", 1f);
+                mat.SetShaderParameter("metallic_tex", sMat.MetallicTexture);
+                mat.SetShaderParameter("metallic_channel", ChannelMask(sMat.MetallicTextureChannel));
+            }
+            if (sMat.AOEnabled && sMat.AOTexture != null)
+            {
+                mat.SetShaderParameter("has_ao_tex", 1f);
+                mat.SetShaderParameter("ao_tex", sMat.AOTexture);
+                mat.SetShaderParameter("ao_channel", ChannelMask(sMat.AOTextureChannel));
+                mat.SetShaderParameter("ao_light_affect", sMat.AOLightAffect);
+            }
+        }
+        if (std.HasMeta("urban_weathering"))
+            mat.SetShaderParameter("urban_weathering", (float)std.GetMeta("urban_weathering").AsDouble());
 
         // Seed with current camera/player cutout state so freshly built meshes match immediately.
         mat.SetShaderParameter("cutout_active", _lastCutoutActive ? 1f : 0f);

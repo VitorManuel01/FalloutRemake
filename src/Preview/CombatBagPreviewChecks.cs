@@ -34,9 +34,9 @@ public partial class TemplePreview
             CombatantState player = _combat!.Get("player");
             if (_combat.Active != player || player.Weapon.Pid != null) throw new InvalidDataException("The fight did not open on the player's bare-handed turn.");
             int before = player.ActionPoints;
-            using (var b = new InputEventKey { Pressed = true, PhysicalKeycode = Key.B }) _UnhandledInput(b);
+            using (var iKey = new InputEventKey { Pressed = true, PhysicalKeycode = Key.I }) _UnhandledInput(iKey);
             if (_bag == null || !_combat.InventoryOpen || player.ActionPoints != before - CombatSession.InventoryActionPoints || !_hud.CombatLogText.Contains("abre a bolsa"))
-                throw new InvalidDataException("B did not open the inventory for 4 AP.");
+                throw new InvalidDataException("I did not open the inventory for 4 AP.");
             if (_bag.Select(_campaign.Carried.Single(c => c.Source.Key == spear.Item.Key)) != true) throw new InvalidDataException("The spear is missing from the bag.");
             var wield = (Button)_bag.FindChild("WieldLeftAction", true, false);
             if (!wield.Visible || wield.Disabled) throw new InvalidDataException("The bag does not offer the left hand in the fight.");
@@ -47,9 +47,9 @@ public partial class TemplePreview
             if (player.Weapon.Pid != 7 || _combatWeapon.Pid != 7 || player.ActionPoints != before - CombatSession.InventoryActionPoints || !_hud.CombatLogText.Contains("Nas mãos"))
                 throw new InvalidDataException("Wielding inside the open inventory did not arm the fight at no further cost.");
             if (_capture != null) await Capture(Path.ChangeExtension(_capture, "combat-bag.png"));
-            using (var b = new InputEventKey { Pressed = true, PhysicalKeycode = Key.B }) _UnhandledInput(b);
+            using (var iKey = new InputEventKey { Pressed = true, PhysicalKeycode = Key.I }) _UnhandledInput(iKey);
             if (_bag != null || _combat.InventoryOpen) throw new InvalidDataException("Closing the bag did not close the inventory.");
-            GD.Print($"COMBAT_BAG_OK: B on the player's turn opened the inventory for {CombatSession.InventoryActionPoints} AP, the bag's left hand wielded the spear at no further cost and the fight strikes with it, closing the bag closed the inventory.");
+            GD.Print($"COMBAT_BAG_OK: I on the player's turn opened the inventory for {CombatSession.InventoryActionPoints} AP, the bag's left hand wielded the spear at no further cost and the fight strikes with it, closing the bag closed the inventory.");
         }
         finally
         {

@@ -13,6 +13,7 @@ public partial class ClassicCursorPresentation : Node
     public bool WorldSkillTarget { get; private set; }
     private double _time;
     private bool _graphical;
+    private bool _appliedOnce;
     public override void _Ready()
     {
         _graphical = DisplayServer.GetName() != "headless";
@@ -33,15 +34,19 @@ public partial class ClassicCursorPresentation : Node
     }
     public void SetBusy(bool busy)
     {
-        Busy = busy; _time = 0; FrameIndex = 0;
+        Busy = busy; _time = 0; FrameIndex = 0; _appliedOnce = false;
         if (_graphical) Input.SetDefaultCursorShape(busy ? Input.CursorShape.Wait : Input.CursorShape.Arrow);
         if (busy) RefreshWait();
     }
     public void SetWorldState(bool hidden, bool interact, bool skillTarget = false)
     {
+        bool changed = !_appliedOnce || WorldHidden != hidden || WorldInteract != interact || WorldSkillTarget != skillTarget;
         WorldHidden = hidden; WorldInteract = interact; WorldSkillTarget = skillTarget;
         if (!_graphical || Busy) return;
-        Input.MouseMode = hidden ? Input.MouseModeEnum.Hidden : Input.MouseModeEnum.Visible;
+        var desiredMode = hidden ? Input.MouseModeEnum.Hidden : Input.MouseModeEnum.Visible;
+        if (!changed && Input.MouseMode == desiredMode) return;
+        _appliedOnce = true;
+        Input.MouseMode = desiredMode;
         Input.SetDefaultCursorShape(skillTarget ? Input.CursorShape.Cross
             : interact ? Input.CursorShape.PointingHand : Input.CursorShape.Arrow);
     }

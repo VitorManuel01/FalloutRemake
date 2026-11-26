@@ -17,6 +17,12 @@ public partial class TemplePreview
     private HexWalker? _walker;
     private Node3D? _walkerNode;
     private MultiMeshInstance3D? _navigationOverlay;
+    private CylinderMesh? _navOverlayHexMesh;
+    private StandardMaterial3D? _navOverlayMaterial;
+    private bool _navigationOverlayDirty;
+    private static readonly Color BlockedHexColor = new("c76a5a");
+    private static readonly Color ExitHexColor = new("eacb70");
+    private static readonly Color ReachableHexColor = new("5bbb96");
     private MeshInstance3D? _routeVisual;
     private bool _walkMode, _checkingNavigation;
 
@@ -27,18 +33,20 @@ public partial class TemplePreview
         using var resources = new ResourceScope();
         _committedRoute = Array.Empty<int>();
         ClearRouteHover(); _hoverLine = null; _hoverTarget = null;
+        HexNavigation? prebuiltNav = _navigation;
         _walker = null; _navigation = null; _reachable = null; _walkerNode = null; _navigationStale = false;
-        _navigationOverlay = null; _routeVisual = null; _walkMode = false;
+        _navigationOverlay = null; _navigationOverlayDirty = false; _routeVisual = null; _walkMode = false;
         ApplyDoorVisuals();
         if (_map == null || _layout == null || _travel == null || _elevation != _travel.Location.Elevation)
         {
             RefreshDoorAction(); NavigationStatus($"Inspeção · o personagem permanece na elevação {_travel?.Location.Elevation ?? 0}."); return;
         }
-        _navigation = _doors!.Navigation(_elevation);
+        _navigation = prebuiltNav ?? _doors!.Navigation(_elevation);
         int start = _travel.Location.Hex;
         if (!_navigation.Walkable(start)) { NavigationStatus("Entrada bloqueada nos dados; marcador não criado."); return; }
         _walker = new HexWalker(_navigation, start);
-        _walkerNode = new Node3D { Name = "NavigationMarker", Position = Point(_walker.Position - _layout.Origin, 0) }; _world.AddChild(_walkerNode);
+        GroundPoint startLocal = _walker.Position - _layout.Origin;
+        _walkerNode = new Node3D { Name = "NavigationMarker", Position = Point(startLocal, SampleWalkableGroundY(startLocal)) }; _world.AddChild(_walkerNode);
         _walkerNode.AddChild(new MeshInstance3D
         {
             Position = new Vector3(0, .6f, 0), Mesh = resources.Own(new CapsuleMesh { Radius = .27f, Height = 1.1f }),
@@ -82,30 +90,66 @@ public partial class TemplePreview
     {
         if (_navigation == null || _walker == null || _layout == null) return;
         ClearRouteHover();
-        using var resources = new ResourceScope();
+        RebuildExitZoneMap();
         Func<int, bool>? outsideBounds = ShouldEnforcePlayableScrollBounds ? (hex => !IsHexInPlayableBounds(hex)) : null;
         _reachable = _navigation.ReachableFrom(_walker.CurrentHex, outsideBounds);
-        RebuildExitZoneMap();
-        if (_navigationOverlay != null) { _world.RemoveChild(_navigationOverlay); _navigationOverlay.QueueFree(); }
-        var cells = new List<(int Hex, Color Color)>();
+        _navOverlayMaterial ??= _resources.Own(new StandardMaterial3D
+        {
+            VertexColorUseAsAlbedo = true,
+            VertexColorIsSrgb = true,
+            NoDepthTest = true,
+            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded
+        });
+        if (_navigationOverlay == null || !IsInstanceValid(_navigationOverlay))
+        {
+            _navigationOverlay = new MultiMeshInstance3D
+            {
+                Name = "HexPassability",
+                Visible = _walkMode && _showNavigationGrid,
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+                MaterialOverride = _navOverlayMaterial
+            };
+            _world.AddChild(_navigationOverlay);
+        }
+        else
+        {
+            _navigationOverlay.Visible = _walkMode && _showNavigationGrid;
+        }
+        _navigationOverlayDirty = true;
+        if (_walkMode && _showNavigationGrid)
+            PopulateNavigationOverlay();
+    }
+
+    private void PopulateNavigationOverlay()
+    {
+        if (_navigation == null || _reachable == null || _layout == null || _navigationOverlay == null || !IsInstanceValid(_navigationOverlay))
+            return;
+        _navigationOverlayDirty = false;
+        var cells = new List<(int Hex, Color Color)>(2048);
         for (int tile = 0; tile < 40000; tile++)
         {
-            if (!_navigation.Walkable(tile)) cells.Add((tile, new Color("c76a5a")));
+            if (!_navigation.Walkable(tile)) cells.Add((tile, BlockedHexColor));
             else if (_reachable.Distance(tile) >= 0)
-                cells.Add((tile, _navigation.IsExit(tile) ? new Color("eacb70") : new Color("5bbb96")));
+                cells.Add((tile, _navigation.IsExit(tile) ? ExitHexColor : ReachableHexColor));
         }
-        var instances = resources.Own(new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true,
-            Mesh = resources.Own(new CylinderMesh { TopRadius = .19f, BottomRadius = .19f, Height = .01f, RadialSegments = 6 }), InstanceCount = cells.Count });
+        _navOverlayHexMesh ??= _resources.Own(new CylinderMesh { TopRadius = .19f, BottomRadius = .19f, Height = .01f, RadialSegments = 6 });
+        MultiMesh? instances = _navigationOverlay.Multimesh;
+        if (instances == null)
+        {
+            instances = new MultiMesh
+            {
+                TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
+                UseColors = true,
+                Mesh = _navOverlayHexMesh
+            };
+            _navigationOverlay.Multimesh = instances;
+        }
+        instances.InstanceCount = cells.Count;
         for (int i = 0; i < cells.Count; i++)
         {
             instances.SetInstanceTransform(i, new Transform3D(Basis.Identity, Point(FalloutGrid.HexCenter(cells[i].Hex) - _layout.Origin, .035f)));
             instances.SetInstanceColor(i, cells[i].Color);
         }
-        _navigationOverlay = new MultiMeshInstance3D { Name = "HexPassability", Multimesh = instances, Visible = _walkMode && _showNavigationGrid,
-            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-            MaterialOverride = resources.Own(new StandardMaterial3D { VertexColorUseAsAlbedo = true, VertexColorIsSrgb = true, NoDepthTest = true,
-                ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded }) };
-        _world.AddChild(_navigationOverlay);
     }
 
     private void ToggleWalkMode()
@@ -115,7 +159,9 @@ public partial class TemplePreview
         if (TargetingWorldObject && !_walkMode) CancelSkilldexTargeting();
         ClearRouteHover();
         _walkMode = !_walkMode;
-        _navigationOverlay!.Visible = _walkMode && _showNavigationGrid;
+        bool showGrid = _walkMode && _showNavigationGrid;
+        if (showGrid && _navigationOverlayDirty) PopulateNavigationOverlay();
+        _navigationOverlay!.Visible = showGrid;
         if (_routeVisual != null) _routeVisual.Visible = _walkMode && _routeVisual.Mesh != null;
         NavigationStatus(_walkMode ? "Modo movimento" : "Modo observação");
     }
@@ -129,6 +175,7 @@ public partial class TemplePreview
         _suppressAutoExitHex = -1;
         _thrownGroundVisuals.Clear();
         _lastThrownFlight = null;
+        ClearExplosionVfx();
         DiscardCombat();
         SetCameraFollow(false);
         _campaign.Reset(); _skills.Reset(); BindCurrentArea(); RefreshDoorAction();
@@ -142,7 +189,27 @@ public partial class TemplePreview
         PreviewObject? picked = InteractionObjectAtScreen(screen);
         if (picked is { Kind: PreviewKind.Door } door) { ApproachDoor(door, run); return; }
         if (picked != null && IsContainer(picked)) { ApproachContainerFromClick(picked, run); return; }
-        RequestWalk(GroundHexAtScreen(screen) ?? -1, preserveRun: run);
+        int target = GroundHexAtScreen(screen) ?? -1;
+        // If the player clicked directly on a small scenery obstacle (tree, rock, fence post) in walk mode,
+        // smoothly step to the closest reachable adjacent hex instead of stalling on the blocked tile.
+        if (HexNavigation.Valid(target) && _navigation != null && _reachable != null
+            && !_navigation.Walkable(target) && IsHexInPlayableBounds(target)
+            && (_exitZoneMap == null || !_exitZoneMap.ContainsHex(target))
+            && !_layout.Objects.Any(o => o.Kind == PreviewKind.Door && o.Source.Header.Elevation == _elevation && o.Source.Header.Tile == target))
+        {
+            int anchor = _walker.Moving ? _walker.NextHex : _walker.CurrentHex;
+            int bestAdj = -1;
+            int bestDist = int.MaxValue;
+            for (int dir = 0; dir < 6; dir++)
+            {
+                if (FalloutGrid.Neighbor(target, dir) is not int adj) continue;
+                if (adj == anchor || !_navigation.Walkable(adj) || _navigation.IsExit(adj) || !IsHexInPlayableBounds(adj)) continue;
+                int d = _reachable.Distance(adj);
+                if (d >= 0 && d < bestDist) { bestDist = d; bestAdj = adj; }
+            }
+            if (bestAdj >= 0) target = bestAdj;
+        }
+        RequestWalk(target, preserveRun: run);
     }
 
     private HexRoute RequestWalk(int target, bool preserveRun = false)
@@ -152,13 +219,16 @@ public partial class TemplePreview
         if (CombatRefuses("caminhar livremente")) return new(RouteStatus.Busy, Array.Empty<int>());
         ClearRouteHover();
         RebuildWalkerNavigation();
-        // Multi-row Fallout 2 exit bands: clicking any hex inside the grey/brown exit zone (even behind the front
-        // row, on a non-walkable edge hex, or slightly past scroll margins) resolves directly to the closest reachable
-        // hex of that same exit band so the character walks straight in and triggers immediately upon stepping onto it.
-        if (_exitZoneMap != null && _reachable != null && _exitZoneMap.ContainsHex(target)
-            && (_reachable.Distance(target) < 0 || !IsHexInPlayableBounds(target)))
+        Func<int, bool>? outsideBounds = ShouldEnforcePlayableScrollBounds ? (hex => !IsHexInPlayableBounds(hex)) : null;
+        // Multi-row Fallout 2 exit bands: clicking any hex inside the grey/brown exit zone resolves straight to the
+        // first reachable hex of that same exit band along the direct line from the actor's current/next hex, avoiding
+        // StopAtExits detours around open-sided or wide exit strips.
+        if (_exitZoneMap != null && _reachable != null && _exitZoneMap.ContainsHex(target))
         {
-            int? resolvedExit = _exitZoneMap.ResolveWalkableExitTarget(target, _navigation, _reachable);
+            int walkOrigin = _walker.Moving && !WalkWaitsForOpeningDoor() && _walker.Progress > 0
+                ? _walker.NextHex
+                : _walker.CurrentHex;
+            int? resolvedExit = _exitZoneMap.ResolveWalkableExitTarget(target, _navigation, _reachable, outsideBounds, walkOrigin);
             if (resolvedExit.HasValue) target = resolvedExit.Value;
         }
         if (!IsHexInPlayableBounds(target))
@@ -166,7 +236,6 @@ public partial class TemplePreview
             NavigationStatus("Esse ponto fica fora dos limites do mapa.");
             return new(RouteStatus.OutsideGrid, Array.Empty<int>());
         }
-        Func<int, bool>? outsideBounds = ShouldEnforcePlayableScrollBounds ? (hex => !IsHexInPlayableBounds(hex)) : null;
         HexRoute route = _walker!.Moving && !WalkWaitsForOpeningDoor()
             ? _walker.RedirectTo(target, outsideBounds)
             : _walker.WalkTo(target, outsideBounds);
@@ -208,7 +277,7 @@ public partial class TemplePreview
             RouteStatus.AlreadyThere => $"O marcador já está no hex {target}.",
             RouteStatus.Blocked => $"Hex {target} bloqueado · {BlockerLabel(target)}",
             RouteStatus.Unreachable => "Sem caminho com as portas e bloqueadores atuais.",
-            RouteStatus.Busy => "Aguarde o percurso terminar ou use Parar [Esc].",
+            RouteStatus.Busy => "Aguarde o percurso terminar ou use Parar.",
             _ => "Esse ponto fica fora da malha do mapa."
         };
         NavigationStatus(message);
@@ -343,7 +412,11 @@ public partial class TemplePreview
                         _walker.Halt(hex);
                         SetPlayerRunning(false);
                         ClearRouteVisual();
-                        if (_walkerNode != null && _layout != null) _walkerNode.Position = Point(_walker.Position - _layout.Origin, 0);
+                        if (_walkerNode != null && _layout != null)
+                        {
+                            GroundPoint exitLocal = _walker.Position - _layout.Origin;
+                            _walkerNode.Position = Point(exitLocal, SampleWalkableGroundY(exitLocal));
+                        }
                         UseExitFromZone(exitAnchor);
                         return true;
                     }
@@ -364,7 +437,11 @@ public partial class TemplePreview
                     _suppressAutoExitDestMap = int.MinValue;
             }
         }
-        if (_walkerNode != null && _walker != null && _layout != null) _walkerNode.Position = Point(_walker.Position - _layout.Origin, 0);
+        if (_walkerNode != null && _walker != null && _layout != null)
+        {
+            GroundPoint walkLocal = _walker.Position - _layout.Origin;
+            _walkerNode.Position = Point(walkLocal, SampleWalkableGroundY(walkLocal));
+        }
         RefreshNpcRouteView();
         RefreshTempleVillageGuidance();
         return false;

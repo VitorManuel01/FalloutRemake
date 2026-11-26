@@ -19,10 +19,9 @@ public partial class TemplePreview
             ResetWalker();
             if (_premadeChoices.Count != 3 || !_premadeChoices.Select(p => p.Character.Name).SequenceEqual(new[] { "Narg", "Mingan", "Chitsa" }))
                 throw new InvalidDataException("The three original premade characters were not loaded in the original order.");
-            using var key = new InputEventKey { Pressed = true, PhysicalKeycode = Key.N };
-            _UnhandledInput(key);
+            OpenCharacterWindow();
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-            CharacterSelectionWindow selection = _characterSelection ?? throw new InvalidDataException("N did not open the premade selection page.");
+            CharacterSelectionWindow selection = _characterSelection ?? throw new InvalidDataException("OpenCharacterWindow did not open the premade selection page.");
             selection.Select(0);
             if (selection.Selected?.Character.Name != "Narg" || !selection.PortraitAvailable || !selection.SummaryText.Contains("44/44")
                 || !selection.SummaryText.Contains("Heavy Handed") || !selection.SummaryText.Contains("Gifted")

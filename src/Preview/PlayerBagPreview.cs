@@ -85,7 +85,7 @@ public partial class TemplePreview
             item => InventoryTexture(item.Map, item.Source),
             () => _bag == owner && owner.Visible && _campaign == world && !InCombat
                 && world.CurrentMap == location.Map && world.Location.Elevation == location.Elevation,
-            RefreshBag);
+            () => { UpdatePlayerOutfit(); RefreshBag(); });
         dialog.PopupCenteredClamped(size, .92f);
     }
     // The world-collected items first, the new game's starting kit (the Temple spear) after them.
@@ -106,7 +106,8 @@ public partial class TemplePreview
         (item, qty) => _campaign.CanDropItem(item, qty, _walker?.Moving == true));
         CarriedItem? HeldItem(Hand hand) => _campaign.Held(hand) is { } held ? _campaign.Carried.FirstOrDefault(i => i.Map == held.Map && i.Source.Key == held.ItemKey) : null;
         _bag.SetPresentation(_campaign.Sheet, InventoryMonitorText(), HeldItem,
-            () => _campaign.Worn is { } worn ? _campaign.Carried.FirstOrDefault(i => i.Map == worn.Map && i.Source.Key == worn.ItemKey) : null);
+            () => _campaign.Worn is { } worn ? _campaign.Carried.FirstOrDefault(i => i.Map == worn.Map && i.Source.Key == worn.ItemKey) : null,
+            ResolvePlayerOutfitKind());
         RefreshModularHud();
     }
     private string InventoryMonitorText()
@@ -178,6 +179,7 @@ public partial class TemplePreview
         if (_campaign == null) return;
         ItemTakeStatus status = _campaign.ReturnItem(item.Map, item.OwnerKey, item.Source.Key, quantity, _walker?.Moving == true);
         NavigationStatus(status == ItemTakeStatus.Ready ? $"Item devolvido ao recipiente · bolsa com {_campaign.CarriedCount} unidades · K para salvar" : ContainerLootWindow.Hint(status));
+        if (status == ItemTakeStatus.Ready) UpdatePlayerOutfit();
         RefreshBag();
         RefreshContainerVisuals();
     }
@@ -187,6 +189,7 @@ public partial class TemplePreview
         long before = _campaign.CarriedCount;
         ItemTakeStatus status = _campaign.ReturnAllItems(item.Map, item.OwnerKey, _walker?.Moving == true);
         NavigationStatus(status == ItemTakeStatus.Ready ? $"Devolvidas {before - _campaign.CarriedCount} unidade(s) à mesma origem · K para salvar" : ContainerLootWindow.Hint(status));
+        if (status == ItemTakeStatus.Ready) UpdatePlayerOutfit();
         RefreshBag(); RefreshContainerVisuals();
     }
     private void DropFromBag(CarriedItem item, int quantity)
@@ -195,6 +198,7 @@ public partial class TemplePreview
         string name = CarriedText(item)?.Name is { } n ? ShortName(n) : $"PID {item.Source.Header.Pid}";
         ItemTakeStatus status = _campaign.DropItem(item, quantity, _walker?.Moving == true);
         if (status == ItemTakeStatus.Ready && _combat != null) _combatWeapon = NamedWeapon(_combat.Get("player").Weapon);
+        if (status == ItemTakeStatus.Ready) UpdatePlayerOutfit();
         NavigationStatus(status == ItemTakeStatus.Ready
             ? $"{name}{(quantity > 1 ? $" ×{quantity}" : "")} jogado no chão (hex {_campaign.Location.Hex}) · J ou clique para recolher"
             : ContainerLootWindow.Hint(status));
@@ -208,10 +212,10 @@ public partial class TemplePreview
         _checkingNavigation = true;
         try
         {
-            ResetWalker(); using var key = new InputEventKey { Pressed = true, PhysicalKeycode = Key.B };
+            ResetWalker(); using var key = new InputEventKey { Pressed = true, PhysicalKeycode = Key.I };
             _UnhandledInput(key);
             if (_bag == null || _bag.RowCount != StartingStacks || _campaign!.CollectedCount != 0 || _bag.SelectedItem is not { } kit || !_campaign.IsStartingItem(kit))
-                throw new InvalidDataException("The new game's bag (the starting spear only) was not available with B.");
+                throw new InvalidDataException("The new game's bag (the starting spear only) was not available with I.");
             _bag.EmitSignal(Window.SignalName.WindowInput, key);
             ToggleWalkMode(); RequestWalk(24508); _walker!.Advance(1000); UpdateWalkerPosition(); UseDoor(_layout!.Objects.Single(o => o.Source.Offset == FirstDoorOffset).Source.Key);
             var pot = _campaign!.Current.Items.Containers.Single(o => o.Offset == HealingPotOffset); var powder = _campaign.Current.Items.Contents(pot.Key).Single();
@@ -238,7 +242,7 @@ public partial class TemplePreview
             if (_bag == null || _walker.Position != position || _yaw != yaw || _campaign.CollectedCount != count)
                 throw new InvalidDataException("Bag modal changed movement, camera or collected items.");
             _bag.EmitSignal(Window.SignalName.WindowInput, key);
-            if (_bag != null) throw new InvalidDataException("B did not close bag.");
+            if (_bag != null) throw new InvalidDataException("I did not close bag.");
             // The original powder can be taken from the bag only while standing; outside combat it costs no AP and is used up.
             OpenBag(); var use = (Button)_bag!.FindChild("UseDrugAction", true, false);
             if (!use.Visible || !use.Disabled || !use.TooltipText.Contains("andar")) throw new InvalidDataException("Healing Powder use was offered while walking.");

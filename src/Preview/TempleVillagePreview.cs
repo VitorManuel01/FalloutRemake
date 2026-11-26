@@ -10,8 +10,8 @@ public partial class TemplePreview
         if (_campaign == null) return;
         bool returning = _campaign.CurrentMap == 4;
         var route = returning ? _campaign.InspectArroyoReturnRoute(_walker?.Moving == true) : _campaign.InspectTempleVillageRoute(_walker?.Moving == true);
-        bool complete = _campaign.TempleProgress?.Departure.Phase == NpcDeparturePhase.Hidden;
-        bool visible = returning ? _campaign.TempleProgress != null && _elevation == 0 && _campaign.Location.Elevation == 0
+        bool complete = _campaign.TempleDeparture?.Phase == NpcDeparturePhase.Hidden;
+        bool visible = returning ? _campaign.TempleDeparture != null && _elevation == 0 && _campaign.Location.Elevation == 0
             : complete && _campaign.CurrentMap == 3 && _elevation == 2 && _campaign.Location.Elevation == 2;
         bool arrived = route.TargetHex == _campaign.Location.Hex;
         bool door = route.Status == TempleWorldStatus.DoorRequired;

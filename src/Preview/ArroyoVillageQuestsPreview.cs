@@ -163,7 +163,7 @@ public partial class TemplePreview
 
     private MessageTextFile? JordanText()
     {
-        try { return MessageTextFile.Read(new GameData(_directory!).Read($"text/{_objectText?.Language ?? "english"}/dialog/acjordan.msg")); }
+        try { return MessageTextFile.Read(GetOrLoadGameData(_directory!).Read($"text/{_objectText?.Language ?? "english"}/dialog/acjordan.msg")); }
         catch (Exception error) when (error is IOException or InvalidDataException or KeyNotFoundException) { return null; }
     }
 
@@ -184,12 +184,15 @@ public partial class TemplePreview
                 _ => "Jordan não pode conversar agora.",
             };
             NavigationStatus(message); _hud.Modular.AppendLog("dialogue", message, repeat: true);
+            if (status is JordanTrainingStatus.Refused or JordanTrainingStatus.AlreadyTrained
+                && _layout?.Objects.FirstOrDefault(IsJordan) is { } jordanObj)
+                ShowFloatingSpeech(jordanObj.Source.Key, Line(102, "Good luck! Our village depends on you."), 8);
             return;
         }
         CloseVillageDialogue();
         if (_directory != null && _layout?.Objects.FirstOrDefault(IsJordan) is { } jordan && ResolveArroyoNpc(jordan) is { } spec)
         {
-            OpenJordanNpcDialogue(spec, Line);
+            OpenJordanNpcDialogue(jordan.Source.Key, spec, Line);
             return;
         }
         ClearRouteHover(); GetTree().Root.GuiEmbedSubwindows = true;
@@ -213,7 +216,7 @@ public partial class TemplePreview
     }
 
     /// <summary>Jordan's offer in the original dialogue screen (<see cref="JordanDialogueSession"/>).</summary>
-    private void OpenJordanNpcDialogue(ArroyoNpcSpec spec, Func<int, string, string> line)
+    private void OpenJordanNpcDialogue(string npcKey, ArroyoNpcSpec spec, Func<int, string, string> line)
     {
         var world = _campaign!;
         CloseNpcDialogueWindow(); CloseModularWindow(); ClearRouteHover();
@@ -236,8 +239,10 @@ public partial class TemplePreview
         dialog.UiSfxRequested = path => PlayUiClickSfx(path);
         void Close() { if (_npcDialogueWindow == dialog) CloseNpcDialogueWindow(); }
         dialog.Confirmed += Close; dialog.Canceled += Close; dialog.CloseRequested += Close;
-        dialog.Bind(session, new TalkingHeadModSources(new GameData(_directory!)));
-        dialog.PopupCenteredClamped(size, 0.92f);
+        dialog.Bind(session, GetTalkingHeadSources());
+        var (playerPos, npcPos) = DialogueActorPositions(npcKey);
+        dialog.ConfigureWorldCutout(_camera?.GetWorld3D(), playerPos, npcPos, _yaw, CameraPitch, _camera?.CullMask ?? 1u);
+        PopupAboveHud(dialog, new Vector2(640, 480), 1.6f);
     }
 
     /// <summary>
@@ -248,9 +253,9 @@ public partial class TemplePreview
     {
         CloseNpcDialogueWindow(); CloseModularWindow(); ClearRouteHover();
         GetTree().Root.GuiEmbedSubwindows = true;
-        var sources = new TalkingHeadModSources(new GameData(_directory!));
+        var sources = GetTalkingHeadSources();
         sources.TryReadMessageText(_objectText?.Language ?? "english", spec.DialogMsgFile, out MessageTextFile? messages);
-        var session = new ScriptNpcDialogueSession(world, spec, first, messages, finished => FinishScriptDialogue(finished, xp),
+        var session = new ScriptNpcDialogueSession(world, spec, first, messages, finished => FinishScriptDialogue(finished, xp, npc.Source.Key),
             () => _campaign == world && CanOpenBarter(npc.Source.Key));
         _npcDialogueSession = session;
         Vector2 viewport = GetViewport().GetVisibleRect().Size;
@@ -269,7 +274,9 @@ public partial class TemplePreview
         }
         dialog.Confirmed += Close; dialog.Canceled += Close; dialog.CloseRequested += Close;
         dialog.Bind(session, sources);
-        dialog.PopupCenteredClamped(size, 0.92f);
+        var (playerPos, npcPos) = DialogueActorPositions(npc.Source.Key);
+        dialog.ConfigureWorldCutout(_camera?.GetWorld3D(), playerPos, npcPos, _yaw, CameraPitch, _camera?.CullMask ?? 1u);
+        PopupAboveHud(dialog, new Vector2(640, 480), 1.6f);
     }
 
     /// <summary>A scripted NPC (Morlis, Nagor, Mynoc): its own talk_p_proc and nodes through the bounded INT interpreter.</summary>
@@ -294,12 +301,18 @@ public partial class TemplePreview
         // A talk a script already opened (dialogue_system_enter after a caught theft) continues here.
         ScriptTalkView view = begun ?? world.BeginScriptTalk(npc.Source.Key, false)!;
         CloseVillageDialogue();
-        if (!view.Open) { FinishScriptDialogue(view, xp); return; }
+        if (!view.Open) { FinishScriptDialogue(view, xp, npc.Source.Key); return; }
         // Every Arroyo NPC talks in the original dialogue screen; the Elder and Hakunin with their Talking Heads (voice + .lip).
         if (_directory != null && ResolveArroyoNpc(npc) is { } spec) { OpenScriptNpcDialogue(world, npc, spec, view, xp); return; }
         ClearRouteHover(); GetTree().Root.GuiEmbedSubwindows = true;
-        var dialog = new ClassicDialogueWindow { Title = view.Speaker, Theme = _hud.GetChild<Control>(0).Theme };
+        Vector2 vp = GetViewport().GetVisibleRect().Size;
+        float dlgScale = Math.Clamp(MathF.Min((vp.X * 0.88f) / 640f, (vp.Y * 0.88f) / 480f), 1.0f, 1.8f);
+        var dlgSize = new Vector2I((int)(640 * dlgScale), (int)(480 * dlgScale));
+        var dialog = new ClassicDialogueWindow { Title = view.Speaker, Size = dlgSize, Theme = _hud.GetChild<Control>(0).Theme };
         _villageDialogue = dialog; _hud.AddChild(dialog);
+        var (classicPlayerPos, classicNpcPos) = DialogueActorPositions(npc.Source.Key);
+        TalkingHeadModSources? classicSources = _directory != null ? GetTalkingHeadSources() : null;
+        dialog.ConfigureClassicStage(_camera?.GetWorld3D(), classicPlayerPos, classicNpcPos, _yaw, CameraPitch, _camera?.CullMask ?? 1u, classicSources);
         void Abandon()
         {
             if (_villageDialogue != dialog) return;
@@ -321,11 +334,11 @@ public partial class TemplePreview
         {
             if (_villageDialogue != dialog || _campaign != world) return;
             ScriptTalkView? next = world.ChooseScriptTalk(index);
-            if (next == null || !next.Open) { CloseVillageDialogue(); if (next != null) FinishScriptDialogue(next, xp); return; }
+            if (next == null || !next.Open) { CloseVillageDialogue(); if (next != null) FinishScriptDialogue(next, xp, npc.Source.Key); return; }
             Show(next);
         };
         Show(view);
-        dialog.PopupCentered(new Vector2I(640, 320));
+        PopupAboveHud(dialog, new Vector2(640, 480), 1.6f);
     }
 
     private (ActorLocation Location, int Level)? _scriptTalkOrigin;
@@ -338,9 +351,11 @@ public partial class TemplePreview
         NavigationStatus(text); _hud.Modular.AppendLog("dialogue", text, repeat: true);
     }
 
-    private void FinishScriptDialogue(ScriptTalkView view, int xpBefore)
+    private void FinishScriptDialogue(ScriptTalkView view, int xpBefore, string? npcKey = null)
     {
         foreach (string line in view.Lines) _hud.Modular.AppendLog("dialogue", line, repeat: true);
+        if (npcKey != null || view.SpeakerKey != null)
+            ShowScriptFloats(view, npcKey ?? view.SpeakerKey!);
         if (view.Stop == IntDialogueStop.Unsupported)
         {
             string text = $"Diálogo interrompido: trecho do script fora do subconjunto suportado ({view.Problem}). Nada foi aplicado.";
@@ -387,6 +402,10 @@ public partial class TemplePreview
         string text = smoke.Status == SmokeStatus.Following ? $"Smoke: \"{smoke.Text}\" · o cão de Nagor agora segue você." : smoke.Text;
         _hud.Modular.AppendLog("exploration", text, repeat: true);
         NavigationStatus(text);
+        if (smoke.Status == SmokeStatus.Following
+            && _layout?.Objects.FirstOrDefault(o => o.Kind == PreviewKind.Critter && o.Source.Header.Pid == 0x01000009) is { } dogObj)
+            ShowFloatingSpeech(dogObj.Source.Key, smoke.Text, 8);
+        StepArroyoApproachFloats();
         ApplyFilters();
     }
 

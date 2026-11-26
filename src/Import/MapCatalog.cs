@@ -97,9 +97,24 @@ public sealed class MapCatalog
         }
         return list.Count > 0 ? list.ToArray() : null;
     }
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<(string Root, DataProfile Profile, string CatalogSha256, int Id, string MapSha256), MapDocument> CachedMaps = new();
+
     public MapDocument Load(GameData data, int id)
     {
-        MapDocument map = MapDocument.Read(data.Read(Get(id).ResourcePath), data.Read);
+        GameResource resource = data.Read(Get(id).ResourcePath);
+        if (data.IsCachedInstallation)
+        {
+            string mapSha256 = ResourceIdentity.From(resource).Sha256;
+            var key = (data.Root, data.ResolvedProfile, Source.Sha256, id, mapSha256);
+            if (CachedMaps.TryGetValue(key, out MapDocument? cached))
+                return cached;
+            MapDocument loaded = MapDocument.Read(resource, data.Read);
+            if (loaded.Prefix.Header.MapIndex != id) throw new InvalidDataException("MAP header ID differs from its catalog entry.");
+            MapLayoutWriter.Verify(loaded);
+            CachedMaps[key] = loaded;
+            return loaded;
+        }
+        MapDocument map = MapDocument.Read(resource, data.Read);
         if (map.Prefix.Header.MapIndex != id) throw new InvalidDataException("MAP header ID differs from its catalog entry.");
         MapLayoutWriter.Verify(map); return map;
     }

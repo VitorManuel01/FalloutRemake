@@ -178,8 +178,9 @@ void fragment() {
     vec3 a3 = mix(texture(albedo_layers, vec3(uv * 0.92, 3.0)).rgb, texture(albedo_layers, vec3(uv_macro, 3.0)).rgb, 0.25);
     // Use triplanar sampling on steep chasm walls so sandstone strata wrap horizontally with zero UV stretch!
     vec3 a4_flat = texture(albedo_layers, vec3(uv * 0.78, 4.0)).rgb;
-    vec3 a4_tri = sample_triplanar_albedo(v_world_pos, v_world_normal, 4.0, 0.20);
-    vec3 a4 = mix(a4_flat, a4_tri, clamp(slope_rock * 1.15, 0.0, 1.0));
+    vec3 a4 = slope_rock > 0.001
+        ? mix(a4_flat, sample_triplanar_albedo(v_world_pos, v_world_normal, 4.0, 0.20), clamp(slope_rock * 1.15, 0.0, 1.0))
+        : a4_flat;
 
     // Authentic Fallout 2 Arroyo earth color grading per biome layer:
     // Desaturate Vault 13's bright California sand into Fallout 2's iconic dusty weathered Arroyo brown-taupe!
@@ -231,29 +232,34 @@ void fragment() {
     // soil crevices contrasting unmistakably against smooth lifeless dusty walkways, still 100% arid desert!
     float veg_soil = clamp(v_vert_col.a, 0.0, 1.0);
     float veg_n = fbm2(v_world_pos.xz * 0.52 + vec2(4.7, -3.2));
-    float veg_clod = fbm2(v_world_pos.xz * 2.35 + vec2(-2.1, 8.4));
     float veg_pebble_h = orm3.b;
     float veg_blend = clamp(smoothstep(0.10, 0.62, veg_soil + (veg_n - 0.5) * 0.42 + (veg_pebble_h - 0.5) * 0.24), 0.0, 1.0);
     veg_blend *= (1.0 - w4) * (1.0 - w2 * 0.72);
-    vec3 a3_det = texture(albedo_layers, vec3(uv * 2.15 + vec2(0.37, 0.19), 3.0)).rgb;
-    if (v2_palette > 0.5) {
-        float l3d = dot(a3_det, vec3(0.299, 0.587, 0.114));
-        a3_det = mix(vec3(l3d), a3_det, 0.56);
+    float soil_crevice = 0.0;
+    vec2 peb_norm_off = vec2(0.0);
+    if (veg_blend > 0.001) {
+        float veg_clod = fbm2(v_world_pos.xz * 2.35 + vec2(-2.1, 8.4));
+        vec3 a3_det = texture(albedo_layers, vec3(uv * 2.15 + vec2(0.37, 0.19), 3.0)).rgb;
+        if (v2_palette > 0.5) {
+            float l3d = dot(a3_det, vec3(0.299, 0.587, 0.114));
+            a3_det = mix(vec3(l3d), a3_det, 0.56);
+        }
+        a3_det *= g3;
+        // Two-scale domain-warped irregular gravel & churned dry desert clods (true linear earth tones, ZERO white dots!)
+        vec4 peb_coarse = desert_pebble_field(v_world_pos.xz * 3.40 + vec2(1.7, -4.3));
+        vec4 peb_fine = desert_pebble_field(v_world_pos.xz * 7.80 + vec2(-6.1, 2.9));
+        float clod_top = clamp(peb_coarse.x * 0.62 + peb_fine.x * 0.48, 0.0, 1.0);
+        soil_crevice = clamp(peb_coarse.y * 0.64 + peb_fine.y * 0.48, 0.0, 1.0);
+        peb_norm_off = peb_coarse.zw * 0.65 + peb_fine.zw * 0.35;
+        // Rich dark broken dry desert earth (~28% darker & earthier than lifeless smooth tan walkways, matching FO2!)
+        vec3 churned_earth = mix(mix(a3, a3_det, 0.55) * vec3(0.64, 0.58, 0.51), a2 * vec3(0.60, 0.52, 0.44), 0.46);
+        churned_earth *= mix(0.72, 1.08, veg_clod);
+        // Dust-coated weathered earth clods & subtle gravel stones calibrated in linear space to surrounding soil!
+        vec3 clod_stone = mix(a3_det * vec3(0.92, 0.87, 0.80), a0 * vec3(1.02, 0.96, 0.88), 0.42);
+        vec3 veg_earth_col = mix(churned_earth, clod_stone, clod_top * 0.52);
+        veg_earth_col *= mix(1.0, 0.44, soil_crevice * 0.82);
+        albedo = mix(albedo, veg_earth_col, veg_blend * 0.92);
     }
-    a3_det *= g3;
-    // Two-scale domain-warped irregular gravel & churned dry desert clods (true linear earth tones, ZERO white dots!)
-    vec4 peb_coarse = desert_pebble_field(v_world_pos.xz * 3.40 + vec2(1.7, -4.3));
-    vec4 peb_fine = desert_pebble_field(v_world_pos.xz * 7.80 + vec2(-6.1, 2.9));
-    float clod_top = clamp(peb_coarse.x * 0.62 + peb_fine.x * 0.48, 0.0, 1.0);
-    float soil_crevice = clamp(peb_coarse.y * 0.64 + peb_fine.y * 0.48, 0.0, 1.0);
-    // Rich dark broken dry desert earth (~28% darker & earthier than lifeless smooth tan walkways, matching FO2!)
-    vec3 churned_earth = mix(mix(a3, a3_det, 0.55) * vec3(0.64, 0.58, 0.51), a2 * vec3(0.60, 0.52, 0.44), 0.46);
-    churned_earth *= mix(0.72, 1.08, veg_clod);
-    // Dust-coated weathered earth clods & subtle gravel stones calibrated in linear space to surrounding soil!
-    vec3 clod_stone = mix(a3_det * vec3(0.92, 0.87, 0.80), a0 * vec3(1.02, 0.96, 0.88), 0.42);
-    vec3 veg_earth_col = mix(churned_earth, clod_stone, clod_top * 0.52);
-    veg_earth_col *= mix(1.0, 0.44, soil_crevice * 0.82);
-    albedo = mix(albedo, veg_earth_col, veg_blend * 0.92);
 
     // Hand-hoed agricultural furrow shading in Hakunin's Garden beds (w2):
     float furrow_phase = v_world_pos.x * 4.6 + value_noise(v_world_pos.xz * 0.8) * 1.1;
@@ -287,13 +293,15 @@ void fragment() {
     vec3 n1 = texture(normal_layers, vec3(uv * 1.08, 1.0)).rgb;
     vec3 n2 = texture(normal_layers, vec3(uv * 1.15, 2.0)).rgb;
     vec3 n3 = texture(normal_layers, vec3(uv * 0.92, 3.0)).rgb;
-    vec3 n3_det = texture(normal_layers, vec3(uv * 2.15 + vec2(0.37, 0.19), 3.0)).rgb;
     vec3 n4 = texture(normal_layers, vec3(uv * 0.78, 4.0)).rgb;
     vec3 norm_t = (n0 * w0 + n1 * w1 + n2 * w2 + n3 * w3 + n4 * w4) * 2.0 - 1.0;
-    vec3 veg_norm = ((n3 * 0.50 + n3_det * 0.50) * 2.0 - 1.0) * vec3(1.55, 1.55, 1.0);
-    veg_norm.xy += (peb_coarse.zw * 0.65 + peb_fine.zw * 0.35);
-    veg_norm = normalize(veg_norm);
-    norm_t = mix(norm_t, veg_norm, veg_blend * 0.90);
+    if (veg_blend > 0.001) {
+        vec3 n3_det = texture(normal_layers, vec3(uv * 2.15 + vec2(0.37, 0.19), 3.0)).rgb;
+        vec3 veg_norm = ((n3 * 0.50 + n3_det * 0.50) * 2.0 - 1.0) * vec3(1.55, 1.55, 1.0);
+        veg_norm.xy += peb_norm_off;
+        veg_norm = normalize(veg_norm);
+        norm_t = mix(norm_t, veg_norm, veg_blend * 0.90);
+    }
     // Add subtle furrow ridge tilt into garden soil normals
     norm_t.x += cos(furrow_phase) * 0.28 * w2;
     norm_t = normalize(norm_t);
@@ -309,6 +317,12 @@ void fragment() {
 }
 ";
 
+    private sealed record CachedArroyoTerrain(
+        ArroyoTerrainPlan Plan,
+        ArrayMesh MainMesh,
+        ArrayMesh? SkirtMesh,
+        ShaderMaterial Material);
+
     private Shader? _arroyoTerrainShader;
     private Texture2DArray? _arroyoTerrainAlbedoArray;
     private Texture2DArray? _arroyoTerrainNormalArray;
@@ -317,6 +331,7 @@ void fragment() {
     private bool _arroyoTerrainUsingV2;
     private MeshInstance3D? _arroyoTerrain;
     private ArroyoTerrainPlan? _arroyoTerrainPlan;
+    private readonly Dictionary<(int MapId, string Sha256, int Elevation, bool V2), CachedArroyoTerrain> _cachedArroyoTerrains = new();
 
     private bool EnsureArroyoTerrainTextures()
     {
@@ -394,13 +409,48 @@ void fragment() {
     {
         _arroyoTerrain = null;
         _arroyoTerrainPlan = null;
-        if (_layout == null || _campaign == null || !ArroyoSceneryCatalog.IsArroyoExteriorMap(_campaign.CurrentMap))
+        if (_layout == null || _campaign == null || _map == null || !ArroyoSceneryCatalog.IsArroyoExteriorMap(_campaign.CurrentMap))
             return;
         if (!EnsureArroyoTerrainTextures() || _arroyoTerrainShader == null)
             return;
 
+        int currentMapId = _campaign.CurrentMap;
+        var cacheKey = (currentMapId, _map.Source.Sha256, _elevation, _arroyoTerrainUsingV2);
+        if (_cachedArroyoTerrains.TryGetValue(cacheKey, out CachedArroyoTerrain? cached)
+            && IsInstanceValid(cached.MainMesh) && IsInstanceValid(cached.Material))
+        {
+            var cachedNode = new MeshInstance3D
+            {
+                Name = "ArroyoShadedTerrain",
+                Mesh = cached.MainMesh,
+                MaterialOverride = cached.Material,
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+                Position = new Vector3(0f, -0.025f, 0f)
+            };
+            cachedNode.SetMeta("arroyo_terrain_map", cached.Plan.MapId);
+            cachedNode.SetMeta("arroyo_terrain_chasm_tiles", cached.Plan.ChasmTileCount);
+            cachedNode.SetMeta("arroyo_terrain_sunken_vertices", cached.Plan.SunkenVertexCount);
+            if (cached.SkirtMesh != null && IsInstanceValid(cached.SkirtMesh))
+            {
+                cachedNode.AddChild(new MeshInstance3D
+                {
+                    Name = "ArroyoTerrainSkirt",
+                    Mesh = cached.SkirtMesh,
+                    MaterialOverride = cached.Material,
+                    CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+                });
+            }
+            _world.AddChild(cachedNode);
+            _arroyoTerrain = cachedNode;
+            _arroyoTerrainPlan = cached.Plan;
+            ApplyFloorVisibility();
+            int cachedVertCount = cached.Plan.Positions.Length / 3;
+            GD.Print($"ARROYO_TERRAIN_READY: map {cached.Plan.MapId}; {cached.Plan.TileCount} floor cells stitched into {cachedVertCount} shared vertices ({cached.Plan.ChasmTileCount} chasm tiles, {cached.Plan.SunkenVertexCount} sunken gorge vertices, seamless outer rim active).");
+            return;
+        }
+
         ArroyoTerrainPlan plan = ArroyoTerrainBuilder.Build(
-            _campaign.CurrentMap,
+            currentMapId,
             _layout.Floors,
             _layout.Origin,
             tileId => ArtName("art/tiles/tiles.lst", tileId));
@@ -412,7 +462,6 @@ void fragment() {
         var mudAnchors = new List<(float X, float Z, float Radius)>();
         var ashAnchors = new List<(float X, float Z, float Radius)>();
         var vegAnchors = new List<(float X, float Z, float Radius, float Strength)>();
-        int currentMapId = _campaign.CurrentMap;
         foreach (PreviewObject obj in _layout.Objects)
         {
             if (obj.Hidden) continue;
@@ -441,6 +490,11 @@ void fragment() {
                 || ArroyoSceneryCatalog.IsWaterPool(obj.Source))
             {
                 vegAnchors.Add((ox, oz, 4.8f, 0.94f));
+            }
+            else if (ArroyoSceneryCatalog.IsTempleEntranceFacade(currentMapId, obj.Source))
+            {
+                aoAnchors.Add((ox, oz, 4.2f, 0.56f));
+                vegAnchors.Add((ox, oz, 5.2f, 0.88f));
             }
             else if (ArroyoSceneryCatalog.IsToxicPool(obj.Source))
             {
@@ -478,7 +532,6 @@ void fragment() {
             }
         }
 
-        bool isBridgeMap = currentMapId == ArroyoSceneryCatalog.BridgeMapId;
         int vertCount = plan.Positions.Length / 3;
         var verts = new Vector3[vertCount];
         var norms = new Vector3[vertCount];
@@ -497,7 +550,10 @@ void fragment() {
             for (int a = 0; a < aoAnchors.Count; a++)
             {
                 var anc = aoAnchors[a];
-                float dx = vx - anc.X, dz = vz - anc.Z;
+                float dx = vx - anc.X;
+                if (dx <= -anc.Radius || dx >= anc.Radius) continue;
+                float dz = vz - anc.Z;
+                if (dz <= -anc.Radius || dz >= anc.Radius) continue;
                 float d2 = dx * dx + dz * dz;
                 if (d2 >= anc.Radius * anc.Radius) continue;
                 float t = 1f - MathF.Sqrt(d2) / anc.Radius;
@@ -508,7 +564,10 @@ void fragment() {
             for (int m = 0; m < mudAnchors.Count; m++)
             {
                 var anc = mudAnchors[m];
-                float dx = vx - anc.X, dz = vz - anc.Z;
+                float dx = vx - anc.X;
+                if (dx <= -anc.Radius || dx >= anc.Radius) continue;
+                float dz = vz - anc.Z;
+                if (dz <= -anc.Radius || dz >= anc.Radius) continue;
                 float d2 = dx * dx + dz * dz;
                 if (d2 >= anc.Radius * anc.Radius) continue;
                 float t = 1f - MathF.Sqrt(d2) / anc.Radius;
@@ -518,17 +577,19 @@ void fragment() {
             for (int f = 0; f < ashAnchors.Count; f++)
             {
                 var anc = ashAnchors[f];
-                float dx = vx - anc.X, dz = vz - anc.Z;
+                float dx = vx - anc.X;
+                if (dx <= -anc.Radius || dx >= anc.Radius) continue;
+                float dz = vz - anc.Z;
+                if (dz <= -anc.Radius || dz >= anc.Radius) continue;
                 float d2 = dx * dx + dz * dz;
                 if (d2 >= anc.Radius * anc.Radius) continue;
                 float t = 1f - MathF.Sqrt(d2) / anc.Radius;
                 ash = MathF.Max(ash, t * t);
             }
-            float veg = SampleArroyoVegSoil(vx, vz, plan.Origin, isBridgeMap, vegAnchors);
+            float veg = SampleArroyoVegSoil(vx, vz, plan.Origin, currentMapId, vegAnchors);
             cols[i] = new Color(ao, mud, ash, veg);
         }
 
-        using var resources = new ResourceScope();
         using var arrays = new Godot.Collections.Array();
         arrays.Resize((int)Mesh.ArrayType.Max);
         arrays[(int)Mesh.ArrayType.Vertex] = verts;
@@ -538,13 +599,13 @@ void fragment() {
         arrays[(int)Mesh.ArrayType.Color] = cols;
         arrays[(int)Mesh.ArrayType.Index] = plan.Indices;
 
-        var mesh = resources.Own(new ArrayMesh());
+        var mesh = _resources.Own(new ArrayMesh());
         mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
 
         using var splatImg = Image.CreateFromData(plan.SplatWidth, plan.SplatHeight, false, Image.Format.Rgba8, plan.SplatRgba);
-        var splatTex = resources.Own(ImageTexture.CreateFromImage(splatImg));
+        var splatTex = _resources.Own(ImageTexture.CreateFromImage(splatImg));
 
-        var mat = resources.Own(new ShaderMaterial { Shader = _arroyoTerrainShader });
+        var mat = _resources.Own(new ShaderMaterial { Shader = _arroyoTerrainShader });
         mat.SetShaderParameter("splat_map", splatTex);
         mat.SetShaderParameter("albedo_layers", _arroyoTerrainAlbedoArray!);
         mat.SetShaderParameter("normal_layers", _arroyoTerrainNormalArray!);
@@ -567,9 +628,11 @@ void fragment() {
 
         // Seamless outer desert/canyon skirt fills unoccupied grid gaps & extends 36m beyond map bounds
         // so sawtooth black void edges (especially along Map 5's gorge perimeter) never appear on camera.
-        MeshInstance3D? skirt = BuildArroyoTerrainSkirt(plan, mat, vegAnchors, resources);
+        MeshInstance3D? skirt = BuildArroyoTerrainSkirt(plan, mat, vegAnchors, _resources);
         if (skirt != null)
             node.AddChild(skirt);
+
+        _cachedArroyoTerrains[cacheKey] = new CachedArroyoTerrain(plan, mesh, skirt?.Mesh as ArrayMesh, mat);
 
         _world.AddChild(node);
         _arroyoTerrain = node;
@@ -582,21 +645,24 @@ void fragment() {
         float wx,
         float wz,
         GroundPoint origin,
-        bool isBridgeMap,
+        int mapId,
         List<(float X, float Z, float Radius, float Strength)> vegAnchors)
     {
         float veg = 0f;
         for (int v = 0; v < vegAnchors.Count; v++)
         {
             var anc = vegAnchors[v];
-            float dx = wx - anc.X, dz = wz - anc.Z;
+            float dx = wx - anc.X;
+            if (dx <= -anc.Radius || dx >= anc.Radius) continue;
+            float dz = wz - anc.Z;
+            if (dz <= -anc.Radius || dz >= anc.Radius) continue;
             float d2 = dx * dx + dz * dz;
             if (d2 >= anc.Radius * anc.Radius) continue;
             float t = 1f - MathF.Sqrt(d2) / anc.Radius;
             float s = t * t * (3f - 2f * t);
             veg = MathF.Max(veg, s * anc.Strength);
         }
-        if (isBridgeMap)
+        if (mapId == ArroyoSceneryCatalog.BridgeMapId)
         {
             // Paint continuous living pebbly desert soil beneath Map 5's dense yurt-flanking forests and canyon rim grass fringes
             // while keeping the central camp dirt square, village arrival trail, bridge landing paths & open south desert plateau
@@ -622,6 +688,17 @@ void fragment() {
                 veg = MathF.Max(veg, rimS * southGap * 0.92f);
             }
         }
+        else if (mapId == ArroyoSceneryCatalog.TempleMapId)
+        {
+            // Paint continuous living churned desert soil across the entire surrounding Arroyo canyon woodland
+            // (west, east, cliff-foot & south forest bands) while keeping the open central Temple sandy plaza,
+            // Klint's clearing path & SW Arroyo Village exit smoothly dusty with organic soft edges!
+            var (sx, sy) = FalloutGrid.OriginalScreen(new GroundPoint(wx + origin.X, wz + origin.Z));
+            if (ArroyoTempleEntrance.IsPerimeterForestZone(sx, sy))
+                veg = MathF.Max(veg, 0.90f);
+            else if (sy <= ArroyoTempleEntrance.CliffFootScreenY(sx) + 42.0 && (sx < 3780.0 || sx > 4430.0))
+                veg = MathF.Max(veg, 0.84f);
+        }
         return veg;
     }
 
@@ -634,9 +711,10 @@ void fragment() {
         if (_layout == null) return null;
         const int gSize = ArroyoTerrainBuilder.GridSize;
         const int vSize = gSize + 1;
-        const int pad = 18; // ~31-36m continuous desert/canyon apron beyond playable bounds
-        const int extGrid = gSize + pad * 2;
-        const int extVert = extGrid + 1;
+        bool isTemple = plan.MapId == ArroyoSceneryCatalog.TempleMapId;
+        int pad = isTemple ? 24 : 18; // Generous continuous desert apron (48m on artemple for ultrawide 21:9 framing!)
+        int extGrid = gSize + pad * 2;
+        int extVert = extGrid + 1;
 
         var occupied = new bool[gSize, gSize];
         var isChasmCell = new bool[gSize, gSize];
@@ -725,8 +803,9 @@ void fragment() {
         }
 
         // Only cover a generous bounding band around the populated area (keeps mesh compact and fast!)
-        int loX = Math.Max(0, minGx + pad - 16), hiX = Math.Min(extGrid, maxGx + pad + 17);
-        int loZ = Math.Max(0, minGz + pad - 16), hiZ = Math.Min(extGrid, maxGz + pad + 17);
+        int padBand = isTemple ? 22 : 16;
+        int loX = Math.Max(0, minGx + pad - padBand), hiX = Math.Min(extGrid, maxGx + pad + padBand + 1);
+        int loZ = Math.Max(0, minGz + pad - padBand), hiZ = Math.Min(extGrid, maxGz + pad + padBand + 1);
         var vIdx = new int[extVert, extVert];
         for (int z = 0; z < extVert; z++)
             for (int x = 0; x < extVert; x++)
@@ -768,6 +847,11 @@ void fragment() {
                     wy = hill;
                 }
             }
+            else if (isTemple)
+            {
+                // Keep outer forest floor flush at Y = 0 so ultrawide perimeter woodland trees, saguaros & rocks stand cleanly grounded!
+                wy = 0f;
+            }
             else
             {
                 // Gentle rolling desert foothills rising subtly far outside the playable rim
@@ -783,8 +867,8 @@ void fragment() {
             // Slightly darker ambient horizon fade on very far outer vertices; sample the EXACT same continuous
             // vegSoil field as the playable terrain mesh so the playable/skirt seam is 100% invisible (zero sawtooth!).
             float farFade = Math.Clamp(1f - MathF.Max(0f, dist[ex, ez] - 6f) * 0.032f, 0.62f, 1f);
-            float skirtVeg = SampleArroyoVegSoil(wx, wz, plan.Origin, isBridge, vegAnchors);
-            if (!isBridge)
+            float skirtVeg = SampleArroyoVegSoil(wx, wz, plan.Origin, plan.MapId, vegAnchors);
+            if (!isBridge && !isTemple)
                 skirtVeg = MathF.Max(skirtVeg, Math.Clamp((dist[ex, ez] - 2.0f) * 0.085f, 0f, 0.34f));
             cols.Add(new Color(farFade, 0f, 0f, skirtVeg));
             return id;

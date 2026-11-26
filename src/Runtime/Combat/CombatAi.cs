@@ -494,8 +494,10 @@ public static class CombatAi
             if (actor.Immobile) return false;
             int[]? chosen = null;
             int maxMeleeRing = CombatSession.Range(actor) > 1 ? Math.Min(CombatSession.Range(actor), 4) : 1;
+            // Melee creatures already waiting at ring 2 must not pace sideways around ring 2 when ring 1 is full.
+            int maxRing = maxMeleeRing > 1 ? Math.Max(maxMeleeRing, 2) : (Distance(target) > 2 ? 2 : 1);
             var candidates = new List<(int Hex, int[] Path, int AdjacentAllies, bool ClearLos, int CoverScore)>();
-            for (int ring = 1; ring <= Math.Max(maxMeleeRing, 2); ring++)
+            for (int ring = 1; ring <= maxRing; ring++)
             {
                 int tx = target.Hex % 200, ty = target.Hex / 200;
                 for (int dy = -ring; dy <= ring; dy++)

@@ -89,12 +89,17 @@ public sealed partial class WorldSession
         ProcessDrugEvents(_gameTime);
         AdvanceSneak(sneakRandom ?? random);
         UpdateMorlisFlintWatch();
-        string[] moved = random == null ? Array.Empty<string>() : Wander(ticks, random, reserved).Concat(AdvanceVillageStrolls(ticks, random, reserved))
-            .Concat(AdvanceKlamathAmbient(ticks, random, reserved)).ToArray();
+        string[] moved = random == null ? Array.Empty<string>()
+            : Wander(ticks, random, reserved)
+                .Concat(AdvanceVillageStrolls(ticks, random, reserved))
+                .Concat(AdvanceGeckoPatrols(ticks, random, reserved))
+                .Concat(AdvanceKlamathAmbient(ticks, random, reserved))
+                .ToArray();
         if (AdvanceTorrDiversion(reserved) is { } torr) moved = moved.Append(torr).ToArray();
         return new(lost, false, _poison, moved);
     }
     public IReadOnlyList<DefeatedCritter> Defeated => _defeated.Values.OrderBy(d => d.Map).ThenBy(d => d.Key, StringComparer.Ordinal).ToArray();
+    public int DefeatedCount => _defeated.Count;
     public bool IsDefeated(int map, string key) => _defeated.ContainsKey((map, key));
 
     // The open fight (if any): its creatures block where they stand, not on their source hex.
@@ -357,7 +362,9 @@ public sealed partial class WorldSession
         }
     }
 
-    // Hostile temple creatures: Giant Ant (PID 382) and Radscorpion (PID 5). Dumar keeps his Speech role.
+    // Hostile encounter creatures: Giant Ant (PID 382), Radscorpion (PID 5), and Spore Plant (PID 16).
+    // Klamath Geckos (PIDs 80/81/83) enter combat via verified scripts (WorldKlamathGeckos); Arroyo Geckos via SpawnedCritter.
+    public const int GoldenGeckoPid = 0x01000053, ToughGoldenGeckoPid = 0x01000056;
     public static readonly IReadOnlySet<int> EncounterPids = new HashSet<int> { 0x0100017E, 0x01000005, SporePlantPid };
     /// <summary>PRL-02: arvillag's Spore Plants (acsporpl attacks on sight; AI packet 5). Their art has no walk animation.</summary>
     public const int SporePlantPid = 0x01000010;
@@ -366,9 +373,12 @@ public sealed partial class WorldSession
     public const int RadscorpionPid = 0x01000005;
     /// <summary>
     /// AI packets the creatures' map_enter_p_proc sets (critter_add_trait OBJECT_AI_PACKET): zclrat Rat 7, zclscorp Scorpion 8,
-    /// and actemvil gives Cameron Dumar 143 (--combat-ai-report checks the bytecode).
+    /// acsporpl Spore Plant 5, zcgecko/zclgecko Gecko 26, and actemvil gives Cameron Dumar 143 (--combat-ai-report checks the bytecode).
     /// </summary>
-    public static readonly IReadOnlyDictionary<int, int> ScriptPackets = new Dictionary<int, int> { [0x0100017E] = 7, [0x01000005] = 8, [SporePlantPid] = 5 };
+    public static readonly IReadOnlyDictionary<int, int> ScriptPackets = new Dictionary<int, int>
+    {
+        [0x0100017E] = 7, [0x01000005] = 8, [SporePlantPid] = 5, [GoldenGeckoPid] = 26, [ToughGoldenGeckoPid] = 26
+    };
     public const int CameronPacket = 143;
     private AiPacket? Packet(int number) => number >= 0 && _aiPackets?.TryGetValue(number, out AiPacket? packet) == true ? packet
         : _aiPackets == null || number < 0 ? null : throw new InvalidDataException($"ai.txt has no packet {number}.");
@@ -384,21 +394,49 @@ public sealed partial class WorldSession
         if (player.Map != CurrentMap) return null;
         ObjectLayer? layer = Current.Map.ObjectLayers.FirstOrDefault(l => l.Elevation == player.Elevation);
         if (layer == null) return null;
-        var (navigation, sightWalls) = CaptureCombatCoverNavigation(player.Elevation);
-        var noticing = new List<string>();
-        // Survivors of a fight the player left look out from where they stand, facing where they last turned.
-        foreach (MapObject foe in layer.Objects.Select(o => EffectiveObject(CurrentMap, o)).Where(o => HostileCritter(CurrentMap, o) && HexNavigation.Valid(o.Header.Tile)
-                     && (o.Header.Flags & HexNavigation.Hidden) == 0 && !IsDefeated(CurrentMap, o.Key) && o.State.GetValueOrDefault("team", 1) != 0)
-                     .OrderBy(o => FalloutGrid.Distance(player.Hex, o.Header.Tile)).ThenBy(o => o.Key, StringComparer.Ordinal))
+
+        // Pre-filter to ONLY living, visible hostile critters that actually pass CritterSight.WithinPerception BEFORE
+        // paying for a full 40,000-hex CaptureCombatCoverNavigation rebuild on every single player step!
+        var candidates = new List<(MapObject Foe, Prototype Proto, CritterPrototypeData Data, int Dist)>();
+        foreach (MapObject raw in layer.Objects)
         {
+            if (raw.Header.Pid >> 24 != 1 || IsDefeated(CurrentMap, raw.Key)) continue;
+            MapObject foe = EffectiveObject(CurrentMap, raw);
+            if (!HexNavigation.Valid(foe.Header.Tile) || (foe.Header.Flags & HexNavigation.Hidden) != 0
+                || foe.State.GetValueOrDefault("team", 1) == 0 || !HostileCritter(CurrentMap, foe)) continue;
+            int dist = FalloutGrid.Distance(player.Hex, foe.Header.Tile);
+            if (dist > 52) continue;
             Prototype? prototype = Current.Map.Prototypes.FirstOrDefault(p => p.Pid == foe.Header.Pid);
             if (prototype == null) continue;
             CritterPrototypeData protoData = CritterPrototypeData.Read(prototype);
+            bool immobile = CombatantState.IsImmobile(foe.Header.Pid, foe.Header.Fid) || CombatantState.IsImmobile(protoData.Pid, protoData.Fid);
+            if (immobile)
+            {
+                if (dist > ((protoData.Flags & CombatantState.LongLimbs) != 0 ? 2 : 1)) continue;
+            }
+            if (!CritterSight.WithinPerception(foe.Header.Tile, foe.Header.Rotation,
+                (foe.Header.Flags & HexNavigation.Multihex) != 0, CritterSight.Perception(protoData), player.Hex, false, Sneak))
+                continue;
+            candidates.Add((foe, prototype, protoData, dist));
+        }
+        if (candidates.Count == 0) return null;
+
+        candidates.Sort((a, b) =>
+        {
+            int c = a.Dist.CompareTo(b.Dist);
+            return c != 0 ? c : StringComparer.Ordinal.Compare(a.Foe.Key, b.Foe.Key);
+        });
+
+        var (navigation, sightWalls) = CaptureCombatCoverNavigation(player.Elevation);
+        var noticing = new List<string>();
+        // Survivors of a fight the player left look out from where they stand, facing where they last turned.
+        foreach (var (foe, _, protoData, dist) in candidates)
+        {
             if (!CritterSight.Sees(foe, CritterSight.Perception(protoData), player.Hex, navigation, Sneak, sightWalls)) continue;
             // A creature that cannot walk starts the fight only with the player inside its reach (it could never close in).
             if (CombatantState.IsImmobile(foe.Header.Pid, foe.Header.Fid) || CombatantState.IsImmobile(protoData.Pid, protoData.Fid))
             {
-                if (FalloutGrid.Distance(player.Hex, foe.Header.Tile) <= ((protoData.Flags & CombatantState.LongLimbs) != 0 ? 2 : 1)) noticing.Add(foe.Key);
+                if (dist <= ((protoData.Flags & CombatantState.LongLimbs) != 0 ? 2 : 1)) noticing.Add(foe.Key);
                 continue;
             }
             var probe = new[]

@@ -50,8 +50,7 @@ public partial class TemplePreview
         ClearRouteHover();
         GetTree().Root.GuiEmbedSubwindows = true;
 
-        var data = new GameData(_directory);
-        var sources = new TalkingHeadModSources(data);
+        var sources = GetTalkingHeadSources();
         string lang = _objectText?.Language ?? "english";
         sources.TryReadMessageText(lang, npc.DialogMsgFile, out MessageTextFile? messages);
 
@@ -79,7 +78,22 @@ public partial class TemplePreview
         dialog.Canceled += CloseNpcDialogueWindow;
         dialog.CloseRequested += CloseNpcDialogueWindow;
         dialog.Bind(session, sources);
-        dialog.PopupCenteredClamped(size, 0.92f);
+        var (playerPos, npcPos) = DialogueActorPositions(obj.Source.Key);
+        dialog.ConfigureWorldCutout(_camera?.GetWorld3D(), playerPos, npcPos, _yaw, CameraPitch, _camera?.CullMask ?? 1u);
+        PopupAboveHud(dialog, new Vector2(640, 480), 1.6f);
         return dialog;
+    }
+
+    private (Vector3 PlayerPos, Vector3 NpcPos) DialogueActorPositions(string npcKey)
+    {
+        Vector3 playerPos = _walkerNode != null && GodotObject.IsInstanceValid(_walkerNode)
+            ? new Vector3(_walkerNode.Position.X, 0f, _walkerNode.Position.Z)
+            : Vector3.Zero;
+        Vector3 npcPos = playerPos;
+        if (_creatureModels.TryGetValue(npcKey, out var rig) && GodotObject.IsInstanceValid(rig.Node))
+            npcPos = new Vector3(rig.Node.GlobalPosition.X, 0f, rig.Node.GlobalPosition.Z);
+        else if (_bodies.TryGetValue(npcKey, out var body) && GodotObject.IsInstanceValid(body))
+            npcPos = new Vector3(body.Position.X, 0f, body.Position.Z);
+        return (playerPos, npcPos);
     }
 }

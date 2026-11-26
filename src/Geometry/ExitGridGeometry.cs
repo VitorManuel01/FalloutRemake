@@ -46,37 +46,162 @@ public sealed class ExitZoneMap
     public IEnumerable<int> AllZoneHexes => _hexEntries.Keys;
 
     /// <summary>
-    /// Resolves a walk target when the player clicks or hovers any hex inside a multi-row exit grid band.
-    /// If <paramref name="clickedHex"/> is directly reachable, returns it unchanged; if it lies behind the
-    /// front line of an exit band (blocked by <see cref="ExitTraversalPolicy.StopAtExits"/>), resolves the
-    /// closest reachable front-row exit hex sharing the same destination so the character walks straight in
-    /// and triggers the exit immediately upon stepping onto the band.
+    /// Fast O(zoneSize) check for whether any walkable hex belonging to the exit zone at <paramref name="hex"/>
+    /// is reachable under <paramref name="reach"/>.
     /// </summary>
-    public int? ResolveWalkableExitTarget(int clickedHex, HexNavigation navigation, HexReachability reach)
+    public bool HasReachableExitFor(int hex, HexNavigation navigation, HexReachability reach)
     {
-        if (reach.Distance(clickedHex) >= 0) return clickedHex;
-        if (!_hexEntries.TryGetValue(clickedHex, out ExitZoneEntry zone)) return null;
+        if (!_hexEntries.TryGetValue(hex, out ExitZoneEntry zone)) return false;
+        foreach (KeyValuePair<int, ExitZoneEntry> kv in _hexEntries)
+        {
+            if (kv.Value.DestinationMap != zone.DestinationMap) continue;
+            int h = kv.Key;
+            if (navigation.Walkable(h) && reach.Distance(h) >= 0) return true;
+        }
+        return false;
+    }
 
-        // Collect all reachable walkable hexes belonging to this same exit destination group (anchors AND interior strip hexes).
-        int bestHex = -1;
-        int bestToClick = int.MaxValue;
-        int bestFromPlayer = int.MaxValue;
+    /// <summary>
+    /// Resolves a straight-line walk target when the player clicks or hovers any hex inside a multi-row exit grid band.
+    /// Computes the globally straightest shortest path from the actor toward <paramref name="clickedHex"/> while
+    /// allowing traversal across exit markers belonging to the same exit destination (never crossing other maps' exits
+    /// or discovered hazards), then truncates at the first hex of that exit zone. This prevents <see cref="ExitTraversalPolicy.StopAtExits"/>
+    /// from turning the front row of an exit band into a wall that forces huge detours around open-sided or wide exit strips,
+    /// while preserving exact <see cref="ExitTraversalPolicy.StopAtExits"/> legality on the returned target.
+    /// </summary>
+    public int? ResolveWalkableExitTarget(
+        int clickedHex,
+        HexNavigation navigation,
+        HexReachability reach,
+        Func<int, bool>? extraBlocked = null,
+        int? originHex = null)
+    {
+        if (!_hexEntries.TryGetValue(clickedHex, out ExitZoneEntry zone))
+            return originHex == null && reach.Distance(clickedHex) >= 0 ? clickedHex : null;
+
+        int start = originHex ?? reach.Start;
+        if (!HexNavigation.Valid(start) || !navigation.Walkable(start)) return null;
+        if (start == clickedHex) return start;
+
+        bool IsSameZone(int h) => _hexEntries.TryGetValue(h, out ExitZoneEntry e) && e.DestinationMap == zone.DestinationMap;
+
+        if (navigation.ExitPolicy == ExitTraversalPolicy.StopAtExits && navigation.IsExit(start))
+            return IsSameZone(start) ? start : null;
+
+        HexReachability activeReach = originHex == null || originHex.Value == reach.Start
+            ? reach
+            : navigation.ReachableFrom(start, extraBlocked);
+
+        var reachableZoneHexes = new List<(int Hex, int Dist)>();
+        var seedExits = new List<(int Hex, int Dist)>();
         foreach (KeyValuePair<int, ExitZoneEntry> kv in _hexEntries)
         {
             if (kv.Value.DestinationMap != zone.DestinationMap) continue;
             int h = kv.Key;
             if (!navigation.Walkable(h)) continue;
-            int distFromPlayer = reach.Distance(h);
-            if (distFromPlayer < 0) continue;
-            int distToClick = FalloutGrid.Distance(h, clickedHex);
-            if (distToClick < bestToClick || (distToClick == bestToClick && distFromPlayer < bestFromPlayer))
+            int d = activeReach.Distance(h);
+            if (d < 0) continue;
+            reachableZoneHexes.Add((h, d));
+            if (navigation.ExitPolicy == ExitTraversalPolicy.StopAtExits && navigation.IsExit(h))
+                seedExits.Add((h, d));
+        }
+        if (reachableZoneHexes.Count == 0) return null;
+
+        bool CanExpand(int h)
+        {
+            if (navigation.ExitPolicy == ExitTraversalPolicy.StopAtExits && navigation.IsExit(h) && !IsSameZone(h)) return false;
+            if (h != start && _hexEntries.TryGetValue(h, out ExitZoneEntry ze) && ze.DestinationMap != zone.DestinationMap) return false;
+            if (h != start && navigation.IsHazard(h)) return false;
+            return true;
+        }
+
+        int? StraightTruncatedTo(int goal)
+        {
+            if (goal == start) return start;
+            if (!navigation.Walkable(goal) || (extraBlocked != null && extraBlocked(goal))) return null;
+            if (FalloutGrid.Distance(start, goal) == 1) return IsSameZone(goal) ? goal : null;
+
+            int baseGoalDist = activeReach.Distance(goal);
+            var improved = new Dictionary<int, int>(64);
+            int GetDist(int t) => improved.TryGetValue(t, out int d) ? d : activeReach.Distance(t);
+
+            int targetDist = baseGoalDist >= 0 ? baseGoalDist : int.MaxValue;
+            if (seedExits.Count > 0)
+            {
+                var pq = new PriorityQueue<int, int>();
+                foreach (var (eh, ed) in seedExits)
+                {
+                    if (ed < targetDist) pq.Enqueue(eh, ed);
+                }
+                while (pq.TryDequeue(out int current, out int curDist))
+                {
+                    if (curDist >= targetDist) break;
+                    if (curDist != GetDist(current)) continue;
+                    if (!CanExpand(current)) continue;
+                    int nextDist = curDist + 1;
+                    for (int dir = 0; dir < 6; dir++)
+                    {
+                        if (FalloutGrid.Neighbor(current, dir) is not int next
+                            || !navigation.Walkable(next)
+                            || (extraBlocked != null && extraBlocked(next))) continue;
+                        int prevDist = GetDist(next);
+                        if (prevDist >= 0 && prevDist <= nextDist) continue;
+                        improved[next] = nextDist;
+                        if (next == goal) targetDist = nextDist;
+                        else if (nextDist < targetDist) pq.Enqueue(next, nextDist);
+                    }
+                }
+            }
+            if (targetDist == int.MaxValue) return null;
+
+            int[] route = HexNavigation.ReconstructStraightestPath(start, goal, targetDist, GetDist, CanExpand);
+            for (int i = 1; i < route.Length; i++)
+            {
+                if (IsSameZone(route[i])) return route[i];
+            }
+            return route[^1];
+        }
+
+        // Primary path: walk dead-straight toward clickedHex, stopping at the very first hex of this exit zone.
+        if (StraightTruncatedTo(clickedHex) is int directFront)
+            return directFront;
+
+        // Fallback when clickedHex itself is unwalkable (e.g. cliff/wall edge inside the painted exit quad):
+        // minimize A* total cost (steps from player + hex distance to click), breaking ties by alignment to start -> clickedHex.
+        GroundPoint a = FalloutGrid.HexCenter(start), b = FalloutGrid.HexCenter(clickedHex);
+        double dx = b.X - a.X, dz = b.Z - a.Z;
+        double lenSq = dx * dx + dz * dz;
+
+        int bestHex = -1;
+        int bestTotal = int.MaxValue;
+        double bestPerp = double.PositiveInfinity;
+        int bestFromPlayer = int.MaxValue;
+        int bestToClick = int.MaxValue;
+        foreach (var (h, dPlayer) in reachableZoneHexes)
+        {
+            int dClick = FalloutGrid.Distance(h, clickedHex);
+            int total = dPlayer + dClick;
+            double perp = 0;
+            if (lenSq > 1e-9)
+            {
+                GroundPoint p = FalloutGrid.HexCenter(h);
+                double cross = (p.X - a.X) * dz - (p.Z - a.Z) * dx;
+                perp = (cross * cross) / lenSq;
+            }
+            if (total < bestTotal
+                || (total == bestTotal && perp + 1e-6 < bestPerp)
+                || (total == bestTotal && Math.Abs(perp - bestPerp) <= 1e-6 && dPlayer < bestFromPlayer)
+                || (total == bestTotal && Math.Abs(perp - bestPerp) <= 1e-6 && dPlayer == bestFromPlayer && dClick < bestToClick))
             {
                 bestHex = h;
-                bestToClick = distToClick;
-                bestFromPlayer = distFromPlayer;
+                bestTotal = total;
+                bestPerp = perp;
+                bestFromPlayer = dPlayer;
+                bestToClick = dClick;
             }
         }
-        return bestHex >= 0 ? bestHex : null;
+        if (bestHex < 0) return null;
+        return StraightTruncatedTo(bestHex) ?? bestHex;
     }
 
     public static ExitZoneMap Build(

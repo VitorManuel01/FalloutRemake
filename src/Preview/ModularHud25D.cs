@@ -84,7 +84,7 @@ public partial class ModularHud25D : Control
     {
         var button = new MechanicalHudButton { Name = name, Position = rect.Position, Size = rect.Size, TextureNormal = texture,
             IgnoreTextureSize = true, StretchMode = TextureButton.StretchModeEnum.KeepAspectCentered, TooltipText = hint,
-            MouseDefaultCursorShape = CursorShape.PointingHand, FocusMode = FocusModeEnum.All };
+            MouseDefaultCursorShape = CursorShape.PointingHand, FocusMode = FocusModeEnum.None };
         button.Pressed += () => action(); _art.AddChild(button); Right(button); return button;
     }
     private HudDigitCounter Counter(string name, Rect2 rect)
@@ -184,8 +184,8 @@ public partial class ModularHud25D : Control
         AddChild(_overwatch);
         AddChild(_undoMove);
         // CE interface.cc e97087b: gSkilldexButton at (523,6), red FIDs 6/7, KEY_LOWERCASE_S.
-        Button("HudSkilldexRed", c.RightRedButton, Tex("buttons/botão_vermelho_USE_THIS.png"), "Skilldex · usar perícias", () => SkilldexRequested?.Invoke());
-        Button("HudSkilldex", c.SkilldexButton, ChassisRegion(new(c.SkilldexButton.Position + source.Position, c.SkilldexButton.Size)), "Skilldex · usar perícias", () => SkilldexRequested?.Invoke());
+        Button("HudSkilldexRed", c.RightRedButton, Tex("buttons/botão_vermelho_USE_THIS.png"), "Skilldex · usar perícias [F]", () => SkilldexRequested?.Invoke());
+        Button("HudSkilldex", c.SkilldexButton, ChassisRegion(new(c.SkilldexButton.Position + source.Position, c.SkilldexButton.Size)), "Skilldex · usar perícias [F]", () => SkilldexRequested?.Invoke());
         _bounds = new HudCalibrationOverlay { Name = "CalibrationBounds", Target = _art, MouseFilter = MouseFilterEnum.Ignore }; _art.AddChild(_bounds);
 
         _expandedLogPanel = new PanelContainer { Name = "HudExpandedLogPanel", Visible = false, MouseFilter = MouseFilterEnum.Stop };

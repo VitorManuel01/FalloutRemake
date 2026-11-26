@@ -75,35 +75,61 @@ public partial class TemplePreview
         : IsToxicGenerator(_friendlyHovered.Source.Key) ? "Usar gerador"
         : FriendlyHasSpeech(_friendlyHovered) ? "Conversar" : _friendlyHovered.Source.Header.Pid >> 24 == 1 ? "Recolher itens" : "Abrir recipiente";
 
+    private FalloutRemake.Import.MapDocument? _friendlyElderDoc;
+    private string? _friendlyElderKey;
+
+    private string? FriendlyArroyoElderKey()
+    {
+        FalloutRemake.Import.MapDocument? doc = _campaign?.Current.Map;
+        if (doc == null) return null;
+        if (!ReferenceEquals(_friendlyElderDoc, doc))
+        {
+            _friendlyElderDoc = doc;
+            _friendlyElderKey = ArroyoElderSource.Match(doc)?.Key;
+        }
+        return _friendlyElderKey;
+    }
+
     private bool FriendlyIsCorpse(PreviewObject obj) => obj.Kind == PreviewKind.Critter
         && _campaign?.IsCorpse(_campaign.CurrentMap, obj.Source.Key) == true;
 
     private bool FriendlyContainsLoot(PreviewObject obj) => _campaign != null
         && (IsContainer(obj) || FriendlyIsCorpse(obj) && _campaign.Current.Items.IsBody(obj.Source.Key))
-        && _campaign.ContainerContents(obj.Source.Key).Any(item => item.Quantity > 0);
+        && _campaign.HasContainerLoot(obj.Source.Key);
 
     private bool FriendlyCanInteract(PreviewObject obj)
     {
         if (_campaign == null || !VisibleObject(obj)) return false;
         if (obj.Kind == PreviewKind.Door)
-            return _doors?.Get(obj.Source.Key) != null && !IsDoorAnimating(obj.Source.Key)
-                && DoorStatus(obj.Source.Key) is not (DoorUseStatus.NoDoor or DoorUseStatus.Unavailable or DoorUseStatus.Inconsistent);
+            return _walker != null && HexNavigation.Valid(_walker.CurrentHex)
+                && _doors != null && !IsDoorAnimating(obj.Source.Key)
+                && _doors.IsAvailableDoor(obj.Source.Key, _elevation);
         return IsToxicGenerator(obj.Source.Key) || IsLadder(obj) || IsContainer(obj) || FriendlyHasSpeech(obj) || FriendlyIsCorpse(obj)
             && _campaign.Current.Items.IsBody(obj.Source.Key) && Lootable(obj.Source) && FriendlyContainsLoot(obj);
     }
 
-    private bool IsLadder(PreviewObject obj) => _campaign != null && !InCombat && _campaign.Ladders.Any(l => l.Key == obj.Source.Key);
+    private bool IsLadder(PreviewObject obj) => _campaign != null && obj.Kind == PreviewKind.Scenery && _campaign.IsLadder(obj.Source.Key);
 
     private bool FriendlyHasSpeech(PreviewObject obj) => _campaign != null && obj.Kind == PreviewKind.Critter
         && !FriendlyIsCorpse(obj)
-        && (_campaign.CurrentMap == 3 && _elevation == 2 && obj.Source.Offset == CameronOffset && _campaign.TempleProgress == null
+        && (_campaign.CurrentMap == 3 && _elevation == 2 && obj.Source.Offset == CameronOffset && _campaign.TempleDeparture == null
                 && (_map?.Source.Sha256 == TempleBarrierEffectProposal.MapHash || IsRpu)
-            || _campaign.CurrentMap == 4 && _elevation == 0 && ArroyoElderSource.Match(_campaign.Current.Map)?.Key == obj.Source.Key
+            || _campaign.CurrentMap == 4 && _elevation == 0 && FriendlyArroyoElderKey() == obj.Source.Key
             || IsJordan(obj) || _campaign.HasScriptedDialogue(obj.Source.Key)
             || ArroyoNpcCatalog.IsArroyoNpcMap(_campaign.CurrentMap) && _elevation == 0 && ResolveArroyoNpc(obj) != null);
 
-    private IEnumerable<PreviewObject> FriendlyInteractables() => _layout?.Objects.Where(FriendlyCanInteract)
-        ?? Enumerable.Empty<PreviewObject>();
+    private IEnumerable<PreviewObject> FriendlyInteractables()
+    {
+        if (_layout == null) yield break;
+        EnsureInteractionCandidateIndices();
+        PreviewObject[] objects = _layout.Objects;
+        int[] indices = _hlInteractableIndices;
+        for (int i = 0; i < indices.Length; i++)
+        {
+            PreviewObject obj = objects[indices[i]];
+            if (FriendlyCanInteract(obj)) yield return obj;
+        }
+    }
 
     private void ResetFriendlyInteraction()
     {
@@ -112,8 +138,17 @@ public partial class TemplePreview
         _friendlyPending = null; _friendlyLookTimes.Clear();
         _friendlySession = _campaign?.SessionToken ?? Guid.Empty;
         _friendlyMap = _campaign?.CurrentMap ?? -1; _friendlyElevation = _elevation;
+        _friendlyHoverRayCached = false;
         _friendlyHint?.Hide(); _friendlyIcon?.Hide();
     }
+
+    private bool _friendlyHoverRayCached;
+    private Vector2 _lastFriendlyRayScreen;
+    private Vector3 _lastFriendlyRayCamPos;
+    private float _lastFriendlyRayCamSize;
+    private HexNavigation? _lastFriendlyRayNav;
+    private PreviewLayout? _lastFriendlyRayLayout;
+    private int _lastFriendlyRayGroundCount = -1;
 
     private void CancelFriendlyInteraction() { _friendlyPending = null; _friendlyGroundPending = null; }
 
@@ -131,8 +166,41 @@ public partial class TemplePreview
     private void UpdateFriendlyHover(Vector2 screen, double delta)
     {
         bool blocked = _walkMode || InspectorOpen || InCombat || _hud.MouseOverPanelAt(screen);
-        var ground = blocked ? null : FriendlyGroundAtScreen(screen);
-        PreviewObject? hovered = blocked || ground != null ? null : InteractionObjectAtScreen(screen);
+        FriendlyGroundTarget? ground;
+        PreviewObject? hovered;
+        Vector3 camPos = _camera.GlobalPosition;
+        float camSize = _camera.Size;
+        int groundCount = _groundNodes.Count;
+        if (blocked)
+        {
+            ground = null;
+            hovered = null;
+            _friendlyHoverRayCached = false;
+        }
+        else if (_friendlyHoverRayCached
+            && screen.IsEqualApprox(_lastFriendlyRayScreen)
+            && camPos.IsEqualApprox(_lastFriendlyRayCamPos)
+            && Mathf.IsEqualApprox(camSize, _lastFriendlyRayCamSize)
+            && ReferenceEquals(_lastFriendlyRayNav, _navigation)
+            && ReferenceEquals(_lastFriendlyRayLayout, _layout)
+            && _lastFriendlyRayGroundCount == groundCount
+            && (_friendlyHovered == null || (_friendlyHovered.Kind != PreviewKind.Critter && (_friendlyHovered.Kind != PreviewKind.Door || !IsDoorAnimating(_friendlyHovered.Source.Key)))))
+        {
+            ground = _friendlyGround;
+            hovered = _friendlyHovered;
+        }
+        else
+        {
+            ground = FriendlyGroundAtScreen(screen);
+            hovered = ground != null ? null : InteractionObjectAtScreen(screen);
+            _friendlyHoverRayCached = true;
+            _lastFriendlyRayScreen = screen;
+            _lastFriendlyRayCamPos = camPos;
+            _lastFriendlyRayCamSize = camSize;
+            _lastFriendlyRayNav = _navigation;
+            _lastFriendlyRayLayout = _layout;
+            _lastFriendlyRayGroundCount = groundCount;
+        }
         if (hovered?.Source.Key != _friendlyHovered?.Source.Key || ground?.Identity != _friendlyGround?.Identity)
         {
             _friendlyHovered = hovered; _friendlyGround = ground; _friendlyHoverTime = 0; _friendlyObservedThisHover = false;
@@ -297,6 +365,7 @@ public partial class TemplePreview
             if (_walker.Moving)
             { _friendlyPending = new(_campaign.SessionToken, _campaign.CurrentMap, _elevation, obj.Source.Key, -1, AfterStop: true, Skill: skill, Tool: tool); return; }
         }
+        RebuildWalkerNavigation();
         int? destination = obj.Kind == PreviewKind.Door
             ? (skill == CharacterSkill.Lockpick ? LockpickStatus(obj.Source.Key) : DoorStatus(obj.Source.Key)) == DoorUseStatus.TooFar
                 ? ClosestDoorApproach(obj, _navigation.ReachableFrom(_walker.CurrentHex), _navigation) : _walker.CurrentHex
@@ -347,6 +416,8 @@ public partial class TemplePreview
         else if (FriendlyHasSpeech(obj))
         {
             if (IsJordan(obj)) OpenJordanDialogue();
+            else if (TryFloatFeargusTalk(obj)) return;
+            else if (TryFloatHostileArroyoTalk(obj)) return;
             else if (_campaign.HasScriptedDialogue(obj.Source.Key)) OpenScriptDialogue(obj);
             else if (_campaign.CurrentMap == 4 && ArroyoElderSource.Match(_campaign.Current.Map)?.Key == obj.Source.Key) OpenElderConsultation();
             else if (ArroyoNpcCatalog.IsArroyoNpcMap(_campaign.CurrentMap) && ResolveArroyoNpc(obj) != null) OpenNpcDialogue(obj);
@@ -358,6 +429,7 @@ public partial class TemplePreview
     private int? FriendlyTalkApproach(PreviewObject obj)
     {
         if (_walker == null || _navigation == null) return null;
+        if (!_walker.Moving) RebuildWalkerNavigation();
         if (FalloutGrid.Distance(_walker.CurrentHex, obj.Source.Header.Tile) == 1) return _walker.CurrentHex;
         var reach = _navigation.ReachableFrom(_walker.CurrentHex);
         return Enumerable.Range(0, 6).Select(d => FalloutGrid.Neighbor(obj.Source.Header.Tile, d))

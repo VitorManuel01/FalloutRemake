@@ -123,6 +123,34 @@ internal static class NavigationTests
             walker.Advance(100); Assert(walker.CurrentHex == current && walker.Position == FalloutGrid.HexCenter(current));
             Assert(walker.WalkTo(20103).Status == RouteStatus.Ready && !walker.StopRequested);
         });
+        check("hex pathfinding picks straight optimal-length routes matching ReachableFrom.PathTo and preserves extraBlocked on reroute", () =>
+        {
+            var open = new HexNavigation(Array.Empty<MapObject>(), 0);
+            int start = 20100;
+            // 6 steps NE (dir 0) + 6 steps E (dir 1) -> straightest shortest path hugs the straight centerline instead of an L-shaped dogleg.
+            int goal = start;
+            for (int i = 0; i < 6; i++) goal = FalloutGrid.Neighbor(goal, 0)!.Value;
+            for (int i = 0; i < 6; i++) goal = FalloutGrid.Neighbor(goal, 1)!.Value;
+            HexRoute route = open.FindRoute(start, goal);
+            int[] fromReach = open.ReachableFrom(start).PathTo(goal);
+            Assert(route.Status == RouteStatus.Ready && route.Tiles.Length == 13 && route.Tiles.SequenceEqual(fromReach));
+            GroundPoint a = FalloutGrid.HexCenter(start), b = FalloutGrid.HexCenter(goal);
+            double dx = b.X - a.X, dz = b.Z - a.Z, len = Math.Sqrt(dx * dx + dz * dz);
+            double maxPerp = route.Tiles.Max(t =>
+            {
+                GroundPoint p = FalloutGrid.HexCenter(t);
+                return Math.Abs((p.X - a.X) * dz - (p.Z - a.Z) * dx) / len;
+            });
+            Assert(maxPerp < 0.75); // Plain BFS hockey-stick reaches ~2.6 hexes off-line; straightest DP stays < 0.5!
+            // Verify HexWalker.UpdateNavigation preserves extraBlocked bounds during dynamic reroutes.
+            var walker = new HexWalker(open, 20100);
+            Func<int, bool> stayWest = tile => (tile % 200) < 98;
+            Assert(walker.WalkTo(20102, stayWest).Status == RouteStatus.Ready);
+            int mid = walker.RemainingRoute[0];
+            var blockedMid = new HexNavigation(new[] { Obj(20101, 2) }, 0);
+            walker.UpdateNavigation(blockedMid);
+            Assert(!walker.Moving || walker.RemainingRoute.All(t => !stayWest(t)));
+        });
     }
     private static MapObject Obj(int tile, int type, int flags = 0, int? fid = null) => new($"fixture:{tile}", tile, 0, 0, 0,
         new ObjectHeader(42, tile, 0, 0, 0, 0, 0, 0, fid ?? type << 24, flags, 0, (type << 24) | 1, -1, 0, 0, 0, -1, -1),

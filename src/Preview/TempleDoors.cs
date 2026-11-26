@@ -44,7 +44,7 @@ public partial class TemplePreview
         PrototypeCharacter character = _skills.Character;
         string hint = lockpick == DoorUseStatus.Ready ? "L tenta destrancar ou retrancar usando a perícia de Arrombamento." : DoorHint(lockpick);
         _hud.LockpickAction(lockpick == DoorUseStatus.Ready, door?.IsLocked != false, hint,
-            $"{CharacterLine()} · Nível {_campaign?.Level ?? 1} · XP {_campaign?.Experience ?? 0} · HP {_campaign?.HitPoints ?? 30}/{_campaign?.MaxHitPoints ?? 30}{(_campaign?.Poison is { Active: true } poison ? $" · envenenado ({poison.Level})" : "")}{(_campaign?.UnspentSkillPoints is > 0 and int points ? $" · {points} pontos de perícia [H]" : "")}{(_campaign?.PerksAvailable is > 0 ? " · perk disponível [Y]" : "")} · Personagem na elevação {_travel?.Location.Elevation ?? 0}{HandsSuffix()}");
+            $"{CharacterLine()} · Nível {_campaign?.Level ?? 1} · XP {_campaign?.Experience ?? 0} · HP {_campaign?.HitPoints ?? 30}/{_campaign?.MaxHitPoints ?? 30}{(_campaign?.Poison is { Active: true } poison ? $" · envenenado ({poison.Level})" : "")}{(_campaign?.UnspentSkillPoints is > 0 and int points ? $" · {points} pontos de perícia [C]" : "")}{(_campaign?.PerksAvailable is > 0 ? " · perk disponível [Y]" : "")} · Personagem na elevação {_travel?.Location.Elevation ?? 0}{HandsSuffix()}");
     }
     private void UseSelectedDoor()
     {
@@ -75,18 +75,25 @@ public partial class TemplePreview
         return status;
     }
 
+    private void ApplyDoorVisualForKey(string key, bool animate = false)
+    {
+        if (_doors == null || !_bodies.TryGetValue(key, out StaticBody3D? body)) return;
+        bool open = _doors.Get(key)?.IsOpen == true;
+        // Provisional hinge motion; the source root and its hex/ID never move.
+        Transform3D pose = open ? new Transform3D(new Basis(Vector3.Up, Mathf.Pi / 2), new Vector3(-.4f, 0, .25f)) : Transform3D.Identity;
+        body.GetChild<MeshInstance3D>(0).Transform = pose;
+        body.GetChild<CollisionShape3D>(1).Transform = pose; // Picking only, not navigation.
+        if (_kitDoors.TryGetValue(key, out KitDoorModel? kit)) PoseKitDoor(kit, open, animate);
+        if (_klamathDoors.TryGetValue(key, out KlamathDoorVisual? klaDoor)) PoseKlamathDoor(klaDoor, open);
+    }
+
     private void ApplyDoorVisuals(bool animate = false)
     {
         if (_layout == null || _doors == null) return;
-        foreach (PreviewObject obj in _layout.Objects.Where(o => o.Kind == PreviewKind.Door))
+        foreach (PreviewObject obj in _layout.Objects)
         {
-            bool open = _doors.Get(obj.Source.Key)?.IsOpen == true;
-            // Provisional hinge motion; the source root and its hex/ID never move.
-            Transform3D pose = open ? new Transform3D(new Basis(Vector3.Up, Mathf.Pi / 2), new Vector3(-.4f, 0, .25f)) : Transform3D.Identity;
-            StaticBody3D body = _bodies[obj.Source.Key];
-            body.GetChild<MeshInstance3D>(0).Transform = pose;
-            body.GetChild<CollisionShape3D>(1).Transform = pose; // Picking only, not navigation.
-            if (_kitDoors.TryGetValue(obj.Source.Key, out KitDoorModel? kit)) PoseKitDoor(kit, open, animate);
+            if (obj.Kind != PreviewKind.Door) continue;
+            ApplyDoorVisualForKey(obj.Source.Key, animate);
         }
     }
 

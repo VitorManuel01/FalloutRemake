@@ -65,6 +65,7 @@ public partial class TemplePreview
         _layout.Objects[index] = live;
         _lookup[body.GetInstanceId()] = live;
         body.SetMeta("hex", follower.Header.Tile);
+        if (follower.Header.Elevation == _elevation) _navigationStale = true;
         if (_selected?.Source.Key == key) SelectObject(live);
         return true;
     }

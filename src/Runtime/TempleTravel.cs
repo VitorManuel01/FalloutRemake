@@ -22,16 +22,61 @@ public sealed class TempleTravel
     private readonly DoorSession _doors;
     private readonly MapObject[] _roots;
     private readonly Dictionary<int, Prototype> _prototypes;
+    private readonly IReadOnlyList<MapObject>[] _laddersByElevation = new IReadOnlyList<MapObject>[3];
+    private readonly HashSet<string>[] _ladderKeysByElevation = new HashSet<string>[3];
+    private readonly Dictionary<string, MapObject> _laddersByKey = new(StringComparer.Ordinal);
+    private readonly Dictionary<(int Elevation, int Tile), MapObject[]> _exitsByElevationAndTile = new();
     public ActorLocation Location { get; private set; }
     internal Action<ActorLocation, IEnumerable<int>>? Walked { get; set; }
     public TempleTravel(MapDocument map, DoorSession doors)
     {
         _map = map; _doors = doors; _roots = map.ObjectLayers.SelectMany(l => l.Objects).ToArray();
         _prototypes = map.Prototypes.ToDictionary(p => p.Pid);
+        var laddersByElev = new List<MapObject>[] { new(), new(), new() };
+        var exitsByKey = new Dictionary<(int Elevation, int Tile), List<MapObject>>();
+        for (int i = 0; i < _roots.Length; i++)
+        {
+            MapObject o = _roots[i];
+            int elev = o.Header.Elevation;
+            if ((o.Header.Flags & HexNavigation.Hidden) == 0)
+            {
+                if (elev is >= 0 and <= 2 && LadderKind(o) != null)
+                {
+                    laddersByElev[elev].Add(o);
+                    _laddersByKey[o.Key] = o;
+                }
+                if (o.Header.Pid is >= 0x05000010 and <= 0x05000017)
+                {
+                    var k = (elev, o.Header.Tile);
+                    if (!exitsByKey.TryGetValue(k, out List<MapObject>? list))
+                        exitsByKey[k] = list = new List<MapObject>(2);
+                    list.Add(o);
+                }
+            }
+        }
+        for (int e = 0; e < 3; e++)
+        {
+            _laddersByElevation[e] = Array.AsReadOnly(laddersByElev[e].ToArray());
+            var keys = new HashSet<string>(laddersByElev[e].Count, StringComparer.Ordinal);
+            foreach (MapObject lad in laddersByElev[e]) keys.Add(lad.Key);
+            _ladderKeysByElevation[e] = keys;
+        }
+        foreach (var pair in exitsByKey)
+            _exitsByElevationAndTile[pair.Key] = pair.Value.ToArray();
         Location = Entry();
     }
-    internal ActorLocation Entry() => new(_map.Prefix.Header.MapIndex, _map.Prefix.Header.EnteringElevation,
-        _map.Prefix.Header.EnteringTile, _map.Prefix.Header.EnteringRotation);
+    internal ActorLocation Entry()
+    {
+        // Authentic Fallout 2 scripts/artemple.int map_enter_p_proc executes override_map_start(17488 % 200, 87, 0, 5),
+        // placing the Chosen One squarely on the central Temple of Trials staircase facing NW (rot 5) toward the doorway.
+        if (_map.Prefix.Header.MapIndex == ArroyoSceneryCatalog.TempleMapId
+            && _map.Prefix.Header.ScriptIndex == WorldSession.ArTempleMapScriptIndex
+            && _map.Prefix.Layers.Any(l => l.Elevation == 0)
+            && _doors.Navigation(0).Walkable(ArroyoTempleEntrance.CanonicalStartHex))
+            return new(ArroyoSceneryCatalog.TempleMapId, 0, ArroyoTempleEntrance.CanonicalStartHex, ArroyoTempleEntrance.CanonicalStartRotation);
+        return new(_map.Prefix.Header.MapIndex, _map.Prefix.Header.EnteringElevation,
+            _map.Prefix.Header.EnteringTile, _map.Prefix.Header.EnteringRotation);
+    }
     public void Reset() => Location = Entry();
     public bool CanArrive(ActorLocation destination) => destination.Map == _map.Prefix.Header.MapIndex
         && destination.Elevation is >= 0 and <= 2 && destination.Rotation is >= 0 and <= 5
@@ -67,9 +112,8 @@ public sealed class TempleTravel
     {
         if (elevation is < 0 or > 2 || !HexNavigation.Valid(hex) || !_map.Prefix.Layers.Any(l => l.Elevation == elevation))
             return new(ExitStatus.Invalid);
-        MapObject[] exits = _roots.Where(o => o.Header.Elevation == elevation && o.Header.Tile == hex
-            && o.Header.Pid is >= 0x05000010 and <= 0x05000017 && (o.Header.Flags & HexNavigation.Hidden) == 0).ToArray();
-        if (exits.Length == 0) return new(ExitStatus.NoExit);
+        if (!_exitsByElevationAndTile.TryGetValue((elevation, hex), out MapObject[]? exits) || exits.Length == 0)
+            return new(ExitStatus.NoExit);
         if (!_doors.Navigation(elevation).Walkable(hex)) return new(ExitStatus.Invalid);
         // CE exit grids with destination map -1 or -2 leave for the world/town map (arbridge's full south edge); tile is -1.
         // CE mapSetTransition rewrites map 0 to -2, so exit grids aimed at map 0 (kladwtwn's west edge) also open the world map.
@@ -110,8 +154,12 @@ public sealed class TempleTravel
     }
 
     /// <summary>The unscripted stairs and ladders of this elevation (KLA-001): their keys, for presentation and reports.</summary>
-    public IReadOnlyList<MapObject> Ladders(int elevation) => _roots.Where(o => o.Header.Elevation == elevation && LadderKind(o) != null
-        && (o.Header.Flags & HexNavigation.Hidden) == 0).ToArray();
+    public IReadOnlyList<MapObject> Ladders(int elevation) =>
+        elevation is >= 0 and <= 2 ? _laddersByElevation[elevation] : Array.Empty<MapObject>();
+
+    /// <summary>O(1) lookup for whether <paramref name="key"/> is an unscripted stair/ladder on <paramref name="elevation"/>.</summary>
+    public bool IsLadder(int elevation, string key) =>
+        elevation is >= 0 and <= 2 && _ladderKeysByElevation[elevation].Contains(key);
 
     private int? LadderKind(MapObject o) => o.Header.Pid >> 24 == 2 && _prototypes.TryGetValue(o.Header.Pid, out Prototype? p)
         && p.Type == 2 && p.Subtype is 1 or 3 or 4 ? p.Subtype : null;
@@ -125,8 +173,8 @@ public sealed class TempleTravel
     public ExitOption InspectLadder(string key, bool moving)
     {
         if (moving) return new(ExitStatus.Busy);
-        MapObject? ladder = _roots.FirstOrDefault(o => o.Key == key);
-        if (ladder == null || LadderKind(ladder) is not int kind || (ladder.Header.Flags & HexNavigation.Hidden) != 0
+        if (!_laddersByKey.TryGetValue(key, out MapObject? ladder) || LadderKind(ladder) is not int kind
+            || (ladder.Header.Flags & HexNavigation.Hidden) != 0
             || ladder.Header.Elevation != Location.Elevation) return new(ExitStatus.NoExit);
         var keys = Array.AsReadOnly(new[] { ladder.Key });
         // A script's use_p_proc may override the default use (CE scriptOverrides); scripted ladders are outside this subset.

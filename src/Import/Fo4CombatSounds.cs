@@ -14,9 +14,11 @@ public enum CombatSoundCue { WeaponSwing, WeaponHit, ThrowFlight, WeaponReady, W
 public static class Fo4CombatSounds
 {
     public const string Root = "res://Assets/Audio/FO4/";
-    public const int GiantAntPid = 0x0100017E, RadscorpionPid = 0x01000005;
+    public const int GiantAntPid = 0x0100017E, RadscorpionPid = 0x01000005,
+        LittleGeckoPid = 0x01000050, ToughGeckoPid = 0x01000051,
+        GoldenGeckoPid = 0x01000053, ToughGoldenGeckoPid = 0x01000056;
 
-    /// <summary>The files of each category, as extracted (tools: scratch extract_fo4_sfx.py, recorded in the manifest).</summary>
+    /// <summary>The files of each category, as extracted (tools: scratch extract_fo4_sfx.py &amp; Export-GeckoExtraAnims.py).</summary>
     public static readonly IReadOnlyDictionary<string, string[]> Files = new Dictionary<string, string[]>(StringComparer.Ordinal)
     {
         ["spear_swing"] = new[] { "fx_swing_blade_medium_01", "fx_swing_blade_medium_02", "fx_swing_blade_medium_03" },
@@ -32,7 +34,20 @@ public static class Fo4CombatSounds
         ["scorpion_attack"] = new[] { "npc_radscorpion_attack_a_01", "npc_radscorpion_attack_b_01", "npc_radscorpion_attack_c_01", "npc_radscorpion_attack_d_01", "npc_radscorpion_attack_e_01" },
         ["scorpion_hurt"] = new[] { "npc_radscorpion_injured_01", "npc_radscorpion_injured_02", "npc_radscorpion_injured_03" },
         ["scorpion_death"] = new[] { "npc_radscorpion_death_a_01", "npc_radscorpion_death_b_01", "npc_radscorpion_death_c_01" },
+        ["gecko_attack"] = new[] { "npc_gecko_chomp_01", "npc_gecko_chomp_02", "npc_gecko_chomp_03", "npc_gecko_claw_atk_vox_01", "npc_gecko_claw_atk_vox_02", "npc_gecko_claw_atk_vox_03" },
+        ["gecko_hurt"] = new[] { "npc_gecko_painvox_01", "npc_gecko_painvox_02", "npc_geckosm_pain_01", "npc_geckosm_pain_02" },
+        ["gecko_death"] = new[] { "npc_gecko_death_01", "npc_gecko_death_02", "npc_gecko_death_03", "npc_gecko_death_04" },
+        ["explosive"] = new[] { "fx_explosion_c4_01", "fx_explosion_c4_02", "fx_explosion_rubble_01", "wpn_grenademine_armed_01", "wpn_mine_tick" },
     };
+
+    public static readonly string[] ExplosiveDetonatePaths =
+    {
+        Root + "explosive/fx_explosion_c4_01.wav",
+        Root + "explosive/fx_explosion_c4_02.wav",
+    };
+    public const string ExplosiveRubblePath = Root + "explosive/fx_explosion_rubble_01.wav";
+    public const string ExplosiveArmPath = Root + "explosive/wpn_grenademine_armed_01.wav";
+    public const string ExplosiveTickPath = Root + "explosive/wpn_mine_tick.wav";
 
     /// <summary>
     /// The category for a cue: weapon cues by the weapon's PRO sound code (melee codes and the spear's '8'), creature cues by
@@ -41,7 +56,13 @@ public static class Fo4CombatSounds
     public static string? Category(CombatSoundCue cue, char weaponSoundCode = '\0', int? critterPid = null)
     {
         bool melee = char.ToLowerInvariant(weaponSoundCode) is '8' or '3' or '4' or '6';
-        string? creature = critterPid switch { GiantAntPid => "ant", RadscorpionPid => "scorpion", _ => null };
+        string? creature = critterPid switch
+        {
+            GiantAntPid => "ant",
+            RadscorpionPid => "scorpion",
+            LittleGeckoPid or ToughGeckoPid or GoldenGeckoPid or ToughGoldenGeckoPid => "gecko",
+            _ => null
+        };
         bool unarmed = (weaponSoundCode is ' ' or '\0') && creature == null;
         return cue switch
         {

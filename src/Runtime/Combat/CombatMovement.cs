@@ -78,24 +78,36 @@ public sealed class CombatMovement
         if (_navigation.Elevation != mover.Elevation) return null;
         if (goal(mover.Hex)) return Array.Empty<int>();
         if (mover.Immobile) return null;
-        var parent = new Dictionary<int, int> { [mover.Hex] = mover.Hex };
-        var queue = new Queue<int>(); queue.Enqueue(mover.Hex);
+        var dist = new Dictionary<int, int>(128) { [mover.Hex] = 0 };
+        var queue = new Queue<int>(128); queue.Enqueue(mover.Hex);
+        int goalTile = -1;
+        int goalDist = int.MaxValue;
         while (queue.TryDequeue(out int current))
+        {
+            int curDist = dist[current];
+            if (curDist >= goalDist) break;
+            if (current != mover.Hex && IsHazard(current)) continue;
+            int nextDist = curDist + 1;
             for (int direction = 0; direction < 6; direction++)
             {
-                if (FalloutGrid.Neighbor(current, direction) is not int next || parent.ContainsKey(next) || !Passable(next, mover)) continue;
+                if (FalloutGrid.Neighbor(current, direction) is not int next || dist.ContainsKey(next) || !Passable(next, mover)) continue;
                 bool hazard = IsHazard(next);
                 if (hazard && (!allowHazardDestination || !goal(next))) continue;
-                parent[next] = current;
+                dist[next] = nextDist;
                 if (goal(next))
                 {
-                    var path = new List<int> { next };
-                    for (int step = current; step != mover.Hex; step = parent[step]) path.Add(step);
-                    path.Reverse(); return path.ToArray();
+                    if (goalTile < 0) { goalTile = next; goalDist = nextDist; }
+                    continue;
                 }
-                if (!hazard) queue.Enqueue(next);
+                if (!hazard && nextDist < goalDist) queue.Enqueue(next);
             }
-        return null;
+        }
+        if (goalTile < 0) return null;
+        int[] full = HexNavigation.ReconstructStraightestPath(
+            mover.Hex, goalTile, goalDist,
+            t => dist.GetValueOrDefault(t, -1),
+            t => t == mover.Hex || !IsHazard(t));
+        return full[1..];
     }
 }
 

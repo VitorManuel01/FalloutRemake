@@ -9,20 +9,20 @@ public partial class PreviewHud : CanvasLayer
     private readonly ResourceScope _resources = new();
     private readonly Label _status = new();
     private readonly Label _area = new() { Text = "FALLOUT 2", Modulate = new Color("e4e6df") };
-    private readonly Button _save = new() { Name = "SaveAction", Text = "Salvar [K]", Disabled = true };
-    private readonly Button _load = new() { Name = "LoadAction", Text = "Carregar [R]", Disabled = true };
-    private readonly Button _bag = new() { Name = "BagAction", Text = "Bolsa [B]" };
+    private readonly Button _save = new() { Name = "SaveAction", Text = "Salvar [F6]", Disabled = true };
+    private readonly Button _load = new() { Name = "LoadAction", Text = "Carregar [F7]", Disabled = true };
+    private readonly Button _bag = new() { Name = "BagAction", Text = "Inventário [I]" };
     private readonly Button _cycle = new() { Name = "CycleAction", Text = "Próximo", Disabled = true, TooltipText = "Próximo objeto original no mesmo hex" };
-    private readonly Button _inventory = new() { Name = "InventoryAction", Text = "Inventário [I]", Disabled = true,
+    private readonly Button _inventory = new() { Name = "InventoryAction", Text = "Inspecionar", Disabled = true,
         TooltipText = "Consultar o inventário original do objeto selecionado, sem transferir itens" };
-    private readonly Button _focusCharacter = new() { Name = "CharacterFocusAction", Text = "Personagem [C]" };
-    private readonly Button _characterSheet = new() { Name = "CharacterSheetAction", Text = "Novo jogo [N]", TooltipText = "Escolher Narg, Mingan, Chitsa ou criar um personagem · começa um novo jogo" };
-    private readonly Button _skillSheet = new() { Name = "SkillSheetAction", Text = "Ficha [H]", TooltipText = "Ficha do personagem em jogo · gastar os pontos de perícia dos níveis" };
-    private readonly Button _originalFloor = new() { Name = "OriginalFloorAction", Text = "Piso original [O]", ToggleMode = true,
+    private readonly Button _focusCharacter = new() { Name = "CharacterFocusAction", Text = "Personagem" };
+    private readonly Button _characterSheet = new() { Name = "CharacterSheetAction", Text = "Novo jogo", TooltipText = "Escolher Narg, Mingan, Chitsa ou criar um personagem · começa um novo jogo" };
+    private readonly Button _skillSheet = new() { Name = "SkillSheetAction", Text = "Ficha [C]", TooltipText = "Ficha do personagem em jogo · gastar os pontos de perícia dos níveis" };
+    private readonly Button _originalFloor = new() { Name = "OriginalFloorAction", Text = "Piso original", ToggleMode = true,
         TooltipText = "Comparar com o piso da instalação local" };
     private readonly OptionButton _combatSpeedPreset = new() { Name = "CombatSpeedPresetAction", CustomMinimumSize = new Vector2(0, 28),
         TooltipText = "Ritmo visual do combate e câmera (Moderno, Clássico ou Personalizado)" };
-    private readonly Button _revealActor = new() { Name = "WallOcclusionAction", Text = "Auto [V]", ToggleMode = true, ButtonPressed = true,
+    private readonly Button _revealActor = new() { Name = "WallOcclusionAction", Text = "Auto", ToggleMode = true, ButtonPressed = true,
         TooltipText = "Ocultar paredes que encobrem o personagem. Os bloqueios permanecem." };
     private readonly Label _selectionTitle = new();
     private readonly RichTextLabel _details = new();
@@ -31,7 +31,7 @@ public partial class PreviewHud : CanvasLayer
     private readonly Label _navigationStatus = new() { AutowrapMode = TextServer.AutowrapMode.WordSmart };
     private string _navigationMessage = "";
     private string? _routeHint;
-    private readonly Button _stop = new() { Name = "StopWalkingAction", Text = "Parar [Esc]", Disabled = true };
+    private readonly Button _stop = new() { Name = "StopWalkingAction", Text = "Parar", Disabled = true };
     private readonly CheckButton _grid = new() { Name = "NavigationGridAction", Text = "Grade [G]", ButtonPressed = true };
     private readonly Button _frameRoute = new() { Name = "FrameRouteAction", Text = "Ver percurso [T]", Disabled = true };
     private readonly Button _loot = new() { Name = "LootAction", Text = "Recolher [J]", Disabled = true };
@@ -137,7 +137,7 @@ public partial class PreviewHud : CanvasLayer
         _area.ClipText = true; _status.ClipText = true; heading.AddChild(_area);
         _status.Text = "Prévia espacial · carregando os dados…"; _status.AddThemeFontSizeOverride("font_size", 12); _status.Modulate = new Color("8fa69a"); heading.AddChild(_status);
         Button(row, "Abrir dados", () => OpenRequested?.Invoke());
-        Button(row, "Entrada  [F]", () => EntryRequested?.Invoke());
+        Button(row, "Entrada", () => EntryRequested?.Invoke());
         Button(row, "Ver tudo  [Home]", () => FrameRequested?.Invoke());
         _focusCharacter.Pressed += () => CharacterFocusRequested?.Invoke(); row.AddChild(_focusCharacter);
         _characterSheet.Pressed += () => CharacterSheetRequested?.Invoke(); row.AddChild(_characterSheet);
@@ -230,7 +230,7 @@ public partial class PreviewHud : CanvasLayer
 
         var footer = Panel(root, 16, -52, -16, -12, true);
         footer.AnchorTop = 1; footer.AnchorBottom = 1;
-        var help = new Label { Text = "M  movimento/observação · Direito  sair do movimento · Duplo clique  correr · Alt  realçar · Passe o mouse e clique para interagir · Meio  arrastar câmera · Ctrl+clique  mirar · X  trocar mão",
+        var help = new Label { Text = "M / Direito  movimento/observação · Duplo clique  correr · Alt  realçar · Passe o mouse e clique para interagir · Meio  arrastar câmera · Ctrl+clique  mirar · X  trocar mão",
             HorizontalAlignment = HorizontalAlignment.Center, Modulate = new Color("9fb2a8") };
         help.ClipText = true; help.AddThemeFontSizeOverride("font_size", 12); footer.AddChild(help);
         _inspectionPanels.AddRange(new Control[] { header, side, _navigationPanel, footer });
@@ -239,7 +239,14 @@ public partial class PreviewHud : CanvasLayer
         Modular.LayoutChanged += LayoutInspectionPanels;
         GetViewport().SizeChanged += LayoutInspectionPanels;
         LayoutInspectionPanels();
+        DisableHudFocus(root);
         SetInspectionVisible(false);
+    }
+
+    private static void DisableHudFocus(Node node)
+    {
+        if (node is BaseButton button) button.FocusMode = Control.FocusModeEnum.None;
+        foreach (Node child in node.GetChildren()) DisableHudFocus(child);
     }
 
     private void LayoutInspectionPanels()
@@ -250,12 +257,12 @@ public partial class PreviewHud : CanvasLayer
     }
     public void Status(string text, bool monitor = true) { _status.Text = text; if (monitor) Modular.AppendLog("status", text); }
     public void Area(string text) { _area.Text = text; Modular.AppendLog("area", text); }
-    public void CameraFollow(bool following) => _focusCharacter.Text = following ? "Seguindo [C]" : "Personagem [C]";
+    public void CameraFollow(bool following) => _focusCharacter.Text = following ? "Seguindo" : "Personagem";
     public void OriginalFloor(bool enabled) => _originalFloor.SetPressedNoSignal(enabled);
     public void SetCombatSpeedPreset(int index) => _combatSpeedPreset.Select(Math.Clamp(index, 0, 2));
     public void RevealActor(bool enabled) => _revealActor.SetPressedNoSignal(enabled);
     public void StopAction(bool moving, bool stopping)
-    { _stop.Disabled = !moving || stopping; _stop.Text = stopping ? "Parando…" : "Parar [Esc]"; }
+    { _stop.Disabled = !moving || stopping; _stop.Text = stopping ? "Parando…" : "Parar"; }
     public void CheckpointActions(bool saveAvailable, bool loadAvailable)
     { _save.Disabled = !saveAvailable; _load.Disabled = !loadAvailable; }
     public void Counts(string text) => _counts.Text = text;

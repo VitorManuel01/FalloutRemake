@@ -15,31 +15,39 @@ namespace FalloutRemake.Preview;
 public partial class TemplePreview
 {
     // Scenery art -> kit model and extra turn (tempsf05 is the same stone table as tempsf04, turned 90 degrees).
+    // brazr001 (12x lit standing braziers) and brazr002 (2x blazing braziers flanking Cameron's Vault exit door)
+    // share the pedestal brazier mesh with HD animated fire attached at Braseiro_Chama; tempsf06 stays unlit.
     private static readonly Dictionary<string, (string Model, float Turn)> PropModels = new(StringComparer.OrdinalIgnoreCase)
     {
         ["tempsf03.frm"] = ("Bacia_Rebaixada_tempsf03", 0), ["tempsf04.frm"] = ("Mesa_Pedra_tempsf04_05", 0),
         ["tempsf05.frm"] = ("Mesa_Pedra_tempsf04_05", Mathf.Pi / 2), ["tempsf06.frm"] = ("Braseiro_Pedestal_tempsf06", 0),
+        ["brazr001.frm"] = ("Braseiro_Pedestal_tempsf06", 0), ["brazr002.frm"] = ("Braseiro_Pedestal_tempsf06", 0),
         ["firepit.frm"] = ("Fogueira_Cameron_firepit", 0), ["acavcol1.frm"] = ("Coluna_Caverna_acavcol1", 0)
     };
     private const string KitChest = "Bau_Madeira_chest1", KitTorch = "Tocha_Parede_atorch4", ChestClip = "Abrir";
     private const int ChestPid = 245;
     // The Temple's other containers (item art) take models from the shared props library, in source units (1 unit =
-    // 1.43 cm) at the kit's 0.75 scale: a small pot (arvase1), the big vase (arvase2) and the bones (arbones).
+    // 1.43 cm) at the kit's 0.75 scale: a small pot (arvase1) and the bones (arbones).
     private const string ContainerDirectory = "res://Assets/Containers/";
     private const float SourceUnitScale = .0142875f * (float)TempleArchitecture.KitScale;
     private static readonly Dictionary<string, string> ContainerModels = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["arvase1.frm"] = "MS09AncientPot.glb", ["arvase2.frm"] = "gomorrahvase01.glb", ["arbones.frm"] = "BonesRibCagePelvis.glb"
+        ["arvase1.frm"] = "MS09AncientPot.glb", ["arbones.frm"] = "BonesRibCagePelvis.glb"
     };
-    // Arroyo Village & Bridge container art (abkshlf1/2 tribal wooden shelves, arvase3/4 Honest Hearts clay pots)
-    // sourced strictly from Assets/Arroyo/Overhaul/ so zero provisional cyan/white container boxes appear outdoors.
+    // Meter-space revamped Arroyo & shared container models (matching original Fallout 2 FRM silhouettes 1:1):
+    //   abkshlf1.frm -> rustic 2-tier wooden shelf along East (+X) tent wall, open face toward -X
+    //   abkshlf2.frm -> rustic 2-tier wooden shelf along North (-Z) tent wall, open face toward +Z
+    //   arvase2.frm  -> tall coiled red-brown terracotta jar (replaces white casino vase!)
+    //   arvase3.frm  -> dark rounded tribal pot
+    //   arvase4.frm  -> wide tapered clay bucket with blue band
     private const string ArroyoOverhaulContainerDir = "res://Assets/Arroyo/Overhaul/";
-    private static readonly Dictionary<string, (string File, float TargetWidth, float Turn)> ArroyoContainerModels = new(StringComparer.OrdinalIgnoreCase)
+    private static readonly Dictionary<string, (string File, float TargetWidth, float Turn, float HalfX, float HalfZ)> ArroyoContainerModels = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["abkshlf1.frm"] = ("ArroyoWoodCrate.glb", 0.96f, 0.2f),
-        ["abkshlf2.frm"] = ("ArroyoWoodBarrel.glb", 0.78f, 0f),
-        ["arvase3.frm"] = ("ArroyoClayPot01.glb", 0.56f, 0f),
-        ["arvase4.frm"] = ("res://Assets/Arroyo/Vault13/V13_ClayBucket.glb", 0.64f, 0f)
+        ["abkshlf1.frm"] = ("res://Assets/Arroyo/Revamp/ArroyoTribalShelf.glb", 1.44f, -Mathf.Pi * 0.5f, 0.24f, 0.74f),
+        ["abkshlf2.frm"] = ("res://Assets/Arroyo/Revamp/ArroyoTribalShelf.glb", 1.44f, 0f, 0.74f, 0.24f),
+        ["arvase2.frm"] = ("res://Assets/Arroyo/Revamp/ArroyoTallClayJar.glb", 0.50f, 0f, 0.27f, 0.27f),
+        ["arvase3.frm"] = ("res://Assets/Arroyo/Vault13/V13_VaseShort.glb", 0.44f, 0f, 0.24f, 0.24f),
+        ["arvase4.frm"] = ("res://Assets/Arroyo/Vault13/V13_ClayBucket.glb", 0.56f, 0f, 0.30f, 0.30f)
     };
     // The sunken basin paves the 4 floor squares it dips into, relative to its anchor square (x east, z south).
     private static readonly (int X, int Z)[] BasinSquares = { (-1, 0), (-1, 1), (0, 0), (0, 1) };
@@ -80,13 +88,22 @@ public partial class TemplePreview
             model.Position += new Vector3(0, -lowest, 0); // world floor is y = 0
         }
         if (!name.Contains("Bacia_Rebaixada", StringComparison.OrdinalIgnoreCase))
+        {
             ApplyWallCutoutToNode(model);
+            foreach (MeshInstance3D mi in model.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>())
+                mi.CastShadow = GeometryInstance3D.ShadowCastingSetting.On;
+        }
+        else
+        {
+            foreach (MeshInstance3D mi in model.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>())
+                mi.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+        }
         body.SetMeta("prop_model", name);
         _propCount++;
         return model;
     }
 
-    private void BuildProps()
+    private void BuildProps(ResourceScope resources)
     {
         _propSunkSquares.Clear(); _chestModels.Clear(); _propCount = 0;
         var squares = _layout!.Floors.Select(f => f.Square).ToHashSet();
@@ -101,17 +118,85 @@ public partial class TemplePreview
         }
         foreach (PreviewObject obj in _layout.Objects.Where(o => !o.Hidden && o.Kind == PreviewKind.Scenery))
         {
-            if (!PropModels.TryGetValue(ArtName("art/scenery/scenery.lst", obj.Source.Header.Fid & 0xFFF), out var prop) || PropScene(prop.Model) is not { } scene) continue;
-            AddProp(_bodies[obj.Source.Key], prop.Model, scene, prop.Turn);
+            string art = ArtName("art/scenery/scenery.lst", obj.Source.Header.Fid & 0xFFF);
+            if (!PropModels.TryGetValue(art, out var prop) || PropScene(prop.Model) is not { } scene) continue;
+            StaticBody3D body = _bodies[obj.Source.Key];
+            Node3D model = AddProp(body, prop.Model, scene, prop.Turn);
+
+            // Attach HD Fallout 4 animated fire + glowing coal beds directly under PropModel (so IsUnderProp stays true!)
+            // Disable shadow casting on the lit brazier bowl & firepit ring themselves so their wide rims do not cast
+            // a huge artificial black shadow umbrella right under their own OmniLight3D onto the surrounding floor/basin!
+            if (art.Equals("brazr001.frm", StringComparison.OrdinalIgnoreCase)
+                || art.Equals("brazr002.frm", StringComparison.OrdinalIgnoreCase))
+            {
+                foreach (MeshInstance3D mi in model.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>())
+                    mi.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+                bool blazing = art.Equals("brazr002.frm", StringComparison.OrdinalIgnoreCase);
+                IgniteKitCoalBed(model, blazing ? 4.8f : 3.6f, resources);
+                Vector3 chama = model.GetNodeOrNull<Node3D>("Braseiro_Chama")?.Position ?? new Vector3(0f, 2.24f, 0f);
+                Vector3 worldFire = body.Position + model.Position + chama * (float)TempleArchitecture.KitScale;
+                AttachTempleHdFire(model, chama, worldFire,
+                    blazing ? TempleFireKind.BlazingBrazier : TempleFireKind.Brazier, obj.Source.Header.Tile, resources,
+                    invParentScale: 1f / (float)TempleArchitecture.KitScale);
+            }
+            else if (art.Equals("firepit.frm", StringComparison.OrdinalIgnoreCase))
+            {
+                foreach (MeshInstance3D mi in model.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>())
+                    mi.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+                IgniteKitCoalBed(model, 5.2f, resources);
+                Vector3 chama = model.GetNodeOrNull<Node3D>("Fogueira_Chama")?.Position ?? new Vector3(0f, 0.50f, 0f);
+                Vector3 worldFire = body.Position + model.Position + chama * (float)TempleArchitecture.KitScale;
+                AttachTempleHdFire(model, chama, worldFire,
+                    TempleFireKind.Firepit, obj.Source.Header.Tile, resources,
+                    invParentScale: 1f / (float)TempleArchitecture.KitScale);
+            }
+
             if (prop.Model != "Bacia_Rebaixada_tempsf03" || FalloutGrid.SquareAt(FalloutGrid.HexCenter(obj.Source.Header.Tile)) is not int anchor) continue;
+            var cutCenters = new List<GroundPoint>(BasinSquares.Length);
             foreach (var (x, z) in BasinSquares)
-                if (squares.Contains(anchor - x + 100 * z)) _propSunkSquares.Add(anchor - x + 100 * z);
+            {
+                int sq = anchor - x + 100 * z;
+                if (squares.Contains(sq))
+                {
+                    _propSunkSquares.Add(sq);
+                    cutCenters.Add(FalloutGrid.SquareCenter(sq) - _layout.Origin);
+                }
+            }
+            // Align Bacia_Rebaixada_tempsf03 seamlessly with its 4 cut floor squares (fixes even-row 1.0m Z overhang
+            // in the left scorpion room at hex 20124 so zero floor tiles overlap the sunken stone basin!).
+            if (cutCenters.Count == BasinSquares.Length)
+            {
+                double avgZ = cutCenters.Average(p => p.Z);
+                double meshCenterZ = obj.Position.Z + 0.125; // Bacia GLTF bounds Z center at KitScale 0.75
+                float dz = (float)(avgZ - meshCenterZ);
+                if (MathF.Abs(dz) > 0.25f)
+                    model.Position += new Vector3(0f, 0f, dz);
+            }
         }
+        int currentMapId = _campaign?.CurrentMap ?? _map?.Prefix.Header.MapIndex ?? -1;
+        ArroyoStructureCluster[] arroyoYurts = ArroyoSceneryCatalog.IsArroyoExteriorMap(currentMapId)
+            ? ArroyoSceneryCatalog.BuildStructures(currentMapId, _layout.Objects)
+                .Where(c => c.Category == ArroyoSceneryCategory.Yurt)
+                .ToArray()
+            : Array.Empty<ArroyoStructureCluster>();
+
+        void ApplyContainerYurtClearance(Node3D model, PreviewObject item, float halfX, float halfZ)
+        {
+            if (arroyoYurts.Length == 0) return;
+            GroundPoint nudged = ArroyoSceneryCatalog.ComputeYurtClearancePosition(item.Position, halfX, halfZ, arroyoYurts);
+            float dx = (float)(nudged.X - item.Position.X);
+            float dz = (float)(nudged.Z - item.Position.Z);
+            if (MathF.Abs(dx) > 1e-4f || MathF.Abs(dz) > 1e-4f)
+                model.Position += new Vector3(dx, 0f, dz);
+        }
+
         // The chest keeps its container state (contents, special, caption); the model's lid follows the provisional one.
         if (PropScene(KitChest) is { } chest)
             foreach (var (key, visual) in _containerVisuals.Where(c => _lookup.Values.Any(o => o.Source.Key == c.Key && o.Source.Header.Pid == ChestPid)))
             {
                 Node3D model = AddProp(visual.Body, KitChest, chest, 0);
+                if (_lookup.Values.FirstOrDefault(o => o.Source.Key == key) is { } chestItem)
+                    ApplyContainerYurtClearance(model, chestItem, 0.44f, 0.36f);
                 visual.Contents.Visible = false;
                 if (model.FindChildren("*", nameof(AnimationPlayer), true, false).OfType<AnimationPlayer>().FirstOrDefault() is { } player && player.HasAnimation(ChestClip))
                     _chestModels[key] = player;
@@ -123,34 +208,86 @@ public partial class TemplePreview
             string art = ArtName("art/items/items.lst", item.Source.Header.Fid & 0xFFF);
             if (ContainerModels.TryGetValue(art, out string? file) && PropSceneAt(ContainerDirectory + file) is { } scene)
             {
-                AddProp(visual.Body, file, scene, 0, SourceUnitScale, true);
+                Node3D model = AddProp(visual.Body, file, scene, 0, SourceUnitScale, true);
+                ApplyContainerYurtClearance(model, item, 0.28f, 0.28f);
                 continue;
             }
-            if (ArroyoContainerModels.TryGetValue(art, out var arroyoContainer)
-                && PropSceneAt(arroyoContainer.File.StartsWith("res://", StringComparison.OrdinalIgnoreCase)
-                    ? arroyoContainer.File
-                    : ArroyoOverhaulContainerDir + arroyoContainer.File) is { } arroyoScene)
+            if (ArroyoContainerModels.TryGetValue(art, out var arroyoContainer))
             {
-                // Measure exported meter-space bounds so each tribal shelf/pot sits flush on the ground at authentic scale.
+                string fullPath = arroyoContainer.File.StartsWith("res://", StringComparison.OrdinalIgnoreCase)
+                    ? arroyoContainer.File
+                    : ArroyoOverhaulContainerDir + arroyoContainer.File;
+                if (PropSceneAt(fullPath) is not { } arroyoScene) continue;
+                // Measure exported meter-space bounds across full node hierarchy so each shelf/jar sits centered & flush on the ground.
                 Node probe = arroyoScene.Instantiate();
                 float maxHoriz = 1f;
+                Vector3 centerOffset = Vector3.Zero;
                 try
                 {
                     Vector3 min = new(float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity), max = -min;
-                    foreach (MeshInstance3D m in probe.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>())
+                    void Visit(Node node, Transform3D parent)
                     {
-                        if (m.Mesh == null) continue;
-                        Aabb b = m.Mesh.GetAabb();
-                        for (int i = 0; i < 8; i++) { Vector3 pt = b.GetEndpoint(i); min = min.Min(pt); max = max.Max(pt); }
+                        Transform3D tf = node is Node3D n ? parent * n.Transform : parent;
+                        if (node is MeshInstance3D { Mesh: { } mesh })
+                        {
+                            Aabb b = mesh.GetAabb();
+                            for (int i = 0; i < 8; i++)
+                            {
+                                Vector3 pt = tf * b.GetEndpoint(i);
+                                min = min.Min(pt);
+                                max = max.Max(pt);
+                            }
+                        }
+                        foreach (Node child in node.GetChildren()) Visit(child, tf);
                     }
-                    if (min.IsFinite() && max.IsFinite()) maxHoriz = MathF.Max(0.05f, MathF.Max(max.X - min.X, max.Z - min.Z));
+                    Visit(probe, Transform3D.Identity);
+                    if (min.IsFinite() && max.IsFinite())
+                    {
+                        maxHoriz = MathF.Max(0.05f, MathF.Max(max.X - min.X, max.Z - min.Z));
+                        centerOffset = new Vector3((min.X + max.X) * 0.5f, 0f, (min.Z + max.Z) * 0.5f);
+                    }
                 }
                 finally { probe.Free(); }
                 float scale = arroyoContainer.TargetWidth / maxHoriz;
-                AddProp(visual.Body, arroyoContainer.File, arroyoScene, arroyoContainer.Turn, scale, true);
+                string propName = Path.GetFileName(fullPath);
+                Node3D model = AddProp(visual.Body, propName, arroyoScene, arroyoContainer.Turn, scale, true);
+                if (centerOffset.LengthSquared() > 1e-6f)
+                    model.Position -= new Basis(Vector3.Up, arroyoContainer.Turn).Scaled(Vector3.One * scale) * centerOffset;
+                ApplyContainerYurtClearance(model, item, arroyoContainer.HalfX, arroyoContainer.HalfZ);
             }
         }
         RefreshContainerVisuals(true);
+    }
+
+    /// <summary>
+    /// Resolves the exact 3D PackedScene used in the world for a lootable container so the transfer screen
+    /// displays the same 3D model (with open-lid pose for chests and 3/4 shelf/jar framing).
+    /// </summary>
+    private (PackedScene? Scene, string? SourcePath, float InitialYaw, string? PoseClipAtEnd) ResolveContainerPreviewModel(FalloutRemake.Import.MapObject owner)
+    {
+        if (owner.Header.Pid == ChestPid)
+        {
+            string chestPath = KitDirectory + KitChest + ".gltf";
+            return (PropScene(KitChest), chestPath, -0.45f, ChestClip);
+        }
+        if ((owner.Header.Pid >> 24) != 0)
+            return (null, null, 0f, null);
+
+        string art = ArtName("art/items/items.lst", owner.Header.Fid & 0xFFF);
+        if (ContainerModels.TryGetValue(art, out string? file))
+        {
+            string full = ContainerDirectory + file;
+            return (PropSceneAt(full), full, -0.35f, null);
+        }
+        if (ArroyoContainerModels.TryGetValue(art, out var arroyoContainer))
+        {
+            string full = arroyoContainer.File.StartsWith("res://", StringComparison.OrdinalIgnoreCase)
+                ? arroyoContainer.File
+                : ArroyoOverhaulContainerDir + arroyoContainer.File;
+            float yaw = art.StartsWith("abkshlf", StringComparison.OrdinalIgnoreCase) ? -0.40f : -0.25f;
+            return (PropSceneAt(full), full, yaw, null);
+        }
+        return (null, null, 0f, null);
     }
 
     // Open when the provisional lid is open (an emptied ordinary container), shut otherwise.
@@ -190,7 +327,9 @@ public partial class TemplePreview
             if (_containerVisuals[key].Body.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>().Any(m => m.Visible && !IsUnderProp(m)))
                 throw new InvalidDataException($"Provisional container shapes drawn over the chest {key}.");
         var containers = _containerVisuals.Where(c => _lookup.Values.FirstOrDefault(o => o.Source.Key == c.Key) is { } item
-            && (item.Source.Header.Pid == ChestPid || ContainerModels.ContainsKey(ArtName("art/items/items.lst", item.Source.Header.Fid & 0xFFF)))).ToArray();
+            && (item.Source.Header.Pid == ChestPid
+                || ContainerModels.ContainsKey(ArtName("art/items/items.lst", item.Source.Header.Fid & 0xFFF))
+                || ArroyoContainerModels.ContainsKey(ArtName("art/items/items.lst", item.Source.Header.Fid & 0xFFF)))).ToArray();
         if (containers.Any(c => !c.Value.Body.HasMeta("prop_model"))) throw new InvalidDataException("A Temple container kept its provisional box.");
         GD.Print($"TEMPLE_PROPS_LAYER_OK: elevation {elevation}; {blockers.Length} blockers invisible; {expected.Length} scenery props, {_chestModels.Count} chests, {containers.Length - _chestModels.Count} pots and bones, {basins} sunken basins ({_propSunkSquares.Count} floor squares cleared).");
     }

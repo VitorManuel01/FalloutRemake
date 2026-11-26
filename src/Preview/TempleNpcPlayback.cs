@@ -16,7 +16,7 @@ public partial class TemplePreview
     private void SynchronizeTemplePlayback()
     {
         if (_campaign == null || _templeClockToken != _campaign.TempleToken
-            || _campaign.TempleProgress?.Departure.Phase == NpcDeparturePhase.Hidden || _campaign.TempleProgress == null)
+            || _campaign.TempleDeparture is not { Phase: not NpcDeparturePhase.Hidden })
         {
             _templeAutomatic = false; _templeClock.Reset(); _lastPlaybackRefusal = null;
             _templeDepartureNextHexCache = null;
@@ -25,9 +25,9 @@ public partial class TemplePreview
         }
     }
     private bool IsTempleDepartureActor(Node3D node) =>
-        _campaign is { CurrentMap: 3, TempleProgress: { Departure.Phase: not NpcDeparturePhase.Hidden } progress }
+        _campaign is { CurrentMap: 3, TempleDeparture: { Phase: not NpcDeparturePhase.Hidden }, TempleDepartureActorKey: { } actorKey }
         && _elevation == 2 && !InCombat
-        && _bodies.TryGetValue(progress.Scripts.Blocks[0].Key, out StaticBody3D? camBody)
+        && _bodies.TryGetValue(actorKey, out StaticBody3D? camBody)
         && node == camBody;
 
     // Resolves the exact next hex StepTempleNpc(..., allowDetour: true) will enter on the next tick so visual
@@ -35,9 +35,7 @@ public partial class TemplePreview
     private int? NextTempleDepartureHex()
     {
         if (_campaign == null || _campaign.CurrentMap != 3 || _elevation != 2 || _campaign.Location.Elevation != 2) return null;
-        SavedTempleProgress? progress = _campaign.TempleProgress;
-        if (progress == null) return null;
-        NpcDepartureSnapshot state = progress.Departure;
+        if (_campaign.TempleDeparture is not { } state) return null;
         if (state.Phase is not (NpcDeparturePhase.ToGate or NpcDeparturePhase.ToMiddle or NpcDeparturePhase.ToExit))
             return null;
 
@@ -58,11 +56,8 @@ public partial class TemplePreview
             if (canon.Tiles.Length >= 2)
             {
                 int canonNext = canon.Tiles[1];
-                if (playerHex != canonNext && _doors != null
-                    && _doors.NavigationForNpc(2, progress.Scripts.Blocks[0].Key).Walkable(canonNext))
-                {
+                if (playerHex != canonNext && canon.BlockedHex != canonNext)
                     nextHex = canonNext;
-                }
             }
         }
         if (!nextHex.HasValue)
@@ -93,8 +88,8 @@ public partial class TemplePreview
     private void SetTemplePlayback(bool enabled)
     {
         SynchronizeTemplePlayback();
-        if (enabled && (_campaign?.TempleProgress == null || _campaign.CurrentMap != 3 || _campaign.Location.Elevation != 2 || _elevation != 2
-            || PauseForTestWalk || InspectorOpen || _campaign.TempleProgress.Departure.Phase == NpcDeparturePhase.Hidden))
+        if (enabled && (_campaign?.TempleDeparture is not { Phase: not NpcDeparturePhase.Hidden } || _campaign.CurrentMap != 3 || _campaign.Location.Elevation != 2 || _elevation != 2
+            || PauseForTestWalk || InspectorOpen))
         { RefreshActiveTempleHud(); return; }
         _templeAutomatic = enabled; _skipTempleFrame = enabled; _templeClock.Reset(); _lastPlaybackRefusal = null;
         _templeClockToken = _campaign?.TempleToken ?? Guid.Empty; _templeClockRevision = _campaign?.TempleRevision ?? 0;
@@ -109,11 +104,12 @@ public partial class TemplePreview
         { _templeClock.Reset(); return; }
         if (_campaign.TempleRevision != _templeClockRevision) { SetTemplePlayback(false); return; }
         _templeClock.Add(seconds); long before = _campaign.TempleRevision;
+        bool wasAutomatic = _templeAutomatic;
         TempleWorldStatus result = TempleWorldStatus.Ready;
         // Bound work per frame after a stall. Remaining active time stays in the clock.
         for (int work = 0; work < 16; work++)
         {
-            var state = _campaign.TempleProgress!.Departure;
+            var state = _campaign.TempleDeparture!;
             if (state.Phase == NpcDeparturePhase.Hidden) break;
             if (state.Phase == NpcDeparturePhase.GateDelay)
             {
@@ -128,10 +124,14 @@ public partial class TemplePreview
             if (result != TempleWorldStatus.Ready) { _templeClock.Reset(); break; }
         }
         _templeClockRevision = _campaign.TempleRevision;
-        if (_campaign.TempleRevision != before)
+        bool progressed = _campaign.TempleRevision != before;
+        if (progressed)
         { RefreshActiveTempleProjection(); _lastPlaybackRefusal = null; }
-        if (result != TempleWorldStatus.Ready && result != _lastPlaybackRefusal)
+        bool refusalChanged = result != TempleWorldStatus.Ready && result != _lastPlaybackRefusal;
+        if (refusalChanged)
         { _lastPlaybackRefusal = result; NavigationStatus(TempleActionText(result)); }
-        SynchronizeTemplePlayback(); RefreshActiveTempleHud();
+        SynchronizeTemplePlayback();
+        if (progressed || refusalChanged || _templeAutomatic != wasAutomatic)
+            RefreshActiveTempleHud();
     }
 }

@@ -43,11 +43,11 @@ public partial class TemplePreview
         if (blocked!=null) {NavigationStatus(blocked);return;}
         try
         {
-            var data=new GameData(_directory!);
+            var data=GetOrLoadGameData(_directory!);
             var profile=ArroyoElderConsultationProfile.Create(_campaign!.Current.Map,data.Read);
             var rawMessages=MessageTextFile.Read(data.Read($"text/{_objectText!.Language}/dialog/ahelder.msg"));
             var text=new ArroyoElderText(profile,rawMessages,_objectText.Language);
-            var talkingSources=new TalkingHeadModSources(data);
+            var talkingSources=GetTalkingHeadSources();
             var world=_campaign; var position=world.Location; var token=world.TempleToken;
             bool repeat=_elderRepeatToken==token || world.ElderDialogue!=null || world.ElderQuestDialogue!=null;
             bool questMode=world.ElderQuestDialogue!=null;

@@ -59,6 +59,10 @@ public sealed record ScriptTalkView(IntDialogueStop Stop, string Speaker, string
     public string[] OptionProcedureNames { get; init; } = Array.Empty<string>();
     /// <summary>gdialog_barter's modifier when the node that just settled asked for the barter screen (KLA-001); null otherwise.</summary>
     public int? BarterRequest { get; init; }
+    /// <summary>Map object key of the speaking NPC (for world-space overhead float_msg captions).</summary>
+    public string? SpeakerKey { get; init; }
+    /// <summary>Structured float_msg events emitted during this talk step (speaker, text, Fallout 2 color code).</summary>
+    public IntFloatEvent[] Floats { get; init; } = Array.Empty<IntFloatEvent>();
     /// <summary>The map transition a load_map in this talk ran once the talk ended (KLA-001); null without one.</summary>
     public ExitStatus? MapLoad { get; init; }
     public bool Open => Stop is IntDialogueStop.AwaitingChoice or IntDialogueStop.AwaitingMessage;
@@ -277,9 +281,13 @@ public sealed class ScriptDialogueProfile
         if (!_lists.TryGetValue(list, out var file)) _lists[list] = file = _listPath(list) is { } path ? _messages(path) : null;
         return file?.Entries.TryGetValue(id, out var line) == true ? line.Text : $"[msg {list}:{id}]";
     }
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<(string Root, DataProfile Profile), ScriptDialogueProfile> CachedProfiles = new();
+
     /// <summary>Reads and hash-checks the audited programs; message list N is scripts.lst line N - 1 (CE scriptsGetMessageList).</summary>
     public static ScriptDialogueProfile Create(GameData data)
     {
+        if (data.IsCachedInstallation && CachedProfiles.TryGetValue((data.Root, data.ResolvedProfile), out ScriptDialogueProfile? cachedProfile))
+            return cachedProfile;
         var programs = new Dictionary<string, IntProgram>(StringComparer.OrdinalIgnoreCase);
         foreach (string path in Programs.Keys)
         {
@@ -317,12 +325,17 @@ public sealed class ScriptDialogueProfile
         catch (Exception error) when (error is IOException or InvalidDataException or KeyNotFoundException) { }
         var globals = GameGlobalFile.Read(data.Read("data/vault13.gam")).Entries.ToDictionary(e => e.Index, e => e.Value);
         var list = data.Read("scripts/scripts.lst");
-        var text = new PrototypeTextCatalog(data.Read, data.FindPaths("pro_"));
-        string? ListPath(int number)
+        var listCache = new Dictionary<int, ScriptListEntry?>();
+        ScriptListEntry? GetListEntry(int idx)
         {
-            try { return ScriptListMetadata.Read(list, number - 1).ProgramPath; }
-            catch (InvalidDataException) { return null; }
+            if (listCache.TryGetValue(idx, out ScriptListEntry? cachedEntry)) return cachedEntry;
+            try { cachedEntry = ScriptListMetadata.Read(list, idx); }
+            catch (InvalidDataException) { cachedEntry = null; }
+            listCache[idx] = cachedEntry;
+            return cachedEntry;
         }
+        var text = new PrototypeTextCatalog(data.Read, data.FindPaths("pro_"));
+        string? ListPath(int number) => GetListEntry(number - 1)?.ProgramPath;
         MessageTextFile? Messages(string program)
         {
             try { return MessageTextFile.Read(data.Read($"text/{text.Language}/dialog/{Path.GetFileNameWithoutExtension(program)}.msg")); }
@@ -334,11 +347,7 @@ public sealed class ScriptDialogueProfile
             try { return text.Resolve(catalog.Get(obj.Header.Pid))?.Name ?? "?"; }
             catch (Exception error) when (error is IOException or InvalidDataException or KeyNotFoundException) { return "?"; }
         }
-        int? Locals(int index)
-        {
-            try { return ScriptListMetadata.Read(list, index).DeclaredLocals; }
-            catch (InvalidDataException) { return null; }
-        }
+        int? Locals(int index) => GetListEntry(index)?.DeclaredLocals;
         MessageTextFile? scriptNames = null;
         try { scriptNames = MessageTextFile.Read(data.Read($"text/{text.Language}/game/scrname.msg")); }
         catch (Exception error) when (error is IOException or InvalidDataException or KeyNotFoundException) { }
@@ -395,12 +404,15 @@ public sealed class ScriptDialogueProfile
             catch (Exception error) when (error is IOException or InvalidDataException or KeyNotFoundException) { }
             return null;
         }
-        return new ScriptDialogueProfile(programs, globals, ListPath, Messages, Name, Locals)
+        var createdProfile = new ScriptDialogueProfile(programs, globals, ListPath, Messages, Name, Locals)
             { SmokeVerified = smoke, SporePlantsVerified = plants, ArgardenVerified = garden, GeckosVerified = geckos, BratVerified = brat,
               ReadProgram = path => IntProgram.Read(data.Read(path)), GrazingStart = grazing, ScriptName = ScriptNameLine,
               KeengDeathProgram = VerifiedStandaloneProgram(KlamathRats.KeengProgram, 2108, KlamathRats.KeengHash),
               CanyonRobotProgram = VerifiedStandaloneProgram(KlamathCanyon.RobotProgram, 2836, KlamathCanyon.RobotHash) }
             .WithSkillPrograms(skillPrograms, SkillLine, InventoryLine);
+        if (data.IsCachedInstallation)
+            CachedProfiles[(data.Root, data.ResolvedProfile)] = createdProfile;
+        return createdProfile;
     }
 }
 
@@ -456,10 +468,10 @@ public sealed partial class WorldSession
         if (_scriptLocals.TryGetValue((map, sid), out var saved)) return saved;
         if (sid == KlamathSmiley.TownSid && SmileyTownActor(map) != null) return new int[KlamathSmiley.LocalCount];
         if (!_areas.TryGetValue(map, out var area)) return null;
-        MapScript? script = area.Map.ActiveScripts.FirstOrDefault(s => s.Sid == sid);
+        MapScript? script = area.Map.FindScript(sid);
         // A MAP never visited stores no block (offset -1, count 0): CE allocates scripts.lst's declared locals, all zero.
         if (script is { LocalVariablesOffset: -1, LocalVariablesCount: 0 })
-            return area.Map.ScriptBindings.FirstOrDefault(b => b.Sid == sid) is { } binding && ScriptProfile()?.DeclaredLocals(binding.Index) is int count and >= 0 and <= 64
+            return area.Map.FindScriptBinding(sid) is { } binding && ScriptProfile()?.DeclaredLocals(binding.Index) is int count and >= 0 and <= 64
                 ? new int[count] : null;
         if (script == null || script.LocalVariablesCount < 0 || script.LocalVariablesOffset < 0
             || script.LocalVariablesOffset + script.LocalVariablesCount > area.Map.Prefix.LocalVariables.Length) return null;
@@ -475,10 +487,10 @@ public sealed partial class WorldSession
             return (follower, sulik);
         if (key == KlamathSmiley.TownKey && SmileyTownActor(CurrentMap) is { } townSmiley
             && profile.Program(KlamathSmiley.Program) is { } smiley) return (townSmiley, smiley);
-        MapObject? npc = Current.Map.AllObjects.FirstOrDefault(o => o.Key == key && o.Header.Pid >> 24 == 1);
-        if (npc == null || npc.Header.Sid == -1) return null;
+        MapObject? npc = Current.Map.FindObject(key);
+        if (npc == null || npc.Header.Pid >> 24 != 1 || npc.Header.Sid == -1) return null;
         if (IsCaveSmiley(CurrentMap, npc) && SmileyRescued && _smileyPosition == null) return null;
-        var binding = Current.Map.ScriptBindings.FirstOrDefault(b => b.Sid == npc.Header.Sid);
+        var binding = Current.Map.FindScriptBinding(npc.Header.Sid);
         return binding != null && profile.Program(binding.Program.Path) is { } program && binding.Program.Sha256 == program.Source.Sha256 ? (npc, program) : null;
     }
     /// <summary>The NPC's dialogue runs on its audited INT (Morlis, Nagor, Mynoc in this profile).</summary>
@@ -737,7 +749,8 @@ public sealed partial class WorldSession
             Machine.Stop is IntDialogueStop.AwaitingChoice or IntDialogueStop.AwaitingMessage ? Machine.ReplyMessage : -1)
             { OptionReactions = Machine.Options.Select(o => o.Reaction).ToArray(), OptionProcedures = Machine.Options.Select(o => o.Procedure).ToArray(),
               OptionProcedureNames = Machine.Options.Select(o => Machine.ProcedureName(o.Procedure)).ToArray(),
-              HeadReaction = Machine.HeadReaction, BarterRequest = BarterRequest };
+              HeadReaction = Machine.HeadReaction, BarterRequest = BarterRequest,
+              SpeakerKey = _npc.Key, Floats = Machine.Floats.ToArray() };
 
         // KLA-001 (Klamath merchants). The barter box a talk may name: the exported variable the box's own script sets to
         // self_obj (kibbox/kisbox/kidbox start and map_enter_p_proc), present only when that box is on this MAP.

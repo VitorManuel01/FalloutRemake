@@ -26,6 +26,14 @@ public partial class TemplePreview : Node3D
 	private readonly Dictionary<PreviewKind, Mesh> _meshes = new();
 	private readonly Dictionary<PreviewKind, BoxShape3D> _shapes = new();
 	private readonly ResourceScope _resources = new();
+	private readonly ResourceScope _worldResources = new();
+	private BoxMesh? _sharedFloorCellMesh;
+	private StandardMaterial3D? _sharedFloorCellMaterial;
+	private CylinderMesh? _sharedHighlightMesh;
+	private StandardMaterial3D? _sharedHighlightMaterial;
+	private StandardMaterial3D? _sharedArrowMaterial;
+	private CylinderMesh? _sharedBeaconMesh;
+	private StandardMaterial3D? _sharedBeaconMaterial;
 	private PreviewObject? _selected;
 	private Vector3 _focus;
 	// The original's view: hex rows step (16, 12) screen pixels and two hex columns (48, -12), which an orthographic
@@ -49,12 +57,16 @@ public partial class TemplePreview : Node3D
 	private bool _prl03Test;
 	private bool _prl04Test;
 	private bool _prl05Test;
+	private bool _templeArchitectureTest;
 	private bool _sceneReviewTest;
 	private string? _capture;
 	private string? _directory;
 	private bool _shuttingDown;
 	private WorldSession? _campaign;
 	private MapCatalog? _mapCatalog;
+	private GameData? _gameData;
+	private PrototypeCatalog? _runtimePrototypes;
+	private TalkingHeadModSources? _talkingHeadSources;
 	private string SettingsPath => ProjectSettings.GlobalizePath("res://.local/preview-settings.json");
 	private bool IsRpu => (_campaign?.Areas.FirstOrDefault(a => a.Map.Prefix.Header.MapIndex == 3)?.Map ?? _map)?.Source.Sha256 == TempleBarrierEffectProposal.RpuMapHash
 		|| DirectoryIsRpu;
@@ -68,11 +80,29 @@ public partial class TemplePreview : Node3D
 			if (_directory == null) return false;
 			if (_profileDirectory != _directory)
 			{
-				_directoryIsRpu = new GameData(_directory).ResolvedProfile == DataProfile.RestorationProject;
+				_directoryIsRpu = GetOrLoadGameData(_directory).ResolvedProfile == DataProfile.RestorationProject;
 				_profileDirectory = _directory;
 			}
 			return _directoryIsRpu;
 		}
+	}
+
+	private GameData GetOrLoadGameData(string directory)
+	{
+		string full = Path.GetFullPath(directory);
+		if (_gameData != null && string.Equals(_gameData.Root, full, StringComparison.OrdinalIgnoreCase))
+			return _gameData;
+		_gameData = new GameData(directory);
+		_runtimePrototypes = new PrototypeCatalog(new ResourceCatalog(_gameData.Read));
+		_talkingHeadSources = null;
+		return _gameData;
+	}
+
+	private TalkingHeadModSources GetTalkingHeadSources()
+	{
+		if (_directory == null) throw new InvalidOperationException("Game data directory is not configured.");
+		GameData data = GetOrLoadGameData(_directory);
+		return _talkingHeadSources ??= new TalkingHeadModSources(data);
 	}
 	private int FirstDoorOffset => IsRpu ? 245760 : 244040;
 	private int LockedDoorOffset => IsRpu ? 137796 : 137396;
@@ -100,6 +130,7 @@ public partial class TemplePreview : Node3D
 			AddChild(_hud); AddChild(_world);
 			InitCombatPresentationLayer();
 			_combatTargets.SourceCamera = _camera; AddChild(_combatTargets);
+			EnsureInteractionHighlightLayers();
 			AddChild(_classicCursor);
 			_environment = _resources.Own(new Godot.Environment
 			{
@@ -169,9 +200,11 @@ public partial class TemplePreview : Node3D
 				else if (args[i] == "--cover-hud-test") { _test = true; _coverHudTest = true; }
 				else if (args[i] == "--prologue-test") { _test = true; _prologueTest = true; }
 				else if (args[i] == "--klamath-test") { _test = true; _klamathTest = true; }
+				else if (args[i] == "--klamath-scene-test") { _test = true; _klamathSceneTest = true; }
 				else if (args[i] == "--nature-test") { _test = true; _natureTest = true; }
 				else if (args[i] == "--explosive-preparation-test") { _test = true; _explosivePreparationTest = true; }
 				else if (args[i] == "--scene-review-test") { _test = true; _sceneReviewTest = true; }
+				else if (args[i] == "--temple-architecture-test") { _test = true; _templeArchitectureTest = true; }
 				else if (args[i] == "--bloco-a-test") { _test = true; _blocoATest = true; }
 				else if (args[i] == "--bloco-b-test") { _test = true; _blocoBTest = true; }
 				else if (args[i] == "--bloco-c-test") { _test = true; _blocoCTest = true; }
@@ -189,7 +222,7 @@ public partial class TemplePreview : Node3D
 				else throw new ArgumentException($"Argumento desconhecido: {args[i]}");
 			}
 			// Scripted checks predate combat and walk past ants; CheckCombat turns encounters on for itself.
-			if (_test && !_modularHudTest && !_combatTargetTest && !_interfaceAssetsTest && !_fo4ActorsTest && !_inventoryDragTest && !_companionInventoryTest && !_customAppearanceTest && !_friendlyInteractionTest && !_talkingHeadTest && !_blocoATest && !_blocoBTest && !_blocoCTest && !_blocoDTest && !_blocoETest && !_blocoFTest && !_e2eTest && !_prologueTest && !_klamathTest && !_prl03Test && !_prl04Test && !_prl05Test) _hud.SetInspectionVisible(true);
+			if (_test && !_modularHudTest && !_combatTargetTest && !_interfaceAssetsTest && !_fo4ActorsTest && !_inventoryDragTest && !_companionInventoryTest && !_customAppearanceTest && !_friendlyInteractionTest && !_talkingHeadTest && !_blocoATest && !_blocoBTest && !_blocoCTest && !_blocoDTest && !_blocoETest && !_blocoFTest && !_e2eTest && !_prologueTest && !_klamathTest && !_klamathSceneTest && !_prl03Test && !_prl04Test && !_prl05Test) _hud.SetInspectionVisible(true);
 			_combatEncounters = !_test;
 			string? preferencesNotice = RestoreVisualPreferences();
 			RestoreAnimationPreferences();
@@ -238,9 +271,11 @@ public partial class TemplePreview : Node3D
 				if (_coverHudTest) { await CheckCombatCoverHud(); await Shutdown(0); return; }
 				if (_prologueTest) { await CheckArroyoPrologue(); await Shutdown(0); return; }
 				if (_klamathTest) { await CheckKlamathTravel(); await Shutdown(0); return; }
+				if (_klamathSceneTest) { await CheckKlamathDowntownScene(); await Shutdown(0); return; }
 				if (_natureTest) { await CheckNatureModels(); await Shutdown(0); return; }
 				if (_explosivePreparationTest) { await CheckPlacedUsePreview(); await Shutdown(0); return; }
 				if (_sceneReviewTest) { await CheckEntityReadability(); await Shutdown(0); return; }
+				if (_templeArchitectureTest) { await CheckTempleArchitecture(); await Shutdown(0); return; }
 				if (_blocoATest) { await CheckBlocoA(); await Shutdown(0); return; }
 				if (_blocoBTest) { await CheckBlocoB(); await Shutdown(0); return; }
 				if (_blocoCTest) { await CheckBlocoC(); await Shutdown(0); return; }
@@ -317,10 +352,10 @@ public partial class TemplePreview : Node3D
 
 	private void LoadMap(string directory)
 	{
-		var data = new GameData(directory);
+		var data = GetOrLoadGameData(directory);
 		var catalog = new MapCatalog(data.Read("data/maps.txt"));
-		var runtimePrototypes = new PrototypeCatalog(new ResourceCatalog(data.Read));
-		var campaign = new WorldSession(id => catalog.Load(data, id), PrologueWorldMap.CampaignMaps, initialMap: _klamathTest ? PrologueWorldMap.Downtown : _covNativeTest || _coverRuntimeTest || _coverHudTest || _prologueTest ? 4 : 3, runtimePrototype: runtimePrototypes.Get,
+		var runtimePrototypes = _runtimePrototypes ??= new PrototypeCatalog(new ResourceCatalog(data.Read));
+		var campaign = new WorldSession(id => catalog.Load(data, id), PrologueWorldMap.CampaignMaps, initialMap: (_klamathTest || _klamathSceneTest) ? PrologueWorldMap.Downtown : _covNativeTest || _coverRuntimeTest || _coverHudTest || _prologueTest ? 4 : (_test ? 3 : ArroyoSceneryCatalog.TempleMapId), runtimePrototype: runtimePrototypes.Get,
 			templeProfile: map => TempleNpcDepartureProfile.Create(map,data.Read),arroyoProfile: map => ArroyoRewardProfile.Create(map,data.Read),
 			elderProfile: map => ArroyoElderStateProfile.Create(map,data.Read),
 			premade: path => CharacterFile.Read(data.Read(path)), aiPackets: _aiPackets = AiPacketCatalog.Read(data.Read("data/ai.txt").Bytes),
@@ -366,22 +401,25 @@ public partial class TemplePreview : Node3D
 		CloseToxicElevator();
 		CloseBarrierEffectReview(); CloseUseClock(); CloseExplosivePreparation(); CloseLoot(); CloseBag(); CloseInventory();
 		CloseBarterWindow(); CloseWorldMapWindow(); CloseNpcDialogueWindow(); CloseVillageDialogue();
+		ClearFloatingSpeech();
 		_worldLabels.Clear();
 		ResetNpcRouteView();
-		using var resources = new ResourceScope();
-		_placedUseLayer = null; _placedUseNodes.Clear(); _groundLayer = null; _groundNodes.Clear(); _flyingSpearLayer = null; _coverIndicatorsLayer = null;
+		_placedUseLayer = null; _placedUseNodes.Clear(); _placedUseVisuals.Clear(); _groundLayer = null; _groundNodes.Clear(); _flyingSpearLayer = null; _coverIndicatorsLayer = null;
 		_replacementNodes.Clear();
 		_containerVisuals.Clear(); _containerVisualRevision = -1;
 		CleanupWorldBeforeRebuild();
-		RemoveChild(_world); _world.QueueFree(); _world = new Node3D { Name = "SourceMap" }; AddChild(_world);
+		RemoveChild(_world); _world.QueueFree(); _worldResources.Dispose(); _world = new Node3D { Name = "SourceMap" }; AddChild(_world);
 		_lookup.Clear(); _bodies.Clear(); _creatureModels.Clear(); _playerRig = null; _selected = null; ResetCritterRuns();
 		_layout = PreviewLayout.Create(_map, _elevation);
 		_layout = ProjectTempleLayout(_layout);
+		_navigation = _doors?.Navigation(_elevation);
+		_exitZoneMap = null;
 		_walls = _layout.Objects.Where(o => o.Kind == PreviewKind.Wall).ToArray();
-		_cutWalls.Clear(); _occlusionDirty = true; _cameraDirty = true; _interactionHighlightKey = "";
-		var mesh = resources.Own(new BoxMesh { Size = new Vector3((float)FalloutGrid.FloorWidth * .985f, .08f, 1.97f) });
-		var floorInstances = resources.Own(new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true,
-			Mesh = mesh, InstanceCount = _layout.Floors.Length });
+		_cutWalls.Clear(); _occlusionDirty = true; _cameraDirty = true; InvalidateInteractionHighlightCaches();
+		_sharedFloorCellMesh ??= _resources.Own(new BoxMesh { Size = new Vector3((float)FalloutGrid.FloorWidth * .985f, .08f, 1.97f) });
+		_sharedFloorCellMaterial ??= _resources.Own(new StandardMaterial3D { VertexColorUseAsAlbedo = true, Roughness = 1 });
+		var floorInstances = _worldResources.Own(new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true,
+			Mesh = _sharedFloorCellMesh, InstanceCount = _layout.Floors.Length });
 		for (int i = 0; i < _layout.Floors.Length; i++)
 		{
 			PreviewFloor floor = _layout.Floors[i];
@@ -390,7 +428,7 @@ public partial class TemplePreview : Node3D
 			floorInstances.SetInstanceColor(i, new Color(shade * .94f, shade, shade * .91f));
 		}
 		_floor = new MultiMeshInstance3D { Name = "OriginalFloorCells", Multimesh = floorInstances,
-			MaterialOverride = resources.Own(new StandardMaterial3D { VertexColorUseAsAlbedo = true, Roughness = 1 }), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+			MaterialOverride = _sharedFloorCellMaterial, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
 		_world.AddChild(_floor);
 		_originalFloor = null;
 		foreach (PreviewObject obj in _layout.Objects)
@@ -409,16 +447,21 @@ public partial class TemplePreview : Node3D
 		}
 		BuildArchitecture();
 		ApplyCombatCorpses();
-		_highlight = new MeshInstance3D { Name = "Selection", Mesh = resources.Own(new CylinderMesh { TopRadius = .72f, BottomRadius = .72f, Height = .025f, RadialSegments = 48 }),
-			MaterialOverride = resources.Own(new StandardMaterial3D { AlbedoColor = new Color(.9f, .75f, .36f, .4f), Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
-				ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, NoDepthTest = false }), Visible = false };
+		_sharedHighlightMesh ??= _resources.Own(new CylinderMesh { TopRadius = .72f, BottomRadius = .72f, Height = .025f, RadialSegments = 48 });
+		_sharedHighlightMaterial ??= _resources.Own(new StandardMaterial3D { AlbedoColor = new Color(.9f, .75f, .36f, .4f), Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+			ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, NoDepthTest = false });
+		_highlight = new MeshInstance3D { Name = "Selection", Mesh = _sharedHighlightMesh,
+			MaterialOverride = _sharedHighlightMaterial, Visible = false };
 		_world.AddChild(_highlight);
-		_arrow = new MeshInstance3D { MaterialOverride = resources.Own(new StandardMaterial3D { AlbedoColor = new Color("f1d28d"), ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, NoDepthTest = true }) };
+		_sharedArrowMaterial ??= _resources.Own(new StandardMaterial3D { AlbedoColor = new Color("f1d28d"), ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, NoDepthTest = true });
+		_arrow = new MeshInstance3D { MaterialOverride = _sharedArrowMaterial };
 		_world.AddChild(_arrow);
 		if (_elevation == _map.Prefix.Header.EnteringElevation)
 		{
-			var beacon = new MeshInstance3D { Position = new Vector3(0, .1f, 0), Mesh = resources.Own(new CylinderMesh { TopRadius = .63f, BottomRadius = .63f, Height = .15f, RadialSegments = 32 }),
-				MaterialOverride = resources.Own(new StandardMaterial3D { AlbedoColor = new Color("9dd9a0"), EmissionEnabled = true, Emission = new Color("57795a"), EmissionEnergyMultiplier = .6f }) };
+			_sharedBeaconMesh ??= _resources.Own(new CylinderMesh { TopRadius = .63f, BottomRadius = .63f, Height = .15f, RadialSegments = 32 });
+			_sharedBeaconMaterial ??= _resources.Own(new StandardMaterial3D { AlbedoColor = new Color("9dd9a0"), EmissionEnabled = true, Emission = new Color("57795a"), EmissionEnergyMultiplier = .6f });
+			var beacon = new MeshInstance3D { Position = new Vector3(0, .1f, 0), Mesh = _sharedBeaconMesh,
+				MaterialOverride = _sharedBeaconMaterial };
 			_world.AddChild(beacon);
 			_world.AddChild(new Label3D { Text = "ENTRADA", Position = new Vector3(0, 1.45f, 0), FontSize = 40, PixelSize = .012f,
 				Modulate = new Color("b6edb4"), Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, NoDepthTest = true });
@@ -427,6 +470,8 @@ public partial class TemplePreview : Node3D
 		_scrollBounds = MapScrollBounds.FromMap(_map, _elevation);
 		BuildArroyoTerrain();
 		BuildArroyoScenery();
+		BuildKlamathTerrain();
+		BuildKlamathDowntown();
 		BuildExitGridZones();
 		ApplyCombatCover();
 		ClearSelection();
@@ -508,7 +553,13 @@ public partial class TemplePreview : Node3D
 		RefreshCoverChoice();
 		if (_map == null) return;
 		RefreshContainerVisuals();
-		if (InspectorOpen) { CancelSkilldexTargeting(); ClearCombatTargetPresentation(); ClearInteractionHighlights(); ResetFriendlyInteraction(); RefreshWorldCursor(); return; }
+		if (InspectorOpen)
+		{
+			if (_highlight != null && IsInstanceValid(_highlight)) _highlight.Visible = false;
+			if (_arrow != null && IsInstanceValid(_arrow)) _arrow.Visible = false;
+			UpdateFloatingSpeech(delta);
+			CancelSkilldexTargeting(); ClearCombatTargetPresentation(); ClearInteractionHighlights(); ResetFriendlyInteraction(); RefreshWorldCursor(); return;
+		}
 		RefreshDoorAnimationGates();
 		AdvanceTemplePlayback(delta * 0.62);
 		AdvanceWalker(delta);
@@ -520,6 +571,9 @@ public partial class TemplePreview : Node3D
 		if (!_test) AdvanceGameTime(delta);
 		AdvanceAmbientAudio(delta);
 		UpdateArroyoCampfireFlicker(delta);
+		UpdateTempleFireFxAndAudio(delta);
+		UpdatePlacedExplosiveVisuals(delta);
+		UpdateExplosionVfx(delta);
 		if (!_checkingNavigation) UpdateCombat(delta);
 		float x = (Input.IsPhysicalKeyPressed(Key.D) ? 1 : 0) - (Input.IsPhysicalKeyPressed(Key.A) ? 1 : 0);
 		float z = (Input.IsPhysicalKeyPressed(Key.S) ? 1 : 0) - (Input.IsPhysicalKeyPressed(Key.W) ? 1 : 0);
@@ -536,12 +590,73 @@ public partial class TemplePreview : Node3D
 		RefreshInteractionHighlights();
 		if (!_checkingNavigation && !InCombat)
 		{
-			if (Input.IsMouseButtonPressed(MouseButton.Right)) ClearRouteHover();
-			else RouteHoverAtScreen(GetViewport().GetMousePosition());
+			RouteHoverAtScreen(GetViewport().GetMousePosition());
 		}
 		RefreshWorldVisualCleanup();
+		UpdateFloatingSpeech(delta);
 		RefreshWorldCursor();
 	}
+	private ulong _escapeSeenWhileModalOpenFrame = ulong.MaxValue;
+
+	public override void _Input(InputEvent input)
+	{
+		if (_map == null) return;
+		if (input is not InputEventKey { Pressed: true, Echo: false } key) return;
+		if (key.PhysicalKeycode == Key.Escape && InspectorOpen)
+		{
+			_escapeSeenWhileModalOpenFrame = Engine.GetProcessFrames();
+			return;
+		}
+		if (key.PhysicalKeycode == Key.Space)
+		{
+			if (GetViewport().GuiGetFocusOwner() is LineEdit or TextEdit) return;
+			if (!InspectorOpen)
+			{
+				GetViewport().SetInputAsHandled();
+				if (_combat != null) EndCombatTurn();
+			}
+		}
+	}
+
+	private bool CloseTopmostModalOnEscape()
+	{
+		if (_modularWindow?.Visible == true) { CloseModularWindow(); return true; }
+		if (_overwatchWindow?.Visible == true) { _overwatchWindow.EmitSignal(AcceptDialog.SignalName.Canceled); return true; }
+		if (_calledShot?.Visible == true) { _calledShot.EmitSignal(AcceptDialog.SignalName.Canceled); return true; }
+		if (_barterWindow?.Visible == true) { _barterWindow.PressTalk(); return true; }
+		if (_worldMapWindow?.Visible == true) { _worldMapWindow.EmitSignal(Window.SignalName.CloseRequested); return true; }
+		if (_npcDialogueWindow?.Visible == true)
+		{
+			if (_npcDialogueWindow.ReviewVisible) _npcDialogueWindow.ToggleReview();
+			else _npcDialogueWindow.EmitSignal(Window.SignalName.CloseRequested);
+			return true;
+		}
+		if (_speechWindow?.Visible == true)
+		{
+			if (_speechWindow.ReviewVisible) _speechWindow.ToggleReview();
+			else _speechWindow.EmitSignal(Window.SignalName.CloseRequested);
+			return true;
+		}
+		if (_elderWindow?.Visible == true) { _elderWindow.EmitSignal(AcceptDialog.SignalName.Canceled); return true; }
+		if (_villageDialogue?.Visible == true) { _villageDialogue.EmitSignal(AcceptDialog.SignalName.Canceled); return true; }
+		if (_characterWindow?.Visible == true) { _characterWindow.EmitSignal(AcceptDialog.SignalName.Canceled); return true; }
+		if (_characterSelection?.Visible == true) { _characterSelection.EmitSignal(AcceptDialog.SignalName.Canceled); return true; }
+		if (_skillSheet?.Visible == true) { _skillSheet.EmitSignal(AcceptDialog.SignalName.Canceled); return true; }
+		if (_perkWindow?.Visible == true) { _perkWindow.EmitSignal(AcceptDialog.SignalName.Canceled); return true; }
+		if (_bag?.Visible == true) { _bag.EmitSignal(AcceptDialog.SignalName.Canceled); return true; }
+		if (_loot?.Visible == true) { _loot.EmitSignal(AcceptDialog.SignalName.Canceled); return true; }
+		if (_inventory?.Visible == true) { _inventory.EmitSignal(AcceptDialog.SignalName.Canceled); return true; }
+		if (_restWindow?.Visible == true) { _restWindow.EmitSignal(AcceptDialog.SignalName.Canceled); return true; }
+		if (_medicalWindow?.Visible == true) { _medicalWindow.EmitSignal(AcceptDialog.SignalName.Canceled); return true; }
+		if (_explosivePreparation?.Visible == true) { _explosivePreparation.EmitSignal(AcceptDialog.SignalName.Canceled); return true; }
+		if (_useClock?.Visible == true) { _useClock.EmitSignal(AcceptDialog.SignalName.Canceled); return true; }
+		if (_barrierEffectReview?.Visible == true) { _barrierEffectReview.EmitSignal(AcceptDialog.SignalName.Canceled); return true; }
+		if (_departureWindow?.Visible == true) { _departureWindow.EmitSignal(AcceptDialog.SignalName.Canceled); return true; }
+		if (_debugTeleportPanel?.Visible == true) { _debugTeleportPanel.Visible = false; return true; }
+		if (_debugPanel?.Visible == true) { _debugPanel.Visible = false; return true; }
+		return false;
+	}
+
 	public override void _UnhandledInput(InputEvent input)
 	{
 		if (_map == null || _overwatchWindow?.Visible == true) return;
@@ -553,54 +668,74 @@ public partial class TemplePreview : Node3D
 		}
 		if (InspectorOpen)
 		{
-			if (input is InputEventKey { Pressed: true, Echo: false, PhysicalKeycode: Key.I }) CloseInventory();
-			if (input is InputEventKey { Pressed: true, Echo: false, PhysicalKeycode: Key.J }) CloseLoot();
-			if (input is InputEventKey { Pressed: true, Echo: false, PhysicalKeycode: Key.B }) CloseBag();
-			if (input is InputEventKey { Pressed: true, Echo: false, PhysicalKeycode: Key.N }) CloseCharacterWindow();
-			if (input is InputEventKey { Pressed: true, Echo: false, PhysicalKeycode: Key.H }) CloseSkillSheet();
-			if (input is InputEventKey { Pressed: true, Echo: false, PhysicalKeycode: Key.Y }) ClosePerkWindow();
+			if (input is InputEventKey { Pressed: true, Echo: false } modalKey)
+			{
+				if (modalKey.PhysicalKeycode == Key.Escape) { CloseTopmostModalOnEscape(); return; }
+				if (modalKey.PhysicalKeycode == Key.I)
+				{
+					if (_bag?.Visible == true) CloseBag();
+					else if (_inventory?.Visible == true) CloseInventory();
+				}
+				if (modalKey.PhysicalKeycode == Key.J) CloseLoot();
+				if (modalKey.PhysicalKeycode == Key.C) CloseSkillSheet();
+				if (modalKey.PhysicalKeycode == Key.Y) ClosePerkWindow();
+				if (_modularWindow?.Visible == true && _modularWindow.GetMeta("interface_role", "").AsString() == "skilldex")
+				{
+					if (modalKey.PhysicalKeycode == Key.F) CloseModularWindow();
+					else TryHandleSkilldexShortcut(modalKey.PhysicalKeycode);
+				}
+			}
+			return;
+		}
+		if (input is InputEventKey { Pressed: true, Echo: false, PhysicalKeycode: Key.Escape })
+		{
+			if (Engine.GetProcessFrames() == _escapeSeenWhileModalOpenFrame) return;
+			if (_debugTeleportPanel?.Visible == true) { _debugTeleportPanel.Visible = false; return; }
+			if (_debugPanel?.Visible == true) { _debugPanel.Visible = false; return; }
+			if (TargetingWorldObject) { CancelSkilldexTargeting(notify: true); RefreshWorldCursor(); return; }
+			if (_manualTargetMode && _combat == null) { LeaveCombat(); return; }
+			OpenHudMenu();
 			return;
 		}
 		if (input is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Right })
 		{
 			if (!InCombat && TargetingWorldObject) { CancelSkilldexTargeting(notify: true); RefreshWorldCursor(); return; }
-			if (_walkMode) ToggleWalkMode();
+			if (!InCombat && _manualTargetMode)
+			{
+				_manualTargetMode = false;
+				UpdatePlayerSpear();
+				RefreshModularHud();
+			}
+			ToggleWalkMode();
+			if (_walkMode && !InCombat && !_checkingNavigation) RouteHoverAtScreen(GetViewport().GetMousePosition());
 			RefreshWorldCursor(); return;
 		}
 		if (input is InputEventKey { Pressed: true, Echo: false, PhysicalKeycode: Key.M }) { ToggleWalkMode(); RefreshWorldCursor(); return; }
 		if (HandleCombatInput(input)) return;
 		if (input is InputEventKey { Pressed: true, Echo: false } key)
 		{
-			if (key.PhysicalKeycode == Key.F) GoToEntry();
+			if (key.PhysicalKeycode == Key.F) OpenHudSkilldex();
 			if (key.PhysicalKeycode == Key.Home) FrameAll();
 			if (_cameraRotationEnabled && key.PhysicalKeycode == Key.Q) _yaw -= Mathf.Pi / 6;
 			if (_cameraRotationEnabled && key.PhysicalKeycode == Key.E) _yaw += Mathf.Pi / 6;
-			if (key.PhysicalKeycode == Key.M) ToggleWalkMode();
 			if (key.PhysicalKeycode == Key.U) UseSelectedDoor();
 			if (key.PhysicalKeycode == Key.L) UseSelectedLockpick();
 			if (key.PhysicalKeycode is Key.Enter or Key.KpEnter) UseExit();
-			if (key.PhysicalKeycode is Key.K or Key.F6) SaveCheckpoint();
-			if (key.PhysicalKeycode is Key.R or Key.F7) LoadCheckpoint();
+			if (key.PhysicalKeycode == Key.F6) SaveCheckpoint();
+			if (key.PhysicalKeycode == Key.F7) LoadCheckpoint();
 			if (key.PhysicalKeycode == Key.F10) ToggleDebugPanel();
 			if (key.PhysicalKeycode == Key.F11) ToggleDebugTeleportPanel();
 			if (key.PhysicalKeycode == Key.F4) OpenHudCheckpoint(false);
 			if (key.PhysicalKeycode == Key.F5) OpenHudCheckpoint(true);
-			if (key.PhysicalKeycode == Key.C) FocusCharacter();
-			if (key.PhysicalKeycode == Key.N) OpenCharacterWindow();
-			if (key.PhysicalKeycode == Key.H) OpenSkillSheet();
+			if (key.PhysicalKeycode == Key.C) OpenSkillSheet();
 			if (key.PhysicalKeycode == Key.Y) OpenPerkWindow();
-			if (key.PhysicalKeycode == Key.O) ChangeOriginalFloor(!_useOriginalFloor);
-			if (key.PhysicalKeycode == Key.Escape) { CancelSkilldexTargeting(notify: true); StopWalking(); }
-			if (key.PhysicalKeycode == Key.V) ChangeRevealActor(!_revealActor);
-			if (key.PhysicalKeycode == Key.I) { if (_hud.InspectionVisible) OpenInventory(); else OpenBag(); }
+			if (key.PhysicalKeycode == Key.I) OpenBag();
 			if (key.PhysicalKeycode == Key.G) ChangeNavigationGrid(!_showNavigationGrid);
 			if (key.PhysicalKeycode == Key.T) FrameRoute();
 			if (key.PhysicalKeycode == Key.J && !PickUpGroundItem()) OpenLoot();
 			if (key.PhysicalKeycode == Key.Z) ToggleAttackMode();
-			if (key.PhysicalKeycode == Key.B) OpenBag();
-			if (key.PhysicalKeycode == Key.P) SetArchitecture(!_architectureEnabled);
 			if (key.PhysicalKeycode == Key.X) SwitchUnarmedHand();
-			if (key.PhysicalKeycode == Key.Key1) ToggleSneakMode();
+			TryHandleSkilldexShortcut(key.PhysicalKeycode);
 			UpdateCamera();
 		}
 		if (input is InputEventMouseButton { Pressed: true } mouse)
@@ -663,6 +798,7 @@ public partial class TemplePreview : Node3D
 		Vector2 viewSize = GetViewport().GetVisibleRect().Size;
 		bool inspection = _hud.InspectionVisible;
 		if (!_cameraDirty
+			&& _explosionCameraShakeOffset == Vector3.Zero
 			&& _focus.IsEqualApprox(_lastCamFocus)
 			&& Mathf.IsEqualApprox(_yaw, _lastCamYaw)
 			&& Mathf.IsEqualApprox(_camera.Size, _lastCamSize)
@@ -678,17 +814,27 @@ public partial class TemplePreview : Node3D
 		// Offset the world view left only when the inspection sidebar is visible so normal gameplay stays centered.
 		Vector3 right = new(Mathf.Cos(_yaw), 0, -Mathf.Sin(_yaw));
 		float sidebarPx = inspection ? 145f : 0f;
-		Vector3 target = _focus + right * (_camera.Size * sidebarPx / Math.Max(1, viewSize.Y));
+		Vector3 target = _focus + _explosionCameraShakeOffset + right * (_camera.Size * sidebarPx / Math.Max(1, viewSize.Y));
 		_camera.Position = target + new Vector3(Mathf.Sin(_yaw) * 128, 128 * Mathf.Tan(CameraPitch), Mathf.Cos(_yaw) * 128);
 		_camera.LookAt(target, Vector3.Up);
+		UpdateTempleShadowBudget();
 		RefreshWorldLabels();
 	}
 	private void FocusEntry()
 	{
 		if (_map == null) return;
 		SetCameraFollow(false);
-		GroundPoint direction = FalloutGrid.Facing(_map.Prefix.Header.EnteringRotation);
-		_focus = new Vector3((float)direction.X * 6, 0, (float)direction.Z * 6);
+		if (_campaign?.CurrentMap == ArroyoSceneryCatalog.TempleMapId && _walkerNode != null && _layout != null)
+		{
+			// Frame the Chosen One standing on the central Temple of Trials staircase with the carved Vault Dweller
+			// entrance, twin burning braziers, and surrounding Arroyo forest framed majestically around him.
+			_focus = _walkerNode.Position + new Vector3(0.4f, 0.45f, -1.6f);
+		}
+		else
+		{
+			GroundPoint direction = FalloutGrid.Facing(_map.Prefix.Header.EnteringRotation);
+			_focus = new Vector3((float)direction.X * 6, 0, (float)direction.Z * 6);
+		}
 		_camera.Size = DefaultGameplayZoom;
 		if (!_test && !_checkingNavigation) ClampFocusToScrollBounds();
 		UpdateCamera();
@@ -705,7 +851,7 @@ public partial class TemplePreview : Node3D
 		if (_walker?.Moving == true)
 		{
 			_hud.Elevation(_elevation);
-			NavigationStatus("Termine ou pare a caminhada [Esc] antes de mudar a elevação.");
+			NavigationStatus("Termine ou pare a caminhada antes de mudar a elevação.");
 			return false;
 		}
 		ChangeElevation(elevation); return true;
@@ -897,7 +1043,7 @@ public partial class TemplePreview : Node3D
 		ClearSelection(); FocusEntry();
 		GD.Print($"PREVIEW_TEST_OK: elevation 0; {_layout!.Floors.Length} floor cells; {_lookup.Count} source objects; metadata, transforms, camera picking/rotation, filters, elevation switching and source bytes verified.");
 	}
-	public override void _ExitTree() { CloseModularWindow(); _resources.Dispose(); }
+	public override void _ExitTree() { CloseModularWindow(); _worldResources.Dispose(); _resources.Dispose(); }
 	public override void _Notification(int what)
 	{
 		if (what == NotificationWMCloseRequest) _ = Shutdown(0);
@@ -917,10 +1063,14 @@ public partial class TemplePreview : Node3D
 		await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 		_architectureParts.Clear(); _architectureFloor = Array.Empty<MultiMeshInstance3D>(); _architecture = null; _kit = null; _environment = null; _sun = null;
 		_combat = null;
-		_resources.Dispose(); _materials.Clear(); _meshes.Clear(); _shapes.Clear(); _bodies.Clear(); _lookup.Clear();
+		_worldResources.Dispose(); _resources.Dispose(); _materials.Clear(); _meshes.Clear(); _shapes.Clear(); _bodies.Clear(); _lookup.Clear();
 		_floorArtworkMaterials.Clear(); _floorArtworkMesh = null;
 		_entityMeshes.Clear(); _entityMaterials.Clear(); _entityShapes.Clear(); _containerVisuals.Clear(); _worldLabels.Clear();
-		_placedUseNodes.Clear(); _placedUseLayer = null; _placedUseMesh = null; _placedUseMaterial = null;
+		_placedUseNodes.Clear(); _placedUseVisuals.Clear(); _placedUseLayer = null; _placedExplosiveScene = null; _placedExplosiveSceneLoaded = false; _placedUseMesh = null; _placedUseMaterial = null;
+		_activeExplosions.Clear(); _explosionVfxLayer = null; _expUnitQuad = null;
+		_expFireballShader = null; _expFireburstShader = null; _expShockwaveShader = null; _expSmokeShader = null; _expDebrisShader = null; _expSparkShader = null;
+		_expFireballMat = null; _expFireburstMat = null; _expShockwaveMat = null; _expSmokeMat = null; _expDebrisMat = null; _expSparkMat = null;
+		_expFireballTex = null; _expFireburstTex = null; _expShockwaveTex = null; _expSmokeTex = null; _expDebrisTex = null; _expSparkTex = null;
 		_groundNodes.Clear(); _groundLayer = null; _groundMesh = null; _groundMaterial = null;
 		_replacementNodes.Clear(); _replacementMesh = null; _replacementMaterial = null;
 		ClearWallCutoutCache();

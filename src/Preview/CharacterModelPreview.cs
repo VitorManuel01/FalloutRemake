@@ -17,7 +17,12 @@ public partial class CharacterModelPreview : Control
     public bool Dragging => PreviewOwner._dragging;
     private CharacterAppearance? _appearance;
     private Node3D? _model;
+    private PlayerOutfitKind _outfit = PlayerOutfitKind.Tribal;
+    private PlayerOutfitKind _appliedOutfit = PlayerOutfitKind.Tribal;
+    private int _appliedOutfitGender = -1;
+    private readonly ResourceScope _outfitResources = new();
     public string AppearanceId => PreviewOwner.Appearance.Id;
+    public PlayerOutfitKind Outfit => PreviewOwner._model != null ? PreviewOwner._appliedOutfit : PreviewOwner._outfit;
     private CharacterAppearance Appearance => _appearance ??= CharacterAppearanceCatalog.Default;
     private Node3D _pivot = null!;
     private SubViewport _viewport = null!;
@@ -34,14 +39,15 @@ public partial class CharacterModelPreview : Control
         MouseDefaultCursorShape = CursorShape.Drag;
         TooltipText = "Arraste para a esquerda ou direita para girar o personagem.";
         SetMeta("model_source", PreviewOwner.Appearance.Model!); SetMeta("appearance_id", AppearanceId);
+        SetMeta("player_outfit", Outfit.ToString());
         SetMeta("source_manifest", CharacterPresentationAssets.ManifestPath);
         if (MirrorOf != null) { PreviewOwner._mirrors.Add(this); AddPreviewImage(PreviewOwner._viewport.GetTexture()); ConnectDrag(); return; }
         _pivot = new Node3D { Name = "PreviewRotation" };
-        _viewport = new SubViewport { Name = "CharacterModelViewport", OwnWorld3D = true, Size = new((int)Size.X * 4, (int)Size.Y * 4),
-            GuiDisableInput = true, PhysicsObjectPicking = false, RenderTargetUpdateMode = SubViewport.UpdateMode.WhenVisible };
+        _viewport = new SubViewport { Name = "CharacterModelViewport", OwnWorld3D = true, Size = new(Math.Max(1, (int)Size.X * 2), Math.Max(1, (int)Size.Y * 2)),
+            Msaa3D = Viewport.Msaa.Msaa2X, GuiDisableInput = true, PhysicsObjectPicking = false, RenderTargetUpdateMode = SubViewport.UpdateMode.WhenVisible };
         AddChild(_viewport); _viewport.AddChild(_pivot);
         AddPreviewImage(_viewport.GetTexture());
-        Resized += () => _viewport.Size = new(Math.Max(1, (int)Size.X * 4), Math.Max(1, (int)Size.Y * 4));
+        Resized += () => _viewport.Size = new(Math.Max(1, (int)Size.X * 2), Math.Max(1, (int)Size.Y * 2));
         _viewport.AddChild(new WorldEnvironment { Environment = new Godot.Environment { BackgroundMode = Godot.Environment.BGMode.Color,
             BackgroundColor = new Color("040a03"), AmbientLightSource = Godot.Environment.AmbientSource.Color,
             AmbientLightColor = Colors.White, AmbientLightEnergy = .75f } });
@@ -50,15 +56,40 @@ public partial class CharacterModelPreview : Control
         _viewport.AddChild(_camera);
         LoadAppearance(); ConnectDrag();
     }
-    public void SetAppearance(CharacterAppearance appearance)
+    public void SetAppearance(CharacterAppearance appearance, PlayerOutfitKind? outfit = null)
     {
         if (!appearance.Ready) throw new InvalidOperationException("A pending character model cannot be selected.");
-        if (MirrorOf != null) { PreviewOwner.SetAppearance(appearance); return; }
-        if (Appearance.Id == appearance.Id) return;
+        if (MirrorOf != null) { PreviewOwner.SetAppearance(appearance, outfit); return; }
+        bool appearanceChanged = Appearance.Id != appearance.Id;
+        bool outfitChanged = outfit.HasValue && (_outfit != outfit.Value || (_model != null && _appliedOutfit != outfit.Value));
+        if (!appearanceChanged && !outfitChanged) return;
         _appearance = appearance;
-        if (_pivot != null) LoadAppearance();
+        if (outfit.HasValue) _outfit = outfit.Value;
+        if (_pivot != null)
+        {
+            if (appearanceChanged) LoadAppearance();
+            else ApplyOutfit(refitCamera: true);
+        }
+        SyncMetadata();
+    }
+    public void SetOutfit(PlayerOutfitKind outfit)
+    {
+        if (MirrorOf != null) { PreviewOwner.SetOutfit(outfit); return; }
+        if (_outfit == outfit && (_model == null || (_appliedOutfit == outfit && _appliedOutfitGender == Appearance.Gender))) return;
+        _outfit = outfit;
+        if (_model != null) ApplyOutfit(refitCamera: true);
+        SyncMetadata();
+    }
+    private void SyncMetadata()
+    {
+        string outfitName = Outfit.ToString();
         foreach (var view in _mirrors.Prepend(this))
-        { view.SetMeta("model_source", appearance.Model!); view.SetMeta("appearance_id", appearance.Id); }
+        {
+            if (!IsInstanceValid(view)) continue;
+            view.SetMeta("model_source", Appearance.Model!);
+            view.SetMeta("appearance_id", Appearance.Id);
+            view.SetMeta("player_outfit", outfitName);
+        }
     }
     private void LoadAppearance()
     {
@@ -66,6 +97,9 @@ public partial class CharacterModelPreview : Control
         var model = GD.Load<PackedScene>(Appearance.Model!).Instantiate<Node3D>(); _model = model;
         model.Scale = Vector3.One * .0128f; _pivot.AddChild(model);
         foreach (var attachment in model.FindChildren("Spear_*", nameof(Node3D), true, false).OfType<Node3D>()) attachment.Hide();
+        _appliedOutfit = PlayerOutfitKind.Tribal;
+        _appliedOutfitGender = -1;
+        ApplyOutfit(refitCamera: false);
         _animation = model.FindChildren("*", nameof(AnimationPlayer), true, false).OfType<AnimationPlayer>().FirstOrDefault();
         string? idle = _animation?.GetAnimationList().FirstOrDefault(a => a == "Idle" || a.EndsWith("/Idle", StringComparison.Ordinal));
         if (idle != null)
@@ -74,6 +108,28 @@ public partial class CharacterModelPreview : Control
             _animation.AnimationFinished += name => { if (name == idle && IsInsideTree()) _animation.Play(idle); };
         }
         FitModel(model);
+        SyncMetadata();
+    }
+    private void ApplyOutfit(bool refitCamera)
+    {
+        if (_model == null || !IsInstanceValid(_model)) return;
+        Skeleton3D? skeleton = _model.FindChildren("*", nameof(Skeleton3D), true, false).OfType<Skeleton3D>().FirstOrDefault();
+        if (skeleton == null)
+        {
+            _appliedOutfit = PlayerOutfitKind.Tribal;
+            _appliedOutfitGender = Appearance.Gender;
+            return;
+        }
+        int gender = Appearance.Gender;
+        if (_appliedOutfit == _outfit && _appliedOutfitGender == gender) return;
+        string? garmentPath = PlayerOutfitVisuals.GarmentAssetPath(_outfit, gender);
+        CachedGarmentPart[] parts = garmentPath != null && ResourceLoader.Exists(garmentPath)
+            ? PlayerOutfitVisuals.ExtractGarmentParts(GD.Load<PackedScene>(garmentPath), skin => _outfitResources.Own(skin))
+            : Array.Empty<CachedGarmentPart>();
+        _appliedOutfit = PlayerOutfitVisuals.ApplyPartsToSkeleton(skeleton, _outfit, parts);
+        _appliedOutfitGender = gender;
+        _model.SetMeta("player_outfit", _appliedOutfit.ToString());
+        if (refitCamera && _camera != null) FitModel(_model);
     }
     private void AddPreviewImage(Texture2D texture)
     {
@@ -120,12 +176,18 @@ public partial class CharacterModelPreview : Control
     {
         if (MirrorOf != null) return;
         bool visible = GetWindow().Visible && (IsVisibleInTree() || _mirrors.Any(m => IsInstanceValid(m) && m.IsVisibleInTree()));
+        var desiredUpdate = visible ? SubViewport.UpdateMode.Always : SubViewport.UpdateMode.Disabled;
+        if (_viewport.RenderTargetUpdateMode != desiredUpdate) _viewport.RenderTargetUpdateMode = desiredUpdate;
         if (_animation != null) _animation.SpeedScale = visible ? 1 : 0;
         if (!visible) return;
         _manualPause = Math.Max(0, _manualPause - delta);
         if (AutoRotate && !Dragging && _manualPause <= 0) SetYaw(RotationYaw + (float)delta * .3f);
     }
-    public override void _ExitTree() { if (MirrorOf != null) PreviewOwner._mirrors.Remove(this); }
+    public override void _ExitTree()
+    {
+        if (MirrorOf != null) PreviewOwner._mirrors.Remove(this);
+        else _outfitResources.Dispose();
+    }
     public static CharacterModelPreview AddSideAndMini(NativeInterfaceCanvas canvas, string miniName, Vector2 miniPosition)
     {
         var source = ClassicInterfaceAssets.Get("character");

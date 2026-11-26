@@ -93,12 +93,14 @@ public partial class SkillSheetWindow
         for (int i = 0; i < CharacterSkill.Count; i++)
         {
             int skill = i; float y = 35 + i * 10.3f;
-            PlainButton($"SheetSelectSkill{i}", "", new(423, y - 1, 168, 11), () => SelectSkill(skill));
-            Place(_values[i], new(425, y, 126, 11));
+            PlainButton($"SheetSelectSkill{i}", "", new(423, y - 1, 158, 11), () => SelectSkill(skill));
+            Place(_values[i], new(425, y, 118, 11));
             _values[i].MouseFilter = Control.MouseFilterEnum.Ignore;
-            _skillPercent[i] = Text($"SheetSkillPercent{i}", "", new(552, y, 38, 11));
+            _skillPercent[i] = Text($"SheetSkillPercent{i}", "", new(544, y, 36, 11));
             _skillPercent[i].HorizontalAlignment = HorizontalAlignment.Right;
-            Place(_minus[i], new(593, y - 2, 20, 14)); Place(_plus[i], new(615, y - 2, 20, 14));
+            Place(_minus[i], new(584, y - 1, 16, 12)); Place(_plus[i], new(602, y - 1, 16, 12));
+            _minus[i].FocusMode = Control.FocusModeEnum.None;
+            _plus[i].FocusMode = Control.FocusModeEnum.None;
             _minus[i].TooltipText = "Diminuir perícia selecionada";
             _plus[i].TooltipText = "Aumentar perícia selecionada";
             StyleStepperButton(_minus[i], stepNormal, stepHover, stepPressed, stepDisabled);

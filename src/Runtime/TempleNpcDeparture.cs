@@ -27,6 +27,7 @@ public sealed class TempleNpcDepartureProfile
     private readonly MapObject[] _roots;
     private readonly int[][] _routes;
     private readonly MapObject _actor, _gate;
+    private readonly HexNavigation _npcNavGateClosed, _npcNavGateOpen;
     public TempleSpeechProfile Speech { get; }
     public TempleExitDoorProfile? ExitDoor { get; }
     public string Fingerprint { get; }
@@ -39,11 +40,13 @@ public sealed class TempleNpcDepartureProfile
     internal TempleNpcDepartureProfile(TempleSpeechProfile speech, MapObject[] roots, MapObject actor, MapObject gate, TempleExitDoorProfile? exitDoor = null)
     {
         Speech = speech; _roots = roots.ToArray(); _actor = actor; _gate = gate; ExitDoor = exitDoor;
+        _npcNavGateClosed = BuildNavigation(actor, false, true);
+        _npcNavGateOpen = BuildNavigation(actor, true, true);
         int[] targets = { 19728, 22712, 28715 }; int from = actor.Header.Tile;
         _routes = new int[3][];
         for (int i = 0; i < 3; i++)
         {
-            var navigation = BuildNavigation(actor, i > 0, true);
+            var navigation = i == 0 ? _npcNavGateClosed : _npcNavGateOpen;
             var route = navigation.FindRoute(from, targets[i]);
             if (route.Status != RouteStatus.Ready || route.Tiles.Length < 2)
                 throw new InvalidDataException("Verified NPC departure route is unavailable; no teleport fallback.");
@@ -119,8 +122,9 @@ public sealed class TempleNpcDepartureProfile
             throw new InvalidDataException("NPC detour hex and rotation must appear together.");
         if (state.DetourHex is int detourHex)
         {
+            HexNavigation nav = state.Phase != NpcDeparturePhase.ToGate ? _npcNavGateOpen : _npcNavGateClosed;
             if (!HexNavigation.Valid(detourHex) || state.DetourRotation is < 0 or > 5
-                || !BuildNavigation(_actor, state.Phase != NpcDeparturePhase.ToGate, forNpc: true).Walkable(detourHex))
+                || !nav.Walkable(detourHex))
                 throw new InvalidDataException("NPC detour position is outside walkable geometry.");
         }
     }

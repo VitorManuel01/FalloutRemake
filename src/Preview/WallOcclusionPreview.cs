@@ -33,6 +33,7 @@ public partial class TemplePreview
         bool active = _revealActor && _walkerNode != null && _elevation == _travel?.Location.Elevation;
         UpdateWallCutoutUniforms(active);
         UpdateArroyoYurtOcclusion();
+        UpdateKlamathRoofOcclusion();
         if (!_occlusionDirty && from.IsEqualApprox(_lastSightFrom) && to.IsEqualApprox(_lastSightTo)) return;
         bool forced = _occlusionDirty;
         _lastSightFrom = from; _lastSightTo = to; _occlusionDirty = false;
@@ -76,8 +77,7 @@ public partial class TemplePreview
                     throw new InvalidDataException("Wall occlusion changed the source body/picking layer.");
             if (_navigation!.ReachableFrom(_walker.CurrentHex).Count != reachCount || !_doors.Capture().Doors.SequenceEqual(doors.Doors))
                 throw new InvalidDataException("Wall occlusion changed doors or walkability.");
-            using var toggle = new InputEventKey { Pressed = true, PhysicalKeycode = Key.V };
-            _UnhandledInput(toggle);
+            ChangeRevealActor(!_revealActor);
             if (_cutWalls.Count != 0 || !_walls.All(w => _bodies[w.Source.Key].GetChild<MeshInstance3D>(0).Visible))
                 throw new InvalidDataException("Disabling wall occlusion failed to restore meshes.");
             var button = _hud.FindChild("WallOcclusionAction", true, false) as Button ?? throw new InvalidDataException("Wall reveal button missing.");

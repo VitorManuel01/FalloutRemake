@@ -79,9 +79,11 @@ public partial class TemplePreview
     private static readonly ActorModel SporePlantModel = new(CreatureDirectory + "SporePlant.glb", new[] { "Idle" }, new[] { "IdleCombat", "Idle" },
         new[] { "IdleCombat", "Idle" }, new[] { "Attack1", "Attack2" }, new[] { "Death1" }, Scale: SporePlantScale);
     private static readonly ActorModel GeckoModel = new(CreatureDirectory + "Gecko.glb", new[] { "Idle" }, new[] { "IdleCombat", "Combat_Idle", "Idle" },
-        new[] { "WalkForward", "RunForward" }, new[] { "Attack1", "Attack2", "Attack3", "Attack4" }, new[] { "Death1", "Death2" }, Scale: GeckoScale);
+        new[] { "WalkForward", "RunForward" }, new[] { "Attack1", "Attack2", "Attack3", "Attack4", "Attack5", "Attack6" }, new[] { "Death1", "Death2" }, Scale: GeckoScale);
     private static readonly ActorModel GeckoToughModel = new(CreatureDirectory + "GeckoTough.glb", new[] { "Idle" }, new[] { "IdleCombat", "Combat_Idle", "Idle" },
-        new[] { "WalkForward", "RunForward" }, new[] { "Attack1", "Attack2", "Attack3", "Attack4" }, new[] { "Death1", "Death2" }, Scale: GeckoToughScale);
+        new[] { "WalkForward", "RunForward" }, new[] { "Attack1", "Attack2", "Attack3", "Attack4", "Attack5", "Attack6" }, new[] { "Death1", "Death2" }, Scale: GeckoToughScale);
+    private static readonly ActorModel PigRatModel = new(KlamathSceneryCatalog.CreaturesDir + "PigRat.glb", new[] { "Idle" }, new[] { "IdleCombat", "Idle" },
+        new[] { "WalkForward" }, new[] { "Attack1" }, new[] { "Death1" }, Scale: 0.88f);
     // The humans' only walk cycle holds a rifle up: its upper body is replaced by the idle pose (unarmed) or the spear
     // idle pose (spear in hand), keeping the legs and hips of the cycle.
     private const string UnarmedWalk = "Walk_Unarmed", SpearWalk = "Walk_Spear",
@@ -99,7 +101,8 @@ public partial class TemplePreview
         [GiantAntPid] = AntModel, [WorldSession.RadscorpionPid] = ScorpionModel, [CameronPid] = HumanModel("Cameron.glb"),
         [BrahminPid] = BrahminModel, [DogPid] = DogModel, [SporePlantPid] = SporePlantModel,
         [LittleGeckoPid] = GeckoModel, [ToughGeckoPid] = GeckoToughModel,
-        [GoldenGeckoPid] = GeckoToughModel, [ToughGoldenGeckoPid] = GeckoToughModel
+        [GoldenGeckoPid] = GeckoToughModel, [ToughGoldenGeckoPid] = GeckoToughModel,
+        [KlamathSceneryCatalog.PigRatPid] = PigRatModel
     };
     private ActorModel PlayerModel => HumanModel(CharacterAppearanceCatalog.For(_campaign?.Character).Model!);
     private static readonly string[] LoopClips = { "Idle", "IdleCombat", "Combat_Idle", "Combat_Unarmed_Idle", "Combat_Spear_Idle", "WalkForward", "RunForward",
@@ -142,15 +145,6 @@ public partial class TemplePreview
         public PlayerOutfitKind ActiveOutfit { get; set; } = PlayerOutfitKind.Tribal;
         public int ActiveOutfitGender { get; set; } = -1;
     }
-
-    internal enum PlayerOutfitKind { Tribal, Vault13Suit, ArmoredVault13Suit, StreetWarrior }
-
-    private sealed record CachedGarmentPart(
-        string SourceName,
-        Mesh Mesh,
-        Skin? NamedSkin,
-        Transform3D Transform,
-        Material?[] SurfaceOverrides);
 
     private PlayerOutfitKind? _playerOutfitOverride;
     private readonly Dictionary<string, PackedScene?> _garmentScenes = new(StringComparer.OrdinalIgnoreCase);
@@ -279,6 +273,10 @@ public partial class TemplePreview
                     else if (path.EndsWith("Radscorpion.glb", StringComparison.Ordinal))
                     {
                         MergeExternalCreatureClips(player, skeleton, ScorpionFo4AnimsModel);
+                    }
+                    else if (path.EndsWith("Gecko.glb", StringComparison.Ordinal) || path.EndsWith("GeckoTough.glb", StringComparison.Ordinal))
+                    {
+                        MergeExternalCreatureClips(player, skeleton, GeckoFo4AnimsModel);
                     }
                     foreach (string clip in LoopClips.Where(c => player.HasAnimation(c))) player.GetAnimation(clip).LoopMode = Animation.LoopModeEnum.Linear;
                 }
@@ -427,8 +425,13 @@ public partial class TemplePreview
         return events;
     }
 
-    private static Dictionary<string, Animation> ReadAnimationsFromGlb(string animGlbPath)
+    private readonly Dictionary<string, Dictionary<string, Animation>> _rawGlbAnimationsCache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, Dictionary<string, Dictionary<string, float>>> _clipEventsCache = new(StringComparer.OrdinalIgnoreCase);
+
+    private Dictionary<string, Animation> ReadAnimationsFromGlb(string animGlbPath)
     {
+        if (_rawGlbAnimationsCache.TryGetValue(animGlbPath, out Dictionary<string, Animation>? cached))
+            return cached;
         var clips = new Dictionary<string, Animation>(StringComparer.Ordinal);
         if (ResourceLoader.Exists(animGlbPath) && ResourceLoader.Load<PackedScene>(animGlbPath) is { } animScene)
         {
@@ -442,7 +445,7 @@ public partial class TemplePreview
                         string key = animName.ToString();
                         int slash = key.LastIndexOf('/');
                         string clipName = slash >= 0 ? key[(slash + 1)..] : key;
-                        clips[clipName] = (Animation)srcPlayer.GetAnimation(animName).Duplicate(true);
+                        clips[clipName] = _resources.Own((Animation)srcPlayer.GetAnimation(animName).Duplicate(true));
                     }
                 }
             }
@@ -452,6 +455,7 @@ public partial class TemplePreview
         {
             GD.PushWarning($"CREATURE_MODEL_UNAVAILABLE: {animGlbPath}");
         }
+        _rawGlbAnimationsCache[animGlbPath] = clips;
         return clips;
     }
 
@@ -494,7 +498,7 @@ public partial class TemplePreview
         return cloned;
     }
 
-    private static void MergeExternalCreatureClips(AnimationPlayer targetPlayer, Skeleton3D? targetSkeleton, string externalGlbPath)
+    private void MergeExternalCreatureClips(AnimationPlayer targetPlayer, Skeleton3D? targetSkeleton, string externalGlbPath)
     {
         if (targetSkeleton == null || !targetPlayer.HasAnimation("Idle")) return;
         Dictionary<string, Animation> imported = ReadAnimationsFromGlb(externalGlbPath);
@@ -625,12 +629,24 @@ public partial class TemplePreview
     }
 
     private readonly Dictionary<string, ActorModel> _arroyoHumanModels = new(StringComparer.OrdinalIgnoreCase);
+    private ResourceCatalog? _scriptNameCatalog;
+    private readonly Dictionary<int, string?> _scriptNameCache = new();
 
     private string? ScriptNameFor(MapObject obj)
     {
-        if (obj.Header.ScriptIndex <= 0 || _artLists == null) return null;
-        try { return _artLists.ListEntry("scripts/scripts.lst", obj.Header.ScriptIndex, ""); }
-        catch (InvalidDataException) { return null; }
+        int idx = obj.Header.ScriptIndex;
+        if (idx <= 0 || _artLists == null) return null;
+        if (!ReferenceEquals(_scriptNameCatalog, _artLists))
+        {
+            _scriptNameCatalog = _artLists;
+            _scriptNameCache.Clear();
+        }
+        if (_scriptNameCache.TryGetValue(idx, out string? cached)) return cached;
+        string? resolved;
+        try { resolved = _artLists.ListEntry("scripts/scripts.lst", idx, ""); }
+        catch (InvalidDataException) { resolved = null; }
+        _scriptNameCache[idx] = resolved;
+        return resolved;
     }
 
     private ArroyoNpcSpec? ResolveArroyoNpc(PreviewObject obj) =>
@@ -800,30 +816,21 @@ public partial class TemplePreview
         UpdatePlayerSpear();
     }
 
-    private PlayerOutfitKind ResolvePlayerOutfitKind()
+    internal PlayerOutfitKind ResolvePlayerOutfitKind()
     {
         if (_playerOutfitOverride is { } forced) return forced;
         if (_campaign == null) return PlayerOutfitKind.Tribal;
         if (_campaign.WornArmor() is { } worn)
             return worn.Pid is 74 or 265 ? PlayerOutfitKind.StreetWarrior : PlayerOutfitKind.ArmoredVault13Suit;
-        // Original Fallout 2: the Chosen One wears tribal garb through the Temple of Trials, then emerges from the
-        // cave into Arroyo Village dressed in the sacred Vault 13 Jumpsuit.
-        bool reachedArroyo = ArroyoSceneryCatalog.IsArroyoExteriorMap(_campaign.CurrentMap)
-            || _campaign.Areas.Any(a => ArroyoSceneryCatalog.IsArroyoExteriorMap(a.Map.Prefix.Header.MapIndex));
-        return reachedArroyo ? PlayerOutfitKind.Vault13Suit : PlayerOutfitKind.Tribal;
+        // Original Fallout 2: the Chosen One wears tribal garb through the Temple of Trials (maps 3 & 126), then
+        // emerges from the cave into Arroyo Village (and the rest of the wasteland) dressed in the Vault 13 Jumpsuit.
+        bool leftTemple = _campaign.CurrentMap is not (3 or 126)
+            || _campaign.Areas.Any(a => a.Map.Prefix.Header.MapIndex is not (3 or 126));
+        return leftTemple ? PlayerOutfitKind.Vault13Suit : PlayerOutfitKind.Tribal;
     }
 
-    private static string? GarmentAssetPath(PlayerOutfitKind outfit, int gender)
-    {
-        string suffix = gender == 1 ? "Female.glb" : "Male.glb";
-        return outfit switch
-        {
-            PlayerOutfitKind.Vault13Suit => GarmentDirectory + "Vault13Suit_" + suffix,
-            PlayerOutfitKind.ArmoredVault13Suit => GarmentDirectory + "Vault13Suit_Armored_" + suffix,
-            PlayerOutfitKind.StreetWarrior => GarmentDirectory + "StreetWarrior_" + suffix,
-            _ => null
-        };
-    }
+    private static string? GarmentAssetPath(PlayerOutfitKind outfit, int gender) =>
+        PlayerOutfitVisuals.GarmentAssetPath(outfit, gender);
 
     private PackedScene? LoadGarmentScene(string path)
     {
@@ -837,52 +844,11 @@ public partial class TemplePreview
     {
         if (_garmentParts.TryGetValue(path, out CachedGarmentPart[]? cached)) return cached;
         PackedScene? garmentScene = LoadGarmentScene(path);
-        if (garmentScene == null) return _garmentParts[path] = Array.Empty<CachedGarmentPart>();
-
-        var parts = new List<CachedGarmentPart>();
-        Node root = garmentScene.Instantiate();
-        try
-        {
-            Skeleton3D? srcSkel = root.FindChildren("*", nameof(Skeleton3D), true, false).OfType<Skeleton3D>().FirstOrDefault();
-            MeshInstance3D[] srcMeshes = root.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>().ToArray();
-            foreach (MeshInstance3D src in srcMeshes)
-            {
-                if (src.Mesh == null) continue;
-                Skin? namedSkin = null;
-                if (src.Skin != null)
-                {
-                    namedSkin = _resources.Own(new Skin());
-                    int count = src.Skin.GetBindCount();
-                    for (int i = 0; i < count; i++)
-                    {
-                        string boneName = src.Skin.GetBindName(i);
-                        if (string.IsNullOrEmpty(boneName) && srcSkel != null)
-                        {
-                            int srcBone = src.Skin.GetBindBone(i);
-                            if (srcBone >= 0 && srcBone < srcSkel.GetBoneCount())
-                                boneName = srcSkel.GetBoneName(srcBone);
-                        }
-                        if (!string.IsNullOrEmpty(boneName))
-                            namedSkin.AddNamedBind(boneName, src.Skin.GetBindPose(i));
-                        else
-                            namedSkin.AddBind(Math.Max(0, src.Skin.GetBindBone(i)), src.Skin.GetBindPose(i));
-                    }
-                }
-                int ovCount = src.GetSurfaceOverrideMaterialCount();
-                var overrides = new Material?[ovCount];
-                for (int s = 0; s < ovCount; s++)
-                    overrides[s] = src.GetSurfaceOverrideMaterial(s);
-                parts.Add(new CachedGarmentPart(src.Name.ToString(), src.Mesh, namedSkin, src.Transform, overrides));
-            }
-        }
-        finally { root.Free(); }
-        return _garmentParts[path] = parts.ToArray();
+        return _garmentParts[path] = PlayerOutfitVisuals.ExtractGarmentParts(garmentScene, skin => _resources.Own(skin));
     }
 
     private static bool IsReplaceableBodyOrTribalMesh(string nodeName) =>
-        nodeName.Contains("BaseMaleBody", StringComparison.OrdinalIgnoreCase)
-        || nodeName.Contains("BaseFemaleBody", StringComparison.OrdinalIgnoreCase)
-        || nodeName.StartsWith("Arroyo", StringComparison.OrdinalIgnoreCase);
+        PlayerOutfitVisuals.IsReplaceableBodyOrTribalMesh(nodeName);
 
     private Skin? RebindSkinToSkeleton(Skin? srcSkin, Skeleton3D? srcSkeleton, Skeleton3D dstSkeleton)
     {
@@ -908,62 +874,37 @@ public partial class TemplePreview
 
     /// <summary>
     /// Modular runtime garment equip onto the player's shared 144-bone <see cref="Skeleton3D"/> across all 33 playable
-    /// character models (Narg, Mingan, Chitsa and 30 presets), preserving head, hair, beard, hands, spear and animations.
+    /// character models (Narg, Mingan, Chitsa and 30 presets), preserving head, hair, beard, hands, spear and animations,
+    /// while keeping every open 3D UI portrait synchronized with the active outfit.
     /// </summary>
     internal void UpdatePlayerOutfit()
     {
-        if (_playerRig == null || !IsInstanceValid(_playerRig.Model)) return;
-        Skeleton3D? skeleton = _playerRig.Model.FindChildren("*", nameof(Skeleton3D), true, false).OfType<Skeleton3D>().FirstOrDefault();
-        if (skeleton == null) return;
-
-        int gender = CharacterAppearanceCatalog.For(_campaign?.Character).Gender;
         PlayerOutfitKind desired = ResolvePlayerOutfitKind();
-        if (_playerRig.ActiveOutfit == desired && _playerRig.ActiveOutfitGender == gender) return;
-
-        foreach (Node child in skeleton.GetChildren().ToArray())
+        if (_playerRig != null && IsInstanceValid(_playerRig.Model))
         {
-            if (child.Name.ToString().StartsWith("DynamicPlayerOutfit", StringComparison.Ordinal))
+            Skeleton3D? skeleton = _playerRig.Model.FindChildren("*", nameof(Skeleton3D), true, false).OfType<Skeleton3D>().FirstOrDefault();
+            if (skeleton != null)
             {
-                skeleton.RemoveChild(child);
-                child.QueueFree();
+                int gender = CharacterAppearanceCatalog.For(_campaign?.Character).Gender;
+                if (_playerRig.ActiveOutfit != desired || _playerRig.ActiveOutfitGender != gender)
+                {
+                    string? garmentPath = GarmentAssetPath(desired, gender);
+                    CachedGarmentPart[] parts = garmentPath != null ? LoadGarmentParts(garmentPath) : Array.Empty<CachedGarmentPart>();
+                    _playerRig.ActiveOutfit = PlayerOutfitVisuals.ApplyPartsToSkeleton(skeleton, desired, parts);
+                    _playerRig.ActiveOutfitGender = gender;
+                    _playerRig.Model.SetMeta("player_outfit", _playerRig.ActiveOutfit.ToString());
+                }
             }
         }
+        SyncOpenPortraitOutfits(desired);
+    }
 
-        string? garmentPath = GarmentAssetPath(desired, gender);
-        CachedGarmentPart[] parts = garmentPath != null ? LoadGarmentParts(garmentPath) : Array.Empty<CachedGarmentPart>();
-
-        bool swapped = false;
-        int idx = 0;
-        foreach (CachedGarmentPart part in parts)
-        {
-            var inst = new MeshInstance3D
-            {
-                Name = $"DynamicPlayerOutfit_{idx++}",
-                Mesh = part.Mesh,
-                Skin = part.NamedSkin,
-                Transform = part.Transform,
-                CastShadow = GeometryInstance3D.ShadowCastingSetting.On
-            };
-            for (int s = 0; s < part.SurfaceOverrides.Length; s++)
-            {
-                if (part.SurfaceOverrides[s] is { } ov)
-                    inst.SetSurfaceOverrideMaterial(s, ov);
-            }
-            skeleton.AddChild(inst);
-            inst.Skeleton = new NodePath("..");
-            swapped = true;
-        }
-
-        foreach (MeshInstance3D mesh in skeleton.GetChildren().OfType<MeshInstance3D>())
-        {
-            if (mesh.Name.ToString().StartsWith("DynamicPlayerOutfit", StringComparison.Ordinal)) continue;
-            if (IsReplaceableBodyOrTribalMesh(mesh.Name.ToString()))
-                mesh.Visible = !swapped;
-        }
-
-        _playerRig.ActiveOutfit = swapped ? desired : PlayerOutfitKind.Tribal;
-        _playerRig.ActiveOutfitGender = gender;
-        _playerRig.Model.SetMeta("player_outfit", _playerRig.ActiveOutfit.ToString());
+    private void SyncOpenPortraitOutfits(PlayerOutfitKind outfit)
+    {
+        if (_skillSheet != null && IsInstanceValid(_skillSheet)) _skillSheet.SetPlayerOutfit(outfit);
+        if (_bag != null && IsInstanceValid(_bag)) _bag.SetPlayerOutfit(outfit);
+        if (_loot != null && IsInstanceValid(_loot)) _loot.SetPlayerOutfit(outfit);
+        if (_barterWindow != null && IsInstanceValid(_barterWindow)) _barterWindow.SetPlayerOutfit(outfit);
     }
 
     private static void PlayClip(AnimationPlayer player, IEnumerable<string> clips, double blend = .2)
@@ -1011,31 +952,50 @@ public partial class TemplePreview
         return _combat?.Combatants.FirstOrDefault(c => !c.IsPlayer && _bodies.GetValueOrDefault(c.Id) == rig.Node)?.Weapon;
     }
 
+    private bool RigParticipatingInCombat(ActorRig rig)
+    {
+        if (rig == _playerRig) return PlayerInCombatStance;
+        if (_combat == null || _combat.Turn.Over) return false;
+        CombatantState? self = CombatantForRig(rig);
+        return self != null && (self.ParticipatingInCombat || _combat.Turn.ActiveId == self.Id);
+    }
+
     private CoverKind ActiveCombatCoverKind(ActorRig rig)
     {
         if (_combat is not { CoverEnabled: true } || _combat.Turn.Over) return CoverKind.None;
         CombatantState? self = rig == _playerRig
             ? _combat.Combatants.FirstOrDefault(c => c.IsPlayer && c.Alive)
             : _combat.Combatants.FirstOrDefault(c => !c.IsPlayer && c.Alive && _bodies.GetValueOrDefault(c.Id) == rig.Node);
-        if (self == null) return CoverKind.None;
+        if (self == null || (!self.ParticipatingInCombat && _combat.Turn.ActiveId != self.Id)) return CoverKind.None;
         CombatantState? threat = _combat.Combatants
-            .Where(o => o.Alive && o.InFight && o.Team != self.Team)
+            .Where(o => o.ParticipatingInCombat && o.Team != self.Team)
             .OrderBy(o => FalloutGrid.Distance(o.Hex, self.Hex))
             .FirstOrDefault();
         return threat == null ? CoverKind.None : _combat.EvaluateCoverBetween(threat.Hex, self.Hex, self.Elevation).Kind;
     }
 
     // <model>.clips.json, written next to the model by export_game_glb.py: {"events": {clip: {AttachHand: s, ...}}}.
-    private static Dictionary<string, Dictionary<string, float>> ClipEvents(string modelPath)
+    private Dictionary<string, Dictionary<string, float>> ClipEvents(string modelPath)
     {
-        var events = new Dictionary<string, Dictionary<string, float>>();
-        string path = modelPath[..^Path.GetExtension(modelPath).Length] + ".clips.json";
-        if (!Godot.FileAccess.FileExists(path)) return events;
-        using var doc = System.Text.Json.JsonDocument.Parse(Godot.FileAccess.GetFileAsString(path));
-        if (!doc.RootElement.TryGetProperty("events", out var all)) return events;
-        foreach (var clip in all.EnumerateObject())
-            events[clip.Name] = clip.Value.EnumerateObject().ToDictionary(e => e.Name, e => (float)e.Value.GetDouble());
-        return events;
+        if (!_clipEventsCache.TryGetValue(modelPath, out Dictionary<string, Dictionary<string, float>>? cached))
+        {
+            cached = new Dictionary<string, Dictionary<string, float>>(StringComparer.Ordinal);
+            string path = modelPath[..^Path.GetExtension(modelPath).Length] + ".clips.json";
+            if (Godot.FileAccess.FileExists(path))
+            {
+                using var doc = System.Text.Json.JsonDocument.Parse(Godot.FileAccess.GetFileAsString(path));
+                if (doc.RootElement.TryGetProperty("events", out var all))
+                {
+                    foreach (var clip in all.EnumerateObject())
+                        cached[clip.Name] = clip.Value.EnumerateObject().ToDictionary(e => e.Name, e => (float)e.Value.GetDouble(), StringComparer.Ordinal);
+                }
+            }
+            _clipEventsCache[modelPath] = cached;
+        }
+        var copy = new Dictionary<string, Dictionary<string, float>>(cached.Count, StringComparer.Ordinal);
+        foreach (var (clipName, evMap) in cached)
+            copy[clipName] = new Dictionary<string, float>(evMap, StringComparer.Ordinal);
+        return copy;
     }
 
     public enum DeathPresentationKind { Normal, HeavyOrCritical, RangedOrExplosion, Poison, Trap }
@@ -1107,9 +1067,14 @@ public partial class TemplePreview
     {
         if (_posingActors) return;
         float dt = (float)delta;
-        foreach (var (key, rig) in _creatureModels.ToArray())
+        List<string>? invalidKeys = null;
+        foreach (var (key, rig) in _creatureModels)
         {
-            if (!IsInstanceValid(rig.Model) || !_bodies.TryGetValue(key, out StaticBody3D? body) || !IsInstanceValid(body)) { _creatureModels.Remove(key); continue; }
+            if (!IsInstanceValid(rig.Model) || !_bodies.TryGetValue(key, out StaticBody3D? body) || !IsInstanceValid(body))
+            {
+                (invalidKeys ??= new List<string>()).Add(key);
+                continue;
+            }
             CombatantState? fighter = _combat?.Combatants.FirstOrDefault(c => !c.IsPlayer && c.Id == key);
             if (fighter is { Alive: false } && !_pendingCorpseDeaths.Contains(key) && !body.HasMeta("defeated"))
                 ApplyCorpseOrFallback(body, instant: !AnimateCombat, DeathPresentationKind.Normal, null);
@@ -1120,6 +1085,10 @@ public partial class TemplePreview
                 rig.Yaw = rig.BaseYaw;
             }
             UpdateRig(rig, dt, defeated);
+        }
+        if (invalidKeys != null)
+        {
+            foreach (string key in invalidKeys) _creatureModels.Remove(key);
         }
         if (_playerRig != null)
         {
@@ -1219,25 +1188,28 @@ public partial class TemplePreview
         }
         else if (!attacking)
         {
-            player.SpeedScale = InCombat ? (float)EffectiveAnimationSpeed : 1f;
+            bool actorInCombat = RigParticipatingInCombat(rig);
+            player.SpeedScale = actorInCombat ? (float)EffectiveAnimationSpeed : 1f;
             // In combat (or pose preview) with spear wielded, keep combat spear idle; in exploration keep relaxed idle with spear on back.
+            // Peaceful bystanders outside the active combat never assume combat stance.
             bool spearStance = armed && (combatStance || rig.Spears != null);
-            CoverKind coverKind = InCombat && Mathf.IsEqualApprox(rig.Spec.Scale, HumanScale) && !armed ? ActiveCombatCoverKind(rig) : CoverKind.None;
+            CoverKind coverKind = actorInCombat && Mathf.IsEqualApprox(rig.Spec.Scale, HumanScale) && !armed ? ActiveCombatCoverKind(rig) : CoverKind.None;
             if (coverKind == CoverKind.Half && player.HasAnimation(CoverHalfIdleClip)) PlayClip(player, new[] { CoverHalfIdleClip });
             else if (coverKind is CoverKind.Full or CoverKind.Corner && player.HasAnimation(CoverTallIdleClip)) PlayClip(player, new[] { CoverTallIdleClip });
             else if (sneaking && player.HasAnimation(SneakIdleClip)) PlayClip(player, new[] { SneakIdleClip });
-            else PlayClip(player, Handed(spearStance ? rig.Spec.SpearIdle! : !InCombat ? rig.Spec.Idle : rig.Spec.CombatIdle, left));
+            else PlayClip(player, Handed(spearStance ? rig.Spec.SpearIdle! : !actorInCombat ? rig.Spec.Idle : rig.Spec.CombatIdle, left));
         }
         else player.SpeedScale = InCombat ? (float)EffectiveAnimationSpeed : 1f;
     }
 
-    // Ground offset from a combatant's node to its nearest live opponent (another team), or null outside a fight.
+    // Ground offset from a combatant's node to its nearest live participating opponent (another team), or null outside a fight.
     private Vector3? CombatFoe(Node3D node)
     {
         if (_combat == null) return null;
         Node3D? Host(CombatantState c) => c.IsPlayer ? _walkerNode : _bodies.GetValueOrDefault(c.Id);
-        if (_combat.Combatants.FirstOrDefault(c => Host(c) == node) is not { } self || !self.Alive) return null;
-        return _combat.Combatants.Where(c => c.Alive && c.Team != self.Team && Host(c) is { } h && IsInstanceValid(h))
+        if (_combat.Combatants.FirstOrDefault(c => Host(c) == node) is not { } self || !self.Alive
+            || (!self.ParticipatingInCombat && _combat.Turn.ActiveId != self.Id)) return null;
+        return _combat.Combatants.Where(c => c.ParticipatingInCombat && c.Team != self.Team && Host(c) is { } h && IsInstanceValid(h))
             .Select(c => (Vector3?)(Host(c)!.GlobalPosition - node.GlobalPosition)).OrderBy(d => d!.Value.LengthSquared()).FirstOrDefault();
     }
 
@@ -1529,6 +1501,23 @@ public partial class TemplePreview
             }
             rig.LastDeathVariant = Math.Max(0, Array.IndexOf(available, chosen));
             player.Play(chosen, 0.14);
+            return;
+        }
+
+        if ((rig.Spec == GeckoModel || rig.Spec == GeckoToughModel) && deaths.Length > 0)
+        {
+            string collapse = deaths[variant % deaths.Length];
+            rig.LastDeathVariant = variant % deaths.Length;
+            if (kind is DeathPresentationKind.HeavyOrCritical or DeathPresentationKind.RangedOrExplosion && player.HasAnimation("Hit_Stagger_Back"))
+            {
+                player.SetBlendTime("Hit_Stagger_Back", collapse, 0.16);
+                player.Play("Hit_Stagger_Back", 0.08);
+                player.Queue(collapse);
+            }
+            else
+            {
+                player.Play(collapse, 0.14);
+            }
             return;
         }
 

@@ -14,8 +14,8 @@ public partial class TemplePreview
     private void RefreshNpcRouteView()
     {
         if (_campaign == null) return;
-        var progress = _campaign.TempleProgress;
-        if (progress == null || progress.Departure.Phase == NpcDeparturePhase.Hidden) _showNpcRoute = false;
+        var departure = _campaign.TempleDeparture;
+        if (departure == null || departure.Phase == NpcDeparturePhase.Hidden) _showNpcRoute = false;
         var campaign = _campaign; Guid token = campaign.TempleToken;
         _hud.TempleRouteRequested = enabled =>
         {
@@ -31,7 +31,7 @@ public partial class TemplePreview
         string hint = route.BlockedHex is int blocked ? $"Percurso do NPC · bloqueado no hex {blocked}. Libere esse ponto antes de continuar."
             : available ? $"Percurso do NPC · {route.Tiles.Length - 1} passos até a próxima parada."
             : "O percurso aparece quando o NPC estiver em um trecho de caminhada, na elevação 2.";
-        _hud.TempleRouteAction(progress != null,available || _showNpcRoute,_showNpcRoute,hint);
+        _hud.TempleRouteAction(departure != null,available || _showNpcRoute,_showNpcRoute,hint);
         bool visible = _showNpcRoute && available;
         if (_npcRouteNode != null) _npcRouteNode.Visible = visible;
         if (_npcRouteBlock != null) _npcRouteBlock.Visible = visible && route.BlockedHex.HasValue;

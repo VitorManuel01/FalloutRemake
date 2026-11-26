@@ -136,15 +136,25 @@ public sealed partial class WorldSession
 {
     private readonly Dictionary<string, ArroyoHostilityRule?> _hostilityRules = new(StringComparer.OrdinalIgnoreCase);
     private int _fightLogCursor;
+    private MapDocument? _cachedElderDoc;
+    private string? _cachedElderKey;
+
+    private string? ArroyoElderKey(MapDocument mapDoc)
+    {
+        if (ReferenceEquals(_cachedElderDoc, mapDoc)) return _cachedElderKey;
+        _cachedElderDoc = mapDoc;
+        _cachedElderKey = ArroyoElderSource.Match(mapDoc)?.Key;
+        return _cachedElderKey;
+    }
 
     private (ArroyoHostilityRule Rule, IntProgram Program)? HostilityRule(int map, MapObject critter)
     {
         if (critter.Header.Pid >> 24 != 1 || critter.Header.Sid == -1 || !_areas.TryGetValue(map, out var area) || ScriptProfile() is not { } profile) return null;
-        var binding = area.Map.ScriptBindings.FirstOrDefault(b => b.Sid == critter.Header.Sid);
+        var binding = area.Map.FindScriptBinding(critter.Header.Sid);
         if (binding == null || profile.SkillProgram(binding.Program.Path) is not { } program || program.Source.Sha256 != binding.Program.Sha256) return null;
         if (!_hostilityRules.TryGetValue(program.Source.Path, out var rule)) _hostilityRules[program.Source.Path] = rule = ArroyoHostilityProfile.Verify(program);
         // The Elder's inventory belongs to the quest (BeginSteal reserves it); she keeps out of fights here too.
-        return rule == null || map == 4 && ArroyoElderSource.Match(area.Map)?.Key == critter.Key ? null : (rule, program);
+        return rule == null || map == 4 && ArroyoElderKey(area.Map) == critter.Key ? null : (rule, program);
     }
 
     /// <summary>A critter that takes part in fights through a verified Arroyo script or as a spawned argarden gecko.</summary>

@@ -24,7 +24,7 @@ public partial class TemplePreview
         string attack = usable ? HandBlowName(hand) : fighter?.Weapon.Name ?? HandBlowName(hand);
         if (aimed && !attack.Contains("mirado") && !attack.Contains("MIRA")) attack += " (mirado)";
         bool combatOpen = _combat != null || _manualTargetMode;
-        bool playerTurn = _combat?.Active?.PlayerControlled == true || _manualTargetMode;
+        bool playerTurn = (_presentingTurnActorId == null && _combat?.Active?.PlayerControlled == true) || _manualTargetMode;
         PrepareRest();
         _hud.Modular.SetPipBoyAvailable(_campaign.HasPipBoy);
         RefreshOverwatchHud();

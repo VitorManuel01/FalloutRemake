@@ -1,34 +1,60 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using FalloutRemake.Import;
 using FalloutRemake.Runtime;
 using Godot;
 
 namespace FalloutRemake.Preview;
 
 /// <summary>
-/// Classic Fallout 2 Barter screen built around <c>vanilla:art/intrface/barter</c> (<c>barter.frm</c>, 640×191)
-/// on a scalable 640×480 stage, matching <see cref="TempleSpeechWindow"/> chrome geometry:
-/// left player bag, split wooden offer tables, right merchant stock, live <c>Barter</c> + <c>Salesman</c> valuation,
-/// <c>CarryWeight</c> check, and classic <c>OFFER</c> / <c>TALK</c> controls.
+/// Authentic Fallout 2 Barter screen (640x480 classic stage):
+/// - Upper half (y = 0..289): <c>hrp:art/intrface/hr_alltlk</c> vacuum-tube CRT bezel framing a live 3D world cutout
+///   (or Talking Head when present) + perforated speaker reply/examine monitor with classic green font &amp; scroll arrows.
+/// - Lower half (y = 289..480): <c>vanilla:art/intrface/barter</c> (<c>barter.frm</c>, 640x191) with player &amp; merchant
+///   3D portraits, pure item sprite lists with white <c>xN</c> stack counters, drag-and-drop (with classic <c>movemult</c>
+///   quantity popup for stacks), double-click quick move, 4 yellow scroll arrow pairs, weathered wooden offer tables with
+///   live white <c>$0</c> totals, and classic <c>OFFER</c> / <c>TALK</c> red buttons.
 /// </summary>
 public partial class BarterWindow : AcceptDialog
 {
     private const float BaseWidth = 640f;
     private const float BaseHeight = 480f;
     private const float DeckTop = 289f;
+    private const string DragContext = "barter";
 
     private enum SelectionZone { None, PlayerInv, PlayerOffer, MerchantOffer, MerchantInv }
 
     private readonly Control _host = new() { Name = "BarterHost" };
     private readonly Control _stage = new() { Name = "BarterStage", Size = new Vector2(BaseWidth, BaseHeight) };
-    private readonly ColorRect _upperBg = new()
+
+    // Upper classic Fallout 2 console (hr_alltlk.png + live 3D world cutout + speaker reply monitor)
+    private readonly DialogueWorldCutoutView _worldCutout = new()
     {
-        Name = "BarterUpperBackdrop",
-        Position = Vector2.Zero,
-        Size = new Vector2(BaseWidth, DeckTop),
-        Color = new Color(0.06f, 0.08f, 0.06f, 0.96f)
+        Name = "BarterWorldCutout",
+        Position = new Vector2(126, 17),
+        Size = new Vector2(TalkingHeadArt.HeadViewportWidth, TalkingHeadArt.HeadViewportHeight)
     };
+    private readonly TextureRect _upperChrome = new()
+    {
+        Name = "BarterUpperChrome",
+        Position = Vector2.Zero,
+        Size = new Vector2(BaseWidth, BaseHeight),
+        MouseFilter = Control.MouseFilterEnum.Ignore
+    };
+    private readonly RichTextLabel _replyMonitor = new()
+    {
+        Name = "BarterReplyMonitor",
+        BbcodeEnabled = false,
+        ScrollActive = true,
+        FitContent = false,
+        Position = new Vector2(140, 228),
+        Size = new Vector2(370, 54)
+    };
+    private readonly TextureButton _replyUp = new() { Name = "BarterReplyUp", Position = new Vector2(515, 224), Size = new Vector2(23, 24), FocusMode = Control.FocusModeEnum.None };
+    private readonly TextureButton _replyDown = new() { Name = "BarterReplyDown", Position = new Vector2(515, 255), Size = new Vector2(24, 25), FocusMode = Control.FocusModeEnum.None };
+
+    // Lower classic barter.frm deck (640x191 at y = DeckTop)
     private readonly TextureRect _barterDeck = new()
     {
         Name = "BarterLowerChrome",
@@ -36,101 +62,70 @@ public partial class BarterWindow : AcceptDialog
         Size = new Vector2(BaseWidth, 191),
         MouseFilter = Control.MouseFilterEnum.Ignore
     };
+    private readonly CharacterModelPreview _playerPortrait = new()
+    {
+        Name = "BarterPlayerPortrait",
+        Position = new Vector2(19, DeckTop + 28),
+        Size = new Vector2(56, 98),
+        AutoRotate = false,
+        MouseFilter = Control.MouseFilterEnum.Ignore,
+        FocusMode = Control.FocusModeEnum.None
+    };
+    private readonly DialogueWorldCutoutView _merchantPortrait = new()
+    {
+        Name = "BarterMerchantPortrait",
+        Position = new Vector2(565, DeckTop + 28),
+        Size = new Vector2(56, 98),
+        MouseFilter = Control.MouseFilterEnum.Ignore
+    };
 
-    // Upper inspection & negotiation console (y = 0..289)
-    private readonly Label _headerLabel = new()
-    {
-        Name = "BarterHeaderLabel",
-        Position = new Vector2(18, 12),
-        Size = new Vector2(460, 24)
-    };
-    private readonly Label _skillBadge = new()
-    {
-        Name = "BarterSkillBadge",
-        Position = new Vector2(18, 38),
-        Size = new Vector2(604, 20)
-    };
-    private readonly TextureRect _itemArt = new()
-    {
-        Name = "BarterItemArt",
-        Position = new Vector2(20, 70),
-        Size = new Vector2(88, 88),
-        ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-        StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
-        TextureFilter = Control.TextureFilterEnum.Nearest
-    };
-    private readonly RichTextLabel _itemDetails = new()
-    {
-        Name = "BarterItemDetails",
-        BbcodeEnabled = false,
-        Position = new Vector2(118, 68),
-        Size = new Vector2(502, 92)
-    };
-    private readonly Label _balanceBar = new()
-    {
-        Name = "BarterBalanceBar",
-        Position = new Vector2(18, 170),
-        Size = new Vector2(604, 24)
-    };
-    private readonly Label _weightBar = new()
-    {
-        Name = "BarterWeightBar",
-        Position = new Vector2(18, 196),
-        Size = new Vector2(604, 20)
-    };
-    private readonly Label _statusLabel = new()
-    {
-        Name = "BarterStatusLabel",
-        Position = new Vector2(18, 220),
-        Size = new Vector2(604, 34),
-        AutowrapMode = TextServer.AutowrapMode.WordSmart
-    };
-    private readonly Button _moveOneBtn = new() { Name = "BarterMoveOne", Text = "Mover 1", Position = new Vector2(18, 257), Size = new Vector2(92, 24), Disabled = true };
-    private readonly Button _moveFiveBtn = new() { Name = "BarterMoveFive", Text = "Mover 5", Position = new Vector2(116, 257), Size = new Vector2(92, 24), Disabled = true };
-    private readonly Button _moveAllBtn = new() { Name = "BarterMoveAll", Text = "Mover pilha", Position = new Vector2(214, 257), Size = new Vector2(110, 24), Disabled = true };
-    private readonly Button _clearBtn = new() { Name = "BarterClear", Text = "Limpar mesa", Position = new Vector2(334, 257), Size = new Vector2(116, 24) };
-    private readonly Button _closeBtn = new() { Name = "BarterCloseTop", Text = "×", Position = new Vector2(604, 8), Size = new Vector2(28, 22), TooltipText = "Voltar ao diálogo (Esc)" };
+    private readonly BarterSpriteColumn _playerInvList = new() { Name = "BarterPlayerInv", Position = new Vector2(101, DeckTop + 24), Size = new Vector2(81, 152) };
+    private readonly BarterSpriteColumn _playerOfferList = new() { Name = "BarterPlayerOffer", Position = new Vector2(240, DeckTop + 14), Size = new Vector2(80, 148) };
+    private readonly BarterSpriteColumn _merchantOfferList = new() { Name = "BarterMerchantOffer", Position = new Vector2(322, DeckTop + 14), Size = new Vector2(80, 148) };
+    private readonly BarterSpriteColumn _merchantInvList = new() { Name = "BarterMerchantInv", Position = new Vector2(458, DeckTop + 24), Size = new Vector2(81, 152) };
 
-    // Lower classic barter.frm regions (640x191 at y = DeckTop)
-    private readonly Label _playerTotalCrt = new()
+    private readonly Label _playerOfferValueLabel = new()
     {
         Name = "BarterPlayerTotal",
-        Position = new Vector2(18, DeckTop + 30),
-        Size = new Vector2(58, 96),
+        Text = "$0",
+        Position = new Vector2(240, DeckTop + 166),
+        Size = new Vector2(80, 16),
         HorizontalAlignment = HorizontalAlignment.Center,
         VerticalAlignment = VerticalAlignment.Center,
-        AutowrapMode = TextServer.AutowrapMode.WordSmart
+        MouseFilter = Control.MouseFilterEnum.Ignore
     };
-    private readonly Label _merchantTotalCrt = new()
+    private readonly Label _merchantOfferValueLabel = new()
     {
         Name = "BarterMerchantTotal",
-        Position = new Vector2(562, DeckTop + 30),
-        Size = new Vector2(58, 96),
+        Text = "$0",
+        Position = new Vector2(322, DeckTop + 166),
+        Size = new Vector2(80, 16),
         HorizontalAlignment = HorizontalAlignment.Center,
         VerticalAlignment = VerticalAlignment.Center,
-        AutowrapMode = TextServer.AutowrapMode.WordSmart
+        MouseFilter = Control.MouseFilterEnum.Ignore
     };
-    private readonly ItemList _playerInvList = new() { Name = "BarterPlayerInv", Position = new Vector2(98, DeckTop + 22), Size = new Vector2(84, 154), AllowReselect = true };
-    private readonly ItemList _playerOfferList = new() { Name = "BarterPlayerOffer", Position = new Vector2(238, DeckTop + 14), Size = new Vector2(82, 162), AllowReselect = true };
-    private readonly ItemList _merchantOfferList = new() { Name = "BarterMerchantOffer", Position = new Vector2(322, DeckTop + 14), Size = new Vector2(82, 162), AllowReselect = true };
-    private readonly ItemList _merchantInvList = new() { Name = "BarterMerchantInv", Position = new Vector2(456, DeckTop + 22), Size = new Vector2(84, 154), AllowReselect = true };
-    private readonly Button _offerButton = new() { Name = "BarterOfferButton", Position = new Vector2(20, DeckTop + 136), Size = new Vector2(58, 48), TooltipText = "Confirmar proposta (OFFER)" };
-    private readonly Button _talkButton = new() { Name = "BarterTalkButton", Position = new Vector2(562, DeckTop + 136), Size = new Vector2(58, 48), TooltipText = "Voltar ao diálogo (TALK)" };
+
+    private readonly TextureRect _offerRedLed = new() { Name = "BarterOfferRedLed", Position = new Vector2(40, DeckTop + 162), Size = new Vector2(15, 16), MouseFilter = Control.MouseFilterEnum.Ignore, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.Scale, TextureFilter = Control.TextureFilterEnum.Nearest };
+    private readonly TextureRect _talkRedLed = new() { Name = "BarterTalkRedLed", Position = new Vector2(583, DeckTop + 161), Size = new Vector2(15, 16), MouseFilter = Control.MouseFilterEnum.Ignore, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.Scale, TextureFilter = Control.TextureFilterEnum.Nearest };
+    private readonly Button _offerButton = new() { Name = "BarterOfferButton", Position = new Vector2(20, DeckTop + 135), Size = new Vector2(56, 50), FocusMode = Control.FocusModeEnum.None, MouseDefaultCursorShape = Control.CursorShape.PointingHand, TooltipText = "Oferecer troca (OFFER)" };
+    private readonly Button _talkButton = new() { Name = "BarterTalkButton", Position = new Vector2(564, DeckTop + 135), Size = new Vector2(56, 50), FocusMode = Control.FocusModeEnum.None, MouseDefaultCursorShape = Control.CursorShape.PointingHand, TooltipText = "Voltar ao diálogo (TALK)" };
 
     private BarterUiSession? _session;
     private SelectionZone _zone = SelectionZone.None;
     private string _selectedKey = "";
     private BarterEvaluation? _lastEval;
+    private string _statusText = "";
 
     public Action<string>? UiSfxRequested;
     public Action? TalkRequested;
     public Action<BarterEvaluation>? TradeCompleted;
 
-    public bool HasClassicBarterArt => _barterDeck.Texture != null;
+    public bool HasClassicBarterArt => _barterDeck.Texture != null && _upperChrome.Texture != null;
+    public bool HasWorldCutout => _worldCutout.HasWorld && _worldCutout.Visible;
     public long PlayerOfferTotal => _lastEval?.PlayerOfferValue ?? 0;
     public long MerchantOfferTotal => _lastEval?.MerchantOfferValue ?? 0;
     public BarterTradeStatus LastStatus { get; private set; } = BarterTradeStatus.EmptyOffer;
-    public string StatusText => _statusLabel.Text;
+    public string StatusText => _statusText;
     public int PlayerInventoryCount => _session?.PlayerInventory.Sum(i => i.Quantity) ?? 0;
     public int MerchantInventoryCount => _session?.MerchantInventory.Sum(i => i.Quantity) ?? 0;
     public int PlayerOfferCount => _session?.PlayerOffer.Sum(i => i.Quantity) ?? 0;
@@ -161,72 +156,82 @@ public partial class BarterWindow : AcceptDialog
         AddChild(_host);
         _host.AddChild(_stage);
 
-        _stage.AddChild(_upperBg);
-        LoadClassicDeckArt();
+        // Layer 1: Live 3D world cutout behind the rounded CRT aperture of hr_alltlk.png
+        _stage.AddChild(_worldCutout);
+
+        // Layer 2: Upper Fallout 2 tube-amp/speaker console (hr_alltlk.png) & lower barter.frm console
+        LoadClassicArt();
+        _stage.AddChild(_upperChrome);
         _stage.AddChild(_barterDeck);
 
-        StyleLabel(_headerLabel, new Color("8df596"), 13);
-        StyleLabel(_skillBadge, new Color("b9dcb6"), 10);
-        StyleLabel(_balanceBar, new Color("f0e292"), 11);
-        StyleLabel(_weightBar, new Color("9ad4a8"), 10);
-        StyleLabel(_statusLabel, new Color("d6f4cf"), 10);
-        StyleLabel(_playerTotalCrt, new Color("68f074"), 11);
-        StyleLabel(_merchantTotalCrt, new Color("68f074"), 11);
-        _itemDetails.AddThemeFontSizeOverride("normal_font_size", 10);
-        _itemDetails.AddThemeColorOverride("default_color", new Color("c8ecc4"));
+        // Layer 3: Speaker reply / item-examine CRT monitor + scroll arrows
+        ClassicUiFonts.Apply(_replyMonitor, 101);
+        _replyMonitor.AddThemeColorOverride("default_color", ClassicUiFonts.Green);
+        _replyMonitor.AddThemeStyleboxOverride("normal", new StyleBoxEmpty());
+        _stage.AddChild(_replyMonitor);
 
-        _stage.AddChild(_headerLabel);
-        _stage.AddChild(_skillBadge);
-        _stage.AddChild(_itemArt);
-        _stage.AddChild(_itemDetails);
-        _stage.AddChild(_balanceBar);
-        _stage.AddChild(_weightBar);
-        _stage.AddChild(_statusLabel);
+        _replyUp.TextureNormal = ClassicInterfaceAssets.GetAsset("vanilla:art/intrface/di_up1").Texture;
+        _replyUp.TexturePressed = ClassicInterfaceAssets.GetAsset("vanilla:art/intrface/di_up2").Texture;
+        _replyUp.Pressed += () => ScrollReply(-24);
+        _stage.AddChild(_replyUp);
 
-        _stage.AddChild(_moveOneBtn);
-        _stage.AddChild(_moveFiveBtn);
-        _stage.AddChild(_moveAllBtn);
-        _stage.AddChild(_clearBtn);
-        _stage.AddChild(_closeBtn);
+        _replyDown.TextureNormal = ClassicInterfaceAssets.GetAsset("vanilla:art/intrface/di_down1").Texture;
+        _replyDown.TexturePressed = ClassicInterfaceAssets.GetAsset("vanilla:art/intrface/di_down2").Texture;
+        _replyDown.Pressed += () => ScrollReply(24);
+        _stage.AddChild(_replyDown);
 
-        _stage.AddChild(_playerTotalCrt);
-        _stage.AddChild(_merchantTotalCrt);
+        // Layer 4: Far-left Player 3D portrait & Far-right Merchant 3D portrait
+        _stage.AddChild(_playerPortrait);
+        _stage.AddChild(_merchantPortrait);
 
-        ConfigureList(_playerInvList, new Color(0.05f, 0.08f, 0.06f, 0.88f));
-        ConfigureList(_playerOfferList, new Color(0.14f, 0.10f, 0.06f, 0.72f));
-        ConfigureList(_merchantOfferList, new Color(0.14f, 0.10f, 0.06f, 0.72f));
-        ConfigureList(_merchantInvList, new Color(0.05f, 0.08f, 0.06f, 0.88f));
+        // Layer 5: 4 Classic Sprite Columns (Player Inv, Left Wood Table, Right Wood Table, Merchant Inv)
+        WireColumn(_playerInvList, SelectionZone.PlayerInv, SelectionZone.PlayerOffer);
+        WireColumn(_playerOfferList, SelectionZone.PlayerOffer, SelectionZone.PlayerInv);
+        WireColumn(_merchantOfferList, SelectionZone.MerchantOffer, SelectionZone.MerchantInv);
+        WireColumn(_merchantInvList, SelectionZone.MerchantInv, SelectionZone.MerchantOffer);
         _stage.AddChild(_playerInvList);
         _stage.AddChild(_playerOfferList);
         _stage.AddChild(_merchantOfferList);
         _stage.AddChild(_merchantInvList);
 
+        // Layer 6: 4 yellow scroll arrow pairs (matching original FO2 barter layout)
+        AddScrollArrows(_playerInvList, new Vector2(191, DeckTop + 56), new Vector2(22, 23));
+        AddScrollArrows(_playerOfferList, new Vector2(211, DeckTop + 120), new Vector2(18, 20));
+        AddScrollArrows(_merchantOfferList, new Vector2(409, DeckTop + 120), new Vector2(18, 20));
+        AddScrollArrows(_merchantInvList, new Vector2(424, DeckTop + 56), new Vector2(22, 23));
+
+        // Layer 7: Classic white $0 totals at bottom of the left & right wooden tables
+        StyleDollarTotal(_playerOfferValueLabel);
+        StyleDollarTotal(_merchantOfferValueLabel);
+        _stage.AddChild(_playerOfferValueLabel);
+        _stage.AddChild(_merchantOfferValueLabel);
+
+        // Layer 8: OFFER & TALK red LED buttons & transparent hotspots
+        var redUp = ClassicInterfaceAssets.Get("button.red.normal").Texture;
+        var redDn = ClassicInterfaceAssets.Get("button.red.pressed").Texture;
+        _offerRedLed.Texture = redUp;
+        _talkRedLed.Texture = redUp;
+        _stage.AddChild(_offerRedLed);
+        _stage.AddChild(_talkRedLed);
+
         MakeHotspot(_offerButton, HasClassicBarterArt ? "" : "OFFER");
         MakeHotspot(_talkButton, HasClassicBarterArt ? "" : "TALK");
-        _stage.AddChild(_offerButton);
-        _stage.AddChild(_talkButton);
-
-        _playerInvList.ItemSelected += idx => SelectFrom(SelectionZone.PlayerInv, (int)idx);
-        _playerInvList.ItemActivated += idx => { SelectFrom(SelectionZone.PlayerInv, (int)idx); MoveSelected(1); };
-        _playerOfferList.ItemSelected += idx => SelectFrom(SelectionZone.PlayerOffer, (int)idx);
-        _playerOfferList.ItemActivated += idx => { SelectFrom(SelectionZone.PlayerOffer, (int)idx); MoveSelected(1); };
-        _merchantOfferList.ItemSelected += idx => SelectFrom(SelectionZone.MerchantOffer, (int)idx);
-        _merchantOfferList.ItemActivated += idx => { SelectFrom(SelectionZone.MerchantOffer, (int)idx); MoveSelected(1); };
-        _merchantInvList.ItemSelected += idx => SelectFrom(SelectionZone.MerchantInv, (int)idx);
-        _merchantInvList.ItemActivated += idx => { SelectFrom(SelectionZone.MerchantInv, (int)idx); MoveSelected(1); };
-
-        _moveOneBtn.Pressed += () => MoveSelected(1);
-        _moveFiveBtn.Pressed += () => MoveSelected(5);
-        _moveAllBtn.Pressed += () => MoveSelected(int.MaxValue);
-        _clearBtn.Pressed += PressClear;
+        _offerButton.ButtonDown += () => _offerRedLed.Texture = redDn;
+        _offerButton.ButtonUp += () => _offerRedLed.Texture = redUp;
+        _offerButton.MouseExited += () => { if (!Input.IsMouseButtonPressed(MouseButton.Left)) _offerRedLed.Texture = redUp; };
+        _talkButton.ButtonDown += () => _talkRedLed.Texture = redDn;
+        _talkButton.ButtonUp += () => _talkRedLed.Texture = redUp;
+        _talkButton.MouseExited += () => { if (!Input.IsMouseButtonPressed(MouseButton.Left)) _talkRedLed.Texture = redUp; };
         _offerButton.Pressed += PressOffer;
         _talkButton.Pressed += PressTalk;
-        _closeBtn.Pressed += PressTalk;
+        _stage.AddChild(_offerButton);
+        _stage.AddChild(_talkButton);
 
         WindowInput += input =>
         {
             if (input is InputEventKey { Pressed: true, Echo: false, PhysicalKeycode: Key.Escape })
             {
+                if (GuiIsDragging()) { GuiCancelDrag(); SetInputAsHandled(); return; }
                 SetInputAsHandled();
                 PressTalk();
             }
@@ -235,20 +240,42 @@ public partial class BarterWindow : AcceptDialog
         CallDeferred(nameof(LayoutStage));
     }
 
+    public void ConfigureVisualContext(
+        World3D? world3D,
+        Vector3 playerPos,
+        Vector3 merchantPos,
+        float yaw,
+        float pitch,
+        uint cullMask,
+        CharacterAppearance? playerAppearance,
+        PlayerOutfitKind playerOutfit = PlayerOutfitKind.Tribal)
+    {
+        if (playerAppearance != null && playerAppearance.Ready)
+            _playerPortrait.SetAppearance(playerAppearance, playerOutfit);
+        else
+            _playerPortrait.SetOutfit(playerOutfit);
+        _worldCutout.Configure(world3D, playerPos, merchantPos, yaw, pitch, cullMask);
+        _worldCutout.Visible = _worldCutout.HasWorld;
+        // Far-right merchant CRT frames the live 3D merchant actor tightly, just like original Fallout 2.
+        _merchantPortrait.Configure(world3D, merchantPos, merchantPos, yaw, pitch, cullMask, orthoSizeOverride: 1.85f, supersample: 2);
+        _merchantPortrait.Visible = _merchantPortrait.HasWorld;
+    }
+
+    public void SetPlayerOutfit(PlayerOutfitKind outfit) => _playerPortrait.SetOutfit(outfit);
+
     internal void Bind(BarterUiSession session)
     {
         _session = session;
         _zone = SelectionZone.None;
         _selectedKey = "";
-        RefreshAll();
+        RefreshAll(overrideMessage: $"Negociando com {session.MerchantName}. Arraste itens para as mesas de madeira ou dê duplo clique para mover.");
     }
 
     public void PressOffer()
     {
         if (_session == null) return;
-        UiSfxRequested?.Invoke(FalloutRemake.Import.AmbientAudioCatalog.UiBarterConfirm);
+        UiSfxRequested?.Invoke(AmbientAudioCatalog.UiBarterConfirm);
         BarterEvaluation result = _session.ConfirmOffer();
-
         RefreshAll(overrideMessage: result.Message);
         LastStatus = result.Status;
         if (result.Status == BarterTradeStatus.Ready)
@@ -258,14 +285,14 @@ public partial class BarterWindow : AcceptDialog
     public void PressClear()
     {
         if (_session == null) return;
-        UiSfxRequested?.Invoke(FalloutRemake.Import.AmbientAudioCatalog.UiButtonPress);
+        UiSfxRequested?.Invoke(AmbientAudioCatalog.UiButtonPress);
         _session.ClearOffers();
         RefreshAll();
     }
 
     public void PressTalk()
     {
-        UiSfxRequested?.Invoke(FalloutRemake.Import.AmbientAudioCatalog.UiButtonRelease);
+        UiSfxRequested?.Invoke(AmbientAudioCatalog.UiButtonRelease);
         _session?.ClearOffers();
         TalkRequested?.Invoke();
         EmitSignal(SignalName.Canceled);
@@ -273,42 +300,129 @@ public partial class BarterWindow : AcceptDialog
 
     public bool SelectPlayerItem(string key) => SelectByKey(SelectionZone.PlayerInv, key);
     public bool SelectMerchantItem(string key) => SelectByKey(SelectionZone.MerchantInv, key);
+
     public bool MoveSelected(int amount)
     {
         if (_session == null || string.IsNullOrEmpty(_selectedKey)) return false;
-        UiSfxRequested?.Invoke(FalloutRemake.Import.AmbientAudioCatalog.UiButtonPress);
-        bool moved = _zone switch
+        return MoveItem(_zone, _selectedKey, amount);
+    }
+
+    private bool MoveItem(SelectionZone fromZone, string key, int amount)
+    {
+        if (_session == null || string.IsNullOrEmpty(key) || amount <= 0) return false;
+        UiSfxRequested?.Invoke(AmbientAudioCatalog.UiButtonPress);
+        bool moved = fromZone switch
         {
-            SelectionZone.PlayerInv => _session.MovePlayerToOffer(_selectedKey, amount),
-            SelectionZone.PlayerOffer => _session.ReturnPlayerFromOffer(_selectedKey, amount),
-            SelectionZone.MerchantInv => _session.MoveMerchantToOffer(_selectedKey, amount),
-            SelectionZone.MerchantOffer => _session.ReturnMerchantFromOffer(_selectedKey, amount),
+            SelectionZone.PlayerInv => _session.MovePlayerToOffer(key, amount),
+            SelectionZone.PlayerOffer => _session.ReturnPlayerFromOffer(key, amount),
+            SelectionZone.MerchantInv => _session.MoveMerchantToOffer(key, amount),
+            SelectionZone.MerchantOffer => _session.ReturnMerchantFromOffer(key, amount),
             _ => false
         };
         if (moved) RefreshAll();
         return moved;
     }
 
+    private void WireColumn(BarterSpriteColumn column, SelectionZone zone, SelectionZone counterpartZone)
+    {
+        string zoneTag = zone.ToString();
+        string counterpartTag = counterpartZone.ToString();
+        column.DragData = key => InventoryDragData.Create(DragContext, zoneTag, key);
+        column.Accepts = data => InventoryDragData.Read(data, DragContext, out string src, out _) && src == counterpartTag;
+        column.Dropped = data =>
+        {
+            if (!InventoryDragData.Read(data, DragContext, out string src, out string key) || src != counterpartTag) return;
+            BarterItemEntry? entry = ListFor(counterpartZone).FirstOrDefault(i => i.Key == key);
+            if (entry == null) return;
+            if (entry.Quantity <= 1)
+            {
+                MoveItem(counterpartZone, key, 1);
+                return;
+            }
+            InventoryQuantityPopup.Open(
+                this,
+                entry.Quantity,
+                () => GodotObject.IsInstanceValid(this) && Visible && _session != null,
+                q => q >= 1 && q <= entry.Quantity ? ItemTakeStatus.Ready : ItemTakeStatus.InvalidQuantity,
+                q => MoveItem(counterpartZone, key, q),
+                entry.Icon);
+        };
+        column.Selected = key => SelectByKey(zone, key);
+        column.Activated = (key, shiftHeld) =>
+        {
+            if (!SelectByKey(zone, key)) return;
+            BarterItemEntry? entry = ListFor(zone).FirstOrDefault(i => i.Key == key);
+            if (entry == null) return;
+            if (shiftHeld || entry.Quantity <= 1)
+                MoveItem(zone, key, entry.Quantity);
+            else
+                MoveItem(zone, key, 1);
+        };
+        column.RightClicked = key =>
+        {
+            if (!SelectByKey(zone, key)) return;
+            BarterItemEntry? entry = ListFor(zone).FirstOrDefault(i => i.Key == key);
+            if (entry != null) ShowItemDetails(entry, zone is SelectionZone.MerchantInv or SelectionZone.MerchantOffer);
+        };
+    }
+
+    private void AddScrollArrows(BarterSpriteColumn list, Vector2 at, Vector2 buttonSize)
+    {
+        TextureButton Make(string suffix, Vector2 pos, string prefix, int dir)
+        {
+            var btn = new TextureButton
+            {
+                Name = list.Name + suffix,
+                Position = pos,
+                Size = buttonSize,
+                IgnoreTextureSize = true,
+                FocusMode = Control.FocusModeEnum.None,
+                MouseDefaultCursorShape = Control.CursorShape.PointingHand,
+                StretchMode = TextureButton.StretchModeEnum.Scale,
+                TextureFilter = Control.TextureFilterEnum.Nearest,
+                TextureNormal = ClassicInterfaceAssets.GetAsset("vanilla:art/intrface/" + prefix + "out").Texture,
+                TexturePressed = ClassicInterfaceAssets.GetAsset("vanilla:art/intrface/" + prefix + "in").Texture,
+                TextureDisabled = ClassicInterfaceAssets.GetAsset("vanilla:art/intrface/" + prefix + "ds").Texture
+            };
+            _stage.AddChild(btn);
+            btn.Pressed += () =>
+            {
+                UiSfxRequested?.Invoke(AmbientAudioCatalog.UiButtonPress);
+                list.ScrollVertical += dir * 50;
+            };
+            return btn;
+        }
+        var up = Make("Up", at, "invup", -1);
+        var down = Make("Down", at + new Vector2(0, buttonSize.Y + 2), "invdn", 1);
+        void Sync()
+        {
+            var bar = list.GetVScrollBar();
+            up.Disabled = bar.Value <= bar.MinValue + 0.5;
+            down.Disabled = bar.Value + bar.Page >= bar.MaxValue - 0.5;
+        }
+        list.GetVScrollBar().ValueChanged += _ => Sync();
+        list.GetVScrollBar().Changed += Sync;
+        Sync();
+    }
+
     private bool SelectByKey(SelectionZone zone, string key)
     {
         if (_session == null) return false;
-        IReadOnlyList<BarterItemEntry> list = ListFor(zone);
-        int idx = -1;
-        for (int i = 0; i < list.Count; i++) if (list[i].Key == key) { idx = i; break; }
-        if (idx < 0) return false;
-        SelectFrom(zone, idx);
+        BarterItemEntry? entry = ListFor(zone).FirstOrDefault(i => i.Key == key);
+        if (entry == null) return false;
+        _zone = zone;
+        _selectedKey = key;
+        SyncSelectionHighlight();
+        ShowItemDetails(entry, zone is SelectionZone.MerchantInv or SelectionZone.MerchantOffer);
         return true;
     }
 
-    private void SelectFrom(SelectionZone zone, int index)
+    private void SyncSelectionHighlight()
     {
-        if (_session == null) return;
-        IReadOnlyList<BarterItemEntry> items = ListFor(zone);
-        if (index < 0 || index >= items.Count) return;
-        _zone = zone;
-        _selectedKey = items[index].Key;
-        ShowItem(items[index], zone is SelectionZone.MerchantInv or SelectionZone.MerchantOffer);
-        UpdateTransferButtons(items[index]);
+        _playerInvList.SetSelectedKey(_zone == SelectionZone.PlayerInv ? _selectedKey : null);
+        _playerOfferList.SetSelectedKey(_zone == SelectionZone.PlayerOffer ? _selectedKey : null);
+        _merchantOfferList.SetSelectedKey(_zone == SelectionZone.MerchantOffer ? _selectedKey : null);
+        _merchantInvList.SetSelectedKey(_zone == SelectionZone.MerchantInv ? _selectedKey : null);
     }
 
     private IReadOnlyList<BarterItemEntry> ListFor(SelectionZone zone) => _session == null ? Array.Empty<BarterItemEntry>() : zone switch
@@ -326,80 +440,64 @@ public partial class BarterWindow : AcceptDialog
         _lastEval = _session.Evaluate();
         BarterEvaluation eval = _lastEval;
         LastStatus = eval.Status;
+        _statusText = overrideMessage ?? eval.Message;
 
-        _headerLabel.Text = $"ESCAMBO · {_session.MerchantName.ToUpperInvariant()}";
-        string salesmanTag = eval.HasSalesmanPerk ? " + Salesman (+20)" : "";
-        _skillBadge.Text = $"Perícia Barter: {eval.EffectivePlayerBarter}%{salesmanTag} · Mercador: {eval.EffectiveMerchantBarter}% · Fator: {eval.PriceFactor:0.00}×";
-        _balanceBar.Text = $"Sua oferta: ${eval.PlayerOfferValue}   |   Oferta de {_session.MerchantName}: ${eval.MerchantOfferValue}   |   Tampas: ${_session.PlayerCaps}";
-        string sign = eval.PlayerWeightDelta > 0 ? "+" : "";
-        _weightBar.Text = $"Carga: {_session.PlayerCurrentWeight} → {eval.ResultingPlayerWeight} / {eval.PlayerCapacity} lbs ({sign}{eval.PlayerWeightDelta} lbs)";
-        _statusLabel.Text = overrideMessage ?? eval.Message;
+        _playerOfferValueLabel.Text = $"${eval.PlayerOfferValue}";
+        _merchantOfferValueLabel.Text = $"${eval.MerchantOfferValue}";
 
-        _playerTotalCrt.Text = $"VOCÊ\n${eval.PlayerOfferValue}\n\nCAPS\n{_session.PlayerCaps}";
-        _merchantTotalCrt.Text = $"LOJA\n${eval.MerchantOfferValue}\n\nCAPS\n{_session.MerchantCaps}";
-
-        Populate(_playerInvList, _session.PlayerInventory, isMerchantSide: false);
-        Populate(_playerOfferList, _session.PlayerOffer, isMerchantSide: false);
-        Populate(_merchantOfferList, _session.MerchantOffer, isMerchantSide: true);
-        Populate(_merchantInvList, _session.MerchantInventory, isMerchantSide: true);
+        _playerInvList.Refresh(BuildCells(_session.PlayerInventory, isMerchantSide: false), _zone == SelectionZone.PlayerInv ? _selectedKey : null);
+        _playerOfferList.Refresh(BuildCells(_session.PlayerOffer, isMerchantSide: false), _zone == SelectionZone.PlayerOffer ? _selectedKey : null);
+        _merchantOfferList.Refresh(BuildCells(_session.MerchantOffer, isMerchantSide: true), _zone == SelectionZone.MerchantOffer ? _selectedKey : null);
+        _merchantInvList.Refresh(BuildCells(_session.MerchantInventory, isMerchantSide: true), _zone == SelectionZone.MerchantInv ? _selectedKey : null);
 
         _offerButton.Disabled = !_session.CanTrade;
-        _clearBtn.Disabled = _session.PlayerOffer.Count == 0 && _session.MerchantOffer.Count == 0;
 
-        // Re-sync selected item if still present in its zone
-        BarterItemEntry? stillThere = ListFor(_zone).FirstOrDefault(i => i.Key == _selectedKey);
-        if (stillThere != null)
-        {
-            ShowItem(stillThere, _zone is SelectionZone.MerchantInv or SelectionZone.MerchantOffer);
-            UpdateTransferButtons(stillThere);
-        }
-        else
-        {
-            _itemArt.Texture = null;
-            _itemDetails.Text = "Clique em um item (ou duplo-clique para mover 1 unidade) em qualquer coluna.";
-            _moveOneBtn.Disabled = _moveFiveBtn.Disabled = _moveAllBtn.Disabled = true;
-        }
+        string weightLine = $"Carga: {eval.ResultingPlayerWeight}/{eval.PlayerCapacity} lbs · Tampas: ${_session.PlayerCaps}";
+        _replyMonitor.Text = string.IsNullOrWhiteSpace(_statusText) ? weightLine : $"{_statusText}\n{weightLine}";
+        if (_replyMonitor.GetVScrollBar() is { } bar) bar.Value = 0;
     }
 
-    private void Populate(ItemList control, IReadOnlyList<BarterItemEntry> items, bool isMerchantSide)
+    private IEnumerable<BarterSpriteCell> BuildCells(IReadOnlyList<BarterItemEntry> items, bool isMerchantSide)
     {
-        control.Clear();
         foreach (BarterItemEntry item in items)
         {
             long unitVal = isMerchantSide ? _session!.UnitBuyValue(item) : _session!.UnitSellValue(item);
-            bool approximate = isMerchantSide && !item.IsCaps;
-            string price = approximate ? $"≈ ${unitVal}" : $"${unitVal}";
-            string label = item.Quantity > 1 ? $"{item.Name} x{item.Quantity} ({price})" : $"{item.Name} ({price})";
-            int idx = control.AddItem(label, item.Icon);
-            control.SetItemTooltip(idx, $"{item.Name} · Valor unitário: {price} · Peso: {item.UnitWeight} lbs · Qtd: {item.Quantity}");
+            bool approx = isMerchantSide && !item.IsCaps;
+            string price = approx ? $"≈${unitVal}" : $"${unitVal}";
+            string tip = $"{item.Name} (x{item.Quantity}) · {price} · {item.UnitWeight} lbs";
+            yield return new BarterSpriteCell(item.Key, item.Name, item.Quantity, item.Icon, tip);
         }
     }
 
-    private void ShowItem(BarterItemEntry item, bool isMerchantSide)
+    private void ShowItemDetails(BarterItemEntry item, bool isMerchantSide)
     {
-        _itemArt.Texture = item.Icon;
-        long unitVal = isMerchantSide ? _session!.UnitBuyValue(item) : _session!.UnitSellValue(item);
-        string side = isMerchantSide && !item.IsCaps ? "Preço unitário estimado" : "Valor unitário";
-        _itemDetails.Text = $"{item.Name} (x{item.Quantity})\n{side}: ${unitVal} cada (base ${item.BaseCost}) · Peso: {item.UnitWeight} lbs\n{item.Description}";
+        if (_session == null) return;
+        long unitVal = isMerchantSide ? _session.UnitBuyValue(item) : _session.UnitSellValue(item);
+        string priceTag = isMerchantSide && !item.IsCaps ? $"≈${unitVal}" : $"${unitVal}";
+        string desc = string.IsNullOrWhiteSpace(item.Description) ? "" : $"\n{item.Description}";
+        _replyMonitor.Text = $"{item.Name} (x{item.Quantity}) · Valor: {priceTag} · Peso: {item.UnitWeight} lbs{desc}";
+        if (_replyMonitor.GetVScrollBar() is { } bar) bar.Value = 0;
     }
 
-    private void UpdateTransferButtons(BarterItemEntry item)
+    private void ScrollReply(int delta)
     {
-        bool toOffer = _zone is SelectionZone.PlayerInv or SelectionZone.MerchantInv;
-        _moveOneBtn.Text = toOffer ? "Ofertar 1" : "Devolver 1";
-        _moveFiveBtn.Text = toOffer ? "Ofertar 5" : "Devolver 5";
-        _moveAllBtn.Text = toOffer ? "Ofertar pilha" : "Devolver pilha";
-        _moveOneBtn.Disabled = item.Quantity < 1;
-        _moveFiveBtn.Disabled = item.Quantity < 2;
-        _moveAllBtn.Disabled = item.Quantity < 1;
+        if (_replyMonitor.GetVScrollBar() is not { } bar) return;
+        bar.Value = Math.Clamp(bar.Value + delta, bar.MinValue, bar.MaxValue);
     }
 
-    private void LoadClassicDeckArt()
+    private void LoadClassicArt()
     {
         try
         {
-            OriginalUiSprite sprite = ClassicInterfaceAssets.GetAsset("vanilla:art/intrface/barter");
-            _barterDeck.Texture = sprite.Texture;
+            _upperChrome.Texture = ClassicInterfaceAssets.GetAsset("hrp:art/intrface/hr_alltlk").Texture;
+        }
+        catch (Exception)
+        {
+            _upperChrome.Texture = null;
+        }
+        try
+        {
+            _barterDeck.Texture = ClassicInterfaceAssets.GetAsset("vanilla:art/intrface/barter").Texture;
         }
         catch (Exception)
         {
@@ -407,20 +505,12 @@ public partial class BarterWindow : AcceptDialog
         }
     }
 
-    private static void ConfigureList(ItemList list, Color bg)
+    private static void StyleDollarTotal(Label label)
     {
-        list.FixedIconSize = new Vector2I(24, 24);
-        list.AddThemeFontSizeOverride("font_size", 9);
-        list.AddThemeColorOverride("font_color", new Color("b8f0b8"));
-        list.AddThemeColorOverride("font_selected_color", new Color("fff1a8"));
-        var box = new StyleBoxFlat { BgColor = bg, BorderColor = new Color("2f4a33"), BorderWidthTop = 1, BorderWidthBottom = 1, BorderWidthLeft = 1, BorderWidthRight = 1 };
-        list.AddThemeStyleboxOverride("panel", box);
-    }
-
-    private static void StyleLabel(Label label, Color color, int size)
-    {
-        label.AddThemeColorOverride("font_color", color);
-        label.AddThemeFontSizeOverride("font_size", size);
+        ClassicUiFonts.Apply(label, 101);
+        label.AddThemeColorOverride("font_color", new Color("f4f4ec"));
+        label.AddThemeColorOverride("font_outline_color", Colors.Black);
+        label.AddThemeConstantOverride("outline_size", 2);
     }
 
     private static void MakeHotspot(Button button, string fallbackText)
@@ -431,8 +521,10 @@ public partial class BarterWindow : AcceptDialog
         {
             var empty = new StyleBoxEmpty();
             button.AddThemeStyleboxOverride("normal", empty);
-            button.AddThemeStyleboxOverride("hover", new StyleBoxFlat { BgColor = new Color(0.55f, 0.95f, 0.55f, 0.14f) });
-            button.AddThemeStyleboxOverride("pressed", new StyleBoxFlat { BgColor = new Color(0.95f, 0.35f, 0.25f, 0.22f) });
+            button.AddThemeStyleboxOverride("focus", empty);
+            button.AddThemeStyleboxOverride("disabled", empty);
+            button.AddThemeStyleboxOverride("hover", new StyleBoxFlat { BgColor = new Color(1f, 0.85f, 0.45f, 0.10f) });
+            button.AddThemeStyleboxOverride("pressed", new StyleBoxFlat { BgColor = new Color(0.95f, 0.28f, 0.18f, 0.16f) });
         }
     }
 
@@ -443,5 +535,171 @@ public partial class BarterWindow : AcceptDialog
         float scale = Math.Clamp(MathF.Min(avail.X / BaseWidth, avail.Y / BaseHeight), 0.75f, 2.0f);
         _stage.Scale = new Vector2(scale, scale);
         _stage.Position = (avail - new Vector2(BaseWidth, BaseHeight) * scale) * 0.5f;
+    }
+
+    private sealed record BarterSpriteCell(string Key, string Name, int Quantity, Texture2D? Icon, string Tooltip);
+
+    private partial class BarterItemSlot : Control
+    {
+        public Func<Variant>? DragData;
+        public Func<Variant, bool>? Accepts;
+        public Action<Variant>? Dropped;
+        public Action? Selected;
+        public Action<bool>? Activated;
+        public Action? RightClicked;
+        public Texture2D? Icon;
+        private readonly Panel _highlight = new() { MouseFilter = MouseFilterEnum.Ignore, Visible = false };
+
+        public override void _Ready()
+        {
+            MouseFilter = MouseFilterEnum.Stop;
+            MouseDefaultCursorShape = CursorShape.PointingHand;
+            FocusMode = FocusModeEnum.None;
+            var style = new StyleBoxFlat
+            {
+                BgColor = new Color(0.95f, 0.82f, 0.35f, 0.14f),
+                BorderColor = new Color(0.95f, 0.84f, 0.38f, 0.85f),
+                BorderWidthLeft = 1,
+                BorderWidthRight = 1,
+                BorderWidthTop = 1,
+                BorderWidthBottom = 1
+            };
+            _highlight.AddThemeStyleboxOverride("panel", style);
+            AddChild(_highlight);
+            _highlight.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        }
+
+        public void SetSelected(bool selected) => _highlight.Visible = selected;
+
+        public override void _GuiInput(InputEvent input)
+        {
+            if (input is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } left)
+            {
+                Selected?.Invoke();
+                if (left.DoubleClick)
+                {
+                    Activated?.Invoke(left.ShiftPressed);
+                    AcceptEvent();
+                }
+            }
+            else if (input is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Right })
+            {
+                RightClicked?.Invoke();
+                AcceptEvent();
+            }
+        }
+
+        public override Variant _GetDragData(Vector2 position)
+        {
+            Variant data = DragData?.Invoke() ?? default;
+            if (data.VariantType == Variant.Type.Nil) return data;
+            if (Icon != null)
+            {
+                var preview = new TextureRect
+                {
+                    ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                    Texture = Icon,
+                    StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+                    CustomMinimumSize = new Vector2(84, 56),
+                    Size = new Vector2(84, 56),
+                    MouseFilter = MouseFilterEnum.Ignore,
+                    TextureFilter = TextureFilterEnum.Nearest
+                };
+                SetDragPreview(preview);
+            }
+            return data;
+        }
+
+        public override bool _CanDropData(Vector2 position, Variant data) => Accepts?.Invoke(data) == true;
+        public override void _DropData(Vector2 position, Variant data) { if (Accepts?.Invoke(data) == true) Dropped?.Invoke(data); }
+    }
+
+    private partial class BarterSpriteColumn : ScrollContainer
+    {
+        public Func<string, Variant>? DragData;
+        public Func<Variant, bool>? Accepts;
+        public Action<Variant>? Dropped;
+        public Action<string>? Selected;
+        public Action<string, bool>? Activated;
+        public Action<string>? RightClicked;
+
+        private VBoxContainer _rows = null!;
+        private readonly Dictionary<string, BarterItemSlot> _slots = new(StringComparer.Ordinal);
+
+        public override void _Ready()
+        {
+            HorizontalScrollMode = ScrollMode.Disabled;
+            VerticalScrollMode = ScrollMode.ShowNever;
+            AddThemeStyleboxOverride("panel", new StyleBoxEmpty());
+            _rows = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Pass };
+            _rows.AddThemeConstantOverride("separation", 2);
+            AddChild(_rows);
+        }
+
+        public void Refresh(IEnumerable<BarterSpriteCell> cells, string? selectedKey)
+        {
+            _slots.Clear();
+            foreach (Node child in _rows.GetChildren()) { _rows.RemoveChild(child); child.QueueFree(); }
+            foreach (BarterSpriteCell cell in cells)
+            {
+                if (cell.Quantity <= 0) continue;
+                var slot = new BarterItemSlot
+                {
+                    Name = "BarterSprite_" + cell.Key,
+                    CustomMinimumSize = new Vector2(0, 48),
+                    TooltipText = cell.Tooltip,
+                    Icon = cell.Icon,
+                    DragData = () => DragData?.Invoke(cell.Key) ?? default,
+                    Accepts = data => Accepts?.Invoke(data) == true,
+                    Dropped = data => Dropped?.Invoke(data),
+                    Selected = () => Selected?.Invoke(cell.Key),
+                    Activated = shift => Activated?.Invoke(cell.Key, shift),
+                    RightClicked = () => RightClicked?.Invoke(cell.Key)
+                };
+                _rows.AddChild(slot);
+                slot.SetSelected(cell.Key == selectedKey);
+                _slots[cell.Key] = slot;
+
+                var icon = new TextureRect
+                {
+                    ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                    Texture = cell.Icon,
+                    StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+                    MouseFilter = MouseFilterEnum.Ignore,
+                    TextureFilter = TextureFilterEnum.Nearest
+                };
+                slot.AddChild(icon);
+                icon.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+                icon.OffsetLeft = 4;
+                icon.OffsetTop = 3;
+                icon.OffsetRight = -4;
+                icon.OffsetBottom = -3;
+
+                if (cell.Quantity > 1)
+                {
+                    var qty = new Label
+                    {
+                        Text = $"x{cell.Quantity}",
+                        Position = new Vector2(3, 1),
+                        Size = new Vector2(72, 13),
+                        HorizontalAlignment = HorizontalAlignment.Left,
+                        MouseFilter = MouseFilterEnum.Ignore
+                    };
+                    ClassicUiFonts.Apply(qty, 101);
+                    qty.AddThemeColorOverride("font_color", new Color("f4f4ec"));
+                    qty.AddThemeColorOverride("font_outline_color", Colors.Black);
+                    qty.AddThemeConstantOverride("outline_size", 2);
+                    slot.AddChild(qty);
+                }
+            }
+        }
+
+        public void SetSelectedKey(string? selectedKey)
+        {
+            foreach (var (k, slot) in _slots) slot.SetSelected(k == selectedKey);
+        }
+
+        public override bool _CanDropData(Vector2 position, Variant data) => Accepts?.Invoke(data) == true;
+        public override void _DropData(Vector2 position, Variant data) { if (Accepts?.Invoke(data) == true) Dropped?.Invoke(data); }
     }
 }

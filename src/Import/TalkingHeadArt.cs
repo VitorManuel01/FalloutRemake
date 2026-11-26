@@ -89,6 +89,8 @@ public static class TalkingHeadArt
 
     public static TalkingHeadAssets? LoadHead(TalkingHeadModSources sources, string headPrefix, string backgroundFrm)
     {
+        if (sources.TryGetCachedHead(headPrefix, backgroundFrm, out TalkingHeadAssets? cached))
+            return cached;
         if (!sources.TryReadBase("color.pal", out byte[]? palette) || palette == null) return null;
         if (!sources.TryReadAny(backgroundFrm, out byte[]? bgRaw) || bgRaw == null) return null;
 
@@ -100,15 +102,21 @@ public static class TalkingHeadArt
         DecodedFrmAnimation? np = Optional("np");
         DecodedFrmAnimation? nf1 = Optional("nf1");
         DecodedFrmAnimation? nf2 = Optional("nf2");
-        if (np == null || nf1 == null || nf2 == null) return null;
+        if (np == null || nf1 == null || nf2 == null)
+        {
+            sources.CacheHead(headPrefix, backgroundFrm, null);
+            return null;
+        }
 
-        return new TalkingHeadAssets(
+        var assets = new TalkingHeadAssets(
             DecodeStaticFrm(bgRaw, palette),
             np, nf1, nf2,
             Optional("gp"), Optional("gf1"), Optional("gf2"),
             Optional("bp"), Optional("bf1"), Optional("bf2"),
             Optional("ng"), Optional("gn"),
             Optional("nb"), Optional("bn"));
+        sources.CacheHead(headPrefix, backgroundFrm, assets);
+        return assets;
     }
 }
 
@@ -134,6 +142,13 @@ public sealed class TalkingHeadModSources
 
     private readonly GameData _baseData;
     private readonly List<DatArchive> _modArchives;
+    private readonly Dictionary<string, TalkingHeadAssets?> _headCache = new(StringComparer.OrdinalIgnoreCase);
+
+    internal bool TryGetCachedHead(string headPrefix, string backgroundFrm, out TalkingHeadAssets? assets) =>
+        _headCache.TryGetValue($"{headPrefix}|{backgroundFrm}", out assets);
+
+    internal void CacheHead(string headPrefix, string backgroundFrm, TalkingHeadAssets? assets) =>
+        _headCache[$"{headPrefix}|{backgroundFrm}"] = assets;
 
     public TalkingHeadModSources(GameData baseData, IEnumerable<string>? extraModDirectories = null)
     {

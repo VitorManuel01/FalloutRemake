@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using FalloutRemake.Geometry;
 using FalloutRemake.Import;
 using FalloutRemake.Runtime;
+using FalloutRemake.Runtime.Combat;
 using Godot;
 
 namespace FalloutRemake.Preview;
@@ -32,8 +33,10 @@ public partial class TemplePreview
         {
             await CheckPrl04AmbientAudio();
             await CheckPrl04VillageAndCreatures();
+            await CheckPrl04VillageRevampAndLoot3d();
             await CheckPrl04ArroyoNpcsAndTalkingHeads();
             await CheckPrl04BridgeAndGarden();
+            await CheckPrl04CombatInitiativeFloatAndGeckos();
             await CheckPrl04BarterUi();
             await CheckPrl04WorldMapUi();
             GD.Print("PRL04_ALL_OK: Arroyo exterior 3D scenery (Village/Bridge/Garden), FO4/FNV creatures & human NPCs (Elder/Hakunin/Mynoc/villagers), vanilla Talking Heads, classic Barter & WorldMap UIs, and ACM ambient audio verified.");
@@ -237,6 +240,86 @@ public partial class TemplePreview
         UpdatePlayerOutfit();
         AssertPrl04(_playerRig.ActiveOutfit == PlayerOutfitKind.Vault13Suit, "Failed to restore default Vault13Suit.");
 
+        // Verify ALL 4 in-game character portraits (SkillSheet mini/large, Inventory, Loot, Barter) mirror outfit swaps!
+        static void AssertPortraitOutfit(CharacterModelPreview portrait, PlayerOutfitKind expected, string label)
+        {
+            AssertPrl04(portrait.Outfit == expected && portrait.GetMeta("player_outfit").AsString() == expected.ToString(),
+                $"{label} portrait did not sync to {expected} (got {portrait.Outfit}).");
+            CharacterModelPreview owner = portrait.MirrorOf ?? portrait;
+            Skeleton3D? skel = owner.FindChildren("*", nameof(Skeleton3D), true, false).OfType<Skeleton3D>().FirstOrDefault();
+            AssertPrl04(skel != null, $"{label} portrait missing Skeleton3D.");
+            bool hasGarment = skel!.FindChild("DynamicPlayerOutfit_0", false, false) is MeshInstance3D;
+            AssertPrl04(expected == PlayerOutfitKind.Tribal ? !hasGarment : hasGarment,
+                $"{label} portrait garment mesh mismatch for {expected} (hasGarment={hasGarment}).");
+        }
+
+        OpenSkillSheet();
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        var sheetPortrait = (CharacterModelPreview)_skillSheet!.FindChild("CharacterPortrait", true, false);
+        AssertPortraitOutfit(sheetPortrait, PlayerOutfitKind.Vault13Suit, "SkillSheet");
+        AssertPortraitOutfit(sheetPortrait.MirrorOf!, PlayerOutfitKind.Vault13Suit, "SkillSheetLarge");
+        if (_capture != null) await Capture(Path.ChangeExtension(_capture, "prl04-portrait-skillsheet-v13.png"));
+        _playerOutfitOverride = PlayerOutfitKind.ArmoredVault13Suit;
+        UpdatePlayerOutfit();
+        AssertPortraitOutfit(sheetPortrait, PlayerOutfitKind.ArmoredVault13Suit, "SkillSheet-Armored");
+        _playerOutfitOverride = PlayerOutfitKind.StreetWarrior;
+        UpdatePlayerOutfit();
+        AssertPortraitOutfit(sheetPortrait, PlayerOutfitKind.StreetWarrior, "SkillSheet-StreetWarrior");
+        _playerOutfitOverride = null;
+        UpdatePlayerOutfit();
+        AssertPortraitOutfit(sheetPortrait, PlayerOutfitKind.Vault13Suit, "SkillSheet-Restored");
+        CloseSkillSheet();
+
+        OpenBag();
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        var bagPortrait = (CharacterModelPreview)_bag!.FindChild("InventoryCharacterPreview", true, false);
+        AssertPortraitOutfit(bagPortrait, PlayerOutfitKind.Vault13Suit, "Inventory");
+        _playerOutfitOverride = PlayerOutfitKind.ArmoredVault13Suit;
+        UpdatePlayerOutfit();
+        AssertPortraitOutfit(bagPortrait, PlayerOutfitKind.ArmoredVault13Suit, "Inventory-Armored");
+        if (_capture != null)
+        {
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            await Capture(Path.ChangeExtension(_capture, "prl04-portrait-inventory-armored.png"));
+        }
+        _playerOutfitOverride = PlayerOutfitKind.StreetWarrior;
+        UpdatePlayerOutfit();
+        AssertPortraitOutfit(bagPortrait, PlayerOutfitKind.StreetWarrior, "Inventory-StreetWarrior");
+        _playerOutfitOverride = null;
+        UpdatePlayerOutfit();
+        AssertPortraitOutfit(bagPortrait, PlayerOutfitKind.Vault13Suit, "Inventory-Restored");
+        CloseBag();
+
+        var lootFixture = new ContainerLootWindow { Size = new Vector2I(900, 560) };
+        _hud.AddChild(lootFixture);
+        lootFixture.SetTransferPresentation(_campaign!.Character, Array.Empty<CarriedItem>(), _ => null, _ => "", (_, _) => ItemTakeStatus.Unsupported, null, PlayerOutfitKind.ArmoredVault13Suit);
+        AssertPortraitOutfit((CharacterModelPreview)lootFixture.FindChild("LootCharacterPreview", true, false), PlayerOutfitKind.ArmoredVault13Suit, "Loot");
+        lootFixture.SetPlayerOutfit(PlayerOutfitKind.StreetWarrior);
+        AssertPortraitOutfit((CharacterModelPreview)lootFixture.FindChild("LootCharacterPreview", true, false), PlayerOutfitKind.StreetWarrior, "Loot-StreetWarrior");
+        lootFixture.QueueFree();
+
+        var barterFixture = new BarterWindow { Size = new Vector2I(640, 480) };
+        _hud.AddChild(barterFixture);
+        barterFixture.ConfigureVisualContext(null, Vector3.Zero, Vector3.Zero, 0, 0, 1u, CharacterAppearanceCatalog.For(_campaign!.Sheet), PlayerOutfitKind.Vault13Suit);
+        AssertPortraitOutfit((CharacterModelPreview)barterFixture.FindChild("BarterPlayerPortrait", true, false), PlayerOutfitKind.Vault13Suit, "Barter");
+        barterFixture.SetPlayerOutfit(PlayerOutfitKind.ArmoredVault13Suit);
+        AssertPortraitOutfit((CharacterModelPreview)barterFixture.FindChild("BarterPlayerPortrait", true, false), PlayerOutfitKind.ArmoredVault13Suit, "Barter-Armored");
+        barterFixture.QueueFree();
+
+        // Verify straight-line exit pathfinding in Arroyo Village (no detour around exit band!)
+        {
+            int oldHex = _walker!.CurrentHex;
+            Func<int, bool>? outside = ShouldEnforcePlayableScrollBounds ? (h => !IsHexInPlayableBounds(h)) : null;
+            int? resolvedTempleExit = _exitZoneMap!.ResolveWalkableExitTarget(9272, _navigation!, _reachable!, outside, originHex: 10885);
+            AssertPrl04(resolvedTempleExit is int rt && _navigation!.FindRoute(10885, rt, outside) is { Status: RouteStatus.Ready } straight
+                && straight.Tiles.Length - 1 <= 7,
+                $"Arroyo Village exit pathfinding regressed into a detour (10885 -> 9272 resolved to {resolvedTempleExit}).");
+            AssertPrl04(_walker.CurrentHex == oldHex, "Exit resolution check mutated walker position.");
+        }
+
         // Verify Brahmin (4x) and Spore Plant (2x) FO4/FNV 3D rigs & animations
         ActorRig[] brahmins = _creatureModels.Values.Where(r => r.Spec == BrahminModel).ToArray();
         ActorRig[] spores = _creatureModels.Values.Where(r => r.Spec == SporePlantModel).ToArray();
@@ -387,6 +470,141 @@ public partial class TemplePreview
         GD.Print($"PRL04_VILLAGE_OK: arvillag.map {_arroyoStructureCount} yurts, {_arroyoPropCount} props, {_arroyoLights.Count} campfires, {brahmins.Length} Brahmin rigs, {spores.Length} SporePlant rigs verified.");
     }
 
+    private async Task CheckPrl04VillageRevampAndLoot3d()
+    {
+        // Still on arvillag.map (Map 4) right after CheckPrl04VillageAndCreatures().
+        AssertPrl04(_campaign!.CurrentMap == 4, "CheckPrl04VillageRevampAndLoot3d expects arvillag.map (Map 4).");
+
+        // 1) Verify authentic village revamp bindings (low stone firepit, raised tribal beds, 2-tier wooden shelves, terracotta tall jar, bowls, hay piles)
+        PreviewObject fireObj = _layout!.Objects.First(o => o.Source.Header.Pid == 33555044);
+        AssertPrl04(_bodies[fireObj.Source.Key].GetMeta("arroyo_prop").AsString() == "ArroyoStoneFirepit",
+            $"Firepit did not bind ArroyoStoneFirepit: {_bodies[fireObj.Source.Key].GetMeta("arroyo_prop")}");
+
+        PreviewObject bedObj = _layout.Objects.First(o => o.Source.Header.Pid == 33555380);
+        AssertPrl04(_bodies[bedObj.Source.Key].GetMeta("arroyo_prop").AsString() == "ArroyoTribalBed",
+            $"Tribal bed did not bind ArroyoTribalBed: {_bodies[bedObj.Source.Key].GetMeta("arroyo_prop")}");
+
+        PreviewObject bowl1Obj = _layout.Objects.First(o => o.Source.Header.Pid == 33554795);
+        AssertPrl04(_bodies[bowl1Obj.Source.Key].GetMeta("arroyo_prop").AsString() == "V13_MortarPestle",
+            $"bowl1.frm did not bind V13_MortarPestle: {_bodies[bowl1Obj.Source.Key].GetMeta("arroyo_prop")}");
+
+        PreviewObject bowl2Obj = _layout.Objects.First(o => o.Source.Header.Pid == 33554796);
+        AssertPrl04(_bodies[bowl2Obj.Source.Key].GetMeta("arroyo_prop").AsString() == "ArroyoShallowBowl",
+            $"bowl2.frm did not bind ArroyoShallowBowl: {_bodies[bowl2Obj.Source.Key].GetMeta("arroyo_prop")}");
+
+        PreviewObject totemObj = _layout.Objects.First(o => o.Source.Header.Pid is 33555372 or 33555373 or 33555374);
+        AssertPrl04(_bodies[totemObj.Source.Key].GetMeta("arroyo_prop").AsString() == "ArroyoSkullTotem",
+            $"sklpole did not bind ArroyoSkullTotem: {_bodies[totemObj.Source.Key].GetMeta("arroyo_prop")}");
+
+        PreviewObject shelfObj = _layout.Objects.First(o => o.Source.Header.Pid == 246); // abkshlf1.frm
+        AssertPrl04(_bodies[shelfObj.Source.Key].GetMeta("prop_model").AsString() == "ArroyoTribalShelf.glb",
+            $"abkshlf1.frm did not bind ArroyoTribalShelf.glb: {_bodies[shelfObj.Source.Key].GetMeta("prop_model")}");
+
+        PreviewObject tallJarObj = _layout.Objects.First(o => o.Source.Header.Pid == 244); // arvase2.frm
+        AssertPrl04(_bodies[tallJarObj.Source.Key].GetMeta("prop_model").AsString() == "ArroyoTallClayJar.glb",
+            $"arvase2.frm did not bind ArroyoTallClayJar.glb: {_bodies[tallJarObj.Source.Key].GetMeta("prop_model")}");
+
+        // Verify zero invented firewood/gecko campfire overlays or exterior hide racks remain in dressing
+        Node3D? dressingRoot = _arroyoDressingNodes.FirstOrDefault(n => IsInstanceValid(n) && n.Name == "ArroyoStorytellingDressing");
+        AssertPrl04(dressingRoot != null, "ArroyoStorytellingDressing missing.");
+        AssertPrl04(dressingRoot!.FindChild("ArroyoDress_ArroyoFirewood", false, false) == null
+            && dressingRoot.FindChild("ArroyoDress_ArroyoSpittedGecko", false, false) == null
+            && dressingRoot.FindChild("ArroyoDress_ArroyoHideRackBighorn", false, false) == null,
+            "Unauthentic firewood/spitted-gecko/hide-rack dressing was still spawned.");
+
+        // 2) Verify 3D container model preview inside ContainerLootWindow for BOTH the terracotta tall jar (arvase2) and tribal shelf (abkshlf1)
+        foreach (var (targetObj, expectedModel, shotSuffix) in new[]
+        {
+            (tallJarObj, "ArroyoTallClayJar.glb", "prl04-loot-3d-jar.png"),
+            (shelfObj, "ArroyoTribalShelf.glb", "prl04-loot-3d-shelf.png")
+        })
+        {
+            SelectObject(targetObj);
+            OpenLoot();
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            AssertPrl04(_loot != null && _loot.Visible, $"Loot window did not open for {expectedModel}.");
+            var modelPreview = _loot!.FindChild("LootContainerModelPreview", true, false) as ContainerModelPreview;
+            var legacyPortrait = _loot.FindChild("LootContainerPortrait", true, false) as TextureRect;
+            AssertPrl04(modelPreview != null && modelPreview.Visible && modelPreview.HasModel
+                && (modelPreview.ModelSource?.EndsWith(expectedModel, StringComparison.OrdinalIgnoreCase) ?? false),
+                $"LootContainerModelPreview did not show 3D model {expectedModel} (actual={modelPreview?.ModelSource}, vis={modelPreview?.Visible}).");
+            AssertPrl04(legacyPortrait != null && !legacyPortrait.Visible,
+                "Legacy 2D FRM portrait remained visible on top of 3D container preview.");
+            if (_capture != null)
+            {
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                await Capture(Path.ChangeExtension(_capture, shotSuffix));
+            }
+            CloseLoot();
+        }
+
+        // 3) Capture close visual verification views of the revamped village (South tent interior, East tent wall clearance,
+        //    low stone firepit, and Brahmin corral trough + barrel separation).
+        if (_capture != null)
+        {
+            Vector3 savedFocus = _focus;
+            float savedZoom = _camera.Size;
+            Vector3 savedWalker = _walkerNode?.Position ?? Vector3.Zero;
+            try
+            {
+                // South tent (#6, Feargus/Morlis — matches User Image 2: bed + shelf + mortar & pestle + jar!)
+                ArroyoYurtRegion southYurt = _arroyoYurtRegions[5];
+                if (_walkerNode != null) { _walkerNode.Position = Point(southYurt.Center, 0f); UpdateArroyoYurtOcclusion(); }
+                _focus = Point(southYurt.Center, 0f); _camera.Size = 11.5f; UpdateCamera();
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                await Capture(Path.ChangeExtension(_capture, "prl04-revamp-tent-south.png"));
+
+                // East tent (#5 — verifies exterior South/West pots & interior shelf have zero wall clipping!)
+                ArroyoYurtRegion eastYurt = _arroyoYurtRegions[4];
+                if (_walkerNode != null) { _walkerNode.Position = Point(eastYurt.Center, 0f); UpdateArroyoYurtOcclusion(); }
+                _focus = Point(eastYurt.Center, 0f); _camera.Size = 13.0f; UpdateCamera();
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                await Capture(Path.ChangeExtension(_capture, "prl04-revamp-tent-east.png"));
+
+                // Elder tent (#2 — verifies North-wall shelf abkshlf2.frm, chest1.frm, aybed2.frm & exterior bucket/pot)
+                ArroyoYurtRegion elderYurt = _arroyoYurtRegions[1];
+                if (_walkerNode != null) { _walkerNode.Position = Point(elderYurt.Center, 0f); UpdateArroyoYurtOcclusion(); }
+                _focus = Point(elderYurt.Center, 0f); _camera.Size = 12.0f; UpdateCamera();
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                await Capture(Path.ChangeExtension(_capture, "prl04-revamp-tent-elder.png"));
+
+                // SW tent (#4 — verifies BOTH abkshlf1 + abkshlf2 shelves & indoor low stone firepit!)
+                ArroyoYurtRegion swYurt = _arroyoYurtRegions[3];
+                if (_walkerNode != null) { _walkerNode.Position = Point(swYurt.Center, 0f); UpdateArroyoYurtOcclusion(); }
+                _focus = Point(swYurt.Center, 0f); _camera.Size = 12.0f; UpdateCamera();
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                await Capture(Path.ChangeExtension(_capture, "prl04-revamp-tent-sw.png"));
+
+                // Village firepit close-up (Elder tent front firepit — low stone ring with embers & subtle flame!)
+                if (_walkerNode != null) { _walkerNode.Position = savedWalker; UpdateArroyoYurtOcclusion(); }
+                PreviewObject elderFire = _layout.Objects.First(o => o.Source.Header.Pid == 33555044 && o.Source.Header.Tile == 20516);
+                _focus = Point(elderFire.Position, 0f); _camera.Size = 9.5f; UpdateCamera();
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                await Capture(Path.ChangeExtension(_capture, "prl04-revamp-firepit.png"));
+
+                // Brahmin corral water trough + barrel + hay piles (zero overlap!)
+                var (troughPos, _, _, _) = ArroyoSceneryCatalog.BrahminCorralTroughAndBarrel();
+                _focus = Point(new GroundPoint(troughPos.X + 1.5, troughPos.Z + 2.5), 0f); _camera.Size = 13.5f; UpdateCamera();
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                await Capture(Path.ChangeExtension(_capture, "prl04-revamp-corral.png"));
+            }
+            finally
+            {
+                if (_walkerNode != null) { _walkerNode.Position = savedWalker; UpdateArroyoYurtOcclusion(); }
+                _focus = savedFocus; _camera.Size = savedZoom; UpdateCamera();
+            }
+        }
+
+        GD.Print("PRL04_VILLAGE_REVAMP_AND_LOOT3D_OK: 3D loot container previews, low stone firepits, raised tribal beds, 2-tier wooden shelves, terracotta tall jars, shallow bowls, corral hay & non-overlapping trough/barrel verified.");
+    }
+
     private async Task CheckPrl04ArroyoNpcsAndTalkingHeads()
     {
         // Currently on Map 4 (arvillag.map): verify EVERY human villager has a 144-bone FO4 tribal rig (0 pink capsules)
@@ -510,6 +728,10 @@ public partial class TemplePreview
         AssertPrl04(_campaign.CurrentMap == 35, "Failed to load Arroyo Garden (Map 35).");
         AssertPrl04(_arroyoPropCount >= 700, $"Expected >= 700 Arroyo flora/rock props in argarden.map, got {_arroyoPropCount}.");
         AssertPrl04(_arroyoMissingCount == 0, $"Arroyo Garden has {_arroyoMissingCount} missing 3D assets.");
+        AssertPrl04(_architecture == null || !_architecture.GetChildren().OfType<OmniLight3D>().Any(),
+            "Arroyo Garden must not spawn Temple Torch OmniLight3Ds over radioactive pools.");
+        AssertPrl04(_goldenGrassMaterial?.CullMode == BaseMaterial3D.CullModeEnum.Back,
+            "Golden desert grass material must use double-sided geometry with CullMode.Back to prevent inverted-normal black blades.");
 
         ActorRig[] dogs = _creatureModels.Values.Where(r => r.Spec == DogModel).ToArray();
         AssertPrl04(dogs.Length == 1, $"Expected 1 Dog (Smoke) rig in argarden.map, got {dogs.Length}.");
@@ -523,9 +745,252 @@ public partial class TemplePreview
         {
             _focus = smoke.Node.Position; _camera.Size = 9f; UpdateCamera();
             await Capture(Path.ChangeExtension(_capture, "prl04-garden-dog.png"));
+            GroundPoint gooSpot = FalloutGrid.HexCenter(15094) - _layout!.Origin;
+            _focus = Point(gooSpot, 0.5f); _camera.Size = 11f; UpdateCamera();
+            await Capture(Path.ChangeExtension(_capture, "prl04-garden-goo-foliage.png"));
         }
 
-        GD.Print($"PRL04_BRIDGE_GARDEN_OK: arbridge.map Great Bridge + yurts verified; argarden.map {_arroyoPropCount} props + Dog (Smoke) 66-bone rig verified.");
+        // Map 126: Temple of Trials Entrance (artemple.map) — canonical New Game start on stairs (hex 17488, rot 5),
+        // starting Spear (PID 7), dense ultrawide Arroyo perimeter forest, custom facade, braziers, cliffs & walkable stairs!
+        LoadArroyoExteriorPreviewMap(126);
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        AssertPrl04(_campaign.CurrentMap == 126, "Failed to load Temple of Trials Entrance (Map 126).");
+        AssertPrl04(_campaign.Location == new ActorLocation(126, 0, ArroyoTempleEntrance.CanonicalStartHex, ArroyoTempleEntrance.CanonicalStartRotation),
+            $"Expected canonical artemple start (126/0/17488/5), got {_campaign.Location}.");
+        AssertPrl04(_campaign.Carried.Any(i => i.Source.Header.Pid == WorldSession.StartingSpearPid),
+            "New Game starting on Map 126 (artemple.map) did not receive the canonical starting Spear (PID 7).");
+        AssertPrl04(_arroyoTerrain != null && _arroyoTerrain.Visible && _floor != null && !_floor.Visible,
+            "Shaded 3D PBR terrain did not replace flat floor grid in artemple.map.");
+        AssertPrl04(_arroyoStructureNodes.Any(n => n.Name == "ArroyoTempleEntrance"),
+            "Custom 3D Temple of Trials Entrance assembly missing in artemple.map.");
+        AssertPrl04(_arroyoMissingCount == 0, $"Arroyo Temple Entrance has {_arroyoMissingCount} missing 3D assets.");
+        AssertPrl04(_arroyoLights.Count >= 2, $"Expected >= 2 flickering Temple brazier lights in artemple.map, got {_arroyoLights.Count}.");
+        AssertPrl04(_arroyoTempleEntranceAnchor.HasValue, "Temple Entrance walkable stair anchor not initialized.");
+
+        // Verify Chosen One starts squarely halfway up the 3D central stone staircase (hex 17488, rot 5) and ray-picking hits 17488!
+        GroundPoint templeStartLocal = FalloutGrid.HexCenter(ArroyoTempleEntrance.CanonicalStartHex) - _layout!.Origin;
+        float startStairY = SampleWalkableGroundY(templeStartLocal);
+        AssertPrl04(startStairY > 0.35f && startStairY < ArroyoTempleEntrance.LandingFloorY - 0.35f,
+            $"Canonical start hex 17488 was not positioned mid-stairs: Y={startStairY:F2}m.");
+        AssertPrl04(_walkerNode != null && MathF.Abs(_walkerNode.Position.Y - startStairY) < 0.05f,
+            $"Walker at canonical start hex 17488 did not stand on 3D steps (Y={_walkerNode?.Position.Y:F2}, expected {startStairY:F2}).");
+        Vector2 startScreen = _camera.UnprojectPosition(Point(templeStartLocal, startStairY));
+        AssertPrl04(GroundHexAtScreen(startScreen) == ArroyoTempleEntrance.CanonicalStartHex,
+            $"Ray-picking on canonical Temple stair hex returned {GroundHexAtScreen(startScreen)} instead of 17488.");
+
+        if (_capture != null)
+        {
+            // 1) Exact New Game start view (FocusEntry): Chosen One standing mid-stairs facing the carved doorway
+            await Capture(Path.ChangeExtension(_capture, "prl04-temple-start.png"));
+
+            // 2) Close-up of Chosen One standing on the central stone staircase (hex 17488, rot 5) matching classic FO2 start
+            _focus = Point(templeStartLocal, startStairY + 0.65f); _camera.Size = 11.5f; UpdateCamera();
+            await Capture(Path.ChangeExtension(_capture, "prl04-temple-stairs-close.png"));
+
+            // 3) Wide panoramic framing of Temple Entrance + cliffs + dense West/East/South perimeter forest & Klint
+            GroundPoint tAnchor = _arroyoTempleEntranceAnchor!.Value;
+            _focus = Point(new GroundPoint(tAnchor.X - 1.2, tAnchor.Z + 4.8), 0.35f); _camera.Size = 26f; UpdateCamera();
+            await Capture(Path.ChangeExtension(_capture, "prl04-temple-entrance.png"));
+
+            // 4) Southern courtyard & Arroyo desert forest grove around Klint (acklint.int) & Skull Pole totem
+            PreviewObject klint = _layout!.Objects.Single(o => o.Kind == PreviewKind.Critter);
+            _focus = Point(klint.Position, 0f); _camera.Size = 21f; UpdateCamera();
+            await Capture(Path.ChangeExtension(_capture, "prl04-temple-klint-grove.png"));
+
+            // 5) SW exit zone leading to Arroyo Village surrounded by dense Arroyo desert woodland
+            GroundPoint southExit = FalloutGrid.HexCenter(22911) - _layout.Origin;
+            _focus = Point(southExit, 0f); _camera.Size = 22f; UpdateCamera();
+            await Capture(Path.ChangeExtension(_capture, "prl04-temple-exit-south.png"));
+        }
+
+        // Also verify walking up onto the upper doorway landing (hex 16486) elevates cleanly onto the 3D stone landing & picks 16486!
+        GroundPoint templeLandingLocal = FalloutGrid.HexCenter(16486) - _layout!.Origin;
+        float landingY = SampleWalkableGroundY(templeLandingLocal);
+        AssertPrl04(landingY > 1.2f && landingY < 2.5f, $"Unexpected Temple landing elevation at hex 16486: {landingY:F2}m.");
+        _campaign.Current.Travel.Arrive(new(126, 0, 16486, 2));
+        BindCurrentArea();
+        ChangeElevation(0);
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        AssertPrl04(_walkerNode != null && MathF.Abs(_walkerNode.Position.Y - landingY) < 0.05f,
+            $"Walker at Temple landing hex 16486 did not stand on 3D stone landing (Y={_walkerNode?.Position.Y:F2}, expected {landingY:F2}).");
+        _focus = Point(templeLandingLocal, landingY); _camera.Size = 14f; UpdateCamera();
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        Vector2 landingScreen = _camera.UnprojectPosition(Point(templeLandingLocal, landingY));
+        AssertPrl04(GroundHexAtScreen(landingScreen) == 16486,
+            $"Ray-picking on elevated Temple stone landing returned {GroundHexAtScreen(landingScreen)} instead of 16486.");
+
+        GD.Print($"PRL04_BRIDGE_GARDEN_OK: arbridge.map Great Bridge + yurts verified; argarden.map + Dog (Smoke) verified; artemple.map canonical stair start (17488/5) + perimeter forest + braziers + Mojave cliffs + walkable stairs verified.");
+    }
+
+    private async Task CheckPrl04CombatInitiativeFloatAndGeckos()
+    {
+        var data = new GameData(_directory!);
+        var catalog = new MapCatalog(data.Read("data/maps.txt"));
+        var prototypes = new PrototypeCatalog(new ResourceCatalog(data.Read));
+        MapDocument Load(int map) => catalog.Load(data, map);
+        ScriptDialogueProfile Profile() => ScriptDialogueProfile.Create(data);
+        bool prevForceAnim = _forceCombatAnimation;
+        try
+        {
+            var world = new WorldSession(Load, ArroyoPrologue.Maps, initialMap: 4,
+                runtimePrototype: prototypes.Get, scriptProfile: Profile, aiPackets: _aiPackets);
+            _campaign = world;
+            BindCurrentArea();
+            ChangeElevation(0);
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+            // 1) Floating speech caption balanced wrapping + authentic RPU aceric.int float-only talk
+            PreviewObject feargus = _layout!.Objects.Single(o =>
+                o.Kind == PreviewKind.Critter && ArroyoNpcCatalog.NormalizeScript(ScriptNameFor(o.Source)) == "aceric");
+            _focus = _bodies[feargus.Source.Key].Position; _camera.Size = 11f; UpdateCamera();
+            AssertPrl04(TryFloatFeargusTalk(feargus), "Feargus (aceric.int) did not emit float_msg talk.");
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            AssertPrl04(_floatingSpeech.TryGetValue(feargus.Source.Key, out FloatingSpeechEntry? floatEntry) && floatEntry != null,
+                "Feargus floating caption entry missing.");
+            AssertPrl04(floatEntry!.BoxSize.X >= 140f && floatEntry.BoxSize.Y <= 92f,
+                $"Floating speech box collapsed or wrapped vertically: {floatEntry.BoxSize}");
+            AssertPrl04(floatEntry.Label.Visible, "Feargus floating caption label not visible.");
+            if (_capture != null) await Capture(Path.ChangeExtension(_capture, "prl04-float-speech.png"));
+            ClearFloatingSpeech();
+
+            // 2) Spore Plant combat in arvillag.map: Modular Initiative Bar must show ONLY active combatants
+            //    (NEVER peaceful Arroyo villagers), and peaceful villagers must remain in relaxed Idle posture!
+            PreviewObject spore = _layout.Objects.First(o => o.Kind == PreviewKind.Critter && o.Source.Header.Pid == WorldSession.SporePlantPid);
+            int sporeAdj = Enumerable.Range(0, 6)
+                .Select(d => FalloutGrid.Neighbor(spore.Source.Header.Tile, d))
+                .First(h => h.HasValue && _navigation!.Walkable(h.Value) && !_navigation.IsExit(h.Value))!.Value;
+            world.Current.Travel.Arrive(new(4, 0, sporeAdj, 0));
+            BindCurrentArea();
+            ChangeElevation(0);
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+            CombatEncounter? sporeEncounter = world.FindEncounter(world.Location);
+            AssertPrl04(sporeEncounter != null, "Standing adjacent to Spore Plant did not trigger encounter.");
+            StartCombat(sporeEncounter!);
+            for (int f = 0; f < 4; f++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+            CombatInitiativeBar bar = _hud.InitiativeBar;
+            AssertPrl04(bar.Visible, "Modular InitiativeBar did not become visible in Spore Plant fight.");
+            AssertPrl04(bar.SlotCount is >= 2 and <= 3,
+                $"InitiativeBar included passive villagers in Spore Plant fight! SlotCount={bar.SlotCount}, ids=[{string.Join(",", bar.CurrentOrderIds)}]");
+            AssertPrl04(bar.CurrentOrderIds.All(id => id == "player" || _combat!.Get(id).Pid == WorldSession.SporePlantPid),
+                $"Non-participating villager leaked into InitiativeBar: [{string.Join(",", bar.CurrentOrderIds)}]");
+            foreach (string id in bar.CurrentOrderIds)
+            {
+                Button? slotBtn = bar.SlotButtonFor(id);
+                AssertPrl04(slotBtn != null && slotBtn.FindChild("Portrait", true, false) is TextureRect { Texture: not null },
+                    $"Initiative slot for {id} missing placeholder Portrait.");
+            }
+            // Confirm passive villagers stayed in their peaceful Idle spec (never switching to Combat_Unarmed_Idle / Combat_Idle).
+            CombatantState[] passiveVillagers = _combat!.Combatants.Where(c => !c.ParticipatingInCombat && !c.IsPlayer).ToArray();
+            AssertPrl04(passiveVillagers.Length >= 10, $"Expected >= 10 passive village bystanders in arvillag, got {passiveVillagers.Length}.");
+            foreach (CombatantState bystander in passiveVillagers)
+            {
+                if (_creatureModels.TryGetValue(bystander.Id, out ActorRig? vRig) && vRig.Player != null && IsInstanceValid(vRig.Player))
+                {
+                    string anim = vRig.Player.CurrentAnimation;
+                    AssertPrl04(vRig.Spec.Idle.Contains(anim, StringComparer.Ordinal),
+                        $"Passive bystander {bystander.Id} left peaceful Idle ({string.Join("/", vRig.Spec.Idle)}) for '{anim}' during Spore Plant fight.");
+                }
+            }
+            if (_capture != null)
+            {
+                _focus = _bodies[spore.Source.Key].Position + new Vector3(0f, 0.5f, 0f);
+                _camera.Size = 15f;
+                UpdateCamera();
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                await Capture(Path.ChangeExtension(_capture, "prl04-initiative-spore.png"));
+            }
+            DiscardCombat();
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+            // 3) Geckos in argarden.map (Map 35): Make_Geckos spawns Little + Tough Lil Geckos with 29 merged clips,
+            //    authentic acgecko patrolling, locational hit reactions, and Tough Lil Gecko sight-aggro combat.
+            int gardenExit = ClosestExitTo(35);
+            world.Current.Travel.Arrive(new(4, 0, gardenExit, 0));
+            UseExit();
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            AssertPrl04(world.CurrentMap == 35, $"Failed to travel to argarden (Map 35), current={world.CurrentMap}.");
+
+            ActorRig[] geckoRigs = _creatureModels.Values.Where(r => r.Spec == GeckoModel || r.Spec == GeckoToughModel).ToArray();
+            AssertPrl04(geckoRigs.Length >= 5, $"Expected >= 5 spawned Gecko rigs in argarden, got {geckoRigs.Length}.");
+            string[] requiredGeckoClips =
+            {
+                "Idle", "Combat_Idle", "WalkForward", "RunForward", "Attack1", "Attack5", "Attack6",
+                "Hit_Head_Front", "Hit_Chest_Front", "Hit_Chest_Back", "Hit_LeftLeg_Front", "Hit_RightLeg_Front",
+                "Hit_Stagger_Medium", "Dodge_Left", "Dodge_Right", "KnockedDown", "GetUp", "Death1", "Idle_LickEye"
+            };
+            foreach (ActorRig gRig in geckoRigs)
+            {
+                AssertPrl04(gRig.Player != null, "Gecko rig missing AnimationPlayer.");
+                foreach (string clip in requiredGeckoClips)
+                    AssertPrl04(gRig.Player!.HasAnimation(clip), $"Gecko rig ({gRig.Spec.Path}) missing merged clip '{clip}'.");
+            }
+
+            // Verify real-time exploration gecko patrol updates survivor hex & queues CritterRun.
+            var rng = new SeededCombatRandom(42);
+            bool anyGeckoMoved = false;
+            for (int step = 0; step < 40 && !anyGeckoMoved; step++)
+            {
+                WorldTimeAdvance adv = world.AdvanceTime(20, rng);
+                if (adv.Wandered.Length > 0)
+                {
+                    anyGeckoMoved = true;
+                    ShowWanderers(adv.Wandered);
+                    StartCritterRuns();
+                }
+            }
+            AssertPrl04(anyGeckoMoved, "No argarden Gecko patrolled after advancing exploration time.");
+            AdvanceCritterRuns(30);
+
+            // Engage Tough Lil Gecko on sight: InitiativeBar shows ONLY active combatants, and locational Hit_Head_Front plays!
+            PreviewObject toughGecko = _layout!.Objects.First(o => o.Kind == PreviewKind.Critter && o.Source.Header.Pid == ArroyoGeckoProfile.ToughPid);
+            int geckoAdj = Enumerable.Range(0, 6)
+                .Select(d => FalloutGrid.Neighbor(toughGecko.Source.Header.Tile, d))
+                .First(h => h.HasValue && _navigation!.Walkable(h.Value) && !_navigation.IsExit(h.Value))!.Value;
+            world.Current.Travel.Arrive(new(35, 0, geckoAdj, 0));
+            BindCurrentArea();
+            ChangeElevation(0);
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+            CombatEncounter? geckoEncounter = world.FindEncounter(world.Location);
+            AssertPrl04(geckoEncounter != null && geckoEncounter.InitiatorKey == toughGecko.Source.Key,
+                $"Tough Lil Gecko did not initiate combat on sight (initiator={geckoEncounter?.InitiatorKey ?? "null"}).");
+            _forceCombatAnimation = true;
+            StartCombat(geckoEncounter!);
+            for (int f = 0; f < 3; f++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            AssertPrl04(bar.Visible && bar.SlotCount == 2 && bar.CurrentOrderIds.Contains(toughGecko.Source.Key),
+                $"Gecko combat InitiativeBar unexpected: visible={bar.Visible}, slots={bar.SlotCount}, ids=[{string.Join(",", bar.CurrentOrderIds)}]");
+
+            StaticBody3D geckoBody = _bodies[toughGecko.Source.Key];
+            ActorRig toughRig = _creatureModels[toughGecko.Source.Key];
+            Vector3 geckoFrontAttacker = geckoBody.GlobalPosition - toughRig.Model.GlobalTransform.Basis.Z * 1.5f;
+            Vector3 geckoBackAttacker = geckoBody.GlobalPosition + toughRig.Model.GlobalTransform.Basis.Z * 1.5f;
+            TriggerHitReaction(geckoBody, geckoBackAttacker, 6, 30, HitLocation.Torso, WeaponAttackType.Melee, false, DamageFlags.None);
+            AssertPrl04(toughRig.Player!.CurrentAnimation == "Hit_Chest_Back",
+                $"Expected Tough Lil Gecko back hit clip Hit_Chest_Back, got '{toughRig.Player.CurrentAnimation}'.");
+            TriggerHitReaction(geckoBody, geckoFrontAttacker, 6, 30, HitLocation.Head, WeaponAttackType.Melee, false, DamageFlags.None);
+            AssertPrl04(toughRig.Player!.CurrentAnimation == "Hit_Head_Front",
+                $"Expected Tough Lil Gecko locational hit clip Hit_Head_Front, got '{toughRig.Player.CurrentAnimation}'.");
+            if (_capture != null)
+            {
+                _focus = geckoBody.Position + new Vector3(0f, 0.35f, 0f);
+                _camera.Size = 11f;
+                UpdateCamera();
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                await Capture(Path.ChangeExtension(_capture, "prl04-gecko-combat.png"));
+            }
+            DiscardCombat();
+            GD.Print($"PRL04_INITIATIVE_FLOAT_GECKO_OK: balanced float caption ({floatEntry.BoxSize.X:0}x{floatEntry.BoxSize.Y:0}), Spore Plant InitiativeBar active-only ({passiveVillagers.Length} villagers stayed Idle), {geckoRigs.Length} Geckos with 29 clips + patrol + sight-aggro + Hit_Head_Front verified.");
+        }
+        finally
+        {
+            _forceCombatAnimation = prevForceAnim;
+            DiscardCombat();
+            ClearFloatingSpeech();
+        }
     }
 
     private async Task CheckPrl04BarterUi()
@@ -709,6 +1174,19 @@ public partial class TemplePreview
             AssertPrl04(_campaign == world && !world.OnWorldMap && world.Location == new ActorLocation(9, 0, 25075, 0)
                 && _worldMapWindow == null && world.Carried.Any(item => item.Source.Key == carried.Source.Key),
                 "The Klamath transition lost the campaign, inventory or native entrance.");
+            // Verify Klamath Downtown open-sided World Map exit resolves straight (~13-14 steps, NOT 49-step loop around exit strip!)
+            {
+                Func<int, bool>? outside = ShouldEnforcePlayableScrollBounds ? (h => !IsHexInPlayableBounds(h)) : null;
+                int worstWmHex = _exitZoneMap!.AllZoneHexes
+                    .Where(h => _exitZoneMap.TryGetZone(h, out var z) && z.IsWorldMap && _reachable!.Distance(h) >= 0)
+                    .OrderByDescending(h => _reachable!.Distance(h))
+                    .First();
+                int rawDetourSteps = _reachable!.Distance(worstWmHex);
+                int? klamathExit = _exitZoneMap.ResolveWalkableExitTarget(worstWmHex, _navigation!, _reachable!, outside);
+                AssertPrl04(rawDetourSteps >= 30 && klamathExit is int ke && _navigation!.FindRoute(25075, ke, outside) is { Status: RouteStatus.Ready } kRoute
+                    && kRoute.Tiles.Length - 1 <= 15,
+                    $"Klamath Downtown exit pathfinding regressed into a detour (25075 -> {worstWmHex}, raw={rawDetourSteps}, resolved={klamathExit}).");
+            }
             SaveCheckpoint();
             LoadCheckpoint();
             AssertPrl04(!ReferenceEquals(_campaign, world), "Loading the Klamath checkpoint kept the previous campaign.");

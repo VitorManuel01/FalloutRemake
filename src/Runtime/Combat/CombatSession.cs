@@ -919,10 +919,17 @@ public sealed partial class CombatSession : ICombatSession
             else if (defender.WhoHitMe is not string danger || CombatAi.Rating(attacker) > CombatAi.Rating(Get(danger))) defender.WhoHitMe = attacker.Id;
         }
         defender.DamageTaken += damage;
-        // A passive critter (a villager, an unprovoked gecko) is no onlooker: only a blow to itself or its script wakes it.
-        foreach (CombatantState onlooker in _combatants.Where(c => c.Alive && !c.Engaging && !(c.Passive && c != defender)))
+        // A passive bystander (a villager) is no onlooker for another team's fight; only a blow to itself or its script
+        // wakes it. Wild pack critters sharing TEAM_ARROYO_GECKO (49) do wake when they witness a packmate attacked.
+        foreach (CombatantState onlooker in _combatants.Where(c => c.Alive && !c.Engaging
+            && (!c.Passive || c == defender || (c.Team == defender.Team && c.Team == ArroyoGeckoProfile.Team && attacker.Team != c.Team))))
         {
             if (!CritterSight.WithinPerception(onlooker.Hex, onlooker.Rotation, false, onlooker.Perception, defender.Hex, inCombat: true, SneakOf(defender))) continue;
+            if (onlooker.Passive && onlooker.Team == defender.Team && onlooker.Team == ArroyoGeckoProfile.Team)
+            {
+                onlooker.Passive = false;
+                onlooker.WhoHitMe ??= attacker.Id;
+            }
             onlooker.Engaging = true;
             if (!defender.Alive && defender.WhoHitMe is string killer
                 && !CritterSight.WithinPerception(onlooker.Hex, onlooker.Rotation, false, onlooker.Perception, Get(killer).Hex, inCombat: true, SneakOf(Get(killer))))
