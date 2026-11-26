@@ -504,49 +504,61 @@ void fragment() {
     {
         var mats = new Dictionary<KlamathMatSlot, StandardMaterial3D>
         {
-            // Cool dark slate-charcoal pre-war basalt/concrete (ZERO horizontal lines, crisp aggregate normal!)
+            // Authentic Fallout 2 dark charcoal-slate basalt & large aged masonry blocks
             [KlamathMatSlot.DarkArtDeco] = LoadKlamathWallPbrMaterial(
-                "KlaWall_DarkArtDeco", new Color(0.90f, 0.93f, 0.97f), roughnessScale: 0.95f, metallic: 0.0f, normalScale: 1.05f, useMetallicMap: false, specular: 0.18f),
+                "KlaWall_DarkArtDeco", new Color(0.96f, 0.98f, 1.00f), roughnessScale: 0.96f, metallic: 0.0f, normalScale: 1.05f, useMetallicMap: false, specular: 0.10f),
             [KlamathMatSlot.RedBrick] = LoadKlamathWallPbrMaterial(
-                "KlaWall_RedBrick", new Color(0.84f, 0.80f, 0.77f), roughnessScale: 0.96f, metallic: 0.0f, normalScale: 1.15f, useMetallicMap: false, specular: 0.16f),
+                "KlaWall_RedBrick", new Color(0.95f, 0.95f, 0.96f), roughnessScale: 0.97f, metallic: 0.0f, normalScale: 1.32f, useMetallicMap: false, specular: 0.10f),
+            // Neutral dark-grey plaster -> renders true desaturated FO2 neutral grey in both lit & shadowed rooms!
             [KlamathMatSlot.InteriorPlaster] = LoadKlamathWallPbrMaterial(
-                "KlaWall_InteriorPlaster", new Color(0.84f, 0.91f, 0.99f), roughnessScale: 0.96f, metallic: 0.0f, normalScale: 0.72f, useMetallicMap: false, specular: 0.10f, weatheringMode: 2f),
+                "KlaWall_InteriorPlaster", new Color(0.96f, 0.98f, 1.00f), roughnessScale: 0.98f, metallic: 0.0f, normalScale: 0.96f, useMetallicMap: false, specular: 0.06f, weatheringMode: 2f),
             // True metallic galvanized zinc vs matte flaky rust!
             [KlamathMatSlot.ShackCorrugated] = LoadKlamathWallPbrMaterial(
                 "KlaWall_ShackCorrugated", new Color(0.95f, 0.93f, 0.91f), roughnessScale: 0.92f, metallic: 0.82f, normalScale: 1.10f, useMetallicMap: true, specular: 0.42f),
             [KlamathMatSlot.ShackMetal] = LoadKlamathWallPbrMaterial(
                 "KlaWall_ShackMetal", new Color(0.95f, 0.92f, 0.88f), roughnessScale: 0.92f, metallic: 0.78f, normalScale: 1.10f, useMetallicMap: true, specular: 0.40f),
             [KlamathMatSlot.Cinderblock] = LoadKlamathWallPbrMaterial(
-                "KlaWall_Cinderblock", new Color(0.88f, 0.88f, 0.90f), roughnessScale: 0.96f, metallic: 0.0f, normalScale: 0.90f, useMetallicMap: false, specular: 0.16f),
+                "KlaWall_Cinderblock", new Color(0.88f, 0.88f, 0.90f), roughnessScale: 0.96f, metallic: 0.0f, normalScale: 0.90f, useMetallicMap: false, specular: 0.12f),
 
-            [KlamathMatSlot.WallCap] = LoadKlamathWallPbrMaterial(
-                "KlaWall_DarkArtDeco", new Color(0.96f, 0.98f, 1.02f), roughnessScale: 0.94f, metallic: 0.0f, normalScale: 0.80f, useMetallicMap: false, specular: 0.18f, weatheringMode: 0f),
+            // Uniform, thick, ultra-matte neutral dark charcoal Fallout 2 wall top cut plane (ZERO blue sky sheen, ZERO #000 void!)
+            [KlamathMatSlot.WallCap] = _worldResources.Own(new StandardMaterial3D
+            {
+                AlbedoColor = new Color(0.155f, 0.158f, 0.162f),
+                Roughness = 0.99f,
+                Metallic = 0.0f,
+                MetallicSpecular = 0.02f
+            }),
             [KlamathMatSlot.TrimDark] = LoadKlamathWallPbrMaterial(
-                "KlaWall_DarkArtDeco", new Color(1.16f, 1.18f, 1.22f), roughnessScale: 0.90f, metallic: 0.0f, normalScale: 0.85f, useMetallicMap: false, specular: 0.24f),
+                "KlaWall_TrimDark", new Color(0.96f, 0.98f, 1.00f), roughnessScale: 0.96f, metallic: 0.0f, normalScale: 0.88f, useMetallicMap: false, specular: 0.08f),
             [KlamathMatSlot.TrimBrickStone] = LoadKlamathWallPbrMaterial(
-                "KlaWall_DarkArtDeco", new Color(1.04f, 1.02f, 1.02f), roughnessScale: 0.93f, metallic: 0.0f, normalScale: 0.88f, useMetallicMap: false, specular: 0.20f),
-            [KlamathMatSlot.TrimInteriorCap] = LoadKlamathWallPbrMaterial(
-                "KlaWall_DarkArtDeco", new Color(1.10f, 1.13f, 1.17f), roughnessScale: 0.92f, metallic: 0.0f, normalScale: 0.78f, useMetallicMap: false, specular: 0.20f, weatheringMode: 0f),
+                "KlaWall_TrimDark", new Color(0.92f, 0.94f, 0.96f), roughnessScale: 0.97f, metallic: 0.0f, normalScale: 0.92f, useMetallicMap: false, specular: 0.08f),
+            [KlamathMatSlot.TrimInteriorCap] = _worldResources.Own(new StandardMaterial3D
+            {
+                AlbedoColor = new Color(0.155f, 0.158f, 0.162f),
+                Roughness = 0.99f,
+                Metallic = 0.0f,
+                MetallicSpecular = 0.02f
+            }),
             [KlamathMatSlot.TrimInteriorBase] = _worldResources.Own(new StandardMaterial3D
             {
-                AlbedoColor = new Color(0.068f, 0.065f, 0.063f),
-                Roughness = 0.95f,
+                AlbedoColor = new Color(0.105f, 0.112f, 0.122f),
+                Roughness = 0.98f,
                 Metallic = 0.0f,
-                MetallicSpecular = 0.12f
+                MetallicSpecular = 0.05f
             }),
             [KlamathMatSlot.CavityShadow] = _worldResources.Own(new StandardMaterial3D
             {
-                AlbedoColor = new Color(0.035f, 0.038f, 0.042f),
-                Roughness = 0.98f,
+                AlbedoColor = new Color(0.055f, 0.058f, 0.064f),
+                Roughness = 0.99f,
                 Metallic = 0.0f,
-                MetallicSpecular = 0.08f
+                MetallicSpecular = 0.03f
             }),
             [KlamathMatSlot.BronzeAccent] = _worldResources.Own(new StandardMaterial3D
             {
-                AlbedoColor = new Color(0.46f, 0.31f, 0.16f),
-                Roughness = 0.44f,
-                Metallic = 0.78f,
-                MetallicSpecular = 0.60f
+                AlbedoColor = new Color(0.36f, 0.24f, 0.12f),
+                Roughness = 0.56f,
+                Metallic = 0.68f,
+                MetallicSpecular = 0.45f
             }),
             [KlamathMatSlot.ShackWood] = _worldResources.Own(new StandardMaterial3D
             {
@@ -578,8 +590,8 @@ void fragment() {
 
     private static float StyleUvScale(KlamathWallStyle style) => style switch
     {
-        KlamathWallStyle.RedBrick => 1.70f,
-        KlamathWallStyle.InteriorPlaster => 2.5f,
+        KlamathWallStyle.RedBrick => 1.78f,
+        KlamathWallStyle.InteriorPlaster => 2.45f,
         KlamathWallStyle.Cinderblock => 1.8f,
         KlamathWallStyle.ShackCorrugated => 2.3f,
         KlamathWallStyle.ShackMetal => 2.3f,
@@ -607,7 +619,7 @@ void fragment() {
             accums[slot] = new WallMeshAccum();
 
         foreach (KlamathWallRun run in plan.Runs)
-            EmitWallRunGeometry(run, accums);
+            EmitWallRunGeometry(run, plan.Runs, plan.Corners, accums);
 
         foreach (KlamathCornerJoint corner in plan.Corners)
             EmitCornerJointGeometry(corner, accums);
@@ -615,7 +627,9 @@ void fragment() {
         foreach (var (slot, accum) in accums)
         {
             if (!accum.HasGeometry) continue;
-            bool hasNormalMap = slot <= KlamathMatSlot.TrimInteriorCap;
+            bool hasNormalMap = slot is KlamathMatSlot.DarkArtDeco or KlamathMatSlot.RedBrick or KlamathMatSlot.InteriorPlaster
+                or KlamathMatSlot.ShackCorrugated or KlamathMatSlot.ShackMetal or KlamathMatSlot.Cinderblock
+                or KlamathMatSlot.TrimDark or KlamathMatSlot.TrimBrickStone;
             ArrayMesh mesh = _worldResources.Own(accum.Commit(generateTangents: hasNormalMap));
             var mi = new MeshInstance3D
             {
@@ -629,7 +643,33 @@ void fragment() {
         }
     }
 
-    private static void EmitWallRunGeometry(KlamathWallRun run, Dictionary<KlamathMatSlot, WallMeshAccum> accums)
+    private static int UrbanRunPriority(KlamathWallRun r) =>
+        (!r.IsInteriorDivider ? 2 : 0) + (r.Axis == WallAxis.X ? 1 : 0);
+
+    private static List<(float A0, float A1)> SubtractFloatSpans(float from, float to, List<(float C0, float C1)> cuts)
+    {
+        var res = new List<(float A0, float A1)>();
+        if (to <= from + 0.004f) return res;
+        cuts.Sort((a, b) => a.C0.CompareTo(b.C0));
+        float cur = from;
+        foreach (var (c0, c1) in cuts)
+        {
+            if (c1 <= cur + 0.002f) continue;
+            if (c0 > cur + 0.004f)
+                res.Add((cur, MathF.Min(to, c0)));
+            cur = MathF.Max(cur, c1);
+            if (cur >= to - 0.002f) break;
+        }
+        if (to > cur + 0.004f)
+            res.Add((cur, to));
+        return res;
+    }
+
+    private static void EmitWallRunGeometry(
+        KlamathWallRun run,
+        IReadOnlyList<KlamathWallRun> allRuns,
+        IReadOnlyList<KlamathCornerJoint> allCorners,
+        Dictionary<KlamathMatSlot, WallMeshAccum> accums)
     {
         float from = (float)run.From;
         float to = (float)run.To;
@@ -647,6 +687,55 @@ void fragment() {
         bool isShack = IsShackStyle(run.NegFaceStyle) || IsShackStyle(run.PosFaceStyle);
         KlamathMatSlot capSlot = isShack ? negSlot : KlamathMatSlot.WallCap;
         KlamathMatSlot jambSlot = isShack ? KlamathMatSlot.ShackWood : KlamathMatSlot.TrimDark;
+        float bodyTopY = isShack ? h : h - 0.045f;
+
+        // Exact L / T / Cross junction welding for urban walls:
+        // Higher-priority runs cover the intersection square; lower-priority perpendicular runs butt 100% flush against +-ht
+        // with ZERO overlapping triangles, ZERO height step, and ZERO square cap bumps!
+        var junctionCuts = new List<(float C0, float C1)>();
+        if (!isShack)
+        {
+            int myPrio = UrbanRunPriority(run);
+            bool HasSculptedCornerAt(float alongCoord)
+            {
+                double wx = axisX ? alongCoord : perp;
+                double wz = axisX ? perp : alongCoord;
+                foreach (var c in allCorners)
+                {
+                    if (KlamathSceneryCatalog.CornerModuleAsset(c.Kind) == null) continue;
+                    if (Math.Abs(c.Center.X - wx) <= 0.35 && Math.Abs(c.Center.Z - wz) <= 0.35)
+                        return true;
+                }
+                return false;
+            }
+
+            foreach (KlamathWallRun other in allRuns)
+            {
+                if (other.Axis == run.Axis) continue;
+                if (IsShackStyle(other.NegFaceStyle) || IsShackStyle(other.PosFaceStyle)) continue;
+                float oPerp = (float)other.Perp;
+                float oHt = (float)(other.Thickness * 0.5);
+                if (perp < (float)other.From - oHt - 0.36f || perp > (float)other.To + oHt + 0.36f) continue;
+                if (oPerp < from - oHt - 0.36f || oPerp > to + oHt + 0.36f) continue;
+
+                bool sculptedHere = HasSculptedCornerAt(oPerp);
+                if (sculptedHere)
+                {
+                    // Sculpted KitV2 exterior corner owns [oPerp - 0.165, oPerp + 0.165] up to y = 2.600m!
+                    junctionCuts.Add((oPerp - 0.165f, oPerp + 0.165f));
+                }
+                else if (UrbanRunPriority(other) > myPrio)
+                {
+                    junctionCuts.Add((oPerp - oHt, oPerp + oHt));
+                }
+                else
+                {
+                    if (MathF.Abs(oPerp - from) <= 0.36f) from = MathF.Min(from, oPerp - oHt);
+                    if (MathF.Abs(oPerp - to) <= 0.36f) to = MathF.Max(to, oPerp + oHt);
+                }
+            }
+        }
+        if (to - from < 0.05f) return;
 
         void EmitChamferedLocal(KlamathMatSlot slot, float a0, float a1, float y0, float y1, float p0, float p1, float bevel = 0.016f, float uvScale = 1.6f, bool emitBottom = false)
         {
@@ -742,8 +831,11 @@ void fragment() {
 
             if (o0 > cur + 0.01f)
             {
-                EmitDualWallSlab(cur, o0, 0f, h, emitTop: true, emitBottom: false, emitStartCap: cur <= from + 0.01f, emitEndCap: true);
-                solidIntervals.Add((cur, o0));
+                foreach (var (seg0, seg1) in SubtractFloatSpans(cur, o0, junctionCuts))
+                {
+                    EmitDualWallSlab(seg0, seg1, 0f, bodyTopY, emitTop: isShack, emitBottom: false, emitStartCap: seg0 <= from + 0.01f, emitEndCap: true);
+                    solidIntervals.Add((seg0, seg1));
+                }
             }
 
             if (op.Kind is KlamathOpeningKind.VicBulkheadDoor or KlamathOpeningKind.VicShutterHatch)
@@ -752,15 +844,21 @@ void fragment() {
                 continue;
             }
 
-            float ob = Math.Clamp((float)op.BottomY, 0f, h - 0.15f);
-            float ot = Math.Clamp((float)op.TopY, ob + 0.15f, h - 0.08f);
+            float ob = Math.Clamp((float)op.BottomY, 0f, bodyTopY - 0.12f);
+            float ot = Math.Clamp((float)op.TopY, ob + 0.15f, bodyTopY - 0.04f);
 
-            // Emit solid wall ONLY below sill (0..ob) and above lintel (ot..h) so windows & doorways are true full-depth hollow reveals!
+            // Emit solid wall ONLY below sill (0..ob) and above lintel (ot..bodyTopY) so windows & doorways are true full-depth hollow reveals!
             if (ob > 0.02f)
-                EmitDualWallSlab(o0, o1, 0f, ob, emitTop: true, emitBottom: false, emitStartCap: false, emitEndCap: false);
+            {
+                foreach (var (seg0, seg1) in SubtractFloatSpans(o0, o1, junctionCuts))
+                    EmitDualWallSlab(seg0, seg1, 0f, ob, emitTop: true, emitBottom: false, emitStartCap: false, emitEndCap: false);
+            }
 
-            if (ot < h - 0.02f)
-                EmitDualWallSlab(o0, o1, ot, h, emitTop: true, emitBottom: true, emitStartCap: false, emitEndCap: false);
+            if (ot < bodyTopY - 0.01f)
+            {
+                foreach (var (seg0, seg1) in SubtractFloatSpans(o0, o1, junctionCuts))
+                    EmitDualWallSlab(seg0, seg1, ot, bodyTopY, emitTop: isShack, emitBottom: true, emitStartCap: false, emitEndCap: false);
+            }
 
             if (op.Kind == KlamathOpeningKind.Door && isShack)
             {
@@ -776,8 +874,18 @@ void fragment() {
 
         if (to > cur + 0.01f)
         {
-            EmitDualWallSlab(cur, to, 0f, h, emitTop: true, emitBottom: false, emitStartCap: cur <= from + 0.01f, emitEndCap: true);
-            solidIntervals.Add((cur, to));
+            foreach (var (seg0, seg1) in SubtractFloatSpans(cur, to, junctionCuts))
+            {
+                EmitDualWallSlab(seg0, seg1, 0f, bodyTopY, emitTop: isShack, emitBottom: false, emitStartCap: seg0 <= from + 0.01f, emitEndCap: seg1 >= to - 0.01f);
+                solidIntervals.Add((seg0, seg1));
+            }
+        }
+
+        // Continuous, flush, thick matte-dark Fallout 2 top wall band across ALL exterior & interior urban walls (L, T & Cross junctions!)
+        if (!isShack)
+        {
+            foreach (var (cap0, cap1) in SubtractFloatSpans(from, to, junctionCuts))
+                EmitChamferedLocal(KlamathMatSlot.WallCap, cap0, cap1, bodyTopY, h, -ht, ht, bevel: 0.003f, uvScale: 2.0f, emitBottom: false);
         }
 
         // Shack exterior scrap-metal repair plates (matching Fallout 2 jcs3002/jds3000!) + interior-only timber framing!
@@ -855,65 +963,48 @@ void fragment() {
         }
 
         // 3D Interior Architectural Relief on ALL InteriorPlaster faces (both dividers & room-facing exterior walls!):
-        // - Dark soot-stained 3D baseboard skirting (y = 0..0.18m)
-        // - Upper shadow picture-rail reveal + continuous beveled medium-slate stone wall coping cap (eliminating black strips & T-dots!)
-        // - Structural plaster piers on long interior walls (> 5.2m)
+        // - Subtle flush-integrated dark mortar floor line (0..0.075m)
+        // - Authentic Fallout 2 vertical wall-panel segmentation joints & flat pilasters (~1.72m spacing, matching nec101/nec117!)
+        // - ZERO protruding black horizontal bars or step-down caps!
         {
-            var baseSpansInt = new List<(float A0, float A1)>();
-            float bCur = from;
-            foreach (KlamathWallOpening op in run.Openings)
-            {
-                if (!IsDoorOpeningKind(op.Kind)) continue;
-                float d0 = MathF.Max(bCur, (float)(op.CenterAlong - op.Width * 0.5) - 0.14f);
-                float d1 = MathF.Min(to, (float)(op.CenterAlong + op.Width * 0.5) + 0.14f);
-                if (d0 > bCur + 0.06f) baseSpansInt.Add((bCur, d0));
-                bCur = d1;
-            }
-            if (to > bCur + 0.06f) baseSpansInt.Add((bCur, to));
-
             void EmitInteriorFaceTrim(KlamathWallStyle faceStyle, float faceSign)
             {
                 if (faceStyle != KlamathWallStyle.InteriorPlaster) return;
-                float p0 = faceSign > 0f ? ht - 0.005f : -ht - 0.024f;
-                float p1 = faceSign > 0f ? ht + 0.024f : -ht + 0.005f;
-                foreach (var (b0, b1) in baseSpansInt)
-                    EmitChamferedLocal(KlamathMatSlot.TrimInteriorBase, b0, b1, 0.00f, 0.18f, p0, p1, bevel: 0.009f);
-
-                // Upper interior cornice shadow molding below ceiling/coping
-                float c0 = faceSign > 0f ? ht - 0.005f : -ht - 0.020f;
-                float c1 = faceSign > 0f ? ht + 0.020f : -ht + 0.005f;
-                EmitChamferedLocal(KlamathMatSlot.TrimInteriorBase, from, to, 2.24f, 2.29f, c0, c1, bevel: 0.006f, emitBottom: true);
-
-                // Subtle vertical structural wall piers on long room spans (> 5.2m)
+                float sk0 = faceSign > 0f ? ht - 0.003f : -ht - 0.006f;
+                float sk1 = faceSign > 0f ? ht + 0.006f : -ht + 0.003f;
                 foreach (var (s0, s1) in solidIntervals)
                 {
                     float span = s1 - s0;
-                    if (span < 5.2f) continue;
-                    int piers = Math.Max(1, (int)MathF.Floor(span / 3.8f));
-                    float step = span / (piers + 1);
-                    for (int k = 1; k <= piers; k++)
+                    if (span < 0.16f) continue;
+                    EmitChamferedLocal(KlamathMatSlot.TrimInteriorBase, s0, s1, 0.00f, 0.075f, sk0, sk1, bevel: 0.004f);
+
+                    // Subtle Fallout 2 vertical structural panel seams (~2.35m spacing, matching zoomed FO2 wall reference!)
+                    if (span < 2.25f) continue;
+                    int joints = Math.Max(1, (int)MathF.Floor(span / 2.35f));
+                    float step = span / (joints + 1);
+                    for (int k = 1; k <= joints; k++)
                     {
                         float px = s0 + k * step;
-                        float pp0 = faceSign > 0f ? ht - 0.005f : -ht - 0.032f;
-                        float pp1 = faceSign > 0f ? ht + 0.032f : -ht + 0.005f;
-                        EmitChamferedLocal(KlamathMatSlot.InteriorPlaster, px - 0.095f, px + 0.095f, 0.18f, 2.24f, pp0, pp1, bevel: 0.012f, uvScale: 2.1f);
+                        if (px - s0 < 0.55f || s1 - px < 0.55f) continue;
+                        float g0 = faceSign > 0f ? ht - 0.002f : -ht - 0.003f;
+                        float g1 = faceSign > 0f ? ht + 0.003f : -ht + 0.002f;
+                        EmitChamferedLocal(KlamathMatSlot.TrimInteriorBase, px - 0.006f, px + 0.006f, 0.075f, bodyTopY, g0, g1, bevel: 0.001f);
+
+                        float pp0 = faceSign > 0f ? ht - 0.003f : -ht - 0.007f;
+                        float pp1 = faceSign > 0f ? ht + 0.007f : -ht + 0.003f;
+                        EmitChamferedLocal(KlamathMatSlot.InteriorPlaster, px - 0.046f, px - 0.007f, 0.075f, bodyTopY, pp0, pp1, bevel: 0.004f, uvScale: 2.3f);
+                        EmitChamferedLocal(KlamathMatSlot.InteriorPlaster, px + 0.007f, px + 0.046f, 0.075f, bodyTopY, pp0, pp1, bevel: 0.004f, uvScale: 2.3f);
                     }
                 }
             }
 
             EmitInteriorFaceTrim(run.NegFaceStyle, -1f);
             EmitInteriorFaceTrim(run.PosFaceStyle, +1f);
-
-            if (run.IsInteriorDivider)
-            {
-                // Continuous beveled cool-slate stone wall coping along top of interior dividers (matches FO2 nec094..124!)
-                EmitChamferedLocal(KlamathMatSlot.TrimInteriorCap, from, to, h - 0.09f, h + 0.016f, -(ht + 0.028f), ht + 0.028f, bevel: 0.015f, uvScale: 1.8f, emitBottom: true);
-            }
         }
 
-        // Deep Monumental Urban Architectural Relief:
-        // - Buckner House (RedBrick): stepped stone dado + projecting water-table + multi-tone terracotta masonry + entablature + coping
-        // - Dark Art-Deco: bold 7.2cm stepped plinth, 8.2cm deep twin-stepped pilasters, deep dark coffer shadow soffit, and 8.8cm overhanging cornice!
+        // Deep Monumental Urban Exterior Relief (strictly on exterior faceSign so exterior trim NEVER bleeds onto interior plaster!):
+        // - Buckner House (RedBrick): dark stone dado + recessed dado panels + dark vertical structural pilasters segmenting 6-course large masonry panels (nec052/nec058!)
+        // - Dark Art-Deco: stepped basalt plinth, twin-stepped pilasters, dark coffer soffit & exterior frieze!
         if (!run.IsInteriorDivider)
         {
             void EmitExteriorDetailing(KlamathWallStyle faceStyle, float faceSign)
@@ -921,11 +1012,14 @@ void fragment() {
                 if (faceStyle is not (KlamathWallStyle.DarkArtDeco or KlamathWallStyle.RedBrick)) return;
                 bool isArtDeco = faceStyle == KlamathWallStyle.DarkArtDeco;
 
-                void FaceBand(KlamathMatSlot mat, float a0, float a1, float y0, float y1, float depthOut, float bevel = 0.016f, bool bottom = false)
+                void FaceBand(KlamathMatSlot mat, float a0, float a1, float y0, float y1, float depthOut, float bevel = 0.014f, bool bottom = false)
                 {
-                    float p0 = faceSign > 0f ? ht - 0.008f : -ht - depthOut;
-                    float p1 = faceSign > 0f ? ht + depthOut : -ht + 0.008f;
-                    EmitChamferedLocal(mat, a0, a1, y0, y1, p0, p1, bevel, 1.6f, bottom);
+                    foreach (var (seg0, seg1) in SubtractFloatSpans(a0, a1, junctionCuts))
+                    {
+                        float p0 = faceSign > 0f ? ht - 0.006f : -ht - depthOut;
+                        float p1 = faceSign > 0f ? ht + depthOut : -ht + 0.006f;
+                        EmitChamferedLocal(mat, seg0, seg1, y0, y1, p0, p1, bevel, 1.6f, bottom);
+                    }
                 }
 
                 var baseSpans = new List<(float A0, float A1)>();
@@ -933,8 +1027,8 @@ void fragment() {
                 foreach (KlamathWallOpening op in run.Openings)
                 {
                     if (!IsDoorOpeningKind(op.Kind)) continue;
-                    float d0 = MathF.Max(pCur, (float)(op.CenterAlong - op.Width * 0.5) - 0.05f);
-                    float d1 = MathF.Min(to, (float)(op.CenterAlong + op.Width * 0.5) + 0.05f);
+                    float d0 = MathF.Max(pCur, (float)(op.CenterAlong - op.Width * 0.5) - 0.08f);
+                    float d1 = MathF.Min(to, (float)(op.CenterAlong + op.Width * 0.5) + 0.08f);
                     if (d0 > pCur + 0.05f) baseSpans.Add((pCur, d0));
                     pCur = d1;
                 }
@@ -942,26 +1036,56 @@ void fragment() {
 
                 if (!isArtDeco)
                 {
+                    // Authentic Fallout 2 Buckner Masonry Facade (nec052/nec058/nec059):
+                    // 1. Dark charcoal stone base dado (0..0.50m) + projecting water-table ledge (0.50..0.56m)
                     foreach (var (b0, b1) in baseSpans)
                     {
-                        FaceBand(KlamathMatSlot.TrimBrickStone, b0, b1, 0.00f, 0.56f, 0.045f, bevel: 0.018f);
-                        FaceBand(KlamathMatSlot.TrimBrickStone, b0, b1, 0.56f, 0.68f, 0.068f, bevel: 0.016f, bottom: true);
+                        FaceBand(KlamathMatSlot.TrimBrickStone, b0, b1, 0.00f, 0.50f, 0.038f, bevel: 0.014f);
+                        FaceBand(KlamathMatSlot.TrimBrickStone, b0, b1, 0.50f, 0.56f, 0.056f, bevel: 0.012f, bottom: true);
                     }
-                    FaceBand(KlamathMatSlot.TrimBrickStone, from, to, h - 0.30f, h - 0.14f, 0.048f, bevel: 0.015f, bottom: true);
-                    EmitChamferedLocal(KlamathMatSlot.TrimBrickStone, from, to, h - 0.14f, h + 0.015f, -(ht + 0.072f), ht + 0.072f, bevel: 0.018f, emitBottom: true);
+                    // 2. Dark charcoal stone upper entablature frieze on EXTERIOR face only (2.34..2.555m, flush under WallCap!)
+                    FaceBand(KlamathMatSlot.TrimBrickStone, from, to, 2.34f, bodyTopY, 0.046f, bevel: 0.012f, bottom: true);
+
+                    // 3. Dark vertical structural pilasters (~1.58m spacing) & top panel shadow reveals segmenting masonry bays!
+                    const float brickPanelPitch = 1.58f;
+                    foreach (var (s0, s1) in solidIntervals)
+                    {
+                        float span = s1 - s0;
+                        if (span < 0.42f) continue;
+
+                        // Recessed dark top soffit shadow right under the stone frieze inside each brick panel!
+                        FaceBand(KlamathMatSlot.CavityShadow, s0 + 0.02f, s1 - 0.02f, 2.28f, 2.34f, 0.020f, bevel: 0.004f, bottom: true);
+
+                        // Recessed dark coffer rectangles along the lower stone dado
+                        if (span >= 0.72f)
+                            FaceBand(KlamathMatSlot.CavityShadow, s0 + 0.12f, s1 - 0.12f, 0.10f, 0.42f, 0.041f, bevel: 0.006f);
+
+                        if (span < 1.35f) continue;
+                        int pCount = Math.Max(1, (int)MathF.Round(span / brickPanelPitch) - 1);
+                        if (span >= 1.55f && pCount == 0) pCount = 1;
+                        float step = span / (pCount + 1);
+                        for (int k = 1; k <= pCount; k++)
+                        {
+                            float cx = s0 + k * step;
+                            if (cx - s0 < 0.42f || s1 - cx < 0.42f) continue;
+                            // Dark shadow reveal + bold dark charcoal stone structural vertical pilaster (nec058/nec059!)
+                            FaceBand(KlamathMatSlot.CavityShadow, cx - 0.088f, cx + 0.088f, 0.56f, 2.34f, 0.018f, bevel: 0.004f);
+                            FaceBand(KlamathMatSlot.TrimBrickStone, cx - 0.072f, cx + 0.072f, 0.00f, 2.36f, 0.050f, bevel: 0.012f);
+                        }
+                    }
                 }
                 else
                 {
-                    // Bold stepped Art-Deco plinth (7.2cm proud at base, 4.8cm water-table ledge)
+                    // Bold stepped Art-Deco plinth (6.4cm proud at base, 4.4cm water-table ledge)
                     foreach (var (b0, b1) in baseSpans)
                     {
-                        FaceBand(KlamathMatSlot.TrimDark, b0, b1, 0.00f, 0.32f, 0.072f, bevel: 0.020f);
-                        FaceBand(KlamathMatSlot.TrimDark, b0, b1, 0.32f, 0.40f, 0.048f, bevel: 0.014f);
+                        FaceBand(KlamathMatSlot.TrimDark, b0, b1, 0.00f, 0.32f, 0.064f, bevel: 0.016f);
+                        FaceBand(KlamathMatSlot.TrimDark, b0, b1, 0.32f, 0.40f, 0.044f, bevel: 0.012f);
                     }
 
-                    // Deep overhanging Art-Deco frieze (+5.5cm) & crown cornice coping (+8.8cm!) casting strong facade shadow!
-                    FaceBand(KlamathMatSlot.TrimDark, from, to, h - 0.24f, h - 0.12f, 0.055f, bevel: 0.015f, bottom: true);
-                    EmitChamferedLocal(KlamathMatSlot.TrimDark, from, to, h - 0.12f, h + 0.015f, -(ht + 0.088f), ht + 0.088f, bevel: 0.020f, emitBottom: true);
+                    // Exterior-only Art-Deco frieze & cornice below the flush matte-dark WallCap!
+                    FaceBand(KlamathMatSlot.TrimDark, from, to, 2.34f, 2.46f, 0.048f, bevel: 0.012f, bottom: true);
+                    FaceBand(KlamathMatSlot.TrimDark, from, to, 2.46f, bodyTopY, 0.068f, bevel: 0.014f, bottom: true);
 
                     const float pitch = 0.98f;
                     foreach (var (s0, s1) in solidIntervals)
@@ -969,19 +1093,17 @@ void fragment() {
                         float span = s1 - s0;
                         if (span < 0.48f) continue;
 
-                        // Deep recessed dark coffer soffit header at top of each sunken panel bay (matches nec003/nec014!)
-                        FaceBand(KlamathMatSlot.CavityShadow, s0 + 0.03f, s1 - 0.03f, h - 0.33f, h - 0.24f, 0.026f, bevel: 0.006f, bottom: true);
-                        FaceBand(KlamathMatSlot.TrimDark, s0 + 0.02f, s1 - 0.02f, h - 0.27f, h - 0.23f, 0.044f, bevel: 0.008f, bottom: true);
+                        FaceBand(KlamathMatSlot.CavityShadow, s0 + 0.03f, s1 - 0.03f, 2.25f, 2.34f, 0.022f, bevel: 0.005f, bottom: true);
+                        FaceBand(KlamathMatSlot.TrimDark, s0 + 0.02f, s1 - 0.02f, 2.31f, 2.35f, 0.038f, bevel: 0.006f, bottom: true);
 
                         int count = Math.Max(1, (int)MathF.Floor(span / pitch));
                         float step = span / (count + 1);
                         for (int k = 1; k <= count; k++)
                         {
                             float cx = s0 + k * step;
-                            if (cx - from < 0.28f || to - cx < 0.28f) continue;
-                            // Deep 8.2cm twin-stepped Art-Deco vertical buttress pilaster!
-                            FaceBand(KlamathMatSlot.TrimDark, cx - 0.084f, cx + 0.084f, 0.38f, h - 0.23f, 0.048f, bevel: 0.014f);
-                            FaceBand(KlamathMatSlot.TrimDark, cx - 0.044f, cx + 0.044f, 0.40f, h - 0.24f, 0.082f, bevel: 0.012f);
+                            if (cx - s0 < 0.26f || s1 - cx < 0.26f) continue;
+                            FaceBand(KlamathMatSlot.TrimDark, cx - 0.080f, cx + 0.080f, 0.38f, 2.35f, 0.044f, bevel: 0.012f);
+                            FaceBand(KlamathMatSlot.TrimDark, cx - 0.042f, cx + 0.042f, 0.40f, 2.34f, 0.072f, bevel: 0.010f);
                         }
                     }
                 }
@@ -997,28 +1119,15 @@ void fragment() {
         if (KlamathSceneryCatalog.CornerModuleAsset(corner.Kind) != null)
             return;
 
-        float cx = (float)corner.Center.X;
-        float cz = (float)corner.Center.Z;
-        float hs = (float)(corner.Size * 0.5);
-        float h = (float)corner.Height;
-
         if (corner.IsShackCorner)
         {
+            float cx = (float)corner.Center.X;
+            float cz = (float)corner.Center.Z;
+            float h = (float)corner.Height;
             accums[KlamathMatSlot.ShackWood].AddChamferedBox(cx - 0.052f, cx + 0.052f, 0f, h - 0.12f, cz - 0.052f, cz + 0.052f, bevel: 0.010f);
             accums[StyleToMatSlot(corner.Style)].AddChamferedBox(cx - 0.038f, cx + 0.038f, 0f, h, cz - 0.038f, cz + 0.038f, bevel: 0.008f);
-            return;
         }
-
-        KlamathMatSlot bodySlot = StyleToMatSlot(corner.Style);
-        if (corner.Style == KlamathWallStyle.InteriorPlaster)
-        {
-            // Interior L/T/X corner pilaster: dark baseboard + slate plaster shaft + continuous beveled slate coping cap!
-            accums[KlamathMatSlot.TrimInteriorBase].AddChamferedBox(cx - hs - 0.020f, cx + hs + 0.020f, 0f, 0.18f, cz - hs - 0.020f, cz + hs + 0.020f, bevel: 0.009f);
-            accums[bodySlot].AddChamferedBox(cx - hs, cx + hs, 0f, h - 0.09f, cz - hs, cz + hs, bevel: 0.014f, uvScale: StyleUvScale(corner.Style));
-            accums[KlamathMatSlot.TrimInteriorCap].AddChamferedBox(cx - hs - 0.028f, cx + hs + 0.028f, h - 0.09f, h + 0.018f, cz - hs - 0.028f, cz + hs + 0.028f, bevel: 0.015f, uvScale: 1.8f, emitBottom: true);
-            return;
-        }
-        accums[bodySlot].AddChamferedBox(cx - hs, cx + hs, 0f, h, cz - hs, cz + hs, bevel: 0.016f, uvScale: StyleUvScale(corner.Style));
+        // Plain urban L / T / Cross intersections are 100% seamlessly welded by EmitWallRunGeometry priority extension & trimming!
     }
 
     private void BuildKlamathFittedRoof(Node3D bldgNode, KlamathRoofCluster cluster, KlamathWallPlan wallPlan, GroundPoint origin)
@@ -1172,8 +1281,8 @@ void fragment() {
             list.Add(tf);
         }
 
-        const float deckBottomY = 2.39f;
-        const float deckTopY = 2.45f;
+        const float deckBottomY = 2.603f;
+        const float deckTopY = 2.648f;
 
         foreach (int sq in cluster.Squares)
         {
@@ -1206,10 +1315,10 @@ void fragment() {
                     emitTop: true, emitBottom: true,
                     emitNegX: !hasNegX, emitPosX: !hasPosX, emitNegZ: !hasNegZ, emitPosZ: !hasPosZ);
 
-                if (wallNegX) trimAccum.AddChamferedBox(x0, x0 + 0.22f, deckTopY, deckTopY + 0.048f, z0, z1, bevel: 0.012f);
-                if (wallPosX) trimAccum.AddChamferedBox(x1 - 0.22f, x1, deckTopY, deckTopY + 0.048f, z0, z1, bevel: 0.012f);
-                if (wallNegZ) trimAccum.AddChamferedBox(x0, x1, deckTopY, deckTopY + 0.048f, z0, z0 + 0.22f, bevel: 0.012f);
-                if (wallPosZ) trimAccum.AddChamferedBox(x0, x1, deckTopY, deckTopY + 0.048f, z1 - 0.22f, z1, bevel: 0.012f);
+                if (wallNegX) trimAccum.AddChamferedBox(x0 - 0.19f, x0 + 0.16f, 2.598f, deckTopY + 0.072f, z0 - 0.16f, z1 + 0.16f, bevel: 0.008f);
+                if (wallPosX) trimAccum.AddChamferedBox(x1 - 0.16f, x1 + 0.19f, 2.598f, deckTopY + 0.072f, z0 - 0.16f, z1 + 0.16f, bevel: 0.008f);
+                if (wallNegZ) trimAccum.AddChamferedBox(x0 - 0.16f, x1 + 0.16f, 2.598f, deckTopY + 0.072f, z0 - 0.19f, z0 + 0.16f, bevel: 0.008f);
+                if (wallPosZ) trimAccum.AddChamferedBox(x0 - 0.16f, x1 + 0.16f, 2.598f, deckTopY + 0.072f, z1 - 0.16f, z1 + 0.19f, bevel: 0.008f);
             }
             else
             {
@@ -1242,8 +1351,8 @@ void fragment() {
                 }
 
                 // Distribute across 4 distinct asymmetric UpperBlastParapet variants (A/B/C/D) — ZERO repetitive sawtooth pattern!
-                const float parapetBaseY = 2.56f;
-                const float craterRimY = 2.39f;
+                const float parapetBaseY = 2.60f;
+                const float craterRimY = 2.58f;
                 float spanZ = z1 - z0, spanX = x1 - x0;
                 float midZ = 0.5f * (z0 + z1), midX = 0.5f * (x0 + x1);
 
@@ -1300,7 +1409,7 @@ void fragment() {
         if (trimAccum.HasGeometry)
         {
             var trimMat = LoadKlamathWallPbrMaterial(
-                "KlaWall_DarkArtDeco", new Color(0.84f, 0.85f, 0.88f), roughnessScale: 0.95f, metallic: 0.0f, normalScale: 0.82f, useMetallicMap: false, specular: 0.16f, weatheringMode: 0f);
+                "KlaWall_TrimDark", new Color(0.88f, 0.92f, 0.98f), roughnessScale: 0.96f, metallic: 0.0f, normalScale: 0.85f, useMetallicMap: false, specular: 0.12f, weatheringMode: 0f);
             bldgNode.AddChild(new MeshInstance3D
             {
                 Name = $"{cluster.Id}_ParapetFlashing",

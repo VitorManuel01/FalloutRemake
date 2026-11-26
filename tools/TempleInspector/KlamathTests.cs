@@ -152,12 +152,20 @@ internal static class KlamathTests
                 .ToArray();
             Assert(extVariants.Length == 4, $"Expected 4 distinct ExteriorWear variants (A..D), got {extVariants.Length}.");
 
+            var extHeavyVariants = Enumerable.Range(0, 4)
+                .Select(i => KlamathSceneryCatalog.ExteriorWearAsset(i, heavyDamage: true))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+            Assert(extHeavyVariants.Length == 4, $"Expected 4 distinct ExteriorHeavyDmg variants (A..D), got {extHeavyVariants.Length}.");
+
             string repoRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", ".."));
             if (!Directory.Exists(Path.Combine(repoRoot, "Assets")))
                 repoRoot = @"C:\Dev\FalloutRemakeGemini";
 
-            foreach (string resPath in intVariants.Concat(extVariants).Append(
+            foreach (string resPath in intVariants.Concat(extVariants).Concat(extHeavyVariants).Append(
                 KlamathSceneryCatalog.InteriorDecayAsset(KlamathInteriorDecayKind.WoodLathHeavy, 0)).Append(
+                KlamathSceneryCatalog.InteriorDecayAsset(KlamathInteriorDecayKind.CeilingSoot, 0)).Append(
+                KlamathSceneryCatalog.InteriorDecayAsset(KlamathInteriorDecayKind.BaseRot, 0)).Append(
                 KlamathSceneryCatalog.InteriorDecayAsset(KlamathInteriorDecayKind.BrickSpall, 0)).Append(
                 KlamathSceneryCatalog.InteriorDecayAsset(KlamathInteriorDecayKind.BrickSpall, 1)))
             {
@@ -165,13 +173,18 @@ internal static class KlamathTests
                 Assert(File.Exists(diskPath), $"Missing KitV2 2K wear GLB on disk: {diskPath}");
             }
 
-            foreach (string texPrefix in new[] { "KlaFO4_WoodLath", "KlaFO4_ExposedBrick", "KlaFO4_RubbleChunks", "KlaWall_InteriorDecayAtlas", "KlaFO4_ExteriorWearAtlas" })
+            foreach (string texPrefix in new[] { "KlaWall_DarkArtDeco", "KlaWall_TrimDark", "KlaWall_RedBrick", "KlaWall_InteriorPlaster", "KlaFO4_WoodLath", "KlaFO4_ExposedBrick", "KlaFO4_RubbleChunks", "KlaWall_InteriorDecayAtlas", "KlaFO4_ExteriorWearAtlas", "KlaFO4_ExteriorDamageAtlas" })
             {
                 string alb = Path.Combine(repoRoot, "Assets", "Klamath", "Downtown", "Textures", $"{texPrefix}_albedo.png");
                 string nrm = Path.Combine(repoRoot, "Assets", "Klamath", "Downtown", "Textures", $"{texPrefix}_normal.png");
                 string orm = Path.Combine(repoRoot, "Assets", "Klamath", "Downtown", "Textures", $"{texPrefix}_orm.png");
                 Assert(File.Exists(alb) && File.Exists(nrm) && File.Exists(orm), $"Missing 2K FO4 PBR texture set for {texPrefix}.");
             }
+
+            Assert(Math.Abs(KlamathWallBuilder.InteriorWallHeight - KlamathWallBuilder.ExteriorWallHeight) < 1e-6,
+                "Interior and exterior urban walls must share identical height for flush L/T/Cross wall-top continuity.");
+            Assert(Math.Abs(KlamathWallBuilder.InteriorWallThickness - KlamathWallBuilder.UrbanWallThickness) < 1e-6,
+                "Interior and exterior urban walls must share uniform FO2 wall-top thickness.");
         });
     }
 

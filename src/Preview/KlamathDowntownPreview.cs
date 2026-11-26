@@ -131,7 +131,9 @@ public partial class TemplePreview
             {
                 int vSeed = (int)HashU32((int)Math.Round((op.CenterAlong + run.Perp * 3.1) * 10.0) + openSeed++);
                 string? opAsset = (op.Kind == KlamathOpeningKind.Door && !isShackRun)
-                    ? KlamathSceneryCatalog.DoorwayInteriorAsset
+                    ? (run.IsInteriorDivider
+                        ? KlamathSceneryCatalog.DoorwayInteriorAsset
+                        : KlamathSceneryCatalog.OpeningModuleAsset(KlamathOpeningKind.ArtDecoDoor, isBrick, vSeed))
                     : KlamathSceneryCatalog.OpeningModuleAsset(op.Kind, isBrick, vSeed);
                 if (opAsset == null) continue;
                 AddBatchTransform(wallBatches, opAsset, new Transform3D(new Basis(Vector3.Up, openYaw), Point(run.PointAt(op.CenterAlong), 0f)));
@@ -162,12 +164,12 @@ public partial class TemplePreview
             }
         }
 
-        // 1c.3. Batch 2K Fallout 4 Exterior Facade Wear Modules aligned to Art-Deco coffer panels & Buckner brick bays!
+        // 1c.3. Batch 2K Fallout 4 Exterior Facade Wear & Heavy Breach Modules aligned to Art-Deco coffer panels & Buckner brick bays!
         if (_klamathWallPlan.ExteriorWears != null)
         {
             foreach (KlamathExteriorWearPlacement extWear in _klamathWallPlan.ExteriorWears)
             {
-                string extAsset = KlamathSceneryCatalog.ExteriorWearAsset(extWear.VariantSeed);
+                string extAsset = KlamathSceneryCatalog.ExteriorWearAsset(extWear.VariantSeed, extWear.HeavyDamage);
                 AddBatchTransform(wallBatches, extAsset, new Transform3D(new Basis(Vector3.Up, extWear.YawRadians), Point(extWear.WallFacePos, 0f)));
             }
         }
@@ -270,11 +272,12 @@ public partial class TemplePreview
                 if ((isUrbanWoodDoor || isUrbanMetalDoor) && rawDoorMat is BaseMaterial3D srcDoorMat)
                 {
                     var dMat = _worldResources.Own((BaseMaterial3D)srcDoorMat.Duplicate());
-                    // Authentic FO2 dark weathered mahogany/walnut wood doors & dark oiled gunmetal doors!
+                    // Authentic FO2 dark desaturated weathered charcoal-brown wood doors & dark matte iron doors!
+                    float avgRgb = (srcDoorMat.AlbedoColor.R + srcDoorMat.AlbedoColor.G + srcDoorMat.AlbedoColor.B) / 3f;
                     dMat.AlbedoColor = isUrbanWoodDoor
-                        ? new Color(srcDoorMat.AlbedoColor.R * 0.22f, srcDoorMat.AlbedoColor.G * 0.13f, srcDoorMat.AlbedoColor.B * 0.095f)
-                        : new Color(srcDoorMat.AlbedoColor.R * 0.38f, srcDoorMat.AlbedoColor.G * 0.38f, srcDoorMat.AlbedoColor.B * 0.40f);
-                    dMat.Roughness = MathF.Max(srcDoorMat.Roughness, 0.88f);
+                        ? new Color(avgRgb * 0.185f, avgRgb * 0.150f, avgRgb * 0.125f)
+                        : new Color(avgRgb * 0.22f, avgRgb * 0.225f, avgRgb * 0.235f);
+                    dMat.Roughness = MathF.Max(srcDoorMat.Roughness, 0.90f);
                     doorMat = dMat;
                 }
                 var mi = new MeshInstance3D
@@ -378,8 +381,8 @@ public partial class TemplePreview
                 {
                     Name = $"KlaLight_{obj.Source.Offset}",
                     Position = Point(obj.Position, lightY),
-                    LightColor = spec.AnimatedFlame ? new Color("ffab60") : new Color("fff2e2"),
-                    LightEnergy = spec.AnimatedFlame ? 1.45f : (spec.WallMounted ? 0.38f : 0.62f),
+                    LightColor = spec.AnimatedFlame ? new Color("ffab60") : (spec.WallMounted ? new Color("f4ece2") : new Color("fff2e2")),
+                    LightEnergy = spec.AnimatedFlame ? 1.45f : (spec.WallMounted ? 0.28f : 0.62f),
                     OmniRange = spec.AnimatedFlame ? 5.6f : (spec.WallMounted ? 4.2f : 5.0f),
                     OmniAttenuation = 1.75f,
                     ShadowEnabled = false
@@ -645,25 +648,29 @@ public partial class TemplePreview
                         bool isWearModule = assetPath.Contains("Spall", StringComparison.OrdinalIgnoreCase)
                             || assetPath.Contains("LathWall", StringComparison.OrdinalIgnoreCase)
                             || assetPath.Contains("WallHole", StringComparison.OrdinalIgnoreCase)
-                            || assetPath.Contains("Exterior_Wear", StringComparison.OrdinalIgnoreCase);
-                        bool isInteriorWear = isWearModule && !assetPath.Contains("Exterior_Wear", StringComparison.OrdinalIgnoreCase);
+                            || assetPath.Contains("CeilingSoot", StringComparison.OrdinalIgnoreCase)
+                            || assetPath.Contains("BaseRot", StringComparison.OrdinalIgnoreCase)
+                            || assetPath.Contains("Exterior_Wear", StringComparison.OrdinalIgnoreCase)
+                            || assetPath.Contains("Exterior_HeavyDmg", StringComparison.OrdinalIgnoreCase);
+                        bool isInteriorWear = isWearModule && !assetPath.Contains("Exterior_", StringComparison.OrdinalIgnoreCase);
 
                         BaseMaterial3D? primaryMat = (mmi.MaterialOverride as BaseMaterial3D)
                             ?? (part.Mesh.GetSurfaceCount() > 0 ? part.Mesh.SurfaceGetMaterial(0) as BaseMaterial3D : null);
-                        bool isAlphaDecalPart = isWearModule
+                        bool isWindowModule = assetPath.Contains("Window_", StringComparison.OrdinalIgnoreCase);
+                        bool isAlphaBlendPart = (isWearModule || isWindowModule)
                             && primaryMat?.Transparency is BaseMaterial3D.TransparencyEnum.Alpha or BaseMaterial3D.TransparencyEnum.AlphaDepthPrePass;
-                        if (isAlphaDecalPart)
+                        if (isAlphaBlendPart)
                             mmi.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
 
-                        // urban_weathering = 3f applies world-space floor-damp & ceiling-smoke height shading WITHOUT scrambling UVs!
                         float wMode = isWearModule
                             ? (isInteriorWear ? 3f : 0f)
+                            : isWindowModule ? 1f
                             : (assetPath.Contains("Interior", StringComparison.OrdinalIgnoreCase) ? 2f : 1f);
 
                         if (mmi.MaterialOverride is BaseMaterial3D kitMat)
                         {
                             kitMat.SetMeta("urban_weathering", wMode);
-                            if (isWearModule && kitMat.Transparency is BaseMaterial3D.TransparencyEnum.Alpha or BaseMaterial3D.TransparencyEnum.AlphaDepthPrePass)
+                            if ((isWearModule || isWindowModule) && kitMat.Transparency is BaseMaterial3D.TransparencyEnum.Alpha or BaseMaterial3D.TransparencyEnum.AlphaDepthPrePass)
                                 kitMat.SetMeta("decal_blend", true);
                         }
                         int sc = part.Mesh.GetSurfaceCount();
@@ -671,7 +678,7 @@ public partial class TemplePreview
                         {
                             if (part.Mesh.SurfaceGetMaterial(s) is BaseMaterial3D surfMat)
                             {
-                                bool surfDecal = isWearModule
+                                bool surfDecal = (isWearModule || isWindowModule)
                                     && surfMat.Transparency is BaseMaterial3D.TransparencyEnum.Alpha or BaseMaterial3D.TransparencyEnum.AlphaDepthPrePass;
                                 surfMat.SetMeta("urban_weathering", wMode);
                                 if (surfDecal)
@@ -911,7 +918,7 @@ public partial class TemplePreview
             await Frames(4);
             await Capture(Path.ChangeExtension(_capture, "vics-interior.png"));
 
-            // Bathhouse Interior (clean hallway + bedrooms + storage room wall & doorway, ZERO interior Fins!)
+            // Bathhouse Interior (exact match to media_1795654222817_0b18fd53.jpg!)
             _walkerNode.Position = TilePos(16674);
             _occlusionDirty = true;
             UpdateWallOcclusion();
@@ -921,6 +928,44 @@ public partial class TemplePreview
             UpdateCamera();
             await Frames(4);
             await Capture(Path.ChangeExtension(_capture, "bathhouse-interior.png"));
+
+            // Golden Gecko Interior (exact match to media_1795654232814_7effb68c.jpg!)
+            KlamathRoofRegion? geckoRoof = _klamathRoofs
+                .OrderBy(r => Math.Abs(r.Cluster.Center.X - (-40.0)) + Math.Abs(r.Cluster.Center.Z - (-35.0)))
+                .FirstOrDefault();
+            if (geckoRoof != null)
+            {
+                _walkerNode.Position = Point(geckoRoof.Cluster.Center, 0f);
+                _occlusionDirty = true;
+                UpdateWallOcclusion();
+                await Frames(3);
+                _camera.Size = 14.2f;
+                _focus = Point(geckoRoof.Cluster.Center, 0f);
+                UpdateCamera();
+                await Frames(4);
+                await Capture(Path.ChangeExtension(_capture, "gecko-interior.png"));
+            }
+
+            // SE Ruined House Interior (exact match to media_1795654259118_bea73ca8.jpg!)
+            KlamathRoofRegion? seHouseRoof = _klamathRoofs
+                .OrderBy(r => Math.Abs(r.Cluster.Center.X - (-26.0)) + Math.Abs(r.Cluster.Center.Z - 7.0))
+                .FirstOrDefault();
+            if (seHouseRoof != null)
+            {
+                _walkerNode.Position = Point(seHouseRoof.Cluster.Center, 0f);
+                _occlusionDirty = true;
+                UpdateWallOcclusion();
+                await Frames(3);
+                _camera.Size = 13.5f;
+                _focus = Point(seHouseRoof.Cluster.Center, 0f) + new Vector3(1.5f, 0f, 1.5f);
+                UpdateCamera();
+                await Frames(4);
+                await Capture(Path.ChangeExtension(_capture, "se-house-interior.png"));
+            }
+            _walkerNode.Position = TilePos(16674);
+            _occlusionDirty = true;
+            UpdateWallOcclusion();
+            await Frames(2);
 
             // Direct Critique Close-up: Bathhouse Storage Room Wall & Doorway + Re-Entrant Joint (exact match to Image 6!)
             _camera.Size = 6.8f;
