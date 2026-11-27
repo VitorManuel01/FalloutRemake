@@ -45,7 +45,7 @@ public sealed partial class WorldSession
     }
 
     private IEnumerable<MapObject> WanderingCritters() => Current.Map.ObjectLayers.SelectMany(l => l.Objects)
-        .Where(o => (EncounterPids.Contains(o.Header.Pid) || KlamathRat(CurrentMap, o) == KlamathRats.Actor.Rat)
+        .Where(o => (EncounterPids.Contains(o.Header.Pid) && !GrazingStill(o) || KlamathRat(CurrentMap, o) == KlamathRats.Actor.Rat || GrazingWanderer(o))
             && !ImmobilePids.Contains(o.Header.Pid)
             && !CombatantState.IsImmobile(o.Header.Pid, o.Header.Fid)
             && HexNavigation.Valid(o.Header.Tile) && (o.Header.Flags & HexNavigation.Hidden) == 0
@@ -127,6 +127,8 @@ public sealed partial class WorldSession
     {
         if (ImmobilePids.Contains(critter.Header.Pid) || CombatantState.IsImmobile(critter.Header.Pid, critter.Header.Fid)) return false;
         if (critter.Header.Pid == RadscorpionPid && CurrentMap == 3 && Location.Elevation != critter.Header.Elevation) return false;
+        // KLA-001 slice 33: kcscorp walks only while its var 0 is 0, i.e. while it does not see the dude.
+        if (GrazingWanderer(critter) && CritterSeesDude(critter)) return false;
         int rotation = random.Between(0, 5), distance = random.Between(WanderStepsMin, WanderStepsMax);
         int target = OriginalPathfinder.TileInDirection(critter.Header.Tile, rotation, distance);
         HexNavigation navigation = Current.Doors.NavigationForNpc(critter.Header.Elevation, critter.Key);

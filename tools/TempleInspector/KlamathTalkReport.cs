@@ -259,6 +259,32 @@ public static class KlamathTalkReport
             world = Reload(world, "Torr's arrival");
             if (world.EffectiveObject(grazing, fieldTorr).Header.Tile != onGuard.Header.Tile)
                 throw new InvalidOperationException("The Grazing arrival save changed Torr's guard position.");
+            // KLA-001 slice 33: kcscorp's scorpions walk on zclrat's timers while they do not see the dude; kcscorpa's stay.
+            object ScorpionWalk()
+            {
+                var probe = Reload(world, "a fork for the scorpions' walk");
+                string Program(MapObject o) => field.ScriptBindings.Single(b => b.Sid == o.Header.Sid).Program.Path;
+                var start = scorpions.Values.ToDictionary(o => o.Key, o => probe.EffectiveObject(grazing, o).Header.Tile, StringComparer.Ordinal);
+                var random = new SeededCombatRandom(0x5C0);
+                var walked = new HashSet<string>(StringComparer.Ordinal);
+                for (int second = 0; second < 30; second++)
+                {
+                    var step = probe.AdvanceTime(PoisonRules.TicksPerSecond, random);
+                    if (step.Died || probe.InCombat) throw new InvalidOperationException("Waiting in the Grazing hurt the dude or opened a fight.");
+                    walked.UnionWith(step.Wandered.Where(scorpions.ContainsKey));
+                }
+                var moved = scorpions.Values.Where(o => probe.EffectiveObject(grazing, o).Header.Tile != start[o.Key]).ToArray();
+                var timers = probe.WanderTimers.Keys.Where(scorpions.ContainsKey).ToArray();
+                if (moved.Length == 0 || moved.Any(o => Program(o) != "scripts/kcscorp.int")
+                    || timers.Any(k => Program(scorpions[k]) != "scripts/kcscorp.int")
+                    || timers.Length != scorpions.Values.Count(o => Program(o) == "scripts/kcscorp.int"))
+                    throw new InvalidOperationException($"The Grazing scorpions did not walk as kcscorp's timed event ({moved.Length} moved, {timers.Length} timers).");
+                var reloaded = Reload(probe, "the scorpions' walk");
+                if (scorpions.Values.Any(o => reloaded.EffectiveObject(grazing, o).Header.Tile != probe.EffectiveObject(grazing, o).Header.Tile))
+                    throw new InvalidOperationException("Save/load moved the walking scorpions.");
+                return new { Walkers = timers.Length, Moved = moved.Length, Stayed = scorpions.Count - timers.Length, Restored = true };
+            }
+            object scorpionWalk = ScorpionWalk();
             var abandoned = Reload(world, "isolating an exit before any kills");
             var abandonedReturn = WalkExit(abandoned, downtown);
             abandoned = Reload(abandoned, "the incomplete Grazing mission");
@@ -336,6 +362,21 @@ public static class KlamathTalkReport
                 throw new InvalidOperationException("The Grazing fight ledger does not account for exactly seven scorpion kills and combat XP.");
 
             world = Reload(world, "clearing the Grazing field before leaving");
+            // KLA-001 slice 33: destroy_p_proc put a Small Scorpion Tail (PID 591, the radscorpion PID) in every corpse.
+            const int tailPid = 591;
+            ContainerItem[] Tails(string key) => world.ContainerContents(key).Where(i => i.Source.Header.Pid == tailPid && i.Quantity > 0).ToArray();
+            if (scorpions.Keys.Any(k => Tails(k) is not [{ Quantity: 1 }]))
+                throw new InvalidOperationException("A Grazing scorpion corpse did not hold its tail after save/load.");
+            string firstBody = scorpions.Keys.OrderBy(k => k, StringComparer.Ordinal).First();
+            var tail = Tails(firstBody).Single();
+            if (!WalkNextTo(world, world.Defeated.Single(d => d.Map == grazing && d.Key == firstBody).Hex)
+                || world.TakeItem(firstBody, tail.Source.Key, 1, false) != ItemTakeStatus.Ready)
+                throw new InvalidOperationException("The scorpion tail could not be taken from its corpse.");
+            world = Reload(world, "a scorpion tail taken from its corpse");
+            if (world.Carried.Count(c => c.Source.Header.Pid == tailPid) != 1 || Tails(firstBody).Length != 0
+                || scorpions.Keys.Where(k => k != firstBody).Any(k => Tails(k).Length != 1))
+                throw new InvalidOperationException("Save/load duplicated or lost the scorpion tails.");
+            var tails = new { Pid = tailPid, Corpses = scorpions.Count, Taken = firstBody, Restored = true };
             var returnToTown = WalkExit(world, downtown);
             void Completed()
             {
@@ -354,7 +395,7 @@ public static class KlamathTalkReport
             WalkExit(world, downtown);
             Completed();
             return new { Status = "TORR_GRAZING_OK", Dialogue = route, Arrival = arrival, TorrAt = onGuard.Header.Tile, TorrRotation = onGuard.Header.Rotation, EntryTicks = 9000,
-                Victories = victories, Kills = scorpionKills.Count, BrahminLost = Global(deadBrahmin), CombatExperience = combatXp, QuestExperience = 250,
+                Victories = victories, Kills = scorpionKills.Count, ScorpionWalk = scorpionWalk, Tails = tails, BrahminLost = Global(deadBrahmin), CombatExperience = combatXp, QuestExperience = 250,
                 Karma = Global(karma), Reputation = Global(reputation), Outcome = Global(quest), Return = returnToTown, Restored = true, RepeatedExitRewarded = false,
                 EarlyExit = new { Return = abandonedReturn, Outcome = 3, QuestExperience = 0, Restored = true },
                 BrahminKilledByPlayer = new { Body = victim.Key, Outcome = 3, QuestExperience = 0, Restored = true } };

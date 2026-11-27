@@ -253,7 +253,7 @@ public sealed partial class WorldSession
 
     private void ResetCombat()
     {
-        ResetKlamathGeckos();
+        ResetKlamathGeckos(); ResetScorpionTails();
         _goo = NoGooEffects; _fightGoo = null;
         _defeated.Clear(); _survivors.Clear(); _combatExperience = 0; _playerDamage = 0; _poison = PoisonState.None; _activeFight = null; ResetWandering();
         _explosionStruck = null; _critterRuns.Clear();

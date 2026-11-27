@@ -513,8 +513,8 @@ Os dois scripts dos escorpiões apontam seus ataques para o jogador. O posiciona
 verificados no bytecode RPU. As equipes e a rotação seguem as operações correspondentes do CE.
 
 **Diferenças para o CE.** A simulação usa a detecção e a navegação de combate já integradas no remake. A rotina sazonal
-de iluminação, o temporizador de deslocamento dos escorpiões e a criação da cauda no cadáver continuam pendentes.
-O roteiro alternativo de roubo de gado e a remoção dos Duntons por GVAR 188 ainda dependem de outras rotinas de mapa e diálogo.
+de iluminação continua pendente; o deslocamento dos escorpiões e a cauda no cadáver entraram na fatia 33 (seção 38).
+O roteiro alternativo de roubo de gado entrou nas fatias 10 e 25. Nenhum script de Klamath grava o GVAR 188 (seção 38).
 
 **Verificação.** Na RPU, `--klamath-talk-report` percorreu `Node006 → Node007 → Node020` e cinco combates iniciados pelos
 escorpiões. As sete mortes renderam 420 XP de combate. A volta a Downtown somou 250 XP de missão uma vez. O relatório
@@ -1414,3 +1414,39 @@ A `Validate-Temple` passou com 35/35 na RPU e 34/34 no Vanilla.
 - O relatório também passou no Vanilla. O `--klamath-talk-report` passou nos dois, e o self-test passou com 732 grupos.
 A `Validate-Temple` passou com 35/35 na RPU e 34/34 no Vanilla.
 [KlamathTravelReport.cs](../../tools/TempleInspector/KlamathTravelReport.cs)
+
+## 38. Fatia 33 — os escorpiões da Grazing: passeio e cauda
+
+[WorldKlamathScorpions.cs](../../src/Runtime/WorldKlamathScorpions.cs)
+
+- **Cauda no cadáver.** O `destroy_p_proc` das duas cópias RPU (`kcscorp` @812, `kcscorpa` @690) cria um item no
+  inventário do corpo: a Small Scorpion Tail (PID 591) para os PIDs 0x1000005 e 0x1000163, e a Scorpion Tail (PID 92)
+  para os outros. Depois soma 1 ao MVAR 5. Os sete escorpiões da Grazing são 0x1000005, então cada corpo recebe uma 591.
+  - A cauda sempre sai, então a carga a recria a partir de cada cadáver, sem recibo no checkpoint.
+  - O que o jogador pegou do corpo espera essa recriação, como os pelts dos geckos (`GrazingScorpionSource` no
+    `bodyLoot`).
+- **Passeio.** O `timed_event_p_proc` do `kcscorp` (@1420) é o passeio do `zclrat`: o primeiro evento vem 1–5 s depois
+  do `map_enter_p_proc`, e depois um passo de 1–3 hexes a cada 3–5 s, enquanto a var 0 do programa for 0. O
+  `critter_p_proc` põe a var 0 em 1 quando o escorpião vê o dude (e ataca) e em 0 quando não vê. O `WorldWander` faz
+  esse passeio e pula o passo enquanto o escorpião vê o dude.
+- **Correção.** O PID 0x1000005 é o mesmo do radscorpion do Templo, que está em `EncounterPids`. Por isso, antes desta
+  fatia, os sete escorpiões já andavam com os temporizadores do Templo. O `kcscorpa` não tem `timed_event_p_proc`, então
+  agora o escorpião dele fica parado (`GrazingStill`).
+
+- **GVAR 188** (`GVAR_DUNTON_DEAD`, `vault13.gam`). Sete scripts de Klamath o leem, e a projeção dos Duntons também
+  ([WorldKlamathGrazing.cs](../../src/Runtime/WorldKlamathGrazing.cs)). Nenhum script de Klamath o grava: os "188" do
+  `kcdunton` são valores de uma tabela de reação. Dentro do KLA-001 ele fica sempre em 0.
+
+**Diferenças para o CE.** A var 0 não é guardada; o remake decide pela visão no momento do passo. A iluminação sazonal
+do `klagraz` continua de fora.
+
+**Verificação.**
+- **`--klamath-talk-report` da RPU** (`KLAMATH_TALK_OK`, 70 save/loads), na missão do Torr:
+  - **passeio:** num fork na chegada, em 30 s, os 6 escorpiões do `kcscorp` ganharam temporizador e andaram, e o do
+    `kcscorpa` ficou parado. As posições voltaram iguais depois do save/load;
+  - **caudas:** depois das sete mortes em combate, cada corpo tinha uma cauda PID 591. O dude pegou uma, e o save/load
+    manteve uma na bolsa, nenhuma no corpo saqueado e uma em cada um dos outros seis.
+- O `--klamath-travel-report` passou na RPU e no Vanilla, assim como o `--klamath-talk-report` do Vanilla. O self-test
+  passou com 732 grupos.
+A `Validate-Temple` passou com 35/35 na RPU e 34/34 no Vanilla.
+[KlamathTalkReport.cs](../../tools/TempleInspector/KlamathTalkReport.cs)
