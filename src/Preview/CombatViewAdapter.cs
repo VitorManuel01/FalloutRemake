@@ -32,7 +32,7 @@ public partial class TemplePreview
     private string _combatHoverKey = "";
     private const double EnemyTurnDelay = .45, StepSeconds = .32, LungeSeconds = .11;
     private ulong _combatBusyUntil;
-    private bool _finishAfterOverwatch;
+    private bool _finishAfterPresentation;
     // Keeps the HUD and Initiative Bar anchored on the animating enemy turn until its walk/attack clip finishes.
     private string? _presentingTurnActorId;
     private int _presentingTurnRound;
@@ -66,9 +66,10 @@ public partial class TemplePreview
     private void UpdateCombat(double delta)
     {
         if (_combat != null && _undoHudInputBlocked != UndoMoveInputBlocked) RefreshUndoMoveHud();
-        if (_finishAfterOverwatch)
+        if (_finishAfterPresentation)
         {
-            if (!CombatAnimationBlocksInput) FinishCombat();
+            if (!CombatAnimationBlocksInput && _playerRig?.Pistol?.ShotPending != true
+                && !_creatureModels.Values.Any(rig => rig.Pistol?.ShotPending == true)) FinishCombat();
             return;
         }
         // This opt-in QA drives hover/clicks itself; desktop pointer position must not change its captures.
@@ -644,6 +645,7 @@ public partial class TemplePreview
         OverwatchTriggered? pendingReaction = null;
         BurstFired? pendingBurst = null;
         bool hadReaction = false;
+        bool hadFirearmAttack = false;
         bool ended = false;
         var wanderWalks = new HashSet<string>(StringComparer.Ordinal);
         _combatTweens.Clear();
@@ -696,6 +698,8 @@ public partial class TemplePreview
                     CombatantState target = _combat.Get(attack.TargetId);
                     CombatWeapon usedWeapon = attacker.IsPlayer ? _combatWeapon : attacker.Weapon;
                     bool threwWeapon = batch.OfType<WeaponThrown>().Any(w => w.AttackerId == attack.AttackerId);
+                    hadFirearmAttack |= !threwWeapon && !usedWeapon.Throws && usedWeapon.AttackType == WeaponAttackType.Ranged
+                        && Firearm(usedWeapon) != null;
                     BurstFired? burstShot = pendingBurst is { } spray && spray.AttackerId == attack.AttackerId && spray.TargetId == attack.TargetId
                         ? spray : null;
                     pendingBurst = null;
@@ -907,8 +911,9 @@ public partial class TemplePreview
             _hud.CombatLog(string.Join("\n", lines), string.Join("\n", monitor),
                 detailedLines.Count > 0 ? string.Join("\n", detailedLines) : null);
         if (!ended) RefreshCombatView();
-        // The reaction starts after the mover's step, so wait for that timeline before clearing its tweens.
-        else if (hadReaction && AnimateCombat && CombatAnimationBlocksInput) _finishAfterOverwatch = true;
+        // Keep the shooter posed until the last round and impact have been presented.
+        // Reactions also need their timeline because they fire after the mover's step.
+        else if ((hadReaction || hadFirearmAttack) && AnimateCombat && CombatAnimationBlocksInput) _finishAfterPresentation = true;
         else FinishCombat();
     }
 
@@ -1173,8 +1178,15 @@ public partial class TemplePreview
             bool shortenBurst = burstInterval > 0 && burst != null && PistolClipBase(clip) == profile!.Burst;
             if (shortenBurst)
                 duration = Math.Min(duration, hf + (burst!.RoundsFired - 1) * burstInterval + .16 / EffectiveAnimationSpeed);
-            if (startDelay <= 0.001) PlayPreparedAttackAnimation(node, target.Id, clip);
-            else tween.TweenCallback(Callable.From(() => PlayPreparedAttackAnimation(node, target.Id, clip)));
+            void StartAttackPose()
+            {
+                PlayPreparedAttackAnimation(node, target.Id, clip);
+                if (profile != null)
+                    SetFirearmAttackAim(node, () => PistolTargetPoint(strayTarget ?? target,
+                        strayTarget == null ? attack.Location : HitLocation.Torso, strayTarget?.Hex ?? targetHex));
+            }
+            if (startDelay <= 0.001) StartAttackPose();
+            else tween.TweenCallback(Callable.From(StartAttackPose));
             tween.TweenInterval(duration);
             if (shortenBurst) tween.TweenCallback(Callable.From(() =>
             {
@@ -1371,7 +1383,7 @@ public partial class TemplePreview
 
     private void FinishCombat()
     {
-        _finishAfterOverwatch = false;
+        _finishAfterPresentation = false;
         _manualTargetMode = false;
         SetHexCursor(null, CursorReady, false);
         CloseCalledShot();
@@ -1515,7 +1527,7 @@ public partial class TemplePreview
 
     private void DiscardCombat()
     {
-        _finishAfterOverwatch = false;
+        _finishAfterPresentation = false;
         _manualTargetMode = false;
         CloseCalledShot();
         CloseOverwatch();

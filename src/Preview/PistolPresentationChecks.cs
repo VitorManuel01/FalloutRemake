@@ -21,6 +21,11 @@ public partial class TemplePreview
         string reload = FirearmPack[pistol.Source.Header.Pid].Reload;
         Assert(_playerRig!.Player!.HasAnimation(reload)
             && _playerRig.Player.HasAnimation(reload + "_L"), "The rig did not load both reload clips.");
+        var attached = _playerRig.Pistol!;
+        string expectedBone = attached.Profile.TwoHanded ? "Chest" : "RLeg_Thigh";
+        Assert(attached.HolsterAttachment.BoneName == expectedBone
+            && (!attached.Profile.TwoHanded || (-attached.Muzzle.GlobalBasis.Z).Normalized().Dot(Vector3.Down) > .75f),
+            $"The Classic Holstered Weapons mount does not follow {expectedBone} with the expected barrel direction.");
     }
 
     private async Task CheckPistolDrawn(string target)
@@ -43,6 +48,9 @@ public partial class TemplePreview
         AssertNativePistolUpright(visual);
         var foe = _combat!.Get(target);
         Vector3 torso = PistolTargetPoint(foe, HitLocation.Torso, null);
+        Assert(MuzzleAlignment(visual, torso - visual.Muzzle.GlobalPosition) > .9995f,
+            "The aimed animation does not point the bore at the target torso.");
+        AssertNativeFirearmGrip(visual, Hand.Right);
         _focus = (visual.Muzzle.GlobalPosition + torso) * .5f;
         _camera.Size = 5.4f;
         UpdateCamera();
@@ -56,11 +64,13 @@ public partial class TemplePreview
         var visual = _playerRig!.Pistol!;
         Node3D? effect = null;
         float muzzleGap = float.PositiveInfinity;
+        float alignment = -1;
         void CaptureLaunch(Node node)
         {
             if (node is not Node3D shot || shot.Name != "PistolShotFx") return;
             effect = shot;
             muzzleGap = _world.ToGlobal(shot.Position).DistanceTo(visual.Muzzle.GlobalPosition);
+            alignment = MuzzleAlignment(visual, shot.GetMeta("firearm_direction").AsVector3());
         }
         ulong shotDeadline = Time.GetTicksMsec() + 1500;
         _world.ChildEnteredTree += CaptureLaunch;
@@ -73,6 +83,7 @@ public partial class TemplePreview
             "Casing presentation disagreed with the firearm action.");
         Assert(effect!.FindChild("Tracer", false, false) is MeshInstance3D && muzzleGap < .005f,
             $"The tracer started {muzzleGap} world units from the pistol muzzle.");
+        Assert(alignment > .9995f, $"The bore and tracer differ at the release frame (cosine {alignment}).");
         Assert(_sfxPlayer.RecentSfx.Any(s => Enumerable.Range(0, visual.Profile.FireVariants)
             .Any(variant => s.Path == visual.Profile.Fire(variant))), "The shot did not play the source firearm sample.");
         if (_capture != null) await Capture(Path.ChangeExtension(_capture, "pistol-shot.png"));
@@ -120,6 +131,7 @@ public partial class TemplePreview
         Assert(visual.ReadyHand == Hand.Left && visual.Model.GetParent() == visual.Left
             && PistolCheckClip == ready + "_L", "The firearm did not follow the left-hand equipped pose.");
         AssertNativePistolUpright(visual);
+        AssertNativeFirearmGrip(visual, Hand.Left);
         _manualTargetMode = false;
         await FramesF(2);
         await WaitWhileF(() => PistolCheckClip == holster + "_L", 3500);
@@ -139,9 +151,22 @@ public partial class TemplePreview
             && result.Events.OfType<AmmoSpent>().Any(e => e.Left == loaded - burst.RoundsFired),
             "The SMG burst did not use the RPU round count.");
         int tracers = 0;
+        float alignment = 1;
+        string worstPose = "";
         void CaptureLaunch(Node node)
         {
-            if (node.HasMeta("firearm_shot")) tracers++;
+            if (!node.HasMeta("firearm_shot")) return;
+            tracers++;
+            var visual = _playerRig.Pistol!;
+            Vector3 direction = node.GetMeta("firearm_direction").AsVector3();
+            float dot = MuzzleAlignment(visual, direction);
+            if (dot < alignment)
+            {
+                alignment = dot;
+                worstPose = $"shot={tracers}, clip={PistolCheckClip}, socket={visual.Model.GetParent().Name}, "
+                    + $"bore={-visual.Muzzle.GlobalBasis.Z.Normalized()}, tracer={direction}, "
+                    + $"origin gap={visual.Muzzle.GlobalPosition.DistanceTo(((Node3D)node).GlobalPosition)}";
+            }
         }
         _world.ChildEnteredTree += CaptureLaunch;
         try
@@ -153,6 +178,7 @@ public partial class TemplePreview
         finally { _world.ChildEnteredTree -= CaptureLaunch; }
         Assert(tracers == burst.RoundsFired && _sfxPlayer.RecentSfx.Any(s => s.Path == profile.Audio("Burst")),
             $"The SMG emitted {tracers} tracers or missed its native automatic sound for {burst.RoundsFired} rounds.");
+        Assert(alignment > .9995f, $"A burst tracer deviated from the muzzle (cosine {alignment}; {worstPose}).");
         await WaitWhileF(() => CombatAnimationBlocksInput, 3000);
         GD.Print($"SMG_BURST_OK: {burst.RoundsFired} RPU rounds, {tracers} muzzle tracers and the native automatic sound.");
         return burst.RoundsFired;
@@ -165,5 +191,19 @@ public partial class TemplePreview
         float muzzleLength = (visual.Muzzle.GlobalPosition - visual.Model.GlobalPosition).Dot(forward);
         Assert(weaponUp.Dot(Vector3.Up) > .25f && muzzleLength > 0,
             $"Native weapon orientation in {visual.ReadyHand}: up {weaponUp}, muzzle {muzzleLength} forward of the grip.");
+    }
+
+    private static float MuzzleAlignment(PistolVisual visual, Vector3 trajectory) =>
+        (-visual.Muzzle.GlobalBasis.Z).Normalized().Dot(trajectory.Normalized());
+
+    private void AssertNativeFirearmGrip(PistolVisual visual, Hand hand)
+    {
+        if (visual.Profile.Grip is not { } grip) return;
+        Basis modelSpace = PistolGripBasis.Inverse() * (hand == Hand.Right ? Basis.Identity : PistolLateralReflection);
+        Node3D main = hand == Hand.Right ? visual.RightSupport : visual.LeftSupport;
+        Node3D support = hand == Hand.Right ? visual.LeftSupport : visual.RightSupport;
+        float mainGap = visual.Model.ToGlobal(modelSpace * grip.PrimaryWrist).DistanceTo(main.GlobalPosition);
+        float supportGap = visual.Model.ToGlobal(modelSpace * grip.SupportWrist).DistanceTo(support.GlobalPosition);
+        Assert(mainGap < .005f && supportGap < .04f, $"The native grip is off in {hand}: primary {mainGap}, support {supportGap}.");
     }
 }

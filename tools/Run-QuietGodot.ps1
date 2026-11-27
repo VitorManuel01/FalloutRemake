@@ -3,6 +3,7 @@ param(
     [Parameter(Mandatory = $true)][string]$ProjectPath,
     [Parameter(Mandatory = $true)][string]$CapturePath,
     [string]$DataDirectory,
+    [int]$FirearmPid = 8,
     [ValidateRange(1024, 3840)][int]$Width = 1440,
     [ValidateRange(720, 2160)][int]$Height = 900,
     [ValidateRange(1, 900)][int]$TimeoutSeconds = 90,
@@ -29,6 +30,7 @@ if ($Check -eq 'Pistol') { $quietCheckArgument = '--pistol-presentation-test' }
 if ($Check -eq 'HudLab') { $quietArguments += @('res://scenes/HudLab.tscn', '--borderless') }
 $quietArguments += @('--resolution', ("{0}x{1}" -f $Width, $Height), '--audio-driver', 'Dummy', '--max-fps', '30', '--', $quietCheckArgument, '--capture', $quietCapture)
 if ($Check -eq 'HudLab') { $quietArguments += @('--lab-resolution', ("{0}x{1}" -f $Width, $Height)) }
+if ($Check -eq 'Pistol') { $quietArguments += @('--firearm-pid', "$FirearmPid") }
 if ($DataDirectory -and $Check -ne 'HudLab') { $quietArguments += @('--data-dir', (Resolve-Path -LiteralPath $DataDirectory).Path) }
 $quietResult = [QuietGodot]::Run((Resolve-Path -LiteralPath $GodotExe).Path, $quietProject, $quietArguments, $quietLog, $quietErrorLog, $TimeoutSeconds)
 $quietMarkers = switch ($Check) {

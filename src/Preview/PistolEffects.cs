@@ -23,13 +23,32 @@ public partial class TemplePreview
         Vector3 direction = (aim - origin).Normalized();
         if (direction.LengthSquared() < .001f) return;
 
-        bool struckScenery = false;
         if (!hit)
         {
             Vector3 sideways = direction.Cross(Vector3.Up).Normalized();
-            // The outcome already came from combat. A miss goes visibly past the target; scenery can stop the visual.
             float spread = spreadIndex == 0 ? .42f : ((spreadIndex % 2 == 0 ? -1f : 1f) * (.22f + .035f * spreadIndex));
             aim += (direction + sideways * spread - Vector3.Up * .20f) * 3.7f;
+        }
+
+        if (pistol is { Model.Visible: true, ReadyHand: not null, PoseModifier: not null }
+            && (pistol.Model.GetParent() == pistol.Right || pistol.Model.GetParent() == pistol.Left))
+        {
+            Vector3 intendedImpact = aim;
+            pistol.Shots.Enqueue(new FirearmShot(intendedImpact, muzzle =>
+                EmitPistolShot(shooter, target, hit, pistol, muzzle, intendedImpact, flight)));
+            pistol.NativeSkeleton.Advance(0);
+            return;
+        }
+        EmitPistolShot(shooter, target, hit, pistol, origin, aim, flight);
+    }
+
+    private void EmitPistolShot(Node3D shooter, CombatantState target, bool hit, PistolVisual? pistol,
+        Vector3 origin, Vector3 aim, double flight)
+    {
+        if (!IsInstanceValid(shooter) || _layout == null) return;
+        bool struckScenery = false;
+        if (!hit)
+        {
             var exclude = new Godot.Collections.Array<Rid>();
             if (shooter is CollisionObject3D body) exclude.Add(body.GetRid());
             if (CombatNode(target) is CollisionObject3D targetBody) exclude.Add(targetBody.GetRid());
@@ -46,9 +65,10 @@ public partial class TemplePreview
         Vector3 path = aim - origin;
         float length = path.Length();
         if (length < .04f) return;
-        direction = path / length;
+        Vector3 direction = path / length;
         var fx = new Node3D { Name = "PistolShotFx", Position = _world.ToLocal(origin) };
         fx.SetMeta("firearm_shot", true);
+        fx.SetMeta("firearm_direction", direction);
         _world.AddChild(fx);
         var tracer = new MeshInstance3D { Name = "Tracer", Mesh = BulletTracerMesh(), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
         fx.AddChild(tracer);

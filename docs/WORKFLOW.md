@@ -152,3 +152,9 @@ Utilize esta matriz para escolher a validação adequada para o escopo da sua ta
 1. **Preservação de Dados Originais:** Nunca altere ou sobrescreva arquivos em `D:\Games\fallout2\...`. Qualquer alteração deve ocorrer exclusivamente no repositório de trabalho.
 2. **Arquivos Locais e Git:** Não comite arquivos sob `.local/`, binários em `bin/` ou `obj/`, nem arquivos temporários criados para testes.
 3. **Padrão de Código:** O código de domínio deve continuar estritamente desacoplado do Godot. Não adicione `using Godot;` dentro de `src/Import`, `src/Geometry` ou `src/Runtime`.
+
+### Importação de armas de fogo
+
+- Confirme a pose de terceira pessoa pelo registro da arma, por seus OMODs padrão e pelos HKX correspondentes. Use o `WPNAssemblyPose` da família selecionada para medir a mão dominante e, quando houver apoio, a outra mão em relação ao osso `Weapon`. Registre em `FirearmPack.cs` de qual arquivo veio cada encaixe.
+- Defina a posição da arma guardada pela categoria do registro e pelo encaixe do Classic Holstered Weapons. Confira a arma junto ao corpo do personagem, inclusive a direção do cano.
+- Use o ponto de disparo do NIF para alinhar a pose ao mesmo destino que produz o traçante. Valide saque, mira e recarga na RPU com `--pistol-presentation-test --firearm-pid <PID>`. Para a 10mm SMG, rode também `--firearm-burst-test`, que confere o alinhamento de cada tiro. Para capturas, use `Run-QuietGodot.ps1 -Check Pistol -FirearmPid <PID>` com os argumentos do executável, do projeto, da RPU e do arquivo de saída.

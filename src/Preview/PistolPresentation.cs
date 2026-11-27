@@ -26,7 +26,8 @@ public partial class TemplePreview
     private static readonly Basis PistolLateralReflection = Basis.Identity.Scaled(new Vector3(-1, 1, 1));
 
     private sealed class PistolVisual(FirearmProfile profile, Node3D model, Node3D? magazine, Node3D? slide, Node3D? trigger, Node3D muzzle, Node3D? casing,
-        Node3D right, Node3D left, Basis leftGripBasis, Node3D holster, Basis pelvisRest, Node3D rightSupport, Node3D leftSupport,
+        BoneAttachment3D right, BoneAttachment3D left, Basis leftGripBasis, Node3D holster, BoneAttachment3D holsterAttachment,
+        Node3D rightSupport, Node3D leftSupport,
         Skeleton3D skeleton)
     {
         public FirearmProfile Profile { get; } = profile;
@@ -36,17 +37,25 @@ public partial class TemplePreview
         public Node3D? Trigger { get; } = trigger;
         public Node3D Muzzle { get; } = muzzle;
         public Node3D? Casing { get; } = casing;
-        public Node3D Right { get; } = right;
-        public Node3D Left { get; } = left;
+        public BoneAttachment3D Right { get; } = right;
+        public BoneAttachment3D Left { get; } = left;
         public Basis LeftGripBasis { get; } = leftGripBasis;
         public Node3D Holster { get; } = holster;
         public Node3D RightSupport { get; } = rightSupport;
         public Node3D LeftSupport { get; } = leftSupport;
-        public Basis PelvisRest { get; } = pelvisRest;
+        public BoneAttachment3D HolsterAttachment { get; } = holsterAttachment;
         public Vector3 SlideRest { get; } = slide?.Position ?? Vector3.Zero;
         public Vector3 TriggerRest { get; } = trigger?.Rotation ?? Vector3.Zero;
         public Transform3D MagazineSeat { get; } = magazine?.Transform ?? Transform3D.Identity;
         public Skeleton3D NativeSkeleton { get; } = skeleton;
+        public int ChestBone { get; } = skeleton.FindBone("Chest");
+        public Transform3D LocalMuzzle { get; } = model.GlobalTransform.AffineInverse() * muzzle.GlobalTransform;
+        public Queue<FirearmShot> Shots { get; } = new();
+        public FirearmShot? SolvedShot { get; set; }
+        public bool ShotPending => Shots.Count > 0 || SolvedShot != null;
+        public Vector3? ReleasedAim { get; set; }
+        public Func<Vector3>? AttackAim { get; set; }
+        public FirearmPoseModifier? PoseModifier { get; set; }
         public (Node3D Node, int Bone, Transform3D Neutral)[] NativeMechanisms { get; } = model.GetChildren().OfType<Node3D>()
             .Where(n => n.Name.ToString().StartsWith("Mechanism_", StringComparison.Ordinal)
                 || profile.Folder == "Rangemaster" && n == slide)
@@ -75,13 +84,15 @@ public partial class TemplePreview
 
     private float? PistolAimYaw(ActorRig rig)
     {
-        if (rig.Pistol?.ReadyHand == null || _combat == null || !_combatHoverKey.StartsWith("attack:", StringComparison.Ordinal))
-            return null;
-        var target = _combat.Combatants.FirstOrDefault(c => _combatHoverKey.StartsWith($"attack:{c.Id}:", StringComparison.Ordinal));
+        var target = HoveredFirearmTarget(rig);
         if (target == null || CombatNode(target) is not { } node) return null;
         Vector3 offset = node.GlobalPosition - rig.Node.GlobalPosition;
         return CreatureYaw(new GroundPoint(offset.X, offset.Z));
     }
+
+    private CombatantState? HoveredFirearmTarget(ActorRig rig) =>
+        rig.Pistol?.ReadyHand != null && _combat != null && _combatHoverKey.StartsWith("attack:", StringComparison.Ordinal)
+            ? _combat.Combatants.FirstOrDefault(c => _combatHoverKey.StartsWith($"attack:{c.Id}:", StringComparison.Ordinal)) : null;
 
     private static string? PistolHandedClip(AnimationPlayer player, string clip, Hand hand)
     {
@@ -95,7 +106,8 @@ public partial class TemplePreview
         if (rig.Pistol?.Profile == profile) return rig.Pistol;
         if (!Mathf.IsEqualApprox(rig.Spec.Scale, HumanScale)
             || rig.Model.FindChildren("*", nameof(Skeleton3D), true, false).OfType<Skeleton3D>().FirstOrDefault() is not { } skeleton
-            || skeleton.FindBone("Weapon") < 0 || skeleton.FindBone("WeaponLeft") < 0 || skeleton.FindBone("Pelvis") < 0
+            || skeleton.FindBone("Weapon") < 0 || skeleton.FindBone("WeaponLeft") < 0 || skeleton.FindBone("Chest") < 0
+            || skeleton.FindBone("RLeg_Thigh") < 0 || skeleton.FindBone("LLeg_Thigh") < 0
             || skeleton.FindBone("RArm_Hand") < 0 || skeleton.FindBone("LArm_Hand") < 0
             || ActorScene(profile.Model) is not { } pistolScene)
             return null;
@@ -109,6 +121,7 @@ public partial class TemplePreview
         if (rig.Pistol is { } previous)
         {
             previous.Model.Hide();
+            previous.PoseModifier?.QueueFree();
             foreach (Node socket in new[] { previous.Right, previous.Left, previous.RightSupport, previous.LeftSupport, previous.Holster.GetParent() })
                 socket.QueueFree();
         }
@@ -122,10 +135,9 @@ public partial class TemplePreview
         var left = Socket("PistolLeft", "WeaponLeft");
         var rightSupport = Socket("PistolRightSupport", "RArm_Hand");
         var leftSupport = Socket("PistolLeftSupport", "LArm_Hand");
-        var pelvis = Socket("PistolPelvis", "Pelvis");
+        var holsterAttachment = Socket("PistolHolsterBone", profile.TwoHanded ? "Chest" : "RLeg_Thigh");
         var holster = new Node3D { Name = "PistolHolsterSocket" };
-        pelvis.AddChild(holster);
-        Basis pelvisRest = skeleton.GetBoneGlobalRest(skeleton.FindBone("Pelvis")).Basis.Inverse();
+        holsterAttachment.AddChild(holster);
         // The mirrored animation preserves the authored WeaponLeft rest axes. Match the
         // reflected Weapon socket by reflecting its lateral axis while keeping its front and top.
         Basis weaponRest = skeleton.GetBoneGlobalRest(skeleton.FindBone("Weapon")).Basis.Orthonormalized();
@@ -135,9 +147,23 @@ public partial class TemplePreview
         model.Name = profile.Folder;
         right.AddChild(model);
         model.Transform = new Transform3D(PistolGripBasis, Vector3.Zero);
-        rig.Pistol = new PistolVisual(profile, model, model.FindChild("PistolMagazine", true, false) as Node3D,
+        var visual = new PistolVisual(profile, model, model.FindChild("PistolMagazine", true, false) as Node3D,
             model.FindChild("PistolSlide", true, false) as Node3D, model.FindChild("PistolTrigger", true, false) as Node3D, muzzle,
-            model.FindChild("PistolCasing", true, false) as Node3D, right, left, leftGrip, holster, pelvisRest, rightSupport, leftSupport, skeleton);
+            model.FindChild("PistolCasing", true, false) as Node3D, right, left, leftGrip, holster, holsterAttachment,
+            rightSupport, leftSupport, skeleton);
+        var aimModifier = new FirearmPoseModifier { Name = "FirearmPose", ApplyPose = s => ApplyHeldFirearmPose(rig, visual, s) };
+        skeleton.AddChild(aimModifier);
+        visual.PoseModifier = aimModifier;
+        // Bone attachments have received the solved pose when this callback runs.
+        void ReleaseSolvedShot()
+        {
+            if (visual.SolvedShot is not { } shot) return;
+            visual.SolvedShot = null;
+            shot.Release(visual.Muzzle.GlobalPosition);
+        }
+        skeleton.SkeletonUpdated += ReleaseSolvedShot;
+        aimModifier.TreeExiting += () => skeleton.SkeletonUpdated -= ReleaseSolvedShot;
+        rig.Pistol = visual;
         model.Hide();
         return rig.Pistol;
     }
@@ -147,12 +173,11 @@ public partial class TemplePreview
         Node3D socket = hand switch { Hand.Right => visual.Right, Hand.Left => visual.Left, _ => visual.Holster };
         if (hand == null)
         {
-            float side = visual.HolsterHand == Hand.Left ? -15f : 15f;
-            // Keep the longer weapon along the back while the pistol rests at the hip.
-            Basis orientation = visual.Profile.TwoHanded ? new Basis(Vector3.Forward, side > 0 ? -.45f : .45f)
-                * new Basis(Vector3.Right, -Mathf.Pi / 2) : new Basis(Vector3.Right, -Mathf.Pi / 2);
-            Vector3 offset = visual.Profile.TwoHanded ? new Vector3(0, 12f, 12f) : new Vector3(side, -4f, 1f);
-            visual.Holster.Transform = new Transform3D(visual.PelvisRest * orientation, visual.PelvisRest * offset);
+            visual.Shots.Clear();
+            visual.AttackAim = null;
+            visual.ReleasedAim = null;
+            visual.Holster.Transform = FirearmHolsterMount(visual.NativeSkeleton, visual.Profile.TwoHanded, visual.HolsterHand, out string bone);
+            if (visual.HolsterAttachment.BoneName != bone) visual.HolsterAttachment.BoneName = bone;
         }
         if (visual.Model.GetParent() == socket) return;
         visual.Model.Reparent(socket, false);
@@ -191,7 +216,7 @@ public partial class TemplePreview
             visual.Model.Hide();
             return;
         }
-        Hand? desired = (firing || reloading) && visual.ReadyHand != null ? visual.ReadyHand
+        Hand? desired = (firing || reloading || visual.ShotPending) && visual.ReadyHand != null ? visual.ReadyHand
             : RigParticipatingInCombat(rig) ? active : null;
         if (desired != visual.ReadyHand && (current.Length == 0 || !OneShot(rig, current)
             || IsPistolTransfer(baseClip)))
