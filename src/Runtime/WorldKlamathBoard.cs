@@ -17,15 +17,34 @@ internal static class KlamathBoard
     internal const string Hash = "1DDA6BC1FFB30B02AEBFED05400EC1AA0E9C09D6CC81CD774BDA7274A68BC19A";
 }
 
+/// <summary>
+/// KLA-001 slice 35: the Mall's broken Highwayman (hex 24677, the pinned RPU kscorveg.int). Its use_p_proc, once (LVAR 0):
+/// create_object(254 Fuel Cell Regulator) into the dude's inventory, message 130 and 200 XP. Its examine (zamin_it) and
+/// repair (Repair skill or the regulator, repair_it) only print messages: nothing on the car changes.
+/// </summary>
+internal static class KlamathCorvega
+{
+    internal const string Program = "scripts/kscorveg.int";
+    internal const int Size = 1766, RegulatorPid = 254, Experience = 200;
+    internal const string Hash = "1FD8FF5A177591EA9D3989497D9EAB38C8252B963529A34E842584EF0997D0D7";
+}
+
 public sealed partial class WorldSession
 {
     private (MapObject Board, IntProgram Program)? KlamathBoardUse(string key)
     {
-        if (CurrentMap != PrologueWorldMap.Downtown || ScriptProfile()?.BoardProgram is not { } program) return null;
+        if (ScriptProfile() is not { } profile) return null;
         MapObject? board = Current.Map.FindObject(key);
         if (board == null || board.Header.Pid >> 24 != 2 || board.Header.Sid == -1) return null;
-        return Current.Map.FindScriptBinding(board.Header.Sid)?.Program is { Path: KlamathBoard.Program, Size: KlamathBoard.Size, Sha256: KlamathBoard.Hash }
-            ? (board, program) : null;
+        return (CurrentMap, Current.Map.FindScriptBinding(board.Header.Sid)?.Program) switch
+        {
+            (PrologueWorldMap.Downtown, { Path: KlamathBoard.Program, Size: KlamathBoard.Size, Sha256: KlamathBoard.Hash })
+                when profile.BoardProgram is { } program => (board, program),
+            // KLA-001 slice 35: the Mall's Highwayman.
+            (PrologueWorldMap.Mall, { Path: KlamathCorvega.Program, Size: KlamathCorvega.Size, Sha256: KlamathCorvega.Hash })
+                when profile.CorvegaProgram is { } program => (board, program),
+            _ => null,
+        };
     }
 
     /// <summary>The scenery runs a conversation from its use_p_proc (Klamath's bulletin board).</summary>

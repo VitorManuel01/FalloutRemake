@@ -70,13 +70,14 @@ public sealed partial class ItemTransferSession
     }
     /// <summary>Adds units to a script grant (an NPC's own inventory item, or a created item with an offset of -1).</summary>
     /// <summary>Whether a script may grant <paramref name="ownerKey"/>'s items (see <see cref="GrantScriptItem"/>).</summary>
-    internal bool CanGrantScriptItem(string ownerKey, bool created) => _owners.ContainsKey(ownerKey) || created && _critters.Contains(ownerKey);
+    // KLA-001 slice 35: scripted scenery may create items too (the Mall's Highwayman, kscorveg's use_p_proc).
+    internal bool CanGrantScriptItem(string ownerKey, bool created) => _owners.ContainsKey(ownerKey) || created && (_critters.Contains(ownerKey) || _scriptedScenery.Contains(ownerKey));
     internal void GrantScriptItem(string ownerKey, MapObject source, Prototype prototype, int quantity)
     {
         bool created = source.Offset == -1 && source.Key.StartsWith("grant:script:", StringComparison.Ordinal);
         // A created item (create_object) may come from any critter of the MAP, even one the MAP gives no inventory (KLA-001:
         // Klamath's merchants keep their goods in boxes); an NPC's own item still needs that NPC's MAP inventory.
-        if (quantity <= 0 || !_owners.ContainsKey(ownerKey) && !(created && _critters.Contains(ownerKey)))
+        if (quantity <= 0 || !_owners.ContainsKey(ownerKey) && !(created && (_critters.Contains(ownerKey) || _scriptedScenery.Contains(ownerKey))))
             throw new InvalidDataException("Script item grant owner or quantity is invalid.");
         bool owned = _owners.TryGetValue(ownerKey, out var holder) && holder.Inventory.Any(e => e.Object == source);
         if (created == owned || prototype.Pid != source.Header.Pid || prototype.Type != 0) throw new InvalidDataException("Script item grant source is invalid.");

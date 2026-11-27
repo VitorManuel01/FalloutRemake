@@ -232,6 +232,7 @@ public sealed class ScriptDialogueProfile
     internal IntProgram? BoardProgram { get; init; }
     // KLA-001 slice 34: Whiskey Bob's still (kstill.int), kept apart like the board.
     internal IntProgram? StillProgram { get; init; }
+    internal IntProgram? CorvegaProgram { get; init; }
     public Func<MapObject, string> NameOf { get; }
     public string Fingerprint { get; }
     /// <summary>The fingerprint without the optional programs: saves made before they joined restore unchanged.</summary>
@@ -279,7 +280,7 @@ public sealed class ScriptDialogueProfile
         var profile = new ScriptDialogueProfile(_programs, GlobalDefaults, _listPath, _messages, NameOf, DeclaredLocals, skillMessage)
             { SmokeVerified = SmokeVerified, SporePlantsVerified = SporePlantsVerified, ArgardenVerified = ArgardenVerified, GeckosVerified = GeckosVerified,
               BratVerified = BratVerified, ReadProgram = ReadProgram, GrazingStart = GrazingStart, ScriptName = ScriptName,
-              KeengDeathProgram = KeengDeathProgram, CanyonRobotProgram = CanyonRobotProgram, BoardProgram = BoardProgram, StillProgram = StillProgram, GameText = GameText,
+              KeengDeathProgram = KeengDeathProgram, CanyonRobotProgram = CanyonRobotProgram, BoardProgram = BoardProgram, StillProgram = StillProgram, CorvegaProgram = CorvegaProgram, GameText = GameText,
               _inventoryMessage = inventoryMessage };
         foreach (var (path, program) in programs) profile._skillPrograms[path] = program;
         return profile;
@@ -428,7 +429,8 @@ public sealed class ScriptDialogueProfile
               KeengDeathProgram = VerifiedStandaloneProgram(KlamathRats.KeengProgram, 2108, KlamathRats.KeengHash),
               CanyonRobotProgram = VerifiedStandaloneProgram(KlamathCanyon.RobotProgram, 2836, KlamathCanyon.RobotHash),
               BoardProgram = VerifiedStandaloneProgram(KlamathBoard.Program, KlamathBoard.Size, KlamathBoard.Hash),
-              StillProgram = VerifiedStandaloneProgram(KlamathStill.Program, KlamathStill.Size, KlamathStill.Hash), GameText = GameLine }
+              StillProgram = VerifiedStandaloneProgram(KlamathStill.Program, KlamathStill.Size, KlamathStill.Hash),
+              CorvegaProgram = VerifiedStandaloneProgram(KlamathCorvega.Program, KlamathCorvega.Size, KlamathCorvega.Hash), GameText = GameLine }
             .WithSkillPrograms(skillPrograms, SkillLine, InventoryLine);
         if (data.IsCachedInstallation)
             CachedProfiles[(data.Root, data.ResolvedProfile)] = createdProfile;
@@ -698,7 +700,9 @@ public sealed partial class WorldSession
             // A Klamath box (KLA-001 4b) hands over the units its restock created, as a created grant.
             if (g.Npc == null || g.Quantity <= 0 || !_areas.TryGetValue(g.Map, out var area)
                 || area.Map.AllObjects.FirstOrDefault(o => o.Key == g.Npc && (o.Header.Pid >> 24 == 1
-                    || g.Created && o.Header.Pid >> 24 == 0 && RestockOf(area.Map, o) != null)) is not { } npc
+                    || g.Created && o.Header.Pid >> 24 == 0 && RestockOf(area.Map, o) != null
+                    // KLA-001 slice 35: scripted scenery that created the item (the Mall's Highwayman).
+                    || g.Created && o.Header.Pid >> 24 == 2 && o.Header.Sid >= 0)) is not { } npc
                 || ItemPrototype(g.Map, g.Pid) is not { Type: 0 } proto)
                 throw new InvalidDataException("Checkpoint script grant has no source NPC or item prototype.");
             if (g.Created && g.Key != null) throw new InvalidDataException("Checkpoint created NPC item has an original source key.");

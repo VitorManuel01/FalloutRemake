@@ -310,6 +310,39 @@ public static class KlamathTravelReport
             var mallEntry = ExitArrival(mall);
             Leg("rat quest Downtown→Mall", TakeExit(mall, allowPlacement: false), mallEntry);
             recognition.Add(Recognition("before the rat quest"));
+            // KLA-001 slice 35: the Mall's Highwayman (kscorveg.int), in a fork: its use_p_proc gives the Fuel Cell Regulator
+            // (PID 254) and 200 XP once (LVAR 0); a second use, and one after save/load, give nothing.
+            object Corvega()
+            {
+                var route = world;
+                world = Saved("the Highwayman fork");
+                var car = world.Current.Map.AllObjects.Single(o => o.Header.Pid >> 24 == 2
+                    && world.Current.Map.ScriptBindings.Any(b => b.Sid == o.Header.Sid && b.Program.Path == "scripts/kscorveg.int"));
+                if (!world.HasScriptedUse(car.Key)) throw new InvalidOperationException("The Highwayman runs no use_p_proc.");
+                // The car stands outside Trapper Town's chain-link fence (original render, .local/original_refs/klamall_corvega.png):
+                // no hex beside it joins the walkable area from the entry or the Rat Caves ladder corner, even with every door open.
+                // Fixture: the dude is placed on a free hex beside it to run the script.
+                var nav0 = world.Current.Doors.Navigation(0);
+                int[] beside = Beside(car.Header.Tile).Where(nav0.Walkable).ToArray();
+                if (beside.Length == 0 || beside.Any(h => nav0.ReachableFrom(world.Location.Hex).Distance(h) >= 0))
+                    throw new InvalidOperationException("The Highwayman's surroundings changed: a hex beside it is now reachable or none is free.");
+                world.Current.Travel.Arrive(world.Location with { Hex = beside[0] });
+                int Regulators() => world.Carried.Where(c => c.Source.Header.Pid == 254).Sum(c => c.Quantity);
+                int xp = world.Experience;
+                var used = world.BeginScriptUse(car.Key, false) ?? throw new InvalidOperationException("The Highwayman refused its use_p_proc.");
+                if (used.Stop != IntDialogueStop.Halted || world.Experience != xp + 200 || Regulators() != 1
+                    || !used.Lines.Contains(profile.Message(310, 130), StringComparer.Ordinal))
+                    throw new InvalidOperationException($"The Highwayman's use: {used.Stop} {used.Problem} XP+{world.Experience - xp}: {string.Join(" | ", used.Lines)}.");
+                world = Saved("the Highwayman's parts taken");
+                int after = world.Experience;
+                var again = world.BeginScriptUse(car.Key, false)!;
+                if (Regulators() != 1 || again.Stop != IntDialogueStop.Halted || world.Experience != after || again.Lines.Any(l => l.Length > 0))
+                    throw new InvalidOperationException("The Highwayman gave its parts again after save/load.");
+                var result = new { Car = car.Key, car.Header.Tile, Reachable = false, FixtureHex = beside[0], Regulator = 254, Experience = 200, Line = profile.Message(310, 130), Once = true, Restored = true };
+                world = route;
+                return result;
+            }
+            object corvega = Corvega();
             var slim = Slim();
             Reach("walk to Slim for the rat quest", Beside(slim.Header.Tile), allowPlacement: false);
             int karmaBefore = Global(karmaGlobal), repBefore = Global(reputationGlobal), xpBefore = world.Experience, pickedBefore = pickedXp;
@@ -592,7 +625,7 @@ public static class KlamathTravelReport
                 CombatExperience = combatXp, BossCombatExperience = bossXp, QuestExperience = reward, Karma = 50, Reputation = 5,
                 QuestState = Global(questGlobal), Fights = fights, EnteredMall = mallEntry, ReturnedToDowntown = downtownReturn,
                 SlimAcknowledged = true, RepeatedReward = false, ContradictorySaveRejected = true, Restored = true, Collapse = collapse,
-                IdleRats = new[] { mallRats, caveRats }, Recognition = recognition };
+                IdleRats = new[] { mallRats, caveRats }, Recognition = recognition, Corvega = corvega };
         }
 
         object CanyonTrial()

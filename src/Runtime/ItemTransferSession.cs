@@ -28,6 +28,7 @@ public sealed partial class ItemTransferSession
     public int MapId { get; }
     private readonly Dictionary<string, MapObject> _owners;
     private readonly HashSet<string> _critters;
+    private readonly HashSet<string> _scriptedScenery;
     // Critters that carry items: their inventory can be looted once they lie dead (Cameron carries the Temple Key).
     private readonly HashSet<string> _bodies;
     // KLA-001 slice 34 (item routing extended with the user's authorization, 27/11/2026): native items lying loose on the
@@ -64,6 +65,7 @@ public sealed partial class ItemTransferSession
         _bodies = _owners.Values.Where(o => o.Header.Pid >> 24 == 1).Select(o => o.Key).ToHashSet(StringComparer.Ordinal);
         _unlootableSentry = _owners.Values.SingleOrDefault(owner => KlamathSentry.Matches(map, owner))?.Key;
         _critters = map.ObjectLayers.SelectMany(l => l.Objects).Where(o => o.Header.Pid >> 24 == 1).Select(o => o.Key).ToHashSet(StringComparer.Ordinal);
+        _scriptedScenery = map.ObjectLayers.SelectMany(l => l.Objects).Where(o => o.Header.Pid >> 24 == 2 && o.Header.Sid >= 0).Select(o => o.Key).ToHashSet(StringComparer.Ordinal);
         _prototypes = map.Prototypes.ToDictionary(p => p.Pid);
         foreach (MapObject owner in _owners.Values)
             if (owner.Inventory.Any(e => e.Quantity <= 0) || owner.Inventory.Select(e => e.Object.Key).Distinct().Count() != owner.Inventory.Length)

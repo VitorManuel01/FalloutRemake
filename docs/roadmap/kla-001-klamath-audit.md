@@ -1527,3 +1527,32 @@ A `Validate-Temple` passou com 35/35 na RPU (com `KLA001_FLOOR_ITEM_OK` no `godo
 [ItemTransferTests.cs](../../tools/TempleInspector/ItemTransferTests.cs)
 [KlamathTalkReport.cs](../../tools/TempleInspector/KlamathTalkReport.cs)
 [KlamathTravelPreviewChecks.cs](../../src/Preview/KlamathTravelPreviewChecks.cs)
+
+## 40. Fatia 35 — a Corvega do Mall (fora da cerca)
+
+- **O script.** A Highwayman quebrada do Mall (cenário PID `0x20003F2`, hex 24677) usa o `kscorveg.int` RPU (1766
+  bytes, SHA-256 `1FD8FF5A…0997D0D7`). O `use_p_proc` dá o item uma vez só (LVAR 0): cria o Fuel Cell Regulator
+  (PID 254) no inventário do dude e entrega a mensagem 130 e 200 XP. O exame (`zamin_it`) e o reparo (perícia Repair ou o
+  regulador, `repair_it`) só mostram mensagens. [WorldKlamathBoard.cs](../../src/Runtime/WorldKlamathBoard.cs)
+- **No remake.** O uso entra pelo mesmo caminho do quadro de avisos (`BeginScriptUse`), com o programa fixado à parte
+  no perfil (`CorvegaProgram`). A sessão de itens passou a aceitar item criado por cenário com script. Antes só critters
+  criavam itens; o restore do checkpoint aceita o mesmo. [ItemGrants.cs](../../src/Runtime/ItemGrants.cs)
+- **Alcance.** O carro fica do lado de fora da cerca de arame de Trapper Town. Isso aparece no render original,
+  `.local/original_refs/klamall_corvega.png` (`Render-OriginalMap.ps1 -Map klamall -CenterHex 24677 -OverlayBlockers`).
+  Na navegação do remake, que vem dos bloqueadores do MAP, nenhum hex ao lado do carro se liga à área alcançável:
+  - nem a partir da entrada (29089);
+  - nem do canto da escada das Rat Caves (13469/13470);
+  - nem com todas as portas abertas.
+
+  Os tramperos comentam isso ("Wish I could figure out how to get to that Corvega"). **Inferência:** no CE o carro
+  também não é alcançável a pé no Mall. **Desconhecido:** se outro mapa ou script leva até ele.
+
+**Verificação.** No `--klamath-travel-report` da RPU (`KLAMATH_TRAVEL_OK`, 120 save/loads), num fork da chegada ao Mall:
+- o relatório confirmou que nenhum hex livre ao lado do carro é alcançável;
+- como **fixture**, pôs o dude no hex 24476, ao lado do carro;
+- o uso deu o regulador, a mensagem 130 e 200 XP;
+- depois do save/load, um segundo uso não deu item, XP nem mensagem.
+
+Os demais relatórios passaram na RPU e no Vanilla, e o self-test passou com 733 grupos.
+A `Validate-Temple` passou com 35/35 na RPU e 34/34 no Vanilla.
+[KlamathTravelReport.cs](../../tools/TempleInspector/KlamathTravelReport.cs)
