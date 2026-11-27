@@ -104,7 +104,7 @@ public sealed partial class WorldSession
     /// sheet use.
     /// </summary>
     public PlayerCharacter Sheet => Character.WithSkillRaises(_skillRaises).Wearing(WornPerk()).WithPerks(Perks).WithDrugBonus(SpecialBonus())
-        .WithDerivedBonus(HealingRateBonus, _radiationResistanceBonus).WithScriptSkillPoints(QuestSkillPoints);
+        .WithDerivedBonus(HealingRateBonus, _radiationResistanceBonus + WithdrawalResistance).WithScriptSkillPoints(QuestSkillPoints);
 
     /// <summary>
     /// CE pcAddExperience: each new level adds its skill points to the unspent pool, which never exceeds 99. XP only grows

@@ -1453,15 +1453,19 @@ public static class KlamathTravelReport
                     && o.Inventory.Any(i => i.Object.Header.Pid == RadiationDrugProfile.RadAwayPid));
                 var native = box.Inventory.First(i => i.Object.Header.Pid == RadiationDrugProfile.RadAwayPid).Object;
                 Reach("walk to the elevation-1 RadAway box", Beside(box.Header.Tile), allowPlacement: false);
-                if (world.TakeItem(box.Key, native.Key, 1, false) != ItemTakeStatus.Ready)
-                    throw new InvalidOperationException("The elevation-1 box did not yield its original RadAway.");
+                if (world.TakeItem(box.Key, native.Key, 2, false) != ItemTakeStatus.Ready)
+                    throw new InvalidOperationException("The elevation-1 box did not yield its two original RadAway.");
                 world.ExposeRadiation(200);
                 int start = world.Radiation;
                 world.TakeRadiationLines();
-                var dose = world.Carried.Single(c => c.Source.Key == native.Key);
-                if (world.UseDrug(dose, new SeededCombatRandom(29), false).Status != DrugUseStatus.Ready || world.Radiation != start - 25
-                    || !world.TakeRadiationLines().SequenceEqual(new[] { DrugLine(-25, RadiationRules.CurrentRadiationStat) }))
-                    throw new InvalidOperationException($"RadAway's first effect left {world.Radiation} rads from {start}.");
+                CarriedItem Dose() => world.Carried.Single(c => c.Source.Key == native.Key);
+                // Slice 30: the addiction roll random(1, 100) = 5 is within the PRO's 10%: GVAR 25 and a withdrawal 14400 minutes on.
+                long firstDose = world.GameTime;
+                if (world.UseDrug(Dose(), new CombatTests.Scripted(5), false).Status != DrugUseStatus.Ready || world.Radiation != start - 25
+                    || !world.TakeRadiationLines().SequenceEqual(new[] { DrugLine(-25, RadiationRules.CurrentRadiationStat) })
+                    || !world.RadAwayAddicted || world.ScriptVariable(IntVariableScope.GameGlobal, RadAwayAddictionRules.Global) != 1
+                    || world.RadAwayWithdrawal != new SavedWithdrawal(firstDose + RadAwayAddictionRules.OnsetMinutes * 600L, true))
+                    throw new InvalidOperationException($"RadAway's first effect left {world.Radiation} rads from {start}, addicted {world.RadAwayAddicted}.");
                 world = Saved("RadAway acting");
                 var stages = new List<int> { world.Radiation };
                 foreach (var (minutes, total) in new[] { (120, 75), (120, 150) })
@@ -1474,7 +1478,35 @@ public static class KlamathTravelReport
                     stages.Add(world.Radiation);
                 }
                 if (world.DrugEvents.Any(e => e.Pid == RadiationDrugProfile.RadAwayPid)) throw new InvalidOperationException("RadAway left events queued.");
-                var result = new { Box = box.Key, Item = native.Key, FixtureDose = 200, Start = start, Stages = stages, Restored = true };
+                string nauseous = profile.GameMessage("perk", 1158)!, better = profile.GameMessage("item", 3)!;
+                bool Says(string[] lines, string text) => lines.Contains(text, StringComparer.Ordinal);
+                int resistance = world.Sheet.RadiationResistance, sick = Math.Max(0, resistance - 20);
+                // The withdrawal starts at the onset: PERK_RADAWAY_ADDICTION's −20 resistance and its perk.msg description.
+                world.AdvanceTime((int)(firstDose + RadAwayAddictionRules.OnsetMinutes * 600L - world.GameTime));
+                long onset = world.GameTime;
+                if (!world.InRadAwayWithdrawal || world.Sheet.RadiationResistance != sick || !Says(world.TakeRadiationLines(), nauseous)
+                    || world.RadAwayWithdrawal != new SavedWithdrawal(onset + RadAwayAddictionRules.DurationMinutes * 600L, false))
+                    throw new InvalidOperationException($"The RadAway withdrawal did not start at the onset: {world.RadAwayWithdrawal}, {world.Sheet.RadiationResistance}%.");
+                world = Saved("RadAway withdrawal");
+                if (!world.InRadAwayWithdrawal || world.Sheet.RadiationResistance != sick || world.ScriptVariable(IntVariableScope.GameGlobal, RadAwayAddictionRules.Global) != 1)
+                    throw new InvalidOperationException("Save/load lost the RadAway withdrawal.");
+                // A second dose while addicted ends the withdrawal now and restarts it after the onset; no new roll (Scripted is empty).
+                long secondDose = world.GameTime;
+                if (world.UseDrug(Dose(), new CombatTests.Scripted(), false).Status != DrugUseStatus.Ready || world.InRadAwayWithdrawal
+                    || world.Sheet.RadiationResistance != resistance || !Says(world.TakeRadiationLines(), better)
+                    || world.RadAwayWithdrawal != new SavedWithdrawal(secondDose + RadAwayAddictionRules.OnsetMinutes * 600L, true))
+                    throw new InvalidOperationException($"The second RadAway did not restart the withdrawal: {world.RadAwayWithdrawal}.");
+                world.AdvanceTime(RadAwayAddictionRules.OnsetMinutes * 600);
+                if (!world.InRadAwayWithdrawal || !Says(world.TakeRadiationLines(), nauseous)) throw new InvalidOperationException("The restarted withdrawal did not start.");
+                world.AdvanceTime(RadAwayAddictionRules.DurationMinutes * 600);
+                if (world.RadAwayAddicted || world.RadAwayWithdrawal != null || world.Sheet.RadiationResistance != resistance
+                    || world.ScriptVariable(IntVariableScope.GameGlobal, RadAwayAddictionRules.Global) != 0 || !Says(world.TakeRadiationLines(), better))
+                    throw new InvalidOperationException("The RadAway withdrawal did not end after 10080 minutes.");
+                world = Saved("RadAway addiction over");
+                if (world.RadAwayAddicted || world.Sheet.RadiationResistance != resistance) throw new InvalidOperationException("Save/load revived the RadAway addiction.");
+                var result = new { Box = box.Key, Item = native.Key, FixtureDose = 200, Start = start, Stages = stages, Restored = true,
+                    Addiction = new { Roll = 5, Onset = onset - firstDose, Resistance = resistance, InWithdrawal = sick, Restarted = true,
+                        EndedAfter = world.GameTime - onset } };
                 world = route;
                 return result;
             }

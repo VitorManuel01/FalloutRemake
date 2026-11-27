@@ -58,7 +58,7 @@ public sealed partial class WorldSession
         if (RadiationDrugProfile.Supported(CarriedPrototype(item)) is { } radiationDrug)
         {
             if (_areas[item.Map].Items.ConsumeCarried(item.OwnerKey, item.Source.Key, 1) != ItemUseStatus.Ready) return new(DrugUseStatus.NoItem);
-            TakeRadiationDrug(radiationDrug, _gameTime);
+            TakeRadiationDrug(radiationDrug, _gameTime, random);
             return new(DrugUseStatus.Ready, HitPoints: HitPoints);
         }
         if (_areas[item.Map].Items.ConsumeCarried(item.OwnerKey, item.Source.Key, 1) != ItemUseStatus.Ready) return new(DrugUseStatus.NoItem);
@@ -98,12 +98,13 @@ public sealed partial class WorldSession
             if (due.Stat is RadiationRules.ResistanceStat or RadiationRules.CurrentRadiationStat) RadiationDrugEffect(due.Stat, due.Amount, immediate: false);
             else _drugBonus[due.Stat] += due.Amount;
         }
+        ProcessWithdrawal(now);
     }
 
-    private void ResetDrugs() { Array.Clear(_drugBonus); _drugEvents.Clear(); _radiationResistanceBonus = 0; }
+    private void ResetDrugs() { Array.Clear(_drugBonus); _drugEvents.Clear(); _radiationResistanceBonus = 0; ResetRadAwayAddiction(); }
 
-    private SavedDrugs? CaptureDrugs() => _drugBonus.All(b => b == 0) && _drugEvents.Count == 0 ? null
-        : new SavedDrugs(_drugBonus.ToArray(), DrugEvents.ToArray());
+    private SavedDrugs? CaptureDrugs() => _drugBonus.All(b => b == 0) && _drugEvents.Count == 0 && !_radAwayAddicted ? null
+        : new SavedDrugs(_drugBonus.ToArray(), DrugEvents.ToArray(), _radAwayAddicted ? true : null, _withdrawal);
 
     /// <summary>
     /// Checkpoint drug state: only Healing Powder effects exist, so every bonus must be the PE penalty its pending reversals
@@ -134,6 +135,7 @@ public sealed partial class WorldSession
         _drugEvents.AddRange(saved.Events);
         // Rad-X's bonus is what its queued reversals will take back.
         _radiationResistanceBonus = -saved.Events.Where(e => e.Pid == RadiationDrugProfile.RadXPid).Sum(e => e.Amount);
+        RestoreRadAwayAddiction(saved.RadAwayAddicted == true, saved.Withdrawal);
     }
     /// <summary>Whether <see cref="UseDrug"/> would take the item now; changes nothing.</summary>
     public DrugUseStatus CanUseDrug(CarriedItem item, bool moving)

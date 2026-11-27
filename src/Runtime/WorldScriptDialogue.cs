@@ -471,6 +471,7 @@ public sealed partial class WorldSession
     {
         if (index == KlamathElevatorProfile.PowerGlobal) return ToxicElevatorPowered ? 1 : 0;
         if (ToxicGooGlobal(index) is int goo) return goo;
+        if (RadAwayAddictionGlobal(index) is int addicted) return addicted;
         if (_scriptGlobals.TryGetValue(index, out int v)) return v;
         if (_arroyoGlobals is { } g)
         {

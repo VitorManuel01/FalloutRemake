@@ -1,3 +1,4 @@
+using FalloutRemake.Import;
 using FalloutRemake.Runtime;
 using FalloutRemake.Runtime.Combat;
 
@@ -20,6 +21,30 @@ internal static class RadiationTests
 
     public static void Run(Action<string, Action> check)
     {
+        check("a RadAway addiction loads only with its queued withdrawal: a start within 14400 minutes, an end within 10080 (perk 57: -20 resistance)", () =>
+        {
+            var world = World();
+            WorldCheckpoint saved = CheckpointFile.Decode(CheckpointFile.Encode(world.Capture("catalog")));
+            WorldSession Load(SavedDrugs drugs) => WorldSession.Restore(_ => WorldCombatTests.Map(), new[] { 3, 126 }, saved with { Drugs = drugs }, "catalog");
+            long now = world.GameTime;
+            var onset = Load(new SavedDrugs(new int[7], Array.Empty<SavedDrugEvent>(), true, new SavedWithdrawal(now + 14400 * 600L, true)));
+            Assert(onset.RadAwayAddicted && !onset.InRadAwayWithdrawal && onset.ScriptVariable(IntVariableScope.GameGlobal, 25) == 1, "Addicted before the onset.");
+            int resistance = world.Sheet.RadiationResistance;
+            var withdrawal = Load(new SavedDrugs(new int[7], Array.Empty<SavedDrugEvent>(), true, new SavedWithdrawal(now + 10080 * 600L, false)));
+            Assert(withdrawal.InRadAwayWithdrawal && withdrawal.Sheet.RadiationResistance == Math.Max(0, resistance - 20), "Withdrawal's -20 resistance.");
+            foreach (var forged in new[]
+            {
+                new SavedDrugs(new int[7], Array.Empty<SavedDrugEvent>(), true, null),
+                new SavedDrugs(new int[7], Array.Empty<SavedDrugEvent>(), null, new SavedWithdrawal(now + 600, true)),
+                new SavedDrugs(new int[7], Array.Empty<SavedDrugEvent>(), true, new SavedWithdrawal(now + 14400 * 600L + 1, true)),
+                new SavedDrugs(new int[7], Array.Empty<SavedDrugEvent>(), true, new SavedWithdrawal(now + 10080 * 600L + 1, false)),
+            })
+            {
+                bool refused = false;
+                try { Load(forged); } catch (InvalidDataException) { refused = true; }
+                Assert(refused, "A forged RadAway addiction was accepted.");
+            }
+        });
         check("radiation levels and penalties are CE's: 100/200/400/600/1000 rads, Endurance +2..-8, the table row is level - 1", () =>
         {
             Assert(RadiationRules.Level(99) == 0 && RadiationRules.Level(100) == 1 && RadiationRules.Level(200) == 2 && RadiationRules.Level(400) == 3

@@ -27,7 +27,9 @@ public sealed record WorldCheckpoint(int Version, string Profile, string Catalog
 /// Drug state (optional, inside v14): the SPECIAL bonus stats drugs hold and the drug events still queued (CE DRUG queue
 /// events), so a load neither drops a penalty nor replays one. Absent when no drug is acting.
 /// </summary>
-public sealed record SavedDrugs([property: JsonRequired] int[] Bonus, [property: JsonRequired] SavedDrugEvent[] Events);
+public sealed record SavedDrugs([property: JsonRequired] int[] Bonus, [property: JsonRequired] SavedDrugEvent[] Events,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? RadAwayAddicted = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SavedWithdrawal? Withdrawal = null);
 /// <summary>At <see cref="DueTick"/> (game ticks) the SPECIAL stat <see cref="Stat"/> changes by <see cref="Amount"/>, from drug <see cref="Pid"/>.</summary>
 public sealed record SavedDrugEvent([property: JsonRequired] int Pid, [property: JsonRequired] int Stat, [property: JsonRequired] int Amount, [property: JsonRequired] long DueTick);
 /// <summary>

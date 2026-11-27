@@ -214,11 +214,15 @@ public sealed partial class WorldSession
     }
 
     /// <summary>CE item_d_take_drug for RadAway / Rad-X: the immediate effect now, the two delayed ones on the drug queue.</summary>
-    private void TakeRadiationDrug(RadiationDrugProfile.Drug drug, long takenAt)
+    private void TakeRadiationDrug(RadiationDrugProfile.Drug drug, long takenAt, ICombatRandom random)
     {
+        bool radAway = drug.Pid == RadiationDrugProfile.RadAwayPid;
+        if (radAway) RestartRadAwayWithdrawal(takenAt);
         RadiationDrugEffect(drug.Stat, drug.Immediate, immediate: true);
         _drugEvents.Add(new SavedDrugEvent(drug.Pid, drug.Stat, drug.First, takenAt + (long)drug.FirstMinutes * TicksPerMinute));
         _drugEvents.Add(new SavedDrugEvent(drug.Pid, drug.Stat, drug.Second, takenAt + (long)drug.SecondMinutes * TicksPerMinute));
+        // KLA-001 slice 30: RadAway's addiction roll (WorldRadAwayAddiction); Rad-X has no addiction chance.
+        if (radAway) RollRadAwayAddiction(takenAt, random);
     }
 
     private SavedRadiationSickness? CaptureRadiationSickness() => !_radiated && _radiationEvents.Count == 0 ? null

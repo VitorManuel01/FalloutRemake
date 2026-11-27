@@ -1271,7 +1271,7 @@ A `Validate-Temple` passou com 35/35 na RPU (com o marcador `KLA001_BULLETIN_BOA
 - O RadAway e o Rad-X consumidos passam na validação de itens consumidos.
 
 **Diferenças para o CE.**
-- **Vício do RadAway:** a chance de 10% e a abstinência não são modeladas.
+- **Vício do RadAway:** entrou na fatia 30 (seção 35).
 - **Contador Geiger:** as mensagens 1008 e 1009 do contador ligado ficam de fora.
 - **Teste de morte:** usa o SPECIAL efetivo sem a trava de 1–10. O CE usa o atributo-base com traços.
 - **Combate:** os remédios de radiação ainda não podem ser usados.
@@ -1288,6 +1288,51 @@ A `Validate-Temple` passou com 35/35 na RPU (com o marcador `KLA001_BULLETIN_BOA
   - **Rad-X do armário das botas:** a resistência passou de 10% a 60%, com "You gained 50 Radiation Resistance.". Depois
     caiu a 35% em 24 h e a 10% em 48 h, e cada etapa voltou igual depois do save/load.
   - **RadAway da caixa da e1:** com uma dose de fixture de 200 rads, foi de 201 para 176, 126 e 51 rads.
+- O relatório também passou no Vanilla, e o `--klamath-talk-report` passou nos dois.
+A `Validate-Temple` passou com 35/35 na RPU e 34/34 no Vanilla.
+[RadiationTests.cs](../../tools/TempleInspector/RadiationTests.cs)
+[KlamathTravelReport.cs](../../tools/TempleInspector/KlamathTravelReport.cs)
+
+## 35. Fatia 30 — vício do RadAway
+
+**Fontes.** Os valores são conteúdo e vêm da instalação RPU (iguais no Vanilla):
+- **PRO do RadAway** (PID 48): chance de vício 10, efeito de abstinência 57 (o perk) e atraso de 14400 minutos;
+- **GVAR 25:** `GVAR_RADAWAY_ADDICT`, do `vault13.gam`;
+- **Mensagens:** `perk.msg` 1158 ("You feel nauseous.") e `item.msg` 3 ("You feel better.").
+
+As regras são do motor (`item.cc` do fallout2-ce): `_item_d_take_drug`, `_item_wd_clear_all`, `withdrawalEventProcess`,
+`performWithdrawalStart/End`. A linha 57 de `gPerkDescriptions` (stat 31, −20) já estava igual em
+[Perks.cs](../../src/Runtime/Perks.cs). [WorldRadAwayAddiction.cs](../../src/Runtime/WorldRadAwayAddiction.cs)
+
+- **Ao tomar RadAway:**
+  1. Uma abstinência pendente reinicia antes dos efeitos. Se estava em curso, ela termina (mensagem 3) e volta a começar
+     depois do atraso. A nova dose não sorteia de novo.
+  2. Os efeitos de rads acontecem (seção 34).
+  3. Se o dude ainda não está viciado, rola `random(1, 100)` contra a chance: 10, dobrada com Chem Reliant, pela metade
+     com Chem Resistant e de novo pela metade com Flower Child. Se viciar, o GVAR 25 vai a 1 e a abstinência é agendada
+     para depois do atraso.
+- **Início da abstinência:** aplica o perk 57 (−20 na resistência à radiação) e mostra a descrição dele. O fim fica para
+  10080 minutos depois, pela metade com Chem Reliant e de novo pela metade com Flower Child.
+- **Fim da abstinência:** o efeito sai, aparece a mensagem 3 e o GVAR 25 volta a 0.
+- **GVAR 25 para os scripts:** sai do estado do vício, como as globais da gosma. Nenhum script de Klamath o lê ou grava.
+
+**Checkpoint v14.** O `Drugs` ganhou os campos opcionais `RadAwayAddicted` e `Withdrawal`. A carga exige o vício
+exatamente enquanto há abstinência na fila: o início até 14400 minutos e o fim até 10080 minutos.
+
+**Diferenças para o CE.**
+- O indicador de vício do HUD (`DUDE_STATE_ADDICTED`) e o perk na ficha de personagem não aparecem.
+- O vício só vale para o dude, e os outros vícios do jogo não estão modelados.
+
+**Verificação.**
+- **Self-test:** novo grupo de carga do vício, 731 no total. Ele aceita o início e a abstinência com −20, e recusa
+  quatro saves forjados: vício sem fila, fila sem vício e os dois prazos estourados.
+- **`--klamath-travel-report` da RPU** (`KLAMATH_TRAVEL_OK`, 114 save/loads), com os dois RadAway originais da caixa
+  17248/e1:
+  - o sorteio 5 viciou, e o GVAR 25 foi a 1;
+  - depois de 14400 minutos, veio "You feel nauseous.", e a resistência caiu de 10% para 0%;
+  - a segunda dose encerrou a abstinência ("You feel better."), sem novo sorteio, e a reagendou;
+  - a abstinência reiniciada terminou depois de 10080 minutos, com o GVAR 25 em 0;
+  - cada etapa passou pelo save/load.
 - O relatório também passou no Vanilla, e o `--klamath-talk-report` passou nos dois.
 A `Validate-Temple` passou com 35/35 na RPU e 34/34 no Vanilla.
 [RadiationTests.cs](../../tools/TempleInspector/RadiationTests.cs)
