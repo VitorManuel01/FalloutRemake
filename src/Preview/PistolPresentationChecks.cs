@@ -184,36 +184,50 @@ public partial class TemplePreview
             && result.Events.OfType<AmmoSpent>().Any(e => e.Left == loaded - burst.RoundsFired),
             "The SMG burst did not use the RPU round count.");
         int tracers = 0;
-        float alignment = 1;
-        string worstPose = "";
+        float alignment = 1, stability = 1, originGap = 0;
+        int flashes = 0;
+        float flashClearance = float.PositiveInfinity;
+        Vector3? previousBore = null;
+        PistolVisual visual = _playerRig.Pistol!;
         void CaptureLaunch(Node node)
         {
             if (!node.HasMeta("firearm_shot")) return;
             tracers++;
-            var visual = _playerRig.Pistol!;
             Vector3 direction = node.GetMeta("firearm_direction").AsVector3();
-            float dot = MuzzleAlignment(visual, direction);
-            if (dot < alignment)
-            {
-                alignment = dot;
-                worstPose = $"shot={tracers}, clip={PistolCheckClip}, socket={visual.Model.GetParent().Name}, "
-                    + $"bore={-visual.Muzzle.GlobalBasis.Z.Normalized()}, tracer={direction}, "
-                    + $"origin gap={visual.Muzzle.GlobalPosition.DistanceTo(((Node3D)node).GlobalPosition)}";
-            }
+            Vector3 bore = -visual.Muzzle.GlobalBasis.Z.Normalized();
+            alignment = Math.Min(alignment, bore.Dot(direction));
+            if (previousBore is { } previous) stability = Math.Min(stability, previous.Dot(bore));
+            previousBore = bore;
+            originGap = Math.Max(originGap, visual.Muzzle.GlobalPosition.DistanceTo(((Node3D)node).GlobalPosition));
+        }
+        void CaptureFlash(Node node)
+        {
+            if (node is not MeshInstance3D flash) return;
+            flashes++;
+            Vector3 bore = -visual.Muzzle.GlobalBasis.Z.Normalized();
+            float centerAhead = (flash.GlobalPosition - visual.Muzzle.GlobalPosition).Dot(bore);
+            flashClearance = Math.Min(flashClearance, centerAhead - .5f * BulletFlashLength);
         }
         _world.ChildEnteredTree += CaptureLaunch;
+        visual.Muzzle.ChildEnteredTree += CaptureFlash;
         try
         {
             ApplyCombatResult(result);
             Assert(PistolCheckClip == profile.Burst, "The SMG burst did not play the FO4 two-handed automatic clip.");
             await WaitWhileF(() => tracers < burst.RoundsFired, 2300);
         }
-        finally { _world.ChildEnteredTree -= CaptureLaunch; }
+        finally
+        {
+            _world.ChildEnteredTree -= CaptureLaunch;
+            visual.Muzzle.ChildEnteredTree -= CaptureFlash;
+        }
         Assert(tracers == burst.RoundsFired && _sfxPlayer.RecentSfx.Any(s => s.Path == profile.Audio("Burst")),
             $"The SMG emitted {tracers} tracers or missed its native automatic sound for {burst.RoundsFired} rounds.");
-        Assert(alignment > .9995f, $"A burst tracer deviated from the muzzle (cosine {alignment}; {worstPose}).");
+        Assert(stability > .98f && alignment > .94f && originGap < .005f && flashes == tracers && flashClearance >= -.001f,
+            $"Close burst presentation failed: {burst.MainHits} hits, muzzle stability {stability}, forward tracers {alignment}, muzzle gap {originGap}, attached flashes {flashes}, flash clearance {flashClearance}.");
         await WaitWhileF(() => CombatAnimationBlocksInput, 3000);
-        GD.Print($"SMG_BURST_OK: {burst.RoundsFired} RPU rounds, {tracers} muzzle tracers and the native automatic sound.");
+        float largestTurn = Mathf.RadToDeg(Mathf.Acos(Mathf.Clamp(stability, -1f, 1f)));
+        GD.Print($"SMG_BURST_OK: {burst.RoundsFired} RPU rounds ({burst.MainHits} hits), {tracers} muzzle tracers, {flashes} attached flashes, largest turn {largestTurn:F2} degrees, native automatic sound.");
         return burst.RoundsFired;
     }
 

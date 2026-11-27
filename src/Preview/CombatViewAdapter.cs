@@ -1169,6 +1169,7 @@ public partial class TemplePreview
         if (startDelay > attackerOffset) tween.TweenInterval(startDelay - attackerOffset);
         bool preferHeavy = heavy || (weapon.Throws && threwWeapon);
         var profile = weapon.AttackType == WeaponAttackType.Ranged && !(threwWeapon || weapon.Throws) ? Firearm(weapon) : null;
+        bool automatic = !dud && burst is { RoundsFired: > 1 } && profile is { AutomaticRpm: > 0 };
         double burstInterval = profile is { AutomaticRpm: > 0 } ? 60.0 / profile.AutomaticRpm / EffectiveAnimationSpeed : 0;
         if (HasAttackClips(node) && PrepareAttackAnimation(node, preferHeavy, weapon.Kick, burst != null)
             is { Clip: { } clip, DurationSeconds: var clipSeconds, HitFrameSeconds: var hf })
@@ -1183,7 +1184,7 @@ public partial class TemplePreview
                 PlayPreparedAttackAnimation(node, target.Id, clip);
                 if (profile != null)
                     SetFirearmAttackAim(node, () => PistolTargetPoint(strayTarget ?? target,
-                        strayTarget == null ? attack.Location : HitLocation.Torso, strayTarget?.Hex ?? targetHex));
+                        strayTarget == null ? attack.Location : HitLocation.Torso, strayTarget?.Hex ?? targetHex), automatic);
             }
             if (startDelay <= 0.001) StartAttackPose();
             else tween.TweenCallback(Callable.From(StartAttackPose));
@@ -1235,7 +1236,6 @@ public partial class TemplePreview
         double flight = pistol && !dud
             ? PistolFlightSeconds(attackerWorldPos, CombatPoint(projectileTarget, strayTarget?.Hex ?? targetHex ?? target.Hex))
             : 0;
-        bool automatic = !dud && burst is { RoundsFired: > 1 } && profile is { AutomaticRpm: > 0 };
         if (automatic)
         {
             ScheduleFirearmBurst(node, projectileTarget, attack.Location, targetHex, burst!, profile!, releaseAt, flight, variant);

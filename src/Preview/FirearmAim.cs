@@ -9,7 +9,7 @@ namespace FalloutRemake.Preview;
 
 public partial class TemplePreview
 {
-    private sealed record FirearmShot(Vector3 Target, Action<Vector3> Release);
+    private sealed record FirearmShot(Vector3 Target, bool Automatic, Action<Vector3> Release);
     private const string FirearmGripData = CharacterDirectory + "WeaponPackGrips_FO4.json";
     private Dictionary<string, Dictionary<string, Dictionary<string, float[]>>>? _firearmFingerData;
 
@@ -33,7 +33,7 @@ public partial class TemplePreview
         if (visual.Shots.TryDequeue(out FirearmShot? shot))
         {
             visual.SolvedShot = shot;
-            visual.ReleasedAim = shot.Target;
+            if (!shot.Automatic) visual.ReleasedAim = shot.Target;
         }
         string clip = rig.Player?.CurrentAnimation.ToString() ?? "";
         int weaponBone = inRight ? visual.Right.BoneIdx : visual.Left.BoneIdx;
@@ -48,8 +48,12 @@ public partial class TemplePreview
         }
         CombatantState? hover = rig == _playerRig && !IsPistolActionClip(clip) && !IsPistolShotClip(clip)
             ? HoveredFirearmTarget(rig) : null;
+        // Hold the selected aim through automatic fire. Per-round hits and misses are
+        // projectile results and must not move the shooter's chest between rounds.
         Vector3? target = shot?.Target ?? (IsPistolShotClip(clip) ? visual.ReleasedAim ?? visual.AttackAim?.Invoke()
             : hover == null ? null : PistolTargetPoint(hover, HitLocation.Torso, null));
+        if (visual.BurstAim is { } burstAim && (shot?.Automatic == true || IsPistolShotClip(clip)))
+            target = burstAim;
         if (target is not Vector3 point || visual.ChestBone < 0) return;
 
         Transform3D chest = skeleton.GetBoneGlobalPose(visual.ChestBone);
@@ -119,12 +123,13 @@ public partial class TemplePreview
         // The forearm carries the wrist and fingers with it, preserving their authored local rotations.
     }
 
-    private void SetFirearmAttackAim(Node3D node, Func<Vector3> aim)
+    private void SetFirearmAttackAim(Node3D node, Func<Vector3> aim, bool automatic)
     {
         if (RigOf(node)?.Pistol is { } visual)
         {
             visual.ReleasedAim = null;
             visual.AttackAim = aim;
+            visual.BurstAim = automatic ? aim() : null;
         }
     }
 }

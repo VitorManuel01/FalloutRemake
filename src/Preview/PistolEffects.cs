@@ -8,44 +8,63 @@ namespace FalloutRemake.Preview;
 public partial class TemplePreview
 {
     private Mesh? _bulletTracerMesh, _bulletFlashMesh, _bulletImpactMesh, _bulletDustMesh, _bulletCaseMesh;
+    private const float BulletFlashLength = .18f;
 
     private double PistolFlightSeconds(Vector3 from, Vector3 to) =>
         Math.Clamp(.035 + from.DistanceTo(to) * .006, .055, .11) / EffectiveAnimationSpeed;
 
     private void ShowPistolShot(Node3D shooter, CombatantState target, bool hit, HitLocation location, int? targetHex, double flight,
-        int spreadIndex = 0)
+        int? burstRound = null)
     {
         if (!IsInstanceValid(shooter) || _layout == null) return;
         PistolVisual? pistol = RigOf(shooter)?.Pistol;
         Vector3 aim = PistolTargetPoint(target, location, targetHex);
         Vector3 origin = pistol is { Model.Visible: true } && IsInstanceValid(pistol.Muzzle)
             ? pistol.Muzzle.GlobalPosition : shooter.GlobalPosition + Vector3.Up * .62f;
-        Vector3 direction = (aim - origin).Normalized();
-        if (direction.LengthSquared() < .001f) return;
-
-        if (!hit)
+        if (!hit && burstRound == null)
         {
+            Vector3 direction = (aim - origin).Normalized();
             Vector3 sideways = direction.Cross(Vector3.Up).Normalized();
-            float spread = spreadIndex == 0 ? .42f : ((spreadIndex % 2 == 0 ? -1f : 1f) * (.22f + .035f * spreadIndex));
-            aim += (direction + sideways * spread - Vector3.Up * .20f) * 3.7f;
+            aim += (direction + sideways * .42f - Vector3.Up * .20f) * 3.7f;
         }
 
         if (pistol is { Model.Visible: true, ReadyHand: not null, PoseModifier: not null }
             && (pistol.Model.GetParent() == pistol.Right || pistol.Model.GetParent() == pistol.Left))
         {
             Vector3 intendedImpact = aim;
-            pistol.Shots.Enqueue(new FirearmShot(intendedImpact, muzzle =>
-                EmitPistolShot(shooter, target, hit, pistol, muzzle, intendedImpact, flight)));
+            pistol.Shots.Enqueue(new FirearmShot(intendedImpact, burstRound != null, muzzle =>
+                EmitPistolShot(shooter, target, hit, pistol, muzzle, intendedImpact, flight, burstRound)));
             pistol.NativeSkeleton.Advance(0);
             return;
         }
-        EmitPistolShot(shooter, target, hit, pistol, origin, aim, flight);
+        EmitPistolShot(shooter, target, hit, pistol, origin, aim, flight, burstRound);
     }
 
     private void EmitPistolShot(Node3D shooter, CombatantState target, bool hit, PistolVisual? pistol,
-        Vector3 origin, Vector3 aim, double flight)
+        Vector3 origin, Vector3 aim, double flight, int? burstRound)
     {
         if (!IsInstanceValid(shooter) || _layout == null) return;
+        Node3D? muzzle = pistol is { Model.Visible: true } && IsInstanceValid(pistol.Muzzle) ? pistol.Muzzle : null;
+        Vector3 impactPoint = aim;
+        if (burstRound is int round && muzzle != null)
+        {
+            Vector3 bore = -muzzle.GlobalBasis.Z.Normalized();
+            Vector3 toTarget = aim - origin;
+            if (!hit)
+            {
+                // Render spread around the held barrel. The combat result already decided the hit.
+                float spread = (round % 2 == 0 ? -1f : 1f) * (.018f + .005f * (round % 4));
+                Vector3 lateral = muzzle.GlobalBasis.X.Normalized();
+                Vector3 scattered = (bore + lateral * spread + Vector3.Down * .018f).Normalized();
+                aim = origin + scattered * (toTarget.Length() + 3.7f);
+            }
+            else if (toTarget.Dot(bore) < .04f)
+            {
+                // A contact hit can resolve inside the muzzle. Keep the visible ray forward
+                // while the impact still lands at the resolved point on the actor.
+                aim = origin + bore * .05f;
+            }
+        }
         bool struckScenery = false;
         if (!hit)
         {
@@ -58,6 +77,7 @@ public partial class TemplePreview
                 && (collider.AsGodotObject() is not StaticBody3D obstacle || RigOf(obstacle) == null))
             {
                 aim = position.AsVector3();
+                impactPoint = aim;
                 struckScenery = true;
             }
         }
@@ -84,7 +104,7 @@ public partial class TemplePreview
         Tween travel = tracer.CreateTween();
         travel.TweenMethod(Callable.From<float>(DrawTracer), 0f, 1f, flight);
         travel.TweenCallback(Callable.From(tracer.Hide));
-        ShowPistolFlash(fx, origin, direction);
+        ShowPistolFlash(fx, muzzle, origin, direction);
         if (pistol?.Profile.EjectsOnShot != false)
         {
             Vector3 ejection = pistol is { Model.Visible: true, Casing: { } casing } && IsInstanceValid(casing)
@@ -94,7 +114,6 @@ public partial class TemplePreview
         bool impact = hit || struckScenery;
         if (impact)
         {
-            Vector3 impactPoint = aim;
             fx.CreateTween().TweenInterval(flight).Finished += () => ShowPistolImpact(fx, impactPoint, direction, hit);
         }
         fx.CreateTween().TweenInterval(.52 / EffectiveAnimationSpeed).Finished += fx.QueueFree;
@@ -123,15 +142,19 @@ public partial class TemplePreview
         return CombatPoint(target, targetHex ?? target.Hex) + Vector3.Up * (target.IsPlayer ? .78f : .14f);
     }
 
-    private void ShowPistolFlash(Node3D fx, Vector3 origin, Vector3 direction)
+    private void ShowPistolFlash(Node3D fx, Node3D? muzzle, Vector3 origin, Vector3 direction)
     {
         var flash = new MeshInstance3D { Name = "MuzzleFlash", Mesh = BulletFlashMesh(), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
-        fx.AddChild(flash);
-        flash.GlobalTransform = new Transform3D(new Basis(new Quaternion(Vector3.Up, direction)), origin + direction * .06f);
+        Node3D parent = muzzle ?? fx;
+        Vector3 forward = muzzle == null ? direction : -muzzle.GlobalBasis.Z.Normalized();
+        var worldPose = new Transform3D(new Basis(new Quaternion(Vector3.Up, forward)),
+            origin + forward * (.5f * BulletFlashLength + .002f));
+        flash.Transform = parent.GlobalTransform.AffineInverse() * worldPose;
+        parent.AddChild(flash);
         var light = new OmniLight3D { LightColor = new Color("ffb365"), LightEnergy = 2.0f, OmniRange = 2.4f };
         flash.AddChild(light);
         Tween flicker = flash.CreateTween().SetParallel();
-        flicker.TweenProperty(flash, "scale", new Vector3(.10f, .3f, .10f), .065 / EffectiveAnimationSpeed);
+        flicker.TweenProperty(flash, "scale", flash.Scale * new Vector3(.10f, .3f, .10f), .065 / EffectiveAnimationSpeed);
         flicker.TweenProperty(light, "light_energy", 0f, .055 / EffectiveAnimationSpeed);
         flicker.Chain().TweenCallback(Callable.From(flash.QueueFree));
     }
@@ -182,7 +205,7 @@ public partial class TemplePreview
 
     private Mesh BulletTracerMesh() => _bulletTracerMesh ??= _resources.Own(new CylinderMesh { Height = 1f, TopRadius = .015f,
         BottomRadius = .009f, RadialSegments = 6, Material = ShotMaterial("ffd78f", true) });
-    private Mesh BulletFlashMesh() => _bulletFlashMesh ??= _resources.Own(new SphereMesh { Radius = .10f, Height = .36f,
+    private Mesh BulletFlashMesh() => _bulletFlashMesh ??= _resources.Own(new SphereMesh { Radius = .05f, Height = BulletFlashLength,
         RadialSegments = 8, Rings = 4, Material = ShotMaterial("ffc46e", true) });
     private Mesh BulletSparkMesh() => _bulletImpactMesh ??= _resources.Own(new SphereMesh { Radius = .027f, Height = .064f,
         RadialSegments = 5, Rings = 3, Material = ShotMaterial("ffbe73", true) });
