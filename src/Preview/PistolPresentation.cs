@@ -1,0 +1,298 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using FalloutRemake.Geometry;
+using FalloutRemake.Import;
+using FalloutRemake.Runtime;
+using FalloutRemake.Runtime.Combat;
+using Godot;
+
+namespace FalloutRemake.Preview;
+
+public partial class TemplePreview
+{
+    private const int Pistol10mmPid = 8;
+    private const string PistolAnimationModel = CharacterDirectory + "Pistol_FO4_Anims.glb";
+    private const string PistolModel = "res://Assets/Weapons/Pistol10mm/10mmpistol.glb";
+    private const string PistolMagazineModel = "res://Assets/Weapons/Pistol10mm/10mmstandardmag.glb";
+    private const string PistolDraw = "Pistol_Draw", PistolHolster = "Pistol_Holster", PistolReady = "Pistol_Ready",
+        PistolAim = "Pistol_Aim", PistolWalk = "Pistol_Walk", PistolReload = "Pistol_Reload", PistolShot = "Attack_Firearm_1";
+    private const float PistolWalkNaturalSpeed = 1.29f;
+    private static readonly string[] PistolClips =
+        { PistolDraw, PistolHolster, PistolReady, PistolAim, PistolWalk, PistolReload, PistolShot, CoverFirearmShootClip };
+    private static readonly Basis PistolGripBasis = new(Vector3.Right, Mathf.Pi / 2);
+    private static readonly Transform3D PistolMagazineSeat = new(Basis.Identity, new Vector3(0, -3.1f, -.4f));
+
+    private sealed class PistolVisual(Node3D model, Node3D magazine, Node3D slide, Node3D trigger, Node3D muzzle,
+        Node3D right, Node3D left, Node3D holster, Basis pelvisRest, Node3D rightSupport, Node3D leftSupport)
+    {
+        public Node3D Model { get; } = model;
+        public Node3D Magazine { get; } = magazine;
+        public Node3D Slide { get; } = slide;
+        public Node3D Trigger { get; } = trigger;
+        public Node3D Muzzle { get; } = muzzle;
+        public Node3D Right { get; } = right;
+        public Node3D Left { get; } = left;
+        public Node3D Holster { get; } = holster;
+        public Node3D RightSupport { get; } = rightSupport;
+        public Node3D LeftSupport { get; } = leftSupport;
+        public Basis PelvisRest { get; } = pelvisRest;
+        public Vector3 SlideRest { get; } = slide.Position;
+        public Vector3 TriggerRest { get; } = trigger.Rotation;
+        public Hand? ReadyHand { get; set; }
+        public Hand HolsterHand { get; set; } = Hand.Right;
+        public (string Clip, Hand Hand, bool Drawing)? Transfer { get; set; }
+        public bool ReloadWasEmpty { get; set; }
+    }
+
+    private static string PistolClipBase(string clip) => clip.EndsWith("_L", StringComparison.Ordinal) ? clip[..^2] : clip;
+    private static bool IsPistolActionClip(string clip) => PistolClipBase(clip) is PistolDraw or PistolHolster or PistolReload;
+    private static bool IsPistolShotClip(string clip) => PistolClipBase(clip) is PistolShot or CoverFirearmShootClip;
+    private static bool IsPistolLoop(string clip) => PistolClipBase(clip) is PistolReady or PistolAim or PistolWalk;
+
+    private CombatWeapon? PistolWeapon(ActorRig rig) => rig == _playerRig ? EffectivePlayerWeapon : CombatantForRig(rig)?.Weapon;
+    private Hand? PistolHand(ActorRig rig) => PistolWeapon(rig)?.Pid != Pistol10mmPid ? null
+        : rig == _playerRig ? EffectivePlayerHand : Hand.Right;
+
+    private string? PistolStanceClip(ActorRig rig, string clip) =>
+        rig.Pistol?.ReadyHand is { } hand && rig.Player is { } player ? PistolHandedClip(player, clip, hand) : null;
+
+    private float? PistolAimYaw(ActorRig rig)
+    {
+        if (rig.Pistol?.ReadyHand == null || _combat == null || !_combatHoverKey.StartsWith("attack:", StringComparison.Ordinal))
+            return null;
+        var target = _combat.Combatants.FirstOrDefault(c => _combatHoverKey.StartsWith($"attack:{c.Id}:", StringComparison.Ordinal));
+        if (target == null || CombatNode(target) is not { } node) return null;
+        Vector3 offset = node.GlobalPosition - rig.Node.GlobalPosition;
+        return CreatureYaw(new GroundPoint(offset.X, offset.Z));
+    }
+
+    private static string? PistolHandedClip(AnimationPlayer player, string clip, Hand hand)
+    {
+        string wanted = hand == Hand.Left ? clip + "_L" : clip;
+        return player.HasAnimation(wanted) ? wanted : null;
+    }
+
+    private PistolVisual? AttachPistol(ActorRig rig)
+    {
+        if (rig.Pistol != null) return rig.Pistol;
+        if (!Mathf.IsEqualApprox(rig.Spec.Scale, HumanScale)
+            || rig.Model.FindChildren("*", nameof(Skeleton3D), true, false).OfType<Skeleton3D>().FirstOrDefault() is not { } skeleton
+            || skeleton.FindBone("Weapon") < 0 || skeleton.FindBone("WeaponLeft") < 0 || skeleton.FindBone("Pelvis") < 0
+            || skeleton.FindBone("RArm_Hand") < 0 || skeleton.FindBone("LArm_Hand") < 0
+            || ActorScene(PistolModel) is not { } pistolScene || ActorScene(PistolMagazineModel) is not { } magazineScene)
+            return null;
+
+        BoneAttachment3D Socket(string name, string bone)
+        {
+            var socket = new BoneAttachment3D { Name = name, BoneName = bone };
+            skeleton.AddChild(socket);
+            return socket;
+        }
+        var right = Socket("PistolRight", "Weapon");
+        var left = Socket("PistolLeft", "WeaponLeft");
+        var rightSupport = Socket("PistolRightSupport", "RArm_Hand");
+        var leftSupport = Socket("PistolLeftSupport", "LArm_Hand");
+        var pelvis = Socket("PistolPelvis", "Pelvis");
+        var holster = new Node3D { Name = "PistolHolsterSocket" };
+        pelvis.AddChild(holster);
+        Basis pelvisRest = skeleton.GetBoneGlobalRest(skeleton.FindBone("Pelvis")).Basis.Inverse();
+
+        var model = pistolScene.Instantiate<Node3D>();
+        model.Name = "Pistol10mm";
+        right.AddChild(model);
+        model.Transform = new Transform3D(PistolGripBasis, Vector3.Zero);
+        var mag = magazineScene.Instantiate<Node3D>();
+        mag.Name = "PistolMagazine";
+        model.AddChild(mag);
+        mag.Transform = PistolMagazineSeat;
+        var muzzle = new Marker3D { Name = "PistolMuzzle", Position = new Vector3(0, 4.3f, -20.4f) };
+        model.AddChild(muzzle);
+        var slide = (Node3D)model.FindChild("10mmSlide*", true, false);
+        var trigger = (Node3D)model.FindChild("10mmTrigger*", true, false);
+        rig.Pistol = new PistolVisual(model, mag, slide, trigger, muzzle, right, left, holster, pelvisRest, rightSupport, leftSupport);
+        model.Hide();
+        return rig.Pistol;
+    }
+
+    private static void PlacePistol(PistolVisual visual, Hand? hand)
+    {
+        Node3D socket = hand switch { Hand.Right => visual.Right, Hand.Left => visual.Left, _ => visual.Holster };
+        if (hand == null)
+        {
+            float side = visual.HolsterHand == Hand.Left ? -15f : 15f;
+            visual.Holster.Transform = new Transform3D(visual.PelvisRest * new Basis(Vector3.Right, -Mathf.Pi / 2),
+                visual.PelvisRest * new Vector3(side, -4f, 1f));
+        }
+        if (visual.Model.GetParent() == socket) return;
+        visual.Model.Reparent(socket, false);
+        visual.Model.Transform = hand == null ? Transform3D.Identity : new Transform3D(PistolGripBasis, Vector3.Zero);
+    }
+
+    private void ShowPistolInHand(ActorRig rig, Hand hand)
+    {
+        if (AttachPistol(rig) is not { } visual) return;
+        visual.ReadyHand = hand;
+        visual.Transfer = null;
+        PlacePistol(visual, hand);
+        visual.Model.Show();
+    }
+
+    private void UpdatePistol(ActorRig rig, bool defeated)
+    {
+        if (defeated)
+        {
+            rig.Pistol?.Model.Hide();
+            return;
+        }
+        Hand? active = PistolHand(rig);
+        if (rig.Pistol == null && (active == null || AttachPistol(rig) == null)) return;
+        var visual = rig.Pistol!;
+        if (active is { } equipped) visual.HolsterHand = equipped;
+        if (rig.Player is not { } player) return;
+        string current = player.IsPlaying() ? player.CurrentAnimation.ToString() : "";
+        string baseClip = PistolClipBase(current);
+        bool firing = IsPistolShotClip(current), reloading = baseClip == PistolReload;
+        if (rig == _playerRig && PlayerArmed && !firing && !reloading)
+        {
+            visual.Transfer = null;
+            visual.ReadyHand = null;
+            visual.Model.Hide();
+            return;
+        }
+        Hand? desired = (firing || reloading) && visual.ReadyHand != null ? visual.ReadyHand
+            : RigParticipatingInCombat(rig) ? active : null;
+        if (desired != visual.ReadyHand && (current.Length == 0 || !OneShot(rig, current)
+            || baseClip is PistolDraw or PistolHolster))
+        {
+            Hand? previous = visual.ReadyHand;
+            visual.ReadyHand = desired;
+            visual.Transfer = null;
+            bool drawing = desired != null;
+            if ((desired ?? previous) is { } hand && (desired == null || previous == null)
+                && AnimateCombat && PistolHandedClip(player, drawing ? PistolDraw : PistolHolster, hand) is { } clip)
+            {
+                visual.Transfer = (clip, hand, drawing);
+                player.SpeedScale = (float)EffectiveAnimationSpeed;
+                player.Play(clip, .12);
+                current = clip;
+                baseClip = PistolClipBase(clip);
+                if (rig == _playerRig && PistolWeapon(rig) is { } weapon)
+                    PlaySfx(CombatSfxResolver.WeaponReady(weapon.SoundCode, SfxExists));
+            }
+        }
+        Hand? displayed = visual.ReadyHand;
+        if (visual.Transfer is { } transfer)
+        {
+            if (current == transfer.Clip)
+            {
+                double transferAt = player.GetAnimation(current).Length * (transfer.Drawing ? .31 : .39);
+                bool transferred = player.CurrentAnimationPosition >= transferAt;
+                displayed = transfer.Drawing == transferred ? transfer.Hand : null;
+            }
+            else visual.Transfer = null;
+        }
+        PlacePistol(visual, displayed);
+        visual.Model.Visible = active != null || displayed != null || visual.Transfer != null;
+        float now = (float)player.CurrentAnimationPosition;
+        float release = PistolEvent(rig, baseClip, "HitFrame", .05f);
+        float cycle = firing
+            ? Mathf.Clamp(1f - Mathf.Abs((now - release - .028f) / .053f), 0f, 1f)
+            : PistolWeapon(rig)?.Rounds == 0 ? 1f : 0f;
+        float boltClose = PistolEvent(rig, PistolReload, "BoltClose", 1.53f);
+        if (reloading)
+            cycle = now < boltClose
+                ? Mathf.Max(visual.ReloadWasEmpty ? 1f : 0f, Mathf.Clamp((now - boltClose + .18f) / .18f, 0f, 1f))
+                : Mathf.Clamp(1f - (now - boltClose) / .07f, 0f, 1f);
+        visual.Slide.Position = visual.SlideRest + Vector3.Back * (2.9f * cycle);
+        visual.Trigger.Rotation = visual.TriggerRest + Vector3.Right * (firing && Mathf.Abs(now - release) < .075f ? -.19f : 0f);
+        UpdatePistolMagazine(rig, visual, reloading ? now : -1f);
+    }
+
+    private static float PistolEvent(ActorRig rig, string clip, string name, float fallback) =>
+        rig.Events.GetValueOrDefault(clip)?.GetValueOrDefault(name, fallback) ?? fallback;
+
+    private static void UpdatePistolMagazine(ActorRig rig, PistolVisual visual, float time)
+    {
+        float release = PistolEvent(rig, PistolReload, "MagazineOut", .167f);
+        float insert = PistolEvent(rig, PistolReload, "MagazineIn", .9f);
+        float takeAway = release + .23f, raise = insert - .22f;
+        visual.Magazine.Visible = time < takeAway || time >= raise;
+        visual.Magazine.Transform = PistolMagazineSeat;
+        if (time < release || time >= insert || !visual.Magazine.Visible) return;
+        Node3D support = visual.ReadyHand == Hand.Left ? visual.RightSupport : visual.LeftSupport;
+        Vector3 carry = visual.Model.ToLocal(support.ToGlobal(new Vector3(6.6f, -1.5f, 0)));
+        float weight = time < takeAway ? Mathf.SmoothStep(0, 1, (time - release) / (takeAway - release))
+            : Mathf.SmoothStep(0, 1, (insert - time) / (insert - raise));
+        visual.Magazine.Position = PistolMagazineSeat.Origin.Lerp(carry, weight);
+    }
+
+    private double PresentPistolReload(Node3D? node, CombatWeapon weapon, double delay, bool wasEmpty)
+    {
+        string? sound = CombatSfxResolver.WeaponReload(weapon.SoundCode, SfxExists);
+        if (weapon.Pid != Pistol10mmPid || node == null || RigOf(node) is not { Player: { } player } rig
+            || PistolHand(rig) is not { } hand || PistolHandedClip(player, PistolReload, hand) is not { } clip)
+        {
+            if (AnimateCombat) SchedulePresentation(delay, () => PlaySfx(sound));
+            return 0;
+        }
+        double speed = EffectiveAnimationSpeed;
+        double duration = player.GetAnimation(clip).Length / speed;
+        SchedulePresentation(delay, () =>
+        {
+            if (!IsInstanceValid(player)) return;
+            ShowPistolInHand(rig, hand);
+            if (rig.Pistol is { } pistol) pistol.ReloadWasEmpty = wasEmpty;
+            player.ClearQueue();
+            player.SpeedScale = (float)speed;
+            player.Play(clip, .10);
+        });
+        SchedulePresentation(delay + PistolEvent(rig, PistolReload, "MagazineOut", .167f) / speed, () => PlaySfx(sound));
+        return duration;
+    }
+
+    private bool PlayerReloadAnimating => _playerRig?.Player is { } player && IsInstanceValid(player) && player.IsPlaying()
+        && PistolClipBase(player.CurrentAnimation.ToString()) == PistolReload;
+
+    private static Animation MirrorPistolClip(Animation source, Skeleton3D skeleton, string path)
+    {
+        var mirrored = (Animation)source.Duplicate(true);
+        var reflection = Basis.Identity.Scaled(new Vector3(-1, 1, 1));
+        string OtherSide(string name) => name switch
+        {
+            "Weapon" => "WeaponLeft", "WeaponLeft" => "Weapon",
+            _ when name.StartsWith("RArm", StringComparison.Ordinal) || name.StartsWith("RLeg", StringComparison.Ordinal) => "L" + name[1..],
+            _ when name.StartsWith("LArm", StringComparison.Ordinal) || name.StartsWith("LLeg", StringComparison.Ordinal) => "R" + name[1..],
+            _ => name
+        };
+        for (int track = source.GetTrackCount() - 1; track >= 0; track--)
+        {
+            string trackPath = source.TrackGetPath(track).ToString();
+            int colon = trackPath.LastIndexOf(':');
+            if (colon < 0 || trackPath[..colon] != path) continue;
+            string fromName = trackPath[(colon + 1)..], toName = OtherSide(fromName);
+            int from = skeleton.FindBone(fromName), to = skeleton.FindBone(toName);
+            if (from < 0 || to < 0) { mirrored.RemoveTrack(track); continue; }
+            Transform3D fromRest = skeleton.GetBoneRest(from), toRest = skeleton.GetBoneRest(to);
+            Basis fromGlobal = skeleton.GetBoneGlobalRest(from).Basis.Orthonormalized();
+            Basis toGlobal = skeleton.GetBoneGlobalRest(to).Basis.Orthonormalized();
+            Basis localReflection = toGlobal.Inverse() * reflection * fromGlobal;
+            Basis fromParent = fromGlobal * fromRest.Basis.Orthonormalized().Inverse();
+            Basis toParent = toGlobal * toRest.Basis.Orthonormalized().Inverse();
+            mirrored.TrackSetPath(track, new NodePath($"{path}:{toName}"));
+            for (int key = 0; key < source.TrackGetKeyCount(track); key++)
+            {
+                var value = source.TrackGetKeyValue(track, key);
+                if (source.TrackGetType(track) == Animation.TrackType.Rotation3D)
+                {
+                    var delta = fromRest.Basis.Orthonormalized().Inverse() * new Basis(value.AsQuaternion());
+                    Basis result = toRest.Basis.Orthonormalized() * localReflection * delta * localReflection.Inverse();
+                    mirrored.TrackSetKeyValue(track, key, result.Orthonormalized().GetRotationQuaternion());
+                }
+                else if (source.TrackGetType(track) == Animation.TrackType.Position3D)
+                    mirrored.TrackSetKeyValue(track, key, toRest.Origin + toParent.Inverse() * reflection * fromParent * (value.AsVector3() - fromRest.Origin));
+            }
+        }
+        return mirrored;
+    }
+}

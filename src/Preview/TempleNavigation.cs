@@ -216,6 +216,7 @@ public partial class TemplePreview
     {
         CancelFriendlyInteraction();
         if (_walker == null || _navigation == null) return new(RouteStatus.OutsideGrid, Array.Empty<int>());
+        if (PlayerReloadAnimating) return new(RouteStatus.Busy, Array.Empty<int>());
         if (CombatRefuses("caminhar livremente")) return new(RouteStatus.Busy, Array.Empty<int>());
         ClearRouteHover();
         RebuildWalkerNavigation();

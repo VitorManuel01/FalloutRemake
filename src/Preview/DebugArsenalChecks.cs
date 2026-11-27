@@ -12,7 +12,7 @@ namespace FalloutRemake.Preview;
 
 public partial class TemplePreview
 {
-    private bool _debugArsenalTest;
+    private bool _debugArsenalTest, _pistolPresentationTest;
 
     private async Task CheckDebugArsenal()
     {
@@ -56,6 +56,12 @@ public partial class TemplePreview
         Assert(DebugTeleportToMap(PrologueWorldMap.Downtown, hex: stand), "Could not stand near the training target.");
         int targetIndex = Enumerable.Range(0, targets.ItemCount).Single(i => targets.GetItemMetadata(i).AsString() == nearby.Key);
         targets.Select(targetIndex);
+        if (_pistolPresentationTest)
+        {
+            _checkingNavigation = _forceCombatAnimation = true;
+            _hud.SetInspectionVisible(false);
+            await CheckPistolHolstered(pistol);
+        }
         _combatSeed = 2026;
         HudNode<Button>("DebugStartTraining").EmitSignal(BaseButton.SignalName.Pressed);
         CombatSession fight = _combat ?? throw new InvalidDataException("Starting the training did not open a combat session.");
@@ -63,11 +69,13 @@ public partial class TemplePreview
             && fight.Get("player").Weapon.Pid == pistolPid && _debugPanel?.Visible == false,
             "The live fight did not start with the chosen resident, the equipped pistol and the player's turn.");
         Assert(world.DebugGrantArsenalAmmo(pistolPid) == ItemTakeStatus.Unavailable, "Training allowed weapon or ammo grants during combat.");
+        if (_pistolPresentationTest) await CheckPistolDrawn(nearby.Key);
 
         var shot = fight.Execute(CombatActionProposal.Attack("player", nearby.Key));
         Assert(shot.Status == CombatActionStatus.Ready && shot.Events.OfType<AmmoSpent>().Any(e => e.Left == load.Rounds - 1),
             $"The combat shot did not spend a round ({shot.Status}).");
         ApplyCombatResult(shot);
+        if (_pistolPresentationTest) await CheckPistolFireAndReload(fight, load.Rounds);
         HudNode<Button>("DebugKillHostiles").EmitSignal(BaseButton.SignalName.Pressed);
         for (int i = 0; i < 400 && _combat != null; i++)
         {
@@ -76,6 +84,7 @@ public partial class TemplePreview
         }
         Assert(_combat == null && world.IsDefeated(PrologueWorldMap.Downtown, nearby.Key)
             && world.DebugKlamathTrainingTargets().All(o => o.Key != nearby.Key), "The defeated resident did not leave the list.");
+        if (_pistolPresentationTest) await CheckLeftPistolDraw(pistol);
 
         var data = GetOrLoadGameData(_directory!);
         var catalog = _mapCatalog!;
@@ -85,7 +94,7 @@ public partial class TemplePreview
             premade: path => CharacterFile.Read(data.Read(path)), aiPackets: _aiPackets,
             trapProfile: map => TrapProfile(map, data.Read), scriptProfile: () => ScriptDialogueProfile.Create(data));
         Assert(restored.CurrentMap == PrologueWorldMap.Downtown && restored.IsDefeated(PrologueWorldMap.Downtown, nearby.Key)
-            && restored.PlayerWeapon().Pid == pistolPid && restored.WeaponLoad(pistol.Map, pistol.Source).Rounds == load.Rounds - 1
+            && restored.PlayerWeapon().Pid == pistolPid && restored.WeaponLoad(pistol.Map, pistol.Source).Rounds == load.Rounds - (_pistolPresentationTest ? 0 : 1)
             && restored.CarriedRounds(restored.Carried.Single(i => i.Source.Key == ammo.Source.Key)) == world.CarriedRounds(ammo),
             "Checkpoint restore lost the equipped pistol, spent round, ammo box or training outcome.");
         GD.Print("DEBUG_ARSENAL_KLAMATH_OK: RPU spear, loaded 10mm pistol and reserve ammunition; live resident combat, shot and checkpoint restore.");
