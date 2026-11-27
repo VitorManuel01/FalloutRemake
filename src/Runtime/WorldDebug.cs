@@ -49,7 +49,7 @@ public sealed partial class ItemTransferSession
 /// </summary>
 public sealed partial class WorldSession
 {
-    private static readonly int[] DebugWeaponPids = { StartingSpearPid, 8 }; // Spear, 10mm Pistol.
+    private static readonly int[] DebugWeaponPids = { StartingSpearPid, 8, 18, 22 };
     private const int DebugAmmoBoxesPerType = 10;
 
     // Fixed keys allow the ordinary inventory checkpoint to restore collected, dropped and consumed debug stock.

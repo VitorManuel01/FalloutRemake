@@ -354,6 +354,7 @@ public partial class TemplePreview
         foreach (Prototype weapon in _campaign.DebugArsenalWeapons())
         {
             string name = _objectText?.Resolve(weapon)?.Name ?? $"PID {weapon.Pid:X8}";
+            if (weapon.Pid == Pistol10mmPid) name = "Mothman 6520";
             if (weapon.Pid == weaponPid) weaponIndex = _debugWeapons.ItemCount;
             _debugWeapons.AddItem(ShortName(name), weapon.Pid);
         }

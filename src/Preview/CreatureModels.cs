@@ -405,11 +405,11 @@ public partial class TemplePreview
         foreach (var clipProp in clipsObj.EnumerateObject())
         {
             if (!clipProp.Value.TryGetProperty("events", out var eventsArr)) continue;
-            var map = new Dictionary<string, float>(StringComparer.Ordinal);
+            var map = new Dictionary<string, float>(StringComparer.OrdinalIgnoreCase);
             foreach (var ev in eventsArr.EnumerateArray())
             {
                 if (!ev.TryGetProperty("name", out var nameEl) || !ev.TryGetProperty("time_sec", out var timeEl)) continue;
-                string evName = nameEl.GetString() ?? "";
+                string evName = (nameEl.GetString() ?? "").Trim();
                 float t = (float)timeEl.GetDouble();
                 // Havok annotations differ in case between sources ("HitFrame", "hitframe", "PreHitFrame").
                 string? known = evName.ToLowerInvariant() switch
@@ -420,6 +420,10 @@ public partial class TemplePreview
                 };
                 if (known != null)
                     map[known] = t;
+                if (animGlbPath == PackAnimationModel && (evName.StartsWith("SoundPlay.", StringComparison.OrdinalIgnoreCase)
+                    || evName.StartsWith("CullBone.", StringComparison.OrdinalIgnoreCase)
+                    || evName.StartsWith("UnCullBone.", StringComparison.OrdinalIgnoreCase)))
+                    map[evName] = t;
                 else if (evName.StartsWith("weaponFire", StringComparison.Ordinal) && !map.ContainsKey("HitFrame"))
                     map["HitFrame"] = Math.Max(0.05f, t);
             }
@@ -531,6 +535,11 @@ public partial class TemplePreview
             foreach (var (clip, anim) in ReadAnimationsFromGlb(PistolAnimationModel)) _humanFo4Animations[clip] = anim;
             foreach (var (clip, events) in LoadAnimLibEvents(PistolAnimationModel)) _humanFo4Events[clip] = events;
         }
+        if (ResourceLoader.Exists(PackAnimationModel))
+        {
+            foreach (var (clip, anim) in ReadAnimationsFromGlb(PackAnimationModel)) _humanFo4Animations[clip] = anim;
+            foreach (var (clip, events) in LoadAnimLibEvents(PackAnimationModel)) _humanFo4Events[clip] = events;
+        }
         // Merge authentic FO4 unarmed kick, knockdown and get-up clips onto the shared human library.
         if (ResourceLoader.Exists(UnarmedKickFo4AnimsModel))
         {
@@ -626,7 +635,7 @@ public partial class TemplePreview
             remappedSet = new Dictionary<string, Animation>(_humanFo4Animations.Count, StringComparer.Ordinal);
             foreach (var (clipName, template) in _humanFo4Animations)
                 remappedSet[clipName] = _resources.Own(CloneRemappedAnimation(template, clipName, skeletonPath, skeleton));
-            foreach (string clip in PistolClips)
+            foreach (string clip in PistolClips.Concat(FirearmPack.Values.SelectMany(p => new[] { p.Shot, p.Reload })))
                 if (remappedSet.TryGetValue(clip, out Animation? animation))
                     remappedSet[clip + "_L"] = _resources.Own(MirrorPistolClip(animation, skeleton, skeletonPath));
             _remappedHumanFo4Cache[cacheKey] = remappedSet;

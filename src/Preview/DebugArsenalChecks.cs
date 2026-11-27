@@ -13,10 +13,11 @@ namespace FalloutRemake.Preview;
 public partial class TemplePreview
 {
     private bool _debugArsenalTest, _pistolPresentationTest;
+    private int _firearmTestPid = Pistol10mmPid;
 
     private async Task CheckDebugArsenal()
     {
-        const int pistolPid = 8;
+        int pistolPid = _firearmTestPid;
         WorldSession world = _campaign!;
         long originalCount = world.CarriedCount;
         Assert(!world.Carried.Any(i => i.OwnerKey == ItemTransferSession.DebugArsenalOwner), "Debug stock is already carried on a new game.");
@@ -24,15 +25,21 @@ public partial class TemplePreview
         _debugCheatsEnabled = true;
         ToggleDebugPanel();
         var weapons = HudNode<OptionButton>("DebugArsenalWeapons");
-        Assert(weapons.ItemCount == 2 && weapons.GetItemId(0) == SpearPid && weapons.GetItemId(1) == pistolPid,
-            "F10 does not list the spear and 10mm pistol by their RPU PIDs.");
+        Assert(Enumerable.Range(0, weapons.ItemCount).Select(weapons.GetItemId)
+            .SequenceEqual(new[] { SpearPid }.Concat(FirearmPack.Keys)), "F10 does not list the firearm pack by RPU PID.");
+        foreach (var profile in FirearmPack.Values)
+        {
+            Assert(ActorScene(profile.Model) != null && ResourceLoader.Exists(profile.Fire(0))
+                && ResourceLoader.Exists(profile.Audio("MagIn")), $"Missing imported model or audio for RPU PID {profile.Pid}.");
+        }
         Assert(!HudNode<Control>("DebugTrainingTargets").Visible, "Training targets are visible outside Klamath.");
 
         HudNode<Button>("DebugGrantWeapon").EmitSignal(BaseButton.SignalName.Pressed);
         Assert(world.CarriedCount == originalCount + 1 && world.Carried.Any(i => i.Source.Header.Pid == SpearPid
             && i.OwnerKey == ItemTransferSession.DebugArsenalOwner), "F10 did not grant a separate spear.");
-        weapons.Select(1);
-        weapons.EmitSignal(OptionButton.SignalName.ItemSelected, 1);
+        int pistolIndex = Enumerable.Range(0, weapons.ItemCount).Single(i => weapons.GetItemId(i) == pistolPid);
+        weapons.Select(pistolIndex);
+        weapons.EmitSignal(OptionButton.SignalName.ItemSelected, pistolIndex);
         HudNode<Button>("DebugGrantWeapon").EmitSignal(BaseButton.SignalName.Pressed);
         HudNode<Button>("DebugGrantAmmo").EmitSignal(BaseButton.SignalName.Pressed);
         var pistol = world.Carried.Single(i => i.Source.Header.Pid == pistolPid);
@@ -97,6 +104,6 @@ public partial class TemplePreview
             && restored.PlayerWeapon().Pid == pistolPid && restored.WeaponLoad(pistol.Map, pistol.Source).Rounds == load.Rounds - (_pistolPresentationTest ? 0 : 1)
             && restored.CarriedRounds(restored.Carried.Single(i => i.Source.Key == ammo.Source.Key)) == world.CarriedRounds(ammo),
             "Checkpoint restore lost the equipped pistol, spent round, ammo box or training outcome.");
-        GD.Print("DEBUG_ARSENAL_KLAMATH_OK: RPU spear, loaded 10mm pistol and reserve ammunition; live resident combat, shot and checkpoint restore.");
+        GD.Print($"DEBUG_ARSENAL_KLAMATH_OK: RPU spear, loaded weapon PID {pistolPid} and reserve ammunition; live resident combat, shot and checkpoint restore.");
     }
 }

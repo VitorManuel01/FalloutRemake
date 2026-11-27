@@ -26,10 +26,13 @@ public partial class TemplePreview
         CombatWeapon? weapon = WeaponForRig(rig);
         if (weapon is { AttackType: FalloutRemake.Import.WeaponAttackType.Ranged, Throws: false })
         {
-            if (weapon.Pid == Pistol10mmPid && PistolHand(rig) is { } hand)
+            if (Firearm(weapon) is { } profile && PistolHand(rig) is { } hand)
             {
                 string? authored = ActiveCombatCoverKind(rig) != FalloutRemake.Geometry.CoverKind.None
                     ? PistolHandedClip(player, CoverFirearmShootClip, hand) : null;
+                if (authored == null && PistolHandedClip(player, profile.Shot, hand) is { } native
+                    && player.GetAnimation(native).Length >= .20f)
+                    authored = native;
                 authored ??= PistolHandedClip(player, PistolShot, hand);
                 if (authored != null)
                 {

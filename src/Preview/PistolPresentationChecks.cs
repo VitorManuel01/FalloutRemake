@@ -17,9 +17,10 @@ public partial class TemplePreview
         await FramesF(2);
         Assert(_campaign!.HeldCarried(Hand.Right)?.Source.Key == pistol.Source.Key
             && _playerRig?.Pistol is { Model.Visible: true } visual && visual.Model.GetParent() == visual.Holster,
-            "The equipped 10 mm model did not appear in its holster.");
-        Assert(_playerRig!.Player!.HasAnimation(PistolReload)
-            && _playerRig.Player.HasAnimation(PistolReload + "_L"), "The rig did not load both reload clips.");
+            "The equipped firearm did not appear in its holster.");
+        string reload = FirearmPack[pistol.Source.Header.Pid].Reload;
+        Assert(_playerRig!.Player!.HasAnimation(reload)
+            && _playerRig.Player.HasAnimation(reload + "_L"), "The rig did not load both reload clips.");
     }
 
     private async Task CheckPistolDrawn(string target)
@@ -33,10 +34,10 @@ public partial class TemplePreview
         } while (Time.GetTicksMsec() < until && PistolCheckClip != PistolReady);
         PistolVisual visual = _playerRig!.Pistol!;
         Assert(drew && visual.ReadyHand == Hand.Right && visual.Model.GetParent() == visual.Right,
-            "The draw did not move the 10 mm to the right-hand socket.");
+            "The draw did not move the firearm to the right-hand socket.");
         _combatHoverKey = $"attack:{target}:test";
         await FramesF(2);
-        Assert(PistolCheckClip == PistolAim, $"The 10 mm is not playing the aimed pose ({PistolCheckClip}).");
+        Assert(PistolCheckClip == PistolAim, $"The firearm is not playing the aimed pose ({PistolCheckClip}).");
         AssertNativePistolUpright(visual);
         var foe = _combat!.Get(target);
         Vector3 torso = PistolTargetPoint(foe, HitLocation.Torso, null);
@@ -48,7 +49,7 @@ public partial class TemplePreview
 
     private async Task CheckPistolFireAndReload(CombatSession fight, int fullMagazine)
     {
-        Assert(PistolCheckClip == PistolShot || PistolCheckClip == CoverFirearmShootClip,
+        Assert(IsPistolShotClip(PistolCheckClip),
             $"A successful RPU shot did not play a firearm clip ({PistolCheckClip}).");
         var visual = _playerRig!.Pistol!;
         Node3D? effect = null;
@@ -66,35 +67,46 @@ public partial class TemplePreview
             while (effect == null && Time.GetTicksMsec() < shotDeadline) await FramesF(1);
         }
         finally { _world.ChildEnteredTree -= CaptureLaunch; }
-        Assert(effect != null && effect.FindChild("SpentCasing", false, false) != null, "A live shot produced no muzzle effects or spent casing.");
+        Assert(effect != null && (effect.FindChild("SpentCasing", false, false) != null) == visual.Profile.EjectsOnShot,
+            "Casing presentation disagreed with the firearm action.");
         Assert(effect!.FindChild("Tracer", false, false) is MeshInstance3D && muzzleGap < .005f,
             $"The tracer started {muzzleGap} world units from the pistol muzzle.");
-        Assert(_sfxPlayer.RecentSfx.Any(s => s.Path == PistolFireSound),
-            "The shot did not play the sample from Fallout 4's WPNPistol10mmFirePlayer.");
+        Assert(_sfxPlayer.RecentSfx.Any(s => Enumerable.Range(0, visual.Profile.FireVariants)
+            .Any(variant => s.Path == visual.Profile.Fire(variant))), "The shot did not play the source firearm sample.");
         if (_capture != null) await Capture(Path.ChangeExtension(_capture, "pistol-shot.png"));
         await WaitWhileF(() => CombatAnimationBlocksInput, 2000);
         Assert(!fight.Turn.Over, "The training target must survive the test shot to exercise the player's reload action.");
         ReloadActiveWeapon();
         await FramesF(1);
-        Assert(fight.Get("player").Weapon.Rounds == fullMagazine && PistolCheckClip == PistolReload && PlayerReloadAnimating,
+        string reload = visual.Profile.Reload;
+        Assert(fight.Get("player").Weapon.Rounds == fullMagazine && PistolCheckClip == reload && PlayerReloadAnimating,
             $"The HUD reload did not fill the magazine and start the authored clip ({PistolCheckClip}).");
         Assert(CombatAnimationBlocksInput, "The reload can be interrupted by a second combat action.");
-        await WaitWhileF(() => PistolCheckClip == PistolReload && visual.Magazine.Visible, 1000);
-        Assert(PistolCheckClip == PistolReload && !visual.Magazine.Visible, "The magazine was not removed during reload.");
+        if (visual.Magazine is { } mag)
+        {
+            await WaitWhileF(() => PistolCheckClip == reload && mag.Visible, 1450);
+            Assert(PistolCheckClip == reload && !mag.Visible, "The magazine was not removed during reload.");
+        }
+        else
+        {
+            var (cylinder, bone, rest) = visual.NativeMechanisms.Single(m =>
+                visual.NativeSkeleton.GetBoneName(m.Bone) == "WeaponMagazineChild1");
+            await WaitWhileF(() => PistolCheckClip == reload && cylinder.Transform.IsEqualApprox(rest), 1850);
+            Assert(PistolCheckClip == reload && !cylinder.Transform.IsEqualApprox(rest), "The native cylinder did not move during reload.");
+        }
         if (_capture != null) await Capture(Path.ChangeExtension(_capture, "pistol-reload.png"));
-        await WaitWhileF(() => PlayerReloadAnimating, 3300);
-        Assert(!PlayerReloadAnimating && visual.Magazine.Visible
-            && visual.Magazine.Transform.IsEqualApprox(visual.MagazineSeat) && visual.Slide.Position.IsEqualApprox(visual.SlideRest),
-            "The new magazine or the slide did not return to the ready position.");
-        Assert(new[] { "MagOut", "MagIn", "BoltClose" }.All(cue => _sfxPlayer.RecentSfx.Any(s => s.Path == PistolAudio + $"Reload_{cue}_01.wav")),
-            "The authored reload did not play its three original Fallout 4 sounds.");
+        await WaitWhileF(() => PlayerReloadAnimating, 7000);
+        Assert(!PlayerReloadAnimating && (visual.Magazine == null || visual.Magazine.Visible
+            && visual.Magazine.Transform.IsEqualApprox(visual.MagazineSeat)), "Reload did not return the weapon to its ready position.");
+        Assert(new[] { "MagOut", "MagIn", "BoltClose" }.All(cue => _sfxPlayer.RecentSfx.Any(s => s.Path == visual.Profile.Audio(cue))),
+            "The authored reload did not play its source sounds.");
     }
 
     private async Task CheckLeftPistolDraw(CarriedItem pistol)
     {
         await FramesF(2);
         await WaitWhileF(() => PistolCheckClip == PistolHolster, 2800);
-        Assert(_campaign!.Wield(pistol, Hand.Left, false) == HandStatus.Ready, "The 10 mm could not be moved to the left hand.");
+        Assert(_campaign!.Wield(pistol, Hand.Left, false) == HandStatus.Ready, "The firearm could not be moved to the left hand.");
         _campaign.SetActiveHand(Hand.Left);
         _manualTargetMode = true;
         await FramesF(2);
@@ -102,24 +114,22 @@ public partial class TemplePreview
         await WaitWhileF(() => PistolCheckClip != PistolReady + "_L", 2800);
         PistolVisual visual = _playerRig!.Pistol!;
         Assert(visual.ReadyHand == Hand.Left && visual.Model.GetParent() == visual.Left
-            && PistolCheckClip == PistolReady + "_L", "The 10 mm did not follow the left-hand equipped pose.");
+            && PistolCheckClip == PistolReady + "_L", "The firearm did not follow the left-hand equipped pose.");
         AssertNativePistolUpright(visual);
         _manualTargetMode = false;
         await FramesF(2);
         await WaitWhileF(() => PistolCheckClip == PistolHolster + "_L", 3500);
-        Assert(visual.ReadyHand == null && visual.Model.GetParent() == visual.Holster, "The 10 mm did not return to its holster.");
+        Assert(visual.ReadyHand == null && visual.Model.GetParent() == visual.Holster, "The firearm did not return to its holster.");
         if (_capture != null) await Capture(_capture);
-        GD.Print("PISTOL_PRESENTATION_OK: RPU holster, draw, aimed pose, muzzle tracer and casing, normal HUD reload and magazine cycle, left-hand rig.");
-        GD.Print("PISTOL_FO4_NATIVE_OK: original model upright in both hands; native shot and three reload samples played.");
+        GD.Print($"PISTOL_PRESENTATION_OK: PID {visual.Profile.Pid} {visual.Profile.Folder}; holster, draw, aim, muzzle tracer, correct casing behavior, source sounds, reload and both hands.");
     }
 
     private void AssertNativePistolUpright(PistolVisual visual)
     {
-        var sight = visual.Model.GetNode<Node3D>("PistolSight");
-        Vector3 up = Vector3.Up.Slide((-visual.Muzzle.GlobalBasis.Z).Normalized()).Normalized();
-        float sightHeight = (sight.GlobalPosition - visual.Muzzle.GlobalPosition).Dot(up);
-        float magazineHeight = (visual.Magazine.GlobalPosition - visual.Muzzle.GlobalPosition).Dot(up);
-        Assert(sightHeight > 0 && magazineHeight < 0,
-            $"Native 10 mm orientation in {visual.ReadyHand}: sight {sightHeight}, magazine {magazineHeight} relative to the muzzle.");
+        Vector3 weaponUp = visual.Model.GlobalBasis.Y.Normalized();
+        Vector3 forward = -visual.Model.GlobalBasis.Z.Normalized();
+        float muzzleLength = (visual.Muzzle.GlobalPosition - visual.Model.GlobalPosition).Dot(forward);
+        Assert(weaponUp.Dot(Vector3.Up) > .25f && muzzleLength > 0,
+            $"Native weapon orientation in {visual.ReadyHand}: up {weaponUp}, muzzle {muzzleLength} forward of the grip.");
     }
 }

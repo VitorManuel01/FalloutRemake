@@ -546,7 +546,7 @@ public partial class TemplePreview
         }
         CombatWeapon held = _campaign.PlayerWeapon();
         ReloadStatus status = _campaign.Reload(_campaign.ActiveHand, _walker?.Moving == true);
-        if (status == ReloadStatus.Ready && AnimateCombat && held.Pid == Pistol10mmPid)
+        if (status == ReloadStatus.Ready && AnimateCombat && Firearm(held) != null)
             PresentPistolReload(_walkerNode, held, 0, held.Rounds == 0);
         NavigationStatus(status switch
         {
@@ -704,7 +704,7 @@ public partial class TemplePreview
                     double afterStep = reactionShot == null ? 0 : actorOffsets.GetValueOrDefault(target.Id);
                     CombatantState? strayTarget = null;
                     bool dud = false;
-                    if (usedWeapon.Pid == Pistol10mmPid && !attack.Hit)
+                    if (Firearm(usedWeapon) != null && !attack.Hit)
                     {
                         var aftermath = batch.Skip(eventIndex + 1).TakeWhile(next => next is not AttackResolved).ToArray();
                         if (aftermath.OfType<StrayHit>().FirstOrDefault(s => s.AttackerId == attack.AttackerId) is { } strayShot)
@@ -1185,8 +1185,9 @@ public partial class TemplePreview
         int variant = NextSfxVariant();
         bool secondary = isBurst || threwWeapon || weapon.Throws || weapon.Burst;
         bool throws = threwWeapon || weapon.Throws;
-        bool pistol = weapon.Pid == Pistol10mmPid && weapon.AttackType == WeaponAttackType.Ranged && !throws;
-        var (attackSfx, flightSfx) = pistol ? (dud ? PistolDrySound : PistolFireSound, (string?)null)
+        var profile = weapon.AttackType == WeaponAttackType.Ranged && !throws ? Firearm(weapon) : null;
+        bool pistol = profile != null;
+        var (attackSfx, flightSfx) = profile != null ? (dud ? profile.Audio("Dry") : profile.Fire(variant), (string?)null)
             : CombatSfxResolver.WeaponAttack(weapon.SoundCode, secondary, throws, attacker.Pid, CombatantGender(attacker), variant, SfxExists);
         var (impactSfx, reactionSfx) = CombatSfxResolver.AttackImpact(weapon.SoundCode, secondary, attack.Hit, target.Pid, CombatantGender(target), variant, SfxExists);
         string? deathSfx = fatal ? CombatSfxResolver.CritterDeath(target.Pid, CombatantGender(target), heavy, variant, SfxExists) : null;
