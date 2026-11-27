@@ -96,14 +96,28 @@ public partial class TemplePreview
         new[] { "Death1", "Death2", "Death3", "DeathBack01", "DeathChest01" },
         new[] { "Combat_Spear_Idle", "Combat_Unarmed_Idle" }, new[] { "Attack_Spear_1", "Attack_Spear_2", "Attack_Spear_3", "Attack_Spear_Power" },
         new[] { SpearWalk, UnarmedWalk, "WalkForward" }, HumanScale);
-    private static readonly Dictionary<int, ActorModel> CreatureFiles = new()
+    private static readonly Dictionary<int, ActorModel> CreatureFiles = WithKlamathCreatures(new()
     {
         [GiantAntPid] = AntModel, [WorldSession.RadscorpionPid] = ScorpionModel, [CameronPid] = HumanModel("Cameron.glb"),
         [BrahminPid] = BrahminModel, [DogPid] = DogModel, [SporePlantPid] = SporePlantModel,
         [LittleGeckoPid] = GeckoModel, [ToughGeckoPid] = GeckoToughModel,
         [GoldenGeckoPid] = GeckoToughModel, [ToughGoldenGeckoPid] = GeckoToughModel,
         [KlamathSceneryCatalog.PigRatPid] = PigRatModel
-    };
+    });
+    // The Klamath creatures without a model of their own in this table (KlamathCreatureCatalog): the FO4 rodents
+    // (tools/Export-KlamathCreaturePack.py), the Weak Brahmin on the Brahmin's rig and the Tough Pig Rat on the Pig Rat.
+    private static Dictionary<int, ActorModel> WithKlamathCreatures(Dictionary<int, ActorModel> files)
+    {
+        foreach (KlamathCreatureSpec creature in KlamathCreatureCatalog.Creatures)
+            files[creature.Pid] = creature.Rig switch
+            {
+                KlamathCreatureRig.Brahmin => BrahminModel with { Scale = creature.Scale },
+                KlamathCreatureRig.StaticPigRat => PigRatModel with { Scale = creature.Scale },
+                _ => new(creature.ModelPath, new[] { "Idle" }, new[] { "IdleCombat", "Idle" }, new[] { "WalkForward", "RunForward" },
+                    new[] { "Attack1", "Attack2", "Attack3" }, new[] { "Death1", "Death2" }, Scale: creature.Scale)
+            };
+        return files;
+    }
     private ActorModel PlayerModel => HumanModel(CharacterAppearanceCatalog.For(_campaign?.Character).Model!);
     private static readonly string[] LoopClips = { "Idle", "IdleCombat", "Combat_Idle", "Combat_Unarmed_Idle", "Combat_Spear_Idle", "WalkForward", "RunForward",
         "Dialogue_Idle", UnarmedWalk, SpearWalk, "Combat_Spear_Idle_L", SpearWalk + "_L", SneakIdleClip, SneakWalkClip, CoverHalfIdleClip, CoverTallIdleClip };
@@ -234,6 +248,7 @@ public partial class TemplePreview
         DogPid => 0.95f,
         LittleGeckoPid => 1.05f,
         ToughGeckoPid or GoldenGeckoPid or ToughGoldenGeckoPid => 1.25f,
+        _ when KlamathCreatureCatalog.For(pid) is { } klamath => klamath.Height,
         _ when ArroyoNpcCatalog.IsArroyoHumanPid(pid) => 1.92f,
         _ => CreatureFiles.TryGetValue(pid, out ActorModel? spec) && Mathf.IsEqualApprox(spec.Scale, HumanScale)
             ? 1.92f
@@ -677,10 +692,24 @@ public partial class TemplePreview
             ? ArroyoNpcCatalog.Resolve(_campaign.CurrentMap, obj.Source, ScriptNameFor(obj.Source))
             : null;
 
-    private ActorModel? ResolveCritterActorModel(PreviewObject obj, out ArroyoNpcSpec? arroyoNpc, out NpcGarmentKind fallbackGarment)
+    private string? CritterArtFor(MapObject obj)
+    {
+        if (_artLists == null) return null;
+        try { return _artLists.ListEntry("art/critters/critters.lst", obj.Header.Fid & 0xFFF, ""); }
+        catch (InvalidDataException) { return null; }
+    }
+
+    private KlamathNpcSpec? ResolveKlamathNpc(PreviewObject obj) =>
+        _campaign != null && obj.Kind == PreviewKind.Critter
+            ? KlamathNpcCatalog.Resolve(_campaign.CurrentMap, obj.Source, ScriptNameFor(obj.Source), CritterArtFor(obj.Source))
+            : null;
+
+    private ActorModel? ResolveCritterActorModel(PreviewObject obj, out ArroyoNpcSpec? arroyoNpc, out NpcGarmentKind fallbackGarment,
+        out bool fallbackFemale)
     {
         arroyoNpc = null;
         fallbackGarment = NpcGarmentKind.None;
+        fallbackFemale = false;
         if (CreatureFiles.TryGetValue(obj.Source.Header.Pid, out ActorModel? direct))
             return direct;
         arroyoNpc = ResolveArroyoNpc(obj);
@@ -696,6 +725,15 @@ public partial class TemplePreview
                 _arroyoHumanModels[cacheKey] = model;
             }
             return model;
+        }
+        // KLA-001 3D: the Klamath townsfolk on FO4 presets, dressed after their original art (KlamathNpcCatalog).
+        if (ResolveKlamathNpc(obj) is { } klamathNpc)
+        {
+            fallbackGarment = klamathNpc.Garment;
+            fallbackFemale = klamathNpc.IsFemale;
+            if (!_arroyoHumanModels.TryGetValue(klamathNpc.ModelPath, out ActorModel? klamathModel))
+                _arroyoHumanModels[klamathNpc.ModelPath] = klamathModel = HumanModel(klamathNpc.ModelPath);
+            return klamathModel;
         }
         // Global robed NPC fallback across any Fallout 2 map (Bridgekeeper, Hubologists, Monks, Elders with narobe/marobe/harobe FID)
         if (ArroyoNpcCatalog.IsRobeCritterFid(obj.Source.Header.Fid))
@@ -714,6 +752,7 @@ public partial class TemplePreview
         NpcGarmentKind.ArroyoCameronMale => GarmentDirectory + "ArroyoCameronOutfit_Male.glb",
         NpcGarmentKind.ArroyoCameronFemaleTopPants => GarmentDirectory + "ArroyoCameronPantsTop_Female.glb",
         NpcGarmentKind.MonkRobe => GarmentDirectory + (isFemale ? "ArroyoRobe_Female.glb" : "ArroyoRobe_Male.glb"),
+        NpcGarmentKind.StreetWarrior => GarmentDirectory + (isFemale ? "StreetWarrior_Female.glb" : "StreetWarrior_Male.glb"),
         _ => null
     };
 
@@ -794,13 +833,13 @@ public partial class TemplePreview
     private void ConfigureCreatureModel(PreviewObject obj, StaticBody3D body)
     {
         if (!ArchitectureActive || obj.Kind != PreviewKind.Critter
-            || ResolveCritterActorModel(obj, out ArroyoNpcSpec? arroyoNpc, out NpcGarmentKind fallbackGarment) is not { } spec
+            || ResolveCritterActorModel(obj, out ArroyoNpcSpec? arroyoNpc, out NpcGarmentKind fallbackGarment, out bool fallbackFemale) is not { } spec
             || ActorScene(spec.Path) is not { } scene) return;
         // The body stands at the capsule's half height: the model's feet go on the floor, and the parent body stays unrotated.
         body.Rotation = Vector3.Zero;
         ActorRig rig = AttachActor(spec, scene, body, -body.Position.Y, CreatureYaw(FalloutGrid.Facing(obj.Source.Header.Rotation)));
         NpcGarmentKind desiredGarment = arroyoNpc?.Garment ?? fallbackGarment;
-        bool isFemale = arroyoNpc?.IsFemale ?? false;
+        bool isFemale = arroyoNpc?.IsFemale ?? fallbackFemale;
         if (desiredGarment != NpcGarmentKind.None)
             EquipNpcGarment(rig, desiredGarment, isFemale);
         if (arroyoNpc != null)

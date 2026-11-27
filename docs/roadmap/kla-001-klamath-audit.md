@@ -1738,3 +1738,56 @@ worktree (`CreatureModels`, `CombatViewAdapter`).
 - self-test com 733 grupos;
 - `--klamath-talk-report` e `--klamath-travel-report` na RPU e no Vanilla;
 - `Validate-Temple.ps1` com 35/35 passos na RPU e 34/34 no Vanilla.
+
+## 45. Criaturas e moradores 3D de Klamath (27/11/2026, depois do encerramento)
+
+Pedido do usuário depois da integração `7aa5be1`: as criaturas 3D de Klamath ligadas ao que o KLA-001 pôs no runtime. Só
+apresentação: PIDs, FIDs, scripts e diálogos não mudam. O elenco vem do `--klamath-report` na RPU (seção 2).
+
+**Criaturas** ([KlamathCreatureCatalog.cs](../../src/Geometry/KlamathCreatureCatalog.cs)). Já tinham modelo o
+radscorpion, o cão, o brâmane, os geckos e o Pig Rat. Entraram:
+
+| PID | Criatura | Onde | Modelo |
+|---|---|---|---|
+| `0x0100000B` | Rat | Mall 16, Rat Caves 34, Toxic Caves 1 | `KlamathRat.glb`, rato gigante do FalloutNV34 |
+| `0x0100006E` | Mole Rat | Rat Caves 2 | `KlamathMoleRat.glb`, rato-toupeira do FO4 |
+| `0x01000135` | Keeng Ra'at | Rat Caves 1 | `KlamathKeengRaat.glb`, brood mother do FO4 |
+| `0x01000072` | Weak Brahmin | Downtown 1, Grazing 4 | o brâmane, em escala menor |
+| `0x01000071` | Tough Pig Rat | Rat Caves 4 | o Pig Rat estático, em escala maior |
+
+- Os três roedores saem do [Export-KlamathCreaturePack.py](../../tools/Export-KlamathCreaturePack.py):
+  - é o mesmo caminho do exportador dos geckos (PyNifly e as faixas HKX do `anim_fo4`, em clipes NLA);
+  - cada roedor tem 10 clipes: `Idle`, `IdleCombat`, `WalkForward`, `RunForward`, `Attack1`–`3`, `Hit_React`, `Death1` e `Death2`;
+  - o script não sobrescreve um arquivo que já exista em `Assets/`.
+- Os tamanhos seguem os sprites: rato com cerca de meio hex, rato-toupeira com quase um e Keeng Ra'at com perto de um e meio.
+
+**Moradores** ([KlamathNpcCatalog.cs](../../src/Geometry/KlamathNpcCatalog.cs)). Os humanos dos mapas de Klamath usam os
+presets FO4 do `ChosenOne`. A roupa segue a arte do critter na RPU (`art/critters/critters.lst` pelo FID do protótipo):
+
+| Arte | Quem | Roupa |
+|---|---|---|
+| `nmwarr`, `hfprim` | Sulik, Torr, o escravo da Grazing, a moça do Bathhouse | tribal (`ArroyoCameron*`) |
+| `nmlthr`, `hmlthr`, `hflthr`, `nfmetl`, `nmbsnp`, `nfbrlp`, `nmbrlp` | tramperos, guardas, Smiley, mercadores (Maida, Ardin, Jenny, Sajag, Bob, Slim) | couro (`StreetWarrior_*`, novo `NpcGarmentKind.StreetWarrior`) |
+| `nmpeas`, `nfpeas`, `nmbpea`, `nftrmp`, `nmlosr` | Duntons, Sally, camponeses, Aldo | túnica (`ArroyoRobe_*`) |
+
+- Os nomeados têm rosto fixo, com presets que Arroyo não usa. Os outros variam pelo offset do objeto, sempre no preset
+  do próprio sexo.
+- [CreatureModels.cs](../../src/Preview/CreatureModels.cs) resolve, em ordem: a tabela de criaturas, Arroyo, Klamath e
+  as túnicas.
+
+**Fica de fora.**
+- **Robôs** (Repair Bot `0x49`, Sentry Bot Mk II `0x4E`, Weak Mr. Handy `0xAC`):
+  - os robôs do FO4 são peças montadas no esqueleto `robot`;
+  - um teste com o `mrhandy.nif` saiu com as peças soltas dos ossos e foi descartado;
+  - o exportador já aceita várias malhas por criatura.
+- **Crianças** (`nachld`): um adulto em escala menor não serve.
+- **O corpo de power armor do Canyon** (`hanpwr`).
+- Esses três continuam com a forma provisória.
+
+**Verificação.**
+- Self-test com 738 grupos, dois deles novos: o catálogo das criaturas e a escalação dos moradores.
+- `--klamath-test` headless na RPU:
+  - `KLA001_TOWNSFOLK_MODELS_OK`: 27 humanos de Downtown com preset e roupa (Sulik e Torr tribais, Maida de couro);
+  - `KLA001_CREATURE_MODELS_OK`: Keeng Ra'at, ratos e ratos-toupeira em todas as elevações das Rat Caves, com skin e
+    clipes `Idle` e `Death1`.
+- `Validate-Temple.ps1`: 36/36 passos na RPU (com os dois marcadores novos) e 34/34 no Vanilla.

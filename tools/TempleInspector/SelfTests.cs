@@ -284,6 +284,8 @@ internal static class SelfTests
             ElderScriptTests.RunRpuMotor(Check);
             BarterRulesTests.Run(Check);
             Prl04Tests.Run(Check);
+            KlamathCreatureTests.Run(Check);
+            KlamathCreatureTests.RunNpcs(Check);
             Console.WriteLine($"{passed} synthetic test groups passed.");
             return 0;
         }

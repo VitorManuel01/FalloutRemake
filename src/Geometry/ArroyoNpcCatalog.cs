@@ -25,7 +25,9 @@ public enum NpcGarmentKind
     None,
     ArroyoCameronMale,
     ArroyoCameronFemaleTopPants,
-    MonkRobe
+    MonkRobe,
+    /// <summary>The leather outfit (Garments/StreetWarrior_*.glb): Klamath's trappers, guards and townsfolk.</summary>
+    StreetWarrior
 }
 
 /// <summary>

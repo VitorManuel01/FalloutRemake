@@ -107,6 +107,18 @@ public partial class TemplePreview
             await Frames(1);
         }
 
+        // KLA-001 3D humans: Downtown's townsfolk stand on FO4 presets in the outfit of their original art (KlamathNpcCatalog).
+        PreviewObject[] townsfolk = _layout!.Objects.Where(o => o.Kind == PreviewKind.Critter && ResolveKlamathNpc(o) != null).ToArray();
+        PreviewObject DowntownNpc(string script) => townsfolk.Single(o => ArroyoNpcCatalog.NormalizeScript(ScriptNameFor(o.Source)) == script);
+        bool Dressed(PreviewObject npc, NpcGarmentKind garment) => _creatureModels.TryGetValue(npc.Source.Key, out ActorRig? rig)
+            && rig.Player is { } player && player.HasAnimation("Idle") && IsInstanceValid(rig.Model)
+            && rig.Model.HasMeta("npc_garment") && (string)rig.Model.GetMeta("npc_garment") == garment.ToString();
+        Assert(Dressed(DowntownNpc("kcsulik"), NpcGarmentKind.ArroyoCameronMale) && Dressed(DowntownNpc("kcmaida"), NpcGarmentKind.StreetWarrior)
+            && Dressed(DowntownNpc("kctorr"), NpcGarmentKind.ArroyoCameronMale)
+            && townsfolk.Length >= 25 && townsfolk.All(o => _creatureModels.ContainsKey(o.Source.Key)),
+            $"Downtown's townsfolk are not dressed on their presets ({townsfolk.Length} cast, {townsfolk.Count(o => _creatureModels.ContainsKey(o.Source.Key))} rigged).");
+        GD.Print($"KLA001_TOWNSFOLK_MODELS_OK: {townsfolk.Length} Downtown humans stand on FO4 presets; Sulik and Torr in tribal wear, Maida in leather.");
+
         Exit(PrologueWorldMap.Mall); await Frames();
         Arrived(PrologueWorldMap.Mall, 0, "Downtown→Mall");
         // On foot to the manhole (the RPU route of --klamath-travel-report): an unscripted door, two zimtldor and the locked ksmalldr.
@@ -115,6 +127,21 @@ public partial class TemplePreview
         Assert(_campaign.Experience == startXp + 45, $"Picking ksmalldr gave {_campaign.Experience - startXp} XP, not 45.");
         await Climb(10690, "manhole");
         Arrived(PrologueWorldMap.RatCaves, 0, "manhole→Rat Caves");
+        // KLA-001 3D creatures: every elevation's rodents carry the models of KlamathCreatureCatalog, skinned and with their clips.
+        bool Rigged(PreviewObject critter, string model) => _creatureModels.TryGetValue(critter.Source.Key, out ActorRig? rig)
+            && rig.Spec.Path == model && rig.Player is { } player && player.HasAnimation("Idle") && player.HasAnimation("Death1");
+        var rodentsSeen = new Dictionary<int, int>();
+        void CheckRodents()
+        {
+            foreach (var (pid, model) in new[] { (KlamathCreatureCatalog.RatPid, KlamathCreatureCatalog.RatModel),
+                (KlamathCreatureCatalog.MoleRatPid, KlamathCreatureCatalog.MoleRatModel), (KlamathCreatureCatalog.KeengRaatPid, KlamathCreatureCatalog.KeengRaatModel) })
+            {
+                PreviewObject[] here = _layout!.Objects.Where(o => o.Kind == PreviewKind.Critter && o.Source.Header.Pid == pid).ToArray();
+                Assert(here.All(r => Rigged(r, model)), $"Rat Caves elevation {_elevation}: PID {pid:X} has no model (architecture {ArchitectureActive}).");
+                rodentsSeen[pid] = rodentsSeen.GetValueOrDefault(pid) + here.Length;
+            }
+        }
+        CheckRodents();
         Assert(_campaign!.Location == new ActorLocation(PrologueWorldMap.RatCaves, 0, 16948, 3), $"The manhole left the dude at {_campaign.Location}.");
         await Climb(20090, "Rat Caves ladder down");
         Arrived(PrologueWorldMap.RatCaves, 2, "Rat Caves 0→2");
@@ -127,9 +154,14 @@ public partial class TemplePreview
             "The Rat Caves combat view did not bind Keeng Ra'at and the original rodents.");
         DiscardCombat();
         GD.Print("KLA001_RAT_ENCOUNTER_OK: the lower cave combat view bound Keeng Ra'at and the original rodents to the verified team and AI.");
+        Assert(Rigged(keeng, KlamathCreatureCatalog.KeengRaatModel), "Keeng Ra'at has no model.");
+        CheckRodents();
 
         await Climb(17072, "Rat Caves ladder to the dynamite shelf");
         Arrived(PrologueWorldMap.RatCaves, 1, "Rat Caves 2→1");
+        CheckRodents();
+        Assert(rodentsSeen.Values.All(n => n > 0), $"Rodents seen per PID: {string.Join(", ", rodentsSeen.Select(p => $"{p.Key:X}={p.Value}"))}.");
+        GD.Print($"KLA001_CREATURE_MODELS_OK: Keeng Ra'at, {rodentsSeen[KlamathCreatureCatalog.RatPid]} rats and {rodentsSeen[KlamathCreatureCatalog.MoleRatPid]} mole rats across the Rat Caves carry their skinned FO4 models.");
         var shelf = _layout!.Objects.Single(o => o.Source.Header.Tile == 15885 && o.Source.Inventory.Any(i => i.Object.Header.Pid == 51));
         string dynamiteKey = shelf.Source.Inventory.Single(i => i.Object.Header.Pid == 51).Object.Key;
         int? shelfApproach = FriendlyTalkApproach(shelf);
