@@ -138,7 +138,7 @@
 - **Vanilla (`KLAMATH_TRAVEL_OK`, 12 saves):** o Downtown não tem as saídas para o mapa 0. As Rat Caves e a Grazing aparecem como `UnavailableMap` (cabeçalho -1; seção 3).
 - **`OnFoot`:** cada trecho é feito a pé. O relatório abre as portas do caminho e arromba as trancas do modelo (seção 7). Só põe o jogador no lugar quando nenhuma rota existe (`Placed`).
   - Na seção 6 (antes das portas), o bueiro do Mall e a metade da elevação 1 das Rat Caves dependiam das portas com script.
-  - **O canto da escada 13469/13470 do Mall** fica isolado mesmo com todas as portas abertas: é o único trecho `Placed`. Desconhecido: no jogo original pode haver outro acesso não modelado.
+  - **O canto da escada 13469/13470 do Mall** fica isolado mesmo com todas as portas abertas: é o único trecho `Placed`. A fatia 37 (seção 42) mostrou que esse canto é o fundo de Trapper Town (2617 hexes atrás das paredes da coluna 82), alcançado pelos túneis das Rat Caves.
 - **`--self-test`:** dois grupos novos, `KLA-001 ladders` e `KLA-001 Klamath travel` ([KlamathTests.cs](../../tools/TempleInspector/KlamathTests.cs)).
 - **`--klamath-test`** (Godot headless, só na RPU; passo `godot-klamath` do `Validate-Temple.ps1`), marcador `KLA001_TRAVEL_OK` ([KlamathTravelPreviewChecks.cs](../../src/Preview/KlamathTravelPreviewChecks.cs)): ver a seção 7.
 
@@ -1578,17 +1578,12 @@ A `Validate-Temple` passou com 35/35 na RPU e 34/34 no Vanilla.
   A garrafa que cai vira item de chão criado por script (`SpawnScriptItem`) e pode ser pega. Sem estoque, a mensagem é
   a 106. Com qualquer outro item, nada acontece.
 - **Prévia.** O "Usar ferramenta" da bolsa vale para a máquina, como para o alambique.
-- **Lacuna de navegação.** A máquina fica dentro dos limites originais de câmera (`klamall_full.png`, com
-  `-OverlayScroll`). Mesmo assim, na navegação do remake, a faixa de cima do Mall onde ela está não se liga à área de
-  chegada (29089) nem à entrada do mapa (28291), mesmo com as portas abertas. Essa faixa tem 2202 hexes, nenhuma saída
-  e as portas 12675 e 15446.
-  - **Inferência:** no original ela é alcançável, e algum bloqueio do remake está fechando a passagem.
-  - **Desconhecido:** qual bloqueio é.
-  - A seção 6 já registrava o canto isolado da escada 13469/13470. As duas regiões ficam como próxima lacuna do Mall.
+- **Alcance.** A máquina fica no fundo de Trapper Town. Só se chega lá pelos túneis das Rat Caves (seção 42); a
+  primeira versão desta seção tratava isso como lacuna de navegação, o que a seção 42 corrigiu.
 
 **Verificação.** No `--klamath-talk-report` da RPU (`KLAMATH_TALK_OK`, 79 save/loads), o dude saiu de Downtown com caps
 e entrou no Mall pela saída. A reposição sorteou 22 garrafas e a próxima em 2 semanas. Como **fixture**, o dude foi
-posto ao lado da máquina, que não é alcançável na navegação. Com sorteios roteirizados:
+posto ao lado da máquina, sem a volta pelas Rat Caves. Com sorteios roteirizados:
 - **sorte:** veio uma garrafa para a bolsa, com 1 cap a menos;
 - **desvio:** a garrafa caiu no hex 16468;
 - **acerto:** 2 de dano, e a garrafa caiu no hex do dude e foi pega;
@@ -1599,3 +1594,29 @@ posto ao lado da máquina, que não é alcançável na navegação. Com sorteios
 Os demais relatórios passaram na RPU e no Vanilla, e o self-test passou com 733 grupos.
 A `Validate-Temple` passou com 35/35 na RPU. No Vanilla, o passo `godot-prologue` caiu uma vez na luta do Smoke em Arroyo ("Smoke did not join the gecko fight"), a instabilidade já conhecida do `CheckPartyFight`; o `--prologue-test` passou nas duas rodadas seguintes.
 [KlamathTalkReport.cs](../../tools/TempleInspector/KlamathTalkReport.cs)
+
+## 42. Fatia 37 — o fundo de Trapper Town
+
+Investigação da conectividade do Mall (`mall.fsx` no scratchpad, a navegação do remake com todas as portas abertas):
+
+| Região | Hexes | De onde |
+|---|---:|---|
+| A | 6588 | chegada de Downtown (29089) |
+| B | 2617 | máquina de Nuka-Cola (16072); é também o "canto da escada" 13469/13470 da seção 6 |
+
+- **A fronteira.** Uma linha contínua de paredes na coluna 82 do grid separa as duas regiões: 67 hexes bloqueados
+  encostam nas duas. São paredes (tipo de FID 3), como `0x300032E`–`0x3000333` (flags `A0008000`, que deixam passar
+  tiro e luz mas não gente) e as `0x3000252`–`0x3000259`. Os critters não mudam o resultado.
+- **A rota.** B é o fundo de Trapper Town. As escadas das Rat Caves sobem para ele: a 16748 (elevação 0) chega em 11092,
+  e a 13478 (elevação 1) chega em 13470. Fato verificado: no `--klamath-travel-report` da RPU, depois de subir a 13478 o
+  dude andou de 13470 até 16271, ao lado da máquina, sem posicionamento (`NukaRoute`).
+- **O que não muda.** Nenhuma saída para Downtown fica em B, então a volta de lá continua `Placed`, como a seção 6
+  registrava. A navegação do remake segue o `_obj_blocking_at` do CE (FID tipo 1–3 sem `NoBlock`), então não havia o que
+  corrigir.
+- **Corvega.** A Corvega (seção 40) não está nem em A nem em B: fica fora da cerca.
+
+**Verificação.**
+- `--klamath-travel-report` passou na RPU (`KLAMATH_TRAVEL_OK`, 120 save/loads, com a rota até a máquina) e no Vanilla.
+  No Vanilla, as Rat Caves não carregam, e a rota não se aplica.
+- O `--klamath-talk-report` da RPU passou, e o self-test passou com 733 grupos.
+- O runtime não mudou desde a fatia 36.

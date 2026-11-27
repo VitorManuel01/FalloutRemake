@@ -1547,8 +1547,8 @@ public static class KlamathTalkReport
             if (world.CurrentMap != PrologueWorldMap.Mall || world.NukaStock != 22) throw new InvalidOperationException($"The Nuka-Cola machine did not restock at the Mall entry ({world.NukaStock}).");
             var machine = world.Current.Map.AllObjects.Single(o => o.Header.Pid >> 24 == 2
                 && world.Current.Map.ScriptBindings.Any(b => b.Sid == o.Header.Sid && b.Program.Path == "scripts/zinuke.int"));
-            // The machine stands inside the original camera bounds, but the remake's Mall navigation does not join its upper strip to
-            // where the dude arrives (audit, section 41). Fixture: the dude is placed on a free hex beside it.
+            // The machine stands in the Mall's back, reached through the Rat Caves ladders (the travel report walks it there,
+            // audit section 42). Fixture: the dude is placed on a free hex beside it, skipping the trip through the caves.
             var navM = world.Current.Doors.Navigation(0);
             int[] besideMachine = Enumerable.Range(0, 6).Select(d => FalloutGrid.Neighbor(machine.Header.Tile, d)).OfType<int>().Where(navM.Walkable).ToArray();
             bool reachable = besideMachine.Any(h => navM.ReachableFrom(world.Location.Hex).Distance(h) >= 0);

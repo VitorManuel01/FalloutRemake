@@ -755,6 +755,22 @@ public static class KlamathTravelReport
             }
             ladderRoutes.Add(tile);
         }
+        // KLA-001 slice 37: the Mall's back (the region the Rat Caves ladders 16748 and 13478 climb into, 2617 hexes behind the
+        // wall line at grid column 82) holds the Nuka-Cola machine: the dude walks to it from the ladder, with no placement.
+        object? nukaRoute = null;
+        if (!unavailable.Contains(PrologueWorldMap.RatCaves) && world.CurrentMap == PrologueWorldMap.Mall)
+        {
+            var machine = world.Current.Map.AllObjects.SingleOrDefault(o => o.Header.Pid >> 24 == 2
+                && world.Current.Map.ScriptBindings.Any(b => b.Sid == o.Header.Sid && b.Program.Path == "scripts/zinuke.int"));
+            if (machine != null)
+            {
+                int from = world.Location.Hex;
+                Reach("walk from the Rat Caves ladder to the Nuka-Cola machine", Enumerable.Range(0, 6).Select(d => FalloutGrid.Neighbor(machine.Header.Tile, d)).OfType<int>().ToArray(), allowPlacement: false);
+                if (FalloutGrid.Distance(world.Location.Hex, machine.Header.Tile) != 1 || rpu && !world.AcceptsItemUse(machine.Key))
+                    throw new InvalidOperationException("The dude did not stand beside the Nuka-Cola machine after the ladder.");
+                nukaRoute = new { From = from, Machine = machine.Header.Tile, Beside = world.Location.Hex, UsesItems = world.AcceptsItemUse(machine.Key), Stock = world.NukaStock };
+            }
+        }
         var fromMall = ExitArrival(PrologueWorldMap.Downtown);
         Leg("10→9", TakeExit(PrologueWorldMap.Downtown), fromMall);
 
@@ -1873,7 +1889,7 @@ public static class KlamathTravelReport
 
         return new
         {
-            Status = "KLAMATH_TRAVEL_OK", Unavailable = unavailable, Entry = entryTrial, GeckoWander = geckoWander, Legs = legs, LadderRoutes = ladderRoutes, WorldExits = worldExits,
+            Status = "KLAMATH_TRAVEL_OK", NukaRoute = nukaRoute, Unavailable = unavailable, Entry = entryTrial, GeckoWander = geckoWander, Legs = legs, LadderRoutes = ladderRoutes, WorldExits = worldExits,
             OnFoot = onFoot, PickedExperience = pickedXp, world.Experience, TemplateDoors = templateDoors, Entrances = entrances, EnteredMaps = world.EnteredMaps, Saves = saves,
             Canyon = canyonTrial, RatQuest = ratQuest, ToxicCavesWorldMapClosed = toxicWorldClosed, ToxicCaves = toxicTrip,
         };
