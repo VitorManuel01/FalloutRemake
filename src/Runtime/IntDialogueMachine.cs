@@ -58,6 +58,8 @@ public interface IIntScriptHost
     /// <summary>action_being_used: the skill a use_skill_on_p_proc run was started for (-1 otherwise).</summary>
     int SkillBeingUsed { get; }
     bool SourceIsDude => true;
+    /// <summary>KLA-001 slice 34: the PID of the item a use_obj_on_p_proc runs for (obj_being_used_with); null outside one.</summary>
+    int? UsedItemPid => null;
     /// <summary>script_overrides: the script handled the action; the engine's default is skipped.</summary>
     void Override();
     /// <summary>metarule 51 (critter_kill_type) of self_obj; hosts without critter data refuse it.</summary>
@@ -338,6 +340,10 @@ public sealed class IntDialogueMachine
             case 0x80BD: Push(_host.SourceIsDude ? new IntValue(0, null, new IntObject(IntObjectKind.Dude)) : IntValue.Zero); return true;
             case 0x80FA: Push(_host.SkillBeingUsed); return true;
             case 0x80B9: _host.Override(); return true;
+            // obj_being_used_with (KLA-001 slice 34): the dude's item the use_obj_on_p_proc was run with.
+            case 0x80C0:
+                if (_host.UsedItemPid is not int used) { reason = "obj_being_used_with outside use_obj_on_p_proc"; return false; }
+                Push(new IntValue(0, null, new IntObject(IntObjectKind.Item, used, IntObjectKind.Dude, ++_serial))); return true;
             // combat_is_initialized (KLA-001 slice 28, ksbboard's use_p_proc): talks never open in combat (InCombat refuses them).
             case 0x8128: Push(0); return true;
             case 0x80C1: Push(_host.Variable(IntVariableScope.ScriptLocal, PopInt())); return true;

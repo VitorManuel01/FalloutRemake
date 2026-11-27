@@ -1450,3 +1450,80 @@ do `klagraz` continua de fora.
   passou com 732 grupos.
 A `Validate-Temple` passou com 35/35 na RPU e 34/34 no Vanilla.
 [KlamathTalkReport.cs](../../tools/TempleInspector/KlamathTalkReport.cs)
+
+## 39. Fatia 34 — itens soltos no chão e o alambique do Whiskey Bob
+
+**Itens soltos do MAP** (extensão do roteamento de itens, autorizada pelo usuário em 27/11/2026)
+[ItemTransferSession.cs](../../src/Runtime/ItemTransferSession.cs):
+- Até aqui, a sessão de itens só tirava itens de recipientes (subtipo 1) e de cadáveres, e o remake não pegava nada
+  solto no chão. Nos mapas da campanha (RPU) são 43 itens soltos:
+
+  | Mapa | Itens soltos |
+  |---|---|
+  | Arroyo (4) | 1 |
+  | Templo (126) | 1 (pedra) |
+  | Downtown | 8 |
+  | Mall | 1 |
+  | Rat Caves | 27 (19 pedras) |
+  | Trapping Caves | 4 (2 Firewood) |
+  | Grazing | 1 |
+
+- **Como entra.** Cada item de topo do MAP com subtipo diferente de recipiente, sem inventário e num hex válido vira o
+  dono de si mesmo: uma entrada com quantidade 1.
+  - A retirada usa o mesmo `TakenItem(OwnerKey, ItemKey, Quantity)`, então o formato do checkpoint não mudou e os saves
+    antigos continuam válidos.
+  - Esses donos ficam fora de `Containers`.
+  - Item com script (SID ou índice) devolve `ScriptRequired`, como um recipiente com script.
+  - Pegar exige estar no hex ou ao lado. Devolver à origem põe o item de volta no hex.
+- **Mundo.** O `EffectiveObject` esconde o item quando nada dele sobra no chão (`FloorVisibility`).
+  [WorldTempleSpeech.cs](../../src/Runtime/WorldTempleSpeech.cs)
+- **Prévia.** O item solto entra nos objetos interativos. O clique leva o dude até ele e abre a janela de saque, e o
+  item some do chão quando é pego (`RefreshFloorItems`).
+  [ContainerLootPreview.cs](../../src/Preview/ContainerLootPreview.cs)
+  [SceneryItemUsePreview.cs](../../src/Preview/SceneryItemUsePreview.cs)
+
+**O alambique** ([WorldKlamathStill.cs](../../src/Runtime/WorldKlamathStill.cs)):
+- O alambique fica nas Trapping Caves (hex 20131) e usa o `kstill.int` RPU (1872 bytes, SHA-256 `491A61EB…2C6F64`). O
+  `use_obj_on_p_proc` dele roda pelo intérprete auditado com o item usado (`UseItemOnScenery`).
+- O intérprete ganhou o `obj_being_used_with` (`0x80C0`), e o host aceita o `obj_pid` do item usado.
+- **Com Firewood (PID 286) e o GVAR 198 em 1** (missão do Bob, `Node013`, que também grava o GVAR 458 com a hora): a
+  lenha é consumida e o resultado depende do prazo.
+
+  | Situação | Resultado | Mensagem |
+  |---|---|---|
+  | Até 24 h desde que o Bob pediu (`game_time / 36000 − GVAR 458`) | GVAR 198 = 2, +100 XP, GVAR 48 + 5, karma + 10 | 110/111 |
+  | Mais de 24 h | o whisky estragou, GVAR 198 = 3 | 130 |
+
+- **Sem a missão ativa**, nada é consumido:
+
+  | GVAR 198 | Mensagem |
+  |---|---|
+  | 0 | 160 |
+  | 4 | 150 |
+  | outros | 140 |
+
+  Um item que não é lenha mostra a 120.
+- **Prévia.** O botão "Usar ferramenta" da bolsa vale para qualquer item enquanto houver um cenário que aceite item
+  naquela elevação, e o clique no alambique roda o script.
+
+**Diferenças para o CE.**
+- O CE empilha itens no chão; os do MAP são objetos de quantidade 1, e é assim que o remake os trata.
+- O teste chega às Trapping Caves por `load_map`, sem a viagem pelo mapa-múndi.
+
+**Verificação.**
+- **Self-test:** um grupo novo, 733 no total. Ele cobre o dono próprio, a exclusão de `Containers`, o `ScriptRequired`,
+  a distância, a retirada única, o restore e a devolução.
+- **`--klamath-talk-report` da RPU** (`KLAMATH_TALK_OK`, 78 save/loads), com a lenha pega do chão nos dois hexes
+  originais:
+  - **antes da missão:** a mensagem 160, e a lenha fica;
+  - **na missão** (achada pela conversa do Bob até o `Node013`): +100 XP, +5 de reputação, +10 de karma e GVAR 198 = 2.
+    Depois do save/load, nada voltou ao chão nem à bolsa;
+  - **com o alambique cheio:** a segunda lenha dá a mensagem 140 e fica com o dude;
+  - **25 h depois:** a mensagem 130 e GVAR 198 = 3.
+- **Godot headless na RPU** (`KLA001_FLOOR_ITEM_OK`): em Downtown, o dude abriu as portas no caminho e pegou o PID 277
+  do hex 21471 pela janela de saque. O item saiu do chão.
+- Os relatórios de travessia e de conversa passaram na RPU e no Vanilla.
+A `Validate-Temple` passou com 35/35 na RPU (com `KLA001_FLOOR_ITEM_OK` no `godot-klamath`) e 34/34 no Vanilla.
+[ItemTransferTests.cs](../../tools/TempleInspector/ItemTransferTests.cs)
+[KlamathTalkReport.cs](../../tools/TempleInspector/KlamathTalkReport.cs)
+[KlamathTravelPreviewChecks.cs](../../src/Preview/KlamathTravelPreviewChecks.cs)

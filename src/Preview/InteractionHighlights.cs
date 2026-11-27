@@ -101,7 +101,7 @@ void fragment() {
                     exits.Add(i);
                     break;
                 default:
-                    if (IsContainer(obj) || IsScriptedUse(obj) || (obj.Kind == PreviewKind.Scenery && _campaign?.Current.Travel.IsLadder(_elevation, obj.Source.Key) == true))
+                    if (IsContainer(obj) || IsScriptedUse(obj) || IsFloorPickup(obj) || (obj.Kind == PreviewKind.Scenery && _campaign?.Current.Travel.IsLadder(_elevation, obj.Source.Key) == true))
                         interactables.Add(i);
                     break;
             }

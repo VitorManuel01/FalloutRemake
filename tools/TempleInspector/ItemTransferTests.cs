@@ -20,6 +20,28 @@ internal static class ItemTransferTests
     private static ActorLocation Nearby(MapDocument map) => new(3, 0, FalloutGrid.Neighbor(20500, 0)!.Value, 0);
     public static void Run(Action<string, Action> check)
     {
+        check("KLA-001 slice 34: a loose MAP item is its own owner (not a container), taken once, hidden on the floor, returned and restored", () =>
+        {
+            var map = Map();
+            MapObject template = map.ObjectLayers[0].Objects[0].Inventory[0].Object;
+            MapObject loose = template with { Key = "loose", Offset = 400, Header = template.Header with { Id = 40, Tile = 20502, Flags = 0 } };
+            MapObject scripted = loose with { Key = "scripted", Offset = 500, Header = loose.Header with { Id = 50, Tile = 20504, Sid = 77 } };
+            var withLoose = map with { ObjectLayers = new[] { new ObjectLayer(0, 0, 3, new[] { map.ObjectLayers[0].Objects[0], loose, scripted }) } };
+            var s = new ItemTransferSession(withLoose);
+            var nav = HexNavigation.FromMap(withLoose, 0);
+            var beside = new ActorLocation(3, 0, FalloutGrid.Neighbor(20502, 0)!.Value, 0);
+            Assert(s.IsFloorItem("loose") && s.FloorItemPresent("loose") && !s.Containers.Any(c => c.Key is "loose" or "scripted")
+                && s.ContainerStatus("loose") == ItemTakeStatus.Ready && s.ContainerStatus("scripted") == ItemTakeStatus.ScriptRequired
+                && s.Contents("loose") is [{ Quantity: 1 } only] && only.Source.Key == "loose");
+            Assert(s.Take("loose", "loose", 1, new ActorLocation(3, 0, 20000, 0), nav, false) == ItemTakeStatus.TooFar);
+            Assert(s.Take("loose", "loose", 1, beside, nav, false) == ItemTakeStatus.Ready && !s.FloorItemPresent("loose")
+                && s.Carried.Single(c => c.Source.Key == "loose").Quantity == 1 && s.Take("loose", "loose", 1, beside, nav, false) != ItemTakeStatus.Ready);
+            var restored = new ItemTransferSession(withLoose);
+            restored.Restore(s.Capture(), Array.Empty<ItemUseAllocation>(), Array.Empty<ConsumedItem>(), _ => false);
+            Assert(!restored.FloorItemPresent("loose") && restored.Carried.Single().Source.Key == "loose");
+            Assert(restored.Return("loose", "loose", 1, beside, nav, false) == ItemTakeStatus.Ready && restored.FloorItemPresent("loose")
+                && restored.Carried.Length == 0);
+        });
         check("empty container status preserves scripts, locks, hidden state and prototype requirements without items", () =>
         {
             var map = Map(); MapObject owner = map.ObjectLayers[0].Objects[0] with { Inventory = Array.Empty<InventoryEntry>(), InventoryCount = 0 };

@@ -104,7 +104,7 @@ public partial class TemplePreview
             return _walker != null && HexNavigation.Valid(_walker.CurrentHex)
                 && _doors != null && !IsDoorAnimating(obj.Source.Key)
                 && _doors.IsAvailableDoor(obj.Source.Key, _elevation);
-        return IsToxicGenerator(obj.Source.Key) || IsLadder(obj) || IsScriptedUse(obj) || IsContainer(obj) || FriendlyHasSpeech(obj) || FriendlyIsCorpse(obj)
+        return IsToxicGenerator(obj.Source.Key) || IsLadder(obj) || IsScriptedUse(obj) || IsContainer(obj) || IsFloorPickup(obj) || FriendlyHasSpeech(obj) || FriendlyIsCorpse(obj)
             && _campaign.Current.Items.IsBody(obj.Source.Key) && Lootable(obj.Source) && FriendlyContainsLoot(obj);
     }
 
@@ -404,7 +404,7 @@ public partial class TemplePreview
     {
         if (_campaign == null || _walker?.Moving != false || !FriendlyUsable(obj, skill, tool) || InCombat || InspectorOpen) return;
         SelectObject(obj);
-        if (tool != null) { UseToxicToolOn(obj, tool); return; }
+        if (tool != null) { if (_campaign.AcceptsItemUse(obj.Source.Key)) UseItemOnScenery(obj, tool); else UseToxicToolOn(obj, tool); return; }
         if (skill == CharacterSkill.Repair) { UseRepairOn(obj); return; }
         if (skill == CharacterSkill.Science) { UseScienceOn(obj); return; }
         if (skill == CharacterSkill.Steal) { OpenStealWindow(obj); return; }

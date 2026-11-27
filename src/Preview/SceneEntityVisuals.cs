@@ -90,6 +90,7 @@ public partial class TemplePreview
     {
         if (_campaign == null || !force && _containerVisualRevision == _campaign.Current.Items.Revision) return;
         _containerVisualRevision = _campaign.Current.Items.Revision;
+        RefreshFloorItems();
         foreach (var (key, visual) in _containerVisuals)
         {
             long remaining = _campaign.Current.Items.Contents(key).Sum(i => (long)i.Quantity);

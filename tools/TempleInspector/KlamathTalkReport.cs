@@ -1424,6 +1424,115 @@ public static class KlamathTalkReport
                 LowIntelligence = new { Reply = simple.ReplyMessage, Options = simple.Options.Length, Torr = torr.ReplyMessage } };
         }
 
+        // KLA-001 slice 34: Whiskey Bob's still (kstill.int) and the Trapping Caves' loose Firewood (item routing extended).
+        object? stillQuest = null;
+        if (audited == 5)
+        {
+            const int trapping = 13, firewood = 286, errand = 198, stillList = 296, reputationGlobal = 48, karmaGlobal = 0;
+            WorldSession Copy(WorldSession w)
+            {
+                var copy = WorldSession.Restore(Load, PrologueWorldMap.CampaignMaps, CheckpointFile.Decode(CheckpointFile.Encode(w.Capture(catalog.Source.Sha256))),
+                    catalog.Source.Sha256, w.InitialMap, runtimePrototype: prototypes.Get, aiPackets: aiPackets, scriptProfile: () => profile);
+                saves++;
+                return Seeded(copy);
+            }
+            int G(WorldSession w, int i) => w.ScriptVariable(IntVariableScope.GameGlobal, i);
+            // Bob's Node013 (GVAR 458 = hour, GVAR 198 = 1), breadth-first over his choices from the funded Downtown session.
+            WorldSession? Asked()
+            {
+                var code = profile.Program(KlamathTownsfolk.Bob)!;
+                int goal = code.Procedures.First(pr => pr.Name == "Node013").Index;
+                var distance = StaticDistance(code, "Node013");
+                var start = Funded(PrologueWorldMap.Downtown);
+                string bob = start.Current.Map.AllObjects.First(o => o.Header.Pid >> 24 == 1
+                    && start.Current.Map.ScriptBindings.Any(b => b.Sid == o.Header.Sid && b.Program.Path == KlamathTownsfolk.Bob)).Key;
+                // Depth-first, the statically closest options first.
+                var queue = new Stack<int[]>(); queue.Push(Array.Empty<int>());
+                for (int tried = 0; queue.Count > 0 && tried < 2000; tried++)
+                {
+                    int[] path = queue.Pop();
+                    var w = Copy(start); w.ScriptRandom = (min, _) => min;
+                    var view = w.BeginScriptTalk(bob, false)!;
+                    foreach (int c in path) view = view.Open ? w.ChooseScriptTalk(c) ?? view : view;
+                    if (!view.Open || path.Length >= 10) continue;
+                    if (view.Stop == IntDialogueStop.AwaitingChoice && Array.IndexOf(view.OptionProcedures, goal) is int at and >= 0)
+                    {
+                        view = w.ChooseScriptTalk(at)!;
+                        for (int s = 0; view is { Open: true } && s < 8; s++)
+                            view = w.ChooseScriptTalk(view.Stop == IntDialogueStop.AwaitingMessage || view.Options.Length == 0 ? 0 : view.Options.Length - 1)!;
+                        return G(w, errand) == 1 ? w : null;
+                    }
+                    int count = view.Stop == IntDialogueStop.AwaitingChoice ? view.OptionProcedures.Length : 1;
+                    foreach (int i in Enumerable.Range(0, count).OrderByDescending(i => view.Stop == IntDialogueStop.AwaitingChoice
+                        ? distance.GetValueOrDefault(view.OptionProcedures[i], int.MaxValue) : 0))
+                        queue.Push(path.Append(i).ToArray());
+                }
+                return null;
+            }
+            WorldSession AtStill(WorldSession w)
+            {
+                if (w.LoadMapFromScript(trapping, null).Status != ExitStatus.Ready) throw new InvalidOperationException("Could not stage the Trapping Caves for the still.");
+                return w;
+            }
+            MapObject Still(WorldSession w) => w.Current.Map.AllObjects.Single(o => o.Header.Pid >> 24 == 2
+                && w.Current.Map.ScriptBindings.Any(b => b.Sid == o.Header.Sid && b.Program.Path == "scripts/kstill.int"));
+            MapObject[] Wood(WorldSession w) => w.Current.Map.AllObjects.Where(o => o.Header.Pid == firewood && HexNavigation.Valid(o.Header.Tile))
+                .OrderBy(o => o.Header.Tile).ToArray();
+            CarriedItem PickWood(WorldSession w, MapObject log)
+            {
+                if (!w.Current.Items.IsFloorItem(log.Key) || !WalkNextTo(w, log.Header.Tile) || w.TakeItem(log.Key, log.Key, 1, false) != ItemTakeStatus.Ready
+                    || w.Current.Items.FloorItemPresent(log.Key) || (w.EffectiveObject(trapping, log).Header.Flags & HexNavigation.Hidden) == 0)
+                    throw new InvalidOperationException($"The loose Firewood at {log.Header.Tile} could not be picked up from the floor.");
+                return w.Carried.Single(c => c.Source.Key == log.Key);
+            }
+            SceneryItemUse Fuel(WorldSession w, CarriedItem wood)
+            {
+                var still = Still(w);
+                if (!WalkNextTo(w, still.Header.Tile) || !w.AcceptsItemUse(still.Key)) throw new InvalidOperationException("No route to the still, or it runs no use_obj_on_p_proc.");
+                return w.UseItemOnScenery(wood, still.Key, false);
+            }
+            string StillLine(int id) => profile.Message(stillList, id);
+            // Before Bob asks: msg 160, the wood stays.
+            var early = AtStill(Funded(PrologueWorldMap.Downtown));
+            var earlyWood = PickWood(early, Wood(early)[0]);
+            var notAsked = Fuel(early, earlyWood);
+            if (notAsked.Status != SceneryItemUseStatus.Ready || !notAsked.Lines.SequenceEqual(new[] { StillLine(160) }) || !early.Carried.Any(c => c.Source.Key == earlyWood.Source.Key))
+                throw new InvalidOperationException($"The still before Bob's errand: {notAsked.Status} {string.Join(" | ", notAsked.Lines)} {notAsked.Problem}.");
+            var asked = Asked() ?? throw new InvalidOperationException("No route through Whiskey Bob's talk reached Node013.");
+            var late = Copy(asked);
+            var world = AtStill(asked);
+            int xp = world.Experience, rep = G(world, reputationGlobal), karma = G(world, karmaGlobal);
+            var logs = Wood(world);
+            var wood = PickWood(world, logs[0]);
+            world = Copy(world);
+            if (world.Carried.Count(c => c.Source.Key == wood.Source.Key) != 1 || world.Current.Items.FloorItemPresent(logs[0].Key))
+                throw new InvalidOperationException("Save/load returned the picked Firewood to the floor or lost it.");
+            var fueled = Fuel(world, world.Carried.Single(c => c.Source.Key == wood.Source.Key));
+            if (fueled.Status != SceneryItemUseStatus.Ready || G(world, errand) != 2 || fueled.Experience != 100 || world.Experience != xp + 100
+                || G(world, reputationGlobal) != rep + 5 || G(world, karmaGlobal) != karma + 10 || world.Carried.Any(c => c.Source.Header.Pid == firewood)
+                || !fueled.Lines.Any(l => l.StartsWith(StillLine(110), StringComparison.Ordinal)))
+                throw new InvalidOperationException($"Fueling the still: {fueled.Status} G198={G(world, errand)} XP+{fueled.Experience} {string.Join(" | ", fueled.Lines)} {fueled.Problem}.");
+            world = Copy(world);
+            if (G(world, errand) != 2 || world.Carried.Any(c => c.Source.Header.Pid == firewood) || world.Current.Items.FloorItemPresent(logs[0].Key))
+                throw new InvalidOperationException("Save/load changed the fueled still or brought the Firewood back.");
+            // The second log: no more room (msg 140), and it stays carried.
+            var second = PickWood(world, logs[1]);
+            var full = Fuel(world, second);
+            if (!full.Lines.SequenceEqual(new[] { StillLine(140) }) || !world.Carried.Any(c => c.Source.Key == second.Source.Key) || G(world, errand) != 2)
+                throw new InvalidOperationException($"The fueled still took more wood: {string.Join(" | ", full.Lines)}.");
+            // More than 24 hours after Bob asked: the whiskey goes bad (GVAR 198 = 3, msg 130), the wood is used up.
+            late = AtStill(late);
+            late.AdvanceTime(25 * 36000);
+            var lateWood = PickWood(late, Wood(late)[0]);
+            int lateXp = late.Experience;
+            var spoiled = Fuel(late, lateWood);
+            if (!spoiled.Lines.SequenceEqual(new[] { StillLine(130) }) || G(late, errand) != 3 || late.Experience != lateXp
+                || late.Carried.Any(c => c.Source.Key == lateWood.Source.Key))
+                throw new InvalidOperationException($"The late still: {string.Join(" | ", spoiled.Lines)} G198={G(late, errand)}.");
+            stillQuest = new { Still = Still(world).Key, Firewood = logs.Select(l => l.Key).ToArray(), NotAsked = StillLine(160), Fueled = fueled.Lines,
+                Experience = 100, Reputation = 5, Karma = 10, Full = StillLine(140), Late = StillLine(130), Restored = true };
+        }
+
         object? ambient = null;
         if (KlamathTownsfolk.Programs.All(p => profile.Program(p) != null))
         {
@@ -1916,7 +2025,7 @@ public static class KlamathTalkReport
             }
 
         }
-        return new { Status = "KLAMATH_TALK_OK", Townsfolk = townsfolk, BulletinBoard = bulletinBoard, Ambient = ambient, DenKnown = denKnown, TorrGrazing = grazingQuest, DuntonRustling = duntonRustling, Sulik = sulikRecruitment,
+        return new { Status = "KLAMATH_TALK_OK", Townsfolk = townsfolk, BulletinBoard = bulletinBoard, StillQuest = stillQuest, Ambient = ambient, DenKnown = denKnown, TorrGrazing = grazingQuest, DuntonRustling = duntonRustling, Sulik = sulikRecruitment,
             BoxPlacement = boxPlacement, Surplus = surplusCheck, MerchantCorpse = corpseCheck, MerchantFights = merchantFights,
             InaccessibleFights = inaccessibleFights,
             FundingDoors = fundingDoors, Restocked = restocked, Trades = trades, Boxes = boxes, FundedCaps = fundedCaps, Guided = guided, AuditedPrograms = audited,

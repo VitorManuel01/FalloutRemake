@@ -30,6 +30,9 @@ public sealed partial class ItemTransferSession
     private readonly HashSet<string> _critters;
     // Critters that carry items: their inventory can be looted once they lie dead (Cameron carries the Temple Key).
     private readonly HashSet<string> _bodies;
+    // KLA-001 slice 34 (item routing extended with the user's authorization, 27/11/2026): native items lying loose on the
+    // MAP, each the owner of itself (one entry, quantity 1), taken like a container's item. Excluded from Containers.
+    private readonly HashSet<string> _floor;
     private readonly string? _unlootableSentry;
     /// <summary>Hex of a critter's corpse, or null while it lives; set by the world, which owns the fight outcomes.</summary>
     internal Func<string, int?>? CorpseHex { get; set; }
@@ -51,6 +54,13 @@ public sealed partial class ItemTransferSession
         MapId = map.Prefix.Header.MapIndex;
         _owners = map.ObjectLayers.SelectMany(l => l.Objects).Where(o => o.Header.Pid >> 24 == 0 && o.Subtype == 1
             || o.Header.Pid >> 24 == 1 && o.Inventory.Length != 0).ToDictionary(o => o.Key);
+        _floor = new HashSet<string>(StringComparer.Ordinal);
+        foreach (MapObject loose in map.ObjectLayers.SelectMany(l => l.Objects).Where(o => o.Header.Pid >> 24 == 0 && o.Subtype is not (null or 1)
+            && o.Inventory.Length == 0 && HexNavigation.Valid(o.Header.Tile) && !_owners.ContainsKey(o.Key)))
+        {
+            _owners[loose.Key] = loose with { Inventory = new[] { new InventoryEntry(-1, 1, loose) }, InventoryCount = 1, InventoryCapacity = 1 };
+            _floor.Add(loose.Key);
+        }
         _bodies = _owners.Values.Where(o => o.Header.Pid >> 24 == 1).Select(o => o.Key).ToHashSet(StringComparer.Ordinal);
         _unlootableSentry = _owners.Values.SingleOrDefault(owner => KlamathSentry.Matches(map, owner))?.Key;
         _critters = map.ObjectLayers.SelectMany(l => l.Objects).Where(o => o.Header.Pid >> 24 == 1).Select(o => o.Key).ToHashSet(StringComparer.Ordinal);
@@ -84,8 +94,13 @@ public sealed partial class ItemTransferSession
         Revision++;
     }
     internal void RemoveCorpseItemOwner(string key) { _owners.Remove(key); _bodies.Remove(key); Revision++; }
-    public IReadOnlyList<MapObject> Containers =>_owners.Values.Where(o => !_bodies.Contains(o.Key) && !_startingKits.Contains(o.Key)).OrderBy(o => o.Offset).ToArray();
+    public IReadOnlyList<MapObject> Containers =>_owners.Values.Where(o => !_bodies.Contains(o.Key) && !_startingKits.Contains(o.Key) && !_floor.Contains(o.Key))
+        .OrderBy(o => o.Offset).ToArray();
     public bool IsBody(string key) => _bodies.Contains(key);
+    /// <summary>KLA-001 slice 34: a native item lying loose on the MAP (its own owner).</summary>
+    public bool IsFloorItem(string key) => _floor.Contains(key);
+    /// <summary>The loose item is still on its native hex (not taken, or returned).</summary>
+    public bool FloorItemPresent(string key) => _floor.Contains(key) && Contents(key).Sum(i => (long)i.Quantity) > 0;
     /// <summary>A container, or a critter with items at the hex where it lies dead.</summary>
     public MapObject? Owner(string key) => !_owners.TryGetValue(key, out MapObject? owner) || _startingKits.Contains(key) ? null
         : _bodies.Contains(key) && CorpseHex?.Invoke(key) is int hex ? owner with { Header = owner.Header with { Tile = hex } } : owner;
@@ -223,6 +238,9 @@ public sealed partial class ItemTransferSession
         // A body is looted without its script, as the CE loot screen; a living critter keeps its inventory.
         if (_bodies.Contains(ownerKey)) return CorpseHex?.Invoke(ownerKey) is int hex && HexNavigation.Valid(hex) ? ItemTakeStatus.Ready : ItemTakeStatus.Unavailable;
         if (Scripted(owner)) return ItemTakeStatus.ScriptRequired;
+        // A loose item has no lock or lid: drawn on the floor and not hidden, it can be picked up.
+        if (_floor.Contains(ownerKey)) return HexNavigation.Valid(owner.Header.Tile) && (owner.Header.Flags & HexNavigation.Hidden) == 0
+            ? ItemTakeStatus.Ready : ItemTakeStatus.Unavailable;
         if (!HexNavigation.Valid(owner.Header.Tile) || owner.ContainerElevation != owner.Header.Elevation
             || (owner.Header.Flags & HexNavigation.Hidden) != 0) return ItemTakeStatus.Unavailable;
         if (!owner.State.TryGetValue("flags", out int flags) || flags != 0) return (flags & (DoorSession.Locked | DoorSession.Jammed)) != 0

@@ -14,14 +14,17 @@ public partial class TemplePreview
     private bool IsToxicGenerator(string key) => _campaign?.ToxicGenerator?.Key == key;
     private bool IsToxicElevatorDoor(string key) => _campaign?.ToxicElevatorDoor?.Key == key;
 
-    private bool CanTargetToxicTool(CarriedItem item) => !InCombat && (item.Source.Header.Pid switch
+    private bool CanTargetToxicTool(CarriedItem item) => !InCombat && (ItemUseSceneryHere() || item.Source.Header.Pid switch
     {
         75 or 308 => _campaign?.ToxicGenerator?.Header.Elevation == _elevation,
         20 or 77 or 411 => _campaign?.ToxicElevatorDoor?.Header.Elevation == _elevation,
         _ => false,
     });
 
-    private bool IsToxicToolTarget(PreviewObject obj, CarriedItem item) => VisibleObject(obj) && (item.Source.Header.Pid switch
+    // KLA-001 slice 34: scenery whose use_obj_on_p_proc takes any carried item (Whiskey Bob's still); kstill decides by PID.
+    private bool ItemUseSceneryHere() => _layout != null && System.Linq.Enumerable.Any(_layout.Objects, o => o.Kind == PreviewKind.Scenery && o.Source.Header.Elevation == _elevation
+        && _campaign?.AcceptsItemUse(o.Source.Key) == true);
+    private bool IsToxicToolTarget(PreviewObject obj, CarriedItem item) => VisibleObject(obj) && (_campaign?.AcceptsItemUse(obj.Source.Key) == true || item.Source.Header.Pid switch
     {
         75 or 308 => IsToxicGenerator(obj.Source.Key),
         20 or 77 or 411 => IsToxicElevatorDoor(obj.Source.Key),

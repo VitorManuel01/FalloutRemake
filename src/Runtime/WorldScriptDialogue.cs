@@ -230,6 +230,8 @@ public sealed class ScriptDialogueProfile
     internal IntProgram? CanyonRobotProgram { get; init; }
     // KLA-001 slice 28: kept apart from the dialogue programs so the profile fingerprint (and older saves) stay as they were.
     internal IntProgram? BoardProgram { get; init; }
+    // KLA-001 slice 34: Whiskey Bob's still (kstill.int), kept apart like the board.
+    internal IntProgram? StillProgram { get; init; }
     public Func<MapObject, string> NameOf { get; }
     public string Fingerprint { get; }
     /// <summary>The fingerprint without the optional programs: saves made before they joined restore unchanged.</summary>
@@ -277,7 +279,7 @@ public sealed class ScriptDialogueProfile
         var profile = new ScriptDialogueProfile(_programs, GlobalDefaults, _listPath, _messages, NameOf, DeclaredLocals, skillMessage)
             { SmokeVerified = SmokeVerified, SporePlantsVerified = SporePlantsVerified, ArgardenVerified = ArgardenVerified, GeckosVerified = GeckosVerified,
               BratVerified = BratVerified, ReadProgram = ReadProgram, GrazingStart = GrazingStart, ScriptName = ScriptName,
-              KeengDeathProgram = KeengDeathProgram, CanyonRobotProgram = CanyonRobotProgram, BoardProgram = BoardProgram, GameText = GameText,
+              KeengDeathProgram = KeengDeathProgram, CanyonRobotProgram = CanyonRobotProgram, BoardProgram = BoardProgram, StillProgram = StillProgram, GameText = GameText,
               _inventoryMessage = inventoryMessage };
         foreach (var (path, program) in programs) profile._skillPrograms[path] = program;
         return profile;
@@ -425,7 +427,8 @@ public sealed class ScriptDialogueProfile
               ReadProgram = path => IntProgram.Read(data.Read(path)), GrazingStart = grazing, ScriptName = ScriptNameLine,
               KeengDeathProgram = VerifiedStandaloneProgram(KlamathRats.KeengProgram, 2108, KlamathRats.KeengHash),
               CanyonRobotProgram = VerifiedStandaloneProgram(KlamathCanyon.RobotProgram, 2836, KlamathCanyon.RobotHash),
-              BoardProgram = VerifiedStandaloneProgram(KlamathBoard.Program, KlamathBoard.Size, KlamathBoard.Hash), GameText = GameLine }
+              BoardProgram = VerifiedStandaloneProgram(KlamathBoard.Program, KlamathBoard.Size, KlamathBoard.Hash),
+              StillProgram = VerifiedStandaloneProgram(KlamathStill.Program, KlamathStill.Size, KlamathStill.Hash), GameText = GameLine }
             .WithSkillPrograms(skillPrograms, SkillLine, InventoryLine);
         if (data.IsCachedInstallation)
             CachedProfiles[(data.Root, data.ResolvedProfile)] = createdProfile;
@@ -758,6 +761,7 @@ public sealed partial class WorldSession
         public int BarterReaction => Variable(IntVariableScope.ScriptLocal, 0);
         public int SkillBeingUsed { get; }
         public bool SourceIsDude { get; }
+        public int? UsedItemPid { get; init; }
         public bool Overridden { get; private set; }
         public void Override() => Overridden = true;
         public string[] Lines => _lines.Concat(Machine.Transcript).ToArray();
@@ -908,8 +912,10 @@ public sealed partial class WorldSession
             return pid == _npc.Header.Pid && SulikInParty
                 ? new(IntObjectKind.Self) : null;
         }
-        public int ObjectPid(IntObject obj) => _sulik && obj.Kind == IntObjectKind.Self
-            ? _npc.Header.Pid : throw new InvalidDataException("obj_pid outside Sulik's dialogue.");
+        // KLA-001 slice 34: obj_pid of the item a use_obj_on_p_proc runs with (obj_being_used_with) is that item's PID.
+        public int ObjectPid(IntObject obj) => _sulik && obj.Kind == IntObjectKind.Self ? _npc.Header.Pid
+            : UsedItemPid != null && obj is { Kind: IntObjectKind.Item, Holder: IntObjectKind.Dude } ? obj.Pid
+            : throw new InvalidDataException("obj_pid outside Sulik's dialogue.");
         public int CritterState(IntObjectKind who) => _sulik && who == IntObjectKind.Self
             ? (_world.IsDefeated(_map, _npc.Key) ? 1 : 0) : throw new InvalidDataException("critter_state outside the dialogue subset.");
         public int SetCritterTrait(IntObjectKind who, int type, int trait, int value)

@@ -14,7 +14,10 @@ public partial class TemplePreview
     private ContainerLootWindow? _loot;
     private string? _lootOwner;
     // Containers, and the bodies of critters that carried items (Cameron and his Temple Key).
-    private bool Lootable(MapObject source) => source is { Subtype: 1 } && source.Header.Pid >> 24 == 0
+    // KLA-001 slice 34: a loose MAP item still on the floor opens the same loot window (its own single entry).
+    private bool IsFloorPickup(PreviewObject obj) => obj.Kind == PreviewKind.Item && _campaign?.Current.Items.FloorItemPresent(obj.Source.Key) == true;
+    private bool Lootable(MapObject source) => _campaign?.Current.Items.FloorItemPresent(source.Key) == true
+        || source is { Subtype: 1 } && source.Header.Pid >> 24 == 0
         || source.Header.Pid >> 24 == 1 && _campaign?.Current.Items.IsBody(source.Key) == true && _campaign.Current.Items.ContainerStatus(source.Key) == ItemTakeStatus.Ready;
     private void RefreshLootAction() => _hud.LootAction(_selected?.Source is { } source && Lootable(source));
     private void CloseLoot()

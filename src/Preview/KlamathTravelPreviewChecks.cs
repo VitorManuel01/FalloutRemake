@@ -563,6 +563,38 @@ public partial class TemplePreview
             GD.Print($"KLA001_BULLETIN_BOARD_OK: ksbboard.int's use_p_proc opened {expected} notices (GVAR 390 = {rats}, GVAR 197 = {smileyState}), "
                 + $"read {(missing ? "Smiley's Node004" : "the Torr drawing")} and closed the window.");
         }
+        // KLA-001 slice 34: a loose MAP item on Downtown's floor is picked up through the loot window and leaves the floor.
+        PreviewObject? loose = null;
+        if (_campaign.CurrentMap == PrologueWorldMap.Downtown && _walker != null)
+            // The loose items lie inside Downtown's shacks: open the doors on the way, as the talks do, until one is reachable.
+            for (int opened = 0; opened <= 12; opened++)
+            {
+                RebuildWalkerNavigation();
+                loose = _layout!.Objects.Where(o => IsFloorPickup(o) && o.Source.Header.Elevation == _elevation && ContainerApproach(o.Source) != null)
+                    .OrderBy(o => FalloutGrid.Distance(o.Source.Header.Tile, _walker.CurrentHex)).FirstOrDefault();
+                if (loose != null) break;
+                var reach = _navigation!.ReachableFrom(_walker.CurrentHex);
+                var door = _layout.Objects.Where(o => o.Kind == PreviewKind.Door && o.Source.Header.Elevation == _elevation
+                        && _doors!.Get(o.Source.Key) is { IsOpen: false } && ClosestDoorApproach(o, reach, _navigation) != null)
+                    .OrderBy(o => FalloutGrid.Distance(o.Source.Header.Tile, _walker.CurrentHex)).FirstOrDefault();
+                if (door == null) break;
+                await OpenDoor(door.Source.Header.Tile);
+            }
+        if (_campaign.CurrentMap == PrologueWorldMap.Downtown)
+        {
+            Assert(loose != null, "No loose Downtown item could be reached through the opened doors.");
+            string key = loose!.Source.Key;
+            BeginFriendlyInteraction(loose);
+            for (int i = 0; i < 80 && _loot == null; i++) { _walker.Advance(1000); UpdateWalkerPosition(); CompleteFriendlyApproach(); await Frames(1); }
+            Assert(_loot is ContainerLootWindow && _lootOwner == key, $"The loose item {key} did not open the loot window.");
+            TakeFromContainer(key, 1);
+            await Frames(1);
+            Assert(!_campaign.Current.Items.FloorItemPresent(key) && _campaign.Carried.Any(c => c.Source.Key == key)
+                    && _layout!.Objects.Single(o => o.Source.Key == key).Hidden,
+                $"Taking the loose item {key} did not move it from the floor to the bag.");
+            CloseLoot();
+            GD.Print($"KLA001_FLOOR_ITEM_OK: the loose PID {loose.Source.Header.Pid} at hex {loose.Source.Header.Tile} was picked up through the loot window and left the floor.");
+        }
         // KLA-001 slice 4: Torr's own kctorr.int (RPU) through the dialogue window; Node020's load_map(14, 13) takes the dude
         // to the Grazing start klagraz.int overrides (17704, elevation 0, rotation 1) once the talk ends.
         if (_campaign.HasScriptedDialogue(ScriptedKey("scripts/kctorr.int")))
