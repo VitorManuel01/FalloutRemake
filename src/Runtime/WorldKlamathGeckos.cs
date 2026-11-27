@@ -58,7 +58,6 @@ public sealed partial class WorldSession
         if (!KlamathGeckos.VerifiedMap(map)) return;
         var irradiating = map.AllObjects.Where(actor => KlamathGeckos.Role(map, actor) == KlamathGeckos.Script.Gecko)
             .Select(actor => actor.Key).ToHashSet(StringComparer.Ordinal);
-        int resistance = Sheet.RadiationResistance;
         int level = Level;
         fight.ScriptedPlayerExposure = (attacker, target) =>
         {
@@ -66,6 +65,8 @@ public sealed partial class WorldSession
             // zcgecko rolls the base amount first, then replaces it in town 2 (Trapping) or 23 (Toxic).
             fight.Random.Between(1, level * 3);
             int dose = fight.Random.Between(0, 1);
+            // KLA-001 slice 31: Rad-X taken in the fight raises the resistance at once.
+            int resistance = FightRadiationResistance(fight);
             return dose - resistance * dose / 100;
         };
     }

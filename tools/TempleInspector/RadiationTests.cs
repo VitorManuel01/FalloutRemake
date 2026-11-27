@@ -21,6 +21,37 @@ internal static class RadiationTests
 
     public static void Run(Action<string, Action> check)
     {
+        check("RadAway and Rad-X in a fight cost the inventory's AP, Rad-X raises the fight's resistance and RadAway rolls addiction only when not addicted", () =>
+        {
+            var world = WorldDrugTests.World(carried: 0);
+            // Hurt's script, then RadAway's addiction roll (5 within 10%), the ant's miss (99) and the spear's kill (1, 11).
+            var fight = WorldDrugTests.Hurt(world, 5, 99, 1, 11);
+            CombatantState hero = fight.Get("player");
+            Assert(fight.Preview(CombatActionProposal.UseRadiationDrug("player", RadiationDrugProfile.RadXPid)).Status == CombatActionStatus.NoItem,
+                "A fight without carried Rad-X offered it.");
+            hero.RadXDoses = 1; hero.RadAwayDoses = 1; fight.PlayerRadAwayAddictionChance = 10;
+            int ap = hero.ActionPoints, cost = fight.Preview(CombatActionProposal.UseRadiationDrug("player", RadiationDrugProfile.RadXPid)).ActionPointCost;
+            // CE's inventory: opening it is the cost; the drugs taken while it stays open are free.
+            fight.Execute(CombatActionProposal.OpenInventory("player"));
+            Assert(fight.Preview(CombatActionProposal.UseRadiationDrug("player", RadiationDrugProfile.RadXPid)).ActionPointCost == 0, "A drug cost AP with the inventory open.");
+            fight.Execute(CombatActionProposal.UseRadiationDrug("player", RadiationDrugProfile.RadXPid));
+            var radAway = fight.Execute(CombatActionProposal.UseRadiationDrug("player", RadiationDrugProfile.RadAwayPid)).Events.OfType<RadiationDrugUsed>().Single();
+            Assert(cost > 0 && hero.ActionPoints == ap - cost && hero.RadXDoses == 0 && hero.RadAwayDoses == 0 && fight.PlayerRadiationResistanceBonus == 50
+                && radAway is { Pid: RadiationDrugProfile.RadAwayPid, AddictionRoll: 5 } && fight.PlayerRadAwayAddicted
+                && fight.Log.OfType<RadiationDrugUsed>().First() is { Pid: RadiationDrugProfile.RadXPid, AddictionRoll: null },
+                $"Radiation drugs in the fight: AP {hero.ActionPoints}/{ap} cost {cost}, bonus {fight.PlayerRadiationResistanceBonus}, {radAway}.");
+            Assert(fight.Preview(CombatActionProposal.UseRadiationDrug("player", RadiationDrugProfile.RadAwayPid)).Status == CombatActionStatus.NoItem, "A used-up dose was offered.");
+            WorldDrugTests.Win(fight);
+            // Doses the dude does not carry cannot settle.
+            Assert(world.CommitCombat(fight) == CombatCommitStatus.InvalidFight, "A fight's radiation drugs settled without carried units.");
+            // Already addicted: the fight draws no roll (the script holds none for it).
+            var addicted = WorldDrugTests.World(carried: 0);
+            var second = WorldDrugTests.Hurt(addicted, 99, 1, 11);
+            second.Get("player").RadAwayDoses = 1; second.PlayerRadAwayAddicted = true;
+            var again = second.Execute(CombatActionProposal.UseRadiationDrug("player", RadiationDrugProfile.RadAwayPid)).Events.OfType<RadiationDrugUsed>().Single();
+            Assert(again.AddictionRoll == null, "An addicted dude rolled addiction again.");
+            WorldDrugTests.Win(second);
+        });
         check("a RadAway addiction loads only with its queued withdrawal: a start within 14400 minutes, an end within 10080 (perk 57: -20 resistance)", () =>
         {
             var world = World();

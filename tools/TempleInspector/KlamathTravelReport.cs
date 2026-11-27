@@ -1001,6 +1001,58 @@ public static class KlamathTravelReport
                     || world.Experience != lockXp + 85)
                     throw new InvalidOperationException("Save/load on elevator level 2 changed the trip, power, lock or XP.");
 
+                // KLA-001 slice 31: the basement cabinet's original RadAway and Rad-X (19287/e2), taken in the sentry fight in a fork.
+                object FightDrugs()
+                {
+                    var route = world;
+                    world = Saved("radiation drugs before the sentry fight", fixtureMaps);
+                    var cabinet = world.Current.Map.ObjectLayers.Single(l => l.Elevation == 2).Objects.Single(o => o.Header.Tile == 19287
+                        && o.Inventory.Any(i => i.Object.Header.Pid == RadiationDrugProfile.RadAwayPid) && o.Inventory.Any(i => i.Object.Header.Pid == RadiationDrugProfile.RadXPid));
+                    Reach("radiation drugs: walk to the basement cabinet", Beside(cabinet.Header.Tile), allowPlacement: false);
+                    foreach (int pid in new[] { RadiationDrugProfile.RadAwayPid, RadiationDrugProfile.RadXPid })
+                        if (world.TakeItem(cabinet.Key, cabinet.Inventory.First(i => i.Object.Header.Pid == pid).Object.Key, 1, false) != ItemTakeStatus.Ready)
+                            throw new InvalidOperationException($"The basement cabinet did not yield its original PID {pid}.");
+                    int Units(int pid) => world.Carried.Where(c => c.Source.Header.Pid == pid).Sum(c => c.Quantity);
+                    var bot = world.Current.Map.ObjectLayers.Single(l => l.Elevation == 2).Objects.Single(o => o.Header.Pid == 0x0100004E && o.Header.Tile == 15073);
+                    var path = Beside(bot.Header.Tile).Select(hex => world.Current.Doors.Navigation(2).FindRoute(world.Location.Hex, hex))
+                        .Where(rt => rt.Status == RouteStatus.Ready).OrderBy(rt => rt.Tiles.Length).First();
+                    var spotted = world.FindEncounter(world.Location);
+                    foreach (int tile in path.Tiles.Skip(1)) { if (spotted != null) break; world.Current.Travel.MoveTo(tile); spotted = world.FindEncounter(world.Location); }
+                    if (spotted?.InitiatorKey != bot.Key) throw new InvalidOperationException("The sentry did not spot the dude in the drug fork.");
+                    var drugDice = new KlamathTalkReport.FightDice();
+                    var rolls = new AddictionRoll(drugDice);
+                    int rads = world.Radiation, resistance = world.Sheet.RadiationResistance;
+                    world.TakeRadiationLines();
+                    var fight = world.BeginCombat(spotted, world.PlayerWeapon(), rolls);
+                    for (int guard = 0; guard < 4 && fight.Active?.IsPlayer == false; guard++) CombatAi.TakeTurn(fight);
+                    if (fight.Get("player") is not { RadAwayDoses: 1, RadXDoses: 1 }) throw new InvalidOperationException("The fight did not see the carried radiation drugs.");
+                    fight.Execute(CombatActionProposal.OpenInventory("player"));
+                    var radX = fight.Execute(CombatActionProposal.UseRadiationDrug("player", RadiationDrugProfile.RadXPid));
+                    rolls.Next = 5;
+                    var radAway = fight.Execute(CombatActionProposal.UseRadiationDrug("player", RadiationDrugProfile.RadAwayPid));
+                    var used = radAway.Events.OfType<RadiationDrugUsed>().SingleOrDefault();
+                    if (radX.Status != CombatActionStatus.Ready || used is not { AddictionRoll: 5 } || fight.PlayerRadiationResistanceBonus != 50)
+                        throw new InvalidOperationException($"The radiation drugs were refused in the fight: {radX.Status} {radAway.Status} {used}.");
+                    KlamathTalkReport.FightToCompletion(fight, drugDice, (_, foes) => foes.SingleOrDefault(c => c.Id == bot.Key));
+                    if (!fight.Turn.Over || world.CommitCombat(fight) != CombatCommitStatus.Ready)
+                        throw new InvalidOperationException("The sentry fight with radiation drugs did not settle.");
+                    var lines = world.TakeRadiationLines();
+                    int dosed = Math.Min(95, resistance + 50);
+                    if (Units(RadiationDrugProfile.RadAwayPid) != 0 || Units(RadiationDrugProfile.RadXPid) != 0 || world.RadiationResistanceDrugBonus != 50
+                        || world.Sheet.RadiationResistance != dosed || world.Radiation != Math.Max(0, rads - 25) || !world.RadAwayAddicted
+                        || world.RadAwayWithdrawal is not { Start: true } || world.DrugEvents.Count(e => e.Pid is RadiationDrugProfile.RadAwayPid or RadiationDrugProfile.RadXPid) != 4
+                        || !lines.Contains(DrugLine(dosed - resistance, RadiationRules.ResistanceStat), StringComparer.Ordinal))
+                        throw new InvalidOperationException($"The fight's radiation drugs did not reach the world: {world.Sheet.RadiationResistance}% {world.Radiation} rads, "
+                            + $"addicted {world.RadAwayAddicted}; {string.Join(" | ", lines)}.");
+                    world = Saved("radiation drugs settled after the sentry fight", fixtureMaps);
+                    if (world.Sheet.RadiationResistance != dosed || !world.RadAwayAddicted) throw new InvalidOperationException("Save/load lost the fight's radiation drugs.");
+                    var result = new { Cabinet = cabinet.Key, Resistance = new[] { resistance, dosed }, Radiation = new[] { rads, world.Radiation },
+                        AddictionRoll = used.AddictionRoll, Addicted = true, Restored = true };
+                    world = route;
+                    return result;
+                }
+                object fightDrugs = FightDrugs();
+
                 const int sentryPid = 0x0100004E, sentrySid = 0x04000010, rocketLauncher = 270, reserveAmmo = 274, sentryAward = 600;
                 var basement = world.Current.Map.ObjectLayers.Single(l => l.Elevation == 2);
                 var sentry = basement.Objects.Single(o => o.Header.Pid == sentryPid && o.Header.Sid == sentrySid && o.Header.Tile == 15073
@@ -1096,7 +1148,7 @@ public static class KlamathTravelReport
                 if (!world.Carried.Any(i => i.Source.Key == boots.Key && i.Quantity == 1))
                     throw new InvalidOperationException("The Rubber Boots from the Mall did not survive the elevator trip.");
                 world = mainTrip;
-                return new { Status = "TOXIC_ELEVATOR_OK", ItemSource = new { Map = toolMap, Entry = toolEntry, Locker = locker.Key, Item = pick.Key,
+                return new { Status = "TOXIC_ELEVATOR_OK", FightRadiationDrugs = fightDrugs, ItemSource = new { Map = toolMap, Entry = toolEntry, Locker = locker.Key, Item = pick.Key,
                     Pid = electronicPick, StagedOutsideCampaign = true }, BootsSource = new { Locker = bootLocker.Key, Boots = boots.Key }, CaveEntry = entered,
                     Generator = generator.Key, Gate = gate.Key, Repair = repair.Check, Descended = descended, Ascended = ascended,
                     LockExperience = picked.Experience, GeckoFights = geckoFights, GooSteps = roamingHits, LegacyV14Restored = true,
@@ -1751,5 +1803,18 @@ public static class KlamathTravelReport
             OnFoot = onFoot, PickedExperience = pickedXp, world.Experience, TemplateDoors = templateDoors, Entrances = entrances, EnteredMaps = world.EnteredMaps, Saves = saves,
             Canyon = canyonTrial, RatQuest = ratQuest, ToxicCavesWorldMapClosed = toxicWorldClosed, ToxicCaves = toxicTrip,
         };
+    }
+}
+
+/// <summary>KLA-001 slice 31: the report's fight dice with one forced addiction roll (RadAway's random(1, 100)).</summary>
+internal sealed class AddictionRoll : ICombatRandom
+{
+    private readonly ICombatRandom _inner;
+    public int? Next { get; set; }
+    public AddictionRoll(ICombatRandom inner) => _inner = inner;
+    public int Between(int min, int max)
+    {
+        if ((min, max) == (1, 100) && Next is int forced) { Next = null; return forced; }
+        return _inner.Between(min, max);
     }
 }

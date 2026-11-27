@@ -66,6 +66,11 @@ public sealed partial class CombatSession : ICombatSession
     /// </summary>
     internal Func<CombatantState, int, (bool Stop, int Damage, CombatEvent[] Events, bool Rolled)>? Entered { get; set; }
     internal Func<CombatantState, CombatantState, int>? ScriptedPlayerExposure { get; set; }
+    /// <summary>KLA-001 slice 31: Rad-X taken in this fight (+50 each to the resistance the exposures use).</summary>
+    public int PlayerRadiationResistanceBonus { get; private set; }
+    /// <summary>GVAR_RADAWAY_ADDICT as the fight began, then as its RadAway rolls leave it; the chance those rolls use.</summary>
+    internal bool PlayerRadAwayAddicted { get; set; }
+    internal int PlayerRadAwayAddictionChance { get; set; }
     // CE draws the AI's choices (called shots) from the same generator as the attacks.
     internal ICombatRandom Random => _random;
     /// <summary>
@@ -267,6 +272,12 @@ public sealed partial class CombatSession : ICombatSession
                 int healCost = InventoryOpen ? 0 : InventoryCost(actor);
                 return new(healCost > ap ? CombatActionStatus.NotEnoughActionPoints : CombatActionStatus.Ready,
                     healCost, ap - healCost, Array.Empty<int>(), null, null);
+            case CombatActionKind.UseRadiationDrug:
+                if (!actor.IsPlayer || proposal.ItemPid switch { RadiationDrugProfile.RadAwayPid => actor.RadAwayDoses, RadiationDrugProfile.RadXPid => actor.RadXDoses, _ => 0 } <= 0)
+                    return CombatActionPreview.Refused(CombatActionStatus.NoItem, ap);
+                int drugCost = InventoryOpen ? 0 : InventoryCost(actor);
+                return new(drugCost > ap ? CombatActionStatus.NotEnoughActionPoints : CombatActionStatus.Ready,
+                    drugCost, ap - drugCost, Array.Empty<int>(), null, null);
             case CombatActionKind.OpenInventory:
                 if (!actor.IsPlayer) return CombatActionPreview.Refused(CombatActionStatus.InvalidTarget, ap);
                 if (InventoryOpen) return new(CombatActionStatus.Ready, 0, ap, Array.Empty<int>(), null, null);
@@ -319,10 +330,11 @@ public sealed partial class CombatSession : ICombatSession
         if (preview.Status != CombatActionStatus.Ready) return new(preview.Status, preview, Array.Empty<CombatEvent>());
         int start = _log.Count;
         CombatantState actor = Active!;
-        if (actor.PlayerControlled && (proposal.Kind is CombatActionKind.Attack or CombatActionKind.UseHealing or CombatActionKind.Reload
+        if (actor.PlayerControlled && (proposal.Kind is CombatActionKind.Attack or CombatActionKind.UseHealing or CombatActionKind.UseRadiationDrug or CombatActionKind.Reload
             || proposal.Kind == CombatActionKind.OpenInventory && !InventoryOpen)) InvalidateMovementUndo();
         // Any other action shuts the open inventory first (CE's inventory is modal).
-        if (InventoryOpen && proposal.Kind is not (CombatActionKind.OpenInventory or CombatActionKind.CloseInventory or CombatActionKind.UseHealing))
+        if (InventoryOpen && proposal.Kind is not (CombatActionKind.OpenInventory or CombatActionKind.CloseInventory or CombatActionKind.UseHealing
+            or CombatActionKind.UseRadiationDrug))
         { InventoryOpen = false; _log.Add(new InventoryClosed(actor.Id)); }
         switch (proposal.Kind)
         {
@@ -354,6 +366,24 @@ public sealed partial class CombatSession : ICombatSession
                 actor.RightHandActive = !actor.RightHandActive;
                 _log.Add(new HandSwitched(actor.Id, actor.Weapon.Name));
                 break;
+            case CombatActionKind.UseRadiationDrug:
+            {
+                actor.ActionPoints -= preview.ActionPointCost;
+                int? roll = null;
+                if (proposal.ItemPid == RadiationDrugProfile.RadXPid) { actor.RadXDoses--; PlayerRadiationResistanceBonus += RadiationDrugProfile.RadX.Immediate; }
+                else
+                {
+                    actor.RadAwayDoses--;
+                    // item_d_take_drug's addiction roll happens as the drug is taken (the world applies it when the fight settles).
+                    if (!PlayerRadAwayAddicted)
+                    {
+                        roll = _random.Between(1, 100);
+                        PlayerRadAwayAddicted = roll <= PlayerRadAwayAddictionChance;
+                    }
+                }
+                _log.Add(new RadiationDrugUsed(actor.Id, proposal.ItemPid!.Value, preview.ActionPointCost, GameTime, roll));
+                break;
+            }
             case CombatActionKind.UseHealing:
                 actor.ActionPoints -= preview.ActionPointCost; actor.HealingDoses--;
                 // CE critterAdjustHitPoints clamps at the maximum: the excess of the roll is lost.

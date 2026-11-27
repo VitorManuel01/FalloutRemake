@@ -225,6 +225,62 @@ public sealed partial class WorldSession
         if (radAway) RollRadAwayAddiction(takenAt, random);
     }
 
+    // KLA-001 slice 31: the fight already drew the addiction roll; the world replays it when the fight settles.
+    private sealed class LoggedRoll : ICombatRandom
+    {
+        private int? _roll;
+        public LoggedRoll(int? roll) => _roll = roll;
+        public int Between(int min, int max)
+        {
+            if (_roll is not int roll || roll < min || roll > max)
+                throw new InvalidOperationException("A fight's RadAway addiction roll does not match the world's addiction state.");
+            _roll = null;
+            return roll;
+        }
+    }
+
+    private int CarriedRadiationDoses(int pid) => Carried.Where(c => c.Source.Header.Pid == pid
+        && RadiationDrugProfile.Supported(_areas[c.Map].Items.PrototypeOf(c.Source)) != null).Sum(c => c.Quantity);
+
+    private CarriedItem[] RadiationDrugsCarried(int pid) => Carried.Where(c => c.Source.Header.Pid == pid
+            && RadiationDrugProfile.Supported(_areas[c.Map].Items.PrototypeOf(c.Source)) != null)
+        .OrderBy(c => c.Map).ThenBy(c => c.OwnerKey, StringComparer.Ordinal).ThenBy(c => c.Source.Key, StringComparer.Ordinal).ToArray();
+
+    /// <summary>The fight's radiation drugs can be paid by the carried units (checked before anything is applied).</summary>
+    private bool RadiationDrugsAvailable(CombatSession fight, string playerId) =>
+        new[] { RadiationDrugProfile.RadAwayPid, RadiationDrugProfile.RadXPid }.All(pid =>
+            fight.Log.OfType<RadiationDrugUsed>().Count(u => u.CombatantId == playerId && u.Pid == pid) <= CarriedRadiationDoses(pid));
+
+    // The fight's rads and radiation drugs reach the world in log order (a bite after RadAway is not undone by it).
+    private void SettleFightRadiation(CombatSession fight, string playerId)
+    {
+        foreach (CombatEvent e in fight.Log)
+        {
+            if (e is RadiationExposure exposure) ExposeRadiation(exposure.Dose);
+            else if (e is RadiationDrugUsed used && used.CombatantId == playerId)
+            {
+                CarriedItem dose = RadiationDrugsCarried(used.Pid).First();
+                if (_areas[dose.Map].Items.ConsumeCarried(dose.OwnerKey, dose.Source.Key, 1) != ItemUseStatus.Ready)
+                    throw new InvalidOperationException("A checked radiation drug could not be used up.");
+                var drug = used.Pid == RadiationDrugProfile.RadAwayPid ? RadiationDrugProfile.RadAway : RadiationDrugProfile.RadX;
+                TakeRadiationDrug(drug, Math.Max(used.GameTime, CriticalRules.GameStartTicks), new LoggedRoll(used.AddictionRoll));
+            }
+        }
+    }
+
+    /// <summary>The fight's view of the dude's radiation drugs: carried doses, addiction and its chance.</summary>
+    private void BeginFightRadiationDrugs(CombatSession fight, CombatantState player)
+    {
+        player.RadAwayDoses = CarriedRadiationDoses(RadiationDrugProfile.RadAwayPid);
+        player.RadXDoses = CarriedRadiationDoses(RadiationDrugProfile.RadXPid);
+        fight.PlayerRadAwayAddicted = _radAwayAddicted;
+        fight.PlayerRadAwayAddictionChance = RadAwayAddictionChance();
+    }
+
+    /// <summary>The dude's radiation resistance with the Rad-X taken during a fight on top (CE clamps the total to 0–95).</summary>
+    private int FightRadiationResistance(CombatSession fight) =>
+        Sheet.WithDerivedBonus(Sheet.HealingRateBonus, Sheet.RadiationResistanceBonus + fight.PlayerRadiationResistanceBonus).RadiationResistance;
+
     private SavedRadiationSickness? CaptureRadiationSickness() => !_radiated && _radiationEvents.Count == 0 ? null
         : new SavedRadiationSickness(_radiated, RadiationEvents.ToArray(), _radiationClock == _gameTime ? null : _radiationClock);
 

@@ -59,6 +59,9 @@ public sealed class CombatantState
     public bool Acting { get; internal set; }
     /// <summary>Carried healing doses this combatant can take during the fight.</summary>
     public int HealingDoses { get; internal set; }
+    /// <summary>KLA-001 slice 31: carried RadAway and Rad-X units the fight may use.</summary>
+    public int RadAwayDoses { get; internal set; }
+    public int RadXDoses { get; internal set; }
     /// <summary>A creature's held weapon's other attack mode (CE HIT_MODE_RIGHT_WEAPON_SECONDARY), such as a burst; null without one.</summary>
     public CombatWeapon? SecondMode { get; internal set; }
     /// <summary>The creature's own blow (CE HIT_MODE_PUNCH), used when it lets go of its weapon or cannot afford it.</summary>

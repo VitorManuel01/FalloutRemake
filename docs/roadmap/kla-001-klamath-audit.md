@@ -1272,9 +1272,9 @@ A `Validate-Temple` passou com 35/35 na RPU (com o marcador `KLA001_BULLETIN_BOA
 
 **Diferenças para o CE.**
 - **Vício do RadAway:** entrou na fatia 30 (seção 35).
-- **Contador Geiger:** as mensagens 1008 e 1009 do contador ligado ficam de fora.
+- **Contador Geiger:** as mensagens 1008 e 1009 ficam de fora, porque nenhum mapa da campanha atual tem o item (seção 36).
 - **Teste de morte:** usa o SPECIAL efetivo sem a trava de 1–10. O CE usa o atributo-base com traços.
-- **Combate:** os remédios de radiação ainda não podem ser usados.
+- **Combate:** os remédios de radiação entraram na fatia 31 (seção 36).
 
 **Verificação.**
 - **Self-test:** 4 grupos novos (`RadiationTests`, 730 no total):
@@ -1333,6 +1333,52 @@ exatamente enquanto há abstinência na fila: o início até 14400 minutos e o f
   - a segunda dose encerrou a abstinência ("You feel better."), sem novo sorteio, e a reagendou;
   - a abstinência reiniciada terminou depois de 10080 minutos, com o GVAR 25 em 0;
   - cada etapa passou pelo save/load.
+- O relatório também passou no Vanilla, e o `--klamath-talk-report` passou nos dois.
+A `Validate-Temple` passou com 35/35 na RPU e 34/34 no Vanilla.
+[RadiationTests.cs](../../tools/TempleInspector/RadiationTests.cs)
+[KlamathTravelReport.cs](../../tools/TempleInspector/KlamathTravelReport.cs)
+
+## 36. Fatia 31 — remédios de radiação em combate; contador Geiger adiado
+
+**RadAway e Rad-X em combate** (regras do motor, CE `_item_d_take_drug` pelo inventário):
+- O combate ganhou a ação `UseRadiationDrug` (PID 48 ou 109). Ela segue o Healing Powder: custa abrir o inventário, e
+  é grátis com ele aberto. A luta conta as doses carregadas (`RadAwayDoses`, `RadXDoses`).
+  [CombatSession.cs](../../src/Runtime/Combat/CombatSession.cs)
+- **Rad-X:** soma +50 na hora à resistência que a luta usa (`PlayerRadiationResistanceBonus`). A mordida do Golden Gecko
+  passa a ler essa resistência a cada acerto (`FightRadiationResistance`).
+  [WorldKlamathGeckos.cs](../../src/Runtime/WorldKlamathGeckos.cs)
+- **RadAway:** o sorteio do vício acontece na hora da dose, com o gerador da luta. Se o dude já está viciado, não há
+  sorteio. O resultado fica registrado no log (`RadiationDrugUsed.AddictionRoll`).
+- **Ao fechar a luta:** a validação exige as unidades carregadas. Depois, as mordidas e os remédios entram no mundo na
+  ordem do log (`SettleFightRadiation`): o remédio é consumido, com os efeitos imediatos e atrasados no relógio da dose,
+  e o vício repete o sorteio registrado. [WorldRadiation.cs](../../src/Runtime/WorldRadiation.cs)
+- **Prévia:** usar o RadAway ou o Rad-X pela bolsa, durante o combate, executa a ação.
+  [PlayerBagPreview.cs](../../src/Preview/PlayerBagPreview.cs)
+
+**Contador Geiger.** Nenhum mapa da campanha atual tem um Geiger (PIDs 52 e 207), nem na RPU nem no Vanilla:
+- os mapas 3, 4, 5, 35 e 126 e os de Klamath (9–14, 48) foram varridos, inclusive os inventários;
+- os "52" dos scripts das caixas de Klamath são índices de arrays do sfall, não PIDs.
+
+As regras do CE são: cargas, troca de PID ao ligar, consumo a cada 3000 ticks e as mensagens 1008/1009 só com o
+contador ligado numa das mãos. Elas ficam para quando entrar um mapa que tenha o item. Sem ele, o recurso só seria
+verificável com teste sintético.
+
+**Diferenças para o CE.**
+- O log do combate na prévia não mostra a linha do remédio. As mensagens aparecem quando a luta é aplicada.
+- Uma meia-noite que caia durante a luta continua sendo processada no passo seguinte de exploração (seção 34).
+
+**Verificação.**
+- **Self-test:** um grupo novo, 732 no total, cobre:
+  - o custo de abrir o inventário e os remédios grátis com ele aberto;
+  - o +50 do Rad-X;
+  - o sorteio do vício só quando o dude não está viciado;
+  - a recusa de liquidar doses que o dude não carrega.
+- **`--klamath-travel-report` da RPU** (`KLAMATH_TRAVEL_OK`, 116 save/loads), num fork antes da luta com o Sentry da e2:
+  - o dude pegou um RadAway e um Rad-X originais do armário 19287/e2 e os tomou durante a luta, com o sorteio do vício
+    forçado em 5;
+  - depois de vencer, a resistência ficou em 60% (antes, 10%), as duas unidades foram consumidas e o vício entrou com a
+    abstinência na fila;
+  - tudo passou pelo save/load.
 - O relatório também passou no Vanilla, e o `--klamath-talk-report` passou nos dois.
 A `Validate-Temple` passou com 35/35 na RPU e 34/34 no Vanilla.
 [RadiationTests.cs](../../tools/TempleInspector/RadiationTests.cs)

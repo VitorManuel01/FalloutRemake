@@ -136,13 +136,24 @@ public partial class TemplePreview
     {
         if (_campaign == null) return false;
         if (_combat == null) return _campaign.CanUseDrug(item, _walker?.Moving == true) == DrugUseStatus.Ready;
-        return _combat.Active is { IsPlayer: true } && !CombatAnimationBlocksInput
-            && HealingDrugProfile.Supported(_campaign.InventoryPrototype(item.Map, item.Source))
-            && _combat.Preview(CombatActionProposal.UseHealing("player")).Status == CombatActionStatus.Ready;
+        if (_combat.Active is not { IsPlayer: true } || CombatAnimationBlocksInput) return false;
+        var prototype = _campaign.InventoryPrototype(item.Map, item.Source);
+        // KLA-001 slice 31: RadAway and Rad-X from the inventory in combat, as Healing Powder.
+        if (RadiationDrugProfile.Supported(prototype) is { } drug)
+            return _combat.Preview(CombatActionProposal.UseRadiationDrug("player", drug.Pid)).Status == CombatActionStatus.Ready;
+        return HealingDrugProfile.Supported(prototype) && _combat.Preview(CombatActionProposal.UseHealing("player")).Status == CombatActionStatus.Ready;
     }
     private void UseOnSelf(CarriedItem item)
     {
         if (!CanUseOnSelf(item)) return;
+        if (_combat != null && RadiationDrugProfile.Supported(_campaign!.InventoryPrototype(item.Map, item.Source)) is { } radiationDrug)
+        {
+            ApplyCombatResult(_combat.Execute(CombatActionProposal.UseRadiationDrug("player", radiationDrug.Pid)));
+            NavigationStatus($"{(radiationDrug.Pid == RadiationDrugProfile.RadAwayPid ? "RadAway" : "Rad-X")} usado em combate · o efeito entra ao fim da luta"
+                + (radiationDrug.Pid == RadiationDrugProfile.RadXPid ? " · a resistência já vale contra as mordidas" : ""));
+            RefreshBag();
+            return;
+        }
         if (_combat != null) { UseCombatHealing(); RefreshBag(); return; }
         UseDrugFromBag(item);
     }

@@ -47,14 +47,19 @@ public sealed partial class WorldSession
         _withdrawal = new SavedWithdrawal(now + (long)RadAwayAddictionRules.OnsetMinutes * TicksPerMinute, true);
     }
 
-    private void RollRadAwayAddiction(long now, ICombatRandom random)
+    private int RadAwayAddictionChance()
     {
-        if (_radAwayAddicted) return;
         int chance = RadAwayAddictionRules.Chance;
         if (Character.Has(CharacterTrait.ChemReliant)) chance *= 2;
         if (Character.Has(CharacterTrait.ChemResistant)) chance /= 2;
         if (Perks.Has(Perk.FlowerChild)) chance /= 2;
-        if (random.Between(1, 100) > chance) return;
+        return chance;
+    }
+
+    private void RollRadAwayAddiction(long now, ICombatRandom random)
+    {
+        if (_radAwayAddicted) return;
+        if (random.Between(1, 100) > RadAwayAddictionChance()) return;
         _withdrawal = new SavedWithdrawal(now + (long)RadAwayAddictionRules.OnsetMinutes * TicksPerMinute, true);
         _radAwayAddicted = true;
     }

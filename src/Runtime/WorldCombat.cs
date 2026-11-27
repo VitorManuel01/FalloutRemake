@@ -206,7 +206,8 @@ public sealed partial class WorldSession
         HealingUsed[] taken = fight.Log.OfType<HealingUsed>().Where(h => h.CombatantId == players[0].Id).ToArray();
         int doses = taken.Length;
         CarriedItem[] powders = HealingCarried();
-        if (doses > powders.Sum(p => p.Quantity) || !GooBootsAvailable(fightGoo)) return CombatCommitStatus.InvalidFight;
+        if (doses > powders.Sum(p => p.Quantity) || !GooBootsAvailable(fightGoo) || !RadiationDrugsAvailable(fight, players[0].Id))
+            return CombatCommitStatus.InvalidFight;
 
         foreach (CarriedItem powder in powders)
         {
@@ -232,7 +233,7 @@ public sealed partial class WorldSession
         _combatExperience += awarded; GainExperience(awarded);
         _playerDamage = players[0].Stats.MaxHitPoints - players[0].HitPoints;
         _poison = players[0].Poison;
-        ExposeRadiation((int)Math.Min(int.MaxValue, fight.Log.OfType<RadiationExposure>().Sum(e => (long)e.Dose)));
+        SettleFightRadiation(fight, players[0].Id);
         _gameTime = fight.GameTime; _playerCrippled = players[0].Conditions; KeepHand(players[0]);
         // The doses' timed effects start when each was taken; those already due by the fight's end apply now.
         foreach (HealingUsed dose in taken) TakeHealingPowderPenalty(Math.Max(dose.GameTime, CriticalRules.GameStartTicks));
@@ -630,7 +631,7 @@ public sealed partial class WorldSession
             cover: CoverForCombat(), unawareFoes: encounter.UnawareKeys, isHazard: hex => IsArmedTrap(combatMap, combatElevation, hex),
             smartEndRules: true, joinPerceivingHostiles: TryJoinNearbyEncounterCritters, compound: walls,
             onTurn: PrologueWorldMap.KlamathMaps.Contains(combatMap) ? RunKlamathCombatTurn : null);
-        _activeFight = session; _activeFightMap = CurrentMap; _fightLogCursor = 0; session.Thrown = OnThrown;
+        _activeFight = session; _activeFightMap = CurrentMap; _fightLogCursor = 0; session.Thrown = OnThrown; BeginFightRadiationDrugs(session, combatants[0]);
         BeginKlamathGeckoCombat(session, Current.Map);
         session.SetPlayerDrugState(Sheet.EffectiveUnclamped, _drugEvents);
         if (LiveWorldRandom != null) session.WorldElapsed = AdvanceWorldDuringCombat;

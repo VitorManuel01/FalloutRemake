@@ -9,7 +9,7 @@ public enum DamageType { Normal, Laser, Fire, Plasma, Electrical, Emp, Explosion
 public enum LifeStatus { Active, Dead }
 /// <summary>CE hit locations; Uncalled is the plain attack, which CE resolves on the torso row.</summary>
 public enum HitLocation { Head, LeftArm, RightArm, Torso, RightLeg, LeftLeg, Eyes, Groin, Uncalled }
-public enum CombatActionKind { Move, Attack, EndTurn, UseHealing, LeaveCombat, SwitchHand, OpenInventory, CloseInventory, Reload, UndoMove, Overwatch }
+public enum CombatActionKind { Move, Attack, EndTurn, UseHealing, LeaveCombat, SwitchHand, OpenInventory, CloseInventory, Reload, UndoMove, Overwatch, UseRadiationDrug }
 public enum CombatActionStatus
 {
     Ready, CombatOver, NotActive, UnknownCombatant, InvalidTarget, AlreadyThere, Unreachable,
@@ -32,8 +32,10 @@ public sealed record OverwatchArc(int Direction, int AngleDegrees);
 
 /// <summary>What a combatant wants to do; previewed and executed through the same rules.</summary>
 public sealed record CombatActionProposal(string ActorId, CombatActionKind Kind, int? TargetHex = null, string? TargetId = null,
-    HitLocation Location = HitLocation.Uncalled, int[]? Path = null)
+    HitLocation Location = HitLocation.Uncalled, int[]? Path = null, int? ItemPid = null)
 {
+    /// <summary>KLA-001 slice 31: RadAway (48) or Rad-X (109) from the inventory, as Healing Powder (UseHealing).</summary>
+    public static CombatActionProposal UseRadiationDrug(string actor, int pid) => new(actor, CombatActionKind.UseRadiationDrug, ItemPid: pid);
     public static CombatActionProposal Move(string actor, int hex) => new(actor, CombatActionKind.Move, TargetHex: hex);
     public static CombatActionProposal UndoMove(string actor) => new(actor, CombatActionKind.UndoMove);
     /// <summary>A move along given hexes (the CE pathfinder's route for a creature), each one a neighbor of the last.</summary>
@@ -138,6 +140,8 @@ public sealed record CombatantDisengaged(string CombatantId, int HitPoints) : Co
 /// <summary>A healing dose taken: the rolled amount, the HP actually restored (capped at the maximum) and the HP after.</summary>
 /// <summary>A dose taken in the fight; <see cref="GameTime"/> is the fight's clock then (its timed drug effects start there).</summary>
 public sealed record HealingUsed(string CombatantId, int Rolled, int Healed, int HitPoints, int ActionPointsSpent, long GameTime = 0) : CombatEvent;
+/// <summary>KLA-001 slice 31: a radiation drug taken in the fight; the addiction roll CE drew then (null when none was drawn).</summary>
+public sealed record RadiationDrugUsed(string CombatantId, int Pid, int ActionPointsSpent, long GameTime, int? AddictionRoll) : CombatEvent;
 /// <summary>A combatant entered an active fight dynamically (e.g. a nearby hostile perceived the battle).</summary>
 public sealed record CombatantJoined(string CombatantId, int Hex) : CombatEvent;
 /// <summary>Bloco F #16: development cheats of a fight (debug panel only).</summary>
