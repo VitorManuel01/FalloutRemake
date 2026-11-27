@@ -1556,3 +1556,46 @@ A `Validate-Temple` passou com 35/35 na RPU (com `KLA001_FLOOR_ITEM_OK` no `godo
 Os demais relatórios passaram na RPU e no Vanilla, e o self-test passou com 733 grupos.
 A `Validate-Temple` passou com 35/35 na RPU e 34/34 no Vanilla.
 [KlamathTravelReport.cs](../../tools/TempleInspector/KlamathTravelReport.cs)
+
+## 41. Fatia 36 — a máquina de Nuka-Cola do Mall
+
+- **Fonte.** A máquina (hex 16072/e0) usa o `zinuke.int` RPU (2312 bytes, SHA-256 `E8689069…72FBC510`). Ela roda
+  nativa, fiel ao bytecode, porque o ramo do míssil anima um objeto de mapa que o subconjunto de diálogo não executa.
+  As LVARs do script guardam o estado (salvas no checkpoint): 0 é o estoque e 1 é o tick da próxima reposição.
+  [WorldKlamathNuka.cs](../../src/Runtime/WorldKlamathNuka.cs)
+- **`map_enter_p_proc`** (@1288), a cada entrada no Mall (`RunKlamathEntry`). Quando o `game_time` passa da LVAR 1, um
+  estoque abaixo de 30 vira `random(15, 30)`, e a LVAR 1 vira `game_time + 6048000 × random(1, 7)` (1 a 7 semanas). O ramo
+  de preparação com `game_time < 0` nunca roda.
+- **`use_obj_on_p_proc`** (@914), só com caps (PID 41). Com estoque: tira 1 do estoque e 1 cap (`item_caps_adjust`,
+  pegando primeiro os caps dados por script) e mostra a mensagem 101. Depois, `do_check(Sorte)`:
+
+  | Sorte | Agilidade | Mensagem | HP | A Nuka-Cola (PID 106) |
+  |---|---|---|---|---|
+  | passou | — | 102 | — | vai para a bolsa (item criado pelo cenário) |
+  | falhou | passou | 104 (desvia) | — | cai 3 hexes além do dude, no sentido máquina → dude |
+  | falhou | falhou | 103 ("Dooohhhh!") | −`random(1, 2)` | cai no hex do dude |
+
+  A garrafa que cai vira item de chão criado por script (`SpawnScriptItem`) e pode ser pega. Sem estoque, a mensagem é
+  a 106. Com qualquer outro item, nada acontece.
+- **Prévia.** O "Usar ferramenta" da bolsa vale para a máquina, como para o alambique.
+- **Lacuna de navegação.** A máquina fica dentro dos limites originais de câmera (`klamall_full.png`, com
+  `-OverlayScroll`). Mesmo assim, na navegação do remake, a faixa de cima do Mall onde ela está não se liga à área de
+  chegada (29089) nem à entrada do mapa (28291), mesmo com as portas abertas. Essa faixa tem 2202 hexes, nenhuma saída
+  e as portas 12675 e 15446.
+  - **Inferência:** no original ela é alcançável, e algum bloqueio do remake está fechando a passagem.
+  - **Desconhecido:** qual bloqueio é.
+  - A seção 6 já registrava o canto isolado da escada 13469/13470. As duas regiões ficam como próxima lacuna do Mall.
+
+**Verificação.** No `--klamath-talk-report` da RPU (`KLAMATH_TALK_OK`, 79 save/loads), o dude saiu de Downtown com caps
+e entrou no Mall pela saída. A reposição sorteou 22 garrafas e a próxima em 2 semanas. Como **fixture**, o dude foi
+posto ao lado da máquina, que não é alcançável na navegação. Com sorteios roteirizados:
+- **sorte:** veio uma garrafa para a bolsa, com 1 cap a menos;
+- **desvio:** a garrafa caiu no hex 16468;
+- **acerto:** 2 de dano, e a garrafa caiu no hex do dude e foi pega;
+- **outro item:** usar uma Nuka-Cola na máquina não fez nada;
+- **save/load:** estoque, garrafas, HP e a garrafa no chão voltaram iguais;
+- **máquina vazia:** a mensagem 106, sem cobrar.
+
+Os demais relatórios passaram na RPU e no Vanilla, e o self-test passou com 733 grupos.
+A `Validate-Temple` passou com 35/35 na RPU. No Vanilla, o passo `godot-prologue` caiu uma vez na luta do Smoke em Arroyo ("Smoke did not join the gecko fight"), a instabilidade já conhecida do `CheckPartyFight`; o `--prologue-test` passou nas duas rodadas seguintes.
+[KlamathTalkReport.cs](../../tools/TempleInspector/KlamathTalkReport.cs)

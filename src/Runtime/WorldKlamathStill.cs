@@ -6,7 +6,7 @@ namespace FalloutRemake.Runtime;
 
 /// <summary>Outcome of using a carried item on scripted scenery: the script's log lines and the XP it gave.</summary>
 public enum SceneryItemUseStatus { Ready, NoScript, NoItem, Busy, InCombat, Unsupported }
-public sealed record SceneryItemUse(SceneryItemUseStatus Status, string[] Lines, int Experience = 0, string? Problem = null);
+public sealed record SceneryItemUse(SceneryItemUseStatus Status, string[] Lines, int Experience = 0, string? Problem = null, bool Died = false);
 
 /// <summary>
 /// KLA-001 slice 34: Whiskey Bob's still in the Trapping Caves (map 13, hex 20131, the pinned RPU kstill.int). Its
@@ -35,7 +35,7 @@ public sealed partial class WorldSession
     }
 
     /// <summary>The scenery runs a use_obj_on_p_proc for carried items (Whiskey Bob's still).</summary>
-    public bool AcceptsItemUse(string sceneryKey) => KlamathStillUse(sceneryKey) != null;
+    public bool AcceptsItemUse(string sceneryKey) => KlamathStillUse(sceneryKey) != null || KlamathNukaMachine(sceneryKey) != null;
 
     /// <summary>CE actionUseItemOn for the dude: the scenery's use_obj_on_p_proc with the item (obj_being_used_with).</summary>
     public SceneryItemUse UseItemOnScenery(CarriedItem item, string sceneryKey, bool moving)
@@ -43,9 +43,10 @@ public sealed partial class WorldSession
         ArgumentNullException.ThrowIfNull(item);
         if (InCombat) return new(SceneryItemUseStatus.InCombat, Array.Empty<string>());
         if (moving || _talk != null) return new(SceneryItemUseStatus.Busy, Array.Empty<string>());
-        if (KlamathStillUse(sceneryKey) is not { } use) return new(SceneryItemUseStatus.NoScript, Array.Empty<string>());
         if (!Carried.Any(c => c.Map == item.Map && c.OwnerKey == item.OwnerKey && c.Source.Key == item.Source.Key && c.Quantity > 0))
             return new(SceneryItemUseStatus.NoItem, Array.Empty<string>());
+        if (KlamathNukaMachine(sceneryKey) is { } machine) return UseNukaMachine(machine, item);
+        if (KlamathStillUse(sceneryKey) is not { } use) return new(SceneryItemUseStatus.NoScript, Array.Empty<string>());
         int xp = Experience;
         var talk = new ScriptTalk(this, ScriptProfile()!, use.Still, use.Program) { UsedItemPid = item.Source.Header.Pid };
         _talk = talk;

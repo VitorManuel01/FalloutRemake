@@ -1533,6 +1533,74 @@ public static class KlamathTalkReport
                 Experience = 100, Reputation = 5, Karma = 10, Full = StillLine(140), Late = StillLine(130), Restored = true };
         }
 
+        // KLA-001 slice 36: the Mall's Nuka-Cola machine (zinuke.int, run natively): restock at entry, caps, the Luck and
+        // Agility checks, the flying bottle and its landing on the floor.
+        object? nukaMachine = null;
+        if (audited == 5)
+        {
+            const int caps = 41, nuka = 106;
+            var world = Funded(PrologueWorldMap.Downtown);
+            var nukaRolls = new Queue<int>();
+            world.ScriptRandom = (min, max) => nukaRolls.Count > 0 ? Math.Clamp(nukaRolls.Dequeue(), min, max) : min;
+            nukaRolls.Enqueue(22); nukaRolls.Enqueue(2);   // the restock: 22 bottles, the next one two weeks on
+            WalkExit(world, PrologueWorldMap.Mall);
+            if (world.CurrentMap != PrologueWorldMap.Mall || world.NukaStock != 22) throw new InvalidOperationException($"The Nuka-Cola machine did not restock at the Mall entry ({world.NukaStock}).");
+            var machine = world.Current.Map.AllObjects.Single(o => o.Header.Pid >> 24 == 2
+                && world.Current.Map.ScriptBindings.Any(b => b.Sid == o.Header.Sid && b.Program.Path == "scripts/zinuke.int"));
+            // The machine stands inside the original camera bounds, but the remake's Mall navigation does not join its upper strip to
+            // where the dude arrives (audit, section 41). Fixture: the dude is placed on a free hex beside it.
+            var navM = world.Current.Doors.Navigation(0);
+            int[] besideMachine = Enumerable.Range(0, 6).Select(d => FalloutGrid.Neighbor(machine.Header.Tile, d)).OfType<int>().Where(navM.Walkable).ToArray();
+            bool reachable = besideMachine.Any(h => navM.ReachableFrom(world.Location.Hex).Distance(h) >= 0);
+            if (besideMachine.Length == 0 || !world.AcceptsItemUse(machine.Key)) throw new InvalidOperationException("No free hex beside the Nuka-Cola machine.");
+            if (!reachable) world.Current.Travel.Arrive(world.Location with { Hex = besideMachine[0] });
+            else if (!WalkNextTo(world, machine.Header.Tile)) throw new InvalidOperationException("No route to the Nuka-Cola machine.");
+            string Msg(int id) => profile.Message(1273, id);
+            int Caps() => world.Carried.Where(c => c.Source.Header.Pid == caps).Sum(c => c.Quantity);
+            int Bottles() => world.Carried.Where(c => c.Source.Header.Pid == nuka).Sum(c => c.Quantity);
+            CarriedItem Coin() => world.Carried.First(c => c.Source.Header.Pid == caps);
+            SceneryItemUse Use(params int[] next) { foreach (int r in next) nukaRolls.Enqueue(r); return world.UseItemOnScenery(Coin(), machine.Key, false); }
+            int startCaps = Caps(), hp = world.HitPoints, luck = world.Sheet.Effective.Luck, agility = world.Sheet.Effective.Agility;
+            if (luck >= 10 || agility >= 10) throw new InvalidOperationException("The Nuka-Cola checks need a dude who can fail them.");
+            // Luck passes: a bottle into the bag.
+            var good = Use(1);
+            if (!good.Lines.SequenceEqual(new[] { Msg(101), Msg(102) }) || Bottles() != 1 || Caps() != startCaps - 1 || world.NukaStock != 21)
+                throw new InvalidOperationException($"The machine's good bottle: {string.Join(" | ", good.Lines)} bottles {Bottles()} caps {Caps()} stock {world.NukaStock}.");
+            // Luck fails, Agility passes: the dodge, the bottle three hexes past the dude.
+            int from = world.Location.Hex;
+            var dodged = Use(10, 1);
+            int past = OriginalPathfinder.TileInDirection(from, OriginalStraightPath.RotationTo(machine.Header.Tile, from), 3);
+            GroundItem? Landed(int hex) => world.GroundItems.Select(g => g.Item).FirstOrDefault(g => g.Place.Hex == hex && g.ItemKey.EndsWith($":spawn:{nuka}", StringComparison.Ordinal));
+            if (!dodged.Lines.SequenceEqual(new[] { Msg(101), Msg(104) }) || Landed(past) == null || Bottles() != 1 || world.HitPoints != hp)
+                throw new InvalidOperationException($"The dodged bottle: {string.Join(" | ", dodged.Lines)} at {past}.");
+            // Both fail: "Dooohhhh!", 2 damage and the bottle on the dude's hex, which the dude picks up.
+            var hit = Use(10, 10, 2);
+            var onDude = Landed(world.Location.Hex);
+            if (!hit.Lines.SequenceEqual(new[] { Msg(101), Msg(103) }) || world.HitPoints != hp - 2 || onDude == null || hit.Died)
+                throw new InvalidOperationException($"The bottle that hit: {string.Join(" | ", hit.Lines)} HP {world.HitPoints}/{hp}.");
+            if (world.PickUp(PrologueWorldMap.Mall, onDude, false) != ItemTakeStatus.Ready || Bottles() != 2)
+                throw new InvalidOperationException("The bottle on the dude's hex could not be picked up.");
+            // Another item does nothing; the machine keeps its stock.
+            var other = world.UseItemOnScenery(world.Carried.First(c => c.Source.Header.Pid == nuka), machine.Key, false);
+            if (other.Lines.Length != 0 || world.NukaStock != 19) throw new InvalidOperationException("The machine took something other than caps.");
+            var loaded = WorldSession.Restore(Load, PrologueWorldMap.CampaignMaps, CheckpointFile.Decode(CheckpointFile.Encode(world.Capture(catalog.Source.Sha256))),
+                catalog.Source.Sha256, world.InitialMap, runtimePrototype: prototypes.Get, aiPackets: aiPackets, scriptProfile: () => profile);
+            saves++;
+            if (loaded.NukaStock != 19 || loaded.Carried.Where(c => c.Source.Header.Pid == nuka).Sum(c => c.Quantity) != 2
+                || loaded.GroundItems.All(g => g.Item.Place.Hex != past) || loaded.HitPoints != hp - 2)
+                throw new InvalidOperationException("Save/load changed the machine's stock, the bottles or the dodged one on the floor.");
+            // Emptied: msg 106 and no caps taken; it waits for its restock tick.
+            world = Seeded(loaded);
+            world.ScriptRandom = (min, max) => min;
+            for (int guard = 0; world.NukaStock > 0 && guard < 30; guard++) world.UseItemOnScenery(world.Carried.First(c => c.Source.Header.Pid == caps), machine.Key, false);
+            int emptyCaps = world.Carried.Where(c => c.Source.Header.Pid == caps).Sum(c => c.Quantity);
+            var empty = world.UseItemOnScenery(world.Carried.First(c => c.Source.Header.Pid == caps), machine.Key, false);
+            if (world.NukaStock != 0 || !empty.Lines.SequenceEqual(new[] { Msg(106) }) || world.Carried.Where(c => c.Source.Header.Pid == caps).Sum(c => c.Quantity) != emptyCaps)
+                throw new InvalidOperationException("The empty machine did not refuse the caps with message 106.");
+            nukaMachine = new { Machine = machine.Key, Reachable = reachable, Restocked = 22, NextRestockWeeks = 2, Good = good.Lines, Dodged = dodged.Lines, Landing = past, Hit = hit.Lines,
+                Damage = 2, Empty = Msg(106), Restored = true };
+        }
+
         object? ambient = null;
         if (KlamathTownsfolk.Programs.All(p => profile.Program(p) != null))
         {
@@ -2025,7 +2093,7 @@ public static class KlamathTalkReport
             }
 
         }
-        return new { Status = "KLAMATH_TALK_OK", Townsfolk = townsfolk, BulletinBoard = bulletinBoard, StillQuest = stillQuest, Ambient = ambient, DenKnown = denKnown, TorrGrazing = grazingQuest, DuntonRustling = duntonRustling, Sulik = sulikRecruitment,
+        return new { Status = "KLAMATH_TALK_OK", Townsfolk = townsfolk, BulletinBoard = bulletinBoard, StillQuest = stillQuest, NukaMachine = nukaMachine, Ambient = ambient, DenKnown = denKnown, TorrGrazing = grazingQuest, DuntonRustling = duntonRustling, Sulik = sulikRecruitment,
             BoxPlacement = boxPlacement, Surplus = surplusCheck, MerchantCorpse = corpseCheck, MerchantFights = merchantFights,
             InaccessibleFights = inaccessibleFights,
             FundingDoors = fundingDoors, Restocked = restocked, Trades = trades, Boxes = boxes, FundedCaps = fundedCaps, Guided = guided, AuditedPrograms = audited,

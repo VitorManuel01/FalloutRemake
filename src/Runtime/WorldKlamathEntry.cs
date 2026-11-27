@@ -43,6 +43,8 @@ public sealed partial class WorldSession
     /// <summary>The current map's map_enter_p_proc subset (<see cref="KlamathEntry"/>); firstVisit is metarule(14, 0).</summary>
     private void RunKlamathEntry(bool firstVisit)
     {
+        // KLA-001 slice 36: the Mall's Nuka-Cola machine restocks in its own map_enter_p_proc, at every entry.
+        RunNukaRestock();
         if (!KlamathEntry.Maps.TryGetValue(CurrentMap, out var script) || ScriptProfile() is not { } profile
             || Current.Map.MapProgram is not { } program || program.Path != script.Program || program.Size != script.Size || program.Sha256 != script.Sha256)
             return;
