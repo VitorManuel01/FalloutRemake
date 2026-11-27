@@ -9,12 +9,12 @@ internal static class KlamathCreatureTests
 {
     public static void Run(Action<string, Action> check)
     {
-        check("KLA-001 3D Klamath creature catalog maps the rodents, the Weak Brahmin and the Tough Pig Rat; robots stay pending", () =>
+        check("KLA-001 3D Klamath creature catalog maps the rodents, the Weak Brahmin and the Tough Pig Rat and the robots", () =>
         {
             // The non-human creatures of the RPU roster (--klamath-report) that had no model: each maps once, to its rig.
-            Assert(KlamathCreatureCatalog.For(KlamathCreatureCatalog.RatPid) is { Rig: KlamathCreatureRig.Rodent, ModelPath: KlamathCreatureCatalog.RatModel });
-            Assert(KlamathCreatureCatalog.For(KlamathCreatureCatalog.MoleRatPid) is { Rig: KlamathCreatureRig.Rodent, ModelPath: KlamathCreatureCatalog.MoleRatModel });
-            Assert(KlamathCreatureCatalog.For(KlamathCreatureCatalog.KeengRaatPid) is { Rig: KlamathCreatureRig.Rodent, ModelPath: KlamathCreatureCatalog.KeengRaatModel });
+            Assert(KlamathCreatureCatalog.For(KlamathCreatureCatalog.RatPid) is { Rig: KlamathCreatureRig.CreaturePack, ModelPath: KlamathCreatureCatalog.RatModel });
+            Assert(KlamathCreatureCatalog.For(KlamathCreatureCatalog.MoleRatPid) is { Rig: KlamathCreatureRig.CreaturePack, ModelPath: KlamathCreatureCatalog.MoleRatModel });
+            Assert(KlamathCreatureCatalog.For(KlamathCreatureCatalog.KeengRaatPid) is { Rig: KlamathCreatureRig.CreaturePack, ModelPath: KlamathCreatureCatalog.KeengRaatModel });
             Assert(KlamathCreatureCatalog.For(KlamathCreatureCatalog.WeakBrahminPid) is { Rig: KlamathCreatureRig.Brahmin });
             Assert(KlamathCreatureCatalog.For(KlamathCreatureCatalog.ToughPigRatPid) is { Rig: KlamathCreatureRig.StaticPigRat });
             Assert(KlamathCreatureCatalog.Creatures.Select(c => c.Pid).Distinct().Count() == KlamathCreatureCatalog.Creatures.Count);
@@ -25,8 +25,10 @@ internal static class KlamathCreatureTests
             Assert(Len(KlamathCreatureCatalog.RatPid) < Len(KlamathCreatureCatalog.MoleRatPid)
                 && Len(KlamathCreatureCatalog.MoleRatPid) < Len(KlamathCreatureCatalog.KeengRaatPid));
             Assert(KlamathCreatureCatalog.For(KlamathCreatureCatalog.WeakBrahminPid)!.Height < 1.55f);
-            // The robots have no model yet, and none of them is in the table.
-            Assert(KlamathCreatureCatalog.PendingPids.All(pid => KlamathCreatureCatalog.For(pid) == null));
+            // The robots: Mr. Handy, the Sentry Bot and the Repair Bot on the FO4 robot models; the Repair Bot stays below a human.
+            Assert(KlamathCreatureCatalog.For(KlamathCreatureCatalog.MrHandyPid) is { Rig: KlamathCreatureRig.CreaturePack, ModelPath: KlamathCreatureCatalog.MrHandyModel });
+            Assert(KlamathCreatureCatalog.For(KlamathCreatureCatalog.SentryBotPid) is { ModelPath: KlamathCreatureCatalog.SentryBotModel });
+            Assert(KlamathCreatureCatalog.For(KlamathCreatureCatalog.RepairBotPid) is { ModelPath: KlamathCreatureCatalog.RepairBotModel, Height: < 1.92f });
             // The creatures the preview already models are not taken over (Pig Rat, the geckos, the brahmin, the dog).
             foreach (int kept in new[] { KlamathSceneryCatalog.PigRatPid, 0x0100000A, 0x01000009, 0x01000050, 0x01000051, 0x01000053, 0x01000005 })
                 Assert(KlamathCreatureCatalog.For(kept) == null);

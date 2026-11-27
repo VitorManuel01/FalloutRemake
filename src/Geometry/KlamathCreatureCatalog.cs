@@ -6,8 +6,9 @@ namespace FalloutRemake.Geometry;
 /// <summary>Which rig a Klamath creature's model uses: its clip names follow the source it was exported from.</summary>
 public enum KlamathCreatureRig
 {
-    /// <summary>tools/Export-KlamathCreaturePack.py: Idle, IdleCombat, WalkForward, RunForward, Attack1-3, Hit_React, Death1-2.</summary>
-    Rodent,
+    /// <summary>tools/Export-KlamathCreaturePack.py (rodents and robots): Idle, IdleCombat, WalkForward, RunForward, Attack1-3,
+    /// Hit_React, Death1-2.</summary>
+    CreaturePack,
     /// <summary>The Brahmin model (Assets/Creatures/Brahmin.glb) at another scale.</summary>
     Brahmin,
     /// <summary>The static Pig Rat (Assets/Klamath/Downtown/Creatures/PigRat.glb): no skin, it falls on its back when it dies.</summary>
@@ -39,6 +40,9 @@ public static class KlamathCreatureCatalog
     public const string RatModel = CreatureDir + "KlamathRat.glb";
     public const string MoleRatModel = CreatureDir + "KlamathMoleRat.glb";
     public const string KeengRaatModel = CreatureDir + "KlamathKeengRaat.glb";
+    public const string MrHandyModel = CreatureDir + "KlamathMrHandy.glb";
+    public const string SentryBotModel = CreatureDir + "KlamathSentryBot.glb";
+    public const string RepairBotModel = CreatureDir + "KlamathRepairBot.glb";
     public const string BrahminModel = CreatureDir + "Brahmin.glb";
     public const string PigRatModel = KlamathSceneryCatalog.CreaturesDir + "PigRat.glb";
 
@@ -46,15 +50,17 @@ public static class KlamathCreatureCatalog
     // the giant mole rat, near one and a half. The FO4 rodents are 123-131 model units long.
     public static readonly IReadOnlyList<KlamathCreatureSpec> Creatures = new KlamathCreatureSpec[]
     {
-        new(RatPid, "Rat", RatModel, KlamathCreatureRig.Rodent, .0045f, .45f),
-        new(MoleRatPid, "Mole Rat", MoleRatModel, KlamathCreatureRig.Rodent, .0064f, .7f),
-        new(KeengRaatPid, "Keeng Ra'at", KeengRaatModel, KlamathCreatureRig.Rodent, .0108f, 1.1f),
+        new(RatPid, "Rat", RatModel, KlamathCreatureRig.CreaturePack, .0045f, .45f),
+        new(MoleRatPid, "Mole Rat", MoleRatModel, KlamathCreatureRig.CreaturePack, .0064f, .7f),
+        new(KeengRaatPid, "Keeng Ra'at", KeengRaatModel, KlamathCreatureRig.CreaturePack, .0108f, 1.1f),
         new(WeakBrahminPid, "Weak Brahmin", BrahminModel, KlamathCreatureRig.Brahmin, .0098f, 1.35f),
         new(ToughPigRatPid, "Tough Pig Rat", PigRatModel, KlamathCreatureRig.StaticPigRat, 1f, .8f),
+        // FO4 robots on their own skeletons: Mr. Handy (robot, about 103 units tall), the Sentry Bot (createabot, 133) at
+        // about a human's height, and the Repair Bot as a Protectron (180 units) shrunk below a human.
+        new(MrHandyPid, "Weak Mr. Handy", MrHandyModel, KlamathCreatureRig.CreaturePack, .0125f, 1.35f),
+        new(SentryBotPid, "Sentry Bot Mk II", SentryBotModel, KlamathCreatureRig.CreaturePack, .0135f, 1.8f),
+        new(RepairBotPid, "Repair Bot", RepairBotModel, KlamathCreatureRig.CreaturePack, .0075f, 1.35f),
     };
-
-    /// <summary>The robots still without a model (Repair Bot, Sentry Bot Mk II, Weak Mr. Handy).</summary>
-    public static readonly IReadOnlyList<int> PendingPids = new[] { RepairBotPid, SentryBotPid, MrHandyPid };
 
     public static KlamathCreatureSpec? For(int pid) => Creatures.FirstOrDefault(c => c.Pid == pid);
 }

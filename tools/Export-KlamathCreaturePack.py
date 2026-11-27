@@ -4,8 +4,13 @@ Animated rodents for the Klamath maps, sourced from Fallout 4 and the FalloutNV3
   - KlamathRat.glb       (Rat, PID 0x0100000B: Mall, Rat Caves, Toxic Caves)  <- FalloutNV34 giant rat (fnv34giantrat)
   - KlamathMoleRat.glb   (Mole Rat, PID 0x0100006E: Rat Caves)                 <- Fallout 4 molerat
   - KlamathKeengRaat.glb (Keeng Ra'at, PID 0x01000135: Rat Caves)              <- Fallout 4 molerat brood mother
-A creature may list several NIFs on one skeleton. The FO4 robots (modular parts on the robot skeleton) do not come out
-right through this path yet: Mr. Handy's parts do not follow its bones, so the Klamath robots stay without a model.
+  - KlamathMrHandy.glb   (Weak Mr. Handy, PID 0x010000AC: Canyon)              <- Fallout 4 Mr. Handy + thruster (robot skeleton)
+  - KlamathSentryBot.glb (Sentry Bot Mk II, PID 0x0100004E: Toxic Caves)       <- Fallout 4 Sentry Bot (createabot skeleton)
+  - KlamathRepairBot.glb (Repair Bot, PID 0x01000049: Rat Caves)               <- Fallout 4 Protectron parts (createabot skeleton)
+A creature may list several NIFs on one skeleton (the modular robots). Skin groups named by side (LArm_1, Pt_LHandTurn)
+go to the skeleton's generic slot bones (Arm1|2, LHandTurn) by base name and nearest head; bones are placed at the NIF
+bind pose; a mesh bone with no skeleton bone folds its weights into its nearest mapped ancestor.
+--out writes a trial export elsewhere than Assets/Creatures.
 Same rig and animation path as tools/Export-ArroyoGeckoPack.py (PyNifly + anim_fo4 HKX tracks baked to NLA clips).
 NEVER writes over an existing Assets/ file: an output that already exists is skipped.
 
@@ -80,7 +85,68 @@ MOLE_ANIMATIONS: list[tuple[str, str, bool, bool]] = [
     ("Death2", _MOLE + "animations/death2.hkx", False, False),
 ]
 
+_ROBOT = "meshes/actors/robot/"
+_PARTS = _ROBOT + "parts/"
+HANDY_ANIMATIONS: list[tuple[str, str, bool, bool]] = [
+    ("Idle", _ROBOT + "animations/idle.hkx", True, False),
+    ("IdleCombat", _ROBOT + "animations/idle_scanlow.hkx", True, False),
+    ("WalkForward", _ROBOT + "animations/runforward.hkx", True, False),
+    ("RunForward", _ROBOT + "animations/runforward.hkx", True, False),
+    ("Attack1", _ROBOT + "animations/claw/attack_1.hkx", False, False),
+    ("Attack2", _ROBOT + "animations/claw/attack_2.hkx", False, False),
+    ("Attack3", _ROBOT + "animations/sawblade/attack_1.hkx", False, False),
+    ("Hit_React", _ROBOT + "animations/staggersmall.hkx", False, False),
+    ("Death1", _ROBOT + "animations/death1.hkx", False, False),
+    ("Death2", _ROBOT + "animations/death2.hkx", False, False),
+]
+
+_BOT = "meshes/actors/createabot/"
+SENTRY_ANIMATIONS: list[tuple[str, str, bool, bool]] = [
+    ("Idle", _BOT + "animations/sentrybot/idle.hkx", True, False),
+    ("IdleCombat", _BOT + "animations/sentrybot/posea_idle1.hkx", True, False),
+    ("WalkForward", _BOT + "animations/sentrybot/walkforward.hkx", True, False),
+    ("RunForward", _BOT + "animations/sentrybot/runforward.hkx", True, False),
+    ("Attack1", _BOT + "animations/sentrybot/rightarmautofire.hkx", False, False),
+    ("Attack2", _BOT + "animations/sentrybot/leftarmsinglefire.hkx", False, False),
+    ("Attack3", _BOT + "animations/sentrybot/meleeattackrightarm.hkx", False, False),
+    ("Hit_React", _BOT + "animations/sentrybot/staggersmall.hkx", False, False),
+    ("Death1", _BOT + "animations/sentrybot/unconsciousidle.hkx", False, False),
+    ("Death2", _BOT + "animations/sentrybot/unconsciousidle.hkx", False, False),
+]
+PROTECTRON_ANIMATIONS: list[tuple[str, str, bool, bool]] = [
+    ("Idle", _BOT + "animations/protectron/posea_idle1.hkx", True, False),
+    ("IdleCombat", _BOT + "animations/protectron/combatidle.hkx", True, False),
+    ("WalkForward", _BOT + "animations/protectron/walkforward.hkx", True, False),
+    ("RunForward", _BOT + "animations/protectron/runforward.hkx", True, False),
+    ("Attack1", _BOT + "animations/protectron/meleeattackrightarm.hkx", False, False),
+    ("Attack2", _BOT + "animations/protectron/meleeattackleftarm.hkx", False, False),
+    ("Attack3", _BOT + "animations/protectron/headsinglefire.hkx", False, False),
+    ("Hit_React", _BOT + "animations/protectron/staggersmall.hkx", False, False),
+    ("Death1", _BOT + "animations/protectron/deathranged.hkx", False, False),
+    ("Death2", _BOT + "animations/protectron/deathranged2.hkx", False, False),
+]
+
 CREATURES: dict[str, dict[str, Any]] = {
+    "KlamathSentryBot": {
+        "skeleton_nif": _BOT + "characterassets/skeleton.nif",
+        "skeleton_hkx": _BOT + "characterassets/skeleton.hkx",
+        "nif": _BOT + "characterassets/sentrybot.nif",
+        "animations": SENTRY_ANIMATIONS,
+    },
+    "KlamathRepairBot": {
+        "skeleton_nif": _BOT + "characterassets/skeleton.nif",
+        "skeleton_hkx": _BOT + "characterassets/skeleton.hkx",
+        "nif": [_PARTS + "torsoprotectron.nif", _PARTS + "legsprotectron.nif", _PARTS + "armleftprotectron.nif",
+                _PARTS + "armrightprotectron.nif", _PARTS + "headprotectron.nif", _PARTS + "handleftprotectronclaw.nif",
+                _PARTS + "handrightprotectronclaw.nif"],
+        "animations": PROTECTRON_ANIMATIONS,
+    },
+    "KlamathMrHandy": {
+        "skeleton_nif": _ROBOT + "characterassets/skeleton.nif",
+        "skeleton_hkx": _ROBOT + "characterassets/skeleton.hkx",
+        "nif": [_ROBOT + "characterassets/mrhandy.nif", _PARTS + "legshandythruster.nif"],
+        "animations": HANDY_ANIMATIONS,
+    },
     "KlamathRat": {
         "skeleton_nif": _RAT + "characterassets/skeleton.nif",
         "skeleton_hkx": _RAT + "characterassets/skeleton.hkx",
@@ -528,6 +594,95 @@ def _run_blender(only: str, render_previews: bool) -> None:
         bone_set = set(arma.data.bones.keys())
         bone_lower = {b.lower(): b for b in bone_set}
         visual_meshes = []
+        dropped_groups: set[str] = set()
+
+        # FO4 robots: the skeleton names its modular slots generically (Arm1|0, EyeArm1|2, C-Head) while a body's NIF
+        # names them by side (LArm_1, MEyeArm1, HEAD). Such a skin group goes to the slot bone with the same base name
+        # whose rest head is nearest to the NIF bone's, each slot bone taken once.
+        def _base_name(name: str, from_nif: bool) -> str:
+            n = name.lower().split("|")[0]
+            for prefix in ("c-", "pt_"):
+                if n.startswith(prefix):
+                    n = n[len(prefix):]
+            n = n.replace("_", "")
+            if from_nif and len(n) > 1 and n[0] in "lmr" and n[1:].startswith(("arm", "eyearm")):
+                n = n[1:]
+            return n
+
+        nif_heads: dict[str, Any] = {}
+        nif_parents: dict[str, str] = {}
+        for other in bpy.data.objects:
+            if other is not arma and other.type == "ARMATURE":
+                for b in other.data.bones:
+                    nif_heads.setdefault(b.name, other.matrix_world @ b.head_local)
+                    if b.parent is not None:
+                        nif_parents.setdefault(b.name, b.parent.name)
+        slot_bones: dict[str, list[str]] = {}
+        for b in arma.data.bones:
+            slot_bones.setdefault(_base_name(b.name, False), []).append(b.name)
+        slot_taken: dict[str, str] = {}
+
+        def _slot_for(group: str) -> str | None:
+            if group in slot_taken:
+                return slot_taken[group]
+            head = nif_heads.get(group)
+            free = [c for c in slot_bones.get(_base_name(group, True), []) if c not in slot_taken.values()]
+            if head is None or not free:
+                return None
+            best = min(free, key=lambda c: (arma.data.bones[c].head_local - head).length)
+            slot_taken[group] = best
+            return best
+
+        folded_groups: dict[str, str] = {}
+
+        def _ancestor_for(group: str) -> str | None:
+            parent = nif_parents.get(group)
+            while parent is not None:
+                hit = bone_lower.get(parent.lower()) or _slot_for(parent)
+                if hit:
+                    return hit
+                parent = nif_parents.get(parent)
+            return None
+
+        def _merge_group(obj, vg, target: str) -> None:
+            dest = obj.vertex_groups.get(target) or obj.vertex_groups.new(name=target)
+            idx = vg.index
+            for v in obj.data.vertices:
+                for g in v.groups:
+                    if g.group == idx and g.weight > 0.0:
+                        dest.add([v.index], g.weight, "ADD")
+            obj.vertex_groups.remove(vg)
+
+        # The skeleton's reference pose is not always the pose the meshes were bound in (the createabot robots): the
+        # armature's bones move to the NIF's bind pose, so the skin sits where it was authored. The clips are keyed as
+        # deltas from each bone's rest, so the animated local transforms stay the HKX ones.
+        bind: dict[str, Any] = {}
+        for other in bpy.data.objects:
+            if other is arma or other.type != "ARMATURE":
+                continue
+            for b in other.data.bones:
+                target = bone_lower.get(b.name.lower()) or _slot_for(b.name)
+                if target and target not in bind:
+                    bind[target] = other.matrix_world @ b.matrix_local
+        moved = 0
+        if bind:
+            bpy.ops.object.select_all(action="DESELECT")
+            bpy.context.view_layer.objects.active = arma
+            arma.select_set(True)
+            bpy.ops.object.mode_set(mode="EDIT")
+            try:
+                for name, mx in bind.items():
+                    eb = arma.data.edit_bones.get(name)
+                    if eb is None:
+                        continue
+                    if (eb.matrix.to_translation() - mx.to_translation()).length > 0.5:
+                        moved += 1
+                    length = eb.length
+                    eb.matrix = mx
+                    eb.length = max(length, 0.5)
+            finally:
+                bpy.ops.object.mode_set(mode="OBJECT")
+        print(f"[blender] {cname}: {len(bind)} bones placed at the NIF bind pose ({moved} moved more than 0.5 units)")
         for obj in list(bpy.data.objects):
             if obj is arma:
                 continue
@@ -559,7 +714,13 @@ def _run_blender(only: str, render_previews: bool) -> None:
                     continue
                 if vg.name.lower() in bone_lower:
                     vg.name = bone_lower[vg.name.lower()]
+                elif (slot := _slot_for(vg.name)) is not None and obj.vertex_groups.get(slot) is None:
+                    vg.name = slot
+                elif (owner := _ancestor_for(vg.name)) is not None:
+                    folded_groups[vg.name] = owner
+                    _merge_group(obj, vg, owner)
                 else:
+                    dropped_groups.add(vg.name)
                     obj.vertex_groups.remove(vg)
             arm_mods = [m for m in obj.modifiers if m.type == "ARMATURE"]
             if arm_mods:
@@ -569,6 +730,14 @@ def _run_blender(only: str, render_previews: bool) -> None:
                 m.object = arma
             visual_meshes.append(obj)
 
+        if slot_taken:
+            far = {g: round((arma.data.bones[s].head_local - nif_heads[g]).length, 1) for g, s in slot_taken.items()}
+            print(f"[blender] {cname}: {len(slot_taken)} skin groups mapped to skeleton slots, worst rest offset {max(far.values())}: "
+                  f"{sorted(slot_taken.items())[:12]}")
+        if folded_groups:
+            print(f"[blender] {cname}: {len(folded_groups)} skin groups folded into their nearest skeleton ancestor: {sorted(folded_groups.items())[:30]}")
+        if dropped_groups:
+            print(f"[blender] {cname}: {len(dropped_groups)} skin groups with no bone in the armature: {sorted(g for g in dropped_groups if not g.startswith('FO4 Seg'))[:60]}")
         _pbr_rebuild_for_nifs(mesh_nifs)
 
         verts = [v.co for m in visual_meshes for v in m.data.vertices]
@@ -664,6 +833,7 @@ def _run_blender(only: str, render_previews: bool) -> None:
                             kfp = lc[j].keyframe_points.insert(out_f + 1, v_delta[j])
                             kfp.interpolation = "LINEAR"
 
+            print(f"[blender] {cname} {clip_name}: {keyed_bones}/{anim_data.num_tracks} tracks keyed, {out_frame_count} frames")
             if keyed_bones == 0:
                 bpy.data.actions.remove(action)
                 continue
@@ -784,9 +954,13 @@ def main() -> None:
     ap.add_argument("--blender", action="store_true")
     ap.add_argument("--only", default="all", choices=["all", *CREATURES.keys()])
     ap.add_argument("--render", action="store_true")
+    ap.add_argument("--out", default=None, help="output directory instead of Assets/Creatures (trial exports)")
     args = ap.parse_args(argv)
     if args.extract:
         _extract_all()
+    if args.out:
+        global CREATURES_OUT
+        CREATURES_OUT = Path(args.out)
     if args.blender:
         _run_blender(args.only, args.render)
 

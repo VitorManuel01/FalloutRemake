@@ -134,7 +134,8 @@ public partial class TemplePreview
         void CheckRodents()
         {
             foreach (var (pid, model) in new[] { (KlamathCreatureCatalog.RatPid, KlamathCreatureCatalog.RatModel),
-                (KlamathCreatureCatalog.MoleRatPid, KlamathCreatureCatalog.MoleRatModel), (KlamathCreatureCatalog.KeengRaatPid, KlamathCreatureCatalog.KeengRaatModel) })
+                (KlamathCreatureCatalog.MoleRatPid, KlamathCreatureCatalog.MoleRatModel), (KlamathCreatureCatalog.KeengRaatPid, KlamathCreatureCatalog.KeengRaatModel),
+                (KlamathCreatureCatalog.RepairBotPid, KlamathCreatureCatalog.RepairBotModel) })
             {
                 PreviewObject[] here = _layout!.Objects.Where(o => o.Kind == PreviewKind.Critter && o.Source.Header.Pid == pid).ToArray();
                 Assert(here.All(r => Rigged(r, model)), $"Rat Caves elevation {_elevation}: PID {pid:X} has no model (architecture {ArchitectureActive}).");
@@ -161,7 +162,7 @@ public partial class TemplePreview
         Arrived(PrologueWorldMap.RatCaves, 1, "Rat Caves 2→1");
         CheckRodents();
         Assert(rodentsSeen.Values.All(n => n > 0), $"Rodents seen per PID: {string.Join(", ", rodentsSeen.Select(p => $"{p.Key:X}={p.Value}"))}.");
-        GD.Print($"KLA001_CREATURE_MODELS_OK: Keeng Ra'at, {rodentsSeen[KlamathCreatureCatalog.RatPid]} rats and {rodentsSeen[KlamathCreatureCatalog.MoleRatPid]} mole rats across the Rat Caves carry their skinned FO4 models.");
+        GD.Print($"KLA001_CREATURE_MODELS_OK: Keeng Ra'at, {rodentsSeen[KlamathCreatureCatalog.RatPid]} rats, {rodentsSeen[KlamathCreatureCatalog.MoleRatPid]} mole rats and the Repair Bot across the Rat Caves carry their skinned FO4 models.");
         var shelf = _layout!.Objects.Single(o => o.Source.Header.Tile == 15885 && o.Source.Inventory.Any(i => i.Object.Header.Pid == 51));
         string dynamiteKey = shelf.Source.Inventory.Single(i => i.Object.Header.Pid == 51).Object.Key;
         int? shelfApproach = FriendlyTalkApproach(shelf);
@@ -340,6 +341,8 @@ public partial class TemplePreview
                 await Frames();
                 var sentry = _layout!.Objects.Single(o => o.Source.Header is { Pid: 0x0100004E, Sid: 0x04000010 });
                 Assert(_bodies[sentry.Source.Key].Visible, "The native Sentry Bot was not shown at the basement arrival.");
+                Assert(_creatureModels.TryGetValue(sentry.Source.Key, out ActorRig? sentryRig) && sentryRig.Spec.Path == KlamathCreatureCatalog.SentryBotModel
+                    && sentryRig.Player?.HasAnimation("Attack1") == true, "The Sentry Bot does not carry its FO4 model.");
                 Assert(RequestWalk(15074).Status == RouteStatus.Ready, "The basement corridor was not reachable from the lift.");
                 _walker!.Advance(2000); UpdateWalkerPosition();
                 var encounter = _campaign.FindEncounter(_campaign.Location);
@@ -754,8 +757,9 @@ public partial class TemplePreview
             var otherBody = CanyonObject(17102, 0x01000123);
             var wreck = CanyonObject(17699, 0x020006A1);
             Assert(_bodies[robot.Source.Key] is { Visible: true, CollisionLayer: 1 } robotBody
-                && robotBody.GetChild<MeshInstance3D>(0) is { Visible: true, Mesh: CapsuleMesh }
-                && !robotBody.HasMeta("defeated"), "Mr. Handy did not show its active, selectable fallback.");
+                && !robotBody.HasMeta("defeated") && _creatureModels.TryGetValue(robot.Source.Key, out ActorRig? handyRig)
+                && handyRig.Spec.Path == KlamathCreatureCatalog.MrHandyModel && handyRig.Player?.HasAnimation("Idle") == true,
+                "Mr. Handy did not show its active, selectable FO4 model.");
             Assert(new[] { body, otherBody }.All(source => FriendlyIsCorpse(source)
                 && _bodies[source.Source.Key] is { Visible: true, CollisionLayer: 1 } corpse
                 && corpse.HasMeta("defeated") && Mathf.IsEqualApprox(corpse.GetChild<MeshInstance3D>(0).RotationDegrees.Z, 90))

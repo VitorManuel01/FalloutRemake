@@ -105,7 +105,7 @@ public partial class TemplePreview
         [KlamathSceneryCatalog.PigRatPid] = PigRatModel
     });
     // The Klamath creatures without a model of their own in this table (KlamathCreatureCatalog): the FO4 rodents
-    // (tools/Export-KlamathCreaturePack.py), the Weak Brahmin on the Brahmin's rig and the Tough Pig Rat on the Pig Rat.
+    // and robots (tools/Export-KlamathCreaturePack.py), the Weak Brahmin on the Brahmin's rig and the Tough Pig Rat on the Pig Rat.
     private static Dictionary<int, ActorModel> WithKlamathCreatures(Dictionary<int, ActorModel> files)
     {
         foreach (KlamathCreatureSpec creature in KlamathCreatureCatalog.Creatures)

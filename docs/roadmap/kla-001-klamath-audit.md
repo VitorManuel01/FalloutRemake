@@ -1776,18 +1776,36 @@ presets FO4 do `ChosenOne`. A roupa segue a arte do critter na RPU (`art/critter
   as túnicas.
 
 **Fica de fora.**
-- **Robôs** (Repair Bot `0x49`, Sentry Bot Mk II `0x4E`, Weak Mr. Handy `0xAC`):
-  - os robôs do FO4 são peças montadas no esqueleto `robot`;
-  - um teste com o `mrhandy.nif` saiu com as peças soltas dos ossos e foi descartado;
-  - o exportador já aceita várias malhas por criatura.
 - **Crianças** (`nachld`): um adulto em escala menor não serve.
 - **O corpo de power armor do Canyon** (`hanpwr`).
-- Esses três continuam com a forma provisória.
+- Os dois continuam com a forma provisória.
+
+### Robôs (27/11/2026, pedido do usuário)
+
+| PID | Robô | Onde | Modelo FO4 |
+|---|---|---|---|
+| `0x010000AC` | Weak Mr. Handy | Canyon | `KlamathMrHandy.glb`: `mrhandy.nif` com o propulsor `legshandythruster.nif`, esqueleto `robot` |
+| `0x0100004E` | Sentry Bot Mk II | Toxic Caves | `KlamathSentryBot.glb`: `sentrybot.nif`, esqueleto `createabot` |
+| `0x01000049` | Repair Bot | Rat Caves | `KlamathRepairBot.glb`: Protectron montado pelas peças (torso, pernas, braços, cabeça e garras), menor que um humano |
+
+Os robôs do FO4 não saem pelo mesmo caminho dos bichos. O exportador ganhou três passos:
+- **Encaixes genéricos.** O esqueleto nomeia os encaixes modulares de forma genérica (`Arm1|0`, `EyeArm1|2`, `C-Head`),
+  mas a malha usa lado e prefixo (`LArm_1`, `MEyeArm1`, `HEAD`, `Pt_LHandTurn`). O grupo de skin vai para o encaixe
+  com o mesmo nome-base e a cabeça de osso mais próxima.
+- **Pose de amarração.** A pose de referência do `createabot` não é a pose em que as malhas foram amarradas. Os ossos vão
+  para a pose de amarração da NIF, e os clipes continuam relativos ao repouso de cada osso.
+- **Ossos sem equivalente.** Um osso da malha sem equivalente no esqueleto passa os pesos ao ancestral mais próximo
+  que tenha (os `SpinBone` do Protectron vão para `C-Head`).
+
+A morte do Sentry Bot é a pose `unconsciousidle`. A do FO4 (`deathexplosion`) quase não mexe o corpo, porque lá a
+queda vem do efeito de explosão.
 
 **Verificação.**
-- Self-test com 738 grupos, dois deles novos: o catálogo das criaturas e a escalação dos moradores.
+- Self-test com 738 grupos, dois deles novos: o catálogo das criaturas (com os robôs) e a escalação dos moradores.
 - `--klamath-test` headless na RPU:
   - `KLA001_TOWNSFOLK_MODELS_OK`: 27 humanos de Downtown com preset e roupa (Sulik e Torr tribais, Maida de couro);
-  - `KLA001_CREATURE_MODELS_OK`: Keeng Ra'at, ratos e ratos-toupeira em todas as elevações das Rat Caves, com skin e
-    clipes `Idle` e `Death1`.
+  - `KLA001_CREATURE_MODELS_OK`: Keeng Ra'at, 34 ratos, 2 ratos-toupeira e o Repair Bot em todas as elevações das Rat
+    Caves, com skin e clipes `Idle` e `Death1`;
+  - o Sentry Bot com o modelo (asserção antes de `KLA001_TOXIC_SENTRY_OK`) e o Mr. Handy com o modelo, ativo e
+    selecionável (asserção antes de `KLA001_CANYON_OK`).
 - `Validate-Temple.ps1`: 36/36 passos na RPU (com os dois marcadores novos) e 34/34 no Vanilla.
