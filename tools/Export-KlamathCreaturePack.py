@@ -7,6 +7,8 @@ Animated rodents for the Klamath maps, sourced from Fallout 4 and the FalloutNV3
   - KlamathMrHandy.glb   (Weak Mr. Handy, PID 0x010000AC: Canyon)              <- Fallout 4 Mr. Handy + thruster (robot skeleton)
   - KlamathSentryBot.glb (Sentry Bot Mk II, PID 0x0100004E: Toxic Caves)       <- Fallout 4 Sentry Bot (createabot skeleton)
   - KlamathRepairBot.glb (Repair Bot, PID 0x01000049: Rat Caves)               <- Fallout 4 Protectron parts (createabot skeleton)
+  - KlamathChildMale.glb / KlamathChildFemale.glb (Child PIDs 0x01000034/35: Downtown, Mall) <- Fallout 4 child head,
+    hands, kid outfit and hair on the human skeleton; the grayscale hair is tinted (hair_color), as FaceGen would
 A creature may list several NIFs on one skeleton (the modular robots). Skin groups named by side (LArm_1, Pt_LHandTurn)
 go to the skeleton's generic slot bones (Arm1|2, LHandTurn) by base name and nearest head; bones are placed at the NIF
 bind pose; a mesh bone with no skeleton bone folds its weights into its nearest mapped ancestor.
@@ -126,7 +128,41 @@ PROTECTRON_ANIMATIONS: list[tuple[str, str, bool, bool]] = [
     ("Death2", _BOT + "animations/protectron/deathranged2.hkx", False, False),
 ]
 
+_HUMAN = "meshes/actors/character/"
+_HA = _HUMAN + "animations/"
+CHILD_ANIMATIONS: list[tuple[str, str, bool, bool]] = [
+    ("Idle", _HA + "mt/neutral/posea_idle1.hkx", True, False),
+    ("IdleCombat", _HA + "h2h/idle.hkx", True, False),
+    ("WalkForward", _HA + "mt/neutral/walkforward.hkx", True, False),
+    ("RunForward", _HA + "mt/neutral/runforward.hkx", True, False),
+    ("Attack1", _HA + "h2h/attackstandinga.hkx", False, False),
+    ("Attack2", _HA + "h2h/attackstandingb.hkx", False, False),
+    ("Attack3", _HA + "h2h/attackforwarda.hkx", False, False),
+    ("Hit_React", _HA + "mt/neutral/hitchestfront.hkx", False, False),
+    ("Death1", _HA + "deathback01.hkx", False, False),
+    ("Death2", _HA + "deathchest01.hkx", False, False),
+]
+_CA = _HUMAN + "characterassets/"
+
 CREATURES: dict[str, dict[str, Any]] = {
+    "KlamathChildMale": {
+        "skeleton_nif": _CA + "skeleton.nif",
+        "skeleton_hkx": _CA + "skeleton.hkx",
+        "nif": [_CA + "childmalehead.nif", _CA + "childhands.nif", _CA + "faceparts/malechildeyes.nif",
+                _CA + "faceparts/malechildmouth.nif", "meshes/clothes/kidoutfit01/outfitkid.nif",
+                _CA + "hair/male/boyhair01.nif"],
+        "hair_color": (0.22, 0.15, 0.1),
+        "animations": CHILD_ANIMATIONS,
+    },
+    "KlamathChildFemale": {
+        "skeleton_nif": _CA + "skeleton.nif",
+        "skeleton_hkx": _CA + "skeleton.hkx",
+        "nif": [_CA + "childfemalehead.nif", _CA + "childhands.nif", _CA + "faceparts/femalechildeyes.nif",
+                _CA + "faceparts/femalechildmouth.nif", "meshes/clothes/kidoutfit02/outfitkid.nif",
+                _CA + "hair/female/girlhair01.nif"],
+        "hair_color": (0.42, 0.27, 0.16),
+        "animations": CHILD_ANIMATIONS,
+    },
     "KlamathSentryBot": {
         "skeleton_nif": _BOT + "characterassets/skeleton.nif",
         "skeleton_hkx": _BOT + "characterassets/skeleton.hkx",
@@ -250,6 +286,7 @@ def _extract_all() -> None:
             "skeleton_nif": str(skel_nif) if skel_nif else None,
             "skeleton_hkx": str(skel_hkx) if skel_hkx else None,
             "meshes": meshes,
+            "hair_color": spec.get("hair_color"),
             "animations": anims_out,
         }
         print(f"[extract] {cname}: nifs={sum(1 for m in meshes if m['nif'])}/{len(meshes)}, skel={bool(skel_nif and skel_hkx)}, "
@@ -558,6 +595,43 @@ def _run_blender(only: str, render_previews: bool) -> None:
             pb.rotation_mode = "QUATERNION"
         return arma, skel_hkx
 
+    def _tint_hair(cname: str, meshes: list[Any], ginfo: dict[str, Any]) -> None:
+        """FO4 hair is a grayscale texture the game tints with the FaceGen hair color: bake the tint, keep the alpha as a cutout."""
+        gray = next((tx for m in ginfo["meshes"] for tx in m["textures"] if "grayscale_d" in Path(tx).name.lower()), None)
+        if gray is None:
+            print(f"[WARN] {cname}: no grayscale hair texture to tint")
+            return
+        img = bpy.data.images.load(gray, check_existing=False)
+        w, h = img.size[0], img.size[1]
+        px = np.array(img.pixels[:], dtype=np.float32).reshape((h, w, 4))
+        r, g, b = ginfo["hair_color"]
+        px[:, :, 0] *= r; px[:, :, 1] *= g; px[:, :, 2] *= b
+        tinted = bpy.data.images.new(f"{cname}_hair_d", w, h, alpha=True)
+        tinted.pixels.foreach_set(px.ravel())
+        out_png = PBR_TEX_DIR / f"{cname}_hair_d.png"
+        tinted.filepath_raw = str(out_png)
+        tinted.file_format = "PNG"
+        tinted.save()
+        bpy.data.images.remove(img)
+        mat = bpy.data.materials.new(f"{cname}_Hair")
+        mat.use_nodes = True
+        nodes, links = mat.node_tree.nodes, mat.node_tree.links
+        bsdf = next(n for n in nodes if n.type == "BSDF_PRINCIPLED")
+        tex = nodes.new("ShaderNodeTexImage")
+        tex.image = tinted
+        cut = nodes.new("ShaderNodeMath")
+        cut.operation = "GREATER_THAN"
+        cut.inputs[1].default_value = 0.42
+        links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
+        links.new(tex.outputs["Alpha"], cut.inputs[0])
+        links.new(cut.outputs[0], bsdf.inputs["Alpha"])
+        bsdf.inputs["Roughness"].default_value = 0.7
+        hair = [m for m in meshes if "hair" in m.name.lower()]
+        for obj in hair:
+            for i in range(len(obj.data.materials)):
+                obj.data.materials[i] = mat
+        print(f"[blender] {cname}: hair tinted {tuple(round(c, 2) for c in (r, g, b))} on {[m.name for m in hair]}")
+
     def _export_creature(cname: str, ginfo: dict[str, Any]) -> None:
         print(f"\n[blender] === Exporting animated creature: {cname} ===")
         _clear_scene()
@@ -739,6 +813,8 @@ def _run_blender(only: str, render_previews: bool) -> None:
         if dropped_groups:
             print(f"[blender] {cname}: {len(dropped_groups)} skin groups with no bone in the armature: {sorted(g for g in dropped_groups if not g.startswith('FO4 Seg'))[:60]}")
         _pbr_rebuild_for_nifs(mesh_nifs)
+        if ginfo.get("hair_color"):
+            _tint_hair(cname, visual_meshes, ginfo)
 
         verts = [v.co for m in visual_meshes for v in m.data.vertices]
         if verts:

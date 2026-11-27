@@ -117,7 +117,12 @@ public partial class TemplePreview
             && Dressed(DowntownNpc("kctorr"), NpcGarmentKind.ArroyoCameronMale)
             && townsfolk.Length >= 25 && townsfolk.All(o => _creatureModels.ContainsKey(o.Source.Key)),
             $"Downtown's townsfolk are not dressed on their presets ({townsfolk.Length} cast, {townsfolk.Count(o => _creatureModels.ContainsKey(o.Source.Key))} rigged).");
-        GD.Print($"KLA001_TOWNSFOLK_MODELS_OK: {townsfolk.Length} Downtown humans stand on FO4 presets; Sulik and Torr in tribal wear, Maida in leather.");
+        PreviewObject[] children = _layout.Objects.Where(o => o.Kind == PreviewKind.Critter
+            && o.Source.Header.Pid is KlamathCreatureCatalog.ChildMalePid or KlamathCreatureCatalog.ChildFemalePid).ToArray();
+        Assert(children.Length == 6 && children.All(c => _creatureModels.TryGetValue(c.Source.Key, out ActorRig? kid)
+            && kid.Spec.Path == (c.Source.Header.Pid == KlamathCreatureCatalog.ChildMalePid ? KlamathCreatureCatalog.ChildMaleModel : KlamathCreatureCatalog.ChildFemaleModel)
+            && kid.Player?.HasAnimation("WalkForward") == true), $"Downtown's {children.Length} children do not carry their FO4 child models.");
+        GD.Print($"KLA001_TOWNSFOLK_MODELS_OK: {townsfolk.Length} Downtown humans stand on FO4 presets; Sulik and Torr in tribal wear, Maida in leather; {children.Length} children on the FO4 child models.");
 
         Exit(PrologueWorldMap.Mall); await Frames();
         Arrived(PrologueWorldMap.Mall, 0, "Downtown→Mall");

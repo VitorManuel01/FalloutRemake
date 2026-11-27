@@ -1775,10 +1775,7 @@ presets FO4 do `ChosenOne`. A roupa segue a arte do critter na RPU (`art/critter
 - [CreatureModels.cs](../../src/Preview/CreatureModels.cs) resolve, em ordem: a tabela de criaturas, Arroyo, Klamath e
   as túnicas.
 
-**Fica de fora.**
-- **Crianças** (`nachld`): um adulto em escala menor não serve.
-- **O corpo de power armor do Canyon** (`hanpwr`).
-- Os dois continuam com a forma provisória.
+**Fica de fora.** O corpo de power armor do Canyon (`hanpwr`), que continua com a forma provisória.
 
 ### Robôs (27/11/2026, pedido do usuário)
 
@@ -1800,10 +1797,25 @@ Os robôs do FO4 não saem pelo mesmo caminho dos bichos. O exportador ganhou tr
 A morte do Sentry Bot é a pose `unconsciousidle`. A do FO4 (`deathexplosion`) quase não mexe o corpo, porque lá a
 queda vem do efeito de explosão.
 
+### Crianças (27/11/2026, pedido do usuário)
+
+As crianças (`Child (Male)` `0x01000034` e `Child (Female)` `0x01000035`, arte `nachld`, 3 de cada em Downtown e 2 no
+Mall, `kchild`) ganharam `KlamathChildMale.glb` e `KlamathChildFemale.glb`:
+- **Peças:** a cabeça de criança do FO4, as mãos, a roupa `kidoutfit01`/`kidoutfit02` e o cabelo (`boyhair01`,
+  `girlhair01`), no esqueleto humano.
+- **Cabelo:** o do FO4 vem em tons de cinza e é tingido pelo FaceGen. O exportador grava a textura já tingida
+  (`hair_color`) e usa o alfa como recorte.
+- **Animações:** parado, andando e correndo (`mt/neutral`), golpes desarmados (`h2h`), reação e duas mortes. Os clipes
+  ficam no lugar, sem deslocamento de raiz.
+- **Tamanho:** cerca de dois terços de um adulto.
+- **Alcance:** o mapeamento é por PID, então vale para essas crianças em qualquer mapa.
+
+
 **Verificação.**
-- Self-test com 738 grupos, dois deles novos: o catálogo das criaturas (com os robôs) e a escalação dos moradores.
+- Self-test com 738 grupos, dois deles novos: o catálogo das criaturas (com os robôs e as crianças) e a escalação dos moradores.
 - `--klamath-test` headless na RPU:
-  - `KLA001_TOWNSFOLK_MODELS_OK`: 27 humanos de Downtown com preset e roupa (Sulik e Torr tribais, Maida de couro);
+  - `KLA001_TOWNSFOLK_MODELS_OK`: 27 humanos de Downtown com preset e roupa (Sulik e Torr tribais, Maida de couro) e as
+    6 crianças com os modelos de criança;
   - `KLA001_CREATURE_MODELS_OK`: Keeng Ra'at, 34 ratos, 2 ratos-toupeira e o Repair Bot em todas as elevações das Rat
     Caves, com skin e clipes `Idle` e `Death1`;
   - o Sentry Bot com o modelo (asserção antes de `KLA001_TOXIC_SENTRY_OK`) e o Mr. Handy com o modelo, ativo e

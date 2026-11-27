@@ -36,6 +36,8 @@ public static class KlamathCreatureCatalog
     public const int RepairBotPid = 0x01000049;    // Rat Caves 1, no script
     public const int SentryBotPid = 0x0100004E;    // Toxic Caves 1 (kcwupass)
     public const int MrHandyPid = 0x010000AC;      // Canyon 1 (kcrob)
+    public const int ChildMalePid = 0x01000034;    // Downtown 3, Mall 2 (kchild)
+    public const int ChildFemalePid = 0x01000035;  // Downtown 3, Mall 2 (kchild)
 
     public const string RatModel = CreatureDir + "KlamathRat.glb";
     public const string MoleRatModel = CreatureDir + "KlamathMoleRat.glb";
@@ -43,6 +45,8 @@ public static class KlamathCreatureCatalog
     public const string MrHandyModel = CreatureDir + "KlamathMrHandy.glb";
     public const string SentryBotModel = CreatureDir + "KlamathSentryBot.glb";
     public const string RepairBotModel = CreatureDir + "KlamathRepairBot.glb";
+    public const string ChildMaleModel = CreatureDir + "KlamathChildMale.glb";
+    public const string ChildFemaleModel = CreatureDir + "KlamathChildFemale.glb";
     public const string BrahminModel = CreatureDir + "Brahmin.glb";
     public const string PigRatModel = KlamathSceneryCatalog.CreaturesDir + "PigRat.glb";
 
@@ -60,6 +64,10 @@ public static class KlamathCreatureCatalog
         new(MrHandyPid, "Weak Mr. Handy", MrHandyModel, KlamathCreatureRig.CreaturePack, .0125f, 1.35f),
         new(SentryBotPid, "Sentry Bot Mk II", SentryBotModel, KlamathCreatureRig.CreaturePack, .0135f, 1.8f),
         new(RepairBotPid, "Repair Bot", RepairBotModel, KlamathCreatureRig.CreaturePack, .0075f, 1.35f),
+        // The children (art nachld): FO4 child head, hands, kid outfit and hair on the human skeleton (134 units with the
+        // hair), about two thirds of an adult's height.
+        new(ChildMalePid, "Child (Male)", ChildMaleModel, KlamathCreatureRig.CreaturePack, .0087f, 1.2f),
+        new(ChildFemalePid, "Child (Female)", ChildFemaleModel, KlamathCreatureRig.CreaturePack, .0087f, 1.2f),
     };
 
     public static KlamathCreatureSpec? For(int pid) => Creatures.FirstOrDefault(c => c.Pid == pid);

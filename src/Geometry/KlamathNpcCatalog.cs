@@ -10,8 +10,8 @@ public sealed record KlamathNpcSpec(string Name, string ModelPath, bool IsFemale
 /// <summary>
 /// 3D casting of the Klamath humans in the KLA-001 maps (presentation only: PIDs, FIDs, scripts and dialogue stay as
 /// they are). The outfit follows the critter's art in <c>art/critters/critters.lst</c> (RPU protos), and the named
-/// NPCs keep one face each; the other townsfolk vary by their object offset. Children (<c>nachld</c>) and the power
-/// armor body in the Canyon (<c>hanpwr</c>) have no model yet and keep the provisional shape.
+/// NPCs keep one face each; the other townsfolk vary by their object offset. The children (<c>nachld</c>) are cast by PID
+/// in <see cref="KlamathCreatureCatalog"/>; the power armor body in the Canyon (<c>hanpwr</c>) has no model yet.
 /// </summary>
 public static class KlamathNpcCatalog
 {
