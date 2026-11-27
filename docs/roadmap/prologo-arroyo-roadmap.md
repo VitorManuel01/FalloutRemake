@@ -88,7 +88,7 @@ Estes itens permanecem independentes da narrativa de Arroyo e podem avançar sem
 4. **`CMP-001` — Base de Grupo (*Full Party Control*):** estrutura de aliados controláveis manualmente e inventário individual (testável com **Smoke** ou fixture antes de Sulik/Vic em Klamath).
    - **Andamento (21/11, worktree Claude, não integrado):** 1ª fatia com o Smoke no argarden: aliado do time 0 jogado à mão em combate, resultado e morte (`destroy_p_proc` do `acdog`) persistidos. Inventário individual, modo autônomo e foco de câmera ficam para as próximas fatias. Ver [cmp-001-party-control.md](cmp-001-party-control.md).
    - **Depende de Klamath:** o inventário individual espera o Sulik (`kcsulik`, único `party_add` de Klamath). O Vic não entra no grupo em Klamath ([kla-001-klamath-audit.md](kla-001-klamath-audit.md)).
-5. **`KLA-001` — Klamath, auditoria multi-mapa (21/11, worktree Claude, não integrado):** `--klamath-report` cobre os 7 mapas (9–14, 48), as entradas do `city.txt`, o grafo de saídas, o elenco, o escambo, o grupo e os 14 opcodes que faltam ao interpretador. Próxima fatia: travessia viva. Ver [kla-001-klamath-audit.md](kla-001-klamath-audit.md).
+5. **`KLA-001` — Klamath: encerrado em 27/11/2026 no `main` (fatias 1–38, `a9f4b33`..`d44df18`).** As pendências de regra e de apresentação estão na seção 44 da auditoria. Registro original (21/11, worktree Claude): `--klamath-report` cobre os 7 mapas (9–14, 48), as entradas do `city.txt`, o grafo de saídas, o elenco, o escambo, o grupo e os 14 opcodes que faltam ao interpretador. Próxima fatia: travessia viva. Ver [kla-001-klamath-audit.md](kla-001-klamath-audit.md).
 
 ---
 

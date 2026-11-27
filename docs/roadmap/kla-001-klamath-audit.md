@@ -1,5 +1,6 @@
 # KLA-001 — Klamath: auditoria multi-mapa
 
+> **Encerrado em 27/11/2026:** fatias 1–38 no `main` (`a9f4b33`..`d44df18`); o que ficou de fora está na [seção 44](#44-encerramento-do-kla-001-27112026).
 > **Worktree:** Claude (`agent/claude-work`), 21/11/2026. Não integrado. Fatia 1: auditoria (a9f4b33). Fatia 2: travessia (seção 6). Fatia 3: portas (seção 7). Fatia 4a: conversas dos mercadores e do Torr (seção 8).
 > **Ferramenta:** `--klamath-report` ([KlamathAudit.cs](../../tools/TempleInspector/KlamathAudit.cs)). Reusa a auditoria por mapa do PRL-01 ([ArroyoPrologueScriptAudit.cs](../../tools/TempleInspector/ArroyoPrologueScriptAudit.cs), saída do `--prologue-script-report` idêntica byte a byte).
 > **Leitura estática:** nada é executado. Alcançabilidade e ordem de ramos são inferência.
@@ -1687,3 +1688,53 @@ usuário em 27/11/2026. [WorldKlamathVicDoor.cs](../../src/Runtime/WorldKlamathV
 A `Validate-Temple` passou com 35/35 na RPU (com `KLA001_VIC_DOOR_OK` no `godot-klamath`) e 34/34 no Vanilla.
 [KlamathTalkReport.cs](../../tools/TempleInspector/KlamathTalkReport.cs)
 [KlamathTravelPreviewChecks.cs](../../src/Preview/KlamathTravelPreviewChecks.cs)
+
+## 44. Encerramento do KLA-001 (27/11/2026)
+
+O KLA-001 foi encerrado por decisão do usuário em 27/11/2026. As fatias 1–38 estão no `main`, de `a9f4b33` a `d44df18`.
+As seções 6–43 trazem a verificação de cada fatia. O que ficou de fora está listado abaixo, separado entre regra de
+jogo e apresentação.
+
+### Os brâmanes de Downtown (`zcbrahmn`), lido e não implementado
+
+São três critters em Downtown com o `zcbrahmn.int` RPU (2502 bytes, SHA-256 `0DA0050E…EFACABE2`, mensagens da lista
+203).
+
+- **`map_enter_p_proc`:**
+  - na primeira carga, põe o brâmane no time 2 com o pacote de IA 6;
+  - agenda **só** o `timed_event_p_proc` de `fixed_param 3`, de 0 a 1 s depois.
+- **`fixed_param` 1 (passeio, `animate_move_obj_to_tile` a 1–3 hexes) e 2 (mugidos, mensagens 201–205).** Nada no
+  script agenda esses dois timers. São código morto, como o `fixed_param 2` das crianças (seção 29).
+- **`fixed_param` 3 (o que roda), a cada 120–300 s.** Com `random(1, 3) == 1`:
+  - mostra a mensagem 206 (":: GRUNT ::") em balão;
+  - cria o objeto `0x20004EC` (o esterco) no hex atrás do brâmane, na direção `(rotação + 3) % 6`.
+- **`push_p_proc`.** Se quem empurra é do grupo e passa no `do_check` de ST, o brâmane cai (animações 14, 20 e 48) e
+  levanta 10–30 s depois (`fixed_param 4`, animação 37).
+- **`use_obj_on_p_proc`.** Os PIDs 124, 125, 310, 311, 469 e 542 são consumidos (`rm_obj_from_inven` e `destroy`) e
+  derrubam o brâmane do mesmo jeito.
+- **Descrições.** Mensagens 100 e 105.
+
+**Por que fica de fora.** O único efeito com regra de jogo é perder o item usado no brâmane. Implementar o resto exige
+duas peças que o runtime não tem: cenário criado por script que persiste no checkpoint (o esterco) e um estado de
+critter caído fora de combate. Fica como pendência da camada de apresentação, que está sendo alterada em outro
+worktree (`CreatureModels`, `CombatViewAdapter`).
+
+### O que mais fica de fora
+
+| Item | Script ou origem | Tipo | Onde está descrito |
+|---|---|---|---|
+| Alarme de invasão e furto do estoque | `trespass`, `stuff` (MVAR 17 dos Duntons) | regra | seção 9 |
+| Mensagem de entrada ao pisar no gatilho | `ktsmoke` (`spatial_p_proc`, mensagem 100 uma vez) | texto | — |
+| Placas que aparecem conforme a reputação | `zswsign` (`set_obj_visibility` por GVAR 1 e `beacon_rep`) | apresentação | — |
+| Portas e fogo animados | `csopen3`, `animfrvr` | apresentação | — |
+| Iluminação sazonal e mensagem de entrada do Canyon | `map_enter_p_proc` dos mapas, `klacanyn` | apresentação | seções 24 e 31 |
+| Balão sobre a cabeça nas falas espontâneas | `float_msg` dos moradores | apresentação | seções 27 e 28 |
+| Estado do vício no HUD | perk 57 | apresentação | seção 35 |
+| Contador Geiger | PIDs 52 e 207, ausentes dos mapas | regra | seção 36 |
+| `pickup_p_proc` dos geckos | `zcgecko` (não alcançável) | regra | seção 37 |
+| Pé de cabra, ferramentas, trancar e plantar armadilha | `kivicdor` (`Pry_Door`, `Set_Lock`, `Set_Trap`) | regra | seção 43 |
+
+**Estado final verificado na fatia 38 (`d44df18`):**
+- self-test com 733 grupos;
+- `--klamath-talk-report` e `--klamath-travel-report` na RPU e no Vanilla;
+- `Validate-Temple.ps1` com 35/35 passos na RPU e 34/34 no Vanilla.
