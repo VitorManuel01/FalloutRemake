@@ -147,6 +147,7 @@ public partial class TemplePreview : Node3D
 			_hud.EntryRequested = GoToEntry; _hud.FrameRequested = FrameAll; _hud.OpenRequested = ChooseFolder;
 			_hud.ElevationRequested = elevation => TryInspectionElevation(elevation);
 			_hud.FilterChanged = (_, _) => ApplyFilters(); _hud.CycleRequested = CycleSelection;
+			_hud.InspectionVisibilityChanged = OnInspectionVisibilityChanged;
 			_hud.WalkModeRequested = ToggleWalkMode; _hud.ResetWalkerRequested = ResetWalker;
 			_hud.DoorUseRequested = UseSelectedDoor;
 			_hud.LockpickRequested = UseSelectedLockpick;
@@ -448,12 +449,12 @@ public partial class TemplePreview : Node3D
 		BuildArchitecture();
 		ApplyCombatCorpses();
 		_sharedHighlightMesh ??= _resources.Own(new CylinderMesh { TopRadius = .72f, BottomRadius = .72f, Height = .025f, RadialSegments = 48 });
-		_sharedHighlightMaterial ??= _resources.Own(new StandardMaterial3D { AlbedoColor = new Color(.9f, .75f, .36f, .4f), Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
-			ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, NoDepthTest = false });
+		_sharedHighlightMaterial ??= _resources.Own(new StandardMaterial3D { AlbedoColor = new Color(1.0f, 0.86f, 0.14f, 0.28f), Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+			ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, NoDepthTest = true });
 		_highlight = new MeshInstance3D { Name = "Selection", Mesh = _sharedHighlightMesh,
 			MaterialOverride = _sharedHighlightMaterial, Visible = false };
 		_world.AddChild(_highlight);
-		_sharedArrowMaterial ??= _resources.Own(new StandardMaterial3D { AlbedoColor = new Color("f1d28d"), ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, NoDepthTest = true });
+		_sharedArrowMaterial ??= _resources.Own(new StandardMaterial3D { AlbedoColor = new Color(1.0f, 0.90f, 0.15f), ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, NoDepthTest = true });
 		_arrow = new MeshInstance3D { MaterialOverride = _sharedArrowMaterial };
 		_world.AddChild(_arrow);
 		if (_elevation == _map.Prefix.Header.EnteringElevation)
@@ -544,7 +545,28 @@ public partial class TemplePreview : Node3D
 		RefreshContainerLocator();
 		RefreshNpcRouteView();
 		ApplyNatureModels();
+		ApplyKlamathFilterVisibility();
 		ApplyWorldVisualCleanup();
+	}
+
+	private void OnInspectionVisibilityChanged(bool visible)
+	{
+		if (!visible)
+		{
+			if (!_cameraRotationEnabled) _yaw = DefaultIsometricYaw;
+			_camera.Size = Mathf.Clamp(_camera.Size, MinGameplayZoom, MaxGameplayZoom);
+			if (!_test && !_checkingNavigation) ClampFocusToScrollBounds();
+		}
+		_cameraDirty = true;
+		UpdateCamera();
+		_lastRouteHoverScreen = new(-9999f, -9999f);
+		if (_walkMode && !InCombat && _hoverHex is int activeHex)
+		{
+			_hud.HoverHex(activeHex, true);
+			if (_hoverCost != null) { _hoverCost.Visible = visible; _hoverCost.Text = visible ? activeHex.ToString() : ""; }
+		}
+		if (_selected != null) SelectObject(_selected);
+		else RefreshWorldVisualCleanup();
 	}
 
 	public override void _Process(double delta)
@@ -716,8 +738,8 @@ public partial class TemplePreview : Node3D
 		{
 			if (key.PhysicalKeycode == Key.F) OpenHudSkilldex();
 			if (key.PhysicalKeycode == Key.Home) FrameAll();
-			if (_cameraRotationEnabled && key.PhysicalKeycode == Key.Q) _yaw -= Mathf.Pi / 6;
-			if (_cameraRotationEnabled && key.PhysicalKeycode == Key.E) _yaw += Mathf.Pi / 6;
+			if ((_cameraRotationEnabled || _hud.InspectionVisible) && key.PhysicalKeycode == Key.Q) _yaw -= Mathf.Pi / 6;
+			if ((_cameraRotationEnabled || _hud.InspectionVisible) && key.PhysicalKeycode == Key.E) _yaw += Mathf.Pi / 6;
 			if (key.PhysicalKeycode == Key.U) UseSelectedDoor();
 			if (key.PhysicalKeycode == Key.L) UseSelectedLockpick();
 			if (key.PhysicalKeycode is Key.Enter or Key.KpEnter) UseExit();
@@ -741,19 +763,26 @@ public partial class TemplePreview : Node3D
 		if (input is InputEventMouseButton { Pressed: true } mouse)
 		{
 			if (_hud.MouseOverPanelAt(mouse.Position)) return;
+			float minZoom = _hud.InspectionVisible ? 2.5f : MinGameplayZoom;
+			float maxZoom = _hud.InspectionVisible ? 160f : MaxGameplayZoom;
 			if (mouse.ButtonIndex == MouseButton.WheelUp)
 			{
-				_camera.Size = Mathf.Clamp(_camera.Size * .86f, MinGameplayZoom, MaxGameplayZoom);
+				_camera.Size = Mathf.Clamp(_camera.Size * .86f, minZoom, maxZoom);
 				if (!_test && !_checkingNavigation) ClampFocusToScrollBounds();
 				UpdateCamera();
 			}
 			if (mouse.ButtonIndex == MouseButton.WheelDown)
 			{
-				_camera.Size = Mathf.Clamp(_camera.Size / .86f, MinGameplayZoom, MaxGameplayZoom);
+				_camera.Size = Mathf.Clamp(_camera.Size / .86f, minZoom, maxZoom);
 				if (!_test && !_checkingNavigation) ClampFocusToScrollBounds();
 				UpdateCamera();
 			}
-			if (mouse.ButtonIndex == MouseButton.Left) { if (_walkMode) HandleMovementClick(mouse.Position, mouse.DoubleClick); else TryFriendlyClick(mouse.Position); }
+			if (mouse.ButtonIndex == MouseButton.Left)
+			{
+				if (_walkMode) HandleMovementClick(mouse.Position, mouse.DoubleClick);
+				else if (_hud.InspectionVisible) Pick(mouse.Position);
+				else TryFriendlyClick(mouse.Position);
+			}
 		}
 		if (input is InputEventMouseMotion motion && (motion.ButtonMask & MouseButtonMask.Middle) != 0 && !_hud.MouseOverPanelAt(motion.Position))
 			DragCamera(motion.Relative);
@@ -777,7 +806,7 @@ public partial class TemplePreview : Node3D
 		|| (_navigation != null && _navigation.IsExit(tile));
 	private void ClampFocusToScrollBounds()
 	{
-		if (_scrollBounds == null || _layout == null) return;
+		if (_hud.InspectionVisible || _scrollBounds == null || _layout == null) return;
 		Vector2 view = GetViewport().GetVisibleRect().Size;
 		double aspect = view.Y > 1f ? view.X / view.Y : 16.0 / 9.0;
 		double bottomHud = view.Y > 1f && _hud.Modular.Visible
@@ -877,7 +906,7 @@ public partial class TemplePreview : Node3D
 	private void Pick(Vector2 screen)
 	{
 		Vector3 origin = _camera.ProjectRayOrigin(screen), end = origin + _camera.ProjectRayNormal(screen) * 700;
-		PreviewObject? obj = InteractionObjectAtScreen(screen);
+		PreviewObject? obj = _hud.InspectionVisible ? InspectorObjectAtScreen(screen) : InteractionObjectAtScreen(screen);
 		if (obj != null) SelectObject(obj);
 		else
 		{
@@ -893,15 +922,56 @@ public partial class TemplePreview : Node3D
 	private void SelectObject(PreviewObject obj)
 	{
 		_selected = obj; ObjectHeader h = obj.Source.Header;
-		_highlight!.Position = Point(obj.Position, .04f); _highlight.Visible = true;
-		GroundPoint facing = FalloutGrid.Facing(h.Rotation);
-		Vector3 start = Point(obj.Position, .1f), tip = start + new Vector3((float)facing.X, 0, (float)facing.Z) * 1.25f;
-		using var line = new ImmediateMesh(); line.SurfaceBegin(Mesh.PrimitiveType.Lines);
-		line.SurfaceAddVertex(start); line.SurfaceAddVertex(tip);
-		Vector3 side = new Vector3(-(float)facing.Z, 0, (float)facing.X) * .18f;
-		Vector3 back = (tip - start).Normalized() * .3f;
-		line.SurfaceAddVertex(tip); line.SurfaceAddVertex(tip - back + side);
-		line.SurfaceAddVertex(tip); line.SurfaceAddVertex(tip - back - side); line.SurfaceEnd(); _arrow!.Mesh = line; _arrow.Visible = true;
+		Vector3 indicatorPos = Point(obj.Position, .05f);
+		GroundPoint rawFacing = FalloutGrid.Facing(h.Rotation);
+		Vector3 dir = new((float)rawFacing.X, 0f, (float)rawFacing.Z);
+		float circleRadius = .72f;
+		if (TryGetKlamathInspectorPose(obj.Source.Key, out Vector3 placedCenter, out float placedYaw, out float placedRadius))
+		{
+			indicatorPos = new Vector3(placedCenter.X, placedCenter.Y + .06f, placedCenter.Z);
+			dir = new Vector3(Mathf.Sin(placedYaw), 0f, Mathf.Cos(placedYaw));
+			circleRadius = Math.Clamp(placedRadius, .48f, 1.55f);
+		}
+		if (dir.LengthSquared() < 0.001f) dir = Vector3.Back;
+		else dir = dir.Normalized();
+
+		_highlight!.Position = indicatorPos;
+		_highlight.Scale = new Vector3(circleRadius / .72f, 1f, circleRadius / .72f);
+
+		// Crisp bright-yellow directional circle + facing arrow (visible ONLY in Inspector Mode!)
+		Vector3 center = new(indicatorPos.X, indicatorPos.Y + .05f, indicatorPos.Z);
+		Vector3 right = new(-dir.Z, 0f, dir.X);
+		float arrowLen = MathF.Max(1.05f, circleRadius + 0.55f);
+		Vector3 tip = center + dir * arrowLen;
+		using var line = new ImmediateMesh();
+		line.SurfaceBegin(Mesh.PrimitiveType.Lines);
+		const int ringSegs = 40;
+		for (int i = 0; i < ringSegs; i++)
+		{
+			float a0 = i * Mathf.Tau / ringSegs;
+			float a1 = (i + 1) * Mathf.Tau / ringSegs;
+			Vector3 p0 = center + new Vector3(Mathf.Cos(a0) * circleRadius, 0f, Mathf.Sin(a0) * circleRadius);
+			Vector3 p1 = center + new Vector3(Mathf.Cos(a1) * circleRadius, 0f, Mathf.Sin(a1) * circleRadius);
+			line.SurfaceAddVertex(p0); line.SurfaceAddVertex(p1);
+			// Double-thickness outer rim for instant readability at any zoom
+			Vector3 q0 = center + new Vector3(Mathf.Cos(a0) * (circleRadius + 0.045f), 0f, Mathf.Sin(a0) * (circleRadius + 0.045f));
+			Vector3 q1 = center + new Vector3(Mathf.Cos(a1) * (circleRadius + 0.045f), 0f, Mathf.Sin(a1) * (circleRadius + 0.045f));
+			line.SurfaceAddVertex(q0); line.SurfaceAddVertex(q1);
+		}
+		// Directional shaft + bold arrowhead pointing strictly toward the object's front (+Z in local space)
+		line.SurfaceAddVertex(center); line.SurfaceAddVertex(tip);
+		line.SurfaceAddVertex(center + right * 0.03f); line.SurfaceAddVertex(tip + right * 0.03f);
+		line.SurfaceAddVertex(center - right * 0.03f); line.SurfaceAddVertex(tip - right * 0.03f);
+		Vector3 headBase = tip - dir * 0.34f;
+		line.SurfaceAddVertex(tip); line.SurfaceAddVertex(headBase + right * 0.22f);
+		line.SurfaceAddVertex(tip); line.SurfaceAddVertex(headBase - right * 0.22f);
+		line.SurfaceAddVertex(headBase + right * 0.22f); line.SurfaceAddVertex(headBase - right * 0.22f);
+		line.SurfaceEnd();
+		_arrow!.Mesh = line;
+
+		bool showGizmo = _hud.InspectionVisible && !InspectorOpen;
+		_highlight.Visible = showGizmo;
+		_arrow.Visible = showGizmo;
 		string title = obj.Kind switch { PreviewKind.Wall => "Parede", PreviewKind.Door => "Porta", PreviewKind.Exit => "Saída",
 			PreviewKind.Critter => "Criatura", PreviewKind.Item => "Item", PreviewKind.Marker => "Marcador", _ => "Cenário" };
 		title = EntityPresentation.Role(obj.Source) switch { EntityVisualRole.Barrier => "Obstáculo", EntityVisualRole.LightSource => "Fonte de luz", EntityVisualRole.Container => "Recipiente", _ => title };

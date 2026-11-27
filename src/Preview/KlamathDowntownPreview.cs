@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -22,14 +22,21 @@ public partial class TemplePreview
 {
     private sealed record KlamathRoofRegion(KlamathRoofCluster Cluster, Node3D Node);
     private sealed record KlamathDoorVisual(PreviewObject Door, Node3D Pivot, float BaseYaw, bool IsFenceGate);
+    private sealed record KlamathInspectorProp(PreviewObject Obj, Aabb WorldBounds, Vector3 Center, float YawRadians, float Radius, string FilterKey);
 
     private bool _klamathSceneTest;
     private Node3D? _klamathRoot;
+    private Node3D? _klamathWallsNode;
+    private Node3D? _klamathRoofsNode;
+    private Node3D? _klamathDoorsNode;
+    private Node3D? _klamathPropsNode;
     private KlamathWallPlan? _klamathWallPlan;
     private readonly List<KlamathRoofRegion> _klamathRoofs = new();
     private readonly Dictionary<string, KlamathDoorVisual> _klamathDoors = new(StringComparer.Ordinal);
     private readonly List<OmniLight3D> _klamathLights = new();
     private readonly Dictionary<string, string> _klamathLabels = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, KlamathInspectorProp> _klamathInspectorPose = new(StringComparer.Ordinal);
+    private readonly List<KlamathInspectorProp> _klamathInspectorPicks = new();
     private int _klamathWallCount, _klamathPropCount, _klamathSignCount, _klamathMissingCount;
 
     private bool KlamathDowntownActive => ArchitectureActive && _klamathRoot != null && IsInstanceValid(_klamathRoot);
@@ -37,11 +44,17 @@ public partial class TemplePreview
     private void ClearKlamathDowntownState()
     {
         _klamathRoot = null;
+        _klamathWallsNode = null;
+        _klamathRoofsNode = null;
+        _klamathDoorsNode = null;
+        _klamathPropsNode = null;
         _klamathWallPlan = null;
         _klamathRoofs.Clear();
         _klamathDoors.Clear();
         _klamathLights.Clear();
         _klamathLabels.Clear();
+        _klamathInspectorPose.Clear();
+        _klamathInspectorPicks.Clear();
         _klamathWallCount = _klamathPropCount = _klamathSignCount = _klamathMissingCount = 0;
     }
 
@@ -92,6 +105,7 @@ public partial class TemplePreview
             _layout.Origin);
 
         var wallsNode = new Node3D { Name = "KlamathWalls" };
+        _klamathWallsNode = wallsNode;
         _klamathRoot.AddChild(wallsNode);
 
         // Emit continuous dual-sided PBR architectural walls (beveled Art-Deco, 3-zone Buckner masonry, sinusoidal shacks)
@@ -140,19 +154,8 @@ public partial class TemplePreview
             }
         }
 
-        // 1c. Batch sculpted Blender KitV2 non-repetitive angular concrete-shear & rebar ruins (_A / _B variants)!
-        foreach (KlamathRuinRun ruin in _klamathWallPlan.Ruins)
-        {
-            string rAsset = KlamathSceneryCatalog.RuinSlopeAsset(ruin.ConnectsAtFrom, ruin.ConnectsAtTo, ruin.VariantSeed);
-            float nativeLen = (ruin.ConnectsAtFrom != ruin.ConnectsAtTo) ? 1.65f : 1.45f;
-            float sx = Math.Clamp((float)((ruin.To - ruin.From) / nativeLen), 0.45f, 2.6f);
-            float rYaw = ruin.Axis == WallAxis.X ? 0f : -Mathf.Pi * 0.5f;
-            GroundPoint rMid = ruin.Axis == WallAxis.X
-                ? new GroundPoint((ruin.From + ruin.To) * 0.5, ruin.Perp)
-                : new GroundPoint(ruin.Perp, (ruin.From + ruin.To) * 0.5);
-            AddBatchTransform(wallBatches, rAsset,
-                new Transform3D(new Basis(Vector3.Up, rYaw) * Basis.FromScale(new Vector3(sx, 1f, 1f)), Point(rMid, 0f)));
-        }
+        // 1c. Ruined wall segments are built procedurally by EmitRuinGeometry together with the intact walls
+        //     (same materials and world-space UVs), so they no longer come from the KitV2 ruin GLBs.
 
         // 1c.2. Batch sculpted 3D Interior Wood-Lath & Brick-Under-Plaster Decay Modules (nec071..089 & nec115..124)!
         if (_klamathWallPlan.InteriorDecays != null)
@@ -183,6 +186,11 @@ public partial class TemplePreview
 
             Transform3D tf = BuildKlamathWallTransform(asset.Bounds, piece);
             bool isFence = piece.Kind is KlamathWallPieceKind.FenceRail or KlamathWallPieceKind.FencePost;
+            if (isFence && _klamathTerrainPlan != null)
+            {
+                float fenceY = _klamathTerrainPlan.SampleSurfaceHeight(piece.Center);
+                tf.Origin = new Vector3(tf.Origin.X, tf.Origin.Y + fenceY, tf.Origin.Z);
+            }
             var dict = isFence ? fenceBatches : wallBatches;
             if (!dict.TryGetValue(assetPath, out var list))
                 dict[assetPath] = list = new List<Transform3D>();
@@ -203,6 +211,7 @@ public partial class TemplePreview
 
         // 2. Build precision wall-snapped per-building 3D roofs (recessed parapet roofs, sinusoidal shack roofs & vaporized 2nd-story ruins!)
         var roofsRoot = new Node3D { Name = "KlamathRoofs" };
+        _klamathRoofsNode = roofsRoot;
         _klamathRoot.AddChild(roofsRoot);
         if (_klamathTerrainPlan != null)
         {
@@ -217,6 +226,7 @@ public partial class TemplePreview
 
         // 3. Build hinge-animated 3D doors aligned to their wall runs
         var doorsNode = new Node3D { Name = "KlamathDoors" };
+        _klamathDoorsNode = doorsNode;
         _klamathRoot.AddChild(doorsNode);
         var doorsByKey = _layout.Objects.Where(o => o.Kind == PreviewKind.Door).ToDictionary(o => o.Source.Key);
         foreach (KlamathDoorPlacement dp in _klamathWallPlan.Doors)
@@ -292,68 +302,276 @@ public partial class TemplePreview
 
             pivot.Rotation = new Vector3(0f, baseYaw, 0f);
             _klamathDoors[dp.SourceKey] = new KlamathDoorVisual(doorObj, pivot, baseYaw, dp.IsFenceGate);
+            // Register door pose for effortless Inspector Mode picking & yellow directional gizmo
+            float halfW = (float)(dp.Width * 0.5);
+            Vector3 dHalf = dp.Axis == WallAxis.X ? new Vector3(halfW, (float)(dp.Height * 0.5), 0.16f) : new Vector3(0.16f, (float)(dp.Height * 0.5), halfW);
+            Vector3 dCenter = Point(dp.Center, (float)(dp.Height * 0.5));
+            var doorPick = new KlamathInspectorProp(doorObj, new Aabb(dCenter - dHalf, dHalf * 2f), Point(dp.Center, 0f), baseYaw, MathF.Max(0.55f, halfW), "exit");
+            _klamathInspectorPose[dp.SourceKey] = doorPick;
+            _klamathInspectorPicks.Add(doorPick);
             if (_bodies.TryGetValue(dp.SourceKey, out StaticBody3D? dBody))
                 SuppressAllKlamathBodyVisuals(dBody);
         }
 
-        // 4. Build Scenery, Containers, Furniture, Street Fixtures, Flora, and 11 Exclusive Signage/Posters
+        // 4. Build Scenery, Containers, Furniture, Street Fixtures, Flora, Signage & Classic Slaughterhouse Gore
         var propsNode = new Node3D { Name = "KlamathProps" };
+        _klamathPropsNode = propsNode;
         _klamathRoot.AddChild(propsNode);
 
         var propBatches = new Dictionary<string, List<Transform3D>>(StringComparer.OrdinalIgnoreCase);
         var brownBatches = new Dictionary<string, List<Transform3D>>(StringComparer.OrdinalIgnoreCase);
         int warmLightsAdded = 0;
 
+        // First hide invisible map blockers & unmapped auxiliary barriers/lights
         foreach (PreviewObject obj in _layout.Objects)
         {
-            if (obj.Hidden) continue;
-            if (obj.Kind is not (PreviewKind.Scenery or PreviewKind.Item)) continue;
-
+            if (obj.Hidden || obj.Kind is not (PreviewKind.Scenery or PreviewKind.Item)) continue;
             string art = obj.Kind == PreviewKind.Item ? ItemArt(obj) : SceneryArt(obj);
             if (string.IsNullOrEmpty(art)) continue;
-
-            if (art.Equals("block.frm", StringComparison.OrdinalIgnoreCase))
+            if (art.Equals("block.frm", StringComparison.OrdinalIgnoreCase)
+                || (KlamathSceneryCatalog.TryResolveProp(art, obj.Source.Header.Tile) == null
+                    && EntityPresentation.Role(obj.Source) is EntityVisualRole.Barrier or EntityVisualRole.LightSource))
             {
-                if (_bodies.TryGetValue(obj.Source.Key, out StaticBody3D? blkBody))
-                    SuppressAllKlamathBodyVisuals(blkBody);
-                continue;
-            }
-
-            KlamathPropSpec? spec = KlamathSceneryCatalog.TryResolveProp(art, obj.Source.Header.Tile);
-            if (spec == null)
-            {
-                if (EntityPresentation.Role(obj.Source) is EntityVisualRole.Barrier or EntityVisualRole.LightSource
-                    && _bodies.TryGetValue(obj.Source.Key, out StaticBody3D? auxBody))
+                if (_bodies.TryGetValue(obj.Source.Key, out StaticBody3D? auxBody))
                     SuppressAllKlamathBodyVisuals(auxBody);
-                continue;
             }
+        }
 
-            if (_bodies.TryGetValue(obj.Source.Key, out StaticBody3D? body))
+        // Run Pure .NET multi-tile pair fusion & deduplication!
+        KlamathPlannedProp[] plannedProps = KlamathSceneryCatalog.PlanProps(_layout.Objects, SceneryArt, ItemArt);
+
+        // Three-pass placement:
+        // Pass 0 places ALL beds first & records their exact 3D AABBs;
+        // Pass 1 places tables, desks, dressers, fixtures & clutter (pushing dressers & dining tables clear of placed beds so nothing overlaps a bed — Rev 7 & 10!);
+        // Pass 2 aligns dining/office/pool chairs cleanly to their placed tables/desks AND separates chairs from beds (Reviews 3, 10, 21, 24)!
+        static bool IsBedPassProp(KlamathPlannedProp p) =>
+            p.Spec.SnapHeadboardToWall || p.ArtStem is "bed1" or "bed2";
+        static bool IsAlignableChair(string stem) =>
+            stem is "ss104" or "ss105" or "ss108" or "ss109" or "ss110" or "ss112" or "ss114" or "ss118" or "bvs03" or "char04";
+        static bool IsDiningTableStem(string stem) =>
+            stem is "ss101" or "tbl1000" or "tbl2000" or "tbl3000" or "bvs26" or "bvs28" or "ltable3" or "ltable5" or "table1" or "table2" or "tblmetl2" or "tblrust4";
+
+        var placedTables = new List<(string Stem, GroundPoint Center, double HalfX, double HalfZ, bool IsRound)>();
+        var placedDesks = new List<(GroundPoint Center, float Yaw)>();
+        var placedBedRects = new List<(double MinX, double MaxX, double MinZ, double MaxZ)>();
+
+        void PlacePlannedProp(KlamathPlannedProp planned, bool chairPass)
+        {
+            PreviewObject obj = planned.Primary;
+            KlamathPropSpec spec = planned.Spec;
+
+            // Suppress provisional pink obstacle boxes for EVERY planned prop (both Pass 0/1 and Pass 2 chairs!)
+            foreach (string coveredKey in planned.CoveredKeys)
             {
-                body.SetMeta("prop_model", true);
-                SuppressAllKlamathBodyVisuals(body);
+                if (_bodies.TryGetValue(coveredKey, out StaticBody3D? body))
+                {
+                    body.SetMeta("prop_model", true);
+                    SuppressAllKlamathBodyVisuals(body);
+                }
+                _klamathLabels[coveredKey] = spec.DisplayLabel;
             }
 
-            if (spec.Category == KlamathPropCategory.SuppressOnly) continue;
+            if (spec.Category == KlamathPropCategory.SuppressOnly) return;
+
+            if (spec.SuppressOnAsphaltOrInterior && _klamathTerrainPlan != null
+                && IsKlamathAsphaltOrInterior(planned.Position, _klamathTerrainPlan))
+                return;
 
             ArroyoAsset? asset = LoadArroyoAsset(spec.AssetPath);
-            if (asset == null) { _klamathMissingCount++; continue; }
+            if (asset == null) { _klamathMissingCount++; return; }
 
-            Vector3 worldPos = Point(obj.Position, spec.HeightOffset);
+            GroundPoint placePos = planned.Position;
             float yaw = spec.YawRadians;
+
+            // Item 2: Position Footlocker (ID 108) cleanly centered right at the foot of its adjacent bed facing +Z toward the camera!
+            if (planned.ArtStem == "footlkr1" && placedBedRects.Count > 0)
+            {
+                var nearBed = placedBedRects
+                    .Select(b => (Rect: b, Cx: 0.5 * (b.MinX + b.MaxX), Cz: 0.5 * (b.MinZ + b.MaxZ)))
+                    .OrderBy(b => (b.Cx - placePos.X) * (b.Cx - placePos.X) + (b.Cz - placePos.Z) * (b.Cz - placePos.Z))
+                    .First();
+                double bd2 = (nearBed.Cx - placePos.X) * (nearBed.Cx - placePos.X) + (nearBed.Cz - placePos.Z) * (nearBed.Cz - placePos.Z);
+                if (bd2 <= 3.6 * 3.6)
+                {
+                    placePos = new GroundPoint(nearBed.Cx, nearBed.Rect.MaxZ + 0.34);
+                    yaw = 0f;
+                }
+            }
+            // Review 1: Sidewalk fixtures follow the parallel building facade behind them so Golden Gecko's streetlamp stays on the SOUTH sidewalk right beside the fire hydrant!
+            if (spec.PlaceAtSidewalkCurb && _klamathTerrainPlan != null)
+                placePos = SnapToKlamathSidewalkCurb(placePos, _klamathTerrainPlan, _klamathWallPlan);
+
+            if (spec.FaceNearestStreet && _klamathTerrainPlan != null)
+                yaw = ResolveNearestKlamathStreetYaw(placePos, _klamathTerrainPlan, yaw, _klamathWallPlan);
+
+            // Review 20: Orient every toilet strictly toward its room's doorway with tank flush against back wall!
+            if (planned.ArtStem is "toilet1" or "toilet2" or "toilet5" && _klamathWallPlan != null)
+            {
+                (placePos, yaw) = SnapToiletFacingNearestDoor(placePos, spec, asset.Bounds, yaw, _klamathWallPlan);
+            }
+            // Reviews 4, 7, 12, 23: Real-AABB snapping against OUR 3D walls for beds, dressers, bookcases, couches, leaning boards & corner computer desk!
+            else if ((spec.SnapBackToWall || spec.SnapHeadboardToWall) && _klamathWallPlan != null)
+            {
+                (placePos, yaw) = SnapBackToNearestKlamathWall(placePos, spec, asset.Bounds, yaw, _klamathWallPlan);
+            }
+            // Reviews 3, 21, 24: Align chairs cleanly to their placed tables/desks during Pass 2!
+            else if (chairPass)
+            {
+                if (planned.ArtStem == "bvs03" && placedDesks.Count > 0)
+                {
+                    var nearDesk = placedDesks
+                        .OrderBy(d => (d.Center.X - placePos.X) * (d.Center.X - placePos.X) + (d.Center.Z - placePos.Z) * (d.Center.Z - placePos.Z))
+                        .First();
+                    double d2 = (nearDesk.Center.X - placePos.X) * (nearDesk.Center.X - placePos.X) + (nearDesk.Center.Z - placePos.Z) * (nearDesk.Center.Z - placePos.Z);
+                    if (d2 <= 3.0 * 3.0)
+                    {
+                        // Tuck chair neatly right in front of desk1's kneewell facing straight into the desk!
+                        placePos = new GroundPoint(nearDesk.Center.X + MathF.Sin(nearDesk.Yaw) * 0.72, nearDesk.Center.Z + MathF.Cos(nearDesk.Yaw) * 0.72);
+                        yaw = nearDesk.Yaw + Mathf.Pi;
+                    }
+                }
+                else if (planned.ArtStem == "char04" && obj.Source.Header.Tile is 18874 or 18876 or 18878)
+                {
+                    // Review 24: All 3 Bathhouse concrete chairs face ClassicPoolTable (ID 302) cleanly clear of flamp5!
+                    var poolTable = placedTables.FirstOrDefault(t => t.Stem == "tbl3000" && Math.Abs(t.Center.X - placePos.X) < 3.6 && Math.Abs(t.Center.Z - placePos.Z) < 3.6);
+                    if (poolTable.Stem != null)
+                        yaw = MathF.Atan2((float)(poolTable.Center.X - placePos.X), (float)(poolTable.Center.Z - placePos.Z));
+                }
+                else if (planned.ArtStem.StartsWith("ss1", StringComparison.Ordinal) && placedTables.Count > 0)
+                {
+                    var bestTbl = placedTables
+                        .Select(t => (Tbl: t, Dist: Math.Sqrt((t.Center.X - placePos.X) * (t.Center.X - placePos.X) + (t.Center.Z - placePos.Z) * (t.Center.Z - placePos.Z))))
+                        .OrderBy(x => x.Dist)
+                        .First();
+                    if (bestTbl.Dist <= 2.75)
+                    {
+                        var t = bestTbl.Tbl;
+                        double dx = placePos.X - t.Center.X;
+                        double dz = placePos.Z - t.Center.Z;
+                        double len = Math.Sqrt(dx * dx + dz * dz);
+                        if (len > 0.05)
+                        {
+                            if (t.IsRound)
+                            {
+                                double ux = dx / len, uz = dz / len;
+                                double seatDist = Math.Max(t.HalfX, t.HalfZ) + 0.36;
+                                placePos = new GroundPoint(t.Center.X + ux * seatDist, t.Center.Z + uz * seatDist);
+                            }
+                            else
+                            {
+                                // Snap onto clean orthogonal side of rectangular table (preserving side-by-side offset when 2 chairs share a long side!)
+                                double normX = Math.Abs(dx) / Math.Max(0.25, t.HalfX);
+                                double normZ = Math.Abs(dz) / Math.Max(0.25, t.HalfZ);
+                                if (normX > normZ)
+                                {
+                                    double sx = dx >= 0 ? 1.0 : -1.0;
+                                    double clampedZ = Math.Clamp(placePos.Z, t.Center.Z - Math.Max(0.10, t.HalfZ - 0.25), t.Center.Z + Math.Max(0.10, t.HalfZ - 0.25));
+                                    placePos = new GroundPoint(t.Center.X + sx * (t.HalfX + 0.36), clampedZ);
+                                }
+                                else
+                                {
+                                    double sz = dz >= 0 ? 1.0 : -1.0;
+                                    double clampedX = Math.Clamp(placePos.X, t.Center.X - Math.Max(0.10, t.HalfX - 0.25), t.Center.X + Math.Max(0.10, t.HalfX - 0.25));
+                                    placePos = new GroundPoint(clampedX, t.Center.Z + sz * (t.HalfZ + 0.36));
+                                }
+                            }
+                            // Face strictly toward the table center!
+                            yaw = MathF.Atan2((float)(t.Center.X - placePos.X), (float)(t.Center.Z - placePos.Z));
+                        }
+                    }
+                }
+            }
+
+            // Reviews 11, 12, 22, 26: Real-AABB wall clearance against OUR 3D walls!
+            if (spec.AvoidWallClip && !spec.SnapBackToWall && !spec.SnapHeadboardToWall && _klamathWallPlan != null)
+                placePos = PushClearOfKlamathWalls(placePos, spec, asset.Bounds, yaw, _klamathWallPlan);
+
+            // Review 10: Guarantee chairs, dressers & bedroom tables NEVER overlap any placed bed's real 3D footprint!
+            if (placedBedRects.Count > 0 && !IsBedPassProp(planned)
+                && (chairPass || planned.ArtStem == "dresr3" || IsDiningTableStem(planned.ArtStem)))
+            {
+                float pScale = ComputeKlamathPropScale(asset.Bounds, spec);
+                float pc = MathF.Abs(MathF.Cos(yaw)), ps = MathF.Abs(MathF.Sin(yaw));
+                double phx = chairPass ? 0.34 : Math.Clamp((pc * asset.Bounds.Size.X + ps * asset.Bounds.Size.Z) * 0.5 * pScale, 0.30, 1.10);
+                double phz = chairPass ? 0.34 : Math.Clamp((ps * asset.Bounds.Size.X + pc * asset.Bounds.Size.Z) * 0.5 * pScale, 0.30, 1.10);
+                GroundPoint pushed = PushClearOfPlacedBeds(placePos, phx, phz, placedBedRects);
+                if (pushed != placePos)
+                {
+                    placePos = pushed;
+                    if (_klamathWallPlan != null)
+                        placePos = PushClearOfKlamathWalls(placePos, spec, asset.Bounds, yaw, _klamathWallPlan);
+                }
+            }
+
+            float groundY = 0f;
+            if (!spec.WallMounted && _klamathTerrainPlan != null)
+            {
+                // Review 15: Sample min across 4 chassis corners + center for wide vehicle wrecks so cars NEVER hover over terrain slopes!
+                if (spec.Category == KlamathPropCategory.Vehicle && spec.TargetWidth > 1.8f)
+                {
+                    float yc = _klamathTerrainPlan.SampleSurfaceHeight(placePos);
+                    float y1 = _klamathTerrainPlan.SampleSurfaceHeight(new GroundPoint(placePos.X - 1.15, placePos.Z - 0.65));
+                    float y2 = _klamathTerrainPlan.SampleSurfaceHeight(new GroundPoint(placePos.X + 1.15, placePos.Z - 0.65));
+                    float y3 = _klamathTerrainPlan.SampleSurfaceHeight(new GroundPoint(placePos.X - 1.15, placePos.Z + 0.65));
+                    float y4 = _klamathTerrainPlan.SampleSurfaceHeight(new GroundPoint(placePos.X + 1.15, placePos.Z + 0.65));
+                    groundY = MathF.Min(yc, MathF.Min(MathF.Min(y1, y2), MathF.Min(y3, y4))) - 0.025f;
+                }
+                else
+                {
+                    groundY = _klamathTerrainPlan.SampleSurfaceHeight(placePos);
+                }
+            }
+            if (spec.Category == KlamathPropCategory.Flora && !spec.DisplayLabel.Equals("Tree", StringComparison.Ordinal))
+                groundY -= 0.022f;
+            Vector3 worldPos = Point(placePos, spec.HeightOffset + groundY);
             bool skipMeshOverDoor = false;
 
             if (spec.WallMounted && _klamathWallPlan != null)
-                (worldPos, yaw, skipMeshOverDoor) = SnapToNearestKlamathWall(obj.Position, spec, yaw, _klamathWallPlan);
+                (worldPos, yaw, skipMeshOverDoor) = SnapToNearestKlamathWall(placePos, spec, yaw, _klamathWallPlan);
 
             if (!skipMeshOverDoor)
             {
                 Transform3D tf = BuildKlamathPropTransform(asset.Bounds, worldPos, spec, yaw);
+                Aabb worldBounds = TransformAabb(asset.Bounds, tf);
+
+                // Record tables, desks & beds during Pass 1 for Pass 2 alignment & overlap clearance!
+                if (!chairPass)
+                {
+                    if (IsDiningTableStem(planned.ArtStem))
+                    {
+                        bool isRound = planned.ArtStem is "tbl1000" or "tbl2000" or "table1" or "table2";
+                        placedTables.Add((planned.ArtStem, placePos, worldBounds.Size.X * 0.5, worldBounds.Size.Z * 0.5, isRound));
+                    }
+                    else if (planned.ArtStem == "desk1")
+                    {
+                        placedDesks.Add((placePos, yaw));
+                    }
+                    else if (spec.SnapHeadboardToWall || planned.ArtStem is "bed1" or "bed2")
+                    {
+                        placedBedRects.Add((worldBounds.Position.X, worldBounds.End.X, worldBounds.Position.Z, worldBounds.End.Z));
+                    }
+                }
+
+                // Register actual placed 3D prop AABB & facing yaw for effortless Inspector Mode clicking & yellow directional circle!
+                Vector3 pickCenter = new(worldBounds.Position.X + worldBounds.Size.X * 0.5f, worldBounds.Position.Y, worldBounds.Position.Z + worldBounds.Size.Z * 0.5f);
+                float pickRad = Math.Clamp(MathF.Max(worldBounds.Size.X, worldBounds.Size.Z) * 0.52f, 0.45f, 1.55f);
+                var inspRec = new KlamathInspectorProp(obj, worldBounds, pickCenter, yaw, pickRad, "scenery");
+                foreach (string coveredKey in planned.CoveredKeys)
+                    _klamathInspectorPose[coveredKey] = inspRec;
+                _klamathInspectorPicks.Add(inspRec);
 
                 if (spec.Category == KlamathPropCategory.Signage)
                 {
                     SpawnKlamathSingleNode(propsNode, $"Sign_{obj.Source.Offset}", asset, tf, castShadow: true);
                     _klamathSignCount++;
+                }
+                else if (obj.Kind == PreviewKind.Item && planned.ArtStem is "pelt2itm" or "pelt1itm"
+                    && _bodies.TryGetValue(obj.Source.Key, out StaticBody3D? itemBody))
+                {
+                    // Item 17: Attach pickupable 3D Golden Gecko Pelt directly to its StaticBody3D so picking it up removes it from the floor!
+                    Transform3D localTf = new Transform3D(Basis.Identity, -itemBody.Position) * tf;
+                    SpawnKlamathSingleNode(itemBody, $"PickupItem_{obj.Source.Offset}", asset, localTf, castShadow: true);
+                    _klamathPropCount++;
                 }
                 else if (spec.TintEarthBrown)
                 {
@@ -371,32 +589,51 @@ public partial class TemplePreview
                 }
             }
 
-            _klamathLabels[obj.Source.Key] = spec.DisplayLabel;
-
-            if (spec.EmitWarmLight && warmLightsAdded < 18)
+            if (spec.EmitWarmLight && (spec.AnimatedFlame || warmLightsAdded < 20))
             {
-                float lightY = spec.Category == KlamathPropCategory.StreetFixture && !spec.AnimatedFlame && !spec.WallMounted
-                    ? 2.65f : MathF.Min(2.02f, spec.HeightOffset + 0.35f);
+                bool isGooseneckPole = spec.PlaceAtSidewalkCurb && spec.FaceNearestStreet;
+                float lightY = isGooseneckPole
+                    ? 2.55f
+                    : (spec.Category == KlamathPropCategory.StreetFixture && !spec.AnimatedFlame && !spec.WallMounted
+                        ? 2.35f : MathF.Min(2.02f, spec.HeightOffset + 0.56f));
+                GroundPoint lightGround = isGooseneckPole
+                    ? new GroundPoint(placePos.X + MathF.Sin(yaw) * 1.35f, placePos.Z + MathF.Cos(yaw) * 1.35f)
+                    : placePos;
                 var light = new OmniLight3D
                 {
                     Name = $"KlaLight_{obj.Source.Offset}",
-                    Position = Point(obj.Position, lightY),
-                    LightColor = spec.AnimatedFlame ? new Color("ffab60") : (spec.WallMounted ? new Color("f4ece2") : new Color("fff2e2")),
-                    LightEnergy = spec.AnimatedFlame ? 1.45f : (spec.WallMounted ? 0.28f : 0.62f),
-                    OmniRange = spec.AnimatedFlame ? 5.6f : (spec.WallMounted ? 4.2f : 5.0f),
-                    OmniAttenuation = 1.75f,
+                    Position = Point(lightGround, groundY + lightY),
+                    LightColor = spec.AnimatedFlame ? new Color("ff8c38") : (spec.WallMounted ? new Color("f4ece2") : new Color("fff2e2")),
+                    LightEnergy = spec.AnimatedFlame ? 1.85f : (spec.WallMounted ? 0.28f : 0.62f),
+                    OmniRange = spec.AnimatedFlame ? 6.8f : (spec.WallMounted ? 4.2f : 5.2f),
+                    OmniAttenuation = spec.AnimatedFlame ? 1.45f : 1.75f,
                     ShadowEnabled = false
                 };
                 propsNode.AddChild(light);
                 _klamathLights.Add(light);
-                warmLightsAdded++;
+                if (spec.AnimatedFlame)
+                    RegisterTempleFlickerLight(light, TempleFireKind.Campfire, obj.Source.Offset);
+                else
+                    warmLightsAdded++;
             }
 
             if (spec.AnimatedFlame)
             {
-                AddKlamathFlame(propsNode, Point(obj.Position, spec.Category == KlamathPropCategory.StreetFixture && spec.DisplayLabel.Contains("Barrel") ? 0.92f : 0.28f), obj.Source.Offset);
+                // Item 4: Authentic Fallout 4 HD animated flipbook fire, embers, smoke wisps & looping FO4 fire audio!
+                Vector3 fireWorld = Point(placePos, groundY + 0.14f);
+                AttachTempleHdFire(propsNode, fireWorld, fireWorld, TempleFireKind.Campfire, obj.Source.Offset, _worldResources);
             }
         }
+
+        foreach (KlamathPlannedProp p in plannedProps)
+            if (IsBedPassProp(p)) PlacePlannedProp(p, chairPass: false);
+        foreach (KlamathPlannedProp p in plannedProps)
+            if (!IsBedPassProp(p) && !IsAlignableChair(p.ArtStem)) PlacePlannedProp(p, chairPass: false);
+        foreach (KlamathPlannedProp p in plannedProps)
+            if (!IsBedPassProp(p) && IsAlignableChair(p.ArtStem)) PlacePlannedProp(p, chairPass: true);
+
+        // 4b. Classic Fallout 2 Visceral Slaughterhouse Gore for all authored dead critters in Klamath Downtown (Item 9!)
+        BuildKlamathSlaughterhouseGore(propsNode, propBatches);
 
         EmitKlamathMultiMeshBatches(propsNode, propBatches, applyWallCutout: false, castShadow: true);
 
@@ -487,6 +724,83 @@ public partial class TemplePreview
             }
         }
         WallAxis expectedAxis = MathF.Abs(defaultYaw) > 0.7f ? WallAxis.Z : WallAxis.X;
+        // Review 8: For wall lamps (wlamp3/wlamp7), mount strictly on the ACTUAL side of the wall where rawPos sits, with lantern facing strictly OUTWARD!
+        if (spec.Category == KlamathPropCategory.StreetFixture)
+        {
+            double bestLampScore = double.MaxValue;
+            KlamathWallRun? bestLampWall = null;
+            foreach (KlamathWallRun run in plan.Runs)
+            {
+                double along = run.Axis == WallAxis.X ? rawPos.X : rawPos.Z;
+                double perp = run.Axis == WallAxis.X ? rawPos.Z : rawPos.X;
+                if (along < run.From - 0.35 || along > run.To + 0.35) continue;
+                double d = Math.Abs(perp - run.Perp);
+                if (d > 1.85) continue;
+                double score = d + (run.Axis == expectedAxis ? -0.35 : 0.0);
+                if (score < bestLampScore) { bestLampScore = score; bestLampWall = run; }
+            }
+            if (bestLampWall == null)
+                return (Point(rawPos, heightOffset), defaultYaw, false);
+
+            double lampAlong = bestLampWall.Axis == WallAxis.X ? rawPos.X : rawPos.Z;
+            foreach (KlamathWallOpening op in bestLampWall.Openings)
+            {
+                double maxClear = op.Kind == KlamathOpeningKind.VicBulkheadDoor ? 2.15 : 0.85;
+                if (!IsDoorOpeningKind(op.Kind) || Math.Abs(lampAlong - op.CenterAlong) > maxClear) continue;
+                if (op.Kind == KlamathOpeningKind.VicBulkheadDoor)
+                    return (Point(rawPos, heightOffset), defaultYaw, true);
+                heightOffset = MathF.Max(heightOffset, 2.28f);
+            }
+
+            double rawPerp = bestLampWall.Axis == WallAxis.X ? rawPos.Z : rawPos.X;
+            double side = rawPerp >= bestLampWall.Perp ? 1.0 : -1.0;
+            // Wall-mount plate sits strictly at local Z=0 (V4 Kla_Classic_WallLamp.glb!) so placing at halfT + 0.015 kisses the wall face cleanly!
+            double mountOffset = bestLampWall.Thickness * 0.5 + 0.015;
+            GroundPoint lampSnapped = bestLampWall.Axis == WallAxis.X
+                ? new GroundPoint(lampAlong, bestLampWall.Perp + side * mountOffset)
+                : new GroundPoint(bestLampWall.Perp + side * mountOffset, lampAlong);
+            float outYaw = bestLampWall.Axis == WallAxis.X
+                ? (side >= 0 ? 0f : Mathf.Pi)
+                : (side >= 0 ? Mathf.Pi * 0.5f : -Mathf.Pi * 0.5f);
+            return (Point(lampSnapped, heightOffset), outYaw, false);
+        }
+
+        // Items 10, 12, 16: Wall mirrors (bath01 Buckner office East wall & bath02 Bathhouse North wall) mount strictly
+        // on the INTERIOR wall face with flat back (local Z=0) kissing plaster and mirror glass strictly facing into the room!
+        if (spec.DisplayLabel == "Mirror")
+        {
+            double bestMirDist = 2.25;
+            KlamathWallRun? bestMir = null;
+            foreach (KlamathWallRun run in plan.Runs)
+            {
+                if (run.Axis != expectedAxis) continue;
+                double along = expectedAxis == WallAxis.X ? rawPos.X : rawPos.Z;
+                double perp = expectedAxis == WallAxis.X ? rawPos.Z : rawPos.X;
+                if (along < run.From - 0.35 || along > run.To + 0.35) continue;
+                double d = Math.Abs(perp - run.Perp);
+                if (d < bestMirDist) { bestMirDist = d; bestMir = run; }
+            }
+            if (bestMir == null)
+                return (Point(rawPos, heightOffset), defaultYaw, false);
+
+            double mAlong = bestMir.Axis == WallAxis.X ? rawPos.X : rawPos.Z;
+            double mPerp = bestMir.Axis == WallAxis.X ? rawPos.Z : rawPos.X;
+            double mSide;
+            if (!bestMir.IsInteriorDivider && bestMir.NegIsInside != bestMir.PosIsInside)
+                mSide = bestMir.PosIsInside ? 1.0 : -1.0;
+            else
+                mSide = mPerp >= bestMir.Perp ? 1.0 : -1.0;
+
+            double mountOff = bestMir.Thickness * 0.5 + 0.015;
+            GroundPoint mirPos = bestMir.Axis == WallAxis.X
+                ? new GroundPoint(mAlong, bestMir.Perp + mSide * mountOff)
+                : new GroundPoint(bestMir.Perp + mSide * mountOff, mAlong);
+            float mirYaw = bestMir.Axis == WallAxis.X
+                ? (mSide >= 0 ? 0f : Mathf.Pi)
+                : (mSide >= 0 ? Mathf.Pi * 0.5f : -Mathf.Pi * 0.5f);
+            return (Point(mirPos, heightOffset), mirYaw, false);
+        }
+
         double bestDist = 1.85;
         KlamathWallRun? best = null;
         foreach (KlamathWallRun run in plan.Runs)
@@ -507,12 +821,12 @@ public partial class TemplePreview
             return (Point(rawPos, heightOffset), defaultYaw, false);
 
         double alongVal = expectedAxis == WallAxis.X ? rawPos.X : rawPos.Z;
-        // Center/clamp wall-mounted signage (e.g. Golden Gecko sign klasign2!) into the solid bay between windows/doorways so signs NEVER cover windows!
+        // Center wall-mounted signage cleanly into its solid bay between windows/doorways (Item 9: Blades Razors sign ID 310!)
         if (spec.Category == KlamathPropCategory.Signage && best.Openings.Length > 0)
         {
             double signHalf = spec.TargetWidth * 0.5;
-            bool overlapsOpening = best.Openings.Any(o => Math.Abs(alongVal - o.CenterAlong) < o.Width * 0.5 + signHalf + 0.06);
-            if (overlapsOpening)
+            bool nearOpening = best.Openings.Any(o => Math.Abs(alongVal - o.CenterAlong) < o.Width * 0.5 + signHalf + 0.65);
+            if (nearOpening)
             {
                 var orderedOps = best.Openings.OrderBy(o => o.CenterAlong).ToArray();
                 var clearBays = new List<(double A0, double A1)>();
@@ -538,22 +852,10 @@ public partial class TemplePreview
 
                     var chosen = clearBays.OrderBy(b => Math.Abs(ClampIntoBay(alongVal, b, signHalf) - alongVal)).First();
 
-                    alongVal = (chosen.A1 - chosen.A0 <= spec.TargetWidth + 1.15)
+                    alongVal = (chosen.A1 - chosen.A0 <= spec.TargetWidth + 3.40)
                         ? 0.5 * (chosen.A0 + chosen.A1)
                         : ClampIntoBay(alongVal, chosen, signHalf);
                 }
-            }
-        }
-        // Prevent wall lanterns (wlamp3/wlamp7) from floating in the middle of doorway leaves or Vic's Vault bulkhead!
-        if (spec.Category == KlamathPropCategory.StreetFixture)
-        {
-            foreach (KlamathWallOpening op in best.Openings)
-            {
-                double maxClear = op.Kind == KlamathOpeningKind.VicBulkheadDoor ? 2.15 : 0.85;
-                if (!IsDoorOpeningKind(op.Kind) || Math.Abs(alongVal - op.CenterAlong) > maxClear) continue;
-                if (op.Kind == KlamathOpeningKind.VicBulkheadDoor)
-                    return (Point(rawPos, heightOffset), defaultYaw, true);
-                heightOffset = MathF.Max(heightOffset, 2.28f);
             }
         }
 
@@ -565,31 +867,603 @@ public partial class TemplePreview
         return (Point(snapped, heightOffset), defaultYaw, false);
     }
 
+    private static float ComputeKlamathPropScale(Aabb bounds, KlamathPropSpec spec)
+    {
+        if (spec.PreserveNativeScale) return 1.0f;
+        Vector3 sz = bounds.Size;
+        float maxHoriz = MathF.Max(0.05f, MathF.Max(sz.X, sz.Z));
+        float h = MathF.Max(0.05f, sz.Y);
+        float sw = spec.TargetWidth / maxHoriz;
+        float sh = spec.TargetHeight / h;
+        return Math.Clamp(MathF.Min(sw, sh * 1.15f), 0.002f, 4.0f);
+    }
+
     private static Transform3D BuildKlamathPropTransform(Aabb bounds, Vector3 worldPos, KlamathPropSpec spec, float yaw)
     {
         Vector3 sz = bounds.Size;
-        float scale;
-        if (spec.PreserveNativeScale)
+        float scale = ComputeKlamathPropScale(bounds, spec);
+
+        // Gooseneck streetlamps keep XY pole base at (0,0); Wall lamps & Mirrors keep Z mount plate at 0 so back kisses wall flush!
+        Vector3 centerOff = (spec.PlaceAtSidewalkCurb && spec.FaceNearestStreet && spec.DisplayLabel != "Mailbox")
+            ? new(0f, -bounds.Position.Y, 0f)
+            : (spec.WallMounted && (spec.Category == KlamathPropCategory.StreetFixture || spec.DisplayLabel == "Mirror"))
+                ? new(-(bounds.Position.X + sz.X * 0.5f), -bounds.Position.Y, 0f)
+                : new(
+                    -(bounds.Position.X + sz.X * 0.5f),
+                    -bounds.Position.Y,
+                    -(bounds.Position.Z + sz.Z * 0.5f));
+
+        Basis rotBasis = MathF.Abs(spec.TiltRollRadians) > 0.01f
+            ? new Basis(Vector3.Up, yaw) * new Basis(Vector3.Forward, spec.TiltRollRadians)
+            : new Basis(Vector3.Up, yaw);
+
+        return new Transform3D(Basis.Identity, worldPos)
+            * new Transform3D(rotBasis.Scaled(Vector3.One * scale), Vector3.Zero)
+            * new Transform3D(Basis.Identity, centerOff);
+    }
+
+    private static Aabb TransformAabb(Aabb local, Transform3D tf)
+    {
+        Vector3 p0 = local.Position;
+        Vector3 s = local.Size;
+        Vector3 mn = new(float.MaxValue, float.MaxValue, float.MaxValue);
+        Vector3 mx = new(float.MinValue, float.MinValue, float.MinValue);
+        for (int ix = 0; ix < 2; ix++)
+        for (int iy = 0; iy < 2; iy++)
+        for (int iz = 0; iz < 2; iz++)
         {
-            scale = 1.0f;
+            Vector3 w = tf * new Vector3(p0.X + ix * s.X, p0.Y + iy * s.Y, p0.Z + iz * s.Z);
+            mn = new Vector3(MathF.Min(mn.X, w.X), MathF.Min(mn.Y, w.Y), MathF.Min(mn.Z, w.Z));
+            mx = new Vector3(MathF.Max(mx.X, w.X), MathF.Max(mx.Y, w.Y), MathF.Max(mx.Z, w.Z));
+        }
+        return new Aabb(mn, mx - mn);
+    }
+
+    private static bool IsKlamathAsphaltOrInterior(GroundPoint localPos, KlamathTerrainPlan terrain)
+    {
+        foreach (KlamathRoofCluster rc in terrain.RoofClusters)
+        {
+            if (rc.ContainsPoint(localPos, terrain.Origin, margin: 0.40))
+                return true;
+        }
+        int? sq = FalloutGrid.SquareAt(new GroundPoint(localPos.X + terrain.Origin.X, localPos.Z + terrain.Origin.Z));
+        if (!sq.HasValue) return false;
+        int gx = 99 - (sq.Value % 100);
+        int gz = sq.Value / 100;
+        int sx = Math.Clamp(gx * KlamathTerrainBuilder.SubRes + 2, 0, terrain.SplatWidth - 1);
+        int sz = Math.Clamp(gz * KlamathTerrainBuilder.SubRes + 2, 0, terrain.SplatHeight - 1);
+        int idx = (sz * terrain.SplatWidth + sx) * 4;
+        if (idx + 3 >= terrain.SplatRgba.Length) return false;
+        // R = Asphalt road, A = Wood Interior floor
+        return terrain.SplatRgba[idx] > 100 || terrain.SplatRgba[idx + 3] > 100;
+    }
+
+    /// <summary>
+    /// Samples Klamath's asphalt road splatmap around a streetlamp pole (and checks any immediate parallel building facade
+    /// directly behind it so corner-adjacent fixtures like Golden Gecko's streetlamp t=19330 stay on the SOUTH sidewalk
+    /// beside the fire hydrant!) and returns the exact yaw pointing OUT OVER the nearest street (Review 1!).
+    /// </summary>
+    private static float ResolveNearestKlamathStreetYaw(
+        GroundPoint localPos,
+        KlamathTerrainPlan terrain,
+        float fallbackYaw,
+        KlamathWallPlan? wallPlan = null)
+    {
+        // Review 1: If an exterior building facade runs parallel right behind this sidewalk fixture (within 1.50m perp,
+        // allowing 1.95m corner-extension so t=19330 at (-47.63,-28.50) locks onto Golden Gecko's South facade!), use its outward normal!
+        if (wallPlan != null)
+        {
+            double bestWallScore = double.MaxValue;
+            float bestWallYaw = fallbackYaw;
+            bool foundWall = false;
+            foreach (KlamathWallRun run in wallPlan.Runs)
+            {
+                if (run.IsInteriorDivider) continue;
+                double along = run.Axis == WallAxis.X ? localPos.X : localPos.Z;
+                double perp = run.Axis == WallAxis.X ? localPos.Z : localPos.X;
+                double da = along < run.From ? run.From - along : along > run.To ? along - run.To : 0.0;
+                if (da > 1.95) continue;
+                double dp = Math.Abs(perp - run.Perp);
+                if (dp < 0.20 || dp > 2.15) continue;
+                double side = perp >= run.Perp ? 1.0 : -1.0;
+                // Only match if fixture is on the EXTERIOR side of this facade (checking exterior face style too so roof-overhang RedBrick/ArtDeco facades like Buckner West are never skipped!)
+                bool sideIsExterior = side > 0
+                    ? (!run.PosIsInside || run.PosFaceStyle != KlamathWallStyle.InteriorPlaster)
+                    : (!run.NegIsInside || run.NegFaceStyle != KlamathWallStyle.InteriorPlaster);
+                if (!sideIsExterior) continue;
+                double score = dp + da * 0.85;
+                if (score < bestWallScore)
+                {
+                    bestWallScore = score;
+                    bestWallYaw = run.Axis == WallAxis.X
+                        ? (side > 0 ? 0f : Mathf.Pi)
+                        : (side > 0 ? Mathf.Pi * 0.5f : -Mathf.Pi * 0.5f);
+                    foundWall = true;
+                }
+            }
+            if (foundWall) return bestWallYaw;
+        }
+
+        double sumDx = 0.0, sumDz = 0.0, totalW = 0.0;
+        double bestDistSq = double.MaxValue;
+        double nearestDx = 0.0, nearestDz = 0.0;
+
+        for (double ox = -7.0; ox <= 7.0; ox += 0.85)
+        {
+            for (double oz = -7.0; oz <= 7.0; oz += 0.85)
+            {
+                double d2 = ox * ox + oz * oz;
+                if (d2 < 0.8 * 0.8 || d2 > 7.2 * 7.2) continue;
+                int? sq = FalloutGrid.SquareAt(new GroundPoint(localPos.X + ox + terrain.Origin.X, localPos.Z + oz + terrain.Origin.Z));
+                if (!sq.HasValue) continue;
+                int gx = 99 - (sq.Value % 100);
+                int gz = sq.Value / 100;
+                if ((uint)gx >= KlamathTerrainBuilder.GridSize || (uint)gz >= KlamathTerrainBuilder.GridSize) continue;
+                int sx = Math.Clamp(gx * KlamathTerrainBuilder.SubRes + 2, 0, terrain.SplatWidth - 1);
+                int sz = Math.Clamp(gz * KlamathTerrainBuilder.SubRes + 2, 0, terrain.SplatHeight - 1);
+                int idx = (sz * terrain.SplatWidth + sx) * 4;
+                if (idx >= terrain.SplatRgba.Length || terrain.SplatRgba[idx] < 140) continue;
+
+                double w = 1.0 / (d2 + 0.5);
+                sumDx += ox * w;
+                sumDz += oz * w;
+                totalW += w;
+                if (d2 < bestDistSq)
+                {
+                    bestDistSq = d2;
+                    nearestDx = ox;
+                    nearestDz = oz;
+                }
+            }
+        }
+
+        if (totalW <= 1e-6) return fallbackYaw;
+        double vx = sumDx / totalW;
+        double vz = sumDz / totalW;
+        if (vx * vx + vz * vz < 0.04) { vx = nearestDx; vz = nearestDz; }
+        // Snap cleanly to the dominant street-perpendicular cardinal direction (+Z, -Z, +X, -X)
+        if (Math.Abs(vx) >= Math.Abs(vz))
+            return vx >= 0 ? Mathf.Pi * 0.5f : -Mathf.Pi * 0.5f;
+        return vz >= 0 ? 0f : Mathf.Pi;
+    }
+
+    /// <summary>
+    /// Moves sidewalk street fixtures (streetlamps, broken lamp stubs, fire hydrants, stop signs) away from building
+    /// facades and places them cleanly ON the concrete sidewalk ~0.46m back from the asphalt street curb — NEVER inside
+    /// a wall and NEVER out on the asphalt roadway (Items 5 &amp; 6!).
+    /// </summary>
+    private static GroundPoint SnapToKlamathSidewalkCurb(
+        GroundPoint rawPos,
+        KlamathTerrainPlan terrain,
+        KlamathWallPlan? wallPlan)
+    {
+        static bool IsAsphaltAt(GroundPoint p, KlamathTerrainPlan t)
+        {
+            int? sq = FalloutGrid.SquareAt(new GroundPoint(p.X + t.Origin.X, p.Z + t.Origin.Z));
+            if (!sq.HasValue) return false;
+            int gx = 99 - (sq.Value % 100);
+            int gz = sq.Value / 100;
+            if ((uint)gx >= KlamathTerrainBuilder.GridSize || (uint)gz >= KlamathTerrainBuilder.GridSize) return false;
+            GroundPoint c = FalloutGrid.SquareCenter(sq.Value) - t.Origin;
+            double u = Math.Clamp((p.X - (c.X - FalloutGrid.FloorWidth * 0.5)) / FalloutGrid.FloorWidth, 0.0, 0.999);
+            double v = Math.Clamp((p.Z - (c.Z - FalloutGrid.FloorDepth * 0.5)) / FalloutGrid.FloorDepth, 0.0, 0.999);
+            int sx = Math.Clamp(gx * KlamathTerrainBuilder.SubRes + (int)(u * KlamathTerrainBuilder.SubRes), 0, t.SplatWidth - 1);
+            int sz = Math.Clamp(gz * KlamathTerrainBuilder.SubRes + (int)(v * KlamathTerrainBuilder.SubRes), 0, t.SplatHeight - 1);
+            int idx = (sz * t.SplatWidth + sx) * 4;
+            return idx < t.SplatRgba.Length && t.SplatRgba[idx] > 125;
+        }
+
+        static bool IsOnSidewalk(GroundPoint p, KlamathTerrainPlan t)
+            => t.StreetPlan != null && t.StreetPlan.SampleSidewalkElevation(p, t.Origin) > 0.005f;
+
+        float streetYaw = ResolveNearestKlamathStreetYaw(rawPos, terrain, 0f, wallPlan);
+        // Unit vector pointing strictly toward nearest asphalt street (+Z for 0, -Z for PI, +X for +PI/2, -X for -PI/2)
+        double dx = Math.Round(Math.Sin(streetYaw));
+        double dz = Math.Round(Math.Cos(streetYaw));
+        if (Math.Abs(dx) < 0.5 && Math.Abs(dz) < 0.5) return rawPos;
+
+        // Walk along (dx, dz) in 6cm increments to find the exact 3D curb lip where raised concrete sidewalk ends and asphalt begins!
+        double? tCurb = null;
+        bool sawSidewalk = false;
+        for (double t = -1.2; t <= 4.6; t += 0.06)
+        {
+            var probe = new GroundPoint(rawPos.X + dx * t, rawPos.Z + dz * t);
+            bool onSw = IsOnSidewalk(probe, terrain);
+            bool onAsp = IsAsphaltAt(probe, terrain);
+            if (onSw && !onAsp)
+            {
+                sawSidewalk = true;
+                continue;
+            }
+            if ((sawSidewalk && !onSw) || onAsp)
+            {
+                tCurb = t;
+                break;
+            }
+        }
+        if (!tCurb.HasValue) return rawPos;
+
+        // Place strictly ON the concrete sidewalk, 0.38m behind the 3D curb lip (clearly near street, NEVER on asphalt!)
+        double tTarget = tCurb.Value - 0.38;
+
+        // Guarantee >= 0.88m clearance from any building wall parallel to this street (never inside/hugging walls!)
+        if (wallPlan != null)
+        {
+            WallAxis wallAxis = Math.Abs(dz) > 0.5 ? WallAxis.X : WallAxis.Z;
+            foreach (KlamathWallRun run in wallPlan.Runs)
+            {
+                if (run.Axis != wallAxis) continue;
+                double along = wallAxis == WallAxis.X ? rawPos.X : rawPos.Z;
+                if (along < run.From - 0.65 || along > run.To + 0.65) continue;
+                double rawPerp = wallAxis == WallAxis.X ? rawPos.Z : rawPos.X;
+                double dir = wallAxis == WallAxis.X ? dz : dx;
+                double signedFromWall = (rawPerp - run.Perp) * dir;
+                if (signedFromWall > -0.90 && signedFromWall < 2.2)
+                {
+                    double minClearT = (run.Thickness * 0.5 + 0.88) - signedFromWall;
+                    if (tTarget < minClearT)
+                        tTarget = Math.Min(minClearT, tCurb.Value - 0.24);
+                }
+            }
+        }
+
+        tTarget = Math.Clamp(tTarget, -1.2, 3.0);
+        var placed = new GroundPoint(rawPos.X + dx * tTarget, rawPos.Z + dz * tTarget);
+        // Hard safety check: if the placed point stepped off concrete onto asphalt, nudge 0.28m back onto concrete sidewalk
+        if (IsAsphaltAt(placed, terrain))
+            placed = new GroundPoint(placed.X - dx * 0.28, placed.Z - dz * 0.28);
+        return placed;
+    }
+
+    /// <summary>
+    /// Orients every Klamath toilet (<c>toilet1/2/5</c>) strictly facing its room's doorway (+Z) with its rear tank (-Z)
+    /// snapped flush against the opposite wall (Review 20!).
+    /// </summary>
+    private static (GroundPoint Pos, float Yaw) SnapToiletFacingNearestDoor(
+        GroundPoint rawPos,
+        KlamathPropSpec spec,
+        Aabb bounds,
+        float defaultYaw,
+        KlamathWallPlan plan)
+    {
+        float faceYaw = defaultYaw;
+        KlamathDoorPlacement? nearDoor = plan.Doors
+            .Where(d => !d.IsFenceGate)
+            .OrderBy(d => (d.Center.X - rawPos.X) * (d.Center.X - rawPos.X) + (d.Center.Z - rawPos.Z) * (d.Center.Z - rawPos.Z))
+            .FirstOrDefault();
+        if (nearDoor != null)
+        {
+            double dx = nearDoor.Center.X - rawPos.X;
+            double dz = nearDoor.Center.Z - rawPos.Z;
+            if (dx * dx + dz * dz <= 5.5 * 5.5)
+            {
+                if (Math.Abs(dx) >= Math.Abs(dz))
+                    faceYaw = dx >= 0 ? Mathf.Pi * 0.5f : -Mathf.Pi * 0.5f;
+                else
+                    faceYaw = dz >= 0 ? 0f : Mathf.Pi;
+            }
+        }
+
+        // Back wall sits directly opposite faceYaw (i.e. along (-sin(faceYaw), -cos(faceYaw)))!
+        double fx = Math.Round(Math.Sin(faceYaw));
+        double fz = Math.Round(Math.Cos(faceYaw));
+        WallAxis backAxis = Math.Abs(fz) > 0.5 ? WallAxis.X : WallAxis.Z;
+        float scale = ComputeKlamathPropScale(bounds, spec);
+        double halfDepth = Math.Clamp(bounds.Size.Z * 0.5 * scale, 0.24, 0.48);
+
+        KlamathWallRun? backWall = null;
+        double bestDist = 1.85;
+        foreach (KlamathWallRun run in plan.Runs)
+        {
+            if (run.Axis != backAxis) continue;
+            double along = backAxis == WallAxis.X ? rawPos.X : rawPos.Z;
+            double perp = backAxis == WallAxis.X ? rawPos.Z : rawPos.X;
+            if (along < run.From - 0.15 || along > run.To + 0.15) continue;
+            // Must lie strictly BEHIND the toilet along -facing direction!
+            double signedBehind = backAxis == WallAxis.X ? (perp - run.Perp) * fz : (perp - run.Perp) * fx;
+            if (signedBehind < -0.25 || signedBehind > bestDist) continue;
+            bestDist = Math.Abs(signedBehind);
+            backWall = run;
+        }
+
+        if (backWall == null)
+            return (PushClearOfKlamathWalls(rawPos, spec, bounds, faceYaw, plan), faceYaw);
+
+        double off = backWall.Thickness * 0.5 + halfDepth + 0.04;
+        GroundPoint snapped = backAxis == WallAxis.X
+            ? new GroundPoint(rawPos.X, backWall.Perp + fz * off)
+            : new GroundPoint(backWall.Perp + fx * off, rawPos.Z);
+        return (PushClearOfKlamathWalls(snapped, spec, bounds, faceYaw, plan), faceYaw);
+    }
+
+    /// <summary>
+    /// Snaps wall-backed furniture (bookcases, fridges, lockers, broken dressers, tire couches, leaning wood boards,
+    /// slim corner computer desk) AND bedroom beds (<see cref="KlamathPropSpec.SnapHeadboardToWall"/>) cleanly with their
+    /// real-AABB back/headboard (-Z) flush against OUR 3D solid walls, respecting exact FO2 bed orientations &amp; avoiding
+    /// windows/doors/corners (Reviews 4, 7, 12, 23!).
+    /// </summary>
+    private static (GroundPoint Pos, float Yaw) SnapBackToNearestKlamathWall(
+        GroundPoint rawPos,
+        KlamathPropSpec spec,
+        Aabb bounds,
+        float defaultYaw,
+        KlamathWallPlan plan)
+    {
+        bool isBed = spec.SnapHeadboardToWall;
+        bool isLowStill = spec.DisplayLabel == "Distillery Still Table";
+        float scale = ComputeKlamathPropScale(bounds, spec);
+        double halfWidth = Math.Clamp(bounds.Size.X * 0.5 * scale, 0.24, 1.62);
+        double halfDepth = Math.Clamp(bounds.Size.Z * 0.5 * scale, 0.22, 1.15);
+
+        double maxDist = isBed ? 3.85 : (isLowStill ? 2.40 : 1.85);
+        double bestScore = double.MaxValue;
+        KlamathWallRun? best = null;
+
+        // Expected wall normal from defaultYaw: 0 (+Z) / PI (-Z) -> WallAxis.X; +PI/2 (+X) / -PI/2 (-X) -> WallAxis.Z!
+        double prefFx = Math.Round(Math.Sin(defaultYaw));
+        double prefFz = Math.Round(Math.Cos(defaultYaw));
+        WallAxis prefAxis = Math.Abs(prefFx) > 0.5 ? WallAxis.Z : WallAxis.X;
+
+        foreach (KlamathWallRun run in plan.Runs)
+        {
+            double along = run.Axis == WallAxis.X ? rawPos.X : rawPos.Z;
+            double perp = run.Axis == WallAxis.X ? rawPos.Z : rawPos.X;
+            if (along < run.From + 0.10 || along > run.To - 0.10) continue;
+            // Item 14: Never snap a bed or furniture across ANY doorway (check full furniture half-width + door clearance)!
+            double doorHalfClear = isBed ? (halfWidth + 0.35) : 0.30;
+            if (run.Openings.Any(o => IsDoorOpeningKind(o.Kind) && Math.Abs(along - o.CenterAlong) < o.Width * 0.5 + doorHalfClear)) continue;
+            double d = Math.Abs(perp - run.Perp);
+            if (d > maxDist) continue;
+
+            double side = perp >= run.Perp ? 1.0 : -1.0;
+            bool blocksWindow = !isLowStill && run.Openings.Any(o => !IsDoorOpeningKind(o.Kind) && Math.Abs(along - o.CenterAlong) < o.Width * 0.5 + 0.42);
+            double score = d;
+            if (isBed)
+            {
+                // Review 4 & V5 Item 14: Strongly follow exact FO2 FRM headboard wall (North Wall(X) for bed5/7/ss122/ss123; East Wall(Z) for bed6/8/ss120)
+                // Windows only incur a gentle penalty (we can slide the bed slightly along the same preferred wall clear of the window!)
+                bool matchesAxis = run.Axis == prefAxis;
+                bool matchesSide = matchesAxis && ((run.Axis == WallAxis.X && side * prefFz > 0.5) || (run.Axis == WallAxis.Z && side * prefFx > 0.5));
+                if (!matchesAxis) score += 2.60;
+                else if (!matchesSide) score += 1.90;
+                if (blocksWindow) score += 0.65;
+            }
+            else if (isLowStill)
+            {
+                // Item 15: Alembic Still benches run along WallAxis.X against South walls (Buckner & Golden Gecko!)
+                bool matchesAxis = run.Axis == prefAxis;
+                bool matchesSide = matchesAxis && ((run.Axis == WallAxis.X && side * prefFz > 0.5) || (run.Axis == WallAxis.Z && side * prefFx > 0.5));
+                if (!matchesAxis) score += 2.50;
+                else if (!matchesSide) score += 1.20;
+            }
+            else
+            {
+                if (blocksWindow) score += 0.85;
+                if (run.Axis != prefAxis) score += 0.30;
+            }
+
+            if (score < bestScore)
+            {
+                bestScore = score;
+                best = run;
+            }
+        }
+        if (best == null) return (PushClearOfKlamathWalls(rawPos, spec, bounds, defaultYaw, plan), defaultYaw);
+
+        double alongVal = best.Axis == WallAxis.X ? rawPos.X : rawPos.Z;
+        double propHalfAlong = halfWidth;
+
+        // Slide bookcases/dressers/lockers/fridges/beds clear of doorways & narrow windows (except low Alembic Still benches that sit below upper windows!)
+        if (!isLowStill && best.Openings.Length > 0)
+        {
+            bool overlapsAny = best.Openings.Any(o => (isBed ? IsDoorOpeningKind(o.Kind) || Math.Abs(alongVal - o.CenterAlong) < o.Width * 0.5 + 0.32 : true)
+                && Math.Abs(alongVal - o.CenterAlong) < o.Width * 0.5 + propHalfAlong + 0.08);
+            if (overlapsAny)
+            {
+                var orderedOps = best.Openings.OrderBy(o => o.CenterAlong).ToArray();
+                var clearBays = new List<(double A0, double A1)>();
+                double cur = best.From + 0.22;
+                foreach (var o in orderedOps)
+                {
+                    double cut0 = o.CenterAlong - o.Width * 0.5 - 0.08;
+                    double cut1 = o.CenterAlong + o.Width * 0.5 + 0.08;
+                    if (cut0 - cur >= propHalfAlong * 1.75)
+                        clearBays.Add((cur, cut0));
+                    cur = Math.Max(cur, cut1);
+                }
+                if (best.To - 0.22 - cur >= propHalfAlong * 1.75)
+                    clearBays.Add((cur, best.To - 0.22));
+
+                if (clearBays.Count > 0)
+                {
+                    static double ClampBay(double v, (double A0, double A1) b, double hw)
+                    {
+                        double lo = b.A0 + hw, hi = b.A1 - hw;
+                        return lo <= hi ? Math.Clamp(v, lo, hi) : 0.5 * (b.A0 + b.A1);
+                    }
+                    var chosen = clearBays.OrderBy(b => Math.Abs(ClampBay(alongVal, b, propHalfAlong) - alongVal)).First();
+                    alongVal = ClampBay(alongVal, chosen, propHalfAlong);
+                }
+                else
+                {
+                    double lo = best.From + 0.24 + propHalfAlong;
+                    double hi = best.To - 0.24 - propHalfAlong;
+                    if (lo <= hi) alongVal = Math.Clamp(alongVal, lo, hi);
+                }
+            }
         }
         else
         {
-            float maxHoriz = MathF.Max(0.05f, MathF.Max(sz.X, sz.Z));
-            float h = MathF.Max(0.05f, sz.Y);
-            float sw = spec.TargetWidth / maxHoriz;
-            float sh = spec.TargetHeight / h;
-            scale = Math.Clamp(MathF.Min(sw, sh * 1.15f), 0.002f, 4.0f);
+            // Keep beds & low stills cleanly inside the wall run endpoints so sides NEVER clip into perpendicular corner walls!
+            double lo = best.From + 0.24 + propHalfAlong;
+            double hi = best.To - 0.24 - propHalfAlong;
+            if (lo <= hi)
+                alongVal = Math.Clamp(alongVal, lo, hi);
         }
 
-        Vector3 centerOff = new(
-            -(bounds.Position.X + sz.X * 0.5f),
-            -bounds.Position.Y,
-            -(bounds.Position.Z + sz.Z * 0.5f));
+        double offset = best.Thickness * 0.5 + halfDepth + 0.05;
+        GroundPoint snappedPos;
+        float faceYaw;
+        if (best.Axis == WallAxis.X)
+        {
+            double side = rawPos.Z >= best.Perp ? 1.0 : -1.0;
+            faceYaw = side >= 0 ? 0f : Mathf.Pi;
+            snappedPos = new GroundPoint(alongVal, best.Perp + side * offset);
+        }
+        else
+        {
+            double side = rawPos.X >= best.Perp ? 1.0 : -1.0;
+            faceYaw = side >= 0 ? Mathf.Pi * 0.5f : -Mathf.Pi * 0.5f;
+            snappedPos = new GroundPoint(best.Perp + side * offset, alongVal);
+        }
 
-        return new Transform3D(Basis.Identity, worldPos)
-            * new Transform3D(new Basis(Vector3.Up, yaw).Scaled(Vector3.One * scale), Vector3.Zero)
-            * new Transform3D(Basis.Identity, centerOff);
+        // Extra safety pass against perpendicular walls & ruins so corner beds/dressers NEVER penetrate the adjacent side wall!
+        snappedPos = PushClearOfKlamathWalls(snappedPos, spec, bounds, faceYaw, plan, ignoreRun: best);
+        return (snappedPos, faceYaw);
+    }
+
+    /// <summary>
+    /// Ensures EVERY prop uses its REAL rotated GLB bounding box to stay strictly clear of OUR 3D walls &amp; ruins
+    /// (Reviews 7, 11, 12, 22, 26!).
+    /// </summary>
+    private static GroundPoint PushClearOfKlamathWalls(
+        GroundPoint rawPos,
+        KlamathPropSpec spec,
+        Aabb bounds,
+        float yaw,
+        KlamathWallPlan plan,
+        KlamathWallRun? ignoreRun = null)
+    {
+        float scale = ComputeKlamathPropScale(bounds, spec);
+        float c = MathF.Abs(MathF.Cos(yaw)), s = MathF.Abs(MathF.Sin(yaw));
+        double extraMargin = spec.Category == KlamathPropCategory.Vehicle ? 0.32 : 0.06;
+        double halfX = Math.Clamp((c * bounds.Size.X + s * bounds.Size.Z) * 0.5 * scale, 0.16, 1.85);
+        double halfZ = Math.Clamp((s * bounds.Size.X + c * bounds.Size.Z) * 0.5 * scale, 0.16, 1.85);
+
+        double px = rawPos.X, pz = rawPos.Z;
+
+        void ResolveSegment(WallAxis axis, double from, double to, double perp, double thick, double hx, double hz, ref double x, ref double z)
+        {
+            double along = axis == WallAxis.X ? x : z;
+            double halfAlong = axis == WallAxis.X ? hx : hz;
+            if (along < from - halfAlong - 0.08 || along > to + halfAlong + 0.08) return;
+            double halfPerp = axis == WallAxis.X ? hz : hx;
+            double minClear = thick * 0.5 + halfPerp + extraMargin;
+            if (axis == WallAxis.X)
+            {
+                double delta = z - perp;
+                if (Math.Abs(delta) < minClear)
+                    z = perp + (delta >= 0 ? 1.0 : -1.0) * minClear;
+            }
+            else
+            {
+                double delta = x - perp;
+                if (Math.Abs(delta) < minClear)
+                    x = perp + (delta >= 0 ? 1.0 : -1.0) * minClear;
+            }
+        }
+
+        for (int pass = 0; pass < 2; pass++)
+        {
+            foreach (KlamathWallRun run in plan.Runs)
+            {
+                if (ReferenceEquals(run, ignoreRun)) continue;
+                ResolveSegment(run.Axis, run.From, run.To, run.Perp, run.Thickness, halfX, halfZ, ref px, ref pz);
+            }
+            foreach (KlamathRuinRun ruin in plan.Ruins)
+                ResolveSegment(ruin.Axis, ruin.From, ruin.To, ruin.Perp, ruin.Thickness, halfX, halfZ, ref px, ref pz);
+        }
+
+        return new GroundPoint(px, pz);
+    }
+
+    private static GroundPoint PushClearOfPlacedBeds(
+        GroundPoint pos,
+        double halfX,
+        double halfZ,
+        List<(double MinX, double MaxX, double MinZ, double MaxZ)> bedRects)
+    {
+        double px = pos.X, pz = pos.Z;
+        const double pad = 0.12;
+        foreach (var b in bedRects)
+        {
+            double minX = b.MinX - halfX - pad, maxX = b.MaxX + halfX + pad;
+            double minZ = b.MinZ - halfZ - pad, maxZ = b.MaxZ + halfZ + pad;
+            if (px <= minX || px >= maxX || pz <= minZ || pz >= maxZ) continue;
+            double dL = px - minX, dR = maxX - px, dN = pz - minZ, dS = maxZ - pz;
+            double m = Math.Min(Math.Min(dL, dR), Math.Min(dN, dS));
+            if (m == dL) px = minX;
+            else if (m == dR) px = maxX;
+            else if (m == dN) pz = minZ;
+            else pz = maxZ;
+        }
+        return new GroundPoint(px, pz);
+    }
+
+    /// <summary>
+    /// Spawns classic Fallout 2 visceral gore (butchered gutted Brahmin carcasses, exploded gibs, glossy wet arterial
+    /// crimson blood pools, and spilled coiled intestines) for every authored dead critter in Dunton's Slaughterhouse (Item 9!).
+    /// Preserves every source <see cref="StaticBody3D"/> transform, picking ID, and lootability intact.
+    /// </summary>
+    private void BuildKlamathSlaughterhouseGore(Node3D propsNode, Dictionary<string, List<Transform3D>> propBatches)
+    {
+        if (_layout == null || _campaign == null) return;
+
+        void AddGore(string assetPath, GroundPoint pos, float yaw, float scale = 1.0f, float wallMargin = 0.85f)
+        {
+            ArroyoAsset? asset = LoadArroyoAsset(assetPath);
+            if (asset == null) { _klamathMissingCount++; return; }
+            GroundPoint cleanPos = _klamathWallPlan != null
+                ? PushClearOfKlamathWalls(pos, new KlamathPropSpec(assetPath, wallMargin * 2.5f, 0.5f, KlamathPropCategory.Clutter, "Gore", PreserveNativeScale: true), asset.Bounds, yaw, _klamathWallPlan)
+                : pos;
+            float gy = _klamathTerrainPlan?.SampleSurfaceHeight(cleanPos) ?? 0f;
+            Vector3 wp = Point(cleanPos, gy + 0.004f);
+            Vector3 sz = asset.Bounds.Size;
+            Vector3 cOff = new(-(asset.Bounds.Position.X + sz.X * 0.5f), -asset.Bounds.Position.Y, -(asset.Bounds.Position.Z + sz.Z * 0.5f));
+            var tf = new Transform3D(Basis.Identity, wp)
+                * new Transform3D(new Basis(Vector3.Up, yaw).Scaled(Vector3.One * scale), Vector3.Zero)
+                * new Transform3D(Basis.Identity, cOff);
+            if (!propBatches.TryGetValue(assetPath, out var list))
+                propBatches[assetPath] = list = new List<Transform3D>();
+            list.Add(tf);
+            _klamathPropCount++;
+        }
+
+        int brahminIdx = 0;
+        foreach (PreviewObject obj in _layout.Objects)
+        {
+            if (!FriendlyIsCorpse(obj)) continue;
+            int pid = obj.Source.Header.Pid;
+            int anim = (obj.Source.Header.Fid >> 16) & 0xFF;
+            float yaw = CreatureYaw(FalloutGrid.Facing(obj.Source.Header.Rotation));
+
+            if (pid == BrahminPid)
+            {
+                // Replace intact Brahmin rig visuals with visceral gutted/exploded Fallout 2 Brahmin gore carcass!
+                if (_bodies.TryGetValue(obj.Source.Key, out StaticBody3D? body))
+                    SuppressAllKlamathBodyVisuals(body);
+                string gorePath = anim == 59
+                    ? KlamathSceneryCatalog.GoreBrahminExplodedAsset
+                    : (brahminIdx++ % 2 == 0
+                        ? KlamathSceneryCatalog.GoreBrahminButcheredAAsset
+                        : KlamathSceneryCatalog.GoreBrahminButcheredBAsset);
+                AddGore(gorePath, obj.Position, yaw, scale: 1.02f);
+            }
+            else if (pid == KlamathSceneryCatalog.PigRatPid)
+            {
+                // Classic Fallout 2 exploded bloody PigRat gore pile beside the slaughterhouse blood barrels!
+                if (_bodies.TryGetValue(obj.Source.Key, out StaticBody3D? body))
+                    SuppressAllKlamathBodyVisuals(body);
+                AddGore(KlamathSceneryCatalog.GoreEntrailsHeapAsset, obj.Position, yaw, scale: 1.05f);
+            }
+            else
+            {
+                // Dead Golden Gecko & Dead Dog: keep posed dead 3D critter lying flat ON TOP of a glossy arterial crimson blood pool + viscera!
+                AddGore(KlamathSceneryCatalog.GoreBloodPoolMdAsset, obj.Position, yaw, scale: 1.18f);
+                if (pid == DogPid)
+                    AddGore(KlamathSceneryCatalog.GoreEntrailsHeapAsset, new GroundPoint(obj.Position.X + 0.36, obj.Position.Z - 0.18), yaw + 0.8f, scale: 0.52f);
+            }
+        }
     }
 
     private void SpawnKlamathSingleNode(Node3D parent, string name, ArroyoAsset asset, Transform3D tf, bool castShadow)
@@ -694,27 +1568,6 @@ public partial class TemplePreview
         }
     }
 
-    private void AddKlamathFlame(Node3D parent, Vector3 pos, int seed)
-    {
-        if (_campfireFlameShader == null) return;
-        var quad = _worldResources.Own(new QuadMesh { Size = new Vector2(0.42f, 0.56f) });
-        var mat = _worldResources.Own(new ShaderMaterial { Shader = _campfireFlameShader });
-        mat.SetShaderParameter("phase_offset", (seed % 37) * 0.43f);
-        for (int i = 0; i < 2; i++)
-        {
-            var flame = new MeshInstance3D
-            {
-                Name = $"KlaFlame_{seed}_{i}",
-                Mesh = quad,
-                MaterialOverride = mat,
-                Position = pos + new Vector3(0f, 0.24f, 0f),
-                Rotation = new Vector3(0f, i * Mathf.Pi * 0.5f + 0.4f, 0f),
-                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
-            };
-            parent.AddChild(flame);
-        }
-    }
-
     private void PoseKlamathDoor(KlamathDoorVisual visual, bool open)
     {
         if (!IsInstanceValid(visual.Pivot)) return;
@@ -725,7 +1578,7 @@ public partial class TemplePreview
     private void UpdateKlamathRoofOcclusion()
     {
         if (_klamathRoofs.Count == 0 || _layout == null) return;
-        bool baseVisible = ArchitectureActive && _hud.Filters["wall"];
+        bool baseVisible = ArchitectureActive && _hud.Filters["roof"];
         bool canReveal = _revealActor && _walkerNode != null && _elevation == _travel?.Location.Elevation;
         GroundPoint player = _walkerNode != null
             ? new GroundPoint(_walkerNode.Position.X, _walkerNode.Position.Z)
@@ -737,6 +1590,108 @@ public partial class TemplePreview
             bool inside = canReveal && reg.Cluster.ContainsPoint(player, _layout.Origin, margin: 0.65);
             reg.Node.Visible = baseVisible && !inside;
         }
+    }
+
+    private void ApplyKlamathFilterVisibility()
+    {
+        if (_klamathRoot == null || !IsInstanceValid(_klamathRoot)) return;
+        _klamathRoot.Visible = ArchitectureActive;
+        if (_klamathWallsNode != null && IsInstanceValid(_klamathWallsNode))
+            _klamathWallsNode.Visible = ArchitectureActive && _hud.Filters["wall"];
+        if (_klamathPropsNode != null && IsInstanceValid(_klamathPropsNode))
+            _klamathPropsNode.Visible = ArchitectureActive && _hud.Filters["scenery"];
+        if (_klamathDoorsNode != null && IsInstanceValid(_klamathDoorsNode))
+            _klamathDoorsNode.Visible = ArchitectureActive && _hud.Filters["exit"];
+        UpdateKlamathRoofOcclusion();
+    }
+
+    private bool TryGetKlamathInspectorPose(string key, out Vector3 center, out float yaw, out float radius)
+    {
+        if (_klamathInspectorPose.TryGetValue(key, out KlamathInspectorProp? rec))
+        {
+            center = rec.Center;
+            yaw = rec.YawRadians;
+            radius = rec.Radius;
+            return true;
+        }
+        center = Vector3.Zero;
+        yaw = 0f;
+        radius = 0.72f;
+        return false;
+    }
+
+    private static bool TryRayIntersectAabb(Vector3 origin, Vector3 dir, Aabb box, out float tHit)
+    {
+        float tMin = 0f, tMax = 700f;
+        for (int axis = 0; axis < 3; axis++)
+        {
+            float o = origin[axis], d = dir[axis];
+            float b0 = box.Position[axis], b1 = box.End[axis];
+            if (MathF.Abs(d) < 1e-6f)
+            {
+                if (o < b0 || o > b1) { tHit = 0f; return false; }
+            }
+            else
+            {
+                float inv = 1f / d;
+                float t0 = (b0 - o) * inv;
+                float t1 = (b1 - o) * inv;
+                if (t0 > t1) (t0, t1) = (t1, t0);
+                tMin = MathF.Max(tMin, t0);
+                tMax = MathF.Min(tMax, t1);
+                if (tMin > tMax) { tHit = 0f; return false; }
+            }
+        }
+        tHit = tMin;
+        return true;
+    }
+
+    /// <summary>
+    /// Effortless Inspector Mode object picking: ray-tests actual placed 3D Klamath props, doors, and critters using
+    /// padded world AABBs (respecting the separate Roof/Wall/Critter/Object toggles!) before falling back to physics.
+    /// </summary>
+    private PreviewObject? InspectorObjectAtScreen(Vector2 screen)
+    {
+        Vector3 rayOrigin = _camera.ProjectRayOrigin(screen);
+        Vector3 rayDir = _camera.ProjectRayNormal(screen);
+        float bestT = float.MaxValue;
+        PreviewObject? bestObj = null;
+
+        // 1. Test all placed 3D Klamath props & doors at their REAL 3D positions (generous +0.12m padding!)
+        if (KlamathDowntownActive && _klamathInspectorPicks.Count > 0)
+        {
+            foreach (KlamathInspectorProp rec in _klamathInspectorPicks)
+            {
+                if (!_hud.Filters[rec.FilterKey] || !VisibleObject(rec.Obj)) continue;
+                Aabb padded = rec.WorldBounds.Grow(0.12f);
+                if (TryRayIntersectAabb(rayOrigin, rayDir, padded, out float t) && t < bestT)
+                {
+                    bestT = t;
+                    bestObj = rec.Obj;
+                }
+            }
+        }
+
+        // 2. Test all visible critters (NPCs & mobs) with generous capsule AABB
+        if (_layout != null && _hud.Filters["critter"])
+        {
+            foreach (PreviewObject obj in _layout.Objects)
+            {
+                if (obj.Kind != PreviewKind.Critter || !VisibleObject(obj)) continue;
+                Vector3 basePos = _bodies.TryGetValue(obj.Source.Key, out StaticBody3D? b)
+                    ? new Vector3(b.Position.X, 0f, b.Position.Z)
+                    : Point(obj.Position, 0f);
+                var critBox = new Aabb(basePos - new Vector3(0.46f, 0.05f, 0.46f), new Vector3(0.92f, 1.85f, 0.92f));
+                if (TryRayIntersectAabb(rayOrigin, rayDir, critBox, out float t) && t < bestT)
+                {
+                    bestT = t;
+                    bestObj = obj;
+                }
+            }
+        }
+
+        if (bestObj != null) return bestObj;
+        return InteractionObjectAtScreen(screen);
     }
 
     private static void SuppressAllKlamathBodyVisuals(Node root)
@@ -752,9 +1707,7 @@ public partial class TemplePreview
 
     private void ApplyKlamathVisibility()
     {
-        if (_klamathRoot == null || !IsInstanceValid(_klamathRoot)) return;
-        _klamathRoot.Visible = ArchitectureActive;
-        UpdateKlamathRoofOcclusion();
+        ApplyKlamathFilterVisibility();
     }
 
     /// <summary>
@@ -865,6 +1818,62 @@ public partial class TemplePreview
                 UpdateCamera();
                 await Frames(4);
                 await Capture(Path.ChangeExtension(_capture, "critique-ringcage-closeup.png"));
+            }
+
+            // V3 corner close-ups: of each kind, the corner whose ornament faces the camera best.
+            var toCamera = new Vector2(Mathf.Sin(_yaw), Mathf.Cos(_yaw));
+            foreach (KlamathCornerKind kind in new[] { KlamathCornerKind.Boss, KlamathCornerKind.Fins, KlamathCornerKind.StoneBeetle, KlamathCornerKind.StackedQuoin })
+            {
+                KlamathCornerJoint? best = _klamathWallPlan.Corners
+                    .Where(c => c.Kind == kind)
+                    .OrderByDescending(c => new Vector2(-Mathf.Cos(c.YawRadians) + Mathf.Sin(c.YawRadians), Mathf.Sin(c.YawRadians) + Mathf.Cos(c.YawRadians)).Normalized().Dot(toCamera))
+                    .FirstOrDefault();
+                if (best == null) continue;
+                _camera.Size = 4.6f;
+                _focus = Point(best.Center, 0f) + new Vector3(0f, 1.1f, 0f);
+                UpdateCamera();
+                await Frames(4);
+                await Capture(Path.ChangeExtension(_capture, $"corner-{kind.ToString().ToLowerInvariant()}.png"));
+                _camera.Size = 2.9f;
+                _focus = Point(best.Center, 0f) + new Vector3(0f, 1.3f, 0f);
+                UpdateCamera();
+                await Frames(4);
+                await Capture(Path.ChangeExtension(_capture, $"corner-{kind.ToString().ToLowerInvariant()}-close.png"));
+            }
+
+            // Ruin close-ups: the free broken ends of the first ruins.
+            int ruinShot = 0;
+            foreach (KlamathRuinRun ruin in _klamathWallPlan.Ruins.Where(r => !r.ConnectsAtFrom || !r.ConnectsAtTo).Take(3))
+            {
+                double end = !ruin.ConnectsAtTo ? ruin.To : ruin.From;
+                var gp = ruin.Axis == WallAxis.X ? new GroundPoint(end, ruin.Perp) : new GroundPoint(ruin.Perp, end);
+                _camera.Size = 5.2f;
+                _focus = Point(gp, 0f) + new Vector3(0f, 0.9f, 0f);
+                UpdateCamera();
+                await Frames(4);
+                await Capture(Path.ChangeExtension(_capture, $"ruin-end-{ruinShot++}.png"));
+            }
+            int allShot = 0;
+            foreach (KlamathRuinRun ruin in _klamathWallPlan.Ruins)
+            {
+                double mid = 0.5 * (ruin.From + ruin.To);
+                var gp = ruin.Axis == WallAxis.X ? new GroundPoint(mid, ruin.Perp) : new GroundPoint(ruin.Perp, mid);
+                _camera.Size = 6.0f;
+                _focus = Point(gp, 0f) + new Vector3(0f, 0.9f, 0f);
+                UpdateCamera();
+                await Frames(3);
+                await Capture(Path.ChangeExtension(_capture, $"ruin-all-{allShot++:00}.png"));
+            }
+            int breachShot = 0;
+            foreach (KlamathRuinRun ruin in _klamathWallPlan.Ruins.Where(r => r.ConnectsAtFrom && r.ConnectsAtTo && r.To - r.From > 0.9).Take(2))
+            {
+                double mid = 0.5 * (ruin.From + ruin.To);
+                var gp = ruin.Axis == WallAxis.X ? new GroundPoint(mid, ruin.Perp) : new GroundPoint(ruin.Perp, mid);
+                _camera.Size = 4.2f;
+                _focus = Point(gp, 0f) + new Vector3(0f, 1.0f, 0f);
+                UpdateCamera();
+                await Frames(4);
+                await Capture(Path.ChangeExtension(_capture, $"ruin-breach-{breachShot++}.png"));
             }
         }
 
@@ -1029,6 +2038,481 @@ public partial class TemplePreview
             UpdateCamera();
             await Frames(4);
             await Capture(Path.ChangeExtension(_capture, "dunton-shack.png"));
+
+            // --- Dedicated 12-Item Prop & Slaughterhouse Gore Audit Close-Ups! ---
+            // Item 1: Brahmin Corral Fence & X-Braced Gate
+            _camera.Size = 12.0f;
+            _focus = new Vector3(-4.0f, 0f, 7.5f);
+            UpdateCamera();
+            await Frames(4);
+            await Capture(Path.ChangeExtension(_capture, "prop-01-corral.png"));
+
+            // Items 2, 3, 4: SE House Exterior Pots + Unlit Oil Drum + Wooden Hand-Cart (wall clearance!)
+            _camera.Size = 9.0f;
+            _focus = new Vector3(-23.5f, 0f, 16.5f);
+            UpdateCamera();
+            await Frames(4);
+            await Capture(Path.ChangeExtension(_capture, "prop-02-pots-barrels-cart.png"));
+
+            // Item 7: Gooseneck Streetlamps corridor (all facing street!) + broken stub
+            _camera.Size = 16.0f;
+            _focus = new Vector3(-26.0f, 0f, -24.0f);
+            UpdateCamera();
+            await Frames(4);
+            await Capture(Path.ChangeExtension(_capture, "prop-07-streetlights.png"));
+
+            // Item 8 & 10: Firepit Ruin Camp (stand under ruined roof overhang at 23356 so campfire, bowl, dirty mat & spool table are 100% visible!)
+            _walkerNode.Position = TilePos(23356);
+            _occlusionDirty = true;
+            UpdateWallOcclusion();
+            await Frames(3);
+            _camera.Size = 9.2f;
+            _focus = new Vector3(-72.0f, 0f, -9.2f);
+            UpdateCamera();
+            await Frames(4);
+            await Capture(Path.ChangeExtension(_capture, "prop-08-firepit-camp.png"));
+            _walkerNode.Position = savedWalkerPos;
+            _occlusionDirty = true;
+            UpdateWallOcclusion();
+            await Frames(2);
+
+            // Item 10: NW Trash & Scrap Yard (FO4 trash/scrap piles, stacked crates, tires & grey cobble rubble!)
+            _camera.Size = 12.5f;
+            _focus = new Vector3(-36.5f, 0f, -71.5f);
+            UpdateCamera();
+            await Frames(4);
+            await Capture(Path.ChangeExtension(_capture, "prop-10-trash-yard.png"));
+
+            // Item 11: Dunton's SW Shack Corner alternating hollow concrete cinderblock stack (cnx1002!)
+            _camera.Size = 6.2f;
+            _focus = new Vector3(-24.8f, 0.5f, -45.5f);
+            UpdateCamera();
+            await Frames(4);
+            await Capture(Path.ChangeExtension(_capture, "prop-11-cinderblock.png"));
+
+            // Item 12: Single non-overlapping wrecked car east of Vic's Shack (fused car5!)
+            _camera.Size = 8.5f;
+            _focus = new Vector3(30.4f, 0f, -34.2f);
+            UpdateCamera();
+            await Frames(4);
+            await Capture(Path.ChangeExtension(_capture, "prop-12-car-wreck.png"));
+
+            // Item 9: Dunton's Slaughterhouse ROOF REVEALED — 7 dead butchered animals, blood pools, entrails, bloody butcher table & blood barrels!
+            _walkerNode.Position = TilePos(15095);
+            _occlusionDirty = true;
+            UpdateWallOcclusion();
+            await Frames(4);
+            _camera.Size = 11.2f;
+            _focus = new Vector3(-16.2f, 0f, -51.0f);
+            UpdateCamera();
+            await Frames(4);
+            await Capture(Path.ChangeExtension(_capture, "prop-09-slaughterhouse-gore.png"));
+
+            // Item 9b: Tight close-up of Dunton's right slaughter room (stand at 15493 to cut south wall & reveal ALL gore: Butcher Table, Blood Barrels, Brahmin, Dog, Golden Gecko & PigRat!)
+            _walkerNode.Position = TilePos(15493);
+            _occlusionDirty = true;
+            UpdateWallOcclusion();
+            await Frames(4);
+            _camera.Size = 9.2f;
+            _focus = new Vector3(-14.0f, 0f, -50.2f);
+            UpdateCamera();
+            await Frames(4);
+            await Capture(Path.ChangeExtension(_capture, "prop-09b-slaughterhouse-right.png"));
+
+            // Item 9 & 14: NW Big Junk+Rock Pile (njunk1, junk2, rock07/09/10, chair2, table4, weed05/07/08, tires!)
+            _walkerNode.Position = savedWalkerPos;
+            _occlusionDirty = true;
+            UpdateWallOcclusion();
+            await Frames(3);
+            _camera.Size = 10.5f;
+            _focus = new Vector3(-37.5f, 0f, -68.5f);
+            UpdateCamera();
+            await Frames(4);
+            await Capture(Path.ChangeExtension(_capture, "prop-13-njunk1-big-pile.png"));
+
+            // Item 10, 15, 16: Blades North Breach (hex 20931 OPEN!), Ruined Armchair (chair2), Dirty Floor Double Bed (bed1), Tire Couch (char06)!
+            _walkerNode.Position = TilePos(21526);
+            _occlusionDirty = true;
+            UpdateWallOcclusion();
+            await Frames(3);
+            _camera.Size = 11.5f;
+            _focus = new Vector3(-47.5f, 0f, -18.5f);
+            UpdateCamera();
+            await Frames(4);
+            await Capture(Path.ChangeExtension(_capture, "prop-14-blades-breach-20931.png"));
+
+            // Item 32, 33, 35, 37, 38: Golden Gecko North room close-up (flat Elvis, Food Box bigbox2, Smashed Broken Dresser, dining chairs!)
+            _walkerNode.Position = TilePos(15318);
+            _occlusionDirty = true;
+            UpdateWallOcclusion();
+            await Frames(3);
+            _camera.Size = 9.5f;
+            _focus = new Vector3(-37.5f, 0f, -49.5f);
+            UpdateCamera();
+            await Frames(4);
+            await Capture(Path.ChangeExtension(_capture, "prop-15-gecko-elvis-foodbox.png"));
+
+            // Item 36 & 41: Golden Gecko SE Bar close-up (stand at 18718 to cut south wall & reveal Alembic Still Table bar01 + fused ltable5+6!)
+            _walkerNode.Position = TilePos(18718);
+            _occlusionDirty = true;
+            UpdateWallOcclusion();
+            await Frames(3);
+            _camera.Size = 9.5f;
+            _focus = new Vector3(-37.5f, 0f, -32.5f);
+            UpdateCamera();
+            await Frames(4);
+            await Capture(Path.ChangeExtension(_capture, "prop-16-still-table-bar01.png"));
+
+            // Item 12 & 26: Bathhouse South interior (stand at 18674 to cut south wall & reveal ClassicStreetLightV1 flamp5 + ClassicConcreteChair char04!)
+            _walkerNode.Position = TilePos(18674);
+            _occlusionDirty = true;
+            UpdateWallOcclusion();
+            await Frames(3);
+            _camera.Size = 9.2f;
+            _focus = new Vector3(0.5f, 0f, -31.5f);
+            UpdateCamera();
+            await Frames(4);
+            await Capture(Path.ChangeExtension(_capture, "prop-17-bathhouse-flamp5-chairs.png"));
+
+            // Item 7 & 39: SW Ruined House interior (stand at 26535 to reveal FO4 Footlocker footlkr1 + ClassicCouchTire char05/06!)
+            _walkerNode.Position = TilePos(26535);
+            _occlusionDirty = true;
+            UpdateWallOcclusion();
+            await Frames(3);
+            _camera.Size = 10.5f;
+            _focus = new Vector3(-47.0f, 0f, 8.0f);
+            UpdateCamera();
+            await Frames(4);
+            await Capture(Path.ChangeExtension(_capture, "prop-18-footlocker-sw.png"));
+
+            // --- V4 26-Review Dedicated Close-Up Audit Shots! ---
+            // V4-01 (Rev 1): Golden Gecko streetlamp right beside fire hydrant on SOUTH sidewalk!
+            _walkerNode.Position = savedWalkerPos;
+            _occlusionDirty = true;
+            UpdateWallOcclusion();
+            await Frames(2);
+            _camera.Size = 8.2f;
+            _focus = new Vector3(-45.5f, 0f, -28.0f);
+            UpdateCamera();
+            await Frames(4);
+            await Capture(Path.ChangeExtension(_capture, "v4-01-gecko-streetlamp-hydrant.png"));
+
+            // V4-02 (Rev 18): BOTH North & South Brahmin Corrals closed 100% watertight on all 4 sides!
+            _camera.Size = 18.0f;
+            _focus = new Vector3(-15.0f, 0f, -62.0f);
+            UpdateCamera();
+            await Frames(4);
+            await Capture(Path.ChangeExtension(_capture, "v4-02a-north-corral-closed.png"));
+            _camera.Size = 14.5f;
+            _focus = new Vector3(-5.2f, 0f, 11.5f);
+            UpdateCamera();
+            await Frames(4);
+            await Capture(Path.ChangeExtension(_capture, "v4-02b-south-corral-closed.png"));
+
+            // V4-03 (Rev 21, 22, 23): Buckner House interior — HomeOfficeDesk + Chair ID 16, CornerComputerDesk (mdesk1+2), bvs26 ID 534!
+            _walkerNode.Position = Point(bucknerRoof.Cluster.Center, 0f);
+            _occlusionDirty = true;
+            UpdateWallOcclusion();
+            await Frames(3);
+            _camera.Size = 11.5f;
+            _focus = new Vector3(-0.8f, 0f, -13.5f);
+            UpdateCamera();
+            await Frames(4);
+            await Capture(Path.ChangeExtension(_capture, "v4-03-buckner-desks-tables.png"));
+
+            // V4-04 (Rev 4, 8, 24, 25, 26): Bathhouse interior — PoolTable + 3 chairs + flamp5, LongTable + TabletopContainer, njunk1 ID 394, wlamp3, East Beds (76, 354, 350, 342) + Dressers!
+            _walkerNode.Position = TilePos(18676);
+            _occlusionDirty = true;
+            UpdateWallOcclusion();
+            await Frames(3);
+            _camera.Size = 10.5f;
+            _focus = new Vector3(-2.0f, 0f, -33.2f);
+            UpdateCamera();
+            await Frames(4);
+            await Capture(Path.ChangeExtension(_capture, "v4-04a-bathhouse-pool-longtable.png"));
+            _walkerNode.Position = TilePos(16674);
+            _occlusionDirty = true;
+            UpdateWallOcclusion();
+            await Frames(3);
+            _camera.Size = 13.5f;
+            _focus = new Vector3(3.5f, 0f, -46.5f);
+            UpdateCamera();
+            await Frames(4);
+            await Capture(Path.ChangeExtension(_capture, "v4-04b-bathhouse-beds-lamps-njunk394.png"));
+            _walkerNode.Position = TilePos(16480);
+            _occlusionDirty = true;
+            UpdateWallOcclusion();
+            await Frames(3);
+            _camera.Size = 8.2f;
+            _focus = new Vector3(-3.5f, 0f, -41.5f);
+            UpdateCamera();
+            await Frames(4);
+            await Capture(Path.ChangeExtension(_capture, "v4-04c-bathhouse-storage-njunk394.png"));
+
+            // V4-05 (Rev 20): Toilets facing doorways (East restroom + NE outhouse)
+            _walkerNode.Position = TilePos(20860);
+            _occlusionDirty = true;
+            UpdateWallOcclusion();
+            await Frames(3);
+            _camera.Size = 7.2f;
+            _focus = new Vector3(13.8f, 0f, -19.5f);
+            UpdateCamera();
+            await Frames(4);
+            await Capture(Path.ChangeExtension(_capture, "v4-05-toilets-facing-door.png"));
+
+            // V4-06 (Rev 3, 4, 5): SE House interior dining chairs + bed ID 28 + Cart ID 440 outside wall!
+            if (seHouseRoof != null)
+            {
+                _walkerNode.Position = Point(seHouseRoof.Cluster.Center, 0f);
+                _occlusionDirty = true;
+                UpdateWallOcclusion();
+                await Frames(3);
+                _camera.Size = 12.5f;
+                _focus = new Vector3(-25.0f, 0f, 10.5f);
+                UpdateCamera();
+                await Frames(4);
+                await Capture(Path.ChangeExtension(_capture, "v4-06-sehouse-chairs-bed28-cart440.png"));
+            }
+
+            // V4-07 (Rev 4, 6, 9, 10, 11): Golden Gecko North bedrooms (bed5 ID 244, bed/chair clearance, broken table4, broken dresser) + Blades (beds 664, 714, 624, FO4 dirty floor mattress, leaning boards)!
+            if (geckoRoof != null)
+            {
+                _walkerNode.Position = Point(geckoRoof.Cluster.Center, 0f);
+                _occlusionDirty = true;
+                UpdateWallOcclusion();
+                await Frames(3);
+                _camera.Size = 11.0f;
+                _focus = new Vector3(-37.5f, 0f, -45.5f);
+                UpdateCamera();
+                await Frames(4);
+                await Capture(Path.ChangeExtension(_capture, "v4-07a-gecko-beds-tables-dressers.png"));
+            }
+            _walkerNode.Position = TilePos(22934);
+            _occlusionDirty = true;
+            UpdateWallOcclusion();
+            await Frames(3);
+            _camera.Size = 12.5f;
+            _focus = new Vector3(-47.5f, 0f, -14.5f);
+            UpdateCamera();
+            await Frames(4);
+            await Capture(Path.ChangeExtension(_capture, "v4-07b-blades-beds-mattress-boards.png"));
+
+            // --- V5 20-Item Complete Visual Verification Close-Ups! ---
+            // V5-01 (#1): Door ID 54 SE ruined house — standard dark wood planks eroding organically into Klamath desert dirt!
+            if (seHouseRoof != null)
+                _walkerNode.Position = Point(seHouseRoof.Cluster.Center, 0f);
+            else
+                _walkerNode.Position = TilePos(27902);
+            _occlusionDirty = true;
+            UpdateWallOcclusion();
+            await Frames(3);
+            _camera.Size = 10.5f;
+            _focus = new Vector3(-23.5f, 0f, 15.2f);
+            UpdateCamera();
+            await Frames(4);
+            await Capture(Path.ChangeExtension(_capture, "v5-01-door54-eroded-wood-floor.png"));
+
+            // V5-02 (#2): SW House Footlocker ID 108 centered at foot of bed facing +Z toward camera!
+            _walkerNode.Position = TilePos(26535);
+            _occlusionDirty = true;
+            UpdateWallOcclusion();
+            await Frames(3);
+            _camera.Size = 7.8f;
+            _focus = new Vector3(-51.5f, 0f, 7.6f);
+            UpdateCamera();
+            await Frames(4);
+            await Capture(Path.ChangeExtension(_capture, "v5-02-sw-footlocker108.png"));
+
+            // V5-03 (#3, #8, #12): Bathhouse Large Metal Table ID 302 + Mirror ID 374 on North wall + flat Broken Dresser ID 1048!
+            _walkerNode.Position = TilePos(18676);
+            _occlusionDirty = true;
+            UpdateWallOcclusion();
+            await Frames(3);
+            _camera.Size = 9.5f;
+            _focus = new Vector3(-1.2f, 0f, -32.8f);
+            UpdateCamera();
+            await Frames(4);
+            await Capture(Path.ChangeExtension(_capture, "v5-03a-bathhouse-metaltable302.png"));
+
+            _walkerNode.Position = TilePos(16066);
+            _occlusionDirty = true;
+            UpdateWallOcclusion();
+            await Frames(3);
+            _camera.Size = 9.5f;
+            _focus = new Vector3(6.2f, 0f, -46.8f);
+            UpdateCamera();
+            await Frames(4);
+            await Capture(Path.ChangeExtension(_capture, "v5-03b-bathhouse-mirror374-dresr1048.png"));
+
+            // V5-04 (#4): Western ruined building stone-ring campfire ID 170 with REAL FO4 HD flames, embers & smoke!
+            _hud.Filters["roof"] = false;
+            ApplyFilters();
+            _walkerNode.Position = TilePos(22958);
+            _occlusionDirty = true;
+            UpdateWallOcclusion();
+            await Frames(3);
+            _camera.Size = 6.5f;
+            _focus = new Vector3(-71.88f, 0f, -10.50f);
+            UpdateCamera();
+            await Frames(6);
+            await Capture(Path.ChangeExtension(_capture, "v5-04-campfire-fo4-fire.png"));
+            _hud.Filters["roof"] = true;
+            ApplyFilters();
+
+            // V5-05 (#5): Dunton's Slaughterhouse showing Brahmin ID 42 (t=15300) lying 100% FLAT DEAD in gore!
+            _walkerNode.Position = TilePos(15100);
+            _occlusionDirty = true;
+            UpdateWallOcclusion();
+            await Frames(3);
+            _camera.Size = 10.5f;
+            _focus = new Vector3(-19.5f, 0f, -48.8f);
+            UpdateCamera();
+            await Frames(4);
+            await Capture(Path.ChangeExtension(_capture, "v5-05-slaughterhouse-brahmin42-flat.png"));
+
+            // V5-06 (#6, #10, #13, #14, #15, #16, #17, #18): Buckner House complete interior close-ups!
+            _walkerNode.Position = Point(bucknerRoof.Cluster.Center, 0f);
+            _occlusionDirty = true;
+            UpdateWallOcclusion();
+            await Frames(3);
+            _camera.Size = 12.0f;
+            _focus = new Vector3(0.2f, 0f, -11.0f);
+            UpdateCamera();
+            await Frames(4);
+            await Capture(Path.ChangeExtension(_capture, "v5-06a-buckner-desk428-chair16-mirror20-bed572-still420.png"));
+
+            // V5-06b (#17, #18): Stand at Golden Gecko Pelt ID 28 (t=21471) so interior wall cuts cleanly to reveal pickupable pelt over eroded carpt29 floor hole!
+            _walkerNode.Position = TilePos(21471);
+            _occlusionDirty = true;
+            UpdateWallOcclusion();
+            await Frames(3);
+            _camera.Size = 6.4f;
+            _focus = new Vector3(3.46f, 0f, -17.5f);
+            UpdateCamera();
+            await Frames(4);
+            await Capture(Path.ChangeExtension(_capture, "v5-06b-buckner-pelt28-floor-hole.png"));
+
+            // V5-06c (#14, #15): Unobstructed NW->SE view into Buckner South rooms showing Bed ID 572 flush on East wall clear of doorway & Still ID 420 flush on South wall!
+            float savedYaw = _yaw;
+            _hud.Filters["roof"] = false;
+            ApplyFilters();
+            _walkerNode.Position = new Vector3(4.2f, 0f, -6.2f);
+            _occlusionDirty = true;
+            UpdateWallOcclusion();
+            _yaw = savedYaw - Mathf.Pi * 0.5f;
+            _camera.Size = 10.6f;
+            _focus = new Vector3(0.6f, 0f, -6.8f);
+            UpdateCamera();
+            await Frames(4);
+            await Capture(Path.ChangeExtension(_capture, "v5-06c-buckner-bed572-still420.png"));
+            _yaw = savedYaw;
+            _hud.Filters["roof"] = true;
+            ApplyFilters();
+
+            // V5-07 (#11, #19): Buckner House SW corner Mailbox ID 270 on sidewalk facing street + NE/North RedBrick exterior walls!
+            _walkerNode.Position = savedWalkerPos;
+            _occlusionDirty = true;
+            UpdateWallOcclusion();
+            await Frames(2);
+            _camera.Size = 8.2f;
+            _focus = new Vector3(-11.5f, 0f, -3.5f);
+            UpdateCamera();
+            await Frames(4);
+            await Capture(Path.ChangeExtension(_capture, "v5-07a-buckner-mailbox270.png"));
+
+            _yaw = savedYaw + Mathf.Pi; // Rotate 180 deg to inspect Buckner's North (back) & East exterior facades!
+            _camera.Size = 14.5f;
+            _focus = new Vector3(-2.5f, 0f, -15.5f);
+            UpdateCamera();
+            await Frames(4);
+            await Capture(Path.ChangeExtension(_capture, "v5-07b-buckner-back-east-redbrick.png"));
+            _yaw = savedYaw;
+
+            // V5-08 (#3, #9, #20): Blades Razors Billboard ID 310 centered cleanly between doors + Armchair 594 with ZERO black floor + Metal Table 656!
+            _walkerNode.Position = TilePos(21526);
+            _occlusionDirty = true;
+            UpdateWallOcclusion();
+            await Frames(3);
+            _camera.Size = 10.5f;
+            _focus = new Vector3(-48.5f, 0f, -3.5f);
+            UpdateCamera();
+            await Frames(4);
+            await Capture(Path.ChangeExtension(_capture, "v5-08a-blades-sign310-metaltable656.png"));
+
+            _camera.Size = 7.6f;
+            _focus = new Vector3(-45.2f, 0f, -20.2f);
+            UpdateCamera();
+            await Frames(4);
+            await Capture(Path.ChangeExtension(_capture, "v5-08b-blades-armchair594-wood-eroded.png"));
+
+            // V5-09 (#7, #8, #10, #15): Golden Gecko Alembic Still ID 174 flush to wall (180 deg unobstructed interior view!) + Broken Dresser 304 + Snapped Pipe trash4 (t=17909) + Shelves ID 20 (t=17299)!
+            _hud.Filters["roof"] = false;
+            ApplyFilters();
+            _yaw = savedYaw + Mathf.Pi;
+            _camera.Size = 8.8f;
+            _focus = new Vector3(-37.2f, 0f, -31.8f);
+            UpdateCamera();
+            await Frames(4);
+            await Capture(Path.ChangeExtension(_capture, "v5-09a-gecko-still174-wall.png"));
+            _yaw = savedYaw;
+            _hud.Filters["roof"] = true;
+            ApplyFilters();
+
+            _walkerNode.Position = TilePos(17699);
+            _occlusionDirty = true;
+            UpdateWallOcclusion();
+            await Frames(3);
+            _camera.Size = 11.0f;
+            _focus = new Vector3(-24.8f, 0f, -37.2f);
+            UpdateCamera();
+            await Frames(4);
+            await Capture(Path.ChangeExtension(_capture, "v5-09b-dresr304-snappedpipe-wshelv20.png"));
+
+            // V5-10 (Inspector Mode Walk-Mode Hover Hex + Yellow Gizmo): Verify real screen-raycast hover displays live hex in Inspector HUD & on red hex cursor!
+            _hud.SetInspectionVisible(true);
+            _hud.Filters["roof"] = false;
+            ApplyFilters();
+            Assert(_klamathRoofs.All(r => !r.Node.Visible), "Inspector 'Tetos' filter did not hide all Klamath roofs.");
+            if (!_walkMode) ToggleWalkMode();
+            _camera.Size = 9.5f;
+            _focus = new Vector3(0.5f, 0f, -9.5f);
+            UpdateCamera();
+            await Frames(3);
+            bool savedCheckingNav = _checkingNavigation;
+            _checkingNavigation = true;
+            try
+            {
+                Vector2 hoverScreen = _camera.UnprojectPosition(TilePos(23672));
+                RouteHoverAtScreen(hoverScreen);
+                Assert(_hud.HoverHexText == "Hex: 23672" && _hoverCost != null && _hoverCost.Visible && _hoverCost.Text == "23672",
+                    $"Inspector walk-mode hover hex did not display live hex 23672 (hud='{_hud.HoverHexText}', cursor='{_hoverCost?.Text}').");
+                await Frames(3);
+                await Capture(Path.ChangeExtension(_capture, "v5-10-inspector-walk-hover-hex.png"));
+            }
+            finally
+            {
+                _checkingNavigation = savedCheckingNav;
+            }
+            if (_walkMode) ToggleWalkMode();
+
+            _camera.Size = 9.0f;
+            _focus = new Vector3(-0.87f, 0f, -32.50f);
+            UpdateCamera();
+            await Frames(3);
+            PreviewObject? poolObj = _layout!.Objects.FirstOrDefault(o => o.Source.Header.Tile == 18476 && o.Kind == PreviewKind.Scenery);
+            if (poolObj != null)
+            {
+                SelectObject(poolObj);
+                Assert(_highlight != null && _highlight.Visible && _highlight.Layers == 1 && _arrow != null && _arrow.Visible && _arrow.Layers == 1,
+                    "Inspector Mode yellow directional circle & facing arrow must be visible when selecting an object.");
+                await Frames(3);
+                await Capture(Path.ChangeExtension(_capture, "v4-08-inspector-yellow-gizmo.png"));
+            }
+            _hud.Filters["roof"] = true;
+            _hud.SetInspectionVisible(false);
+            ApplyFilters();
+            Assert(_highlight is not { Visible: true } && _arrow is not { Visible: true },
+                "Exiting Inspector Mode must immediately hide the yellow directional gizmo.");
         }
 
         _walkerNode.Position = savedWalkerPos;

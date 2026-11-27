@@ -36,7 +36,7 @@ public partial class TemplePreview
 
     private const string TempleCaveFormationGlb = TempleCaveDir + "TempleCaveFormation01.glb";
 
-    private enum TempleFireKind { Torch, Brazier, BlazingBrazier, Firepit }
+    private enum TempleFireKind { Torch, Brazier, BlazingBrazier, Firepit, Campfire, FireBarrel }
 
     private sealed record TempleFlickerLight(
         OmniLight3D Light,
@@ -499,8 +499,8 @@ void fragment() {
         var fxRoot = new Node3D { Name = $"HdFireFx_{kind}_{seed}", Position = localPos, Scale = Vector3.One * invParentScale };
         parent.AddChild(fxRoot);
 
-        // Register spatial fire audio anchor
-        if (kind == TempleFireKind.Firepit)
+        // Register spatial fire audio anchor (real Fallout 4 PCM fire crackling loops!)
+        if (kind is TempleFireKind.Firepit or TempleFireKind.Campfire or TempleFireKind.BlazingBrazier)
             _templeLargeFirePositions.Add(worldPos);
         else
             _templeSmallFirePositions.Add(worldPos);
@@ -616,6 +616,47 @@ void fragment() {
                 AddFlameCard("BlazingTongueC", torchTex, 16f, 8f, 24f, new Vector2(0.52f, 0.88f), new Vector3(0.09f, -0.03f, -0.05f), 0f, 1.70f, 1.20f, 0.80f, true, 0.79f);
                 AddGlow(1.25f, new Vector3(0f, 0.36f, 0f), 0.21f);
                 AddEmbers(new Vector2(0.88f, 1.42f), new Vector3(0f, 0.14f, 0f), 7f, 0.95f, 2.6f);
+                break;
+
+            case TempleFireKind.Campfire:
+                // Outdoor stone-ring campfire (Klamath woodfire & Arroyo Village campfires — real FO4 HD flames + smoke + audio!)
+                AddFlameCard("CampEmberBed", loopTex, 8f, 4f, 18f, new Vector2(0.68f, 0.42f), new Vector3(0f, -0.04f, 0f), 0f, 1.48f, 0.98f, 0.78f, true, 0f);
+                AddFlameCard("CampTongueMain", torchTex, 16f, 8f, 25f, new Vector2(0.72f, 0.96f), new Vector3(0f, -0.05f, 0f), 0f, 1.98f, 1.18f, 1.0f, true, 0.14f);
+                AddFlameCard("CampTongueL", torchTex, 16f, 8f, 28f, new Vector2(0.50f, 0.74f), new Vector3(-0.14f, -0.04f, -0.06f), 0f, 1.78f, 1.22f, 0.88f, true, 0.47f);
+                AddFlameCard("CampTongueR", torchTex, 16f, 8f, 24f, new Vector2(0.48f, 0.70f), new Vector3(0.15f, -0.04f, 0.05f), 0f, 1.72f, 1.18f, 0.84f, true, 0.76f);
+                AddGlow(1.18f, new Vector3(0f, 0.28f, 0f), 0.19f);
+                AddEmbers(new Vector2(0.95f, 1.35f), new Vector3(0f, 0.12f, 0f), 6f, 0.84f, 2.5f);
+                if (_fo4FireWispTex != null)
+                {
+                    if (_templeFireSmokeMat == null)
+                    {
+                        _templeFireSmokeMat = _resources.Own(new ShaderMaterial { Shader = _templeFireSmokeShader! });
+                        _templeFireSmokeMat.SetShaderParameter("wisp_tex", _fo4FireWispTex);
+                        _templeFireSmokeMat.SetShaderParameter("cols", 8f);
+                        _templeFireSmokeMat.SetShaderParameter("rows", 4f);
+                        _templeFireSmokeMat.SetShaderParameter("fps", 11f);
+                        _templeFireSmokeMat.SetShaderParameter("opacity", 0.22f);
+                    }
+                    var smokeMi = new MeshInstance3D
+                    {
+                        Name = "CampfireSmokeWisps",
+                        Mesh = GetSharedQuad(new Vector2(1.05f, 1.50f)),
+                        MaterialOverride = _templeFireSmokeMat,
+                        Position = new Vector3(0f, 1.02f, 0f),
+                        CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+                    };
+                    smokeMi.SetInstanceShaderParameter("phase_offset", phase);
+                    fxRoot.AddChild(smokeMi);
+                }
+                break;
+
+            case TempleFireKind.FireBarrel:
+                // Burning metal oil drum (real FO4 HD flames + embers + subtle smoke + FO4 small fire loop audio!)
+                AddFlameCard("BarrelBed", loopTex, 8f, 4f, 19f, new Vector2(0.52f, 0.34f), new Vector3(0f, -0.04f, 0f), 0f, 1.42f, 1.00f, 0.76f, true, 0f);
+                AddFlameCard("BarrelTongueA", torchTex, 16f, 8f, 26f, new Vector2(0.58f, 0.84f), new Vector3(0f, -0.04f, 0f), 0f, 1.92f, 1.18f, 0.98f, true, 0.21f);
+                AddFlameCard("BarrelTongueB", torchTex, 16f, 8f, 29f, new Vector2(0.42f, 0.64f), new Vector3(0.06f, -0.03f, -0.05f), 0f, 1.75f, 1.24f, 0.84f, true, 0.64f);
+                AddGlow(0.92f, new Vector3(0f, 0.24f, 0f), 0.17f);
+                AddEmbers(new Vector2(0.68f, 1.05f), new Vector3(0f, 0.10f, 0f), 5f, 0.88f, 2.3f);
                 break;
 
             case TempleFireKind.Firepit:

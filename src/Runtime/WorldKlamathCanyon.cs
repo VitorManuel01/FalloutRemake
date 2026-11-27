@@ -30,14 +30,32 @@ internal static class KlamathCanyon
 public sealed partial class WorldSession
 {
     private Dictionary<string, int>? _canyonCorpses;
+    private Dictionary<string, int>? _downtownCorpses;
+
     private void BindCanyonCorpses(MapDocument map) => _canyonCorpses = KlamathCanyon.VerifiedMap(map)
         ? map.ObjectLayers.SelectMany(layer => layer.Objects).Where(KlamathCanyon.Corpse)
             .ToDictionary(actor => actor.Key, actor => actor.Header.Tile, StringComparer.Ordinal)
         : null;
 
-    private int? CanyonCorpseHex(int map, string key) => map == KlamathCanyon.Map && _canyonCorpses?.TryGetValue(key, out int hex) == true ? hex : null;
+    /// <summary>
+    /// Detects already-dead critters authored on Klamath Downtown (<c>maps/kladwtwn.map</c>, Map 9) — specifically
+    /// the 7 butchered slaughterhouse carcasses inside Dunton's shed (<c>hp == 0</c>, <c>DamageFlags.Dead</c>, dead FID anim).
+    /// </summary>
+    private void BindDowntownCorpses(MapDocument map) => _downtownCorpses = map.Prefix.Header.MapIndex == PrologueWorldMap.Downtown
+        ? map.ObjectLayers.SelectMany(layer => layer.Objects)
+            .Where(actor => actor.Header.Pid >> 24 == 1
+                && actor.Header.Elevation == 0
+                && actor.State.GetValueOrDefault("hp", -1) == 0
+                && (actor.State.GetValueOrDefault("results") & (int)DamageFlags.Dead) != 0)
+            .ToDictionary(actor => actor.Key, actor => actor.Header.Tile, StringComparer.Ordinal)
+        : null;
 
-    /// <summary>A corpse from a settled fight or an already-dead actor authored on the Canyon MAP.</summary>
+    private int? CanyonCorpseHex(int map, string key) =>
+        map == KlamathCanyon.Map && _canyonCorpses?.TryGetValue(key, out int hex) == true ? hex
+        : map == PrologueWorldMap.Downtown && _downtownCorpses?.TryGetValue(key, out int dHex) == true ? dHex
+        : null;
+
+    /// <summary>A corpse from a settled fight or an already-dead actor authored on Klamath Canyon or Downtown MAPs.</summary>
     public bool IsCorpse(int map, string key) => IsDefeated(map, key) || CanyonCorpseHex(map, key).HasValue;
 
     private bool IsCanyonRobot(int map, MapObject actor) => map == KlamathCanyon.Map && _areas.TryGetValue(map, out var area)

@@ -110,7 +110,9 @@ void fragment() {
     private float SampleWalkableGroundY(GroundPoint localPos) =>
         TempleEntranceElevationActive
             ? ArroyoTempleEntrance.SampleWalkableY(localPos, _arroyoTempleEntranceAnchor!.Value)
-            : 0f;
+            : (KlamathTerrainActive && _klamathTerrainPlan != null
+                ? _klamathTerrainPlan.SampleSurfaceHeight(localPos)
+                : 0f);
 
     /// <summary>
     /// Intersects a screen-space picking ray against the elevated Temple of Trials central staircase &amp; upper
@@ -139,6 +141,7 @@ void fragment() {
         foreach (Node child in _exitGridZonesNode.GetChildren())
         {
             if (child is not MeshInstance3D mi) continue;
+            if (mi.HasMeta("exit_conformed_mesh")) continue;
             if (!mi.HasMeta("exit_cluster_center_x") || !mi.HasMeta("exit_cluster_center_z")) continue;
             float cx = (float)mi.GetMeta("exit_cluster_center_x").AsDouble();
             float cz = (float)mi.GetMeta("exit_cluster_center_z").AsDouble();
@@ -277,47 +280,9 @@ void fragment() {
                 Position = new Vector3(0f, 0.05f, 0f)
             });
 
-            if (_campfireFlameShader != null)
-            {
-                for (int r = 0; r < 3; r++)
-                {
-                    var fMat = resources.Own(new ShaderMaterial { Shader = _campfireFlameShader });
-                    fMat.SetShaderParameter("phase_offset", phaseBase + r * 2.15f);
-                    fMat.SetShaderParameter("core_color", new Color(1.0f, 0.88f, 0.38f));
-                    fMat.SetShaderParameter("outer_color", new Color(1.0f, 0.34f, 0.04f));
-                    float angle = r * (Mathf.Pi / 3f) + sideIdx * 0.4f;
-                    float scale = r == 0 ? 0.96f : (r == 1 ? 0.84f : 0.72f);
-                    brazierFx.AddChild(new MeshInstance3D
-                    {
-                        Name = $"Flame_{r}",
-                        Mesh = flameQuad,
-                        MaterialOverride = fMat,
-                        CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-                        Transform = new Transform3D(
-                            new Basis(Vector3.Up, angle).Scaled(new Vector3(scale, scale * 0.95f, scale)),
-                            new Vector3(0f, 0.06f, 0f))
-                    });
-                }
-            }
-
-            if (_campfireSmokeShader != null)
-            {
-                for (int s = 0; s < 2; s++)
-                {
-                    var sMat = resources.Own(new ShaderMaterial { Shader = _campfireSmokeShader });
-                    sMat.SetShaderParameter("phase_offset", sideIdx * 0.37f + s * 0.50f);
-                    brazierFx.AddChild(new MeshInstance3D
-                    {
-                        Name = $"Smoke_{s}",
-                        Mesh = smokeQuad,
-                        MaterialOverride = sMat,
-                        CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-                        Transform = new Transform3D(
-                            new Basis(Vector3.Up, -0.52f + s * 0.35f),
-                            new Vector3(0f, 0.62f, 0f))
-                    });
-                }
-            }
+            // Authentic Fallout 4 HD animated flipbook brazier flames, sparks, glow halo & FO4 fire crackling audio!
+            AttachTempleHdFire(brazierFx, new Vector3(0f, 0.08f, 0f), bowlPos + new Vector3(0f, 0.08f, 0f),
+                TempleFireKind.BlazingBrazier, 700 + sideIdx * 17, resources);
             container.AddChild(brazierFx);
 
             var light = new OmniLight3D
@@ -325,13 +290,14 @@ void fragment() {
                 Name = $"TempleBrazierLight_{sideTag}",
                 Position = anchorWorld + new Vector3(sign * ArroyoTempleEntrance.BrazierHalfSpan, ArroyoTempleEntrance.BrazierRimY + 0.40f, 0.15f),
                 LightColor = new Color("ff9234"),
-                LightEnergy = 1.45f,
-                OmniRange = 9.0f,
+                LightEnergy = 1.65f,
+                OmniRange = 9.2f,
                 OmniAttenuation = 1.55f,
                 ShadowEnabled = false
             };
             _world.AddChild(light);
             _arroyoLights.Add(light);
+            RegisterTempleFlickerLight(light, TempleFireKind.BlazingBrazier, 700 + sideIdx * 17);
         }
 
         // 4) Ultrawide Continuous Stratified Arroyo Mountain Cliff Escarpment (REAL Project Mojave & FO4 cliff modules!)

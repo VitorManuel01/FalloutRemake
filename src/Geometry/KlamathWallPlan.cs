@@ -401,6 +401,7 @@ public static class KlamathWallBuilder
         var covered = new HashSet<string>(StringComparer.Ordinal);
         var rawSegs = new List<(WallSegment Seg, KlamathWallStyle Style, bool IsWin, bool IsShackWin, bool IsVicShutter, string Key)>();
         var explicitCorners = new List<(GroundPoint Pos, KlamathCornerKind Kind, string Art, string Key)>();
+        var fenceCorners = new List<GroundPoint>();
         var cinderColumns = new List<(GroundPoint Pos, string Key)>();
         var doorPositions = new List<GroundPoint>();
         var lintelPositions = new List<GroundPoint>();
@@ -469,27 +470,52 @@ public static class KlamathWallBuilder
                 continue;
             }
 
+            // Deterministic Brahmin corral fence axes (Review 18!):
+            // fen2*/fen5* = West/East straight runs (Axis.Z); fen3*/fen7*/fen9* = South/North straight runs (Axis.X);
+            // fen1000/4000/6000/8000 = corner post anchors closing all 4 corners of BOTH North & South corrals!
+            if (style == KlamathWallStyle.CorralFence)
+            {
+                if (stripped is "fen1000" or "fen4000" or "fen6000" or "fen8000")
+                {
+                    fenceCorners.Add(obj.Position);
+                    continue;
+                }
+                bool isZ = stripped.StartsWith("fen2", StringComparison.Ordinal) || stripped.StartsWith("fen5", StringComparison.Ordinal);
+                WallSegment fSeg = isZ
+                    ? new WallSegment(WallAxis.Z, new GroundPoint(obj.Position.X, obj.Position.Z - 0.65), new GroundPoint(obj.Position.X, obj.Position.Z + 0.65))
+                    : new WallSegment(WallAxis.X, new GroundPoint(obj.Position.X - 0.95, obj.Position.Z), new GroundPoint(obj.Position.X + 0.95, obj.Position.Z));
+                rawSegs.Add((fSeg, style, false, false, false, obj.Source.Key));
+                continue;
+            }
+
             WallSegment[] segs = footprintResolver(obj);
             if (segs.Length == 0)
             {
                 segs = new[] { new WallSegment(WallAxis.X, new GroundPoint(obj.Position.X - 0.55, obj.Position.Z), new GroundPoint(obj.Position.X + 0.55, obj.Position.Z)) };
             }
 
-            // Enforce strict single-axis alignment on crumbled DarkRuin FRMs (nec129..140) so jagged rubble pixels
-            // NEVER spawn fake perpendicular sideways ruin walls ("escombros laterais errados")!
+            // Enforce strict single-axis alignment AND true single-hex footprint on crumbled DarkRuin FRMs (nec129..140)
+            // so wide jagged rubble pixels NEVER spawn fake sideways walls OR bridge/fuse across an open walkable breach (e.g. Blades hex 20931)!
             if (style == KlamathWallStyle.DarkRuin && stripped.StartsWith("nec", StringComparison.Ordinal))
             {
                 int rnum = ParseLeadingDigits(stripped.AsSpan(3));
                 WallAxis reqAxis = RuinAxisXNecNumbers.Contains(rnum) ? WallAxis.X : WallAxis.Z;
                 var matching = segs.Where(s => s.Axis == reqAxis).ToArray();
-                segs = matching.Length > 0
-                    ? new[] { matching.OrderByDescending(s => s.To - s.From).First() }
-                    : new[]
-                    {
-                        reqAxis == WallAxis.X
-                            ? new WallSegment(WallAxis.X, new GroundPoint(obj.Position.X - 0.60, obj.Position.Z), new GroundPoint(obj.Position.X + 0.60, obj.Position.Z))
-                            : new WallSegment(WallAxis.Z, new GroundPoint(obj.Position.X, obj.Position.Z - 0.60), new GroundPoint(obj.Position.X, obj.Position.Z + 0.60))
-                    };
+                double perpPos = reqAxis == WallAxis.X ? obj.Position.Z : obj.Position.X;
+                if (matching.Length > 0)
+                {
+                    WallSegment bestSeg = matching.OrderByDescending(s => s.To - s.From).First();
+                    if (Math.Abs(bestSeg.Perp - perpPos) <= 0.55)
+                        perpPos = bestSeg.Perp;
+                }
+                double alongCenter = reqAxis == WallAxis.X ? obj.Position.X : obj.Position.Z;
+                const double ruinHalfHex = 0.48;
+                segs = new[]
+                {
+                    reqAxis == WallAxis.X
+                        ? new WallSegment(WallAxis.X, new GroundPoint(alongCenter - ruinHalfHex, perpPos), new GroundPoint(alongCenter + ruinHalfHex, perpPos))
+                        : new WallSegment(WallAxis.Z, new GroundPoint(perpPos, alongCenter - ruinHalfHex), new GroundPoint(perpPos, alongCenter + ruinHalfHex))
+                };
             }
             else if (segs.Length > 1 && !stripped.StartsWith("cni", StringComparison.Ordinal) && !stripped.StartsWith("corn", StringComparison.Ordinal)
                      && stripped is not ("nec117" or "nec121" or "nec020" or "cath20"))
@@ -519,8 +545,10 @@ public static class KlamathWallBuilder
         var chains = new List<Chain>();
         foreach (var group in rawSegs.GroupBy(r => (r.Seg.Axis, Domain: StructuralDomain(r.Style))))
         {
-            double perpTol = group.Key.Domain == 1 ? 0.52 : ChainPerpTolerance;
-            double gapTol = group.Key.Domain == 1 ? 1.18 : ChainGapTolerance;
+            double perpTol = group.Key.Domain == 3 ? 0.68 : (group.Key.Domain == 1 ? 0.52 : ChainPerpTolerance);
+            // Keep DarkRuin gapTol tight (0.55m) so two separate ruin end-caps across an open breach (e.g. nec138 & nec137 around hex 20931) NEVER fuse!
+            // Corral fences bridge odd/even hex stagger (0.50m) and gate.frm openings (~1.75m) cleanly!
+            double gapTol = group.Key.Domain == 3 ? 2.15 : (group.Key.Domain == 2 ? 0.55 : (group.Key.Domain == 1 ? 1.18 : ChainGapTolerance));
             var ordered = group.OrderBy(r => r.Seg.Perp).ThenBy(r => r.Seg.From).ToList();
             var groupChains = new List<Chain>();
             foreach (var item in ordered)
@@ -678,9 +706,9 @@ public static class KlamathWallBuilder
                 double along = ch.Axis == WallAxis.X ? obj.Position.X : obj.Position.Z;
                 double perp = ch.Axis == WallAxis.X ? obj.Position.Z : obj.Position.X;
                 double dp = Math.Abs(perp - ch.Perp);
-                if (dp > 1.30) continue;
+                if (dp > 1.35) continue;
                 double da = along < ch.From ? ch.From - along : along > ch.To ? along - ch.To : 0.0;
-                if (da > 1.45) continue;
+                if (da > (isGate ? 2.45 : 1.45)) continue;
                 double axisPenalty = (spriteAxis.HasValue && spriteAxis.Value != ch.Axis) ? 0.85 : 0.0;
                 double score = dp + da * 0.85 + axisPenalty;
                 if (score < bestScore) { bestScore = score; matchedChain = ch; }
@@ -814,13 +842,17 @@ public static class KlamathWallBuilder
                 if (ch.From < target && target - ch.From <= 1.15 && target <= minProtected && !HasPerpCrossingIn(ch, ch.From - 0.45, target - 0.25, buildingChains))
                 {
                     bool hasSamplesBeyond = ch.StyleSamples.Any(s => s.Mid < target - 0.65);
-                    if (!hasSamplesBeyond)
+                    bool hasRuinBeyond = chains.Any(rc => rc.Domain == 2 && rc.Axis == ch.Axis
+                        && Math.Abs(rc.Perp - ch.Perp) <= 0.65 && rc.To <= target + 0.35 && target - rc.To <= 1.65);
+                    if (!hasSamplesBeyond && !hasRuinBeyond)
                         ch.From = target;
                 }
                 if (ch.To > target && ch.To - target <= 1.15 && target >= maxProtected && !HasPerpCrossingIn(ch, target + 0.25, ch.To + 0.45, buildingChains))
                 {
                     bool hasSamplesBeyond = ch.StyleSamples.Any(s => s.Mid > target + 0.65);
-                    if (!hasSamplesBeyond)
+                    bool hasRuinBeyond = chains.Any(rc => rc.Domain == 2 && rc.Axis == ch.Axis
+                        && Math.Abs(rc.Perp - ch.Perp) <= 0.65 && rc.From >= target - 0.35 && rc.From - target <= 1.65);
+                    if (!hasSamplesBeyond && !hasRuinBeyond)
                         ch.To = target;
                 }
             }
@@ -1222,6 +1254,22 @@ public static class KlamathWallBuilder
             if (compBrick)
             {
                 bldgCornerKind[bid] = KlamathCornerKind.BrickQuoin;
+                // Item 11: Propagate Buckner House's RedBrick exterior across ALL 4 exterior facades (including North/back & East walls
+                // whose FO2 back-facing sprites used nec096..109 plaster FRMs) so every exterior Buckner wall & window uses RedBrick!
+                for (int ri = 0; ri < runs.Count; ri++)
+                {
+                    if (!bldgIdByRun.TryGetValue(runs[ri], out int rbid) || rbid != bid) continue;
+                    KlamathWallRun r = runs[ri];
+                    if (r.IsInteriorDivider) continue;
+                    KlamathWallStyle newNeg = r.NegFaceStyle == KlamathWallStyle.DarkArtDeco ? KlamathWallStyle.RedBrick : r.NegFaceStyle;
+                    KlamathWallStyle newPos = r.PosFaceStyle == KlamathWallStyle.DarkArtDeco ? KlamathWallStyle.RedBrick : r.PosFaceStyle;
+                    if (newNeg != r.NegFaceStyle || newPos != r.PosFaceStyle)
+                    {
+                        KlamathWallRun updated = r with { NegFaceStyle = newNeg, PosFaceStyle = newPos };
+                        runs[ri] = updated;
+                        bldgIdByRun[updated] = bid;
+                    }
+                }
                 continue;
             }
 
@@ -1364,7 +1412,11 @@ public static class KlamathWallBuilder
                     : Math.Max(xr.Thickness, zr.Thickness);
 
                 bool isExtArtDeco = isConvexExterior && !isShack && !isBrick;
-                KlamathCornerKind cKind = isShack && isConvexExterior
+                bool coveredByCinderColumn = isShack && cinderColumns.Any(cc =>
+                    Math.Abs(cc.Pos.X - pt.X) <= 0.95 && Math.Abs(cc.Pos.Z - pt.Z) <= 0.95);
+                KlamathCornerKind cKind = coveredByCinderColumn
+                    ? KlamathCornerKind.Plain // cnx1002 hollow concrete cinderblock stack replaces bolted tin corner here!
+                    : isShack && isConvexExterior
                     ? KlamathCornerKind.ShackBolted // NEVER stone quoins on corrugated shacks!
                     : isBrick && isConvexExterior ? KlamathCornerKind.BrickQuoin
                     : isExtArtDeco ? (bldgId >= 0 && bldgCornerKind.TryGetValue(bldgId, out var uKind) ? uKind : KlamathCornerKind.Boss)
@@ -1445,9 +1497,68 @@ public static class KlamathWallBuilder
                 connFrom, connTo, seedCounter++, ch.Keys.Distinct().ToArray()));
         }
 
-        // 7. Emit Corral Fences (fen*) — cnx1002 cinderblock corner is handled directly via KlamathCornerKind.StackedQuoin!
+        // 7. Emit Dunton's Slaughterhouse alternating concrete cinderblock corner stack (cnx1002) & Corral Fences (fen*)
+        foreach (var (cPos, cKey) in cinderColumns)
+        {
+            // Place strictly OUTSIDE the exterior SW corner (-X, +Z) of Dunton's corrugated metal butchery shack (Review 13!)
+            KlamathCornerJoint? nearShackCorner = corners
+                .Where(c => c.IsShackCorner && Math.Abs(c.Center.X - cPos.X) <= 1.65 && Math.Abs(c.Center.Z - cPos.Z) <= 1.65)
+                .OrderBy(c => (c.Center.X - cPos.X) * (c.Center.X - cPos.X) + (c.Center.Z - cPos.Z) * (c.Center.Z - cPos.Z))
+                .FirstOrDefault();
+            GroundPoint proudPos = nearShackCorner != null
+                ? new GroundPoint(nearShackCorner.Center.X - 0.39, nearShackCorner.Center.Z + 0.39)
+                : new GroundPoint(cPos.X - 0.39, cPos.Z + 0.39);
+            pieces.Add(new KlamathWallPiece(
+                KlamathWallStyle.CinderColumn,
+                KlamathWallPieceKind.CinderColumn,
+                WallAxis.X,
+                proudPos,
+                Length: 0.68,
+                Height: 1.48,
+                Thickness: 0.68,
+                VariantSeed: seedCounter++,
+                SourceKeys: new[] { cKey }));
+        }
 
-        foreach (Chain ch in chains.Where(c => c.Domain == 3))
+        // Snap perpendicular corral fence chains at all 4 corners AND onto adjacent shack walls (Dunton's North corral!) so BOTH corrals close 100% watertight (Review 18!)
+        var fenceChains = chains.Where(c => c.Domain == 3).ToList();
+        for (int iter = 0; iter < 2; iter++)
+        {
+            foreach (Chain ch in fenceChains)
+            {
+                // Snap to explicit corner anchors (fen1000/4000/6000/8000)
+                foreach (GroundPoint fc in fenceCorners)
+                {
+                    double fPerp = ch.Axis == WallAxis.X ? fc.Z : fc.X;
+                    double fAlong = ch.Axis == WallAxis.X ? fc.X : fc.Z;
+                    if (Math.Abs(fPerp - ch.Perp) > 0.95) continue;
+                    if (fAlong < ch.From && ch.From - fAlong <= 2.45) ch.From = fAlong;
+                    if (fAlong > ch.To && fAlong - ch.To <= 2.45) ch.To = fAlong;
+                }
+                // Snap to perpendicular fence chains
+                foreach (Chain other in fenceChains)
+                {
+                    if (other.Axis == ch.Axis) continue;
+                    if (ch.Perp < other.From - 2.45 || ch.Perp > other.To + 2.45) continue;
+                    if (Math.Abs(ch.From - other.Perp) <= 2.45) ch.From = other.Perp;
+                    if (Math.Abs(ch.To - other.Perp) <= 2.45) ch.To = other.Perp;
+                }
+                // Snap North corral fence ends cleanly into Dunton's corrugated shack walls (Domain == 1)
+                foreach (KlamathWallRun shackRun in runs)
+                {
+                    if (!IsShackStyle(shackRun.PosFaceStyle) || shackRun.Axis == ch.Axis) continue;
+                    if (ch.Perp < shackRun.From - 1.20 || ch.Perp > shackRun.To + 1.20) continue;
+                    if (ch.From > shackRun.Perp && ch.From - shackRun.Perp <= 2.45) ch.From = shackRun.Perp;
+                    if (ch.To < shackRun.Perp && shackRun.Perp - ch.To <= 2.45) ch.To = shackRun.Perp;
+                }
+            }
+        }
+
+        var placedFencePosts = new List<GroundPoint>();
+        bool HasFencePostNear(GroundPoint p) =>
+            placedFencePosts.Any(q => Math.Abs(q.X - p.X) < 0.55 && Math.Abs(q.Z - p.Z) < 0.55);
+
+        foreach (Chain ch in fenceChains)
         {
             double totalLen = ch.To - ch.From;
             if (totalLen < 0.30) continue;
@@ -1464,19 +1575,21 @@ public static class KlamathWallBuilder
             {
                 double len = s1 - s0;
                 if (len < 0.30) continue;
-                int segs = Math.Max(1, (int)Math.Round(len / 2.25));
+                int segs = Math.Max(1, (int)Math.Round(len / 1.85));
                 double step = len / segs;
                 for (int k = 0; k < segs; k++)
                 {
                     double mid = s0 + (k + 0.5) * step;
                     GroundPoint pt = ch.Axis == WallAxis.X ? new GroundPoint(mid, ch.Perp) : new GroundPoint(ch.Perp, mid);
-                    pieces.Add(new KlamathWallPiece(KlamathWallStyle.CorralFence, KlamathWallPieceKind.FenceRail, ch.Axis, pt, step, FenceHeight, 0.14, seedCounter++, keys));
+                    pieces.Add(new KlamathWallPiece(KlamathWallStyle.CorralFence, KlamathWallPieceKind.FenceRail, ch.Axis, pt, step, 1.12, 0.08, seedCounter++, keys));
                 }
                 for (int endIdx = 0; endIdx <= segs; endIdx++)
                 {
                     double pos = s0 + endIdx * step;
                     GroundPoint pt = ch.Axis == WallAxis.X ? new GroundPoint(pos, ch.Perp) : new GroundPoint(ch.Perp, pos);
-                    pieces.Add(new KlamathWallPiece(KlamathWallStyle.CorralFence, KlamathWallPieceKind.FencePost, ch.Axis, pt, 0.18, FenceHeight + 0.10, 0.18, seedCounter++, keys));
+                    if (HasFencePostNear(pt)) continue;
+                    placedFencePosts.Add(pt);
+                    pieces.Add(new KlamathWallPiece(KlamathWallStyle.CorralFence, KlamathWallPieceKind.FencePost, ch.Axis, pt, 0.15, 1.18, 0.15, seedCounter++, keys));
                 }
             }
         }

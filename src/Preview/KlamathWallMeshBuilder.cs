@@ -114,15 +114,50 @@ void fragment() {
         CavityShadow = 11,
         BronzeAccent = 12,
         ShackWood = 13,
-        RustyRebar = 14
+        RustyRebar = 14,
+        RubbleStone = 15
     }
+
+    /// <summary>
+    /// Kept part of a ruined wall: horizontal bands, each holding one or more along-axis spans. A span edge is a line in
+    /// (height, face) so the fracture leans, zigzags band by band and differs between the two faces of the wall.
+    /// </summary>
+    private sealed class RuinRegion
+    {
+        public required bool AxisX;
+        public required float Perp;
+        public required float HalfThick;
+        public required float[] Ys;
+        public required RuinSpan[][] Spans;
+        public float AlongOf(Vector3 p) => AxisX ? p.X : p.Z;
+        public float FaceT(Vector3 p) => Math.Clamp(((AxisX ? p.Z : p.X) - Perp + HalfThick) / (2f * HalfThick), 0f, 1f);
+    }
+
+    private readonly record struct RuinEdge(float Neg0, float Neg1, float Pos0, float Pos1)
+    {
+        public static RuinEdge Flat(float a) => new(a, a, a, a);
+        public float At(float ty, float tp) => (Neg0 + (Neg1 - Neg0) * ty) * (1f - tp) + (Pos0 + (Pos1 - Pos0) * ty) * tp;
+    }
+
+    private readonly record struct RuinSpan(RuinEdge Left, RuinEdge Right);
 
     private sealed class WallMeshAccum
     {
         private readonly SurfaceTool _st = new();
         private bool _hasVerts;
+        // Clipping mode: triangles are cut against a ruin profile and forwarded to the target accumulator.
+        private readonly WallMeshAccum? _target;
+        private readonly RuinRegion? _clip;
+        private readonly (Vector3 P, Vector2 Uv, Vector3 N)[] _pending = new (Vector3, Vector2, Vector3)[3];
+        private int _pendingCount;
 
         public WallMeshAccum() => _st.Begin(Mesh.PrimitiveType.Triangles);
+
+        public WallMeshAccum(WallMeshAccum target, RuinRegion clip)
+        {
+            _target = target;
+            _clip = clip;
+        }
 
         public bool HasGeometry => _hasVerts;
 
@@ -407,10 +442,181 @@ void fragment() {
 
         private void EmitVert(Vector3 pos, Vector2 uv, Vector3 normal)
         {
+            if (_clip != null)
+            {
+                _pending[_pendingCount++] = (pos, uv, normal);
+                if (_pendingCount == 3)
+                {
+                    _pendingCount = 0;
+                    ClipAndForward(_pending[0], _pending[1], _pending[2]);
+                }
+                return;
+            }
             _st.SetNormal(normal);
             _st.SetUV(uv);
             _st.AddVertex(pos);
         }
+
+        private void ClipAndForward((Vector3 P, Vector2 Uv, Vector3 N) a, (Vector3 P, Vector2 Uv, Vector3 N) b, (Vector3 P, Vector2 Uv, Vector3 N) c)
+        {
+            RuinRegion reg = _clip!;
+            float yMin = MathF.Min(a.P.Y, MathF.Min(b.P.Y, c.P.Y));
+            float yMax = MathF.Max(a.P.Y, MathF.Max(b.P.Y, c.P.Y));
+            bool flat = yMax - yMin < 1e-4f;
+            var poly = new List<(Vector3 P, Vector2 Uv, Vector3 N)>(8);
+            for (int band = 0; band + 1 < reg.Ys.Length; band++)
+            {
+                float y0 = reg.Ys[band], y1 = reg.Ys[band + 1];
+                if (flat ? (yMin < y0 || yMin >= y1) : (y1 <= yMin || y0 >= yMax)) continue;
+                float invH = 1f / MathF.Max(y1 - y0, 1e-4f);
+                foreach (RuinSpan span in reg.Spans[band])
+                {
+                    poly.Clear();
+                    poly.Add(a); poly.Add(b); poly.Add(c);
+                    if (!flat)
+                    {
+                        poly = ClipPoly(poly, v => v.Y - y0);
+                        if (poly.Count < 3) continue;
+                        poly = ClipPoly(poly, v => y1 - v.Y);
+                        if (poly.Count < 3) continue;
+                    }
+                    RuinEdge left = span.Left, right = span.Right;
+                    poly = ClipPoly(poly, v => reg.AlongOf(v) - left.At(Math.Clamp((v.Y - y0) * invH, 0f, 1f), reg.FaceT(v)));
+                    if (poly.Count < 3) continue;
+                    poly = ClipPoly(poly, v => right.At(Math.Clamp((v.Y - y0) * invH, 0f, 1f), reg.FaceT(v)) - reg.AlongOf(v));
+                    if (poly.Count < 3) continue;
+                    _target!._hasVerts = true;
+                    for (int i = 1; i + 1 < poly.Count; i++)
+                    {
+                        _target.EmitVert(poly[0].P, poly[0].Uv, poly[0].N);
+                        _target.EmitVert(poly[i].P, poly[i].Uv, poly[i].N);
+                        _target.EmitVert(poly[i + 1].P, poly[i + 1].Uv, poly[i + 1].N);
+                    }
+                }
+            }
+        }
+
+        /// <summary>Box of any orientation (fallen chunks, rebar); UVs are planar world projections per face.</summary>
+        public void AddOrientedBox(Vector3 c, Basis basis, Vector3 half, float uvScale)
+        {
+            if (half.X <= 0.0005f || half.Y <= 0.0005f || half.Z <= 0.0005f) return;
+            float inv = 1f / uvScale;
+            Vector3 ax = basis.X.Normalized(), ay = basis.Y.Normalized(), az = basis.Z.Normalized();
+            Vector2 Uv(Vector3 p, Vector3 n)
+            {
+                float nx = MathF.Abs(n.X), ny = MathF.Abs(n.Y), nz = MathF.Abs(n.Z);
+                if (ny >= nx && ny >= nz) return new Vector2(p.X * inv, p.Z * inv);
+                return nx >= nz ? new Vector2(p.Z * inv, 1f - p.Y * inv) : new Vector2(p.X * inv, 1f - p.Y * inv);
+            }
+            void Face(Vector3 n, Vector3 u, Vector3 v, float hn, float hu, float hv)
+            {
+                Vector3 fc = c + n * hn;
+                Vector3 p00 = fc - u * hu - v * hv, p10 = fc + u * hu - v * hv, p11 = fc + u * hu + v * hv, p01 = fc - u * hu + v * hv;
+                AddQuad(p00, p10, p11, p01, Uv(p00, n), Uv(p10, n), Uv(p11, n), Uv(p01, n), n);
+            }
+            Face(ax, ay, az, half.X, half.Y, half.Z); Face(-ax, ay, az, half.X, half.Y, half.Z);
+            Face(ay, ax, az, half.Y, half.X, half.Z); Face(-ay, ax, az, half.Y, half.X, half.Z);
+            Face(az, ax, ay, half.Z, half.X, half.Y); Face(-az, ax, ay, half.Z, half.X, half.Y);
+        }
+
+        private static readonly Vector3[] IcoVerts = BuildIco();
+        private static readonly int[] IcoFaces =
+        {
+            0, 11, 5, 0, 5, 1, 0, 1, 7, 0, 7, 10, 0, 10, 11, 1, 5, 9, 5, 11, 4, 11, 10, 2, 10, 7, 6, 7, 1, 8,
+            3, 9, 4, 3, 4, 2, 3, 2, 6, 3, 6, 8, 3, 8, 9, 4, 9, 5, 2, 4, 11, 6, 2, 10, 8, 6, 7, 9, 8, 1
+        };
+
+        private static Vector3[] BuildIco()
+        {
+            float t = (1f + MathF.Sqrt(5f)) / 2f;
+            var v = new[]
+            {
+                new Vector3(-1, t, 0), new Vector3(1, t, 0), new Vector3(-1, -t, 0), new Vector3(1, -t, 0),
+                new Vector3(0, -1, t), new Vector3(0, 1, t), new Vector3(0, -1, -t), new Vector3(0, 1, -t),
+                new Vector3(t, 0, -1), new Vector3(t, 0, 1), new Vector3(-t, 0, -1), new Vector3(-t, 0, 1)
+            };
+            for (int i = 0; i < v.Length; i++) v[i] = v[i].Normalized();
+            return v;
+        }
+
+        /// <summary>Irregular faceted rock (jittered icosahedron) for rubble and broken-concrete aggregate.</summary>
+        public void AddRock(Vector3 c, float size, Vector3 scale, Func<float> rand, float uvScale)
+        {
+            var basis = Basis.FromEuler(new Vector3(rand() * 3f, rand() * 6.3f, rand() * 3f));
+            var pts = new Vector3[IcoVerts.Length];
+            for (int i = 0; i < pts.Length; i++)
+            {
+                Vector3 q = IcoVerts[i] * (0.72f + 0.42f * rand());
+                pts[i] = c + basis * new Vector3(q.X * scale.X, q.Y * scale.Y, q.Z * scale.Z) * size;
+            }
+            float inv = 1f / uvScale;
+            for (int f = 0; f < IcoFaces.Length; f += 3)
+            {
+                Vector3 a = pts[IcoFaces[f]], b = pts[IcoFaces[f + 1]], d = pts[IcoFaces[f + 2]];
+                Vector3 nrm = (b - a).Cross(d - a);
+                if (nrm.LengthSquared() < 1e-12f) continue;
+                nrm = nrm.Normalized();
+                if (nrm.Dot((a + b + d) / 3f - c) < 0f) nrm = -nrm;
+                AddTri(a, b, d, nrm, inv);
+            }
+        }
+
+        /// <summary>Round (hexagonal) bar from a to b with flat ends.</summary>
+        public void AddRod(Vector3 a, Vector3 b, float radius)
+        {
+            Vector3 d = b - a;
+            float len = d.Length();
+            if (len < 0.002f) return;
+            Vector3 z = d / len;
+            Vector3 x = (MathF.Abs(z.Y) > 0.9f ? Vector3.Right : Vector3.Up).Cross(z).Normalized();
+            Vector3 y = z.Cross(x);
+            const int sides = 6;
+            var ra = new Vector3[sides];
+            var rb = new Vector3[sides];
+            var nrm = new Vector3[sides];
+            for (int i = 0; i < sides; i++)
+            {
+                float ang = MathF.Tau * i / sides;
+                nrm[i] = x * MathF.Cos(ang) + y * MathF.Sin(ang);
+                ra[i] = a + nrm[i] * radius;
+                rb[i] = b + nrm[i] * radius;
+            }
+            for (int i = 0; i < sides; i++)
+            {
+                int j = (i + 1) % sides;
+                AddQuadSmooth(ra[i], ra[j], rb[j], rb[i], new(i / 6f, 0f), new(j / 6f, 0f), new(j / 6f, len * 4f), new(i / 6f, len * 4f), nrm[i], nrm[j], nrm[j], nrm[i]);
+            }
+            for (int i = 1; i + 1 < sides; i++)
+            {
+                AddTri(ra[0], ra[i + 1], ra[i], -z, 2f);
+                AddTri(rb[0], rb[i], rb[i + 1], z, 2f);
+            }
+        }
+
+        // Sutherland-Hodgman against one half-space (keeps inside >= 0); preserves winding, interpolates UV and normal.
+        private static List<(Vector3 P, Vector2 Uv, Vector3 N)> ClipPoly(List<(Vector3 P, Vector2 Uv, Vector3 N)> input, Func<Vector3, float> inside)
+        {
+            var output = new List<(Vector3 P, Vector2 Uv, Vector3 N)>(input.Count + 2);
+            for (int i = 0; i < input.Count; i++)
+            {
+                var cur = input[i];
+                var prev = input[(i + input.Count - 1) % input.Count];
+                float dc = inside(cur.P), dp = inside(prev.P);
+                if (dc >= 0f)
+                {
+                    if (dp < 0f) output.Add(Lerp(prev, cur, dp / (dp - dc)));
+                    output.Add(cur);
+                }
+                else if (dp >= 0f)
+                {
+                    output.Add(Lerp(prev, cur, dp / (dp - dc)));
+                }
+            }
+            return output;
+        }
+
+        private static (Vector3 P, Vector2 Uv, Vector3 N) Lerp((Vector3 P, Vector2 Uv, Vector3 N) x, (Vector3 P, Vector2 Uv, Vector3 N) y, float t) =>
+            (x.P.Lerp(y.P, t), x.Uv.Lerp(y.Uv, t), x.N.Lerp(y.N, t).Normalized());
 
         public ArrayMesh Commit(bool generateTangents)
         {
@@ -519,6 +725,9 @@ void fragment() {
                 "KlaWall_ShackMetal", new Color(0.95f, 0.92f, 0.88f), roughnessScale: 0.92f, metallic: 0.78f, normalScale: 1.10f, useMetallicMap: true, specular: 0.40f),
             [KlamathMatSlot.Cinderblock] = LoadKlamathWallPbrMaterial(
                 "KlaWall_Cinderblock", new Color(0.88f, 0.88f, 0.90f), roughnessScale: 0.96f, metallic: 0.0f, normalScale: 0.90f, useMetallicMap: false, specular: 0.12f),
+            // Broken concrete of the ruins' rubble: the cinderblock surface, lighter, like the grey rocks of the FO2 ruins.
+            [KlamathMatSlot.RubbleStone] = LoadKlamathWallPbrMaterial(
+                "KlaWall_Cinderblock", new Color(0.80f, 0.80f, 0.85f), roughnessScale: 0.95f, metallic: 0.0f, normalScale: 1.0f, useMetallicMap: false, specular: 0.10f, weatheringMode: 0f),
 
             // Uniform, thick, ultra-matte neutral dark charcoal Fallout 2 wall top cut plane (ZERO blue sky sheen, ZERO #000 void!)
             [KlamathMatSlot.WallCap] = _worldResources.Own(new StandardMaterial3D
@@ -567,12 +776,13 @@ void fragment() {
                 Metallic = 0.0f,
                 MetallicSpecular = 0.12f
             }),
+            // Dark, barely rusty iron (rebar and bolts) that stays subordinate to the wall instead of an orange highlight.
             [KlamathMatSlot.RustyRebar] = _worldResources.Own(new StandardMaterial3D
             {
-                AlbedoColor = new Color(0.20f, 0.105f, 0.068f),
-                Roughness = 0.84f,
-                Metallic = 0.36f,
-                MetallicSpecular = 0.30f
+                AlbedoColor = new Color(0.17f, 0.105f, 0.072f),
+                Roughness = 0.62f,
+                Metallic = 0.45f,
+                MetallicSpecular = 0.35f
             })
         };
         return mats;
@@ -615,6 +825,10 @@ void fragment() {
     // windows, parapets) are remapped onto them so every variant shares one material family.
     private Dictionary<KlamathMatSlot, StandardMaterial3D>? _klamathWallMaterials;
     private StandardMaterial3D? _klamathKitRebarMaterial;
+    private StandardMaterial3D? _klamathKitCopperMaterial;
+    // Crack decals around the ruins' broken edges (position, orientation, texture variant), filled by EmitRuinGeometry.
+    private static readonly List<(Vector3 Pos, Basis Basis, int Variant)> RuinCrackDecals = new();
+    private StandardMaterial3D? _klamathKitBrassMaterial;
     private readonly Dictionary<ulong, Mesh> _klamathUnifiedKitMeshes = new();
 
     /// <summary>
@@ -637,8 +851,17 @@ void fragment() {
                 "KlaV2_RedBrick" => _klamathWallMaterials[KlamathMatSlot.RedBrick],
                 "KlaV2_WallTopCap" => _klamathWallMaterials[KlamathMatSlot.WallCap],
                 "KlaV2_RustyIron" => _klamathKitRebarMaterial,
+                "KlaV3_AgedCopper" => _klamathKitCopperMaterial,
+                "KlaV3_StreakedBrass" => _klamathKitBrassMaterial,
+                "KlaV3_DarkIron" => _klamathKitRebarMaterial,
+                "KlaV2_ShadowCavity" => _klamathWallMaterials[KlamathMatSlot.CavityShadow],
                 _ => null
             };
+            // Baked V4 kit materials keep their own textures, but with the low specular of the walls: the glTF default
+            // (0.5) mirrors the blue sky and sand onto the dark stone and tints it green.
+            if (shared == null && mesh.SurfaceGetMaterial(s) is StandardMaterial3D baked
+                && baked.ResourceName.StartsWith("KlaV4_", StringComparison.Ordinal))
+                baked.MetallicSpecular = 0.12f;
             if (shared == null) continue;
             if (ReferenceEquals(result, mesh)) result = _worldResources.Own((Mesh)mesh.Duplicate(false));
             result.SurfaceSetMaterial(s, shared);
@@ -651,15 +874,22 @@ void fragment() {
     {
         Dictionary<KlamathMatSlot, StandardMaterial3D> materials = CreateKlamathWallMaterials();
         _klamathWallMaterials = materials;
+        // The interior plaster texture is a 4:1 panorama covering 9.8 m of wall, so its wear does not repeat per room.
+        materials[KlamathMatSlot.InteriorPlaster].Uv1Scale = new Vector3(0.25f, 1f, 1f);
         _klamathUnifiedKitMeshes.Clear();
         // Exposed rebar stays a dark, barely rusty accent of the broken wall instead of a saturated orange highlight.
         _klamathKitRebarMaterial = _worldResources.Own(new StandardMaterial3D
         {
-            AlbedoColor = new Color(0.135f, 0.105f, 0.090f),
-            Roughness = 0.86f,
-            Metallic = 0.25f,
-            MetallicSpecular = 0.18f
+            AlbedoColor = new Color(0.17f, 0.105f, 0.072f),
+            Roughness = 0.62f,
+            Metallic = 0.45f,
+            MetallicSpecular = 0.35f
         });
+        // Textured metals of the V3 corner ornaments (aged copper and streaked brass plates).
+        _klamathKitCopperMaterial = LoadKlamathWallPbrMaterial(
+            "KlaTrim_AgedCopper", Colors.White, roughnessScale: 1.0f, metallic: 1.0f, normalScale: 0.9f, useMetallicMap: true, specular: 0.45f, weatheringMode: 0f);
+        _klamathKitBrassMaterial = LoadKlamathWallPbrMaterial(
+            "KlaTrim_StreakedBrass", Colors.White, roughnessScale: 1.0f, metallic: 1.0f, normalScale: 0.7f, useMetallicMap: true, specular: 0.45f, weatheringMode: 0f);
         var accums = new Dictionary<KlamathMatSlot, WallMeshAccum>();
         foreach (KlamathMatSlot slot in materials.Keys)
             accums[slot] = new WallMeshAccum();
@@ -670,12 +900,16 @@ void fragment() {
         foreach (KlamathCornerJoint corner in plan.Corners)
             EmitCornerJointGeometry(corner, accums);
 
+        RuinCrackDecals.Clear();
+        foreach (KlamathRuinRun ruin in plan.Ruins)
+            EmitRuinGeometry(ruin, plan.Runs, plan.Corners, plan.Ruins, accums);
+
         foreach (var (slot, accum) in accums)
         {
             if (!accum.HasGeometry) continue;
             bool hasNormalMap = slot is KlamathMatSlot.DarkArtDeco or KlamathMatSlot.RedBrick or KlamathMatSlot.InteriorPlaster
                 or KlamathMatSlot.ShackCorrugated or KlamathMatSlot.ShackMetal or KlamathMatSlot.Cinderblock
-                or KlamathMatSlot.TrimDark or KlamathMatSlot.TrimBrickStone;
+                or KlamathMatSlot.TrimDark or KlamathMatSlot.TrimBrickStone or KlamathMatSlot.RubbleStone;
             ArrayMesh mesh = _worldResources.Own(accum.Commit(generateTangents: hasNormalMap));
             var mi = new MeshInstance3D
             {
@@ -686,6 +920,434 @@ void fragment() {
             };
             ApplyWallCutoutToMesh(mi);
             parent.AddChild(mi);
+        }
+
+        // Cracks running into the wall faces from every break, projected so they follow panels, frames and plinth.
+        var crackTex = new Texture2D?[3];
+        for (int i = 0; i < crackTex.Length; i++)
+        {
+            string path = $"{KlamathWallTexDir}KlaDecal_Cracks_{i}.png";
+            crackTex[i] = ResourceLoader.Exists(path) ? ResourceLoader.Load<Texture2D>(path) : null;
+        }
+        int decalIndex = 0;
+        foreach (var (pos, basis, variant) in RuinCrackDecals)
+        {
+            Texture2D? tex = crackTex[variant % crackTex.Length];
+            if (tex == null) continue;
+            parent.AddChild(new Decal
+            {
+                Name = $"KlaRuinCracks_{decalIndex++}",
+                Transform = new Transform3D(basis, pos),
+                Size = new Vector3(0.80f, 0.20f, 0.80f),
+                TextureAlbedo = tex,
+                Modulate = new Color(1f, 1f, 1f, 0.92f),
+                NormalFade = 0.55f,
+                UpperFade = 0.05f,
+                LowerFade = 0.05f
+            });
+        }
+    }
+
+    /// <summary>
+    /// Broken wall segment (FO2 nec129..140), after the upscaled Fallout 2 ruin: the wall keeps its full height, panels
+    /// and cap, and ends in a near-vertical broken edge of chunky concrete with rebar sticking straight out and a heap
+    /// of rubble at its foot. It is the intact neighbour run cut by a <see cref="RuinRegion"/>, so materials and
+    /// world-space UVs continue across the junction without a seam. Ends that touch a wall or another ruin stay whole;
+    /// a ruin held by walls at both ends is breached in the middle instead.
+    /// </summary>
+    private static void EmitRuinGeometry(KlamathRuinRun ruin, IReadOnlyList<KlamathWallRun> runs, IReadOnlyList<KlamathCornerJoint> corners, IReadOnlyList<KlamathRuinRun> allRuins, Dictionary<KlamathMatSlot, WallMeshAccum> accums)
+    {
+        bool axisX = ruin.Axis == WallAxis.X;
+        float from = (float)ruin.From, to = (float)ruin.To, perp = (float)ruin.Perp;
+        bool connFrom = ruin.ConnectsAtFrom, connTo = ruin.ConnectsAtTo;
+
+        static bool IsFree(KlamathRuinRun r) => !r.ConnectsAtFrom && !r.ConnectsAtTo;
+        // A free-standing fragment sits on the hex grid a step off the broken wall it belongs to: it joins the nearest
+        // collinear ruin and closes the gap, so the two read as one continuous wall.
+        (KlamathRuinRun? Target, bool AtTo) SnapTarget(KlamathRuinRun frag)
+        {
+            KlamathRuinRun? best = null;
+            bool bestAtTo = false;
+            double bestGap = double.MaxValue;
+            foreach (KlamathRuinRun o in allRuins)
+            {
+                if (ReferenceEquals(o, frag) || o.Axis != frag.Axis || Math.Abs(o.Perp - frag.Perp) > 0.65) continue;
+                double gapR = o.From - frag.To, gapL = frag.From - o.To;
+                if (gapR > -0.1 && gapR < 0.72 && gapR < bestGap) { best = o; bestAtTo = true; bestGap = gapR; }
+                if (gapL > -0.1 && gapL < 0.72 && gapL < bestGap) { best = o; bestAtTo = false; bestGap = gapL; }
+            }
+            return (best, bestAtTo);
+        }
+
+        if (IsFree(ruin))
+        {
+            var (target, atTo) = SnapTarget(ruin);
+            if (target != null)
+            {
+                perp = (float)target.Perp;
+                if (atTo) { to = (float)target.From + 0.02f; connTo = true; }
+                else { from = (float)target.To - 0.02f; connFrom = true; }
+            }
+        }
+        foreach (KlamathRuinRun o in allRuins)
+        {
+            if (ReferenceEquals(o, ruin) || o.Axis != ruin.Axis) continue;
+            bool touchesTo = Math.Abs(o.From - ruin.To) < 0.25 && Math.Abs(o.Perp - ruin.Perp) < 0.3;
+            bool touchesFrom = Math.Abs(o.To - ruin.From) < 0.25 && Math.Abs(o.Perp - ruin.Perp) < 0.3;
+            if (IsFree(o))
+            {
+                var (t, oAtTo) = SnapTarget(o);
+                if (ReferenceEquals(t, ruin)) { if (oAtTo) touchesFrom = true; else touchesTo = true; }
+            }
+            if (touchesTo) connTo = true;
+            if (touchesFrom) connFrom = true;
+        }
+
+        float len = to - from;
+        if (len < 0.2f) return;
+        float ht = (float)(ruin.Thickness * 0.5);
+
+        // Face styles of the intact neighbour (exterior facade on one side, plaster on the other).
+        KlamathWallRun? neighbour = null;
+        foreach (KlamathWallRun r in runs)
+        {
+            if (r.Axis != ruin.Axis || Math.Abs(r.Perp - perp) > 0.65 || IsShackStyle(r.PosFaceStyle) || IsShackStyle(r.NegFaceStyle)) continue;
+            bool touches = (ruin.ConnectsAtFrom && Math.Abs(r.To - ruin.From) < 0.2) || (ruin.ConnectsAtTo && Math.Abs(r.From - ruin.To) < 0.2);
+            double gap = Math.Max(0, Math.Max(r.From - to, from - r.To));
+            if (touches) { neighbour = r; break; }
+            if (gap < 3.0 && (neighbour == null)) neighbour = r;
+        }
+        const KlamathMatSlot coreSlot = KlamathMatSlot.TrimDark;
+
+        uint seed = HashU32(ruin.VariantSeed * 7919 + (int)MathF.Round(from * 10f));
+        float Rand()
+        {
+            seed = HashU32((int)seed + 0x9E37);
+            return (seed & 0xFFFF) / 65535f;
+        }
+
+        // An end also counts as connected when a perpendicular wall meets it (corner).
+        KlamathWallStyle fallbackNeg = KlamathWallStyle.DarkArtDeco, fallbackPos = KlamathWallStyle.DarkArtDeco;
+        foreach (KlamathWallRun r in runs)
+        {
+            if (r.Axis == ruin.Axis || IsShackStyle(r.PosFaceStyle) || IsShackStyle(r.NegFaceStyle)) continue;
+            bool spansPerp = perp >= r.From - 0.45 && perp <= r.To + 0.45;
+            if (!spansPerp) continue;
+            bool hit = false;
+            if (Math.Abs(r.Perp - from) < 0.45) { connFrom = true; hit = true; }
+            if (Math.Abs(r.Perp - to) < 0.45) { connTo = true; hit = true; }
+            // the building lies on the side the perpendicular wall extends to: that face is interior plaster
+            if (hit && neighbour == null)
+            {
+                bool insideIsPos = 0.5 * (r.From + r.To) > perp;
+                fallbackNeg = insideIsPos ? KlamathWallStyle.DarkArtDeco : KlamathWallStyle.InteriorPlaster;
+                fallbackPos = insideIsPos ? KlamathWallStyle.InteriorPlaster : KlamathWallStyle.DarkArtDeco;
+            }
+        }
+        KlamathWallRun synth = neighbour != null
+            ? neighbour with { From = from, To = to, Perp = perp, Openings = Array.Empty<KlamathWallOpening>() }
+            : new KlamathWallRun(ruin.Axis, perp, from, to, fallbackNeg, fallbackPos,
+                ruin.Height, ruin.Thickness, false, Array.Empty<KlamathWallOpening>(), Array.Empty<string>());
+        float fullH = (float)synth.Height;
+
+        // ---- band boundaries (5-14 cm), so every band can break back by a different amount ------------------------
+        var ysList = new List<float> { -0.3f, 0f };
+        while (ysList[^1] < fullH - 0.05f)
+            ysList.Add(MathF.Min(fullH, ysList[^1] + 0.05f + 0.09f * Rand()));
+        ysList.Add(fullH + 0.2f);
+        float[] ys = ysList.ToArray();
+        int nb = ys.Length;
+
+        // Recess of a broken edge behind its nominal end, per band boundary and per face: a slight lean, chunks that
+        // broke off deeper, and the cap and frieze broken back a little more at the top.
+        // The break slants like the upscaled Fallout 2 ruin: the wall keeps more at its foot and loses more towards the
+        // top (`slope` metres of extra recess at full height), the edge zigzags in chunks and differs on each face.
+        (float[] N, float[] P) EdgeRecess(float baseRec, float slope)
+        {
+            var rn = new float[nb];
+            var rp = new float[nb];
+            float chunk = 0f;
+            int left = 0;
+            for (int i = 0; i < nb; i++)
+            {
+                float y = Math.Clamp(ys[i], 0f, fullH);
+                if (left-- <= 0)
+                {
+                    left = 1 + (int)(Rand() * 2f);
+                    chunk = Rand() < 0.28f ? 0.06f + 0.10f * Rand() : 0.045f * Rand();
+                }
+                float rec = baseRec + slope * MathF.Pow(y / fullH, 1.15f) + chunk + (Rand() - 0.5f) * 0.03f;
+                if (y > fullH - 0.25f) rec += (y - (fullH - 0.25f)) / 0.25f * (0.04f + 0.08f * Rand());
+                rn[i] = MathF.Max(0.004f, rec);
+                rp[i] = MathF.Max(0.004f, rec + (Rand() - 0.5f) * 0.12f);
+            }
+            return (rn, rp);
+        }
+
+        // ---- region: whole wall; free ends broken back; a wall held at both ends is breached in the middle ----------
+        const float far = 5f;
+        var spans = new RuinSpan[nb - 1][];
+        var freeEdges = new List<(float[] N, float[] P, float Sign, int B0)>();   // sign: +1 edge faces +along
+        float[]? lN = null, lP = null, rN = null, rP = null;
+        float maxSlope = MathF.Max(0.15f, len * 0.42f);
+        if (!connFrom) { (lN, lP) = EdgeRecess(0.02f, MathF.Min(maxSlope, 0.35f + 0.30f * Rand())); freeEdges.Add((Shift(lN, from, +1f), Shift(lP, from, +1f), -1f, 1)); }
+        if (!connTo) { (rN, rP) = EdgeRecess(0.02f, MathF.Min(maxSlope, 0.35f + 0.30f * Rand())); freeEdges.Add((Shift(rN, to, -1f), Shift(rP, to, -1f), +1f, 1)); }
+        static float[] Shift(float[] rec, float end, float dir)
+        {
+            var a = new float[rec.Length];
+            for (int i = 0; i < rec.Length; i++) a[i] = end + dir * rec[i];
+            return a;
+        }
+
+        bool breach = connFrom && connTo && len > 0.9f;
+        int stubB = 0;
+        float breachC = from + len * (0.35f + 0.30f * Rand());
+        float[]? bLN = null, bLP = null, bRN = null, bRP = null;
+        if (breach)
+        {
+            // breached down to the ground, a V wider at the top like the upscale
+            stubB = 1;
+            float stubH = ys[stubB];
+            float w0 = MathF.Min(0.12f + 0.08f * Rand(), len * 0.12f), k = 0.0f;
+            float sideSlope = MathF.Min(len * 0.30f, 0.30f + 0.25f * Rand());
+            var (aN, aP) = EdgeRecess(0f, sideSlope);
+            var (cN, cP) = EdgeRecess(0f, sideSlope);
+            bLN = new float[nb]; bLP = new float[nb]; bRN = new float[nb]; bRP = new float[nb];
+            for (int i = 0; i < nb; i++)
+            {
+                float hw = w0 + MathF.Max(0f, Math.Clamp(ys[i], 0f, fullH) - stubH) * k;
+                float lo = from + 0.14f, hi = to - 0.14f;
+                bLN[i] = Math.Clamp(breachC - hw - aN[i], lo, hi);
+                bLP[i] = Math.Clamp(breachC - hw - aP[i], lo, hi);
+                bRN[i] = Math.Clamp(breachC + hw + cN[i], bLN[i] + 0.04f, hi + 0.1f);
+                bRP[i] = Math.Clamp(breachC + hw + cP[i], bLP[i] + 0.04f, hi + 0.1f);
+            }
+            freeEdges.Add((bLN, bLP, +1f, stubB));
+            freeEdges.Add((bRN, bRP, -1f, stubB));
+        }
+
+        for (int b = 0; b < nb - 1; b++)
+        {
+            RuinEdge left = lN != null ? new RuinEdge(from + lN[b], from + lN[b + 1], from + lP![b], from + lP[b + 1]) : RuinEdge.Flat(from - far);
+            RuinEdge right = rN != null ? new RuinEdge(to - rN[b], to - rN[b + 1], to - rP![b], to - rP[b + 1]) : RuinEdge.Flat(to + far);
+            if (b == 0) { left = RuinEdge.Flat(from - far); right = RuinEdge.Flat(to + far); }
+            if (breach && b >= stubB)
+            {
+                spans[b] = new[]
+                {
+                    new RuinSpan(left, new RuinEdge(bLN![b], bLN[b + 1], bLP![b], bLP[b + 1])),
+                    new RuinSpan(new RuinEdge(bRN![b], bRN[b + 1], bRP![b], bRP[b + 1]), right)
+                };
+            }
+            else
+            {
+                spans[b] = new[] { new RuinSpan(left, right) };
+            }
+        }
+
+        // ---- faces: the intact neighbour wall itself (panels, plinth, frieze, cap, plaster) cut by the region ---------
+        var region = new RuinRegion { AxisX = axisX, Perp = perp, HalfThick = ht, Ys = ys, Spans = spans };
+        var clipAccums = new Dictionary<KlamathMatSlot, WallMeshAccum>();
+        foreach (var (slot, accum) in accums)
+            clipAccums[slot] = new WallMeshAccum(accum, region);
+        EmitWallRunGeometry(synth, runs, corners, clipAccums);
+
+        Vector3 P(float a, float y, float p) => axisX ? new Vector3(a, y, perp + p) : new Vector3(perp + p, y, a);
+        Vector3 alongDir = axisX ? Vector3.Right : Vector3.Back;
+        Vector3 perpDir = axisX ? Vector3.Back : Vector3.Right;
+
+        // proud trims on each face are cut by the fracture plane too: extend the fracture over them
+        float ProudAt(KlamathWallStyle style, float y) => style switch
+        {
+            KlamathWallStyle.DarkArtDeco => y < 0.40f ? 0.072f : y > 2.34f ? 0.074f : 0.042f,
+            KlamathWallStyle.RedBrick => y < 0.56f ? 0.058f : y > 2.34f ? 0.048f : 0.012f,
+            _ => 0.008f
+        };
+
+        // ---- fracture faces, rough chunks and rebar along every broken edge ----------------------------------------
+        // The broken concrete shows the facade material (same family as the wall), split across the thickness into
+        // strips whose inner seams bulge in and out so the fracture reads as torn concrete, not a cut.
+        KlamathWallStyle extStyle = synth.NegFaceStyle == KlamathWallStyle.InteriorPlaster ? synth.PosFaceStyle : synth.NegFaceStyle;
+        KlamathMatSlot fractureSlot = extStyle == KlamathWallStyle.InteriorPlaster ? coreSlot : StyleToMatSlot(extStyle);
+        if (fractureSlot == KlamathMatSlot.RedBrick) fractureSlot = KlamathMatSlot.TrimBrickStone;
+        WallMeshAccum fracture = accums[fractureSlot];
+        WallMeshAccum core = accums[coreSlot];
+        WallMeshAccum bars = accums[KlamathMatSlot.RustyRebar];
+        const float coreInv = 1f / 1.6f;
+        float[] ts = { 0f, 0.34f, 0.67f, 1f };
+
+        void FractureQuad(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vector3 outward)
+        {
+            Vector3 nrm = (b - a).Cross(d - a);
+            if (nrm.LengthSquared() < 1e-10f) nrm = outward;
+            nrm = nrm.Normalized();
+            if (nrm.Dot(outward) < 0f) nrm = -nrm;
+            Vector2 Uv(Vector3 q) => axisX ? new Vector2(q.Z * coreInv, 1f - q.Y * coreInv) : new Vector2(q.X * coreInv, 1f - q.Y * coreInv);
+            fracture.AddQuad(a, b, c, d, Uv(a), Uv(b), Uv(c), Uv(d), nrm);
+        }
+
+        foreach (var (eN, eP, sign, b0) in freeEdges)
+        {
+            Vector3 n = alongDir * sign;
+            // per boundary bulges of the two inner seams
+            var bulge = new float[nb, 4];
+            for (int i = 0; i < nb; i++)
+            {
+                bulge[i, 1] = (Rand() - 0.35f) * 0.07f;
+                bulge[i, 2] = (Rand() - 0.35f) * 0.07f;
+            }
+            Vector3 Pt(int i, int k, float y)
+            {
+                float e = eN[i] + (eP[i] - eN[i]) * ts[k];
+                return P(e + sign * bulge[i, k], y, -ht + 2f * ht * ts[k]);
+            }
+            for (int b = Math.Max(1, b0); b < nb - 1; b++)
+            {
+                float y0 = MathF.Max(0f, ys[b]), y1 = MathF.Min(fullH, ys[b + 1]);
+                if (y1 - y0 < 0.002f) continue;
+                for (int k = 0; k < 3; k++)
+                    FractureQuad(Pt(b, k, y0), Pt(b, k + 1, y0), Pt(b + 1, k + 1, y1), Pt(b + 1, k, y1), n);
+                float ym = 0.5f * (y0 + y1);
+                float extN = ProudAt(synth.NegFaceStyle, ym), extP = ProudAt(synth.PosFaceStyle, ym);
+                FractureQuad(P(eN[b], y0, -ht - extN), P(eN[b], y0, -ht), P(eN[b + 1], y1, -ht), P(eN[b + 1], y1, -ht - extN), n);
+                FractureQuad(P(eP[b], y0, ht), P(eP[b], y0, ht + extP), P(eP[b + 1], y1, ht + extP), P(eP[b + 1], y1, ht), n);
+            }
+
+            float EdgeAt(float y, float t)
+            {
+                int b = 1;
+                while (b < nb - 2 && ys[b + 1] < y) b++;
+                float ty = Math.Clamp((y - ys[b]) / MathF.Max(ys[b + 1] - ys[b], 1e-4f), 0f, 1f);
+                return new RuinEdge(eN[b], eN[b + 1], eP[b], eP[b + 1]).At(ty, t);
+            }
+            float yStart = MathF.Max(0.05f, ys[Math.Max(1, b0)]);
+
+            // aggregate: irregular concrete lumps half sunk into the fracture
+            for (float y = yStart + 0.02f; y < fullH - 0.04f; y += 0.025f + 0.04f * Rand())
+            {
+                float t = 0.08f + 0.84f * Rand();
+                float s = 0.032f + 0.075f * Rand();
+                Vector3 c = P(EdgeAt(y, t) + sign * s * 0.20f, y, -ht + 2f * ht * t);
+                (Rand() < 0.55f ? accums[KlamathMatSlot.RubbleStone] : fracture).AddRock(c, s, new Vector3(1f, 0.7f + 0.4f * Rand(), 0.8f + 0.4f * Rand()), Rand, 1.6f);
+            }
+
+            // rebar cage: horizontal bars out of the break and vertical bars rising out of the slope, two layers,
+            // thin, dark and bent like the upscale
+            const float r = 0.0085f;
+            // a bar is a gently curving polyline that bends towards `curl` along its length, optionally ending in a hook
+            void Bar(Vector3 a, Vector3 dir, float l, bool bend, Vector3 curl)
+            {
+                const int segs = 5;
+                Vector3 p0 = a, d = dir;
+                float segLen = l / segs;
+                float k = 0.10f + 0.35f * Rand();
+                for (int i = 0; i < segs; i++)
+                {
+                    Vector3 p1 = p0 + d * segLen;
+                    bars.AddRod(p0, p1, r);
+                    p0 = p1;
+                    d = (d + curl * k * (i + 1) / segs + new Vector3(Rand() - 0.5f, Rand() - 0.5f, Rand() - 0.5f) * 0.08f).Normalized();
+                }
+                if (!bend) return;
+                Vector3 hook = (d + curl * 1.6f).Normalized();
+                Vector3 h1 = p0 + hook * (0.04f + 0.06f * Rand());
+                bars.AddRod(p0, h1, r);
+                bars.AddRod(h1, h1 + (hook + curl).Normalized() * (0.03f + 0.04f * Rand()), r);
+            }
+            for (float y = yStart + 0.10f + 0.08f * Rand(); y < fullH - 0.14f; y += 0.13f + 0.12f * Rand())
+            {
+                foreach (float t in new[] { 0.25f, 0.75f })
+                {
+                    if (Rand() < 0.40f) continue;
+                    float e = EdgeAt(y, t);
+                    float pp = -ht + 2f * ht * (t + (Rand() - 0.5f) * 0.10f);
+                    Vector3 dir = (n + new Vector3(0f, (Rand() - 0.6f) * 0.30f, 0f) + perpDir * (Rand() - 0.5f) * 0.25f).Normalized();
+                    Vector3 curl = (Vector3.Down * (0.6f + 0.6f * Rand()) + perpDir * (Rand() - 0.5f)).Normalized();
+                    Bar(P(e - sign * 0.04f, y, pp), dir, 0.14f + 0.30f * Rand(), Rand() < 0.45f, curl);
+                }
+            }
+            float eBottom = EdgeAt(yStart + 0.02f, 0.5f), eTop = EdgeAt(fullH - 0.15f, 0.5f);
+            for (float d = 0.04f + 0.04f * Rand(); d < MathF.Abs(eBottom - eTop) - 0.03f; d += 0.06f + 0.05f * Rand())
+            {
+                float a = eBottom - sign * d;
+                foreach (float t in new[] { 0.25f, 0.75f })
+                {
+                    if (Rand() < 0.25f) continue;
+                    float y = yStart;
+                    while (y < fullH - 0.1f && sign * (a - EdgeAt(y, t)) < 0f) y += 0.02f;      // where the bar leaves the concrete
+                    if (y >= fullH - 0.12f) continue;
+                    float pp = -ht + 2f * ht * (t + (Rand() - 0.5f) * 0.10f);
+                    Vector3 dir = (Vector3.Up + n * (Rand() * 0.35f) + perpDir * (Rand() - 0.5f) * 0.25f).Normalized();
+                    // tall bars bowing out of the break and curling over at the top
+                    Vector3 curl = (n * (0.8f + 0.6f * Rand()) + perpDir * (Rand() - 0.5f) * 0.6f).Normalized();
+                    Bar(P(a, y - 0.05f, pp), dir, 0.28f + 0.42f * Rand(), Rand() < 0.65f, curl);
+                }
+            }
+        }
+
+        // crack decals on both faces, entering the wall from each break (texture: broken edge on its left side)
+        foreach (var (eN, eP, sign, b0) in freeEdges)
+        {
+            float yLo = MathF.Max(0.35f, ys[Math.Max(1, b0)] + 0.3f);
+            for (int k = 0; k < 2; k++)
+            {
+                float y = yLo + (fullH - 0.45f - yLo) * (k == 0 ? 0.15f + 0.30f * Rand() : 0.55f + 0.35f * Rand());
+                foreach (float face in new[] { -1f, 1f })
+                {
+                    if (Rand() < 0.15f) continue;
+                    int bi = 1;
+                    while (bi < nb - 2 && ys[bi + 1] < y) bi++;
+                    float e = face < 0f ? eN[bi] : eP[bi];
+                    Vector3 xAxis = -alongDir * sign;                     // texture u runs from the break into the wall
+                    Vector3 yAxis = perpDir * face;                        // projection axis = outward face normal
+                    Vector3 zAxis = xAxis.Cross(yAxis);
+                    Vector3 pos = P(e - sign * 0.38f, y, face * (ht + 0.04f));
+                    RuinCrackDecals.Add((pos, new Basis(xAxis, yAxis, zAxis), (int)(Rand() * 3f)));
+                }
+            }
+        }
+
+        // breach floor: the broken top of the low stub left between the two halves
+        if (breach && ys[stubB] > 0.03f)
+        {
+            float yS = ys[stubB];
+            Vector3 n = Vector3.Up;
+            core.AddQuad(P(bLN![stubB], yS, -ht), P(bRN![stubB], yS, -ht), P(bRP![stubB], yS + 0.03f, ht), P(bLP![stubB], yS + 0.02f, ht),
+                new(bLN[stubB] * coreInv, -ht * coreInv), new(bRN[stubB] * coreInv, -ht * coreInv), new(bRP[stubB] * coreInv, ht * coreInv), new(bLP[stubB] * coreInv, ht * coreInv), n);
+        }
+
+        // ---- rubble at the foot of every break: irregular grey rocks and gravel ----------------------------------------
+        void Heap(float along, float outward, float radius, int pieces)
+        {
+            for (int i = 0; i < pieces; i++)
+            {
+                float rr = radius * MathF.Sqrt(Rand());
+                float ang = Rand() * MathF.Tau;
+                float da = MathF.Cos(ang) * rr * 0.9f + outward * radius * 0.25f;
+                float dp = MathF.Sin(ang) * rr * 1.25f;
+                float fall = 1f - rr / radius;
+                float mound = 0.34f * MathF.Pow(fall, 0.95f);
+                float s = (0.045f + 0.11f * Rand()) * (0.6f + 0.6f * fall);
+                float y = MathF.Max(s * 0.45f, mound - s * 0.2f);
+                float pick = Rand();
+                WallMeshAccum acc = pick < 0.60f ? accums[KlamathMatSlot.RubbleStone] : pick < 0.90f ? fracture : core;
+                acc.AddRock(P(along + da, y, dp), s, new Vector3(1f + 0.4f * Rand(), 0.55f + 0.35f * Rand(), 0.8f + 0.5f * Rand()), Rand, 1.6f);
+            }
+            for (int i = 0; i < pieces * 2; i++)
+            {
+                float rr = radius * 1.6f * MathF.Sqrt(Rand());
+                float ang = Rand() * MathF.Tau;
+                float s = 0.008f + 0.018f * Rand();
+                (Rand() < 0.5f ? accums[KlamathMatSlot.RubbleStone] : core).AddRock(
+                    P(along + MathF.Cos(ang) * rr + outward * radius * 0.25f, s * 0.4f, MathF.Sin(ang) * rr * 1.3f), s, new Vector3(1f, 0.6f, 1f), Rand, 1.6f);
+            }
+        }
+        if (lN != null) Heap(from + lN[1], -1f, 0.62f, 60);
+        if (rN != null) Heap(to - rN[1], +1f, 0.62f, 60);
+        if (breach)
+        {
+            Heap(bLN![1] - 0.05f, +1f, 0.48f, 36);
+            Heap(bRN![1] + 0.05f, -1f, 0.48f, 36);
         }
     }
 
@@ -1023,24 +1685,7 @@ void fragment() {
                     float span = s1 - s0;
                     if (span < 0.16f) continue;
                     EmitChamferedLocal(KlamathMatSlot.TrimInteriorBase, s0, s1, 0.00f, 0.075f, sk0, sk1, bevel: 0.004f);
-
-                    // Subtle Fallout 2 vertical structural panel seams (~2.35m spacing, matching zoomed FO2 wall reference!)
-                    if (span < 2.25f) continue;
-                    int joints = Math.Max(1, (int)MathF.Floor(span / 2.35f));
-                    float step = span / (joints + 1);
-                    for (int k = 1; k <= joints; k++)
-                    {
-                        float px = s0 + k * step;
-                        if (px - s0 < 0.55f || s1 - px < 0.55f) continue;
-                        float g0 = faceSign > 0f ? ht - 0.002f : -ht - 0.003f;
-                        float g1 = faceSign > 0f ? ht + 0.003f : -ht + 0.002f;
-                        EmitChamferedLocal(KlamathMatSlot.TrimInteriorBase, px - 0.006f, px + 0.006f, 0.075f, bodyTopY, g0, g1, bevel: 0.001f);
-
-                        float pp0 = faceSign > 0f ? ht - 0.003f : -ht - 0.007f;
-                        float pp1 = faceSign > 0f ? ht + 0.007f : -ht + 0.003f;
-                        EmitChamferedLocal(KlamathMatSlot.InteriorPlaster, px - 0.046f, px - 0.007f, 0.075f, bodyTopY, pp0, pp1, bevel: 0.004f, uvScale: 2.3f);
-                        EmitChamferedLocal(KlamathMatSlot.InteriorPlaster, px + 0.007f, px + 0.046f, 0.075f, bodyTopY, pp0, pp1, bevel: 0.004f, uvScale: 2.3f);
-                    }
+                    // No vertical seams or pilasters: each room wall reads as one continuous plastered wall.
                 }
             }
 
@@ -1122,34 +1767,60 @@ void fragment() {
                 }
                 else
                 {
-                    // Bold stepped Art-Deco plinth (6.4cm proud at base, 4.4cm water-table ledge)
+                    // Two-step plinth with chamfered edges.
                     foreach (var (b0, b1) in baseSpans)
                     {
-                        FaceBand(KlamathMatSlot.TrimDark, b0, b1, 0.00f, 0.32f, 0.064f, bevel: 0.016f);
-                        FaceBand(KlamathMatSlot.TrimDark, b0, b1, 0.32f, 0.40f, 0.044f, bevel: 0.012f);
+                        FaceBand(KlamathMatSlot.TrimDark, b0, b1, 0.00f, 0.30f, 0.070f, bevel: 0.018f);
+                        FaceBand(KlamathMatSlot.TrimDark, b0, b1, 0.30f, 0.40f, 0.050f, bevel: 0.016f);
                     }
 
-                    // Exterior-only Art-Deco frieze & cornice below the flush matte-dark WallCap!
-                    FaceBand(KlamathMatSlot.TrimDark, from, to, 2.34f, 2.46f, 0.048f, bevel: 0.012f, bottom: true);
-                    FaceBand(KlamathMatSlot.TrimDark, from, to, 2.46f, bodyTopY, 0.068f, bevel: 0.014f, bottom: true);
+                    // Frieze and cornice under the dark wall cap.
+                    FaceBand(KlamathMatSlot.TrimDark, from, to, 2.34f, 2.46f, 0.052f, bevel: 0.014f, bottom: true);
+                    FaceBand(KlamathMatSlot.TrimDark, from, to, 2.46f, bodyTopY, 0.072f, bevel: 0.016f, bottom: true);
 
-                    const float pitch = 0.98f;
+                    // Framed panels of the Fallout 2 Art Deco facades: a proud frame (stiles, bottom rail, deep top rail),
+                    // the panel field sunk 4 cm behind it, a stepped header at the top of every field and a thin bevelled
+                    // bead running round the field.
+                    const float pitch = 0.98f, frameOut = 0.040f, stileHalf = 0.095f;
+                    const float railBot0 = 0.40f, railBot1 = 0.52f, railTop0 = 2.10f, railTop1 = 2.34f;
+                    const float headerY0 = 1.97f, beadW = 0.024f, beadOut = 0.017f;
                     foreach (var (s0, s1) in solidIntervals)
                     {
                         float span = s1 - s0;
-                        if (span < 0.48f) continue;
-
-                        FaceBand(KlamathMatSlot.CavityShadow, s0 + 0.03f, s1 - 0.03f, 2.25f, 2.34f, 0.022f, bevel: 0.005f, bottom: true);
-                        FaceBand(KlamathMatSlot.TrimDark, s0 + 0.02f, s1 - 0.02f, 2.31f, 2.35f, 0.038f, bevel: 0.006f, bottom: true);
-
-                        int count = Math.Max(1, (int)MathF.Floor(span / pitch));
-                        float step = span / (count + 1);
-                        for (int k = 1; k <= count; k++)
+                        if (span < 0.60f)
                         {
-                            float cx = s0 + k * step;
-                            if (cx - s0 < 0.26f || s1 - cx < 0.26f) continue;
-                            FaceBand(KlamathMatSlot.TrimDark, cx - 0.080f, cx + 0.080f, 0.38f, 2.35f, 0.044f, bevel: 0.012f);
-                            FaceBand(KlamathMatSlot.TrimDark, cx - 0.042f, cx + 0.042f, 0.40f, 2.34f, 0.072f, bevel: 0.010f);
+                            FaceBand(KlamathMatSlot.TrimDark, s0, s1, railBot0, railTop1, frameOut, bevel: 0.012f);
+                            continue;
+                        }
+
+                        FaceBand(KlamathMatSlot.TrimDark, s0, s1, railBot0, railBot1, frameOut, bevel: 0.012f);
+                        FaceBand(KlamathMatSlot.TrimDark, s0, s1, railTop0, railTop1, frameOut, bevel: 0.012f, bottom: true);
+                        // shadow groove splitting the top rail from the frieze
+                        FaceBand(KlamathMatSlot.CavityShadow, s0, s1, 2.305f, 2.318f, frameOut + 0.002f, bevel: 0.002f);
+
+                        int bays = Math.Max(1, (int)MathF.Round(span / pitch));
+                        float bayW = span / bays;
+                        for (int k = 0; k <= bays; k++)
+                        {
+                            float sx = s0 + k * bayW;
+                            float st0 = k == 0 ? s0 : sx - stileHalf;
+                            float st1 = k == bays ? s1 : sx + stileHalf;
+                            if (k == 0) st1 = s0 + stileHalf * 1.1f;
+                            if (k == bays) st0 = s1 - stileHalf * 1.1f;
+                            FaceBand(KlamathMatSlot.TrimDark, st0, st1, railBot1 - 0.01f, railTop0 + 0.01f, frameOut, bevel: 0.012f);
+                        }
+                        for (int k = 0; k < bays; k++)
+                        {
+                            float f0 = s0 + k * bayW + (k == 0 ? stileHalf * 1.1f : stileHalf);
+                            float f1 = s0 + (k + 1) * bayW - (k == bays - 1 ? stileHalf * 1.1f : stileHalf);
+                            if (f1 - f0 < 0.20f) continue;
+                            // stepped header block under the top rail
+                            FaceBand(KlamathMatSlot.TrimDark, f0, f1, headerY0, railTop0, frameOut * 0.5f, bevel: 0.008f, bottom: true);
+                            // bevelled bead round the sunk field
+                            FaceBand(KlamathMatSlot.TrimDark, f0, f0 + beadW, railBot1, headerY0, beadOut, bevel: 0.007f);
+                            FaceBand(KlamathMatSlot.TrimDark, f1 - beadW, f1, railBot1, headerY0, beadOut, bevel: 0.007f);
+                            FaceBand(KlamathMatSlot.TrimDark, f0 + beadW, f1 - beadW, railBot1, railBot1 + beadW, beadOut, bevel: 0.007f);
+                            FaceBand(KlamathMatSlot.TrimDark, f0 + beadW, f1 - beadW, headerY0 - beadW, headerY0, beadOut, bevel: 0.007f, bottom: true);
                         }
                     }
                 }

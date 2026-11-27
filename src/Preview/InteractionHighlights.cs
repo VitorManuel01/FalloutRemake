@@ -16,16 +16,41 @@ shader_type spatial;
 render_mode blend_mix, depth_draw_never, cull_disabled, unshaded;
 
 // Unified merged exit-zone mask (R = seamless soft fill, G = merged outer perimeter contour only).
-// Guarantees ZERO overlapping geometric rectangles or doubled-alpha seams!
+// Conforms smoothly over sculpted 3D terrain hills with organic dust-feathered edges (ZERO flat square sheets!).
 uniform sampler2D zone_mask : filter_linear, repeat_disable;
-uniform vec3 band_color : source_color = vec3(0.42, 0.43, 0.41);
+uniform vec3 band_color : source_color = vec3(0.37, 0.34, 0.30);
 uniform vec3 outline_color : source_color = vec3(0.24, 0.86, 0.98);
-uniform float band_alpha = 0.24;
+uniform float band_alpha = 0.16;
 uniform float highlight_boost = 0.0;
+
+varying vec3 v_world_pos;
+
+float exHash(vec2 p) {
+    p = fract(p * vec2(127.1, 311.7));
+    p += dot(p, p + 34.23);
+    return fract(p.x * p.y);
+}
+
+float exNoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(
+        mix(exHash(i), exHash(i + vec2(1.0, 0.0)), f.x),
+        mix(exHash(i + vec2(0.0, 1.0)), exHash(i + vec2(1.0, 1.0)), f.x),
+        f.y);
+}
+
+void vertex() {
+    v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
 
 void fragment() {
     vec2 m = texture(zone_mask, UV).rg;
-    float fill = smoothstep(0.08, 0.72, m.r);
+    // Organic windblown edge dissolution when passive (zero geometric curtains/hex staircases); crisp complete perimeter when [Alt] is held!
+    float org_n = (exNoise(v_world_pos.xz * 0.48) * 0.62 + exNoise(v_world_pos.xz * 1.35 + 4.2) * 0.38) - 0.5;
+    float fill_raw = m.r + org_n * mix(0.54, 0.06, highlight_boost);
+    float fill = smoothstep(0.28, 0.88, fill_raw);
     float border = smoothstep(0.18, 0.65, m.g) * highlight_boost;
     if (fill < 0.01 && border < 0.01) discard;
 
@@ -33,11 +58,11 @@ void fragment() {
     vec2 cell = floor(FRAGCOORD.xy * 0.5);
     float stipple = mix(0.93, 1.05, mod(cell.x + cell.y, 2.0));
 
-    float fill_a = fill * (band_alpha + highlight_boost * 0.08);
+    float fill_a = fill * (band_alpha + highlight_boost * 0.22);
     float border_a = border * 0.88;
     float out_a = clamp(max(fill_a, border_a), 0.0, 0.92);
 
-    vec3 fill_col = mix(band_color, mix(band_color, outline_color, 0.30), highlight_boost) * stipple;
+    vec3 fill_col = mix(band_color, mix(band_color, outline_color, 0.34), highlight_boost) * stipple;
     vec3 col = mix(fill_col, outline_color, clamp(border / max(out_a, 0.001), 0.0, 1.0));
     ALBEDO = col;
     ALPHA = out_a;
@@ -387,7 +412,10 @@ void fragment() {
             }
             return dst;
         }
-        byte[] fill = BoxBlur(BoxBlur(closed));
+        // Wide 7-pass box feather on passive fill (~70cm ultra-organic fade eliminating straight vertical curtains & hex staircases)
+        // while keeping outer perimeter contour crisp whenever [Alt] highlight is held!
+        byte[] fill = closed;
+        for (int b = 0; b < 7; b++) fill = BoxBlur(fill);
         var rawBorder = new byte[w * h];
         for (int y = 0; y < h; y++)
         {
@@ -421,15 +449,73 @@ void fragment() {
         var tex = _worldResources.Own(ImageTexture.CreateFromImage(img));
         var mat = _worldResources.Own(new ShaderMaterial { Shader = _exitGridBandShader });
         mat.SetShaderParameter("zone_mask", tex);
-        // Classic Fallout 2 low-opacity weathered grey veil for local exits; subtle muted earth-taupe for World Map exits.
-        mat.SetShaderParameter("band_color", isWorldMap ? new Color(0.45f, 0.36f, 0.25f) : new Color(0.42f, 0.43f, 0.41f));
+        // Classic Fallout 2 subtle dusty earth-muted veil for local exits; warm earth-taupe for World Map exits.
+        mat.SetShaderParameter("band_color", isWorldMap ? new Color(0.42f, 0.35f, 0.26f) : new Color(0.36f, 0.34f, 0.31f));
         mat.SetShaderParameter("outline_color", isWorldMap ? new Color(0.98f, 0.72f, 0.26f) : new Color(0.24f, 0.86f, 0.98f));
-        mat.SetShaderParameter("band_alpha", isWorldMap ? 0.30f : 0.23f);
+        mat.SetShaderParameter("band_alpha", isWorldMap ? 0.075f : 0.065f);
         mat.SetShaderParameter("highlight_boost", 0.0f);
 
-        var quad = _worldResources.Own(new QuadMesh { Size = new Vector2((float)spanX, (float)spanZ) });
         float cx = (float)(0.5 * (minX + maxX));
         float cz = (float)(0.5 * (minZ + maxZ));
+
+        // On sculpted 3D terrain (Klamath Downtown), conform exit zone as a subdivided terrain-hugging mesh
+        // so it drapes seamlessly over 3D hills, ruts & roads without EVER slicing flatly through earth mounds!
+        if (KlamathTerrainActive && _klamathTerrainPlan != null)
+        {
+            int segX = Math.Clamp((int)Math.Ceiling(spanX / 0.50), 2, 48);
+            int segZ = Math.Clamp((int)Math.Ceiling(spanZ / 0.50), 2, 48);
+            var st = new SurfaceTool();
+            st.Begin(Mesh.PrimitiveType.Triangles);
+            var gridV = new Vector3[(segZ + 1) * (segX + 1)];
+            var gridUv = new Vector2[(segZ + 1) * (segX + 1)];
+            for (int iz = 0; iz <= segZ; iz++)
+            {
+                float v = iz / (float)segZ;
+                double wz = minZ + v * spanZ;
+                for (int ix = 0; ix <= segX; ix++)
+                {
+                    float u = ix / (float)segX;
+                    double wx = minX + u * spanX;
+                    float wy = SampleWalkableGroundY(new GroundPoint(wx, wz)) + 0.026f;
+                    gridV[iz * (segX + 1) + ix] = new Vector3((float)wx, wy, (float)wz);
+                    gridUv[iz * (segX + 1) + ix] = new Vector2(u, v);
+                }
+            }
+            void EmitTri(int a, int b, int c)
+            {
+                st.SetNormal(Vector3.Up); st.SetUV(gridUv[a]); st.AddVertex(gridV[a]);
+                st.SetNormal(Vector3.Up); st.SetUV(gridUv[b]); st.AddVertex(gridV[b]);
+                st.SetNormal(Vector3.Up); st.SetUV(gridUv[c]); st.AddVertex(gridV[c]);
+            }
+            for (int iz = 0; iz < segZ; iz++)
+            {
+                for (int ix = 0; ix < segX; ix++)
+                {
+                    int i00 = iz * (segX + 1) + ix;
+                    int i10 = i00 + 1;
+                    int i01 = i00 + (segX + 1);
+                    int i11 = i01 + 1;
+                    EmitTri(i00, i10, i11);
+                    EmitTri(i00, i11, i01);
+                }
+            }
+            st.Index();
+            ArrayMesh conformedMesh = _worldResources.Own(st.Commit());
+            var conformedNode = new MeshInstance3D
+            {
+                Name = name,
+                Mesh = conformedMesh,
+                MaterialOverride = mat,
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+                Transform = Transform3D.Identity
+            };
+            conformedNode.SetMeta("exit_cluster_center_x", cx);
+            conformedNode.SetMeta("exit_cluster_center_z", cz);
+            conformedNode.SetMeta("exit_conformed_mesh", true);
+            return conformedNode;
+        }
+
+        var quad = _worldResources.Own(new QuadMesh { Size = new Vector2((float)spanX, (float)spanZ) });
         float gy = SampleWalkableGroundY(new GroundPoint(cx, cz));
         var meshNode = new MeshInstance3D
         {
