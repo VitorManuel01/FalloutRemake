@@ -1185,18 +1185,20 @@ public partial class TemplePreview
         int variant = NextSfxVariant();
         bool secondary = isBurst || threwWeapon || weapon.Throws || weapon.Burst;
         bool throws = threwWeapon || weapon.Throws;
-        var (attackSfx, flightSfx) = CombatSfxResolver.WeaponAttack(weapon.SoundCode, secondary, throws, attacker.Pid, CombatantGender(attacker), variant, SfxExists);
+        bool pistol = weapon.Pid == Pistol10mmPid && weapon.AttackType == WeaponAttackType.Ranged && !throws;
+        var (attackSfx, flightSfx) = pistol ? (dud ? PistolDrySound : PistolFireSound, (string?)null)
+            : CombatSfxResolver.WeaponAttack(weapon.SoundCode, secondary, throws, attacker.Pid, CombatantGender(attacker), variant, SfxExists);
         var (impactSfx, reactionSfx) = CombatSfxResolver.AttackImpact(weapon.SoundCode, secondary, attack.Hit, target.Pid, CombatantGender(target), variant, SfxExists);
         string? deathSfx = fatal ? CombatSfxResolver.CritterDeath(target.Pid, CombatantGender(target), heavy, variant, SfxExists) : null;
         // Bloco F audio review: the Fallout 4 set replaces what it covers (melee handling, ant and radscorpion cries).
         bool creatureAttacker = Fo4CombatSounds.Category(CombatSoundCue.CreatureAttack, critterPid: attacker.Pid) != null;
-        attackSfx = CombatSound(attackSfx, creatureAttacker ? CombatSoundCue.CreatureAttack : CombatSoundCue.WeaponSwing, weapon.SoundCode, attacker.Pid);
+        if (!pistol) attackSfx = CombatSound(attackSfx, creatureAttacker ? CombatSoundCue.CreatureAttack : CombatSoundCue.WeaponSwing, weapon.SoundCode, attacker.Pid);
         if (throws) flightSfx = CombatSound(flightSfx, CombatSoundCue.ThrowFlight);
-        if (attack.Hit) impactSfx = CombatSound(impactSfx, CombatSoundCue.WeaponHit, weapon.SoundCode, attacker.Pid);
+        if (pistol) impactSfx = null;
+        else if (attack.Hit) impactSfx = CombatSound(impactSfx, CombatSoundCue.WeaponHit, weapon.SoundCode, attacker.Pid);
         if (attack.Hit) reactionSfx = CombatSound(reactionSfx, CombatSoundCue.CreatureHurt, critterPid: target.Pid);
         if (fatal) deathSfx = CombatSound(deathSfx, CombatSoundCue.CreatureDeath, critterPid: target.Pid);
 
-        bool pistol = weapon.Pid == Pistol10mmPid && weapon.AttackType == WeaponAttackType.Ranged && !throws;
         double releaseAt = startDelay + hitFrameSeconds;
         CombatantState projectileTarget = strayTarget ?? target;
         double flight = pistol && !dud
@@ -1204,8 +1206,8 @@ public partial class TemplePreview
             : 0;
         SchedulePresentation(pistol ? releaseAt : startDelay, () =>
         {
-            if (dud) return;
             PlaySfx(attackSfx);
+            if (dud) return;
             if (flightSfx != null && !string.Equals(flightSfx, attackSfx, StringComparison.OrdinalIgnoreCase))
                 PlaySfx(flightSfx);
             if (pistol)

@@ -62,7 +62,9 @@ public partial class TemplePreview
         travel.TweenMethod(Callable.From<float>(DrawTracer), 0f, 1f, flight);
         travel.TweenCallback(Callable.From(tracer.Hide));
         ShowPistolFlash(fx, origin, direction);
-        ShowPistolCasing(fx, origin - direction * .16f, direction, pistol?.ReadyHand == FalloutRemake.Runtime.Hand.Left);
+        Vector3 ejection = pistol is { Model.Visible: true } && IsInstanceValid(pistol.Casing)
+            ? pistol.Casing.GlobalPosition : origin - direction * .16f;
+        ShowPistolCasing(fx, ejection, direction, pistol?.ReadyHand == FalloutRemake.Runtime.Hand.Left);
         bool impact = hit || struckScenery;
         if (impact)
         {

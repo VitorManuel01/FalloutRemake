@@ -13,32 +13,38 @@ public partial class TemplePreview
 {
     private const int Pistol10mmPid = 8;
     private const string PistolAnimationModel = CharacterDirectory + "Pistol_FO4_Anims.glb";
-    private const string PistolModel = "res://Assets/Weapons/Pistol10mm/10mmpistol.glb";
-    private const string PistolMagazineModel = "res://Assets/Weapons/Pistol10mm/10mmstandardmag.glb";
+    private const string PistolModel = "res://Assets/Weapons/Pistol10mm/FO4_10mm.glb";
+    private const string PistolAudio = "res://Assets/Audio/FO4/Pistol10mm/WPN_Pistol10mm_";
+    // Fallout4.esm SNDR 0001EA7F (WPNPistol10mmFirePlayer) names the original player sample.
+    private const string PistolFireSound = PistolAudio + "Fire_2D.wav", PistolDrySound = PistolAudio + "Fire_Dry.wav";
     private const string PistolDraw = "Pistol_Draw", PistolHolster = "Pistol_Holster", PistolReady = "Pistol_Ready",
         PistolAim = "Pistol_Aim", PistolWalk = "Pistol_Walk", PistolReload = "Pistol_Reload", PistolShot = "Attack_Firearm_1";
     private const float PistolWalkNaturalSpeed = 1.29f;
     private static readonly string[] PistolClips =
         { PistolDraw, PistolHolster, PistolReady, PistolAim, PistolWalk, PistolReload, PistolShot, CoverFirearmShootClip };
+    // Invert the exporter conversion: NIF weapon sockets use +Y forward and +Z up; glTF is Y-up.
     private static readonly Basis PistolGripBasis = new(Vector3.Right, Mathf.Pi / 2);
-    private static readonly Transform3D PistolMagazineSeat = new(Basis.Identity, new Vector3(0, -3.1f, -.4f));
+    private static readonly Basis PistolLateralReflection = Basis.Identity.Scaled(new Vector3(-1, 1, 1));
 
-    private sealed class PistolVisual(Node3D model, Node3D magazine, Node3D slide, Node3D trigger, Node3D muzzle,
-        Node3D right, Node3D left, Node3D holster, Basis pelvisRest, Node3D rightSupport, Node3D leftSupport)
+    private sealed class PistolVisual(Node3D model, Node3D magazine, Node3D slide, Node3D trigger, Node3D muzzle, Node3D casing,
+        Node3D right, Node3D left, Basis leftGripBasis, Node3D holster, Basis pelvisRest, Node3D rightSupport, Node3D leftSupport)
     {
         public Node3D Model { get; } = model;
         public Node3D Magazine { get; } = magazine;
         public Node3D Slide { get; } = slide;
         public Node3D Trigger { get; } = trigger;
         public Node3D Muzzle { get; } = muzzle;
+        public Node3D Casing { get; } = casing;
         public Node3D Right { get; } = right;
         public Node3D Left { get; } = left;
+        public Basis LeftGripBasis { get; } = leftGripBasis;
         public Node3D Holster { get; } = holster;
         public Node3D RightSupport { get; } = rightSupport;
         public Node3D LeftSupport { get; } = leftSupport;
         public Basis PelvisRest { get; } = pelvisRest;
         public Vector3 SlideRest { get; } = slide.Position;
         public Vector3 TriggerRest { get; } = trigger.Rotation;
+        public Transform3D MagazineSeat { get; } = magazine.Transform;
         public Hand? ReadyHand { get; set; }
         public Hand HolsterHand { get; set; } = Hand.Right;
         public (string Clip, Hand Hand, bool Drawing)? Transfer { get; set; }
@@ -80,9 +86,19 @@ public partial class TemplePreview
             || rig.Model.FindChildren("*", nameof(Skeleton3D), true, false).OfType<Skeleton3D>().FirstOrDefault() is not { } skeleton
             || skeleton.FindBone("Weapon") < 0 || skeleton.FindBone("WeaponLeft") < 0 || skeleton.FindBone("Pelvis") < 0
             || skeleton.FindBone("RArm_Hand") < 0 || skeleton.FindBone("LArm_Hand") < 0
-            || ActorScene(PistolModel) is not { } pistolScene || ActorScene(PistolMagazineModel) is not { } magazineScene)
+            || ActorScene(PistolModel) is not { } pistolScene)
             return null;
 
+        var model = pistolScene.Instantiate<Node3D>();
+        if (model.FindChild("PistolMagazine", true, false) is not Node3D magazine
+            || model.FindChild("PistolSlide", true, false) is not Node3D slide
+            || model.FindChild("PistolTrigger", true, false) is not Node3D trigger
+            || model.FindChild("PistolMuzzle", true, false) is not Node3D muzzle
+            || model.FindChild("PistolCasing", true, false) is not Node3D casing)
+        {
+            model.Free();
+            return null;
+        }
         BoneAttachment3D Socket(string name, string bone)
         {
             var socket = new BoneAttachment3D { Name = name, BoneName = bone };
@@ -97,20 +113,16 @@ public partial class TemplePreview
         var holster = new Node3D { Name = "PistolHolsterSocket" };
         pelvis.AddChild(holster);
         Basis pelvisRest = skeleton.GetBoneGlobalRest(skeleton.FindBone("Pelvis")).Basis.Inverse();
+        // The mirrored animation preserves the authored WeaponLeft rest axes. Match the
+        // reflected Weapon socket by reflecting its lateral axis while keeping its front and top.
+        Basis weaponRest = skeleton.GetBoneGlobalRest(skeleton.FindBone("Weapon")).Basis.Orthonormalized();
+        Basis leftWeaponRest = skeleton.GetBoneGlobalRest(skeleton.FindBone("WeaponLeft")).Basis.Orthonormalized();
+        Basis leftGrip = leftWeaponRest.Inverse() * PistolLateralReflection * weaponRest * PistolLateralReflection * PistolGripBasis;
 
-        var model = pistolScene.Instantiate<Node3D>();
         model.Name = "Pistol10mm";
         right.AddChild(model);
         model.Transform = new Transform3D(PistolGripBasis, Vector3.Zero);
-        var mag = magazineScene.Instantiate<Node3D>();
-        mag.Name = "PistolMagazine";
-        model.AddChild(mag);
-        mag.Transform = PistolMagazineSeat;
-        var muzzle = new Marker3D { Name = "PistolMuzzle", Position = new Vector3(0, 4.3f, -20.4f) };
-        model.AddChild(muzzle);
-        var slide = (Node3D)model.FindChild("10mmSlide*", true, false);
-        var trigger = (Node3D)model.FindChild("10mmTrigger*", true, false);
-        rig.Pistol = new PistolVisual(model, mag, slide, trigger, muzzle, right, left, holster, pelvisRest, rightSupport, leftSupport);
+        rig.Pistol = new PistolVisual(model, magazine, slide, trigger, muzzle, casing, right, left, leftGrip, holster, pelvisRest, rightSupport, leftSupport);
         model.Hide();
         return rig.Pistol;
     }
@@ -126,7 +138,8 @@ public partial class TemplePreview
         }
         if (visual.Model.GetParent() == socket) return;
         visual.Model.Reparent(socket, false);
-        visual.Model.Transform = hand == null ? Transform3D.Identity : new Transform3D(PistolGripBasis, Vector3.Zero);
+        visual.Model.Transform = hand == null ? Transform3D.Identity
+            : new Transform3D(hand == Hand.Left ? visual.LeftGripBasis : PistolGripBasis, Vector3.Zero);
     }
 
     private void ShowPistolInHand(ActorRig rig, Hand hand)
@@ -177,8 +190,7 @@ public partial class TemplePreview
                 player.Play(clip, .12);
                 current = clip;
                 baseClip = PistolClipBase(clip);
-                if (rig == _playerRig && PistolWeapon(rig) is { } weapon)
-                    PlaySfx(CombatSfxResolver.WeaponReady(weapon.SoundCode, SfxExists));
+                PlaySfx(PistolAudio + (drawing ? "EquipUp_01.wav" : "EquipDown_01.wav"));
             }
         }
         Hand? displayed = visual.ReadyHand;
@@ -218,22 +230,23 @@ public partial class TemplePreview
         float insert = PistolEvent(rig, PistolReload, "MagazineIn", .9f);
         float takeAway = release + .23f, raise = insert - .22f;
         visual.Magazine.Visible = time < takeAway || time >= raise;
-        visual.Magazine.Transform = PistolMagazineSeat;
+        visual.Magazine.Transform = visual.MagazineSeat;
         if (time < release || time >= insert || !visual.Magazine.Visible) return;
         Node3D support = visual.ReadyHand == Hand.Left ? visual.RightSupport : visual.LeftSupport;
         Vector3 carry = visual.Model.ToLocal(support.ToGlobal(new Vector3(6.6f, -1.5f, 0)));
         float weight = time < takeAway ? Mathf.SmoothStep(0, 1, (time - release) / (takeAway - release))
             : Mathf.SmoothStep(0, 1, (insert - time) / (insert - raise));
-        visual.Magazine.Position = PistolMagazineSeat.Origin.Lerp(carry, weight);
+        visual.Magazine.Position = visual.MagazineSeat.Origin.Lerp(carry, weight);
     }
 
     private double PresentPistolReload(Node3D? node, CombatWeapon weapon, double delay, bool wasEmpty)
     {
-        string? sound = CombatSfxResolver.WeaponReload(weapon.SoundCode, SfxExists);
-        if (weapon.Pid != Pistol10mmPid || node == null || RigOf(node) is not { Player: { } player } rig
+        bool pistol = weapon.Pid == Pistol10mmPid;
+        if (!pistol || node == null || RigOf(node) is not { Player: { } player } rig
             || PistolHand(rig) is not { } hand || PistolHandedClip(player, PistolReload, hand) is not { } clip)
         {
-            if (AnimateCombat) SchedulePresentation(delay, () => PlaySfx(sound));
+            if (AnimateCombat) SchedulePresentation(delay, () => PlaySfx(pistol ? PistolAudio + "Reload_MagIn_01.wav"
+                : CombatSfxResolver.WeaponReload(weapon.SoundCode, SfxExists)));
             return 0;
         }
         double speed = EffectiveAnimationSpeed;
@@ -247,7 +260,12 @@ public partial class TemplePreview
             player.SpeedScale = (float)speed;
             player.Play(clip, .10);
         });
-        SchedulePresentation(delay + PistolEvent(rig, PistolReload, "MagazineOut", .167f) / speed, () => PlaySfx(sound));
+        SchedulePresentation(delay + PistolEvent(rig, PistolReload, "MagazineOut", .167f) / speed,
+            () => PlaySfx(PistolAudio + "Reload_MagOut_01.wav"));
+        SchedulePresentation(delay + PistolEvent(rig, PistolReload, "MagazineIn", .9f) / speed,
+            () => PlaySfx(PistolAudio + "Reload_MagIn_01.wav"));
+        SchedulePresentation(delay + PistolEvent(rig, PistolReload, "BoltClose", 1.53f) / speed,
+            () => PlaySfx(PistolAudio + "Reload_BoltClose_01.wav"));
         return duration;
     }
 
@@ -257,7 +275,7 @@ public partial class TemplePreview
     private static Animation MirrorPistolClip(Animation source, Skeleton3D skeleton, string path)
     {
         var mirrored = (Animation)source.Duplicate(true);
-        var reflection = Basis.Identity.Scaled(new Vector3(-1, 1, 1));
+        var reflection = PistolLateralReflection;
         string OtherSide(string name) => name switch
         {
             "Weapon" => "WeaponLeft", "WeaponLeft" => "Weapon",

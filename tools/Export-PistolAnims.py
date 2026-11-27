@@ -1,11 +1,10 @@
 """Build the local 10 mm animation library from the installed Fallout 4 BA2.
 
-Run with Python and --extract --copy-model, then with Blender --background
+Run with Python and --extract, then with Blender --background
 --python tools/Export-PistolAnims.py -- --blender. Source assets are read-only.
 """
 import importlib.util
 from pathlib import Path
-from shutil import copy2
 import sys
 
 
@@ -19,15 +18,6 @@ def main() -> None:
     exporter.ANIM_EXTRACT_DIR = exporter.WORK_DIR / "Animations"
     exporter.OUT_GLB = exporter.PROJECT_ROOT / "Assets" / "Characters" / "Pistol_FO4_Anims.glb"
     exporter.OUT_JSON = exporter.OUT_GLB.with_suffix(".animlib.json")
-    if "--copy-model" in sys.argv:
-        sys.argv.remove("--copy-model")
-        source = Path(r"D:\FalloutRemakeAssets\ProjectMojave\Props\Decor")
-        destination = exporter.PROJECT_ROOT / "Assets" / "Weapons" / "Pistol10mm"
-        destination.mkdir(parents=True, exist_ok=True)
-        for name in ("10mmpistol.glb", "10mmstandardmag.glb"):
-            target = destination / name
-            if not target.exists():
-                copy2(source / name, target)
     clips = (
         ("Pistol_Draw", "Pistol/Player/WPNEquip.hkx"),
         ("Pistol_Holster", "Pistol/Player/WPNUnEquip.hkx"),
