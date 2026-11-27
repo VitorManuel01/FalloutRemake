@@ -156,5 +156,6 @@ Utilize esta matriz para escolher a validação adequada para o escopo da sua ta
 ### Importação de armas de fogo
 
 - Confirme a pose de terceira pessoa pelo registro da arma, por seus OMODs padrão e pelos HKX correspondentes. Use o `WPNAssemblyPose` da família selecionada para medir a mão dominante e, quando houver apoio, a outra mão em relação ao osso `Weapon`. Registre em `FirearmPack.cs` de qual arquivo veio cada encaixe.
-- Defina a posição da arma guardada pela categoria do registro e pelo encaixe do Classic Holstered Weapons. Confira a arma junto ao corpo do personagem, inclusive a direção do cano.
+- Confira saque e guarda no comportamento de terceira pessoa da própria arma. Nas famílias atuais, o modelo aparece na mão em `weaponDraw` e some na volta ao estado base. Ao iniciar deslocamento durante a guarda, a locomoção tem prioridade.
+- Preserve as rotações do punho e do antebraço do clipe. Se a pegada genérica deixar os dedos abertos ou atravessando a arma, aplique as rotações locais das falanges do `WPNAssemblyPose` correspondente à mão em uso. Durante saque, recarga e guarda, use as falanges do próprio clipe.
 - Use o ponto de disparo do NIF para alinhar a pose ao mesmo destino que produz o traçante. Valide saque, mira e recarga na RPU com `--pistol-presentation-test --firearm-pid <PID>`. Para a 10mm SMG, rode também `--firearm-burst-test`, que confere o alinhamento de cada tiro. Para capturas, use `Run-QuietGodot.ps1 -Check Pistol -FirearmPid <PID>` com os argumentos do executável, do projeto, da RPU e do arquivo de saída.

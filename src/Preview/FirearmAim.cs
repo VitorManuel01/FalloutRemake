@@ -1,4 +1,7 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json;
 using FalloutRemake.Runtime.Combat;
 using Godot;
 
@@ -7,6 +10,21 @@ namespace FalloutRemake.Preview;
 public partial class TemplePreview
 {
     private sealed record FirearmShot(Vector3 Target, Action<Vector3> Release);
+    private const string FirearmGripData = CharacterDirectory + "WeaponPackGrips_FO4.json";
+    private Dictionary<string, Dictionary<string, Dictionary<string, float[]>>>? _firearmFingerData;
+
+    private (int Bone, Quaternion Rotation)[] LoadFirearmFingers(FirearmProfile profile, Skeleton3D skeleton, string hand)
+    {
+        if (profile.Grip == null) return Array.Empty<(int, Quaternion)>();
+        _firearmFingerData ??= Godot.FileAccess.FileExists(FirearmGripData)
+            ? JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, Dictionary<string, float[]>>>>(
+                Godot.FileAccess.GetFileAsString(FirearmGripData)) ?? new() : new();
+        if (!_firearmFingerData.TryGetValue(profile.Folder, out var poses) || !poses.TryGetValue(hand, out var fingers))
+            return Array.Empty<(int, Quaternion)>();
+        return fingers.Where(f => f.Value.Length == 4).Select(f => (
+            Bone: skeleton.FindBone(f.Key), Rotation: new Quaternion(f.Value[0], f.Value[1], f.Value[2], f.Value[3]).Normalized()))
+            .Where(f => f.Bone >= 0).ToArray();
+    }
 
     private void ApplyHeldFirearmPose(ActorRig rig, PistolVisual visual, Skeleton3D skeleton)
     {
@@ -21,7 +39,13 @@ public partial class TemplePreview
         int weaponBone = inRight ? visual.Right.BoneIdx : visual.Left.BoneIdx;
         Transform3D weapon = skeleton.GetBoneGlobalPose(weaponBone);
         if (visual.Profile.Grip is { } grip)
-            ApplyFirearmGrip(visual, skeleton, weapon, grip, inRight, !IsPistolActionClip(clip));
+        {
+            bool wieldedPose = IsPistolLoop(clip) || IsPistolShotClip(clip);
+            ApplyFirearmGrip(visual, skeleton, weapon, grip, inRight, wieldedPose);
+            if (wieldedPose)
+                foreach (var (bone, rotation) in inRight ? visual.RightFingerPose : visual.LeftFingerPose)
+                    skeleton.SetBonePoseRotation(bone, rotation);
+        }
         CombatantState? hover = rig == _playerRig && !IsPistolActionClip(clip) && !IsPistolShotClip(clip)
             ? HoveredFirearmTarget(rig) : null;
         Vector3? target = shot?.Target ?? (IsPistolShotClip(clip) ? visual.ReleasedAim ?? visual.AttackAim?.Invoke()
@@ -63,11 +87,10 @@ public partial class TemplePreview
         if (!useSupportHand) return;
 
         Transform3D toSkeleton = weapon * visual.Model.Transform * new Transform3D(nifToModel, Vector3.Zero);
-        var supportContact = new Transform3D(side * new Basis(grip.SupportRotation) * side, side * grip.SupportWrist);
-        BendFirearmSupportArm(skeleton, rightHand ? "LArm_" : "RArm_", toSkeleton * supportContact);
+        BendFirearmSupportArm(skeleton, rightHand ? "LArm_" : "RArm_", toSkeleton * (side * grip.SupportWrist));
     }
 
-    private static void BendFirearmSupportArm(Skeleton3D skeleton, string side, Transform3D contact)
+    private static void BendFirearmSupportArm(Skeleton3D skeleton, string side, Vector3 contact)
     {
         int upper = skeleton.FindBone(side + "UpperArm");
         int forearm = skeleton.FindBone(side + "ForeArm1");
@@ -78,7 +101,7 @@ public partial class TemplePreview
         Vector3 hand = skeleton.GetBoneGlobalPose(wrist).Origin;
         Vector3 upperArm = elbow.Origin - shoulder.Origin, lowerArm = hand - elbow.Origin;
         float upperLength = upperArm.Length(), lowerLength = lowerArm.Length();
-        Vector3 reach = contact.Origin - shoulder.Origin;
+        Vector3 reach = contact - shoulder.Origin;
         if (reach.LengthSquared() < 1e-4f || upperLength < .01f || lowerLength < .01f) return;
         Vector3 direction = reach.Normalized();
         float distance = Mathf.Clamp(reach.Length(), Mathf.Abs(upperLength - lowerLength) + .01f, upperLength + lowerLength - .01f);
@@ -93,7 +116,7 @@ public partial class TemplePreview
         var lowerTurn = new Basis(new Quaternion((upperTurn * lowerArm).Normalized(), (wristPosition - newElbow).Normalized()));
         skeleton.SetBoneGlobalPose(upper, new Transform3D(upperTurn * shoulder.Basis, shoulder.Origin));
         skeleton.SetBoneGlobalPose(forearm, new Transform3D(lowerTurn * upperTurn * elbow.Basis, newElbow));
-        skeleton.SetBoneGlobalPose(wrist, new Transform3D(contact.Basis, wristPosition));
+        // The forearm carries the wrist and fingers with it, preserving their authored local rotations.
     }
 
     private void SetFirearmAttackAim(Node3D node, Func<Vector3> aim)

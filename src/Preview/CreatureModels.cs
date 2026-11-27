@@ -1191,18 +1191,21 @@ public partial class TemplePreview
             }
             return;
         }
-        bool attacking = player.IsPlaying() && OneShot(rig, player.CurrentAnimation.ToString());
+        string currentClip = player.CurrentAnimation.ToString();
+        bool movingOutOfStow = rig.Moving > 0 && IsPistolStow(currentClip);
+        bool attacking = player.IsPlaying() && OneShot(rig, currentClip) && !movingOutOfStow;
         bool combatStance = PlayerInCombatStance;
         bool armed = rig == _playerRig && PlayerArmed && combatStance, left = armed && SpearInLeftHand;
         bool sneaking = rig == _playerRig && _campaign?.Sneaking == true && !InCombat && !combatStance;
-        // A strike (or drawing/holstering the spear) runs to its end before the actor walks again.
+        // Locomotion can replace a firearm stow as soon as movement begins.
         if (rig.Moving > 0 && !attacking)
         {
             bool running = actorRunning && player.HasAnimation("RunForward");
-            if (running) PlayClip(player, new[] { "RunForward" });
-            else if (sneaking && player.HasAnimation(SneakWalkClip)) PlayClip(player, new[] { SneakWalkClip });
+            double blend = movingOutOfStow ? .08 : .2;
+            if (running) PlayClip(player, new[] { "RunForward" }, blend);
+            else if (sneaking && player.HasAnimation(SneakWalkClip)) PlayClip(player, new[] { SneakWalkClip }, blend);
             else if (PistolStanceClip(rig, PistolWalk) is { } pistolWalk) PlayClip(player, new[] { pistolWalk });
-            else PlayClip(player, Handed((armed ? rig.Spec.SpearWalk : null) ?? rig.Spec.Walk, left));
+            else PlayClip(player, Handed((armed ? rig.Spec.SpearWalk : null) ?? rig.Spec.Walk, left), blend);
             // Lock animation playback rate directly to the playing clip's physical foot-stance speed so feet never slide.
             string activeClip = player.CurrentAnimation.ToString();
             float naturalSpeed = Mathf.IsEqualApprox(rig.Spec.Scale, HumanScale)

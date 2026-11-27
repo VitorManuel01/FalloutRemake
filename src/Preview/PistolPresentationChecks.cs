@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
+using FalloutRemake.Geometry;
 using FalloutRemake.Runtime;
 using FalloutRemake.Runtime.Combat;
 using Godot;
@@ -12,20 +13,15 @@ public partial class TemplePreview
 {
     private string PistolCheckClip => _playerRig!.Player!.CurrentAnimation.ToString();
 
-    private async Task CheckPistolHolstered(CarriedItem pistol)
+    private async Task CheckPistolStowed(CarriedItem pistol)
     {
         await FramesF(2);
         Assert(_campaign!.HeldCarried(Hand.Right)?.Source.Key == pistol.Source.Key
-            && _playerRig?.Pistol is { Model.Visible: true } visual && visual.Model.GetParent() == visual.Holster,
-            "The equipped firearm did not appear in its holster.");
+            && _playerRig?.Pistol is { Model.Visible: false, ReadyHand: null },
+            "The equipped firearm remained visible when stowed.");
         string reload = FirearmPack[pistol.Source.Header.Pid].Reload;
         Assert(_playerRig!.Player!.HasAnimation(reload)
             && _playerRig.Player.HasAnimation(reload + "_L"), "The rig did not load both reload clips.");
-        var attached = _playerRig.Pistol!;
-        string expectedBone = attached.Profile.TwoHanded ? "Chest" : "RLeg_Thigh";
-        Assert(attached.HolsterAttachment.BoneName == expectedBone
-            && (!attached.Profile.TwoHanded || (-attached.Muzzle.GlobalBasis.Z).Normalized().Dot(Vector3.Down) > .75f),
-            $"The Classic Holstered Weapons mount does not follow {expectedBone} with the expected barrel direction.");
     }
 
     private async Task CheckPistolDrawn(string target)
@@ -50,7 +46,7 @@ public partial class TemplePreview
         Vector3 torso = PistolTargetPoint(foe, HitLocation.Torso, null);
         Assert(MuzzleAlignment(visual, torso - visual.Muzzle.GlobalPosition) > .9995f,
             "The aimed animation does not point the bore at the target torso.");
-        AssertNativeFirearmGrip(visual, Hand.Right);
+        await AssertNativeFirearmGrip(visual, Hand.Right);
         _focus = (visual.Muzzle.GlobalPosition + torso) * .5f;
         _camera.Size = 5.4f;
         UpdateCamera();
@@ -131,13 +127,50 @@ public partial class TemplePreview
         Assert(visual.ReadyHand == Hand.Left && visual.Model.GetParent() == visual.Left
             && PistolCheckClip == ready + "_L", "The firearm did not follow the left-hand equipped pose.");
         AssertNativePistolUpright(visual);
-        AssertNativeFirearmGrip(visual, Hand.Left);
+        await AssertNativeFirearmGrip(visual, Hand.Left);
         _manualTargetMode = false;
         await FramesF(2);
+        Assert(PistolCheckClip == holster + "_L" && visual.Model.Visible && visual.Model.GetParent() == visual.Left,
+            "The stow animation did not lower the weapon in the hand.");
         await WaitWhileF(() => PistolCheckClip == holster + "_L", 3500);
-        Assert(visual.ReadyHand == null && visual.Model.GetParent() == visual.Holster, "The firearm did not return to its holster.");
+        Assert(visual.ReadyHand == null && !visual.Model.Visible, "The stowed firearm stayed visible.");
+        await CheckStowLocomotion(visual, ready + "_L", run: false);
+        await CheckStowLocomotion(visual, ready + "_L", run: true);
         if (_capture != null) await Capture(_capture);
         GD.Print($"PISTOL_PRESENTATION_OK: PID {visual.Profile.Pid} {visual.Profile.Folder}; holster, draw, aim, muzzle tracer, correct casing behavior, source sounds, reload and both hands.");
+    }
+
+    private async Task CheckStowLocomotion(PistolVisual visual, string ready, bool run)
+    {
+        _manualTargetMode = true;
+        await WaitWhileF(() => PistolCheckClip != ready, 2800);
+        Assert(PistolCheckClip == ready && visual.Model.Visible, "The locomotion fixture did not reach the armed stance.");
+        _manualTargetMode = false;
+        await FramesF(2);
+        Assert(IsPistolStow(PistolCheckClip), "The locomotion fixture did not start lowering the firearm.");
+
+        int startHex = _walker!.CurrentHex;
+        int target = Enumerable.Range(0, 40000).First(h => FalloutGrid.Distance(startHex, h) is >= 2 and <= 4
+            && _navigation!.Walkable(h) && !_navigation.IsExit(h) && IsHexInPlayableBounds(h)
+            && _navigation.FindRoute(startHex, h) is { Status: RouteStatus.Ready, Tiles.Length: <= 5 } route
+            && !PathWaitsForOpeningDoor(route.Tiles));
+        Vector3 start = _walkerNode!.Position;
+        bool wasCheckingNavigation = _checkingNavigation;
+        _checkingNavigation = false; // This fixture needs the normal HexWalker frame updates.
+        try
+        {
+            Assert(RequestWalk(target, preserveRun: run).Status == RouteStatus.Ready, "Could not start moving while stowing.");
+            await WaitWhileF(() => _walkerNode.Position.DistanceTo(start) < .01f, 450);
+            Assert(_walkerNode.Position.DistanceTo(start) >= .01f, "The movement fixture did not advance the HexWalker.");
+            string clip = PistolCheckClip;
+            bool gait = run ? clip == "RunForward" : _playerRig!.Spec.Walk.Contains(clip);
+            Assert(_walker.Moving && gait && !visual.Model.Visible && visual.Transfer == null,
+                $"The {(run ? "run" : "walk")} slid during weapon stow (clip {clip}).");
+            await WaitWhileF(() => _walker.Moving, 4500);
+            Assert(_walker.CurrentHex == target && !_walker.Moving, "The movement fixture did not finish its route.");
+            GD.Print($"FIREARM_STOW_LOCOMOTION_OK: PID {visual.Profile.Pid} {(run ? "run" : "walk")} ({clip}).");
+        }
+        finally { _checkingNavigation = wasCheckingNavigation; }
     }
 
     private async Task<int> CheckSmgBurst(CombatSession fight, string target, int loaded)
@@ -196,7 +229,7 @@ public partial class TemplePreview
     private static float MuzzleAlignment(PistolVisual visual, Vector3 trajectory) =>
         (-visual.Muzzle.GlobalBasis.Z).Normalized().Dot(trajectory.Normalized());
 
-    private void AssertNativeFirearmGrip(PistolVisual visual, Hand hand)
+    private async Task AssertNativeFirearmGrip(PistolVisual visual, Hand hand)
     {
         if (visual.Profile.Grip is not { } grip) return;
         Basis modelSpace = PistolGripBasis.Inverse() * (hand == Hand.Right ? Basis.Identity : PistolLateralReflection);
@@ -205,5 +238,14 @@ public partial class TemplePreview
         float mainGap = visual.Model.ToGlobal(modelSpace * grip.PrimaryWrist).DistanceTo(main.GlobalPosition);
         float supportGap = visual.Model.ToGlobal(modelSpace * grip.SupportWrist).DistanceTo(support.GlobalPosition);
         Assert(mainGap < .005f && supportGap < .04f, $"The native grip is off in {hand}: primary {mainGap}, support {supportGap}.");
+        var fingers = hand == Hand.Right ? visual.RightFingerPose : visual.LeftFingerPose;
+        Assert(fingers.Length == 30, $"The assembly pose was not loaded for both hands in {hand} stance.");
+        var skeleton = visual.NativeSkeleton;
+        bool matched = false;
+        void SamplePose() => matched = fingers.All(f => Math.Abs(skeleton.GetBonePoseRotation(f.Bone).Dot(f.Rotation)) > .99995f);
+        skeleton.SkeletonUpdated += SamplePose;
+        try { await FramesF(2); }
+        finally { skeleton.SkeletonUpdated -= SamplePose; }
+        Assert(matched, $"The visible grip did not use the native finger pose in {hand} stance.");
     }
 }

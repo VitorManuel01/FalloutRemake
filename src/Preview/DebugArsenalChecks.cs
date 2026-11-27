@@ -67,7 +67,7 @@ public partial class TemplePreview
         {
             _checkingNavigation = _forceCombatAnimation = true;
             _hud.SetInspectionVisible(false);
-            await CheckPistolHolstered(pistol);
+            await CheckPistolStowed(pistol);
         }
         _combatSeed = 2026;
         HudNode<Button>("DebugStartTraining").EmitSignal(BaseButton.SignalName.Pressed);
