@@ -35,24 +35,15 @@ MODELS = {
         PISTOL_MOUNT, "127mmPistolReceiver_14mm.nif", "127mmPistolBarrel.nif",
         "127mmPistolGrip.nif", "127mmPistolMagazine_14mm.nif", "127mmPistolSights.nif",
     )),
-}
-MODEL_CANDIDATES = {
     "Vault13SMG": (("vault", "Weapons/C110mmSMG", "Weapon/SubmachineGun/Player"), (
         "SMGReceiver.nif", "30Mag.nif", "BarrelFrame.nif", "SMGDefaultStock.nif", "Ironsights.nif",
-    )),
-    "F34SMG": (("f34", "CW10mmSMG", "Weapon/CW10mmSMG/Player"), (
-        "1_receiver.nif", "1_BarrelShort.nif", "1_Mag20.nif", "1_SightIrons.nif", "1_StockNone.nif",
     )),
     "Rangemaster": (("vault", "Weapons/Mothman/Rangemaster", "Weapon/Rangemaster/Player"), (
         "RangemasterReceiverStandard_1.nif", "RangemasterBarrelStandard_1.nif",
         "RangemasterMagStandard_1.nif", "RangemasterStockStandard_1.nif",
     )),
-    "F34HuntingRifle": (("f34", "CapitalWasteland/Weapons/HuntingRifleCW", "Weapon/HuntingRifle/Player"), (
-        "Weapons/HandMade/Recievers/DummyReciever.nif", "HuntingRifleReceiver.nif",
-        "HuntingRifleStandardStock.nif", "HuntingRifleStandardBarrel.nif",
-        "HuntingRifleStandardMag.nif", "HuntingRifleIronSights.nif",
-    )),
 }
+LONG_GUNS = ("Vault13SMG", "Rangemaster")
 
 SOUND_ROOTS = {
     "Mothman6520": {
@@ -75,6 +66,25 @@ SOUND_ROOTS = {
         **{cue: f"Pistol10mm/Reload/WPN_Pistol10mm_Reload_{cue}_01.wav"
            for cue in ("MagOut", "MagIn", "BoltClose")},
     },
+    "Vault13SMG": {
+        "Fire1": "Pistol10mm/WPN_Pistol10mm_Fire_2D.wav",
+        "Burst": "Pistol10mmAuto/WPN_Pistol10mm_Fire_Auto_0540rpm_LPM.wav",
+        "Dry": "WPN_Pistol10mm_FireDry.wav",
+        "MagOut": "10mmSMG/MagOut.wav",
+        "MagIn": "10mmSMG/mag_in.wav",
+        "BoltOpen": "RifleSubmachineGun/Reload/WPN_RifleSubmachineGun_Reload_BoltOpen_01.wav",
+        "BoltClose": "10mmSMG/BoltSlap.wav",
+        "EquipUp": "EquipUpGeneric/3rdPerson/WPN_RifleGeneric_3rdPerson_EquipUp_01.wav",
+        "EquipDown": "EquipUpGeneric/3rdPerson/WPN_RifleGeneric_3rdPerson_EquipDown_01.wav",
+    },
+    "Rangemaster": {
+        "Fire1": "RifleHuntingA/WPN_Rifle_HuntingA_Fire_Player_01A.wav",
+        "Dry": "WPN_Pistol10mm_FireDry.wav",
+        "EquipUp": "Rangemaster/WPN_Rangemaster_EquipUp_01.wav",
+        "EquipDown": "EquipUpGeneric/3rdPerson/WPN_RifleGeneric_3rdPerson_EquipDown_01.wav",
+        **{cue: f"Rangemaster/Reload/WPN_Rangemaster_Reload_{cue}_01.wav"
+           for cue in ("MagOut", "MagIn", "BoltOpen", "BoltClose")},
+    },
 }
 
 
@@ -85,7 +95,6 @@ class GameAssets:
         self.mod_archives = {
             "vault": [],
             "alex": sorted(STAGING.rglob("Alex127mmPistol - *.ba2")),
-            "f34": sorted(DATA.glob("F34_ClassicWeapons* - *.ba2")),
         }[source]
         self.indices = {}
 
@@ -227,27 +236,40 @@ def export_model(name, assets, model_dir, parts, output):
     print(f"WEAPON_MODEL_EXPORTED {name} meshes={len(mesh_parts)}", flush=True)
 
 
-def export_animations(names):
+def export_animations(names, long_guns=False):
     spec = importlib.util.spec_from_file_location(
         "fo4_clip_export", Path(__file__).with_name("Export-UnarmedKickAnims.py"))
     exporter = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(exporter)
-    exporter.WORK_DIR = WORK / "animation-export"
+    exporter.WORK_DIR = WORK / ("long-gun-animation-export" if long_guns else "animation-export")
     exporter.ANIM_EXTRACT_DIR = exporter.WORK_DIR / "Animations"
-    exporter.OUT_GLB = ROOT / "Assets" / "Characters" / "WeaponPack_FO4_Anims.glb"
+    filename = "WeaponPackLongGuns_FO4_Anims.glb" if long_guns else "WeaponPack_FO4_Anims.glb"
+    exporter.OUT_GLB = ROOT / "Assets" / "Characters" / filename
     exporter.OUT_JSON = exporter.OUT_GLB.with_suffix(".animlib.json")
     exporter.CLIPS_SPEC = []
+    def add_clip(assets, clip, relative):
+        path = assets.file(f"meshes/actors/character/animations/{relative}")
+        local = exporter.ANIM_EXTRACT_DIR / relative
+        local.parent.mkdir(parents=True, exist_ok=True)
+        local.write_bytes(path.read_bytes())
+        exporter.CLIPS_SPEC.append((clip, relative, f"FO4_{clip}", 0.0, None))
+
     for name in names:
         (source, _, animation_dir), _ = MODELS[name]
         assets = GameAssets(source)
-        for action, filename in (("Shot", "WPNFireSingleReadySlave.hkx"), ("Reload", "WPNReload.hkx")):
-            relative = f"{animation_dir}/{filename}"
-            path = assets.file(f"meshes/actors/character/animations/{relative}")
-            local = exporter.ANIM_EXTRACT_DIR / relative
-            local.parent.mkdir(parents=True, exist_ok=True)
-            local.write_bytes(path.read_bytes())
-            clip = f"{name}_{action}"
-            exporter.CLIPS_SPEC.append((clip, relative, f"FO4_{clip}", 0.0, None))
+        add_clip(assets, name + "_Reload", f"{animation_dir}/WPNReload.hkx")
+        if name == "Vault13SMG":
+            # The vanilla Thompson's weapon-specific slave contains only weapon pose keys.
+            # Use the third-person two-handed body clips from its shared FO4 behavior.
+            add_clip(assets, name + "_Shot", "Player/WPNFireSingleReady.hkx")
+            add_clip(assets, name + "_Burst", "Player/WPNFireAutoReady.hkx")
+        else:
+            add_clip(assets, name + "_Shot", f"{animation_dir}/WPNFireSingleReadySlave.hkx")
+    if long_guns:
+        assets = GameAssets("vault")
+        for action, clip in (("Draw", "WPNEquip"), ("Holster", "WPNUnEquip"), ("Ready", "WPNIdleReady"),
+                             ("Aim", "WPNIdleSighted"), ("Walk", "WPNWalkForwardReady")):
+            add_clip(assets, "LongGun_" + action, f"Player/{clip}.hkx")
     exporter._run_blender()
 
 
@@ -260,25 +282,58 @@ def export_sounds(names):
         for cue, relative in SOUND_ROOTS[name].items():
             src = assets.file(f"sound/fx/wpn/{relative}")
             dest = out / (cue + ".wav")
-            dest.write_bytes(src.read_bytes())
+            if cue == "Burst":
+                write_native_burst(src, dest, rounds=10)
+            else:
+                dest.write_bytes(src.read_bytes())
             with wave.open(str(dest), "rb") as sample:
                 print(f"WEAPON_SOUND_EXPORTED {name}/{cue} {relative} {sample.getnframes()} samples", flush=True)
+
+
+def write_native_burst(source, destination, rounds):
+    """Join the authored start and release at Bethesda's marked shot boundaries."""
+    import struct
+    import wave
+
+    riff = source.read_bytes()
+    offset = 12
+    while offset + 8 < len(riff):
+        chunk, length = struct.unpack_from("<4sI", riff, offset)
+        body = offset + 8
+        if chunk == b"cue ":
+            count, = struct.unpack_from("<I", riff, body)
+            markers = [struct.unpack_from("<I", riff, body + 24 + index * 24)[0] for index in range(count)]
+            break
+        offset = body + length + (length % 2)
+    else:
+        raise ValueError(f"No firing cues in {source}")
+    if not 2 <= rounds <= len(markers):
+        raise ValueError(f"Cannot assemble {rounds} rounds from {source}")
+    with wave.open(str(source), "rb") as sample:
+        params = sample.getparams()
+        first_shots = sample.readframes(markers[rounds - 2])
+        sample.setpos(markers[-1])
+        last_shot_and_tail = sample.readframes(sample.getnframes() - markers[-1])
+    with wave.open(str(destination), "wb") as sample:
+        sample.setparams(params)
+        sample.writeframes(first_shots + last_shot_and_tail)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--models", nargs="+", choices=MODELS)
-    parser.add_argument("--compare-models", nargs="+", choices=MODEL_CANDIDATES)
     parser.add_argument("--animations", nargs="+", choices=MODELS)
     parser.add_argument("--sounds", nargs="+", choices=SOUND_ROOTS)
     options = parser.parse_args(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:])
     for name in options.models or []:
         (source, directory, _), parts = MODELS[name]
         export_model(name, GameAssets(source), directory, parts, ROOT / "Assets" / "Weapons" / "WeaponPack")
-    for name in options.compare_models or []:
-        (source, directory, _), parts = MODEL_CANDIDATES[name]
-        export_model(name, GameAssets(source), directory, parts, WORK / "candidates")
     if options.animations:
-        export_animations(options.animations)
+        pistols = [name for name in options.animations if name not in LONG_GUNS]
+        long_guns = [name for name in options.animations if name in LONG_GUNS]
+        if pistols:
+            export_animations(pistols)
+        if long_guns:
+            export_animations(long_guns, long_guns=True)
     if options.sounds:
         export_sounds(options.sounds)

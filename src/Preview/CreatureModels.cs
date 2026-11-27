@@ -420,7 +420,8 @@ public partial class TemplePreview
                 };
                 if (known != null)
                     map[known] = t;
-                if (animGlbPath == PackAnimationModel && (evName.StartsWith("SoundPlay.", StringComparison.OrdinalIgnoreCase)
+                if ((animGlbPath == PackAnimationModel || animGlbPath == LongGunAnimationModel)
+                    && (evName.StartsWith("SoundPlay.", StringComparison.OrdinalIgnoreCase)
                     || evName.StartsWith("CullBone.", StringComparison.OrdinalIgnoreCase)
                     || evName.StartsWith("UnCullBone.", StringComparison.OrdinalIgnoreCase)))
                     map[evName] = t;
@@ -535,10 +536,11 @@ public partial class TemplePreview
             foreach (var (clip, anim) in ReadAnimationsFromGlb(PistolAnimationModel)) _humanFo4Animations[clip] = anim;
             foreach (var (clip, events) in LoadAnimLibEvents(PistolAnimationModel)) _humanFo4Events[clip] = events;
         }
-        if (ResourceLoader.Exists(PackAnimationModel))
+        foreach (string path in new[] { PackAnimationModel, LongGunAnimationModel })
         {
-            foreach (var (clip, anim) in ReadAnimationsFromGlb(PackAnimationModel)) _humanFo4Animations[clip] = anim;
-            foreach (var (clip, events) in LoadAnimLibEvents(PackAnimationModel)) _humanFo4Events[clip] = events;
+            if (!ResourceLoader.Exists(path)) continue;
+            foreach (var (clip, anim) in ReadAnimationsFromGlb(path)) _humanFo4Animations[clip] = anim;
+            foreach (var (clip, events) in LoadAnimLibEvents(path)) _humanFo4Events[clip] = events;
         }
         // Merge authentic FO4 unarmed kick, knockdown and get-up clips onto the shared human library.
         if (ResourceLoader.Exists(UnarmedKickFo4AnimsModel))
@@ -635,7 +637,8 @@ public partial class TemplePreview
             remappedSet = new Dictionary<string, Animation>(_humanFo4Animations.Count, StringComparer.Ordinal);
             foreach (var (clipName, template) in _humanFo4Animations)
                 remappedSet[clipName] = _resources.Own(CloneRemappedAnimation(template, clipName, skeletonPath, skeleton));
-            foreach (string clip in PistolClips.Concat(FirearmPack.Values.SelectMany(p => new[] { p.Shot, p.Reload })))
+            foreach (string clip in PistolClips.Concat(LongGunClips)
+                .Concat(FirearmPack.Values.SelectMany(p => new[] { p.Shot, p.Reload, p.Burst })))
                 if (remappedSet.TryGetValue(clip, out Animation? animation))
                     remappedSet[clip + "_L"] = _resources.Own(MirrorPistolClip(animation, skeleton, skeletonPath));
             _remappedHumanFo4Cache[cacheKey] = remappedSet;
@@ -1020,10 +1023,11 @@ public partial class TemplePreview
 
     public enum DeathPresentationKind { Normal, HeavyOrCritical, RangedOrExplosion, Poison, Trap }
 
-    private (string? Clip, double DurationSeconds, double HitFrameSeconds) PrepareAttackAnimation(Node3D node, bool preferHeavy = false, bool preferKick = false)
+    private (string? Clip, double DurationSeconds, double HitFrameSeconds) PrepareAttackAnimation(Node3D node,
+        bool preferHeavy = false, bool preferKick = false, bool burst = false)
     {
         if (RigOf(node) is not { Player: { } player } rig || !IsInstanceValid(player)) return (null, 0, 0);
-        if (PickAttackClip(rig, preferHeavy, preferKick) is not { } clip) return (null, 0, 0);
+        if (PickAttackClip(rig, preferHeavy, preferKick, burst) is not { } clip) return (null, 0, 0);
         double speed = EffectiveAnimationSpeed;
         double rawDuration = player.GetAnimation(clip).Length;
         double rawHit = rig.Events.GetValueOrDefault(clip.EndsWith("_L", StringComparison.Ordinal) && IsPistolShotClip(clip) ? clip[..^2] : clip)
@@ -1204,7 +1208,7 @@ public partial class TemplePreview
             float naturalSpeed = Mathf.IsEqualApprox(rig.Spec.Scale, HumanScale)
                 ? (activeClip is "RunForward" or "Unarmed_Run" ? HumanRunNaturalSpeed
                     : activeClip == SneakWalkClip ? HumanSneakNaturalSpeed
-                    : activeClip.StartsWith(PistolWalk, StringComparison.Ordinal) ? PistolWalkNaturalSpeed
+                    : PistolClipBase(activeClip) is PistolWalk or "LongGun_Walk" ? PistolWalkNaturalSpeed
                     : HumanWalkNaturalSpeed)
                 : WalkPace * (running ? RunSpeedMultiplier : 1f);
             float groundSpeed = rig.SmoothedSpeed > 0.05f

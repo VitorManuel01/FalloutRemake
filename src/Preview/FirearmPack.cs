@@ -8,19 +8,25 @@ namespace FalloutRemake.Preview;
 public partial class TemplePreview
 {
     private const string PackAnimationModel = CharacterDirectory + "WeaponPack_FO4_Anims.glb";
+    private const string LongGunAnimationModel = CharacterDirectory + "WeaponPackLongGuns_FO4_Anims.glb";
 
-    private sealed record FirearmProfile(int Pid, string Folder, int FireVariants, bool EjectsOnShot = true)
+    private sealed record FirearmProfile(int Pid, string Folder, int FireVariants, bool EjectsOnShot = true,
+        bool TwoHanded = false, int AutomaticRpm = 0)
     {
         public string Model => $"res://Assets/Weapons/WeaponPack/{Folder}.glb";
         public string Reload => Folder + "_Reload";
         public string Shot => Folder + "_Shot";
+        public string Burst => Folder + "_Burst";
         public string Audio(string cue) => $"res://Assets/Audio/FO4/WeaponPack/{Folder}/{cue}.wav";
         public string Fire(int variant) => Audio($"Fire{1 + (uint)variant % (uint)FireVariants}");
+        public string Stance(string pistolClip) => TwoHanded ? "LongGun_" + pistolClip["Pistol_".Length..] : pistolClip;
     }
 
     private static readonly Dictionary<int, FirearmProfile> FirearmPack = new()
     {
         [8] = new(8, "Mothman6520", 3, EjectsOnShot: false),
+        [9] = new(9, "Vault13SMG", 1, TwoHanded: true, AutomaticRpm: 540),
+        [10] = new(10, "Rangemaster", 1, TwoHanded: true),
         [18] = new(18, "DesertEagle", 1),
         [22] = new(22, "Alex14mm", 1),
     };
@@ -31,7 +37,8 @@ public partial class TemplePreview
     private static bool IsPackReload(string clip) =>
         PistolClipBase(clip) is var name && name != PistolReload && name.EndsWith("_Reload", StringComparison.Ordinal);
 
-    private static bool IsPackShot(string clip) => PistolClipBase(clip).EndsWith("_Shot", StringComparison.Ordinal);
+    private static bool IsPackShot(string clip) => PistolClipBase(clip) is var name
+        && (name.EndsWith("_Shot", StringComparison.Ordinal) || name.EndsWith("_Burst", StringComparison.Ordinal));
 
     private static float ReloadCueTime(ActorRig rig, FirearmProfile profile, string cue, float fallback)
     {
@@ -42,7 +49,7 @@ public partial class TemplePreview
         return fallback;
     }
 
-    private static void AnimateNativeRevolver(ActorRig rig, PistolVisual visual, string clip, float time)
+    private static void AnimateNativeWeaponParts(ActorRig rig, PistolVisual visual, string clip, float time)
     {
         var skeleton = visual.NativeSkeleton;
         // Compare the part's pose and rest in the animated Weapon bone's own space.

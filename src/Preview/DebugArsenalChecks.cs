@@ -12,7 +12,7 @@ namespace FalloutRemake.Preview;
 
 public partial class TemplePreview
 {
-    private bool _debugArsenalTest, _pistolPresentationTest;
+    private bool _debugArsenalTest, _pistolPresentationTest, _firearmBurstTest;
     private int _firearmTestPid = Pistol10mmPid;
 
     private async Task CheckDebugArsenal()
@@ -78,12 +78,22 @@ public partial class TemplePreview
         Assert(world.DebugGrantArsenalAmmo(pistolPid) == ItemTakeStatus.Unavailable, "Training allowed weapon or ammo grants during combat.");
         if (_pistolPresentationTest) await CheckPistolDrawn(nearby.Key);
 
-        var shot = fight.Execute(CombatActionProposal.Attack("player", nearby.Key));
-        Assert(shot.Status == CombatActionStatus.Ready && shot.Events.OfType<AmmoSpent>().Any(e => e.Left == load.Rounds - 1),
-            $"The combat shot did not spend a round ({shot.Status}).");
-        ApplyCombatResult(shot);
-        if (_pistolPresentationTest) await CheckPistolFireAndReload(fight, load.Rounds);
-        HudNode<Button>("DebugKillHostiles").EmitSignal(BaseButton.SignalName.Pressed);
+        int spent = 1;
+        if (_firearmBurstTest)
+            spent = await CheckSmgBurst(fight, nearby.Key, load.Rounds);
+        else
+        {
+            var shot = fight.Execute(CombatActionProposal.Attack("player", nearby.Key));
+            Assert(shot.Status == CombatActionStatus.Ready && shot.Events.OfType<AmmoSpent>().Any(e => e.Left == load.Rounds - 1),
+                $"The combat shot did not spend a round ({shot.Status}).");
+            ApplyCombatResult(shot);
+            if (_pistolPresentationTest)
+            {
+                await CheckPistolFireAndReload(fight, load.Rounds);
+                spent = 0;
+            }
+        }
+        if (!fight.Turn.Over) HudNode<Button>("DebugKillHostiles").EmitSignal(BaseButton.SignalName.Pressed);
         for (int i = 0; i < 400 && _combat != null; i++)
         {
             await FramesF(1);
@@ -101,7 +111,7 @@ public partial class TemplePreview
             premade: path => CharacterFile.Read(data.Read(path)), aiPackets: _aiPackets,
             trapProfile: map => TrapProfile(map, data.Read), scriptProfile: () => ScriptDialogueProfile.Create(data));
         Assert(restored.CurrentMap == PrologueWorldMap.Downtown && restored.IsDefeated(PrologueWorldMap.Downtown, nearby.Key)
-            && restored.PlayerWeapon().Pid == pistolPid && restored.WeaponLoad(pistol.Map, pistol.Source).Rounds == load.Rounds - (_pistolPresentationTest ? 0 : 1)
+            && restored.PlayerWeapon().Pid == pistolPid && restored.WeaponLoad(pistol.Map, pistol.Source).Rounds == load.Rounds - spent
             && restored.CarriedRounds(restored.Carried.Single(i => i.Source.Key == ammo.Source.Key)) == world.CarriedRounds(ammo),
             "Checkpoint restore lost the equipped pistol, spent round, ammo box or training outcome.");
         GD.Print($"DEBUG_ARSENAL_KLAMATH_OK: RPU spear, loaded weapon PID {pistolPid} and reserve ammunition; live resident combat, shot and checkpoint restore.");

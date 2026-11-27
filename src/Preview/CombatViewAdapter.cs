@@ -642,6 +642,7 @@ public partial class TemplePreview
         var handledDeaths = new HashSet<string>(StringComparer.Ordinal);
         double lastAttackDelay = 0;
         OverwatchTriggered? pendingReaction = null;
+        BurstFired? pendingBurst = null;
         bool hadReaction = false;
         bool ended = false;
         var wanderWalks = new HashSet<string>(StringComparer.Ordinal);
@@ -695,7 +696,9 @@ public partial class TemplePreview
                     CombatantState target = _combat.Get(attack.TargetId);
                     CombatWeapon usedWeapon = attacker.IsPlayer ? _combatWeapon : attacker.Weapon;
                     bool threwWeapon = batch.OfType<WeaponThrown>().Any(w => w.AttackerId == attack.AttackerId);
-                    bool isBurst = batch.OfType<BurstFired>().Any(b => b.AttackerId == attack.AttackerId && b.TargetId == attack.TargetId);
+                    BurstFired? burstShot = pendingBurst is { } spray && spray.AttackerId == attack.AttackerId && spray.TargetId == attack.TargetId
+                        ? spray : null;
+                    pendingBurst = null;
                     CriticalHit? attackCrit = crits.GetValueOrDefault($"{attack.AttackerId}->{attack.TargetId}");
                     bool fatal = attack.TargetHitPoints <= 0 && !target.IsPlayer;
                     if (fatal) handledDeaths.Add(attack.TargetId);
@@ -711,8 +714,17 @@ public partial class TemplePreview
                             strayTarget = _combat.Get(strayShot.TargetId);
                         dud = aftermath.OfType<CriticalFailure>().Any(f => f.AttackerId == attack.AttackerId && (f.Flags & DamageFlags.Dud) != 0);
                     }
-                    lastAttackDelay = LungeAndStrike(attacker, target, attack, usedWeapon, attackCrit, threwWeapon, isBurst, actorOffsets,
+                    lastAttackDelay = LungeAndStrike(attacker, target, attack, usedWeapon, attackCrit, threwWeapon, burstShot, actorOffsets,
                         afterStep, reactionShot?.TargetHex, strayTarget, dud);
+                    if (burstShot != null)
+                    {
+                        foreach (BurstHit hit in burstShot.Others)
+                        {
+                            if (hit.HitPoints <= 0 && !hit.TargetId.Equals("player", StringComparison.Ordinal))
+                                handledDeaths.Add(hit.TargetId);
+                            ScheduleExtraImpact(burstShot.AttackerId, hit.TargetId, hit.Damage, hit.HitPoints, Math.Max(0.15, lastAttackDelay));
+                        }
+                    }
                     if (reactionShot != null && AnimateCombat && CombatNode(target) is { } movingTarget)
                     {
                         // Hold the entered hex until the shot lands before playing any remaining steps.
@@ -780,12 +792,7 @@ public partial class TemplePreview
                     lines.Add($"{CombatName(reloaded.CombatantId)} recarregou {reloaded.RoundsLoaded} bala(s) · {reloaded.Rounds} no pente"
                         + (reloaded.ActionPointsSpent > 0 ? $" · {reloaded.ActionPointsSpent} AP" : "")); break;
                 case BurstFired burst:
-                    foreach (BurstHit hit in burst.Others)
-                    {
-                        if (hit.HitPoints <= 0 && !hit.TargetId.Equals("player", StringComparison.Ordinal))
-                            handledDeaths.Add(hit.TargetId);
-                        ScheduleExtraImpact(burst.AttackerId, hit.TargetId, hit.Damage, hit.HitPoints, Math.Max(0.15, lastAttackDelay));
-                    }
+                    pendingBurst = burst;
                     lines.Add($"Rajada de {burst.RoundsFired}: {burst.Roll} em {burst.Chance}% · {burst.MainHits} bala(s) em {CombatName(burst.TargetId)}"
                         + string.Concat(burst.Others.Select(o => $" · {o.Rounds} em {CombatName(o.TargetId)} ({o.Damage} de dano, {o.HitPoints} HP)"))); break;
                 case AttackModeChanged mode:
@@ -1130,7 +1137,7 @@ public partial class TemplePreview
     }
 
     private double LungeAndStrike(CombatantState attacker, CombatantState target, AttackResolved attack, CombatWeapon weapon,
-        CriticalHit? crit, bool threwWeapon, bool isBurst, Dictionary<string, double> actorOffsets, double afterStep = 0, int? targetHex = null,
+        CriticalHit? crit, bool threwWeapon, BurstFired? burst, Dictionary<string, double> actorOffsets, double afterStep = 0, int? targetHex = null,
         CombatantState? strayTarget = null, bool dud = false)
     {
         if (CombatNode(attacker) is not { } node) return 0;
@@ -1156,13 +1163,25 @@ public partial class TemplePreview
         Tween tween = CombatTween(node);
         if (startDelay > attackerOffset) tween.TweenInterval(startDelay - attackerOffset);
         bool preferHeavy = heavy || (weapon.Throws && threwWeapon);
-        if (HasAttackClips(node) && PrepareAttackAnimation(node, preferHeavy, weapon.Kick) is { Clip: { } clip, DurationSeconds: var clipSeconds, HitFrameSeconds: var hf })
+        var profile = weapon.AttackType == WeaponAttackType.Ranged && !(threwWeapon || weapon.Throws) ? Firearm(weapon) : null;
+        double burstInterval = profile is { AutomaticRpm: > 0 } ? 60.0 / profile.AutomaticRpm / EffectiveAnimationSpeed : 0;
+        if (HasAttackClips(node) && PrepareAttackAnimation(node, preferHeavy, weapon.Kick, burst != null)
+            is { Clip: { } clip, DurationSeconds: var clipSeconds, HitFrameSeconds: var hf })
         {
             hitFrameSeconds = hf;
             double duration = Math.Max(.1, clipSeconds);
+            bool shortenBurst = burstInterval > 0 && burst != null && PistolClipBase(clip) == profile!.Burst;
+            if (shortenBurst)
+                duration = Math.Min(duration, hf + (burst!.RoundsFired - 1) * burstInterval + .16 / EffectiveAnimationSpeed);
             if (startDelay <= 0.001) PlayPreparedAttackAnimation(node, target.Id, clip);
             else tween.TweenCallback(Callable.From(() => PlayPreparedAttackAnimation(node, target.Id, clip)));
             tween.TweenInterval(duration);
+            if (shortenBurst) tween.TweenCallback(Callable.From(() =>
+            {
+                if (RigOf(node) is { Player: { } player } rig && player.CurrentAnimation.ToString() == clip
+                    && PistolStanceClip(rig, PistolReady) is { } ready)
+                    player.Play(ready, .1);
+            }));
             actorOffsets[attacker.Id] = startDelay + duration;
             Busy(duration + .1);
         }
@@ -1183,9 +1202,8 @@ public partial class TemplePreview
         if (fatal) _pendingCorpseDeaths.Add(target.Id);
 
         int variant = NextSfxVariant();
-        bool secondary = isBurst || threwWeapon || weapon.Throws || weapon.Burst;
+        bool secondary = burst != null || threwWeapon || weapon.Throws || weapon.Burst;
         bool throws = threwWeapon || weapon.Throws;
-        var profile = weapon.AttackType == WeaponAttackType.Ranged && !throws ? Firearm(weapon) : null;
         bool pistol = profile != null;
         var (attackSfx, flightSfx) = profile != null ? (dud ? profile.Audio("Dry") : profile.Fire(variant), (string?)null)
             : CombatSfxResolver.WeaponAttack(weapon.SoundCode, secondary, throws, attacker.Pid, CombatantGender(attacker), variant, SfxExists);
@@ -1205,7 +1223,12 @@ public partial class TemplePreview
         double flight = pistol && !dud
             ? PistolFlightSeconds(attackerWorldPos, CombatPoint(projectileTarget, strayTarget?.Hex ?? targetHex ?? target.Hex))
             : 0;
-        SchedulePresentation(pistol ? releaseAt : startDelay, () =>
+        bool automatic = !dud && burst is { RoundsFired: > 1 } && profile is { AutomaticRpm: > 0 };
+        if (automatic)
+        {
+            ScheduleFirearmBurst(node, projectileTarget, attack.Location, targetHex, burst!, profile!, releaseAt, flight, variant);
+        }
+        else SchedulePresentation(pistol ? releaseAt : startDelay, () =>
         {
             PlaySfx(attackSfx);
             if (dud) return;
@@ -1227,7 +1250,8 @@ public partial class TemplePreview
         int chance = attack.Chance;
         string targetId = target.Id;
 
-        double impactAt = releaseAt + flight;
+        double burstTime = automatic ? (burst!.RoundsFired - 1) * burstInterval : 0;
+        double impactAt = releaseAt + burstTime + flight;
         SchedulePresentation(impactAt, () =>
         {
             PlaySfx(impactSfx);
@@ -1246,6 +1270,29 @@ public partial class TemplePreview
         });
 
         return impactAt;
+    }
+
+    private void ScheduleFirearmBurst(Node3D shooter, CombatantState target, HitLocation location, int? targetHex,
+        BurstFired burst, FirearmProfile profile, double release, double flight, int variant)
+    {
+        double interval = 60.0 / profile.AutomaticRpm / EffectiveAnimationSpeed;
+        // A short magazine uses individual source shots instead of the sustained sample.
+        bool fullBurst = burst.RoundsFired == 10;
+        if (fullBurst) SchedulePresentation(release, () => PlaySfx(profile.Audio("Burst")));
+        var hits = burst.Others.SelectMany(hit => Enumerable.Repeat(_combat!.Get(hit.TargetId), hit.Rounds)).ToArray();
+        for (int i = 0; i < burst.RoundsFired; i++)
+        {
+            int shot = i;
+            bool mainHit = shot < burst.MainHits;
+            int extra = shot - burst.MainHits;
+            CombatantState? other = !mainHit && extra < hits.Length ? hits[extra] : null;
+            SchedulePresentation(release + interval * shot, () =>
+            {
+                if (!fullBurst) PlaySfx(profile.Fire(variant + shot));
+                ShowPistolShot(shooter, other ?? target, mainHit || other != null,
+                    other == null ? location : HitLocation.Torso, other == null ? targetHex : other.Hex, flight, shot);
+            });
+        }
     }
 
     private string? _initiativePortraitId;

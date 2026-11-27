@@ -19,6 +19,8 @@ public partial class TemplePreview
     private const float PistolWalkNaturalSpeed = 1.29f;
     private static readonly string[] PistolClips =
         { PistolDraw, PistolHolster, PistolReady, PistolAim, PistolWalk, PistolReload, PistolShot, CoverFirearmShootClip };
+    private static readonly string[] LongGunClips =
+        { "LongGun_Draw", "LongGun_Holster", "LongGun_Ready", "LongGun_Aim", "LongGun_Walk" };
     // Invert the exporter conversion: NIF weapon sockets use +Y forward and +Z up; glTF is Y-up.
     private static readonly Basis PistolGripBasis = new(Vector3.Right, Mathf.Pi / 2);
     private static readonly Basis PistolLateralReflection = Basis.Identity.Scaled(new Vector3(-1, 1, 1));
@@ -46,9 +48,10 @@ public partial class TemplePreview
         public Transform3D MagazineSeat { get; } = magazine?.Transform ?? Transform3D.Identity;
         public Skeleton3D NativeSkeleton { get; } = skeleton;
         public (Node3D Node, int Bone, Transform3D Neutral)[] NativeMechanisms { get; } = model.GetChildren().OfType<Node3D>()
-            .Where(n => n.Name.ToString().StartsWith("Mechanism_", StringComparison.Ordinal))
-            .Select(n => (n, Enumerable.Range(0, skeleton.GetBoneCount()).FirstOrDefault(i =>
-                skeleton.GetBoneName(i).Equals(n.Name.ToString()["Mechanism_".Length..], StringComparison.OrdinalIgnoreCase), -1), n.Transform)).ToArray();
+            .Where(n => n.Name.ToString().StartsWith("Mechanism_", StringComparison.Ordinal)
+                || profile.Folder == "Rangemaster" && n == slide)
+            .Select(n => (n, Enumerable.Range(0, skeleton.GetBoneCount()).FirstOrDefault(i => skeleton.GetBoneName(i)
+                .Equals(n == slide ? "WeaponBolt" : n.Name.ToString()["Mechanism_".Length..], StringComparison.OrdinalIgnoreCase), -1), n.Transform)).ToArray();
         public Hand? ReadyHand { get; set; }
         public Hand HolsterHand { get; set; } = Hand.Right;
         public (string Clip, Hand Hand, bool Drawing)? Transfer { get; set; }
@@ -56,16 +59,19 @@ public partial class TemplePreview
     }
 
     private static string PistolClipBase(string clip) => clip.EndsWith("_L", StringComparison.Ordinal) ? clip[..^2] : clip;
-    private static bool IsPistolActionClip(string clip) => PistolClipBase(clip) is PistolDraw or PistolHolster or PistolReload || IsPackReload(clip);
+    private static bool IsPistolTransfer(string clip) => PistolClipBase(clip) is PistolDraw or PistolHolster or "LongGun_Draw" or "LongGun_Holster";
+    private static bool IsPistolActionClip(string clip) => IsPistolTransfer(clip) || PistolClipBase(clip) == PistolReload || IsPackReload(clip);
     private static bool IsPistolShotClip(string clip) => PistolClipBase(clip) is PistolShot or CoverFirearmShootClip || IsPackShot(clip);
-    private static bool IsPistolLoop(string clip) => PistolClipBase(clip) is PistolReady or PistolAim or PistolWalk;
+    private static bool IsPistolLoop(string clip) => PistolClipBase(clip) is PistolReady or PistolAim or PistolWalk
+        or "LongGun_Ready" or "LongGun_Aim" or "LongGun_Walk";
 
     private CombatWeapon? PistolWeapon(ActorRig rig) => rig == _playerRig ? EffectivePlayerWeapon : CombatantForRig(rig)?.Weapon;
     private Hand? PistolHand(ActorRig rig) => Firearm(PistolWeapon(rig)) == null ? null
         : rig == _playerRig ? EffectivePlayerHand : Hand.Right;
 
     private string? PistolStanceClip(ActorRig rig, string clip) =>
-        rig.Pistol?.ReadyHand is { } hand && rig.Player is { } player ? PistolHandedClip(player, clip, hand) : null;
+        rig.Pistol is { ReadyHand: { } hand } visual && rig.Player is { } player
+            ? PistolHandedClip(player, visual.Profile.Stance(clip), hand) : null;
 
     private float? PistolAimYaw(ActorRig rig)
     {
@@ -142,8 +148,11 @@ public partial class TemplePreview
         if (hand == null)
         {
             float side = visual.HolsterHand == Hand.Left ? -15f : 15f;
-            visual.Holster.Transform = new Transform3D(visual.PelvisRest * new Basis(Vector3.Right, -Mathf.Pi / 2),
-                visual.PelvisRest * new Vector3(side, -4f, 1f));
+            // Keep the longer weapon along the back while the pistol rests at the hip.
+            Basis orientation = visual.Profile.TwoHanded ? new Basis(Vector3.Forward, side > 0 ? -.45f : .45f)
+                * new Basis(Vector3.Right, -Mathf.Pi / 2) : new Basis(Vector3.Right, -Mathf.Pi / 2);
+            Vector3 offset = visual.Profile.TwoHanded ? new Vector3(0, 12f, 12f) : new Vector3(side, -4f, 1f);
+            visual.Holster.Transform = new Transform3D(visual.PelvisRest * orientation, visual.PelvisRest * offset);
         }
         if (visual.Model.GetParent() == socket) return;
         visual.Model.Reparent(socket, false);
@@ -185,21 +194,22 @@ public partial class TemplePreview
         Hand? desired = (firing || reloading) && visual.ReadyHand != null ? visual.ReadyHand
             : RigParticipatingInCombat(rig) ? active : null;
         if (desired != visual.ReadyHand && (current.Length == 0 || !OneShot(rig, current)
-            || baseClip is PistolDraw or PistolHolster))
+            || IsPistolTransfer(baseClip)))
         {
             Hand? previous = visual.ReadyHand;
             visual.ReadyHand = desired;
             visual.Transfer = null;
             bool drawing = desired != null;
             if ((desired ?? previous) is { } hand && (desired == null || previous == null)
-                && AnimateCombat && PistolHandedClip(player, drawing ? PistolDraw : PistolHolster, hand) is { } clip)
+                && AnimateCombat && PistolHandedClip(player, visual.Profile.Stance(drawing ? PistolDraw : PistolHolster), hand) is { } clip)
             {
                 visual.Transfer = (clip, hand, drawing);
                 player.SpeedScale = (float)EffectiveAnimationSpeed;
                 player.Play(clip, .12);
                 current = clip;
                 baseClip = PistolClipBase(clip);
-                PlaySfx(PistolAudio + (drawing ? "EquipUp_01.wav" : "EquipDown_01.wav"));
+                string cue = drawing ? "EquipUp" : "EquipDown";
+                PlaySfx(visual.Profile.TwoHanded ? visual.Profile.Audio(cue) : PistolAudio + cue + "_01.wav");
             }
         }
         Hand? displayed = visual.ReadyHand;
@@ -217,18 +227,22 @@ public partial class TemplePreview
         visual.Model.Visible = active != null || displayed != null || visual.Transfer != null;
         float now = (float)player.CurrentAnimationPosition;
         float release = PistolEvent(rig, baseClip, "HitFrame", .05f);
+        float shotTime = now - release;
+        if (visual.Profile.AutomaticRpm > 0 && baseClip == visual.Profile.Burst && shotTime >= 0)
+            shotTime %= 60f / visual.Profile.AutomaticRpm;
         float cycle = firing
-            ? Mathf.Clamp(1f - Mathf.Abs((now - release - .028f) / .053f), 0f, 1f)
+            ? Mathf.Clamp(1f - Mathf.Abs((shotTime - .028f) / .053f), 0f, 1f)
             : PistolWeapon(rig)?.Rounds == 0 ? 1f : 0f;
         float boltClose = ReloadCueTime(rig, visual.Profile, "BoltClose", 1.53f);
         if (reloading)
             cycle = now < boltClose
                 ? Mathf.Max(visual.ReloadWasEmpty ? 1f : 0f, Mathf.Clamp((now - boltClose + .18f) / .18f, 0f, 1f))
                 : Mathf.Clamp(1f - (now - boltClose) / .07f, 0f, 1f);
-        if (visual.Slide is { } slide && visual.Profile.EjectsOnShot) slide.Position = visual.SlideRest + Vector3.Back * (2.9f * cycle);
+        if (visual.Slide is { } slide && visual.Profile.EjectsOnShot && visual.Profile.Folder != "Rangemaster")
+            slide.Position = visual.SlideRest + Vector3.Back * (2.9f * cycle);
         if (visual.Trigger is { } trigger)
             trigger.Rotation = visual.TriggerRest + Vector3.Right * (firing && Mathf.Abs(now - release) < .075f ? -.19f : 0f);
-        if (visual.NativeMechanisms.Length > 0) AnimateNativeRevolver(rig, visual, baseClip, now);
+        if (visual.NativeMechanisms.Length > 0) AnimateNativeWeaponParts(rig, visual, baseClip, now);
         UpdatePistolMagazine(rig, visual, reloading ? now : -1f);
     }
 

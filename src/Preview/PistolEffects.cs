@@ -12,7 +12,8 @@ public partial class TemplePreview
     private double PistolFlightSeconds(Vector3 from, Vector3 to) =>
         Math.Clamp(.035 + from.DistanceTo(to) * .006, .055, .11) / EffectiveAnimationSpeed;
 
-    private void ShowPistolShot(Node3D shooter, CombatantState target, bool hit, HitLocation location, int? targetHex, double flight)
+    private void ShowPistolShot(Node3D shooter, CombatantState target, bool hit, HitLocation location, int? targetHex, double flight,
+        int spreadIndex = 0)
     {
         if (!IsInstanceValid(shooter) || _layout == null) return;
         PistolVisual? pistol = RigOf(shooter)?.Pistol;
@@ -27,7 +28,8 @@ public partial class TemplePreview
         {
             Vector3 sideways = direction.Cross(Vector3.Up).Normalized();
             // The outcome already came from combat. A miss goes visibly past the target; scenery can stop the visual.
-            aim += (direction + sideways * .42f - Vector3.Up * .20f) * 3.7f;
+            float spread = spreadIndex == 0 ? .42f : ((spreadIndex % 2 == 0 ? -1f : 1f) * (.22f + .035f * spreadIndex));
+            aim += (direction + sideways * spread - Vector3.Up * .20f) * 3.7f;
             var exclude = new Godot.Collections.Array<Rid>();
             if (shooter is CollisionObject3D body) exclude.Add(body.GetRid());
             if (CombatNode(target) is CollisionObject3D targetBody) exclude.Add(targetBody.GetRid());
@@ -46,6 +48,7 @@ public partial class TemplePreview
         if (length < .04f) return;
         direction = path / length;
         var fx = new Node3D { Name = "PistolShotFx", Position = _world.ToLocal(origin) };
+        fx.SetMeta("firearm_shot", true);
         _world.AddChild(fx);
         var tracer = new MeshInstance3D { Name = "Tracer", Mesh = BulletTracerMesh(), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
         fx.AddChild(tracer);

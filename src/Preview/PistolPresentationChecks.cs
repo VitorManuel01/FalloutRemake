@@ -25,19 +25,21 @@ public partial class TemplePreview
 
     private async Task CheckPistolDrawn(string target)
     {
+        var profile = _playerRig!.Pistol!.Profile;
+        string draw = profile.Stance(PistolDraw), ready = profile.Stance(PistolReady), aim = profile.Stance(PistolAim);
         double until = Time.GetTicksMsec() + 2200;
         bool drew = false;
         do
         {
             await FramesF(1);
-            drew |= PistolCheckClip == PistolDraw;
-        } while (Time.GetTicksMsec() < until && PistolCheckClip != PistolReady);
+            drew |= PistolCheckClip == draw;
+        } while (Time.GetTicksMsec() < until && PistolCheckClip != ready);
         PistolVisual visual = _playerRig!.Pistol!;
         Assert(drew && visual.ReadyHand == Hand.Right && visual.Model.GetParent() == visual.Right,
             "The draw did not move the firearm to the right-hand socket.");
         _combatHoverKey = $"attack:{target}:test";
         await FramesF(2);
-        Assert(PistolCheckClip == PistolAim, $"The firearm is not playing the aimed pose ({PistolCheckClip}).");
+        Assert(PistolCheckClip == aim, $"The firearm is not playing the aimed pose ({PistolCheckClip}).");
         AssertNativePistolUpright(visual);
         var foe = _combat!.Get(target);
         Vector3 torso = PistolTargetPoint(foe, HitLocation.Torso, null);
@@ -84,7 +86,7 @@ public partial class TemplePreview
         Assert(CombatAnimationBlocksInput, "The reload can be interrupted by a second combat action.");
         if (visual.Magazine is { } mag)
         {
-            await WaitWhileF(() => PistolCheckClip == reload && mag.Visible, 1450);
+            await WaitWhileF(() => PistolCheckClip == reload && mag.Visible, 2500);
             Assert(PistolCheckClip == reload && !mag.Visible, "The magazine was not removed during reload.");
         }
         else
@@ -104,24 +106,56 @@ public partial class TemplePreview
 
     private async Task CheckLeftPistolDraw(CarriedItem pistol)
     {
+        var profile = FirearmPack[pistol.Source.Header.Pid];
+        string holster = profile.Stance(PistolHolster), draw = profile.Stance(PistolDraw), ready = profile.Stance(PistolReady);
         await FramesF(2);
-        await WaitWhileF(() => PistolCheckClip == PistolHolster, 2800);
+        await WaitWhileF(() => PistolCheckClip == holster, 2800);
         Assert(_campaign!.Wield(pistol, Hand.Left, false) == HandStatus.Ready, "The firearm could not be moved to the left hand.");
         _campaign.SetActiveHand(Hand.Left);
         _manualTargetMode = true;
         await FramesF(2);
-        Assert(PistolCheckClip == PistolDraw + "_L", "Left-handed draw did not start the mirrored clip.");
-        await WaitWhileF(() => PistolCheckClip != PistolReady + "_L", 2800);
+        Assert(PistolCheckClip == draw + "_L", "Left-handed draw did not start the mirrored clip.");
+        await WaitWhileF(() => PistolCheckClip != ready + "_L", 2800);
         PistolVisual visual = _playerRig!.Pistol!;
         Assert(visual.ReadyHand == Hand.Left && visual.Model.GetParent() == visual.Left
-            && PistolCheckClip == PistolReady + "_L", "The firearm did not follow the left-hand equipped pose.");
+            && PistolCheckClip == ready + "_L", "The firearm did not follow the left-hand equipped pose.");
         AssertNativePistolUpright(visual);
         _manualTargetMode = false;
         await FramesF(2);
-        await WaitWhileF(() => PistolCheckClip == PistolHolster + "_L", 3500);
+        await WaitWhileF(() => PistolCheckClip == holster + "_L", 3500);
         Assert(visual.ReadyHand == null && visual.Model.GetParent() == visual.Holster, "The firearm did not return to its holster.");
         if (_capture != null) await Capture(_capture);
         GD.Print($"PISTOL_PRESENTATION_OK: PID {visual.Profile.Pid} {visual.Profile.Folder}; holster, draw, aim, muzzle tracer, correct casing behavior, source sounds, reload and both hands.");
+    }
+
+    private async Task<int> CheckSmgBurst(CombatSession fight, string target, int loaded)
+    {
+        ToggleAttackMode();
+        Assert(fight.Get("player").Weapon.Burst, "Changing the SMG attack mode did not select burst fire.");
+        var profile = _playerRig!.Pistol!.Profile;
+        var result = fight.Execute(CombatActionProposal.Attack("player", target));
+        var burst = result.Events.OfType<BurstFired>().Single();
+        Assert(result.Status == CombatActionStatus.Ready && burst.RoundsFired == 10
+            && result.Events.OfType<AmmoSpent>().Any(e => e.Left == loaded - burst.RoundsFired),
+            "The SMG burst did not use the RPU round count.");
+        int tracers = 0;
+        void CaptureLaunch(Node node)
+        {
+            if (node.HasMeta("firearm_shot")) tracers++;
+        }
+        _world.ChildEnteredTree += CaptureLaunch;
+        try
+        {
+            ApplyCombatResult(result);
+            Assert(PistolCheckClip == profile.Burst, "The SMG burst did not play the FO4 two-handed automatic clip.");
+            await WaitWhileF(() => tracers < burst.RoundsFired, 2300);
+        }
+        finally { _world.ChildEnteredTree -= CaptureLaunch; }
+        Assert(tracers == burst.RoundsFired && _sfxPlayer.RecentSfx.Any(s => s.Path == profile.Audio("Burst")),
+            $"The SMG emitted {tracers} tracers or missed its native automatic sound for {burst.RoundsFired} rounds.");
+        await WaitWhileF(() => CombatAnimationBlocksInput, 3000);
+        GD.Print($"SMG_BURST_OK: {burst.RoundsFired} RPU rounds, {tracers} muzzle tracers and the native automatic sound.");
+        return burst.RoundsFired;
     }
 
     private void AssertNativePistolUpright(PistolVisual visual)

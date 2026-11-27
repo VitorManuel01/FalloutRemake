@@ -20,7 +20,7 @@ public partial class TemplePreview
         && player.IsPlaying() && (player.CurrentAnimation.ToString().StartsWith("Attack_", StringComparison.Ordinal)
             || IsPistolShotClip(player.CurrentAnimation.ToString()));
 
-    private string? PickAttackClip(ActorRig rig, bool preferHeavy = false, bool preferKick = false)
+    private string? PickAttackClip(ActorRig rig, bool preferHeavy = false, bool preferKick = false, bool burst = false)
     {
         if (rig.Player is not { } player || !IsInstanceValid(player)) return null;
         CombatWeapon? weapon = WeaponForRig(rig);
@@ -28,9 +28,10 @@ public partial class TemplePreview
         {
             if (Firearm(weapon) is { } profile && PistolHand(rig) is { } hand)
             {
-                string? authored = ActiveCombatCoverKind(rig) != FalloutRemake.Geometry.CoverKind.None
+                string? authored = !profile.TwoHanded && ActiveCombatCoverKind(rig) != FalloutRemake.Geometry.CoverKind.None
                     ? PistolHandedClip(player, CoverFirearmShootClip, hand) : null;
-                if (authored == null && PistolHandedClip(player, profile.Shot, hand) is { } native
+                string action = burst && profile.AutomaticRpm > 0 ? profile.Burst : profile.Shot;
+                if (authored == null && PistolHandedClip(player, action, hand) is { } native
                     && player.GetAnimation(native).Length >= .20f)
                     authored = native;
                 authored ??= PistolHandedClip(player, PistolShot, hand);
