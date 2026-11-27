@@ -96,7 +96,7 @@ public sealed partial class ItemTransferSession
         Revision++;
     }
     internal void RemoveCorpseItemOwner(string key) { _owners.Remove(key); _bodies.Remove(key); Revision++; }
-    public IReadOnlyList<MapObject> Containers =>_owners.Values.Where(o => !_bodies.Contains(o.Key) && !_startingKits.Contains(o.Key) && !_floor.Contains(o.Key))
+    public IReadOnlyList<MapObject> Containers => _owners.Values.Where(o => !_bodies.Contains(o.Key) && !IsVirtualInventoryOwner(o.Key) && !_floor.Contains(o.Key))
         .OrderBy(o => o.Offset).ToArray();
     public bool IsBody(string key) => _bodies.Contains(key);
     /// <summary>KLA-001 slice 34: a native item lying loose on the MAP (its own owner).</summary>
@@ -104,7 +104,7 @@ public sealed partial class ItemTransferSession
     /// <summary>The loose item is still on its native hex (not taken, or returned).</summary>
     public bool FloorItemPresent(string key) => _floor.Contains(key) && Contents(key).Sum(i => (long)i.Quantity) > 0;
     /// <summary>A container, or a critter with items at the hex where it lies dead.</summary>
-    public MapObject? Owner(string key) => !_owners.TryGetValue(key, out MapObject? owner) || _startingKits.Contains(key) ? null
+    public MapObject? Owner(string key) => !_owners.TryGetValue(key, out MapObject? owner) || IsVirtualInventoryOwner(key) ? null
         : _bodies.Contains(key) && CorpseHex?.Invoke(key) is int hex ? owner with { Header = owner.Header with { Tile = hex } } : owner;
     public ContainerItem[] Contents(string ownerKey)
     {
@@ -236,7 +236,7 @@ public sealed partial class ItemTransferSession
         MapObject? owner = _owners.GetValueOrDefault(ownerKey);
         if (owner == null) return ItemTakeStatus.NoItem;
         // The Sentry has CRITTER_NO_STEAL; its hidden launcher and rockets are destroyed at death in the CE.
-        if (ownerKey == _unlootableSentry || _startingKits.Contains(ownerKey)) return ItemTakeStatus.Unavailable;
+        if (ownerKey == _unlootableSentry || IsVirtualInventoryOwner(ownerKey)) return ItemTakeStatus.Unavailable;
         // A body is looted without its script, as the CE loot screen; a living critter keeps its inventory.
         if (_bodies.Contains(ownerKey)) return CorpseHex?.Invoke(ownerKey) is int hex && HexNavigation.Valid(hex) ? ItemTakeStatus.Ready : ItemTakeStatus.Unavailable;
         if (Scripted(owner)) return ItemTakeStatus.ScriptRequired;
@@ -254,8 +254,8 @@ public sealed partial class ItemTransferSession
     {
         owner = _owners.GetValueOrDefault(ownerKey); entry = owner?.Inventory.SingleOrDefault(e => e.Object.Key == itemKey);
         if (owner == null || entry == null) return ItemTakeStatus.NoItem;
-        // The starting kit has no place on the map: its items are valid sources (checkpoint) but never taken by hand.
-        ItemTakeStatus status = _startingKits.Contains(ownerKey) ? ItemTakeStatus.Ready : ContainerStatus(ownerKey);
+        // Virtual inventory sources have no place on the map, but their items can appear in a checkpoint.
+        ItemTakeStatus status = IsVirtualInventoryOwner(ownerKey) ? ItemTakeStatus.Ready : ContainerStatus(ownerKey);
         if (status != ItemTakeStatus.Ready) return status;
         if (Scripted(entry.Object)) return ItemTakeStatus.ScriptRequired;
         MapObject item = entry.Object;
@@ -268,7 +268,7 @@ public sealed partial class ItemTransferSession
     }
     public ItemTakeStatus CanTake(string ownerKey, string itemKey, int quantity, ActorLocation actor, HexNavigation navigation, bool moving)
     {
-        if (_startingKits.Contains(ownerKey)
+        if (IsVirtualInventoryOwner(ownerKey)
             || _grants.TryGetValue(itemKey, out var grant) && (!IsScriptGrant(itemKey) || grant.Source.Offset < 0))
             return ItemTakeStatus.Unavailable;
         ItemTakeStatus status = Eligibility(ownerKey, itemKey, out MapObject? owner, out InventoryEntry? entry);
@@ -290,7 +290,7 @@ public sealed partial class ItemTransferSession
     }
     public ItemTakeStatus CanReturn(string ownerKey, string itemKey, int quantity, ActorLocation actor, HexNavigation navigation, bool moving)
     {
-        if (_grants.ContainsKey(itemKey) || _startingKits.Contains(ownerKey)) return ItemTakeStatus.Unavailable;
+        if (_grants.ContainsKey(itemKey) || IsVirtualInventoryOwner(ownerKey)) return ItemTakeStatus.Unavailable;
         ItemTakeStatus status = Eligibility(ownerKey, itemKey, out MapObject? owner, out _);
         if (status != ItemTakeStatus.Ready) return status;
         int carried = CarriedQuantity(itemKey);

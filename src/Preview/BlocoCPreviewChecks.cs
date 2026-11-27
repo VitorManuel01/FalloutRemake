@@ -313,7 +313,9 @@ public partial class TemplePreview
             Assert(_coverIndicatorsLayer != null && _coverIndicatorsLayer.GetChildren().OfType<Sprite3D>()
                 .Any(s => s.GetMeta("shield_type").AsString() == "half_blue_shield" && s.GetMeta("source_key").AsString() == halfWitness.Value.SourceKey),
                 "#21: Half-cover blue shield Sprite3D indicator missing.");
-            string halfIdle = _playerRig!.Player!.CurrentAnimation.ToString();
+            var coverPlayer = _playerRig!.Player!;
+            await WaitWhile(() => coverPlayer.CurrentAnimation != CoverHalfIdleClip, 2500);
+            string halfIdle = coverPlayer.CurrentAnimation.ToString();
             Assert(halfIdle == CoverHalfIdleClip, $"#21: Expected '{CoverHalfIdleClip}' behind Half cover, got '{halfIdle}'.");
 
             // Shoot firearm from cover and verify Cover_Firearm_Lean_Shoot plays.
@@ -321,8 +323,9 @@ public partial class TemplePreview
                 "#21: Staged half-cover shot was not Ready.");
             ApplyCombatResult(_combat.Execute(CombatActionProposal.Attack("player", antObj.Source.Key)));
             await Frames(1);
-            string shootClip = _playerRig.Player.CurrentAnimation.ToString();
-            Assert(shootClip == CoverFirearmShootClip, $"#21: Expected '{CoverFirearmShootClip}' when shooting firearm from cover, got '{shootClip}'.");
+            string shootClip = coverPlayer.CurrentAnimation.ToString();
+            Assert(PistolClipBase(shootClip) == CoverFirearmShootClip,
+                $"#21: Expected '{CoverFirearmShootClip}' when shooting firearm from cover, got '{shootClip}'.");
             await WaitWhile(() => CombatAnimationBlocksInput, 4000);
 
             // Move player behind Tall wall cover and verify full_blue_shield + Cover_Tall_Wall_Back_Idle.
@@ -336,7 +339,7 @@ public partial class TemplePreview
             Assert(_coverIndicatorsLayer != null && _coverIndicatorsLayer.GetChildren().OfType<Sprite3D>()
                 .Any(s => s.GetMeta("shield_type").AsString() == "full_blue_shield" && s.GetMeta("source_key").AsString() == tallWitness.Value.SourceKey),
                 "#21: Tall/full-cover blue shield Sprite3D indicator missing.");
-            string tallIdle = _playerRig.Player.CurrentAnimation.ToString();
+            string tallIdle = coverPlayer.CurrentAnimation.ToString();
             Assert(tallIdle == CoverTallIdleClip, $"#21: Expected '{CoverTallIdleClip}' behind Tall cover, got '{tallIdle}'.");
 
             DiscardCombat();

@@ -18,14 +18,29 @@ public partial class TemplePreview
     // Querying the actual clip also covers attacks whose length exceeds the old fixed .85 second delay.
     private bool PlayerAttackAnimating => _playerRig?.Player is { } player && IsInstanceValid(player)
         && player.IsPlaying() && (player.CurrentAnimation.ToString().StartsWith("Attack_", StringComparison.Ordinal)
-            || player.CurrentAnimation.ToString() == CoverFirearmShootClip);
+            || IsPistolShotClip(player.CurrentAnimation.ToString()));
 
-    private string? PickAttackClip(ActorRig rig, bool preferHeavy = false, bool preferKick = false)
+    private string? PickAttackClip(ActorRig rig, bool preferHeavy = false, bool preferKick = false, bool burst = false)
     {
         if (rig.Player is not { } player || !IsInstanceValid(player)) return null;
         CombatWeapon? weapon = WeaponForRig(rig);
         if (weapon is { AttackType: FalloutRemake.Import.WeaponAttackType.Ranged, Throws: false })
         {
+            if (Firearm(weapon) is { } profile && PistolHand(rig) is { } hand)
+            {
+                string? authored = !profile.TwoHanded && ActiveCombatCoverKind(rig) != FalloutRemake.Geometry.CoverKind.None
+                    ? PistolHandedClip(player, CoverFirearmShootClip, hand) : null;
+                string action = burst && profile.AutomaticRpm > 0 ? profile.Burst : profile.Shot;
+                if (authored == null && PistolHandedClip(player, action, hand) is { } native
+                    && player.GetAnimation(native).Length >= .20f)
+                    authored = native;
+                authored ??= PistolHandedClip(player, PistolShot, hand);
+                if (authored != null)
+                {
+                    rig.LastAttackClip = authored;
+                    return authored;
+                }
+            }
             string? rangedClip = ActiveCombatCoverKind(rig) != FalloutRemake.Geometry.CoverKind.None
                 ? (player.HasAnimation(CoverFirearmShootClip) ? CoverFirearmShootClip : null)
                 : (player.HasAnimation("Attack_Firearm_1") ? "Attack_Firearm_1"

@@ -32,7 +32,7 @@ public partial class TemplePreview
     private string _combatHoverKey = "";
     private const double EnemyTurnDelay = .45, StepSeconds = .32, LungeSeconds = .11;
     private ulong _combatBusyUntil;
-    private bool _finishAfterOverwatch;
+    private bool _finishAfterPresentation;
     // Keeps the HUD and Initiative Bar anchored on the animating enemy turn until its walk/attack clip finishes.
     private string? _presentingTurnActorId;
     private int _presentingTurnRound;
@@ -66,9 +66,10 @@ public partial class TemplePreview
     private void UpdateCombat(double delta)
     {
         if (_combat != null && _undoHudInputBlocked != UndoMoveInputBlocked) RefreshUndoMoveHud();
-        if (_finishAfterOverwatch)
+        if (_finishAfterPresentation)
         {
-            if (!CombatAnimationBlocksInput) FinishCombat();
+            if (!CombatAnimationBlocksInput && _playerRig?.Pistol?.ShotPending != true
+                && !_creatureModels.Values.Any(rig => rig.Pistol?.ShotPending == true)) FinishCombat();
             return;
         }
         // This opt-in QA drives hover/clicks itself; desktop pointer position must not change its captures.
@@ -172,7 +173,7 @@ public partial class TemplePreview
 
     private void StartManualCombat()
     {
-        if (_campaign == null || InspectorOpen) return;
+        if (_campaign == null || InspectorOpen || PlayerReloadAnimating) return;
         if (InCombat)
         {
             if (CombatAnimationBlocksInput) return;
@@ -536,7 +537,7 @@ public partial class TemplePreview
     private void ReloadActiveWeapon()
     {
         if (_campaign == null) return;
-        if (InCombat && CombatAnimationBlocksInput) return;
+        if (PlayerReloadAnimating || InCombat && CombatAnimationBlocksInput) return;
         if (_combat != null)
         {
             if (_combat.Active is not { IsPlayer: true } player) { NavigationStatus(NotDudeTurn()); return; }
@@ -544,7 +545,10 @@ public partial class TemplePreview
             if (result.Status == CombatActionStatus.NoItem) { NavigationStatus("Ação recusada · nenhuma munição do calibre na bolsa"); return; }
             ApplyCombatResult(result); return;
         }
+        CombatWeapon held = _campaign.PlayerWeapon();
         ReloadStatus status = _campaign.Reload(_campaign.ActiveHand, _walker?.Moving == true);
+        if (status == ReloadStatus.Ready && AnimateCombat && Firearm(held) != null)
+            PresentPistolReload(_walkerNode, held, 0, held.Rounds == 0);
         NavigationStatus(status switch
         {
             ReloadStatus.Ready => $"Arma recarregada · {HandsLine()}",
@@ -634,16 +638,20 @@ public partial class TemplePreview
         var monitor = new List<string>();
         var detailedLines = new List<string>();
         var actorOffsets = new Dictionary<string, double>(StringComparer.Ordinal);
+        var reloadStarts = new Dictionary<string, int>(StringComparer.Ordinal);
         var crits = new Dictionary<string, CriticalHit>(StringComparer.Ordinal);
         var handledDeaths = new HashSet<string>(StringComparer.Ordinal);
         double lastAttackDelay = 0;
         OverwatchTriggered? pendingReaction = null;
+        BurstFired? pendingBurst = null;
         bool hadReaction = false;
+        bool hadFirearmAttack = false;
         bool ended = false;
         var wanderWalks = new HashSet<string>(StringComparer.Ordinal);
         _combatTweens.Clear();
-        foreach (CombatEvent e in batch)
+        for (int eventIndex = 0; eventIndex < batch.Length; eventIndex++)
         {
+            CombatEvent e = batch[eventIndex];
             if (PlayerCombatMessage(e) is { Length: > 0 } message) monitor.Add(message);
             switch (e)
             {
@@ -690,15 +698,37 @@ public partial class TemplePreview
                     CombatantState target = _combat.Get(attack.TargetId);
                     CombatWeapon usedWeapon = attacker.IsPlayer ? _combatWeapon : attacker.Weapon;
                     bool threwWeapon = batch.OfType<WeaponThrown>().Any(w => w.AttackerId == attack.AttackerId);
-                    bool isBurst = batch.OfType<BurstFired>().Any(b => b.AttackerId == attack.AttackerId && b.TargetId == attack.TargetId);
+                    hadFirearmAttack |= !threwWeapon && !usedWeapon.Throws && usedWeapon.AttackType == WeaponAttackType.Ranged
+                        && Firearm(usedWeapon) != null;
+                    BurstFired? burstShot = pendingBurst is { } spray && spray.AttackerId == attack.AttackerId && spray.TargetId == attack.TargetId
+                        ? spray : null;
+                    pendingBurst = null;
                     CriticalHit? attackCrit = crits.GetValueOrDefault($"{attack.AttackerId}->{attack.TargetId}");
                     bool fatal = attack.TargetHitPoints <= 0 && !target.IsPlayer;
                     if (fatal) handledDeaths.Add(attack.TargetId);
                     OverwatchTriggered? reactionShot = pendingReaction;
                     pendingReaction = null;
                     double afterStep = reactionShot == null ? 0 : actorOffsets.GetValueOrDefault(target.Id);
-                    lastAttackDelay = LungeAndStrike(attacker, target, attack, usedWeapon, attackCrit, threwWeapon, isBurst, actorOffsets,
-                        afterStep, reactionShot?.TargetHex);
+                    CombatantState? strayTarget = null;
+                    bool dud = false;
+                    if (Firearm(usedWeapon) != null && !attack.Hit)
+                    {
+                        var aftermath = batch.Skip(eventIndex + 1).TakeWhile(next => next is not AttackResolved).ToArray();
+                        if (aftermath.OfType<StrayHit>().FirstOrDefault(s => s.AttackerId == attack.AttackerId) is { } strayShot)
+                            strayTarget = _combat.Get(strayShot.TargetId);
+                        dud = aftermath.OfType<CriticalFailure>().Any(f => f.AttackerId == attack.AttackerId && (f.Flags & DamageFlags.Dud) != 0);
+                    }
+                    lastAttackDelay = LungeAndStrike(attacker, target, attack, usedWeapon, attackCrit, threwWeapon, burstShot, actorOffsets,
+                        afterStep, reactionShot?.TargetHex, strayTarget, dud);
+                    if (burstShot != null)
+                    {
+                        foreach (BurstHit hit in burstShot.Others)
+                        {
+                            if (hit.HitPoints <= 0 && !hit.TargetId.Equals("player", StringComparison.Ordinal))
+                                handledDeaths.Add(hit.TargetId);
+                            ScheduleExtraImpact(burstShot.AttackerId, hit.TargetId, hit.Damage, hit.HitPoints, Math.Max(0.15, lastAttackDelay));
+                        }
+                    }
                     if (reactionShot != null && AnimateCombat && CombatNode(target) is { } movingTarget)
                     {
                         // Hold the entered hex until the shot lands before playing any remaining steps.
@@ -747,16 +777,26 @@ public partial class TemplePreview
                 case WeaponReloaded reloaded:
                     CombatantState reloader = _combat.Get(reloaded.CombatantId);
                     if (reloaded.CombatantId == "player") _combatWeapon = NamedWeapon(reloader.Weapon);
-                    if (AnimateCombat) PlaySfx(CombatSfxResolver.WeaponReload(reloader.Weapon.SoundCode, SfxExists));
+                    reloadStarts.TryAdd(reloader.Id, reloaded.Rounds - reloaded.RoundsLoaded);
+                    if (eventIndex + 1 == batch.Length || batch[eventIndex + 1] is not WeaponReloaded nextReload || nextReload.CombatantId != reloader.Id)
+                    {
+                        if (AnimateCombat)
+                        {
+                            double start = actorOffsets.GetValueOrDefault(reloader.Id);
+                            double duration = PresentPistolReload(CombatNode(reloader), reloader.Weapon, start, reloadStarts[reloader.Id] == 0);
+                            if (duration > 0)
+                            {
+                                if (CombatNode(reloader) is { } body) CombatTween(body).TweenInterval(duration);
+                                actorOffsets[reloader.Id] = start + duration;
+                                Busy(duration);
+                            }
+                        }
+                        reloadStarts.Remove(reloader.Id);
+                    }
                     lines.Add($"{CombatName(reloaded.CombatantId)} recarregou {reloaded.RoundsLoaded} bala(s) · {reloaded.Rounds} no pente"
                         + (reloaded.ActionPointsSpent > 0 ? $" · {reloaded.ActionPointsSpent} AP" : "")); break;
                 case BurstFired burst:
-                    foreach (BurstHit hit in burst.Others)
-                    {
-                        if (hit.HitPoints <= 0 && !hit.TargetId.Equals("player", StringComparison.Ordinal))
-                            handledDeaths.Add(hit.TargetId);
-                        ScheduleExtraImpact(burst.AttackerId, hit.TargetId, hit.Damage, hit.HitPoints, Math.Max(0.15, lastAttackDelay));
-                    }
+                    pendingBurst = burst;
                     lines.Add($"Rajada de {burst.RoundsFired}: {burst.Roll} em {burst.Chance}% · {burst.MainHits} bala(s) em {CombatName(burst.TargetId)}"
                         + string.Concat(burst.Others.Select(o => $" · {o.Rounds} em {CombatName(o.TargetId)} ({o.Damage} de dano, {o.HitPoints} HP)"))); break;
                 case AttackModeChanged mode:
@@ -871,8 +911,9 @@ public partial class TemplePreview
             _hud.CombatLog(string.Join("\n", lines), string.Join("\n", monitor),
                 detailedLines.Count > 0 ? string.Join("\n", detailedLines) : null);
         if (!ended) RefreshCombatView();
-        // The reaction starts after the mover's step, so wait for that timeline before clearing its tweens.
-        else if (hadReaction && AnimateCombat && CombatAnimationBlocksInput) _finishAfterOverwatch = true;
+        // Keep the shooter posed until the last round and impact have been presented.
+        // Reactions also need their timeline because they fire after the mover's step.
+        else if ((hadReaction || hadFirearmAttack) && AnimateCombat && CombatAnimationBlocksInput) _finishAfterPresentation = true;
         else FinishCombat();
     }
 
@@ -1101,7 +1142,8 @@ public partial class TemplePreview
     }
 
     private double LungeAndStrike(CombatantState attacker, CombatantState target, AttackResolved attack, CombatWeapon weapon,
-        CriticalHit? crit, bool threwWeapon, bool isBurst, Dictionary<string, double> actorOffsets, double afterStep = 0, int? targetHex = null)
+        CriticalHit? crit, bool threwWeapon, BurstFired? burst, Dictionary<string, double> actorOffsets, double afterStep = 0, int? targetHex = null,
+        CombatantState? strayTarget = null, bool dud = false)
     {
         if (CombatNode(attacker) is not { } node) return 0;
         bool fatal = attack.TargetHitPoints <= 0 && !target.IsPlayer;
@@ -1126,13 +1168,32 @@ public partial class TemplePreview
         Tween tween = CombatTween(node);
         if (startDelay > attackerOffset) tween.TweenInterval(startDelay - attackerOffset);
         bool preferHeavy = heavy || (weapon.Throws && threwWeapon);
-        if (HasAttackClips(node) && PrepareAttackAnimation(node, preferHeavy, weapon.Kick) is { Clip: { } clip, DurationSeconds: var clipSeconds, HitFrameSeconds: var hf })
+        var profile = weapon.AttackType == WeaponAttackType.Ranged && !(threwWeapon || weapon.Throws) ? Firearm(weapon) : null;
+        double burstInterval = profile is { AutomaticRpm: > 0 } ? 60.0 / profile.AutomaticRpm / EffectiveAnimationSpeed : 0;
+        if (HasAttackClips(node) && PrepareAttackAnimation(node, preferHeavy, weapon.Kick, burst != null)
+            is { Clip: { } clip, DurationSeconds: var clipSeconds, HitFrameSeconds: var hf })
         {
             hitFrameSeconds = hf;
             double duration = Math.Max(.1, clipSeconds);
-            if (startDelay <= 0.001) PlayPreparedAttackAnimation(node, target.Id, clip);
-            else tween.TweenCallback(Callable.From(() => PlayPreparedAttackAnimation(node, target.Id, clip)));
+            bool shortenBurst = burstInterval > 0 && burst != null && PistolClipBase(clip) == profile!.Burst;
+            if (shortenBurst)
+                duration = Math.Min(duration, hf + (burst!.RoundsFired - 1) * burstInterval + .16 / EffectiveAnimationSpeed);
+            void StartAttackPose()
+            {
+                PlayPreparedAttackAnimation(node, target.Id, clip);
+                if (profile != null)
+                    SetFirearmAttackAim(node, () => PistolTargetPoint(strayTarget ?? target,
+                        strayTarget == null ? attack.Location : HitLocation.Torso, strayTarget?.Hex ?? targetHex));
+            }
+            if (startDelay <= 0.001) StartAttackPose();
+            else tween.TweenCallback(Callable.From(StartAttackPose));
             tween.TweenInterval(duration);
+            if (shortenBurst) tween.TweenCallback(Callable.From(() =>
+            {
+                if (RigOf(node) is { Player: { } player } rig && player.CurrentAnimation.ToString() == clip
+                    && PistolStanceClip(rig, PistolReady) is { } ready)
+                    player.Play(ready, .1);
+            }));
             actorOffsets[attacker.Id] = startDelay + duration;
             Busy(duration + .1);
         }
@@ -1153,24 +1214,41 @@ public partial class TemplePreview
         if (fatal) _pendingCorpseDeaths.Add(target.Id);
 
         int variant = NextSfxVariant();
-        bool secondary = isBurst || threwWeapon || weapon.Throws || weapon.Burst;
+        bool secondary = burst != null || threwWeapon || weapon.Throws || weapon.Burst;
         bool throws = threwWeapon || weapon.Throws;
-        var (attackSfx, flightSfx) = CombatSfxResolver.WeaponAttack(weapon.SoundCode, secondary, throws, attacker.Pid, CombatantGender(attacker), variant, SfxExists);
+        bool pistol = profile != null;
+        var (attackSfx, flightSfx) = profile != null ? (dud ? profile.Audio("Dry") : profile.Fire(variant), (string?)null)
+            : CombatSfxResolver.WeaponAttack(weapon.SoundCode, secondary, throws, attacker.Pid, CombatantGender(attacker), variant, SfxExists);
         var (impactSfx, reactionSfx) = CombatSfxResolver.AttackImpact(weapon.SoundCode, secondary, attack.Hit, target.Pid, CombatantGender(target), variant, SfxExists);
         string? deathSfx = fatal ? CombatSfxResolver.CritterDeath(target.Pid, CombatantGender(target), heavy, variant, SfxExists) : null;
         // Bloco F audio review: the Fallout 4 set replaces what it covers (melee handling, ant and radscorpion cries).
         bool creatureAttacker = Fo4CombatSounds.Category(CombatSoundCue.CreatureAttack, critterPid: attacker.Pid) != null;
-        attackSfx = CombatSound(attackSfx, creatureAttacker ? CombatSoundCue.CreatureAttack : CombatSoundCue.WeaponSwing, weapon.SoundCode, attacker.Pid);
+        if (!pistol) attackSfx = CombatSound(attackSfx, creatureAttacker ? CombatSoundCue.CreatureAttack : CombatSoundCue.WeaponSwing, weapon.SoundCode, attacker.Pid);
         if (throws) flightSfx = CombatSound(flightSfx, CombatSoundCue.ThrowFlight);
-        if (attack.Hit) impactSfx = CombatSound(impactSfx, CombatSoundCue.WeaponHit, weapon.SoundCode, attacker.Pid);
+        if (pistol) impactSfx = null;
+        else if (attack.Hit) impactSfx = CombatSound(impactSfx, CombatSoundCue.WeaponHit, weapon.SoundCode, attacker.Pid);
         if (attack.Hit) reactionSfx = CombatSound(reactionSfx, CombatSoundCue.CreatureHurt, critterPid: target.Pid);
         if (fatal) deathSfx = CombatSound(deathSfx, CombatSoundCue.CreatureDeath, critterPid: target.Pid);
 
-        SchedulePresentation(startDelay, () =>
+        double releaseAt = startDelay + hitFrameSeconds;
+        CombatantState projectileTarget = strayTarget ?? target;
+        double flight = pistol && !dud
+            ? PistolFlightSeconds(attackerWorldPos, CombatPoint(projectileTarget, strayTarget?.Hex ?? targetHex ?? target.Hex))
+            : 0;
+        bool automatic = !dud && burst is { RoundsFired: > 1 } && profile is { AutomaticRpm: > 0 };
+        if (automatic)
+        {
+            ScheduleFirearmBurst(node, projectileTarget, attack.Location, targetHex, burst!, profile!, releaseAt, flight, variant);
+        }
+        else SchedulePresentation(pistol ? releaseAt : startDelay, () =>
         {
             PlaySfx(attackSfx);
+            if (dud) return;
             if (flightSfx != null && !string.Equals(flightSfx, attackSfx, StringComparison.OrdinalIgnoreCase))
                 PlaySfx(flightSfx);
+            if (pistol)
+                ShowPistolShot(node, projectileTarget, attack.Hit || strayTarget != null, strayTarget != null ? HitLocation.Torso : attack.Location,
+                    strayTarget?.Hex ?? targetHex, flight);
         });
 
         int? targetMaxHp = target.Stats.MaxHitPoints;
@@ -1184,7 +1262,8 @@ public partial class TemplePreview
         int chance = attack.Chance;
         string targetId = target.Id;
 
-        double impactAt = startDelay + hitFrameSeconds;
+        double burstTime = automatic ? (burst!.RoundsFired - 1) * burstInterval : 0;
+        double impactAt = releaseAt + burstTime + flight;
         SchedulePresentation(impactAt, () =>
         {
             PlaySfx(impactSfx);
@@ -1203,6 +1282,29 @@ public partial class TemplePreview
         });
 
         return impactAt;
+    }
+
+    private void ScheduleFirearmBurst(Node3D shooter, CombatantState target, HitLocation location, int? targetHex,
+        BurstFired burst, FirearmProfile profile, double release, double flight, int variant)
+    {
+        double interval = 60.0 / profile.AutomaticRpm / EffectiveAnimationSpeed;
+        // A short magazine uses individual source shots instead of the sustained sample.
+        bool fullBurst = burst.RoundsFired == 10;
+        if (fullBurst) SchedulePresentation(release, () => PlaySfx(profile.Audio("Burst")));
+        var hits = burst.Others.SelectMany(hit => Enumerable.Repeat(_combat!.Get(hit.TargetId), hit.Rounds)).ToArray();
+        for (int i = 0; i < burst.RoundsFired; i++)
+        {
+            int shot = i;
+            bool mainHit = shot < burst.MainHits;
+            int extra = shot - burst.MainHits;
+            CombatantState? other = !mainHit && extra < hits.Length ? hits[extra] : null;
+            SchedulePresentation(release + interval * shot, () =>
+            {
+                if (!fullBurst) PlaySfx(profile.Fire(variant + shot));
+                ShowPistolShot(shooter, other ?? target, mainHit || other != null,
+                    other == null ? location : HitLocation.Torso, other == null ? targetHex : other.Hex, flight, shot);
+            });
+        }
     }
 
     private string? _initiativePortraitId;
@@ -1281,7 +1383,7 @@ public partial class TemplePreview
 
     private void FinishCombat()
     {
-        _finishAfterOverwatch = false;
+        _finishAfterPresentation = false;
         _manualTargetMode = false;
         SetHexCursor(null, CursorReady, false);
         CloseCalledShot();
@@ -1425,7 +1527,7 @@ public partial class TemplePreview
 
     private void DiscardCombat()
     {
-        _finishAfterOverwatch = false;
+        _finishAfterPresentation = false;
         _manualTargetMode = false;
         CloseCalledShot();
         CloseOverwatch();

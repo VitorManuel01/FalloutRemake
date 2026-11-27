@@ -17,6 +17,8 @@ public partial class TemplePreview
     private CombatCheats _debugCheats = CombatCheats.None;
     private PanelContainer? _debugPanel;
     private OptionButton? _debugItems;
+    private OptionButton? _debugWeapons, _debugTrainingTargets;
+    private Button? _debugGrantWeapon, _debugGrantAmmo, _debugStartTraining, _debugTravelToTraining;
 
     // Standalone Map Teleport tool (F11 toggles anytime; also reachable from Debug/Cheats panel).
     private PanelContainer? _debugTeleportPanel;
@@ -270,6 +272,8 @@ public partial class TemplePreview
                 _debugPanel.QueueFree();
                 _debugPanel = null;
                 _debugItems = null;
+                _debugWeapons = _debugTrainingTargets = null;
+                _debugGrantWeapon = _debugGrantAmmo = _debugStartTraining = _debugTravelToTraining = null;
             }
             NavigationStatus("Modo Debug / Cheats desativado");
         }
@@ -281,7 +285,7 @@ public partial class TemplePreview
         if (_debugPanel != null && IsInstanceValid(_debugPanel))
         {
             _debugPanel.Visible = true;
-            RefreshDebugItems();
+            RefreshDebugPanel();
             return;
         }
         EnsureDebugPanel();
@@ -290,7 +294,7 @@ public partial class TemplePreview
     private void ToggleDebugPanel()
     {
         if (!_debugCheatsEnabled) return;
-        if (_debugPanel != null && IsInstanceValid(_debugPanel)) { _debugPanel.Visible = !_debugPanel.Visible; if (_debugPanel.Visible) RefreshDebugItems(); return; }
+        if (_debugPanel != null && IsInstanceValid(_debugPanel)) { _debugPanel.Visible = !_debugPanel.Visible; if (_debugPanel.Visible) RefreshDebugPanel(); return; }
         EnsureDebugPanel();
     }
 
@@ -309,15 +313,109 @@ public partial class TemplePreview
         _debugItems = new OptionButton { Name = "DebugGrantItem", CustomMinimumSize = new(260, 0) };
         var grant = new Button { Name = "DebugGrantConfirm", Text = "Dar item" };
         grant.Pressed += DebugGrantSelected;
+        _debugWeapons = new OptionButton { Name = "DebugArsenalWeapons" };
+        _debugWeapons.ItemSelected += _ => RefreshDebugArsenalActions();
+        _debugGrantWeapon = MakeDebugButton("DebugGrantWeapon", "Dar arma", () => DebugGrantArsenal(ammo: false));
+        _debugGrantAmmo = MakeDebugButton("DebugGrantAmmo", "Dar munição", () => DebugGrantArsenal(ammo: true));
+        var arsenalActions = new HBoxContainer();
+        arsenalActions.AddChild(_debugGrantWeapon);
+        arsenalActions.AddChild(_debugGrantAmmo);
+        _debugTravelToTraining = MakeDebugButton("DebugTravelToTraining", "Ir para Klamath", () => DebugTeleportToMap(PrologueWorldMap.Downtown));
+        _debugTrainingTargets = new OptionButton { Name = "DebugTrainingTargets" };
+        _debugStartTraining = MakeDebugButton("DebugStartTraining", "Iniciar combate de treino", DebugStartTraining);
+        _debugStartTraining.TooltipText = "Combate com um morador do mapa. Ferimentos e mortes fazem parte desta partida.";
         var teleportOpen = new Button { Name = "DebugOpenTeleport", Text = "Teleporte de Mapas (F11)..." };
         teleportOpen.Pressed += ToggleDebugTeleportPanel;
-        foreach (Control c in new Control[] { god, oneHit, kill, _debugItems, grant, teleportOpen })
+        foreach (Control c in new Control[] { god, oneHit, kill, _debugItems, grant,
+                     new Label { Text = "Arsenal" }, _debugWeapons, arsenalActions,
+                     new Label { Text = "Treino em Klamath" }, _debugTravelToTraining, _debugTrainingTargets, _debugStartTraining, teleportOpen })
         {
             if (c is BaseButton b) b.FocusMode = Control.FocusModeEnum.None;
             box.AddChild(c);
         }
         _hud.AddChild(_debugPanel);
+        RefreshDebugPanel();
+    }
+
+    private static Button MakeDebugButton(string name, string text, Action pressed)
+    {
+        var button = new Button { Name = name, Text = text, FocusMode = Control.FocusModeEnum.None };
+        button.Pressed += pressed;
+        return button;
+    }
+
+    private void RefreshDebugPanel()
+    {
         RefreshDebugItems();
+        if (_campaign == null || _debugWeapons == null || _debugTrainingTargets == null) return;
+        int weaponPid = _debugWeapons.GetSelectedId();
+        _debugWeapons.Clear();
+        int weaponIndex = 0;
+        foreach (Prototype weapon in _campaign.DebugArsenalWeapons())
+        {
+            string name = _objectText?.Resolve(weapon)?.Name ?? $"PID {weapon.Pid:X8}";
+            if (weapon.Pid == Pistol10mmPid) name = "Mothman 6520";
+            if (weapon.Pid == weaponPid) weaponIndex = _debugWeapons.ItemCount;
+            _debugWeapons.AddItem(ShortName(name), weapon.Pid);
+        }
+        if (_debugWeapons.ItemCount > 0)
+            _debugWeapons.Select(weaponIndex);
+        RefreshDebugArsenalActions();
+
+        int selection = _debugTrainingTargets.Selected;
+        string? targetKey = selection >= 0 ? _debugTrainingTargets.GetItemMetadata(selection).AsString() : null;
+        _debugTrainingTargets.Clear();
+        foreach (MapObject npc in _campaign.DebugKlamathTrainingTargets())
+        {
+            _debugTrainingTargets.AddItem($"{CombatName(npc.Key)} · hex {npc.Header.Tile}");
+            int index = _debugTrainingTargets.ItemCount - 1;
+            _debugTrainingTargets.SetItemMetadata(index, npc.Key);
+            if (npc.Key == targetKey) _debugTrainingTargets.Select(index);
+        }
+        bool hasTargets = _debugTrainingTargets.ItemCount > 0;
+        if (hasTargets && _debugTrainingTargets.Selected < 0) _debugTrainingTargets.Select(0);
+        _debugTrainingTargets.Visible = _debugStartTraining!.Visible = hasTargets;
+        _debugTravelToTraining!.Disabled = InCombat;
+    }
+
+    private void RefreshDebugArsenalActions()
+    {
+        int pid = _debugWeapons?.GetSelectedId() ?? -1;
+        bool canGrant = _campaign != null && !_campaign.OnWorldMap && !InCombat && pid >= 0;
+        _debugGrantWeapon!.Disabled = !canGrant;
+        _debugGrantAmmo!.Disabled = !canGrant || !_campaign!.DebugArsenalHasAmmo(pid);
+    }
+
+    private void DebugGrantArsenal(bool ammo)
+    {
+        if (!_debugCheatsEnabled || _campaign == null || _debugWeapons?.Selected is not >= 0) return;
+        int pid = _debugWeapons.GetSelectedId();
+        ItemTakeStatus status = ammo ? _campaign.DebugGrantArsenalAmmo(pid) : _campaign.DebugGrantArsenalWeapon(pid);
+        NavigationStatus(status switch
+        {
+            ItemTakeStatus.Ready => ammo ? "Debug: caixa de munição no inventário" : "Debug: arma no inventário",
+            ItemTakeStatus.Empty => "Debug: a reserva deste item acabou",
+            ItemTakeStatus.OverCapacity => "Debug: inventário acima do limite de peso",
+            _ => $"Debug: arsenal indisponível ({status})",
+        });
+        if (status == ItemTakeStatus.Ready) RefreshBag();
+    }
+
+    private void DebugStartTraining()
+    {
+        if (!_debugCheatsEnabled || _campaign == null || _debugTrainingTargets?.Selected is not >= 0) return;
+        if (_walker?.Moving == true) { NavigationStatus("Pare de andar para iniciar o treino."); return; }
+        string key = _debugTrainingTargets.GetItemMetadata(_debugTrainingTargets.Selected).AsString();
+        if (_campaign.DebugKlamathTrainingEncounter(key) is not { } encounter)
+        {
+            RefreshDebugPanel();
+            NavigationStatus("Debug: alvo de treino indisponível.");
+            return;
+        }
+        _debugPanel!.Hide();
+        StartCombat(encounter, manual: true);
+        CombatHoverAtScreen(GetViewport().GetMousePosition());
+        RefreshWorldCursor();
     }
 
     private void ToggleDebugTeleportPanel()
@@ -524,7 +622,6 @@ public partial class TemplePreview
         if (!_test && !_checkingNavigation) ClampFocusToScrollBounds();
         UpdateCamera();
         SetCameraFollow(following);
-        RefreshDebugItems();
         RefreshDebugTeleportMaps();
         NavigationStatus($"Teleporte Debug → {DestinationName(arrived)} · hex {arrived.Hex}");
         return true;

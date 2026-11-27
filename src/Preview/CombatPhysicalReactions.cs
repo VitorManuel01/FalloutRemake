@@ -127,7 +127,8 @@ public partial class TemplePreview
             bool busyWithPriorityClip = currentAnim.StartsWith("Attack_", StringComparison.Ordinal)
                 || currentAnim.StartsWith("Equip_Spear", StringComparison.Ordinal)
                 || currentAnim.StartsWith("Unequip_Spear", StringComparison.Ordinal)
-                || currentAnim is CoverFirearmShootClip or "KnockedDown" or "GetUp";
+                || IsPistolShotClip(currentAnim) || IsPistolActionClip(currentAnim)
+                || currentAnim is "KnockedDown" or "GetUp";
             if (knockdown && hitPlayer.HasAnimation("KnockedDown"))
             {
                 hitPlayer.ClearQueue();

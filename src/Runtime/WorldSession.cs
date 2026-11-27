@@ -387,7 +387,11 @@ public sealed partial class WorldSession
         if (SulikTravelMap(id)) travel.Walked = (player, _) => SulikWalked(player);
         if (id == PrologueWorldMap.ToxicCaves) travel.Walked = StepSmiley;
         area = new WorldArea(map, doors, travel, items, scenery);
-        if (id == InitialMap) InstallStartingInventory(area);
+        if (id == InitialMap)
+        {
+            InstallStartingInventory(area);
+            InstallDebugArsenal(area);
+        }
         _areas.Add(id, area); return area;
     }
     private bool UsesRealTempleToVillageCaveExit =>

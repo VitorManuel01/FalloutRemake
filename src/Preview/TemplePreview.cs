@@ -201,6 +201,10 @@ public partial class TemplePreview : Node3D
 				else if (args[i] == "--cover-hud-test") { _test = true; _coverHudTest = true; }
 				else if (args[i] == "--prologue-test") { _test = true; _prologueTest = true; }
 				else if (args[i] == "--klamath-test") { _test = true; _klamathTest = true; }
+				else if (args[i] == "--debug-arsenal-test") { _test = true; _debugArsenalTest = true; }
+				else if (args[i] == "--pistol-presentation-test") { _test = true; _debugArsenalTest = _pistolPresentationTest = true; }
+				else if (args[i] == "--firearm-burst-test") { _test = true; _debugArsenalTest = _pistolPresentationTest = _firearmBurstTest = true; _firearmTestPid = 9; }
+				else if (args[i] == "--firearm-pid" && i + 1 < args.Length && int.TryParse(args[i + 1], out int firearmPid)) { _firearmTestPid = firearmPid; i++; }
 				else if (args[i] == "--klamath-scene-test") { _test = true; _klamathSceneTest = true; }
 				else if (args[i] == "--nature-test") { _test = true; _natureTest = true; }
 				else if (args[i] == "--explosive-preparation-test") { _test = true; _explosivePreparationTest = true; }
@@ -272,6 +276,7 @@ public partial class TemplePreview : Node3D
 				if (_coverHudTest) { await CheckCombatCoverHud(); await Shutdown(0); return; }
 				if (_prologueTest) { await CheckArroyoPrologue(); await Shutdown(0); return; }
 				if (_klamathTest) { await CheckKlamathTravel(); await Shutdown(0); return; }
+				if (_debugArsenalTest) { await CheckDebugArsenal(); await Shutdown(0); return; }
 				if (_klamathSceneTest) { await CheckKlamathDowntownScene(); await Shutdown(0); return; }
 				if (_natureTest) { await CheckNatureModels(); await Shutdown(0); return; }
 				if (_explosivePreparationTest) { await CheckPlacedUsePreview(); await Shutdown(0); return; }
@@ -780,7 +785,8 @@ public partial class TemplePreview : Node3D
 			if (mouse.ButtonIndex == MouseButton.Left)
 			{
 				if (_walkMode) HandleMovementClick(mouse.Position, mouse.DoubleClick);
-				else if (_hud.InspectionVisible) Pick(mouse.Position);
+				else if (_hud.InspectionVisible && !FriendlyHandReady && !_pendingSkillUse.HasValue && _pendingToolUse == null)
+					Pick(mouse.Position);
 				else TryFriendlyClick(mouse.Position);
 			}
 		}
@@ -872,6 +878,7 @@ public partial class TemplePreview : Node3D
 	{
 		_elevation = elevation; _hud.Elevation(elevation);
 		if (_map != null) { BuildWorld(); FrameAll(); }
+		if (_debugPanel?.Visible == true) RefreshDebugPanel();
 	}
 	private bool TryInspectionElevation(int elevation)
 	{
@@ -1099,6 +1106,8 @@ public partial class TemplePreview : Node3D
 		GoToEntry();
 		await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 		if (_elevation != 0 || _lookup.Count != expectedElevation0Count) throw new InvalidDataException("Return to entry failed.");
+		bool wasInspecting = _hud.InspectionVisible;
+		_hud.SetInspectionVisible(false);
 		float yaw = _yaw;
 		using var clockwise = new InputEventKey { Pressed = true, PhysicalKeycode = Key.E };
 		_UnhandledInput(clockwise);
@@ -1109,6 +1118,7 @@ public partial class TemplePreview : Node3D
 		using var counterclockwise = new InputEventKey { Pressed = true, PhysicalKeycode = Key.Q };
 		_UnhandledInput(counterclockwise);
 		SetCameraRotationEnabled(false);
+		_hud.SetInspectionVisible(wasInspecting);
 		MapLayoutWriter.Verify(_map);
 		ClearSelection(); FocusEntry();
 		GD.Print($"PREVIEW_TEST_OK: elevation 0; {_layout!.Floors.Length} floor cells; {_lookup.Count} source objects; metadata, transforms, camera picking/rotation, filters, elevation switching and source bytes verified.");

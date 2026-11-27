@@ -131,6 +131,7 @@ public partial class TemplePreview
         public int LastDeathVariant { get; set; } = -1;
         public bool CorpseApplied { get; set; }
         public Node3D? Spear { get; set; }
+        public PistolVisual? Pistol { get; set; }
         // FO4 pipeline models: one spear per place (right/left hand, back on either side), the hand the spear is
         // wielded in (null: not wielded) and the draw/holster clip in progress with the moment it moves the spear.
         public Dictionary<string, Node3D>? Spears { get; set; }
@@ -404,19 +405,26 @@ public partial class TemplePreview
         foreach (var clipProp in clipsObj.EnumerateObject())
         {
             if (!clipProp.Value.TryGetProperty("events", out var eventsArr)) continue;
-            var map = new Dictionary<string, float>(StringComparer.Ordinal);
+            var map = new Dictionary<string, float>(StringComparer.OrdinalIgnoreCase);
             foreach (var ev in eventsArr.EnumerateArray())
             {
                 if (!ev.TryGetProperty("name", out var nameEl) || !ev.TryGetProperty("time_sec", out var timeEl)) continue;
-                string evName = nameEl.GetString() ?? "";
+                string evName = (nameEl.GetString() ?? "").Trim();
                 float t = (float)timeEl.GetDouble();
                 // Havok annotations differ in case between sources ("HitFrame", "hitframe", "PreHitFrame").
                 string? known = evName.ToLowerInvariant() switch
                 {
-                    "hitframe" => "HitFrame", "prehitframe" => "preHitFrame", "attachhand" => "AttachHand", "attachback" => "AttachBack", _ => null
+                    "hitframe" => "HitFrame", "prehitframe" => "preHitFrame", "attachhand" => "AttachHand", "attachback" => "AttachBack",
+                    "soundplay.wpnpistol10mmreloadmagout" => "MagazineOut", "soundplay.wpnpistol10mmreloadmagin" => "MagazineIn",
+                    "soundplay.wpnpistol10mmreloadboltclose" => "BoltClose", _ => null
                 };
                 if (known != null)
                     map[known] = t;
+                if ((animGlbPath == PackAnimationModel || animGlbPath == LongGunAnimationModel)
+                    && (evName.StartsWith("SoundPlay.", StringComparison.OrdinalIgnoreCase)
+                    || evName.StartsWith("CullBone.", StringComparison.OrdinalIgnoreCase)
+                    || evName.StartsWith("UnCullBone.", StringComparison.OrdinalIgnoreCase)))
+                    map[evName] = t;
                 else if (evName.StartsWith("weaponFire", StringComparison.Ordinal) && !map.ContainsKey("HitFrame"))
                     map["HitFrame"] = Math.Max(0.05f, t);
             }
@@ -480,7 +488,7 @@ public partial class TemplePreview
     private static Animation CloneRemappedAnimation(Animation template, string clipName, string skeletonPath, Skeleton3D? skeleton)
     {
         var cloned = (Animation)template.Duplicate(true);
-        cloned.LoopMode = LoopClips.Contains(clipName) ? Animation.LoopModeEnum.Linear : Animation.LoopModeEnum.None;
+        cloned.LoopMode = LoopClips.Contains(clipName) || IsPistolLoop(clipName) ? Animation.LoopModeEnum.Linear : Animation.LoopModeEnum.None;
         for (int t = cloned.GetTrackCount() - 1; t >= 0; t--)
         {
             string raw = cloned.TrackGetPath(t).ToString();
@@ -523,6 +531,17 @@ public partial class TemplePreview
         _humanFo4Loaded = true;
         _humanFo4Animations = ReadAnimationsFromGlb(HumanFo4AnimsModel);
         _humanFo4Events = LoadAnimLibEvents(HumanFo4AnimsModel);
+        if (ResourceLoader.Exists(PistolAnimationModel))
+        {
+            foreach (var (clip, anim) in ReadAnimationsFromGlb(PistolAnimationModel)) _humanFo4Animations[clip] = anim;
+            foreach (var (clip, events) in LoadAnimLibEvents(PistolAnimationModel)) _humanFo4Events[clip] = events;
+        }
+        foreach (string path in new[] { PackAnimationModel, LongGunAnimationModel })
+        {
+            if (!ResourceLoader.Exists(path)) continue;
+            foreach (var (clip, anim) in ReadAnimationsFromGlb(path)) _humanFo4Animations[clip] = anim;
+            foreach (var (clip, events) in LoadAnimLibEvents(path)) _humanFo4Events[clip] = events;
+        }
         // Merge authentic FO4 unarmed kick, knockdown and get-up clips onto the shared human library.
         if (ResourceLoader.Exists(UnarmedKickFo4AnimsModel))
         {
@@ -618,6 +637,10 @@ public partial class TemplePreview
             remappedSet = new Dictionary<string, Animation>(_humanFo4Animations.Count, StringComparer.Ordinal);
             foreach (var (clipName, template) in _humanFo4Animations)
                 remappedSet[clipName] = _resources.Own(CloneRemappedAnimation(template, clipName, skeletonPath, skeleton));
+            foreach (string clip in PistolClips.Concat(LongGunClips)
+                .Concat(FirearmPack.Values.SelectMany(p => new[] { p.Shot, p.Reload, p.Burst })))
+                if (remappedSet.TryGetValue(clip, out Animation? animation))
+                    remappedSet[clip + "_L"] = _resources.Own(MirrorPistolClip(animation, skeleton, skeletonPath));
             _remappedHumanFo4Cache[cacheKey] = remappedSet;
         }
 
@@ -931,7 +954,7 @@ public partial class TemplePreview
     private static bool OneShot(ActorRig rig, string clip) =>
         rig.Spec.Attacks.Contains(clip) || clip.StartsWith("Attack_", StringComparison.Ordinal)
         || clip.StartsWith("Equip_Spear", StringComparison.Ordinal) || clip.StartsWith("Unequip_Spear", StringComparison.Ordinal)
-        || clip == CoverFirearmShootClip
+        || clip.StartsWith(CoverFirearmShootClip, StringComparison.Ordinal) || IsPistolActionClip(clip)
         || clip is "KnockedDown" or "GetUp"
         || clip.StartsWith("Hit_", StringComparison.Ordinal)
         || clip.StartsWith("Block_", StringComparison.Ordinal)
@@ -1000,13 +1023,15 @@ public partial class TemplePreview
 
     public enum DeathPresentationKind { Normal, HeavyOrCritical, RangedOrExplosion, Poison, Trap }
 
-    private (string? Clip, double DurationSeconds, double HitFrameSeconds) PrepareAttackAnimation(Node3D node, bool preferHeavy = false, bool preferKick = false)
+    private (string? Clip, double DurationSeconds, double HitFrameSeconds) PrepareAttackAnimation(Node3D node,
+        bool preferHeavy = false, bool preferKick = false, bool burst = false)
     {
         if (RigOf(node) is not { Player: { } player } rig || !IsInstanceValid(player)) return (null, 0, 0);
-        if (PickAttackClip(rig, preferHeavy, preferKick) is not { } clip) return (null, 0, 0);
+        if (PickAttackClip(rig, preferHeavy, preferKick, burst) is not { } clip) return (null, 0, 0);
         double speed = EffectiveAnimationSpeed;
         double rawDuration = player.GetAnimation(clip).Length;
-        double rawHit = rig.Events.GetValueOrDefault(clip) is { } clipEvents && clipEvents.TryGetValue("HitFrame", out float hf) && hf > 0
+        double rawHit = rig.Events.GetValueOrDefault(clip.EndsWith("_L", StringComparison.Ordinal) && IsPistolShotClip(clip) ? clip[..^2] : clip)
+            is { } clipEvents && clipEvents.TryGetValue("HitFrame", out float hf) && hf > 0
             ? hf
             : (clip.Contains("Spear", StringComparison.Ordinal) ? 0.30
                 : clip.Contains("Kick", StringComparison.Ordinal) ? 0.42
@@ -1024,6 +1049,8 @@ public partial class TemplePreview
             rig.Swap = null;
             UpdatePlayerSpear();
         }
+        if (IsPistolShotClip(clip) && PistolHand(rig) is { } pistolHand)
+            ShowPistolInHand(rig, pistolHand);
         Node3D? target = targetId == "player" ? _walkerNode : _bodies.GetValueOrDefault(targetId);
         if (target != null && IsInstanceValid(target))
         {
@@ -1033,7 +1060,7 @@ public partial class TemplePreview
         player.SpeedScale = (float)EffectiveAnimationSpeed;
         if (player.CurrentAnimation == clip) player.Stop();
         player.Play(clip, .08);
-        if (clip == CoverFirearmShootClip && ActiveCombatCoverKind(rig) != CoverKind.None && target != null && IsInstanceValid(target))
+        if (clip.StartsWith(CoverFirearmShootClip, StringComparison.Ordinal) && ActiveCombatCoverKind(rig) != CoverKind.None && target != null && IsInstanceValid(target))
         {
             Vector3 forward = target.GlobalPosition - node.GlobalPosition;
             forward.Y = 0;
@@ -1139,7 +1166,7 @@ public partial class TemplePreview
         if (travel.Length() > 1e-4f && !defeated) rig.Yaw = CreatureYaw(new GroundPoint(travel.X, travel.Z));
         // Keep the player's logical heading at rest, including after an undo.
         else if (!defeated && rig.Moving <= 0 && rig == _playerRig && _combat is { } fight)
-            rig.Yaw = CreatureYaw(FalloutGrid.Facing(fight.Get("player").Rotation));
+            rig.Yaw = PistolAimYaw(rig) ?? CreatureYaw(FalloutGrid.Facing(fight.Get("player").Rotation));
         // Other standing combatants face their nearest live opponent.
         else if (!defeated && rig.Moving <= 0 && CombatFoe(rig.Node) is { } foe && new Vector2(foe.X, foe.Z).Length() > .05f)
             rig.Yaw = CreatureYaw(new GroundPoint(foe.X, foe.Z));
@@ -1150,6 +1177,7 @@ public partial class TemplePreview
         }
         if (!defeated || (rig.Player != null && IsInstanceValid(rig.Player)))
             rig.Model.Rotation = new Vector3(rig.ReactionTilt.X, rig.BaseYaw + rig.ReactionTilt.Y, rig.ReactionTilt.Z);
+        UpdatePistol(rig, defeated);
         if (defeated || rig.Player is not { } player || !IsInstanceValid(player)) return;
         // While a combatant is Prone (KnockedDown / KnockedOut), hold them on the ground at the end of KnockedDown until StoodUp plays GetUp.
         if (InCombat && CombatantForRig(rig) is { Alive: true, Prone: true } && player.HasAnimation("KnockedDown"))
@@ -1163,22 +1191,27 @@ public partial class TemplePreview
             }
             return;
         }
-        bool attacking = player.IsPlaying() && OneShot(rig, player.CurrentAnimation.ToString());
+        string currentClip = player.CurrentAnimation.ToString();
+        bool movingOutOfStow = rig.Moving > 0 && IsPistolStow(currentClip);
+        bool attacking = player.IsPlaying() && OneShot(rig, currentClip) && !movingOutOfStow;
         bool combatStance = PlayerInCombatStance;
         bool armed = rig == _playerRig && PlayerArmed && combatStance, left = armed && SpearInLeftHand;
         bool sneaking = rig == _playerRig && _campaign?.Sneaking == true && !InCombat && !combatStance;
-        // A strike (or drawing/holstering the spear) runs to its end before the actor walks again.
+        // Locomotion can replace a firearm stow as soon as movement begins.
         if (rig.Moving > 0 && !attacking)
         {
             bool running = actorRunning && player.HasAnimation("RunForward");
-            if (running) PlayClip(player, new[] { "RunForward" });
-            else if (sneaking && player.HasAnimation(SneakWalkClip)) PlayClip(player, new[] { SneakWalkClip });
-            else PlayClip(player, Handed((armed ? rig.Spec.SpearWalk : null) ?? rig.Spec.Walk, left));
+            double blend = movingOutOfStow ? .08 : .2;
+            if (running) PlayClip(player, new[] { "RunForward" }, blend);
+            else if (sneaking && player.HasAnimation(SneakWalkClip)) PlayClip(player, new[] { SneakWalkClip }, blend);
+            else if (PistolStanceClip(rig, PistolWalk) is { } pistolWalk) PlayClip(player, new[] { pistolWalk });
+            else PlayClip(player, Handed((armed ? rig.Spec.SpearWalk : null) ?? rig.Spec.Walk, left), blend);
             // Lock animation playback rate directly to the playing clip's physical foot-stance speed so feet never slide.
             string activeClip = player.CurrentAnimation.ToString();
             float naturalSpeed = Mathf.IsEqualApprox(rig.Spec.Scale, HumanScale)
                 ? (activeClip is "RunForward" or "Unarmed_Run" ? HumanRunNaturalSpeed
                     : activeClip == SneakWalkClip ? HumanSneakNaturalSpeed
+                    : PistolClipBase(activeClip) is PistolWalk or "LongGun_Walk" ? PistolWalkNaturalSpeed
                     : HumanWalkNaturalSpeed)
                 : WalkPace * (running ? RunSpeedMultiplier : 1f);
             float groundSpeed = rig.SmoothedSpeed > 0.05f
@@ -1196,6 +1229,8 @@ public partial class TemplePreview
             CoverKind coverKind = actorInCombat && Mathf.IsEqualApprox(rig.Spec.Scale, HumanScale) && !armed ? ActiveCombatCoverKind(rig) : CoverKind.None;
             if (coverKind == CoverKind.Half && player.HasAnimation(CoverHalfIdleClip)) PlayClip(player, new[] { CoverHalfIdleClip });
             else if (coverKind is CoverKind.Full or CoverKind.Corner && player.HasAnimation(CoverTallIdleClip)) PlayClip(player, new[] { CoverTallIdleClip });
+            else if (PistolStanceClip(rig, rig == _playerRig && (_combatHoverKey.StartsWith("attack:", StringComparison.Ordinal) || _calledShot != null)
+                ? PistolAim : PistolReady) is { } pistolIdle) PlayClip(player, new[] { pistolIdle });
             else if (sneaking && player.HasAnimation(SneakIdleClip)) PlayClip(player, new[] { SneakIdleClip });
             else PlayClip(player, Handed(spearStance ? rig.Spec.SpearIdle! : !actorInCombat ? rig.Spec.Idle : rig.Spec.CombatIdle, left));
         }

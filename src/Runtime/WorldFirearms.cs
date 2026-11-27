@@ -292,6 +292,7 @@ public sealed partial class WorldSession
     private (string Owner, MapObject Source)? SourceItem(int map, string key)
     {
         if (!_areas.TryGetValue(map, out WorldArea? area)) return null;
+        if (area.Items.DebugArsenalSource(key) is { } debug) return (ItemTransferSession.DebugArsenalOwner, debug);
         foreach (MapObject owner in area.Map.ObjectLayers.SelectMany(l => l.Objects))
             if (owner.Inventory.FirstOrDefault(e => e.Object.Key == key) is { } entry) return (owner.Key, entry.Object);
         return null;
