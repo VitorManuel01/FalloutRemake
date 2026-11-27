@@ -50,6 +50,8 @@ internal static class KlamathAmbient
         bool SignalTalks = false, bool Child = false);
 
     internal const int StepsMin = 3, StepsMax = 7, RemarkDistance = 3, NoDistance = int.MaxValue, NoRoll = -1;
+    // KLA-001 slice 32: zcgecko @554 random(0, 200), zclgecko @514 random(0, 2000).
+    internal const int GeckoRoll = 200, LittleGeckoRoll = 2000;
     // kchild: its program variables (14, var 7 starting at 1), the town reputation and the perk that takes its absolute value.
     internal const int ChildVariables = 14, ChildStrolls = 7, ReputationGlobal = 48, ReputationPerk = 39, Liked = 6,
         WaryDistance = 2, NearDistance = 5, FollowMin = 3, FollowMax = 6, Rest = 3;
@@ -132,13 +134,15 @@ public sealed partial class WorldSession
         if (InCombat || _talk != null || ticks <= 0 || _townsfolkTalkRequest != null || !PrologueWorldMap.KlamathMaps.Contains(CurrentMap))
             return Array.Empty<string>();
         var townsfolk = AmbientTownsfolk().ToArray();
-        if (townsfolk.Length == 0) return Array.Empty<string>();
+        var geckos = AmbientGeckos().ToArray();
+        if (townsfolk.Length == 0 && geckos.Length == 0) return Array.Empty<string>();
         var moved = new List<string>();
         int scripts = Math.Max(1, Current.Map.ScriptBindings.Count(b => Current.Map.AllObjects.Any(o => o.Header.Sid == b.Sid && o.Header.Pid >> 24 == 1)));
         _ambientProcTicks += ticks * BackgroundTicksPerGameTick;
         int rounds = Math.Min(_ambientProcTicks / scripts, 600);
         _ambientProcTicks %= scripts;
         for (int round = 0; round < rounds; round++)
+        {
             foreach (var (source, snapshot, program, rule) in townsfolk)
             {
                 MapObject npc = rule.Child ? EffectiveObject(CurrentMap, source) : snapshot;
@@ -164,6 +168,16 @@ public sealed partial class WorldSession
                 if (rule.RollMax != KlamathAmbient.NoRoll && !_ambientTimers.ContainsKey(npc.Key) && random.Between(0, rule.RollMax) == 1)
                     _ambientTimers[npc.Key] = random.Between(rule.DelayMin, rule.DelayMax) * PoisonRules.TicksPerSecond;
             }
+            // KLA-001 slice 32: the caves' geckos (zcgecko / zclgecko critter_p_proc).
+            foreach (var (source, rollMax) in geckos)
+            {
+                MapObject gecko = EffectiveObject(CurrentMap, source);
+                if (IsDefeated(CurrentMap, gecko.Key) || CritterSeesDude(gecko)) continue;
+                if (random.Between(0, rollMax) != 1) continue;
+                int target = OriginalPathfinder.TileInDirection(gecko.Header.Tile, random.Between(0, 5), random.Between(KlamathAmbient.StepsMin, KlamathAmbient.StepsMax));
+                if (WalkCritterTo(gecko, target, running: false, reserved)) moved.Add(gecko.Key);
+            }
+        }
         foreach (string key in _ambientTimers.Keys.ToArray())
         {
             if ((_ambientTimers[key] -= ticks) > 0) continue;
@@ -255,9 +269,28 @@ public sealed partial class WorldSession
     }
 
     /// <summary>obj_can_see_obj(self, dude) for a child on the dude's elevation (CE's perception cone and line).</summary>
-    private bool ChildSeesDude(MapObject child) => child.Header.Elevation == Location.Elevation
-        && Current.Map.Prototypes.FirstOrDefault(p => p.Pid == child.Header.Pid) is { } prototype
-        && CritterSight.Sees(child, CritterSight.Perception(CritterPrototypeData.Read(prototype)), Location.Hex, Current.Doors.Navigation(Location.Elevation), Sneak);
+    private bool ChildSeesDude(MapObject child) => CritterSeesDude(child);
+    private bool CritterSeesDude(MapObject critter) => critter.Header.Elevation == Location.Elevation
+        && Current.Map.Prototypes.FirstOrDefault(p => p.Pid == critter.Header.Pid) is { } prototype
+        && CritterSight.Sees(critter, CritterSight.Perception(CritterPrototypeData.Read(prototype)), Location.Hex, Current.Doors.Navigation(Location.Elevation), Sneak);
+
+    /// <summary>
+    /// KLA-001 slice 32: the Toxic and Trapping Caves' geckos bound to the pinned RPU zcgecko / zclgecko. Their critter_p_proc
+    /// attacks the dude they see (the encounter check opens that fight); otherwise random(0, 200) == 1 (zclgecko:
+    /// random(0, 2000) == 1) walks them to tile_num_in_direction(tile, random(0, 5), random(3, 7)) (flag 0, walking).
+    /// </summary>
+    private IEnumerable<(MapObject Source, int RollMax)> AmbientGeckos()
+    {
+        if (!_areas.TryGetValue(CurrentMap, out WorldArea? area) || !KlamathGeckos.VerifiedMap(area.Map)) yield break;
+        foreach (MapObject source in Current.Map.ObjectLayers.SelectMany(l => l.Objects))
+        {
+            var role = KlamathGeckos.Role(area.Map, source);
+            if (role == KlamathGeckos.Script.Other) continue;
+            MapObject gecko = EffectiveObject(CurrentMap, source);
+            if (HexNavigation.Valid(gecko.Header.Tile) && (gecko.Header.Flags & HexNavigation.Hidden) == 0 && !IsDefeated(CurrentMap, gecko.Key))
+                yield return (source, role == KlamathGeckos.Script.Gecko ? KlamathAmbient.GeckoRoll : KlamathAmbient.LittleGeckoRoll);
+        }
+    }
 
     /// <summary>A Klamath citizen or Yellow whose pinned copy strolls: a checkpoint may keep it where its walk ended.</summary>
     private bool AmbientWalker(int map, MapObject source) => PrologueWorldMap.KlamathMaps.Contains(map) && source.Header.Pid >> 24 == 1

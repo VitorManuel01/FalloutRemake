@@ -742,7 +742,7 @@ original da barreira do Templo na RPU e no Vanilla. O self-test passou com 716 g
   [WorldSession.cs](../../src/Runtime/WorldSession.cs)
 
 **Diferenças para o CE.** O início da luta usa as regras de alcance e trajeto do combate do remake. O passeio
-aleatório do `critter_p_proc` e a reação de `pickup_p_proc` seguem sem implementação. A dose acumula e aparece
+aleatório do `critter_p_proc` entrou na fatia 32, e o `pickup_p_proc` não é alcançável (seção 37). A dose acumula e aparece
 no log. Os estágios de doença e o tratamento da radiação entraram na fatia 29 (seção 34). As poças (`ktgoo.int`) são uma
 rotina diferente, com dano de plasma, proteção das botas e contadores de mutação. As poças, o elevador e a
 participação de Smiley no combate ficam fora desta fatia.
@@ -1382,4 +1382,35 @@ verificável com teste sintético.
 - O relatório também passou no Vanilla, e o `--klamath-talk-report` passou nos dois.
 A `Validate-Temple` passou com 35/35 na RPU e 34/34 no Vanilla.
 [RadiationTests.cs](../../tools/TempleInspector/RadiationTests.cs)
+[KlamathTravelReport.cs](../../tools/TempleInspector/KlamathTravelReport.cs)
+
+## 37. Fatia 32 — os geckos andando pelas cavernas
+
+- **Passeio.** O `critter_p_proc` dos geckos fixados (seção 20) ataca o dude que vê, e esse encontro o remake já
+  abre. Se não vê, cada chamada sorteia `random(0, 200) == 1` no `zcgecko` (@554) ou `random(0, 2000) == 1` no
+  `zclgecko` (@514). No acerto, o gecko anda até `tile_num_in_direction(hex, random(0, 5), random(3, 7))`, sem
+  temporizador.
+- O passeio roda no mesmo ritmo dos moradores (`AdvanceKlamathAmbient`: um script de critter por tick de fundo, fora de
+  combate e de diálogo). Antes, esse laço parava nos mapas sem moradores; agora também roda nas cavernas. O caminho é o
+  `WalkCritterTo`, e a posição final fica salva como sobrevivente.
+  [WorldKlamathAmbient.cs](../../src/Runtime/WorldKlamathAmbient.cs)
+- **`pickup_p_proc`** (atacar quem furta). Ele roda depois de um furto pego com pelo menos um item levado. Os 27
+  geckos das Toxic Caves e das Trapping Caves não carregam nada nos MAPs RPU, então o ramo não é alcançável. A flag
+  `CRITTER_NO_STEAL` não está ligada na RPU (0x40), mas está nos PIDs 0x10000F0 e 0x10000F1 do Vanilla.
+- **`damage_p_proc`** (atacar quem bateu) já é o comportamento do combate.
+
+**Diferenças para o CE.**
+- Furtar de um gecko recusa como fonte não verificada, porque o `zcgecko` e o `zclgecko` não estão entre os programas
+  do Skilldex. O CE abre a janela de furto vazia.
+- A ordem dos sorteios entre moradores e geckos segue a lista do MAP por grupo, não a ordem exata de
+  `_script_chk_critters`.
+
+**Verificação.**
+- `--klamath-travel-report` da RPU (`KLAMATH_TRAVEL_OK`, 118 save/loads). Um dude parado na entrada esperou 120 s em
+  cada caverna:
+  - **Trapping Caves:** 3 dos 13 geckos andaram (2 `zcgecko` e 1 `zclgecko`);
+  - **Toxic Caves:** 7 dos 14 andaram (todos `zcgecko`), e 6 terminaram fora do hex de partida;
+  - todos ficaram na sua elevação, ninguém morreu, nenhuma luta abriu, e as posições voltaram iguais depois do save/load.
+- O relatório também passou no Vanilla. O `--klamath-talk-report` passou nos dois, e o self-test passou com 732 grupos.
+A `Validate-Temple` passou com 35/35 na RPU e 34/34 no Vanilla.
 [KlamathTravelReport.cs](../../tools/TempleInspector/KlamathTravelReport.cs)

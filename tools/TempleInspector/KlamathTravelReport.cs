@@ -1765,6 +1765,47 @@ public static class KlamathTravelReport
         // KLA-001 slice 26: each Klamath map script's first run displays its "You have entered ..." line (message 100 of
         // its list) once; kladwtwn's adds Charisma over 5 to Klamath's reputation (GVAR 48). A Charisma 8 dude goes
         // Downtown → Mall → Downtown → Trapping Caves → Canyon → Rat Caves → Toxic Caves; a save keeps the maps entered.
+        // KLA-001 slice 32: the caves' geckos walk on their own (zcgecko random(0, 200), zclgecko random(0, 2000) per critter_p_proc).
+        object? geckoWander = null;
+        if (rpu)
+        {
+            var trips = new List<object>();
+            foreach (int map in new[] { 13, PrologueWorldMap.ToxicCaves })
+            {
+                var visitor = new WorldSession(Load, PrologueWorldMap.CampaignMaps, 3, runtimePrototype: prototypes.Get, aiPackets: aiPackets, scriptProfile: () => profile);
+                visitor.StartNewGame(PlayerCharacter.Create("Escolhido", new Special(6, 5, 5, 8, 4, 8, 4), new[] { CharacterTrait.HeavyHanded },
+                    new[] { CharacterSkill.MeleeWeapons, CharacterSkill.Lockpick, CharacterSkill.Speech }, 25, 0));
+                if (visitor.LoadMapFromScript(map).Status != ExitStatus.Ready) throw new InvalidOperationException($"Could not enter map {map} for the gecko walk.");
+                var scripts = visitor.Current.Map.ScriptBindings.Where(b => b.Program.Path is "scripts/zcgecko.int" or "scripts/zclgecko.int")
+                    .ToDictionary(b => b.Sid, b => b.Program.Path);
+                var geckos = visitor.Current.Map.AllObjects.Where(o => o.Header.Pid >> 24 == 1 && scripts.ContainsKey(o.Header.Sid)
+                    && (o.Header.Flags & HexNavigation.Hidden) == 0 && HexNavigation.Valid(o.Header.Tile)).ToArray();
+                var start = geckos.ToDictionary(g => g.Key, g => (g.Header.Elevation, g.Header.Tile), StringComparer.Ordinal);
+                var random = new SeededCombatRandom(0x6E0C);
+                var walked = new HashSet<string>(StringComparer.Ordinal);
+                for (int second = 0; second < 120; second++)
+                {
+                    var step = visitor.AdvanceTime(PoisonRules.TicksPerSecond, random);
+                    if (step.Died || visitor.InCombat) throw new InvalidOperationException($"Waiting in map {map} hurt the dude or opened a fight.");
+                    walked.UnionWith(step.Wandered.Where(start.ContainsKey));
+                }
+                (int Elevation, int Tile) At(MapObject g) { var o = visitor.EffectiveObject(map, g); return (o.Header.Elevation, o.Header.Tile); }
+                var now = geckos.ToDictionary(g => g.Key, At, StringComparer.Ordinal);
+                var moved = geckos.Where(g => now[g.Key] != start[g.Key]).ToArray();
+                if (walked.Count == 0 || moved.Any(g => !walked.Contains(g.Key)) || moved.Any(g => now[g.Key].Elevation != start[g.Key].Elevation)
+                    || visitor.Defeated.Count != 0)
+                    throw new InvalidOperationException($"The geckos of map {map} did not walk on their own elevation ({walked.Count} walks).");
+                var checkpoint = CheckpointFile.Decode(CheckpointFile.Encode(visitor.Capture(catalog.Source.Sha256)));
+                var loaded = WorldSession.Restore(Load, PrologueWorldMap.CampaignMaps, checkpoint, catalog.Source.Sha256, visitor.InitialMap,
+                    runtimePrototype: prototypes.Get, aiPackets: aiPackets, scriptProfile: () => profile);
+                saves++;
+                if (geckos.Any(g => { var o = loaded.EffectiveObject(map, g); return (o.Header.Elevation, o.Header.Tile) != now[g.Key]; }))
+                    throw new InvalidOperationException($"Save/load moved the geckos of map {map}.");
+                trips.Add(new { Map = map, Geckos = geckos.Length, Walked = walked.Count, Moved = moved.Length,
+                    ByScript = moved.GroupBy(g => scripts[g.Header.Sid]).ToDictionary(x => x.Key, x => x.Count()), Restored = true });
+            }
+            geckoWander = trips;
+        }
         object? entryTrial = null;
         if (rpu)
         {
@@ -1799,7 +1840,7 @@ public static class KlamathTravelReport
 
         return new
         {
-            Status = "KLAMATH_TRAVEL_OK", Unavailable = unavailable, Entry = entryTrial, Legs = legs, LadderRoutes = ladderRoutes, WorldExits = worldExits,
+            Status = "KLAMATH_TRAVEL_OK", Unavailable = unavailable, Entry = entryTrial, GeckoWander = geckoWander, Legs = legs, LadderRoutes = ladderRoutes, WorldExits = worldExits,
             OnFoot = onFoot, PickedExperience = pickedXp, world.Experience, TemplateDoors = templateDoors, Entrances = entrances, EnteredMaps = world.EnteredMaps, Saves = saves,
             Canyon = canyonTrial, RatQuest = ratQuest, ToxicCavesWorldMapClosed = toxicWorldClosed, ToxicCaves = toxicTrip,
         };
