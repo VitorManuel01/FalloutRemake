@@ -1620,3 +1620,70 @@ Investigação da conectividade do Mall (`mall.fsx` no scratchpad, a navegação
   No Vanilla, as Rat Caves não carregam, e a rota não se aplica.
 - O `--klamath-talk-report` da RPU passou, e o self-test passou com 733 grupos.
 - O runtime não mudou desde a fatia 36.
+
+## 43. Fatia 38 — a porta do Vic: armadilha e tranca
+
+**A porta.** Fica em Downtown (hex 18048) e usa o `kivicdor.int` RPU (8364 bytes, SHA-256 `17456774…8E269A4547`); o
+Vanilla não tem esse script. As mensagens vêm do `door.msg` (lista 13). É a única porta de Klamath com armadilha
+armada: o MAP não guarda LVARs dela, então todas começam em 0. O protocolo de portas foi estendido com autorização do
+usuário em 27/11/2026. [WorldKlamathVicDoor.cs](../../src/Runtime/WorldKlamathVicDoor.cs)
+
+- **Por que o modelo de portas não servia.**
+  - O `use_p_proc` é o do modelo (armadilha na LVAR 0, "notada" na LVAR 1).
+  - Mas o `start` tranca a porta (`obj_lock`) e o `map_enter_p_proc` está vazio.
+  - A tranca é a da própria porta (`obj_is_locked`), não uma LVAR.
+  - O XP do arrombamento (45) sai uma vez pela LVAR 4, e o de achar a armadilha (25) pela LVAR 5.
+- **Como ficou.** A porta entra no perfil por hash (`TemplateDoorProfile.VicDoorProgram`), com três campos novos no
+  `TemplateDoorScript`:
+  - `RelocksOnLoad`: o CE roda o `start` de todos os scripts a cada carga de mapa (`mapLoad` → `scriptsExecStartProc`),
+    então a porta tranca de novo a cada entrada em Downtown e a cada load;
+  - `NoticeVariable`: com ele, a armadilha armada é tratada em vez de recusada;
+  - as variáveis do XP único.
+
+  As LVARs 0, 1, 4 e 5 ficam nos locais de script salvos no checkpoint.
+- **Usar a porta com a armadilha armada** (`DoorSession.Toggle` → `TrapUse`): `roll_vs_skill(Traps, 0)`.
+
+  | Resultado | Efeito | Mensagem | LVAR |
+  |---|---|---|---|
+  | sucesso | nota a armadilha | 204 | 1 = 1 |
+  | falha | a armadilha dispara (`Damage_Critter`): `random(10, 20)` de dano, sem armadura | 166 + dano + 167 | 0 = 1 |
+
+  Com a armadilha desligada, a porta trancada recusa (203) e a destrancada abre.
+- **Perícia Traps** (`UseTrapsOnDoor`, a ação "Armadilhas" do HUD ao lado da porta), com a armadilha armada:
+
+  | Situação | Efeito | Mensagem |
+  |---|---|---|
+  | sucesso, ainda não notada | acha a armadilha (LVAR 1 = 1), +25 XP uma vez | 194 |
+  | sucesso, já notada | desarma (LVAR 0 = 1) | 196 |
+  | falha, ainda não notada | — | 195 |
+  | falha, já notada | — | "<nome> fails to disarm the trap." (202) |
+  | falha crítica | a armadilha dispara | 166 + dano + 167 |
+  | armadilha desligada | — | 195 |
+
+  Quem nota a armadilha ao usar a porta desarma direto, sem o XP de achar.
+- **Lockpick.** `Unlock_Lock` a −20. O sucesso destranca e dá 45 XP uma vez (LVAR 4), contados como XP de script; a
+  falha crítica emperra a fechadura.
+- **Prévia.**
+  - As mensagens da porta vão para o log, e uma armadilha letal reinicia.
+  - A ação "Armadilhas" do HUD age na porta do Vic ao lado do dude.
+  - A checagem de itens soltos não abre essa porta.
+
+**Fica de fora.** O pé de cabra (`Pry_Door`), as ferramentas de arrombamento (PIDs 84 e 410), trancar de novo
+(`Set_Lock`) e plantar uma armadilha com explosivo (`Set_Trap`).
+
+**Verificação.**
+- **`--klamath-talk-report` da RPU** (`KLAMATH_TALK_OK`, 81 save/loads), em forks de Downtown com o dude ao lado da
+  porta:
+  - **sorteio máximo no uso:** a armadilha disparou com 20 de dano e se gastou, e a porta continuou trancada (Locked).
+    A armadilha e o HP voltaram iguais depois do save/load;
+  - **sorteio mínimo no uso:** a mensagem 204, e a armadilha continuou armada;
+  - **perícia Traps:** achou a armadilha (+25 XP), desarmou e, por fim, respondeu 195;
+  - **Lockpick a −20:** +45 XP, destrancou e abriu;
+  - **load:** a porta voltou trancada, e um segundo arrombamento não deu XP.
+- **Godot headless na RPU** (`KLA001_VIC_DOOR_OK`): o dude abriu portas até a do Vic, usou a porta (notou a
+  armadilha) e a ação "Armadilhas" do HUD desarmou de imediato, sem o XP de achar.
+- Os relatórios de travessia passaram na RPU e no Vanilla, e o de conversa no Vanilla. O self-test passou com 733
+  grupos.
+A `Validate-Temple` passou com 35/35 na RPU (com `KLA001_VIC_DOOR_OK` no `godot-klamath`) e 34/34 no Vanilla.
+[KlamathTalkReport.cs](../../tools/TempleInspector/KlamathTalkReport.cs)
+[KlamathTravelPreviewChecks.cs](../../src/Preview/KlamathTravelPreviewChecks.cs)

@@ -375,6 +375,7 @@ public sealed partial class WorldSession
         // KLA-001: the door template only in Klamath. The prologue's matching doors (arcaves doorl100, arvillag ascrldr) keep
         // their consolidated handling (Temple adapters, refusal) and their checkpoint baseline.
         if (PrologueWorldMap.KlamathMaps.Contains(id) && ScriptProfile() is { } doorProfile) doors.UseTemplateDoors(doorProfile.TemplateDoors(map));
+        if (id == PrologueWorldMap.Downtown) BindVicDoor(doors);
         if (id == KlamathElevatorProfile.Map) BindToxicElevator(map, doors);
         if (id == KlamathCanyon.Map) BindCanyonCorpses(map);
         var items = new ItemTransferSession(map) { CorpseHex = key => _defeated.TryGetValue((id, key), out DefeatedCritter? dead) ? dead.Hex : CanyonCorpseHex(id, key) };
@@ -739,6 +740,8 @@ public sealed partial class WorldSession
         candidate.RestoreWander(checkpoint.Wander);
         candidate.RestoreDrugs(checkpoint.Drugs);
         candidate.RestoreWorldMap(checkpoint.WorldMap);
+        // KLA-001 slice 38: a load runs start again: Vic's door locks, its trap follows the restored locals.
+        candidate.LoadVicDoor();
         return candidate;
     }
     private void ValidateUses()

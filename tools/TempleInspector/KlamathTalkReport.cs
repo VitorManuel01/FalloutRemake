@@ -1601,6 +1601,75 @@ public static class KlamathTalkReport
                 Damage = 2, Empty = Msg(106), Restored = true };
         }
 
+        // KLA-001 slice 38: Vic's door (kivicdor.int, RPU): its trap (noticed, set off, found, disarmed) and its lock (picked
+        // once for XP, locked again by start at every load).
+        object? vicDoor = null;
+        if (audited == 5)
+        {
+            WorldSession Door(out string key, out MapObject source)
+            {
+                var w = Fresh(PrologueWorldMap.Downtown);
+                var pair = w.Current.Doors.TemplateDoors.Single(p => p.Value.Script.Program == TemplateDoorProfile.VicDoorProgram);
+                key = pair.Key; source = w.Current.Map.FindObject(key)!;
+                if (!pair.Value.Locked || !pair.Value.TrapArmed || !w.Current.Doors.Get(key)!.IsLocked) throw new InvalidOperationException("Vic's door did not start locked and trapped.");
+                if (!WalkNextTo(w, source.Header.Tile)) throw new InvalidOperationException("No route beside Vic's door.");
+                return w;
+            }
+            string Msg(int id) => profile.Message(13, id);
+            WorldSession Reload(WorldSession w)
+            {
+                saves++;
+                return Seeded(WorldSession.Restore(Load, PrologueWorldMap.CampaignMaps, CheckpointFile.Decode(CheckpointFile.Encode(w.Capture(catalog.Source.Sha256))),
+                    catalog.Source.Sha256, w.InitialMap, runtimePrototype: prototypes.Get, aiPackets: aiPackets, scriptProfile: () => profile));
+            }
+            // Using it with a failed Traps roll sets the trap off: 10..20 damage, the trap spent, the door still locked.
+            var boom = Door(out string key, out MapObject door);
+            boom.ScriptRandom = (min, max) => max;
+            int hp = boom.HitPoints;
+            var toggled = boom.Current.Doors.Toggle(key, boom.Location.Hex, door.Header.Elevation, false);
+            var boomLines = boom.TakeDoorLines();
+            int damage = hp - boom.HitPoints;
+            if (toggled != DoorUseStatus.Ready || damage != 20 || boomLines.Single() != Msg(166) + 20 + Msg(167)
+                || boom.Current.Doors.TemplateDoors[key].TrapArmed || !boom.Current.Doors.Get(key)!.IsLocked || boom.Current.Doors.Get(key)!.IsOpen)
+                throw new InvalidOperationException($"Vic's trap: {toggled}, {damage} damage: {string.Join(" | ", boomLines)}.");
+            if (boom.Current.Doors.Toggle(key, boom.Location.Hex, door.Header.Elevation, false) != DoorUseStatus.Locked)
+                throw new InvalidOperationException("Vic's door did not say locked once its trap was spent.");
+            boom = Reload(boom);
+            if (boom.Current.Doors.TemplateDoors[key].TrapArmed || boom.HitPoints != hp - 20) throw new InvalidOperationException("Save/load re-armed Vic's trap or healed the dude.");
+            // A passed roll notices it: msg 204, the trap still armed.
+            var notice = Door(out _, out _);
+            notice.ScriptRandom = (min, _) => min;
+            if (notice.Current.Doors.Toggle(key, notice.Location.Hex, door.Header.Elevation, false) != DoorUseStatus.Ready
+                || !notice.TakeDoorLines().SequenceEqual(new[] { Msg(204) }) || !notice.Current.Doors.TemplateDoors[key].TrapArmed || notice.HitPoints != hp)
+                throw new InvalidOperationException("Noticing Vic's trap changed more than message 204.");
+            // The Traps skill: finds it (25 XP once), then disarms it; afterwards there is nothing to find.
+            var disarm = Door(out _, out _);
+            disarm.ScriptRandom = (min, _) => min;
+            int xp = disarm.Experience;
+            var found = disarm.UseTrapsOnDoor(key, false);
+            var disarmed = disarm.UseTrapsOnDoor(key, false);
+            var nothing = disarm.UseTrapsOnDoor(key, false);
+            if (found.Lines.First() != Msg(194) || found.Experience != 25 || disarmed.Lines.Single() != Msg(196) || disarmed.Experience != 0
+                || nothing.Lines.Single() != Msg(195) || disarm.Current.Doors.TemplateDoors[key].TrapArmed || disarm.Experience != xp + 25)
+                throw new InvalidOperationException($"Vic's trap with the Traps skill: {string.Join(" | ", found.Lines.Concat(disarmed.Lines).Concat(nothing.Lines))}.");
+            // Lockpick at -20: unlocked with 45 XP once; a load locks it again (start), and a second pick gives no XP.
+            int beforePick = disarm.Experience;
+            var picked = disarm.Current.Doors.UseLockpick(key, disarm.Location.Hex, door.Header.Elevation, false, request =>
+                request.Modifier == -20 ? SkillRollOutcome.Success : throw new InvalidOperationException($"Vic's lock rolled at {request.Modifier}."));
+            if (picked.ExperienceAwarded != 45 || disarm.Experience != beforePick + 45 || disarm.Current.Doors.Get(key)!.IsLocked
+                || disarm.Current.Doors.Toggle(key, disarm.Location.Hex, door.Header.Elevation, false) != DoorUseStatus.Ready || !disarm.Current.Doors.Get(key)!.IsOpen)
+                throw new InvalidOperationException($"Picking Vic's lock: {picked.Status} XP {picked.ExperienceAwarded}.");
+            disarm.Current.Doors.Toggle(key, disarm.Location.Hex, door.Header.Elevation, false);
+            var loaded = Reload(disarm);
+            if (!loaded.Current.Doors.Get(key)!.IsLocked || loaded.Current.Doors.TemplateDoors[key].TrapArmed || loaded.Experience != beforePick + 45)
+                throw new InvalidOperationException("A load did not lock Vic's door again, or changed its trap or the XP.");
+            var again = loaded.Current.Doors.UseLockpick(key, loaded.Location.Hex, door.Header.Elevation, false, _ => SkillRollOutcome.Success);
+            if (again.ExperienceAwarded != 0 || loaded.Experience != beforePick + 45 || loaded.Current.Doors.Get(key)!.IsLocked)
+                throw new InvalidOperationException("Picking Vic's door again gave XP again.");
+            vicDoor = new { Door = key, door.Header.Tile, SetOff = new { Damage = damage, Line = boomLines.Single() }, Noticed = Msg(204),
+                Found = 25, Disarmed = Msg(196), Picked = 45, RelockedOnLoad = true, Restored = true };
+        }
+
         object? ambient = null;
         if (KlamathTownsfolk.Programs.All(p => profile.Program(p) != null))
         {
@@ -2093,7 +2162,7 @@ public static class KlamathTalkReport
             }
 
         }
-        return new { Status = "KLAMATH_TALK_OK", Townsfolk = townsfolk, BulletinBoard = bulletinBoard, StillQuest = stillQuest, NukaMachine = nukaMachine, Ambient = ambient, DenKnown = denKnown, TorrGrazing = grazingQuest, DuntonRustling = duntonRustling, Sulik = sulikRecruitment,
+        return new { Status = "KLAMATH_TALK_OK", Townsfolk = townsfolk, BulletinBoard = bulletinBoard, StillQuest = stillQuest, NukaMachine = nukaMachine, VicDoor = vicDoor, Ambient = ambient, DenKnown = denKnown, TorrGrazing = grazingQuest, DuntonRustling = duntonRustling, Sulik = sulikRecruitment,
             BoxPlacement = boxPlacement, Surplus = surplusCheck, MerchantCorpse = corpseCheck, MerchantFights = merchantFights,
             InaccessibleFights = inaccessibleFights,
             FundingDoors = fundingDoors, Restocked = restocked, Trades = trades, Boxes = boxes, FundedCaps = fundedCaps, Guided = guided, AuditedPrograms = audited,

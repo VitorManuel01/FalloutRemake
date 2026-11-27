@@ -575,7 +575,9 @@ public partial class TemplePreview
                 if (loose != null) break;
                 var reach = _navigation!.ReachableFrom(_walker.CurrentHex);
                 var door = _layout.Objects.Where(o => o.Kind == PreviewKind.Door && o.Source.Header.Elevation == _elevation
-                        && _doors!.Get(o.Source.Key) is { IsOpen: false } && ClosestDoorApproach(o, reach, _navigation) != null)
+                        && _doors!.Get(o.Source.Key) is { IsOpen: false } && ClosestDoorApproach(o, reach, _navigation) != null
+                        // Vic's trapped door (slice 38) answers the use with its trap, not by opening.
+                        && !(_doors.TemplateDoors.TryGetValue(o.Source.Key, out var vic) && vic.TrapArmed))
                     .OrderBy(o => FalloutGrid.Distance(o.Source.Header.Tile, _walker.CurrentHex)).FirstOrDefault();
                 if (door == null) break;
                 await OpenDoor(door.Source.Header.Tile);
@@ -594,6 +596,40 @@ public partial class TemplePreview
                 $"Taking the loose item {key} did not move it from the floor to the bag.");
             CloseLoot();
             GD.Print($"KLA001_FLOOR_ITEM_OK: the loose PID {loose.Source.Header.Pid} at hex {loose.Source.Header.Tile} was picked up through the loot window and left the floor.");
+        }
+        // KLA-001 slice 38: Vic's trapped door through the HUD: using it notices the trap (msg 204, LVAR 1 = 1), so the Traps
+        // action's first success disarms it at once, without Disarm_Traps' finding XP (that branch needs LVAR 1 = 0).
+        if (_campaign.CurrentMap == PrologueWorldMap.Downtown && _walker != null
+            && _doors!.TemplateDoors.FirstOrDefault(p => p.Value.Script.Program == TemplateDoorProfile.VicDoorProgram) is { Key: { } vicKey, Value.TrapArmed: true })
+        {
+            var vicDoor = _layout!.Objects.Single(o => o.Source.Key == vicKey);
+            int? vicApproach = null;
+            for (int opened = 0; opened <= 12; opened++)
+            {
+                RebuildWalkerNavigation();
+                var vicReach = _navigation!.ReachableFrom(_walker.CurrentHex);
+                vicApproach = ClosestDoorApproach(vicDoor, vicReach, _navigation);
+                if (vicApproach != null) break;
+                var shut = _layout.Objects.Where(o => o.Kind == PreviewKind.Door && o.Source.Key != vicKey && o.Source.Header.Elevation == _elevation
+                        && _doors.Get(o.Source.Key) is { IsOpen: false } && ClosestDoorApproach(o, vicReach, _navigation) != null)
+                    .OrderBy(o => FalloutGrid.Distance(o.Source.Header.Tile, vicDoor.Source.Header.Tile)).FirstOrDefault();
+                if (shut == null) break;
+                await OpenDoor(shut.Source.Header.Tile);
+            }
+            Assert(vicApproach != null, "No route beside Vic's door.");
+            RequestWalk(vicApproach!.Value);
+            for (int i = 0; i < 80 && _walker.Moving; i++) { _walker.Advance(1000); UpdateWalkerPosition(); await Frames(1); }
+            Func<int, int, int> rolls = _campaign.ScriptRandom;
+            _campaign.ScriptRandom = (min, _) => min;
+            int xp = _campaign.Experience;
+            Assert(UseDoor(vicKey) == DoorUseStatus.Ready && _doors.TemplateDoors[vicKey].TrapArmed && !_doors.Get(vicKey)!.IsOpen
+                    && _hud.NavigationStatusText.Contains("trap", StringComparison.OrdinalIgnoreCase),
+                $"Using Vic's door did not notice its trap: {_hud.NavigationStatusText}.");
+            DisarmNearbyTrap();
+            _campaign.ScriptRandom = rolls;
+            Assert(!_doors.TemplateDoors[vicKey].TrapArmed && _campaign.Experience == xp && _doors.Get(vicKey)!.IsLocked,
+                $"The HUD Traps action did not disarm Vic's noticed trap (XP +{_campaign.Experience - xp}).");
+            GD.Print("KLA001_VIC_DOOR_OK: using Vic's door noticed its trap; the HUD Traps action disarmed it at once (no finding XP); the door stays locked.");
         }
         // KLA-001 slice 4: Torr's own kctorr.int (RPU) through the dialogue window; Node020's load_map(14, 13) takes the dude
         // to the Grazing start klagraz.int overrides (17704, elevation 0, rotation 1) once the talk ends.

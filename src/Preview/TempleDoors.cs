@@ -63,8 +63,17 @@ public partial class TemplePreview
             else NavigationStatus(DoorHint(status));
             RefreshDoorAction(); return status;
         }
-        status = _doors!.Toggle(key, _walker!.CurrentHex, _elevation, _walker.Moving);
+        bool wasOpen = _doors!.Get(key)!.IsOpen;
+        status = _doors.Toggle(key, _walker!.CurrentHex, _elevation, _walker.Moving);
         if (status != DoorUseStatus.Ready) return status;
+        // KLA-001 slice 38: a handled door script (Vic's trapped door) printed door.msg lines instead of opening.
+        if (_campaign?.TakeDoorLines() is { Length: > 0 } doorLines)
+        {
+            foreach (string line in doorLines) _hud.Modular.AppendLog("exploration", line, repeat: true);
+            NavigationStatus(string.Join(" · ", doorLines) + $" · {_campaign.HitPoints}/{_campaign.MaxHitPoints} HP");
+            if (_campaign.HitPoints <= 0) { ResetWalker(); NavigationStatus("A armadilha da porta matou você · a prévia voltou ao início do Templo."); }
+            if (_doors.Get(key)?.IsOpen == wasOpen) { RefreshDoorAction(); return status; }
+        }
         int current = _walker.CurrentHex;
         _navigation = _doors.Navigation(_elevation); _walker = new HexWalker(_navigation, current);
         ClearRouteVisual();

@@ -109,6 +109,18 @@ public partial class TemplePreview
         if (_campaign == null) return;
         if (InCombat) { NavigationStatus("Desarmar: indisponível durante o combate."); return; }
         bool moving = _walker?.Moving == true;
+        // KLA-001 slice 38: Vic's trapped door beside the dude (use_skill_on_p_proc with Traps: find, then disarm).
+        if (_doors != null && _walker != null && _doors.TemplateDoors.FirstOrDefault(p => p.Value.Script.NoticeVariable != null
+                && _campaign.Current.Map.FindObject(p.Key) is { } d && d.Header.Elevation == _elevation && FalloutGrid.Distance(d.Header.Tile, _walker.CurrentHex) == 1).Key is { } doorKey)
+        {
+            DoorTrapResult door = _campaign.UseTrapsOnDoor(doorKey, moving);
+            foreach (string line in door.Lines) _hud.Modular.AppendLog("exploration", line, repeat: true);
+            NavigationStatus(door.Status == DoorTrapStatus.Ready ? string.Join(" · ", door.Lines) + $" · {_campaign.HitPoints}/{_campaign.MaxHitPoints} HP"
+                : "Armadilhas: aproxime-se da porta e pare de andar.");
+            if (_campaign.HitPoints <= 0) ResetWalker();
+            RefreshDoorAction();
+            return;
+        }
         var traps = _campaign.Traps.Where(t => t.Plate == TrapPlate.Armed).Select(t => t.Trap).ToArray();
         if (TrapsUnavailable) { NavigationStatus("Armadilhas indisponíveis: os programas de armadilha destes dados não foram auditados."); return; }
         TempleTrap? ready = traps.FirstOrDefault(t => _campaign.CanDisarmTrap(t.Sid, moving) == TrapUseStatus.Ready);

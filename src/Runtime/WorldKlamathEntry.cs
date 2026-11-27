@@ -45,6 +45,8 @@ public sealed partial class WorldSession
     {
         // KLA-001 slice 36: the Mall's Nuka-Cola machine restocks in its own map_enter_p_proc, at every entry.
         RunNukaRestock();
+        // KLA-001 slice 38: Vic's door's start locks it at every load of Downtown.
+        LoadVicDoor();
         if (!KlamathEntry.Maps.TryGetValue(CurrentMap, out var script) || ScriptProfile() is not { } profile
             || Current.Map.MapProgram is not { } program || program.Path != script.Program || program.Size != script.Size || program.Sha256 != script.Sha256)
             return;

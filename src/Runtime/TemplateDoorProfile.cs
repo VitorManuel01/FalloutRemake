@@ -7,7 +7,17 @@ namespace FalloutRemake.Runtime;
 
 /// <summary>A door script that follows the original lock-and-trap door template (zimtldor, ziwoddor, zilckdor, ksmalldr, kscvdoor...).</summary>
 public sealed record TemplateDoorScript(string Program, int TrapVariable, int? FirstEntryVariable, int? LockVariable, bool StartsLocked,
-    int? LockpickModifier = null, int? LockpickExperience = null);
+    int? LockpickModifier = null, int? LockpickExperience = null)
+{
+    /// <summary>KLA-001 slice 38: its start procedure locks it at every map load (obj_lock), so picking it is not lasting.</summary>
+    public bool RelocksOnLoad { get; init; }
+    /// <summary>The variable use_p_proc sets when the dude notices the armed trap; set, an armed trap is handled (not refused).</summary>
+    public int? NoticeVariable { get; init; }
+    /// <summary>The variables that make the Lockpick XP and the trap-finding XP come once.</summary>
+    public int? PickOnceVariable { get; init; }
+    public int? FindOnceVariable { get; init; }
+    public int FindExperience { get; init; }
+}
 
 /// <summary>One map instance of a template door after its map_enter_p_proc: whether it is locked and whether its trap is armed.</summary>
 public sealed record TemplateDoorInstance(TemplateDoorScript Script, bool Locked, bool TrapArmed);
@@ -68,8 +78,18 @@ public static class TemplateDoorProfile
         return (unlock['M'], door['X']);
     }
 
+    // KLA-001 slice 38: Vic's door (Downtown 18048), only in the RPU. Its use_p_proc is the template's, but start locks it
+    // (obj_lock) at every map load, map_enter_p_proc is empty, and its lock is the door's own (obj_is_locked): Unlock_Lock at
+    // -20 and 45 XP once (LVAR 4); Disarm_Traps finds the trap with 25 XP once (LVAR 5), then disarms it (LVAR 0 = 1).
+    public const string VicDoorProgram = "scripts/kivicdor.int";
+    public const int VicDoorSize = 8364;
+    public const string VicDoorHash = "17456774D3519C02FC69AC465FCDA79220228EB043D55BAE0A69978E269A4547";
+
     public static TemplateDoorScript? Match(IntProgram program)
     {
+        if (program.Source is { Path: VicDoorProgram, Size: VicDoorSize, Sha256: VicDoorHash })
+            return new(program.Source.Path, 0, null, null, true, -20, 45)
+                { RelocksOnLoad = true, NoticeVariable = 1, PickOnceVariable = 4, FindOnceVariable = 5, FindExperience = 25 };
         var wild = new Dictionary<char, int>();
         if (!Matches(program, "use_p_proc", Use, wild) && !Matches(program, "use_p_proc", UseVanilla, wild = new()) || wild['N'] != wild['T'] + 1) return null;
         var enter = new Dictionary<char, int>();
@@ -90,6 +110,7 @@ public static class TemplateDoorProfile
     {
         int[] locals = Locals(map, sid);
         int Get(int index) => index < locals.Length ? locals[index] : 0;
+        if (script.RelocksOnLoad) return new(script, true, Get(script.TrapVariable) == 0);
         if (script.LockVariable is int lockVariable)
         {
             bool first = Get(script.FirstEntryVariable!.Value) == 0;

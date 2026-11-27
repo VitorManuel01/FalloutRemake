@@ -43,6 +43,10 @@ public sealed class DoorSession
     internal Func<MapObject[]>? AdditionalActors { get; set; }
     internal Func<string, DoorState?>? ProjectDoor { get; set; }
     internal Func<string, bool>? AllowTempleExitUse { get; set; }
+    /// <summary>KLA-001 slice 38: the world's use_p_proc for a template door with an armed trap it handles (Traps roll).</summary>
+    internal Func<string, DoorUseStatus>? TrapUse { get; set; }
+    /// <summary>The XP a relocking template door's pick gives (once, from its script locals), applied by the world.</summary>
+    internal Func<string, int, int>? PickAward { get; set; }
     internal Func<int, IEnumerable<int>>? HazardHexesAt { get; set; }
     public TempleDoorSnapshot? TempleDoor => _temple?.Snapshot;
     /// <summary>Raised with the XP a lock gives (the Temple door's script, pcAddExperience): the world adds Swift Learner's share.</summary>
@@ -86,7 +90,7 @@ public sealed class DoorSession
             if (value == null || value.Key == null || !_doors.TryGetValue(value.Key, out DoorState? source) || restored.ContainsKey(value.Key))
                 throw new InvalidDataException("Checkpoint contains an unknown or duplicate door key.");
             bool adapted = _temple?.SourceKey == value.Key;
-            bool template = _templates.TryGetValue(value.Key, out TemplateDoorInstance? instance) && !instance.TrapArmed;
+            bool template = _templates.TryGetValue(value.Key, out TemplateDoorInstance? instance) && (!instance.TrapArmed || instance.Script.NoticeVariable != null);
             // A picked template door: locked by map_enter, now unlocked (or jammed while still locked) — only with verified lockpicking.
             bool picked = template && instance!.Locked && instance.Script.LockpickModifier != null;
             int originalFlags = source.Source.Header.Flags, originalOpen = Baseline(source).OpenFlags;
@@ -152,12 +156,26 @@ public sealed class DoorSession
     }
     // Lockpick_Door: success sets LVAR 0 = 1 and unlocks; the XP comes once (LVAR 5), and a door unlocks only once (relocking is
     // not modeled), so an unlocked door that map_enter locked is exactly the receipt of that XP. A critical failure jams the lock.
+    /// <summary>A handled trap changed (noticed or spent): the instance follows the script's trap variable.</summary>
+    internal void SetTemplateTrapArmed(string key, bool armed)
+    {
+        if (!_templates.TryGetValue(key, out TemplateDoorInstance? instance) || instance.TrapArmed == armed) return;
+        var next = new Dictionary<string, TemplateDoorInstance>(_templates) { [key] = instance with { TrapArmed = armed } };
+        _templates = next; _revision++;
+    }
+    /// <summary>start's obj_lock at a map load: the relocking template doors are locked again.</summary>
+    internal void RelockOnLoad()
+    {
+        foreach (var (key, instance) in _templates)
+            if (instance.Script.RelocksOnLoad && _doors.TryGetValue(key, out DoorState? door) && !door.IsLocked)
+            { _doors[key] = door with { OpenFlags = door.OpenFlags | Locked }; _revision++; }
+    }
     private static (DoorState, int) ApplyTemplatePick(DoorState door, TemplateDoorInstance template, SkillRollOutcome outcome) =>
         outcome is SkillRollOutcome.Success or SkillRollOutcome.CriticalSuccess
             ? (door with { OpenFlags = door.OpenFlags & ~(Locked | Jammed) }, template.Script.LockpickExperience!.Value)
             : (outcome == SkillRollOutcome.CriticalFailure ? door with { OpenFlags = door.OpenFlags | Jammed } : door, 0);
     /// <summary>XP from template doors picked open (Lockpick_Door's give_exp_points), derived from their saved lock state.</summary>
-    public int TemplateExperience => _templates.Where(p => p.Value.Locked && _doors.TryGetValue(p.Key, out DoorState? door) && !door.IsLocked)
+    public int TemplateExperience => _templates.Where(p => !p.Value.Script.RelocksOnLoad && p.Value.Locked && _doors.TryGetValue(p.Key, out DoorState? door) && !door.IsLocked)
         .Sum(p => p.Value.Script.LockpickExperience ?? 0);
     private DoorState Baseline(DoorState source)
     {
@@ -221,7 +239,10 @@ public sealed class DoorSession
         }
         bool adapted = _temple?.SourceKey == key;
         // A template door with its trap off behaves as the engine's default use (use_p_proc only refuses it when locked).
-        bool template = _templates.TryGetValue(key, out TemplateDoorInstance? instance) && !instance.TrapArmed;
+        // KLA-001 slice 38: one whose armed trap the world handles (TrapUse) is usable too: use_p_proc rolls Traps first.
+        bool handledTrap = _templates.TryGetValue(key, out TemplateDoorInstance? instance) && instance.TrapArmed
+            && instance.Script.NoticeVariable != null && TrapUse != null;
+        bool template = instance != null && (!instance.TrapArmed || handledTrap);
         // Lockpick on a template door: only unlocking (use_skill_on_p_proc → Unlock_Lock), and only for the verified RPU procedures.
         bool templatePick = template && instance!.Script.LockpickModifier != null && door.IsLocked;
         if (lockpick && !adapted && !templatePick || door.Scripted && !adapted && !template && !poweredDoor && key != _initialGateKey
@@ -229,7 +250,7 @@ public sealed class DoorSession
             return DoorUseStatus.ScriptRequired;
         if (door.IsOpen != ((door.Flags & HexNavigation.NoBlock) != 0)) return DoorUseStatus.Inconsistent;
         if (lockpick && door.IsJammed) return DoorUseStatus.Jammed;
-        if (!lockpick && door.IsLocked) return DoorUseStatus.Locked;
+        if (!lockpick && door.IsLocked && !handledTrap) return DoorUseStatus.Locked;
         if (moving || _resolving) return DoorUseStatus.Busy;
         HexNavigation navigation = Navigation(elevation);
         if (navigation.IsExit(actorHex)) return DoorUseStatus.AtExit;
@@ -241,6 +262,9 @@ public sealed class DoorSession
     {
         DoorUseStatus status = CanToggle(key, actorHex, elevation, moving);
         if (status != DoorUseStatus.Ready) return status;
+        // KLA-001 slice 38: an armed, handled trap: use_p_proc's Traps roll happens instead of the use.
+        if (_templates.TryGetValue(key, out TemplateDoorInstance? trapped) && trapped.TrapArmed && trapped.Script.NoticeVariable != null && TrapUse != null)
+            return TrapUse(key);
         DoorState door = _doors[key]; bool open = !door.IsOpen;
         int openFlags = key == _poweredDoorKey ? door.OpenFlags & ~Jammed : door.OpenFlags;
         _doors[key] = door with { Flags = open ? door.Flags | OpenDoorMask : door.Flags & ~OpenDoorMask,
@@ -264,6 +288,9 @@ public sealed class DoorSession
         if (!Enum.IsDefined(outcome)) throw new ArgumentOutOfRangeException(nameof(resolve), "Unknown roll outcome.");
         (DoorState state, int award) = template == null ? _temple!.Apply(_doors[key], outcome) : ApplyTemplatePick(_doors[key], template, outcome);
         _doors[key] = state; _revision++;
+        // KLA-001 slice 38: a relocking door's pick XP comes once, from its script locals: the world applies it.
+        if (template is { Script.RelocksOnLoad: true })
+            return new LockpickResult(DoorUseStatus.Ready, outcome, award > 0 ? PickAward?.Invoke(key, award) ?? 0 : 0);
         if (award > 0) ExperienceGained?.Invoke(award);
         return new LockpickResult(DoorUseStatus.Ready, outcome, award);
     }
