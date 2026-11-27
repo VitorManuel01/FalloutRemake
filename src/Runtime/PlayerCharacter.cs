@@ -244,6 +244,17 @@ public sealed class PlayerCharacter
         return sheet;
     }
 
+    /// <summary>KLA-001 slice 29: bonus stats on healing rate (14, radiation sickness) and radiation resistance (31, Rad-X). Never saved.</summary>
+    public int HealingRateBonus { get; private set; }
+    public int RadiationResistanceBonus { get; private set; }
+    public PlayerCharacter WithDerivedBonus(int healingRate, int radiationResistance)
+    {
+        if (healingRate == HealingRateBonus && radiationResistance == RadiationResistanceBonus) return this;
+        var sheet = (PlayerCharacter)MemberwiseClone();
+        sheet._creation = Creation; sheet.HealingRateBonus = healingRate; sheet.RadiationResistanceBonus = radiationResistance;
+        return sheet;
+    }
+
     /// <summary>Skill points scripts forced on the dude (critter_mod_skill → CE skillAddForce), per skill. Never saved with the character.</summary>
     public IReadOnlyList<int> ScriptSkillPoints { get; private set; } = new int[CharacterSkill.Count];
 
@@ -286,7 +297,7 @@ public sealed class PlayerCharacter
     public int MeleeDamage => Math.Max(Effective.Strength - 5, 1) + (Has(CharacterTrait.HeavyHanded) ? 4 : 0) + Perks.StatBonus(11);
     public int CarryWeight => 25 + 25 * Effective.Strength - (Has(CharacterTrait.SmallFrame) ? 10 * Effective.Strength : 0) + Perks.StatBonus(12);
     public int Sequence => 2 * Effective.Perception + (Has(CharacterTrait.Kamikaze) ? 5 : 0) + Perks.StatBonus(13);
-    public int HealingRate => Math.Max(Effective.Endurance / 3, 1) + (Has(CharacterTrait.FastMetabolism) ? 2 : 0) + Perks.StatBonus(14);
+    public int HealingRate => Math.Max(0, Math.Max(Effective.Endurance / 3, 1) + (Has(CharacterTrait.FastMetabolism) ? 2 : 0) + Perks.StatBonus(14) + HealingRateBonus);
     public int CriticalChance => Effective.Luck + (Has(CharacterTrait.Finesse) ? 10 : 0) + Perks.StatBonus(15);
     /// <summary>CE STAT_BETTER_CRITICALS: Heavy Handed -30, the Better Criticals perk +20.</summary>
     public int BetterCriticals => (Has(CharacterTrait.HeavyHanded) ? -30 : 0) + Perks.StatBonus(16);
@@ -294,7 +305,7 @@ public sealed class PlayerCharacter
     public int ThresholdBonus(int damageType) => Perks.StatBonus(17 + damageType);
     public int ResistanceBonus(int damageType) => Perks.StatBonus(24 + damageType);
     // Fast Metabolism removes the base value only; the armor perk's bonus still counts, clamped to CE's 0–95.
-    public int RadiationResistance => Math.Clamp((Has(CharacterTrait.FastMetabolism) ? 0 : 2 * Effective.Endurance) + Armor.RadiationResistance + Perks.StatBonus(31), 0, 95);
+    public int RadiationResistance => Math.Clamp((Has(CharacterTrait.FastMetabolism) ? 0 : 2 * Effective.Endurance) + Armor.RadiationResistance + Perks.StatBonus(31) + RadiationResistanceBonus, 0, 95);
     public int PoisonResistance => Math.Clamp((Has(CharacterTrait.FastMetabolism) ? 0 : 5 * Effective.Endurance) + Perks.StatBonus(32), 0, 95);
 
     /// <summary>CE skillGetValue for the player (normal difficulty, traits and perkGetSkillModifier), capped at 300.</summary>

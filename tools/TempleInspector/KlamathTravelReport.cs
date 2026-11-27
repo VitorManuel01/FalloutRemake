@@ -50,6 +50,9 @@ public static class KlamathTravelReport
         var legs = new List<object>();
         int saves = 0, ladderRotation = -1;
 
+        // KLA-001 slice 29: item.msg 1/2 ("You gained/lost %d %s.") with stat.msg's name, as CE _perform_drug_effect prints them.
+        string DrugLine(int change, int stat) => string.Format((profile.GameMessage("item", change < 0 ? 2 : 1) ?? "?").Replace("%d", "{0}").Replace("%s", "{1}"),
+            Math.Abs(change), profile.GameMessage("stat", 100 + stat));
         WorldSession Saved(string leg, IReadOnlyList<int>? allowedMaps = null)
         {
             var checkpoint = CheckpointFile.Decode(CheckpointFile.Encode(world.Capture(catalog.Source.Sha256)));
@@ -1194,6 +1197,46 @@ public static class KlamathTravelReport
                     throw new InvalidOperationException($"The native Rubber Boots pickup did not follow a walk through goo with real gecko combat at {world.Location}.");
                 world = Saved("carrying the original Rubber Boots");
                 if (Boots() != 1) throw new InvalidOperationException("The original Rubber Boots did not survive save/load.");
+                // KLA-001 slice 29: the locker's original Rad-X (PID 109), taken and used in a fork of the route.
+                object RadX()
+                {
+                    var route = world;
+                    world = Saved("Rad-X fork at the boots locker");
+                    var native = locker.Inventory.Single(i => i.Object.Header.Pid == RadiationDrugProfile.RadXPid).Object;
+                    if (world.TakeItem(locker.Key, native.Key, 1, false) != ItemTakeStatus.Ready)
+                        throw new InvalidOperationException("The boots locker did not yield its original Rad-X.");
+                    var pill = world.Carried.Single(c => c.Source.Key == native.Key);
+                    int baseline = world.Sheet.RadiationResistance;
+                    world.TakeRadiationLines();
+                    if (world.CanUseDrug(pill, false) != DrugUseStatus.Ready || world.UseDrug(pill, new SeededCombatRandom(29), false).Status != DrugUseStatus.Ready)
+                        throw new InvalidOperationException("The original Rad-X could not be taken.");
+                    int dosed = Math.Min(95, baseline + 50);
+                    var taken = world.TakeRadiationLines();
+                    if (world.Sheet.RadiationResistance != dosed || world.RadiationResistanceDrugBonus != 50 || world.Carried.Any(c => c.Source.Key == native.Key)
+                        || !taken.SequenceEqual(new[] { DrugLine(dosed - baseline, RadiationRules.ResistanceStat) }))
+                        throw new InvalidOperationException($"Rad-X gave {world.Sheet.RadiationResistance}% from {baseline}%: {string.Join(" | ", taken)}.");
+                    world = Saved("Rad-X acting");
+                    if (world.Sheet.RadiationResistance != dosed || world.DrugEvents.Count(e => e.Pid == RadiationDrugProfile.RadXPid) != 2)
+                        throw new InvalidOperationException("Save/load lost Rad-X's bonus or its reversals.");
+                    var stages = new List<int> { world.Sheet.RadiationResistance };
+                    foreach (int bonus in new[] { 25, 0 })
+                    {
+                        int before = world.Sheet.RadiationResistance;
+                        world.AdvanceTime(1440 * 600);
+                        int after = world.Sheet.RadiationResistance;
+                        var lines = world.TakeRadiationLines().Where(l => l.Contains(profile.GameMessage("stat", 131)!, StringComparison.Ordinal)).ToArray();
+                        if (world.RadiationResistanceDrugBonus != bonus || after != Math.Min(95, baseline + bonus)
+                            || !lines.SequenceEqual(after == before ? Array.Empty<string>() : new[] { DrugLine(after - before, RadiationRules.ResistanceStat) }))
+                            throw new InvalidOperationException($"Rad-X's reversal left {after}% (bonus {world.RadiationResistanceDrugBonus}).");
+                        world = Saved($"Rad-X bonus {bonus}");
+                        if (world.Sheet.RadiationResistance != after) throw new InvalidOperationException("Save/load changed Rad-X's remaining bonus.");
+                        stages.Add(after);
+                    }
+                    var result = new { Item = native.Key, Baseline = baseline, Stages = stages, Line = taken.Single(), Restored = true };
+                    world = route;
+                    return result;
+                }
+                object radX = RadX();
                 Reach("walk from the locker to the eastern goo edge", new[] { eastDry }, allowPlacement: false, onStep: Walked);
                 var protectedGlobals = Globals();
                 var protectedStep = WetStep(eastWet, eastSid, new CombatTests.Scripted(100), 0);
@@ -1206,7 +1249,7 @@ public static class KlamathTravelReport
                     throw new InvalidOperationException("The worn-out Rubber Boots returned to the pack or the original locker after save/load.");
                 DryStep(eastDry);
                 var afterWear = WetStep(eastWet, eastSid, new CombatTests.Scripted(), 2);
-                return new { Status = "TOXIC_GOO_OK", Spatials = spatials.Length, Unprotected = unprotected,
+                return new { Status = "TOXIC_GOO_OK", Spatials = spatials.Length, Unprotected = unprotected, RadX = radX,
                     Locker = locker.Key, Boots = pair.Key, GeckoFights = geckoFights, ApproachGoo = roamingHits,
                     Protected = protectedStep, Worn = wear, AfterWear = afterWear, CombatStepChecked = true, Restored = true };
             }
@@ -1400,6 +1443,42 @@ public static class KlamathTravelReport
                 || escortStart.Hex != smiley.Header.Tile || world.SmileyRescued || world.PartyMembers().Any(o => o.Key == smiley.Key) || world.Experience != experience)
                 throw new InvalidOperationException($"Smiley did not start the cave escort without joining the party: {talk.Stop} {talk.Problem}.");
             world = Saved("Smiley following on elevation 1");
+            // KLA-001 slice 29: the original RadAway (PID 48) of the elevation-1 box at 17248, in a fork of the escort. A fixture
+            // dose (ExposeRadiation, 200 rads) makes its −25 / −50 / −75 visible; the cave's own geckos give 0–1 rad a bite.
+            object RadAway()
+            {
+                var route = world;
+                world = Saved("RadAway fork on elevation 1");
+                var box = world.Current.Map.AllObjects.Single(o => o.Header.Tile == 17248 && o.Header.Elevation == 1
+                    && o.Inventory.Any(i => i.Object.Header.Pid == RadiationDrugProfile.RadAwayPid));
+                var native = box.Inventory.First(i => i.Object.Header.Pid == RadiationDrugProfile.RadAwayPid).Object;
+                Reach("walk to the elevation-1 RadAway box", Beside(box.Header.Tile), allowPlacement: false);
+                if (world.TakeItem(box.Key, native.Key, 1, false) != ItemTakeStatus.Ready)
+                    throw new InvalidOperationException("The elevation-1 box did not yield its original RadAway.");
+                world.ExposeRadiation(200);
+                int start = world.Radiation;
+                world.TakeRadiationLines();
+                var dose = world.Carried.Single(c => c.Source.Key == native.Key);
+                if (world.UseDrug(dose, new SeededCombatRandom(29), false).Status != DrugUseStatus.Ready || world.Radiation != start - 25
+                    || !world.TakeRadiationLines().SequenceEqual(new[] { DrugLine(-25, RadiationRules.CurrentRadiationStat) }))
+                    throw new InvalidOperationException($"RadAway's first effect left {world.Radiation} rads from {start}.");
+                world = Saved("RadAway acting");
+                var stages = new List<int> { world.Radiation };
+                foreach (var (minutes, total) in new[] { (120, 75), (120, 150) })
+                {
+                    world.AdvanceTime(minutes * 600);
+                    var lines = world.TakeRadiationLines().Where(l => l.Contains(profile.GameMessage("stat", 137)!, StringComparison.Ordinal)).ToArray();
+                    if (world.Radiation != start - total || lines.Length != 1)
+                        throw new InvalidOperationException($"RadAway left {world.Radiation} rads after {minutes} more minutes.");
+                    world = Saved($"RadAway {total} rads removed");
+                    stages.Add(world.Radiation);
+                }
+                if (world.DrugEvents.Any(e => e.Pid == RadiationDrugProfile.RadAwayPid)) throw new InvalidOperationException("RadAway left events queued.");
+                var result = new { Box = box.Key, Item = native.Key, FixtureDose = 200, Start = start, Stages = stages, Restored = true };
+                world = route;
+                return result;
+            }
+            object radAway = RadAway();
             if (world.SmileyEscort != escortStart || SmileyLocal() != 1 || world.SmileyRescued)
                 throw new InvalidOperationException("Reload changed the active lower-cave escort.");
 
@@ -1580,7 +1659,7 @@ public static class KlamathTravelReport
                 RefusedBeforeDiscovery = true, KnownAfterDiscovery = true, CaveEntry = caveEntry, ExitHex = exitHex,
                 CitySource = entrancesFile.Source, CityEntrance = caveEntrance, MapZeroMarkers = mapZero, Returned = returned, Restored = true,
                 Smiley = new { Status = "SMILEY_RESCUE_OK", Key = smiley.Key, Dialogue = rescueDialogue, Descended = lowerCave,
-                    EscortStart = escortStart, EscortAtLadder = escortAtLadder, SurfaceArrival = surfaceArrival, EscortOnSurface = escortSurface,
+                    RadAway = radAway, EscortStart = escortStart, EscortAtLadder = escortAtLadder, SurfaceArrival = surfaceArrival, EscortOnSurface = escortSurface,
                     SafetyHex = safetyHex, SmileySafeAt = savedInSafety.Header.Tile, Experience = 1000, Karma = 75, Reputation = 8,
                     DowntownState = Global(rescueGlobal), DowntownActor = new { townSmiley.Key, townSmiley.Header.Tile, townSmiley.Header.Elevation },
                     ArdinAcknowledged = true, GeckoSkinning = world.Sheet.Perks.Rank(Perk.GeckoSkinning), Restored = true, Combat = smileyCombat },

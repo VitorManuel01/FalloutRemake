@@ -24,18 +24,27 @@ public partial class TemplePreview
         ApplyGameTime(ticks);
     }
 
+    // KLA-001 slice 29: radiation sickness and the radiation drugs print to the HUD log (misc.msg, item.msg), as CE's monitor.
+    private void ShowRadiationLines()
+    {
+        if (_campaign == null) return;
+        foreach (string line in _campaign.TakeRadiationLines()) _hud.Modular.AppendLog("exploration", line, repeat: true);
+    }
+
     private void ApplyGameTime(int ticks)
     {
         DudeSneak sneak = _campaign!.Sneak;
         WorldTimeAdvance step = _campaign.AdvanceTime(ticks, _test && !_wanderInChecks ? null : _wanderRandom, ReservedForWalker(), _sneakRandom);
         // A sneak event changed the roll: the creatures look again.
         if (_campaign.Sneak != sneak) _encounterCheckedHex = -1;
+        ShowRadiationLines();
         if (step.Died)
         {
-            bool caveInDeath = _campaign.HitPoints <= 0;
+            bool radiationDeath = _campaign.RadiationDeath, caveInDeath = !radiationDeath && _campaign.HitPoints <= 0;
             ResetWalker();
-            NavigationStatus(caveInDeath ? "Você morreu no desabamento." : "Você morreu envenenado · a prévia voltou ao início do Templo.");
-            GD.Print(caveInDeath ? "CAVE_IN_DEATH" : "POISON_DEATH");
+            NavigationStatus(radiationDeath ? "Você morreu de doença por radiação · a prévia voltou ao início do Templo."
+                : caveInDeath ? "Você morreu no desabamento." : "Você morreu envenenado · a prévia voltou ao início do Templo.");
+            GD.Print(radiationDeath ? "RADIATION_DEATH" : caveInDeath ? "CAVE_IN_DEATH" : "POISON_DEATH");
             return;
         }
         ShowWanderers(step.Wandered);

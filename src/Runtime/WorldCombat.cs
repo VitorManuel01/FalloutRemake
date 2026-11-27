@@ -87,6 +87,8 @@ public sealed partial class WorldSession
         AdvanceRatCollapse(_gameTime);
         if (HitPoints <= 0) return new(lost, true, _poison, Array.Empty<string>());
         ProcessDrugEvents(_gameTime);
+        // KLA-001 slice 29: the radiation queue and the midnight checks (WorldRadiation).
+        if (AdvanceRadiation(_gameTime)) return new(lost, true, _poison, Array.Empty<string>());
         AdvanceSneak(sneakRandom ?? random);
         UpdateMorlisFlintWatch();
         string[] moved = random == null ? Array.Empty<string>()
@@ -230,7 +232,7 @@ public sealed partial class WorldSession
         _combatExperience += awarded; GainExperience(awarded);
         _playerDamage = players[0].Stats.MaxHitPoints - players[0].HitPoints;
         _poison = players[0].Poison;
-        _radiation = (int)Math.Min(int.MaxValue, (long)_radiation + fight.Log.OfType<RadiationExposure>().Sum(e => e.Dose));
+        ExposeRadiation((int)Math.Min(int.MaxValue, fight.Log.OfType<RadiationExposure>().Sum(e => (long)e.Dose)));
         _gameTime = fight.GameTime; _playerCrippled = players[0].Conditions; KeepHand(players[0]);
         // The doses' timed effects start when each was taken; those already due by the fight's end apply now.
         foreach (HealingUsed dose in taken) TakeHealingPowderPenalty(Math.Max(dose.GameTime, CriticalRules.GameStartTicks));
@@ -254,13 +256,13 @@ public sealed partial class WorldSession
         _goo = NoGooEffects; _fightGoo = null;
         _defeated.Clear(); _survivors.Clear(); _combatExperience = 0; _playerDamage = 0; _poison = PoisonState.None; _activeFight = null; ResetWandering();
         _explosionStruck = null; _critterRuns.Clear();
-        _gameTime = CriticalRules.GameStartTicks; _playerCrippled = DamageFlags.None; ResetHands(); ResetDrugs();
+        _gameTime = CriticalRules.GameStartTicks; _playerCrippled = DamageFlags.None; ResetHands(); ResetDrugs(); ResetRadiationSickness();
     }
 
     private SavedCombat CaptureCombat() => new(Defeated.ToArray(), _combatExperience, PlayerHitPoints, _survivors.Count == 0 ? null : Survivors.ToArray(),
         _poison.Active ? new SavedPoison(_poison.Level, _poison.TicksLeft) : null, _gameTime == CriticalRules.GameStartTicks ? null : _gameTime,
         _playerCrippled == DamageFlags.None ? null : (int)_playerCrippled, CaptureHands(),
-        _radiation == 0 ? null : _radiation, CaptureKlamathGeckoPelts(), _goo == NoGooEffects ? null : _goo);
+        _radiation == 0 ? null : _radiation, CaptureKlamathGeckoPelts(), _goo == NoGooEffects ? null : _goo, CaptureRadiationSickness());
 
     // Older checkpoints were capped at 64. Admit the additional source-verified Klamath rosters.
     private int CombatRecordLimit() => 64 + _areas.Values.Where(a => KlamathRats.VerifiedMap(a.Map) || KlamathGeckos.VerifiedMap(a.Map) || KlamathCanyon.VerifiedMap(a.Map))
@@ -356,10 +358,11 @@ public sealed partial class WorldSession
         _playerCrippled = (DamageFlags)(saved.PlayerCrippled ?? 0);
         if (saved.Radiation is int exposure)
         {
-            if (exposure <= 0 || !_areas.Values.Any(area => KlamathGeckos.VerifiedMap(area.Map)))
-                throw new InvalidDataException("Checkpoint radiation has no exposure in a verified Klamath cave.");
+            // KLA-001 slice 29: rads are a general stat now (sickness, RadAway), so any positive dose is accepted.
+            if (exposure <= 0) throw new InvalidDataException("Checkpoint radiation is not a positive dose.");
             _radiation = exposure;
         }
+        RestoreRadiationSickness(saved.RadiationSickness);
     }
 
     // Hostile encounter creatures: Giant Ant (PID 382), Radscorpion (PID 5), and Spore Plant (PID 16).

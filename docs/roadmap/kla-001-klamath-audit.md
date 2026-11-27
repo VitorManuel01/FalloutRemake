@@ -743,7 +743,7 @@ original da barreira do Templo na RPU e no Vanilla. O self-test passou com 716 g
 
 **Diferenças para o CE.** O início da luta usa as regras de alcance e trajeto do combate do remake. O passeio
 aleatório do `critter_p_proc` e a reação de `pickup_p_proc` seguem sem implementação. A dose acumula e aparece
-no log. Os estágios de doença e o tratamento da radiação seguem pendentes. As poças (`ktgoo.int`) são uma
+no log. Os estágios de doença e o tratamento da radiação entraram na fatia 29 (seção 34). As poças (`ktgoo.int`) são uma
 rotina diferente, com dano de plasma, proteção das botas e contadores de mutação. As poças, o elevador e a
 participação de Smiley no combate ficam fora desta fatia.
 
@@ -1229,3 +1229,66 @@ cenário comum.
 A `Validate-Temple` passou com 35/35 na RPU (com o marcador `KLA001_BULLETIN_BOARD_OK` no `godot-klamath`) e 34/34 no Vanilla.
 [KlamathTalkReport.cs](../../tools/TempleInspector/KlamathTalkReport.cs)
 [KlamathTravelPreviewChecks.cs](../../src/Preview/KlamathTravelPreviewChecks.cs)
+
+## 34. Fatia 29 — doença por radiação e tratamento
+
+**Doença** (CE `critter.cc`; [WorldRadiation.cs](../../src/Runtime/WorldRadiation.cs)):
+- Uma dose positiva já reduzida pela resistência marca o dude como irradiado (`CRITTER_RADIATED`, `ExposeRadiation`).
+  Doses de 10 ou mais mostram a mensagem 1007 do `misc.msg`. A mordida do Golden Gecko passa a usar esse caminho.
+- **Meia-noite** (`gameTimeEventProcess` → `_critter_check_rads`). Se o dude foi irradiado, o nível vem dos rads (acima
+  de 99, 199, 399, 599 e 999). Ele rola Resistência (1–10 contra EN + 2, 0, −2, −4, −6, −8), e uma falha piora o nível em
+  um. Se o nível ficar acima do último evento na fila, entra um evento de dano para daqui a 4–18 horas.
+- **Evento de dano** (`radiationEventProcess`). Ele encerra os eventos pendentes; uma cura pendente cura na hora, com a
+  mensagem 3003. Depois agenda a sua própria cura para 7 dias e aplica a linha `nível − 1` de `gRadiationEffectPenalties`:
+  bônus em ST, PE, EN, CH, IN, AG, na taxa de cura e o dano em HP. A mensagem é 1000 + nível − 1.
+  - O nível 1 só mostra a mensagem, porque a linha 0 é toda zero.
+  - Um atributo primário abaixo de 1, ou HP zerado, mata o dude (mensagem 1006). A prévia avisa "doença por radiação"
+    e reinicia.
+- A penalidade em vigor é a da cura que está na fila, então ela não fica salva à parte. A taxa de cura fica no mínimo 0,
+  e o descanso "até curar" recusa quando ela é 0.
+- O relógio da fila acompanha o `AdvanceTime`. A meia-noite que cair durante um combate é processada no passo seguinte
+  de exploração.
+
+**Tratamento** (PROs fixados por tamanho e SHA-256, iguais na RPU e no Vanilla; [WorldDrugs.cs](../../src/Runtime/WorldDrugs.cs)):
+
+| Remédio | PID | Agora | Depois |
+|---|---:|---|---|
+| RadAway | 48 | −25 rads (stat 37) | −50 em 120 min, −75 em 240 min |
+| Rad-X | 109 | +50% de resistência (stat 31) | −25% em 1440 min, −25% em 2880 min |
+
+- Os efeitos usam o `critterAdjustRadiation` e o bônus de stat. O log mostra o `item.msg` 1 ou 2 com o nome do
+  `stat.msg`, ou "Nothing happens." (10) quando o efeito imediato não muda nada.
+- Nas Toxic Caves da RPU há Rad-X no armário das botas (23712/e0), RadAway na caixa 17248/e1, e os dois no armário
+  19287/e2.
+- Os dois remédios entram pela bolsa, fora de combate.
+
+**Checkpoint v14.**
+- O bloco opcional `Combat.RadiationSickness` guarda a marca de irradiado, a fila de eventos e o relógio, quando ele
+  difere do do jogo. A carga exige no máximo um evento de dano (até 18 h) e uma cura (até 7 dias), com níveis 1–6, e o
+  dano pior que a cura.
+- `Drugs.Events` aceita os eventos do RadAway e do Rad-X, e o bônus do Rad-X é recalculado pelas reversões pendentes.
+- `Combat.Radiation` deixou de exigir uma caverna de Klamath, porque os rads agora são uma estatística geral.
+- O RadAway e o Rad-X consumidos passam na validação de itens consumidos.
+
+**Diferenças para o CE.**
+- **Vício do RadAway:** a chance de 10% e a abstinência não são modeladas.
+- **Contador Geiger:** as mensagens 1008 e 1009 do contador ligado ficam de fora.
+- **Teste de morte:** usa o SPECIAL efetivo sem a trava de 1–10. O CE usa o atributo-base com traços.
+- **Combate:** os remédios de radiação ainda não podem ser usados.
+
+**Verificação.**
+- **Self-test:** 4 grupos novos (`RadiationTests`, 730 no total):
+  - níveis e tabelas;
+  - a checagem de meia-noite com 450 rads e EN falha até o nível 4, que tira 2 de ST, 1 de EN e 2 de AG, 5 de HP e 5 da
+    taxa de cura. A cura vem 7 dias depois, e tudo passa pelo save/load;
+  - um teste de EN aprovado não agenda nada, e um nível pior cura o anterior antes de aplicar;
+  - a morte com 1200 rads;
+  - quatro filas forjadas recusadas.
+- **`--klamath-travel-report` da RPU** (`KLAMATH_TRAVEL_OK`, 112 save/loads), em cópias da rota real:
+  - **Rad-X do armário das botas:** a resistência passou de 10% a 60%, com "You gained 50 Radiation Resistance.". Depois
+    caiu a 35% em 24 h e a 10% em 48 h, e cada etapa voltou igual depois do save/load.
+  - **RadAway da caixa da e1:** com uma dose de fixture de 200 rads, foi de 201 para 176, 126 e 51 rads.
+- O relatório também passou no Vanilla, e o `--klamath-talk-report` passou nos dois.
+A `Validate-Temple` passou com 35/35 na RPU e 34/34 no Vanilla.
+[RadiationTests.cs](../../tools/TempleInspector/RadiationTests.cs)
+[KlamathTravelReport.cs](../../tools/TempleInspector/KlamathTravelReport.cs)

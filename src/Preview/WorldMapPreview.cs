@@ -64,7 +64,7 @@ public partial class TemplePreview
             if (!step.Died) return;
             CloseWorldMapWindow();
             ResetWalker();
-            NavigationStatus("Você morreu envenenado durante a marcha.");
+            NavigationStatus(_campaign?.RadiationDeath == true ? "Você morreu de doença por radiação durante a marcha." : "Você morreu envenenado durante a marcha.");
         };
         dialog.SaveRequested = SaveCheckpoint;
         dialog.LoadRequested = LoadCheckpoint;

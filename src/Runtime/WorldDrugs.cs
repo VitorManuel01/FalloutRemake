@@ -54,6 +54,13 @@ public sealed partial class WorldSession
         ArgumentNullException.ThrowIfNull(random);
         DrugUseStatus status = CanUseDrug(item, moving);
         if (status != DrugUseStatus.Ready) return new(status);
+        // KLA-001 slice 29: RadAway and Rad-X (WorldRadiation).
+        if (RadiationDrugProfile.Supported(CarriedPrototype(item)) is { } radiationDrug)
+        {
+            if (_areas[item.Map].Items.ConsumeCarried(item.OwnerKey, item.Source.Key, 1) != ItemUseStatus.Ready) return new(DrugUseStatus.NoItem);
+            TakeRadiationDrug(radiationDrug, _gameTime);
+            return new(DrugUseStatus.Ready, HitPoints: HitPoints);
+        }
         if (_areas[item.Map].Items.ConsumeCarried(item.OwnerKey, item.Source.Key, 1) != ItemUseStatus.Ready) return new(DrugUseStatus.NoItem);
         int rolled = HealingDrugProfile.RollHealing(random), healed = Math.Min(rolled, _playerDamage);
         _playerDamage -= healed;
@@ -87,12 +94,13 @@ public sealed partial class WorldSession
     {
         foreach (SavedDrugEvent due in _drugEvents.Where(e => e.DueTick <= now).OrderBy(e => e.DueTick).ToArray())
         {
-            _drugBonus[due.Stat] += due.Amount;
             _drugEvents.Remove(due);
+            if (due.Stat is RadiationRules.ResistanceStat or RadiationRules.CurrentRadiationStat) RadiationDrugEffect(due.Stat, due.Amount, immediate: false);
+            else _drugBonus[due.Stat] += due.Amount;
         }
     }
 
-    private void ResetDrugs() { Array.Clear(_drugBonus); _drugEvents.Clear(); }
+    private void ResetDrugs() { Array.Clear(_drugBonus); _drugEvents.Clear(); _radiationResistanceBonus = 0; }
 
     private SavedDrugs? CaptureDrugs() => _drugBonus.All(b => b == 0) && _drugEvents.Count == 0 ? null
         : new SavedDrugs(_drugBonus.ToArray(), DrugEvents.ToArray());
@@ -107,12 +115,25 @@ public sealed partial class WorldSession
         if (saved == null) return;
         if (saved.Bonus is not { Length: 7 } || saved.Events == null || saved.Events.Any(e => e == null))
             throw new InvalidDataException("Checkpoint drug state is malformed.");
-        long latest = _gameTime + 360L * TicksPerMinute;
-        if (saved.Events.Any(e => e.Pid != HealingDrugProfile.Pid || e.Stat != 1 || e.Amount != 1 || e.DueTick <= _gameTime || e.DueTick > latest)
-            || saved.Bonus.Where((b, i) => i != 1 && b != 0).Any() || saved.Bonus[1] != -saved.Events.Length)
-            throw new InvalidDataException("Checkpoint drug state does not match Healing Powder's timed PE penalty.");
+        long Within(int minutes) => _gameTime + minutes * TicksPerMinute;
+        // Healing Powder's PE reversal; RadAway's delayed rads and Rad-X's resistance reversals (KLA-001 slice 29).
+        bool Known(SavedDrugEvent e) => e.DueTick > _gameTime && e switch
+        {
+            { Pid: HealingDrugProfile.Pid, Stat: 1, Amount: 1 } => e.DueTick <= Within(360),
+            { Pid: RadiationDrugProfile.RadAwayPid, Stat: RadiationRules.CurrentRadiationStat, Amount: -50 } => e.DueTick <= Within(120),
+            { Pid: RadiationDrugProfile.RadAwayPid, Stat: RadiationRules.CurrentRadiationStat, Amount: -75 } => e.DueTick <= Within(240),
+            { Pid: RadiationDrugProfile.RadXPid, Stat: RadiationRules.ResistanceStat, Amount: -25 } => e.DueTick <= Within(2880),
+            _ => false,
+        };
+        int powders = saved.Events.Count(e => e.Pid == HealingDrugProfile.Pid);
+        var radAway = saved.Events.Where(e => e.Pid == RadiationDrugProfile.RadAwayPid).ToArray();
+        if (saved.Events.Any(e => !Known(e)) || saved.Bonus.Where((b, i) => i != 1 && b != 0).Any() || saved.Bonus[1] != -powders
+            || radAway.Count(e => e.Amount == -50) > radAway.Count(e => e.Amount == -75))
+            throw new InvalidDataException("Checkpoint drug state does not match the supported drugs' timed effects.");
         saved.Bonus.CopyTo(_drugBonus, 0);
         _drugEvents.AddRange(saved.Events);
+        // Rad-X's bonus is what its queued reversals will take back.
+        _radiationResistanceBonus = -saved.Events.Where(e => e.Pid == RadiationDrugProfile.RadXPid).Sum(e => e.Amount);
     }
     /// <summary>Whether <see cref="UseDrug"/> would take the item now; changes nothing.</summary>
     public DrugUseStatus CanUseDrug(CarriedItem item, bool moving)
@@ -123,6 +144,10 @@ public sealed partial class WorldSession
         if (!_areas.TryGetValue(item.Map, out WorldArea? area)
             || area.Items.Carried.SingleOrDefault(c => c.OwnerKey == item.OwnerKey && c.Source.Key == item.Source.Key) is not { Quantity: > 0 } carried)
             return DrugUseStatus.NoItem;
-        return HealingDrugProfile.Supported(area.Items.PrototypeOf(carried.Source)) ? DrugUseStatus.Ready : DrugUseStatus.Unsupported;
+        Prototype? prototype = area.Items.PrototypeOf(carried.Source);
+        return HealingDrugProfile.Supported(prototype) || RadiationDrugProfile.Supported(prototype) != null ? DrugUseStatus.Ready : DrugUseStatus.Unsupported;
     }
+    private Prototype? CarriedPrototype(CarriedItem item) => _areas.TryGetValue(item.Map, out WorldArea? area)
+        && area.Items.Carried.SingleOrDefault(c => c.OwnerKey == item.OwnerKey && c.Source.Key == item.Source.Key) is { } carried
+        ? area.Items.PrototypeOf(carried.Source) : null;
 }

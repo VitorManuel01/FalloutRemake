@@ -268,13 +268,17 @@ public sealed class ScriptDialogueProfile
     /// <summary>inventry.msg (CE gInventoryMessageList: 50 nothing to steal, 29 the steal XP line).</summary>
     public string InventoryMessage(int id) => _inventoryMessage?.Invoke(id) ?? $"[inventory {id}]";
     private Func<int, string>? _inventoryMessage;
+    /// <summary>KLA-001 slice 29: a line of text/&lt;language&gt;/game/&lt;file&gt;.msg (misc, item, stat), or null when it is missing.</summary>
+    public string? GameMessage(string file, int id) => GameText?.Invoke(file, id);
+    internal Func<string, int, string?>? GameText { get; init; }
     public ScriptDialogueProfile WithSkillPrograms(IReadOnlyDictionary<string, IntProgram> programs, Func<int, string>? skillMessage = null,
         Func<int, string>? inventoryMessage = null)
     {
         var profile = new ScriptDialogueProfile(_programs, GlobalDefaults, _listPath, _messages, NameOf, DeclaredLocals, skillMessage)
             { SmokeVerified = SmokeVerified, SporePlantsVerified = SporePlantsVerified, ArgardenVerified = ArgardenVerified, GeckosVerified = GeckosVerified,
               BratVerified = BratVerified, ReadProgram = ReadProgram, GrazingStart = GrazingStart, ScriptName = ScriptName,
-              KeengDeathProgram = KeengDeathProgram, CanyonRobotProgram = CanyonRobotProgram, BoardProgram = BoardProgram, _inventoryMessage = inventoryMessage };
+              KeengDeathProgram = KeengDeathProgram, CanyonRobotProgram = CanyonRobotProgram, BoardProgram = BoardProgram, GameText = GameText,
+              _inventoryMessage = inventoryMessage };
         foreach (var (path, program) in programs) profile._skillPrograms[path] = program;
         return profile;
     }
@@ -375,6 +379,16 @@ public sealed class ScriptDialogueProfile
         try { inventoryText = MessageTextFile.Read(data.Read($"text/{text.Language}/game/inventry.msg")); }
         catch (Exception error) when (error is IOException or InvalidDataException or KeyNotFoundException) { }
         string InventoryLine(int id) => inventoryText?.Entries.TryGetValue(id, out var line) == true ? line.Text : $"[inventory {id}]";
+        var gameTexts = new System.Collections.Concurrent.ConcurrentDictionary<string, MessageTextFile?>(StringComparer.OrdinalIgnoreCase);
+        string? GameLine(string file, int id)
+        {
+            MessageTextFile? messages = gameTexts.GetOrAdd(file, name =>
+            {
+                try { return MessageTextFile.Read(data.Read($"text/{text.Language}/game/{name}.msg")); }
+                catch (Exception error) when (error is IOException or InvalidDataException or KeyNotFoundException) { return null; }
+            });
+            return messages?.Entries.TryGetValue(id, out var line) == true ? line.Text : null;
+        }
         bool garden = false;
         try { ArgardenHerbProfile.Verify(IntProgram.Read(data.Read(ArgardenHerbProfile.Program))); garden = true; }
         catch (Exception error) when (error is IOException or InvalidDataException or KeyNotFoundException) { }
@@ -411,7 +425,7 @@ public sealed class ScriptDialogueProfile
               ReadProgram = path => IntProgram.Read(data.Read(path)), GrazingStart = grazing, ScriptName = ScriptNameLine,
               KeengDeathProgram = VerifiedStandaloneProgram(KlamathRats.KeengProgram, 2108, KlamathRats.KeengHash),
               CanyonRobotProgram = VerifiedStandaloneProgram(KlamathCanyon.RobotProgram, 2836, KlamathCanyon.RobotHash),
-              BoardProgram = VerifiedStandaloneProgram(KlamathBoard.Program, KlamathBoard.Size, KlamathBoard.Hash) }
+              BoardProgram = VerifiedStandaloneProgram(KlamathBoard.Program, KlamathBoard.Size, KlamathBoard.Hash), GameText = GameLine }
             .WithSkillPrograms(skillPrograms, SkillLine, InventoryLine);
         if (data.IsCachedInstallation)
             CachedProfiles[(data.Root, data.ResolvedProfile)] = createdProfile;

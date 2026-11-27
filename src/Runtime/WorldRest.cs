@@ -76,6 +76,8 @@ public sealed partial class WorldSession
         RestStatus status = CanRest(moving);
         if (status != RestStatus.Ready) return new(status);
         if (HitPoints >= MaxHitPoints) return new(RestStatus.Healthy);
+        // KLA-001 slice 29: radiation sickness can bring the healing rate to 0, and resting then heals nothing.
+        if (Sheet.HealingRate <= 0) return new(RestStatus.InvalidDuration);
         var total = new RestTotal();
         int hours = (int)((double)(MaxHitPoints - HitPoints) / Sheet.HealingRate * 3.0);
         while (!total.Stopped && hours != 0)

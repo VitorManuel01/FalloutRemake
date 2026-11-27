@@ -150,7 +150,16 @@ public partial class TemplePreview
     private void UseDrugFromBag(CarriedItem item)
     {
         if (_campaign == null) return;
+        bool radiationDrug = item.Source.Header.Pid is RadiationDrugProfile.RadAwayPid or RadiationDrugProfile.RadXPid;
         DrugUseResult result = _campaign.UseDrug(item, new Runtime.Combat.SeededCombatRandom(_combatSeed ?? (ulong)DateTime.UtcNow.Ticks), _walker?.Moving == true);
+        ShowRadiationLines();
+        if (radiationDrug && result.Status == DrugUseStatus.Ready)
+        {
+            NavigationStatus($"{(item.Source.Header.Pid == RadiationDrugProfile.RadAwayPid ? "RadAway" : "Rad-X")} usado · {_campaign.Radiation} rads · "
+                + $"resistência {_campaign.Sheet.RadiationResistance}% · K para salvar");
+            RefreshBag(); RefreshDoorAction();
+            return;
+        }
         NavigationStatus(result.Status == DrugUseStatus.Ready
             ? $"Healing Powder usado · +{result.Healed} HP ({result.HitPoints}/{_campaign.MaxHitPoints}){(result.Healed < result.Rolled ? $" · {result.Rolled - result.Healed} além do máximo se perderam" : "")} · K para salvar"
             : PlayerBagWindow.DrugHint(result.Status));

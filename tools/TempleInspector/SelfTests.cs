@@ -202,6 +202,7 @@ internal static class SelfTests
             CombatLeaveTests.Run(Check);
             PoisonTests.Run(Check);
             WanderTests.Run(Check);
+            RadiationTests.Run(Check);
             CriticalTests.Run(Check);
             AiTests.Run(Check);
             PartySessionTests.Run(Check);
