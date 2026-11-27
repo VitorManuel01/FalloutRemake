@@ -178,8 +178,10 @@ void fragment() {
     vec3 clod_nrm = normalize(vec3((c0 - cx) * 3.6, (c0 - cz) * 3.6, 1.0));
     vec3 garden_nrm = normalize(mix(normalize(mix(n_gard, n_dirt, 0.40)), clod_nrm, 0.62));
 
-    // 3. Interior wood fallback (covered by KlamathFloor_DarkWood2K deck at Y=+0.0045m)
-    vec3 wood_col = vec3(0.018, 0.015, 0.013);
+    // 3. Sub-floor terrain under interior wood decks & floor holes (broca carpt29, eroded carpt01..28):
+    // ALWAYS render authentic sculpted Klamath desert dirt underneath (NEVER flat pitch-black void!) so holes &
+    // eroded floorboards reveal real Klamath frontier soil seamlessly!
+    vec3 wood_col = dirt_col * 0.90;
 
     vec3 albedo = earth_col * w_dirt
         + garden_col * w_garden
@@ -527,6 +529,7 @@ uniform float use_perimeter_ao = 1.0;
 
 varying vec3 v_world_pos;
 varying vec2 v_splat_uv;
+varying vec4 v_vcol;
 
 float flHash(vec2 p) {
     p = fract(p * vec2(127.1, 311.7));
@@ -547,6 +550,7 @@ float flNoise(vec2 p) {
 void vertex() {
     v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
     v_splat_uv = UV2;
+    v_vcol = COLOR;
 }
 
 void fragment() {
@@ -560,29 +564,53 @@ void fragment() {
     float n_wear = flNoise(wp * 0.42 + vec2(4.7, 9.1));
     float blend = smoothstep(0.32, 0.68, n_wear);
 
+    // Organic broken floorboard erosion & splintered dirt hole (broca carpt29 & carpt01..28 ruined wood edges!):
+    // Each individual wood board snaps off at its OWN jagged longitudinal splinter length over real Klamath desert dirt!
+    float wood_cov = v_vcol.r;
+    float hole_w = v_vcol.g;
+    float edge_erode = 0.0;
+    if (wood_cov < 0.995 || hole_w > 0.005) {
+        float board_id = floor(wp.x * 5.2);
+        float board_snap = (flHash(vec2(board_id, floor(wp.y * 0.45 + board_id * 0.19))) - 0.5) * 0.26;
+        float splinter = (flNoise(wp * vec2(2.2, 6.4) + vec2(3.1, 7.7)) - 0.5) * 0.28
+                       + (flNoise(wp * 6.8 + vec2(11.3, 4.9)) - 0.5) * 0.16;
+        float effective = wood_cov - hole_w * 0.78 + board_snap + splinter;
+        if (effective < 0.44) discard;
+        // Feathered dusty/rotted splinter rim right along broken plank ends!
+        edge_erode = 1.0 - smoothstep(0.44, 0.66, effective);
+    }
+
     vec3 col = mix(texture(albedo_tex, uv1).rgb, texture(albedo_tex, uv2).rgb, blend * 0.48) * albedo_tint.rgb;
     vec3 nrm = normalize(mix(texture(normal_tex, uv1).rgb * 2.0 - 1.0, texture(normal_tex, uv2).rgb * 2.0 - 1.0, blend * 0.45));
     vec3 orm = mix(texture(orm_tex, uv1).rgb, texture(orm_tex, uv2).rgb, blend * 0.48);
 
-    // Localized dusty footpath scuffing + dark soot/oil puddles in post-war rooms
+    // Localized dusty footpath scuffing + dark soot/oil puddles in post-war rooms (gentler on sunlit eroded outdoor ruins!)
+    float ruin_open = clamp((0.995 - wood_cov) * 1.4, 0.0, 1.0);
     float dust_path = smoothstep(0.56, 0.85, n_macro);
     float soot_spot = smoothstep(0.64, 0.88, flNoise(wp * 0.26 + vec2(12.4, 3.3)));
-    col = mix(col, col * vec3(1.22, 1.18, 1.14) + vec3(0.008, 0.007, 0.006), dust_path * 0.36);
-    col *= (1.0 - soot_spot * 0.38);
+    col = mix(col, col * vec3(1.26, 1.20, 1.14) + vec3(0.012, 0.010, 0.008), max(dust_path * 0.36, ruin_open * 0.42));
+    col *= (1.0 - soot_spot * mix(0.34, 0.12, ruin_open));
+
+    // Blend windblown Klamath frontier dust & gentle splinter-break bevel along broken plank edges!
+    if (edge_erode > 0.001) {
+        float break_lip = smoothstep(0.62, 1.0, edge_erode);
+        col = mix(col, vec3(0.145, 0.122, 0.098), edge_erode * 0.52);
+        col *= (1.0 - break_lip * 0.14);
+    }
 
     float edge_ao = 1.0;
-    if (use_perimeter_ao > 0.5) {
+    if (use_perimeter_ao > 0.5 && edge_erode < 0.05 && ruin_open < 0.08) {
         float w_in = texture(splat_map, clamp(v_splat_uv, vec2(0.0005), vec2(0.9995))).a;
-        edge_ao = mix(0.52, 1.0, smoothstep(0.35, 0.92, w_in));
+        edge_ao = mix(0.68, 1.0, smoothstep(0.35, 0.92, w_in));
         col *= edge_ao;
     }
 
     ALBEDO = col;
     NORMAL_MAP = nrm * 0.5 + 0.5;
     NORMAL_MAP_DEPTH = normal_strength;
-    AO = orm.r * edge_ao * (1.0 - soot_spot * 0.22);
+    AO = orm.r * edge_ao * (1.0 - soot_spot * 0.22) * (1.0 - edge_erode * 0.20);
     AO_LIGHT_AFFECT = 0.62;
-    ROUGHNESS = clamp(orm.g * roughness_scale + dust_path * 0.06, 0.62, 0.98);
+    ROUGHNESS = clamp(orm.g * roughness_scale + dust_path * 0.06 + edge_erode * 0.12, 0.62, 0.99);
     METALLIC = orm.b * metallic_scale;
     SPECULAR = specular_val;
 }
@@ -1148,32 +1176,76 @@ void fragment() {
         float halfW = (float)(FalloutGrid.FloorWidth * 0.5);
         float halfD = (float)(FalloutGrid.FloorDepth * 0.5);
 
-        void EmitDeck(string nodeName, List<PreviewFloor> tiles, string texPrefix, Color tint, float uvScale, float rough, float metal, float spec, bool perimAo)
+        void EmitDeck(string nodeName, IReadOnlyList<KlamathWoodFloorTile> tiles, string texPrefix, Color tint, float uvScale, float rough, float metal, float spec, bool perimAo)
         {
             if (tiles.Count == 0) return;
             var st = new SurfaceTool();
             st.Begin(Mesh.PrimitiveType.Triangles);
-            const float y = 0.0045f;
-            foreach (PreviewFloor f in tiles)
+            // Lookup neighbor hole flags so adjacent carpt29 tiles (e.g. Buckner NE under Golden Gecko Pelt ID 28!) merge cleanly into one organic floor crater!
+            var holeSet = new HashSet<int>();
+            foreach (KlamathWoodFloorTile wt in tiles)
+                if (wt.CenterHole > 0) holeSet.Add(wt.Square);
+
+            const int sub = 4;
+            foreach (KlamathWoodFloorTile wt in tiles)
             {
-                int gx = 99 - (f.Square % 100);
-                int gz = f.Square / 100;
+                int gx = 99 - (wt.Square % 100);
+                int gz = wt.Square / 100;
                 if ((uint)gx >= KlamathTerrainBuilder.GridSize || (uint)gz >= KlamathTerrainBuilder.GridSize) continue;
-                GroundPoint c = FalloutGrid.SquareCenter(f.Square) - origin;
+                GroundPoint c = FalloutGrid.SquareCenter(wt.Square) - origin;
                 float x0 = (float)c.X - halfW, x1 = (float)c.X + halfW;
                 float z0 = (float)c.Z - halfD, z1 = (float)c.Z + halfD;
                 float u0 = gx / (float)KlamathTerrainBuilder.GridSize, u1 = (gx + 1) / (float)KlamathTerrainBuilder.GridSize;
                 float v0 = gz / (float)KlamathTerrainBuilder.GridSize, v1 = (gz + 1) / (float)KlamathTerrainBuilder.GridSize;
 
-                void V(float px, float pz, float su, float sv)
+                float wNw = wt.Nw / 255f, wNe = wt.Ne / 255f, wSw = wt.Sw / 255f, wSe = wt.Se / 255f;
+                float holeAmp = wt.CenterHole / 255f;
+                bool isFullSolid = wt.Nw == 255 && wt.Ne == 255 && wt.Sw == 255 && wt.Se == 255 && wt.CenterHole == 0;
+                int steps = isFullSolid ? 1 : sub;
+
+                bool holeN = holeAmp > 0f && gz > 0 && holeSet.Contains((gz - 1) * 100 + (99 - gx));
+                bool holeS = holeAmp > 0f && gz + 1 < KlamathTerrainBuilder.GridSize && holeSet.Contains((gz + 1) * 100 + (99 - gx));
+                bool holeW = holeAmp > 0f && gx > 0 && holeSet.Contains(gz * 100 + (99 - (gx - 1)));
+                bool holeE = holeAmp > 0f && gx + 1 < KlamathTerrainBuilder.GridSize && holeSet.Contains(gz * 100 + (99 - (gx + 1)));
+
+                void V(float fx, float fz)
                 {
+                    float px = Mathf.Lerp(x0, x1, fx);
+                    float pz = Mathf.Lerp(z0, z1, fz);
+                    float su = Mathf.Lerp(u0, u1, fx);
+                    float sv = Mathf.Lerp(v0, v1, fz);
+                    float cov = Mathf.Lerp(Mathf.Lerp(wNw, wNe, fx), Mathf.Lerp(wSw, wSe, fx), fz);
+
+                    float hole = 0f;
+                    if (holeAmp > 0.01f)
+                    {
+                        // Organic elliptical floorboard breach ("broca") opening cleanly onto real Klamath desert dirt!
+                        float dx = (fx - 0.5f) * (holeW && fx < 0.5f ? 0.55f : holeE && fx > 0.5f ? 0.55f : 1.0f);
+                        float dz = (fz - 0.5f) * (holeN && fz < 0.5f ? 0.45f : holeS && fz > 0.5f ? 0.45f : 1.0f);
+                        float dist = MathF.Sqrt(dx * dx + dz * dz) * 2.0f;
+                        hole = Math.Clamp(1.0f - Math.Clamp((dist - 0.18f) / 0.68f, 0f, 1f), 0f, 1f) * holeAmp;
+                    }
+
+                    float baseTerrY = _klamathTerrainPlan?.SampleTerrainHeight(new GroundPoint(px, pz)) ?? 0f;
+                    float y = isFullSolid ? MathF.Max(0.0055f, baseTerrY + 0.0055f) : MathF.Max(0.0045f, baseTerrY + 0.0055f);
+
                     st.SetNormal(Vector3.Up);
                     st.SetUV(new Vector2(px * uvScale, pz * uvScale));
                     st.SetUV2(new Vector2(su, sv));
+                    st.SetColor(new Color(cov, hole, 0f, 1f));
                     st.AddVertex(new Vector3(px, y, pz));
                 }
-                V(x0, z0, u0, v0); V(x1, z0, u1, v0); V(x1, z1, u1, v1);
-                V(x0, z0, u0, v0); V(x1, z1, u1, v1); V(x0, z1, u0, v1);
+
+                for (int iz = 0; iz < steps; iz++)
+                {
+                    float fz0 = iz / (float)steps, fz1 = (iz + 1) / (float)steps;
+                    for (int ix = 0; ix < steps; ix++)
+                    {
+                        float fx0 = ix / (float)steps, fx1 = (ix + 1) / (float)steps;
+                        V(fx0, fz0); V(fx1, fz0); V(fx1, fz1);
+                        V(fx0, fz0); V(fx1, fz1); V(fx0, fz1);
+                    }
+                }
             }
             st.Index();
             st.GenerateTangents();
@@ -1203,35 +1275,15 @@ void fragment() {
             });
         }
 
-        var woodCandidates = new List<PreviewFloor>();
-        var woodSquares = new HashSet<int>();
-        var ironTiles = new List<PreviewFloor>();
+        var ironTiles = new List<KlamathWoodFloorTile>();
         for (int i = 0; i < floors.Count; i++)
         {
             string art = ArtName("art/tiles/tiles.lst", (int)(floors[i].Raw & 0xFFF));
-            if (art.StartsWith("tp", StringComparison.OrdinalIgnoreCase)
-                || art.StartsWith("capb", StringComparison.OrdinalIgnoreCase)
-                || art.StartsWith("carpt3", StringComparison.OrdinalIgnoreCase))
-            {
-                woodCandidates.Add(floors[i]);
-                woodSquares.Add(floors[i].Square);
-            }
-            else if (art.StartsWith("cmt", StringComparison.OrdinalIgnoreCase))
-            {
-                ironTiles.Add(floors[i]);
-            }
+            if (art.StartsWith("cmt", StringComparison.OrdinalIgnoreCase))
+                ironTiles.Add(new KlamathWoodFloorTile(floors[i].Square, 255, 255, 255, 255, 0));
         }
 
-        // Skip isolated 1x1 orphan interior wood/capb000 tiles sitting alone in open dirt outside ruins
-        var woodTiles = new List<PreviewFloor>(woodCandidates.Count);
-        foreach (PreviewFloor f in woodCandidates)
-        {
-            int sq = f.Square;
-            if (woodSquares.Contains(sq - 1) || woodSquares.Contains(sq + 1)
-                || woodSquares.Contains(sq - 100) || woodSquares.Contains(sq + 100))
-                woodTiles.Add(f);
-        }
-
+        IReadOnlyList<KlamathWoodFloorTile> woodTiles = _klamathTerrainPlan?.WoodFloorTiles ?? Array.Empty<KlamathWoodFloorTile>();
         EmitDeck("KlamathFloor_DarkWood2K", woodTiles, "KlaFloor_DarkWoodPlanks",
             new Color(0.80f, 0.80f, 0.80f), uvScale: 0.44f, rough: 0.94f, metal: 0.0f, spec: 0.10f, perimAo: true);
         EmitDeck("KlamathFloor_ShackIron2K", ironTiles, "KlaFloor_ShackIronPlates",

@@ -971,10 +971,10 @@ void fragment() {
             double bestGap = double.MaxValue;
             foreach (KlamathRuinRun o in allRuins)
             {
-                if (ReferenceEquals(o, frag) || o.Axis != frag.Axis || Math.Abs(o.Perp - frag.Perp) > 1.0) continue;
+                if (ReferenceEquals(o, frag) || o.Axis != frag.Axis || Math.Abs(o.Perp - frag.Perp) > 0.65) continue;
                 double gapR = o.From - frag.To, gapL = frag.From - o.To;
-                if (gapR > -0.1 && gapR < 1.8 && gapR < bestGap) { best = o; bestAtTo = true; bestGap = gapR; }
-                if (gapL > -0.1 && gapL < 1.8 && gapL < bestGap) { best = o; bestAtTo = false; bestGap = gapL; }
+                if (gapR > -0.1 && gapR < 0.72 && gapR < bestGap) { best = o; bestAtTo = true; bestGap = gapR; }
+                if (gapL > -0.1 && gapL < 0.72 && gapL < bestGap) { best = o; bestAtTo = false; bestGap = gapL; }
             }
             return (best, bestAtTo);
         }

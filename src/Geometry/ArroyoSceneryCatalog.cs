@@ -370,9 +370,9 @@ public static class ArroyoSceneryCatalog
         if (pid == 33555044 && idx == 622)
             return new(RevampDir + "ArroyoStoneFirepit.glb", 1.14f, ArroyoSceneryCategory.Campfire, "Fogueira tribal", EmitWarmLight: true);
 
-        // Agricultural wooden two-wheeled handcart (replaces iron minecart with weathered wooden plank handcart!)
+        // Agricultural wooden wheelbarrow (PID 0x02000170 / FID 0x02000171 -> FarmersWoodenWheelBarrow from High Fidelity Classic Fallout Prop Pack across all maps!)
         if (pid == 33554800 && idx == 369)
-            return new(OverhaulDir + "ArroyoWoodCart.glb", 2.35f, ArroyoSceneryCategory.TribalProp, "Carrinho de mão de madeira", ExtraYawRadians: MathF.PI * 0.18f);
+            return new("res://Assets/Klamath/Downtown/Props/Kla_Classic_WheelBarrow.glb", 1.42f, ArroyoSceneryCategory.TribalProp, "Carrinho de mão de madeira", ExtraYawRadians: MathF.PI * 0.18f);
 
         // Skull poles / tribal totems (sklpole1..3.frm -> authentic bleached bone & Brahmin skull tripod pole, zero blue Khan rag!)
         if (pid is 33555372 or 33555373 or 33555374)
@@ -399,9 +399,21 @@ public static class ArroyoSceneryCatalog
         if (pid == 33554641) // bed4.frm (ground bedroll in Wilderness camp)
             return new(RevampDir + "ArroyoGroundBedroll.glb", 1.85f, ArroyoSceneryCategory.TribalProp, "Colchonete de acampamento", ExtraYawRadians: MathF.PI * 0.5f);
 
-        // Authentic Fallout 4 long weathered timber planks laid lengthwise across the radioactive pools (gbridge2.frm, ZERO square bridge deck!)
-        if (pid == 33554977 && idx == 555)
-            return new(OverhaulDir + "ArroyoGardenPlanks.glb", 5.80f, ArroyoSceneryCategory.Bridge, "Tábuas de madeira", ExtraYawRadians: 1.66f);
+        // Authentic Fallout 4 long weathered timber planks laid lengthwise across the radioactive pools (gbridge1/gbridge2 -> ArroyoGardenPlanks!)
+        if ((pid == 33554977 && idx == 555) || (pid == 33554976 && idx == 554))
+            return new(OverhaulDir + "ArroyoGardenPlanks.glb", pid == 33554976 ? 3.20f : 5.80f, ArroyoSceneryCategory.Bridge, "Tábuas de madeira", ExtraYawRadians: pid == 33554976 ? 0.10f : 1.66f);
+
+        // Global High Fidelity Classic Fallout Prop Pack mappings shared across all maps (streetlights, concrete chairs, tire couches, mailbox)
+        if (pid is 0x02000124 or 0x02000125 or 0x02000126 or 0x02000128 or 0x02000129)
+            return new("res://Assets/Klamath/Downtown/Props/Kla_Classic_StreetLightV1.glb", 1.55f, ArroyoSceneryCategory.TribalProp, "Poste de rua", EmitWarmLight: true);
+        if (pid == 0x020000F8)
+            return new("res://Assets/Klamath/Downtown/Props/Kla_Classic_LampPostV1.glb", 0.72f, ArroyoSceneryCategory.TribalProp, "Poste luminária", EmitWarmLight: true);
+        if (pid is 0x02000061 or 0x02000062)
+            return new("res://Assets/Klamath/Downtown/Props/Kla_Classic_ChairMetal.glb", 0.78f, ArroyoSceneryCategory.TribalProp, "Cadeira");
+        if (pid is 0x02000063 or 0x02000064)
+            return new("res://Assets/Klamath/Downtown/Props/Kla_Classic_TireCouch.glb", 1.68f, ArroyoSceneryCategory.TribalProp, "Sofá");
+        if (pid == 0x02000101)
+            return new("res://Assets/Klamath/Downtown/Props/Kla_Classic_Mailbox.glb", 0.65f, ArroyoSceneryCategory.TribalProp, "Caixa de correio");
 
         // Bowls, mortar & pestle, tall vases, clay pots, corral hay bedding, and desert bones (matched 1:1 to original FRMs!)
         if (pid == 33554795) // bowl1.frm -> shallow basin with wooden pestle

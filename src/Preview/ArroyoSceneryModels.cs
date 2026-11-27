@@ -1399,66 +1399,27 @@ void fragment() {
     private void AddLivingCampfireFx(PreviewObject obj, GroundPoint visualPos, ResourceScope resources)
     {
         Vector3 firePos = Point(visualPos, 0f);
-        float phase = HashFloat(obj.Source.Header.Tile, obj.Source.Offset, 91) * Mathf.Tau;
 
-        // Warm orange flickering firelight sized cleanly for the low ArroyoStoneFirepit stone ring (woodfire.frm).
+        // Warm orange flickering firelight + authentic Fallout 4 HD animated flipbook flames, embers, smoke & audio!
         var fireLight = new OmniLight3D
         {
             Name = $"CampfireLight_{obj.Source.Offset}",
             Position = firePos + new Vector3(0f, 0.65f, 0f),
             LightColor = new Color("ff8c34"),
             LightEnergy = 2.35f,
-            OmniRange = 7.2f,
+            OmniRange = 7.4f,
             OmniAttenuation = 1.4f,
             ShadowEnabled = false
         };
         _world.AddChild(fireLight);
         _arroyoLights.Add(fireLight);
+        RegisterTempleFlickerLight(fireLight, TempleFireKind.Campfire, obj.Source.Offset);
 
         var fxRoot = new Node3D { Name = $"CampfireFx_{obj.Source.Offset}", Position = firePos };
-
-        // Compact dancing flame cones rising cleanly from the glowing coals & crossed sticks inside the stone ring.
-        var flameMat = resources.Own(new ShaderMaterial { Shader = _campfireFlameShader });
-        flameMat.SetShaderParameter("phase_offset", phase);
-        var flameMeshA = resources.Own(new CylinderMesh { TopRadius = 0.01f, BottomRadius = 0.17f, Height = 0.46f, RadialSegments = 7, Rings = 3 });
-        var flameMeshB = resources.Own(new CylinderMesh { TopRadius = 0.01f, BottomRadius = 0.11f, Height = 0.34f, RadialSegments = 6, Rings = 2 });
-        fxRoot.AddChild(new MeshInstance3D
-        {
-            Name = "FlameCore",
-            Mesh = flameMeshA,
-            MaterialOverride = flameMat,
-            Position = new Vector3(0f, 0.25f, 0f),
-            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
-        });
-        fxRoot.AddChild(new MeshInstance3D
-        {
-            Name = "FlameTongue",
-            Mesh = flameMeshB,
-            MaterialOverride = flameMat,
-            Position = new Vector3(0.06f, 0.20f, -0.04f),
-            RotationDegrees = new Vector3(6f, 40f, -8f),
-            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
-        });
-
-        // Subtle drifting campfire smoke puffs rising gently from the stone firepit
-        var smokeQuad = resources.Own(new QuadMesh { Size = new Vector2(0.62f, 0.62f) });
-        for (int s = 0; s < 2; s++)
-        {
-            var smokeMat = resources.Own(new ShaderMaterial { Shader = _campfireSmokeShader });
-            smokeMat.SetShaderParameter("phase_offset", phase + s * 0.5f);
-            fxRoot.AddChild(new MeshInstance3D
-            {
-                Name = $"SmokeWisp_{s}",
-                Mesh = smokeQuad,
-                MaterialOverride = smokeMat,
-                Position = new Vector3(0f, 0.44f, 0f),
-                RotationDegrees = new Vector3(-28f, -45f + s * 45f, 0f),
-                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
-            });
-        }
-
         _world.AddChild(fxRoot);
         _arroyoDressingNodes.Add(fxRoot);
+        AttachTempleHdFire(fxRoot, new Vector3(0f, 0.12f, 0f), firePos + new Vector3(0f, 0.12f, 0f),
+            TempleFireKind.Campfire, obj.Source.Offset, resources);
     }
 
     private void BuildArroyoEnvironmentalDressing(

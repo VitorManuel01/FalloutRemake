@@ -314,6 +314,177 @@ internal static class KlamathTests
             Assert(sp.StreetProps.All(p => p.Kind != KlamathStreetPropKind.PotholeDecal),
                 "Flat alpha PotholeDecal quads should be replaced by physical 3D carved craters.");
         });
+        check("KLA-006 Klamath Downtown prop overhaul: dead slaughterhouse critters, cinderblock column, corral gate, unlit oil drums, pair fusion & gore GLBs", () =>
+        {
+            // 1. Corral fence & gate + cinderblock column assets
+            Assert(KlamathSceneryCatalog.WallModuleAsset(KlamathWallStyle.CorralFence, KlamathWallPieceKind.FencePost, 0).EndsWith("Kla_Corral_Post.glb"), "Fence post must use Kla_Corral_Post.glb.");
+            Assert(KlamathSceneryCatalog.WallModuleAsset(KlamathWallStyle.CorralFence, KlamathWallPieceKind.FenceRail, 0).EndsWith("Kla_Corral_Rail.glb"), "Fence rail must use Kla_Corral_Rail.glb.");
+            Assert(KlamathSceneryCatalog.DoorAsset("gate.frm", isFenceGate: true).EndsWith("Kla_Corral_Gate.glb"), "Corral gate must use X-braced Kla_Corral_Gate.glb.");
+            Assert(KlamathSceneryCatalog.WallModuleAsset(KlamathWallStyle.CinderColumn, KlamathWallPieceKind.CinderColumn, 0).EndsWith("Kla_Shack_CinderColumn.glb"), "Cinderblock column must use Kla_Shack_CinderColumn.glb.");
+
+            // 2. Barrels are unlit metal oil drums (ZERO flaming wood barrels!); woodfire is simple cobble campfire; cart1 is FarmersWoodenWheelBarrow; dedbrom2 & table7 & barrel04/05 are gore!
+            KlamathPropSpec barrelSpec = KlamathSceneryCatalog.TryResolveProp("barrel.frm", 15097)!;
+            Assert(!barrelSpec.AnimatedFlame && !barrelSpec.EmitWarmLight && barrelSpec.AssetPath.Contains("OilDrum", StringComparison.Ordinal),
+                "Klamath barrel.frm must be an unlit metal oil drum, never a flaming wooden barrel.");
+            KlamathPropSpec bloodBarrelSpec = KlamathSceneryCatalog.TryResolveProp("barrel04.frm", 14287)!;
+            Assert(bloodBarrelSpec.AssetPath == KlamathSceneryCatalog.GoreBloodBarrelAsset, "barrel04.frm must map to Kla_Gore_BloodBarrel.glb.");
+            KlamathPropSpec fireSpec = KlamathSceneryCatalog.TryResolveProp("woodfire.frm", 22958)!;
+            Assert(fireSpec.AssetPath.EndsWith("Kla_Prop_SimpleCampfire.glb") && fireSpec.AnimatedFlame, "woodfire.frm must map to Kla_Prop_SimpleCampfire.glb.");
+            KlamathPropSpec cartSpec = KlamathSceneryCatalog.TryResolveProp("cart1.frm", 28106)!;
+            Assert(cartSpec.AssetPath.EndsWith("Kla_Classic_WheelBarrow.glb") && cartSpec.AvoidWallClip, "cart1.frm must map to Kla_Classic_WheelBarrow.glb (FarmersWoodenWheelBarrow) with wall clearance.");
+            KlamathPropSpec footlockerSpec = KlamathSceneryCatalog.TryResolveProp("footlkr1.frm", 14747)!;
+            Assert(footlockerSpec.AssetPath.EndsWith("Kla_Prop_Footlocker.glb"), "footlkr1.frm must map to FO4 Kla_Prop_Footlocker.glb.");
+            KlamathPropSpec streetLightSpec = KlamathSceneryCatalog.TryResolveProp("strlit4.frm", 19272)!;
+            Assert(streetLightSpec.AssetPath.EndsWith("Kla_Classic_StreetLightV1.glb") && streetLightSpec.PlaceAtSidewalkCurb && streetLightSpec.FaceNearestStreet,
+                "strlit4.frm must use ClassicRoadStreetLightV1 at sidewalk curb facing street.");
+            KlamathPropSpec lampPostSpec = KlamathSceneryCatalog.TryResolveProp("flamp5.frm", 18874)!;
+            Assert(lampPostSpec.AssetPath.EndsWith("Kla_Classic_LampPostV1.glb"), "flamp5.frm must use ClassicStreetLightV1 (Kla_Classic_LampPostV1.glb).");
+            KlamathPropSpec hydrantSpec = KlamathSceneryCatalog.TryResolveProp("firehy.frm", 27513)!;
+            Assert(hydrantSpec.PlaceAtSidewalkCurb, "firehy.frm must snap to sidewalk curb.");
+            KlamathPropSpec couchSpec = KlamathSceneryCatalog.TryResolveProp("char06.frm", 22482)!;
+            Assert(couchSpec.AssetPath.EndsWith("Kla_Classic_TireCouch.glb") && couchSpec.SnapBackToWall, "char06.frm must use ClassicCouchTire snapped with back to wall.");
+            KlamathPropSpec concreteChairSpec = KlamathSceneryCatalog.TryResolveProp("char04.frm", 18852)!;
+            Assert(concreteChairSpec.AssetPath.EndsWith("Kla_Classic_ChairMetal.glb"), "char04.frm must use ClassicConcreteChair.");
+            KlamathPropSpec stillSpec = KlamathSceneryCatalog.TryResolveProp("bar01.frm", 18918)!;
+            Assert(stillSpec.AssetPath.EndsWith("Kla_Prop_StillTable.glb"), "bar01.frm must map to alembic still table Kla_Prop_StillTable.glb.");
+            KlamathPropSpec bedSpec = KlamathSceneryCatalog.TryResolveProp("ss122.frm", 26299)!;
+            Assert(bedSpec.SnapHeadboardToWall, "Wooden/stone beds must snap headboard flush against nearest wall.");
+            KlamathPropSpec butcherSpec = KlamathSceneryCatalog.TryResolveProp("table7.frm", 14289)!;
+            Assert(butcherSpec.AssetPath == KlamathSceneryCatalog.GoreButcherTableAsset, "table7.frm must map to Kla_Gore_ButcherTable.glb.");
+            KlamathPropSpec dedbromSpec = KlamathSceneryCatalog.TryResolveProp("dedbrom2.frm", 15298)!;
+            Assert(dedbromSpec.Category != KlamathPropCategory.SuppressOnly && dedbromSpec.AssetPath == KlamathSceneryCatalog.GoreBrahminExplodedAsset,
+                "dedbrom2.frm must render as Kla_Gore_BrahminExploded.glb.");
+
+            // 3. Multi-tile pair fusion (ss122 rot=0+1, car5 adjacent pair, ltable3+4)
+            var baseObj = WorldTests.Map(9, 0).ObjectLayers[0].Objects[0];
+            PreviewObject MakeScen(int id, int tile, int rot, double x, double z) => new(
+                baseObj with { Key = $"k{id}", Offset = id, Header = baseObj.Header with { Id = id, Tile = tile, Rotation = rot, Pid = 0x02000001 } },
+                PreviewKind.Scenery, new GroundPoint(x, z), false);
+            var sampleObjs = new[]
+            {
+                MakeScen(1, 15123, 0, -41.57, -50.00),
+                MakeScen(2, 15523, 1, -41.57, -48.00),
+                MakeScen(3, 18041, 1, 29.45, -35.00),
+                MakeScen(4, 18240, 0, 30.31, -33.50),
+                MakeScen(5, 17882, 0, -6.06, -35.50),
+                MakeScen(6, 18282, 0, -6.06, -33.50),
+            };
+            var artMap = new Dictionary<int, string> { [1] = "ss122.frm", [2] = "ss122.frm", [3] = "car5.frm", [4] = "car5.frm", [5] = "ltable3.frm", [6] = "ltable4.frm" };
+            KlamathPlannedProp[] fused = KlamathSceneryCatalog.PlanProps(sampleObjs, o => artMap[o.Source.Offset], _ => "");
+            Assert(fused.Length == 3 && fused.All(p => p.CoveredKeys.Length == 2),
+                $"Expected 3 fused pairs covering 2 keys each, got {fused.Length}.");
+
+            // 4. Every new prop, corral, cinderblock & gore GLB exists on disk
+            string repoRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", ".."));
+            if (!Directory.Exists(Path.Combine(repoRoot, "Assets")))
+                repoRoot = @"C:\Dev\FalloutRemakeGemini";
+            foreach (string resPath in new[]
+            {
+                KlamathSceneryCatalog.ArchDir + "Kla_Corral_Post.glb",
+                KlamathSceneryCatalog.ArchDir + "Kla_Corral_Rail.glb",
+                KlamathSceneryCatalog.ArchDir + "Kla_Corral_Gate.glb",
+                KlamathSceneryCatalog.ArchDir + "Kla_Shack_CinderColumn.glb",
+                KlamathSceneryCatalog.PropsDir + "Kla_Prop_OilDrum01.glb",
+                KlamathSceneryCatalog.PropsDir + "Kla_Prop_OilDrum02.glb",
+                KlamathSceneryCatalog.PropsDir + "Kla_Prop_OilDrumBio.glb",
+                KlamathSceneryCatalog.PropsDir + "Kla_Prop_OilDrumTall.glb",
+                KlamathSceneryCatalog.PropsDir + "Kla_Prop_WoodHandCart.glb",
+                KlamathSceneryCatalog.PropsDir + "Kla_Prop_WoodDiningTable.glb",
+                KlamathSceneryCatalog.PropsDir + "Kla_Prop_WoodChair.glb",
+                KlamathSceneryCatalog.PropsDir + "Kla_Prop_WornCouch.glb",
+                KlamathSceneryCatalog.PropsDir + "Kla_Prop_CableSpool.glb",
+                KlamathSceneryCatalog.PropsDir + "Kla_Prop_DirtySleepingMat.glb",
+                KlamathSceneryCatalog.PropsDir + "Kla_Prop_SleepingBag.glb",
+                KlamathSceneryCatalog.PropsDir + "Kla_Prop_SimpleCampfire.glb",
+                KlamathSceneryCatalog.PropsDir + "Kla_Prop_StreetLamp_Good.glb",
+                KlamathSceneryCatalog.PropsDir + "Kla_Prop_StreetLamp_Bent.glb",
+                KlamathSceneryCatalog.PropsDir + "Kla_Prop_StreetLamp_BrokenStub.glb",
+                KlamathSceneryCatalog.PropsDir + "Kla_Prop_RusticPotA.glb",
+                KlamathSceneryCatalog.PropsDir + "Kla_Prop_RusticPotB.glb",
+                KlamathSceneryCatalog.PropsDir + "Kla_Prop_RusticTub.glb",
+                KlamathSceneryCatalog.PropsDir + "Kla_Prop_StackedCrates.glb",
+                KlamathSceneryCatalog.PropsDir + "Kla_Prop_WallBrace.glb",
+                KlamathSceneryCatalog.PropsDir + "Kla_Prop_CobbleRubble.glb",
+                KlamathSceneryCatalog.PropsDir + "Kla_Prop_SmallPebbles.glb",
+                KlamathSceneryCatalog.PropsDir + "Kla_Classic_WheelBarrow.glb",
+                KlamathSceneryCatalog.PropsDir + "Kla_Classic_StreetLightV1.glb",
+                KlamathSceneryCatalog.PropsDir + "Kla_Classic_LampPostV1.glb",
+                KlamathSceneryCatalog.PropsDir + "Kla_Classic_ChairMetal.glb",
+                KlamathSceneryCatalog.PropsDir + "Kla_Classic_TireCouch.glb",
+                KlamathSceneryCatalog.PropsDir + "Kla_Classic_Mailbox.glb",
+                KlamathSceneryCatalog.PropsDir + "Kla_Prop_Footlocker.glb",
+                KlamathSceneryCatalog.PropsDir + "Kla_Prop_RuinArmchair.glb",
+                KlamathSceneryCatalog.PropsDir + "Kla_Prop_FloorDoubleBed.glb",
+                KlamathSceneryCatalog.PropsDir + "Kla_Prop_CardboardPileA.glb",
+                KlamathSceneryCatalog.PropsDir + "Kla_Prop_CardboardPileB.glb",
+                KlamathSceneryCatalog.PropsDir + "Kla_Prop_CarWreckHalf.glb",
+                KlamathSceneryCatalog.PropsDir + "Kla_Prop_CarWreckBurnt.glb",
+                KlamathSceneryCatalog.PropsDir + "Kla_Prop_DirtPlantMound.glb",
+                KlamathSceneryCatalog.PropsDir + "Kla_Prop_DirtMoundTire.glb",
+                KlamathSceneryCatalog.PropsDir + "Kla_Prop_DirtMoundBarrelDoor.glb",
+                KlamathSceneryCatalog.PropsDir + "Kla_Prop_BigJunkRockPileA.glb",
+                KlamathSceneryCatalog.PropsDir + "Kla_Prop_BigJunkRockPileB.glb",
+                KlamathSceneryCatalog.PropsDir + "Kla_Prop_BrokenCrates_Lg.glb",
+                KlamathSceneryCatalog.PropsDir + "Kla_Prop_BrokenCrates_Med.glb",
+                KlamathSceneryCatalog.PropsDir + "Kla_Prop_BrokenCrates_Sm.glb",
+                KlamathSceneryCatalog.PropsDir + "Kla_Prop_TireSingle.glb",
+                KlamathSceneryCatalog.PropsDir + "Kla_Prop_TireGrass.glb",
+                KlamathSceneryCatalog.PropsDir + "Kla_Prop_TireStack2.glb",
+                KlamathSceneryCatalog.PropsDir + "Kla_Prop_TireStack3.glb",
+                KlamathSceneryCatalog.PropsDir + "Kla_Prop_OilDrumStack2.glb",
+                KlamathSceneryCatalog.PropsDir + "Kla_Prop_LeaningWoodBoards.glb",
+                KlamathSceneryCatalog.PropsDir + "Kla_Prop_SmallTrashA.glb",
+                KlamathSceneryCatalog.PropsDir + "Kla_Prop_SmallTrashB.glb",
+                KlamathSceneryCatalog.PropsDir + "Kla_Prop_TableBrokenHalf.glb",
+                KlamathSceneryCatalog.PropsDir + "Kla_Prop_CarPartsA.glb",
+                KlamathSceneryCatalog.PropsDir + "Kla_Prop_CarPartsB.glb",
+                KlamathSceneryCatalog.PropsDir + "Kla_Prop_FoodBoxSquare.glb",
+                KlamathSceneryCatalog.PropsDir + "Kla_Prop_FallenPedestalTable.glb",
+                KlamathSceneryCatalog.PropsDir + "Kla_Prop_BrokenDresser.glb",
+                KlamathSceneryCatalog.PropsDir + "Kla_Prop_StillTable.glb",
+                KlamathSceneryCatalog.PropsDir + "Kla_Classic_PoolTable.glb",
+                KlamathSceneryCatalog.PropsDir + "Kla_Classic_WallLamp.glb",
+                KlamathSceneryCatalog.PropsDir + "Kla_Prop_HomeOfficeDesk.glb",
+                KlamathSceneryCatalog.PropsDir + "Kla_Prop_CornerComputerDesk.glb",
+                KlamathSceneryCatalog.PropsDir + "Kla_Prop_LongTable.glb",
+                KlamathSceneryCatalog.PropsDir + "Kla_Prop_TabletopContainer.glb",
+                KlamathSceneryCatalog.PropsDir + "Kla_Prop_Toilet.glb",
+                KlamathSceneryCatalog.GoreBloodPoolLgAsset,
+                KlamathSceneryCatalog.GoreBloodPoolMdAsset,
+                KlamathSceneryCatalog.GoreEntrailsHeapAsset,
+                KlamathSceneryCatalog.GoreBrahminButcheredAAsset,
+                KlamathSceneryCatalog.GoreBrahminButcheredBAsset,
+                KlamathSceneryCatalog.GoreBrahminExplodedAsset,
+                KlamathSceneryCatalog.GoreButcherTableAsset,
+                KlamathSceneryCatalog.GoreBloodBarrelAsset,
+                KlamathSceneryCatalog.GoreDeadBonesBloodyAsset,
+            })
+            {
+                string diskPath = Path.Combine(repoRoot, resPath.Replace("res://", "").Replace('/', Path.DirectorySeparatorChar));
+                Assert(File.Exists(diskPath), $"Missing Klamath Props V2 / Gore GLB on disk: {diskPath}");
+            }
+
+            // 5. Downtown authored dead critters (hp == 0, DamageFlags.Dead) are recognized as corpses by WorldSession.IsCorpse!
+            var dtMap = WorldTests.Map(9, 0);
+            var templateCritter = dtMap.ObjectLayers[0].Objects[0];
+            var deadBrahmin = templateCritter with
+            {
+                Key = "map9:dead-brahmin", Offset = 151496,
+                Header = templateCritter.Header with { Id = 151496, Pid = 0x0100000A, Fid = 0x0135000F, Tile = 14892, Elevation = 0 },
+                State = new Dictionary<string, int> { ["hp"] = 0, ["results"] = 128 }
+            };
+            var aliveBrahmin = templateCritter with
+            {
+                Key = "map9:alive-brahmin", Offset = 90064,
+                Header = templateCritter.Header with { Id = 90064, Pid = 0x0100000A, Fid = 0x0100000F, Tile = 11486, Elevation = 0 },
+                State = new Dictionary<string, int> { ["hp"] = 35, ["results"] = 0 }
+            };
+            var dtLayer = dtMap.ObjectLayers[0] with { Objects = dtMap.ObjectLayers[0].Objects.Concat(new[] { deadBrahmin, aliveBrahmin }).ToArray() };
+            dtMap = dtMap with { ObjectLayers = new[] { dtLayer } };
+            var dtWorld = new WorldSession(_ => dtMap, new[] { 9 }, 9);
+            Assert(dtWorld.IsCorpse(9, deadBrahmin.Key), "Authored dead slaughterhouse critter (hp=0, results=128) must be recognized as a corpse.");
+            Assert(!dtWorld.IsCorpse(9, aliveBrahmin.Key), "Living Klamath critter (hp=35, results=0) must NOT be marked as a corpse.");
+        });
     }
 
     // Scenery stairs/ladders with their prototypes (type 2, subtype 1/3/4) added to a synthetic map; layers up to `elevations`.

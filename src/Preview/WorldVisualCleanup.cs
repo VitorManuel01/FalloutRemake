@@ -79,11 +79,41 @@ public partial class TemplePreview
         RefreshWorldVisualCleanup();
     }
 
-    /// <summary>Selection remains available to the inspector; it no longer paints a yellow ring or facing arrow.</summary>
+    private static void RestoreVisualLayerSafely(VisualInstance3D visual)
+    {
+        if (visual.Layers == 1 && visual.Visible) return;
+        Node? parent = visual.GetParent();
+        if (parent != null && visual.IsInsideTree() && visual.Layers == 0)
+        {
+            int idx = visual.GetIndex();
+            parent.RemoveChild(visual);
+            visual.Layers = 1;
+            visual.Show();
+            parent.AddChild(visual);
+            parent.MoveChild(visual, idx);
+            return;
+        }
+        visual.Layers = 1;
+        visual.Show();
+    }
+
+    /// <summary>
+    /// Yellow directional selection circle &amp; facing arrow appear ONLY in Inspector Mode when an object is selected;
+    /// normal gameplay remains 100% clean without debug gizmos.
+    /// </summary>
     private void RefreshWorldVisualCleanup()
     {
-        if (_highlight != null) SuppressVisualLayerSafely(_highlight);
-        if (_arrow != null) SuppressVisualLayerSafely(_arrow);
+        bool showInspectorGizmo = _hud.InspectionVisible && _selected != null && !InspectorOpen;
+        if (_highlight != null)
+        {
+            if (showInspectorGizmo) RestoreVisualLayerSafely(_highlight);
+            else SuppressVisualLayerSafely(_highlight);
+        }
+        if (_arrow != null)
+        {
+            if (showInspectorGizmo) RestoreVisualLayerSafely(_arrow);
+            else SuppressVisualLayerSafely(_arrow);
+        }
         // Movement has one red ground cursor, including when its target is a doorway, container or exit.
         if (_walkMode && _hoverTargetMaterial != null && _hoverTarget?.Visible == true)
             _hoverTargetMaterial.AlbedoColor = new Color(_hoverStatus is RouteStatus.Blocked or RouteStatus.Unreachable ? "a3261d" : "e8402f");
@@ -116,7 +146,7 @@ public partial class TemplePreview
         }
         if (_world.GetChildren().OfType<Label3D>().Any(label => label.Text == "ENTRADA" && label.Visible)
             || _world.GetChildren().OfType<MeshInstance3D>().Any(mesh => mesh.HasMeta("presentation_helper") && mesh.Visible)
-            || _highlight is not { Visible: false, Layers: 0 } || _arrow is not { Visible: false, Layers: 0 })
+            || ((!_hud.InspectionVisible || _selected == null) && (_highlight is not { Visible: false, Layers: 0 } || _arrow is not { Visible: false, Layers: 0 })))
             throw new InvalidDataException("Entry beacon or yellow selection helpers remain visible.");
         GD.Print("WORLD_VISUAL_CLEANUP_OK: entry beacon/caption, brown scenery stand-ins and yellow selection helpers suppressed; exits alpha <= .15 without emission; source bodies, collision shapes, navigation and checkpoint unchanged.");
     }

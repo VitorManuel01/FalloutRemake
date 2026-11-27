@@ -119,8 +119,8 @@ internal static class Prl04Tests
             ArroyoStructureCluster[] yurtsSe = ArroyoSceneryCatalog.BuildStructures(4, yurtSeObjs);
             Assert(yurtsSe.Length == 1 && yurtsSe[0].AssetPath.Contains("ArroyoLodgeOpenEnd", StringComparison.Ordinal));
 
-            // Wooden handcart (cart1.frm) and loose shovel (PID 289)
-            Assert(ArroyoSceneryCatalog.ResolveSingle(4, MakeObj(240, 33554800, (2 << 24) | 369, 24527))?.AssetPath.EndsWith("ArroyoWoodCart.glb", StringComparison.Ordinal) == true);
+            // Wooden handcart (cart1.frm -> Classic Prop Pack FarmersWoodenWheelBarrow globally!) and loose shovel (PID 289)
+            Assert(ArroyoSceneryCatalog.ResolveSingle(4, MakeObj(240, 33554800, (2 << 24) | 369, 24527))?.AssetPath.EndsWith("Kla_Classic_WheelBarrow.glb", StringComparison.Ordinal) == true);
             Assert(ArroyoSceneryCatalog.IsArroyoGroundShovel(MakeObj(241, 289, (0 << 24) | 12, 24728, 5)));
 
             // Temple of Trials exit cave cliff assembly (mount01/02/07/08) on Map 4

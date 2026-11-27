@@ -34,12 +34,20 @@ public partial class TemplePreview
         if (status == DoorUseStatus.TooFar && ClosestDoorApproach(door, _reachable, _navigation) is int target)
         {
             PreviewGroundRoute(target);
+            _hud.HoverHex(door.Source.Header.Tile, _walkMode);
             _hud.RouteHint($"{name} · aproximação em {_hoverPath.Length - 1} passos · clique para se aproximar");
         }
         else
         {
             _hoverTargetMaterial!.AlbedoColor = new Color(status is DoorUseStatus.Ready or DoorUseStatus.Locked ? "eacb70bb" : "e4766abb");
             _hoverTarget!.Position = Point(door.Position, .09f); _hoverTarget.Visible = true;
+            if (_hoverCost != null)
+            {
+                bool showHex = _hud.InspectionVisible && !InCombat;
+                _hoverCost.Visible = showHex;
+                _hoverCost.Text = showHex ? door.Source.Header.Tile.ToString() : "";
+            }
+            _hud.HoverHex(door.Source.Header.Tile, _walkMode);
             _hud.RouteHint($"{name} · {(status == DoorUseStatus.TooFar ? "Sem caminho até o lado desta porta" : DoorHint(status))}");
         }
         _hoverDoorKey = door.Source.Key;

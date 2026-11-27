@@ -29,6 +29,7 @@ public partial class PreviewHud : CanvasLayer
     private readonly Label _counts = new();
     private readonly OptionButton _elevation = new() { Name = "ElevationSelection", CustomMinimumSize = new Vector2(0, 32) };
     private readonly Label _navigationStatus = new() { AutowrapMode = TextServer.AutowrapMode.WordSmart };
+    private readonly Label _hoverHex = new() { Name = "InspectorHoverHex", Text = "Hex: —", Modulate = new Color("ffd166"), Visible = false };
     private string _navigationMessage = "";
     private string? _routeHint;
     private readonly Button _stop = new() { Name = "StopWalkingAction", Text = "Parar", Disabled = true };
@@ -64,12 +65,16 @@ public partial class PreviewHud : CanvasLayer
     public ModularHud25D Modular { get; } = new();
     public CombatInitiativeBar InitiativeBar { get; } = new();
     public bool InspectionVisible { get; private set; }
+    public Action<bool>? InspectionVisibilityChanged;
     public void SetInspectionVisible(bool visible)
     {
+        bool changed = InspectionVisible != visible;
         InspectionVisible = visible;
         foreach (Control panel in _inspectionPanels) panel.Visible = visible;
         _combatBar.Visible = visible && Modular.HatchOpen;
+        if (!visible) _hoverHex.Visible = false;
         InitiativeBar.SetTopOffset(visible ? 78 : 12);
+        if (changed) InspectionVisibilityChanged?.Invoke(visible);
     }
     public Action? WalkModeRequested, ResetWalkerRequested;
     public Action? DoorUseRequested;
@@ -105,7 +110,7 @@ public partial class PreviewHud : CanvasLayer
     public Action<string, bool>? FilterChanged;
     public readonly Dictionary<string, bool> Filters = new()
     {
-        ["floor"] = true, ["wall"] = true, ["scenery"] = true, ["critter"] = true,
+        ["floor"] = true, ["roof"] = true, ["wall"] = true, ["scenery"] = true, ["critter"] = true,
         ["exit"] = true, ["marker"] = false, ["hidden"] = false
     };
     public bool MouseOverPanel => MouseOverPanelAt(GetViewport().GetMousePosition());
@@ -152,9 +157,20 @@ public partial class PreviewHud : CanvasLayer
         AddCombatBar(root);
         var sideSections = new VBoxContainer(); sideSections.AddThemeConstantOverride("separation", 8); side.AddChild(sideSections);
         var filtersScroll = new ScrollContainer { Name = "FiltersScroll", HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
-            SizeFlagsVertical = Control.SizeFlags.ExpandFill, CustomMinimumSize = new(0, 140) }; sideSections.AddChild(filtersScroll);
+            SizeFlagsVertical = Control.SizeFlags.ExpandFill, SizeFlagsStretchRatio = 1.65f, CustomMinimumSize = new(0, 180) }; sideSections.AddChild(filtersScroll);
         var column = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill }; column.AddThemeConstantOverride("separation", 6); filtersScroll.AddChild(column);
         Label overline = new() { Text = "EXPLORAR O CENÁRIO", Modulate = new Color("c2a66d") }; overline.AddThemeFontSizeOverride("font_size", 12); column.AddChild(overline);
+        // Primary independent visibility toggles at the top of Inspector Mode so Tetos / Paredes / Objetos / Criaturas are always one click away!
+        AddFilter(column, "roof", "Tetos", "9c8d7a");
+        _revealActor.Toggled += enabled => RevealActorRequested?.Invoke(enabled);
+        AddFilter(column, "wall", "Paredes", "b6a17d").AddChild(_revealActor);
+        AddFilter(column, "scenery", "Objetos e cenário", "a9865b");
+        AddFilter(column, "critter", "Criaturas (NPCs/mobs)", "c87761");
+        AddFilter(column, "floor", "Piso", "68766d");
+        AddFilter(column, "exit", "Portas e saídas", "65bea9");
+        AddFilter(column, "marker", "Marcadores técnicos", "7b87a0");
+        AddFilter(column, "hidden", "Incluir objetos ocultos", "8b9690");
+        column.AddChild(new HSeparator());
         for (int i = 0; i < 3; i++) _elevation.AddItem($"Elevação {i}");
         _elevation.ItemSelected += index => ElevationRequested?.Invoke((int)index); column.AddChild(_elevation);
         AddContainerLocator(column);
@@ -169,14 +185,6 @@ public partial class PreviewHud : CanvasLayer
         _combatSpeedPreset.AddItem("Combate: Personalizado", 2);
         _combatSpeedPreset.ItemSelected += index => CombatSpeedPresetRequested?.Invoke((int)index);
         column.AddChild(_combatSpeedPreset);
-        AddFilter(column, "floor", "Piso", "68766d");
-        _revealActor.Toggled += enabled => RevealActorRequested?.Invoke(enabled);
-        AddFilter(column, "wall", "Paredes", "b6a17d").AddChild(_revealActor);
-        AddFilter(column, "scenery", "Cenário e itens", "a9865b");
-        AddFilter(column, "critter", "Criaturas", "c87761");
-        AddFilter(column, "exit", "Portas e saídas", "65bea9");
-        AddFilter(column, "marker", "Marcadores técnicos", "7b87a0");
-        AddFilter(column, "hidden", "Incluir objetos ocultos", "8b9690");
         var entityLegend = new RichTextLabel { Name = "EntityLegend", BbcodeEnabled = true, FitContent = true, ScrollActive = false,
             MouseFilter = Control.MouseFilterEnum.Ignore,
             Text = "[color=#e18b88]▰ Obstáculo[/color]   [color=#ffd166]● Luz[/color]\n[color=#45c9b2]▣ Com itens[/color]   [color=#a3b3bf]□ Vazio[/color]\n[color=#b09add]◇ Interação especial[/color]" };
@@ -212,9 +220,13 @@ public partial class PreviewHud : CanvasLayer
         _disarm.Pressed += () => TrapDisarmRequested?.Invoke(); actions.AddChild(_disarm);
         _sneak.Pressed += () => SneakRequested?.Invoke(); actions.AddChild(_sneak);
         _character.AddThemeFontSizeOverride("font_size", 12); _character.Modulate = new Color("d2c397"); navigation.AddChild(_character);
-        var movement = new HBoxContainer(); navigation.AddChild(movement);
+        var movement = new HBoxContainer(); movement.AddThemeConstantOverride("separation", 10); navigation.AddChild(movement);
         _navigationStatus.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         _navigationStatus.AddThemeFontSizeOverride("font_size", 12); movement.AddChild(_navigationStatus);
+        _hoverHex.AddThemeFontSizeOverride("font_size", 13);
+        _hoverHex.CustomMinimumSize = new Vector2(96, 0);
+        _hoverHex.HorizontalAlignment = HorizontalAlignment.Right;
+        movement.AddChild(_hoverHex);
         _stop.Pressed += () => StopRequested?.Invoke(); movement.AddChild(_stop);
         var legend = new Label { Text = "Verde: alcançável  ·  Vermelho: bloqueio  ·  Âmbar: saída", Modulate = new Color("9fb2a8") };
         var guide = new HFlowContainer(); navigation.AddChild(legend); navigation.AddChild(guide);
@@ -299,6 +311,12 @@ public partial class PreviewHud : CanvasLayer
         && _navigationPanel.GetGlobalRect().End.X <= GetViewport().GetVisibleRect().Size.X - 306;
     public string? RouteHintText => _routeHint;
     public void RouteHint(string? text) { _routeHint = text; _navigationStatus.Text = text ?? _navigationMessage; }
+    public string HoverHexText => _hoverHex.Text;
+    public void HoverHex(int? hex, bool walkingMode)
+    {
+        _hoverHex.Visible = InspectionVisible && walkingMode;
+        _hoverHex.Text = hex.HasValue ? $"Hex: {hex.Value}" : "Hex: —";
+    }
     public void DoorAction(bool enabled, bool open, string hint)
     {
         _doorUse.Disabled = !enabled; _doorUse.Text = open ? "Fechar porta [U]" : "Abrir porta [U]";

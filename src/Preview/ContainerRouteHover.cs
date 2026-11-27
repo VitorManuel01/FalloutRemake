@@ -53,6 +53,7 @@ public partial class TemplePreview
         if (target.HasValue && target.Value != _walker.CurrentHex)
         {
             PreviewGroundRoute(target.Value);
+            _hud.HoverHex(container.Source.Header.Tile, _walkMode);
             _hud.RouteHint($"{name} · aproximação em {_hoverPath.Length - 1} passos · clique para aproximar · J depois de chegar");
         }
         else
@@ -60,6 +61,13 @@ public partial class TemplePreview
             _hoverStatus = target.HasValue ? RouteStatus.AlreadyThere : RouteStatus.Unreachable;
             _hoverTargetMaterial!.AlbedoColor = new Color(target.HasValue ? "eacb70bb" : "e4766abb");
             _hoverTarget!.Position = Point(container.Position, .09f); _hoverTarget.Visible = true;
+            if (_hoverCost != null)
+            {
+                bool showHex = _hud.InspectionVisible && !InCombat;
+                _hoverCost.Visible = showHex;
+                _hoverCost.Text = showHex ? container.Source.Header.Tile.ToString() : "";
+            }
+            _hud.HoverHex(container.Source.Header.Tile, _walkMode);
             _hud.RouteHint(target.HasValue ? $"{name} · ao alcance · J para consultar e recolher" : $"{name} · sem caminho até o recipiente");
         }
         _hoverContainerKey = container.Source.Key; RememberFramePreview();

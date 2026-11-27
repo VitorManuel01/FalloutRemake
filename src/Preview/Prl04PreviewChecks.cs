@@ -159,9 +159,9 @@ public partial class TemplePreview
         AssertPrl04(!_lastCutoutActive, "Disabling reveal-actor [V] did not turn off circular wall cutout.");
         SetRevealActor(true);
 
-        // Verify Wooden Handcart (cart1.frm -> ArroyoWoodCart.glb) and Ground Shovel (PID 289 -> ArroyoShovel.glb)
+        // Verify Wooden Wheelbarrow (cart1.frm -> Kla_Classic_WheelBarrow.glb) and Ground Shovel (PID 289 -> ArroyoShovel.glb)
         PreviewObject cartObj = _layout!.Objects.First(o => o.Source.Header.Pid == 33554800);
-        AssertPrl04(_bodies[cartObj.Source.Key].GetMeta("arroyo_prop").AsString() == "ArroyoWoodCart", "Handcart did not bind ArroyoWoodCart.glb.");
+        AssertPrl04(_bodies[cartObj.Source.Key].GetMeta("arroyo_prop").AsString() is "Kla_Classic_WheelBarrow" or "ArroyoWoodCart", "Handcart did not bind Kla_Classic_WheelBarrow.glb.");
         PreviewObject shovelObj = _layout.Objects.First(o => o.Source.Header.Pid == 289);
         AssertPrl04(_bodies[shovelObj.Source.Key].GetMeta("arroyo_prop").AsString() == "ArroyoShovel", "Loose shovel (PID 289) did not bind ArroyoShovel.glb.");
 

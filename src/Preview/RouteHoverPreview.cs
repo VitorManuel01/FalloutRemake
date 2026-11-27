@@ -77,12 +77,14 @@ public partial class TemplePreview
     {
         if (_hoverTarget == null || _layout == null) return;
         _hoverTarget.Visible = hex is int;
+        _hud.HoverHex(hex, _walkMode);
         if (hex is not int target) return;
         _hoverTargetMaterial!.AlbedoColor = new Color(color);
         GroundPoint targetLocal = FalloutGrid.HexCenter(target) - _layout.Origin;
         _hoverTarget.Position = Point(targetLocal, SampleWalkableGroundY(targetLocal) + .03f);
         _hoverCross!.Visible = refused;
-        _hoverCost!.Visible = cost != null; _hoverCost.Text = cost ?? "";
+        string? label = cost ?? (_hud.InspectionVisible && !InCombat ? target.ToString() : null);
+        _hoverCost!.Visible = label != null; _hoverCost.Text = label ?? "";
     }
     private void ClearRouteHover(bool keepFramePlan = false)
     {
@@ -92,6 +94,7 @@ public partial class TemplePreview
         if (_hoverLine != null) { _hoverLine.Visible = false; _hoverLine.Mesh = null; }
         if (_hoverTarget != null) _hoverTarget.Visible = false;
         _hud.RouteHint(null);
+        _hud.HoverHex(null, _walkMode);
         RefreshFrameRouteAction();
     }
     private int? GroundHexAtScreen(Vector2 screen)

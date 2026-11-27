@@ -159,6 +159,19 @@ public sealed record KlamathRoofCluster(
 }
 
 /// <summary>
+/// Per-tile interior dark wood plank floor coverage (0..255 per corner: NW, NE, SW, SE) plus optional
+/// center erosion hole ("broca" on <c>carpt29</c>), derived directly from FO2 <c>tp*</c>, <c>capb*</c>,
+/// and <c>carpt01..32</c> floor tiles so wood floors erode organically into Klamath desert dirt.
+/// </summary>
+public readonly record struct KlamathWoodFloorTile(
+    int Square,
+    byte Nw,
+    byte Ne,
+    byte Sw,
+    byte Se,
+    byte CenterHole);
+
+/// <summary>
 /// Pure .NET high-resolution sculpted 3D terrain mesh, heightfield, sub-tile 400x400 RGBA splatmap, per-building
 /// roof cluster plan, and thick 3D fractured Fallout 4 street/sidewalk/curb plan for Klamath Downtown (Map 9).
 /// </summary>
@@ -181,7 +194,8 @@ public sealed record KlamathTerrainPlan(
     float[]? SurfaceHeights = null,
     int HeightGridWidth = 0,
     int HeightGridHeight = 0,
-    float[]? VertexColors = null)
+    float[]? VertexColors = null,
+    KlamathWoodFloorTile[]? WoodFloorTiles = null)
 {
     /// <summary>Bilinearly samples the raw sculpted 3D terrain earth elevation at layout-local coordinates.</summary>
     public float SampleTerrainHeight(GroundPoint localPos) =>
@@ -223,6 +237,50 @@ public static class KlamathTerrainBuilder
         return n;
     }
 
+    /// <summary>
+    /// Returns per-corner wood floor coverage (Nw, Ne, Sw, Se in 0..255) plus optional center erosion hole
+    /// ("broca" on <c>carpt29</c>) directly measured from Fallout 2's authentic <c>tp*</c>, <c>capb*</c>, and
+    /// <c>carpt01..32</c> floor FRM sprites so every wood floor erodes organically into Klamath desert dirt!
+    /// </summary>
+    private static (byte Nw, byte Ne, byte Sw, byte Se, byte Hole)? ClassifyWoodDeckCoverage(string s)
+    {
+        if (string.IsNullOrEmpty(s)) return null;
+        if (s.StartsWith("tp", StringComparison.Ordinal) || s.StartsWith("capb", StringComparison.Ordinal))
+            return (255, 255, 255, 255, 0);
+        if (!s.StartsWith("carpt", StringComparison.Ordinal))
+            return null;
+        int n = TrailingNumber(s, 5);
+        return n switch
+        {
+            >= 30 => (255, 255, 255, 255, 0),
+            29 => (255, 255, 255, 255, 240), // Buckner NE storage room: wood floorboard with organic dirt hole ("broca")!
+            1 => (255, 255, 255, 195, 0),
+            2 => (255, 250, 250, 82, 0),
+            3 => (255, 250, 115, 138, 0),
+            4 => (255, 255, 165, 155, 0),
+            5 or 6 => (255, 255, 86, 250, 0),
+            7 or 8 => (158, 255, 172, 255, 0),
+            9 or 10 => (102, 245, 235, 255, 0),
+            11 => (122, 142, 255, 255, 0),
+            12 or 13 => (118, 128, 255, 250, 0),
+            14 => (250, 98, 255, 245, 0),
+            15 or 16 => (255, 122, 250, 185, 0),
+            17 => (12, 32, 48, 198, 0),
+            18 => (52, 52, 232, 246, 0),
+            19 => (88, 68, 246, 236, 0),
+            20 => (68, 32, 238, 82, 0),
+            21 => (250, 88, 240, 88, 0),
+            22 => (246, 92, 246, 92, 0),
+            23 => (228, 62, 58, 18, 0),
+            24 => (250, 246, 78, 82, 0),
+            25 => (246, 250, 82, 62, 0),
+            26 => (78, 238, 28, 82, 0),
+            27 => (134, 255, 138, 255, 0),
+            28 => (88, 250, 122, 250, 0),
+            _ => (255, 255, 255, 255, 0)
+        };
+    }
+
     public static KlamathTerrainLayer ClassifyFloorArt(string artName)
     {
         if (string.IsNullOrEmpty(artName)) return KlamathTerrainLayer.Dirt;
@@ -236,7 +294,9 @@ public static class KlamathTerrainBuilder
         if (artName.StartsWith("gar", StringComparison.OrdinalIgnoreCase))
             return KlamathTerrainLayer.Garden;
         if (artName.StartsWith("tp", StringComparison.OrdinalIgnoreCase)
-            || artName.StartsWith("capb", StringComparison.OrdinalIgnoreCase))
+            || artName.StartsWith("capb", StringComparison.OrdinalIgnoreCase)
+            || artName.StartsWith("carpt3", StringComparison.OrdinalIgnoreCase)
+            || artName.Equals("carpt29", StringComparison.OrdinalIgnoreCase))
             return KlamathTerrainLayer.WoodInterior;
         return KlamathTerrainLayer.Dirt;
     }
@@ -445,6 +505,234 @@ public static class KlamathTerrainBuilder
                     || (gz + 1 < GridSize && occupied[gx, gz + 1] && floorLayers[gx, gz + 1] == KlamathTerrainLayer.WoodInterior);
                 if (!hasAdjInterior)
                     floorLayers[gx, gz] = KlamathTerrainLayer.Dirt;
+            }
+        }
+
+        // Extract connected roof tile clusters FIRST so interior floor cleanup knows every roofed building interior (Review 2!)
+        var roofClusters = new List<KlamathRoofCluster>();
+        int totalRoofTiles = 0;
+        var urbanWoodRoofSquares = new HashSet<int>();
+        if (layer != null)
+        {
+            var roofArts = new Dictionary<int, string>();
+            for (int sq = 0; sq < layer.Tiles.Length; sq++)
+            {
+                SquareTile t = layer.Tiles[sq];
+                if (t.RoofId == 1 || (t.RoofFlags & 1) != 0) continue;
+                string rArt = tileArtName(t.RoofId);
+                if (IsEmptyOrRuinTrimRoofArt(rArt)) continue;
+                roofArts[sq] = rArt;
+            }
+            totalRoofTiles = roofArts.Count;
+
+            var visited = new HashSet<int>();
+            var queue = new Queue<int>();
+            int clusterIdx = 0;
+            foreach (int startSq in roofArts.Keys)
+            {
+                if (!visited.Add(startSq)) continue;
+                var comp = new List<int>();
+                queue.Enqueue(startSq);
+                while (queue.Count > 0)
+                {
+                    int cur = queue.Dequeue();
+                    comp.Add(cur);
+                    int rGz = cur / 100;
+                    int rGx = 99 - (cur % 100);
+                    foreach (var (dx, dz) in new[] { (-1, 0), (1, 0), (0, -1), (0, 1) })
+                    {
+                        int nx = rGx + dx, nz = rGz + dz;
+                        if ((uint)nx >= GridSize || (uint)nz >= GridSize) continue;
+                        int nsq = nz * 100 + (99 - nx);
+                        if (roofArts.ContainsKey(nsq) && visited.Add(nsq))
+                            queue.Enqueue(nsq);
+                    }
+                }
+
+                double minX = double.MaxValue, maxX = double.MinValue;
+                double minZ = double.MaxValue, maxZ = double.MinValue;
+                var styleCounts = new int[4];
+                int woodCount = 0;
+                foreach (int sq in comp)
+                {
+                    GroundPoint c = FalloutGrid.SquareCenter(sq) - origin;
+                    minX = Math.Min(minX, c.X - FalloutGrid.FloorWidth * 0.5);
+                    maxX = Math.Max(maxX, c.X + FalloutGrid.FloorWidth * 0.5);
+                    minZ = Math.Min(minZ, c.Z - FalloutGrid.FloorDepth * 0.5);
+                    maxZ = Math.Max(maxZ, c.Z + FalloutGrid.FloorDepth * 0.5);
+                    styleCounts[(int)ClassifyRoofArt(roofArts[sq])]++;
+                    int cGx = 99 - (sq % 100), cGz = sq / 100;
+                    if ((uint)cGx < GridSize && (uint)cGz < GridSize && floorLayers[cGx, cGz] == KlamathTerrainLayer.WoodInterior)
+                        woodCount++;
+                }
+
+                int bestStyle = 0;
+                for (int s = 1; s < 4; s++)
+                    if (styleCounts[s] > styleCounts[bestStyle]) bestStyle = s;
+
+                // Prune tiny 1-4 tile orphan floating ruin roof fragments (e.g. lone tp126 hovering over WANTED/NE ruins)
+                if ((KlamathRoofStyle)bestStyle == KlamathRoofStyle.RuinedRoof && comp.Count <= 4)
+                    continue;
+
+                var rc = new KlamathRoofCluster(
+                    $"KlaRoof_{clusterIdx++:D2}",
+                    (KlamathRoofStyle)bestStyle,
+                    comp.ToArray(),
+                    new HashSet<int>(comp),
+                    minX, maxX, minZ, maxZ,
+                    new GroundPoint((minX + maxX) * 0.5, (minZ + maxZ) * 0.5));
+                roofClusters.Add(rc);
+
+                if (rc.Style != KlamathRoofStyle.CorrugatedShack && woodCount >= 4)
+                    foreach (int sq in comp) urbanWoodRoofSquares.Add(sq);
+            }
+        }
+
+        // Demote isolated crumbling road20..33 tiles sitting inside ruined wood-floored buildings (e.g. road28 inside Door 54's
+        // SE ruined house surrounded by carpt02/06/17/20/25/26) to bare Dirt so NO stray asphalt chunk spawns inside wooden ruins (Item 1)!
+        for (int gz = 1; gz < GridSize - 1; gz++)
+        {
+            for (int gx = 1; gx < GridSize - 1; gx++)
+            {
+                if (!occupied[gx, gz] || floorLayers[gx, gz] != KlamathTerrainLayer.Asphalt) continue;
+                string art = floorArts[gx, gz] ?? "";
+                if (!art.StartsWith("road", StringComparison.Ordinal) || TrailingNumber(art, 4) < 20) continue;
+                int woodOrCarptNbr = 0;
+                bool touchesRoad = false;
+                foreach (var (dx, dz) in new[] { (-1, 0), (1, 0), (0, -1), (0, 1) })
+                {
+                    string na = floorArts[gx + dx, gz + dz] ?? "";
+                    if (na.StartsWith("carpt", StringComparison.Ordinal) || na.StartsWith("tp", StringComparison.Ordinal))
+                        woodOrCarptNbr++;
+                    if (na.StartsWith("road", StringComparison.Ordinal) || na.StartsWith("epagh", StringComparison.Ordinal))
+                        touchesRoad = true;
+                }
+                if (woodOrCarptNbr >= 2 && !touchesRoad)
+                {
+                    floorLayers[gx, gz] = KlamathTerrainLayer.Dirt;
+                    floorArts[gx, gz] = "edg4007";
+                }
+            }
+        }
+
+        // Review 2 & V5 Items 1/18/20: Promote ONLY bare interior dirt patches boxed inside intact wood rooms to WoodInterior,
+        // NEVER overwriting carpt01..29 organic wood-to-dirt erosion tiles or carpt29 floor holes!
+        for (int pass = 0; pass < 2; pass++)
+        {
+            var toPromote = new List<(int Gx, int Gz)>();
+            for (int gz = 1; gz < GridSize - 1; gz++)
+            {
+                for (int gx = 1; gx < GridSize - 1; gx++)
+                {
+                    if (!occupied[gx, gz] || floorLayers[gx, gz] == KlamathTerrainLayer.WoodInterior) continue;
+                    string art = floorArts[gx, gz] ?? "";
+                    // Preserve EVERY authentic FO2 eroded wood-to-dirt transition (carpt01..29)!
+                    if (art.StartsWith("carpt", StringComparison.Ordinal)) continue;
+                    var sw = ClassifySidewalkTile(art);
+                    // Never turn exterior raised street sidewalks or pure intact asphalt streets into interior wood!
+                    if (sw.Raised || (art.StartsWith("road", StringComparison.Ordinal) && TrailingNumber(art, 4) <= 9) || art.StartsWith("epagh", StringComparison.Ordinal))
+                        continue;
+
+                    bool wW = occupied[gx - 1, gz] && floorLayers[gx - 1, gz] == KlamathTerrainLayer.WoodInterior;
+                    bool wE = occupied[gx + 1, gz] && floorLayers[gx + 1, gz] == KlamathTerrainLayer.WoodInterior;
+                    bool wN = occupied[gx, gz - 1] && floorLayers[gx, gz - 1] == KlamathTerrainLayer.WoodInterior;
+                    bool wS = occupied[gx, gz + 1] && floorLayers[gx, gz + 1] == KlamathTerrainLayer.WoodInterior;
+                    int wCnt = (wW ? 1 : 0) + (wE ? 1 : 0) + (wN ? 1 : 0) + (wS ? 1 : 0);
+
+                    int sq = gz * 100 + (99 - gx);
+                    bool underWoodRoof = urbanWoodRoofSquares.Contains(sq);
+                    int rNbrs = 0;
+                    if (underWoodRoof)
+                    {
+                        foreach (var (dx, dz) in new[] { (-1, 0), (1, 0), (0, -1), (0, 1) })
+                            if (urbanWoodRoofSquares.Contains((gz + dz) * 100 + (99 - (gx + dx)))) rNbrs++;
+                    }
+
+                    if (wCnt >= 3 || (wW && wE) || (wN && wS) || (underWoodRoof && wCnt >= 2 && rNbrs >= 3))
+                        toPromote.Add((gx, gz));
+                }
+            }
+            foreach (var (gx, gz) in toPromote)
+            {
+                floorLayers[gx, gz] = KlamathTerrainLayer.WoodInterior;
+                floorArts[gx, gz] = "tp159";
+            }
+        }
+
+        // Build complete per-tile interior wood deck plan directly from finalized floorArts so EVERY intact wood tile,
+        // promoted interior tile, eroded carpt01..28 ruin edge, and carpt29 floor hole ("broca") receives real 2K wood planks!
+        var intactRoofSquares = new HashSet<int>();
+        foreach (KlamathRoofCluster rc in roofClusters)
+        {
+            if (rc.Style == KlamathRoofStyle.RuinedRoof) continue;
+            foreach (int sq in rc.Squares) intactRoofSquares.Add(sq);
+        }
+
+        var rawWoodCov = new (byte Nw, byte Ne, byte Sw, byte Se, byte Hole)?[GridSize, GridSize];
+        for (int gz = 0; gz < GridSize; gz++)
+        {
+            for (int gx = 0; gx < GridSize; gx++)
+            {
+                if (!occupied[gx, gz]) continue;
+                string art = floorArts[gx, gz] ?? "";
+                var cov = ClassifyWoodDeckCoverage(art);
+                if (!cov.HasValue) continue;
+                // Skip isolated 1x1 orphan capb/tp tiles sitting alone in open dirt outside ruins
+                if (!art.StartsWith("carpt", StringComparison.Ordinal))
+                {
+                    bool hasWoodNbr =
+                        (gx > 0 && occupied[gx - 1, gz] && ClassifyWoodDeckCoverage(floorArts[gx - 1, gz] ?? "").HasValue)
+                        || (gx + 1 < GridSize && occupied[gx + 1, gz] && ClassifyWoodDeckCoverage(floorArts[gx + 1, gz] ?? "").HasValue)
+                        || (gz > 0 && occupied[gx, gz - 1] && ClassifyWoodDeckCoverage(floorArts[gx, gz - 1] ?? "").HasValue)
+                        || (gz + 1 < GridSize && occupied[gx, gz + 1] && ClassifyWoodDeckCoverage(floorArts[gx, gz + 1] ?? "").HasValue);
+                    if (!hasWoodNbr) continue;
+                }
+                rawWoodCov[gx, gz] = cov.Value;
+            }
+        }
+
+        bool IsOpenBareDirt(int tx, int tz)
+        {
+            if ((uint)tx >= GridSize || (uint)tz >= GridSize || !occupied[tx, tz]) return true;
+            if (rawWoodCov[tx, tz].HasValue) return false;
+            KlamathTerrainLayer lyr = floorLayers[tx, tz];
+            if (lyr is KlamathTerrainLayer.Sidewalk or KlamathTerrainLayer.Asphalt or KlamathTerrainLayer.WoodInterior)
+                return false;
+            int nsq = tz * 100 + (99 - tx);
+            return !intactRoofSquares.Contains(nsq);
+        }
+
+        byte TaperRuinCorner(byte val, int gx, int gz, int dx, int dz)
+        {
+            bool dX = IsOpenBareDirt(gx + dx, gz);
+            bool dZ = IsOpenBareDirt(gx, gz + dz);
+            bool dDiag = IsOpenBareDirt(gx + dx, gz + dz);
+            if (dX && dZ) return Math.Min(val, (byte)24);
+            if (dX || dZ) return Math.Min(val, (byte)108);
+            if (dDiag) return Math.Min(val, (byte)185);
+            return val;
+        }
+
+        var woodFloorTiles = new List<KlamathWoodFloorTile>(512);
+        for (int gz = 0; gz < GridSize; gz++)
+        {
+            for (int gx = 0; gx < GridSize; gx++)
+            {
+                if (rawWoodCov[gx, gz] is not { } c) continue;
+                int sq = gz * 100 + (99 - gx);
+                string art = floorArts[gx, gz] ?? "";
+                bool isErodedRuinTile = (art.StartsWith("carpt", StringComparison.Ordinal) && TrailingNumber(art, 5) < 29)
+                    || !intactRoofSquares.Contains(sq);
+
+                byte nw = c.Nw, ne = c.Ne, sw = c.Sw, se = c.Se;
+                if (isErodedRuinTile)
+                {
+                    nw = TaperRuinCorner(nw, gx, gz, -1, -1);
+                    ne = TaperRuinCorner(ne, gx, gz, +1, -1);
+                    sw = TaperRuinCorner(sw, gx, gz, -1, +1);
+                    se = TaperRuinCorner(se, gx, gz, +1, +1);
+                }
+                woodFloorTiles.Add(new KlamathWoodFloorTile(sq, nw, ne, sw, se, c.Hole));
             }
         }
 
@@ -744,77 +1032,6 @@ public static class KlamathTerrainBuilder
             for (int gx = 0; gx < GridSize; gx++)
                 if (occupied[gx, gz]) tileCount++;
 
-        // Extract connected roof tile clusters directly from the MAP roof layer
-        var roofClusters = new List<KlamathRoofCluster>();
-        int totalRoofTiles = 0;
-        if (layer != null)
-        {
-            var roofArts = new Dictionary<int, string>();
-            for (int sq = 0; sq < layer.Tiles.Length; sq++)
-            {
-                SquareTile t = layer.Tiles[sq];
-                if (t.RoofId == 1 || (t.RoofFlags & 1) != 0) continue;
-                string rArt = tileArtName(t.RoofId);
-                if (IsEmptyOrRuinTrimRoofArt(rArt)) continue;
-                roofArts[sq] = rArt;
-            }
-            totalRoofTiles = roofArts.Count;
-
-            var visited = new HashSet<int>();
-            var queue = new Queue<int>();
-            int clusterIdx = 0;
-            foreach (int startSq in roofArts.Keys)
-            {
-                if (!visited.Add(startSq)) continue;
-                var comp = new List<int>();
-                queue.Enqueue(startSq);
-                while (queue.Count > 0)
-                {
-                    int cur = queue.Dequeue();
-                    comp.Add(cur);
-                    int gz = cur / 100;
-                    int gx = 99 - (cur % 100);
-                    foreach (var (dx, dz) in new[] { (-1, 0), (1, 0), (0, -1), (0, 1) })
-                    {
-                        int nx = gx + dx, nz = gz + dz;
-                        if ((uint)nx >= GridSize || (uint)nz >= GridSize) continue;
-                        int nsq = nz * 100 + (99 - nx);
-                        if (roofArts.ContainsKey(nsq) && visited.Add(nsq))
-                            queue.Enqueue(nsq);
-                    }
-                }
-
-                double minX = double.MaxValue, maxX = double.MinValue;
-                double minZ = double.MaxValue, maxZ = double.MinValue;
-                var styleCounts = new int[4];
-                foreach (int sq in comp)
-                {
-                    GroundPoint c = FalloutGrid.SquareCenter(sq) - origin;
-                    minX = Math.Min(minX, c.X - FalloutGrid.FloorWidth * 0.5);
-                    maxX = Math.Max(maxX, c.X + FalloutGrid.FloorWidth * 0.5);
-                    minZ = Math.Min(minZ, c.Z - FalloutGrid.FloorDepth * 0.5);
-                    maxZ = Math.Max(maxZ, c.Z + FalloutGrid.FloorDepth * 0.5);
-                    styleCounts[(int)ClassifyRoofArt(roofArts[sq])]++;
-                }
-
-                int bestStyle = 0;
-                for (int s = 1; s < styleCounts.Length; s++)
-                    if (styleCounts[s] > styleCounts[bestStyle]) bestStyle = s;
-
-                // Prune tiny 1-4 tile orphan floating ruin roof fragments (e.g. lone tp126 hovering over WANTED/NE ruins)
-                if ((KlamathRoofStyle)bestStyle == KlamathRoofStyle.RuinedRoof && comp.Count <= 4)
-                    continue;
-
-                roofClusters.Add(new KlamathRoofCluster(
-                    $"KlaRoof_{clusterIdx++:D2}",
-                    (KlamathRoofStyle)bestStyle,
-                    comp.ToArray(),
-                    new HashSet<int>(comp),
-                    minX, maxX, minZ, maxZ,
-                    new GroundPoint((minX + maxX) * 0.5, (minZ + maxZ) * 0.5)));
-            }
-        }
-
         var streetPlan = new KlamathStreetPlan(
             sidewalkTiles.ToArray(),
             streetProps.ToArray(),
@@ -846,7 +1063,8 @@ public static class KlamathTerrainBuilder
             surfaceHeights,
             sculptedTerrain.HeightGridWidth,
             sculptedTerrain.HeightGridHeight,
-            sculptedTerrain.VertexColors);
+            sculptedTerrain.VertexColors,
+            woodFloorTiles.ToArray());
     }
 
     private static (GroundPoint Pos, float Yaw) CurbEdgeAnchor(GroundPoint tileCenter, KlamathCurbDir dir)
