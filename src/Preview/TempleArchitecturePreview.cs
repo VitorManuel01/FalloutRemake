@@ -439,7 +439,9 @@ public partial class TemplePreview
         // KlamathDowntownPreview. Turning every original light-source object into an orange Temple torch light
         // (energy up to 4.6, range >= 11.5 m) tinted all interiors orange, unlike the neutral grey rooms of Fallout 2.
         bool ownDaylightLights = _campaign != null
-            && (ArroyoSceneryCatalog.IsArroyoExteriorMap(_campaign.CurrentMap) || KlamathSceneryCatalog.IsKlamathDowntownMap(_campaign.CurrentMap));
+            && (ArroyoSceneryCatalog.IsArroyoExteriorMap(_campaign.CurrentMap)
+                || KlamathSceneryCatalog.IsKlamathDowntownMap(_campaign.CurrentMap)
+                || KlamathCanyonCatalog.IsKlamathCanyonMap(_campaign.CurrentMap));
         if (ownDaylightLights && torches.Length == 0)
         {
             foreach (PreviewObject light in lights)
@@ -663,7 +665,9 @@ public partial class TemplePreview
     {
         if (_environment == null || _sun == null) return;
         bool kit = ArchitectureActive;
-        bool klamathExterior = kit && _campaign != null && KlamathSceneryCatalog.IsKlamathDowntownMap(_campaign.CurrentMap);
+        bool klamathExterior = kit && _campaign != null
+            && (KlamathSceneryCatalog.IsKlamathDowntownMap(_campaign.CurrentMap)
+                || KlamathCanyonCatalog.IsKlamathCanyonMap(_campaign.CurrentMap));
         if (klamathExterior)
         {
             // Klamath daylight calibrated against Fallout 2 screenshots: the original lights rooms almost as evenly as the

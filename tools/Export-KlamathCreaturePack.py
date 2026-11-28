@@ -93,9 +93,9 @@ _ROBOT = "meshes/actors/robot/"
 _PARTS = _ROBOT + "parts/"
 HANDY_ANIMATIONS: list[tuple[str, str, bool, bool]] = [
     ("Idle", _ROBOT + "animations/idle.hkx", True, False),
-    ("IdleCombat", _ROBOT + "animations/idle_scanlow.hkx", True, False),
-    ("WalkForward", _ROBOT + "animations/runforward.hkx", True, False),
-    ("RunForward", _ROBOT + "animations/runforward.hkx", True, False),
+    ("IdleCombat", _ROBOT + "animations/idle_scanhigh.hkx", True, False),
+    ("WalkForward", _ROBOT + "animations/injured/runforward.hkx", True, False),
+    ("RunForward", _ROBOT + "animations/injured/runforward.hkx", True, False),
     ("Attack1", _ROBOT + "animations/claw/attack_1.hkx", False, False),
     ("Attack2", _ROBOT + "animations/claw/attack_2.hkx", False, False),
     ("Attack3", _ROBOT + "animations/sawblade/attack_1.hkx", False, False),
@@ -230,7 +230,7 @@ CREATURES: dict[str, dict[str, Any]] = {
 }
 
 
-def _extract_all() -> None:
+def _extract_all(only: str = "all") -> None:
     if str(PIPELINE_SRC) not in sys.path:
         sys.path.insert(0, str(PIPELINE_SRC))
     from src.archive.ba2_extractor import Ba2FileEntry, extract_ba2_entry_bytes, read_ba2_index
@@ -298,8 +298,11 @@ def _extract_all() -> None:
                         texs.append(str(t_disk))
         return {"nif": str(nif_disk), "materials": mats, "textures": texs}
 
-    manifest: dict[str, Any] = {"creatures": {}}
+    manifest_path = WORK_ROOT / "extract_manifest.json"
+    manifest: dict[str, Any] = json.loads(manifest_path.read_text(encoding="utf-8")) if (only != "all" and manifest_path.exists()) else {"creatures": {}}
     for cname, spec in CREATURES.items():
+        if only not in ("all", cname):
+            continue
         skel_nif = extract_one(spec["skeleton_nif"])
         skel_hkx = extract_one(spec["skeleton_hkx"])
         anims_out = []
@@ -1068,7 +1071,7 @@ def main() -> None:
     ap.add_argument("--out", default=None, help="output directory instead of Assets/Creatures (trial exports)")
     args = ap.parse_args(argv)
     if args.extract:
-        _extract_all()
+        _extract_all(args.only)
     if args.out:
         global CREATURES_OUT
         CREATURES_OUT = Path(args.out)

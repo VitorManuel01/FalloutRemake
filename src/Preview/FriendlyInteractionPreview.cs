@@ -293,7 +293,15 @@ public partial class TemplePreview
         if (ready && _walker?.Moving == true && _friendlyPending?.Key == obj.Source.Key) return true;
         CancelFriendlyInteraction();
         SelectObject(obj); ObserveFriendlyObject(obj);
-        if (!ready || !FriendlyCanInteract(obj)) return true;
+        if (!ready || !FriendlyCanInteract(obj))
+        {
+            if (FriendlyIsCorpse(obj) && !FriendlyContainsLoot(obj))
+            {
+                string corpseName = OriginalText(obj.Source)?.Name ?? "Corpo";
+                NavigationStatus($"{ShortName(corpseName)} · corpo sem itens para recolher.");
+            }
+            return true;
+        }
         BeginFriendlyInteraction(obj);
         return true;
     }

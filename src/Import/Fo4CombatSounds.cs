@@ -63,7 +63,7 @@ public static class Fo4CombatSounds
             LittleGeckoPid or ToughGeckoPid or GoldenGeckoPid or ToughGoldenGeckoPid => "gecko",
             _ => null
         };
-        bool unarmed = (weaponSoundCode is ' ' or '\0') && creature == null;
+        bool unarmed = (weaponSoundCode is ' ' or '\0') && creature == null && !CombatSfxResolver.IsNonHumanCreature(critterPid);
         return cue switch
         {
             CombatSoundCue.WeaponSwing when melee => "spear_swing",

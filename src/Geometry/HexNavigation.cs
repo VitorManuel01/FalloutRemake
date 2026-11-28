@@ -31,7 +31,8 @@ public sealed class HexNavigation
 
     // Accept roots only. Inventory records are never placed in the world.
     public HexNavigation(IEnumerable<MapObject> roots, int elevation, Func<MapObject, ObjectTraversalState>? stateFor = null,
-        ExitTraversalPolicy exitPolicy = ExitTraversalPolicy.StopAtExits, IEnumerable<int>? hazardHexes = null)
+        ExitTraversalPolicy exitPolicy = ExitTraversalPolicy.StopAtExits, IEnumerable<int>? hazardHexes = null,
+        IEnumerable<int>? extraBlockedHexes = null)
     {
         if (elevation is < 0 or > 2) throw new ArgumentOutOfRangeException(nameof(elevation));
         if (!Enum.IsDefined(exitPolicy)) throw new ArgumentOutOfRangeException(nameof(exitPolicy));
@@ -69,6 +70,12 @@ public sealed class HexNavigation
             if (blocker.Multihex)
                 for (int direction = 0; direction < 6; direction++)
                     if (FalloutGrid.Neighbor(h.Tile, direction) is int neighbor) Add(neighbor, blocker);
+        }
+        if (extraBlockedHexes != null)
+        {
+            foreach (int hex in extraBlockedHexes)
+                if (Valid(hex) && !_exits.Contains(hex) && !_blockers.ContainsKey(hex))
+                    Add(hex, new HexBlocker($"3d:{hex}", -1, hex, 2, false, false));
         }
     }
 

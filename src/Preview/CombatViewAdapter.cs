@@ -212,6 +212,8 @@ public partial class TemplePreview
         _presentingTurnActorId = null; _presentingTurnRound = 0; _presentingTurnOrder = null;
         _lastLoggedCombatRound = _combat?.Turn.Round ?? 1;
         _lastLoggedTurnActorId = _combat?.Turn.ActiveId;
+        ResetCombatAimAndLunge(_playerRig);
+        foreach (ActorRig rig in _creatureModels.Values) ResetCombatAimAndLunge(rig);
         ClearCombatTargetPresentation();
         if (_layout != null)
             foreach (CombatantState ally in _combat!.Combatants.Where(c => c.PartyMember && c.Pid == KlamathSulik.Pid))
@@ -668,9 +670,13 @@ public partial class TemplePreview
                     // Backlog #19: creatures outside the fight walked during its turns; their bodies follow the world state.
                     WalkWanderers(elapsed, wanderWalks); break;
                 case CombatantMoved moved:
-                    PlaceCombatant(_combat.Get(moved.CombatantId), moved.Path);
+                    CombatantState mover = _combat.Get(moved.CombatantId);
+                    PlaceCombatant(mover, moved.Path);
                     if (AnimateCombat)
-                        actorOffsets[moved.CombatantId] = actorOffsets.GetValueOrDefault(moved.CombatantId) + moved.Path.Length * ScaledCombatStepSeconds;
+                    {
+                        double moveStep = mover.Pid == KlamathCreatureCatalog.MrHandyPid ? ScaledCombatStepSeconds * 1.35 : ScaledCombatStepSeconds;
+                        actorOffsets[moved.CombatantId] = actorOffsets.GetValueOrDefault(moved.CombatantId) + moved.Path.Length * moveStep;
+                    }
                     lines.Add($"{CombatName(moved.CombatantId)} andou {moved.Path.Length} hex(es) · {moved.ActionPointsSpent} AP"); break;
                 case OverwatchArmed watch:
                     monitor.Add(OverwatchMessage(watch));
@@ -1061,9 +1067,17 @@ public partial class TemplePreview
         else if (IsSmileyCombatant(combatant)) ProjectSmileyCombatPose(combatant.Id);
         if (CombatNode(combatant) is not { } node) return;
         if (!AnimateCombat) { node.Position = CombatPoint(combatant, combatant.Hex); return; }
-        double step = ScaledCombatStepSeconds;
+        bool hoverRobot = combatant.Pid == KlamathCreatureCatalog.MrHandyPid;
+        double step = hoverRobot ? ScaledCombatStepSeconds * 1.35 : ScaledCombatStepSeconds;
         Tween tween = CombatTween(node);
-        foreach (int hex in path) tween.TweenProperty(node, "position", CombatPoint(combatant, hex), step);
+        for (int i = 0; i < path.Length; i++)
+        {
+            var pt = tween.TweenProperty(node, "position", CombatPoint(combatant, path[i]), step);
+            if (hoverRobot)
+                pt.SetTrans(Tween.TransitionType.Sine).SetEase(path.Length == 1
+                    ? Tween.EaseType.InOut
+                    : i == 0 ? Tween.EaseType.In : i == path.Length - 1 ? Tween.EaseType.Out : Tween.EaseType.InOut);
+        }
         Busy(path.Length * step);
     }
 
@@ -1081,6 +1095,7 @@ public partial class TemplePreview
         ActorRig? rig = actor.IsPlayer ? _playerRig : _creatureModels.GetValueOrDefault(actor.Id);
         if (rig == null || !IsInstanceValid(rig.Model)) return;
         // The reset is a snap. Do not let the rig interpret it as a new walk.
+        ResetCombatAimAndLunge(rig);
         rig.Last = node.Position;
         rig.Lag = Vector3.Zero;
         rig.Moving = 0;
@@ -1184,6 +1199,8 @@ public partial class TemplePreview
                 if (profile != null)
                     SetFirearmAttackAim(node, () => PistolTargetPoint(strayTarget ?? target,
                         strayTarget == null ? attack.Location : HitLocation.Torso, strayTarget?.Hex ?? targetHex));
+                else
+                    StartMeleeAttackLunge(node, target.Id, weapon, hf, duration);
             }
             if (startDelay <= 0.001) StartAttackPose();
             else tween.TweenCallback(Callable.From(StartAttackPose));
@@ -1221,8 +1238,10 @@ public partial class TemplePreview
             : CombatSfxResolver.WeaponAttack(weapon.SoundCode, secondary, throws, attacker.Pid, CombatantGender(attacker), variant, SfxExists);
         var (impactSfx, reactionSfx) = CombatSfxResolver.AttackImpact(weapon.SoundCode, secondary, attack.Hit, target.Pid, CombatantGender(target), variant, SfxExists);
         string? deathSfx = fatal ? CombatSfxResolver.CritterDeath(target.Pid, CombatantGender(target), heavy, variant, SfxExists) : null;
-        // Bloco F audio review: the Fallout 4 set replaces what it covers (melee handling, ant and radscorpion cries).
-        bool creatureAttacker = Fo4CombatSounds.Category(CombatSoundCue.CreatureAttack, critterPid: attacker.Pid) != null;
+        // Bloco F audio review: the Fallout 4 set replaces what it covers (melee handling, ant, radscorpion and gecko cries).
+        // Non-human creatures & robots without FO4 overrides (e.g. Mr. Handy, Sentry Bot, rats, Brahmin) keep their classic ACM SFX instead of human unarmed punches.
+        bool creatureAttacker = Fo4CombatSounds.Category(CombatSoundCue.CreatureAttack, critterPid: attacker.Pid) != null
+            || CombatSfxResolver.IsNonHumanCreature(attacker.Pid);
         if (!pistol) attackSfx = CombatSound(attackSfx, creatureAttacker ? CombatSoundCue.CreatureAttack : CombatSoundCue.WeaponSwing, weapon.SoundCode, attacker.Pid);
         if (throws) flightSfx = CombatSound(flightSfx, CombatSoundCue.ThrowFlight);
         if (pistol) impactSfx = null;
@@ -1450,6 +1469,7 @@ public partial class TemplePreview
                 bool defeated = FriendlyIsCorpse(obj);
                 if (_creatureModels.TryGetValue(obj.Source.Key, out ActorRig? rig) && IsInstanceValid(rig.Model))
                 {
+                    ResetCombatAimAndLunge(rig);
                     rig.Last = body.Position;
                     rig.Lag = Vector3.Zero;
                     if (!defeated)
@@ -1487,6 +1507,7 @@ public partial class TemplePreview
         _walkerNode.Position = Point(_walker.Position - _layout.Origin, 0);
         if (_playerRig != null && IsInstanceValid(_playerRig.Model))
         {
+            ResetCombatAimAndLunge(_playerRig);
             _playerRig.Last = _walkerNode.Position;
             _playerRig.Lag = Vector3.Zero;
             _playerRig.Moving = 0;

@@ -363,7 +363,7 @@ public static class KlamathSceneryCatalog
         if (s is "wlamp3" or "wlamp7")
             return new(PropsDir + "Kla_Classic_WallLamp.glb", 0.52f, 0.72f, KlamathPropCategory.StreetFixture, "Wall Lamp", YawRadians: s == "wlamp3" ? -HalfPi : 0f, HeightOffset: 1.72f, EmitWarmLight: true, WallMounted: true);
         if (s == "mailbx")
-            return new(PropsDir + "Kla_Classic_Mailbox.glb", 0.74f, 1.08f, KlamathPropCategory.StreetFixture, "Mailbox", YawRadians: 0f, PreserveNativeScale: true, FaceNearestStreet: true, PlaceAtSidewalkCurb: true, AvoidWallClip: true);
+            return new(PropsDir + "Kla_Classic_Mailbox.glb", 0.74f, 1.08f, KlamathPropCategory.StreetFixture, "Mailbox", YawRadians: 0f, PreserveNativeScale: true, SnapBackToWall: true);
         if (s == "firehy")
             return new(PropsDir + "Kla_Classic_FireHydrant.glb", 0.46f, 0.80f, KlamathPropCategory.StreetFixture, "Fire Hydrant", PlaceAtSidewalkCurb: true);
         if (s == "woodfire")

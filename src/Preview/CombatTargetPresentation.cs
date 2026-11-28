@@ -188,7 +188,7 @@ public partial class CombatTargetPresentation : CanvasLayer
             for (int mi = 0; mi < meshes.Length; mi++)
             {
                 MeshInstance3D mesh = meshes[mi];
-                if (mesh.Mesh == null || !mesh.IsVisibleInTree() || MeshAllowed?.Invoke(mesh) == false) continue;
+                if (mesh.Mesh == null || !mesh.IsVisibleInTree() || mesh.HasMeta("no_outline") || MeshAllowed?.Invoke(mesh) == false) continue;
                 uint original = mesh.Layers;
                 if ((original & SourceCamera.CullMask) == 0) continue;
                 wanted.Add(mesh); _ids.Add(id);
