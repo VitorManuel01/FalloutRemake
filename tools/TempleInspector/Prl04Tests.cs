@@ -768,6 +768,47 @@ internal static class Prl04Tests
                     new WallSegment(WallAxis.Z, new GroundPoint(0, -0.5), new GroundPoint(0, 0.5))
                 });
             Assert(rplan.Ruins.Length == 1 && rplan.Ruins[0].Axis == WallAxis.X);
+
+            // 4. Interior-facing window sprites (nec148..151, nec125..126) still carve windows while keeping unroofed ruin
+            //    faces properly oriented (plaster facing inside, DarkArtDeco facing outside), never flipping walls inside-out!
+            Assert(KlamathWallBuilder.ClassifyWallArt("NEC150b.frm") == KlamathWallStyle.InteriorPlaster && KlamathWallBuilder.IsWindowArt("NEC150b.frm"));
+            Assert(KlamathWallBuilder.ClassifyWallArt("nec148.frm") == KlamathWallStyle.InteriorPlaster && KlamathWallBuilder.IsWindowArt("nec148.frm"));
+            PreviewObject MkRuinWall(int off, double x, double z) => new(tmpl with { Key = "rw:" + off, Offset = off, Header = tmpl.Header with { Pid = (3 << 24) | off } }, PreviewKind.Wall, new GroundPoint(x, z), false);
+            var northRuinObjs = new[] { MkRuinWall(10, -2.0, 20.0), MkRuinWall(11, -1.0, 20.0), MkRuinWall(12, 0.0, 20.0) };
+            KlamathWallPlan nrPlan = KlamathWallBuilder.Build(
+                northRuinObjs,
+                o => o.Source.Offset == 11 ? "NEC150b.frm" : "nec078.frm",
+                _ => "",
+                o => new[] { new WallSegment(WallAxis.X, new GroundPoint(o.Position.X - 0.6, 20.0), new GroundPoint(o.Position.X + 0.6, 20.0)) });
+            Assert(nrPlan.Runs.Length == 1);
+            Assert(nrPlan.Runs[0].NegFaceStyle == KlamathWallStyle.DarkArtDeco && nrPlan.Runs[0].PosFaceStyle == KlamathWallStyle.InteriorPlaster);
+            Assert(!nrPlan.Runs[0].NegIsInside && nrPlan.Runs[0].PosIsInside);
+            Assert(nrPlan.Runs[0].Openings.Any(o => o.Kind == KlamathOpeningKind.Window));
+
+            var eastRuinObjs = new[] { MkRuinWall(20, -20.0, 28.0), MkRuinWall(21, -20.0, 29.0), MkRuinWall(22, -20.0, 30.0) };
+            KlamathWallPlan erPlan = KlamathWallBuilder.Build(
+                eastRuinObjs,
+                o => o.Source.Offset == 21 ? "nec148.frm" : "nec082.frm",
+                _ => "",
+                o => new[] { new WallSegment(WallAxis.Z, new GroundPoint(-20.0, o.Position.Z - 0.6), new GroundPoint(-20.0, o.Position.Z + 0.6)) });
+            Assert(erPlan.Runs.Length == 1);
+            Assert(erPlan.Runs[0].NegFaceStyle == KlamathWallStyle.InteriorPlaster && erPlan.Runs[0].PosFaceStyle == KlamathWallStyle.DarkArtDeco);
+            Assert(erPlan.Runs[0].NegIsInside && !erPlan.Runs[0].PosIsInside);
+            Assert(erPlan.Runs[0].Openings.Any(o => o.Kind == KlamathOpeningKind.Window));
+
+            // 5. Unroofed collinear wall continuing from a ruined roof cluster edge (e.g. SW ruin West wall into KlaRoof_12)
+            //    inherits interior (+X) vs exterior (-X) from the roof cluster boundary rather than flipping inside-out!
+            var westRuinObjs = new[] { MkRuinWall(30, -75.4, -13.0), MkRuinWall(31, -75.4, -12.0), MkRuinWall(32, -75.4, -10.0) };
+            var ruinRoof = new KlamathRoofCluster("KlaRoof_Test", KlamathRoofStyle.RuinedRoof, Array.Empty<int>(), new HashSet<int>(), -75.42, -68.49, -9.38, -3.38, new GroundPoint(-72.0, -6.4));
+            KlamathWallPlan wrPlan = KlamathWallBuilder.Build(
+                westRuinObjs,
+                _ => "nec085.frm",
+                _ => "",
+                o => new[] { new WallSegment(WallAxis.Z, new GroundPoint(-75.43, o.Position.Z - 0.6), new GroundPoint(-75.43, o.Position.Z + 0.6)) },
+                new[] { ruinRoof });
+            Assert(wrPlan.Runs.Length == 1);
+            Assert(wrPlan.Runs[0].NegFaceStyle == KlamathWallStyle.DarkArtDeco && wrPlan.Runs[0].PosFaceStyle == KlamathWallStyle.InteriorPlaster);
+            Assert(!wrPlan.Runs[0].NegIsInside && wrPlan.Runs[0].PosIsInside);
         });
     }
 

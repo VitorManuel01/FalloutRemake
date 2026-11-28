@@ -189,6 +189,8 @@ public sealed class DoorSession
         if (_temple == null) return;
         _doors[_temple.SourceKey] = _temple.EnterMap(_doors[_temple.SourceKey]); _revision++;
     }
+    /// <summary>Optional per-elevation presentation-driven solid 3D footprint hex blockers (e.g., multi-hex vehicles, crashed Vertibird, wall-snapped fixtures).</summary>
+    public Func<int, IEnumerable<int>>? ExtraBlockedHexesAt { get; set; }
     public HexNavigation Navigation(int elevation) => NavigationCore(elevation, null);
     internal HexNavigation NavigationForNpc(int elevation, string actorKey) => NavigationCore(elevation, actorKey);
     private HexNavigation NavigationCore(int elevation, string? excludeActor) => new(
@@ -197,7 +199,8 @@ public sealed class DoorSession
             : Get(obj.Key) is DoorState state ? new(state.Flags, state.OpenFlags)
             : new(obj.Header.Flags, obj.State.TryGetValue("openFlags", out int open) ? open : null),
         excludeActor == null ? ExitTraversalPolicy.StopAtExits : ExitTraversalPolicy.ContinueAcrossExits,
-        HazardHexesAt?.Invoke(elevation));
+        HazardHexesAt?.Invoke(elevation),
+        ExtraBlockedHexesAt?.Invoke(elevation));
 
     public DoorUseStatus CanToggle(string key, int actorHex, int elevation, bool moving)
         => CanInteract(key, actorHex, elevation, moving, false);

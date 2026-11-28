@@ -228,9 +228,17 @@ public static class KlamathWallBuilder
         return KlamathCornerKind.Boss;
     }
 
-    private static readonly HashSet<int> WindowNecNumbers = new()
+    // Exterior camera-facing windows (DarkArtDeco / RedBrick facade facing camera: +Z on X, -X on Z).
+    private static readonly HashSet<int> ExteriorWindowNecNumbers = new()
     {
-        28, 125, 126, 144, 145, 146, 147, 148, 149, 150, 151, 162, 163
+        28, 144, 145, 146, 147, 162, 163
+    };
+
+    // Interior camera-facing windows (cracked plaster back walls facing camera: +Z on X, -X on Z).
+    // Still carved as narrow windows, but NEVER treated as exterior facade art so unroofed ruins never flip!
+    private static readonly HashSet<int> InteriorWindowNecNumbers = new()
+    {
+        125, 126, 148, 149, 150, 151
     };
 
     private static readonly HashSet<int> CornerNecNumbers = new()
@@ -304,9 +312,9 @@ public static class KlamathWallBuilder
                 return KlamathWallStyle.RedBrick;
             if (RuinNecNumbers.Contains(num))
                 return KlamathWallStyle.DarkRuin;
-            if (WindowNecNumbers.Contains(num))
+            if (ExteriorWindowNecNumbers.Contains(num))
                 return KlamathWallStyle.DarkWindow;
-            if (num >= 71 && num <= 124)
+            if (InteriorWindowNecNumbers.Contains(num) || (num >= 71 && num <= 124))
                 return KlamathWallStyle.InteriorPlaster;
             return KlamathWallStyle.DarkArtDeco;
         }
@@ -319,7 +327,10 @@ public static class KlamathWallBuilder
         string s = StripFrm(artName);
         if (s.StartsWith("jcw", StringComparison.Ordinal) || s.StartsWith("jaw", StringComparison.Ordinal)) return true;
         if (s.StartsWith("nec", StringComparison.Ordinal) && !s.StartsWith("necrn", StringComparison.Ordinal))
-            return WindowNecNumbers.Contains(ParseLeadingDigits(s.AsSpan(3)));
+        {
+            int num = ParseLeadingDigits(s.AsSpan(3));
+            return ExteriorWindowNecNumbers.Contains(num) || InteriorWindowNecNumbers.Contains(num);
+        }
         return false;
     }
 
@@ -994,8 +1005,31 @@ public static class KlamathWallBuilder
                 return (dom, dom, shackInterior, ShackWallHeight, ShackWallThickness, sNegIn, sPosIn);
             }
 
-            bool negInside = negHits * 2 >= samples;
-            bool posInside = posHits * 2 >= samples;
+            bool negInside = negHits * 2 >= samples || (negHits > 0 && posHits == 0);
+            bool posInside = posHits * 2 >= samples || (posHits > 0 && negHits == 0);
+            if (!negInside && !posInside && roofClusters != null && roofClusters.Count > 0)
+            {
+                // Unroofed continuation of a partially-roofed ruined building (e.g., SW ruin Run[0] extending into KlaRoof_12):
+                // match a roof cluster whose bounding edge aligns collinearly with ch.Perp and overlaps/abuts [a0 - 2.0, a1 + 2.0].
+                int extNeg = 0, extPos = 0;
+                foreach (KlamathRoofCluster rc in roofClusters)
+                {
+                    if (ch.Axis == WallAxis.X)
+                    {
+                        if (rc.MaxX < a0 - 2.0 || rc.MinX > a1 + 2.0) continue;
+                        if (Math.Abs(ch.Perp - rc.MinZ) <= 0.65) extPos++;
+                        else if (Math.Abs(ch.Perp - rc.MaxZ) <= 0.65) extNeg++;
+                    }
+                    else
+                    {
+                        if (rc.MaxZ < a0 - 2.0 || rc.MinZ > a1 + 2.0) continue;
+                        if (Math.Abs(ch.Perp - rc.MinX) <= 0.65) extPos++;
+                        else if (Math.Abs(ch.Perp - rc.MaxX) <= 0.65) extNeg++;
+                    }
+                }
+                if (extNeg > 0 && extPos == 0) negInside = true;
+                else if (extPos > 0 && extNeg == 0) posInside = true;
+            }
             bool hasRedBrick = localStyles.Contains(KlamathWallStyle.RedBrick);
             bool hasExplicitExteriorArt = localStyles.Any(s => s is KlamathWallStyle.DarkArtDeco or KlamathWallStyle.RedBrick or KlamathWallStyle.DarkWindow);
 
@@ -1031,8 +1065,9 @@ public static class KlamathWallBuilder
             }
             else
             {
-                // Open/unroofed ruin wall or outdoor wall (e.g. WANTED poster ruin, NE ruin, SW firepit ruin):
-                // Camera-facing outside face is ALWAYS exterior DarkArtDeco/RedBrick, NEVER interior plaster!
+                // Open/unroofed ruin wall or outdoor wall (e.g. WANTED poster ruin, NE ruin, SW/SE ruins):
+                // Camera-facing outside face is exterior ONLY when the FO2 wall sprites are exterior-facing;
+                // interior-facing plaster walls/windows (nec071..126, nec148..151) keep interior plaster facing camera!
                 if (hasExplicitExteriorArt || hasRedBrick)
                 {
                     if (ch.Axis == WallAxis.X) { negStyle = KlamathWallStyle.InteriorPlaster; posStyle = extStyle; }
@@ -1041,11 +1076,13 @@ public static class KlamathWallBuilder
                 }
                 else
                 {
-                    // Back wall of an open ruin (using nec082..109 sprites): DarkArtDeco on hidden back, dirty plaster on visible inner face
+                    // Back wall of an open ruin (using nec071..126 / nec148..151 sprites): DarkArtDeco on outside, dirty plaster on inner face
                     if (ch.Axis == WallAxis.X) { negStyle = KlamathWallStyle.DarkArtDeco; posStyle = KlamathWallStyle.InteriorPlaster; }
                     else { negStyle = KlamathWallStyle.InteriorPlaster; posStyle = KlamathWallStyle.DarkArtDeco; }
                     isInterior = false;
                 }
+                negInside = negStyle == KlamathWallStyle.InteriorPlaster;
+                posInside = posStyle == KlamathWallStyle.InteriorPlaster;
             }
 
             double h = isInterior ? InteriorWallHeight : ExteriorWallHeight;

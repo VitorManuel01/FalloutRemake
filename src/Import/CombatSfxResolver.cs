@@ -16,28 +16,59 @@ public static class CombatSfxResolver
     public const int RadscorpionPid = 0x01000005;
     public const int DogPid = 0x01000009;
     public const int BrahminPid = 0x0100000A;
+    public const int RatPid = 0x0100000B;
     public const int SporePlantPid = 0x01000010;
+    public const int RepairBotPid = 0x01000049;
+    public const int SentryBotPid = 0x0100004E;
     public const int LittleGeckoPid = 0x01000050;
     public const int ToughGeckoPid = 0x01000051;
     public const int GoldenGeckoPid = 0x01000053;
     public const int ToughGoldenGeckoPid = 0x01000056;
+    public const int MoleRatPid = 0x0100006E;
+    public const int PigRatPid = 0x0100006F;
+    public const int ToughPigRatPid = 0x01000071;
+    public const int WeakBrahminPid = 0x01000072;
+    public const int MrHandyPid = 0x010000AC;
+    public const int KeengRaatPid = 0x01000135;
 
     private static readonly string[] AntDeathSuffixes = { "bl", "be", "bf", "bi", "ba" };
     private static readonly string[] ScorpionDeathSuffixes = { "bl", "be", "bh", "bk", "ba" };
     private static readonly string[] GeckoDeathSuffixes = { "ba", "bb", "bd", "be", "bf", "bg", "bi", "bl", "bm" };
+    private static readonly string[] BrahminDeathSuffixes = { "ba", "bb", "be", "bf", "bh", "bi", "bk", "bl" };
+    private static readonly string[] DogDeathSuffixes = { "ba", "bd", "be", "bf", "bh", "bi", "bk", "bl" };
+    private static readonly string[] PlantDeathSuffixes = { "ba", "bb", "bd", "be", "bf", "bh", "bi", "bl" };
+    private static readonly string[] RatDeathSuffixes = { "ba", "bd", "be", "bf", "bh", "bk", "bl" };
+    private static readonly string[] MoleRatDeathSuffixes = { "ba", "bb", "bd", "be", "bf", "bh" };
+    private static readonly string[] MrHandyDeathSuffixes = { "ba", "bk", "bl" };
+    private static readonly string[] SentryBotDeathSuffixes = { "ba", "bl" };
+    private static readonly string[] RepairBotDeathSuffixes = { "ba", "bb", "bd", "bi", "bl" };
     private static readonly string[] HumanNormalDeathSuffixes = { "ba", "bb", "bd", "be" };
     private static readonly string[] HumanHeavyDeathSuffixes = { "bf", "bg", "bh", "bi", "bj", "bk", "bl", "bm" };
 
-    /// <summary>Returns the classic critter audio prefix (<c>maantt</c>, <c>mascrp</c>, <c>mabrom</c>, <c>maddog</c>, <c>mathng</c>, <c>magko2</c>, <c>magcko</c>, <c>hfxxxx</c>, <c>hmxxxx</c>).</summary>
+    /// <summary>True for non-human creatures and robots whose attacks/dodges/deaths must never play human voice or fist SFX.</summary>
+    public static bool IsNonHumanCreature(int? pid) => pid is GiantAntPid or RadscorpionPid or DogPid or BrahminPid or WeakBrahminPid
+        or RatPid or MoleRatPid or PigRatPid or ToughPigRatPid or KeengRaatPid or SporePlantPid
+        or LittleGeckoPid or ToughGeckoPid or GoldenGeckoPid or ToughGoldenGeckoPid
+        or MrHandyPid or SentryBotPid or RepairBotPid;
+
+    /// <summary>True for mechanical robot critters (Mr. Handy, Sentry Bot, Repair Bot).</summary>
+    public static bool IsRobotCreature(int? pid) => pid is MrHandyPid or SentryBotPid or RepairBotPid;
+
+    /// <summary>Returns the classic critter audio prefix (<c>maantt</c>, <c>mascrp</c>, <c>mabrom</c>, <c>maddog</c>, <c>mathng</c>, <c>magko2</c>, <c>magcko</c>, <c>mahand</c>, <c>marobo</c>, <c>marobt</c>, <c>masrat</c>, <c>mamrat</c>, <c>hfxxxx</c>, <c>hmxxxx</c>).</summary>
     public static string CritterPrefix(int? pid, int gender = 0) => pid switch
     {
         GiantAntPid => "maantt",
         RadscorpionPid => "mascrp",
-        BrahminPid => "mabrom",
+        BrahminPid or WeakBrahminPid => "mabrom",
         DogPid => "maddog",
         SporePlantPid => "mathng",
         LittleGeckoPid or ToughGeckoPid => "magko2",
         GoldenGeckoPid or ToughGoldenGeckoPid => "magcko",
+        RatPid => "masrat",
+        MoleRatPid or PigRatPid or ToughPigRatPid or KeengRaatPid => "mamrat",
+        MrHandyPid => "mahand",
+        SentryBotPid => "marobo",
+        RepairBotPid => "marobt",
         _ => gender == 1 ? "hfxxxx" : "hmxxxx"
     };
 
@@ -107,10 +138,15 @@ public static class CombatSfxResolver
         string prefix = CritterPrefix(targetPid, targetGender);
         if (!hit)
         {
-            string? evade = FirstExisting(exists,
-                $"sound/sfx/{prefix}an.acm",
-                $"sound/sfx/{prefix}ao.acm",
-                "sound/sfx/hmxxxxan.acm");
+            string? evade = IsNonHumanCreature(targetPid)
+                ? FirstExisting(exists,
+                    $"sound/sfx/{prefix}an.acm",
+                    $"sound/sfx/{prefix}aa.acm",
+                    $"sound/sfx/{prefix}ao.acm")
+                : FirstExisting(exists,
+                    $"sound/sfx/{prefix}an.acm",
+                    $"sound/sfx/{prefix}ao.acm",
+                    "sound/sfx/hmxxxxan.acm");
             return (null, evade);
         }
 
@@ -165,6 +201,14 @@ public static class CombatSfxResolver
             GiantAntPid => AntDeathSuffixes,
             RadscorpionPid => ScorpionDeathSuffixes,
             LittleGeckoPid or ToughGeckoPid or GoldenGeckoPid or ToughGoldenGeckoPid => GeckoDeathSuffixes,
+            BrahminPid or WeakBrahminPid => BrahminDeathSuffixes,
+            DogPid => DogDeathSuffixes,
+            SporePlantPid => PlantDeathSuffixes,
+            RatPid => RatDeathSuffixes,
+            MoleRatPid or PigRatPid or ToughPigRatPid or KeengRaatPid => MoleRatDeathSuffixes,
+            MrHandyPid => MrHandyDeathSuffixes,
+            SentryBotPid => SentryBotDeathSuffixes,
+            RepairBotPid => RepairBotDeathSuffixes,
             _ => heavyOrCritical ? HumanHeavyDeathSuffixes : HumanNormalDeathSuffixes
         };
 
@@ -172,7 +216,7 @@ public static class CombatSfxResolver
         int start = Math.Abs(variant) % suffixes.Length;
         for (int i = 0; i < suffixes.Length; i++)
             candidates.Add($"sound/sfx/{prefix}{suffixes[(start + i) % suffixes.Length]}.acm");
-        if (pid is not GiantAntPid and not RadscorpionPid && heavyOrCritical)
+        if (!IsNonHumanCreature(pid) && heavyOrCritical)
         {
             foreach (string s in HumanNormalDeathSuffixes)
                 candidates.Add($"sound/sfx/{prefix}{s}.acm");

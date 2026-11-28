@@ -7,7 +7,7 @@ param(
     [ValidateRange(1024, 3840)][int]$Width = 1440,
     [ValidateRange(720, 2160)][int]$Height = 900,
     [ValidateRange(1, 900)][int]$TimeoutSeconds = 90,
-    [ValidateSet('Preview', 'TempleArchitecture', 'VisualPreferencesStartup', 'SceneReview', 'ExplosivePreparation', 'Nature', 'CoverHud', 'ModularHud', 'HudLab', 'CombatTargets', 'InterfaceAssets', 'InterfaceLayout', 'Fo4Actors', 'InventoryDrag', 'CustomAppearance', 'FriendlyWorld', 'TalkingHead', 'Prl04', 'BlocoB', 'KlamathScene', 'KlamathDayNight', 'Pistol', 'Vats')][string]$Check = 'Preview'
+    [ValidateSet('Preview', 'TempleArchitecture', 'VisualPreferencesStartup', 'SceneReview', 'ExplosivePreparation', 'Nature', 'CoverHud', 'ModularHud', 'HudLab', 'CombatTargets', 'InterfaceAssets', 'InterfaceLayout', 'Fo4Actors', 'InventoryDrag', 'CustomAppearance', 'FriendlyWorld', 'TalkingHead', 'Prl04', 'BlocoB', 'KlamathScene', 'KlamathCanyon', 'KlamathDayNight', 'Pistol', 'Vats')][string]$Check = 'Preview'
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'GodotLogValidation.ps1')
@@ -26,6 +26,7 @@ if ($Check -eq 'Prl04') { $quietCheckArgument = '--prl04-test' }
 if ($Check -eq 'TempleArchitecture') { $quietCheckArgument = '--temple-architecture-test' }
 if ($Check -eq 'BlocoB') { $quietCheckArgument = '--bloco-b-test' }
 if ($Check -eq 'KlamathScene') { $quietCheckArgument = '--klamath-scene-test' }
+if ($Check -eq 'KlamathCanyon') { $quietCheckArgument = '--klamath-canyon-test' }
 if ($Check -eq 'KlamathDayNight') { $quietCheckArgument = '--klamath-day-night-test' }
 if ($Check -eq 'Pistol') { $quietCheckArgument = '--pistol-presentation-test' }
 if ($Check -eq 'Vats') { $quietCheckArgument = '--vats-test' }
@@ -42,6 +43,7 @@ $quietMarkers = switch ($Check) {
     'TempleArchitecture' { @('TEMPLE_ARCHITECTURE_OK') }
     'BlocoB' { @('BLOCO_B_OK') }
     'KlamathScene' { @('KLAMATH_TERRAIN_OK', 'KLAMATH_DOWNTOWN_3D_OK', 'KLAMATH_SCENE_TEST_OK') }
+    'KlamathCanyon' { @('KLAMATH_CANYON_3D_OK', 'KLAMATH_CANYON_TEST_OK') }
     'KlamathDayNight' { @('KLAMATH_DAY_NIGHT_CAPTURE_OK') }
     'Pistol' { @('PISTOL_PRESENTATION_OK', 'DEBUG_ARSENAL_KLAMATH_OK') }
     'CustomAppearance' { @('CHARACTER_APPEARANCE_CATALOG_OK', 'CUSTOM_APPEARANCE_SELECTION_OK', 'CUSTOM_APPEARANCE_WORLD_OK', 'CUSTOM_APPEARANCE_TEST_OK') }

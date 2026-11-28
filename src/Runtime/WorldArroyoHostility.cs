@@ -197,15 +197,25 @@ public sealed partial class WorldSession
     private bool HostileCritter(int map, MapObject critter) =>
         !_companionEquipment.ContainsKey((map, critter.Key)) && (EncounterPids.Contains(critter.Header.Pid) || ScriptHostile(map, critter));
 
-    /// <summary>Living script critters of the elevation that are not hostile: they enter a fight passive (CE puts every critter in it).</summary>
+    /// <summary>True when a MAP critter was authored already dead (0 HP or Dead result flag), e.g., Klamath slaughterhouse or Canyon bodies.</summary>
+    private static bool IsPreexistingDeadCritter(MapObject o) =>
+        o.State.GetValueOrDefault("hp", 1) <= 0 || (o.State.GetValueOrDefault("results") & (int)DamageFlags.Dead) != 0;
+
+    /// <summary>Living critters of the elevation that are not hostile: they enter a fight passive (CE puts every critter in it so any mob or NPC can be targeted and attacked).</summary>
     private string[] PassiveCritters(int map, int elevation, ICollection<string> taken)
     {
         if (!_areas.TryGetValue(map, out var area) || area.Map.ObjectLayers.FirstOrDefault(l => l.Elevation == elevation) is not { } layer) return Array.Empty<string>();
         var hexes = new HashSet<int>();
         var keys = new List<string>();
         foreach (MapObject o in layer.Objects.Select(o => EffectiveObject(map, o)).Where(o => !taken.Contains(o.Key)
-                     && !_companionEquipment.ContainsKey((map, o.Key)) && HexNavigation.Valid(o.Header.Tile)
-                     && (o.Header.Flags & HexNavigation.Hidden) == 0 && !IsDefeated(map, o.Key) && ScriptCombatant(map, o) && !ScriptHostile(map, o))
+                     && (o.Header.Pid >> 24) == 1
+                     && !_companionEquipment.ContainsKey((map, o.Key)) && !SulikAwayFromHome(map, o.Key)
+                     && !IsSmileyCombatant(map, o.Key) && !(IsCaveSmiley(map, o) && SmileyRescued)
+                     && HexNavigation.Valid(o.Header.Tile) && (o.Header.Flags & HexNavigation.Hidden) == 0
+                     && !IsCorpse(map, o.Key) && !IsPreexistingDeadCritter(o)
+                     && o.State.GetValueOrDefault("team", 1) != 0
+                     && !HostileCritter(map, o)
+                     && area.Map.Prototypes.Any(p => p.Pid == o.Header.Pid))
                      .OrderBy(o => o.Key, StringComparer.Ordinal))
             if (hexes.Add(o.Header.Tile)) keys.Add(o.Key);
         return keys.ToArray();

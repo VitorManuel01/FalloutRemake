@@ -116,7 +116,17 @@ public sealed partial class WorldSession
         if (_defeated.TryGetValue((map, source.Key), out DefeatedCritter? dead))
             return source with { Header = source.Header with { Tile = dead.Hex, Flags = source.Header.Flags | HexNavigation.NoBlock } };
         if (_activeFight != null && map == _activeFightMap && _activeFight.Combatants.FirstOrDefault(c => !c.IsPlayer && c.Id == source.Key) is { } live)
-            return source with { Header = source.Header with { Tile = live.Hex, Flags = live.Alive ? source.Header.Flags : source.Header.Flags | HexNavigation.NoBlock } };
+            return source with
+            {
+                Header = source.Header with
+                {
+                    Tile = live.Hex,
+                    // CombatMovement models living combatants as 1-hex blockers so melee fighters can step into
+                    // range 1 beside multihex foes (Mr. Handy, Brahmin, Sentry Bot). Mirror that in DoorSession
+                    // while the fight is open so TempleTravel.MoveTo / Arrive never rejects valid combat steps.
+                    Flags = live.Alive ? (source.Header.Flags & ~HexNavigation.Multihex) : (source.Header.Flags | HexNavigation.NoBlock)
+                }
+            };
         if (_survivors.TryGetValue((map, source.Key), out SurvivingCritter? standing))
             return source with { Header = source.Header with { Tile = standing.Hex, Rotation = standing.Rotation },
                 State = new Dictionary<string, int>(source.State) { ["hp"] = standing.HitPoints } };
@@ -265,11 +275,8 @@ public sealed partial class WorldSession
         _playerCrippled == DamageFlags.None ? null : (int)_playerCrippled, CaptureHands(),
         _radiation == 0 ? null : _radiation, CaptureKlamathGeckoPelts(), _goo == NoGooEffects ? null : _goo, CaptureRadiationSickness());
 
-    // Older checkpoints were capped at 64. Admit the additional source-verified Klamath rosters.
-    private int CombatRecordLimit() => 64 + _areas.Values.Where(a => KlamathRats.VerifiedMap(a.Map) || KlamathGeckos.VerifiedMap(a.Map) || KlamathCanyon.VerifiedMap(a.Map))
-        .Sum(a => a.Map.AllObjects.Count(o => KlamathRat(a.Map.Prefix.Header.MapIndex, o) != KlamathRats.Actor.Other
-            || KlamathGeckos.Role(a.Map, o) != KlamathGeckos.Script.Other || KlamathSentry.Matches(a.Map, o) || KlamathCanyon.Robot(a.Map, o)))
-        + _areas.Values.Sum(a => a.Map.AllObjects.Count(o => IsDebugKlamathTrainingSource(a.Map, o)));
+    // Older checkpoints were capped at 64. Admit every living critter authored on the loaded areas (classic CE lets the player attack any critter).
+    private int CombatRecordLimit() => 64 + _areas.Values.Sum(a => a.Map.AllObjects.Count(o => (o.Header.Pid >> 24) == 1));
 
     private void BeginCritterConditions(int map, MapObject source, CombatantState actor)
     {
@@ -294,12 +301,14 @@ public sealed partial class WorldSession
                 throw new InvalidDataException("Checkpoint corpse is duplicated or outside the restored areas.");
             MapObject? source = CompanionActor(dead.Map, dead.Key) ?? area.Map.ObjectLayers.SelectMany(l => l.Objects).FirstOrDefault(o => o.Key == dead.Key);
             Prototype? prototype = source == null ? null : PartyActorPrototype(dead.Map, source) ?? area.Map.Prototypes.FirstOrDefault(p => p.Pid == dead.Pid);
-            bool cameron = cameronKilled && dead.Map == 3 && (source?.Offset == 425776 || (source?.Header.Elevation == 2 && source?.Header.Tile == 13728 && source?.Header.Pid == 16777490));
+            bool cameronNode = dead.Map == 3 && (source?.Offset == 425776 || (source?.Header.Elevation == 2 && source?.Header.Tile == 13728 && source?.Header.Pid == 16777490));
+            bool cameron = cameronKilled && cameronNode;
             bool party = source != null && PartyCritter(dead.Map, source);
             bool smiley = source != null && IsCaveSmiley(dead.Map, source);
+            bool livingMapCritter = source != null && (source.Header.Pid >> 24) == 1 && !IsPreexistingDeadCritter(source) && !cameronNode;
             if (source == null || prototype == null || SulikAwayFromHome(dead.Map, dead.Key) || source.Header.Pid != dead.Pid
                 || !(EncounterPids.Contains(dead.Pid) || cameron || ScriptCombatant(dead.Map, source) || party || smiley
-                    || IsDebugKlamathTrainingSource(area.Map, source))
+                    || IsDebugKlamathTrainingSource(area.Map, source) || livingMapCritter)
                 || source.Header.Elevation != dead.Elevation && !smiley || dead.Elevation is < 0 or > 2 || !HexNavigation.Valid(dead.Hex)
                 || (source.Header.Flags & HexNavigation.Hidden) != 0
                 || dead.Experience is int escortXp && (!smiley || escortXp != 0 && escortXp != CritterPrototypeData.Read(prototype).Experience)
@@ -331,9 +340,10 @@ public sealed partial class WorldSession
             MapObject? source = CompanionActor(alive.Map, alive.Key) ?? area.Map.ObjectLayers.SelectMany(l => l.Objects).FirstOrDefault(o => o.Key == alive.Key);
             Prototype? prototype = source == null ? null : PartyActorPrototype(alive.Map, source) ?? area.Map.Prototypes.FirstOrDefault(p => p.Pid == alive.Pid);
             bool escortSurvivor = source != null && IsCaveSmiley(alive.Map, source);
+            bool livingMapCritter = source != null && (source.Header.Pid >> 24) == 1 && !IsPreexistingDeadCritter(source);
             if (source == null || prototype == null || SulikAwayFromHome(alive.Map, alive.Key) || source.Header.Pid != alive.Pid
                 || !(EncounterPids.Contains(alive.Pid) || ScriptCombatant(alive.Map, source) || PartyCritter(alive.Map, source) || escortSurvivor
-                    || AmbientWalker(alive.Map, source) || IsDebugKlamathTrainingSource(area.Map, source))
+                    || AmbientWalker(alive.Map, source) || IsDebugKlamathTrainingSource(area.Map, source) || livingMapCritter)
                 || source.Header.Elevation != alive.Elevation && !escortSurvivor || alive.Elevation is < 0 or > 2 || (source.Header.Flags & HexNavigation.Hidden) != 0
                 || alive.HitPoints < 1 || alive.HitPoints > DerivedCombatStats.FromCritter(CritterPrototypeData.Read(prototype)).MaxHitPoints)
                 throw new InvalidDataException("Checkpoint survivor does not match an encounter critter of its MAP.");

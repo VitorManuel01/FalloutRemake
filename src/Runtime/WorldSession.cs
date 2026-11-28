@@ -21,6 +21,16 @@ public sealed partial class WorldSession
     private readonly Func<int, MapDocument> _load;
     private readonly HashSet<int> _allowed;
     private readonly Dictionary<int, WorldArea> _areas = new();
+    private readonly Dictionary<(int Map, int Elevation), HashSet<int>> _extraBlockedHexes = new();
+    /// <summary>Registers or clears presentation-derived 3D prop footprint hex blockers for a map elevation.</summary>
+    public void SetExtraBlockedHexes(int map, int elevation, IReadOnlyCollection<int>? hexes)
+    {
+        var key = (map, elevation);
+        if (hexes == null || hexes.Count == 0) _extraBlockedHexes.Remove(key);
+        else _extraBlockedHexes[key] = new HashSet<int>(hexes);
+    }
+    private IEnumerable<int> ExtraBlockedHexes(int map, int elevation) =>
+        _extraBlockedHexes.TryGetValue((map, elevation), out HashSet<int>? set) ? set : Array.Empty<int>();
     public Guid SessionToken { get; } = Guid.NewGuid();
     public int InitialMap { get; }
     public int CurrentMap { get; private set; }
@@ -372,6 +382,7 @@ public sealed partial class WorldSession
             doors.AdditionalActors = () => SmileyTownActor(id) is { } smiley ? new[] { smiley } : Array.Empty<MapObject>();
         doors.AllowTempleExitUse = key => id == 3 && CanUseTempleExit(key);
         doors.HazardHexesAt = elevation => ArmedTrapHexes(id, elevation);
+        doors.ExtraBlockedHexesAt = elevation => ExtraBlockedHexes(id, elevation);
         // KLA-001: the door template only in Klamath. The prologue's matching doors (arcaves doorl100, arvillag ascrldr) keep
         // their consolidated handling (Temple adapters, refusal) and their checkpoint baseline.
         if (PrologueWorldMap.KlamathMaps.Contains(id) && ScriptProfile() is { } doorProfile) doors.UseTemplateDoors(doorProfile.TemplateDoors(map));

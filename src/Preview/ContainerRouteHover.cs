@@ -17,10 +17,31 @@ public partial class TemplePreview
         PreviewObject? nearest = WorldObjectAtScreen(screen);
         // The source pot shares a hex with a larger scenery placeholder. Resolve only that same-hex overlap.
         if (nearest != null && EntityPresentation.Blocks(nearest.Source) && _layout != null)
-            return _layout.Objects.Where(o => (EntityPresentation.Role(o.Source) == EntityVisualRole.LightSource
+            nearest = _layout.Objects.Where(o => (EntityPresentation.Role(o.Source) == EntityVisualRole.LightSource
                     || EntityPresentation.IsBlockingProxy(nearest.Source) && IsContainer(o))
                     && o.Source.Header.Tile == nearest.Source.Header.Tile && VisibleObject(o))
                 .OrderBy(o => o.Source.Offset).FirstOrDefault() ?? nearest;
+
+        // Fallen 3D corpses (e.g., Enclave Power Armor bodies beside the Vertibird): let a direct ray hit on their
+        // posed 3D armored body bounds win over empty misses or non-interactive scenery placeholders like VERTI10..15.
+        if (_layout != null && (nearest == null || (nearest.Kind == PreviewKind.Scenery && !IsContainer(nearest) && !IsLadder(nearest) && !IsScriptedUse(nearest))))
+        {
+            Vector3 rayOrigin = _camera.ProjectRayOrigin(screen);
+            Vector3 rayDir = _camera.ProjectRayNormal(screen);
+            float bestCorpseT = float.MaxValue;
+            PreviewObject? bestCorpse = null;
+            foreach (PreviewObject obj in _layout.Objects)
+            {
+                if (!FriendlyIsCorpse(obj) || !VisibleObject(obj)) continue;
+                if (TryGetCritterWorldAabb(obj, out Aabb corpseBox)
+                    && TryRayIntersectAabb(rayOrigin, rayDir, corpseBox.Grow(0.10f), out float t) && t < bestCorpseT)
+                {
+                    bestCorpseT = t;
+                    bestCorpse = obj;
+                }
+            }
+            if (bestCorpse != null) return bestCorpse;
+        }
         return nearest;
     }
     private void ApproachContainerFromClick(PreviewObject container, bool run = false)

@@ -140,10 +140,23 @@ public partial class TemplePreview
         public Vector3 ReactionVelocity { get; set; }
         public Vector3 ReactionTilt { get; set; }
         public Vector3 ReactionTiltVelocity { get; set; }
+        public string? AttackTargetId { get; set; }
+        public float? EngagedAimYaw { get; set; }
+        public Vector3 AttackLungeDir { get; set; }
+        public float AttackLungeDistance { get; set; }
+        public float AttackLungeElapsed { get; set; }
+        public float AttackLungeHitTime { get; set; }
+        public float AttackLungeTotalTime { get; set; }
+        public float HoverTime { get; set; }
+        public float HoverPitch { get; set; }
+        public Node3D? ThrusterFlame { get; set; }
         public string? LastAttackClip { get; set; }
         public uint AttackVarietyCounter { get; set; }
         public int LastDeathVariant { get; set; } = -1;
         public bool CorpseApplied { get; set; }
+        public bool CorpseColliderFitted { get; set; }
+        public int CorpseColliderFitCountdown { get; set; }
+        public Aabb? FittedCorpseLocalAabb { get; set; }
         public Node3D? Spear { get; set; }
         public PistolVisual? Pistol { get; set; }
         // FO4 pipeline models: one spear per place (right/left hand, back on either side), the hand the spear is
@@ -394,7 +407,88 @@ public partial class TemplePreview
             }
         }
         if (player != null) PlayClip(player, spec.Idle);
+        if (IsHoverRobotRig(rig)) AttachMrHandyThrusterFlame(rig);
         return rig;
+    }
+
+    private static bool IsHoverRobotRig(ActorRig rig) =>
+        rig.Spec.Path.Equals(KlamathCreatureCatalog.MrHandyModel, StringComparison.Ordinal);
+
+    private void AttachMrHandyThrusterFlame(ActorRig rig)
+    {
+        if (rig.Model.FindChildren("*", nameof(Skeleton3D), true, false).OfType<Skeleton3D>().FirstOrDefault() is not { } skeleton)
+            return;
+        // COM sits centered at (0, +68.9, 0) directly above the thruster nozzle (Y = +46..+52); in COM's local frame,
+        // +X is world UP (+Y), so placing the flame at (-26, 0, 0) rotated -90 deg around Z aims the exhaust straight DOWN.
+        string? attachBone = skeleton.FindBone("COM") >= 0 ? "COM" : skeleton.FindBone("Pelvis") >= 0 ? "Pelvis" : null;
+        if (attachBone == null) return;
+        var boneAttach = new BoneAttachment3D { Name = "MrHandyThrusterSocket", BoneName = attachBone };
+        skeleton.AddChild(boneAttach);
+        var jetPivot = new Node3D
+        {
+            Name = "MrHandyThrusterFlame",
+            Position = new Vector3(-28f, 0f, 0f),
+            RotationDegrees = new Vector3(0f, 0f, -90f)
+        };
+        boneAttach.AddChild(jetPivot);
+
+        var outerCone = new CylinderMesh
+        {
+            TopRadius = 4.2f,
+            BottomRadius = 0.45f,
+            Height = 22f,
+            RadialSegments = 12,
+            Rings = 1
+        };
+        var outerMat = _worldResources.Own(new StandardMaterial3D
+        {
+            AlbedoColor = new Color(1.0f, 0.58f, 0.16f, 0.48f),
+            EmissionEnabled = true,
+            Emission = new Color(1.0f, 0.52f, 0.14f),
+            EmissionEnergyMultiplier = 2.0f,
+            Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+            CullMode = BaseMaterial3D.CullModeEnum.Disabled
+        });
+        var outerMesh = new MeshInstance3D
+        {
+            Name = "OuterExhaust",
+            Mesh = _worldResources.Own(outerCone),
+            MaterialOverride = outerMat,
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+        };
+        outerMesh.SetMeta("no_outline", true);
+        jetPivot.AddChild(outerMesh);
+
+        var innerCone = new CylinderMesh
+        {
+            TopRadius = 2.3f,
+            BottomRadius = 0.22f,
+            Height = 13f,
+            RadialSegments = 10,
+            Rings = 1
+        };
+        var innerMat = _worldResources.Own(new StandardMaterial3D
+        {
+            AlbedoColor = new Color(0.68f, 0.88f, 1.0f, 0.72f),
+            EmissionEnabled = true,
+            Emission = new Color(0.55f, 0.84f, 1.0f),
+            EmissionEnergyMultiplier = 2.8f,
+            Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+            CullMode = BaseMaterial3D.CullModeEnum.Disabled
+        });
+        var innerMesh = new MeshInstance3D
+        {
+            Name = "InnerCore",
+            Mesh = _worldResources.Own(innerCone),
+            MaterialOverride = innerMat,
+            Position = new Vector3(0f, 4.5f, 0f),
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+        };
+        innerMesh.SetMeta("no_outline", true);
+        jetPivot.AddChild(innerMesh);
+        rig.ThrusterFlame = jetPivot;
     }
 
     private static void MergeClipEvents(Dictionary<string, Dictionary<string, float>> target, Dictionary<string, Dictionary<string, float>>? source)
@@ -1080,6 +1174,88 @@ public partial class TemplePreview
         return (clip, duration, Math.Clamp(rawHit / speed, 0.05, Math.Max(0.05, duration)));
     }
 
+    private static bool IsAttackAnimation(ActorRig rig, string clip) =>
+        clip.Length > 0 && (rig.Spec.Attacks.Contains(clip)
+            || (rig.Spec.SpearAttacks != null && (rig.Spec.SpearAttacks.Contains(clip)
+                || (clip.EndsWith("_L", StringComparison.Ordinal) && rig.Spec.SpearAttacks.Contains(clip[..^2]))))
+            || clip.StartsWith("Attack_", StringComparison.Ordinal)
+            || clip.StartsWith(CoverFirearmShootClip, StringComparison.Ordinal)
+            || IsPistolShotClip(clip));
+
+    private static void ResetCombatAimAndLunge(ActorRig? rig)
+    {
+        if (rig == null) return;
+        rig.AttackTargetId = null;
+        rig.EngagedAimYaw = null;
+        rig.AttackLungeDistance = 0f;
+        rig.AttackLungeElapsed = 0f;
+        rig.AttackLungeHitTime = 0f;
+        rig.AttackLungeTotalTime = 0f;
+        rig.HoverPitch = 0f;
+    }
+
+    private float? CombatHoverAimYaw(ActorRig rig)
+    {
+        if (rig != _playerRig || _combat == null || !_combatHoverKey.StartsWith("attack:", StringComparison.Ordinal))
+            return null;
+        CombatantState? target = _combat.Combatants.FirstOrDefault(c =>
+            c.Alive && _combatHoverKey.StartsWith($"attack:{c.Id}:", StringComparison.Ordinal));
+        if (target == null || CombatNode(target) is not { } targetNode || !IsInstanceValid(targetNode))
+            return null;
+        Vector3 offset = targetNode.GlobalPosition - rig.Node.GlobalPosition;
+        return new Vector2(offset.X, offset.Z).LengthSquared() > 0.0025f
+            ? CreatureYaw(new GroundPoint(offset.X, offset.Z))
+            : null;
+    }
+
+    private void StartMeleeAttackLunge(Node3D node, string targetId, CombatWeapon weapon, double hitFrameSeconds, double durationSeconds)
+    {
+        if (RigOf(node) is not { } rig || !IsInstanceValid(rig.Model) || rig.Spec == SporePlantModel) return;
+        if (weapon.AttackType is not (WeaponAttackType.Unarmed or WeaponAttackType.Melee) || weapon.Throws) return;
+        Node3D? target = targetId == "player" ? _walkerNode : _bodies.GetValueOrDefault(targetId);
+        if (target == null || !IsInstanceValid(target)) return;
+        Vector3 toward = target.GlobalPosition - node.GlobalPosition;
+        toward.Y = 0f;
+        float dist = toward.Length();
+        if (dist < 0.15f) return;
+
+        // Visual-only melee close-in lunge compensating for root-motion-stripped FO4 clips so punches, kicks, spears,
+        // and Mr. Handy's sawblade/pincer physically bridge the 1-hex (or 2-hex spear) gap without overlapping bodies.
+        float desiredLunge;
+        if (IsHoverRobotRig(rig))
+            desiredLunge = Mathf.Clamp(dist - 0.78f, 0f, 0.22f);
+        else if (Mathf.IsEqualApprox(rig.Spec.Scale, HumanScale))
+            desiredLunge = weapon.AttackType == WeaponAttackType.Unarmed
+                ? Mathf.Clamp(dist - 0.80f, 0f, 0.20f)
+                : (dist > 1.35f ? Mathf.Clamp(dist - 0.78f, 0f, 0.44f) : Mathf.Clamp(dist - 0.82f, 0f, 0.18f));
+        else
+            desiredLunge = Mathf.Clamp(dist - 0.76f, 0f, 0.22f);
+
+        if (desiredLunge < 0.02f) return;
+        rig.AttackLungeDir = toward / dist;
+        rig.AttackLungeDistance = desiredLunge;
+        rig.AttackLungeElapsed = 0f;
+        rig.AttackLungeHitTime = MathF.Max(0.08f, (float)hitFrameSeconds);
+        rig.AttackLungeTotalTime = MathF.Max(rig.AttackLungeHitTime + 0.18f, (float)durationSeconds);
+    }
+
+    private static float EvaluateMeleeLungeFactor(ActorRig rig)
+    {
+        if (rig.AttackLungeDistance <= 1e-4f || rig.AttackLungeTotalTime <= 1e-4f) return 0f;
+        float t = rig.AttackLungeElapsed;
+        float hit = rig.AttackLungeHitTime;
+        float holdEnd = MathF.Min(rig.AttackLungeTotalTime, hit + 0.11f);
+        if (t <= 0f || t >= rig.AttackLungeTotalTime) return 0f;
+        if (t < hit)
+        {
+            float u = Mathf.Clamp(t / MathF.Max(hit, 0.01f), 0f, 1f);
+            return MathF.Sin(u * MathF.PI * 0.5f);
+        }
+        if (t <= holdEnd) return 1f;
+        float back = Mathf.Clamp((t - holdEnd) / MathF.Max(rig.AttackLungeTotalTime - holdEnd, 0.05f), 0f, 1f);
+        return 0.5f * (1f + MathF.Cos(back * MathF.PI));
+    }
+
     private void PlayPreparedAttackAnimation(Node3D node, string targetId, string clip)
     {
         if (RigOf(node) is not { Player: { } player } rig || !IsInstanceValid(player) || !player.HasAnimation(clip)) return;
@@ -1094,7 +1270,15 @@ public partial class TemplePreview
         if (target != null && IsInstanceValid(target))
         {
             Vector3 toward = target.GlobalPosition - node.GlobalPosition;
-            if (new Vector2(toward.X, toward.Z).Length() > .05f) rig.Yaw = CreatureYaw(new GroundPoint(toward.X, toward.Z));
+            if (new Vector2(toward.X, toward.Z).Length() > .05f)
+            {
+                float aimYaw = CreatureYaw(new GroundPoint(toward.X, toward.Z));
+                rig.AttackTargetId = targetId;
+                rig.Yaw = aimYaw;
+                rig.BaseYaw = aimYaw;
+                if (rig == _playerRig) rig.EngagedAimYaw = aimYaw;
+                rig.Model.Rotation = new Vector3(rig.ReactionTilt.X + rig.HoverPitch, rig.BaseYaw + rig.ReactionTilt.Y, rig.ReactionTilt.Z);
+            }
         }
         player.SpeedScale = (float)EffectiveAnimationSpeed;
         if (player.CurrentAnimation == clip) player.Stop();
@@ -1151,6 +1335,15 @@ public partial class TemplePreview
                 rig.Yaw = rig.BaseYaw;
             }
             UpdateRig(rig, dt, defeated);
+            if (defeated && (!rig.CorpseColliderFitted || rig.CorpseColliderFitCountdown > 0))
+            {
+                bool clipDone = rig.Player == null || !IsInstanceValid(rig.Player) || !rig.Player.IsPlaying();
+                if (clipDone)
+                {
+                    if (rig.CorpseColliderFitCountdown > 0) rig.CorpseColliderFitCountdown--;
+                    FitCorpseCollisionToModel(body, rig.Model, rig);
+                }
+            }
         }
         if (invalidKeys != null)
         {
@@ -1191,31 +1384,96 @@ public partial class TemplePreview
             rig.Lag -= move; travel += move;
         }
         AdvancePhysicalReaction(rig, dt);
+        bool isHoverRobot = IsHoverRobotRig(rig);
+        if (defeated)
+        {
+            rig.AttackTargetId = null;
+            rig.AttackLungeDistance = 0f;
+            rig.HoverPitch = 0f;
+        }
+        else if (rig.AttackLungeDistance > 1e-4f)
+        {
+            rig.AttackLungeElapsed += dt;
+            if (rig.AttackLungeElapsed >= rig.AttackLungeTotalTime)
+                rig.AttackLungeDistance = 0f;
+        }
+        float lungeFactor = defeated ? 0f : EvaluateMeleeLungeFactor(rig);
+        Vector3 lungeLocal = Vector3.Zero;
+        if (lungeFactor > 1e-4f && rig.AttackLungeDir.LengthSquared() > 1e-4f)
+        {
+            lungeLocal = rig.Node.GlobalTransform.Basis.Inverse() * (rig.AttackLungeDir * (rig.AttackLungeDistance * lungeFactor));
+            lungeLocal.Y = 0f;
+        }
+        float hoverBobY = 0f;
+        if (isHoverRobot)
+        {
+            if (defeated)
+            {
+                if (rig.ThrusterFlame != null && IsInstanceValid(rig.ThrusterFlame))
+                    rig.ThrusterFlame.Visible = false;
+            }
+            else
+            {
+                rig.HoverTime += dt;
+                hoverBobY = MathF.Sin(rig.HoverTime * 3.2f) * 0.032f;
+                float targetPitch = (rig.Moving > 0f || lungeFactor > 0.15f) ? -0.18f : 0f;
+                rig.HoverPitch = Mathf.Lerp(rig.HoverPitch, targetPitch, Mathf.Clamp(dt * 9f, 0f, 1f));
+                if (rig.ThrusterFlame != null && IsInstanceValid(rig.ThrusterFlame))
+                {
+                    rig.ThrusterFlame.Visible = true;
+                    float thrust = (rig.Moving > 0f || lungeFactor > 0.15f) ? 1.28f : 0.92f;
+                    float flicker = 0.90f + 0.14f * MathF.Sin(rig.HoverTime * 37f) + 0.08f * MathF.Cos(rig.HoverTime * 61f);
+                    rig.ThrusterFlame.Scale = new Vector3(0.95f + 0.08f * flicker, thrust * flicker, 0.95f + 0.08f * flicker);
+                }
+            }
+        }
         Vector3 lead = targetPos - rig.Node.Position;
-        rig.Model.Position = new Vector3(lead.X - rig.Lag.X + rig.ReactionOffset.X, rig.Floor + rig.ReactionOffset.Y, lead.Z - rig.Lag.Z + rig.ReactionOffset.Z);
+        rig.Model.Position = new Vector3(
+            lead.X - rig.Lag.X + rig.ReactionOffset.X + lungeLocal.X,
+            rig.Floor + rig.ReactionOffset.Y + hoverBobY,
+            lead.Z - rig.Lag.Z + rig.ReactionOffset.Z + lungeLocal.Z);
         // Moving: when the player's HexWalker actually stops with no catch-up lag left, drop cleanly to Idle immediately
         // instead of holding walk frames in place for 0.15s (eliminates stop-sliding).
         bool movingThisFrame = !immobileRig && travel.Length() > 1e-4f && !defeated;
         bool playerStopped = rig == _playerRig && _walker?.Moving != true && rig.Lag.LengthSquared() <= 1e-6f;
         rig.Moving = movingThisFrame ? .12f : (playerStopped ? 0f : Mathf.Max(0, rig.Moving - dt));
+        if (rig.Moving > 0f) rig.EngagedAimYaw = null;
         float instSpeed = movingThisFrame ? travel.Length() / Mathf.Max(dt, 1e-3f) : 0f;
         rig.SmoothedSpeed = movingThisFrame
             ? (rig.SmoothedSpeed > 0.05f ? Mathf.Lerp(rig.SmoothedSpeed, instSpeed, Mathf.Clamp(dt * 14f, 0.15f, 1f)) : instSpeed)
             : 0f;
+        string activeAnimName = rig.Player != null && IsInstanceValid(rig.Player) && rig.Player.IsPlaying()
+            ? rig.Player.CurrentAnimation.ToString()
+            : "";
+        bool playingAttack = !defeated && IsAttackAnimation(rig, activeAnimName);
+        if (!playingAttack) rig.AttackTargetId = null;
+
+        float activeTurnRate = playingAttack ? 36f : TurnRate;
         if (travel.Length() > 1e-4f && !defeated) rig.Yaw = CreatureYaw(new GroundPoint(travel.X, travel.Z));
-        // Keep the player's logical heading at rest, including after an undo.
+        // Actively striking: stay dead-locked onto the exact 3D target vector (never overwritten by coarse hex facing!).
+        else if (playingAttack && rig.AttackTargetId != null)
+        {
+            Node3D? atkTarget = rig.AttackTargetId == "player" ? _walkerNode : _bodies.GetValueOrDefault(rig.AttackTargetId);
+            if (atkTarget != null && IsInstanceValid(atkTarget))
+            {
+                Vector3 toward = atkTarget.GlobalPosition - rig.Node.GlobalPosition;
+                if (new Vector2(toward.X, toward.Z).Length() > .05f)
+                    rig.Yaw = CreatureYaw(new GroundPoint(toward.X, toward.Z));
+            }
+        }
+        // Keep the player's logical heading at rest, turning smoothly toward hovered/engaged combat targets (and restoring exact facing after undo).
         else if (!defeated && rig.Moving <= 0 && rig == _playerRig && _combat is { } fight)
-            rig.Yaw = PistolAimYaw(rig) ?? CreatureYaw(FalloutGrid.Facing(fight.Get("player").Rotation));
+            rig.Yaw = CombatHoverAimYaw(rig) ?? PistolAimYaw(rig) ?? rig.EngagedAimYaw ?? CreatureYaw(FalloutGrid.Facing(fight.Get("player").Rotation));
         // Other standing combatants face their nearest live opponent.
         else if (!defeated && rig.Moving <= 0 && CombatFoe(rig.Node) is { } foe && new Vector2(foe.X, foe.Z).Length() > .05f)
             rig.Yaw = CreatureYaw(new GroundPoint(foe.X, foe.Z));
         if (!defeated)
         {
             float turn = Mathf.Wrap(rig.Yaw - rig.BaseYaw, -Mathf.Pi, Mathf.Pi);
-            rig.BaseYaw = Mathf.Wrap(rig.BaseYaw + Mathf.Clamp(turn, -TurnRate * dt, TurnRate * dt), -Mathf.Pi, Mathf.Pi);
+            rig.BaseYaw = Mathf.Wrap(rig.BaseYaw + Mathf.Clamp(turn, -activeTurnRate * dt, activeTurnRate * dt), -Mathf.Pi, Mathf.Pi);
         }
         if (!defeated || (rig.Player != null && IsInstanceValid(rig.Player)))
-            rig.Model.Rotation = new Vector3(rig.ReactionTilt.X, rig.BaseYaw + rig.ReactionTilt.Y, rig.ReactionTilt.Z);
+            rig.Model.Rotation = new Vector3(rig.ReactionTilt.X + (defeated ? 0f : rig.HoverPitch), rig.BaseYaw + rig.ReactionTilt.Y, rig.ReactionTilt.Z);
         UpdatePistol(rig, defeated);
         if (defeated || rig.Player is not { } player || !IsInstanceValid(player)) return;
         // While a combatant is Prone (KnockedDown / KnockedOut), hold them on the ground at the end of KnockedDown until StoodUp plays GetUp.
@@ -1256,7 +1514,9 @@ public partial class TemplePreview
             float groundSpeed = rig.SmoothedSpeed > 0.05f
                 ? rig.SmoothedSpeed
                 : basePace;
-            player.SpeedScale = Mathf.Clamp(groundSpeed / Mathf.Max(naturalSpeed, 0.1f), 0.55f, 2.35f);
+            player.SpeedScale = isHoverRobot
+                ? Mathf.Clamp(groundSpeed / Mathf.Max(naturalSpeed, 0.1f), 0.85f, 1.35f)
+                : Mathf.Clamp(groundSpeed / Mathf.Max(naturalSpeed, 0.1f), 0.55f, 2.35f);
         }
         else if (!attacking)
         {
@@ -1452,12 +1712,21 @@ public partial class TemplePreview
                         restClip = deaths[hash % deaths.Length];
                     }
                     player.SpeedScale = 1; player.ClearQueue(); player.Play(restClip, 0);
-                    player.Seek(player.GetAnimation(restClip).Length, true); player.Pause();
+                    player.Seek(player.GetAnimation(restClip).Length, true); player.Advance(0); player.Pause();
+                    rig.CorpseColliderFitted = false;
+                    rig.CorpseColliderFitCountdown = 2;
+                    FitCorpseCollisionToModel(body, model, rig);
                 }
                 else
                 {
+                    rig.CorpseColliderFitted = false;
+                    rig.CorpseColliderFitCountdown = 2;
                     PlayLiveDeathClip(rig, body, player, deaths, kind, hitFrom);
                 }
+            }
+            else if (!rig.CorpseColliderFitted && !player.IsPlaying())
+            {
+                FitCorpseCollisionToModel(body, model, rig);
             }
             return true;
         }
@@ -1467,6 +1736,8 @@ public partial class TemplePreview
             rig.Moving = 0;
             rig.Yaw = rig.BaseYaw;
             rig.CorpseApplied = true;
+            rig.CorpseColliderFitted = false;
+            rig.CorpseColliderFitCountdown = 1;
         }
         float height = model.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>().Where(m => m.Visible)
             .Select(m => m.GetAabb().End.Y).DefaultIfEmpty(0).Max() * (rig?.Spec.Scale ?? CreatureScale);
@@ -1475,6 +1746,117 @@ public partial class TemplePreview
         _fallenOverlay ??= _resources.Own(new StandardMaterial3D { AlbedoColor = new Color(.05f, .02f, .02f, .55f),
             Transparency = BaseMaterial3D.TransparencyEnum.Alpha, ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded });
         foreach (MeshInstance3D part in model.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>()) part.MaterialOverlay = _fallenOverlay;
+        FitCorpseCollisionToModel(body, model, rig);
+        return true;
+    }
+
+    /// <summary>
+    /// Fits a fallen creature's <see cref="CollisionShape3D"/> directly to the posed 3D skeleton/mesh bounds of its
+    /// actual 3D body (e.g., Enclave Advanced Power Armor soldier lying horizontally on the ground) rather than leaving
+    /// the small upright Godot placeholder box at <c>Vector3.Zero</c>.
+    /// </summary>
+    private bool FitCorpseCollisionToModel(StaticBody3D body, Node3D model, ActorRig? rig)
+    {
+        if (!IsInstanceValid(body) || !IsInstanceValid(model) || !body.IsInsideTree() || !model.IsInsideTree())
+            return false;
+        if (body.GetChildOrNull<CollisionShape3D>(1) is not { } collision)
+            return false;
+
+        Transform3D bodyInv = body.GlobalTransform.AffineInverse();
+        bool hasAny = false;
+        Vector3 minPt = new(float.MaxValue, float.MaxValue, float.MaxValue);
+        Vector3 maxPt = new(float.MinValue, float.MinValue, float.MinValue);
+
+        void Expand(Vector3 localPt)
+        {
+            if (!float.IsFinite(localPt.X) || !float.IsFinite(localPt.Y) || !float.IsFinite(localPt.Z)) return;
+            if (!hasAny) { minPt = maxPt = localPt; hasAny = true; }
+            else
+            {
+                minPt = new Vector3(MathF.Min(minPt.X, localPt.X), MathF.Min(minPt.Y, localPt.Y), MathF.Min(minPt.Z, localPt.Z));
+                maxPt = new Vector3(MathF.Max(maxPt.X, localPt.X), MathF.Max(maxPt.Y, localPt.Y), MathF.Max(maxPt.Z, localPt.Z));
+            }
+        }
+
+        Skeleton3D? skeleton = model.FindChildren("*", nameof(Skeleton3D), true, false).OfType<Skeleton3D>().FirstOrDefault();
+        if (skeleton != null && skeleton.GetBoneCount() > 0)
+        {
+            Transform3D skelToBody = bodyInv * skeleton.GlobalTransform;
+            int boneCount = skeleton.GetBoneCount();
+            for (int b = 0; b < boneCount; b++)
+            {
+                string bName = skeleton.GetBoneName(b);
+                if (bName.Equals("Root", StringComparison.OrdinalIgnoreCase)
+                    || bName.Equals("NPC Root [Root]", StringComparison.OrdinalIgnoreCase)
+                    || bName.Equals("COM", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                Expand(skelToBody * skeleton.GetBoneGlobalPose(b).Origin);
+            }
+            if (hasAny)
+            {
+                // Pad bone centers so bulky Power Armor chest/pauldrons/helmet & limbs are fully clickable everywhere!
+                Vector3 pad = new(0.28f, 0.24f, 0.28f);
+                minPt -= pad;
+                maxPt += pad;
+            }
+        }
+
+        if (!hasAny)
+        {
+            foreach (MeshInstance3D mi in model.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>())
+            {
+                if (!mi.Visible || mi.Mesh == null) continue;
+                Aabb mBox = mi.GetAabb();
+                if (mBox.Size.LengthSquared() < 1e-6f) continue;
+                Transform3D mToBody = bodyInv * mi.GlobalTransform;
+                for (int ix = 0; ix < 2; ix++)
+                for (int iy = 0; iy < 2; iy++)
+                for (int iz = 0; iz < 2; iz++)
+                {
+                    Expand(mToBody * new Vector3(
+                        mBox.Position.X + ix * mBox.Size.X,
+                        mBox.Position.Y + iy * mBox.Size.Y,
+                        mBox.Position.Z + iz * mBox.Size.Z));
+                }
+            }
+        }
+
+        if (!hasAny) return false;
+
+        Vector3 size = maxPt - minPt;
+        Vector3 center = (minPt + maxPt) * 0.5f;
+        size = new Vector3(
+            Math.Clamp(size.X, 0.90f, 3.20f),
+            Math.Clamp(size.Y, 0.52f, 2.20f),
+            Math.Clamp(size.Z, 0.90f, 3.20f));
+        float groundLocalY = -body.Position.Y;
+        if (center.Y - size.Y * 0.5f < groundLocalY - 0.05f)
+            center.Y = groundLocalY + size.Y * 0.5f - 0.05f;
+
+        var fittedShape = _worldResources.Own(new BoxShape3D { Size = size });
+        collision.Shape = fittedShape;
+        collision.Position = center;
+        if (rig != null)
+        {
+            rig.FittedCorpseLocalAabb = new Aabb(center - size * 0.5f, size);
+            rig.CorpseColliderFitted = true;
+        }
+        return true;
+    }
+
+    private bool TryGetCritterWorldAabb(PreviewObject obj, out Aabb worldBox)
+    {
+        worldBox = default;
+        if (!_bodies.TryGetValue(obj.Source.Key, out StaticBody3D? body) || !IsInstanceValid(body))
+            return false;
+        if (body.GetChildOrNull<CollisionShape3D>(1) is { Shape: BoxShape3D box } col)
+        {
+            Vector3 center = body.GlobalPosition + col.Position;
+            worldBox = new Aabb(center - box.Size * 0.5f, box.Size);
+            return true;
+        }
+        Vector3 basePos = new(body.Position.X, 0f, body.Position.Z);
+        worldBox = new Aabb(basePos - new Vector3(0.46f, 0.05f, 0.46f), new Vector3(0.92f, 1.85f, 0.92f));
         return true;
     }
 
