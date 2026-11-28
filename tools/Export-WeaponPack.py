@@ -6,6 +6,7 @@ directories and game archives are read-only.
 
 The second pack reads Fallout 34, F34 Classic Weapons, Far Harbor, and the local
 R91M archive. Its sound exports require 7-Zip and FFmpeg on PATH.
+The third pack also reads Fallout NV 34 and the local CAWS and JMSFoundry archives.
 """
 
 import argparse
@@ -13,6 +14,7 @@ import importlib.util
 import json
 import math
 from pathlib import Path
+import subprocess
 import sys
 
 sys.dont_write_bytecode = True
@@ -64,9 +66,19 @@ MODELS = {
     "R91": (("fallout34", "F3/Weapons/2HandAutomatic", "Weapon/CombatShotgun/Player"), (
         "g3assaultrifle_w.nif",
     )),
+    "RedRyderLE": (("falloutnv34", "FNV/Weapons/2HandRifle", ""), ("bbgununique_w.nif",)),
+    "Pistol223": (("classic", "223pistol", "Weapon/223pistol/Player"), (
+        PISTOL_MOUNT, "223pistol.nif", "PISTclassic1.nif",
+    )),
+    "CityKiller": (("jms", "1JMSmeshes/Weapons/JMSFoundary", "Weapon/CombatShotgun/Player"), ("CityKillerShotgun.nif",)),
+    "CAWS": (("caws", "Weapons/CAWS", "Weapon/CAWS/Player"), (
+        "Weapons/HandMade/Recievers/DummyReciever.nif", "Receiver.nif", "Magazine.nif", "ScopeShort.nif",
+        "NullBarrel.nif", "BarrelExtension.nif",
+    )),
 }
 LONG_GUNS = ("Vault13SMG", "Rangemaster")
 SECOND_PACK = ("R91", "CaravanShotgun", "MauserC96", "DKS501", "RedRyder")
+THIRD_PACK = ("Pistol223", "CityKiller", "CAWS")
 
 RIFLE_EQUIP = {cue: f"EquipUpGeneric/3rdPerson/WPN_RifleGeneric_3rdPerson_{cue}_01.wav"
                for cue in ("EquipUp", "EquipDown")}
@@ -149,7 +161,46 @@ SOUND_ROOTS = {
            for cue, sample in (("ReloadStart", "start"), ("MagIn", "magin"), ("BoltOpen", "boltopen"), ("BoltClose", "boltclose"))},
         **RIFLE_EQUIP,
     },
+    "Pistol223": {
+        **{f"Fire{i}": f"223pistol/ThatGun shot{i}.wav" for i in (1, 2)},
+        "Dry": "Pistol10mm/WPN_Pistol10mm_Fire_Dry.wav",
+        **{cue: f"PistolFortyFour/Reload/WPN_PistolFortyFour_Reload_{cue}_01.wav"
+           for cue in ("BoltOpen", "MagIn", "BoltClose", "Charge")},
+    },
+    "CityKiller": {
+        "Fire1": "ShotgunCombat/WPN_ShotgunCombat_Fire_01_2Da.wav",
+        "Burst": "ShotgunCombat/Auto/WPN_ShotgunCombat_Fire_Auto_0420rpm_LPM.wav",
+        "Dry": "WPN_Pistol10mm_FireDry.wav",
+        "EquipUp": "ShotgunCombat/WPN_ShotgunCombat_EquipUp_01.wav",
+        "EquipDown": "ShotgunCombat/WPN_ShotgunCombat_EquipDown_01.wav",
+        **{cue: f"ShotgunCombat/Reload/WPN_ShotgunCombat_Reload_{cue}_01.wav"
+           for cue in ("MagOut", "MagIn", "BoltOpen", "BoltClose")},
+    },
+    "CAWS": {
+        "Fire1": "CAWS/CAWSfire.wav",
+        "Dry": "Pistol10mm/WPN_Pistol10mm_Fire_Dry.wav",
+        **{cue: f"CAWS/{file}.wav" for cue, file in (
+            ("MagOut", "MagOut"), ("MagIn", "MagIn"), ("BoltOpen", "BoltBack"),
+            ("BoltClose", "BoltRelease"), ("EquipUp", "Equip"), ("EquipDown", "Unequip"))},
+    },
 }
+
+
+def unpack_third_pack_source(source):
+    mods = Path(r"D:\FalloutRemakeAssets\Mods\Weapons")
+    target = STAGING / source
+    if source == "caws":
+        folder = target / "CAWS_v1.0"
+        names = tuple(folder / name for name in ("CAWS - Main.BA2", "CAWS - Textures.BA2"))
+        if not all(path.is_file() for path in names):
+            archive = next(mods.glob("CAWS_v1.0*.zip"))
+            subprocess.run(["7z", "x", str(archive), f"-o{target}", "-y", "-ir!*.ba2"], check=True)
+        return [], list(names)
+    folder = target / "JMSFoundry Conversions + Update" / "JMSFoundary" / "Data"
+    if not (folder / "meshes/1JMSmeshes/Weapons/JMSFoundary/CityKillerShotgun.nif").is_file():
+        archive = next(mods.glob("JMSFoundry Conversions Plus Update*.7z"))
+        subprocess.run(["7z", "x", str(archive), f"-o{target}", "-y", "-ir!*CityKiller*"], check=True)
+    return [folder], []
 
 
 class GameAssets:
@@ -163,7 +214,10 @@ class GameAssets:
                         DATA / "DLCCoast - Main.ba2", DATA / "DLCCoast - Textures.ba2"],
             "fallout34": [*sorted(DATA.glob("Fallout34* - Main.ba2")), *sorted(DATA.glob("Fallout34* - Textures.ba2")),
                           DATA / "F34_ClassicWeapons - Main.ba2"],
-        }[source]
+            "falloutnv34": [DATA / "FalloutNV34 - Main.ba2", DATA / "FalloutNV34_4 - Textures.ba2"],
+        }.get(source, [])
+        if source in ("jms", "caws"):
+            self.loose, self.mod_archives = unpack_third_pack_source(source)
         self.indices = {}
 
     def file(self, raw_path):
@@ -248,11 +302,16 @@ def export_model(name, assets, model_dir, parts, output):
         transform = point("p-" + slot) @ points["c-" + slot].inverted() if slot else Matrix.Identity(4)
         if name == "DKS501" and slot == "muzzle":
             transform = transform @ Matrix.Rotation(-math.pi / 2, 4, "Z")
+        if name == "RedRyderLE":
+            trigger_pivot = points["##bbtrigger"].translation
+            transform = Matrix.Translation(Vector((0, 5.27634 - trigger_pivot.y, -.38094 - trigger_pivot.z)))
         mounts.update((key, transform @ pose) for key, pose in points.items() if not key.startswith("c-"))
 
         plans = {}
         shape_plans = {}
         for shape in scanned.shapes:
+            if name == "RedRyderLE" and shape.name.lower() not in ("##bblever:0", "##bbtrigger:0", "bbgun:0", "plane01:0"):
+                continue  # The loose cartridge carton belongs to the donor's original reload animation.
             material_path = shape.shader_name_normalized or shape.embedded_root_material_normalized
             if not material_path and not shape.embedded_textures_normalized:
                 continue
@@ -261,6 +320,8 @@ def export_model(name, assets, model_dir, parts, output):
             textures = {slot: str(assets.file(path)) for slot, path in texture_paths.items()
                         if path and slot not in ("envmap", "environment")}
             plan = build_pbr_material_plan(shape, material, textures, config).to_dict()
+            if name == "RedRyderLE" and shape.name.lower() == "plane01:0":
+                plan["alpha_mode"] = "BLEND"
             plans[shape.name] = plan
             shape_plans[(shape.name, shape.vertex_count, shape.triangle_count)] = plan
         for obj in imported:
@@ -284,24 +345,33 @@ def export_model(name, assets, model_dir, parts, output):
     if not mesh_parts:
         raise ValueError(f"No renderable meshes in {name}")
     magazine = None
-    if name not in ("CaravanShotgun", "MauserC96", "RedRyder"):
-        magazine = marker("PistolMagazine", point("##g3clip" if name == "R91" else "p-mag"))
+    if name not in ("CaravanShotgun", "MauserC96", "RedRyder", "RedRyderLE", "Pistol223"):
+        magazine = marker("PistolMagazine", point({"R91": "##g3clip", "CityKiller": "weaponmagazine"}.get(name, "p-mag")))
     native_bolt = name in ("R91", "DKS501", "MauserC96", "RedRyder")
     bolt = marker("Mechanism_weaponbolt" if native_bolt else "PistolSlide", point("##g3lever" if name == "R91" else "weaponbolt"))
-    trigger = marker("PistolTrigger", point("##g3trigger" if name == "R91" else "weapontrigger"))
-    muzzle_pose = point("p-projectilenode")
+    trigger = marker("PistolTrigger", point({"R91": "##g3trigger", "RedRyderLE": "##bbtrigger"}.get(name, "weapontrigger")))
+    muzzle_pose = point("p-muzzle" if name == "CityKiller" else "p-projectilenode")
     if muzzle_pose is None:
         muzzle_pose = point("projectilenode")
-    muzzle_mesh = {"CaravanShotgun": "shotgun_barrel_medium:0", "DKS501": "compensator_small", "RedRyder": "4570barrellong:0"}.get(name)
+    muzzle_mesh = {"CaravanShotgun": "shotgun_barrel_medium:0", "DKS501": "compensator_small",
+                   "RedRyder": "4570barrellong:0", "RedRyderLE": "bbgun:0", "Pistol223": "framewea1",
+                   "CityKiller": "citykiller"}.get(name)
     if muzzle_mesh and muzzle_pose is not None:
-        geometry, placement, *_ = next(part for part in mesh_parts if part[3] == muzzle_mesh)
+        geometry, placement, *_ = next(part for part in mesh_parts if part[3].strip() == muzzle_mesh)
         bore = Vector((0, 1, 0))
-        face = max((placement @ vertex.co).dot(bore) for vertex in geometry.data.vertices)
+        vertices = [placement @ vertex.co for vertex in geometry.data.vertices]
+        face = max(vertex.dot(bore) for vertex in vertices)
         position = muzzle_pose.translation.copy()
+        if name == "CityKiller":
+            # The generic projectile socket is below the crown. Center on the visible outer ring.
+            rim = [v for v in vertices if v.y >= face - .08 and abs(v.x - .53) <= 1.2 and 3.75 < v.z < 6.18]
+            position.x = (min(v.x for v in rim) + max(v.x for v in rim)) / 2
+            position.z = (min(v.z for v in rim) + max(v.z for v in rim)) / 2
         muzzle_pose = Matrix.Translation(position + bore * (face - position.dot(bore) + .002))
     muzzle = marker("PistolMuzzle", muzzle_pose)
-    casing = marker("PistolCasing", point("shellcasingnode" if name == "R91" else "p-casing")) if name != "RedRyder" else None
-    sight = marker("PistolSight", point("p-scope"))
+    casing = None if name in ("RedRyder", "RedRyderLE", "Pistol223") else marker("PistolCasing",
+        point({"R91": "shellcasingnode", "CityKiller": "weaponbolt"}.get(name, "p-casing")))
+    sight = marker("PistolSight", point("##sightingnode" if name == "RedRyderLE" else "p-scope"))
     if muzzle is None:
         raise ValueError(f"Missing projectile marker for {name}: {list(mounts)}")
 
@@ -318,10 +388,21 @@ def export_model(name, assets, model_dir, parts, output):
             raise ValueError(f"Missing break-action hinge for {name}")
         muzzle.parent = hinge
         muzzle.matrix_world = muzzle_pose
+    if name == "RedRyderLE":
+        mounts["weaponextra3"] = Matrix.Translation(point("##bblever").translation)
     for obj, pose, slot, label, parent in mesh_parts:
         attachment = magazine if slot == "mag" else bolt if "bolt" in parent or label == "slide" else trigger if "trigger" in parent or "trigger" in label else None
         if name == "R91":
             attachment = {"##g3clip:0": magazine, "##g3lever:0": bolt, "##g3trigger:0": trigger}.get(label)
+        elif name == "CityKiller" and label.strip() == "ckillermag":
+            attachment = magazine
+        elif name == "RedRyderLE":
+            attachment = {"##bblever:0": mechanism("weaponextra3"), "##bbtrigger:0": trigger}.get(label)
+        elif name == "Pistol223":
+            if parent == "parallel crane":
+                parent = "weaponmagazinechild2"
+            if parent == "weaponmagazine" or parent.startswith(("weaponmagazinechild", "weaponextra")):
+                attachment = mechanism(parent)
         elif name == "RedRyder" and label == "leveractionbolt:0":
             attachment = bolt
         elif name in ("Mothman6520", "RedRyder") and parent.startswith(("weaponmagazinechild", "weaponextra")):
@@ -351,17 +432,14 @@ def animation_path(relative):
     return relative if relative.startswith("meshes/") else f"meshes/actors/character/animations/{relative}"
 
 
-def export_animations(names, long_guns=False, second_pack=False):
+def export_animations(names, pack=""):
     spec = importlib.util.spec_from_file_location(
         "fo4_clip_export", Path(__file__).with_name("Export-UnarmedKickAnims.py"))
     exporter = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(exporter)
-    exporter.WORK_DIR = WORK / ("second-animation-export" if second_pack else
-                                "long-gun-animation-export" if long_guns else "animation-export")
+    exporter.WORK_DIR = WORK / f"animation-export{pack}"
     exporter.ANIM_EXTRACT_DIR = exporter.WORK_DIR / "Animations"
-    filename = "WeaponPackLongGuns_FO4_Anims.glb" if long_guns else "WeaponPack_FO4_Anims.glb"
-    if second_pack:
-        filename = "WeaponPack2_FO4_Anims.glb"
+    filename = f"WeaponPack{pack}_FO4_Anims.glb"
     exporter.OUT_GLB = ROOT / "Assets" / "Characters" / filename
     exporter.OUT_JSON = exporter.OUT_GLB.with_suffix(".animlib.json")
     exporter.CLIPS_SPEC = []
@@ -377,11 +455,14 @@ def export_animations(names, long_guns=False, second_pack=False):
         (source, _, animation_dir), _ = MODELS[name]
         assets = GameAssets(source)
         add_clip(assets, name + "_Reload", f"{animation_dir}/WPNReload.hkx")
-        if name in ("Vault13SMG", "R91"):
+        if name in ("Vault13SMG", "R91", "CityKiller", "CAWS"):
             # The vanilla Thompson's weapon-specific slave contains only weapon pose keys.
             # Use the third-person two-handed body clips from its shared FO4 behavior.
             add_clip(assets, name + "_Shot", "Player/WPNFireSingleReady.hkx")
             add_clip(assets, name + "_Burst", "Player/WPNFireAutoReady.hkx")
+        elif name == "Pistol223":
+            add_clip(assets, name + "_Shot", "Player/WPNFireSingleReady.hkx")
+            add_clip(assets, name + "_Hammer", f"{animation_dir}/WPNFireSingleReadySlave.hkx")
         elif name in ("CaravanShotgun", "DKS501", "RedRyder"):
             add_clip(assets, name + "_Shot", "Player/WPNFireSingleReady.hkx")
             if name != "CaravanShotgun":
@@ -389,22 +470,52 @@ def export_animations(names, long_guns=False, second_pack=False):
                 add_clip(assets, name + "_Chamber", f"{animation_dir}/WPNBoltChargeReady.hkx")
         else:
             add_clip(assets, name + "_Shot", f"{animation_dir}/WPNFireSingleReadySlave.hkx")
-    if long_guns:
+    if pack == "LongGuns":
         assets = GameAssets("vault")
         for action, clip in (("Draw", "WPNEquip"), ("Holster", "WPNUnEquip"), ("Ready", "WPNIdleReady"),
                              ("Aim", "WPNIdleSighted"), ("Walk", "WPNWalkForwardReady")):
             add_clip(assets, "LongGun_" + action, f"Player/{clip}.hkx")
     exporter._run_blender()
+    if pack == "3":
+        merge_pistol223_hammer(exporter.OUT_GLB, exporter.OUT_JSON)
 
 
-def export_second_pack_grips():
+def merge_pistol223_hammer(path, metadata_path):
+    import struct
+
+    # Fallout's animation graph combines a body shot with a separate .223 hammer track.
+    data = path.read_bytes()
+    json_size, = struct.unpack_from("<I", data, 12)
+    gltf = json.loads(data[20:20 + json_size])
+    shot = next(a for a in gltf["animations"] if a["name"] == "Pistol223_Shot")
+    donor = next(a for a in gltf["animations"] if a["name"] == "Pistol223_Hammer")
+    hammer = next(i for i, node in enumerate(gltf["nodes"]) if node.get("name") == "WeaponExtra1")
+    authored = [channel for channel in donor["channels"] if channel["target"]["node"] == hammer]
+    if not authored:
+        raise ValueError("The .223 slave clip has no hammer track")
+    shot["channels"] = [channel for channel in shot["channels"] if channel["target"]["node"] != hammer]
+    for channel in authored:
+        shot["samplers"].append(donor["samplers"][channel["sampler"]])
+        shot["channels"].append({**channel, "sampler": len(shot["samplers"]) - 1})
+    gltf["animations"].remove(donor)
+    chunk = json.dumps(gltf, separators=(",", ":")).encode("utf-8")
+    chunk += b" " * (-len(chunk) % 4)
+    rest = data[20 + json_size:]
+    header = struct.pack("<4sIII4s", b"glTF", 2, 20 + len(chunk) + len(rest), len(chunk), b"JSON")
+    path.write_bytes(header + chunk + rest)
+    metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+    del metadata["clips"]["Pistol223_Hammer"]
+    metadata_path.write_text(json.dumps(metadata, indent=1) + "\n", encoding="utf-8")
+
+
+def export_pack_grips(names, pack):
     sys.path.insert(0, str(PYNIFLY / "hkx"))
     from anim_fo4 import load_fo4_animation, load_fo4_skeleton
 
     path = Path(r"D:\FalloutRemakeAssets\Characters\BaseHumanMale\extracted\Meshes\Actors\Character\CharacterAssets\skeleton.hkx")
     skeleton = load_fo4_skeleton(str(path))
     poses = {}
-    for name in SECOND_PACK:
+    for name in names:
         (source, _, animation_dir), _ = MODELS[name]
         assets = GameAssets(source)
         assembly = animation_path(animation_dir)
@@ -423,12 +534,11 @@ def export_second_pack_grips():
             if len(fingers) != 30:
                 raise ValueError(f"Incomplete third-person finger pose for {name} ({hand})")
             poses[name][hand] = fingers
-    output = ROOT / "Assets" / "Characters" / "WeaponPack2Grips_FO4.json"
+    output = ROOT / "Assets" / "Characters" / f"WeaponPack{pack}Grips_FO4.json"
     output.write_text(json.dumps(poses, separators=(",", ":")) + "\n", encoding="utf-8")
 
 
 def export_sounds(names):
-    import subprocess
     import wave
     for name in names:
         assets = GameAssets(MODELS[name][0][0])
@@ -444,7 +554,8 @@ def export_sounds(names):
             else:
                 src = assets.file(relative if relative.startswith("sound/") else f"sound/fx/wpn/{relative}")
             if cue == "Burst":
-                write_native_burst(src, dest, rounds=8 if name == "R91" else 10, first_marker_is_shot=name == "R91")
+                rounds = {"R91": 8, "CityKiller": 3}.get(name, 10)
+                write_native_burst(src, dest, rounds=rounds, first_marker_is_shot=name == "R91")
             elif src.suffix.lower() == ".xwm":
                 subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(src), "-c:a", "pcm_s16le", str(dest)], check=True)
             else:
@@ -485,24 +596,29 @@ def write_native_burst(source, destination, rounds, first_marker_is_shot=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--models", nargs="+", choices=MODELS)
-    parser.add_argument("--animations", nargs="+", choices=MODELS)
+    parser.add_argument("--animations", nargs="+", choices=[name for name in MODELS if name != "RedRyderLE"])
     parser.add_argument("--sounds", nargs="+", choices=SOUND_ROOTS)
     parser.add_argument("--second-pack-grips", action="store_true")
+    parser.add_argument("--third-pack-grips", action="store_true")
     options = parser.parse_args(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:])
     for name in options.models or []:
         (source, directory, _), parts = MODELS[name]
         export_model(name, GameAssets(source), directory, parts, ROOT / "Assets" / "Weapons" / "WeaponPack")
     if options.animations:
-        pistols = [name for name in options.animations if name not in LONG_GUNS and name not in SECOND_PACK]
+        pistols = [name for name in options.animations if name not in LONG_GUNS + SECOND_PACK + THIRD_PACK]
         long_guns = [name for name in options.animations if name in LONG_GUNS]
         second_pack = [name for name in options.animations if name in SECOND_PACK]
         if pistols:
             export_animations(pistols)
         if long_guns:
-            export_animations(long_guns, long_guns=True)
+            export_animations(long_guns, "LongGuns")
         if second_pack:
-            export_animations(SECOND_PACK, second_pack=True)
+            export_animations(SECOND_PACK, "2")
+        if any(name in THIRD_PACK for name in options.animations):
+            export_animations(THIRD_PACK, "3")
     if options.sounds:
         export_sounds(options.sounds)
     if options.second_pack_grips:
-        export_second_pack_grips()
+        export_pack_grips(SECOND_PACK, "2")
+    if options.third_pack_grips:
+        export_pack_grips(THIRD_PACK, "3")

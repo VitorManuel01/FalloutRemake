@@ -90,24 +90,34 @@ public partial class TemplePreview
             await WaitWhileF(() => PistolCheckClip != visual.Profile.Cycle, 3000);
             Assert(PistolCheckClip == visual.Profile.Cycle && visual.Model.Visible,
                 $"The source action clip did not cycle the firearm after its shot (current: {PistolCheckClip}, visible: {visual.Model.Visible}).");
-            if (visual.Profile.Pid == 161) await CheckRedRyderLever(visual);
+            if (visual.Profile.LeverAction) await CheckRedRyderLever(visual);
         }
         await WaitWhileF(() => CombatAnimationBlocksInput, 5000);
-        Assert(!fight.Turn.Over, "The training target must survive the test shot to exercise the player's reload action.");
-        var reloadProposal = CombatActionProposal.Reload("player");
-        var reloadPreview = fight.Preview(reloadProposal);
-        for (int turns = 0; turns <= fight.Combatants.Count && fight.Active is { } active
-            && reloadPreview.Status is CombatActionStatus.NotActive or CombatActionStatus.NotEnoughActionPoints; turns++)
+        if (fight.Turn.Over)
         {
-            ApplyCombatResult(fight.Execute(CombatActionProposal.EndTurn(active.Id)));
-            reloadPreview = fight.Preview(reloadProposal);
+            bool checkingNavigation = _checkingNavigation;
+            _checkingNavigation = false; // Let the regular combat update finish the last shot.
+            try { await WaitWhileF(() => _combat != null, 2500); }
+            finally { _checkingNavigation = checkingNavigation; }
+            Assert(_combat == null && !CombatAnimationBlocksInput, "A lethal shot did not return to exploration for reload.");
         }
-        Assert(!CombatAnimationBlocksInput && reloadPreview.Status == CombatActionStatus.Ready,
-            $"The reload fixture is blocked ({reloadPreview.Status}, clip {PistolCheckClip}).");
+        else
+        {
+            var reloadProposal = CombatActionProposal.Reload("player");
+            var reloadPreview = fight.Preview(reloadProposal);
+            for (int turns = 0; turns <= fight.Combatants.Count && fight.Active is { } active
+                && reloadPreview.Status is CombatActionStatus.NotActive or CombatActionStatus.NotEnoughActionPoints; turns++)
+            {
+                ApplyCombatResult(fight.Execute(CombatActionProposal.EndTurn(active.Id)));
+                reloadPreview = fight.Preview(reloadProposal);
+            }
+            Assert(!CombatAnimationBlocksInput && reloadPreview.Status == CombatActionStatus.Ready,
+                $"The reload fixture is blocked ({reloadPreview.Status}, clip {PistolCheckClip}).");
+        }
         ReloadActiveWeapon();
         await FramesF(1);
         string reload = visual.Profile.Reload;
-        Assert(fight.Get("player").Weapon.Rounds == fullMagazine && PistolCheckClip == reload && PlayerReloadAnimating,
+        Assert(EffectivePlayerWeapon?.Rounds == fullMagazine && PistolCheckClip == reload && PlayerReloadAnimating,
             $"The HUD reload did not fill the magazine and start the authored clip ({PistolCheckClip}).");
         Assert(CombatAnimationBlocksInput, "The reload can be interrupted by a second combat action.");
         if (visual.Magazine is { } mag)
@@ -253,7 +263,7 @@ public partial class TemplePreview
         var profile = _playerRig!.Pistol!.Profile;
         var result = fight.Execute(CombatActionProposal.Attack("player", target));
         var burst = result.Events.OfType<BurstFired>().Single();
-        Assert(result.Status == CombatActionStatus.Ready && burst.RoundsFired == profile.BurstRecordingRounds
+        Assert(result.Status == CombatActionStatus.Ready && burst.RoundsFired == Math.Min(loaded, fight.Get("player").Weapon.BurstRounds)
             && result.Events.OfType<AmmoSpent>().Any(e => e.Left == loaded - burst.RoundsFired),
             "The burst did not use the RPU round count.");
         int tracers = 0;

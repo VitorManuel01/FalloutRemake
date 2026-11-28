@@ -12,6 +12,7 @@ public partial class TemplePreview
     private sealed record FirearmShot(Vector3 Target, bool Automatic, Action<Vector3> Release);
     private const string FirearmGripData = CharacterDirectory + "WeaponPackGrips_FO4.json";
     private const string SecondFirearmGripData = CharacterDirectory + "WeaponPack2Grips_FO4.json";
+    private const string ThirdFirearmGripData = CharacterDirectory + "WeaponPack3Grips_FO4.json";
     private Dictionary<string, Dictionary<string, Dictionary<string, float[]>>>? _firearmFingerData;
 
     private (int Bone, Quaternion Rotation)[] LoadFirearmFingers(FirearmProfile profile, Skeleton3D skeleton, string hand)
@@ -20,7 +21,7 @@ public partial class TemplePreview
         if (_firearmFingerData == null)
         {
             _firearmFingerData = new();
-            foreach (string path in new[] { FirearmGripData, SecondFirearmGripData })
+            foreach (string path in new[] { FirearmGripData, SecondFirearmGripData, ThirdFirearmGripData })
             {
                 if (!Godot.FileAccess.FileExists(path)) continue;
                 var loaded = JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, Dictionary<string, float[]>>>>(
@@ -29,7 +30,7 @@ public partial class TemplePreview
                 foreach (var (folder, posesByHand) in loaded) _firearmFingerData[folder] = posesByHand;
             }
         }
-        if (!_firearmFingerData.TryGetValue(profile.Folder, out var poses) || !poses.TryGetValue(hand, out var fingers))
+        if (!_firearmFingerData.TryGetValue(profile.Presentation, out var poses) || !poses.TryGetValue(hand, out var fingers))
             return Array.Empty<(int, Quaternion)>();
         return fingers.Where(f => f.Value.Length == 4).Select(f => (
             Bone: skeleton.FindBone(f.Key), Rotation: new Quaternion(f.Value[0], f.Value[1], f.Value[2], f.Value[3]).Normalized()))

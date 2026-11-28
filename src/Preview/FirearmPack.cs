@@ -11,23 +11,32 @@ public partial class TemplePreview
     private const string PackAnimationModel = CharacterDirectory + "WeaponPack_FO4_Anims.glb";
     private const string LongGunAnimationModel = CharacterDirectory + "WeaponPackLongGuns_FO4_Anims.glb";
     private const string SecondWeaponPackAnimationModel = CharacterDirectory + "WeaponPack2_FO4_Anims.glb";
+    private const string ThirdWeaponPackAnimationModel = CharacterDirectory + "WeaponPack3_FO4_Anims.glb";
+    private static readonly string[] FirearmAnimationModels =
+        { PackAnimationModel, LongGunAnimationModel, SecondWeaponPackAnimationModel, ThirdWeaponPackAnimationModel };
 
     private sealed record FirearmGrip(Vector3 PrimaryWrist, Vector3 SupportWrist);
 
     private sealed record FirearmProfile(int Pid, string Folder, int FireVariants, bool EjectsOnShot = true,
         bool TwoHanded = false, int AutomaticRpm = 0, FirearmGrip? Grip = null,
         string[]? ReloadSounds = null, bool CycleAfterShot = false, bool EjectsDuringCycle = false, int BurstRecordingRounds = 0,
-        bool BreakAction = false, bool LeverAction = false)
+        bool BreakAction = false, bool LeverAction = false, string? SharedPresentation = null)
     {
         public string Model => $"res://Assets/Weapons/WeaponPack/{Folder}.glb";
-        public string Reload => Folder + "_Reload";
-        public string Shot => Folder + "_Shot";
-        public string Burst => Folder + "_Burst";
-        public string Cycle => Folder + "_Chamber";
-        public string Audio(string cue) => $"res://Assets/Audio/FO4/WeaponPack/{Folder}/{cue}.wav";
+        public string Presentation => SharedPresentation ?? Folder;
+        public string Reload => Presentation + "_Reload";
+        public string Shot => Presentation + "_Shot";
+        public string Burst => Presentation + "_Burst";
+        public string Cycle => Presentation + "_Chamber";
+        public string Audio(string cue) => $"res://Assets/Audio/FO4/WeaponPack/{Presentation}/{cue}.wav";
         public string Fire(int variant) => Audio($"Fire{1 + (uint)variant % (uint)FireVariants}");
         public string Stance(string pistolClip) => TwoHanded ? "LongGun_" + pistolClip["Pistol_".Length..] : pistolClip;
     }
+
+    private static readonly FirearmProfile RedRyder = new(161, "RedRyder", 1, EjectsOnShot: false, TwoHanded: true,
+        CycleAfterShot: true, LeverAction: true,
+        Grip: new(new Vector3(4.729f, -5.289f, -.217f), new Vector3(-4.379f, 22.175f, -2.243f)),
+        ReloadSounds: new[] { "ReloadStart", "MagIn", "BoltOpen", "BoltClose" });
 
     private static readonly Dictionary<int, FirearmProfile> FirearmPack = new()
     {
@@ -50,9 +59,18 @@ public partial class TemplePreview
             Grip: new(new Vector3(3.173f, -5.850f, -3.292f), new Vector3(-4.725f, -3.954f, -7.346f))),
         [143] = new(143, "DKS501", 1, EjectsOnShot: false, TwoHanded: true, CycleAfterShot: true, EjectsDuringCycle: true,
             Grip: new(new Vector3(4.752f, -4.651f, -.296f), new Vector3(-5.274f, 15.745f, -2.815f))),
-        [161] = new(161, "RedRyder", 1, EjectsOnShot: false, TwoHanded: true, CycleAfterShot: true, LeverAction: true,
-            Grip: new(new Vector3(4.729f, -5.289f, -.217f), new Vector3(-4.379f, 22.175f, -2.243f)),
-            ReloadSounds: new[] { "ReloadStart", "MagIn", "BoltOpen", "BoltClose" }),
+        [161] = RedRyder,
+        [162] = RedRyder with { Pid = 162, Folder = "RedRyderLE", SharedPresentation = "RedRyder" },
+        [241] = new(241, "Pistol223", 2, EjectsOnShot: false,
+            Grip: new(new Vector3(3.054f, -8.244f, -5.666f), new Vector3(-4.874f, -6.326f, -9.735f)),
+            ReloadSounds: new[] { "BoltOpen", "MagIn", "BoltClose", "Charge" }),
+        [242] = new(242, "CityKiller", 1, TwoHanded: true, AutomaticRpm: 396, BurstRecordingRounds: 3,
+            Grip: new(new Vector3(5.015f, -4.639f, -.802f), new Vector3(-5.359f, 22.803f, -2.692f)),
+            ReloadSounds: new[] { "MagOut", "MagIn", "BoltOpen", "BoltClose" }),
+        [261] = RedRyder with { Pid = 261 },
+        [268] = new(268, "CAWS", 1, TwoHanded: true, AutomaticRpm: 450,
+            Grip: new(new Vector3(3.488f, 8.362f, -4.032f), new Vector3(-5.230f, 29.210f, -.447f)),
+            ReloadSounds: new[] { "MagOut", "MagIn", "BoltOpen", "BoltClose" }),
     };
 
     private static FirearmProfile? Firearm(CombatWeapon? weapon) =>
@@ -96,21 +114,30 @@ public partial class TemplePreview
         Transform3D gltfToNif = new(PistolGripBasis, Vector3.Zero);
         Transform3D nifToGltf = gltfToNif.AffineInverse();
         // The shared firing clip has unrelated internal magazine tracks. A break action opens only on reload.
-        bool animated = IsPackReload(clip) || !visual.Profile.BreakAction && (IsPackShot(clip) || IsPackCycle(clip));
+        bool reloading = IsPackReload(clip);
+        bool animated = reloading || !visual.Profile.BreakAction && (IsPackShot(clip) || IsPackCycle(clip));
         foreach (var (node, part, rest) in visual.NativeMechanisms)
         {
             if (part < 0) continue;
             string boneName = skeleton.GetBoneName(part);
-            if (animated)
+            bool partAnimated = animated && (visual.Profile.Folder != "Pistol223" || reloading || boneName == "WeaponExtra1");
+            if (partAnimated)
             {
                 Transform3D neutral = restToWeapon * skeleton.GetBoneGlobalRest(part);
                 Transform3D posed = poseToWeapon * skeleton.GetBoneGlobalPose(part);
-                node.Transform = nifToGltf * posed * neutral.AffineInverse() * gltfToNif * rest;
+                Transform3D delta = posed * neutral.AffineInverse();
+                if (visual.Profile.LeverAction && visual.Profile.SharedPresentation != null && boneName == "WeaponExtra3")
+                {
+                    // The LE's lever has its own pivot. Apply the shared rotation about that pivot.
+                    Vector3 offset = (gltfToNif * rest).Origin - neutral.Origin;
+                    delta.Origin += offset - delta.Basis * offset;
+                }
+                node.Transform = nifToGltf * delta * gltfToNif * rest;
             }
             else node.Transform = rest;
             node.Visible = !animated || NativeFirearmPartVisible(rig, clip, boneName, time);
             // The spare speedloader enters only during the authored reload sequence.
-            if (boneName == "WeaponMagazineChild3")
+            if (visual.Profile.Folder == "Mothman6520" && boneName == "WeaponMagazineChild3")
                 node.Visible = IsPackReload(clip) && time >= ReloadCueTime(rig, visual.Profile, "BoltOpen", .9f)
                     && time < ReloadCueTime(rig, visual.Profile, "BoltClose", 3.8f);
         }
