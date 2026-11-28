@@ -38,13 +38,18 @@ public partial class VatsView : CanvasLayer
     private readonly Control _root = new() { Name = "VatsRoot", MouseFilter = Control.MouseFilterEnum.Stop };
     private readonly VatsLeaderLines _lines = new() { Name = "VatsLeaderLines", MouseFilter = Control.MouseFilterEnum.Ignore };
     private readonly Label _title = new() { Name = "VatsTitle" }, _summary = new() { Name = "VatsSummary" }, _breakdown = new() { Name = "VatsBreakdown" },
-        _hint = new() { Name = "VatsHint" }, _ap = new() { Name = "VatsActionPoints" };
+        _hint = new() { Name = "VatsHint" }, _ap = new() { Name = "VatsActionPoints" }, _targetName = new() { Name = "VatsTargetName" };
+    private readonly Button _prevTarget = new() { Name = "VatsPrevTarget", Text = "◀", FocusMode = Control.FocusModeEnum.None },
+        _nextTarget = new() { Name = "VatsNextTarget", Text = "▶", FocusMode = Control.FocusModeEnum.None };
+    private readonly HBoxContainer _targetBar = new() { Name = "VatsTargetBar" };
     private readonly PanelContainer _detailPanel = new() { Name = "VatsDetailPanel" };
     private ShaderMaterial? _tintMaterial;
 
     public Action<HitLocation>? Chosen, Focused;
     public Action? Cancelled;
     public Action<double>? Tick;
+    /// <summary>Switch to the previous (−1) or next (+1) target of the fight without leaving VATS.</summary>
+    public Action<int>? TargetStep;
     /// <summary>Where a location's part is on screen this frame (null when it is behind the camera).</summary>
     public Func<HitLocation, Vector2?>? ScreenAnchor;
     /// <summary>The target's centre on screen, which splits the labels into a left and a right column.</summary>
@@ -55,6 +60,9 @@ public partial class VatsView : CanvasLayer
     public HitLocation? HighlightedLocation { get; private set; }
     public string SummaryText => _summary.Text;
     public string BreakdownText => _breakdown.Text;
+    public string TargetText => _targetName.Text;
+    public Button PrevTargetButton => _prevTarget;
+    public Button NextTargetButton => _nextTarget;
     public Button ButtonFor(HitLocation location) => _buttons[location];
     public string LocationLabel(HitLocation location) => _info.TryGetValue(location, out var info) ? info.Name : VatsAnatomy.GenericName(location);
     public bool LocationReady(HitLocation location) => _info.TryGetValue(location, out var info) && info.Ready;
@@ -107,7 +115,19 @@ public partial class VatsView : CanvasLayer
         _breakdown.AutowrapMode = TextServer.AutowrapMode.WordSmart; _breakdown.CustomMinimumSize = new Vector2(520, 0);
         _breakdown.AddThemeFontSizeOverride("font_size", 14); _breakdown.AddThemeColorOverride("font_color", new Color("b8f09c"));
         _detailPanel.AddChild(_breakdown); _root.AddChild(_detailPanel);
-        _hint.Text = "Clique na parte ou Enter: atacar · ↑/↓: trocar parte · Esc ou clique direito: sair";
+        _hint.Text = "Clique na parte ou Enter: atacar · ↑/↓ W/S: parte · ←/→ A/D Tab: alvo · Esc ou clique direito: sair";
+        _targetBar.AddThemeConstantOverride("separation", 14);
+        foreach (Button arrow in new[] { _prevTarget, _nextTarget })
+        {
+            Style(arrow); arrow.CustomMinimumSize = new Vector2(44, 40); arrow.AddThemeFontSizeOverride("font_size", 18);
+        }
+        _prevTarget.Pressed += () => TargetStep?.Invoke(-1);
+        _nextTarget.Pressed += () => TargetStep?.Invoke(1);
+        _targetName.AddThemeFontSizeOverride("font_size", 20); _targetName.AddThemeColorOverride("font_color", Bright);
+        _targetName.HorizontalAlignment = HorizontalAlignment.Center; _targetName.CustomMinimumSize = new Vector2(260, 0);
+        _targetName.VerticalAlignment = VerticalAlignment.Center;
+        _targetBar.AddChild(_prevTarget); _targetBar.AddChild(_targetName); _targetBar.AddChild(_nextTarget);
+        _root.AddChild(_targetBar);
         _hint.AddThemeFontSizeOverride("font_size", 13); _hint.AddThemeColorOverride("font_color", Mid); _root.AddChild(_hint);
 
         _flash.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect); AddChild(_flash);
@@ -133,9 +153,12 @@ public partial class VatsView : CanvasLayer
 
     /// <summary>Each location's creature-specific name and the fight's own odds and AP; a refused one stays disabled and says why.</summary>
     public void Refresh(string target, string blow, int actionPoints, Func<HitLocation, string> name,
-        Func<HitLocation, CombatActionPreview> preview, Func<CombatActionStatus, string> refusal)
+        Func<HitLocation, CombatActionPreview> preview, Func<CombatActionStatus, string> refusal, int targetIndex = 0, int targetCount = 1)
     {
+        HitLocation? keep = HighlightedLocation;
         _summary.Text = $"{blow} → {target} · mirar custa 1 AP a mais";
+        _targetName.Text = targetCount > 1 ? $"{target}  ·  {targetIndex + 1}/{targetCount}" : target;
+        _prevTarget.Disabled = _nextTarget.Disabled = targetCount <= 1;
         _ap.Text = $"AP {actionPoints}";
         _info.Clear();
         HitLocation? initial = null;
@@ -154,7 +177,10 @@ public partial class VatsView : CanvasLayer
             button.Disabled = !ready; button.TooltipText = detail;
             if (initial == null && ready) initial = location;
         }
-        Focus(initial ?? HitLocation.Torso);
+        // Switching targets keeps aiming at the same location when the new target allows it (FO4 keeps the part too).
+        HitLocation focus = keep is { } k && _info[k].Ready ? k : initial ?? HitLocation.Torso;
+        HighlightedLocation = null;
+        Focus(focus);
         LayoutLabels();
     }
 
@@ -162,6 +188,8 @@ public partial class VatsView : CanvasLayer
     {
         if (HighlightedLocation == location && _breakdown.Text.Length > 0) return;
         HighlightedLocation = location;
+        // The label in focus wears the focus style whether the mouse, the keyboard or a target switch put it there.
+        if (_buttons[location] is { Disabled: false } b && b.IsInsideTree() && !b.HasFocus()) b.GrabFocus();
         if (_info.TryGetValue(location, out var info)) _breakdown.Text = info.Detail;
         Focused?.Invoke(location);
         _lines.QueueRedraw();
@@ -184,6 +212,8 @@ public partial class VatsView : CanvasLayer
         Vector2 view = _root.Size.X > 0 ? _root.Size : GetViewport()?.GetVisibleRect().Size ?? new Vector2(1280, 720);
         Vector2 center = TargetCenter?.Invoke() ?? view / 2;
         _ap.Position = new Vector2(view.X - 140, 22);
+        _targetBar.Size = _targetBar.GetCombinedMinimumSize();
+        _targetBar.Position = new Vector2((view.X - _targetBar.Size.X) / 2, 18);
         _detailPanel.Position = new Vector2(28, view.Y - 150); _detailPanel.Size = new Vector2(Math.Min(620, view.X - 56), 0);
         _hint.Position = new Vector2(30, view.Y - 34);
         var anchors = new Dictionary<HitLocation, Vector2>();
@@ -243,8 +273,11 @@ public partial class VatsView : CanvasLayer
         switch (key.Keycode)
         {
             case Key.Escape: Cancel(); break;
-            case Key.Up or Key.W or Key.Left or Key.A: Step(-1); break;
-            case Key.Down or Key.S or Key.Right or Key.D or Key.Tab: Step(1); break;
+            case Key.Up or Key.W: Step(-1); break;
+            case Key.Down or Key.S: Step(1); break;
+            case Key.Left or Key.A: TargetStep?.Invoke(-1); break;
+            case Key.Right or Key.D: TargetStep?.Invoke(1); break;
+            case Key.Tab: TargetStep?.Invoke(key.ShiftPressed ? -1 : 1); break;
             case Key.Enter or Key.KpEnter or Key.Space or Key.F:
                 if (HighlightedLocation is { } loc && LocationReady(loc)) Chosen?.Invoke(loc);
                 break;

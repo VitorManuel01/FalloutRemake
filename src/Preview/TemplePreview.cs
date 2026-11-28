@@ -260,7 +260,7 @@ public partial class TemplePreview : Node3D
 				await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 				if (_preferencesStartupTest) { await CheckVisualPreferencesStartup(); await Shutdown(0); return; }
 				if (_modularHudTest) { await CheckModularHud(); await Shutdown(0); return; }
-				if (_vatsTest) { await CheckCalledShot(); await Shutdown(0); return; }
+				if (_vatsTest) { await CheckCalledShot(); await CheckVatsTargets(); await Shutdown(0); return; }
 				if (_interfaceAssetsTest) { await CheckInterfaceAssets(); await Shutdown(0); return; }
 				if (_fo4ActorsTest) { await CheckFo4Actors(); await Shutdown(0); return; }
 				if (_inventoryDragTest) { await CheckInventoryDrag(); await Shutdown(0); return; }
@@ -309,6 +309,7 @@ public partial class TemplePreview : Node3D
 				if (_test) await CheckHand();
 				if (_test) await CheckCombatBag();
 				if (_test) await CheckCalledShot();
+				if (_test) await CheckVatsTargets();
 				if (_test) await CheckThrow();
 				if (_test) await CheckSpearHands();
 				if (_test) await CheckPerkWindow();

@@ -98,4 +98,77 @@ public partial class TemplePreview
             ResetWalker(); if (_walkMode != walking) ToggleWalkMode();
         }
     }
+
+    /// <summary>
+    /// VATS 3D, fatia 2: in a fight with two creatures VATS opens on the far one, ←/→ moves to the near one without
+    /// leaving VATS or spending AP (same camera, labels now the near one's odds, the aimed part kept), and choosing its
+    /// eyes strikes that creature, not the one VATS opened on.
+    /// </summary>
+    private async Task CheckVatsTargets()
+    {
+        bool checking = _checkingNavigation, encounters = _combatEncounters, walking = _walkMode; _checkingNavigation = true; _combatEncounters = false;
+        byte[]? checkpointBefore = File.Exists(CheckpointPath) ? File.ReadAllBytes(CheckpointPath) : null;
+        async Task Frames(int count) { for (int i = 0; i < count; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
+        try
+        {
+            ResetWalker(); if (!_walkMode) ToggleWalkMode();
+            RequestWalk(24508); CompleteReadabilityWalk(); UseDoor(_layout!.Objects.Single(o => o.Source.Offset == FirstDoorOffset).Source.Key);
+            PreviewObject[] creatures = _layout.Objects.Where(o => WorldSession.EncounterPids.Contains(o.Source.Header.Pid) && o.Source.Header.Elevation == _campaign!.Location.Elevation
+                    && Enumerable.Range(0, 6).Any(d => FalloutGrid.Neighbor(o.Source.Header.Tile, d) is int n && _reachable!.Distance(n) >= 0))
+                .OrderBy(o => FalloutGrid.Distance(o.Source.Header.Tile, _campaign!.Location.Hex)).ThenBy(o => o.Source.Offset).Take(2).ToArray();
+            if (creatures.Length < 2) throw new InvalidDataException("VATS targets: the Temple has no two creatures on the player's elevation.");
+            string near = creatures[0].Source.Key, far = creatures[1].Source.Key;
+            _combatSeed = 2027;
+            StartCombat(new CombatEncounter(_campaign!.Location, new[] { near, far }, "player"));
+            CombatantState player = _combat!.Get("player"), nearFoe = _combat.Get(near);
+            CombatActionProposal Eyes(string id) => CombatActionProposal.Attack("player", id, HitLocation.Eyes);
+            for (int guard = 0; guard < 200; guard++)
+            {
+                if (_combat == null) throw new InvalidDataException("VATS targets: the fight ended before an aimed blow.");
+                if (_combat.Active is { IsPlayer: false }) { UpdateCombat(EnemyTurnDelay); continue; }
+                if (_combat.Preview(Eyes(near)).Status == CombatActionStatus.Ready) break;
+                CombatActionPreview plain = _combat.Preview(CombatActionProposal.Attack("player", near));
+                if (plain.Status == CombatActionStatus.OutOfRange && player.StepsAffordable(1) > 0
+                    && _combat.Movement.Path(player, h => FalloutGrid.Distance(h, nearFoe.Hex) <= player.Weapon.Range) is { Length: > 0 } path)
+                    ApplyCombatResult(_combat.Execute(CombatActionProposal.Move("player", path[player.StepsAffordable(path.Length) - 1])));
+                else ApplyCombatResult(_combat.Execute(CombatActionProposal.EndTurn("player")));
+            }
+            if (_combat?.Active != player || _combat.Preview(Eyes(near)).Status != CombatActionStatus.Ready) throw new InvalidDataException("VATS targets: no turn beside the near creature.");
+            if (!_combat.Get(far).Alive) throw new InvalidDataException("VATS targets: the far creature died before the check.");
+            int before = player.ActionPoints;
+
+            OpenCalledShot(_combat.Get(far));
+            await Frames(2);
+            VatsView view = _calledShot ?? throw new InvalidDataException("VATS targets: VATS did not open.");
+            if (_vatsFoeId != far || !view.TargetText.Contains("/2")) throw new InvalidDataException($"VATS targets: opened on {_vatsFoeId}, header '{view.TargetText}'.");
+            Camera3D? camera = GetViewport().GetCamera3D();
+            view.ButtonFor(HitLocation.Eyes).EmitSignal(Control.SignalName.FocusEntered);
+            // ← / → (or the arrows) step through the fight's targets; the near creature is the other one.
+            int steps = 0;
+            while (_vatsFoeId != near && steps++ < 2) view.NextTargetButton.EmitSignal(Button.SignalName.Pressed);
+            await Frames(2);
+            if (_vatsFoeId != near || _calledShot != view || GetViewport().GetCamera3D() != camera || player.ActionPoints != before)
+                throw new InvalidDataException($"VATS targets: switching left VATS, changed camera or spent AP (foe {_vatsFoeId}, AP {player.ActionPoints}/{before}).");
+            if (view.HighlightedLocation != HitLocation.Eyes) throw new InvalidDataException($"VATS targets: the aimed part was not kept ({view.HighlightedLocation}).");
+            foreach (HitLocation location in VatsAnatomy.Locations)
+            {
+                CombatActionPreview odds = _combat.Preview(CombatActionProposal.Attack("player", near, location));
+                string text = view.ButtonFor(location).Text;
+                if (odds.ToHit is { } hit && !text.Contains($"{hit.Chance}%")) throw new InvalidDataException($"VATS targets: {location} shows '{text}', the rules {hit.Chance}%.");
+            }
+            int eyes = _combat.Preview(Eyes(near)).ToHit!.Chance;
+            if (_capture != null) { await Frames(20); await Capture(Path.ChangeExtension(_capture, "vats-switch.png")); }
+            view.ButtonFor(HitLocation.Eyes).EmitSignal(Button.SignalName.Pressed);
+            AttackResolved attack = _combat!.Log.OfType<AttackResolved>().Last(a => a.AttackerId == "player");
+            if (_calledShot != null || attack.TargetId != near || attack.Location != HitLocation.Eyes || attack.Chance != eyes || GetViewport().GetCamera3D() != _camera)
+                throw new InvalidDataException($"VATS targets: the switched target was not the one struck ({attack.TargetId}, {attack.Location}, {attack.Chance}%).");
+            GD.Print($"VATS_TARGETS_OK: VATS opened on {far}, stepped to {near} in {steps} step(s) without spending AP or leaving VATS, kept the eyes, and struck {near}'s eyes at {eyes}% ({(attack.Hit ? "hit" : "miss")}).");
+        }
+        finally
+        {
+            _combatSeed = null; DiscardCombat(); _combatEncounters = encounters; _checkingNavigation = checking;
+            if (checkpointBefore != null) File.WriteAllBytes(CheckpointPath, checkpointBefore); else if (File.Exists(CheckpointPath)) File.Delete(CheckpointPath);
+            ResetWalker(); if (_walkMode != walking) ToggleWalkMode();
+        }
+    }
 }

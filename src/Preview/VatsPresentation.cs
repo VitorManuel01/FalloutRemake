@@ -66,6 +66,9 @@ public partial class TemplePreview
     private double _vatsClock;
     private bool _vatsTest;
     private (bool Hud, bool Targets)? _vatsHidden;
+    private Vector3 _vatsLook;
+    private Tween? _vatsCameraTween;
+    private string? _vatsFoeId;
 
     /// <summary>The CE art alias of a combatant's FID (critters.lst), which picks its combat.msg hit-location names.</summary>
     private int? VatsAlias(CombatantState foe)
@@ -245,19 +248,28 @@ public partial class TemplePreview
             if (!blockedByShooter && clear >= distance) break;
         }
 
-        _vatsCamera = new Camera3D { Name = "VatsCamera", Projection = Camera3D.ProjectionType.Perspective, Fov = fov, Near = 0.05f, Far = 400 };
-        AddChild(_vatsCamera);
-        Vector3 start = look + (goal - look) * 1.8f + Vector3.Up * frame;
-        Camera3D camera = _vatsCamera;
+        // First target: a dolly-in from above; a later one: a pan from where the camera is to the new framing.
+        bool first = _vatsCamera == null || !IsInstanceValid(_vatsCamera);
+        if (first)
+        {
+            _vatsCamera = new Camera3D { Name = "VatsCamera", Projection = Camera3D.ProjectionType.Perspective, Fov = fov, Near = 0.05f, Far = 400 };
+            AddChild(_vatsCamera);
+        }
+        Camera3D camera = _vatsCamera!;
+        Vector3 start = first ? look + (goal - look) * 1.8f + Vector3.Up * frame : camera.GlobalPosition;
+        Vector3 startLook = first ? look : _vatsLook;
+        _vatsLook = look;
         void Place(float k)
         {
             if (!IsInstanceValid(camera)) return;
             camera.GlobalPosition = start.Lerp(goal, k);
-            camera.LookAt(look, Vector3.Up);
+            camera.LookAt(startLook.Lerp(look, k), Vector3.Up);
         }
+        _vatsCameraTween?.Kill();
         Place(0);
         camera.Current = true;
-        CreateTween().TweenMethod(Callable.From<float>(Place), 0f, 1f, 0.45f).SetTrans(Tween.TransitionType.Cubic).SetEase(Tween.EaseType.Out);
+        _vatsCameraTween = CreateTween();
+        _vatsCameraTween.TweenMethod(Callable.From<float>(Place), 0f, 1f, first ? 0.45f : 0.35f).SetTrans(Tween.TransitionType.Cubic).SetEase(Tween.EaseType.Out);
     }
 
     private static bool SegmentHitsBox(Vector3 a, Vector3 b, Aabb box)
@@ -276,11 +288,23 @@ public partial class TemplePreview
         return true;
     }
 
+    /// <summary>
+    /// The fight's creatures the player can aim at from VATS: those a click can target (as <see cref="EnemyAtScreen"/>),
+    /// on the player's elevation, ordered left to right as the isometric view shows them, so ←/→ move the way they look.
+    /// </summary>
+    private List<CombatantState> VatsTargets(CombatantState player)
+    {
+        if (_combat == null) return new();
+        return _combat.Combatants
+            .Where(c => !c.PlayerControlled && !IsSmileyCombatAlly(c) && c.Alive && _bodies.ContainsKey(c.Id))
+            .Where(c => _combat.Preview(CombatActionProposal.Attack(player.Id, c.Id, HitLocation.Torso)).Status
+                is not (CombatActionStatus.InvalidTarget or CombatActionStatus.OtherElevation or CombatActionStatus.UnknownCombatant))
+            .OrderBy(c => _camera.UnprojectPosition(_bodies[c.Id].GlobalPosition).X).ThenBy(c => c.Id, StringComparer.Ordinal)
+            .ToList();
+    }
+
     private void OpenVats(CombatantState player, CombatantState foe)
     {
-        int? alias = VatsAlias(foe);
-        _vatsTarget = BuildVatsTarget(foe, alias);
-        PlaceVatsCamera(player, foe);
         // FO4 hides its HUD in VATS; the isometric reticles would also point at the wrong camera.
         _vatsHidden = (_hud.Visible, _combatTargets.Visible);
         _hud.Visible = false; _combatTargets.Visible = false;
@@ -296,25 +320,57 @@ public partial class TemplePreview
         };
         view.Focused = VatsHighlight; view.Tick = PulseVats;
         view.Cancelled = CloseCalledShot;
+        view.TargetStep = step => VatsStepTarget(step);
         view.Chosen = location =>
         {
-            if (_calledShot != view || _combat?.Active is not { IsPlayer: true } shooter || CombatAnimationBlocksInput) return;
+            if (_calledShot != view || _combat?.Active is not { IsPlayer: true } shooter || CombatAnimationBlocksInput || _vatsFoeId == null) return;
+            string target = _vatsFoeId;
             CloseCalledShot();
-            ApplyCombatResult(_combat.Execute(CombatActionProposal.Attack(shooter.Id, foe.Id, location)));
+            ApplyCombatResult(_combat.Execute(CombatActionProposal.Attack(shooter.Id, target, location)));
         };
-        view.Refresh(CombatName(foe.Id), _combatWeapon.Name, player.ActionPoints, location => VatsLocationName(location, alias),
-            location => _combat!.Preview(CombatActionProposal.Attack(player.Id, foe.Id, location)), Refusal);
+        VatsSetTarget(player, foe);
         view.Flash();
+    }
+
+    /// <summary>Moves VATS to the previous or next target; the rules see nothing until a location is chosen.</summary>
+    private bool VatsStepTarget(int step)
+    {
+        if (_calledShot == null || _combat?.Active is not { IsPlayer: true } player || CombatAnimationBlocksInput || _vatsFoeId == null) return false;
+        List<CombatantState> targets = VatsTargets(player);
+        if (targets.Count <= 1) return false;
+        int index = targets.FindIndex(c => c.Id == _vatsFoeId);
+        CombatantState next = targets[((index < 0 ? 0 : index + step) % targets.Count + targets.Count) % targets.Count];
+        if (next.Id == _vatsFoeId) return false;
+        VatsSetTarget(player, next);
+        return true;
+    }
+
+    private void VatsSetTarget(CombatantState player, CombatantState foe)
+    {
+        RestoreVatsOverlays();
+        _vatsFoeId = foe.Id;
+        int? alias = VatsAlias(foe);
+        _vatsTarget = BuildVatsTarget(foe, alias);
+        PlaceVatsCamera(player, foe);
+        List<CombatantState> targets = VatsTargets(player);
+        int index = Math.Max(0, targets.FindIndex(c => c.Id == foe.Id));
+        _calledShot!.Refresh(CombatName(foe.Id), _combatWeapon.Name, player.ActionPoints, location => VatsLocationName(location, alias),
+            location => _combat!.Preview(CombatActionProposal.Attack(player.Id, foe.Id, location)), Refusal, index, Math.Max(1, targets.Count));
+    }
+
+    private void RestoreVatsOverlays()
+    {
+        if (_vatsTarget == null) return;
+        foreach (var (mesh, previous, overlay) in _vatsTarget.Overlays)
+            if (IsInstanceValid(mesh) && mesh.MaterialOverlay == overlay) mesh.MaterialOverlay = previous;
+        _vatsTarget = null;
     }
 
     private void CloseVats()
     {
-        if (_vatsTarget != null)
-        {
-            foreach (var (mesh, previous, overlay) in _vatsTarget.Overlays)
-                if (IsInstanceValid(mesh) && mesh.MaterialOverlay == overlay) mesh.MaterialOverlay = previous;
-            _vatsTarget = null;
-        }
+        RestoreVatsOverlays();
+        _vatsFoeId = null;
+        _vatsCameraTween?.Kill(); _vatsCameraTween = null;
         if (_vatsCamera != null)
         {
             if (IsInstanceValid(_vatsCamera)) { _vatsCamera.Current = false; _vatsCamera.QueueFree(); }
