@@ -9,17 +9,28 @@ namespace FalloutRemake.Preview;
 
 public partial class TemplePreview
 {
-    private sealed record FirearmShot(Vector3 Target, Action<Vector3> Release);
+    private sealed record FirearmShot(Vector3 Target, bool Automatic, Action<Vector3> Release);
     private const string FirearmGripData = CharacterDirectory + "WeaponPackGrips_FO4.json";
+    private const string SecondFirearmGripData = CharacterDirectory + "WeaponPack2Grips_FO4.json";
+    private const string ThirdFirearmGripData = CharacterDirectory + "WeaponPack3Grips_FO4.json";
     private Dictionary<string, Dictionary<string, Dictionary<string, float[]>>>? _firearmFingerData;
 
     private (int Bone, Quaternion Rotation)[] LoadFirearmFingers(FirearmProfile profile, Skeleton3D skeleton, string hand)
     {
         if (profile.Grip == null) return Array.Empty<(int, Quaternion)>();
-        _firearmFingerData ??= Godot.FileAccess.FileExists(FirearmGripData)
-            ? JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, Dictionary<string, float[]>>>>(
-                Godot.FileAccess.GetFileAsString(FirearmGripData)) ?? new() : new();
-        if (!_firearmFingerData.TryGetValue(profile.Folder, out var poses) || !poses.TryGetValue(hand, out var fingers))
+        if (_firearmFingerData == null)
+        {
+            _firearmFingerData = new();
+            foreach (string path in new[] { FirearmGripData, SecondFirearmGripData, ThirdFirearmGripData })
+            {
+                if (!Godot.FileAccess.FileExists(path)) continue;
+                var loaded = JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, Dictionary<string, float[]>>>>(
+                    Godot.FileAccess.GetFileAsString(path));
+                if (loaded == null) continue;
+                foreach (var (folder, posesByHand) in loaded) _firearmFingerData[folder] = posesByHand;
+            }
+        }
+        if (!_firearmFingerData.TryGetValue(profile.Presentation, out var poses) || !poses.TryGetValue(hand, out var fingers))
             return Array.Empty<(int, Quaternion)>();
         return fingers.Where(f => f.Value.Length == 4).Select(f => (
             Bone: skeleton.FindBone(f.Key), Rotation: new Quaternion(f.Value[0], f.Value[1], f.Value[2], f.Value[3]).Normalized()))
@@ -33,26 +44,48 @@ public partial class TemplePreview
         if (visual.Shots.TryDequeue(out FirearmShot? shot))
         {
             visual.SolvedShot = shot;
-            visual.ReleasedAim = shot.Target;
+            if (!shot.Automatic) visual.ReleasedAim = shot.Target;
         }
-        string clip = rig.Player?.CurrentAnimation.ToString() ?? "";
+        AnimationPlayer? player = rig.Player;
+        string clip = player?.CurrentAnimation.ToString() ?? "";
+        bool firing = IsPistolShotClip(clip);
         int weaponBone = inRight ? visual.Right.BoneIdx : visual.Left.BoneIdx;
         Transform3D weapon = skeleton.GetBoneGlobalPose(weaponBone);
         if (visual.Profile.Grip is { } grip)
         {
-            bool wieldedPose = IsPistolLoop(clip) || IsPistolShotClip(clip);
-            ApplyFirearmGrip(visual, skeleton, weapon, grip, inRight, wieldedPose);
+            bool wieldedPose = IsPistolLoop(clip) || firing;
+            bool leverCycle = visual.Profile.LeverAction && IsPackCycle(clip);
+            ApplyFirearmGrip(visual, skeleton, weapon, grip, inRight, wieldedPose, leverCycle);
             if (wieldedPose)
                 foreach (var (bone, rotation) in inRight ? visual.RightFingerPose : visual.LeftFingerPose)
                     skeleton.SetBonePoseRotation(bone, rotation);
         }
-        CombatantState? hover = rig == _playerRig && !IsPistolActionClip(clip) && !IsPistolShotClip(clip)
-            ? HoveredFirearmTarget(rig) : null;
-        Vector3? target = shot?.Target ?? (IsPistolShotClip(clip) ? visual.ReleasedAim ?? visual.AttackAim?.Invoke()
-            : hover == null ? null : PistolTargetPoint(hover, HitLocation.Torso, null));
-        if (target is not Vector3 point || visual.ChestBone < 0) return;
-
+        if (visual.ChestBone < 0) return;
         Transform3D chest = skeleton.GetBoneGlobalPose(visual.ChestBone);
+        // Keep the aim correction fixed after release so the authored shoulder and arm recoil survives.
+        bool preserveRecoil = visual.Profile.BreakAction && firing;
+        if (preserveRecoil && shot == null && visual.ShotAimCorrectionInWorld is { } releasedCorrection && player != null)
+        {
+            double length = player.CurrentAnimationLength;
+            double recovery = Math.Min(.26, length * .4);
+            float settle = Mathf.SmoothStep(0, 1, (float)((player.CurrentAnimationPosition - length + recovery) / recovery));
+            // The combat facing can settle on another hex direction after the strike. Keep the recoil
+            // relative to the released aim in world space while the lower body finishes that turn.
+            Transform3D recoilingChest = skeleton.GlobalTransform.AffineInverse() * releasedCorrection * chest;
+            skeleton.SetBoneGlobalPose(visual.ChestBone, recoilingChest.InterpolateWith(chest, settle));
+            return;
+        }
+
+        CombatantState? hover = rig == _playerRig && !IsPistolActionClip(clip) && !firing
+            ? HoveredFirearmTarget(rig) : null;
+        // Hold the selected aim through automatic fire. Per-round hits and misses are
+        // projectile results and must not move the shooter's chest between rounds.
+        Vector3? target = shot?.Target ?? (firing ? visual.ReleasedAim ?? visual.AttackAim?.Invoke()
+            : hover == null ? null : PistolTargetPoint(hover, HitLocation.Torso, null));
+        if (visual.BurstAim is { } burstAim && (shot?.Automatic == true || firing))
+            target = burstAim;
+        if (target is not Vector3 point) return;
+
         Transform3D barrel = weapon * visual.Model.Transform * visual.LocalMuzzle;
         Vector3 bore = -barrel.Basis.Z.Normalized();
         Vector3 toTarget = skeleton.ToLocal(point) - chest.Origin;
@@ -72,19 +105,24 @@ public partial class TemplePreview
         // At contact range bring the upper body and the gun back together, so the
         // target remains beyond the muzzle instead of producing a backwards tracer.
         Vector3 pivot = chest.Origin + toTarget.Normalized() * Math.Min(0, distance - onBore.Length());
-        skeleton.SetBoneGlobalPose(visual.ChestBone, new Transform3D(correction * chest.Basis, pivot));
+        var correctedChest = new Transform3D(correction * chest.Basis, pivot);
+        if (preserveRecoil && shot != null)
+            visual.ShotAimCorrectionInWorld = skeleton.GlobalTransform * correctedChest * chest.AffineInverse();
+        skeleton.SetBoneGlobalPose(visual.ChestBone, correctedChest);
     }
 
     private static void ApplyFirearmGrip(PistolVisual visual, Skeleton3D skeleton, Transform3D weapon, FirearmGrip grip,
-        bool rightHand, bool useSupportHand)
+        bool rightHand, bool useSupportHand, bool anchorAtSupport)
     {
         Basis side = rightHand ? Basis.Identity : PistolLateralReflection;
         Basis nifToModel = PistolGripBasis.Inverse();
-        int mainWrist = skeleton.FindBone(rightHand ? "RArm_Hand" : "LArm_Hand");
-        Vector3 wristInSocket = weapon.AffineInverse() * skeleton.GetBoneGlobalPose(mainWrist).Origin;
+        // The lever clip moves the trigger wrist away from its grip while the support wrist stays on the stock.
+        int anchorWrist = skeleton.FindBone(rightHand != anchorAtSupport ? "RArm_Hand" : "LArm_Hand");
+        Vector3 wristInSocket = weapon.AffineInverse() * skeleton.GetBoneGlobalPose(anchorWrist).Origin;
+        Vector3 anchor = anchorAtSupport ? grip.SupportWrist : grip.PrimaryWrist;
         Basis mount = visual.Model.Basis;
-        visual.Model.Position = wristInSocket - mount * (nifToModel * side * grip.PrimaryWrist);
-        if (!useSupportHand) return;
+        visual.Model.Position = wristInSocket - mount * (nifToModel * side * anchor);
+        if (!useSupportHand || anchorAtSupport) return;
 
         Transform3D toSkeleton = weapon * visual.Model.Transform * new Transform3D(nifToModel, Vector3.Zero);
         BendFirearmSupportArm(skeleton, rightHand ? "LArm_" : "RArm_", toSkeleton * (side * grip.SupportWrist));
@@ -119,12 +157,14 @@ public partial class TemplePreview
         // The forearm carries the wrist and fingers with it, preserving their authored local rotations.
     }
 
-    private void SetFirearmAttackAim(Node3D node, Func<Vector3> aim)
+    private void SetFirearmAttackAim(Node3D node, Func<Vector3> aim, bool automatic)
     {
         if (RigOf(node)?.Pistol is { } visual)
         {
             visual.ReleasedAim = null;
             visual.AttackAim = aim;
+            visual.BurstAim = automatic ? aim() : null;
+            visual.ShotAimCorrectionInWorld = null;
         }
     }
 }

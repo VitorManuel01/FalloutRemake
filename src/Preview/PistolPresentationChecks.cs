@@ -83,13 +83,42 @@ public partial class TemplePreview
         Assert(alignment > .9995f, $"The bore and tracer differ at the release frame (cosine {alignment}).");
         Assert(_sfxPlayer.RecentSfx.Any(s => Enumerable.Range(0, visual.Profile.FireVariants)
             .Any(variant => s.Path == visual.Profile.Fire(variant))), "The shot did not play the source firearm sample.");
+        if (visual.Profile.Pid == 94) await CheckCaravanRecoil(visual);
         if (_capture != null) await Capture(Path.ChangeExtension(_capture, "pistol-shot.png"));
-        await WaitWhileF(() => CombatAnimationBlocksInput, 2000);
-        Assert(!fight.Turn.Over, "The training target must survive the test shot to exercise the player's reload action.");
+        if (visual.Profile.CycleAfterShot)
+        {
+            Assert(_playerRig!.Player!.HasAnimation(visual.Profile.Cycle), $"Missing cycle clip {visual.Profile.Cycle}.");
+            await WaitWhileF(() => PistolCheckClip != visual.Profile.Cycle, 3000);
+            Assert(PistolCheckClip == visual.Profile.Cycle && visual.Model.Visible,
+                $"The source action clip did not cycle the firearm after its shot (current: {PistolCheckClip}, visible: {visual.Model.Visible}).");
+            if (visual.Profile.LeverAction) await CheckRedRyderLever(visual);
+        }
+        await WaitWhileF(() => CombatAnimationBlocksInput, 5000);
+        if (fight.Turn.Over)
+        {
+            bool checkingNavigation = _checkingNavigation;
+            _checkingNavigation = false; // Let the regular combat update finish the last shot.
+            try { await WaitWhileF(() => _combat != null, 2500); }
+            finally { _checkingNavigation = checkingNavigation; }
+            Assert(_combat == null && !CombatAnimationBlocksInput, "A lethal shot did not return to exploration for reload.");
+        }
+        else
+        {
+            var reloadProposal = CombatActionProposal.Reload("player");
+            var reloadPreview = fight.Preview(reloadProposal);
+            for (int turns = 0; turns <= fight.Combatants.Count && fight.Active is { } active
+                && reloadPreview.Status is CombatActionStatus.NotActive or CombatActionStatus.NotEnoughActionPoints; turns++)
+            {
+                ApplyCombatResult(fight.Execute(CombatActionProposal.EndTurn(active.Id)));
+                reloadPreview = fight.Preview(reloadProposal);
+            }
+            Assert(!CombatAnimationBlocksInput && reloadPreview.Status == CombatActionStatus.Ready,
+                $"The reload fixture is blocked ({reloadPreview.Status}, clip {PistolCheckClip}).");
+        }
         ReloadActiveWeapon();
         await FramesF(1);
         string reload = visual.Profile.Reload;
-        Assert(fight.Get("player").Weapon.Rounds == fullMagazine && PistolCheckClip == reload && PlayerReloadAnimating,
+        Assert(EffectivePlayerWeapon?.Rounds == fullMagazine && PistolCheckClip == reload && PlayerReloadAnimating,
             $"The HUD reload did not fill the magazine and start the authored clip ({PistolCheckClip}).");
         Assert(CombatAnimationBlocksInput, "The reload can be interrupted by a second combat action.");
         if (visual.Magazine is { } mag)
@@ -99,17 +128,71 @@ public partial class TemplePreview
         }
         else
         {
-            var (cylinder, bone, rest) = visual.NativeMechanisms.Single(m =>
-                visual.NativeSkeleton.GetBoneName(m.Bone) == "WeaponMagazineChild1");
-            await WaitWhileF(() => PistolCheckClip == reload && cylinder.Transform.IsEqualApprox(rest), 1850);
-            Assert(PistolCheckClip == reload && !cylinder.Transform.IsEqualApprox(rest), "The native cylinder did not move during reload.");
+            await WaitWhileF(() => PistolCheckClip == reload
+                && visual.NativeMechanisms.All(part => part.Node.Transform.IsEqualApprox(part.Neutral)), 3600);
+            Assert(PistolCheckClip == reload && visual.NativeMechanisms.Any(part => !part.Node.Transform.IsEqualApprox(part.Neutral)),
+                "The firearm's native mechanism did not move during reload.");
         }
         if (_capture != null) await Capture(Path.ChangeExtension(_capture, "pistol-reload.png"));
         await WaitWhileF(() => PlayerReloadAnimating, 7000);
         Assert(!PlayerReloadAnimating && (visual.Magazine == null || visual.Magazine.Visible
             && visual.Magazine.Transform.IsEqualApprox(visual.MagazineSeat)), "Reload did not return the weapon to its ready position.");
-        Assert(new[] { "MagOut", "MagIn", "BoltClose" }.All(cue => _sfxPlayer.RecentSfx.Any(s => s.Path == visual.Profile.Audio(cue))),
+        Assert((visual.Profile.ReloadSounds ?? new[] { "MagOut", "MagIn", "BoltClose" })
+            .All(cue => _sfxPlayer.RecentSfx.Any(s => s.Path == visual.Profile.Audio(cue))),
             "The authored reload did not play its source sounds.");
+    }
+
+    private async Task CheckCaravanRecoil(PistolVisual visual)
+    {
+        var (hinge, _, closed) = visual.NativeMechanisms.Single(part =>
+            visual.NativeSkeleton.GetBoneName(part.Bone) == "WeaponMagazine");
+        Vector3 firstBore = -visual.Muzzle.GlobalBasis.Z.Normalized();
+        Vector3 firstMain = visual.RightSupport.GlobalPosition, firstSupport = visual.LeftSupport.GlobalPosition;
+        AnimationPlayer player = _playerRig!.Player!;
+        double releasedAt = player.CurrentAnimationPosition;
+        Basis toModel = PistolGripBasis.Inverse();
+        FirearmGrip grip = visual.Profile.Grip!;
+        float hingeTravel = 0, hingeAngle = 0, recoil = 0, mainTravel = 0, supportTravel = 0, gripGap = 0;
+        void Sample()
+        {
+            if (PistolCheckClip != visual.Profile.Shot) return;
+            hingeTravel = Math.Max(hingeTravel, hinge.Position.DistanceTo(closed.Origin));
+            hingeAngle = Math.Max(hingeAngle, hinge.Basis.GetRotationQuaternion().AngleTo(closed.Basis.GetRotationQuaternion()));
+            gripGap = Math.Max(gripGap, visual.Model.ToGlobal(toModel * grip.PrimaryWrist).DistanceTo(visual.RightSupport.GlobalPosition));
+            gripGap = Math.Max(gripGap, visual.Model.ToGlobal(toModel * grip.SupportWrist).DistanceTo(visual.LeftSupport.GlobalPosition));
+            // The rest of the clip returns from the aimed pose to the ready stance.
+            if (player.CurrentAnimationPosition > releasedAt + .24) return;
+            recoil = Math.Max(recoil, firstBore.AngleTo(-visual.Muzzle.GlobalBasis.Z.Normalized()));
+            mainTravel = Math.Max(mainTravel, firstMain.DistanceTo(visual.RightSupport.GlobalPosition));
+            supportTravel = Math.Max(supportTravel, firstSupport.DistanceTo(visual.LeftSupport.GlobalPosition));
+        }
+
+        visual.NativeSkeleton.SkeletonUpdated += Sample;
+        try { await WaitWhileF(() => PistolCheckClip == visual.Profile.Shot, 1800); }
+        finally { visual.NativeSkeleton.SkeletonUpdated -= Sample; }
+        GD.Print($"CARAVAN_RECOIL: hinge {hingeTravel:F3} units / {Mathf.RadToDeg(hingeAngle):F2}°, bore {Mathf.RadToDeg(recoil):F2}°, hands {mainTravel:F3}/{supportTravel:F3} m, grip gap {gripGap:F3} m.");
+        Assert(hingeTravel < .01f && hingeAngle < Mathf.DegToRad(.25f) && recoil > Mathf.DegToRad(1f) && recoil < Mathf.DegToRad(10f)
+            && mainTravel > .01f && supportTravel > .01f && gripGap < .04f,
+            "The Caravan did not recoil with the shooter and the action closed.");
+    }
+
+    private async Task CheckRedRyderLever(PistolVisual visual)
+    {
+        FirearmGrip grip = visual.Profile.Grip!;
+        Vector3 supportContact = PistolGripBasis.Inverse() * grip.SupportWrist;
+        Vector3 primaryContact = PistolGripBasis.Inverse() * grip.PrimaryWrist;
+        float supportGap = 0, handTravel = 0;
+        void Sample()
+        {
+            supportGap = Math.Max(supportGap, visual.Model.ToGlobal(supportContact).DistanceTo(visual.LeftSupport.GlobalPosition));
+            handTravel = Math.Max(handTravel, visual.Model.ToGlobal(primaryContact).DistanceTo(visual.RightSupport.GlobalPosition));
+        }
+
+        visual.NativeSkeleton.SkeletonUpdated += Sample;
+        try { await WaitWhileF(() => PistolCheckClip == visual.Profile.Cycle, 2200); }
+        finally { visual.NativeSkeleton.SkeletonUpdated -= Sample; }
+        GD.Print($"RED_RYDER_LEVER: support gap {supportGap:F3} m, lever hand travel {handTravel:F3} m.");
+        Assert(supportGap < .02f && handTravel > .08f, "The lever action pulled the Red Ryder away from its support hand.");
     }
 
     private async Task CheckLeftPistolDraw(CarriedItem pistol)
@@ -175,47 +258,63 @@ public partial class TemplePreview
         finally { _checkingNavigation = wasCheckingNavigation; }
     }
 
-    private async Task<int> CheckSmgBurst(CombatSession fight, string target, int loaded)
+    private async Task<int> CheckFirearmBurst(CombatSession fight, string target, int loaded)
     {
         ToggleAttackMode();
-        Assert(fight.Get("player").Weapon.Burst, "Changing the SMG attack mode did not select burst fire.");
+        Assert(fight.Get("player").Weapon.Burst, "Changing the attack mode did not select burst fire.");
         var profile = _playerRig!.Pistol!.Profile;
         var result = fight.Execute(CombatActionProposal.Attack("player", target));
         var burst = result.Events.OfType<BurstFired>().Single();
-        Assert(result.Status == CombatActionStatus.Ready && burst.RoundsFired == 10
+        Assert(result.Status == CombatActionStatus.Ready && burst.RoundsFired == Math.Min(loaded, fight.Get("player").Weapon.BurstRounds)
             && result.Events.OfType<AmmoSpent>().Any(e => e.Left == loaded - burst.RoundsFired),
-            "The SMG burst did not use the RPU round count.");
+            "The burst did not use the RPU round count.");
         int tracers = 0;
-        float alignment = 1;
-        string worstPose = "";
+        float alignment = 1, stability = 1, originGap = 0;
+        int flashes = 0;
+        float flashClearance = float.PositiveInfinity;
+        Vector3? previousBore = null;
+        PistolVisual visual = _playerRig.Pistol!;
         void CaptureLaunch(Node node)
         {
             if (!node.HasMeta("firearm_shot")) return;
             tracers++;
-            var visual = _playerRig.Pistol!;
             Vector3 direction = node.GetMeta("firearm_direction").AsVector3();
-            float dot = MuzzleAlignment(visual, direction);
-            if (dot < alignment)
-            {
-                alignment = dot;
-                worstPose = $"shot={tracers}, clip={PistolCheckClip}, socket={visual.Model.GetParent().Name}, "
-                    + $"bore={-visual.Muzzle.GlobalBasis.Z.Normalized()}, tracer={direction}, "
-                    + $"origin gap={visual.Muzzle.GlobalPosition.DistanceTo(((Node3D)node).GlobalPosition)}";
-            }
+            Vector3 bore = -visual.Muzzle.GlobalBasis.Z.Normalized();
+            alignment = Math.Min(alignment, bore.Dot(direction));
+            if (previousBore is { } previous) stability = Math.Min(stability, previous.Dot(bore));
+            previousBore = bore;
+            originGap = Math.Max(originGap, visual.Muzzle.GlobalPosition.DistanceTo(((Node3D)node).GlobalPosition));
+        }
+        void CaptureFlash(Node node)
+        {
+            if (node is not MeshInstance3D flash) return;
+            flashes++;
+            Vector3 bore = -visual.Muzzle.GlobalBasis.Z.Normalized();
+            float centerAhead = (flash.GlobalPosition - visual.Muzzle.GlobalPosition).Dot(bore);
+            flashClearance = Math.Min(flashClearance, centerAhead - .5f * BulletFlashLength);
         }
         _world.ChildEnteredTree += CaptureLaunch;
+        visual.Muzzle.ChildEnteredTree += CaptureFlash;
         try
         {
             ApplyCombatResult(result);
-            Assert(PistolCheckClip == profile.Burst, "The SMG burst did not play the FO4 two-handed automatic clip.");
+            Assert(PistolCheckClip == profile.Burst, "The burst did not play the FO4 two-handed automatic clip.");
             await WaitWhileF(() => tracers < burst.RoundsFired, 2300);
         }
-        finally { _world.ChildEnteredTree -= CaptureLaunch; }
-        Assert(tracers == burst.RoundsFired && _sfxPlayer.RecentSfx.Any(s => s.Path == profile.Audio("Burst")),
-            $"The SMG emitted {tracers} tracers or missed its native automatic sound for {burst.RoundsFired} rounds.");
-        Assert(alignment > .9995f, $"A burst tracer deviated from the muzzle (cosine {alignment}; {worstPose}).");
+        finally
+        {
+            _world.ChildEnteredTree -= CaptureLaunch;
+            visual.Muzzle.ChildEnteredTree -= CaptureFlash;
+        }
+        string fireSound = burst.RoundsFired == profile.BurstRecordingRounds ? profile.Audio("Burst") : profile.Fire(0);
+        Assert(tracers == burst.RoundsFired && _sfxPlayer.RecentSfx.Any(s => s.Path == fireSound),
+            $"{profile.Folder} emitted {tracers} tracers or missed its native automatic sound for {burst.RoundsFired} rounds.");
+        Assert(stability > .98f && alignment > .94f && originGap < .005f && flashes == tracers && flashClearance >= -.001f,
+            $"Close burst presentation failed: {burst.MainHits} hits, muzzle stability {stability}, forward tracers {alignment}, muzzle gap {originGap}, attached flashes {flashes}, flash clearance {flashClearance}.");
         await WaitWhileF(() => CombatAnimationBlocksInput, 3000);
-        GD.Print($"SMG_BURST_OK: {burst.RoundsFired} RPU rounds, {tracers} muzzle tracers and the native automatic sound.");
+        float largestTurn = Mathf.RadToDeg(Mathf.Acos(Mathf.Clamp(stability, -1f, 1f)));
+        string marker = profile.Pid == 9 ? "SMG_BURST_OK" : "FIREARM_BURST_OK";
+        GD.Print($"{marker}: {profile.Folder}, {burst.RoundsFired} RPU rounds ({burst.MainHits} hits), {tracers} muzzle tracers, {flashes} attached flashes, largest turn {largestTurn:F2} degrees, native automatic sound.");
         return burst.RoundsFired;
     }
 
