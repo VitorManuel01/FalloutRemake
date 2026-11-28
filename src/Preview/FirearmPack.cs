@@ -13,8 +13,10 @@ public partial class TemplePreview
     private const string LongGunAnimationModel = CharacterDirectory + "WeaponPackLongGuns_FO4_Anims.glb";
     private const string SecondWeaponPackAnimationModel = CharacterDirectory + "WeaponPack2_FO4_Anims.glb";
     private const string ThirdWeaponPackAnimationModel = CharacterDirectory + "WeaponPack3_FO4_Anims.glb";
+    private const string FourthWeaponPackAnimationModel = CharacterDirectory + "WeaponPack4_FO4_Anims.glb";
     private static readonly string[] FirearmAnimationModels =
-        { PackAnimationModel, LongGunAnimationModel, SecondWeaponPackAnimationModel, ThirdWeaponPackAnimationModel };
+        { PackAnimationModel, LongGunAnimationModel, SecondWeaponPackAnimationModel, ThirdWeaponPackAnimationModel,
+            FourthWeaponPackAnimationModel };
 
     private sealed record FirearmGrip(Vector3 PrimaryWrist, Vector3 SupportWrist);
 
@@ -39,6 +41,9 @@ public partial class TemplePreview
         Grip: new(new Vector3(4.729f, -5.289f, -.217f), new Vector3(-4.379f, 22.175f, -2.243f)),
         ReloadSounds: new[] { "ReloadStart", "MagIn", "BoltOpen", "BoltClose" });
 
+    private static readonly FirearmProfile Rangemaster = new(10, "Rangemaster", 1, TwoHanded: true,
+        Grip: new(new Vector3(3.121f, 7.734f, -3.204f), new Vector3(-4.497f, 30.596f, -2.183f)));
+
     private static readonly Dictionary<int, FirearmProfile> FirearmPack = new()
     {
         [8] = new(8, "Mothman6520", 3, EjectsOnShot: false),
@@ -47,8 +52,7 @@ public partial class TemplePreview
         // C1PH3RR's WD_10mmSMG clips. Rangemaster ships its own third-person assembly pose.
         [9] = new(9, "Vault13SMG", 1, TwoHanded: true, AutomaticRpm: 540, BurstRecordingRounds: 10, Grip: new(
             new Vector3(3.131f, 7.729f, -3.206f), new Vector3(-4.290f, 30.607f, -1.671f))),
-        [10] = new(10, "Rangemaster", 1, TwoHanded: true, Grip: new(
-            new Vector3(3.121f, 7.734f, -3.204f), new Vector3(-4.497f, 30.596f, -2.183f))),
+        [10] = Rangemaster,
         [18] = new(18, "DesertEagle", 1),
         [22] = new(22, "Alex14mm", 1),
         [23] = new(23, "R91", 1, TwoHanded: true, AutomaticRpm: 647, BurstRecordingRounds: 8,
@@ -72,6 +76,10 @@ public partial class TemplePreview
         [268] = new(268, "CAWS", 1, TwoHanded: true, AutomaticRpm: 450,
             Grip: new(new Vector3(3.488f, 8.362f, -4.032f), new Vector3(-5.230f, 29.210f, -.447f)),
             ReloadSounds: new[] { "MagOut", "MagIn", "BoltOpen", "BoltClose" }),
+        [283] = new(283, "TommyGun", 1, TwoHanded: true, AutomaticRpm: 660, BurstRecordingRounds: 10,
+            Grip: new(new Vector3(3.131f, 7.729f, -3.206f), new Vector3(-4.290f, 30.607f, -1.671f)),
+            ReloadSounds: new[] { "MagOut", "MagIn", "BoltOpen", "BoltClose" }),
+        [287] = Rangemaster with { Pid = 287, Folder = "RangemasterScoped", SharedPresentation = "Rangemaster" },
     };
 
     private static FirearmProfile? Firearm(CombatWeapon? weapon) =>
@@ -145,7 +153,8 @@ public partial class TemplePreview
         Transform3D nifToGltf = gltfToNif.AffineInverse();
         // The shared firing clip has unrelated internal magazine tracks. A break action opens only on reload.
         bool reloading = IsPackReload(clip);
-        bool animated = reloading || !visual.Profile.BreakAction && (IsPackShot(clip) || IsPackCycle(clip));
+        bool tommyGun = visual.Profile.Folder == "TommyGun";
+        bool animated = reloading || !tommyGun && !visual.Profile.BreakAction && (IsPackShot(clip) || IsPackCycle(clip));
         foreach (var (node, part, rest) in visual.NativeMechanisms)
         {
             if (part < 0) continue;
@@ -153,8 +162,14 @@ public partial class TemplePreview
             bool partAnimated = animated && (visual.Profile.Folder != "Pistol223" || reloading || boneName == "WeaponExtra1");
             if (partAnimated)
             {
-                Transform3D neutral = restToWeapon * skeleton.GetBoneGlobalRest(part);
                 Transform3D posed = poseToWeapon * skeleton.GetBoneGlobalPose(part);
+                if (tommyGun)
+                {
+                    // The Tommy reload contains weapon-space drum and bolt poses authored for its own mesh.
+                    node.Transform = nifToGltf * posed * gltfToNif;
+                    continue;
+                }
+                Transform3D neutral = restToWeapon * skeleton.GetBoneGlobalRest(part);
                 Transform3D delta = posed * neutral.AffineInverse();
                 if (visual.Profile.LeverAction && visual.Profile.SharedPresentation != null && boneName == "WeaponExtra3")
                 {

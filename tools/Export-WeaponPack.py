@@ -31,6 +31,10 @@ from src.archive.ba2_extractor import extract_ba2_entry_bytes, read_ba2_index
 
 
 PISTOL_MOUNT = "Weapons/10mmPistol/10mmRecieverDummy.nif"
+RANGEMASTER_PARTS = (
+    "RangemasterReceiverStandard_1.nif", "RangemasterBarrelStandard_1.nif",
+    "RangemasterMagStandard_1.nif", "RangemasterStockStandard_1.nif",
+)
 MODELS = {
     "Mothman6520": (("vault", "Weapons/Mothman/6520Revolver", "Weapon/6520Revolver/Player"), (
         PISTOL_MOUNT, "6520Revolver_1.nif", "6520RevolverBarrel_1.nif", "6520RevolverGrip_1.nif",
@@ -45,10 +49,9 @@ MODELS = {
     "Vault13SMG": (("vault", "Weapons/C110mmSMG", "Weapon/SubmachineGun/Player"), (
         "SMGReceiver.nif", "30Mag.nif", "BarrelFrame.nif", "SMGDefaultStock.nif", "Ironsights.nif",
     )),
-    "Rangemaster": (("vault", "Weapons/Mothman/Rangemaster", "Weapon/Rangemaster/Player"), (
-        "RangemasterReceiverStandard_1.nif", "RangemasterBarrelStandard_1.nif",
-        "RangemasterMagStandard_1.nif", "RangemasterStockStandard_1.nif",
-    )),
+    "Rangemaster": (("vault", "Weapons/Mothman/Rangemaster", "Weapon/Rangemaster/Player"), RANGEMASTER_PARTS),
+    "RangemasterScoped": (("vault", "Weapons/Mothman/Rangemaster", ""),
+                          (*RANGEMASTER_PARTS, "RangemasterScopeStandard_1.nif")),
     "MauserC96": (("classic", "Weapons/C96", "Weapon/MauserPistol/Player"), (
         PISTOL_MOUNT, "C96Receiver.nif", "C96Barrel01.nif", "C96Grips01.nif", "C96Sights01.nif",
     )),
@@ -75,13 +78,19 @@ MODELS = {
         "Weapons/HandMade/Recievers/DummyReciever.nif", "Receiver.nif", "Magazine.nif", "ScopeShort.nif",
         "NullBarrel.nif", "BarrelExtension.nif",
     )),
+    "TommyGun": (("vanilla", "Weapons/CombatShotgun", "Weapon/SubmachineGun/Player"), (
+        "Weapons/HandMade/Recievers/DummyReciever.nif", "TGunReceiver.nif", "BarrelStandard.nif",
+        "TGunGrip01.nif", "TGunDrumMagSmall.nif", "TGunsights.nif",
+    )),
 }
 LONG_GUNS = ("Vault13SMG", "Rangemaster")
 SECOND_PACK = ("R91", "CaravanShotgun", "MauserC96", "DKS501", "RedRyder")
 THIRD_PACK = ("Pistol223", "CityKiller", "CAWS")
+FOURTH_PACK = ("TommyGun",)
 
 RIFLE_EQUIP = {cue: f"EquipUpGeneric/3rdPerson/WPN_RifleGeneric_3rdPerson_{cue}_01.wav"
                for cue in ("EquipUp", "EquipDown")}
+TOMMY_FIRE = "RifleSubmachineGun/WPN_RifleSubmachineGun_Fire_Auto_0660rpm_LPM.wav"
 
 SOUND_ROOTS = {
     "Mothman6520": {
@@ -182,6 +191,15 @@ SOUND_ROOTS = {
         **{cue: f"CAWS/{file}.wav" for cue, file in (
             ("MagOut", "MagOut"), ("MagIn", "MagIn"), ("BoltOpen", "BoltBack"),
             ("BoltClose", "BoltRelease"), ("EquipUp", "Equip"), ("EquipDown", "Unequip"))},
+    },
+    "TommyGun": {
+        "Fire1": TOMMY_FIRE,
+        "Burst": TOMMY_FIRE,
+        "Dry": "WPN_Pistol10mm_FireDry.wav",
+        "EquipUp": "WPN_SubmachineGun_EquipUp_01.wav",
+        "EquipDown": RIFLE_EQUIP["EquipDown"],
+        **{cue: f"RifleSubmachineGun/Reload/WPN_RifleSubmachineGun_Reload_{cue}_01.wav"
+           for cue in ("MagOut", "MagIn", "BoltOpen", "BoltClose")},
     },
 }
 
@@ -346,8 +364,9 @@ def export_model(name, assets, model_dir, parts, output):
         raise ValueError(f"No renderable meshes in {name}")
     magazine = None
     if name not in ("CaravanShotgun", "MauserC96", "RedRyder", "RedRyderLE", "Pistol223"):
-        magazine = marker("PistolMagazine", point({"R91": "##g3clip", "CityKiller": "weaponmagazine"}.get(name, "p-mag")))
-    native_bolt = name in ("R91", "DKS501", "MauserC96", "RedRyder")
+        magazine_name = "Mechanism_weaponmagazine" if name == "TommyGun" else "PistolMagazine"
+        magazine = marker(magazine_name, point({"R91": "##g3clip", "CityKiller": "weaponmagazine"}.get(name, "p-mag")))
+    native_bolt = name in ("R91", "DKS501", "MauserC96", "RedRyder", "TommyGun")
     bolt = marker("Mechanism_weaponbolt" if native_bolt else "PistolSlide", point("##g3lever" if name == "R91" else "weaponbolt"))
     trigger = marker("PistolTrigger", point({"R91": "##g3trigger", "RedRyderLE": "##bbtrigger"}.get(name, "weapontrigger")))
     muzzle_pose = point("p-muzzle" if name == "CityKiller" else "p-projectilenode")
@@ -355,7 +374,7 @@ def export_model(name, assets, model_dir, parts, output):
         muzzle_pose = point("projectilenode")
     muzzle_mesh = {"CaravanShotgun": "shotgun_barrel_medium:0", "DKS501": "compensator_small",
                    "RedRyder": "4570barrellong:0", "RedRyderLE": "bbgun:0", "Pistol223": "framewea1",
-                   "CityKiller": "citykiller"}.get(name)
+                   "CityKiller": "citykiller", "TommyGun": "tgunbarrelstandard:0"}.get(name)
     if muzzle_mesh and muzzle_pose is not None:
         geometry, placement, *_ = next(part for part in mesh_parts if part[3].strip() == muzzle_mesh)
         bore = Vector((0, 1, 0))
@@ -365,6 +384,11 @@ def export_model(name, assets, model_dir, parts, output):
         if name == "CityKiller":
             # The generic projectile socket is below the crown. Center on the visible outer ring.
             rim = [v for v in vertices if v.y >= face - .08 and abs(v.x - .53) <= 1.2 and 3.75 < v.z < 6.18]
+        elif name == "TommyGun":
+            rim = [v for v in vertices if v.y >= face - .005]
+        else:
+            rim = []
+        if rim:
             position.x = (min(v.x for v in rim) + max(v.x for v in rim)) / 2
             position.z = (min(v.z for v in rim) + max(v.z for v in rim)) / 2
         muzzle_pose = Matrix.Translation(position + bore * (face - position.dot(bore) + .002))
@@ -455,7 +479,7 @@ def export_animations(names, pack=""):
         (source, _, animation_dir), _ = MODELS[name]
         assets = GameAssets(source)
         add_clip(assets, name + "_Reload", f"{animation_dir}/WPNReload.hkx")
-        if name in ("Vault13SMG", "R91", "CityKiller", "CAWS"):
+        if name in ("Vault13SMG", "R91", "CityKiller", "CAWS", "TommyGun"):
             # The vanilla Thompson's weapon-specific slave contains only weapon pose keys.
             # Use the third-person two-handed body clips from its shared FO4 behavior.
             add_clip(assets, name + "_Shot", "Player/WPNFireSingleReady.hkx")
@@ -553,9 +577,12 @@ def export_sounds(names):
                 src.write_bytes(subprocess.check_output(["7z", "e", "-so", str(archive), relative]))
             else:
                 src = assets.file(relative if relative.startswith("sound/") else f"sound/fx/wpn/{relative}")
-            if cue == "Burst":
+            if name == "TommyGun" and cue == "Fire1":
+                # Fallout 4 only records this weapon firing automatically. Keep its final discharge and tail.
+                write_native_burst(src, dest, rounds=1, first_marker_is_shot=True)
+            elif cue == "Burst":
                 rounds = {"R91": 8, "CityKiller": 3}.get(name, 10)
-                write_native_burst(src, dest, rounds=rounds, first_marker_is_shot=name == "R91")
+                write_native_burst(src, dest, rounds=rounds, first_marker_is_shot=name in ("R91", "TommyGun"))
             elif src.suffix.lower() == ".xwm":
                 subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(src), "-c:a", "pcm_s16le", str(dest)], check=True)
             else:
@@ -581,11 +608,11 @@ def write_native_burst(source, destination, rounds, first_marker_is_shot=False):
         offset = body + length + (length % 2)
     else:
         raise ValueError(f"No firing cues in {source}")
-    if not 2 <= rounds <= len(markers):
+    if not 1 <= rounds <= len(markers):
         raise ValueError(f"Cannot assemble {rounds} rounds from {source}")
     with wave.open(str(source), "rb") as sample:
         params = sample.getparams()
-        first_shots = sample.readframes(markers[rounds - 1 if first_marker_is_shot else rounds - 2])
+        first_shots = sample.readframes(markers[rounds - 1 if first_marker_is_shot else rounds - 2]) if rounds > 1 else b""
         sample.setpos(markers[-1])
         last_shot_and_tail = sample.readframes(sample.getnframes() - markers[-1])
     with wave.open(str(destination), "wb") as sample:
@@ -596,16 +623,17 @@ def write_native_burst(source, destination, rounds, first_marker_is_shot=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--models", nargs="+", choices=MODELS)
-    parser.add_argument("--animations", nargs="+", choices=[name for name in MODELS if name != "RedRyderLE"])
+    parser.add_argument("--animations", nargs="+", choices=[name for name, (source, _) in MODELS.items() if source[2]])
     parser.add_argument("--sounds", nargs="+", choices=SOUND_ROOTS)
     parser.add_argument("--second-pack-grips", action="store_true")
     parser.add_argument("--third-pack-grips", action="store_true")
+    parser.add_argument("--fourth-pack-grips", action="store_true")
     options = parser.parse_args(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:])
     for name in options.models or []:
         (source, directory, _), parts = MODELS[name]
         export_model(name, GameAssets(source), directory, parts, ROOT / "Assets" / "Weapons" / "WeaponPack")
     if options.animations:
-        pistols = [name for name in options.animations if name not in LONG_GUNS + SECOND_PACK + THIRD_PACK]
+        pistols = [name for name in options.animations if name not in LONG_GUNS + SECOND_PACK + THIRD_PACK + FOURTH_PACK]
         long_guns = [name for name in options.animations if name in LONG_GUNS]
         second_pack = [name for name in options.animations if name in SECOND_PACK]
         if pistols:
@@ -616,9 +644,13 @@ if __name__ == "__main__":
             export_animations(SECOND_PACK, "2")
         if any(name in THIRD_PACK for name in options.animations):
             export_animations(THIRD_PACK, "3")
+        if any(name in FOURTH_PACK for name in options.animations):
+            export_animations(FOURTH_PACK, "4")
     if options.sounds:
         export_sounds(options.sounds)
     if options.second_pack_grips:
         export_pack_grips(SECOND_PACK, "2")
     if options.third_pack_grips:
         export_pack_grips(THIRD_PACK, "3")
+    if options.fourth_pack_grips:
+        export_pack_grips(FOURTH_PACK, "4")

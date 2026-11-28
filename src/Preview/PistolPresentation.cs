@@ -68,7 +68,7 @@ public partial class TemplePreview
         public FirearmPoseModifier? PoseModifier { get; set; }
         public (Node3D Node, int Bone, Transform3D Neutral)[] NativeMechanisms { get; } = model.GetChildren().OfType<Node3D>()
             .Where(n => n.Name.ToString().StartsWith("Mechanism_", StringComparison.Ordinal)
-                || profile.Folder == "Rangemaster" && n == slide)
+                || profile.Presentation == "Rangemaster" && n == slide)
             .Select(n => (n, Enumerable.Range(0, skeleton.GetBoneCount()).FirstOrDefault(i => skeleton.GetBoneName(i)
                 .Equals(n == slide ? "WeaponBolt" : n.Name.ToString()["Mechanism_".Length..], StringComparison.OrdinalIgnoreCase), -1), n.Transform)).ToArray();
         public Hand? ReadyHand { get; set; }
@@ -293,7 +293,7 @@ public partial class TemplePreview
             cycle = now < boltClose
                 ? Mathf.Max(visual.ReloadWasEmpty ? 1f : 0f, Mathf.Clamp((now - boltClose + .18f) / .18f, 0f, 1f))
                 : Mathf.Clamp(1f - (now - boltClose) / .07f, 0f, 1f);
-        if (visual.Slide is { } slide && visual.Profile.EjectsOnShot && visual.Profile.Folder != "Rangemaster")
+        if (visual.Slide is { } slide && visual.Profile.EjectsOnShot && visual.Profile.Presentation != "Rangemaster")
             slide.Position = visual.SlideRest + Vector3.Back * (2.9f * cycle);
         if (visual.Trigger is { } trigger)
             trigger.Rotation = visual.TriggerRest + Vector3.Right * (firing && Mathf.Abs(now - release) < .075f ? -.19f : 0f);

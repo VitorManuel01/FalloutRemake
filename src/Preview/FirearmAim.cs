@@ -13,6 +13,7 @@ public partial class TemplePreview
     private const string FirearmGripData = CharacterDirectory + "WeaponPackGrips_FO4.json";
     private const string SecondFirearmGripData = CharacterDirectory + "WeaponPack2Grips_FO4.json";
     private const string ThirdFirearmGripData = CharacterDirectory + "WeaponPack3Grips_FO4.json";
+    private const string FourthFirearmGripData = CharacterDirectory + "WeaponPack4Grips_FO4.json";
     private Dictionary<string, Dictionary<string, Dictionary<string, float[]>>>? _firearmFingerData;
 
     private (int Bone, Quaternion Rotation)[] LoadFirearmFingers(FirearmProfile profile, Skeleton3D skeleton, string hand)
@@ -21,7 +22,7 @@ public partial class TemplePreview
         if (_firearmFingerData == null)
         {
             _firearmFingerData = new();
-            foreach (string path in new[] { FirearmGripData, SecondFirearmGripData, ThirdFirearmGripData })
+            foreach (string path in new[] { FirearmGripData, SecondFirearmGripData, ThirdFirearmGripData, FourthFirearmGripData })
             {
                 if (!Godot.FileAccess.FileExists(path)) continue;
                 var loaded = JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, Dictionary<string, float[]>>>>(
