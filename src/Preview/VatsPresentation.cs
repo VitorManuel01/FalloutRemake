@@ -69,6 +69,13 @@ public partial class TemplePreview
     private Vector3 _vatsLook;
     private Tween? _vatsCameraTween;
     private string? _vatsFoeId;
+    /// <summary>The shots queued in VATS (target, location), and those still to run after VATS closed.</summary>
+    private readonly List<(string FoeId, HitLocation Location)> _vatsQueue = new();
+    private readonly Queue<(string FoeId, HitLocation Location)> _vatsRun = new();
+    private int _vatsRunSkipped;
+    private string _vatsRunReason = "";
+    /// <summary>True while queued VATS shots are still being played out one by one.</summary>
+    private bool VatsQueueBusy => _vatsRun.Count > 0;
 
     /// <summary>The CE art alias of a combatant's FID (critters.lst), which picks its combat.msg hit-location names.</summary>
     private int? VatsAlias(CombatantState foe)
@@ -321,13 +328,10 @@ public partial class TemplePreview
         view.Focused = VatsHighlight; view.Tick = PulseVats;
         view.Cancelled = CloseCalledShot;
         view.TargetStep = step => VatsStepTarget(step);
-        view.Chosen = location =>
-        {
-            if (_calledShot != view || _combat?.Active is not { IsPlayer: true } shooter || CombatAnimationBlocksInput || _vatsFoeId == null) return;
-            string target = _vatsFoeId;
-            CloseCalledShot();
-            ApplyCombatResult(_combat.Execute(CombatActionProposal.Attack(shooter.Id, target, location)));
-        };
+        view.Chosen = location => { if (_calledShot == view) VatsEnqueue(location); };
+        view.UnqueueRequested = () => { if (_calledShot == view) VatsUnqueue(); };
+        view.ExecuteRequested = () => { if (_calledShot == view) VatsExecute(); };
+        _vatsQueue.Clear();
         VatsSetTarget(player, foe);
         view.Flash();
     }
@@ -355,7 +359,103 @@ public partial class TemplePreview
         List<CombatantState> targets = VatsTargets(player);
         int index = Math.Max(0, targets.FindIndex(c => c.Id == foe.Id));
         _calledShot!.Refresh(CombatName(foe.Id), _combatWeapon.Name, player.ActionPoints, location => VatsLocationName(location, alias),
-            location => _combat!.Preview(CombatActionProposal.Attack(player.Id, foe.Id, location)), Refusal, index, Math.Max(1, targets.Count));
+            location => _combat!.Preview(CombatActionProposal.Attack(player.Id, foe.Id, location)), Refusal, index, Math.Max(1, targets.Count),
+            player.ActionPoints - VatsQueuedCost(player));
+        VatsShowQueue(player);
+    }
+
+    private int VatsQueuedCost(CombatantState player) => _vatsQueue.Sum(q => CombatSession.AttackCost(player, q.Location));
+
+    private void VatsShowQueue(CombatantState player)
+    {
+        if (_calledShot == null) return;
+        var lines = _vatsQueue.Select(q =>
+        {
+            CombatantState? foe = _combat?.Combatants.FirstOrDefault(c => c.Id == q.FoeId);
+            string name = foe != null ? VatsLocationName(q.Location, VatsAlias(foe)) : VatsAnatomy.GenericName(q.Location);
+            return $"{CombatName(q.FoeId)} · {name} · {CombatSession.AttackCost(player, q.Location)} AP";
+        }).ToArray();
+        var here = _vatsQueue.Where(q => q.FoeId == _vatsFoeId).GroupBy(q => q.Location).ToDictionary(g => g.Key, g => g.Count());
+        int spent = VatsQueuedCost(player);
+        _calledShot.SetQueue(lines, player.ActionPoints - spent, spent, here);
+    }
+
+    /// <summary>
+    /// Queues a shot at the part on screen. Nothing is rolled yet: the queue only reserves the AP each shot will cost
+    /// (CombatSession.AttackCost), so it can never hold more shots than the turn's AP pays for.
+    /// </summary>
+    private bool VatsEnqueue(HitLocation location)
+    {
+        if (_calledShot == null || _combat?.Active is not { IsPlayer: true } player || _vatsFoeId == null || CombatAnimationBlocksInput) return false;
+        CombatActionPreview preview = _combat.Preview(CombatActionProposal.Attack(player.Id, _vatsFoeId, location));
+        int left = player.ActionPoints - VatsQueuedCost(player);
+        if (preview.Status != CombatActionStatus.Ready) { _calledShot.Notice($"Tiro recusado · {Refusal(preview.Status)}"); return false; }
+        if (preview.ActionPointCost > left) { _calledShot.Notice($"Sem AP para mais um tiro: custa {preview.ActionPointCost}, restam {left}."); return false; }
+        _vatsQueue.Add((_vatsFoeId, location));
+        _calledShot.Notice("");
+        VatsSetTarget(player, _combat.Get(_vatsFoeId));
+        return true;
+    }
+
+    private bool VatsUnqueue()
+    {
+        if (_calledShot == null || _combat?.Active is not { IsPlayer: true } player || _vatsQueue.Count == 0 || _vatsFoeId == null) return false;
+        _vatsQueue.RemoveAt(_vatsQueue.Count - 1);
+        _calledShot.Notice("");
+        VatsSetTarget(player, _combat.Get(_vatsFoeId));
+        return true;
+    }
+
+    /// <summary>
+    /// Closes VATS and plays the queue: the shots go to <see cref="CombatSession.Execute"/> one at a time, each only
+    /// after the previous one's animation, exactly as if the player had clicked them in turn (CE rolls each attack on
+    /// its own). With nothing queued, the part in focus is the one shot.
+    /// </summary>
+    private void VatsExecute()
+    {
+        if (_calledShot == null || _combat?.Active is not { IsPlayer: true } || CombatAnimationBlocksInput || _vatsFoeId == null) return;
+        if (_vatsQueue.Count == 0 && _calledShot.HighlightedLocation is { } focus && _calledShot.LocationReady(focus)) _vatsQueue.Add((_vatsFoeId, focus));
+        if (_vatsQueue.Count == 0) { _calledShot.Notice("Nada na fila: escolha uma parte."); return; }
+        _vatsRun.Clear(); _vatsRunSkipped = 0; _vatsRunReason = "";
+        foreach (var shot in _vatsQueue) _vatsRun.Enqueue(shot);
+        _vatsQueue.Clear();
+        CloseCalledShot();
+        RunVatsQueue();
+    }
+
+    /// <summary>
+    /// One queued shot per call, once the previous one's animation is done. Each is checked again against the rules
+    /// right before it runs (the target may have died, fallen or left reach): a refused shot is dropped, not rerolled.
+    /// </summary>
+    private void RunVatsQueue()
+    {
+        if (_vatsRun.Count == 0 || CombatAnimationCoreBusy) return;
+        if (_combat?.Active is not { IsPlayer: true } player)
+        {
+            _vatsRunSkipped += _vatsRun.Count; _vatsRun.Clear(); _vatsRunReason = "o turno do jogador acabou";
+            VatsRunFinished();
+            return;
+        }
+        while (_vatsRun.Count > 0)
+        {
+            var (foeId, location) = _vatsRun.Dequeue();
+            CombatActionProposal shot = CombatActionProposal.Attack(player.Id, foeId, location);
+            CombatActionPreview preview = _combat.Preview(shot);
+            if (preview.Status == CombatActionStatus.Ready)
+            {
+                ApplyCombatResult(_combat.Execute(shot));
+                break;
+            }
+            _vatsRunSkipped++;
+            _vatsRunReason = _combat.Combatants.FirstOrDefault(c => c.Id == foeId) is { Alive: false } ? "o alvo já caiu" : Refusal(preview.Status);
+        }
+        if (_vatsRun.Count == 0) VatsRunFinished();
+    }
+
+    private void VatsRunFinished()
+    {
+        if (_vatsRunSkipped > 0) NavigationStatus($"Fila do VATS: {_vatsRunSkipped} tiro(s) não disparado(s) · {_vatsRunReason}");
+        _vatsRunSkipped = 0; _vatsRunReason = "";
     }
 
     private void RestoreVatsOverlays()
@@ -370,6 +470,7 @@ public partial class TemplePreview
     {
         RestoreVatsOverlays();
         _vatsFoeId = null;
+        _vatsQueue.Clear();
         _vatsCameraTween?.Kill(); _vatsCameraTween = null;
         if (_vatsCamera != null)
         {

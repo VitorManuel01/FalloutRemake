@@ -23,6 +23,8 @@ public partial class TemplePreview
         WalkAtScreen(screen, run);
         if (run && _walker?.Moving == true) SetPlayerRunning(true);
     }
-    private bool CombatAnimationBlocksInput => PlayerAttackAnimating || PlayerReloadAnimating
+    private bool CombatAnimationBlocksInput => CombatAnimationCoreBusy || VatsQueueBusy;
+    /// <summary>An attack, reload or presentation still playing (the VATS queue waits on this, not on itself).</summary>
+    private bool CombatAnimationCoreBusy => PlayerAttackAnimating || PlayerReloadAnimating
         || Time.GetTicksMsec() < _combatBusyUntil || _presentationQueue.Count > 0;
 }

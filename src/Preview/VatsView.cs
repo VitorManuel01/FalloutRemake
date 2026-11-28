@@ -42,6 +42,12 @@ public partial class VatsView : CanvasLayer
     private readonly Button _prevTarget = new() { Name = "VatsPrevTarget", Text = "◀", FocusMode = Control.FocusModeEnum.None },
         _nextTarget = new() { Name = "VatsNextTarget", Text = "▶", FocusMode = Control.FocusModeEnum.None };
     private readonly HBoxContainer _targetBar = new() { Name = "VatsTargetBar" };
+    private readonly PanelContainer _queuePanel = new() { Name = "VatsQueuePanel" };
+    private readonly Label _queueList = new() { Name = "VatsQueueList" }, _notice = new() { Name = "VatsNotice" };
+    private readonly Button _execute = new() { Name = "VatsExecute", Text = "Executar  ·  Espaço", FocusMode = Control.FocusModeEnum.None };
+    private readonly Dictionary<HitLocation, int> _queuedHere = new();
+    private readonly Dictionary<HitLocation, string> _odds = new();
+    private int _queuedCount;
     private readonly PanelContainer _detailPanel = new() { Name = "VatsDetailPanel" };
     private ShaderMaterial? _tintMaterial;
 
@@ -50,6 +56,10 @@ public partial class VatsView : CanvasLayer
     public Action<double>? Tick;
     /// <summary>Switch to the previous (−1) or next (+1) target of the fight without leaving VATS.</summary>
     public Action<int>? TargetStep;
+    /// <summary>Run the queued shots (Space/Enter/F or the button); with nothing queued, the part in focus is queued first.</summary>
+    public Action? ExecuteRequested;
+    /// <summary>Drop the last queued shot (Backspace).</summary>
+    public Action? UnqueueRequested;
     /// <summary>Where a location's part is on screen this frame (null when it is behind the camera).</summary>
     public Func<HitLocation, Vector2?>? ScreenAnchor;
     /// <summary>The target's centre on screen, which splits the labels into a left and a right column.</summary>
@@ -63,6 +73,10 @@ public partial class VatsView : CanvasLayer
     public string TargetText => _targetName.Text;
     public Button PrevTargetButton => _prevTarget;
     public Button NextTargetButton => _nextTarget;
+    public Button ExecuteButton => _execute;
+    public string QueueText => _queueList.Text;
+    public string NoticeText => _notice.Text;
+    public int QueuedCount => _queuedCount;
     public Button ButtonFor(HitLocation location) => _buttons[location];
     public string LocationLabel(HitLocation location) => _info.TryGetValue(location, out var info) ? info.Name : VatsAnatomy.GenericName(location);
     public bool LocationReady(HitLocation location) => _info.TryGetValue(location, out var info) && info.Ready;
@@ -115,7 +129,7 @@ public partial class VatsView : CanvasLayer
         _breakdown.AutowrapMode = TextServer.AutowrapMode.WordSmart; _breakdown.CustomMinimumSize = new Vector2(520, 0);
         _breakdown.AddThemeFontSizeOverride("font_size", 14); _breakdown.AddThemeColorOverride("font_color", new Color("b8f09c"));
         _detailPanel.AddChild(_breakdown); _root.AddChild(_detailPanel);
-        _hint.Text = "Clique na parte ou Enter: atacar · ↑/↓ W/S: parte · ←/→ A/D Tab: alvo · Esc ou clique direito: sair";
+        _hint.Text = "Clique na parte: enfileirar · Espaço/Enter: executar · Backspace: desfazer · ↑/↓ W/S: parte · ←/→ A/D Tab: alvo · Esc: sair";
         _targetBar.AddThemeConstantOverride("separation", 14);
         foreach (Button arrow in new[] { _prevTarget, _nextTarget })
         {
@@ -128,6 +142,20 @@ public partial class VatsView : CanvasLayer
         _targetName.VerticalAlignment = VerticalAlignment.Center;
         _targetBar.AddChild(_prevTarget); _targetBar.AddChild(_targetName); _targetBar.AddChild(_nextTarget);
         _root.AddChild(_targetBar);
+
+        var queueStyle = new StyleBoxFlat { BgColor = Panel, BorderColor = Dim, ContentMarginLeft = 12, ContentMarginRight = 12, ContentMarginTop = 8, ContentMarginBottom = 8 };
+        queueStyle.SetBorderWidthAll(2); queueStyle.SetCornerRadiusAll(3);
+        _queuePanel.AddThemeStyleboxOverride("panel", queueStyle);
+        var queueBox = new VBoxContainer(); queueBox.AddThemeConstantOverride("separation", 6); _queuePanel.AddChild(queueBox);
+        var queueTitle = new Label { Text = "Fila de tiros" }; queueTitle.AddThemeFontSizeOverride("font_size", 14); queueTitle.AddThemeColorOverride("font_color", Bright);
+        _queueList.AddThemeFontSizeOverride("font_size", 13); _queueList.AddThemeColorOverride("font_color", new Color("b8f09c"));
+        _queueList.CustomMinimumSize = new Vector2(260, 0); _queueList.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        Style(_execute); _execute.CustomMinimumSize = new Vector2(260, 38); _execute.Pressed += () => ExecuteRequested?.Invoke();
+        queueBox.AddChild(queueTitle); queueBox.AddChild(_queueList); queueBox.AddChild(_execute);
+        _root.AddChild(_queuePanel);
+        _notice.AddThemeFontSizeOverride("font_size", 14); _notice.AddThemeColorOverride("font_color", new Color("ffd36b"));
+        _root.AddChild(_notice);
+        SetQueue(Array.Empty<string>(), 0, 0, new Dictionary<HitLocation, int>());
         _hint.AddThemeFontSizeOverride("font_size", 13); _hint.AddThemeColorOverride("font_color", Mid); _root.AddChild(_hint);
 
         _flash.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect); AddChild(_flash);
@@ -153,27 +181,32 @@ public partial class VatsView : CanvasLayer
 
     /// <summary>Each location's creature-specific name and the fight's own odds and AP; a refused one stays disabled and says why.</summary>
     public void Refresh(string target, string blow, int actionPoints, Func<HitLocation, string> name,
-        Func<HitLocation, CombatActionPreview> preview, Func<CombatActionStatus, string> refusal, int targetIndex = 0, int targetCount = 1)
+        Func<HitLocation, CombatActionPreview> preview, Func<CombatActionStatus, string> refusal, int targetIndex = 0, int targetCount = 1, int? availableAp = null)
     {
+        int left = availableAp ?? actionPoints;
         HitLocation? keep = HighlightedLocation;
         _summary.Text = $"{blow} → {target} · mirar custa 1 AP a mais";
         _targetName.Text = targetCount > 1 ? $"{target}  ·  {targetIndex + 1}/{targetCount}" : target;
         _prevTarget.Disabled = _nextTarget.Disabled = targetCount <= 1;
-        _ap.Text = $"AP {actionPoints}";
+        _ap.Text = left == actionPoints ? $"AP {actionPoints}" : $"AP {actionPoints} → {left}";
         _info.Clear();
         HitLocation? initial = null;
         foreach (HitLocation location in VatsAnatomy.Locations)
         {
             CombatActionPreview result = preview(location);
-            bool ready = result.Status == CombatActionStatus.Ready;
+            // The rules say Ready from the AP the player has now; the queue already spends some of it.
+            bool affordable = result.ActionPointCost <= left;
+            bool ready = result.Status == CombatActionStatus.Ready && affordable;
             int chance = result.ToHit?.Chance ?? 0;
             string label = name(location);
             string detail = result.ToHit is { } th && result.Damage is { } dm
                 ? $"{label}: {th.Chance}% (perícia {th.Skill}% − AC {th.TargetArmorClass}{(th.DistanceModifier != 0 ? $" {th.DistanceModifier:+0;−0} dist." : "")}{(th.LocationPenalty > 0 ? $" − {th.LocationPenalty}% mira" : "")}{(th.CoverPenalty > 0 ? $" − {th.CoverPenalty}% cob." : "")}) · {result.ActionPointCost} AP · Dano {dm.MinDamage}–{dm.MaxDamage} (DT {dm.Threshold} / DR {dm.Resistance}%)\nEfeito crítico: {CriticalLocationHint(location)}"
                 : $"{label}: {refusal(result.Status)}";
+            if (result.Status == CombatActionStatus.Ready && !affordable) detail = $"{label}: sem AP para mais este tiro na fila ({result.ActionPointCost} AP, restam {left}).";
             _info[location] = (label, chance, result.ActionPointCost, ready, detail);
             Button button = _buttons[location];
-            button.Text = $"{label}\n{(result.ToHit != null ? $"{chance}%" : "—")} · {result.ActionPointCost} AP";
+            _odds[location] = result.ToHit != null ? $"{chance}%" : "—";
+            button.Text = LabelText(location, label, _odds[location], result.ActionPointCost);
             button.Disabled = !ready; button.TooltipText = detail;
             if (initial == null && ready) initial = location;
         }
@@ -183,6 +216,23 @@ public partial class VatsView : CanvasLayer
         Focus(focus);
         LayoutLabels();
     }
+
+    private string LabelText(HitLocation location, string label, string odds, int cost) =>
+        $"{label}{(_queuedHere.GetValueOrDefault(location) is > 0 and var n ? $"  ×{n}" : "")}\n{odds} · {cost} AP";
+
+    /// <summary>The queued shots (in order), the AP they leave, and how many hit each part of the target on screen.</summary>
+    public void SetQueue(IReadOnlyList<string> lines, int apLeft, int apSpent, IReadOnlyDictionary<HitLocation, int> queuedHere)
+    {
+        _queuedCount = lines.Count;
+        _queuedHere.Clear(); foreach (var (loc, n) in queuedHere) _queuedHere[loc] = n;
+        _queueList.Text = lines.Count == 0 ? "Vazia. Clique numa parte para enfileirar; Espaço ataca a parte em foco."
+            : string.Join("\n", lines.Select((l, i) => $"{i + 1}. {l}")) + $"\nTotal {apSpent} AP · restam {apLeft}";
+        _execute.Text = lines.Count == 0 ? "Atacar a parte em foco  ·  Espaço" : $"Executar {lines.Count} tiro(s)  ·  Espaço";
+        foreach (var (loc, info) in _info) _buttons[loc].Text = LabelText(loc, info.Name, _odds.GetValueOrDefault(loc, "—"), info.Cost);
+    }
+
+    /// <summary>A short message about the queue (a refused shot, a dropped one).</summary>
+    public void Notice(string text) => _notice.Text = text;
 
     private void Focus(HitLocation location)
     {
@@ -216,6 +266,9 @@ public partial class VatsView : CanvasLayer
         _targetBar.Position = new Vector2((view.X - _targetBar.Size.X) / 2, 18);
         _detailPanel.Position = new Vector2(28, view.Y - 150); _detailPanel.Size = new Vector2(Math.Min(620, view.X - 56), 0);
         _hint.Position = new Vector2(30, view.Y - 34);
+        _queuePanel.Size = _queuePanel.GetCombinedMinimumSize();
+        _queuePanel.Position = new Vector2(view.X - _queuePanel.Size.X - 28, view.Y - _queuePanel.Size.Y - 48);
+        _notice.Position = new Vector2(30, view.Y - 180);
         var anchors = new Dictionary<HitLocation, Vector2>();
         foreach (HitLocation location in VatsAnatomy.Locations) anchors[location] = ScreenAnchor?.Invoke(location) ?? center;
         float gap = Math.Clamp((TargetHalfWidth?.Invoke() ?? view.X * 0.12f) + 48, 110, view.X * 0.36f);
@@ -278,9 +331,8 @@ public partial class VatsView : CanvasLayer
             case Key.Left or Key.A: TargetStep?.Invoke(-1); break;
             case Key.Right or Key.D: TargetStep?.Invoke(1); break;
             case Key.Tab: TargetStep?.Invoke(key.ShiftPressed ? -1 : 1); break;
-            case Key.Enter or Key.KpEnter or Key.Space or Key.F:
-                if (HighlightedLocation is { } loc && LocationReady(loc)) Chosen?.Invoke(loc);
-                break;
+            case Key.Enter or Key.KpEnter or Key.Space or Key.F: ExecuteRequested?.Invoke(); break;
+            case Key.Backspace: UnqueueRequested?.Invoke(); break;
             default: return;
         }
         GetViewport().SetInputAsHandled();
