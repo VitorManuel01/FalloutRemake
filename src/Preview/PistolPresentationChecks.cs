@@ -17,8 +17,9 @@ public partial class TemplePreview
     {
         await FramesF(2);
         Assert(_campaign!.HeldCarried(Hand.Right)?.Source.Key == pistol.Source.Key
-            && _playerRig?.Pistol is { Model.Visible: false, ReadyHand: null },
-            "The equipped firearm remained visible when stowed.");
+            && _playerRig?.Pistol is { ReadyHand: null } visual && IsHolstered(visual, Hand.Right),
+            "The equipped firearm did not rest in its holster when stowed.");
+        await AssertFirearmHolster(_playerRig!.Pistol!, Hand.Right);
         string reload = FirearmPack[pistol.Source.Header.Pid].Reload;
         Assert(_playerRig!.Player!.HasAnimation(reload)
             && _playerRig.Player.HasAnimation(reload + "_L"), "The rig did not load both reload clips.");
@@ -133,11 +134,12 @@ public partial class TemplePreview
         Assert(PistolCheckClip == holster + "_L" && visual.Model.Visible && visual.Model.GetParent() == visual.Left,
             "The stow animation did not lower the weapon in the hand.");
         await WaitWhileF(() => PistolCheckClip == holster + "_L", 3500);
-        Assert(visual.ReadyHand == null && !visual.Model.Visible, "The stowed firearm stayed visible.");
+        Assert(visual.ReadyHand == null && IsHolstered(visual, Hand.Left), "The stowed left-hand firearm did not reach its holster.");
+        await AssertFirearmHolster(visual, Hand.Left);
         await CheckStowLocomotion(visual, ready + "_L", run: false);
         await CheckStowLocomotion(visual, ready + "_L", run: true);
         if (_capture != null) await Capture(_capture);
-        GD.Print($"PISTOL_PRESENTATION_OK: PID {visual.Profile.Pid} {visual.Profile.Folder}; holster, draw, aim, muzzle tracer, correct casing behavior, source sounds, reload and both hands.");
+        GD.Print($"PISTOL_PRESENTATION_OK: PID {visual.Profile.Pid} {visual.Profile.Folder}; Classic Holstered Weapons socket in both hands, holster, draw, aim, muzzle tracer, correct casing behavior, source sounds, reload and both hands.");
     }
 
     private async Task CheckStowLocomotion(PistolVisual visual, string ready, bool run)
@@ -164,7 +166,7 @@ public partial class TemplePreview
             Assert(_walkerNode.Position.DistanceTo(start) >= .01f, "The movement fixture did not advance the HexWalker.");
             string clip = PistolCheckClip;
             bool gait = run ? clip == "RunForward" : _playerRig!.Spec.Walk.Contains(clip);
-            Assert(_walker.Moving && gait && !visual.Model.Visible && visual.Transfer == null,
+            Assert(_walker.Moving && gait && IsHolstered(visual, visual.HolsterHand) && visual.Transfer == null,
                 $"The {(run ? "run" : "walk")} slid during weapon stow (clip {clip}).");
             await WaitWhileF(() => _walker.Moving, 4500);
             Assert(_walker.CurrentHex == target && !_walker.Moving, "The movement fixture did not finish its route.");
@@ -215,6 +217,41 @@ public partial class TemplePreview
         await WaitWhileF(() => CombatAnimationBlocksInput, 3000);
         GD.Print($"SMG_BURST_OK: {burst.RoundsFired} RPU rounds, {tracers} muzzle tracers and the native automatic sound.");
         return burst.RoundsFired;
+    }
+
+    private static bool IsHolstered(PistolVisual visual, Hand hand) => visual.Model.Visible && !visual.InHand
+        && visual.Model.GetParent() == visual.Holster && visual.HolsterHand == hand
+        && visual.HolsterAttachment.BoneName == (visual.Profile.TwoHanded ? "Chest" : hand == Hand.Right ? "RLeg_Thigh" : "LLeg_Thigh");
+
+    // The Classic Holstered Weapons socket on the body: a pistol hangs muzzle down on the outer side of the wielding
+    // hand's thigh; a long gun rests behind the chest, on the wielding hand's side of the spine.
+    private async Task AssertFirearmHolster(PistolVisual visual, Hand hand)
+    {
+        await FramesF(1);
+        var skeleton = visual.NativeSkeleton;
+        Vector3 Bone(string name) => skeleton.ToGlobal(skeleton.GetBoneGlobalPose(skeleton.FindBone(name)).Origin);
+        Vector3 rightThigh = Bone("RLeg_Thigh"), leftThigh = Bone("LLeg_Thigh"), chest = Bone("Chest");
+        Vector3 right = (rightThigh - leftThigh) with { Y = 0 };
+        right = right.Normalized();
+        Vector3 forward = Vector3.Up.Cross(right);
+        Vector3 grip = visual.Model.GlobalPosition, muzzle = visual.Muzzle.GlobalPosition;
+        Vector3 hips = (rightThigh + leftThigh) * .5f;
+        float halfHip = right.Dot(rightThigh - hips);
+        float side = (hand == Hand.Right ? 1 : -1) * right.Dot(grip - hips) / halfHip;
+        Vector3 thigh = hand == Hand.Right ? rightThigh : leftThigh;
+        string pose = $"{visual.Profile.Folder} {hand}: side {side:0.00} half-hips, front {forward.Dot(grip - chest):0.000}, "
+            + $"grip below thigh joint {thigh.Y - grip.Y:0.000}, muzzle-grip {muzzle - grip}";
+        GD.Print($"FIREARM_HOLSTER_POSE: {pose}");
+        if (visual.Profile.TwoHanded)
+            Assert(forward.Dot(grip - chest) < 0 && forward.Dot(muzzle - chest) < 0, $"The long gun is not on the back ({pose}).");
+        else
+            Assert(side > 1 && (muzzle - grip).Normalized().Y < -.8f && grip.Y < thigh.Y && Mathf.Abs(forward.Dot(grip - thigh)) < 2 * halfHip,
+                $"The pistol does not hang on the {hand} thigh ({pose}).");
+        if (_capture == null) return;
+        _focus = visual.Profile.TwoHanded ? chest : grip;
+        _camera.Size = 2.4f;
+        UpdateCamera();
+        await Capture(Path.ChangeExtension(_capture, $"holster-{hand.ToString().ToLowerInvariant()}.png"));
     }
 
     private void AssertNativePistolUpright(PistolVisual visual)

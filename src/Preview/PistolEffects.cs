@@ -18,7 +18,7 @@ public partial class TemplePreview
         if (!IsInstanceValid(shooter) || _layout == null) return;
         PistolVisual? pistol = RigOf(shooter)?.Pistol;
         Vector3 aim = PistolTargetPoint(target, location, targetHex);
-        Vector3 origin = pistol is { Model.Visible: true } && IsInstanceValid(pistol.Muzzle)
+        Vector3 origin = pistol is { InHand: true } && IsInstanceValid(pistol.Muzzle)
             ? pistol.Muzzle.GlobalPosition : shooter.GlobalPosition + Vector3.Up * .62f;
         Vector3 direction = (aim - origin).Normalized();
         if (direction.LengthSquared() < .001f) return;
@@ -30,8 +30,7 @@ public partial class TemplePreview
             aim += (direction + sideways * spread - Vector3.Up * .20f) * 3.7f;
         }
 
-        if (pistol is { Model.Visible: true, ReadyHand: not null, PoseModifier: not null }
-            && (pistol.Model.GetParent() == pistol.Right || pistol.Model.GetParent() == pistol.Left))
+        if (pistol is { InHand: true, ReadyHand: not null, PoseModifier: not null })
         {
             Vector3 intendedImpact = aim;
             pistol.Shots.Enqueue(new FirearmShot(intendedImpact, muzzle =>
@@ -87,7 +86,7 @@ public partial class TemplePreview
         ShowPistolFlash(fx, origin, direction);
         if (pistol?.Profile.EjectsOnShot != false)
         {
-            Vector3 ejection = pistol is { Model.Visible: true, Casing: { } casing } && IsInstanceValid(casing)
+            Vector3 ejection = pistol is { InHand: true, Casing: { } casing } && IsInstanceValid(casing)
                 ? casing.GlobalPosition : origin - direction * .16f;
             ShowPistolCasing(fx, ejection, direction, pistol?.ReadyHand == FalloutRemake.Runtime.Hand.Left);
         }

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using FalloutRemake.Runtime;
 using FalloutRemake.Runtime.Combat;
 using Godot;
 
@@ -40,6 +41,35 @@ public partial class TemplePreview
 
     private static FirearmProfile? Firearm(CombatWeapon? weapon) =>
         weapon?.Pid is int pid ? FirearmPack.GetValueOrDefault(pid) : null;
+
+    // Classic Holstered Weapons v1.10 (ClassicHolsteredWeapons.dll, .rdata table at file offset 0x7D218): the node it
+    // inserts under a skeleton bone, with the Euler angles (heading, attitude, bank; radians) and offset (game units) of
+    // the weapon NIF root in that bone's space. Pistols: WeaponPistolUp under RLeg_Thigh; rifles: WeaponRifleBone under
+    // Chest. Its Big Guns and melee sockets are unused here (Big Guns are off by default; the spear has its own back clips).
+    private static readonly (string Bone, Vector3 Angles, Vector3 Offset) ChwPistolHolster =
+        ("RLeg_Thigh", new(1.857521f, 1.570796f, 0f), new(8.335701f, -.659389f, 9.937208f));
+    private static readonly (string Bone, Vector3 Angles, Vector3 Offset) ChwRifleHolster =
+        ("Chest", new(-1.467466f, -1.231682f, 1.663497f), new(17.894257f, -12.836738f, 6.571038f));
+
+    // The holstered weapon root in the holster bone's space. CHW fills the node's NiMatrix with F4SE SetEulerAngles
+    // (rows of Ry(heading) Rz(attitude) Rx(bank)); the engine's in-memory NiMatrix is the transpose of the column-vector
+    // rotation, so the rotation applied is Rx(-bank) Rz(-attitude) Ry(-heading). With it the pistol's barrel (NIF +Y)
+    // runs down the thigh (+X) with its top facing forward; the untransposed matrix leaves it sticking out sideways.
+    // The weapon's glTF axes are then mapped back to NIF as in the hand (PistolGripBasis). CHW only serves FO4's right-handed weapons: for the left hand the socket is reflected across the
+    // body's lateral axis onto the opposite bone (LLeg_Thigh; Chest maps onto itself), as the mirrored "_L" draw is.
+    private static Transform3D FirearmHolsterMount(Skeleton3D skeleton, bool longGun, Hand hand, out string bone)
+    {
+        var (source, angles, offset) = longGun ? ChwRifleHolster : ChwPistolHolster;
+        bone = hand == Hand.Left && source.StartsWith("RLeg", StringComparison.Ordinal) ? "L" + source[1..] : source;
+        Basis pose = new Basis(Vector3.Right, -angles.Z) * new Basis(Vector3.Back, -angles.Y)
+            * new Basis(Vector3.Up, -angles.X) * PistolGripBasis;
+        if (hand == Hand.Right) return new Transform3D(pose, offset);
+        Basis from = skeleton.GetBoneGlobalRest(skeleton.FindBone(source)).Basis.Orthonormalized();
+        Basis to = skeleton.GetBoneGlobalRest(skeleton.FindBone(bone)).Basis.Orthonormalized();
+        Basis mirror = to.Inverse() * PistolLateralReflection * from;
+        // A reflection on both sides keeps the model right-handed: its front and top follow, its side flips.
+        return new Transform3D(mirror * pose * PistolLateralReflection, mirror * offset);
+    }
 
     private static bool IsPackReload(string clip) =>
         PistolClipBase(clip) is var name && name != PistolReload && name.EndsWith("_Reload", StringComparison.Ordinal);
