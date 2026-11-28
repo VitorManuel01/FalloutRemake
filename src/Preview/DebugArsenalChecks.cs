@@ -30,7 +30,8 @@ public partial class TemplePreview
         foreach (var profile in FirearmPack.Values)
         {
             Assert(ActorScene(profile.Model) != null && ResourceLoader.Exists(profile.Fire(0))
-                && ResourceLoader.Exists(profile.Audio("MagIn")), $"Missing imported model or audio for RPU PID {profile.Pid}.");
+                && (profile.ReloadSounds ?? new[] { "MagIn" }).All(cue => ResourceLoader.Exists(profile.Audio(cue))),
+                $"Missing imported model or audio for RPU PID {profile.Pid}.");
         }
         Assert(!HudNode<Control>("DebugTrainingTargets").Visible, "Training targets are visible outside Klamath.");
 
@@ -80,7 +81,7 @@ public partial class TemplePreview
 
         int spent = 1;
         if (_firearmBurstTest)
-            spent = await CheckSmgBurst(fight, nearby.Key, load.Rounds);
+            spent = await CheckFirearmBurst(fight, nearby.Key, load.Rounds);
         else
         {
             var shot = fight.Execute(CombatActionProposal.Attack("player", nearby.Key));

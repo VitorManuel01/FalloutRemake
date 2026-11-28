@@ -159,6 +159,13 @@ public partial class TemplePreview
         flicker.Chain().TweenCallback(Callable.From(flash.QueueFree));
     }
 
+    private void EjectFirearmCase(ActorRig rig)
+    {
+        if (rig.Pistol is not { Model.Visible: true, Casing: { } casing } visual || !IsInstanceValid(casing)) return;
+        ShowPistolCasing(_world, casing.GlobalPosition, -visual.Muzzle.GlobalBasis.Z.Normalized(),
+            visual.ReadyHand == FalloutRemake.Runtime.Hand.Left);
+    }
+
     private void ShowPistolCasing(Node3D fx, Vector3 origin, Vector3 direction, bool leftHand)
     {
         var casing = new MeshInstance3D { Name = "SpentCasing", Mesh = BulletCaseMesh(), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };

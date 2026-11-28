@@ -18,7 +18,7 @@ public partial class TemplePreview
     // Querying the actual clip also covers attacks whose length exceeds the old fixed .85 second delay.
     private bool PlayerAttackAnimating => _playerRig?.Player is { } player && IsInstanceValid(player)
         && player.IsPlaying() && (player.CurrentAnimation.ToString().StartsWith("Attack_", StringComparison.Ordinal)
-            || IsPistolShotClip(player.CurrentAnimation.ToString()));
+            || IsPistolShotClip(player.CurrentAnimation.ToString()) || IsPackCycle(player.CurrentAnimation.ToString()));
 
     private string? PickAttackClip(ActorRig rig, bool preferHeavy = false, bool preferKick = false, bool burst = false)
     {

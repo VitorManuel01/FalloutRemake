@@ -420,11 +420,16 @@ public partial class TemplePreview
                 };
                 if (known != null)
                     map[known] = t;
-                if ((animGlbPath == PackAnimationModel || animGlbPath == LongGunAnimationModel)
+                if ((animGlbPath == PackAnimationModel || animGlbPath == LongGunAnimationModel || animGlbPath == SecondWeaponPackAnimationModel)
                     && (evName.StartsWith("SoundPlay.", StringComparison.OrdinalIgnoreCase)
                     || evName.StartsWith("CullBone.", StringComparison.OrdinalIgnoreCase)
-                    || evName.StartsWith("UnCullBone.", StringComparison.OrdinalIgnoreCase)))
-                    map[evName] = t;
+                    || evName.StartsWith("UnCullBone.", StringComparison.OrdinalIgnoreCase)
+                    || evName.Equals("EjectShellCasing", StringComparison.OrdinalIgnoreCase)))
+                {
+                    if (animGlbPath == SecondWeaponPackAnimationModel && map.ContainsKey(evName))
+                        map[$"{evName}#{map.Count}"] = t;
+                    else map[evName] = t;
+                }
                 else if (evName.StartsWith("weaponFire", StringComparison.Ordinal) && !map.ContainsKey("HitFrame"))
                     map["HitFrame"] = Math.Max(0.05f, t);
             }
@@ -536,7 +541,7 @@ public partial class TemplePreview
             foreach (var (clip, anim) in ReadAnimationsFromGlb(PistolAnimationModel)) _humanFo4Animations[clip] = anim;
             foreach (var (clip, events) in LoadAnimLibEvents(PistolAnimationModel)) _humanFo4Events[clip] = events;
         }
-        foreach (string path in new[] { PackAnimationModel, LongGunAnimationModel })
+        foreach (string path in new[] { PackAnimationModel, LongGunAnimationModel, SecondWeaponPackAnimationModel })
         {
             if (!ResourceLoader.Exists(path)) continue;
             foreach (var (clip, anim) in ReadAnimationsFromGlb(path)) _humanFo4Animations[clip] = anim;
@@ -638,7 +643,7 @@ public partial class TemplePreview
             foreach (var (clipName, template) in _humanFo4Animations)
                 remappedSet[clipName] = _resources.Own(CloneRemappedAnimation(template, clipName, skeletonPath, skeleton));
             foreach (string clip in PistolClips.Concat(LongGunClips)
-                .Concat(FirearmPack.Values.SelectMany(p => new[] { p.Shot, p.Reload, p.Burst })))
+                .Concat(FirearmPack.Values.SelectMany(p => new[] { p.Shot, p.Reload, p.Burst, p.Cycle })))
                 if (remappedSet.TryGetValue(clip, out Animation? animation))
                     remappedSet[clip + "_L"] = _resources.Own(MirrorPistolClip(animation, skeleton, skeletonPath));
             _remappedHumanFo4Cache[cacheKey] = remappedSet;
@@ -954,7 +959,7 @@ public partial class TemplePreview
     private static bool OneShot(ActorRig rig, string clip) =>
         rig.Spec.Attacks.Contains(clip) || clip.StartsWith("Attack_", StringComparison.Ordinal)
         || clip.StartsWith("Equip_Spear", StringComparison.Ordinal) || clip.StartsWith("Unequip_Spear", StringComparison.Ordinal)
-        || clip.StartsWith(CoverFirearmShootClip, StringComparison.Ordinal) || IsPistolActionClip(clip)
+        || clip.StartsWith(CoverFirearmShootClip, StringComparison.Ordinal) || IsPistolShotClip(clip) || IsPistolActionClip(clip)
         || clip is "KnockedDown" or "GetUp"
         || clip.StartsWith("Hit_", StringComparison.Ordinal)
         || clip.StartsWith("Block_", StringComparison.Ordinal)

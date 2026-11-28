@@ -95,6 +95,7 @@ def _run_blender() -> None:
     B.ANIM_DIR = ANIM_EXTRACT_DIR
     B.ANIMATION_CATALOG = [("UnarmedKick", rel, act_name) for _, rel, act_name, _, _ in CLIPS_SPEC]
     reports = B.import_all_animations(arm, skel_hkx)
+    source_timing = {report["action_name"]: report for report in reports}
     for r in reports:
         print(f"[blender] Imported {r['action_name']}: frames={r['frames']}, dur={r['duration_sec']:.2f}s, anns={r.get('annotations', [])}")
 
@@ -154,7 +155,10 @@ def _run_blender() -> None:
         f0, f1 = orig.frame_range
         if max_frames is not None and (f1 - f0) > max_frames:
             f1 = f0 + max_frames
-        length_sec = (f1 - f0) / fps
+        timing = source_timing.get(act_name)
+        source_fps = (timing["frames"] - 1) / timing["duration_sec"] if timing and timing["duration_sec"] > 0 else fps
+        uses_native_fps = abs(source_fps - fps) > .01
+        length_sec = (f1 - f0) / (source_fps if uses_native_fps else fps)
         keep_z = clip_name in ("KnockedDown", "GetUp")
         act = strip_root_xy(orig, clip_name, keep_z=keep_z)
         if max_frames is not None:
@@ -171,6 +175,8 @@ def _run_blender() -> None:
         strip.action_frame_start = f0
         strip.action_frame_end = f1
         strip.frame_end = f1
+        if uses_native_fps:
+            strip.scale = fps / source_fps
         if hasattr(strip, "action_slot") and act.slots:
             strip.action_slot = act.slots[0]
         track.mute = True
@@ -180,6 +186,9 @@ def _run_blender() -> None:
             for m in sorted(orig.pose_markers, key=lambda m: m.frame)
             if m.frame <= f1 + 0.01
         ]
+        if uses_native_fps:
+            events = [{"name": entry["text"], "time_sec": entry["time"]}
+                      for entry in timing.get("annotations", []) if entry["time"] <= length_sec + .001]
         if hit_ratio > 0 and not any(e["name"].lower() == "hitframe" for e in events):
             events.append({"name": "HitFrame", "time_sec": round(length_sec * hit_ratio, 4)})
         info[clip_name] = {

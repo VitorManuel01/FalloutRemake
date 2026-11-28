@@ -73,7 +73,8 @@ public partial class TemplePreview
     private static string PistolClipBase(string clip) => clip.EndsWith("_L", StringComparison.Ordinal) ? clip[..^2] : clip;
     private static bool IsPistolStow(string clip) => PistolClipBase(clip) is PistolHolster or "LongGun_Holster";
     private static bool IsPistolTransfer(string clip) => IsPistolStow(clip) || PistolClipBase(clip) is PistolDraw or "LongGun_Draw";
-    private static bool IsPistolActionClip(string clip) => IsPistolTransfer(clip) || PistolClipBase(clip) == PistolReload || IsPackReload(clip);
+    private static bool IsPistolActionClip(string clip) => IsPistolTransfer(clip) || PistolClipBase(clip) == PistolReload
+        || IsPackReload(clip) || IsPackCycle(clip);
     private static bool IsPistolShotClip(string clip) => PistolClipBase(clip) is PistolShot or CoverFirearmShootClip || IsPackShot(clip);
     private static bool IsPistolLoop(string clip) => PistolClipBase(clip) is PistolReady or PistolAim or PistolWalk
         or "LongGun_Ready" or "LongGun_Aim" or "LongGun_Walk";
@@ -221,7 +222,7 @@ public partial class TemplePreview
             visual.Model.Hide();
             return;
         }
-        Hand? desired = (firing || reloading || visual.ShotPending) && visual.ReadyHand != null ? visual.ReadyHand
+        Hand? desired = (firing || reloading || IsPackCycle(baseClip) || visual.ShotPending) && visual.ReadyHand != null ? visual.ReadyHand
             : RigParticipatingInCombat(rig) ? active : null;
         bool moving = rig.Moving > 0;
         if (desired != visual.ReadyHand && (current.Length == 0 || !OneShot(rig, current)
@@ -321,12 +322,15 @@ public partial class TemplePreview
             player.SpeedScale = (float)speed;
             player.Play(clip, .10);
         });
-        foreach (string cue in new[] { "Safety", "BoltOpen", "MagOut", "Charge", "MagIn", "BoltClose" })
-        {
-            float time = ReloadCueTime(rig, profile, cue, -1);
-            if (time >= 0) SchedulePresentation(delay + time / speed, () => PlaySfx(profile.Audio(cue)));
-        }
+        ScheduleFirearmActionSounds(rig, profile, profile.Reload, delay, profile.ReloadSounds ?? DefaultReloadSounds);
         return duration;
+    }
+
+    private void ScheduleFirearmActionSounds(ActorRig rig, FirearmProfile profile, string clip, double delay, IEnumerable<string> cues)
+    {
+        foreach (string cue in cues)
+            foreach (float time in FirearmSoundTimes(rig, clip, cue))
+                SchedulePresentation(delay + time / EffectiveAnimationSpeed, () => PlaySfx(profile.Audio(cue)));
     }
 
     private bool PlayerReloadAnimating => _playerRig?.Player is { } player && IsInstanceValid(player) && player.IsPlaying()

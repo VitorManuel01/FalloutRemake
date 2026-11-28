@@ -1195,6 +1195,23 @@ public partial class TemplePreview
                     && PistolStanceClip(rig, PistolReady) is { } ready)
                     player.Play(ready, .1);
             }));
+            if (!dud && profile is { CycleAfterShot: true } && RigOf(node) is { Player: { } cyclingPlayer } cyclingRig
+                && PistolHand(cyclingRig) is { } cyclingHand && PistolHandedClip(cyclingPlayer, profile.Cycle, cyclingHand) is { } cycle)
+            {
+                double cycleStart = startDelay + duration;
+                double speed = EffectiveAnimationSpeed;
+                SchedulePresentation(cycleStart, () =>
+                {
+                    if (IsInstanceValid(cyclingPlayer)) cyclingPlayer.Play(cycle, .08);
+                });
+                ScheduleFirearmActionSounds(cyclingRig, profile, profile.Cycle, cycleStart, FirearmCycleSounds);
+                float eject = PistolEvent(cyclingRig, profile.Cycle, "EjectShellCasing", -1);
+                if (profile.EjectsDuringCycle && eject >= 0)
+                    SchedulePresentation(cycleStart + eject / speed, () => EjectFirearmCase(cyclingRig));
+                double cycleDuration = cyclingPlayer.GetAnimation(cycle).Length / speed;
+                tween.TweenInterval(cycleDuration);
+                duration += cycleDuration;
+            }
             actorOffsets[attacker.Id] = startDelay + duration;
             Busy(duration + .1);
         }
@@ -1289,7 +1306,7 @@ public partial class TemplePreview
     {
         double interval = 60.0 / profile.AutomaticRpm / EffectiveAnimationSpeed;
         // A short magazine uses individual source shots instead of the sustained sample.
-        bool fullBurst = burst.RoundsFired == 10;
+        bool fullBurst = burst.RoundsFired == profile.BurstRecordingRounds;
         if (fullBurst) SchedulePresentation(release, () => PlaySfx(profile.Audio("Burst")));
         var hits = burst.Others.SelectMany(hit => Enumerable.Repeat(_combat!.Get(hit.TargetId), hit.Rounds)).ToArray();
         for (int i = 0; i < burst.RoundsFired; i++)

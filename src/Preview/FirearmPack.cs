@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using FalloutRemake.Runtime.Combat;
 using Godot;
 
@@ -9,16 +10,19 @@ public partial class TemplePreview
 {
     private const string PackAnimationModel = CharacterDirectory + "WeaponPack_FO4_Anims.glb";
     private const string LongGunAnimationModel = CharacterDirectory + "WeaponPackLongGuns_FO4_Anims.glb";
+    private const string SecondWeaponPackAnimationModel = CharacterDirectory + "WeaponPack2_FO4_Anims.glb";
 
     private sealed record FirearmGrip(Vector3 PrimaryWrist, Vector3 SupportWrist);
 
     private sealed record FirearmProfile(int Pid, string Folder, int FireVariants, bool EjectsOnShot = true,
-        bool TwoHanded = false, int AutomaticRpm = 0, FirearmGrip? Grip = null)
+        bool TwoHanded = false, int AutomaticRpm = 0, FirearmGrip? Grip = null,
+        string[]? ReloadSounds = null, bool CycleAfterShot = false, bool EjectsDuringCycle = false, int BurstRecordingRounds = 0)
     {
         public string Model => $"res://Assets/Weapons/WeaponPack/{Folder}.glb";
         public string Reload => Folder + "_Reload";
         public string Shot => Folder + "_Shot";
         public string Burst => Folder + "_Burst";
+        public string Cycle => Folder + "_Chamber";
         public string Audio(string cue) => $"res://Assets/Audio/FO4/WeaponPack/{Folder}/{cue}.wav";
         public string Fire(int variant) => Audio($"Fire{1 + (uint)variant % (uint)FireVariants}");
         public string Stance(string pistolClip) => TwoHanded ? "LongGun_" + pistolClip["Pistol_".Length..] : pistolClip;
@@ -30,12 +34,24 @@ public partial class TemplePreview
         // Vault 13 AnimsF4CW10mmSMG uses the rifle pose in third person. The contacts
         // come from FO4 SubmachineGun/Player/WPNAssemblyPose.hkx, cross-checked against
         // C1PH3RR's WD_10mmSMG clips. Rangemaster ships its own third-person assembly pose.
-        [9] = new(9, "Vault13SMG", 1, TwoHanded: true, AutomaticRpm: 540, Grip: new(
+        [9] = new(9, "Vault13SMG", 1, TwoHanded: true, AutomaticRpm: 540, BurstRecordingRounds: 10, Grip: new(
             new Vector3(3.131f, 7.729f, -3.206f), new Vector3(-4.290f, 30.607f, -1.671f))),
         [10] = new(10, "Rangemaster", 1, TwoHanded: true, Grip: new(
             new Vector3(3.121f, 7.734f, -3.204f), new Vector3(-4.497f, 30.596f, -2.183f))),
         [18] = new(18, "DesertEagle", 1),
         [22] = new(22, "Alex14mm", 1),
+        [23] = new(23, "R91", 1, TwoHanded: true, AutomaticRpm: 647, BurstRecordingRounds: 8,
+            Grip: new(new Vector3(5.015f, -4.639f, -.802f), new Vector3(-5.359f, 22.803f, -2.692f))),
+        [94] = new(94, "CaravanShotgun", 1, EjectsOnShot: false, TwoHanded: true,
+            Grip: new(new Vector3(4.897f, -3.780f, -.422f), new Vector3(-4.741f, 21.709f, -1.873f)),
+            ReloadSounds: new[] { "Raise", "ActionOpen", "ShellInsert", "ActionClose", "ReturnGrab" }),
+        [122] = new(122, "MauserC96", 4,
+            Grip: new(new Vector3(3.173f, -5.850f, -3.292f), new Vector3(-4.725f, -3.954f, -7.346f))),
+        [143] = new(143, "DKS501", 1, EjectsOnShot: false, TwoHanded: true, CycleAfterShot: true, EjectsDuringCycle: true,
+            Grip: new(new Vector3(4.752f, -4.651f, -.296f), new Vector3(-5.274f, 15.745f, -2.815f))),
+        [161] = new(161, "RedRyder", 1, EjectsOnShot: false, TwoHanded: true, CycleAfterShot: true,
+            Grip: new(new Vector3(4.729f, -5.289f, -.217f), new Vector3(-4.379f, 22.175f, -2.243f)),
+            ReloadSounds: new[] { "ReloadStart", "MagIn", "BoltOpen", "BoltClose" }),
     };
 
     private static FirearmProfile? Firearm(CombatWeapon? weapon) =>
@@ -47,13 +63,26 @@ public partial class TemplePreview
     private static bool IsPackShot(string clip) => PistolClipBase(clip) is var name
         && (name.EndsWith("_Shot", StringComparison.Ordinal) || name.EndsWith("_Burst", StringComparison.Ordinal));
 
+    private static bool IsPackCycle(string clip) => PistolClipBase(clip).EndsWith("_Chamber", StringComparison.Ordinal);
+
+    private static readonly string[] DefaultReloadSounds = { "Safety", "BoltOpen", "MagOut", "Charge", "MagIn", "BoltClose" };
+    private static readonly string[] FirearmCycleSounds = { "BoltOpen", "BoltClose" };
+
+    private static IEnumerable<float> FirearmSoundTimes(ActorRig rig, string clip, string cue)
+    {
+        if (!rig.Events.TryGetValue(clip, out var events)) yield break;
+        foreach (var (name, time) in events)
+        {
+            if (!name.StartsWith("SoundPlay.", StringComparison.OrdinalIgnoreCase)) continue;
+            if (FirearmAnimationEventName(name).EndsWith(cue, StringComparison.OrdinalIgnoreCase)) yield return time;
+        }
+    }
+
+    private static string FirearmAnimationEventName(string name) => name.IndexOf('#') is int i and >= 0 ? name[..i] : name;
+
     private static float ReloadCueTime(ActorRig rig, FirearmProfile profile, string cue, float fallback)
     {
-        if (!rig.Events.TryGetValue(profile.Reload, out var events)) return fallback;
-        foreach (var (name, time) in events)
-            if (name.StartsWith("SoundPlay.", StringComparison.OrdinalIgnoreCase) && name.EndsWith(cue, StringComparison.OrdinalIgnoreCase))
-                return time;
-        return fallback;
+        return FirearmSoundTimes(rig, profile.Reload, cue).FirstOrDefault(fallback);
     }
 
     private static void AnimateNativeWeaponParts(ActorRig rig, PistolVisual visual, string clip, float time)
@@ -65,7 +94,7 @@ public partial class TemplePreview
         Transform3D poseToWeapon = skeleton.GetBoneGlobalPose(root).AffineInverse();
         Transform3D gltfToNif = new(PistolGripBasis, Vector3.Zero);
         Transform3D nifToGltf = gltfToNif.AffineInverse();
-        bool animated = IsPackShot(clip) || IsPackReload(clip);
+        bool animated = IsPackShot(clip) || IsPackReload(clip) || IsPackCycle(clip);
         foreach (var (node, part, rest) in visual.NativeMechanisms)
         {
             if (part < 0) continue;
@@ -77,13 +106,29 @@ public partial class TemplePreview
                 node.Transform = nifToGltf * posed * neutral.AffineInverse() * gltfToNif * rest;
             }
             else node.Transform = rest;
-            float shown = PistolEvent(rig, clip, "UnCullBone." + boneName, float.PositiveInfinity);
-            float hidden = PistolEvent(rig, clip, "CullBone." + boneName, float.PositiveInfinity);
-            node.Visible = !animated || time < hidden || time >= shown;
+            node.Visible = !animated || NativeFirearmPartVisible(rig, clip, boneName, time);
             // The spare speedloader enters only during the authored reload sequence.
             if (boneName == "WeaponMagazineChild3")
                 node.Visible = IsPackReload(clip) && time >= ReloadCueTime(rig, visual.Profile, "BoltOpen", .9f)
                     && time < ReloadCueTime(rig, visual.Profile, "BoltClose", 3.8f);
         }
+    }
+
+    private static bool NativeFirearmPartVisible(ActorRig rig, string clip, string bone, float time)
+    {
+        if (!rig.Events.TryGetValue(clip, out var events)) return true;
+        string hideEvent = "CullBone." + bone, showEvent = "UnCullBone." + bone;
+        float last = float.NegativeInfinity;
+        bool visible = true;
+        foreach (var (name, at) in events)
+        {
+            if (at < last || at > time) continue;
+            string eventName = FirearmAnimationEventName(name);
+            if (eventName.Equals(hideEvent, StringComparison.OrdinalIgnoreCase)) visible = false;
+            else if (eventName.Equals(showEvent, StringComparison.OrdinalIgnoreCase)) visible = true;
+            else continue;
+            last = at;
+        }
+        return visible;
     }
 }
