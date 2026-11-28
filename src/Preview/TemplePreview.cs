@@ -206,6 +206,7 @@ public partial class TemplePreview : Node3D
 				else if (args[i] == "--firearm-burst-test") { _test = true; _debugArsenalTest = _pistolPresentationTest = _firearmBurstTest = true; _firearmTestPid = 9; }
 				else if (args[i] == "--firearm-pid" && i + 1 < args.Length && int.TryParse(args[i + 1], out int firearmPid)) { _firearmTestPid = firearmPid; i++; }
 				else if (args[i] == "--klamath-scene-test") { _test = true; _klamathSceneTest = true; }
+				else if (args[i] == "--klamath-day-night-test") { _test = true; _klamathSceneTest = true; _klamathDayNightTest = true; }
 				else if (args[i] == "--nature-test") { _test = true; _natureTest = true; }
 				else if (args[i] == "--explosive-preparation-test") { _test = true; _explosivePreparationTest = true; }
 				else if (args[i] == "--scene-review-test") { _test = true; _sceneReviewTest = true; }
@@ -277,6 +278,7 @@ public partial class TemplePreview : Node3D
 				if (_prologueTest) { await CheckArroyoPrologue(); await Shutdown(0); return; }
 				if (_klamathTest) { await CheckKlamathTravel(); await Shutdown(0); return; }
 				if (_debugArsenalTest) { await CheckDebugArsenal(); await Shutdown(0); return; }
+				if (_klamathDayNightTest) { await CheckKlamathDayNight(); await Shutdown(0); return; }
 				if (_klamathSceneTest) { await CheckKlamathDowntownScene(); await Shutdown(0); return; }
 				if (_natureTest) { await CheckNatureModels(); await Shutdown(0); return; }
 				if (_explosivePreparationTest) { await CheckPlacedUsePreview(); await Shutdown(0); return; }
@@ -621,6 +623,7 @@ public partial class TemplePreview : Node3D
 		}
 		RefreshWorldVisualCleanup();
 		UpdateFloatingSpeech(delta);
+		UpdateMapLight();
 		RefreshWorldCursor();
 	}
 	private ulong _escapeSeenWhileModalOpenFrame = ulong.MaxValue;

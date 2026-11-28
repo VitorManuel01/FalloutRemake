@@ -823,6 +823,28 @@ public partial class TemplePreview
             Exit(PrologueWorldMap.Downtown); await Frames();
             Arrived(PrologueWorldMap.Downtown, 0, "Canyon→Downtown");
             GD.Print("KLA001_CANYON_OK: native exits, six visible wreck pieces, both Enclave bodies, a looted keycard and the Mr. Handy encounter.");
+
+            // Day and night: Downtown's kladwtwn map_update_p_proc sets the light level; the calibrated sun and sky fill are
+            // dimmed by the CE intensity of that level over the map's daylight (WorldSession.MapLightFactor).
+            await Frames(2);
+            ApplyLightingMode();
+            float baseSun = _sun!.LightEnergy, baseAmbient = _environment!.AmbientLightEnergy;
+            UpdateMapLight();
+            bool Lit(float factor) => Mathf.IsEqualApprox(AppliedMapLightFactor, factor) && Mathf.IsEqualApprox(_sun!.LightEnergy, baseSun * factor)
+                && Mathf.IsEqualApprox(_environment!.AmbientLightEnergy, baseAmbient * factor);
+            Assert(Lit(_campaign.MapLightFactor), $"Downtown's light factor {_campaign.MapLightFactor} was not applied ({AppliedMapLightFactor}).");
+            int now = MapLight.Hour(_campaign.GameTime), minutesToNight = ((22 * 60 + 30) - (now / 100 * 60 + now % 100) + 1440) % 1440;
+            // The fixture has no Pip-Boy to rest with: plain game time (no wandering) to 22:30, then twelve hours on.
+            Assert(!_campaign.AdvanceTime(Math.Max(minutesToNight, 1) * 600).Died, "Waiting until night killed the dude.");
+            await Frames(2);
+            float nightFactor = MapLight.Intensity(49);
+            Assert(_campaign.MapLightLevel == 49 && Lit(nightFactor),
+                $"At {MapLight.Hour(_campaign.GameTime):D4} the light stayed at level {_campaign.MapLightLevel}, factor {AppliedMapLightFactor}.");
+            Assert(!_campaign.AdvanceTime(12 * 36000).Died, "Waiting until morning killed the dude.");
+            await Frames(2);
+            Assert(_campaign.MapLightLevel == 100 && Lit(1f),
+                $"At {MapLight.Hour(_campaign.GameTime):D4} the daylight did not come back (level {_campaign.MapLightLevel}).");
+            GD.Print($"KLA001_DAY_NIGHT_OK: Downtown's map_update_p_proc dims the sun and sky fill to {nightFactor:0.###} at night (level 49) and restores them by day (level 100).");
         }
         GD.Print($"KLA001_TRAVEL_OK: Downtown→Mall on foot through 4 doors (ksmalldr picked, +45 XP), manhole→Rat Caves, ladders 0→2→0, back to the Mall and Downtown.");
     }

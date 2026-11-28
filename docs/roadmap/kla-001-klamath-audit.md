@@ -1727,7 +1727,7 @@ worktree (`CreatureModels`, `CombatViewAdapter`).
 | ~~Mensagem de entrada ao pisar no gatilho~~ | `ktsmoke` (`spatial_p_proc`, mensagem 100 uma vez) | texto | feita na seção 46 |
 | ~~Placas que aparecem conforme a reputação~~ | `zswsign` (`set_obj_visibility` por GVAR 1 e `beacon_rep`) | apresentação | feito na seção 46 |
 | Portas e fogo animados | `csopen3`, `animfrvr` | apresentação | — |
-| Iluminação sazonal (a mensagem de entrada do Canyon entrou na fatia 26) | `map_enter_p_proc` dos mapas, `klacanyn` | apresentação | seções 24 e 31 |
+| ~~Iluminação sazonal~~ (a mensagem de entrada do Canyon entrou na fatia 26) | `map_update_p_proc` dos mapas, `klacanyn` | apresentação | feita na seção 47 |
 | ~~Balão sobre a cabeça nas falas espontâneas~~ | `float_msg` dos moradores | apresentação | feito na seção 46 |
 | Estado do vício no HUD (a ficha passou a mostrar o vício na seção 46) | perk 57 | apresentação | seções 35 e 46 |
 | Contador Geiger | PIDs 52 e 207, ausentes dos mapas | regra | seção 36 |
@@ -1898,15 +1898,7 @@ map_enter_p_proc: if (metarule(22, 0) == 0) {
 
 ### O que fica de fora, e por quê
 
-- **Iluminação sazonal.** Os `map_enter_p_proc` e `map_update_p_proc` dos mapas fazem um ciclo de dia e noite por
-  estação. O `set_light_level` vai de 49 a 100, e a hora de amanhecer e anoitecer muda com o mês. No `klamall`, por
-  exemplo:
-  - meses 3–4 e 9–10: amanhece das 6h às 7h e anoitece das 18h às 19h;
-  - meses 5–8: das 5h às 6h e das 19h às 20h;
-  - inverno: das 7h às 8h e das 17h às 18h.
-
-  O remake ainda não tem iluminação por hora em nenhum mapa. Aplicá-la escureceria a luz das cenas de Klamath, que o
-  Gemini está afinando, então fica para uma decisão do usuário.
+- **Iluminação sazonal.** Entrou depois, na seção 47.
 - **Indicador `ADDICT` no HUD.** O HUD modular não tem indicadores de estado; nem o veneno aparece lá. É peça nova de
   HUD, não pendência de Klamath.
 - **`animfrvr` (fogo, fumaça e moscas).** O script só põe o sprite em `animate_forever`.
@@ -1929,3 +1921,63 @@ map_enter_p_proc: if (metarule(22, 0) == 0) {
 - `--klamath-test` headless: antes de `KLA001_TOWNSFOLK_MODELS_OK`, o balão de um morador e o de uma criança se ancoram
   nos modelos, o da criança mais baixo, e as duas Wanted Signs estão escondidas.
 - `Validate-Temple.ps1` com 36/36 passos na RPU e 34/34 no Vanilla.
+
+## 47. Dia e noite nos mapas de Klamath (28/11/2026, pedido do usuário)
+
+Os `map_update_p_proc` dos sete mapas de Klamath só calculam a luz. Usam apenas fluxo de controle, aritmética,
+comparações, `get_month` (0x8118), `game_time_hour` (0x80F6), `elevation(dude_obj)` (0x80EC) e `set_light_level`
+(0x80E9). Os scripts estão presos por tamanho e hash em `MapLight.Scripts`:
+
+- `kladwtwn`, `klamall`, `klaratcv`, `klatoxcv`, `klatrap` e `klacanyn`, os mesmos de `KlamathEntry`;
+- `klagraz`, 3250 bytes, SHA-256 `1AA8B101…7A1DB402`.
+
+**Execução.** [WorldMapLight.cs](../../src/Runtime/WorldMapLight.cs) roda o próprio bytecode do procedimento. O
+`MapLightRoutine` aceita só esses opcodes e recusa qualquer outro, então nenhum outro efeito de script roda. O
+intérprete de diálogo não foi alterado.
+
+**O que os scripts fazem (RPU, `--klamath-talk-report`, campo `MapLight`).**
+- Downtown, Mall (elevação 0), Trapping Caves, Grazing e Canyon têm o mesmo ciclo:
+  - meses 3–4 e 9–10:
+    - a noite fica em 49;
+    - das 6h01 às 6h59 o nível é `hora − 600 + 49`: sobe um ponto por minuto e passa de 100 até 108, que o CE limita à
+      luz máxima;
+    - das 7h às 18h fica em 100;
+    - das 18h01 às 18h59 é `100 − (hora − 1800)`: desce até 41 e volta a 49 às 19h;
+  - meses 5–8: o mesmo, uma hora mais cedo de manhã e mais tarde à noite (5h e 19h);
+  - meses 11–2: uma hora mais tarde de manhã e mais cedo à noite (7h e 17h).
+- O andar de cima do Mall, as Rat Caves e as Toxic Caves ficam sempre em 49.
+
+**Regras do CE.** Lidas no `fallout2-ce`: `interpreter_extra.cc`, `light.cc`/`light.h` e `scripts.cc`.
+- **`opSetLightLevel`.** O nível 50 é exatamente o meio da faixa (62,5%). Abaixo e acima de 50, cada metade escala a
+  partir do seu limite inferior, então 49 dá 43,4% e 51 dá 81,6%.
+- **`lightSetAmbientIntensity`.** Soma 65536/5 por nível de Night Vision e limita a intensidade a [1/4, 1].
+- **Data e hora.** `gameTimeGetDate` e `gameTimeGetHour` dão o mês e a hora (hhmm). O jogo começa em 25 de julho, às
+  8h24.
+- **Frequência.** O `mapUpdateEventProcess` roda o `map_update_p_proc` a cada 600 ticks. Aqui o nível acompanha o
+  minuto de jogo.
+
+**Na cena 3D.**
+- **`MapLightFactor`.** A luz que `ApplyLightingMode` calibra para cada mapa foi ajustada pelo visual do original no
+  nível mais claro dele. Por isso o fator é a intensidade CE do nível atual dividida pela do nível mais claro que o
+  script dá naquela elevação no ano.
+  - As cavernas, sempre em 49, ficam com fator 1 e não escurecem de novo.
+  - Em Downtown, à noite, o fator é 0,434.
+- **`UpdateMapLight`.** Multiplica por esse fator a energia do sol e da luz ambiente
+  ([KlamathDayNightPreview.cs](../../src/Preview/KlamathDayNightPreview.cs)). Fogos, lâmpadas e as fontes de luz dos
+  objetos do mapa (`LightDistance`) mantêm a própria luz, como no CE, onde as fontes somam à intensidade ambiente.
+- **Diferença.** O fundo da cena (`BackgroundColor`) não escurece.
+
+**Verificação.**
+- **Self-test com 739 grupos.** O grupo novo confere a data, a hora, o mapeamento do `set_light_level` e o Night Vision.
+- **`--klamath-talk-report` na RPU.**
+  - Os sete scripts rodam em todos os minutos de todos os meses, nas elevações 0 e 1, sem sair do subconjunto.
+  - Downtown no início tem nível 100 e fator 1. Um save às 22h24 tem nível 49 e fator 0,434. As Rat Caves têm nível 49
+    e fator 1.
+- **`--klamath-test` (`KLA001_DAY_NIGHT_OK`).** Depois do Canyon, em Downtown, o sol e a luz ambiente seguem o fator
+  da sessão. Às 22h30 estão em 0,434 da calibração, e doze horas depois voltam a 1.
+- **Capturas.** `Run-QuietGodot.ps1 -Check KlamathDayNight` (`--klamath-day-night-test`), no desktop isolado, gerou
+  `.local/daynight/downtown.day.png` e `downtown.night.png`. À noite, a rua e os prédios escurecem, e as áreas perto das
+  fontes de luz do mapa continuam claras.
+
+- `Validate-Temple.ps1` com 36/36 passos na RPU (com `KLA001_DAY_NIGHT_OK`) e 34/34 no Vanilla, onde os scripts de mapa não são
+  as cópias RPU presas e a luz não muda.

@@ -183,4 +183,5 @@ PlayerBagWindow e ContainerLootWindow usam sprites, slots e gestos nativos de dr
   - O `ktsmoke` mostra "This room smells strongly of woodsmoke." uma vez na sala com fogão de Downtown.
   - As Wanted Signs (`zswsign`) só aparecem com karma ≤ −500 ou `GVAR_CHILDKILLER_REPUTATION` ≥ 2.
   - Na ficha, "Radiated" acende com radiação, e a pasta de karma mostra o vício do RadAway.
-  - Ficaram de fora: iluminação sazonal (decisão pendente), indicador `ADDICT` no HUD e os brâmanes. [Auditoria, seção 46](roadmap/kla-001-klamath-audit.md#46-pendências-de-apresentação-do-kla-001-27112026-depois-do-encerramento)
+  - **Dia e noite** (28/11/2026): o `map_update_p_proc` original de cada mapa de Klamath define a luz pela hora e pelo mês. A cena 3D escurece o sol e a luz ambiente pela regra do CE (fator 0,434 à noite em Downtown), e as cavernas não mudam. [Seção 47](roadmap/kla-001-klamath-audit.md#47-dia-e-noite-nos-mapas-de-klamath-28112026-pedido-do-usuário)
+  - Ficaram de fora: indicador `ADDICT` no HUD e os brâmanes. [Auditoria, seção 46](roadmap/kla-001-klamath-audit.md#46-pendências-de-apresentação-do-kla-001-27112026-depois-do-encerramento)

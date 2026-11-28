@@ -286,6 +286,7 @@ internal static class SelfTests
             Prl04Tests.Run(Check);
             KlamathCreatureTests.Run(Check);
             KlamathCreatureTests.RunNpcs(Check);
+            MapLightTests.Run(Check);
             Console.WriteLine($"{passed} synthetic test groups passed.");
             return 0;
         }

@@ -1723,6 +1723,55 @@ public static class KlamathTalkReport
             wantedSigns = new { Signs = signs.Select(o => o.Header.Tile).ToArray(), HiddenAtStart = true, KarmaShown = -500, ChildkillerShown = 2 };
         }
 
+        // KLA-001: each Klamath map's map_update_p_proc, run by MapLight on its own bytecode: per month group and elevation,
+        // the minutes where the light level changes. Fails if a pinned script is missing or leaves the light subset.
+        object? mapLight = null;
+        if (audited == 5 && profile.ReadProgram is { } readLight)
+        {
+            var schedules = new List<object>();
+            foreach (var (map, pinned) in MapLight.Scripts.OrderBy(p => p.Key))
+            {
+                IntProgram program = readLight(pinned.Program);
+                if (program.Source.Size != pinned.Size || program.Source.Sha256 != pinned.Sha256)
+                    throw new InvalidOperationException($"{pinned.Program} is not the pinned RPU copy.");
+                foreach (int elevation in new[] { 0, 1 })
+                {
+                    var byMonth = new Dictionary<string, List<int>>();
+                    for (int month = 1; month <= 12; month++)
+                    {
+                        var changes = new List<string>();
+                        int? last = null;
+                        for (int minute = 0; minute < 1440; minute++)
+                        {
+                            int hour = minute / 60 * 100 + minute % 60;
+                            int level = MapLight.Run(program, month, hour, elevation)
+                                ?? throw new InvalidOperationException($"{pinned.Program} map_update_p_proc set no light at month {month}, {hour:D4}.");
+                            if (level != last) { changes.Add($"{hour:D4}={level}"); last = level; }
+                        }
+                        string key = string.Join(" ", changes);
+                        if (!byMonth.TryGetValue(key, out var months)) byMonth[key] = months = new List<int>();
+                        months.Add(month);
+                    }
+                    schedules.Add(new { Map = map, Elevation = elevation, Schedules = byMonth.Select(p => new { Months = p.Value, Changes = p.Key }).ToArray() });
+                }
+            }
+            // The session: Downtown at the start (25 July, 08:24) is in full daylight; a save fourteen hours later (22:24) is
+            // at night, level 49, and keeps 49/100 of CE's intensity range; the Rat Caves are always at 49 and keep all.
+            var morning = Fresh(PrologueWorldMap.Downtown);
+            var startSave = morning.Capture(catalog.Source.Sha256);
+            var nightSave = startSave with { Combat = startSave.Combat! with { GameTime = CriticalRules.GameStartTicks + 14 * 36000 } };
+            var night = Seeded(WorldSession.Restore(Load, PrologueWorldMap.CampaignMaps, CheckpointFile.Decode(CheckpointFile.Encode(nightSave)),
+                catalog.Source.Sha256, PrologueWorldMap.Downtown, runtimePrototype: prototypes.Get, aiPackets: aiPackets, scriptProfile: () => profile));
+            saves++;
+            var caves = Fresh(11);
+            if (morning.MapLightLevel != 100 || morning.MapLightFactor != 1f || night.MapLightLevel != 49
+                || Math.Abs(night.MapLightFactor - MapLight.Intensity(49)) > 1e-6f || caves.MapLightLevel != 49 || caves.MapLightFactor != 1f)
+                throw new InvalidOperationException($"Klamath light: morning {morning.MapLightLevel}/{morning.MapLightFactor}, night {night.MapLightLevel}/{night.MapLightFactor}, caves {caves.MapLightLevel}/{caves.MapLightFactor}.");
+            mapLight = new { Start = new { Month = MapLight.Month(CriticalRules.GameStartTicks), Hour = MapLight.Hour(CriticalRules.GameStartTicks) },
+                Night = MapLight.Intensity(49), Day = MapLight.Intensity(100), Cavern = MapLight.Intensity(50),
+                Session = new { MorningLevel = 100, NightLevel = 49, NightFactor = night.MapLightFactor, CavesFactor = 1f }, Maps = schedules };
+        }
+
         object? ambient = null;
         if (KlamathTownsfolk.Programs.All(p => profile.Program(p) != null))
         {
@@ -2218,7 +2267,7 @@ public static class KlamathTalkReport
             }
 
         }
-        return new { Status = "KLAMATH_TALK_OK", Townsfolk = townsfolk, BulletinBoard = bulletinBoard, StillQuest = stillQuest, NukaMachine = nukaMachine, VicDoor = vicDoor, Woodsmoke = woodsmoke, WantedSigns = wantedSigns, Ambient = ambient, DenKnown = denKnown, TorrGrazing = grazingQuest, DuntonRustling = duntonRustling, Sulik = sulikRecruitment,
+        return new { Status = "KLAMATH_TALK_OK", Townsfolk = townsfolk, BulletinBoard = bulletinBoard, StillQuest = stillQuest, NukaMachine = nukaMachine, VicDoor = vicDoor, Woodsmoke = woodsmoke, WantedSigns = wantedSigns, MapLight = mapLight, Ambient = ambient, DenKnown = denKnown, TorrGrazing = grazingQuest, DuntonRustling = duntonRustling, Sulik = sulikRecruitment,
             BoxPlacement = boxPlacement, Surplus = surplusCheck, MerchantCorpse = corpseCheck, MerchantFights = merchantFights,
             InaccessibleFights = inaccessibleFights,
             FundingDoors = fundingDoors, Restocked = restocked, Trades = trades, Boxes = boxes, FundedCaps = fundedCaps, Guided = guided, AuditedPrograms = audited,
