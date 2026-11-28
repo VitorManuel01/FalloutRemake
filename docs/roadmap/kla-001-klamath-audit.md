@@ -1811,18 +1811,37 @@ Mall, `kchild`) ganharam `KlamathChildMale.glb` e `KlamathChildFemale.glb`:
 - **Tamanho:** cerca de dois terços de um adulto.
 - **Alcance:** o mapeamento é por PID, então vale para essas crianças em qualquer mapa.
 
-### Corpos de power armor do Canyon (27/11/2026, pedido do usuário)
+### Corpos de power armor do Canyon (27/11/2026, refeito em 28/11/2026, pedido do usuário)
 
 Os dois corpos do Enclave no Canyon (`Person` `0x01000123` e `Person in strange type of armor` `0x01000124`, arte
-`hanpwr`, sem script) usam `KlamathEnclavePowerArmor.glb`:
-- **Peças:** a power armor avançada clássica (CAPA, do `F34_ClassicPowerArmor`: corpo, capacete, braços e pernas) sobre
-  a armação e o esqueleto de power armor do FO4. A escala é a de um humano; com a armadura, fica pouco mais alto.
-- **Animações:** a power armor do FO4 usa os clipes de personagem, com os mesmos nomes de ossos noutro esqueleto.
-  Cada clipe pode trazer o esqueleto em que foi gravado, e as faixas casam pelo nome. Os golpes e a pose de combate
-  vêm de `powerarmor/animations/h2h`.
-- **No Canyon:** os corpos aparecem caídos pelo clipe de morte (`CorpseApplied`), e a checagem do Canyon passou a
-  esperar isso, não mais a cápsula deitada.
-- **Tamanho do arquivo:** o GLB tem 36 MB (68 texturas da CAPA e da armação).
+`hanpwr`, sem script) usam `KlamathEnclavePowerArmor.glb`: a Classic Advanced Power Armor (CAPA) normal do
+`F34_ClassicPowerArmor`, sem Tesla nem outros mods, sobre a armação e o esqueleto de power armor do FO4.
+
+**Primeira versão (27/11), descartada.** Usava as mesmas peças, mas com três defeitos:
+- **Variantes visíveis:** os NIFs da CAPA trazem todos os mods (bobinas Tesla, balões, olhos alternativos) com materiais
+  `Alpha_*`, invisíveis até um mod do jogo trocar o material (o ESM só tem trocas para a Tesla). O exportador os
+  desenhava opacos.
+- **Bind errado:** no FO4 cada malha tem seu próprio bind de skin, e um mesmo NIF da CAPA prende o mesmo osso em
+  lugares diferentes (a coxa esquerda em z 69 numa malha e z 94 noutra). O exportador usava um bind só, o primeiro,
+  e as placas das pernas iam para o centro, formando uma placa larga diante das duas pernas.
+- **Clipes de outro esqueleto:** os clipes humanos rodavam no esqueleto da armação e deslocavam as peças.
+
+**Versão atual (28/11).**
+- **Peças:** a armação (`frame.nif`) e as seis peças da CAPA (`pa_capa_body`, `helmet`, `larm`, `rarm`, `lleg`, `rleg`).
+  Ficam de fora as variantes `Tesla*`, `Balloon*`, `EyeG`/`EyeS`/`EyeV` e o macacão e as mãos do piloto
+  (`basesuit_reduced`, `BaseMaleHands_reduced`), pela opção `drop_shapes` do exportador.
+- **Bind por malha:** com `rebind_shapes`, cada malha cujo bind difere da pose de repouso é deformada do seu bind para
+  ela antes de entrar no esqueleto (26 malhas da CAPA). A opção vale só para a power armor; os robôs e as outras
+  criaturas exportam como antes.
+- **Material:** a carcaça usa a textura em tons de cinza da CAPA, sem a paleta preta do mod (`raw_greyscale`), que a
+  achatava num preto chapado; fica grafite com bordas gastas. A textura prateada e vermelha da armação é escurecida a
+  30% (`tint_shapes`) e aparece como estrutura escura nas juntas.
+- **Animações:** os clipes da própria power armor (`powerarmor/animations`): `mt/posea_idle1`, `h2h/idle`,
+  `mt/walkforward`, `mt/runforward`, três golpes `h2h`, `mt/hitchestfront` e as mortes `deaths/death_backward1` e
+  `deaths/deathchest`. Todos os 10 clipes casam todas as faixas (109 a 110).
+- **Escala:** `.0128`, altura 2,05 m, um pouco mais alta que um humano.
+- **No Canyon:** os corpos aparecem caídos pelo clipe de morte (`CorpseApplied`).
+- **Tamanho do arquivo:** o GLB tem 28 MB.
 
 
 **Verificação.**

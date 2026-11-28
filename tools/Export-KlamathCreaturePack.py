@@ -147,20 +147,20 @@ CHILD_ANIMATIONS: list[tuple[str, str, bool, bool]] = [
 _CA = _HUMAN + "characterassets/"
 
 _PA = "meshes/actors/powerarmor/"
+_PAA = _PA + "animations/"
 _CAPA = _PA + "capa/"
-_HUMAN_SKEL = _CA + "skeleton.hkx"
-# Power armor plays the character clips (same bone names on its own skeleton) besides its few own ones.
-POWER_ARMOR_ANIMATIONS: list[tuple] = [
-    ("Idle", _HA + "mt/neutral/posea_idle1.hkx", True, False, _HUMAN_SKEL),
-    ("IdleCombat", _PA + "animations/h2h/idle.hkx", True, False),
-    ("WalkForward", _HA + "mt/neutral/walkforward.hkx", True, False, _HUMAN_SKEL),
-    ("RunForward", _HA + "mt/neutral/runforward.hkx", True, False, _HUMAN_SKEL),
-    ("Attack1", _PA + "animations/h2h/attackstandinga.hkx", False, False),
-    ("Attack2", _PA + "animations/h2h/attackstandingb.hkx", False, False),
-    ("Attack3", _PA + "animations/h2h/attackforwarda.hkx", False, False),
-    ("Hit_React", _HA + "mt/neutral/hitchestfront.hkx", False, False, _HUMAN_SKEL),
-    ("Death1", _HA + "deathback01.hkx", False, False, _HUMAN_SKEL),
-    ("Death2", _HA + "deathchest01.hkx", False, False, _HUMAN_SKEL),
+# Power armor plays its own clips, recorded on the power armor skeleton.
+POWER_ARMOR_ANIMATIONS: list[tuple[str, str, bool, bool]] = [
+    ("Idle", _PAA + "mt/posea_idle1.hkx", True, False),
+    ("IdleCombat", _PAA + "h2h/idle.hkx", True, False),
+    ("WalkForward", _PAA + "mt/walkforward.hkx", True, False),
+    ("RunForward", _PAA + "mt/runforward.hkx", True, False),
+    ("Attack1", _PAA + "h2h/attackstandinga.hkx", False, False),
+    ("Attack2", _PAA + "h2h/attackstandingb.hkx", False, False),
+    ("Attack3", _PAA + "h2h/attackforwarda.hkx", False, False),
+    ("Hit_React", _PAA + "mt/hitchestfront.hkx", False, False),
+    ("Death1", _PAA + "deaths/death_backward1.hkx", False, False),
+    ("Death2", _PAA + "deaths/deathchest.hkx", False, False),
 ]
 
 CREATURES: dict[str, dict[str, Any]] = {
@@ -169,6 +169,15 @@ CREATURES: dict[str, dict[str, Any]] = {
         "skeleton_hkx": _PA + "characterassets/skeleton.hkx",
         "nif": [_PA + "characterassets/frame.nif", _CAPA + "pa_capa_body.nif", _CAPA + "pa_capa_helmet.nif",
                 _CAPA + "pa_capa_larm.nif", _CAPA + "pa_capa_rarm.nif", _CAPA + "pa_capa_lleg.nif", _CAPA + "pa_capa_rleg.nif"],
+        # The CAPA NIFs carry every optional mod (Tesla coils, air tanks, alternate eyes) with an Alpha_* material that
+        # keeps it invisible until an object mod swaps it; the frame carries the pilot's vault suit and bare hands. The plain armor
+        # leaves them all out.
+        "drop_shapes": ["Tesla", "Balloon", "EyeG", "EyeS", "EyeV", "basesuit", "BaseMaleHands"],
+        "raw_greyscale": True,
+        # The CAPA's casing is a worn grayscale metal; its black paint palette flattens it, so the grayscale is kept.
+        # The frame is FO4's bright silver and red; under the armor it reads as dark structure, as in the game's light.
+        "tint_shapes": {"PAFrame01": (0.3, 0.3, 0.32)},
+        "rebind_shapes": True,
         "animations": POWER_ARMOR_ANIMATIONS,
     },
     "KlamathChildMale": {
@@ -316,6 +325,10 @@ def _extract_all() -> None:
             "skeleton_hkx": str(skel_hkx) if skel_hkx else None,
             "meshes": meshes,
             "hair_color": spec.get("hair_color"),
+            "drop_shapes": spec.get("drop_shapes", []),
+            "raw_greyscale": spec.get("raw_greyscale", False),
+            "tint_shapes": spec.get("tint_shapes", {}),
+            "rebind_shapes": spec.get("rebind_shapes", False),
             "animations": anims_out,
         }
         print(f"[extract] {cname}: nifs={sum(1 for m in meshes if m['nif'])}/{len(meshes)}, skel={bool(skel_nif and skel_hkx)}, "
@@ -371,6 +384,7 @@ def _run_blender(only: str, render_previews: bool) -> None:
         diffuse_override_by_substr: dict[str, str] | None = None,
         force_roughness_min: float | None = None,
         force_alpha_clip: bool = False,
+        raw_greyscale: bool = False,
     ) -> None:
         plans_by_key: dict[str, dict[str, Any]] = {}
         fallback_plan: dict[str, Any] | None = None
@@ -407,6 +421,8 @@ def _run_blender(only: str, render_previews: bool) -> None:
                         for sub, ov_path in diffuse_override_by_substr.items():
                             if sub in sn and ov_path:
                                 pdict["diffuse_texture_path"] = ov_path
+                    if raw_greyscale:
+                        pdict["grayscale_to_palette_color"] = False
                     if force_alpha_clip and pdict.get("alpha_mode") in (None, "OPAQUE"):
                         pdict["alpha_mode"] = "MASK"
                         pdict["alpha_cutoff"] = 0.42
@@ -624,6 +640,39 @@ def _run_blender(only: str, render_previews: bool) -> None:
             pb.rotation_mode = "QUATERNION"
         return arma, skel_hkx
 
+    def _tint_shapes(cname: str, meshes: list[Any], tints: dict[str, Any]) -> None:
+        """Multiplies the base color texture of the shapes named by prefix (baked into a copy, so glTF keeps it)."""
+        done: dict[tuple[str, tuple], Any] = {}
+        for obj in meshes:
+            tint = next((tuple(t) for prefix, t in tints.items() if obj.name.lower().startswith(prefix.lower())), None)
+            if tint is None:
+                continue
+            for mat in obj.data.materials:
+                if not (mat and mat.node_tree):
+                    continue
+                bsdf = next((n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
+                base = bsdf.inputs["Base Color"] if bsdf else None
+                if base is None or not base.is_linked or base.links[0].from_node.type != "TEX_IMAGE":
+                    continue
+                node = base.links[0].from_node
+                key = (node.image.name, tint)
+                if key not in done:
+                    src = node.image
+                    w, h = src.size[0], src.size[1]
+                    px = np.array(src.pixels[:], dtype=np.float32).reshape((h, w, 4))
+                    for c in range(3):
+                        px[:, :, c] *= tint[c]
+                    stem = Path(src.name).stem
+                    tinted = bpy.data.images.new(f"{stem}_tint", w, h, alpha=True)
+                    tinted.colorspace_settings.name = src.colorspace_settings.name
+                    tinted.pixels.foreach_set(px.ravel())
+                    tinted.filepath_raw = str(PBR_TEX_DIR / f"{cname}_{stem}_tint.png")
+                    tinted.file_format = "PNG"
+                    tinted.save()
+                    done[key] = tinted
+                node.image = done[key]
+                print(f"[blender] {cname}: {obj.name} base color tinted {tint}")
+
     def _tint_hair(cname: str, meshes: list[Any], ginfo: dict[str, Any]) -> None:
         """FO4 hair is a grayscale texture the game tints with the FaceGen hair color: bake the tint, keep the alpha as a cutout."""
         gray = next((tx for m in ginfo["meshes"] for tx in m["textures"] if "grayscale_d" in Path(tx).name.lower()), None)
@@ -786,6 +835,43 @@ def _run_blender(only: str, render_previews: bool) -> None:
             finally:
                 bpy.ops.object.mode_set(mode="OBJECT")
         print(f"[blender] {cname}: {len(bind)} bones placed at the NIF bind pose ({moved} moved more than 0.5 units)")
+        # Each FO4 shape carries its own skin bind, and one NIF may bind the same bone in several places (the CAPA legs).
+        # With rebind_shapes, a shape whose bind differs from the armature's rest is deformed into that rest (its import
+        # armature posed at the unified rest, the skin applied), so every shape follows the same bones.
+        rebound = 0
+        for obj in [o for o in bpy.data.objects if o.type == "MESH" and ginfo.get("rebind_shapes")]:
+            mod = next((m for m in obj.modifiers if m.type == "ARMATURE" and m.object is not None and m.object is not arma), None)
+            if mod is None:
+                continue
+            own = mod.object
+            used = {vg.name for vg in obj.vertex_groups}
+            worst = 0.0
+            for b in own.data.bones:
+                target = bone_lower.get(b.name.lower()) or _slot_for(b.name)
+                if b.name in used and target in arma.data.bones:
+                    worst = max(worst, ((own.matrix_world @ b.matrix_local).to_translation()
+                                        - (arma.matrix_world @ arma.data.bones[target].matrix_local).to_translation()).length)
+            if worst <= 0.5:
+                continue
+            for pb in own.pose.bones:
+                pb.matrix_basis.identity()
+            # Parents first: each bone's pose matrix is set in armature space once its parent is posed.
+            depth = lambda b: 0 if b.parent is None else 1 + depth(b.parent)
+            for pb in sorted(own.pose.bones, key=lambda pb: depth(pb.bone)):
+                target = bone_lower.get(pb.name.lower()) or _slot_for(pb.name)
+                if target in arma.data.bones:
+                    pb.matrix = own.matrix_world.inverted() @ arma.matrix_world @ arma.data.bones[target].matrix_local
+                    bpy.context.view_layer.update()
+            bpy.ops.object.select_all(action="DESELECT")
+            bpy.context.view_layer.objects.active = obj
+            obj.select_set(True)
+            bpy.ops.object.modifier_apply(modifier=mod.name)
+            obj.modifiers.new("Armature", "ARMATURE").object = arma
+            for pb in own.pose.bones:
+                pb.matrix_basis.identity()
+            rebound += 1
+        if rebound:
+            print(f"[blender] {cname}: {rebound} shapes re-bound from their own skin bind to the armature rest")
         for obj in list(bpy.data.objects):
             if obj is arma:
                 continue
@@ -803,7 +889,11 @@ def _run_blender(only: str, render_previews: bool) -> None:
             )
             low_name = obj.name.lower()
             is_gore = "gore" in low_name or low_name.startswith(("bodycap", "headcap", "legcap", "armcap"))
-            if excl or is_gore or obj.type != "MESH":
+            # Shapes the game hides or draws as effects (a glow card with no texture in the port) are left out by name.
+            dropped = any(low_name.startswith(d.lower()) for d in ginfo.get("drop_shapes", []))
+            if dropped:
+                print(f"[blender] {cname}: shape {obj.name} left out")
+            if excl or is_gore or dropped or obj.type != "MESH":
                 bpy.data.objects.remove(obj, do_unlink=True)
                 continue
             if obj.matrix_world != Matrix.Identity(4):
@@ -841,9 +931,11 @@ def _run_blender(only: str, render_previews: bool) -> None:
             print(f"[blender] {cname}: {len(folded_groups)} skin groups folded into their nearest skeleton ancestor: {sorted(folded_groups.items())[:30]}")
         if dropped_groups:
             print(f"[blender] {cname}: {len(dropped_groups)} skin groups with no bone in the armature: {sorted(g for g in dropped_groups if not g.startswith('FO4 Seg'))[:60]}")
-        _pbr_rebuild_for_nifs(mesh_nifs)
+        _pbr_rebuild_for_nifs(mesh_nifs, raw_greyscale=bool(ginfo.get("raw_greyscale")))
         if ginfo.get("hair_color"):
             _tint_hair(cname, visual_meshes, ginfo)
+        if ginfo.get("tint_shapes"):
+            _tint_shapes(cname, visual_meshes, ginfo["tint_shapes"])
 
         verts = [v.co for m in visual_meshes for v in m.data.vertices]
         if verts:

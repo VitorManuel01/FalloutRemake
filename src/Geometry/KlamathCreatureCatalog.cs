@@ -71,8 +71,8 @@ public static class KlamathCreatureCatalog
         // hair), about two thirds of an adult's height.
         new(ChildMalePid, "Child (Male)", ChildMaleModel, KlamathCreatureRig.CreaturePack, .0087f, 1.2f),
         new(ChildFemalePid, "Child (Female)", ChildFemaleModel, KlamathCreatureRig.CreaturePack, .0087f, 1.2f),
-        // The two Enclave bodies in the Canyon wear advanced power armor (art hanpwr): the classic APA (F34 CAPA) on the FO4
-        // power armor frame and skeleton (159 units), a little taller than a human.
+        // The two Enclave bodies in the Canyon wear advanced power armor (art hanpwr): the plain classic APA (F34 CAPA, no
+        // Tesla or other mods) on the FO4 power armor frame and skeleton (about 159 units), a little taller than a human.
         new(EnclavePersonPid, "Person", EnclavePowerArmorModel, KlamathCreatureRig.CreaturePack, .0128f, 2.05f),
         new(EnclaveArmoredPid, "Person in strange type of armor", EnclavePowerArmorModel, KlamathCreatureRig.CreaturePack, .0128f, 2.05f),
     };
