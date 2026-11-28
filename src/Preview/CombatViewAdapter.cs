@@ -473,11 +473,12 @@ public partial class TemplePreview
         OpenVats(player, foe);
     }
 
-    private void CloseCalledShot()
+    private void CloseCalledShot(bool keepCinematic = false)
     {
-        if (_calledShot == null) return;
+        // A VATS playback (cinematic camera, slow motion) outlives the view: closing combat ends it too.
+        if (_calledShot == null) { if (!keepCinematic && (_vatsCinematic || _vatsCamera != null)) CloseVats(); return; }
         VatsView view = _calledShot; _calledShot = null;
-        CloseVats();
+        CloseVats(keepCinematic);
         view.Visible = false; view.QueueFree();
     }
 
@@ -902,8 +903,8 @@ public partial class TemplePreview
                 detailedLines.Count > 0 ? string.Join("\n", detailedLines) : null);
         if (!ended) RefreshCombatView();
         // Keep the shooter posed until the last round and impact have been presented.
-        // Reactions also need their timeline because they fire after the mover's step.
-        else if ((hadReaction || hadFirearmAttack) && AnimateCombat && CombatAnimationBlocksInput) _finishAfterPresentation = true;
+        // Reactions also need their timeline because they fire after the mover's step; a VATS playback (its kill cam) too.
+        else if ((hadReaction || hadFirearmAttack || _vatsCinematic) && AnimateCombat && CombatAnimationBlocksInput) _finishAfterPresentation = true;
         else FinishCombat();
     }
 

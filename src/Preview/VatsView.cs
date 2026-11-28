@@ -371,3 +371,18 @@ public partial class VatsLeaderLines : Control
         }
     }
 }
+
+/// <summary>During a VATS playback, Space, Esc, Enter or a click skips the cinematic (the queued shots still run).</summary>
+public partial class VatsCinematicInput : Node
+{
+    public Action? Skip;
+
+    public override void _Input(InputEvent @event)
+    {
+        bool skip = @event is InputEventKey { Pressed: true, Echo: false, Keycode: Key.Space or Key.Escape or Key.Enter or Key.KpEnter }
+            || @event is InputEventMouseButton { Pressed: true };
+        if (!skip) return;
+        GetViewport().SetInputAsHandled();
+        Skip?.Invoke();
+    }
+}

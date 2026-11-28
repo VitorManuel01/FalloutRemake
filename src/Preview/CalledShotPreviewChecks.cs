@@ -164,8 +164,10 @@ public partial class TemplePreview
             view.ButtonFor(HitLocation.Eyes).EmitSignal(Button.SignalName.Pressed);
             view.ExecuteButton.EmitSignal(Button.SignalName.Pressed);
             AttackResolved attack = _combat!.Log.OfType<AttackResolved>().Last(a => a.AttackerId == "player");
-            if (_calledShot != null || attack.TargetId != near || attack.Location != HitLocation.Eyes || attack.Chance != eyes || GetViewport().GetCamera3D() != _camera)
+            if (_calledShot != null || attack.TargetId != near || attack.Location != HitLocation.Eyes || attack.Chance != eyes)
                 throw new InvalidDataException($"VATS targets: the switched target was not the one struck ({attack.TargetId}, {attack.Location}, {attack.Chance}%).");
+            for (int frame = 0; frame < 900 && VatsQueueBusy; frame++) await Frames(1);
+            if (VatsQueueBusy || GetViewport().GetCamera3D() != _camera || Engine.TimeScale != 1) throw new InvalidDataException("VATS targets: the playback did not hand back the isometric camera.");
             GD.Print($"VATS_TARGETS_OK: VATS opened on {far}, stepped to {near} in {steps} step(s) without spending AP or leaving VATS, kept the eyes, and struck {near}'s eyes at {eyes}% ({(attack.Hit ? "hit" : "miss")}).");
         }
         finally
@@ -236,9 +238,12 @@ public partial class TemplePreview
             if (_capture != null) { await Frames(20); await Capture(Path.ChangeExtension(_capture, "vats-queue.png")); }
 
             view.ExecuteButton.EmitSignal(Button.SignalName.Pressed);
-            if (_calledShot != null || GetViewport().GetCamera3D() != _camera) throw new InvalidDataException("VATS queue: executing did not close VATS.");
+            Camera3D? playback = GetViewport().GetCamera3D();
+            if (_calledShot != null || playback == _camera || playback?.Projection != Camera3D.ProjectionType.Perspective || _hud.Visible)
+                throw new InvalidDataException("VATS queue: executing did not close the aiming view and play through the VATS camera.");
             for (int frame = 0; frame < 900 && VatsQueueBusy; frame++) await Frames(1);
             if (VatsQueueBusy) throw new InvalidDataException("VATS queue: the queue never finished playing.");
+            if (GetViewport().GetCamera3D() != _camera || !_hud.Visible || Engine.TimeScale != 1) throw new InvalidDataException("VATS queue: the playback did not restore the isometric camera, HUD and speed.");
             AttackResolved[] shots = _combat!.Log.OfType<AttackResolved>().Where(a => a.AttackerId == "player").Skip(logBefore).ToArray();
             bool dropped = shots.Length == 1 && !foe.Alive;
             if (!(shots.Length == 2 || dropped) || shots[0].Location != HitLocation.Torso || (shots.Length == 2 && shots[1].Location != HitLocation.Head)
@@ -251,6 +256,91 @@ public partial class TemplePreview
         {
             _vatsRun.Clear();
             _combatSeed = null; DiscardCombat(); _combatEncounters = encounters; _checkingNavigation = checking;
+            if (checkpointBefore != null) File.WriteAllBytes(CheckpointPath, checkpointBefore); else if (File.Exists(CheckpointPath)) File.Delete(CheckpointPath);
+            ResetWalker(); if (_walkMode != walking) ToggleWalkMode();
+        }
+    }
+
+    /// <summary>
+    /// VATS 3D, fatia 4: the kill cam. With the creature at 1 HP (a fixture, as the overwatch check does) and four
+    /// aimed torso blows queued, the playback runs through the VATS camera; the blow that downs the creature slows the
+    /// presentation (Engine.TimeScale) and the shots after it are dropped by the rules' recheck. When it is over, the
+    /// isometric camera, the HUD and full speed are back, and the AP spent is exactly the blows actually struck.
+    /// </summary>
+    private async Task CheckVatsKillCam()
+    {
+        bool checking = _checkingNavigation, encounters = _combatEncounters, walking = _walkMode; _checkingNavigation = true; _combatEncounters = false;
+        byte[]? checkpointBefore = File.Exists(CheckpointPath) ? File.ReadAllBytes(CheckpointPath) : null;
+        async Task Frames(int count) { for (int i = 0; i < count; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
+        try
+        {
+            ResetWalker(); if (!_walkMode) ToggleWalkMode();
+            RequestWalk(24508); CompleteReadabilityWalk(); UseDoor(_layout!.Objects.Single(o => o.Source.Offset == FirstDoorOffset).Source.Key);
+            PreviewObject creature = _layout.Objects.Where(o => WorldSession.EncounterPids.Contains(o.Source.Header.Pid) && o.Source.Header.Elevation == _campaign!.Location.Elevation
+                    && Enumerable.Range(0, 6).Any(d => FalloutGrid.Neighbor(o.Source.Header.Tile, d) is int n && _reachable!.Distance(n) >= 0))
+                .OrderBy(o => FalloutGrid.Distance(o.Source.Header.Tile, _campaign!.Location.Hex)).ThenBy(o => o.Source.Offset).First();
+            string key = creature.Source.Key;
+            _combatSeed = 2031;
+            StartCombat(new CombatEncounter(_campaign!.Location, new[] { key }, "player"));
+            CombatantState player = _combat!.Get("player"), foe = _combat.Get(key);
+            int cost = CombatSession.AttackCost(player, HitLocation.Torso);
+            for (int guard = 0; guard < 200; guard++)
+            {
+                if (_combat == null) throw new InvalidDataException("VATS kill cam: the fight ended first.");
+                if (_combat.Active is { IsPlayer: false }) { UpdateCombat(EnemyTurnDelay); continue; }
+                bool beside = _combat.Preview(CombatActionProposal.Attack("player", key, HitLocation.Torso)).Status == CombatActionStatus.Ready;
+                if (beside) { player.ActionPoints = 4 * cost; foe.HitPoints = 1; break; }
+                CombatActionPreview plain = _combat.Preview(CombatActionProposal.Attack("player", key));
+                if (plain.Status == CombatActionStatus.OutOfRange && player.StepsAffordable(1) > 0
+                    && _combat.Movement.Path(player, h => FalloutGrid.Distance(h, foe.Hex) <= player.Weapon.Range) is { Length: > 0 } path)
+                    ApplyCombatResult(_combat.Execute(CombatActionProposal.Move("player", path[player.StepsAffordable(path.Length) - 1])));
+                else ApplyCombatResult(_combat.Execute(CombatActionProposal.EndTurn("player")));
+            }
+            if (_combat?.Active != player || foe.HitPoints != 1) throw new InvalidDataException("VATS kill cam: no turn beside the creature.");
+            int before = player.ActionPoints;
+            CombatSession fight = _combat;
+            int logBefore = fight.Log.OfType<AttackResolved>().Count(a => a.AttackerId == "player");
+
+            // The kill cam is presentation: it plays only when combat is animated (as the animation-gate checks force it).
+            _forceCombatAnimation = true;
+            for (int frame = 0; frame < 600 && CombatAnimationBlocksInput; frame++) await Frames(1);
+            OpenCalledShot(foe);
+            await Frames(2);
+            VatsView view = _calledShot ?? throw new InvalidDataException($"VATS kill cam: VATS did not open (busy {CombatAnimationBlocksInput}).");
+            for (int i = 0; i < 4; i++) view.ButtonFor(HitLocation.Torso).EmitSignal(Button.SignalName.Pressed);
+            if (view.QueuedCount != 4) throw new InvalidDataException($"VATS kill cam: queued {view.QueuedCount} of 4 torso blows.");
+            _vatsSlowMotionSeen = false;
+            bool captured = false;
+            view.ExecuteButton.EmitSignal(Button.SignalName.Pressed);
+            for (int frame = 0; frame < 1500 && VatsQueueBusy; frame++)
+            {
+                if (_capture != null && !captured && Engine.TimeScale < 1 && Time.GetTicksMsec() + 1200 < _vatsKillCamUntil)
+                {
+                    await Frames(12);
+                    await Capture(Path.ChangeExtension(_capture, "vats-killcam.png"));
+                    captured = true;
+                }
+                await Frames(1);
+            }
+            AttackResolved[] shots = fight.Log.OfType<AttackResolved>().Where(a => a.AttackerId == "player").Skip(logBefore).ToArray();
+            if (VatsQueueBusy) throw new InvalidDataException("VATS kill cam: the playback never ended.");
+            if (foe.Alive) throw new InvalidDataException($"VATS kill cam: four blows at 1 HP did not down the creature ({string.Join(", ", shots.Select(a => a.Hit ? "hit" : "miss"))}); pick another seed.");
+            if (!_vatsSlowMotionSeen) throw new InvalidDataException("VATS kill cam: the killing blow was not played in slow motion.");
+            // Seed 2031 downs it on the second blow, so the recheck must drop the last two.
+            if (shots.Length >= 4 || !shots[^1].Hit || shots.Take(shots.Length - 1).Any(a => a.Hit) || shots.Any(a => a.ActionPointsSpent != cost))
+                throw new InvalidDataException($"VATS kill cam: blows after the kill were struck ({string.Join(", ", shots.Select(a => a.Hit ? "hit" : "miss"))}).");
+            if (GetViewport().GetCamera3D() != _camera || Engine.TimeScale != 1 || _vatsCamera != null)
+                throw new InvalidDataException($"VATS kill cam: after the playback camera {GetViewport().GetCamera3D()?.Name}, time scale {Engine.TimeScale}.");
+            if (_combat == fight && before - player.ActionPoints != shots.Length * cost)
+                throw new InvalidDataException($"VATS kill cam: AP {before}→{player.ActionPoints} for {shots.Length} blow(s).");
+            GD.Print($"VATS_KILLCAM_OK: four torso blows queued on {key} at 1 HP; the playback ran through the VATS camera, blow {shots.Length} downed it in slow motion "
+                + $"(time scale {VatsKillCamTimeScale}), the other {4 - shots.Length} were dropped by the rules' recheck, and the isometric camera, HUD and full speed came back.");
+        }
+        finally
+        {
+            _vatsRun.Clear(); _forceCombatAnimation = false;
+            _combatSeed = null; DiscardCombat(); _combatEncounters = encounters; _checkingNavigation = checking;
+            Engine.TimeScale = 1;
             if (checkpointBefore != null) File.WriteAllBytes(CheckpointPath, checkpointBefore); else if (File.Exists(CheckpointPath)) File.Delete(CheckpointPath);
             ResetWalker(); if (_walkMode != walking) ToggleWalkMode();
         }
