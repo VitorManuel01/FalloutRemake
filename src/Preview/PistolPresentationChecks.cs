@@ -82,6 +82,7 @@ public partial class TemplePreview
         Assert(alignment > .9995f, $"The bore and tracer differ at the release frame (cosine {alignment}).");
         Assert(_sfxPlayer.RecentSfx.Any(s => Enumerable.Range(0, visual.Profile.FireVariants)
             .Any(variant => s.Path == visual.Profile.Fire(variant))), "The shot did not play the source firearm sample.");
+        if (visual.Profile.Pid == 94) await CheckCaravanRecoil(visual);
         if (_capture != null) await Capture(Path.ChangeExtension(_capture, "pistol-shot.png"));
         if (visual.Profile.CycleAfterShot)
         {
@@ -89,6 +90,7 @@ public partial class TemplePreview
             await WaitWhileF(() => PistolCheckClip != visual.Profile.Cycle, 3000);
             Assert(PistolCheckClip == visual.Profile.Cycle && visual.Model.Visible,
                 $"The source action clip did not cycle the firearm after its shot (current: {PistolCheckClip}, visible: {visual.Model.Visible}).");
+            if (visual.Profile.Pid == 161) await CheckRedRyderLever(visual);
         }
         await WaitWhileF(() => CombatAnimationBlocksInput, 5000);
         Assert(!fight.Turn.Over, "The training target must survive the test shot to exercise the player's reload action.");
@@ -127,6 +129,59 @@ public partial class TemplePreview
         Assert((visual.Profile.ReloadSounds ?? new[] { "MagOut", "MagIn", "BoltClose" })
             .All(cue => _sfxPlayer.RecentSfx.Any(s => s.Path == visual.Profile.Audio(cue))),
             "The authored reload did not play its source sounds.");
+    }
+
+    private async Task CheckCaravanRecoil(PistolVisual visual)
+    {
+        var (hinge, _, closed) = visual.NativeMechanisms.Single(part =>
+            visual.NativeSkeleton.GetBoneName(part.Bone) == "WeaponMagazine");
+        Vector3 firstBore = -visual.Muzzle.GlobalBasis.Z.Normalized();
+        Vector3 firstMain = visual.RightSupport.GlobalPosition, firstSupport = visual.LeftSupport.GlobalPosition;
+        AnimationPlayer player = _playerRig!.Player!;
+        double releasedAt = player.CurrentAnimationPosition;
+        Basis toModel = PistolGripBasis.Inverse();
+        FirearmGrip grip = visual.Profile.Grip!;
+        float hingeTravel = 0, hingeAngle = 0, recoil = 0, mainTravel = 0, supportTravel = 0, gripGap = 0;
+        void Sample()
+        {
+            if (PistolCheckClip != visual.Profile.Shot) return;
+            hingeTravel = Math.Max(hingeTravel, hinge.Position.DistanceTo(closed.Origin));
+            hingeAngle = Math.Max(hingeAngle, hinge.Basis.GetRotationQuaternion().AngleTo(closed.Basis.GetRotationQuaternion()));
+            gripGap = Math.Max(gripGap, visual.Model.ToGlobal(toModel * grip.PrimaryWrist).DistanceTo(visual.RightSupport.GlobalPosition));
+            gripGap = Math.Max(gripGap, visual.Model.ToGlobal(toModel * grip.SupportWrist).DistanceTo(visual.LeftSupport.GlobalPosition));
+            // The rest of the clip returns from the aimed pose to the ready stance.
+            if (player.CurrentAnimationPosition > releasedAt + .24) return;
+            recoil = Math.Max(recoil, firstBore.AngleTo(-visual.Muzzle.GlobalBasis.Z.Normalized()));
+            mainTravel = Math.Max(mainTravel, firstMain.DistanceTo(visual.RightSupport.GlobalPosition));
+            supportTravel = Math.Max(supportTravel, firstSupport.DistanceTo(visual.LeftSupport.GlobalPosition));
+        }
+
+        visual.NativeSkeleton.SkeletonUpdated += Sample;
+        try { await WaitWhileF(() => PistolCheckClip == visual.Profile.Shot, 1800); }
+        finally { visual.NativeSkeleton.SkeletonUpdated -= Sample; }
+        GD.Print($"CARAVAN_RECOIL: hinge {hingeTravel:F3} units / {Mathf.RadToDeg(hingeAngle):F2}°, bore {Mathf.RadToDeg(recoil):F2}°, hands {mainTravel:F3}/{supportTravel:F3} m, grip gap {gripGap:F3} m.");
+        Assert(hingeTravel < .01f && hingeAngle < Mathf.DegToRad(.25f) && recoil > Mathf.DegToRad(1f) && recoil < Mathf.DegToRad(10f)
+            && mainTravel > .01f && supportTravel > .01f && gripGap < .04f,
+            "The Caravan did not recoil with the shooter and the action closed.");
+    }
+
+    private async Task CheckRedRyderLever(PistolVisual visual)
+    {
+        FirearmGrip grip = visual.Profile.Grip!;
+        Vector3 supportContact = PistolGripBasis.Inverse() * grip.SupportWrist;
+        Vector3 primaryContact = PistolGripBasis.Inverse() * grip.PrimaryWrist;
+        float supportGap = 0, handTravel = 0;
+        void Sample()
+        {
+            supportGap = Math.Max(supportGap, visual.Model.ToGlobal(supportContact).DistanceTo(visual.LeftSupport.GlobalPosition));
+            handTravel = Math.Max(handTravel, visual.Model.ToGlobal(primaryContact).DistanceTo(visual.RightSupport.GlobalPosition));
+        }
+
+        visual.NativeSkeleton.SkeletonUpdated += Sample;
+        try { await WaitWhileF(() => PistolCheckClip == visual.Profile.Cycle, 2200); }
+        finally { visual.NativeSkeleton.SkeletonUpdated -= Sample; }
+        GD.Print($"RED_RYDER_LEVER: support gap {supportGap:F3} m, lever hand travel {handTravel:F3} m.");
+        Assert(supportGap < .02f && handTravel > .08f, "The lever action pulled the Red Ryder away from its support hand.");
     }
 
     private async Task CheckLeftPistolDraw(CarriedItem pistol)

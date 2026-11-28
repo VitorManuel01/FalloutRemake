@@ -1064,7 +1064,9 @@ public partial class TemplePreview
         }
         player.SpeedScale = (float)EffectiveAnimationSpeed;
         if (player.CurrentAnimation == clip) player.Stop();
-        player.Play(clip, .08);
+        // Finish entering the shotgun's recoil pose before its release marker.
+        double blend = rig.Pistol?.Profile.BreakAction == true && IsPistolShotClip(clip) ? .035 : .08;
+        player.Play(clip, blend);
         if (clip.StartsWith(CoverFirearmShootClip, StringComparison.Ordinal) && ActiveCombatCoverKind(rig) != CoverKind.None && target != null && IsInstanceValid(target))
         {
             Vector3 forward = target.GlobalPosition - node.GlobalPosition;

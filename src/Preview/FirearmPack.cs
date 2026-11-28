@@ -16,7 +16,8 @@ public partial class TemplePreview
 
     private sealed record FirearmProfile(int Pid, string Folder, int FireVariants, bool EjectsOnShot = true,
         bool TwoHanded = false, int AutomaticRpm = 0, FirearmGrip? Grip = null,
-        string[]? ReloadSounds = null, bool CycleAfterShot = false, bool EjectsDuringCycle = false, int BurstRecordingRounds = 0)
+        string[]? ReloadSounds = null, bool CycleAfterShot = false, bool EjectsDuringCycle = false, int BurstRecordingRounds = 0,
+        bool BreakAction = false, bool LeverAction = false)
     {
         public string Model => $"res://Assets/Weapons/WeaponPack/{Folder}.glb";
         public string Reload => Folder + "_Reload";
@@ -42,14 +43,14 @@ public partial class TemplePreview
         [22] = new(22, "Alex14mm", 1),
         [23] = new(23, "R91", 1, TwoHanded: true, AutomaticRpm: 647, BurstRecordingRounds: 8,
             Grip: new(new Vector3(5.015f, -4.639f, -.802f), new Vector3(-5.359f, 22.803f, -2.692f))),
-        [94] = new(94, "CaravanShotgun", 1, EjectsOnShot: false, TwoHanded: true,
+        [94] = new(94, "CaravanShotgun", 1, EjectsOnShot: false, TwoHanded: true, BreakAction: true,
             Grip: new(new Vector3(4.897f, -3.780f, -.422f), new Vector3(-4.741f, 21.709f, -1.873f)),
             ReloadSounds: new[] { "Raise", "ActionOpen", "ShellInsert", "ActionClose", "ReturnGrab" }),
         [122] = new(122, "MauserC96", 4,
             Grip: new(new Vector3(3.173f, -5.850f, -3.292f), new Vector3(-4.725f, -3.954f, -7.346f))),
         [143] = new(143, "DKS501", 1, EjectsOnShot: false, TwoHanded: true, CycleAfterShot: true, EjectsDuringCycle: true,
             Grip: new(new Vector3(4.752f, -4.651f, -.296f), new Vector3(-5.274f, 15.745f, -2.815f))),
-        [161] = new(161, "RedRyder", 1, EjectsOnShot: false, TwoHanded: true, CycleAfterShot: true,
+        [161] = new(161, "RedRyder", 1, EjectsOnShot: false, TwoHanded: true, CycleAfterShot: true, LeverAction: true,
             Grip: new(new Vector3(4.729f, -5.289f, -.217f), new Vector3(-4.379f, 22.175f, -2.243f)),
             ReloadSounds: new[] { "ReloadStart", "MagIn", "BoltOpen", "BoltClose" }),
     };
@@ -94,7 +95,8 @@ public partial class TemplePreview
         Transform3D poseToWeapon = skeleton.GetBoneGlobalPose(root).AffineInverse();
         Transform3D gltfToNif = new(PistolGripBasis, Vector3.Zero);
         Transform3D nifToGltf = gltfToNif.AffineInverse();
-        bool animated = IsPackShot(clip) || IsPackReload(clip) || IsPackCycle(clip);
+        // The shared firing clip has unrelated internal magazine tracks. A break action opens only on reload.
+        bool animated = IsPackReload(clip) || !visual.Profile.BreakAction && (IsPackShot(clip) || IsPackCycle(clip));
         foreach (var (node, part, rest) in visual.NativeMechanisms)
         {
             if (part < 0) continue;

@@ -58,6 +58,7 @@ public partial class TemplePreview
         public bool ShotPending => Shots.Count > 0 || SolvedShot != null;
         public Vector3? ReleasedAim { get; set; }
         public Vector3? BurstAim { get; set; }
+        public Transform3D? ShotAimCorrectionInWorld { get; set; }
         public Func<Vector3>? AttackAim { get; set; }
         public FirearmPoseModifier? PoseModifier { get; set; }
         public (Node3D Node, int Bone, Transform3D Neutral)[] NativeMechanisms { get; } = model.GetChildren().OfType<Node3D>()
@@ -181,6 +182,7 @@ public partial class TemplePreview
             visual.AttackAim = null;
             visual.ReleasedAim = null;
             visual.BurstAim = null;
+            visual.ShotAimCorrectionInWorld = null;
             visual.Model.Hide();
             return;
         }
