@@ -57,6 +57,8 @@ BA2_SOURCES: list[Path] = [
     FO4_DATA / "FalloutNV34 - Main.ba2",
     FO4_DATA / "FalloutNV34 - Textures.ba2",
     FO4_DATA / "FalloutNV34_2 - Textures.ba2",
+    FO4_DATA / "F34_ClassicPowerArmor - Main.ba2",
+    FO4_DATA / "F34_ClassicPowerArmor - Textures.ba2",
 ]
 
 _RAT = "meshes/actors/fnv34giantrat/"
@@ -144,7 +146,31 @@ CHILD_ANIMATIONS: list[tuple[str, str, bool, bool]] = [
 ]
 _CA = _HUMAN + "characterassets/"
 
+_PA = "meshes/actors/powerarmor/"
+_CAPA = _PA + "capa/"
+_HUMAN_SKEL = _CA + "skeleton.hkx"
+# Power armor plays the character clips (same bone names on its own skeleton) besides its few own ones.
+POWER_ARMOR_ANIMATIONS: list[tuple] = [
+    ("Idle", _HA + "mt/neutral/posea_idle1.hkx", True, False, _HUMAN_SKEL),
+    ("IdleCombat", _PA + "animations/h2h/idle.hkx", True, False),
+    ("WalkForward", _HA + "mt/neutral/walkforward.hkx", True, False, _HUMAN_SKEL),
+    ("RunForward", _HA + "mt/neutral/runforward.hkx", True, False, _HUMAN_SKEL),
+    ("Attack1", _PA + "animations/h2h/attackstandinga.hkx", False, False),
+    ("Attack2", _PA + "animations/h2h/attackstandingb.hkx", False, False),
+    ("Attack3", _PA + "animations/h2h/attackforwarda.hkx", False, False),
+    ("Hit_React", _HA + "mt/neutral/hitchestfront.hkx", False, False, _HUMAN_SKEL),
+    ("Death1", _HA + "deathback01.hkx", False, False, _HUMAN_SKEL),
+    ("Death2", _HA + "deathchest01.hkx", False, False, _HUMAN_SKEL),
+]
+
 CREATURES: dict[str, dict[str, Any]] = {
+    "KlamathEnclavePowerArmor": {
+        "skeleton_nif": _PA + "characterassets/skeleton.nif",
+        "skeleton_hkx": _PA + "characterassets/skeleton.hkx",
+        "nif": [_PA + "characterassets/frame.nif", _CAPA + "pa_capa_body.nif", _CAPA + "pa_capa_helmet.nif",
+                _CAPA + "pa_capa_larm.nif", _CAPA + "pa_capa_rarm.nif", _CAPA + "pa_capa_lleg.nif", _CAPA + "pa_capa_rleg.nif"],
+        "animations": POWER_ARMOR_ANIMATIONS,
+    },
     "KlamathChildMale": {
         "skeleton_nif": _CA + "skeleton.nif",
         "skeleton_hkx": _CA + "skeleton.hkx",
@@ -277,9 +303,12 @@ def _extract_all() -> None:
         skel_nif = extract_one(spec["skeleton_nif"])
         skel_hkx = extract_one(spec["skeleton_hkx"])
         anims_out = []
-        for clip, rel, loop, rev in spec["animations"]:
+        for clip, rel, loop, rev, *names_skel in spec["animations"]:
             disk = extract_one(rel)
-            anims_out.append({"clip": clip, "source_hkx": rel, "path": str(disk) if disk else None, "loop": loop, "reverse": rev})
+            # A clip authored on another skeleton (power armor playing the character clips) names its tracks through it.
+            names_disk = extract_one(names_skel[0]) if names_skel else None
+            anims_out.append({"clip": clip, "source_hkx": rel, "path": str(disk) if disk else None, "loop": loop, "reverse": rev,
+                              "names_skeleton": str(names_disk) if names_disk else None})
         nif_list = spec["nif"] if isinstance(spec["nif"], list) else [spec["nif"]]
         meshes = [extract_nif_tree(n) for n in nif_list]
         manifest["creatures"][cname] = {
@@ -836,6 +865,7 @@ def _run_blender(only: str, render_previews: bool) -> None:
         exported_clip_names: list[str] = []
         created_actions: dict[str, Any] = {}
 
+        names_cache: dict[str, Any] = {}
         for ainfo in ginfo["animations"]:
             clip_name = ainfo["clip"]
             hkx_str = ainfo.get("path")
@@ -850,11 +880,16 @@ def _run_blender(only: str, render_previews: bool) -> None:
             if anim_data.num_frames <= 0:
                 continue
 
+            names_from = skel_hkx
+            if ainfo.get("names_skeleton"):
+                names_from = names_cache.get(ainfo["names_skeleton"])
+                if names_from is None:
+                    names_from = names_cache[ainfo["names_skeleton"]] = anim_fo4.load_fo4_skeleton(ainfo["names_skeleton"])
             indices = anim_data.track_to_bone_indices
             if indices:
-                track_bone_names = [skel_hkx.bones[i] if 0 <= i < len(skel_hkx.bones) else "" for i in indices]
+                track_bone_names = [names_from.bones[i] if 0 <= i < len(names_from.bones) else "" for i in indices]
             else:
-                track_bone_names = skel_hkx.bones[: anim_data.num_tracks]
+                track_bone_names = names_from.bones[: anim_data.num_tracks]
 
             # For reversed get-up clips used as Death1/Death2, compress duration slightly (~0.75x) for crisp fall gravity!
             total_frames = anim_data.num_frames

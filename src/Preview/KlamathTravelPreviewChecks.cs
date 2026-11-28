@@ -767,7 +767,8 @@ public partial class TemplePreview
                 "Mr. Handy did not show its active, selectable FO4 model.");
             Assert(new[] { body, otherBody }.All(source => FriendlyIsCorpse(source)
                 && _bodies[source.Source.Key] is { Visible: true, CollisionLayer: 1 } corpse
-                && corpse.HasMeta("defeated") && Mathf.IsEqualApprox(corpse.GetChild<MeshInstance3D>(0).RotationDegrees.Z, 90))
+                && corpse.HasMeta("defeated") && _creatureModels.TryGetValue(source.Source.Key, out ActorRig? armor)
+                && armor.Spec.Path == KlamathCreatureCatalog.EnclavePowerArmorModel && armor.CorpseApplied)
                 && !_campaign.Defeated.Any(entry => entry.Map == PrologueWorldMap.Canyon),
                 "The two original Enclave bodies were not presented as native corpses.");
             Assert(_layout!.Objects.Count(o => o.Source.Header.Pid is >= 0x020006A1 and <= 0x020006A6 && _bodies[o.Source.Key].Visible) == 6,

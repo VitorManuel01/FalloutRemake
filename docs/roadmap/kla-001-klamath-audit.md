@@ -1775,7 +1775,8 @@ presets FO4 do `ChosenOne`. A roupa segue a arte do critter na RPU (`art/critter
 - [CreatureModels.cs](../../src/Preview/CreatureModels.cs) resolve, em ordem: a tabela de criaturas, Arroyo, Klamath e
   as túnicas.
 
-**Fica de fora.** O corpo de power armor do Canyon (`hanpwr`), que continua com a forma provisória.
+**Fica de fora.** Nada do elenco de Klamath: os robôs, as crianças e os corpos de power armor entraram nas
+subseções abaixo.
 
 ### Robôs (27/11/2026, pedido do usuário)
 
@@ -1809,6 +1810,19 @@ Mall, `kchild`) ganharam `KlamathChildMale.glb` e `KlamathChildFemale.glb`:
   ficam no lugar, sem deslocamento de raiz.
 - **Tamanho:** cerca de dois terços de um adulto.
 - **Alcance:** o mapeamento é por PID, então vale para essas crianças em qualquer mapa.
+
+### Corpos de power armor do Canyon (27/11/2026, pedido do usuário)
+
+Os dois corpos do Enclave no Canyon (`Person` `0x01000123` e `Person in strange type of armor` `0x01000124`, arte
+`hanpwr`, sem script) usam `KlamathEnclavePowerArmor.glb`:
+- **Peças:** a power armor avançada clássica (CAPA, do `F34_ClassicPowerArmor`: corpo, capacete, braços e pernas) sobre
+  a armação e o esqueleto de power armor do FO4. A escala é a de um humano; com a armadura, fica pouco mais alto.
+- **Animações:** a power armor do FO4 usa os clipes de personagem, com os mesmos nomes de ossos noutro esqueleto.
+  Cada clipe pode trazer o esqueleto em que foi gravado, e as faixas casam pelo nome. Os golpes e a pose de combate
+  vêm de `powerarmor/animations/h2h`.
+- **No Canyon:** os corpos aparecem caídos pelo clipe de morte (`CorpseApplied`), e a checagem do Canyon passou a
+  esperar isso, não mais a cápsula deitada.
+- **Tamanho do arquivo:** o GLB tem 36 MB (68 texturas da CAPA e da armação).
 
 
 **Verificação.**

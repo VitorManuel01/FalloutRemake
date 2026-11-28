@@ -38,6 +38,8 @@ public static class KlamathCreatureCatalog
     public const int MrHandyPid = 0x010000AC;      // Canyon 1 (kcrob)
     public const int ChildMalePid = 0x01000034;    // Downtown 3, Mall 2 (kchild)
     public const int ChildFemalePid = 0x01000035;  // Downtown 3, Mall 2 (kchild)
+    public const int EnclavePersonPid = 0x01000123;     // Canyon 1 body, no script (art hanpwr)
+    public const int EnclaveArmoredPid = 0x01000124;    // Canyon 1 body, no script (art hanpwr)
 
     public const string RatModel = CreatureDir + "KlamathRat.glb";
     public const string MoleRatModel = CreatureDir + "KlamathMoleRat.glb";
@@ -47,6 +49,7 @@ public static class KlamathCreatureCatalog
     public const string RepairBotModel = CreatureDir + "KlamathRepairBot.glb";
     public const string ChildMaleModel = CreatureDir + "KlamathChildMale.glb";
     public const string ChildFemaleModel = CreatureDir + "KlamathChildFemale.glb";
+    public const string EnclavePowerArmorModel = CreatureDir + "KlamathEnclavePowerArmor.glb";
     public const string BrahminModel = CreatureDir + "Brahmin.glb";
     public const string PigRatModel = KlamathSceneryCatalog.CreaturesDir + "PigRat.glb";
 
@@ -68,6 +71,10 @@ public static class KlamathCreatureCatalog
         // hair), about two thirds of an adult's height.
         new(ChildMalePid, "Child (Male)", ChildMaleModel, KlamathCreatureRig.CreaturePack, .0087f, 1.2f),
         new(ChildFemalePid, "Child (Female)", ChildFemaleModel, KlamathCreatureRig.CreaturePack, .0087f, 1.2f),
+        // The two Enclave bodies in the Canyon wear advanced power armor (art hanpwr): the classic APA (F34 CAPA) on the FO4
+        // power armor frame and skeleton (159 units), a little taller than a human.
+        new(EnclavePersonPid, "Person", EnclavePowerArmorModel, KlamathCreatureRig.CreaturePack, .0128f, 2.05f),
+        new(EnclaveArmoredPid, "Person in strange type of armor", EnclavePowerArmorModel, KlamathCreatureRig.CreaturePack, .0128f, 2.05f),
     };
 
     public static KlamathCreatureSpec? For(int pid) => Creatures.FirstOrDefault(c => c.Pid == pid);

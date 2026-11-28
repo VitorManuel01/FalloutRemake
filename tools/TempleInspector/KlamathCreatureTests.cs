@@ -9,7 +9,7 @@ internal static class KlamathCreatureTests
 {
     public static void Run(Action<string, Action> check)
     {
-        check("KLA-001 3D Klamath creature catalog maps the rodents, the Weak Brahmin, the Tough Pig Rat, the robots and the children", () =>
+        check("KLA-001 3D Klamath creature catalog maps the rodents, the Weak Brahmin, the Tough Pig Rat, the robots, the children and the Enclave bodies", () =>
         {
             // The non-human creatures of the RPU roster (--klamath-report) that had no model: each maps once, to its rig.
             Assert(KlamathCreatureCatalog.For(KlamathCreatureCatalog.RatPid) is { Rig: KlamathCreatureRig.CreaturePack, ModelPath: KlamathCreatureCatalog.RatModel });
@@ -29,6 +29,9 @@ internal static class KlamathCreatureTests
             Assert(KlamathCreatureCatalog.For(KlamathCreatureCatalog.MrHandyPid) is { Rig: KlamathCreatureRig.CreaturePack, ModelPath: KlamathCreatureCatalog.MrHandyModel });
             Assert(KlamathCreatureCatalog.For(KlamathCreatureCatalog.SentryBotPid) is { ModelPath: KlamathCreatureCatalog.SentryBotModel });
             Assert(KlamathCreatureCatalog.For(KlamathCreatureCatalog.RepairBotPid) is { ModelPath: KlamathCreatureCatalog.RepairBotModel, Height: < 1.92f });
+            // The Canyon's two Enclave bodies share the advanced power armor model.
+            Assert(KlamathCreatureCatalog.For(KlamathCreatureCatalog.EnclavePersonPid) is { ModelPath: KlamathCreatureCatalog.EnclavePowerArmorModel }
+                && KlamathCreatureCatalog.For(KlamathCreatureCatalog.EnclaveArmoredPid) is { ModelPath: KlamathCreatureCatalog.EnclavePowerArmorModel });
             // The children: one model per sex, about two thirds of an adult (1.92 hexes).
             Assert(KlamathCreatureCatalog.For(KlamathCreatureCatalog.ChildMalePid) is { ModelPath: KlamathCreatureCatalog.ChildMaleModel, Height: < 1.4f and > 1f });
             Assert(KlamathCreatureCatalog.For(KlamathCreatureCatalog.ChildFemalePid) is { ModelPath: KlamathCreatureCatalog.ChildFemaleModel, Height: < 1.4f and > 1f });
