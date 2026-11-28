@@ -1724,12 +1724,12 @@ worktree (`CreatureModels`, `CombatViewAdapter`).
 | Item | Script ou origem | Tipo | Onde está descrito |
 |---|---|---|---|
 | Alarme de invasão e furto do estoque | `trespass`, `stuff` (MVAR 17 dos Duntons) | regra | seção 9 |
-| Mensagem de entrada ao pisar no gatilho | `ktsmoke` (`spatial_p_proc`, mensagem 100 uma vez) | texto | — |
-| Placas que aparecem conforme a reputação | `zswsign` (`set_obj_visibility` por GVAR 1 e `beacon_rep`) | apresentação | — |
+| ~~Mensagem de entrada ao pisar no gatilho~~ | `ktsmoke` (`spatial_p_proc`, mensagem 100 uma vez) | texto | feita na seção 46 |
+| ~~Placas que aparecem conforme a reputação~~ | `zswsign` (`set_obj_visibility` por GVAR 1 e `beacon_rep`) | apresentação | feito na seção 46 |
 | Portas e fogo animados | `csopen3`, `animfrvr` | apresentação | — |
-| Iluminação sazonal e mensagem de entrada do Canyon | `map_enter_p_proc` dos mapas, `klacanyn` | apresentação | seções 24 e 31 |
-| Balão sobre a cabeça nas falas espontâneas | `float_msg` dos moradores | apresentação | seções 27 e 28 |
-| Estado do vício no HUD | perk 57 | apresentação | seção 35 |
+| Iluminação sazonal (a mensagem de entrada do Canyon entrou na fatia 26) | `map_enter_p_proc` dos mapas, `klacanyn` | apresentação | seções 24 e 31 |
+| ~~Balão sobre a cabeça nas falas espontâneas~~ | `float_msg` dos moradores | apresentação | feito na seção 46 |
+| Estado do vício no HUD (a ficha passou a mostrar o vício na seção 46) | perk 57 | apresentação | seções 35 e 46 |
 | Contador Geiger | PIDs 52 e 207, ausentes dos mapas | regra | seção 36 |
 | `pickup_p_proc` dos geckos | `zcgecko` (não alcançável) | regra | seção 37 |
 | Pé de cabra, ferramentas, trancar e plantar armadilha | `kivicdor` (`Pry_Door`, `Set_Lock`, `Set_Trap`) | regra | seção 43 |
@@ -1835,3 +1835,97 @@ Os dois corpos do Enclave no Canyon (`Person` `0x01000123` e `Person in strange 
   - o Sentry Bot com o modelo (asserção antes de `KLA001_TOXIC_SENTRY_OK`) e o Mr. Handy com o modelo, ativo e
     selecionável (asserção antes de `KLA001_CANYON_OK`).
 - `Validate-Temple.ps1`: 36/36 passos na RPU (com os dois marcadores novos) e 34/34 no Vanilla.
+
+## 46. Pendências de apresentação do KLA-001 (27/11/2026, depois do encerramento)
+
+Pedido do usuário: tratar o que a seção 44 deixou de fora na camada de apresentação.
+
+### Balões das falas espontâneas
+
+As falas que os moradores soltam sozinhos (`float_msg` nos `critter_p_proc` das seções 27–29) agora aparecem também em
+balão sobre a cabeça de quem falou, com a cor do código do `float_msg`. Antes iam só para o log do HUD.
+
+- **Runtime.** `RunTownsfolkRemark` e a saída do Smiley pela caverna põem os `IntFloatEvent` do intérprete numa fila,
+  `WorldSession.TakeScriptFloats` ([WorldScriptFloats.cs](../../src/Runtime/WorldScriptFloats.cs)). A fila guarda no
+  máximo 32 balões, porque os relatórios headless não a esvaziam. Um reset do mundo de scripts a limpa.
+- **Apresentação.** `StartCritterRuns` desenha cada balão com o `FloatingSpeechOverlay` já existente.
+  - O balão de uma criatura do catálogo de Klamath fica 0,3 hex acima da altura do modelo, então o das crianças fica
+    mais baixo que o de um adulto.
+  - As conversas por clique já desenhavam os `float_msg` (`ShowScriptFloats`).
+
+### O cheiro de fumaça (`ktsmoke.int`)
+
+O `ktsmoke.int` RPU tem 320 bytes e SHA-256 `9497B3D9…3FB5B84F`. Lido por instruções, o `spatial_p_proc` é:
+
+```
+if (source_obj == dude_obj && LVAR 0 == 0) { LVAR 0 += 1; display_msg(message_str(740, 100)); }
+```
+
+- **Onde fica.** Há um único spatial em Downtown: SID `0x01000002`, hex 14690, elevação 0, raio 4. Fica numa sala com
+  fogão atrás de uma porta fechada e destrancada, não na casa do Vic.
+- **A mensagem.** A 100 da lista 740 é "This room smells strongly of woodsmoke."
+- **Runtime.** `EnterTriggerHex` ([WorldKlamathTrigger.cs](../../src/Runtime/WorldKlamathTrigger.cs)) roda os spatials
+  presos por caminho, tamanho e hash a cada hex em que o dude entra andando, como o CE faz depois de cada passo.
+  - Aparece uma vez por spatial. O LVAR 0 é o local do próprio script e vai para o checkpoint junto com os outros.
+  - No preview, a linha vai para o status e para o log do HUD (`StepOnTrigger`, no laço de passos de `TempleNavigation`).
+
+### As placas de procurado (`zswsign.int`)
+
+O `zswsign.int` RPU tem 1378 bytes e SHA-256 `851AF3B8…22728E6F7BE`. Está nas duas Wanted Signs de Downtown, nos hexes
+19295 e 19343. Lido por instruções:
+
+```
+beacon_rep: var 0 = GVAR 0; if (has_trait(TRAIT_PERK, dude, 95)) var 0 *= 2; return var 0;
+map_enter_p_proc: if (metarule(22, 0) == 0) {
+    if (GVAR 1 >= 2 || beacon_rep() <= -500) set_obj_visibility(self, 0); else set_obj_visibility(self, 1); }
+```
+
+- **As variáveis.** No `vault13.gam`, o GVAR 0 é `GVAR_PLAYER_REPUTATION` (karma), o GVAR 1 é
+  `GVAR_CHILDKILLER_REPUTATION` e o perk 95 é Karma Beacon.
+- **Runtime.** [WorldKlamathSigns.cs](../../src/Runtime/WorldKlamathSigns.cs) roda isso na entrada de cada mapa
+  (`RunKlamathEntry`). O `EffectiveObject` projeta a placa escondida, e o preview não a desenha.
+- **Diferença para o CE.** O checkpoint não tem campo para visibilidade de cenário, e o contrato dele não foi
+  alterado. Depois de um load, a placa é avaliada pelas variáveis restauradas. O resultado só diverge da última
+  entrada se o karma ou o GVAR 1 mudaram com o dude parado no mapa.
+
+### Ficha de personagem: radiação e vício
+
+- **"Radiated" acende com radiação diferente de zero.** É o `critterGetRadiation(gDude) != 0` do
+  `character_editor.cc` do CE. A radiação existe desde a fatia 29, e a dica que dizia o contrário saiu.
+- **A pasta de karma mostra o vício.** Com o vício do RadAway (GVAR 25), aparecem o cabeçalho "Addictions"
+  (`editor.msg` 4001/4101) e a linha do RadAway (1008/1108). É o bloco `gAddictionReputationVars` do CE, onde o
+  RadAway é o índice 4.
+
+### O que fica de fora, e por quê
+
+- **Iluminação sazonal.** Os `map_enter_p_proc` e `map_update_p_proc` dos mapas fazem um ciclo de dia e noite por
+  estação. O `set_light_level` vai de 49 a 100, e a hora de amanhecer e anoitecer muda com o mês. No `klamall`, por
+  exemplo:
+  - meses 3–4 e 9–10: amanhece das 6h às 7h e anoitece das 18h às 19h;
+  - meses 5–8: das 5h às 6h e das 19h às 20h;
+  - inverno: das 7h às 8h e das 17h às 18h.
+
+  O remake ainda não tem iluminação por hora em nenhum mapa. Aplicá-la escureceria a luz das cenas de Klamath, que o
+  Gemini está afinando, então fica para uma decisão do usuário.
+- **Indicador `ADDICT` no HUD.** O HUD modular não tem indicadores de estado; nem o veneno aparece lá. É peça nova de
+  HUD, não pendência de Klamath.
+- **`animfrvr` (fogo, fumaça e moscas).** O script só põe o sprite em `animate_forever`.
+  - No 3D, o fogo já é animado (VFX do Gemini).
+  - Os sprites de fumaça e moscas são suprimidos de propósito em `KlamathSceneryCatalog` (`SuppressOnly`).
+- **`csopen3`.** Está em duas geladeiras de Downtown, não em portas.
+  - O script fecha e destranca a geladeira na entrada e a fecha 3 s depois do uso.
+  - O modelo 3D da geladeira não tem estado aberto, então não haveria nada a mostrar.
+- **Brâmanes de Downtown (`zcbrahmn`).** Continuam como na seção 44. O balão ":: GRUNT ::" já teria onde aparecer, mas o
+  mesmo timer cria o esterco, que precisa de cenário criado por script e salvo no checkpoint.
+
+
+**Verificação.**
+- Self-test com 738 grupos.
+- `--klamath-talk-report` na RPU:
+  - as falas da `kcbgirl`, da `kcbhcust` e da `kcggcust` têm o balão com o mesmo falante (cor 8);
+  - `Woodsmoke`: a linha aparece uma vez no hex 15489, não na segunda entrada e não depois do save/load;
+  - `WantedSigns`: as duas placas começam escondidas. Ficam escondidas com karma −499 e GVAR 1 = 1 e aparecem com
+    karma −500 ou GVAR 1 = 2. Com karma −500 continuam visíveis depois de ir ao Mall e voltar a Downtown.
+- `--klamath-test` headless: antes de `KLA001_TOWNSFOLK_MODELS_OK`, o balão de um morador e o de uma criança se ancoram
+  nos modelos, o da criança mais baixo, e as duas Wanted Signs estão escondidas.
+- `Validate-Temple.ps1` com 36/36 passos na RPU e 34/34 no Vanilla.

@@ -45,8 +45,10 @@ public partial class TemplePreview
         }
         if (_campaign.CurrentMap == PrologueWorldMap.ToxicCaves)
             ShowSmileyLines();
-        // KLA-001 slice 23: what the townsfolk floated on their own (the balloon over the head is not drawn).
+        // KLA-001 slice 23: what the townsfolk floated on their own goes to the log, and the balloon over the head of
+        // whoever floated it (float_msg's color code).
         foreach (string line in _campaign.TakeTownsfolkLines()) _hud.Modular.AppendLog("exploration", line, repeat: true);
+        foreach (ScriptFloat balloon in _campaign.TakeScriptFloats()) ShowFloatingSpeech(balloon.Speaker, balloon.Text, balloon.Color);
     }
 
     /// <summary>KLA-001 slice 24: a townsperson's dialogue_system_enter (Jenny after Sally's talk). The dude stops at his

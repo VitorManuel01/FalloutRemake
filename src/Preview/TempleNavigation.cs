@@ -398,6 +398,7 @@ public partial class TemplePreview
                 if (hasEscort) _travel.MoveTo(hex, entered.Skip(step + 1).Concat(ahead));
                 else _travel.MoveTo(hex);
                 if (StepOnGoo()) return true;
+                StepOnTrigger();
                 if (followsOnWalk) StartCritterRuns();
                 if (OpenToxicElevatorAt(hex)) return true;
                 if (StepOnTraps(hex)) break;
@@ -427,6 +428,7 @@ public partial class TemplePreview
             {
                 _travel.MoveTo(_walker.CurrentHex, ahead);
                 if (StepOnGoo()) return true;
+                StepOnTrigger();
                 if (followsOnWalk) StartCritterRuns();
                 if (OpenToxicElevatorAt(_walker.CurrentHex)) return true;
             }

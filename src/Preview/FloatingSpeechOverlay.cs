@@ -442,6 +442,8 @@ public partial class TemplePreview
             {
                 0x01000009 or 0x01000050 or 0x01000051 or 0x01000053 or 0x01000056 or 0x0100017E or 0x01000005 => 1.25f, // dog/gecko/ant/radscorpion
                 0x0100000A => 1.95f, // brahmin
+                // KLA-001: the Klamath creatures, robots and children float just above their model's height.
+                int pid when KlamathCreatureCatalog.For(pid) is { } klamath => klamath.Height + .3f,
                 _ => 2.08f
             };
         }

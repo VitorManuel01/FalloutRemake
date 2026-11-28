@@ -609,9 +609,9 @@ public sealed partial class WorldSession
         _programGlobals.Clear();
         _talk = null; _scriptGlobals.Clear(); _scriptMapVars.Clear(); _scriptLocals.Clear(); _npcReceived.Clear(); _knownAreas.Clear();
         _scriptExperience = 0; _scriptSkillPoints = new int[CharacterSkill.Count];
-        ResetSpawnedCritters(); _scriptHidden.Clear();
+        ResetSpawnedCritters(); _scriptHidden.Clear(); _signShown.Clear();
         _grazingTorrTimer = null;
-        _smileyPosition = null; _smileySkinning = false; _smileyLines.Clear();
+        _smileyPosition = null; _smileySkinning = false; _smileyLines.Clear(); _scriptFloats.Clear();
         _ratCollapse = null; _ratRubble = Array.Empty<MapObject>(); _ratCollapseLines.Clear();
         // The boxes' restock and the goods talks moved belong to this script world (their box locals are cleared above).
         foreach (var area in _areas.Values) area.Items.ClearKlamathMerchantState();

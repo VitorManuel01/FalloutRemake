@@ -122,6 +122,19 @@ public partial class TemplePreview
         Assert(children.Length == 6 && children.All(c => _creatureModels.TryGetValue(c.Source.Key, out ActorRig? kid)
             && kid.Spec.Path == (c.Source.Header.Pid == KlamathCreatureCatalog.ChildMalePid ? KlamathCreatureCatalog.ChildMaleModel : KlamathCreatureCatalog.ChildFemaleModel)
             && kid.Player?.HasAnimation("WalkForward") == true), $"Downtown's {children.Length} children do not carry their FO4 child models.");
+        // The townsfolk's float_msg balloons (TakeScriptFloats) anchor above the head of the model that floated them: a child's
+        // sits lower than an adult's.
+        PreviewObject girl = townsfolk.FirstOrDefault(o => ArroyoNpcCatalog.NormalizeScript(ScriptNameFor(o.Source)) == "kcbgirl") ?? townsfolk[0];
+        ShowFloatingSpeech(girl.Source.Key, "Go talk to Sally if you want some action.", 8);
+        ShowFloatingSpeech(children[0].Source.Key, "::Giggle::", 8);
+        Assert(_floatingSpeech.ContainsKey(girl.Source.Key) && TryGetActorHeadWorldPosition(girl.Source.Key, out Vector3 girlHead)
+            && TryGetActorHeadWorldPosition(children[0].Source.Key, out Vector3 kidHead)
+            && kidHead.Y - _creatureModels[children[0].Source.Key].Node.GlobalPosition.Y < girlHead.Y - _creatureModels[girl.Source.Key].Node.GlobalPosition.Y,
+            "The townsfolk's balloons do not anchor above their Klamath models.");
+        ClearFloatingSpeech();
+        // zswsign: with karma 0 and no childkiller reputation, Downtown's two Wanted Signs stay hidden (map_enter_p_proc).
+        PreviewObject[] wanted = _layout.Objects.Where(o => ArroyoNpcCatalog.NormalizeScript(ScriptNameFor(o.Source)) == "zswsign").ToArray();
+        Assert(wanted.Length == 2 && wanted.All(o => o.Hidden), $"Downtown's {wanted.Length} Wanted Signs are not hidden for a dude with clean karma.");
         GD.Print($"KLA001_TOWNSFOLK_MODELS_OK: {townsfolk.Length} Downtown humans stand on FO4 presets; Sulik and Torr in tribal wear, Maida in leather; {children.Length} children on the FO4 child models.");
 
         Exit(PrologueWorldMap.Mall); await Frames();

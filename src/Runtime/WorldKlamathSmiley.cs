@@ -186,7 +186,9 @@ public sealed partial class WorldSession
         var talk = new ScriptTalk(this, profile, source, profile.Program(KlamathSmiley.Program)!);
         talk.Machine.Start("leave_player");
         if (talk.Machine.Stop != IntDialogueStop.Halted || talk.Commit() != null || !SmileyRescued) return false;
-        _smileyLines.AddRange(talk.View().Lines);
+        ScriptTalkView view = talk.View();
+        _smileyLines.AddRange(view.Lines);
+        QueueScriptFloats(source.Key, view.Floats);
         return true;
     }
 

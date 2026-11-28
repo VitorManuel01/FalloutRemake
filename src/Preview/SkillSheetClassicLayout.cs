@@ -11,7 +11,8 @@ namespace FalloutRemake.Preview;
 public sealed record CharacterKillEntry(string Name, int Count);
 /// <summary>A presentation snapshot of the open session; skill edits still use its original SkillSpending transaction.</summary>
 public sealed record CharacterSheetPresentation(int Level, int Experience, int HitPoints, int MaxHitPoints, bool Poisoned,
-    DamageFlags Crippled, int? Karma, int? ArroyoReputation, DerivedCombatStats Stats, CharacterKillEntry[] Kills);
+    DamageFlags Crippled, int? Karma, int? ArroyoReputation, DerivedCombatStats Stats, CharacterKillEntry[] Kills, int Radiation = 0,
+    bool RadAwayAddicted = false);
 
 public partial class SkillSheetWindow
 {
@@ -191,14 +192,13 @@ public partial class SkillSheetWindow
         _conditions[0].Text = $"{Editor(300, "Hit Points")} {snapshot?.HitPoints ?? sheet.BaseMaxHitPoints}/{snapshot?.MaxHitPoints ?? sheet.BaseMaxHitPoints}";
         DamageFlags crippled = snapshot?.Crippled ?? DamageFlags.None;
         (int Id, string Fallback, bool Active)[] conditions = {
-            (312,"Poisoned",snapshot?.Poisoned == true),(313,"Radiated",false),(314,"Eye Damage",crippled.HasFlag(DamageFlags.Blind)),
+            (312,"Poisoned",snapshot?.Poisoned == true),(313,"Radiated",snapshot?.Radiation > 0),(314,"Eye Damage",crippled.HasFlag(DamageFlags.Blind)),
             (315,"Crippled Right Arm",crippled.HasFlag(DamageFlags.CrippledRightArm)),(316,"Crippled Left Arm",crippled.HasFlag(DamageFlags.CrippledLeftArm)),
             (317,"Crippled Right Leg",crippled.HasFlag(DamageFlags.CrippledRightLeg)),(318,"Crippled Left Leg",crippled.HasFlag(DamageFlags.CrippledLeftLeg)) };
         for (int i = 0; i < conditions.Length; i++)
         {
             _conditions[i + 1].Text = Editor(conditions[i].Id, conditions[i].Fallback);
             _conditionActive[i + 1] = conditions[i].Active;
-            if (i == 1) _conditions[i + 1].TooltipText = "O estado de radiação ainda não é modelado pela sessão.";
         }
         var stats = snapshot?.Stats ?? DerivedCombatStats.ForPlayer(sheet);
         (int Id, string Fallback, string Value)[] derived = {
@@ -347,6 +347,13 @@ public partial class SkillSheetWindow
             _folderHeading.Text = "REPUTATION";
             Add(_presentation?.Karma is int karma ? $"Karma: {karma}" : "Karma: —", Editor(128, "Suas escolhas moldam sua reputação."));
             Add(_presentation?.ArroyoReputation is int rep ? $"Arroyo: {rep}" : "Arroyo: —", "Sua reputação entre os habitantes de Arroyo.");
+            // CE characterEditorDrawKarmaFolder: the Addictions heading (editor.msg 4001/4101) and each addiction GVAR that is set
+            // (1004 + index, 1104 + index); RadAway is index 4 (GVAR_RADAWAY_ADDICT, the only addiction the session models).
+            if (_presentation?.RadAwayAddicted == true)
+            {
+                Add(Editor(4001, "Addictions"), Editor(4101, "Addictions"));
+                Add(Editor(1008, "RadAway"), Editor(1108, "You are addicted to RadAway."));
+            }
         }
         else
         {

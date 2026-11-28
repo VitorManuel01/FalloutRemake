@@ -1670,6 +1670,59 @@ public static class KlamathTalkReport
                 Found = 25, Disarmed = Msg(196), Picked = 45, RelockedOnLoad = true, Restored = true };
         }
 
+        // ktsmoke.int: Downtown's one spatial (a closed room with a stove); walking in shows message 100 of list 740 once
+        // (LVAR 0), also after a save.
+        object? woodsmoke = null;
+        if (audited == 5)
+        {
+            var w = Fresh(PrologueWorldMap.Downtown);
+            if (w.KlamathTriggerSpatials is not [{ Elevation: 0, Radius: > 0 } smoke])
+                throw new InvalidOperationException($"Expected one ktsmoke spatial in Downtown, found {w.KlamathTriggerSpatials.Count}.");
+            string line = profile.Message(KlamathTrigger.MessageList, KlamathTrigger.Message);
+            int[] room = Enumerable.Range(0, 40000).Where(h => FalloutGrid.Distance(h, smoke.Tile) <= smoke.Radius && w.Current.Doors.Navigation(0).Walkable(h)).ToArray();
+            string[] Enter(WorldSession at, int[] targets) => WalkTo(at, targets) && at.EnterTriggerHex() ? at.TakeTriggerLines() : at.TakeTriggerLines();
+            if (line.StartsWith("[msg", StringComparison.Ordinal) || room.Length < 2) throw new InvalidOperationException("ktsmoke has no line or no floor.");
+            if (Enter(w, room) is not [{ } smelled] || smelled != line || !room.Contains(w.Location.Hex))
+                throw new InvalidOperationException($"Walking into the woodsmoke room showed [{(room.Contains(w.Location.Hex) ? "" : "not reached")}].");
+            int first = w.Location.Hex;
+            if (Enter(w, room.Where(h => h != first).ToArray()).Length != 0) throw new InvalidOperationException("ktsmoke showed its line twice.");
+            saves++;
+            var loaded = Seeded(WorldSession.Restore(Load, PrologueWorldMap.CampaignMaps, CheckpointFile.Decode(CheckpointFile.Encode(w.Capture(catalog.Source.Sha256))),
+                catalog.Source.Sha256, w.InitialMap, runtimePrototype: prototypes.Get, aiPackets: aiPackets, scriptProfile: () => profile));
+            if (Enter(loaded, new[] { first }).Length != 0) throw new InvalidOperationException("After save/load ktsmoke showed its line again.");
+            woodsmoke = new { smoke.Sid, smoke.Tile, smoke.Radius, Reached = first, Line = line, Once = true, RepeatedAfterLoad = false };
+        }
+
+        // zswsign.int: Downtown's Wanted Signs show only with GVAR 1 (childkiller) >= 2 or karma <= -500, as map_enter_p_proc
+        // sets them; a later entry evaluates them again.
+        object? wantedSigns = null;
+        if (audited == 5)
+        {
+            WorldSession With(params (int Index, int Value)[] globals)
+            {
+                var start = Fresh(PrologueWorldMap.Downtown).Capture(catalog.Source.Sha256);
+                var script = start.Script ?? throw new InvalidOperationException("The Downtown save lacks its script state.");
+                var fixture = start with { Script = script with { Globals = script.Globals.Where(g => globals.All(f => f.Index != g.Index))
+                    .Concat(globals.Select(f => new SavedScriptVar(f.Index, f.Value))).ToArray() } };
+                return Seeded(WorldSession.Restore(Load, PrologueWorldMap.CampaignMaps, CheckpointFile.Decode(CheckpointFile.Encode(fixture)),
+                    catalog.Source.Sha256, PrologueWorldMap.Downtown, runtimePrototype: prototypes.Get, aiPackets: aiPackets, scriptProfile: () => profile));
+            }
+            var fresh = Fresh(PrologueWorldMap.Downtown);
+            MapObject[] signs = fresh.Current.Map.AllObjects.Where(o => fresh.Current.Map.FindScriptBinding(o.Header.Sid)?.Program.Path == KlamathSign.Program).ToArray();
+            bool Shown(WorldSession w) => signs.All(o => (w.EffectiveObject(PrologueWorldMap.Downtown, o).Header.Flags & HexNavigation.Hidden) == 0);
+            bool Hidden(WorldSession w) => signs.All(o => (w.EffectiveObject(PrologueWorldMap.Downtown, o).Header.Flags & HexNavigation.Hidden) != 0);
+            if (signs.Length != 2 || !Hidden(fresh)) throw new InvalidOperationException($"Downtown's {signs.Length} Wanted Signs did not start hidden.");
+            var nearlyEvil = With((KlamathSign.KarmaGlobal, -499));
+            var evil = With((KlamathSign.KarmaGlobal, -500));
+            var childkiller = With((KlamathSign.ChildkillerGlobal, 2));
+            if (!Hidden(nearlyEvil) || !Shown(evil) || !Shown(childkiller) || !Hidden(With((KlamathSign.ChildkillerGlobal, 1))))
+                throw new InvalidOperationException("The Wanted Signs did not follow karma -500 and GVAR 1 >= 2.");
+            if (evil.LoadMapFromScript(PrologueWorldMap.Mall).Status != ExitStatus.Ready || evil.LoadMapFromScript(PrologueWorldMap.Downtown).Status != ExitStatus.Ready
+                || !Shown(evil))
+                throw new InvalidOperationException("Entering Downtown again hid the Wanted Signs of an evil dude.");
+            wantedSigns = new { Signs = signs.Select(o => o.Header.Tile).ToArray(), HiddenAtStart = true, KarmaShown = -500, ChildkillerShown = 2 };
+        }
+
         object? ambient = null;
         if (KlamathTownsfolk.Programs.All(p => profile.Program(p) != null))
         {
@@ -1724,7 +1777,10 @@ public static class KlamathTalkReport
                 Pass(world, 60, () => { heard.AddRange(world.TakeTownsfolkRemarks()); return heard.Any(h => own.Contains(h.Speaker)); });
                 if (!heard.Any(h => own.Contains(h.Speaker))) throw new InvalidOperationException($"Next to {speaker.Key} ({program}) the dude heard nothing in an hour.");
                 var remark = heard.First(h => own.Contains(h.Speaker));
-                remarks.Add(new { Program = program, Speaker = remark.Speaker, Line = remark.Line });
+                // The same float_msg is queued as a balloon over the head of whoever floated it.
+                var balloon = world.TakeScriptFloats().FirstOrDefault(f => f.Speaker == remark.Speaker && remark.Line.Contains(f.Text, StringComparison.Ordinal))
+                    ?? throw new InvalidOperationException($"{remark.Speaker} ({program}) floated \"{remark.Line}\" without a balloon.");
+                remarks.Add(new { Program = program, Speaker = remark.Speaker, Line = remark.Line, BalloonColor = balloon.Color });
             }
 
             if (bathPath == null || sallyKey == null) throw new InvalidOperationException("No path of Sally's talk set MVAR 16.");
@@ -2162,7 +2218,7 @@ public static class KlamathTalkReport
             }
 
         }
-        return new { Status = "KLAMATH_TALK_OK", Townsfolk = townsfolk, BulletinBoard = bulletinBoard, StillQuest = stillQuest, NukaMachine = nukaMachine, VicDoor = vicDoor, Ambient = ambient, DenKnown = denKnown, TorrGrazing = grazingQuest, DuntonRustling = duntonRustling, Sulik = sulikRecruitment,
+        return new { Status = "KLAMATH_TALK_OK", Townsfolk = townsfolk, BulletinBoard = bulletinBoard, StillQuest = stillQuest, NukaMachine = nukaMachine, VicDoor = vicDoor, Woodsmoke = woodsmoke, WantedSigns = wantedSigns, Ambient = ambient, DenKnown = denKnown, TorrGrazing = grazingQuest, DuntonRustling = duntonRustling, Sulik = sulikRecruitment,
             BoxPlacement = boxPlacement, Surplus = surplusCheck, MerchantCorpse = corpseCheck, MerchantFights = merchantFights,
             InaccessibleFights = inaccessibleFights,
             FundingDoors = fundingDoors, Restocked = restocked, Trades = trades, Boxes = boxes, FundedCaps = fundedCaps, Guided = guided, AuditedPrograms = audited,

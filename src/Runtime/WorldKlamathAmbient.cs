@@ -298,12 +298,15 @@ public sealed partial class WorldSession
         && KlamathAmbient.Rules.TryGetValue(binding.Program.Path, out var rule) && rule.Strolls
         && ScriptProfile()?.Program(binding.Program.Path)?.Source.Sha256 == binding.Program.Sha256;
 
-    /// <summary>One of the townsfolk's float procedures, run by the audited interpreter; its float_msg lines go to the log.</summary>
+    /// <summary>One of the townsfolk's float procedures, run by the audited interpreter; its float_msg lines go to the log
+    /// and, as balloons, to <see cref="TakeScriptFloats"/>.</summary>
     private void RunTownsfolkRemark(MapObject npc, IntProgram program, string procedure)
     {
         var talk = new ScriptTalk(this, ScriptProfile()!, npc, program);
         talk.Machine.Start(procedure);
         if (talk.Machine.Stop != IntDialogueStop.Halted || talk.Commit() != null) return;
-        _townsfolkLines.AddRange(talk.View().Lines.Select(line => (npc.Key, line)));
+        ScriptTalkView view = talk.View();
+        _townsfolkLines.AddRange(view.Lines.Select(line => (npc.Key, line)));
+        QueueScriptFloats(npc.Key, view.Floats);
     }
 }

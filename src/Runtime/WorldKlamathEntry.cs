@@ -47,6 +47,8 @@ public sealed partial class WorldSession
         RunNukaRestock();
         // KLA-001 slice 38: Vic's door's start locks it at every load of Downtown.
         LoadVicDoor();
+        // zswsign's map_enter_p_proc: the Wanted Signs show by karma and the childkiller reputation.
+        RunWantedSigns();
         if (!KlamathEntry.Maps.TryGetValue(CurrentMap, out var script) || ScriptProfile() is not { } profile
             || Current.Map.MapProgram is not { } program || program.Path != script.Program || program.Size != script.Size || program.Sha256 != script.Sha256)
             return;
