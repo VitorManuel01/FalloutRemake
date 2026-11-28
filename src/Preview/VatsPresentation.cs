@@ -1,0 +1,335 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using FalloutRemake.Geometry;
+using FalloutRemake.Import;
+using FalloutRemake.Runtime.Combat;
+using Godot;
+
+namespace FalloutRemake.Preview;
+
+/// <summary>
+/// VATS 3D, the 3D half: while the player aims, a perspective camera frames the target from behind the shooter (the
+/// isometric camera is left untouched and made current again on close), the target's meshes get an overlay that lights
+/// the bones of the hovered location, and each location's screen anchor is its own bones' position. The odds, the AP
+/// and the attack itself are still <see cref="CombatSession.Preview"/> and <see cref="CombatSession.Execute"/>.
+/// </summary>
+public partial class TemplePreview
+{
+    private const string VatsOverlayShader = """
+        shader_type spatial;
+        render_mode unshaded, blend_add, depth_draw_never, cull_back;
+        uniform int bind_slot[256];
+        uniform int selected_bits = 0;
+        uniform vec4 body_color : source_color = vec4(0.12, 0.50, 0.16, 0.30);
+        uniform vec4 part_color : source_color = vec4(0.70, 1.0, 0.42, 0.95);
+        uniform float pulse = 0.0;
+        varying float sel;
+        void vertex() {
+            float s = 0.0;
+            for (int i = 0; i < 4; i++) {
+                int b = int(BONE_INDICES[i]);
+                if (b >= 0 && b < 256) {
+                    int slot = bind_slot[b];
+                    if (slot >= 0 && slot < 30 && ((selected_bits >> slot) & 1) == 1) s += BONE_WEIGHTS[i];
+                }
+            }
+            sel = s;
+        }
+        void fragment() {
+            float rim = pow(1.0 - clamp(abs(dot(NORMAL, VIEW)), 0.0, 1.0), 2.0);
+            float k = smoothstep(0.3, 0.6, sel);
+            vec4 c = mix(body_color, part_color, k);
+            ALBEDO = c.rgb * (0.35 + 1.1 * rim + (0.9 + 0.4 * pulse) * k);
+            ALPHA = clamp(c.a * (0.3 + 0.7 * rim) + 0.45 * k, 0.0, 1.0);
+        }
+        """;
+
+    private sealed class VatsTarget
+    {
+        public Node3D? Model;
+        public Skeleton3D? Skeleton;
+        public Aabb Bounds;
+        public readonly Dictionary<HitLocation, int[]> AnchorBones = new();
+        public readonly Dictionary<HitLocation, int> SlotBits = new();
+        public readonly Dictionary<HitLocation, Vector3> AnchorOffset = new();
+        public readonly List<(MeshInstance3D Mesh, Material? Previous, ShaderMaterial Overlay)> Overlays = new();
+    }
+
+    private static Shader? _vatsShader;
+    private Camera3D? _vatsCamera;
+    private VatsTarget? _vatsTarget;
+    private MessageTextFile? _vatsCombatMessages;
+    private string[]? _vatsCritterList;
+    private string? _vatsTextDirectory;
+    private double _vatsClock;
+    private bool _vatsTest;
+    private (bool Hud, bool Targets)? _vatsHidden;
+
+    /// <summary>The CE art alias of a combatant's FID (critters.lst), which picks its combat.msg hit-location names.</summary>
+    private int? VatsAlias(CombatantState foe)
+    {
+        if (_layout?.Objects.FirstOrDefault(o => o.Source.Key == foe.Id) is not { } obj || _directory == null) return null;
+        try
+        {
+            if (_vatsCritterList == null || _vatsTextDirectory != _directory)
+            {
+                GameData data = GetOrLoadGameData(_directory);
+                _vatsCritterList = System.Text.Encoding.Latin1.GetString(data.Read("art/critters/critters.lst").Bytes).Replace("\r", "").Split('\n');
+                _vatsCombatMessages = MessageTextFile.Read(data.Read($"text/{_objectText?.Language ?? "english"}/game/combat.msg"));
+                _vatsTextDirectory = _directory;
+            }
+            return VatsAnatomy.CritterAlias(_vatsCritterList, obj.Source.Header.Fid & 0xFFF);
+        }
+        catch (Exception e) when (e is InvalidDataException or IOException) { return null; }
+    }
+
+    private string VatsLocationName(HitLocation location, int? alias) =>
+        VatsAnatomy.LocationName(location, id => _vatsCombatMessages != null && _vatsCombatMessages.Entries.TryGetValue(id, out var row) ? row.Text : null, alias);
+
+    private VatsTarget BuildVatsTarget(CombatantState foe, int? alias)
+    {
+        var target = new VatsTarget();
+        ActorRig? rig = _creatureModels.GetValueOrDefault(foe.Id);
+        target.Model = rig?.Model;
+        MeshInstance3D[] meshes = target.Model?.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>()
+            .Where(m => m.Visible && m.Mesh != null).ToArray() ?? Array.Empty<MeshInstance3D>();
+        bool any = false;
+        foreach (MeshInstance3D mesh in meshes)
+        {
+            Aabb box = mesh.GlobalTransform * mesh.GetAabb();
+            target.Bounds = any ? target.Bounds.Merge(box) : box; any = true;
+        }
+        if (!any)
+        {
+            Vector3 at = _bodies.TryGetValue(foe.Id, out StaticBody3D? body) ? body.GlobalPosition : Vector3.Zero;
+            target.Bounds = new Aabb(at - new Vector3(.4f, 0, .4f), new Vector3(.8f, 1.6f, .8f));
+        }
+
+        target.Skeleton = target.Model?.FindChildren("*", nameof(Skeleton3D), true, false).OfType<Skeleton3D>().FirstOrDefault();
+        VatsBodySlot?[] slots = Array.Empty<VatsBodySlot?>();
+        if (target.Skeleton is { } skeleton)
+        {
+            int count = skeleton.GetBoneCount();
+            string[] names = Enumerable.Range(0, count).Select(skeleton.GetBoneName).ToArray();
+            int[] parents = Enumerable.Range(0, count).Select(skeleton.GetBoneParent).ToArray();
+            slots = VatsAnatomy.SlotsOfSkeleton(names, parents);
+            VatsBodySlot?[] own = names.Select(VatsAnatomy.Classify).ToArray();
+            var present = own.Where(s => s != null).Select(s => s!.Value).ToHashSet();
+            VatsBodyPlan plan = VatsAnatomy.PlanFor(alias);
+            var used = new Dictionary<string, int>();
+            foreach (HitLocation location in VatsAnatomy.Locations)
+            {
+                VatsBodySlot[] resolved = VatsAnatomy.ResolveSlots(plan, location, present);
+                target.AnchorBones[location] = Enumerable.Range(0, count).Where(b => own[b] is { } s && resolved.Contains(s)).ToArray();
+                target.SlotBits[location] = resolved.Aggregate(0, (bits, s) => bits | 1 << (int)s);
+                // Two locations on the same bones (a human's eyes on its head, a radscorpion's brain) are told apart by a nudge.
+                string signature = string.Join(",", resolved);
+                int seen = used.GetValueOrDefault(signature); used[signature] = seen + 1;
+                target.AnchorOffset[location] = Vector3.Up * (target.Bounds.Size.Y * 0.07f * seen);
+            }
+        }
+
+        _vatsShader ??= new Shader { Code = VatsOverlayShader };
+        foreach (MeshInstance3D mesh in meshes)
+        {
+            var overlay = new ShaderMaterial { Shader = _vatsShader };
+            int[] bindSlot = Enumerable.Repeat(31, 256).ToArray();
+            // The mesh's own skeleton, and its bones' slots by name (a merged rig can order its bones differently).
+            Skeleton3D? meshSkeleton = mesh.Skeleton.IsEmpty ? target.Skeleton : mesh.GetNodeOrNull<Skeleton3D>(mesh.Skeleton) ?? target.Skeleton;
+            if (meshSkeleton != null && slots.Length > 0)
+            {
+                VatsBodySlot? SlotOf(int bone)
+                {
+                    if (bone < 0 || bone >= meshSkeleton.GetBoneCount()) return null;
+                    int own = ReferenceEquals(meshSkeleton, target.Skeleton) ? bone : target.Skeleton!.FindBone(meshSkeleton.GetBoneName(bone));
+                    return own >= 0 && own < slots.Length ? slots[own] : null;
+                }
+                if (mesh.Skin is { } skin)
+                    for (int i = 0; i < Math.Min(256, skin.GetBindCount()); i++)
+                    {
+                        // Godot's SkinReference binds by name when the bind has one, else by bone index.
+                        string bindName = skin.GetBindName(i);
+                        int bone = !string.IsNullOrEmpty(bindName) ? meshSkeleton.FindBone(bindName) : skin.GetBindBone(i);
+                        if (SlotOf(bone) is { } s) bindSlot[i] = (int)s;
+                    }
+                else
+                    for (int i = 0; i < Math.Min(256, meshSkeleton.GetBoneCount()); i++) if (SlotOf(i) is { } s) bindSlot[i] = (int)s;
+            }
+            overlay.SetShaderParameter("bind_slot", bindSlot);
+            target.Overlays.Add((mesh, mesh.MaterialOverlay, overlay));
+            mesh.MaterialOverlay = overlay;
+        }
+        return target;
+    }
+
+    private void VatsHighlight(HitLocation location)
+    {
+        if (_vatsTarget == null) return;
+        int bits = _vatsTarget.SlotBits.GetValueOrDefault(location);
+        foreach (var (_, _, overlay) in _vatsTarget.Overlays) overlay.SetShaderParameter("selected_bits", bits);
+    }
+
+    /// <summary>A location's point in the world: the mean of its own bones, else a share of the target's box.</summary>
+    private Vector3 VatsAnchorWorld(HitLocation location)
+    {
+        VatsTarget t = _vatsTarget!;
+        Vector3 offset = t.AnchorOffset.GetValueOrDefault(location);
+        if (t.Skeleton is { } sk && IsInstanceValid(sk) && t.AnchorBones.TryGetValue(location, out int[]? bones) && bones.Length > 0)
+        {
+            Vector3 sum = Vector3.Zero;
+            foreach (int b in bones) sum += sk.GlobalTransform * sk.GetBoneGlobalPose(b).Origin;
+            return sum / bones.Length + offset;
+        }
+        Vector3 c = t.Bounds.GetCenter(), s = t.Bounds.Size;
+        Vector3 right = _vatsCamera != null ? _vatsCamera.GlobalTransform.Basis.X : Vector3.Right;
+        float w = Math.Max(s.X, s.Z) * 0.3f;
+        return location switch
+        {
+            HitLocation.Head => c + Vector3.Up * s.Y * .35f, HitLocation.Eyes => c + Vector3.Up * s.Y * .42f,
+            HitLocation.Groin => c - Vector3.Up * s.Y * .12f, HitLocation.LeftArm => c - right * w + Vector3.Up * s.Y * .1f,
+            HitLocation.RightArm => c + right * w + Vector3.Up * s.Y * .1f, HitLocation.LeftLeg => c - right * w * .6f - Vector3.Up * s.Y * .38f,
+            HitLocation.RightLeg => c + right * w * .6f - Vector3.Up * s.Y * .38f, _ => c
+        } + offset;
+    }
+
+    private Vector2? VatsScreen(Vector3 world) =>
+        _vatsCamera == null || _vatsCamera.IsPositionBehind(world) ? null : _vatsCamera.UnprojectPosition(world);
+
+    private static Aabb? ModelBounds(Node3D? model)
+    {
+        Aabb? box = null;
+        if (model == null) return null;
+        foreach (MeshInstance3D mesh in model.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>().Where(m => m.Visible && m.Mesh != null))
+        {
+            Aabb b = mesh.GlobalTransform * mesh.GetAabb();
+            box = box is { } a ? a.Merge(b) : b;
+        }
+        return box;
+    }
+
+    /// <summary>
+    /// Frames the target from the shooter's side, a little above it: the first of a few angles around the shooter→target
+    /// line whose view is neither blocked by the shooter's own body nor by a wall (else the clearest, pulled in front of the wall).
+    /// </summary>
+    private void PlaceVatsCamera(CombatantState shooter, CombatantState foe)
+    {
+        VatsTarget t = _vatsTarget!;
+        Vector3 center = t.Bounds.GetCenter();
+        ActorRig? shooterRig = shooter.IsPlayer ? _playerRig : _creatureModels.GetValueOrDefault(shooter.Id);
+        Vector3 from = shooterRig?.Node.GlobalPosition ?? center - Vector3.Forward * 3;
+        Aabb? shooterBox = ModelBounds(shooterRig?.Model);
+        Vector3 dir = new Vector3(center.X - from.X, 0, center.Z - from.Z);
+        dir = dir.LengthSquared() < 1e-4f ? Vector3.Forward : dir.Normalized();
+        float frame = Math.Max(t.Bounds.Size.Y, Math.Max(t.Bounds.Size.X, t.Bounds.Size.Z) * 0.7f);
+        const float fov = 40f;
+        float distance = Math.Max(frame * 0.9f / Mathf.Tan(Mathf.DegToRad(fov / 2)), 1.4f);
+        Vector3 look = center + Vector3.Up * frame * 0.04f;
+
+        var exclude = new Godot.Collections.Array<Rid>();
+        if (_bodies.TryGetValue(foe.Id, out StaticBody3D? foeBody)) exclude.Add(foeBody.GetRid());
+        PhysicsDirectSpaceState3D space = GetWorld3D().DirectSpaceState;
+        Vector3 goal = Vector3.Zero; float best = float.NegativeInfinity;
+        foreach (float degrees in new[] { 32f, -32f, 55f, -55f, 15f, -15f, 80f, -80f })
+        {
+            Vector3 back = (-dir).Rotated(Vector3.Up, Mathf.DegToRad(degrees));
+            Vector3 candidate = look + back * distance + Vector3.Up * (frame * 0.55f + 0.2f);
+            var query = PhysicsRayQueryParameters3D.Create(look, candidate); query.Exclude = exclude;
+            var hit = space.IntersectRay(query);
+            float clear = hit.Count > 0 && hit.TryGetValue("position", out Variant p) ? p.AsVector3().DistanceTo(look) : distance;
+            if (clear < distance) candidate = look + (candidate - look).Normalized() * Math.Max(clear - 0.3f, 0.6f);
+            bool blockedByShooter = shooterBox is { } sb && SegmentHitsBox(candidate, look, sb.Grow(-Math.Min(sb.Size.X, sb.Size.Z) * 0.15f));
+            float score = clear / distance - (blockedByShooter ? 1f : 0f) - Math.Abs(degrees) / 400f;
+            if (score > best) { best = score; goal = candidate; }
+            if (!blockedByShooter && clear >= distance) break;
+        }
+
+        _vatsCamera = new Camera3D { Name = "VatsCamera", Projection = Camera3D.ProjectionType.Perspective, Fov = fov, Near = 0.05f, Far = 400 };
+        AddChild(_vatsCamera);
+        Vector3 start = look + (goal - look) * 1.8f + Vector3.Up * frame;
+        Camera3D camera = _vatsCamera;
+        void Place(float k)
+        {
+            if (!IsInstanceValid(camera)) return;
+            camera.GlobalPosition = start.Lerp(goal, k);
+            camera.LookAt(look, Vector3.Up);
+        }
+        Place(0);
+        camera.Current = true;
+        CreateTween().TweenMethod(Callable.From<float>(Place), 0f, 1f, 0.45f).SetTrans(Tween.TransitionType.Cubic).SetEase(Tween.EaseType.Out);
+    }
+
+    private static bool SegmentHitsBox(Vector3 a, Vector3 b, Aabb box)
+    {
+        // Slab test on the segment a→b.
+        Vector3 d = b - a; float t0 = 0, t1 = 1;
+        for (int axis = 0; axis < 3; axis++)
+        {
+            float origin = a[axis], delta = d[axis], min = box.Position[axis], max = box.End[axis];
+            if (Math.Abs(delta) < 1e-6f) { if (origin < min || origin > max) return false; continue; }
+            float u = (min - origin) / delta, v = (max - origin) / delta;
+            if (u > v) (u, v) = (v, u);
+            t0 = Math.Max(t0, u); t1 = Math.Min(t1, v);
+            if (t0 > t1) return false;
+        }
+        return true;
+    }
+
+    private void OpenVats(CombatantState player, CombatantState foe)
+    {
+        int? alias = VatsAlias(foe);
+        _vatsTarget = BuildVatsTarget(foe, alias);
+        PlaceVatsCamera(player, foe);
+        // FO4 hides its HUD in VATS; the isometric reticles would also point at the wrong camera.
+        _vatsHidden = (_hud.Visible, _combatTargets.Visible);
+        _hud.Visible = false; _combatTargets.Visible = false;
+        var view = new VatsView { Name = "VatsView" };
+        _calledShot = view; AddChild(view);
+        view.ScreenAnchor = location => _vatsTarget == null ? null : VatsScreen(VatsAnchorWorld(location));
+        view.TargetCenter = () => _vatsTarget == null ? null : VatsScreen(_vatsTarget.Bounds.GetCenter());
+        view.TargetHalfWidth = () =>
+        {
+            if (_vatsTarget == null || _vatsCamera == null) return 120;
+            Vector3 c = _vatsTarget.Bounds.GetCenter(), r = _vatsCamera.GlobalTransform.Basis.X * Math.Max(_vatsTarget.Bounds.Size.X, _vatsTarget.Bounds.Size.Z) * 0.5f;
+            return VatsScreen(c) is { } a && VatsScreen(c + r) is { } b ? a.DistanceTo(b) : 120;
+        };
+        view.Focused = VatsHighlight; view.Tick = PulseVats;
+        view.Cancelled = CloseCalledShot;
+        view.Chosen = location =>
+        {
+            if (_calledShot != view || _combat?.Active is not { IsPlayer: true } shooter || CombatAnimationBlocksInput) return;
+            CloseCalledShot();
+            ApplyCombatResult(_combat.Execute(CombatActionProposal.Attack(shooter.Id, foe.Id, location)));
+        };
+        view.Refresh(CombatName(foe.Id), _combatWeapon.Name, player.ActionPoints, location => VatsLocationName(location, alias),
+            location => _combat!.Preview(CombatActionProposal.Attack(player.Id, foe.Id, location)), Refusal);
+        view.Flash();
+    }
+
+    private void CloseVats()
+    {
+        if (_vatsTarget != null)
+        {
+            foreach (var (mesh, previous, overlay) in _vatsTarget.Overlays)
+                if (IsInstanceValid(mesh) && mesh.MaterialOverlay == overlay) mesh.MaterialOverlay = previous;
+            _vatsTarget = null;
+        }
+        if (_vatsCamera != null)
+        {
+            if (IsInstanceValid(_vatsCamera)) { _vatsCamera.Current = false; _vatsCamera.QueueFree(); }
+            _vatsCamera = null;
+        }
+        _camera.Current = true;
+        if (_vatsHidden is { } hidden) { _hud.Visible = hidden.Hud; _combatTargets.Visible = hidden.Targets; _vatsHidden = null; }
+        _cameraDirty = true; UpdateCamera();
+    }
+
+    private void PulseVats(double delta)
+    {
+        if (_vatsTarget == null) return;
+        _vatsClock += delta;
+        float pulse = 0.5f + 0.5f * Mathf.Sin((float)_vatsClock * 6f);
+        foreach (var (_, _, overlay) in _vatsTarget.Overlays) overlay.SetShaderParameter("pulse", pulse);
+    }
+}

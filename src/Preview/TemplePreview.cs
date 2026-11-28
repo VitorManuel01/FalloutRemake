@@ -182,6 +182,7 @@ public partial class TemplePreview : Node3D
 				else if (args[i] == "--capture" && i + 1 < args.Length) _capture = args[++i];
 				else if (args[i] == "--preview-test") _test = true;
 				else if (args[i] == "--modular-hud-test") { _test = true; _modularHudTest = true; }
+				else if (args[i] == "--vats-test") { _test = true; _vatsTest = true; }
 				else if (args[i] == "--interface-assets-test") { _test = true; _interfaceAssetsTest = true; }
 				else if (args[i] == "--fo4-actors-test") { _test = true; _fo4ActorsTest = true; }
 				else if (args[i] == "--inventory-drag-test") { _test = true; _inventoryDragTest = true; }
@@ -228,7 +229,7 @@ public partial class TemplePreview : Node3D
 				else throw new ArgumentException($"Argumento desconhecido: {args[i]}");
 			}
 			// Scripted checks predate combat and walk past ants; CheckCombat turns encounters on for itself.
-			if (_test && !_modularHudTest && !_combatTargetTest && !_interfaceAssetsTest && !_fo4ActorsTest && !_inventoryDragTest && !_companionInventoryTest && !_customAppearanceTest && !_friendlyInteractionTest && !_talkingHeadTest && !_blocoATest && !_blocoBTest && !_blocoCTest && !_blocoDTest && !_blocoETest && !_blocoFTest && !_e2eTest && !_prologueTest && !_klamathTest && !_klamathSceneTest && !_prl03Test && !_prl04Test && !_prl05Test) _hud.SetInspectionVisible(true);
+			if (_test && !_modularHudTest && !_vatsTest && !_combatTargetTest && !_interfaceAssetsTest && !_fo4ActorsTest && !_inventoryDragTest && !_companionInventoryTest && !_customAppearanceTest && !_friendlyInteractionTest && !_talkingHeadTest && !_blocoATest && !_blocoBTest && !_blocoCTest && !_blocoDTest && !_blocoETest && !_blocoFTest && !_e2eTest && !_prologueTest && !_klamathTest && !_klamathSceneTest && !_prl03Test && !_prl04Test && !_prl05Test) _hud.SetInspectionVisible(true);
 			_combatEncounters = !_test;
 			string? preferencesNotice = RestoreVisualPreferences();
 			RestoreAnimationPreferences();
@@ -259,6 +260,7 @@ public partial class TemplePreview : Node3D
 				await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 				if (_preferencesStartupTest) { await CheckVisualPreferencesStartup(); await Shutdown(0); return; }
 				if (_modularHudTest) { await CheckModularHud(); await Shutdown(0); return; }
+				if (_vatsTest) { await CheckCalledShot(); await Shutdown(0); return; }
 				if (_interfaceAssetsTest) { await CheckInterfaceAssets(); await Shutdown(0); return; }
 				if (_fo4ActorsTest) { await CheckFo4Actors(); await Shutdown(0); return; }
 				if (_inventoryDragTest) { await CheckInventoryDrag(); await Shutdown(0); return; }
@@ -652,7 +654,7 @@ public partial class TemplePreview : Node3D
 	{
 		if (_modularWindow?.Visible == true) { CloseModularWindow(); return true; }
 		if (_overwatchWindow?.Visible == true) { _overwatchWindow.EmitSignal(AcceptDialog.SignalName.Canceled); return true; }
-		if (_calledShot?.Visible == true) { _calledShot.EmitSignal(AcceptDialog.SignalName.Canceled); return true; }
+		if (_calledShot?.Visible == true) { _calledShot.Cancel(); return true; }
 		if (_barterWindow?.Visible == true) { _barterWindow.PressTalk(); return true; }
 		if (_worldMapWindow?.Visible == true) { _worldMapWindow.EmitSignal(Window.SignalName.CloseRequested); return true; }
 		if (_npcDialogueWindow?.Visible == true)

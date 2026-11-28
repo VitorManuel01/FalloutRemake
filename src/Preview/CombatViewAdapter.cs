@@ -461,34 +461,24 @@ public partial class TemplePreview
         ApplyCombatResult(result);
     }
 
-    private CalledShotWindow? _calledShot;
+    private VatsView? _calledShot;
 
-    // CE aimed attack: the called-shot window lists the eight locations with their odds; choosing one attacks it.
+    // CE aimed attack, shown as VATS 3D: the eight locations on the target's own body with their odds; choosing one attacks it.
     private void OpenCalledShot(CombatantState foe)
     {
         if (CombatAnimationBlocksInput) return;
         if (_combat?.Active is not { IsPlayer: true } player) return;
         if (!CombatSession.CanAim(player)) { NavigationStatus("Mira recusada · " + (player.Stats.FastShot ? "o trait Fast Shot impede ataques mirados" : "este golpe não pode ser mirado")); return; }
         CloseCalledShot();
-        GetTree().Root.GuiEmbedSubwindows = true;
-        var dialog = new CalledShotWindow { Theme = _hud.GetChild<Control>(0).Theme };
-        _calledShot = dialog; _hud.AddChild(dialog);
-        dialog.Confirmed += CloseCalledShot; dialog.Canceled += CloseCalledShot; dialog.CloseRequested += CloseCalledShot;
-        dialog.Chosen = location =>
-        {
-            if (_calledShot != dialog || _combat?.Active is not { IsPlayer: true } shooter || CombatAnimationBlocksInput) return;
-            CloseCalledShot();
-            ApplyCombatResult(_combat.Execute(CombatActionProposal.Attack(shooter.Id, foe.Id, location)));
-        };
-        dialog.Refresh(CombatName(foe.Id), _combatWeapon.Name, location => _combat.Preview(CombatActionProposal.Attack(player.Id, foe.Id, location)), Refusal);
-        dialog.PopupCenteredClamped(new Vector2I(740, 420), .92f);
+        OpenVats(player, foe);
     }
 
     private void CloseCalledShot()
     {
         if (_calledShot == null) return;
-        CalledShotWindow dialog = _calledShot; _calledShot = null;
-        dialog.Hide(); dialog.QueueFree();
+        VatsView view = _calledShot; _calledShot = null;
+        CloseVats();
+        view.Visible = false; view.QueueFree();
     }
 
     private void EndCombatTurn()

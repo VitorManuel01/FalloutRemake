@@ -18,6 +18,7 @@ public partial class TemplePreview
     private async Task CheckCalledShot()
     {
         bool checking = _checkingNavigation, encounters = _combatEncounters, walking = _walkMode; _checkingNavigation = true; _combatEncounters = false;
+        async Task Frames(int count) { for (int i = 0; i < count; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
         byte[]? checkpointBefore = File.Exists(CheckpointPath) ? File.ReadAllBytes(CheckpointPath) : null;
         try
         {
@@ -59,20 +60,30 @@ public partial class TemplePreview
                     + $"found {EnemyAtScreen(screen)?.Id ?? "none"}, active {_combat?.Active?.Id}, inspector {InspectorOpen}).");
             }
             AimedClick();
-            foreach (HitLocation location in CalledShotWindow.LeftColumn.Concat(CalledShotWindow.RightColumn))
+            foreach (HitLocation location in VatsAnatomy.Locations)
             {
                 CombatActionPreview odds = _combat.Preview(CombatActionProposal.Attack("player", key, location));
                 string text = _calledShot!.ButtonFor(location).Text;
-                if (!text.StartsWith(CalledShotWindow.LocationName(location)) || !text.Contains($"{odds.ToHit!.Chance}%") || !text.Contains($"{cost} AP"))
+                if (!text.StartsWith(_calledShot.LocationLabel(location)) || !text.Contains($"{odds.ToHit!.Chance}%") || !text.Contains($"{cost} AP"))
                     throw new InvalidDataException($"The {location} option differs from the rules: {text}.");
             }
             int torso = _combat.Preview(CombatActionProposal.Attack("player", key, HitLocation.Torso)).ToHit!.Chance, eyes = _combat.Preview(Eyes()).ToHit!.Chance;
             if (eyes >= torso && torso > CombatResolver.MinimumChance) throw new InvalidDataException("The eyes are not harder to hit than the torso.");
-            _calledShot!.EmitSignal(AcceptDialog.SignalName.Canceled);
+            // VATS 3D: the view switched to its own perspective camera; cancelling puts the isometric one back.
+            if (GetViewport().GetCamera3D() == _camera || GetViewport().GetCamera3D()?.Projection != Camera3D.ProjectionType.Perspective)
+                throw new InvalidDataException("VATS did not switch to its perspective camera.");
+            _calledShot!.Cancel();
             if (_calledShot != null || player.ActionPoints != before) throw new InvalidDataException("Cancelling the window spent AP or left it open.");
+            if (GetViewport().GetCamera3D() != _camera) throw new InvalidDataException("Leaving VATS did not restore the isometric camera.");
 
             AimedClick();
-            if (_capture != null) await Capture(Path.ChangeExtension(_capture, "called-shot.png"));
+            if (_capture != null)
+            {
+                await Frames(30); // the camera dolly-in and the flash settle
+                _calledShot!.ButtonFor(HitLocation.Head).GrabFocus();
+                await Frames(2);
+                await Capture(Path.ChangeExtension(_capture, "called-shot.png"));
+            }
             _calledShot!.ButtonFor(HitLocation.Eyes).EmitSignal(Button.SignalName.Pressed);
             AttackResolved attack = _combat!.Log.OfType<AttackResolved>().Last(a => a.AttackerId == "player");
             if (_calledShot != null || attack.Location != HitLocation.Eyes || attack.ActionPointsSpent != cost || attack.Chance != eyes

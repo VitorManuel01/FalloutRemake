@@ -249,7 +249,7 @@ public partial class TemplePreview
             await Frames(2);
             Assert(_combat.Active?.IsPlayer == true, "#20: Expected player turn after ant ended Round 1 turn.");
 
-            // 5. #23: Reticle Hit Badge + VatsBodyDiagram & CalledShotBreakdown in CalledShotWindow.
+            // 5. #23: Reticle Hit Badge + the VATS 3D view (labels on the body, odds breakdown with DT/DR).
             _focus = _bodies[ant.Source.Key].GlobalPosition + Vector3.Up * .2f;
             _camera.Size = 14;
             UpdateCamera();
@@ -263,17 +263,17 @@ public partial class TemplePreview
 
             OpenCalledShot(aCombatant);
             await Frames(2);
-            CalledShotWindow called = _calledShot ?? throw new InvalidDataException("#23: CalledShotWindow did not open.");
-            Assert(called.Visible, "#23: CalledShotWindow not visible.");
-            var diagram = called.FindChild("VatsBodyDiagram", true, false) as VatsBodyDiagram
-                ?? throw new InvalidDataException("#23: VatsBodyDiagram missing from CalledShotWindow.");
-            Assert(diagram.Visible, "#23: VatsBodyDiagram not visible.");
+            VatsView called = _calledShot ?? throw new InvalidDataException("#23: VATS did not open.");
+            Assert(called.Visible, "#23: VATS not visible.");
+            Assert(called.FindChild("VatsLeaderLines", true, false) is Control { Visible: true }, "#23: VATS leader lines missing.");
+            // combat.msg 1976: the ant's "eyes" are its feelers.
+            Assert(called.LocationLabel(HitLocation.Eyes) == (_vatsCombatMessages != null ? "Antenas" : "Olhos"), $"#23: ant eyes label '{called.LocationLabel(HitLocation.Eyes)}'.");
             Assert(called.BreakdownText.Contains("%") && called.BreakdownText.Contains("DT") && called.BreakdownText.Contains("DR"),
                 $"#23: CalledShotBreakdown missing odds or DT/DR details: '{called.BreakdownText}'.");
             called.ButtonFor(HitLocation.Eyes).EmitSignal(Control.SignalName.FocusEntered);
             await Frames(1);
-            Assert(diagram.HighlightedLocation == HitLocation.Eyes && called.BreakdownText.Contains("Olhos"),
-                $"#23: Focusing Eyes option did not update VatsBodyDiagram or breakdown: loc={diagram.HighlightedLocation}, text='{called.BreakdownText}'.");
+            Assert(called.HighlightedLocation == HitLocation.Eyes && called.BreakdownText.Contains(called.LocationLabel(HitLocation.Eyes)),
+                $"#23: Focusing Eyes option did not update VATS highlight or breakdown: loc={called.HighlightedLocation}, text='{called.BreakdownText}'.");
             CloseCalledShot();
 
             // 6. #24: Expandable Combat Log (short classic CRT default + detailed roll/DT/DR overlay when toggled).

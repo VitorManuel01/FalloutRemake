@@ -206,6 +206,30 @@ try
         foreach (var row in messages.Entries.Values.OrderBy(r => r.Id)) Console.WriteLine($"{row.Id}: {row.Text}");
         return 0;
     }
+    if (args.Length == 3 && args[2] == "--vats-names-report")
+    {
+        // VATS 3D: every critters.lst alias's eight combat.msg hit-location names, as the VATS view shows them.
+        var vatsData = new GameData(args[1]);
+        var combatMsg = MessageTextFile.Read(vatsData.Read("text/english/game/combat.msg"));
+        string[] critterLines = System.Text.Encoding.Latin1.GetString(vatsData.Read("art/critters/critters.lst").Bytes).Replace("\r", "").Split('\n');
+        int untranslated = 0;
+        foreach (var group in Enumerable.Range(0, critterLines.Length).Select(i => (Index: i, Alias: FalloutRemake.Geometry.VatsAnatomy.CritterAlias(critterLines, i)))
+                     .Where(e => e.Alias != null).GroupBy(e => e.Alias!.Value).OrderBy(g => g.Key))
+        {
+            string? Row(int id) => combatMsg.Entries.TryGetValue(id, out var row) ? row.Text : null;
+            if (Row(FalloutRemake.Geometry.VatsAnatomy.MessageId(group.Key, FalloutRemake.Runtime.Combat.HitLocation.Head)) == null) continue;
+            var names = FalloutRemake.Geometry.VatsAnatomy.Locations.Select(l =>
+            {
+                string english = Row(FalloutRemake.Geometry.VatsAnatomy.MessageId(group.Key, l)) ?? "";
+                if (FalloutRemake.Geometry.VatsAnatomy.Translate(english) == null) untranslated++;
+                return $"{l}={FalloutRemake.Geometry.VatsAnatomy.LocationName(l, Row, group.Key)}";
+            }).ToArray();
+            string arts = string.Join(" ", group.Take(6).Select(e => critterLines[e.Index].Split(',')[0].Trim()));
+            Console.WriteLine($"alias {group.Key} ({FalloutRemake.Geometry.VatsAnatomy.PlanFor(group.Key)}; {arts}{(group.Count() > 6 ? " …" : "")}): {string.Join(", ", names)}");
+        }
+        Console.WriteLine($"untranslated {untranslated}");
+        return untranslated == 0 ? 0 : 1;
+    }
     if (args.Length == 3 && args[2] == "--elder-dialogue-report")
     {
         Console.WriteLine(JsonSerializer.Serialize(FalloutRemake.TempleInspector.ElderDialogueReport.Create(new GameData(args[1])),

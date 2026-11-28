@@ -1,0 +1,288 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using FalloutRemake.Geometry;
+using FalloutRemake.Runtime.Combat;
+using Godot;
+
+namespace FalloutRemake.Preview;
+
+/// <summary>
+/// VATS 3D overlay (presentation of CE calledShotSelectHitLocation): the scene behind it is tinted green, and each of
+/// the eight locations the rules allow floats beside its own part of the target's 3D body with the name the original
+/// gives that creature (combat.msg) and the odds and AP of <see cref="CombatSession.Preview"/>. Choosing a location
+/// attacks it through the same proposal the old window used; cancelling attacks nothing.
+/// </summary>
+public partial class VatsView : CanvasLayer
+{
+    private const string TintShader = """
+        shader_type canvas_item;
+        uniform sampler2D screen : hint_screen_texture, filter_linear_mipmap;
+        uniform float strength : hint_range(0.0, 1.0) = 1.0;
+        void fragment() {
+            vec3 c = texture(screen, SCREEN_UV).rgb;
+            float l = dot(c, vec3(0.299, 0.587, 0.114));
+            vec3 green = vec3(l * 0.42, l * 1.08, l * 0.5) + vec3(0.0, 0.025, 0.01);
+            vec2 d = SCREEN_UV - vec2(0.5);
+            float vignette = 1.0 - dot(d, d) * 1.4;
+            float scan = 0.96 + 0.04 * sin(SCREEN_UV.y * 900.0);
+            COLOR = vec4(mix(c, green, strength * 0.88) * mix(1.0, vignette * scan, strength), 1.0);
+        }
+        """;
+
+    private static readonly Color Bright = new("9dff7a"), Mid = new("5fd44a"), Dim = new("2f7a29"), Grey = new("6d7a6e"), Panel = new("061208d8");
+    private readonly Dictionary<HitLocation, Button> _buttons = new();
+    private readonly Dictionary<HitLocation, (string Name, int Chance, int Cost, bool Ready, string Detail)> _info = new();
+    private readonly ColorRect _tint = new() { Name = "VatsTint", MouseFilter = Control.MouseFilterEnum.Ignore };
+    private readonly ColorRect _flash = new() { Name = "VatsFlash", MouseFilter = Control.MouseFilterEnum.Ignore, Color = new Color(0.6f, 1f, 0.55f, 0f) };
+    private readonly Control _root = new() { Name = "VatsRoot", MouseFilter = Control.MouseFilterEnum.Stop };
+    private readonly VatsLeaderLines _lines = new() { Name = "VatsLeaderLines", MouseFilter = Control.MouseFilterEnum.Ignore };
+    private readonly Label _title = new() { Name = "VatsTitle" }, _summary = new() { Name = "VatsSummary" }, _breakdown = new() { Name = "VatsBreakdown" },
+        _hint = new() { Name = "VatsHint" }, _ap = new() { Name = "VatsActionPoints" };
+    private readonly PanelContainer _detailPanel = new() { Name = "VatsDetailPanel" };
+    private ShaderMaterial? _tintMaterial;
+
+    public Action<HitLocation>? Chosen, Focused;
+    public Action? Cancelled;
+    public Action<double>? Tick;
+    /// <summary>Where a location's part is on screen this frame (null when it is behind the camera).</summary>
+    public Func<HitLocation, Vector2?>? ScreenAnchor;
+    /// <summary>The target's centre on screen, which splits the labels into a left and a right column.</summary>
+    public Func<Vector2?>? TargetCenter;
+    /// <summary>Half the target's width on screen, so the label columns clear its body.</summary>
+    public Func<float>? TargetHalfWidth;
+
+    public HitLocation? HighlightedLocation { get; private set; }
+    public string SummaryText => _summary.Text;
+    public string BreakdownText => _breakdown.Text;
+    public Button ButtonFor(HitLocation location) => _buttons[location];
+    public string LocationLabel(HitLocation location) => _info.TryGetValue(location, out var info) ? info.Name : VatsAnatomy.GenericName(location);
+    public bool LocationReady(HitLocation location) => _info.TryGetValue(location, out var info) && info.Ready;
+
+    public static string CriticalLocationHint(HitLocation location) => location switch
+    {
+        HitLocation.Eyes => "Maior bônus de crítico; pode cegar (−PE) ou causar nocaute severo.",
+        HitLocation.Head => "Alto risco de nocaute ou inconsciência imediata em acertos críticos.",
+        HitLocation.RightArm or HitLocation.LeftArm => "Pode incapacitar o membro e impedir o uso de armas.",
+        HitLocation.RightLeg or HitLocation.LeftLeg => "Pode aleijar o membro, derrubar ou reduzir o movimento.",
+        HitLocation.Groin => "Chance elevada de derrubada e perda de turno em críticos.",
+        _ => "Alvo mais amplo e seguro; chance sólida com críticos de dano padrão."
+    };
+
+    public VatsView()
+    {
+        Layer = 60;
+        foreach (HitLocation location in VatsAnatomy.Locations)
+        {
+            var button = new Button
+            {
+                Name = "Vats" + location, Flat = false, FocusMode = Control.FocusModeEnum.All, Disabled = true,
+                CustomMinimumSize = new Vector2(150, 44), Alignment = HorizontalAlignment.Center
+            };
+            HitLocation loc = location;
+            button.Pressed += () => { if (!button.Disabled) Chosen?.Invoke(loc); };
+            button.MouseEntered += () => Focus(loc);
+            button.FocusEntered += () => Focus(loc);
+            _buttons[location] = button;
+        }
+    }
+
+    public override void _Ready()
+    {
+        _tint.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+        _tintMaterial = new ShaderMaterial { Shader = new Shader { Code = TintShader } };
+        _tint.Material = _tintMaterial; AddChild(_tint);
+        _root.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect); AddChild(_root);
+        _lines.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect); _root.AddChild(_lines);
+        foreach (Button button in _buttons.Values) { Style(button); _root.AddChild(button); }
+
+        _title.Text = "V.A.T.S."; _title.Position = new Vector2(28, 20);
+        _title.AddThemeFontSizeOverride("font_size", 30); _title.AddThemeColorOverride("font_color", Bright); _root.AddChild(_title);
+        _summary.Position = new Vector2(30, 60); _summary.AddThemeFontSizeOverride("font_size", 15); _summary.AddThemeColorOverride("font_color", Mid); _root.AddChild(_summary);
+        _ap.AddThemeFontSizeOverride("font_size", 22); _ap.AddThemeColorOverride("font_color", Bright); _root.AddChild(_ap);
+
+        var panelStyle = new StyleBoxFlat { BgColor = Panel, BorderColor = Dim, ContentMarginLeft = 14, ContentMarginRight = 14, ContentMarginTop = 10, ContentMarginBottom = 10 };
+        panelStyle.SetBorderWidthAll(2); panelStyle.SetCornerRadiusAll(3);
+        _detailPanel.AddThemeStyleboxOverride("panel", panelStyle);
+        _breakdown.AutowrapMode = TextServer.AutowrapMode.WordSmart; _breakdown.CustomMinimumSize = new Vector2(520, 0);
+        _breakdown.AddThemeFontSizeOverride("font_size", 14); _breakdown.AddThemeColorOverride("font_color", new Color("b8f09c"));
+        _detailPanel.AddChild(_breakdown); _root.AddChild(_detailPanel);
+        _hint.Text = "Clique na parte ou Enter: atacar · ↑/↓: trocar parte · Esc ou clique direito: sair";
+        _hint.AddThemeFontSizeOverride("font_size", 13); _hint.AddThemeColorOverride("font_color", Mid); _root.AddChild(_hint);
+
+        _flash.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect); AddChild(_flash);
+        _root.GuiInput += OnRootInput;
+    }
+
+    private static void Style(Button button)
+    {
+        StyleBoxFlat Box(Color bg, Color border, int width)
+        {
+            var box = new StyleBoxFlat { BgColor = bg, BorderColor = border, ContentMarginLeft = 10, ContentMarginRight = 10, ContentMarginTop = 4, ContentMarginBottom = 4 };
+            box.SetBorderWidthAll(width); box.SetCornerRadiusAll(2); return box;
+        }
+        button.AddThemeStyleboxOverride("normal", Box(new Color("071a0bc8"), Dim, 1));
+        button.AddThemeStyleboxOverride("hover", Box(new Color("12401bdd"), Bright, 2));
+        button.AddThemeStyleboxOverride("focus", Box(new Color("12401bdd"), Bright, 2));
+        button.AddThemeStyleboxOverride("pressed", Box(new Color("2a7a2ae6"), Bright, 2));
+        button.AddThemeStyleboxOverride("disabled", Box(new Color("0a0f0ba0"), new Color("2b352c"), 1));
+        button.AddThemeFontSizeOverride("font_size", 15);
+        button.AddThemeColorOverride("font_color", Mid); button.AddThemeColorOverride("font_hover_color", Bright);
+        button.AddThemeColorOverride("font_focus_color", Bright); button.AddThemeColorOverride("font_disabled_color", Grey);
+    }
+
+    /// <summary>Each location's creature-specific name and the fight's own odds and AP; a refused one stays disabled and says why.</summary>
+    public void Refresh(string target, string blow, int actionPoints, Func<HitLocation, string> name,
+        Func<HitLocation, CombatActionPreview> preview, Func<CombatActionStatus, string> refusal)
+    {
+        _summary.Text = $"{blow} → {target} · mirar custa 1 AP a mais";
+        _ap.Text = $"AP {actionPoints}";
+        _info.Clear();
+        HitLocation? initial = null;
+        foreach (HitLocation location in VatsAnatomy.Locations)
+        {
+            CombatActionPreview result = preview(location);
+            bool ready = result.Status == CombatActionStatus.Ready;
+            int chance = result.ToHit?.Chance ?? 0;
+            string label = name(location);
+            string detail = result.ToHit is { } th && result.Damage is { } dm
+                ? $"{label}: {th.Chance}% (perícia {th.Skill}% − AC {th.TargetArmorClass}{(th.DistanceModifier != 0 ? $" {th.DistanceModifier:+0;−0} dist." : "")}{(th.LocationPenalty > 0 ? $" − {th.LocationPenalty}% mira" : "")}{(th.CoverPenalty > 0 ? $" − {th.CoverPenalty}% cob." : "")}) · {result.ActionPointCost} AP · Dano {dm.MinDamage}–{dm.MaxDamage} (DT {dm.Threshold} / DR {dm.Resistance}%)\nEfeito crítico: {CriticalLocationHint(location)}"
+                : $"{label}: {refusal(result.Status)}";
+            _info[location] = (label, chance, result.ActionPointCost, ready, detail);
+            Button button = _buttons[location];
+            button.Text = $"{label}\n{(result.ToHit != null ? $"{chance}%" : "—")} · {result.ActionPointCost} AP";
+            button.Disabled = !ready; button.TooltipText = detail;
+            if (initial == null && ready) initial = location;
+        }
+        Focus(initial ?? HitLocation.Torso);
+        LayoutLabels();
+    }
+
+    private void Focus(HitLocation location)
+    {
+        if (HighlightedLocation == location && _breakdown.Text.Length > 0) return;
+        HighlightedLocation = location;
+        if (_info.TryGetValue(location, out var info)) _breakdown.Text = info.Detail;
+        Focused?.Invoke(location);
+        _lines.QueueRedraw();
+    }
+
+    /// <summary>The green flash that hides the cut between the isometric and the VATS camera.</summary>
+    public void Flash(float peak = 0.55f, float seconds = 0.32f)
+    {
+        _flash.Color = _flash.Color with { A = peak };
+        CreateTween().TweenProperty(_flash, "color:a", 0f, seconds).SetEase(Tween.EaseType.Out);
+    }
+
+    public void Cancel() => Cancelled?.Invoke();
+
+    public override void _Process(double delta) { if (!Visible) return; Tick?.Invoke(delta); LayoutLabels(); }
+
+    /// <summary>FO4-style placement: the labels stand in two columns either side of the target, each as level as it can be with its part.</summary>
+    private void LayoutLabels()
+    {
+        Vector2 view = _root.Size.X > 0 ? _root.Size : GetViewport()?.GetVisibleRect().Size ?? new Vector2(1280, 720);
+        Vector2 center = TargetCenter?.Invoke() ?? view / 2;
+        _ap.Position = new Vector2(view.X - 140, 22);
+        _detailPanel.Position = new Vector2(28, view.Y - 150); _detailPanel.Size = new Vector2(Math.Min(620, view.X - 56), 0);
+        _hint.Position = new Vector2(30, view.Y - 34);
+        var anchors = new Dictionary<HitLocation, Vector2>();
+        foreach (HitLocation location in VatsAnatomy.Locations) anchors[location] = ScreenAnchor?.Invoke(location) ?? center;
+        float gap = Math.Clamp((TargetHalfWidth?.Invoke() ?? view.X * 0.12f) + 48, 110, view.X * 0.36f);
+        var placed = new List<(HitLocation Loc, Vector2 Anchor, Vector2 Pos, Vector2 Size)>();
+        foreach (bool left in new[] { true, false })
+        {
+            var side = anchors.Where(a => (Math.Abs(a.Value.X - center.X) < 2 ? IsLeftByName(a.Key) : a.Value.X < center.X) == left)
+                .OrderBy(a => a.Value.Y).ToList();
+            float y = 90;
+            foreach (var (loc, anchor) in side)
+            {
+                Button b = _buttons[loc]; Vector2 size = b.GetCombinedMinimumSize();
+                float x = left ? Math.Max(16, center.X - gap - size.X) : Math.Min(view.X - size.X - 16, center.X + gap);
+                float top = Math.Clamp(Math.Max(anchor.Y - size.Y / 2, y), 90, Math.Max(90, view.Y - 170 - size.Y));
+                y = top + size.Y + 8;
+                b.Position = new Vector2(x, top); b.Size = size;
+                placed.Add((loc, anchor, b.Position, size));
+            }
+        }
+        _lines.Set(placed.Select(p =>
+        {
+            bool leftSide = p.Pos.X + p.Size.X / 2 < center.X;
+            Vector2 from = new(leftSide ? p.Pos.X + p.Size.X : p.Pos.X, p.Pos.Y + p.Size.Y / 2);
+            return (p.Loc, from, p.Anchor, LocationReady(p.Loc));
+        }).ToArray(), HighlightedLocation);
+    }
+
+    private static bool IsLeftByName(HitLocation location) => location is HitLocation.LeftArm or HitLocation.LeftLeg or HitLocation.Head;
+
+    private void OnRootInput(InputEvent @event)
+    {
+        switch (@event)
+        {
+            case InputEventMouseMotion motion when NearestAnchor(motion.Position) is { } near: Focus(near); break;
+            case InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } click when NearestAnchor(click.Position) is { } chosen && LocationReady(chosen):
+                _root.AcceptEvent(); Chosen?.Invoke(chosen); break;
+            case InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Right }:
+                _root.AcceptEvent(); Cancel(); break;
+        }
+    }
+
+    private HitLocation? NearestAnchor(Vector2 position)
+    {
+        HitLocation? best = null; float bestDistance = 48 * 48;
+        foreach (HitLocation location in VatsAnatomy.Locations)
+            if (ScreenAnchor?.Invoke(location) is { } anchor && anchor.DistanceSquaredTo(position) < bestDistance) { bestDistance = anchor.DistanceSquaredTo(position); best = location; }
+        return best;
+    }
+
+    public override void _Input(InputEvent @event)
+    {
+        if (!Visible || @event is not InputEventKey { Pressed: true } key) return;
+        HitLocation[] order = VatsAnatomy.Locations;
+        int index = Array.IndexOf(order, HighlightedLocation ?? HitLocation.Torso);
+        switch (key.Keycode)
+        {
+            case Key.Escape: Cancel(); break;
+            case Key.Up or Key.W or Key.Left or Key.A: Step(-1); break;
+            case Key.Down or Key.S or Key.Right or Key.D or Key.Tab: Step(1); break;
+            case Key.Enter or Key.KpEnter or Key.Space or Key.F:
+                if (HighlightedLocation is { } loc && LocationReady(loc)) Chosen?.Invoke(loc);
+                break;
+            default: return;
+        }
+        GetViewport().SetInputAsHandled();
+
+        void Step(int direction)
+        {
+            for (int i = 1; i <= order.Length; i++)
+            {
+                HitLocation next = order[((index + direction * i) % order.Length + order.Length) % order.Length];
+                if (LocationReady(next)) { _buttons[next].GrabFocus(); Focus(next); return; }
+            }
+        }
+    }
+}
+
+/// <summary>The thin lines from each VATS label to the dot on its body part.</summary>
+public partial class VatsLeaderLines : Control
+{
+    private (HitLocation Loc, Vector2 From, Vector2 To, bool Ready)[] _lines = Array.Empty<(HitLocation, Vector2, Vector2, bool)>();
+    private HitLocation? _highlighted;
+
+    public void Set((HitLocation Loc, Vector2 From, Vector2 To, bool Ready)[] lines, HitLocation? highlighted)
+    {
+        _lines = lines; _highlighted = highlighted; QueueRedraw();
+    }
+
+    public override void _Draw()
+    {
+        foreach (var (loc, from, to, ready) in _lines)
+        {
+            bool hi = loc == _highlighted;
+            Color color = !ready ? new Color("3b4a3ccc") : hi ? new Color("c8ff9a") : new Color("5fd44aaa");
+            DrawLine(from, to, color, hi ? 2.2f : 1.2f, true);
+            DrawCircle(to, hi ? 6 : 4, color);
+            if (hi) DrawArc(to, 12, 0, Mathf.Tau, 24, color, 1.5f, true);
+        }
+    }
+}
