@@ -82,11 +82,21 @@ MODELS = {
         "Weapons/HandMade/Recievers/DummyReciever.nif", "TGunReceiver.nif", "BarrelStandard.nif",
         "TGunGrip01.nif", "TGunDrumMagSmall.nif", "TGunsights.nif",
     )),
+    "PipeRifle": (("vanilla", "Weapons/HandMade", "Weapon/PipeRifle/Player"), (
+        "Weapons/HandMade/Recievers/DummyReciever.nif", "Weapons/HandMade/Recievers/PipeRifleBoltAction.nif",
+        "Weapons/HandMade/Barrels/BullBarrel.nif", "Weapons/HandMade/Grips/PipeStock.nif",
+        "Weapons/HandMade/Scopes/PipeRifleIronSights.nif",
+    )),
+    "P90c": (("p90", "P90", "Weapon/P90/Player"), (
+        "Weapons/HandMade/Recievers/DummyReciever.nif", "P90receiverFinal3_1.nif", "Comp.nif",
+        "P90mag2.nif", "ironsights_2.nif",
+    )),
 }
 LONG_GUNS = ("Vault13SMG", "Rangemaster")
 SECOND_PACK = ("R91", "CaravanShotgun", "MauserC96", "DKS501", "RedRyder")
 THIRD_PACK = ("Pistol223", "CityKiller", "CAWS")
 FOURTH_PACK = ("TommyGun",)
+FIFTH_PACK = ("P90c", "PipeRifle")
 
 RIFLE_EQUIP = {cue: f"EquipUpGeneric/3rdPerson/WPN_RifleGeneric_3rdPerson_{cue}_01.wav"
                for cue in ("EquipUp", "EquipDown")}
@@ -201,6 +211,24 @@ SOUND_ROOTS = {
         **{cue: f"RifleSubmachineGun/Reload/WPN_RifleSubmachineGun_Reload_{cue}_01.wav"
            for cue in ("MagOut", "MagIn", "BoltOpen", "BoltClose")},
     },
+    "PipeRifle": {
+        **{f"Fire{i}": f"Handmade/RiflePipeA/WPN_Handmade_RiflePipeA_Fire_Player_0{i}.wav"
+           for i in range(1, 4)},
+        "Dry": "WPN_Pistol10mm_FireDry.wav",
+        "EquipUp": "Handmade/RifleBoltA/WPN_Handmade_RifleBoltA_EquipUp_01.wav",
+        "EquipDown": RIFLE_EQUIP["EquipDown"],
+        **{cue: f"Handmade/RiflePipeA/Reload/WPN_Handmade_RiflePipeA_Reload_{cue}_01.wav"
+           for cue in ("BoltOpen", "MagIn", "BoltClose")},
+    },
+    "P90c": {
+        "Fire1": "Ports/ump45_fp.wav",
+        "Dry": "WPN_Pistol10mm_FireDry.wav",
+        **{cue: f"Ports/P90/{sample}.wav" for cue, sample in (
+            ("EquipUp", "uni_weapon_raise_01"), ("EquipDown", "uni_weapon_lower_01"),
+            ("MagRelease", "ak47_magrelease"), ("MagOut", "clipout"), ("MagIn", "clipIn"),
+            ("MagHit", "magtap"), ("BoltBack", "ump45_boltback"), ("BoltForward", "ump45_boltrelease"),
+            ("Lower1", "cloth2"))},
+    },
 }
 
 
@@ -236,6 +264,16 @@ class GameAssets:
         }.get(source, [])
         if source in ("jms", "caws"):
             self.loose, self.mod_archives = unpack_third_pack_source(source)
+        if source == "p90":
+            folder = STAGING / "p90"
+            if not (folder / "meshes/P90/P90receiverFinal3_1.nif").is_file():
+                archive = Path(r"D:\FalloutRemakeAssets\Mods\Weapons\FN P90-22871-1-4-2.zip")
+                subprocess.run(["7z", "x", str(archive), f"-o{folder}", "-y",
+                                "-i!meshes/P90/*", "-i!materials/P90/*", "-i!textures/P90/*",
+                                "-i!meshes/actors/character/animations/weapon/P90/*",
+                                "-i!sound/fx/WPN/Ports/*", "-i!5-New Reload Sounds/sound/fx/WPN/Ports/P90/*"],
+                               check=True)
+            self.loose = [folder / "5-New Reload Sounds", folder]
         self.indices = {}
 
     def file(self, raw_path):
@@ -363,10 +401,10 @@ def export_model(name, assets, model_dir, parts, output):
     if not mesh_parts:
         raise ValueError(f"No renderable meshes in {name}")
     magazine = None
-    if name not in ("CaravanShotgun", "MauserC96", "RedRyder", "RedRyderLE", "Pistol223"):
-        magazine_name = "Mechanism_weaponmagazine" if name == "TommyGun" else "PistolMagazine"
+    if name not in ("CaravanShotgun", "MauserC96", "RedRyder", "RedRyderLE", "Pistol223", "PipeRifle"):
+        magazine_name = "Mechanism_weaponmagazine" if name in ("TommyGun", "P90c") else "PistolMagazine"
         magazine = marker(magazine_name, point({"R91": "##g3clip", "CityKiller": "weaponmagazine"}.get(name, "p-mag")))
-    native_bolt = name in ("R91", "DKS501", "MauserC96", "RedRyder", "TommyGun")
+    native_bolt = name in ("R91", "DKS501", "MauserC96", "RedRyder", "TommyGun", "PipeRifle", "P90c")
     bolt = marker("Mechanism_weaponbolt" if native_bolt else "PistolSlide", point("##g3lever" if name == "R91" else "weaponbolt"))
     trigger = marker("PistolTrigger", point({"R91": "##g3trigger", "RedRyderLE": "##bbtrigger"}.get(name, "weapontrigger")))
     muzzle_pose = point("p-muzzle" if name == "CityKiller" else "p-projectilenode")
@@ -374,7 +412,8 @@ def export_model(name, assets, model_dir, parts, output):
         muzzle_pose = point("projectilenode")
     muzzle_mesh = {"CaravanShotgun": "shotgun_barrel_medium:0", "DKS501": "compensator_small",
                    "RedRyder": "4570barrellong:0", "RedRyderLE": "bbgun:0", "Pistol223": "framewea1",
-                   "CityKiller": "citykiller", "TommyGun": "tgunbarrelstandard:0"}.get(name)
+                   "CityKiller": "citykiller", "TommyGun": "tgunbarrelstandard:0",
+                   "PipeRifle": "bullbarrel:0"}.get(name)
     if muzzle_mesh and muzzle_pose is not None:
         geometry, placement, *_ = next(part for part in mesh_parts if part[3].strip() == muzzle_mesh)
         bore = Vector((0, 1, 0))
@@ -429,6 +468,10 @@ def export_model(name, assets, model_dir, parts, output):
                 attachment = mechanism(parent)
         elif name == "RedRyder" and label == "leveractionbolt:0":
             attachment = bolt
+        elif name == "PipeRifle" and label in ("piperiflebullet:0", "piperiflecasing:0"):
+            attachment = mechanism("weaponmagazine")
+        elif name == "P90c" and parent == "weaponextra1":
+            attachment = mechanism(parent)
         elif name in ("Mothman6520", "RedRyder") and parent.startswith(("weaponmagazinechild", "weaponextra")):
             attachment = mechanism(parent)
         elif name == "CaravanShotgun":
@@ -467,6 +510,9 @@ def export_animations(names, pack=""):
     exporter.OUT_GLB = ROOT / "Assets" / "Characters" / filename
     exporter.OUT_JSON = exporter.OUT_GLB.with_suffix(".animlib.json")
     exporter.CLIPS_SPEC = []
+    if "P90c" in names:
+        # The P90 reload has 960 Hz keys. Sample at 60 Hz before building Blender's curves.
+        exporter.HKX_SAMPLE_STRIDES["Weapon/P90/Player/WPNReload.hkx"] = 16
     def add_clip(assets, clip, relative):
         key = animation_path(relative)
         path = assets.file(key)
@@ -479,17 +525,17 @@ def export_animations(names, pack=""):
         (source, _, animation_dir), _ = MODELS[name]
         assets = GameAssets(source)
         add_clip(assets, name + "_Reload", f"{animation_dir}/WPNReload.hkx")
-        if name in ("Vault13SMG", "R91", "CityKiller", "CAWS", "TommyGun"):
-            # The vanilla Thompson's weapon-specific slave contains only weapon pose keys.
+        if name in ("Vault13SMG", "R91", "CityKiller", "CAWS", "TommyGun", "P90c"):
+            # These weapon-specific slave clips contain only weapon pose keys.
             # Use the third-person two-handed body clips from its shared FO4 behavior.
             add_clip(assets, name + "_Shot", "Player/WPNFireSingleReady.hkx")
             add_clip(assets, name + "_Burst", "Player/WPNFireAutoReady.hkx")
         elif name == "Pistol223":
             add_clip(assets, name + "_Shot", "Player/WPNFireSingleReady.hkx")
             add_clip(assets, name + "_Hammer", f"{animation_dir}/WPNFireSingleReadySlave.hkx")
-        elif name in ("CaravanShotgun", "DKS501", "RedRyder"):
+        elif name in ("CaravanShotgun", "DKS501", "RedRyder", "PipeRifle"):
             add_clip(assets, name + "_Shot", "Player/WPNFireSingleReady.hkx")
-            if name != "CaravanShotgun":
+            if name in ("DKS501", "RedRyder"):
                 # Godot treats a _Cycle suffix as an import directive and strips it from the name.
                 add_clip(assets, name + "_Chamber", f"{animation_dir}/WPNBoltChargeReady.hkx")
         else:
@@ -628,12 +674,14 @@ if __name__ == "__main__":
     parser.add_argument("--second-pack-grips", action="store_true")
     parser.add_argument("--third-pack-grips", action="store_true")
     parser.add_argument("--fourth-pack-grips", action="store_true")
+    parser.add_argument("--fifth-pack-grips", action="store_true")
     options = parser.parse_args(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:])
     for name in options.models or []:
         (source, directory, _), parts = MODELS[name]
         export_model(name, GameAssets(source), directory, parts, ROOT / "Assets" / "Weapons" / "WeaponPack")
     if options.animations:
-        pistols = [name for name in options.animations if name not in LONG_GUNS + SECOND_PACK + THIRD_PACK + FOURTH_PACK]
+        pistols = [name for name in options.animations
+                   if name not in LONG_GUNS + SECOND_PACK + THIRD_PACK + FOURTH_PACK + FIFTH_PACK]
         long_guns = [name for name in options.animations if name in LONG_GUNS]
         second_pack = [name for name in options.animations if name in SECOND_PACK]
         if pistols:
@@ -646,6 +694,8 @@ if __name__ == "__main__":
             export_animations(THIRD_PACK, "3")
         if any(name in FOURTH_PACK for name in options.animations):
             export_animations(FOURTH_PACK, "4")
+        if any(name in FIFTH_PACK for name in options.animations):
+            export_animations(FIFTH_PACK, "5")
     if options.sounds:
         export_sounds(options.sounds)
     if options.second_pack_grips:
@@ -654,3 +704,5 @@ if __name__ == "__main__":
         export_pack_grips(THIRD_PACK, "3")
     if options.fourth_pack_grips:
         export_pack_grips(FOURTH_PACK, "4")
+    if options.fifth_pack_grips:
+        export_pack_grips(FIFTH_PACK, "5")

@@ -14,16 +14,18 @@ public partial class TemplePreview
     private const string SecondWeaponPackAnimationModel = CharacterDirectory + "WeaponPack2_FO4_Anims.glb";
     private const string ThirdWeaponPackAnimationModel = CharacterDirectory + "WeaponPack3_FO4_Anims.glb";
     private const string FourthWeaponPackAnimationModel = CharacterDirectory + "WeaponPack4_FO4_Anims.glb";
+    private const string FifthWeaponPackAnimationModel = CharacterDirectory + "WeaponPack5_FO4_Anims.glb";
     private static readonly string[] FirearmAnimationModels =
         { PackAnimationModel, LongGunAnimationModel, SecondWeaponPackAnimationModel, ThirdWeaponPackAnimationModel,
-            FourthWeaponPackAnimationModel };
+            FourthWeaponPackAnimationModel, FifthWeaponPackAnimationModel };
 
     private sealed record FirearmGrip(Vector3 PrimaryWrist, Vector3 SupportWrist);
 
     private sealed record FirearmProfile(int Pid, string Folder, int FireVariants, bool EjectsOnShot = true,
         bool TwoHanded = false, int AutomaticRpm = 0, FirearmGrip? Grip = null,
         string[]? ReloadSounds = null, bool CycleAfterShot = false, bool EjectsDuringCycle = false, int BurstRecordingRounds = 0,
-        bool BreakAction = false, bool LeverAction = false, string? SharedPresentation = null)
+        bool BreakAction = false, bool LeverAction = false, string? SharedPresentation = null,
+        bool WeaponSpaceReload = false, float BurstShotVolumeDb = 0f)
     {
         public string Model => $"res://Assets/Weapons/WeaponPack/{Folder}.glb";
         public string Presentation => SharedPresentation ?? Folder;
@@ -78,8 +80,16 @@ public partial class TemplePreview
             ReloadSounds: new[] { "MagOut", "MagIn", "BoltOpen", "BoltClose" }),
         [283] = new(283, "TommyGun", 1, TwoHanded: true, AutomaticRpm: 660, BurstRecordingRounds: 10,
             Grip: new(new Vector3(3.131f, 7.729f, -3.206f), new Vector3(-4.290f, 30.607f, -1.671f)),
-            ReloadSounds: new[] { "MagOut", "MagIn", "BoltOpen", "BoltClose" }),
+            ReloadSounds: new[] { "MagOut", "MagIn", "BoltOpen", "BoltClose" }, WeaponSpaceReload: true),
         [287] = Rangemaster with { Pid = 287, Folder = "RangemasterScoped", SharedPresentation = "Rangemaster" },
+        // The P90 mod speeds up its 450 RPM automatic clip by the receiver's 1.66 multiplier.
+        [296] = new(296, "P90c", 1, TwoHanded: true, AutomaticRpm: 747,
+            Grip: new(new Vector3(3.121f, 7.734f, -3.204f), new Vector3(-6.230f, 18.933f, -5.463f)),
+            ReloadSounds: new[] { "MagRelease", "MagOut", "MagIn", "MagHit", "BoltBack", "BoltForward", "Lower1" },
+            WeaponSpaceReload: true, BurstShotVolumeDb: -4f),
+        [299] = new(299, "PipeRifle", 3, EjectsOnShot: false, TwoHanded: true,
+            Grip: new(new Vector3(4.703f, -8.788f, -2.638f), new Vector3(-4.982f, 13.075f, -4.283f)),
+            ReloadSounds: new[] { "BoltOpen", "MagIn", "BoltClose" }, WeaponSpaceReload: true),
     };
 
     private static FirearmProfile? Firearm(CombatWeapon? weapon) =>
@@ -153,8 +163,8 @@ public partial class TemplePreview
         Transform3D nifToGltf = gltfToNif.AffineInverse();
         // The shared firing clip has unrelated internal magazine tracks. A break action opens only on reload.
         bool reloading = IsPackReload(clip);
-        bool tommyGun = visual.Profile.Folder == "TommyGun";
-        bool animated = reloading || !tommyGun && !visual.Profile.BreakAction && (IsPackShot(clip) || IsPackCycle(clip));
+        bool weaponSpaceReload = visual.Profile.WeaponSpaceReload;
+        bool animated = reloading || !weaponSpaceReload && !visual.Profile.BreakAction && (IsPackShot(clip) || IsPackCycle(clip));
         foreach (var (node, part, rest) in visual.NativeMechanisms)
         {
             if (part < 0) continue;
@@ -163,21 +173,23 @@ public partial class TemplePreview
             if (partAnimated)
             {
                 Transform3D posed = poseToWeapon * skeleton.GetBoneGlobalPose(part);
-                if (tommyGun)
+                if (weaponSpaceReload)
                 {
-                    // The Tommy reload contains weapon-space drum and bolt poses authored for its own mesh.
+                    // These reload tracks are authored directly in the model's weapon space.
                     node.Transform = nifToGltf * posed * gltfToNif;
-                    continue;
                 }
-                Transform3D neutral = restToWeapon * skeleton.GetBoneGlobalRest(part);
-                Transform3D delta = posed * neutral.AffineInverse();
-                if (visual.Profile.LeverAction && visual.Profile.SharedPresentation != null && boneName == "WeaponExtra3")
+                else
                 {
-                    // The LE's lever has its own pivot. Apply the shared rotation about that pivot.
-                    Vector3 offset = (gltfToNif * rest).Origin - neutral.Origin;
-                    delta.Origin += offset - delta.Basis * offset;
+                    Transform3D neutral = restToWeapon * skeleton.GetBoneGlobalRest(part);
+                    Transform3D delta = posed * neutral.AffineInverse();
+                    if (visual.Profile.LeverAction && visual.Profile.SharedPresentation != null && boneName == "WeaponExtra3")
+                    {
+                        // The LE's lever has its own pivot. Apply the shared rotation about that pivot.
+                        Vector3 offset = (gltfToNif * rest).Origin - neutral.Origin;
+                        delta.Origin += offset - delta.Basis * offset;
+                    }
+                    node.Transform = nifToGltf * delta * gltfToNif * rest;
                 }
-                node.Transform = nifToGltf * delta * gltfToNif * rest;
             }
             else node.Transform = rest;
             node.Visible = !animated || NativeFirearmPartVisible(rig, clip, boneName, time);
@@ -185,6 +197,8 @@ public partial class TemplePreview
             if (visual.Profile.Folder == "Mothman6520" && boneName == "WeaponMagazineChild3")
                 node.Visible = IsPackReload(clip) && time >= ReloadCueTime(rig, visual.Profile, "BoltOpen", .9f)
                     && time < ReloadCueTime(rig, visual.Profile, "BoltClose", 3.8f);
+            if (visual.Profile.Folder == "PipeRifle" && boneName == "WeaponMagazine")
+                node.Visible = reloading;
         }
     }
 

@@ -133,6 +133,15 @@ public partial class TemplePreview
             Assert(PistolCheckClip == reload && visual.NativeMechanisms.Any(part => !part.Node.Transform.IsEqualApprox(part.Neutral)),
                 "The firearm's native mechanism did not move during reload.");
         }
+        if (visual.Profile.Pid == 296)
+        {
+            var magazine = visual.NativeMechanisms.Single(part =>
+                visual.NativeSkeleton.GetBoneName(part.Bone) == "WeaponMagazine").Node;
+            await WaitWhileF(() => PistolCheckClip == reload && magazine.Visible, 3000);
+            Assert(PistolCheckClip == reload && !magazine.Visible, "The P90c's empty magazine did not leave the reload animation.");
+            await WaitWhileF(() => PistolCheckClip == reload && !magazine.Visible, 1800);
+            Assert(PistolCheckClip == reload && magazine.Visible, "The P90c's new magazine did not enter the reload animation.");
+        }
         if (_capture != null) await Capture(Path.ChangeExtension(_capture, "pistol-reload.png"));
         await WaitWhileF(() => PlayerReloadAnimating, 7000);
         Assert(!PlayerReloadAnimating && (visual.Magazine == null || visual.Magazine.Visible

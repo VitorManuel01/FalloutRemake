@@ -1327,7 +1327,7 @@ public partial class TemplePreview
             CombatantState? other = !mainHit && extra < hits.Length ? hits[extra] : null;
             SchedulePresentation(release + interval * shot, () =>
             {
-                if (!fullBurst) PlaySfx(profile.Fire(variant + shot));
+                if (!fullBurst) PlaySfx(profile.Fire(variant + shot), profile.BurstShotVolumeDb);
                 ShowPistolShot(shooter, other ?? target, mainHit || other != null,
                     other == null ? location : HitLocation.Torso, other == null ? targetHex : other.Hex, flight, shot);
             });

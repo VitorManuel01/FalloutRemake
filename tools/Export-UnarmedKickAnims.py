@@ -20,6 +20,7 @@ import struct
 import sys
 import zlib
 from pathlib import Path
+from unittest.mock import patch
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 WORK_DIR = PROJECT_ROOT / "work" / "unarmed_kick_anims"
@@ -29,6 +30,7 @@ BASE_BLEND = Path(r"D:\FalloutRemakeAssets\Characters\BaseHumanMale\BaseHumanMal
 BASE_TOOLS = Path(r"D:\FalloutRemakeAssets\Characters\BaseHumanMale\tools")
 OUT_GLB = PROJECT_ROOT / "Assets" / "Characters" / "UnarmedKick_FO4_Anims.glb"
 OUT_JSON = OUT_GLB.with_suffix(".animlib.json")
+HKX_SAMPLE_STRIDES: dict[str, int] = {}
 
 # (target_clip_name, ba2_relative_under_Animations, action_name, default_hitframe_ratio, max_frames_trim)
 CLIPS_SPEC: list[tuple[str, str, str, float, int | None]] = [
@@ -94,7 +96,38 @@ def _run_blender() -> None:
 
     B.ANIM_DIR = ANIM_EXTRACT_DIR
     B.ANIMATION_CATALOG = [("UnarmedKick", rel, act_name) for _, rel, act_name, _, _ in CLIPS_SPEC]
-    reports = B.import_all_animations(arm, skel_hkx)
+    load_animation = B.anim_fo4.load_fo4_animation
+    load_motion = B.parse_extracted_motion
+
+    def sample_stride(path):
+        relative = Path(path).relative_to(ANIM_EXTRACT_DIR).as_posix()
+        return HKX_SAMPLE_STRIDES.get(relative, 1)
+
+    def load_sampled_animation(path):
+        animation = load_animation(path)
+        stride = sample_stride(path)
+        if stride == 1:
+            return animation
+        if (animation.num_frames - 1) % stride:
+            raise ValueError(f"Sampling stride {stride} would skip the last frame of {path}")
+        for track in animation.tracks:
+            track.translations = track.translations[::stride]
+            track.rotations = track.rotations[::stride]
+            track.scales = track.scales[::stride]
+        animation.num_frames = (animation.num_frames - 1) // stride + 1
+        animation.frame_duration *= stride
+        return animation
+
+    def load_sampled_motion(path):
+        motion = load_motion(path)
+        stride = sample_stride(path)
+        if motion and stride > 1:
+            motion["samples"] = motion["samples"][::stride]
+        return motion
+
+    with patch.object(B.anim_fo4, "load_fo4_animation", load_sampled_animation), \
+         patch.object(B, "parse_extracted_motion", load_sampled_motion):
+        reports = B.import_all_animations(arm, skel_hkx)
     source_timing = {report["action_name"]: report for report in reports}
     for r in reports:
         print(f"[blender] Imported {r['action_name']}: frames={r['frames']}, dur={r['duration_sec']:.2f}s, anns={r.get('annotations', [])}")
