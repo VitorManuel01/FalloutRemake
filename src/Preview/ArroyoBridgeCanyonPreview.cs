@@ -26,6 +26,9 @@ render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_sc
 uniform sampler2DArray albedo_layers : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2DArray normal_layers : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2DArray orm_layers : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D rubble_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D rubble_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D rubble_orm : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D petroglyph_atlas : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform float world_uv_scale = 0.25;
 uniform float normal_strength = 1.15;
@@ -145,23 +148,23 @@ void fragment() {
     rock_weight *= smoothstep(-0.04, -0.35, v_world_pos.y);
 
     // 1) Sunlit desert plateau & flat protruding cliff-shelf dirt/gravel:
-    // Matches ArroyoShadedTerrain's EXACT TerrainV2 desaturation, color grading & living pebbly desert soil
+    // Matches ArroyoShadedTerrain's EXACT Klamath-calibrated TerrainV2 desaturation, color grading & gravelly woodland soil
     // so the canyon rim apron merges 100% seamlessly into ArroyoShadedTerrain with ZERO color seam!
     vec3 a_desert = mix(
         texture(albedo_layers, vec3(uv_ground, 0.0)).rgb,
         texture(albedo_layers, vec3(uv_macro, 0.0)).rgb,
         0.34
     );
-    vec3 g0 = mix(vec3(1.10, 0.95, 0.79), vec3(0.75, 0.67, 0.59), v2_palette);
-    vec3 g2 = mix(vec3(0.56, 0.44, 0.34), vec3(0.62, 0.54, 0.46), v2_palette);
-    vec3 g3 = mix(vec3(0.92, 0.80, 0.68), vec3(0.74, 0.68, 0.62), v2_palette);
+    vec3 g0 = mix(vec3(0.76, 0.66, 0.56), vec3(0.48, 0.42, 0.36), v2_palette);
+    vec3 g2 = mix(vec3(0.46, 0.37, 0.29), vec3(0.42, 0.36, 0.30), v2_palette);
+    vec3 g3 = mix(vec3(0.68, 0.59, 0.50), vec3(0.46, 0.40, 0.33), v2_palette);
     if (v2_palette > 0.5) {
-        float l0 = dot(a_desert, vec3(0.299, 0.587, 0.114));
-        a_desert = mix(vec3(l0), a_desert, 0.68);
+        float l0 = dot(a_desert, vec3(0.2126, 0.7152, 0.0722));
+        a_desert = mix(vec3(l0), a_desert, 0.54);
     }
     a_desert *= g0;
 
-    // Living pebbly disturbed desert vegetation soil along North/South rims (EXACTLY matching ArroyoShadedTerrain's
+    // Living pebbly disturbed canyon vegetation soil along North/South rims (EXACTLY matching ArroyoShadedTerrain's
     // vertex-baked veg_soil in v_vert_col.r on flat plateau aprons!) & sunlit mid-cliff shelves!
     vec3 orm_d = texture(orm_layers, vec3(uv_ground, 0.0)).rgb;
     vec3 orm_3 = texture(orm_layers, vec3(uv_ground * 0.92, 3.0)).rgb;
@@ -173,6 +176,8 @@ void fragment() {
     float veg_blend = clamp(smoothstep(0.10, 0.62, veg_soil + (veg_n - 0.5) * 0.42 + (veg_pebble_h - 0.5) * 0.24), 0.0, 1.0);
     float soil_crevice = 0.0;
     vec2 peb_norm_off = vec2(0.0);
+    vec3 rub_norm_sample = vec3(0.0, 0.0, 1.0);
+    float rub_ao_sample = 1.0;
     vec3 base_plateau = a_desert;
     if (rock_weight < 0.999 && veg_blend > 0.001) {
         vec3 a2 = texture(albedo_layers, vec3(uv_ground * 1.15, 2.0)).rgb;
@@ -181,35 +186,44 @@ void fragment() {
             texture(albedo_layers, vec3(uv_macro, 3.0)).rgb,
             0.25
         );
-        vec3 a3_det = texture(albedo_layers, vec3(uv_ground * 2.15 + vec2(0.37, 0.19), 3.0)).rgb;
         if (v2_palette > 0.5) {
-            float l3 = dot(a3, vec3(0.299, 0.587, 0.114));
-            float l3d = dot(a3_det, vec3(0.299, 0.587, 0.114));
-            a3 = mix(vec3(l3), a3, 0.64);
-            a3_det = mix(vec3(l3d), a3_det, 0.56);
+            float l2 = dot(a2, vec3(0.2126, 0.7152, 0.0722));
+            float l3 = dot(a3, vec3(0.2126, 0.7152, 0.0722));
+            a2 = mix(vec3(l2), a2, 0.58);
+            a3 = mix(vec3(l3), a3, 0.50);
         }
         a2 *= g2;
         a3 *= g3;
-        a3_det *= g3;
+        mat2 rot_rub = mat2(vec2(0.866, 0.500), vec2(-0.500, 0.866));
+        vec3 a_rub = mix(
+            texture(rubble_albedo, v_world_pos.xz * 0.64).rgb,
+            texture(rubble_albedo, (rot_rub * v_world_pos.xz) * 0.36).rgb,
+            0.38
+        );
+        float rub_luma = dot(a_rub, vec3(0.2126, 0.7152, 0.0722));
+        vec3 warm_rub = mix(a_rub, vec3(rub_luma), 0.56) * vec3(0.67, 0.58, 0.47);
+        rub_norm_sample = texture(rubble_normal, v_world_pos.xz * 0.64).rgb * 2.0 - 1.0;
+        rub_ao_sample = texture(rubble_orm, v_world_pos.xz * 0.64).r;
+
         float veg_clod = fbm2(v_world_pos.xz * 2.35 + vec2(-2.1, 8.4));
         vec4 peb_coarse = desert_pebble_field(v_world_pos.xz * 3.40 + vec2(1.7, -4.3));
         vec4 peb_fine = desert_pebble_field(v_world_pos.xz * 7.80 + vec2(-6.1, 2.9));
         float clod_top = clamp(peb_coarse.x * 0.62 + peb_fine.x * 0.48, 0.0, 1.0);
         soil_crevice = clamp(peb_coarse.y * 0.64 + peb_fine.y * 0.48, 0.0, 1.0);
         peb_norm_off = peb_coarse.zw * 0.65 + peb_fine.zw * 0.35;
-        vec3 churned_earth = mix(mix(a3, a3_det, 0.55) * vec3(0.64, 0.58, 0.51), a2 * vec3(0.60, 0.52, 0.44), 0.46);
-        churned_earth *= mix(0.72, 1.08, veg_clod);
-        vec3 clod_stone = mix(a3_det * vec3(0.92, 0.87, 0.80), a_desert * vec3(1.02, 0.96, 0.88), 0.42);
-        vec3 veg_earth_col = mix(churned_earth, clod_stone, clod_top * 0.52);
-        veg_earth_col *= mix(1.0, 0.44, soil_crevice * 0.82);
-        base_plateau = mix(a_desert, veg_earth_col, veg_blend * 0.92);
+        vec3 churned_earth = mix(mix(a3, warm_rub, 0.56) * vec3(0.84, 0.80, 0.75), a2 * vec3(0.78, 0.74, 0.69), 0.34);
+        churned_earth *= mix(0.78, 1.08, veg_clod);
+        vec3 clod_stone = mix(warm_rub * vec3(0.94, 0.90, 0.85), a_desert * vec3(0.98, 0.94, 0.89), 0.38);
+        vec3 veg_earth_col = mix(churned_earth, clod_stone, clod_top * 0.46);
+        veg_earth_col *= mix(1.0, 0.54, soil_crevice * 0.72);
+        base_plateau = mix(a_desert, veg_earth_col, veg_blend * 0.88);
     }
 
-    float macro_f = fbm2(v_world_pos.xz * 0.065);
-    float fine_f = value_noise(v_world_pos.xz * 0.34 + 3.1);
-    float macro_tone = mix(0.84, 1.14, macro_f) * mix(0.95, 1.05, fine_f);
-    vec3 dry_scrub_tint = mix(vec3(1.04, 0.98, 0.90), vec3(0.91, 0.95, 0.83), smoothstep(0.56, 0.82, macro_f) * 0.45);
-    vec3 desert_col = base_plateau * dry_scrub_tint * macro_tone;
+    float macro_f = fbm2(v_world_pos.xz * 0.085);
+    float fine_f = value_noise(v_world_pos.xz * 0.42 + 3.1);
+    float grit_n = value_noise(v_world_pos.xz * 7.8) * 0.6 + value_noise(v_world_pos.xz * 16.4 + 3.1) * 0.4;
+    float macro_tone = mix(0.85, 1.14, macro_f) * mix(0.95, 1.05, fine_f) * (1.0 + (grit_n - 0.5) * 0.12);
+    vec3 desert_col = base_plateau * macro_tone;
 
     float back_crease_ao = clamp(v_vert_col.r, 0.0, 1.0) * in_canyon_flat;
     vec3 flat_col = mix(desert_col, desert_col * vec3(0.90, 0.88, 0.86), in_canyon_flat);
@@ -230,8 +244,8 @@ void fragment() {
         vec3 rock_tri = sample_triplanar_albedo(v_world_pos, v_world_normal, 4.0, 0.21);
         vec3 rock_det = sample_triplanar_albedo(v_world_pos, v_world_normal, 3.0, 0.42);
         vec3 rock_mix = mix(rock_tri, rock_det, 0.36);
-        float luma = dot(rock_mix, vec3(0.299, 0.587, 0.114));
-        cliff_col = mix(vec3(luma), rock_mix, 0.28) * vec3(0.39, 0.29, 0.22);
+        float luma = dot(rock_mix, vec3(0.2126, 0.7152, 0.0722));
+        cliff_col = mix(vec3(luma), rock_mix, 0.26) * vec3(0.37, 0.31, 0.25);
         cliff_col *= rock_relief;
 
         // Dark overhang contact shadow hugging the top rim lip AND immediately beneath every protruding shelf lip!
@@ -270,7 +284,7 @@ void fragment() {
 
         float rock_wear = smoothstep(0.18, 0.78, vert_cracks * 0.65 + vert_fine * 0.35);
         petro_mask = g.a * is_vertical_face * mix(0.45, 1.0, rock_wear) * 0.44;
-        petro_col = g.rgb * vec3(0.76, 0.68, 0.56) * mix(0.55, 1.02, rock_relief);
+        petro_col = g.rgb * vec3(0.72, 0.66, 0.57) * mix(0.55, 1.02, rock_relief);
     }
     albedo = mix(albedo, petro_col, petro_mask);
 
@@ -283,17 +297,17 @@ void fragment() {
 
     // Deep dark ravine shadow pooling far below the bridge (> 7.2m below ground)
     float deep_haze = smoothstep(-7.2, -13.8, v_world_pos.y);
-    albedo = mix(albedo, vec3(0.055, 0.042, 0.036), deep_haze * 0.72);
+    albedo = mix(albedo, vec3(0.050, 0.040, 0.034), deep_haze * 0.72);
 
     vec3 n_desert = texture(normal_layers, vec3(uv_ground, 0.0)).rgb;
     vec3 n_flat_t = n_desert * 2.0 - 1.0;
     if (rock_weight < 0.999 && veg_blend > 0.001) {
         vec3 n_veg_a = texture(normal_layers, vec3(uv_ground * 0.92, 3.0)).rgb;
         vec3 n_veg_b = texture(normal_layers, vec3(uv_ground * 2.15 + vec2(0.37, 0.19), 3.0)).rgb;
-        vec3 n_veg_t = ((n_veg_a * 0.50 + n_veg_b * 0.50) * 2.0 - 1.0) * vec3(1.55, 1.55, 1.0);
-        n_veg_t.xy += peb_norm_off;
+        vec3 n_veg_t = mix(((n_veg_a * 0.50 + n_veg_b * 0.50) * 2.0 - 1.0) * vec3(1.45, 1.45, 1.0), rub_norm_sample, 0.52);
+        n_veg_t.xy += peb_norm_off * 0.85;
         n_veg_t = normalize(n_veg_t);
-        n_flat_t = mix(n_flat_t, n_veg_t, veg_blend * 0.90);
+        n_flat_t = mix(n_flat_t, n_veg_t, veg_blend * 0.86);
     }
     vec3 n_rock_t = rock_weight > 0.001
         ? sample_triplanar_normal(v_world_pos, v_world_normal, 4.0, 0.24) * 2.0 - 1.0
@@ -308,9 +322,11 @@ void fragment() {
 
     ALBEDO = albedo;
     NORMAL_MAP = norm_t * 0.5 + 0.5;
-    NORMAL_MAP_DEPTH = normal_strength * mix(mix(1.0, 1.52, veg_blend), 1.0, rock_weight);
-    AO = clamp(orm.r * effective_dark * mix(1.0, 0.74 + 0.26 * (1.0 - soil_crevice), veg_blend * (1.0 - rock_weight)), 0.16, 1.0);
-    ROUGHNESS = clamp(mix(orm.g, 0.95, petro_mask * 0.5 + rock_weight * 0.25 + veg_blend * (1.0 - rock_weight) * 0.45), 0.72, 0.98);
+    NORMAL_MAP_DEPTH = normal_strength * mix(mix(1.0, 1.48, veg_blend), 1.0, rock_weight);
+    AO = clamp(mix(orm.r, orm.r * rub_ao_sample, veg_blend * (1.0 - rock_weight) * 0.55) * effective_dark * mix(1.0, 0.76 + 0.24 * (1.0 - soil_crevice), veg_blend * (1.0 - rock_weight)), 0.18, 1.0);
+    AO_LIGHT_AFFECT = 0.64;
+    ROUGHNESS = clamp(mix(orm.g * 0.90 + 0.14, 0.96, petro_mask * 0.5 + rock_weight * 0.25 + veg_blend * (1.0 - rock_weight) * 0.45), 0.82, 0.98);
+    SPECULAR = 0.09;
     METALLIC = 0.0;
 }
 ";
@@ -480,7 +496,7 @@ void fragment() {
         void EmitSolidGrassBatch(string batchName, int variant, List<Transform3D> list)
         {
             if (list.Count == 0) return;
-            ArrayMesh grassMesh = BuildGoldenDesertGrassMesh(resources, variant);
+            ArrayMesh grassMesh = BuildArroyoDryGrassMesh(resources, variant);
             var multi = resources.Own(new MultiMesh
             {
                 TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
@@ -533,7 +549,7 @@ void fragment() {
                     LodBias = 0.85f
                 };
                 if (isTree || isCactus || stem.Contains("AnchorRock", StringComparison.OrdinalIgnoreCase))
-                    ApplyWallCutoutToMultiMesh(mmNode);
+                    ApplyWallCutoutToMultiMesh(mmNode, disableFoliageNormalGuard: stem.StartsWith("Kla_Canyon_Tree_", StringComparison.OrdinalIgnoreCase));
                 canyonRoot.AddChild(mmNode);
             }
         }
@@ -605,12 +621,9 @@ void fragment() {
     {
         (string Path, float BaseWidth, float SinkY)[] treePalette =
         {
-            (ArroyoOverhaulDir + "ArroyoTreeCanyonB.glb", 2.85f, 0.06f),
-            (ArroyoBridgeDir + "BridgeDeadScrub03.glb",   3.45f, 0.08f),
-            (ArroyoBridgeDir + "BridgeDeadScrub04.glb",   3.55f, 0.08f),
-            (ArroyoBridgeDir + "BridgeDeadScrub01.glb",   1.52f, 0.26f),
-            (ArroyoBridgeDir + "BridgeDeadScrub02.glb",   1.62f, 0.26f),
-            (ArroyoOverhaulDir + "ArroyoTreeDeadA.glb",   3.15f, 0.08f),
+            (KlamathCanyonCatalog.TreeAAsset, 2.70f, 0.08f),
+            (KlamathCanyonCatalog.TreeBAsset, 2.45f, 0.08f),
+            (KlamathCanyonCatalog.TreeCAsset, 2.55f, 0.08f),
         };
         string[] bushPalette = { ArroyoBridgeDir + "BridgeGreenBush01.glb", ArroyoBridgeDir + "BridgeGreenBush02.glb" };
         string barrelCactusPath = ArroyoBridgeDir + "BridgeBarrelCactus.glb";
@@ -1038,6 +1051,7 @@ void fragment() {
         mat.SetShaderParameter("albedo_layers", _arroyoTerrainAlbedoArray!);
         mat.SetShaderParameter("normal_layers", _arroyoTerrainNormalArray!);
         mat.SetShaderParameter("orm_layers", _arroyoTerrainOrmArray!);
+        BindKlamathStreetPbr(mat, "rubble", "KlaStreet_FO4Rubble");
         mat.SetShaderParameter("v2_palette", _arroyoTerrainUsingV2 ? 1.0f : 0.0f);
         mat.SetShaderParameter("world_uv_scale", _arroyoTerrainUsingV2 ? 0.22f : 0.25f);
         mat.SetShaderParameter("normal_strength", _arroyoTerrainUsingV2 ? 1.18f : 1.05f);

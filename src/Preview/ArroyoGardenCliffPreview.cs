@@ -256,6 +256,7 @@ void fragment() {
             var node = asset.Scene.Instantiate<Node3D>();
             node.Name = name;
             node.Transform = new Transform3D(basis, Point(local, -sinkY) - basis * anchor);
+            TintCanyonCliffHierarchy(node, resources, new Color(0.68f, 0.67f, 0.58f));
             container.AddChild(node);
         }
 
@@ -335,8 +336,8 @@ void fragment() {
             container.AddChild(rockNode);
         }
 
-        // Perched dry golden desert grass tufts tucked cleanly on the upper front cliff ridge lip beside the canyon crevice (User Image 1!)
-        ArrayMesh rimGrass = BuildGoldenDesertGrassMesh(resources, variant: 0);
+        // Perched dry Oregon desert grass tufts tucked cleanly on the upper front cliff ridge lip beside the canyon crevice (User Image 1!)
+        ArrayMesh rimGrass = BuildArroyoDryGrassMesh(resources, variant: 0);
         var rimTransforms = new List<Transform3D>();
         for (double sx = 2860; sx <= 3460; sx += 48.0)
         {

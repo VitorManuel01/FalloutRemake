@@ -201,7 +201,7 @@ void fragment() {
             ArroyoTempleEntrance.ScaleY,
             ArroyoTempleEntrance.ScaleZ));
         templeNode.Transform = new Transform3D(heroBasis, Point(anchor, -ArroyoTempleEntrance.SinkY));
-        TintNodeStoneMaterials(templeNode, new Color(0.80f, 0.74f, 0.67f), resources);
+        TintNodeStoneMaterials(templeNode, new Color(0.76f, 0.74f, 0.70f), resources);
         container.AddChild(templeNode);
 
         // 2) Deep ancient shadowed cavern backing tucked inside the rear of the hollow entrance hallway
@@ -317,7 +317,7 @@ void fragment() {
         ArroyoAsset? cliffVertB = LoadArroyoAsset(GardenCliffDir + "PM_CliffVertB.glb");
         ArroyoAsset? cliffVertC = LoadArroyoAsset(GardenCliffDir + "PM_CliffVertC.glb");
 
-        Color cliffStoneHarmony = new(1.26f, 1.20f, 1.10f);
+        Color cliffStoneHarmony = new(0.72f, 0.70f, 0.62f);
 
         void PlaceCliff(string name, ArroyoAsset? asset, float relX, float relZ, float widthX, float heightY, float depthZ, float yawDeg, float sinkY = 0.95f)
         {
@@ -408,8 +408,8 @@ void fragment() {
             container.AddChild(rockNode);
         }
 
-        // Authentic subtle dry golden desert grass tufts hugging the outer stone tower bases & plaza edges
-        ArrayMesh grassMesh = BuildGoldenDesertGrassMesh(resources, variant: 0);
+        // Authentic subtle dry Oregon desert grass tufts hugging the outer stone tower bases & plaza edges
+        ArrayMesh grassMesh = BuildArroyoDryGrassMesh(resources, variant: 0);
         (float Rx, float Rz, float W, float H, float Yaw)[] plazaAccents =
         {
             (-10.2f,  1.2f, 0.92f, 0.92f, 0.4f),
@@ -454,12 +454,9 @@ void fragment() {
 
         (string Path, float BaseWidth, float SinkY)[] treePalette =
         {
-            (ArroyoOverhaulDir + "ArroyoTreeCedarA.glb",  2.65f, 0.06f),
-            (ArroyoOverhaulDir + "ArroyoTreeCanyonA.glb", 2.45f, 0.06f),
-            (ArroyoOverhaulDir + "ArroyoTreeCanyonB.glb", 2.55f, 0.06f),
-            (ArroyoBridgeDir + "BridgeDeadScrub03.glb",   3.25f, 0.08f),
-            (ArroyoBridgeDir + "BridgeDeadScrub04.glb",   3.35f, 0.08f),
-            (ArroyoOverhaulDir + "ArroyoTreeDeadA.glb",   2.95f, 0.08f),
+            (KlamathCanyonCatalog.TreeAAsset, 2.70f, 0.08f),
+            (KlamathCanyonCatalog.TreeBAsset, 2.45f, 0.08f),
+            (KlamathCanyonCatalog.TreeCAsset, 2.55f, 0.08f),
         };
         string[] saguaroPalette =
         {
@@ -739,7 +736,7 @@ void fragment() {
                     LodBias = 0.80f
                 };
                 if (tallCutout)
-                    ApplyWallCutoutToMultiMesh(node);
+                    ApplyWallCutoutToMultiMesh(node, disableFoliageNormalGuard: stem.StartsWith("Kla_Canyon_Tree_", StringComparison.OrdinalIgnoreCase));
                 forestRoot.AddChild(node);
             }
         }
@@ -764,8 +761,8 @@ void fragment() {
                 LodBias = 1.0f
             });
         }
-        EmitForestGrass("TempleForestGrassA", BuildGoldenDesertGrassMesh(resources, 0), grassA);
-        EmitForestGrass("TempleForestGrassB", BuildGoldenDesertGrassMesh(resources, 1), grassB);
+        EmitForestGrass("TempleForestGrassA", BuildArroyoDryGrassMesh(resources, 0), grassA);
+        EmitForestGrass("TempleForestGrassB", BuildArroyoDryGrassMesh(resources, 1), grassB);
 
         container.AddChild(forestRoot);
     }

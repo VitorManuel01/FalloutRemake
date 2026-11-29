@@ -40,6 +40,7 @@ uniform sampler2D ao_tex : hint_default_white, filter_linear_mipmap, repeat_enab
 uniform vec4 ao_channel = vec4(1.0, 0.0, 0.0, 0.0);
 uniform float ao_light_affect = 0.0;
 uniform float urban_weathering = 0.0;
+uniform float foliage_normal_guard = 1.0;
 
 uniform float cutout_active = 0.0;
 uniform vec3 cutout_player_pos = vec3(0.0);
@@ -219,22 +220,26 @@ void fragment() {
     // triangle winding, such as Yucca TrunkBark/FlowerBeard and DeadScrub/DeadA branches):
     // keep NORMAL in the camera-facing hemisphere so Forward+ SSAO never shoots rays behind the card
     // into solid depth and crushes ambient to pitch black, and add soft foliage backlight translucency.
-    if (dot(NORMAL, VIEW) < 0.0) {
-        NORMAL = -NORMAL;
-        TANGENT = -TANGENT;
-        BINORMAL = -BINORMAL;
-    }
-    vec3 world_up_view = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
-    if (alpha_scissor_threshold > 0.001) {
-        if (dot(NORMAL, world_up_view) < 0.18) {
-            NORMAL = normalize(mix(NORMAL, world_up_view, 0.55));
+    // Disabled (foliage_normal_guard = 0.0) on Klamath Canyon dark Oregon trees so their foliage matches
+    // native StandardMaterial3D shading in Klamath Canyon while keeping the player egg cutout intact.
+    if (foliage_normal_guard > 0.5) {
+        if (dot(NORMAL, VIEW) < 0.0) {
+            NORMAL = -NORMAL;
+            TANGENT = -TANGENT;
+            BINORMAL = -BINORMAL;
         }
-        BACKLIGHT = col * 0.45;
-    } else {
-        if (dot(NORMAL, world_up_view) < -0.15) {
-            NORMAL = normalize(mix(NORMAL, world_up_view, 0.35));
+        vec3 world_up_view = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+        if (alpha_scissor_threshold > 0.001) {
+            if (dot(NORMAL, world_up_view) < 0.18) {
+                NORMAL = normalize(mix(NORMAL, world_up_view, 0.55));
+            }
+            BACKLIGHT = col * 0.45;
+        } else {
+            if (dot(NORMAL, world_up_view) < -0.15) {
+                NORMAL = normalize(mix(NORMAL, world_up_view, 0.35));
+            }
+            BACKLIGHT = col * 0.12;
         }
-        BACKLIGHT = col * 0.12;
     }
 ";
 
@@ -253,9 +258,9 @@ void fragment() {
     private Shader? _wallCutoutShaderBack;
     private Shader? _wallCutoutShaderDouble;
     private Shader? _wallCutoutShaderDecal;
-    private readonly Dictionary<ulong, ShaderMaterial> _cutoutMaterialCache = new();
+    private readonly Dictionary<(ulong SourceId, bool DisableFoliageGuard), ShaderMaterial> _cutoutMaterialCache = new();
     private readonly List<ShaderMaterial> _cutoutMaterials = new();
-    private readonly Dictionary<ulong, Mesh> _cutoutMeshCache = new();
+    private readonly Dictionary<(ulong MeshId, bool DisableFoliageGuard), Mesh> _cutoutMeshCache = new();
     private bool _lastCutoutActive;
     private Vector3 _lastCutoutPlayerPos, _lastCutoutCamDir, _lastCutoutCamRight, _lastCutoutCamUp;
 
@@ -267,7 +272,7 @@ void fragment() {
         _ => new Vector4(1f, 0f, 0f, 0f)
     };
 
-    private ShaderMaterial? GetOrCreateWallCutoutMaterial(Material? source)
+    private ShaderMaterial? GetOrCreateWallCutoutMaterial(Material? source, bool disableFoliageNormalGuard = false)
     {
         if (source is not BaseMaterial3D std) return null;
         bool isDecalBlend = std.HasMeta("decal_blend") && std.GetMeta("decal_blend").AsBool();
@@ -276,8 +281,8 @@ void fragment() {
             || std.ShadingMode == BaseMaterial3D.ShadingModeEnum.Unshaded))
             return null;
 
-        ulong id = std.GetInstanceId();
-        if (_cutoutMaterialCache.TryGetValue(id, out ShaderMaterial? cached) && IsInstanceValid(cached))
+        var cacheKey = (std.GetInstanceId(), disableFoliageNormalGuard);
+        if (_cutoutMaterialCache.TryGetValue(cacheKey, out ShaderMaterial? cached) && IsInstanceValid(cached))
             return cached;
 
         _wallCutoutShaderBack ??= _resources.Own(new Shader { Code = WallCutoutShaderBack });
@@ -288,6 +293,7 @@ void fragment() {
             ? _wallCutoutShaderDecal
             : (std.CullMode == BaseMaterial3D.CullModeEnum.Disabled ? _wallCutoutShaderDouble : _wallCutoutShaderBack);
         var mat = _resources.Own(new ShaderMaterial { Shader = shader });
+        mat.SetShaderParameter("foliage_normal_guard", disableFoliageNormalGuard ? 0f : 1f);
         mat.SetShaderParameter("albedo_color", std.AlbedoColor);
         mat.SetShaderParameter("use_vertex_color", std.VertexColorUseAsAlbedo ? 1f : 0f);
         mat.SetShaderParameter("uv_scale", new Vector2(std.Uv1Scale.X, std.Uv1Scale.Y));
@@ -356,7 +362,7 @@ void fragment() {
         mat.SetShaderParameter("cutout_cam_right", _lastCutoutCamRight);
         mat.SetShaderParameter("cutout_cam_up", _lastCutoutCamUp);
 
-        _cutoutMaterialCache[id] = mat;
+        _cutoutMaterialCache[cacheKey] = mat;
         _cutoutMaterials.Add(mat);
         return mat;
     }
@@ -387,12 +393,12 @@ void fragment() {
             ApplyWallCutoutToNode(child);
     }
 
-    private void ApplyWallCutoutToMultiMesh(MultiMeshInstance3D mmInst)
+    private void ApplyWallCutoutToMultiMesh(MultiMeshInstance3D mmInst, bool disableFoliageNormalGuard = false)
     {
         if (!IsInstanceValid(mmInst) || mmInst.Multimesh?.Mesh is not { } mesh) return;
         if (mmInst.MaterialOverride != null)
         {
-            if (GetOrCreateWallCutoutMaterial(mmInst.MaterialOverride) is { } over)
+            if (GetOrCreateWallCutoutMaterial(mmInst.MaterialOverride, disableFoliageNormalGuard) is { } over)
                 mmInst.MaterialOverride = over;
             return;
         }
@@ -400,25 +406,25 @@ void fragment() {
         if (count == 0) return;
         if (count == 1)
         {
-            if (GetOrCreateWallCutoutMaterial(mesh.SurfaceGetMaterial(0)) is { } single)
+            if (GetOrCreateWallCutoutMaterial(mesh.SurfaceGetMaterial(0), disableFoliageNormalGuard) is { } single)
                 mmInst.MaterialOverride = single;
             return;
         }
-        ulong meshId = mesh.GetInstanceId();
-        if (!_cutoutMeshCache.TryGetValue(meshId, out Mesh? converted) || !IsInstanceValid(converted))
+        var meshKey = (mesh.GetInstanceId(), disableFoliageNormalGuard);
+        if (!_cutoutMeshCache.TryGetValue(meshKey, out Mesh? converted) || !IsInstanceValid(converted))
         {
             converted = _resources.Own((Mesh)mesh.Duplicate(false));
             bool changed = false;
             for (int i = 0; i < count; i++)
             {
-                if (GetOrCreateWallCutoutMaterial(converted.SurfaceGetMaterial(i)) is { } cutout)
+                if (GetOrCreateWallCutoutMaterial(converted.SurfaceGetMaterial(i), disableFoliageNormalGuard) is { } cutout)
                 {
                     converted.SurfaceSetMaterial(i, cutout);
                     changed = true;
                 }
             }
             if (!changed) return;
-            _cutoutMeshCache[meshId] = converted;
+            _cutoutMeshCache[meshKey] = converted;
         }
         mmInst.Multimesh.Mesh = converted;
     }
