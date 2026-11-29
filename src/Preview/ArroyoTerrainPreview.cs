@@ -54,6 +54,9 @@ uniform sampler2D splat_map : filter_linear, repeat_disable;
 uniform sampler2DArray albedo_layers : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2DArray normal_layers : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2DArray orm_layers : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D rubble_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D rubble_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D rubble_orm : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform float world_uv_scale = 0.25;
 uniform float normal_strength = 1.05;
 uniform float v2_palette = 0.0;
@@ -182,26 +185,28 @@ void fragment() {
         ? mix(a4_flat, sample_triplanar_albedo(v_world_pos, v_world_normal, 4.0, 0.20), clamp(slope_rock * 1.15, 0.0, 1.0))
         : a4_flat;
 
-    // Authentic Fallout 2 Arroyo earth color grading per biome layer:
-    // Desaturate Vault 13's bright California sand into Fallout 2's iconic dusty weathered Arroyo brown-taupe!
-    vec3 g0 = mix(vec3(1.10, 0.95, 0.79), vec3(0.75, 0.67, 0.59), v2_palette);
-    vec3 g1 = mix(vec3(1.18, 1.04, 0.88), vec3(0.81, 0.73, 0.65), v2_palette);
-    vec3 g2 = mix(vec3(0.56, 0.44, 0.34), vec3(0.62, 0.54, 0.46), v2_palette);
-    vec3 g3 = mix(vec3(0.92, 0.80, 0.68), vec3(0.74, 0.68, 0.62), v2_palette);
+    // Authentic Fallout 2 Oregon wasteland earth color grading calibrated to Klamath Canyon's rich dusty umber-brown palette
+    // (eliminating the overly bright/yellow cast while preserving trails, garden furrows & rocky canyon contrast!).
+    vec3 g0 = mix(vec3(0.76, 0.66, 0.56), vec3(0.48, 0.42, 0.36), v2_palette);
+    vec3 g1 = mix(vec3(0.84, 0.72, 0.60), vec3(0.54, 0.46, 0.37), v2_palette);
+    vec3 g2 = mix(vec3(0.46, 0.37, 0.29), vec3(0.42, 0.36, 0.30), v2_palette);
+    vec3 g3 = mix(vec3(0.68, 0.59, 0.50), vec3(0.46, 0.40, 0.33), v2_palette);
     if (v2_palette > 0.5) {
-        float l0 = dot(a0, vec3(0.299, 0.587, 0.114));
-        float l1 = dot(a1, vec3(0.299, 0.587, 0.114));
-        float l3 = dot(a3, vec3(0.299, 0.587, 0.114));
-        a0 = mix(vec3(l0), a0, 0.68);
-        a1 = mix(vec3(l1), a1, 0.68);
-        a3 = mix(vec3(l3), a3, 0.64);
+        float l0 = dot(a0, vec3(0.2126, 0.7152, 0.0722));
+        float l1 = dot(a1, vec3(0.2126, 0.7152, 0.0722));
+        float l2 = dot(a2, vec3(0.2126, 0.7152, 0.0722));
+        float l3 = dot(a3, vec3(0.2126, 0.7152, 0.0722));
+        a0 = mix(vec3(l0), a0, 0.54);
+        a1 = mix(vec3(l1), a1, 0.55);
+        a2 = mix(vec3(l2), a2, 0.58);
+        a3 = mix(vec3(l3), a3, 0.50);
     }
     a0 *= g0;
     a1 *= g1;
     a2 *= g2;
     a3 *= g3;
-    float a4_luma = dot(a4, vec3(0.299, 0.587, 0.114));
-    a4 = mix(mix(vec3(a4_luma), a4, 0.42) * vec3(0.76, 0.63, 0.50), mix(vec3(a4_luma), a4, 0.52) * vec3(0.68, 0.59, 0.51), v2_palette);
+    float a4_luma = dot(a4, vec3(0.2126, 0.7152, 0.0722));
+    a4 = mix(mix(vec3(a4_luma), a4, 0.38) * vec3(0.54, 0.45, 0.37), mix(vec3(a4_luma), a4, 0.42) * vec3(0.46, 0.40, 0.34), v2_palette);
 
     vec3 orm0 = texture(orm_layers, vec3(uv, 0.0)).rgb;
     vec3 orm1 = texture(orm_layers, vec3(uv * 1.08, 1.0)).rgb;
@@ -227,9 +232,8 @@ void fragment() {
 
     vec3 albedo = a0 * w0 + a1 * w1 + a2 * w2 + a3 * w3 + a4 * w4;
 
-    // Living disturbed desert vegetation soil (terra mexida e com vida) under trees, tall grass, cacti, bushes,
-    // rocks & canyon rims: visibly darker, churned dry umber earth studded with sunlit desert pebbles, clods & dark
-    // soil crevices contrasting unmistakably against smooth lifeless dusty walkways, still 100% arid desert!
+    // Living disturbed Oregon canyon woodland & vegetation soil under trees, grass, cacti, bushes, rocks & canyon rims:
+    // matches Klamath Canyon's gravelly FO4 rubble + dark pebble-flecked umber earth contrasting cleanly against open paths!
     float veg_soil = clamp(v_vert_col.a, 0.0, 1.0);
     float veg_n = fbm2(v_world_pos.xz * 0.52 + vec2(4.7, -3.2));
     float veg_pebble_h = orm3.b;
@@ -237,28 +241,41 @@ void fragment() {
     veg_blend *= (1.0 - w4) * (1.0 - w2 * 0.72);
     float soil_crevice = 0.0;
     vec2 peb_norm_off = vec2(0.0);
-    if (veg_blend > 0.001) {
-        float veg_clod = fbm2(v_world_pos.xz * 2.35 + vec2(-2.1, 8.4));
-        vec3 a3_det = texture(albedo_layers, vec3(uv * 2.15 + vec2(0.37, 0.19), 3.0)).rgb;
-        if (v2_palette > 0.5) {
-            float l3d = dot(a3_det, vec3(0.299, 0.587, 0.114));
-            a3_det = mix(vec3(l3d), a3_det, 0.56);
+    vec3 rub_norm_sample = vec3(0.0, 0.0, 1.0);
+    float rub_ao_sample = 1.0;
+    if (veg_blend > 0.001 || w3 > 0.001) {
+        mat2 rot_rub = mat2(vec2(0.866, 0.500), vec2(-0.500, 0.866));
+        vec3 a_rub = mix(
+            texture(rubble_albedo, v_world_pos.xz * 0.64).rgb,
+            texture(rubble_albedo, (rot_rub * v_world_pos.xz) * 0.36).rgb,
+            0.38
+        );
+        float rub_luma = dot(a_rub, vec3(0.2126, 0.7152, 0.0722));
+        vec3 warm_rub = mix(a_rub, vec3(rub_luma), 0.56) * vec3(0.67, 0.58, 0.47);
+        rub_norm_sample = texture(rubble_normal, v_world_pos.xz * 0.64).rgb * 2.0 - 1.0;
+        rub_ao_sample = texture(rubble_orm, v_world_pos.xz * 0.64).r;
+
+        if (w3 > 0.001) {
+            float micro_peb = value_noise(v_world_pos.xz * 7.8) * 0.6 + value_noise(v_world_pos.xz * 16.4 + 3.1) * 0.4;
+            float peb_contrast = mix(0.76, 1.24, smoothstep(0.26, 0.74, micro_peb));
+            vec3 gravel_rocky = mix(a3, warm_rub, 0.58) * peb_contrast;
+            albedo = mix(albedo, gravel_rocky, w3 * 0.82);
         }
-        a3_det *= g3;
-        // Two-scale domain-warped irregular gravel & churned dry desert clods (true linear earth tones, ZERO white dots!)
-        vec4 peb_coarse = desert_pebble_field(v_world_pos.xz * 3.40 + vec2(1.7, -4.3));
-        vec4 peb_fine = desert_pebble_field(v_world_pos.xz * 7.80 + vec2(-6.1, 2.9));
-        float clod_top = clamp(peb_coarse.x * 0.62 + peb_fine.x * 0.48, 0.0, 1.0);
-        soil_crevice = clamp(peb_coarse.y * 0.64 + peb_fine.y * 0.48, 0.0, 1.0);
-        peb_norm_off = peb_coarse.zw * 0.65 + peb_fine.zw * 0.35;
-        // Rich dark broken dry desert earth (~28% darker & earthier than lifeless smooth tan walkways, matching FO2!)
-        vec3 churned_earth = mix(mix(a3, a3_det, 0.55) * vec3(0.64, 0.58, 0.51), a2 * vec3(0.60, 0.52, 0.44), 0.46);
-        churned_earth *= mix(0.72, 1.08, veg_clod);
-        // Dust-coated weathered earth clods & subtle gravel stones calibrated in linear space to surrounding soil!
-        vec3 clod_stone = mix(a3_det * vec3(0.92, 0.87, 0.80), a0 * vec3(1.02, 0.96, 0.88), 0.42);
-        vec3 veg_earth_col = mix(churned_earth, clod_stone, clod_top * 0.52);
-        veg_earth_col *= mix(1.0, 0.44, soil_crevice * 0.82);
-        albedo = mix(albedo, veg_earth_col, veg_blend * 0.92);
+
+        if (veg_blend > 0.001) {
+            float veg_clod = fbm2(v_world_pos.xz * 2.35 + vec2(-2.1, 8.4));
+            vec4 peb_coarse = desert_pebble_field(v_world_pos.xz * 3.40 + vec2(1.7, -4.3));
+            vec4 peb_fine = desert_pebble_field(v_world_pos.xz * 7.80 + vec2(-6.1, 2.9));
+            float clod_top = clamp(peb_coarse.x * 0.62 + peb_fine.x * 0.48, 0.0, 1.0);
+            soil_crevice = clamp(peb_coarse.y * 0.64 + peb_fine.y * 0.48, 0.0, 1.0);
+            peb_norm_off = peb_coarse.zw * 0.65 + peb_fine.zw * 0.35;
+            vec3 churned_earth = mix(mix(a3, warm_rub, 0.56) * vec3(0.84, 0.80, 0.75), a2 * vec3(0.78, 0.74, 0.69), 0.34);
+            churned_earth *= mix(0.78, 1.08, veg_clod);
+            vec3 clod_stone = mix(warm_rub * vec3(0.94, 0.90, 0.85), a0 * vec3(0.98, 0.94, 0.89), 0.38);
+            vec3 veg_earth_col = mix(churned_earth, clod_stone, clod_top * 0.46);
+            veg_earth_col *= mix(1.0, 0.54, soil_crevice * 0.72);
+            albedo = mix(albedo, veg_earth_col, veg_blend * 0.88);
+        }
     }
 
     // Hand-hoed agricultural furrow shading in Hakunin's Garden beds (w2):
@@ -266,11 +283,11 @@ void fragment() {
     float furrow = sin(furrow_phase);
     albedo *= mix(1.0, 0.86 + 0.18 * (furrow * 0.5 + 0.5), w2 * 0.78);
 
-    // Multi-octave Wasteland 2/3 macro desert earth variation (dry ochre dust patches + subtle arid scrub undertone).
-    float macro_f = fbm2(v_world_pos.xz * 0.065);
-    float fine_f = value_noise(v_world_pos.xz * 0.34 + 3.1);
-    float macro_tone = mix(0.84, 1.14, macro_f) * mix(0.95, 1.05, fine_f);
-    vec3 dry_scrub_tint = mix(vec3(1.04, 0.98, 0.90), vec3(0.91, 0.95, 0.83), smoothstep(0.56, 0.82, macro_f) * w0 * 0.45);
+    // Multi-octave Klamath Canyon natural earth tone variation (neutral macro depth + subtle micro pebble grit — ZERO yellow cast!).
+    float macro_f = fbm2(v_world_pos.xz * 0.085);
+    float fine_f = value_noise(v_world_pos.xz * 0.42 + 3.1);
+    float grit_n = value_noise(v_world_pos.xz * 7.8) * 0.6 + value_noise(v_world_pos.xz * 16.4 + 3.1) * 0.4;
+    float macro_tone = mix(0.85, 1.14, macro_f) * mix(0.95, 1.05, fine_f) * (1.0 + (grit_n - 0.5) * 0.12);
 
     // Vertex-baked grounding signals: R=Contact AO around structures, G=Brahmin corral trampled mud, B=Campfire soot/ash, A=Living vegetation soil
     float contact_ao = clamp(v_vert_col.r, 0.45, 1.0);
@@ -278,16 +295,16 @@ void fragment() {
     float ash_scorch = clamp(v_vert_col.b, 0.0, 1.0);
     float chasm_ao = mix(1.0, 0.28, smoothstep(-0.35, -5.4, v_world_pos.y));
 
-    albedo *= dry_scrub_tint * macro_tone * chasm_ao;
+    albedo *= macro_tone * chasm_ao;
     // Blend Brahmin corral trampled dark earth
-    albedo = mix(albedo, albedo * vec3(0.62, 0.53, 0.42), corral_mud * 0.72);
+    albedo = mix(albedo, albedo * vec3(0.66, 0.59, 0.51), corral_mud * 0.70);
     // Blend charred campfire ash & soot ring
-    albedo = mix(albedo, vec3(0.08, 0.07, 0.065), ash_scorch * 0.78);
+    albedo = mix(albedo, vec3(0.055, 0.048, 0.042), ash_scorch * 0.80);
     // Apply soft structure footprint grounding AO
     albedo *= mix(1.0, contact_ao, 0.65);
     // Atmospheric dusty canyon mist pooling naturally inside Map 5's deep gorge (world-Y based, crisp on playable surface!)
     float gorge_mist = smoothstep(-1.4, -6.2, v_world_pos.y);
-    albedo = mix(albedo, vec3(0.28, 0.20, 0.15), gorge_mist * 0.58);
+    albedo = mix(albedo, vec3(0.18, 0.14, 0.11), gorge_mist * 0.58);
 
     vec3 n0 = texture(normal_layers, vec3(uv, 0.0)).rgb;
     vec3 n1 = texture(normal_layers, vec3(uv * 1.08, 1.0)).rgb;
@@ -295,12 +312,12 @@ void fragment() {
     vec3 n3 = texture(normal_layers, vec3(uv * 0.92, 3.0)).rgb;
     vec3 n4 = texture(normal_layers, vec3(uv * 0.78, 4.0)).rgb;
     vec3 norm_t = (n0 * w0 + n1 * w1 + n2 * w2 + n3 * w3 + n4 * w4) * 2.0 - 1.0;
-    if (veg_blend > 0.001) {
+    if (veg_blend > 0.001 || w3 > 0.001) {
         vec3 n3_det = texture(normal_layers, vec3(uv * 2.15 + vec2(0.37, 0.19), 3.0)).rgb;
-        vec3 veg_norm = ((n3 * 0.50 + n3_det * 0.50) * 2.0 - 1.0) * vec3(1.55, 1.55, 1.0);
-        veg_norm.xy += peb_norm_off;
+        vec3 veg_norm = mix(((n3 * 0.50 + n3_det * 0.50) * 2.0 - 1.0) * vec3(1.45, 1.45, 1.0), rub_norm_sample, 0.52);
+        veg_norm.xy += peb_norm_off * 0.85;
         veg_norm = normalize(veg_norm);
-        norm_t = mix(norm_t, veg_norm, veg_blend * 0.90);
+        norm_t = mix(norm_t, veg_norm, max(veg_blend * 0.86, w3 * 0.65));
     }
     // Add subtle furrow ridge tilt into garden soil normals
     norm_t.x += cos(furrow_phase) * 0.28 * w2;
@@ -310,9 +327,11 @@ void fragment() {
 
     ALBEDO = albedo;
     NORMAL_MAP = norm_t * 0.5 + 0.5;
-    NORMAL_MAP_DEPTH = normal_strength * mix(1.0, 1.52, veg_blend);
-    AO = clamp(orm.r * chasm_ao * contact_ao * mix(1.0, 0.74 + 0.26 * (1.0 - soil_crevice), veg_blend), 0.18, 1.0);
-    ROUGHNESS = clamp(mix(orm.g, 0.95, max(ash_scorch * 0.6, veg_blend * 0.45)) - corral_mud * 0.06, 0.66, 0.98);
+    NORMAL_MAP_DEPTH = normal_strength * mix(1.0, 1.48, max(veg_blend, w3 * 0.6));
+    AO = clamp(mix(orm.r, orm.r * rub_ao_sample, max(veg_blend, w3) * 0.55) * chasm_ao * contact_ao * mix(1.0, 0.76 + 0.24 * (1.0 - soil_crevice), veg_blend), 0.22, 1.0);
+    AO_LIGHT_AFFECT = 0.64;
+    ROUGHNESS = clamp(mix(orm.g * 0.90 + 0.14, 0.96, max(ash_scorch * 0.6, veg_blend * 0.45)) - corral_mud * 0.05, 0.82, 0.98);
+    SPECULAR = 0.09;
     METALLIC = 0.0;
 }
 ";
@@ -610,6 +629,7 @@ void fragment() {
         mat.SetShaderParameter("albedo_layers", _arroyoTerrainAlbedoArray!);
         mat.SetShaderParameter("normal_layers", _arroyoTerrainNormalArray!);
         mat.SetShaderParameter("orm_layers", _arroyoTerrainOrmArray!);
+        BindKlamathStreetPbr(mat, "rubble", "KlaStreet_FO4Rubble");
         mat.SetShaderParameter("v2_palette", _arroyoTerrainUsingV2 ? 1.0f : 0.0f);
         mat.SetShaderParameter("world_uv_scale", _arroyoTerrainUsingV2 ? 0.22f : 0.25f);
         mat.SetShaderParameter("normal_strength", _arroyoTerrainUsingV2 ? 1.18f : 1.05f);

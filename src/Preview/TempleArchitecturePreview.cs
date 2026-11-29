@@ -715,43 +715,44 @@ public partial class TemplePreview
         if (arroyoExterior)
         {
             bool isBridge = _campaign!.CurrentMap == ArroyoSceneryCatalog.BridgeMapId;
-            // Wasteland 2/3-inspired golden-afternoon desert sun + cool shadow bounce + grounding SSAO + canyon haze.
-            // SSIL disabled and 2 shadow splits (125m) keep Arroyo exterior locked at smooth 60+ FPS during camera pan & walking.
-            _environment.BackgroundColor = isBridge ? new Color("382a20") : new Color("423326");
-            _environment.AmbientLightColor = new Color("9bb1cb"); // cool desert sky fill for warm-sun vs cool-shadow contrast
-            _environment.AmbientLightEnergy = 0.48f;
+            // Calibrated to Klamath Canyon's authentic northern Oregon wasteland daylight (neutral-warm sun + balanced sky fill
+            // + crisp SSAO), eliminating the overly yellow cast while keeping smooth 2-split 125m shadows across wide Arroyo exteriors.
+            _environment.BackgroundColor = isBridge ? new Color("221c17") : new Color("26201b");
+            _environment.AmbientLightColor = new Color("aab0b6");
+            _environment.AmbientLightEnergy = 0.96f;
             _environment.TonemapMode = Godot.Environment.ToneMapper.Aces;
-            _environment.TonemapExposure = 1.03f;
-            _environment.TonemapWhite = 6.5f;
+            _environment.TonemapExposure = 0.96f;
+            _environment.TonemapWhite = 6.2f;
             _environment.SsaoEnabled = true;
-            _environment.SsaoRadius = 1.35f;
-            _environment.SsaoIntensity = 2.15f;
-            _environment.SsaoPower = 1.50f;
-            _environment.SsaoDetail = 0.55f;
+            _environment.SsaoRadius = 0.95f;
+            _environment.SsaoIntensity = 2.45f;
+            _environment.SsaoPower = 1.55f;
+            _environment.SsaoDetail = 0.85f;
+            _environment.SsaoHorizon = 0.12f;
             _environment.SsilEnabled = false;
             _environment.GlowEnabled = true;
-            _environment.GlowIntensity = 0.45f;
-            _environment.GlowBloom = 0.06f;
-            _environment.GlowHdrThreshold = 1.08f;
+            _environment.GlowIntensity = 0.34f;
+            _environment.GlowBloom = 0.04f;
+            _environment.GlowHdrThreshold = 1.20f;
             _environment.AdjustmentEnabled = true;
-            _environment.AdjustmentBrightness = 1.02f;
-            _environment.AdjustmentContrast = 1.08f;
-            _environment.AdjustmentSaturation = 1.06f;
+            _environment.AdjustmentBrightness = 1.00f;
+            _environment.AdjustmentContrast = 1.04f;
+            _environment.AdjustmentSaturation = 0.96f;
             // Orthographic isometric camera sits far back along the view ray, so depth fog would haze the entire world;
             // atmospheric canyon haze is applied directly per world-Y inside ArroyoTerrainPreview's shader instead.
             _environment.FogEnabled = false;
 
-            _sun.RotationDegrees = new Vector3(-42f, -38f, 0f);
-            _sun.LightColor = new Color("ffe1b0");
-            _sun.LightEnergy = 2.45f;
+            _sun.RotationDegrees = new Vector3(-45f, -36f, 0f);
+            _sun.LightColor = new Color("fff1df");
+            _sun.LightEnergy = 1.72f;
             _sun.ShadowEnabled = true;
             _sun.DirectionalShadowMode = DirectionalLight3D.ShadowMode.Parallel2Splits;
             _sun.DirectionalShadowMaxDistance = 125f;
             _sun.DirectionalShadowSplit1 = 0.35f;
             _sun.DirectionalShadowBlendSplits = true;
             _sun.ShadowBias = 0.03f;
-            _sun.ShadowNormalBias = 1.35f;
-            _sun.ShadowBlur = 1.15f;
+            _sun.ShadowNormalBias = 1.25f;
+            _sun.ShadowBlur = 0.95f;
             return;
         }
         // Subterranean Temple of Trials: dark carved stone inside rock caverns, readable ambient floor like FO2

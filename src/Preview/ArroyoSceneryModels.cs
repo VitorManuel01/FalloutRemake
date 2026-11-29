@@ -260,6 +260,8 @@ void fragment() {
     private Shader? _caveThresholdShadowShader;
     private ArrayMesh? _goldenGrassMesh0, _goldenGrassMesh1;
     private StandardMaterial3D? _goldenGrassMaterial;
+    private ArrayMesh? _arroyoDryGrassMesh0, _arroyoDryGrassMesh1;
+    private StandardMaterial3D? _arroyoDryGrassMaterial;
     private float _arroyoFlickerTime;
     private int _arroyoPropCount, _arroyoStructureCount, _arroyoMissingCount;
 
@@ -751,13 +753,21 @@ void fragment() {
                         ? HashFloat(obj.Source.Header.Tile, obj.Source.Offset, 5) * Mathf.Tau + spec.ExtraYawRadians
                         : obj.Source.Header.Rotation * (Mathf.Pi / 3f) + spec.ExtraYawRadians;
 
-                float variation = isOrganic
-                    ? 0.80f + HashFloat(obj.Source.Header.Tile, obj.Source.Offset, 17) * 0.44f
-                    : 1.0f;
+                bool isCanyonTree = spec.AssetPath.Contains("Kla_Canyon_Tree_", StringComparison.OrdinalIgnoreCase);
+                float variation = isCanyonTree
+                    ? 0.88f + HashFloat(obj.Source.Header.Tile, obj.Source.Offset, 17) * 0.24f
+                    : isOrganic
+                        ? 0.80f + HashFloat(obj.Source.Header.Tile, obj.Source.Offset, 17) * 0.44f
+                        : 1.0f;
                 float scale = (spec.TargetWidth * variation) / maxHoriz;
                 // ArroyoGardenPlanks.glb is authored 1:1 in world meters (5.8m long × 1.08m narrow × 0.14m flat) -> uniform scale!
                 float scaleY = spec.Category == ArroyoSceneryCategory.Fence && !spec.AlignToNeighbors ? scale * 1.05f : scale;
-                var basis = new Basis(Vector3.Up, yaw).Scaled(new Vector3(scale, scaleY, scale));
+                Basis basis = isCanyonTree
+                    ? (new Basis(Vector3.Up, yaw)
+                        * new Basis(Vector3.Right, (HashFloat(obj.Source.Header.Tile, obj.Source.Offset, 71) - 0.5f) * 0.09f)
+                        * new Basis(Vector3.Back, (HashFloat(obj.Source.Header.Tile, obj.Source.Offset, 83) - 0.5f) * 0.09f))
+                        .Scaled(new Vector3(scale, scaleY, scale))
+                    : new Basis(Vector3.Up, yaw).Scaled(new Vector3(scale, scaleY, scale));
                 GroundPoint visualPos = spec.Category is ArroyoSceneryCategory.Fence or ArroyoSceneryCategory.FenceGate
                     ? new GroundPoint(obj.Position.X, obj.Position.Z + ArroyoSceneryCatalog.FenceVisualZOffset(obj.Source))
                     : obj.Position;
@@ -813,6 +823,7 @@ void fragment() {
                 if (spec.Category == ArroyoSceneryCategory.Cliff) groundY -= 0.85f;
                 else if (spec.Category == ArroyoSceneryCategory.Rock) groundY -= 0.08f;
                 else if (spec.Category == ArroyoSceneryCategory.Well) groundY -= 0.16f;
+                else if (isCanyonTree) groundY -= 0.08f;
                 else if (spec.AssetPath.Contains("BridgeDeadScrub01", StringComparison.OrdinalIgnoreCase)
                     || spec.AssetPath.Contains("BridgeDeadScrub02", StringComparison.OrdinalIgnoreCase)) groundY -= 0.24f;
                 else if (obj.Source.Header.Pid == 33554977) groundY += 0.055f;
@@ -837,7 +848,7 @@ void fragment() {
             if (isGrassBatch)
             {
                 int variant = batchBase.EndsWith("02", StringComparison.Ordinal) ? 1 : 0;
-                ArrayMesh grassMesh = BuildGoldenDesertGrassMesh(resources, variant);
+                ArrayMesh grassMesh = BuildArroyoDryGrassMesh(resources, variant);
                 ArroyoInstance[] partInstances = placements.ToArray();
                 var multi = resources.Own(new MultiMesh
                 {
@@ -882,7 +893,7 @@ void fragment() {
                     LodBias = 0.75f
                 };
                 if (applyCutout)
-                    ApplyWallCutoutToMultiMesh(node);
+                    ApplyWallCutoutToMultiMesh(node, disableFoliageNormalGuard: batchBase.StartsWith("Kla_Canyon_Tree_", StringComparison.OrdinalIgnoreCase));
                 _world.AddChild(node);
                 _arroyoBatches.Add(new ArroyoBatch(node, partInstances));
             }
@@ -984,6 +995,8 @@ void fragment() {
         caveNode.Name = "TempleExitCaveMouth";
         Vector3 caveCenterWorld = cavePos + new Vector3(0.45f, -0.40f, -4.55f);
         caveNode.Transform = new Transform3D(caveBasis, caveCenterWorld - caveBasis * caveAnchorLocal);
+        Color villageCliffTint = new(0.60f, 0.64f, 0.62f);
+        TintCanyonCliffHierarchy(caveNode, resources, villageCliffTint);
         container.AddChild(caveNode);
 
         // Real 3D receding rocky cave tunnel interior with natural depth shadow falloff & soft desert bounce light
@@ -1117,6 +1130,7 @@ void fragment() {
             var leftWall = wallA.Scene.Instantiate<Node3D>();
             leftWall.Name = "TempleCliffWallLeft";
             leftWall.Transform = GroundedTransform(wallA, cavePos + new Vector3(-10.4f, 0f, -2.1f), 15.8f, 0.25f, sinkY: 1.1f, scaleYMult: 0.78f);
+            TintCanyonCliffHierarchy(leftWall, resources, villageCliffTint);
             container.AddChild(leftWall);
         }
         if (wallB != null)
@@ -1125,6 +1139,7 @@ void fragment() {
             var rightWall = wallB.Scene.Instantiate<Node3D>();
             rightWall.Name = "TempleCliffWallRight";
             rightWall.Transform = GroundedTransform(wallB, cavePos + new Vector3(11.8f, 0f, -4.8f), 18.0f, -0.18f, sinkY: 1.1f, scaleYMult: 0.74f);
+            TintCanyonCliffHierarchy(rightWall, resources, villageCliffTint);
             container.AddChild(rightWall);
         }
         // Solid sandstone boulders grounding the cliff flanks & upper rim smoothly into desert earth
@@ -1133,10 +1148,12 @@ void fragment() {
             var flankL = b1.Scene.Instantiate<Node3D>();
             flankL.Name = "TempleCliffButtressL";
             flankL.Transform = GroundedTransform(b1, cavePos + new Vector3(-12.4f, 0f, 0.2f), 5.8f, 0.9f, sinkY: 0.45f, scaleYMult: 0.85f);
+            TintCanyonCliffHierarchy(flankL, resources, villageCliffTint);
             container.AddChild(flankL);
             var flankR = b1.Scene.Instantiate<Node3D>();
             flankR.Name = "TempleCliffButtressR";
             flankR.Transform = GroundedTransform(b1, cavePos + new Vector3(7.6f, 0f, -2.6f), 5.6f, -0.8f, sinkY: 0.45f, scaleYMult: 0.82f);
+            TintCanyonCliffHierarchy(flankR, resources, villageCliffTint);
             container.AddChild(flankR);
         }
         if (b2 != null)
@@ -1144,6 +1161,7 @@ void fragment() {
             var topCap = b2.Scene.Instantiate<Node3D>();
             topCap.Name = "TempleCliffRidgeLeft";
             topCap.Transform = GroundedTransform(b2, cavePos + new Vector3(-6.8f, 0f, -3.8f), 7.6f, 1.4f, sinkY: 0.35f, scaleYMult: 0.95f);
+            TintCanyonCliffHierarchy(topCap, resources, villageCliffTint);
             container.AddChild(topCap);
         }
         if (b3 != null)
@@ -1151,6 +1169,7 @@ void fragment() {
             var footR = b3.Scene.Instantiate<Node3D>();
             footR.Name = "TempleCliffFootRockR";
             footR.Transform = GroundedTransform(b3, cavePos + new Vector3(4.3f, 0f, -0.8f), 2.6f, 0.5f, sinkY: 0.18f, scaleYMult: 0.70f);
+            TintCanyonCliffHierarchy(footR, resources, villageCliffTint);
             container.AddChild(footR);
         }
 
@@ -1626,6 +1645,37 @@ void fragment() {
         return mesh;
     }
 
+    /// <summary>
+    /// Returns a muted dry Oregon straw-ochre variant of the 3D bunchgrass tuft matching Klamath Canyon's
+    /// subdued wasteland palette (without mutating <see cref="_goldenGrassMesh0"/> used by Klamath Canyon).
+    /// </summary>
+    private ArrayMesh BuildArroyoDryGrassMesh(ResourceScope resources, int variant)
+    {
+        if (variant == 0 && _arroyoDryGrassMesh0 != null && IsInstanceValid(_arroyoDryGrassMesh0))
+            return _arroyoDryGrassMesh0;
+        if (variant != 0 && _arroyoDryGrassMesh1 != null && IsInstanceValid(_arroyoDryGrassMesh1))
+            return _arroyoDryGrassMesh1;
+
+        ArrayMesh baseMesh = BuildGoldenDesertGrassMesh(resources, variant);
+        var mesh = _resources.Own((ArrayMesh)baseMesh.Duplicate(false));
+        _arroyoDryGrassMaterial ??= _resources.Own(new StandardMaterial3D
+        {
+            VertexColorUseAsAlbedo = true,
+            VertexColorIsSrgb = true,
+            AlbedoColor = new Color(0.76f, 0.72f, 0.63f, 1f),
+            Roughness = 0.95f,
+            Metallic = 0f,
+            SpecularMode = BaseMaterial3D.SpecularModeEnum.Disabled,
+            CullMode = BaseMaterial3D.CullModeEnum.Back,
+            BacklightEnabled = true,
+            Backlight = new Color(0.16f, 0.13f, 0.07f, 1f)
+        });
+        mesh.SurfaceSetMaterial(0, _arroyoDryGrassMaterial);
+        if (variant == 0) _arroyoDryGrassMesh0 = mesh;
+        else _arroyoDryGrassMesh1 = mesh;
+        return mesh;
+    }
+
     private static Transform3D GoldenGrassTransform(Vector3 worldPos, float width, float heightMult, float yawRadians, float sinkY = 0.02f)
     {
         var basis = new Basis(Vector3.Up, yawRadians).Scaled(new Vector3(width, width * heightMult, width));
@@ -1638,8 +1688,8 @@ void fragment() {
         ResourceScope resources)
     {
         if (_layout == null) return;
-        ArrayMesh grassMeshA = BuildGoldenDesertGrassMesh(resources, 0);
-        ArrayMesh grassMeshB = BuildGoldenDesertGrassMesh(resources, 1);
+        ArrayMesh grassMeshA = BuildArroyoDryGrassMesh(resources, 0);
+        ArrayMesh grassMeshB = BuildArroyoDryGrassMesh(resources, 1);
         ArroyoAsset? barrelCactusAsset = LoadArroyoAsset(ArroyoBridgeDir + "BridgeBarrelCactus.glb");
 
         var tuftsA = new List<Transform3D>(512);

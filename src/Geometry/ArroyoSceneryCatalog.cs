@@ -68,15 +68,20 @@ public static class ArroyoSceneryCatalog
     private const string ArroyoDir = "res://Assets/Arroyo/";
     private const string NatureDir = "res://Assets/Nature/";
     private const string ContainersDir = "res://Assets/Containers/";
+    private const string KlamathCanyonDir = "res://Assets/Klamath/Canyon/";
+
+    private static readonly (string AssetPath, float TargetWidth)[] KlamathCanyonTrees =
+    {
+        (KlamathCanyonDir + "Kla_Canyon_Tree_A.glb", 2.70f),
+        (KlamathCanyonDir + "Kla_Canyon_Tree_B.glb", 2.45f),
+        (KlamathCanyonDir + "Kla_Canyon_Tree_C.glb", 2.55f),
+    };
 
     private static readonly string[] BridgeGroveTrees =
     {
-        BridgeDir + "BridgeDeadScrub03.glb",
-        BridgeDir + "BridgeDeadScrub04.glb",
-        OverhaulDir + "ArroyoTreeCanyonB.glb",
-        BridgeDir + "BridgeDeadScrub01.glb",
-        BridgeDir + "BridgeDeadScrub02.glb",
-        OverhaulDir + "ArroyoTreeDeadA.glb"
+        KlamathCanyonDir + "Kla_Canyon_Tree_A.glb",
+        KlamathCanyonDir + "Kla_Canyon_Tree_B.glb",
+        KlamathCanyonDir + "Kla_Canyon_Tree_C.glb",
     };
 
     private static readonly string[] BridgeDryGrassTufts =
@@ -103,7 +108,7 @@ public static class ArroyoSceneryCatalog
     {
         BridgeDir + "BridgeDarkRock02.glb",
         BridgeDir + "BridgeDarkRock01.glb",
-        OverhaulDir + "ArroyoBoulder04.glb"
+        KlamathCanyonDir + "Kla_Canyon_BoulderMound_C.glb"
     };
 
     private static readonly string[] CorralRails =
@@ -115,19 +120,16 @@ public static class ArroyoSceneryCatalog
 
     private static readonly string[] CanyonTreesLive =
     {
-        OverhaulDir + "ArroyoTreeCedarA.glb",
-        OverhaulDir + "ArroyoTreeCanyonA.glb",
-        OverhaulDir + "ArroyoTreeCanyonB.glb"
+        KlamathCanyonDir + "Kla_Canyon_Tree_A.glb",
+        KlamathCanyonDir + "Kla_Canyon_Tree_B.glb",
+        KlamathCanyonDir + "Kla_Canyon_Tree_C.glb"
     };
 
     private static readonly string[] CanyonTreesDry =
     {
-        OverhaulDir + "ArroyoTreeDeadA.glb",
-        OverhaulDir + "ArroyoTreeCanyonB.glb",
-        Vault13Dir + "V13_JoshuaTree01.glb",
-        Vault13Dir + "V13_JoshuaTree02.glb",
-        OverhaulDir + "ArroyoTreeYuccaA.glb",
-        OverhaulDir + "ArroyoTreeCedarA.glb"
+        KlamathCanyonDir + "Kla_Canyon_Tree_A.glb",
+        KlamathCanyonDir + "Kla_Canyon_Tree_B.glb",
+        KlamathCanyonDir + "Kla_Canyon_Tree_C.glb"
     };
 
     private static readonly string[] DesertScrub =
@@ -260,25 +262,13 @@ public static class ArroyoSceneryCatalog
     public static ArroyoPropSpec? ResolveTempleEntranceTree(MapObject obj)
     {
         if (ObjectTypeOf(obj) != 2) return null;
-        int pid = obj.Header.Pid;
-        if (pid is 33555377 or 33555378)
+        return obj.Header.Pid switch
         {
-            string tree = CanyonTreesLive[DeterministicIndex(obj, CanyonTreesLive.Length)];
-            float tw = tree.EndsWith("CedarA.glb", StringComparison.Ordinal) ? 2.55f : 2.30f;
-            return new(tree, tw, ArroyoSceneryCategory.Tree, "Árvore do bosque do Templo");
-        }
-        if (pid == 33555379)
-        {
-            string tree = BridgeGroveTrees[DeterministicIndex(obj, BridgeGroveTrees.Length)];
-            float tw = tree.Contains("DeadScrub01", StringComparison.Ordinal) ? 1.42f
-                : tree.Contains("DeadScrub02", StringComparison.Ordinal) ? 1.52f
-                : tree.Contains("DeadScrub03", StringComparison.Ordinal) ? 3.15f
-                : tree.Contains("DeadScrub04", StringComparison.Ordinal) ? 3.25f
-                : tree.Contains("TreeCanyonB", StringComparison.Ordinal) ? 2.45f
-                : 2.95f;
-            return new(tree, tw, ArroyoSceneryCategory.Tree, "Árvore seca do Templo");
-        }
-        return null;
+            33555377 => new(KlamathCanyonTrees[0].AssetPath, KlamathCanyonTrees[0].TargetWidth, ArroyoSceneryCategory.Tree, "Árvore do bosque do Templo"),
+            33555378 => new(KlamathCanyonTrees[1].AssetPath, KlamathCanyonTrees[1].TargetWidth, ArroyoSceneryCategory.Tree, "Árvore do bosque do Templo"),
+            33555379 => new(KlamathCanyonTrees[2].AssetPath, KlamathCanyonTrees[2].TargetWidth, ArroyoSceneryCategory.Tree, "Árvore do bosque do Templo"),
+            _ => null
+        };
     }
 
     /// <summary>True for the Arroyo Village well (Vanilla <c>well1.frm</c> 0x0200017F or RPU <c>well2.frm</c> 0x020001C2).</summary>
@@ -497,9 +487,9 @@ public static class ArroyoSceneryCatalog
             return new(scrub, w, ArroyoSceneryCategory.Plant, "Arbusto do deserto");
         }
 
-        // Varied Desert Canyon Trees:
-        // On arbridge.map (Map 5), match Fallout 2's iconic dark leafless/sparse desert scrub groves, gnarled rim dead bush
-        // (tree1.frm), clothesline pole trees (tiles 19285 & 20685) and solitary bare dead south-plateau tree (tre1000.frm)!
+        // Oregon Canyon Trees matching Fallout 2's shared tree7/tree8/tree9 sprites (same dark slender canyon trees as Klamath Canyon!):
+        // Preserve arbridge.map's 3 iconic bare-dead landmarks (North rim dead scrub east of Mynoc, clothesline anchor poles,
+        // and solitary south-plateau dead tree) and tree2 burnt stumps across all Arroyo exterior maps.
         if (pid == 33554749) // tree2.frm stump
             return new(NatureDir + "BlastedForestBurntTreeStump01.glb", 1.15f, ArroyoSceneryCategory.Tree, "Toco de árvore");
         if (mapId == BridgeMapId && pid == 33554748) // tree1.frm perched right on North canyon rim lip east of Mynoc
@@ -509,37 +499,22 @@ public static class ArroyoSceneryCatalog
         if (mapId == BridgeMapId && obj.Header.Tile is 19285 or 20685) // Exact twin dead trees anchoring the hanging clothesline rope!
             return new(obj.Header.Tile == 19285 ? BridgeDir + "BridgeDeadScrub01.glb" : BridgeDir + "BridgeDeadScrub02.glb",
                 1.35f, ArroyoSceneryCategory.Tree, "Árvore seca de Arroyo");
-        if (mapId == BridgeMapId && pid is 33555377 or 33555378 or 33555379 or 33554750 or 33554751 or 33554752 or 33554753)
+        if (pid == 33555377) // tree7.frm -> Kla_Canyon_Tree_A.glb
+            return new(KlamathCanyonTrees[0].AssetPath, KlamathCanyonTrees[0].TargetWidth, ArroyoSceneryCategory.Tree, "Árvore do cânion de Arroyo");
+        if (pid == 33555378) // tree8.frm -> Kla_Canyon_Tree_B.glb
+            return new(KlamathCanyonTrees[1].AssetPath, KlamathCanyonTrees[1].TargetWidth, ArroyoSceneryCategory.Tree, "Árvore do cânion de Arroyo");
+        if (pid == 33555379) // tree9.frm -> Kla_Canyon_Tree_C.glb
+            return new(KlamathCanyonTrees[2].AssetPath, KlamathCanyonTrees[2].TargetWidth, ArroyoSceneryCategory.Tree, "Árvore do cânion de Arroyo");
+        if (pid is 33554748 or 33554750 or 33554751 or 33554752 or 33554753 or 33554498) // tree1/3/4/5/6, tre1000
         {
-            string tree = BridgeGroveTrees[DeterministicIndex(obj, BridgeGroveTrees.Length)];
-            // Calibrate targetWidth to each tree's height/width proportion so groves stand ~3.4..4.6m tall!
-            float tw = tree.Contains("DeadScrub01", StringComparison.Ordinal) ? 1.38f
-                : tree.Contains("DeadScrub02", StringComparison.Ordinal) ? 1.50f
-                : tree.Contains("DeadScrub03", StringComparison.Ordinal) ? 3.25f
-                : tree.Contains("DeadScrub04", StringComparison.Ordinal) ? 3.35f
-                : tree.Contains("TreeCanyonB", StringComparison.Ordinal) ? 2.55f
-                : 3.05f;
-            return new(tree, tw, ArroyoSceneryCategory.Tree, "Árvore seca de Arroyo");
-        }
-        if (pid is 33555377 or 33555378 or 33554752) // tree7, tree8, tree5 -> sparse live canyon/cedar trees
-        {
-            string tree = CanyonTreesLive[DeterministicIndex(obj, CanyonTreesLive.Length)];
-            float tw = tree.EndsWith("CedarA.glb", StringComparison.Ordinal) ? 2.65f : 2.35f;
-            return new(tree, tw, ArroyoSceneryCategory.Tree, "Árvore do cânion de Arroyo");
-        }
-        if (pid is 33555379 or 33554748 or 33554750 or 33554751 or 33554753 or 33554498) // tree9, tree1/3/4/6, tre1000
-        {
-            string tree = CanyonTreesDry[DeterministicIndex(obj, CanyonTreesDry.Length)];
-            float tw = tree.EndsWith("DeadA.glb", StringComparison.Ordinal) ? 2.85f
-                : tree.EndsWith("YuccaA.glb", StringComparison.Ordinal) ? 1.85f
-                : 2.45f;
-            return new(tree, tw, ArroyoSceneryCategory.Tree, "Árvore seca de Arroyo");
+            var canyonTree = KlamathCanyonTrees[DeterministicIndex(obj, KlamathCanyonTrees.Length)];
+            return new(canyonTree.AssetPath, canyonTree.TargetWidth, ArroyoSceneryCategory.Tree, "Árvore seca de Arroyo");
         }
 
         // Desert rubble / trash piles in Wilderness (trash2/3.frm) & weed09 / ROCKMB01 rocks
         if (pid is 33554744 or 33554745)
             return new(OverhaulDir + "ArroyoRubblePile02.glb", 1.65f, ArroyoSceneryCategory.Rock, "Entulho do deserto");
-        bool useDarkRocks = mapId is BridgeMapId or GardenMapId or TempleMapId;
+        bool useDarkRocks = mapId is VillageMapId or BridgeMapId or GardenMapId or TempleMapId;
         if (pid is 33554542 or 33556235)
             return new(useDarkRocks ? BridgeDir + "BridgeDarkRock02.glb" : OverhaulDir + "ArroyoBoulder04.glb", 1.05f, ArroyoSceneryCategory.Rock, "Pedras do deserto");
 
