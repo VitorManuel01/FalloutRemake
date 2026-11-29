@@ -86,7 +86,7 @@ internal static class KlamathGrazingTests
                 ("SMOKE01.frm", KlamathGrazingPropCategory.SmokePlume),
                 ("tum1000.frm", KlamathGrazingPropCategory.Clutter),
                 ("trash2.frm", KlamathGrazingPropCategory.Clutter),
-                ("trash3.frm", KlamathGrazingPropCategory.Clutter),
+                ("trash3.frm", KlamathGrazingPropCategory.BottlesAndCans),
                 ("mstr42.frm", KlamathGrazingPropCategory.BrahminDung),
                 ("mstr51.frm", KlamathGrazingPropCategory.BrahminDung),
                 ("FLIES01.frm", KlamathGrazingPropCategory.Flies),
@@ -112,6 +112,14 @@ internal static class KlamathGrazingTests
             // Verify user-approved authentic FO4 / F34 / Repository asset bindings (Rule 12: zero procedural placeholders!)
             Assert(KlamathGrazingCatalog.TryResolveScenery("table2.frm", 0x0200012D, 25130, 1)?.AssetPath == KlamathGrazingCatalog.SquarePedestalTableAsset);
             Assert(KlamathGrazingCatalog.TryResolveScenery("atorch3.frm", 0x0200055D, 23526, 2)?.AssetPath == KlamathGrazingCatalog.WallTorchAsset);
+            var bedSpec = KlamathGrazingCatalog.TryResolveScenery("bed2.frm", 0x020000CF, 24126, 3);
+            Assert(bedSpec != null && MathF.Abs(bedSpec.YawRadians) < 0.001f, $"Expected bed2 rotated N-S (YawRadians=0), got {bedSpec?.YawRadians}.");
+            var trash3Spec = KlamathGrazingCatalog.TryResolveScenery("trash3.frm", KlamathGrazingCatalog.BottlesTrashPid, 24328, 4);
+            Assert(trash3Spec != null && trash3Spec.Category == KlamathGrazingPropCategory.BottlesAndCans);
+            Assert(KlamathGrazingCatalog.EmptyTinCan01Asset.EndsWith("Kla_Prop_FO4_TinCan01.glb", StringComparison.Ordinal));
+            Assert(KlamathGrazingCatalog.EmptyTinCan02Asset.EndsWith("Kla_Prop_FO4_TinCan02.glb", StringComparison.Ordinal));
+            Assert(KlamathGrazingCatalog.EmptyBeerBottleAsset.EndsWith("Kla_Prop_FO4_BeerBottleEmpty.glb", StringComparison.Ordinal));
+            Assert(KlamathGrazingCatalog.EmptyNukaBottleAsset.EndsWith("Kla_Prop_FO4_NukaBottleEmpty.glb", StringComparison.Ordinal));
             var gooPaths = new HashSet<string>(StringComparer.Ordinal);
             for (int m = 42; m <= 51; m++)
             {

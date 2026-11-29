@@ -437,6 +437,20 @@ public partial class TemplePreview
                 continue;
             }
 
+            // Empty bottles & tin cans clutter (trash3.frm, PID 0x02000139 · FID 0x02000102):
+            // authentic unmodified Fallout 4 empty beer/Nuka bottles & tin cans with full Layer 4 3D picking!
+            if (spec.Category == KlamathGrazingPropCategory.BottlesAndCans)
+            {
+                if (shack != null && shack.Contains(placePos, margin: 0.20))
+                {
+                    placePos = ClampInsideShack(placePos, 0.42f);
+                    groundY = _klamathGrazingPlan.SampleTerrainHeight(placePos);
+                }
+                BuildKlamathGrazingBottlesAndCans(parent, obj, placePos, spec.YawRadians, batchesShadow, pickShapeCache);
+                _grazingPropCount++;
+                continue;
+            }
+
             // GPU-instanced tall golden Oregon pasture bunchgrass (weed01..04, 14, 24..26)
             if (spec.UseGoldenGrass)
             {
@@ -716,7 +730,7 @@ public partial class TemplePreview
         // North corrugated shack wall (hex 23526), protruding into the shack along +Z. Zero procedural geometry!
         double x = rawPos.X;
         double z = shack != null ? shack.MinZ + 0.08 : rawPos.Z;
-        Vector3 wallPos = Point(new GroundPoint(x, z), 1.48f);
+        Vector3 wallPos = Point(new GroundPoint(x, z), 1.24f);
 
         var holder = new Node3D { Name = $"ShackWallTorch_{obj.Source.Offset}", Position = wallPos };
         parent.AddChild(holder);
@@ -763,6 +777,83 @@ public partial class TemplePreview
         var inspRec = new KlamathInspectorProp(obj, torchBounds, pickCenter, 0f, 0.45f, "scenery");
         _klamathInspectorPose[obj.Source.Key] = inspRec;
         _klamathInspectorPicks.Add(inspRec);
+    }
+
+    private void BuildKlamathGrazingBottlesAndCans(
+        Node3D parent,
+        PreviewObject obj,
+        GroundPoint centerPos,
+        float clusterYaw,
+        Dictionary<string, List<Transform3D>> batchesShadow,
+        Dictionary<Mesh, Shape3D> pickShapeCache)
+    {
+        if (_klamathGrazingPlan == null) return;
+
+        // 5 real unmodified Fallout 4 empty bottles & tin cans matching trash3.frm (PID 0x02000139 · FID 0x02000102):
+        // central upright Nuka bottle + upright tin can + 2 lying beer bottles + lying tin can, grounded cleanly on terrain.
+        (string Path, float Dx, float Dz, float Height, bool Lying, float LocalYaw)[] pieces =
+        {
+            (KlamathGrazingCatalog.EmptyNukaBottleAsset,  0.00f,  0.00f, 0.34f, false, 0.35f),
+            (KlamathGrazingCatalog.EmptyBeerBottleAsset,  0.16f, -0.10f, 0.36f, true,  0.72f),
+            (KlamathGrazingCatalog.EmptyTinCan01Asset,   -0.17f,  0.09f, 0.19f, false, 1.45f),
+            (KlamathGrazingCatalog.EmptyTinCan02Asset,    0.15f,  0.14f, 0.19f, true,  2.35f),
+            (KlamathGrazingCatalog.EmptyBeerBottleAsset, -0.12f, -0.16f, 0.34f, true,  4.10f),
+        };
+
+        float cosY = MathF.Cos(clusterYaw);
+        float sinY = MathF.Sin(clusterYaw);
+        Aabb clusterBounds = default;
+        bool hasBounds = false;
+
+        foreach (var p in pieces)
+        {
+            ArroyoAsset? pieceAsset = LoadArroyoAsset(p.Path);
+            if (pieceAsset == null)
+            {
+                _grazingMissingCount++;
+                continue;
+            }
+
+            float wx = (float)centerPos.X + p.Dx * cosY - p.Dz * sinY;
+            float wz = (float)centerPos.Z + p.Dx * sinY + p.Dz * cosY;
+            float gy = _klamathGrazingPlan.SampleTerrainHeight(new GroundPoint(wx, wz));
+
+            float scale = p.Height / Math.Max(0.01f, pieceAsset.Bounds.Size.Y);
+            Basis basis = new Basis(Vector3.Up, clusterYaw + p.LocalYaw);
+            if (p.Lying)
+                basis *= new Basis(Vector3.Right, Mathf.Pi * 0.5f);
+            basis = basis.Scaled(Vector3.One * scale);
+
+            Aabb rotLocal = TransformAabb(pieceAsset.Bounds, new Transform3D(basis, Vector3.Zero));
+            Vector3 origin = new(
+                wx - (rotLocal.Position.X + rotLocal.Size.X * 0.5f),
+                (gy - 0.004f) - rotLocal.Position.Y,
+                wz - (rotLocal.Position.Z + rotLocal.Size.Z * 0.5f));
+            var tf = new Transform3D(basis, origin);
+
+            if (!batchesShadow.TryGetValue(p.Path, out var list))
+                batchesShadow[p.Path] = list = new List<Transform3D>();
+            list.Add(tf);
+
+            // Rule 13: EVERY individual bottle and tin can registers its exact Layer 4 3D trimesh collider!
+            RegisterKlamath3DPickForAsset(parent, obj, "scenery", pieceAsset, tf, pickShapeCache);
+            Aabb wb = TransformAabb(pieceAsset.Bounds, tf);
+            clusterBounds = hasBounds ? clusterBounds.Merge(wb) : wb;
+            hasBounds = true;
+        }
+
+        if (hasBounds)
+        {
+            float baseGroundY = _klamathGrazingPlan.SampleTerrainHeight(centerPos);
+            Vector3 pickCenter = new(
+                clusterBounds.Position.X + clusterBounds.Size.X * 0.5f,
+                baseGroundY,
+                clusterBounds.Position.Z + clusterBounds.Size.Z * 0.5f);
+            float pickRad = Math.Clamp(MathF.Max(clusterBounds.Size.X, clusterBounds.Size.Z) * 0.55f, 0.36f, 0.90f);
+            var inspRec = new KlamathInspectorProp(obj, clusterBounds, pickCenter, clusterYaw, pickRad, "scenery");
+            _klamathInspectorPose[obj.Source.Key] = inspRec;
+            _klamathInspectorPicks.Add(inspRec);
+        }
     }
 
     private void BuildKlamathGrazingSmokePlume(Node3D parent, Vector3 emitterPos)
@@ -996,17 +1087,17 @@ public partial class TemplePreview
             await Frames(2);
             Assert(_klamathRoofs[0].Node.Visible, "Shack roof should be visible while player stands outside.");
 
-            // Walk into the center of the shack (hex 24327, just inside the SW doorway)
-            var routeIn = RequestWalk(24327);
-            Assert(routeIn.Status == RouteStatus.Ready, $"Expected walkable route into shack (hex 24327), got {routeIn.Status}.");
+            // Walk just inside the SW doorway of the shack (hex 24530) so roof auto-hides while bed & trash3 remain unobstructed!
+            var routeIn = RequestWalk(24530);
+            Assert(routeIn.Status == RouteStatus.Ready, $"Expected walkable route into shack (hex 24530), got {routeIn.Status}.");
             _walker!.Advance(2000);
             UpdateWalkerPosition();
             await Frames(3);
             Assert(!_klamathRoofs[0].Node.Visible, "Shack roof did not auto-hide when player walked inside the shack!");
 
             // Rule 13 automated 3D picking verification: clicking directly on the 3D meshes of shack wall torch,
-            // Radscorpion Limbs, bookcase, square pedestal table, bed, and biological goo MUST pick each exact object
-            // in BOTH Inspector Mode and Normal Gameplay Mode without turning off 3D architecture!
+            // Radscorpion Limbs, bookcase, square pedestal table, rotated bed, empty bottles/cans trash3, and biological goo
+            // MUST pick each exact object in BOTH Inspector Mode and Normal Gameplay Mode without turning off 3D architecture!
             async Task AssertPick3D(string label, Func<PreviewObject, bool> match, float yawForView, float zoom = 11.5f)
             {
                 PreviewObject target = _layout!.Objects.First(match);
@@ -1031,6 +1122,7 @@ public partial class TemplePreview
             await AssertPick3D("ShackBookcase (bokcas6)", o => o.Kind == PreviewKind.Item && o.Source.Header.Pid == KlamathGrazingCatalog.ShackBookcasePid, DefaultIsometricYaw);
             await AssertPick3D("SquarePedestalTable (table2)", o => o.Kind == PreviewKind.Scenery && o.Source.Header.Pid == 0x0200012D, DefaultIsometricYaw + Mathf.Pi);
             await AssertPick3D("ShackBed (bed2)", o => o.Kind == PreviewKind.Scenery && o.Source.Header.Pid == 0x020000CF, DefaultIsometricYaw);
+            await AssertPick3D("ShackTrashBottlesAndCans (trash3)", o => o.Kind == PreviewKind.Scenery && o.Source.Header.Pid == KlamathGrazingCatalog.BottlesTrashPid && o.Source.Header.Tile == 24328, DefaultIsometricYaw);
             await AssertPick3D("BiologicalGoo (mstr42)", o => o.Kind == PreviewKind.Scenery && o.Source.Header.Pid == 0x020002E2, DefaultIsometricYaw);
             _yaw = DefaultIsometricYaw;
             await Frames(2);

@@ -23,7 +23,8 @@ public enum KlamathGrazingPropCategory : byte
     BloodPool = 16,
     Bones = 17,
     LightSourceOnly = 18,
-    SuppressOnly = 19
+    SuppressOnly = 19,
+    BottlesAndCans = 20
 }
 
 /// <summary>Deterministic 3D presentation mapping for a single Klamath Grazing (<c>klagraz.map</c>, Map 14) scenery object.</summary>
@@ -68,6 +69,7 @@ public static class KlamathGrazingCatalog
     public const int ShackBookcasePid = 0x00000040;
     public const int RadscorpionLimbsPid = 0x0000011D;
     public const int ShackLightSourcePid = 0x0200008D;
+    public const int BottlesTrashPid = 0x02000139; // trash3.frm (FID 0x02000102) — empty bottles & tin cans
 
     public const string CanyonDir = KlamathCanyonCatalog.CanyonDir;
     public const string GrazingDir = "res://Assets/Klamath/Grazing/";
@@ -86,6 +88,10 @@ public static class KlamathGrazingCatalog
     public const string BioGooPile01Asset = GrazingDir + "Kla_BioGoo_MirelurkPile01.glb";
     public const string BioGooPileSM01Asset = GrazingDir + "Kla_BioGoo_MirelurkPileSM01.glb";
     public const string BioGooPileSM02Asset = GrazingDir + "Kla_BioGoo_MirelurkPileSM02.glb";
+    public const string EmptyTinCan01Asset = GrazingDir + "Kla_Prop_FO4_TinCan01.glb";
+    public const string EmptyTinCan02Asset = GrazingDir + "Kla_Prop_FO4_TinCan02.glb";
+    public const string EmptyBeerBottleAsset = GrazingDir + "Kla_Prop_FO4_BeerBottleEmpty.glb";
+    public const string EmptyNukaBottleAsset = GrazingDir + "Kla_Prop_FO4_NukaBottleEmpty.glb";
     public const string RusticPotAAsset = PropsDir + "Kla_Prop_RusticPotA.glb";
     public const string RusticPotBAsset = PropsDir + "Kla_Prop_RusticPotB.glb";
     public const string SimpleCampfireAsset = PropsDir + "Kla_Prop_SimpleCampfire.glb";
@@ -262,9 +268,10 @@ public static class KlamathGrazingCatalog
                 yaw, SinkY: 0.02f, UseGoldenGrass: true, GrassTuftCount: 1, GrassSpread: 0.0f, CastShadow: false);
 
         // --- 7. Dunton / Bugmen Shack Interior & Exterior Props ---
+        // Verified against GECKO RPU --no-walls render of klagraz.map: bed2 long axis runs N-S (along Z, YawRadians=0f).
         if (s == "bed2")
             return new(OldMattressAsset, 2.05f, 0.34f, KlamathGrazingPropCategory.Furniture, "Old Mattress",
-                YawRadians: MathF.PI * 0.5f, SinkY: 0.01f, SolidBlocker: false);
+                YawRadians: 0f, SinkY: 0.01f, SolidBlocker: false);
         if (s == "table2")
             return new(SquarePedestalTableAsset, 0.96f, 0.80f, KlamathGrazingPropCategory.Furniture, "Table",
                 YawRadians: 0f, SinkY: 0.01f, SolidBlocker: true, BlockerShrink: 0.12f);
@@ -294,8 +301,11 @@ public static class KlamathGrazingCatalog
         if (s == "tum1000")
             return new(TumbleweedAsset, 0.74f, 0.66f, KlamathGrazingPropCategory.Clutter, "Tumbleweed",
                 yaw, SinkY: 0.02f);
-        if (s is "trash2" or "trash3")
-            return new(s == "trash2" ? SmallTrashAAsset : SmallTrashBAsset, 0.68f * scaleJitter, 0.18f,
+        if (s == "trash3" || pid == BottlesTrashPid)
+            return new(EmptyBeerBottleAsset, 0.68f, 0.32f,
+                KlamathGrazingPropCategory.BottlesAndCans, "Trash", yaw, SinkY: 0.0f, CastShadow: true);
+        if (s == "trash2")
+            return new(SmallTrashAAsset, 0.68f * scaleJitter, 0.18f,
                 KlamathGrazingPropCategory.Clutter, "Trash", yaw, SinkY: 0.01f, CastShadow: false);
         if (s is "weed05" or "weed06" or "weed08" or "weed16")
         {
