@@ -6,7 +6,9 @@ using FalloutRemake.Runtime.Combat;
 namespace FalloutRemake.Geometry;
 
 /// <summary>A body part of a 3D (FO4) skeleton that a Fallout 2 hit location can be shown on.</summary>
-public enum VatsBodySlot { Head, Eyes, Antennae, Mouth, Torso, Pelvis, Tail, ArmL, ArmR, ForeLegL, ForeLegR, HindLegL, HindLegR, LeafL, LeafR, RootL, RootR }
+public enum VatsBodySlot { Head, Eyes, Antennae, Mouth, Torso, Pelvis, Tail, ArmL, ArmR, ForeLegL, ForeLegR, HindLegL, HindLegR, LeafL, LeafR, RootL, RootR,
+    /// <summary>Mr. Handy: its three hanging arms (Arm*|0, |1, |2) and the ring they hang from.</summary>
+    HandyArm0, HandyArm1, HandyArm2, Ring }
 
 /// <summary>
 /// Presentation only: where each of the eight Fallout 2 hit locations sits on a creature's 3D skeleton, and what the
@@ -44,6 +46,13 @@ public static class VatsAnatomy
     };
 
     /// <summary>
+    /// As <see cref="PlanFor(int?)"/>, but a skeleton with Mr. Handy's hanging arms is drawn as Mr. Handy whatever art
+    /// alias names it (combat.msg 1170s: CPU, manipulators, frame, motivators, sensors, regulator).
+    /// </summary>
+    public static VatsBodyPlan PlanFor(int? alias, ISet<VatsBodySlot> present) =>
+        present.Contains(VatsBodySlot.HandyArm0) ? VatsBodyPlan.MrHandy : PlanFor(alias);
+
+    /// <summary>
     /// The slots a location is drawn on, as alternatives in order: the first alternative the skeleton has any bone
     /// for is used. The last resort is the torso or pelvis, so every location the rules allow can still be picked.
     /// </summary>
@@ -73,6 +82,12 @@ public static class VatsAnatomy
             (VatsBodyPlan.Plant, HitLocation.RightLeg) => Alt(S(VatsBodySlot.RootR)),
             (VatsBodyPlan.Plant, HitLocation.LeftLeg) => Alt(S(VatsBodySlot.RootL)),
             (VatsBodyPlan.Plant, HitLocation.Eyes) => Alt(S(VatsBodySlot.Head)),
+            // Mr. Handy: one visible hanging arm per manipulator (the back arm, |0, with the left one), motivators on the thruster
+            // (the Pelvis-weighted jet and lower shell), the regulator on the ring, sensors on the eye stalks.
+            (VatsBodyPlan.MrHandy, HitLocation.LeftArm) => Alt(S(VatsBodySlot.HandyArm0, VatsBodySlot.HandyArm1), S(VatsBodySlot.ArmL)),
+            (VatsBodyPlan.MrHandy, HitLocation.RightArm) => Alt(S(VatsBodySlot.HandyArm2), S(VatsBodySlot.ArmR)),
+            (VatsBodyPlan.MrHandy, HitLocation.LeftLeg or HitLocation.RightLeg) => Alt(S(VatsBodySlot.Pelvis)),
+            (VatsBodyPlan.MrHandy, HitLocation.Groin) => Alt(S(VatsBodySlot.Ring), S(VatsBodySlot.Pelvis)),
             (_, HitLocation.Head) => Alt(S(VatsBodySlot.Head)),
             (_, HitLocation.Eyes) => Alt(S(VatsBodySlot.Eyes), S(VatsBodySlot.Head)),
             (_, HitLocation.Torso) => Alt(S(VatsBodySlot.Torso), S(VatsBodySlot.Pelvis)),
@@ -87,10 +102,12 @@ public static class VatsAnatomy
         return all.ToArray();
     }
 
-    private static readonly Regex Prefix = new(@"^(Dogmeat_|Bip01 )", RegexOptions.Compiled), Instance = new(@"\|\d+$", RegexOptions.Compiled);
+    private static readonly Regex Prefix = new(@"^(Dogmeat_|Bip01 )", RegexOptions.Compiled), Instance = new(@"\|\d+$", RegexOptions.Compiled),
+        HandyArm = new(@"^(Arm\d+|ArmHub\d+|ArmPalm\w*|C-ArmsTypeA1|C-ModHands)\|([012])$", RegexOptions.Compiled);
     private static readonly (VatsBodySlot Slot, Regex Pattern)[] Rules =
     {
-        (VatsBodySlot.Eyes, new(@"^(Eye[LR]?|Eye_[LR]|[LR]Eye|EyeArmPalm_Lens)$")),
+        (VatsBodySlot.Eyes, new(@"^(Eye[LR]?|Eye_[LR]|[LR]Eye)$|^EyeArm")),
+        (VatsBodySlot.Ring, new(@"^Ring(Mesh)?$")),
         (VatsBodySlot.Antennae, new(@"Antenna")),
         (VatsBodySlot.Head, new(@"^(C-)?Head$|^[LR]Head$|^HeadNod$|^Visor$|^Pitch$|^Neck0[34]$")),
         (VatsBodySlot.Mouth, new(@"^Jaw[DU][LR]?\d|^Tooth|^Orifice$|^Mouth$")),
@@ -110,7 +127,11 @@ public static class VatsAnatomy
     /// <summary>The slot a bone names by itself (no inheritance); null for helpers that take their parent's.</summary>
     public static VatsBodySlot? Classify(string boneName)
     {
-        string name = Instance.Replace(Prefix.Replace(boneName, ""), "");
+        string stripped = Prefix.Replace(boneName, "");
+        // Mr. Handy's arms are one rig instanced three times; the instance number tells them apart.
+        if (HandyArm.Match(stripped) is { Success: true } arm)
+            return arm.Groups[2].Value switch { "0" => VatsBodySlot.HandyArm0, "1" => VatsBodySlot.HandyArm1, _ => VatsBodySlot.HandyArm2 };
+        string name = Instance.Replace(stripped, "");
         foreach (var (slot, pattern) in Rules) if (pattern.IsMatch(name)) return slot;
         return null;
     }
@@ -181,4 +202,4 @@ public static class VatsAnatomy
     };
 }
 
-public enum VatsBodyPlan { Biped, QuadrupedHindFirst, Scorpion, Ant, Plant }
+public enum VatsBodyPlan { Biped, QuadrupedHindFirst, Scorpion, Ant, Plant, MrHandy }

@@ -12,6 +12,8 @@ internal static class VatsAnatomyTests
     private static readonly string[] Dog = { "Dogmeat_Root", "Dogmeat_Rear_LLeg1", "Dogmeat_Rear_RLeg1", "Dogmeat_Pelvis", "Dogmeat_Spine1", "Dogmeat_Ribcage", "Dogmeat_Front_LLeg1", "Dogmeat_Front_RLeg1", "Dogmeat_Head", "Dogmeat_Eye_L", "Dogmeat_Tail1" };
     private static readonly string[] Brahmin = { "Root", "Pelvis", "LLeg1", "RLeg1", "Sack", "Spine1", "HubSpine", "LArm1", "RArm1", "LHead", "RHead", "Tail1" };
     private static readonly string[] Plant = { "Bip01", "Bip01 Base", "Bip01 Bush01", "Bip01 Bush02", "Bip01 Spine01", "Bip01 LeafR1 01", "Bip01 LeafL2 01", "Bip01 Neck04", "Bip01 Pitch", "Bip01 JawD01", "Bip01 Sack" };
+    private static readonly string[] Handy = { "Root", "COM", "Pelvis", "Ring", "C-ArmsTypeA1|0", "ArmHub1|0", "Arm1|0", "Arm7|0", "ArmPalm|0", "Arm1|1", "ArmPalm|1",
+        "Arm1|2", "ArmPalm|2", "RingMesh", "Spine1", "Chest", "C-Head", "HeadNod", "Visor", "EyeArm1|0", "EyeArmPalm|0", "EyeArmPalm_Lens|0", "LClavicle", "LUpperArm", "RClavicle", "RUpperArm" };
     private static readonly string[] Robot = { "Root", "COM", "Pelvis", "LUpperLegBiped", "RUpperLegBiped", "Spine1", "Chest", "C-Head", "HeadNod", "Visor", "EyeArmPalm_Lens|0", "LClavicle", "LUpperArm", "RClavicle", "RUpperArm" };
 
     private static HashSet<VatsBodySlot> Present(string[] bones) =>
@@ -61,6 +63,16 @@ internal static class VatsAnatomyTests
             Assert(Slots(Gecko, 68, HitLocation.RightArm).SequenceEqual(new[] { VatsBodySlot.ArmR }));
             Assert(Slots(Gecko, 68, HitLocation.Eyes).SequenceEqual(new[] { VatsBodySlot.Eyes }));
             Assert(Slots(Robot, 53, HitLocation.Eyes).SequenceEqual(new[] { VatsBodySlot.Eyes }));
+            // Mr. Handy (combat.msg 1170s, whatever alias its art carries): three hanging arms, a thruster, a ring and eye stalks.
+            var handy = Present(Handy);
+            Assert(VatsAnatomy.PlanFor(17, handy) == VatsBodyPlan.MrHandy && VatsAnatomy.PlanFor(53, handy) == VatsBodyPlan.MrHandy && VatsAnatomy.PlanFor(53, Present(Robot)) == VatsBodyPlan.Biped);
+            VatsBodySlot[] HandySlots(HitLocation location) => VatsAnatomy.ResolveSlots(VatsBodyPlan.MrHandy, location, handy);
+            Assert(HandySlots(HitLocation.LeftArm).SequenceEqual(new[] { VatsBodySlot.HandyArm0, VatsBodySlot.HandyArm1 }));
+            Assert(HandySlots(HitLocation.RightArm).SequenceEqual(new[] { VatsBodySlot.HandyArm2 }));
+            Assert(HandySlots(HitLocation.LeftLeg).SequenceEqual(new[] { VatsBodySlot.Pelvis }) && HandySlots(HitLocation.RightLeg).SequenceEqual(new[] { VatsBodySlot.Pelvis }));
+            Assert(HandySlots(HitLocation.Groin).SequenceEqual(new[] { VatsBodySlot.Ring }));
+            Assert(HandySlots(HitLocation.Eyes).SequenceEqual(new[] { VatsBodySlot.Eyes }) && HandySlots(HitLocation.Head).SequenceEqual(new[] { VatsBodySlot.Head }));
+            Assert(VatsAnatomy.Classify("EyeArm2|1") == VatsBodySlot.Eyes && VatsAnatomy.Classify("ArmPalmBone3|0") == VatsBodySlot.HandyArm0 && VatsAnatomy.Classify("Arm4|2") == VatsBodySlot.HandyArm2);
         });
 
         check("VATS 3D anatomy lets skin helpers follow their bone and names locations after combat.msg's art alias", () =>

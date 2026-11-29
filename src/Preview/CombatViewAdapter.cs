@@ -53,7 +53,21 @@ public partial class TemplePreview
         if (weapon.Pid is not int pid) return weapon;
         CarriedItem? item = _campaign?.Carried.FirstOrDefault(i => i.Source.Header.Pid == pid);
         string mode = (weapon.Throws ? " (arremesso)" : weapon.Burst ? " (rajada)" : "") + (weapon.UsesAmmo ? $" {weapon.Rounds}/{weapon.AmmoCapacity}" : "");
-        return item != null && OriginalText(item.Source)?.Name is { } name ? weapon with { Name = ShortName(name) + mode } : weapon with { Name = weapon.Name + mode };
+        if (item != null && OriginalText(item.Source)?.Name is { } name) return weapon with { Name = ShortName(name) + mode };
+        // A weapon not in the carried list (the debug arsenal, a merchant's) is named from its PRO, never "PID n".
+        return WeaponPrototypeName(pid) is { } protoName ? weapon with { Name = ShortName(protoName) + mode } : weapon with { Name = weapon.Name + mode };
+    }
+
+    private PrototypeCatalog? _weaponNameCatalog;
+    private string? WeaponPrototypeName(int pid)
+    {
+        if (_directory == null || _objectText == null) return null;
+        try
+        {
+            _weaponNameCatalog ??= new PrototypeCatalog(new ResourceCatalog(GetOrLoadGameData(_directory).Read));
+            return _objectText.Resolve(_weaponNameCatalog.Get(pid))?.Name;
+        }
+        catch (Exception e) when (e is InvalidDataException or IOException or KeyNotFoundException) { return null; }
     }
 
     private bool CombatRefuses(string action)
@@ -471,6 +485,14 @@ public partial class TemplePreview
         if (CombatAnimationBlocksInput) return;
         if (_combat?.Active is not { IsPlayer: true } player) return;
         if (!CombatSession.CanAim(player)) { NavigationStatus("Mira recusada · " + (player.Stats.FastShot ? "o trait Fast Shot impede ataques mirados" : "este golpe não pode ser mirado")); return; }
+        // VATS opens only on a target this attack can reach; otherwise the log says why and nothing opens.
+        CombatActionStatus reach = _combat.Preview(CombatActionProposal.Attack(player.Id, foe.Id, HitLocation.Torso)).Status;
+        if (reach is not (CombatActionStatus.Ready or CombatActionStatus.NotEnoughActionPoints))
+        {
+            string why = reach == CombatActionStatus.OutOfRange ? "Alvo fora de alcance" : $"Mira recusada · {Refusal(reach)}";
+            _hud.CombatLog(why); NavigationStatus(why);
+            return;
+        }
         CloseCalledShot();
         OpenVats(player, foe);
     }

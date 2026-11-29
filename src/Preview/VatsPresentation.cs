@@ -52,8 +52,15 @@ public partial class TemplePreview
         public Skeleton3D? Skeleton;
         public Aabb Bounds;
         public readonly Dictionary<HitLocation, int[]> AnchorBones = new();
+        public readonly Dictionary<HitLocation, VatsBodySlot[]> Slots = new();
         public readonly Dictionary<HitLocation, int> SlotBits = new();
         public readonly Dictionary<HitLocation, Vector3> AnchorOffset = new();
+        /// <summary>Each part's vertices in its bone's space: (skeleton, bone, slot) → (sum, count), from the skinned meshes.</summary>
+        public readonly Dictionary<(Skeleton3D Skeleton, int Bone, VatsBodySlot Slot), (Vector3 Sum, int Count)> Vertices = new();
+        /// <summary>The anchors, fixed the first time each is asked for (the target's animation is paused while aiming).</summary>
+        public readonly Dictionary<HitLocation, Vector3> Anchors = new();
+        public AnimationPlayer? Player;
+        public float PlayerSpeed = 1;
         public readonly List<(MeshInstance3D Mesh, Material? Previous, ShaderMaterial Overlay)> Overlays = new();
     }
 
@@ -64,7 +71,7 @@ public partial class TemplePreview
     private string[]? _vatsCritterList;
     private string? _vatsTextDirectory;
     private double _vatsClock;
-    private bool _vatsTest;
+    private bool _vatsTest, _vatsHandyTest;
     private (bool Hud, bool Targets)? _vatsHidden;
     private Vector3 _vatsLook;
     private Tween? _vatsCameraTween;
@@ -134,11 +141,12 @@ public partial class TemplePreview
             slots = VatsAnatomy.SlotsOfSkeleton(names, parents);
             VatsBodySlot?[] own = names.Select(VatsAnatomy.Classify).ToArray();
             var present = own.Where(s => s != null).Select(s => s!.Value).ToHashSet();
-            VatsBodyPlan plan = VatsAnatomy.PlanFor(alias);
+            VatsBodyPlan plan = VatsAnatomy.PlanFor(alias, present);
             var used = new Dictionary<string, int>();
             foreach (HitLocation location in VatsAnatomy.Locations)
             {
                 VatsBodySlot[] resolved = VatsAnatomy.ResolveSlots(plan, location, present);
+                target.Slots[location] = resolved;
                 target.AnchorBones[location] = Enumerable.Range(0, count).Where(b => own[b] is { } s && resolved.Contains(s)).ToArray();
                 target.SlotBits[location] = resolved.Aggregate(0, (bits, s) => bits | 1 << (int)s);
                 // Two locations on the same bones (a human's eyes on its head, a radscorpion's brain) are told apart by a nudge.
@@ -163,22 +171,59 @@ public partial class TemplePreview
                     int own = ReferenceEquals(meshSkeleton, target.Skeleton) ? bone : target.Skeleton!.FindBone(meshSkeleton.GetBoneName(bone));
                     return own >= 0 && own < slots.Length ? slots[own] : null;
                 }
-                if (mesh.Skin is { } skin)
-                    for (int i = 0; i < Math.Min(256, skin.GetBindCount()); i++)
+                int binds = mesh.Skin?.GetBindCount() ?? meshSkeleton.GetBoneCount();
+                var bindBone = new int[binds];
+                var bindPose = new Transform3D[binds];
+                for (int i = 0; i < binds; i++)
+                {
+                    if (mesh.Skin is { } skin)
                     {
                         // Godot's SkinReference binds by name when the bind has one, else by bone index.
                         string bindName = skin.GetBindName(i);
-                        int bone = !string.IsNullOrEmpty(bindName) ? meshSkeleton.FindBone(bindName) : skin.GetBindBone(i);
-                        if (SlotOf(bone) is { } s) bindSlot[i] = (int)s;
+                        bindBone[i] = !string.IsNullOrEmpty(bindName) ? meshSkeleton.FindBone(bindName) : skin.GetBindBone(i);
+                        bindPose[i] = skin.GetBindPose(i);
                     }
-                else
-                    for (int i = 0; i < Math.Min(256, meshSkeleton.GetBoneCount()); i++) if (SlotOf(i) is { } s) bindSlot[i] = (int)s;
+                    else { bindBone[i] = i; bindPose[i] = meshSkeleton.GetBoneGlobalRest(i).AffineInverse(); }
+                    if (i < 256 && SlotOf(bindBone[i]) is { } s) bindSlot[i] = (int)s;
+                }
+                AccumulateVatsVertices(target, mesh, meshSkeleton, bindBone, bindPose, SlotOf);
             }
             overlay.SetShaderParameter("bind_slot", bindSlot);
             target.Overlays.Add((mesh, mesh.MaterialOverlay, overlay));
             mesh.MaterialOverlay = overlay;
         }
+        // VATS holds the target still (FO4 all but stops time), so its parts, labels and dots do not drift.
+        if (rig?.Player is { } player) { target.Player = player; target.PlayerSpeed = player.SpeedScale; player.SpeedScale = 0; }
         return target;
+    }
+
+    /// <summary>
+    /// Adds every vertex of a skinned mesh to its dominant bone's part, in that bone's space (bind pose × vertex), so a
+    /// part's dot can sit on the middle of what lights up (Mr. Handy's jet, an ant's abdomen) rather than on its bones.
+    /// </summary>
+    private static void AccumulateVatsVertices(VatsTarget target, MeshInstance3D mesh, Skeleton3D skeleton, int[] bindBone, Transform3D[] bindPose,
+        Func<int, VatsBodySlot?> slotOf)
+    {
+        if (mesh.Mesh is not { } source) return;
+        for (int surface = 0; surface < source.GetSurfaceCount(); surface++)
+        {
+            Godot.Collections.Array arrays = source.SurfaceGetArrays(surface);
+            if (arrays.Count <= (int)Mesh.ArrayType.Weights || arrays[(int)Mesh.ArrayType.Bones].VariantType == Variant.Type.Nil) continue;
+            Vector3[] vertices = arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
+            int[] bones = arrays[(int)Mesh.ArrayType.Bones].AsInt32Array();
+            float[] weights = arrays[(int)Mesh.ArrayType.Weights].AsFloat32Array();
+            if (vertices.Length == 0 || bones.Length % vertices.Length != 0 || weights.Length != bones.Length) continue;
+            int per = bones.Length / vertices.Length;
+            for (int v = 0; v < vertices.Length; v++)
+            {
+                int best = -1; float bestWeight = 0;
+                for (int k = 0; k < per; k++) if (weights[v * per + k] > bestWeight) { bestWeight = weights[v * per + k]; best = bones[v * per + k]; }
+                if (best < 0 || best >= bindBone.Length || slotOf(bindBone[best]) is not { } slot) continue;
+                var key = (skeleton, bindBone[best], slot);
+                var (sum, count) = target.Vertices.GetValueOrDefault(key);
+                target.Vertices[key] = (sum + bindPose[best] * vertices[v], count + 1);
+            }
+        }
     }
 
     private void VatsHighlight(HitLocation location)
@@ -188,11 +233,32 @@ public partial class TemplePreview
         foreach (var (_, _, overlay) in _vatsTarget.Overlays) overlay.SetShaderParameter("selected_bits", bits);
     }
 
-    /// <summary>A location's point in the world: the mean of its own bones, else a share of the target's box.</summary>
+    /// <summary>
+    /// A location's point in the world, fixed once found: the middle of its part's vertices, else of its own bones,
+    /// else a share of the target's box.
+    /// </summary>
     private Vector3 VatsAnchorWorld(HitLocation location)
     {
         VatsTarget t = _vatsTarget!;
+        if (t.Anchors.TryGetValue(location, out Vector3 fixedAnchor)) return fixedAnchor;
+        Vector3 anchor = VatsAnchorNow(t, location);
+        t.Anchors[location] = anchor;
+        return anchor;
+    }
+
+    private Vector3 VatsAnchorNow(VatsTarget t, HitLocation location)
+    {
         Vector3 offset = t.AnchorOffset.GetValueOrDefault(location);
+        if (t.Slots.TryGetValue(location, out VatsBodySlot[]? slots) && slots.Length > 0)
+        {
+            Vector3 sum = Vector3.Zero; int count = 0;
+            foreach (var ((skeleton, bone, slot), (local, n)) in t.Vertices)
+            {
+                if (!slots.Contains(slot) || !IsInstanceValid(skeleton)) continue;
+                sum += skeleton.GlobalTransform * skeleton.GetBoneGlobalPose(bone) * (local / n) * n; count += n;
+            }
+            if (count > 0) return sum / count + offset;
+        }
         if (t.Skeleton is { } sk && IsInstanceValid(sk) && t.AnchorBones.TryGetValue(location, out int[]? bones) && bones.Length > 0)
         {
             Vector3 sum = Vector3.Zero;
@@ -243,7 +309,8 @@ public partial class TemplePreview
         Vector3 look = center + Vector3.Up * frame * 0.04f;
         Vector3 goal = ChooseVatsCameraPosition(look, -dir, distance, frame * 0.55f + 0.2f, new[] { 32f, -32f, 55f, -55f, 15f, -15f, 80f, -80f },
             foe.Id, ModelBounds(shooterRig?.Model));
-        MoveVatsCamera(goal, look, _vatsCamera == null || !IsInstanceValid(_vatsCamera) ? VatsCameraMove.DollyIn : VatsCameraMove.Pan, frame);
+        MoveVatsCamera(goal, look, _vatsCamera == null || !IsInstanceValid(_vatsCamera) ? VatsCameraMove.DollyIn : VatsCameraMove.Pan, frame,
+            settled: () => _calledShot?.Reveal());
     }
 
     private const float VatsFov = 40f;
@@ -276,7 +343,7 @@ public partial class TemplePreview
     }
 
     /// <summary>Moves (or creates) the VATS camera: a dolly-in from above, a pan from where it is, or a cut.</summary>
-    private void MoveVatsCamera(Vector3 goal, Vector3 look, VatsCameraMove move, float frame, float seconds = 0)
+    private void MoveVatsCamera(Vector3 goal, Vector3 look, VatsCameraMove move, float frame, float seconds = 0, Action? settled = null)
     {
         bool fresh = _vatsCamera == null || !IsInstanceValid(_vatsCamera);
         if (fresh)
@@ -297,11 +364,12 @@ public partial class TemplePreview
         _vatsCameraTween?.Kill();
         Place(move == VatsCameraMove.Cut ? 1 : 0);
         camera.Current = true;
-        if (move == VatsCameraMove.Cut) { _vatsCameraTween = null; return; }
+        if (move == VatsCameraMove.Cut) { _vatsCameraTween = null; settled?.Invoke(); return; }
         _vatsCameraTween = CreateTween();
         _vatsCameraTween.SetIgnoreTimeScale(true);
         _vatsCameraTween.TweenMethod(Callable.From<float>(Place), 0f, 1f, seconds > 0 ? seconds : move == VatsCameraMove.DollyIn ? 0.45f : 0.35f)
             .SetTrans(Tween.TransitionType.Cubic).SetEase(Tween.EaseType.Out);
+        if (settled != null) _vatsCameraTween.Finished += settled;
     }
 
     private static bool SegmentHitsBox(Vector3 a, Vector3 b, Aabb box)
@@ -329,11 +397,18 @@ public partial class TemplePreview
         if (_combat == null) return new();
         return _combat.Combatants
             .Where(c => !c.PlayerControlled && !IsSmileyCombatAlly(c) && c.Alive && _bodies.ContainsKey(c.Id))
-            .Where(c => _combat.Preview(CombatActionProposal.Attack(player.Id, c.Id, HitLocation.Torso)).Status
-                is not (CombatActionStatus.InvalidTarget or CombatActionStatus.OtherElevation or CombatActionStatus.UnknownCombatant))
+            .Where(c => VatsReachable(player, c))
             .OrderBy(c => _camera.UnprojectPosition(_bodies[c.Id].GlobalPosition).X).ThenBy(c => c.Id, StringComparer.Ordinal)
             .ToList();
     }
+
+    /// <summary>
+    /// A target VATS may aim at: one the rules let this attack reach now. Out of range, a blocked line of fire, another
+    /// elevation or an invalid target leave it out; lacking AP does not (the labels then say so).
+    /// </summary>
+    private bool VatsReachable(CombatantState player, CombatantState foe) =>
+        _combat!.Preview(CombatActionProposal.Attack(player.Id, foe.Id, HitLocation.Torso)).Status
+            is CombatActionStatus.Ready or CombatActionStatus.NotEnoughActionPoints;
 
     private void OpenVats(CombatantState player, CombatantState foe)
     {
@@ -377,10 +452,19 @@ public partial class TemplePreview
     private void VatsSetTarget(CombatantState player, CombatantState foe)
     {
         RestoreVatsOverlays();
+        _calledShot?.Conceal();
         _vatsFoeId = foe.Id;
-        int? alias = VatsAlias(foe);
-        _vatsTarget = BuildVatsTarget(foe, alias);
+        _vatsTarget = BuildVatsTarget(foe, VatsAlias(foe));
         PlaceVatsCamera(player, foe);
+        VatsRefreshLabels(player);
+    }
+
+    /// <summary>The labels' texts (odds, AP left after the queue, queue marks) for the target on screen; the camera stays.</summary>
+    private void VatsRefreshLabels(CombatantState player)
+    {
+        if (_calledShot == null || _combat == null || _vatsFoeId == null) return;
+        CombatantState foe = _combat.Get(_vatsFoeId);
+        int? alias = VatsAlias(foe);
         List<CombatantState> targets = VatsTargets(player);
         int index = Math.Max(0, targets.FindIndex(c => c.Id == foe.Id));
         _calledShot!.Refresh(CombatName(foe.Id), _combatWeapon.Name, player.ActionPoints, location => VatsLocationName(location, alias),
@@ -418,7 +502,7 @@ public partial class TemplePreview
         if (preview.ActionPointCost > left) { _calledShot.Notice($"Sem AP para mais um tiro: custa {preview.ActionPointCost}, restam {left}."); return false; }
         _vatsQueue.Add((_vatsFoeId, location));
         _calledShot.Notice("");
-        VatsSetTarget(player, _combat.Get(_vatsFoeId));
+        VatsRefreshLabels(player);
         return true;
     }
 
@@ -427,7 +511,7 @@ public partial class TemplePreview
         if (_calledShot == null || _combat?.Active is not { IsPlayer: true } player || _vatsQueue.Count == 0 || _vatsFoeId == null) return false;
         _vatsQueue.RemoveAt(_vatsQueue.Count - 1);
         _calledShot.Notice("");
-        VatsSetTarget(player, _combat.Get(_vatsFoeId));
+        VatsRefreshLabels(player);
         return true;
     }
 
@@ -576,6 +660,7 @@ public partial class TemplePreview
     private void RestoreVatsOverlays()
     {
         if (_vatsTarget == null) return;
+        if (_vatsTarget.Player is { } player && IsInstanceValid(player)) player.SpeedScale = _vatsTarget.PlayerSpeed;
         foreach (var (mesh, previous, overlay) in _vatsTarget.Overlays)
             if (IsInstanceValid(mesh) && mesh.MaterialOverlay == overlay) mesh.MaterialOverlay = previous;
         _vatsTarget = null;
