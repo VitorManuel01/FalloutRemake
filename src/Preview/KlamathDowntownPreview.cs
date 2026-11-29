@@ -641,8 +641,11 @@ public partial class TemplePreview
                 bool isGooseneckPole = spec.PlaceAtSidewalkCurb && spec.FaceNearestStreet;
                 float lightY = isGooseneckPole
                     ? 2.55f
-                    : (spec.Category == KlamathPropCategory.StreetFixture && !spec.AnimatedFlame && !spec.WallMounted
-                        ? 2.35f : MathF.Min(2.02f, spec.HeightOffset + 0.56f));
+                    : spec.AnimatedFlame
+                        // A campfire's light hangs over its flames (70 FO4 units, 0.9 m), not among the stones it would blow out.
+                        ? 70f * 0.0128f
+                        : (spec.Category == KlamathPropCategory.StreetFixture && !spec.WallMounted
+                            ? 2.35f : MathF.Min(2.02f, spec.HeightOffset + 0.56f));
                 GroundPoint lightGround = isGooseneckPole
                     ? new GroundPoint(placePos.X + MathF.Sin(yaw) * 1.35f, placePos.Z + MathF.Cos(yaw) * 1.35f)
                     : placePos;
@@ -666,8 +669,9 @@ public partial class TemplePreview
 
             if (spec.AnimatedFlame)
             {
-                // Item 4: Authentic Fallout 4 HD animated flipbook fire, embers, smoke wisps & looping FO4 fire audio!
-                Vector3 fireWorld = Point(placePos, groundY + 0.14f);
+                // FO4's fire on the logs of its campfire: 15 units over the model's origin, the ground being the top of
+                // the ash mound FO4 rests it on (KlamathSceneryCatalog.Fo4CampfireGroundUnits), at 0.0128 m per unit.
+                Vector3 fireWorld = Point(placePos, groundY + (15f - KlamathSceneryCatalog.Fo4CampfireGroundUnits) * 0.0128f);
                 AttachTempleHdFire(propsNode, fireWorld, fireWorld, TempleFireKind.Campfire, obj.Source.Offset, _worldResources);
             }
         }

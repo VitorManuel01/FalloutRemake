@@ -828,6 +828,9 @@ void fragment() {
                     || spec.AssetPath.Contains("BridgeDeadScrub02", StringComparison.OrdinalIgnoreCase)) groundY -= 0.24f;
                 else if (obj.Source.Header.Pid == 33554977) groundY += 0.055f;
                 else if (isGrassBatch) groundY -= 0.03f;
+                // FO4 rests its campfire on an ash mound 13.7 units up; without the mound the logs' feet go under.
+                if (spec.AssetPath == KlamathSceneryCatalog.Fo4CampfireAsset)
+                    groundY -= (KlamathSceneryCatalog.Fo4CampfireGroundUnits - KlamathSceneryCatalog.Fo4CampfireBottomUnits) * 0.0128f;
 
                 Transform3D placement = isGrassBatch
                     ? GoldenGrassTransform(Point(visualPos, groundY), spec.TargetWidth * variation * 0.88f, 0.92f + HashFloat(obj.Source.Header.Tile, 73) * 0.24f, yaw, sinkY: 0.02f)
@@ -1173,40 +1176,6 @@ void fragment() {
             container.AddChild(footR);
         }
 
-        // Iconic Fallout 2 red-domed metal wall beacon mounted outside the upper-right stone jamb of the cave arch (User Screenshot 3!)
-        Vector3 beaconPos = cavePos + new Vector3(2.35f, 2.85f, 1.46f);
-        ArroyoAsset? beaconAsset = LoadArroyoAsset(ArroyoOverhaulDir + "ArroyoCaveBeacon.glb");
-        if (beaconAsset != null)
-        {
-            var beaconNode = beaconAsset.Scene.Instantiate<Node3D>();
-            beaconNode.Name = "TempleCaveBeacon";
-            beaconNode.Transform = new Transform3D(
-                new Basis(Vector3.Up, caveFacingYaw) * new Basis(Vector3.Right, 0.28f) * Basis.FromScale(new Vector3(1.42f, 1.42f, 1.42f)),
-                beaconPos);
-            container.AddChild(beaconNode);
-        }
-        else
-        {
-            var ironMat = resources.Own(new StandardMaterial3D { AlbedoColor = new Color("4c4946"), Metallic = 0.75f, Roughness = 0.44f });
-            var redMat = resources.Own(new StandardMaterial3D { AlbedoColor = new Color("e2140c"), EmissionEnabled = true, Emission = new Color("ff2414"), EmissionEnergyMultiplier = 2.8f, Roughness = 0.16f });
-            var beaconRoot = new Node3D { Name = "TempleCaveBeacon", Position = beaconPos };
-            beaconRoot.AddChild(new MeshInstance3D { Name = "BeaconShaft", Mesh = resources.Own(new CylinderMesh { TopRadius = 0.12f, BottomRadius = 0.12f, Height = 0.72f, RadialSegments = 10 }), MaterialOverride = ironMat });
-            beaconRoot.AddChild(new MeshInstance3D { Name = "BeaconRedDome", Mesh = resources.Own(new SphereMesh { Radius = 0.15f, Height = 0.30f }), MaterialOverride = redMat, Position = new Vector3(0f, 0.40f, 0f) });
-            container.AddChild(beaconRoot);
-        }
-        var beaconLight = new OmniLight3D
-        {
-            Name = "TempleCaveBeaconLight",
-            Position = beaconPos + new Vector3(0.18f, 0.48f, 0.42f),
-            LightColor = new Color("ff3a20"),
-            LightEnergy = 1.15f,
-            OmniRange = 4.4f,
-            OmniAttenuation = 1.6f,
-            ShadowEnabled = false
-        };
-        _world.AddChild(beaconLight);
-        _arroyoLights.Add(beaconLight);
-
         // Authentic desert clay water jug & scattered cliff-foot gravel/pebbles right beside the cave entrance (User Screenshot 3!)
         ArroyoAsset? cavePot = LoadArroyoAsset(ArroyoOverhaulDir + "ArroyoClayPot02.glb")
             ?? LoadArroyoAsset(ArroyoVault13Dir + "V13_VaseWide.glb");
@@ -1419,7 +1388,7 @@ void fragment() {
     {
         Vector3 firePos = Point(visualPos, 0f);
 
-        // Warm orange flickering firelight + authentic Fallout 4 HD animated flipbook flames, embers, smoke & audio!
+        // Warm flickering firelight, the FO4 campfire fire (Fo4FirePreview) and its crackling loop.
         var fireLight = new OmniLight3D
         {
             Name = $"CampfireLight_{obj.Source.Offset}",
@@ -1437,7 +1406,9 @@ void fragment() {
         var fxRoot = new Node3D { Name = $"CampfireFx_{obj.Source.Offset}", Position = firePos };
         _world.AddChild(fxRoot);
         _arroyoDressingNodes.Add(fxRoot);
-        AttachTempleHdFire(fxRoot, new Vector3(0f, 0.12f, 0f), firePos + new Vector3(0f, 0.12f, 0f),
+        // FO4's fire on the logs, 15 units over the campfire's origin, the ground being its ash mound's top.
+        Vector3 fireAt = new(0f, (15f - KlamathSceneryCatalog.Fo4CampfireGroundUnits) * 0.0128f, 0f);
+        AttachTempleHdFire(fxRoot, fireAt, firePos + fireAt,
             TempleFireKind.Campfire, obj.Source.Offset, resources);
     }
 

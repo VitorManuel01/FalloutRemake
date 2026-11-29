@@ -564,7 +564,7 @@ internal static class Prl04Tests
 
             // Authentic village revamp mappings
             Assert(ArroyoSceneryCatalog.ResolveSingle(4, MakeObj(1, 33555044, (2 << 24) | 622, 20516)) is { Category: ArroyoSceneryCategory.Campfire, EmitWarmLight: true } fireSpec
-                && fireSpec.AssetPath.EndsWith("ArroyoStoneFirepit.glb", StringComparison.Ordinal));
+                && fireSpec.AssetPath == KlamathSceneryCatalog.Fo4CampfireAsset);
             ArroyoPropSpec? bed1 = ArroyoSceneryCatalog.ResolveSingle(4, MakeObj(2, 33555380, (2 << 24) | 959, 13709));
             ArroyoPropSpec? bed2 = ArroyoSceneryCatalog.ResolveSingle(4, MakeObj(3, 33555381, (2 << 24) | 960, 18914));
             Assert(bed1 != null && bed2 != null

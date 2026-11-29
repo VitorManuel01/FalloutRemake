@@ -7,7 +7,7 @@ param(
     [ValidateRange(1024, 3840)][int]$Width = 1440,
     [ValidateRange(720, 2160)][int]$Height = 900,
     [ValidateRange(1, 900)][int]$TimeoutSeconds = 90,
-    [ValidateSet('Preview', 'TempleArchitecture', 'VisualPreferencesStartup', 'SceneReview', 'ExplosivePreparation', 'Nature', 'CoverHud', 'ModularHud', 'HudLab', 'CombatTargets', 'InterfaceAssets', 'InterfaceLayout', 'Fo4Actors', 'InventoryDrag', 'CustomAppearance', 'FriendlyWorld', 'TalkingHead', 'Prl04', 'BlocoB', 'KlamathScene', 'KlamathCanyon', 'KlamathDayNight', 'Pistol', 'Vats', 'VatsHandy')][string]$Check = 'Preview'
+    [ValidateSet('Preview', 'TempleArchitecture', 'VisualPreferencesStartup', 'SceneReview', 'ExplosivePreparation', 'Nature', 'CoverHud', 'ModularHud', 'HudLab', 'CombatTargets', 'InterfaceAssets', 'InterfaceLayout', 'Fo4Actors', 'InventoryDrag', 'CustomAppearance', 'FriendlyWorld', 'TalkingHead', 'Prl04', 'BlocoB', 'KlamathScene', 'KlamathCanyon', 'KlamathDayNight', 'Pistol', 'Vats', 'VatsHandy', 'Fo4Fire')][string]$Check = 'Preview'
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'GodotLogValidation.ps1')
@@ -31,6 +31,7 @@ if ($Check -eq 'KlamathDayNight') { $quietCheckArgument = '--klamath-day-night-t
 if ($Check -eq 'Pistol') { $quietCheckArgument = '--pistol-presentation-test' }
 if ($Check -eq 'Vats') { $quietCheckArgument = '--vats-test' }
 if ($Check -eq 'VatsHandy') { $quietCheckArgument = '--vats-handy-test' }
+if ($Check -eq 'Fo4Fire') { $quietCheckArgument = '--fo4-fire-test' }
 if ($Check -eq 'HudLab') { $quietArguments += @('res://scenes/HudLab.tscn', '--borderless') }
 $quietArguments += @('--resolution', ("{0}x{1}" -f $Width, $Height), '--audio-driver', 'Dummy', '--max-fps', '30', '--', $quietCheckArgument, '--capture', $quietCapture)
 if ($Check -eq 'HudLab') { $quietArguments += @('--lab-resolution', ("{0}x{1}" -f $Width, $Height)) }
@@ -46,6 +47,7 @@ $quietMarkers = switch ($Check) {
     'KlamathScene' { @('KLAMATH_TERRAIN_OK', 'KLAMATH_DOWNTOWN_3D_OK', 'KLAMATH_SCENE_TEST_OK') }
     'KlamathCanyon' { @('KLAMATH_CANYON_3D_OK', 'KLAMATH_CANYON_TEST_OK') }
     'KlamathDayNight' { @('KLAMATH_DAY_NIGHT_CAPTURE_OK') }
+    'Fo4Fire' { @('FO4_FIRE_OK') }
     'Pistol' { @('PISTOL_PRESENTATION_OK', 'DEBUG_ARSENAL_KLAMATH_OK') }
     'CustomAppearance' { @('CHARACTER_APPEARANCE_CATALOG_OK', 'CUSTOM_APPEARANCE_SELECTION_OK', 'CUSTOM_APPEARANCE_WORLD_OK', 'CUSTOM_APPEARANCE_TEST_OK') }
     'InventoryDrag' { @('INVENTORY_DRAG_EQUIPMENT_OK', 'INVENTORY_DRAG_TRANSFER_OK', 'INVENTORY_DRAG_QUANTITY_OK', 'INVENTORY_DRAG_GUARDS_OK', 'INVENTORY_DRAG_TEST_OK') }

@@ -477,8 +477,8 @@ public partial class TemplePreview
 
         // 1) Verify authentic village revamp bindings (low stone firepit, raised tribal beds, 2-tier wooden shelves, terracotta tall jar, bowls, hay piles)
         PreviewObject fireObj = _layout!.Objects.First(o => o.Source.Header.Pid == 33555044);
-        AssertPrl04(_bodies[fireObj.Source.Key].GetMeta("arroyo_prop").AsString() == "ArroyoStoneFirepit",
-            $"Firepit did not bind ArroyoStoneFirepit: {_bodies[fireObj.Source.Key].GetMeta("arroyo_prop")}");
+        AssertPrl04(_bodies[fireObj.Source.Key].GetMeta("arroyo_prop").AsString() == "CampFireMed01_Off_NoSkirt",
+            $"Firepit did not bind FO4's CampFireMed01_Off_NoSkirt: {_bodies[fireObj.Source.Key].GetMeta("arroyo_prop")}");
 
         PreviewObject bedObj = _layout.Objects.First(o => o.Source.Header.Pid == 33555380);
         AssertPrl04(_bodies[bedObj.Source.Key].GetMeta("arroyo_prop").AsString() == "ArroyoTribalBed",

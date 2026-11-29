@@ -289,6 +289,7 @@ internal static class SelfTests
             KlamathCanyonTests.Run(Check);
             MapLightTests.Run(Check);
             VatsAnatomyTests.Run(Check);
+            Fo4ParticleEffectsTests.Run(Check);
             Console.WriteLine($"{passed} synthetic test groups passed.");
             return 0;
         }

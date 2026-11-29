@@ -48,145 +48,6 @@ public partial class TemplePreview
         float Speed,
         TempleFireKind Kind);
 
-    // -------------------------------------------------------------------------
-    // HD Fallout 4 Flipbook Fire Shader (smooth inter-frame cross-fade + physical blackbody ramp)
-    // Uses blend_mix so stacked HD flame tongues retain rich orange-gold fluid detail with zero whiteout!
-    // -------------------------------------------------------------------------
-    private const string TempleHdFireShaderCode = @"
-shader_type spatial;
-render_mode blend_mix, depth_draw_never, cull_disabled, unshaded, fog_disabled;
-
-uniform sampler2D flipbook_tex : filter_linear_mipmap, repeat_disable;
-uniform float cols = 16.0;
-uniform float rows = 8.0;
-uniform float fps = 26.0;
-instance uniform float phase_offset = 0.0;
-uniform float emission_boost = 1.85;
-uniform float core_boost = 1.15;
-uniform float alpha_strength = 1.0;
-uniform bool billboard_y = true;
-
-vec4 sample_frame(float idx, vec2 uv) {
-    float total = cols * rows;
-    float fi = mod(floor(idx), total);
-    float c = mod(fi, cols);
-    float r = floor(fi / cols);
-    vec2 cell_uv = (vec2(c, r) + clamp(uv, vec2(0.015), vec2(0.985))) / vec2(cols, rows);
-    return texture(flipbook_tex, cell_uv);
-}
-
-void vertex() {
-    if (billboard_y) {
-        vec3 right = normalize(vec3(INV_VIEW_MATRIX[0].x, 0.0, INV_VIEW_MATRIX[0].z));
-        vec3 up = vec3(0.0, 1.0, 0.0);
-        vec3 fwd = cross(right, up);
-        float sx = length(MODEL_MATRIX[0].xyz);
-        float sy = length(MODEL_MATRIX[1].xyz);
-        float sz = length(MODEL_MATRIX[2].xyz);
-        MODELVIEW_MATRIX = VIEW_MATRIX * mat4(
-            vec4(right * sx, 0.0),
-            vec4(up * sy, 0.0),
-            vec4(fwd * sz, 0.0),
-            MODEL_MATRIX[3]
-        );
-    }
-}
-
-void fragment() {
-    float total = cols * rows;
-    float t = TIME * fps + phase_offset * total;
-    float f0 = floor(t);
-    float f1 = f0 + 1.0;
-    float blend = fract(t);
-
-    // Subtle upward thermal wave distortion so flames dance organically even at close zoom
-    vec2 uv = UV;
-    float sway = sin(TIME * 6.5 + phase_offset * 19.0 + (1.0 - uv.y) * 5.0) * 0.020 * (1.0 - uv.y);
-    uv.x = clamp(uv.x + sway, 0.0, 1.0);
-
-    vec4 s0 = sample_frame(f0, uv);
-    vec4 s1 = sample_frame(f1, uv);
-    vec4 s = mix(s0, s1, blend);
-
-    // FO4 fire flipbooks encode heat/veins in grayscale RGB (outer rim ~0.42 -> bright core ~0.95) & silhouette in alpha
-    float luma = dot(s.rgb, vec3(0.299, 0.587, 0.114));
-    float mask = s.a;
-    // Soft radial/edge fade so zero rectangular card edges ever appear
-    float edge_x = smoothstep(0.0, 0.14, uv.x) * smoothstep(1.0, 0.86, uv.x);
-    float edge_y = smoothstep(0.0, 0.08, uv.y) * smoothstep(1.0, 0.84, uv.y);
-    float density = clamp(mask * edge_x * edge_y, 0.0, 1.0);
-
-    // Normalize FO4 flame luminance contrast so outer tongues glow fiery crimson-orange and inner veins glow golden-hot
-    float heat = clamp((luma - 0.34) / 0.58, 0.0, 1.0);
-    float core_bias = (1.0 - abs(uv.x - 0.5) * 1.5) * smoothstep(0.12, 0.85, uv.y);
-    float temp = clamp(heat * (0.72 + 0.48 * clamp(core_bias, 0.0, 1.0)) * core_boost, 0.0, 1.0);
-
-    // Rich physical blackbody flame color ramp (low blue keeps ACES vibrant orange-gold instead of washing to white!)
-    vec3 c_deep = vec3(0.82, 0.09, 0.005);
-    vec3 c_mid  = vec3(1.00, 0.34, 0.018);
-    vec3 c_gold = vec3(1.00, 0.66, 0.085);
-    vec3 c_core = vec3(1.00, 0.90, 0.38);
-    vec3 col = mix(c_deep, c_mid, smoothstep(0.05, 0.38, temp));
-    col = mix(col, c_gold, smoothstep(0.35, 0.72, temp));
-    col = mix(col, c_core, smoothstep(0.70, 0.98, temp));
-
-    float out_alpha = smoothstep(0.06, 0.48, density) * alpha_strength;
-    if (out_alpha < 0.015) discard;
-    ALBEDO = col * emission_boost * (0.58 + 0.72 * temp);
-    ALPHA = clamp(out_alpha, 0.0, 0.96);
-}
-";
-
-    // Rising subtle smoke wisps above Cameron's central firepit (uses FO4_FireWispAnim.png)
-    private const string TempleFireSmokeShaderCode = @"
-shader_type spatial;
-render_mode blend_mix, depth_draw_never, cull_disabled, unshaded, fog_disabled;
-
-uniform sampler2D wisp_tex : source_color, filter_linear_mipmap, repeat_disable;
-uniform float cols = 8.0;
-uniform float rows = 4.0;
-uniform float fps = 12.0;
-instance uniform float phase_offset = 0.0;
-uniform float opacity = 0.24;
-
-vec4 sample_wisp(float idx, vec2 uv) {
-    float total = cols * rows;
-    float fi = mod(floor(idx), total);
-    float c = mod(fi, cols);
-    float r = floor(fi / cols);
-    return texture(wisp_tex, (vec2(c, r) + clamp(uv, vec2(0.02), vec2(0.98))) / vec2(cols, rows));
-}
-
-void vertex() {
-    vec3 right = normalize(vec3(INV_VIEW_MATRIX[0].x, 0.0, INV_VIEW_MATRIX[0].z));
-    vec3 up = vec3(0.0, 1.0, 0.0);
-    vec3 fwd = cross(right, up);
-    float sx = length(MODEL_MATRIX[0].xyz);
-    float sy = length(MODEL_MATRIX[1].xyz);
-    float sz = length(MODEL_MATRIX[2].xyz);
-    MODELVIEW_MATRIX = VIEW_MATRIX * mat4(
-        vec4(right * sx, 0.0),
-        vec4(up * sy, 0.0),
-        vec4(fwd * sz, 0.0),
-        MODEL_MATRIX[3]
-    );
-}
-
-void fragment() {
-    float total = cols * rows;
-    float t = TIME * fps + phase_offset * total;
-    vec4 s = mix(sample_wisp(floor(t), UV), sample_wisp(floor(t) + 1.0, UV), fract(t));
-    float fade_x = smoothstep(0.0, 0.25, UV.x) * smoothstep(1.0, 0.75, UV.x);
-    float fade_y = smoothstep(0.0, 0.28, UV.y) * smoothstep(1.0, 0.25, UV.y);
-    float a = s.a * fade_x * fade_y * opacity;
-    if (a < 0.008) discard;
-    // Warm lit base smoke fading to dark charcoal soot higher up
-    vec3 col = mix(vec3(0.09, 0.075, 0.065), vec3(0.32, 0.16, 0.07), smoothstep(0.45, 0.95, UV.y));
-    ALBEDO = col;
-    ALPHA = a;
-}
-";
-
     // Soft additive fire glow halo (uses FO4_FireGlow.png)
     private const string TempleFireGlowShaderCode = @"
 shader_type spatial;
@@ -213,62 +74,6 @@ void fragment() {
     if (m < 0.005) discard;
     ALBEDO = tint_color * intensity * pulse;
     ALPHA = clamp(m, 0.0, 1.0);
-}
-";
-
-    // Rising procedural glowing ember sparks (zero CPU particle allocation per frame!)
-    private const string TempleFireEmbersShaderCode = @"
-shader_type spatial;
-render_mode blend_add, depth_draw_never, cull_disabled, unshaded, fog_disabled;
-
-instance uniform float phase_offset = 0.0;
-instance uniform float spark_count = 7.0;
-instance uniform float speed = 0.85;
-instance uniform float brightness = 2.8;
-
-float hash11(float p) {
-    p = fract(p * 0.1031);
-    p *= p + 33.33;
-    p *= p + p;
-    return fract(p);
-}
-
-void vertex() {
-    vec3 right = normalize(vec3(INV_VIEW_MATRIX[0].x, 0.0, INV_VIEW_MATRIX[0].z));
-    vec3 up = vec3(0.0, 1.0, 0.0);
-    vec3 fwd = cross(right, up);
-    float sx = length(MODEL_MATRIX[0].xyz);
-    float sy = length(MODEL_MATRIX[1].xyz);
-    float sz = length(MODEL_MATRIX[2].xyz);
-    MODELVIEW_MATRIX = VIEW_MATRIX * mat4(
-        vec4(right * sx, 0.0),
-        vec4(up * sy, 0.0),
-        vec4(fwd * sz, 0.0),
-        MODEL_MATRIX[3]
-    );
-}
-
-void fragment() {
-    // UV.y = 1 at bottom, 0 at top in Godot QuadMesh
-    float h = 1.0 - UV.y;
-    float glow = 0.0;
-    for (float i = 0.0; i < 8.0; i += 1.0) {
-        if (i >= spark_count) break;
-        float seed = i * 13.71 + phase_offset * 41.3;
-        float life = fract(TIME * (speed * (0.75 + 0.5 * hash11(seed))) + hash11(seed + 4.1));
-        float sx = 0.5 + (hash11(seed + 1.7) - 0.5) * (0.28 + 0.42 * life)
-                 + sin(TIME * 4.2 + seed + life * 6.0) * 0.07 * life;
-        float sy = life * 0.92;
-        vec2 d = (vec2(UV.x, h) - vec2(sx, sy)) * vec2(1.0, 0.72);
-        float dist = length(d);
-        float rad = mix(0.022, 0.008, life);
-        float s = smoothstep(rad, rad * 0.12, dist) * sin(life * 3.14159);
-        glow += s;
-    }
-    if (glow < 0.02) discard;
-    vec3 col = mix(vec3(1.0, 0.36, 0.04), vec3(1.0, 0.88, 0.35), clamp(glow, 0.0, 1.0));
-    ALBEDO = col * brightness;
-    ALPHA = clamp(glow, 0.0, 1.0);
 }
 ";
 
@@ -406,22 +211,12 @@ void fragment() {
 }
 ";
 
-    private Shader? _templeHdFireShader;
-    private Shader? _templeFireSmokeShader;
     private Shader? _templeFireGlowShader;
-    private Shader? _templeFireEmbersShader;
     private Shader? _templeCaveTerrainShader;
     private ShaderMaterial? _templeCaveTerrainMat;
     private ShaderMaterial? _templeFireGlowMat;
-    private ShaderMaterial? _templeFireEmbersMat;
-    private ShaderMaterial? _templeFireSmokeMat;
-    private readonly Dictionary<string, ShaderMaterial> _templeFireMatCache = new();
-    private readonly Dictionary<(int W, int H), QuadMesh> _templeFireQuadCache = new();
     private readonly Dictionary<(ulong MatId, int EnergyKey), StandardMaterial3D> _templeCoalMatCache = new();
 
-    private Texture2D? _fo4FireTorchTex;
-    private Texture2D? _fo4FireLoopTex;
-    private Texture2D? _fo4FireWispTex;
     private Texture2D? _fo4FireGlowTex;
 
     private Node3D? _templeCaveRoot;
@@ -465,13 +260,7 @@ void fragment() {
 
     private void EnsureTempleFireResources()
     {
-        _templeHdFireShader ??= _resources.Own(new Shader { Code = TempleHdFireShaderCode });
-        _templeFireSmokeShader ??= _resources.Own(new Shader { Code = TempleFireSmokeShaderCode });
         _templeFireGlowShader ??= _resources.Own(new Shader { Code = TempleFireGlowShaderCode });
-        _templeFireEmbersShader ??= _resources.Own(new Shader { Code = TempleFireEmbersShaderCode });
-        _fo4FireTorchTex ??= LoadOptionalTexture(TempleFireDir + "FO4_FireTorchAnim.png");
-        _fo4FireLoopTex ??= LoadOptionalTexture(TempleFireDir + "FO4_FireLoopAnim.png");
-        _fo4FireWispTex ??= LoadOptionalTexture(TempleFireDir + "FO4_FireWispAnim.png");
         _fo4FireGlowTex ??= LoadOptionalTexture(TempleFireDir + "FO4_FireGlow.png");
     }
 
@@ -488,210 +277,16 @@ void fragment() {
     private static float TempleHash01(int a, int b) => (TempleHash(a, b) & 0xFFFFu) / 65535f;
 
     /// <summary>
-    /// Attaches authentic Fallout 4 HD animated flipbook fire, soft glow halo, rising sparks,
-    /// and (for roaring firepits) curling smoke wisps directly to a torch, brazier, or firepit socket.
+    /// Fire on a torch, brazier, barrel, campfire or firepit socket: Fallout 4's own particle effects for that kind of
+    /// fire (<see cref="Fo4FireFor"/>), and the spot the fire crackling loop is heard from.
     /// </summary>
     private void AttachTempleHdFire(Node3D parent, Vector3 localPos, Vector3 worldPos, TempleFireKind kind, int seed, ResourceScope resources, float invParentScale = 1f)
     {
-        EnsureTempleFireResources();
-        float phase = TempleHash01(seed, (int)kind + 7);
-
-        var fxRoot = new Node3D { Name = $"HdFireFx_{kind}_{seed}", Position = localPos, Scale = Vector3.One * invParentScale };
-        parent.AddChild(fxRoot);
-
-        // Register spatial fire audio anchor (real Fallout 4 PCM fire crackling loops!)
         if (kind is TempleFireKind.Firepit or TempleFireKind.Campfire or TempleFireKind.BlazingBrazier)
             _templeLargeFirePositions.Add(worldPos);
         else
             _templeSmallFirePositions.Add(worldPos);
-
-        Texture2D? torchTex = _fo4FireTorchTex;
-        Texture2D? loopTex = _fo4FireLoopTex ?? torchTex;
-
-        QuadMesh GetSharedQuad(Vector2 size)
-        {
-            var key = ((int)MathF.Round(size.X * 1000f), (int)MathF.Round(size.Y * 1000f));
-            if (!_templeFireQuadCache.TryGetValue(key, out QuadMesh? q))
-            {
-                q = _resources.Own(new QuadMesh { Size = size });
-                _templeFireQuadCache[key] = q;
-            }
-            return q;
-        }
-
-        void AddFlameCard(string name, Texture2D? tex, float cols, float rows, float fps, Vector2 size, Vector3 offset,
-            float rotY, float boost, float coreBoost, float alphaStr, bool billboardY, float phaseShift)
-        {
-            if (tex == null) return;
-            string matKey = $"{tex.GetInstanceId()}_{(int)cols}_{(int)rows}_{(int)fps}_{(int)(boost * 100)}_{(int)(coreBoost * 100)}_{(int)(alphaStr * 100)}_{(billboardY ? 1 : 0)}";
-            if (!_templeFireMatCache.TryGetValue(matKey, out ShaderMaterial? mat))
-            {
-                mat = _resources.Own(new ShaderMaterial { Shader = _templeHdFireShader! });
-                mat.SetShaderParameter("flipbook_tex", tex);
-                mat.SetShaderParameter("cols", cols);
-                mat.SetShaderParameter("rows", rows);
-                mat.SetShaderParameter("fps", fps);
-                mat.SetShaderParameter("emission_boost", boost);
-                mat.SetShaderParameter("core_boost", coreBoost);
-                mat.SetShaderParameter("alpha_strength", alphaStr);
-                mat.SetShaderParameter("billboard_y", billboardY);
-                _templeFireMatCache[matKey] = mat;
-            }
-            var mi = new MeshInstance3D
-            {
-                Name = name,
-                Mesh = GetSharedQuad(size),
-                MaterialOverride = mat,
-                Position = offset + new Vector3(0f, size.Y * 0.44f, 0f),
-                Rotation = new Vector3(0f, rotY, 0f),
-                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
-            };
-            mi.SetInstanceShaderParameter("phase_offset", (phase + phaseShift) % 1.0f);
-            fxRoot.AddChild(mi);
-        }
-
-        void AddGlow(float radius, Vector3 offset, float intensity)
-        {
-            if (_fo4FireGlowTex == null) return;
-            if (_templeFireGlowMat == null)
-            {
-                _templeFireGlowMat = _resources.Own(new ShaderMaterial { Shader = _templeFireGlowShader! });
-                _templeFireGlowMat.SetShaderParameter("glow_tex", _fo4FireGlowTex);
-                _templeFireGlowMat.SetShaderParameter("tint_color", new Vector3(1.0f, 0.36f, 0.05f));
-            }
-            var mi = new MeshInstance3D
-            {
-                Name = "FireGlowHalo",
-                Mesh = GetSharedQuad(new Vector2(radius, radius)),
-                MaterialOverride = _templeFireGlowMat,
-                Position = offset,
-                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
-            };
-            mi.SetInstanceShaderParameter("intensity", intensity);
-            mi.SetInstanceShaderParameter("phase_offset", phase);
-            fxRoot.AddChild(mi);
-        }
-
-        void AddEmbers(Vector2 size, Vector3 offset, float count, float speed, float brightness)
-        {
-            _templeFireEmbersMat ??= _resources.Own(new ShaderMaterial { Shader = _templeFireEmbersShader! });
-            var mi = new MeshInstance3D
-            {
-                Name = "FireEmbers",
-                Mesh = GetSharedQuad(size),
-                MaterialOverride = _templeFireEmbersMat,
-                Position = offset + new Vector3(0f, size.Y * 0.5f, 0f),
-                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
-            };
-            mi.SetInstanceShaderParameter("phase_offset", phase);
-            mi.SetInstanceShaderParameter("spark_count", count);
-            mi.SetInstanceShaderParameter("speed", speed);
-            mi.SetInstanceShaderParameter("brightness", brightness);
-            fxRoot.AddChild(mi);
-        }
-
-        switch (kind)
-        {
-            case TempleFireKind.Torch:
-                AddFlameCard("TorchFlameMain", torchTex, 16f, 8f, 26f, new Vector2(0.50f, 0.78f), new Vector3(0f, -0.04f, 0f), 0f, 1.95f, 1.15f, 1.0f, true, 0f);
-                AddFlameCard("TorchFlameCore", torchTex, 16f, 8f, 30f, new Vector2(0.34f, 0.56f), new Vector3(0f, -0.02f, 0f), 0f, 1.75f, 1.28f, 0.82f, true, 0.43f);
-                AddGlow(0.72f, new Vector3(0f, 0.24f, 0f), 0.16f);
-                AddEmbers(new Vector2(0.48f, 0.78f), new Vector3(0f, 0.08f, 0f), 4f, 0.92f, 2.2f);
-                break;
-
-            case TempleFireKind.Brazier:
-                // Standing pedestal braziers (brazr001.frm — scorpion room, entry hall, antechamber)
-                AddFlameCard("BrazierBed", loopTex, 8f, 4f, 18f, new Vector2(0.52f, 0.36f), new Vector3(0f, -0.04f, 0f), 0f, 1.35f, 0.95f, 0.72f, true, 0f);
-                AddFlameCard("BrazierFlameMain", torchTex, 16f, 8f, 25f, new Vector2(0.58f, 0.76f), new Vector3(0f, -0.04f, 0f), 0f, 1.85f, 1.16f, 0.98f, true, 0.18f);
-                AddFlameCard("BrazierFlameTongue", torchTex, 16f, 8f, 29f, new Vector2(0.42f, 0.62f), new Vector3(0.06f, -0.02f, -0.04f), 0f, 1.70f, 1.24f, 0.85f, true, 0.61f);
-                AddGlow(0.95f, new Vector3(0f, 0.22f, 0f), 0.18f);
-                AddEmbers(new Vector2(0.68f, 0.95f), new Vector3(0f, 0.08f, 0f), 5f, 0.85f, 2.4f);
-                break;
-
-            case TempleFireKind.BlazingBrazier:
-                // Tall roaring exit braziers flanking Cameron's Vault door (brazr002.frm, User Image 1!)
-                AddFlameCard("BlazingBed", loopTex, 8f, 4f, 20f, new Vector2(0.66f, 0.48f), new Vector3(0f, -0.04f, 0f), 0f, 1.45f, 1.00f, 0.75f, true, 0f);
-                AddFlameCard("BlazingTongueA", torchTex, 16f, 8f, 26f, new Vector2(0.76f, 1.22f), new Vector3(0f, -0.04f, 0f), 0f, 2.00f, 1.18f, 1.0f, true, 0.15f);
-                AddFlameCard("BlazingTongueB", torchTex, 16f, 8f, 29f, new Vector2(0.58f, 0.98f), new Vector3(-0.08f, -0.02f, 0.05f), 0f, 1.80f, 1.26f, 0.88f, true, 0.49f);
-                AddFlameCard("BlazingTongueC", torchTex, 16f, 8f, 24f, new Vector2(0.52f, 0.88f), new Vector3(0.09f, -0.03f, -0.05f), 0f, 1.70f, 1.20f, 0.80f, true, 0.79f);
-                AddGlow(1.25f, new Vector3(0f, 0.36f, 0f), 0.21f);
-                AddEmbers(new Vector2(0.88f, 1.42f), new Vector3(0f, 0.14f, 0f), 7f, 0.95f, 2.6f);
-                break;
-
-            case TempleFireKind.Campfire:
-                // Outdoor stone-ring campfire (Klamath woodfire & Arroyo Village campfires — real FO4 HD flames + smoke + audio!)
-                AddFlameCard("CampEmberBed", loopTex, 8f, 4f, 18f, new Vector2(0.68f, 0.42f), new Vector3(0f, -0.04f, 0f), 0f, 1.48f, 0.98f, 0.78f, true, 0f);
-                AddFlameCard("CampTongueMain", torchTex, 16f, 8f, 25f, new Vector2(0.72f, 0.96f), new Vector3(0f, -0.05f, 0f), 0f, 1.98f, 1.18f, 1.0f, true, 0.14f);
-                AddFlameCard("CampTongueL", torchTex, 16f, 8f, 28f, new Vector2(0.50f, 0.74f), new Vector3(-0.14f, -0.04f, -0.06f), 0f, 1.78f, 1.22f, 0.88f, true, 0.47f);
-                AddFlameCard("CampTongueR", torchTex, 16f, 8f, 24f, new Vector2(0.48f, 0.70f), new Vector3(0.15f, -0.04f, 0.05f), 0f, 1.72f, 1.18f, 0.84f, true, 0.76f);
-                AddGlow(1.18f, new Vector3(0f, 0.28f, 0f), 0.19f);
-                AddEmbers(new Vector2(0.95f, 1.35f), new Vector3(0f, 0.12f, 0f), 6f, 0.84f, 2.5f);
-                if (_fo4FireWispTex != null)
-                {
-                    if (_templeFireSmokeMat == null)
-                    {
-                        _templeFireSmokeMat = _resources.Own(new ShaderMaterial { Shader = _templeFireSmokeShader! });
-                        _templeFireSmokeMat.SetShaderParameter("wisp_tex", _fo4FireWispTex);
-                        _templeFireSmokeMat.SetShaderParameter("cols", 8f);
-                        _templeFireSmokeMat.SetShaderParameter("rows", 4f);
-                        _templeFireSmokeMat.SetShaderParameter("fps", 11f);
-                        _templeFireSmokeMat.SetShaderParameter("opacity", 0.22f);
-                    }
-                    var smokeMi = new MeshInstance3D
-                    {
-                        Name = "CampfireSmokeWisps",
-                        Mesh = GetSharedQuad(new Vector2(1.05f, 1.50f)),
-                        MaterialOverride = _templeFireSmokeMat,
-                        Position = new Vector3(0f, 1.02f, 0f),
-                        CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
-                    };
-                    smokeMi.SetInstanceShaderParameter("phase_offset", phase);
-                    fxRoot.AddChild(smokeMi);
-                }
-                break;
-
-            case TempleFireKind.FireBarrel:
-                // Burning metal oil drum (real FO4 HD flames + embers + subtle smoke + FO4 small fire loop audio!)
-                AddFlameCard("BarrelBed", loopTex, 8f, 4f, 19f, new Vector2(0.52f, 0.34f), new Vector3(0f, -0.04f, 0f), 0f, 1.42f, 1.00f, 0.76f, true, 0f);
-                AddFlameCard("BarrelTongueA", torchTex, 16f, 8f, 26f, new Vector2(0.58f, 0.84f), new Vector3(0f, -0.04f, 0f), 0f, 1.92f, 1.18f, 0.98f, true, 0.21f);
-                AddFlameCard("BarrelTongueB", torchTex, 16f, 8f, 29f, new Vector2(0.42f, 0.64f), new Vector3(0.06f, -0.03f, -0.05f), 0f, 1.75f, 1.24f, 0.84f, true, 0.64f);
-                AddGlow(0.92f, new Vector3(0f, 0.24f, 0f), 0.17f);
-                AddEmbers(new Vector2(0.68f, 1.05f), new Vector3(0f, 0.10f, 0f), 5f, 0.88f, 2.3f);
-                break;
-
-            case TempleFireKind.Firepit:
-                // Cameron's roaring central stone hearth firepit (firepit.frm, User Image 1!)
-                AddFlameCard("PitEmberBed", loopTex, 8f, 4f, 18f, new Vector2(1.42f, 0.68f), new Vector3(0f, -0.08f, 0f), 0f, 1.42f, 0.95f, 0.78f, true, 0f);
-                AddFlameCard("PitTongueCenter", torchTex, 16f, 8f, 25f, new Vector2(1.18f, 1.42f), new Vector3(0f, -0.08f, 0f), 0f, 2.05f, 1.20f, 1.0f, true, 0.11f);
-                AddFlameCard("PitTongueW", torchTex, 16f, 8f, 27f, new Vector2(0.92f, 1.16f), new Vector3(-0.34f, -0.08f, -0.18f), 0f, 1.82f, 1.15f, 0.90f, true, 0.36f);
-                AddFlameCard("PitTongueE", torchTex, 16f, 8f, 24f, new Vector2(0.94f, 1.14f), new Vector3(0.36f, -0.08f, -0.12f), 0f, 1.82f, 1.15f, 0.90f, true, 0.62f);
-                AddFlameCard("PitTongueS", torchTex, 16f, 8f, 28f, new Vector2(0.86f, 1.04f), new Vector3(0.06f, -0.09f, 0.30f), 0f, 1.72f, 1.12f, 0.86f, true, 0.85f);
-                AddGlow(2.15f, new Vector3(0f, 0.38f, 0f), 0.22f);
-                AddEmbers(new Vector2(1.85f, 2.15f), new Vector3(0f, 0.18f, 0f), 8f, 0.78f, 2.7f);
-                if (_fo4FireWispTex != null)
-                {
-                    if (_templeFireSmokeMat == null)
-                    {
-                        _templeFireSmokeMat = _resources.Own(new ShaderMaterial { Shader = _templeFireSmokeShader! });
-                        _templeFireSmokeMat.SetShaderParameter("wisp_tex", _fo4FireWispTex);
-                        _templeFireSmokeMat.SetShaderParameter("cols", 8f);
-                        _templeFireSmokeMat.SetShaderParameter("rows", 4f);
-                        _templeFireSmokeMat.SetShaderParameter("fps", 11f);
-                        _templeFireSmokeMat.SetShaderParameter("opacity", 0.22f);
-                    }
-                    var smokeMi = new MeshInstance3D
-                    {
-                        Name = "FirepitSmokeWisps",
-                        Mesh = GetSharedQuad(new Vector2(2.1f, 2.6f)),
-                        MaterialOverride = _templeFireSmokeMat,
-                        Position = new Vector3(0f, 1.65f, 0f),
-                        CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
-                    };
-                    smokeMi.SetInstanceShaderParameter("phase_offset", phase);
-                    fxRoot.AddChild(smokeMi);
-                }
-                break;
-        }
+        AttachFo4Fire(parent, localPos, kind, seed, invParentScale);
     }
 
     /// <summary>
@@ -1777,6 +1372,7 @@ void fragment() {
             {
                 TempleFlickerLight fl = _templeFlickerLights[i];
                 if (!IsInstanceValid(fl.Light)) continue;
+                if (ApplyFo4Flicker(fl, t)) continue;
                 float wave = MathF.Sin(t * fl.Speed + fl.Phase) * 0.55f
                     + MathF.Sin(t * (fl.Speed * 2.13f) + fl.Phase * 1.7f) * 0.30f
                     + MathF.Cos(t * (fl.Speed * 3.41f) + fl.Phase * 0.6f) * 0.15f;
@@ -1836,7 +1432,8 @@ void fragment() {
             if (!player.Playing) player.Play();
         }
 
-        UpdateLoop(_fireSmallLoopPlayer, _templeSmallFirePositions, maxDist: 13.5f, nearDb: -15.5f, farDb: -42f);
-        UpdateLoop(_fireMediumLoopPlayer, _templeLargeFirePositions, maxDist: 20.0f, nearDb: -10.5f, farDb: -40f);
+        // Next to the fire the crackle is a background sound (−24/−22 dB), not the loudest thing on the map.
+        UpdateLoop(_fireSmallLoopPlayer, _templeSmallFirePositions, maxDist: 12.0f, nearDb: -24f, farDb: -46f);
+        UpdateLoop(_fireMediumLoopPlayer, _templeLargeFirePositions, maxDist: 16.0f, nearDb: -22f, farDb: -46f);
     }
 }

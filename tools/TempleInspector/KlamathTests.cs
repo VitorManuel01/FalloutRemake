@@ -329,7 +329,7 @@ internal static class KlamathTests
             KlamathPropSpec bloodBarrelSpec = KlamathSceneryCatalog.TryResolveProp("barrel04.frm", 14287)!;
             Assert(bloodBarrelSpec.AssetPath == KlamathSceneryCatalog.GoreBloodBarrelAsset, "barrel04.frm must map to Kla_Gore_BloodBarrel.glb.");
             KlamathPropSpec fireSpec = KlamathSceneryCatalog.TryResolveProp("woodfire.frm", 22958)!;
-            Assert(fireSpec.AssetPath.EndsWith("Kla_Prop_SimpleCampfire.glb") && fireSpec.AnimatedFlame, "woodfire.frm must map to Kla_Prop_SimpleCampfire.glb.");
+            Assert(fireSpec.AssetPath == KlamathSceneryCatalog.Fo4CampfireAsset && fireSpec.AnimatedFlame, "woodfire.frm must map to FO4's CampFireMed01_Off.");
             KlamathPropSpec cartSpec = KlamathSceneryCatalog.TryResolveProp("cart1.frm", 28106)!;
             Assert(cartSpec.AssetPath.EndsWith("Kla_Classic_WheelBarrow.glb") && cartSpec.AvoidWallClip, "cart1.frm must map to Kla_Classic_WheelBarrow.glb (FarmersWoodenWheelBarrow) with wall clearance.");
             KlamathPropSpec footlockerSpec = KlamathSceneryCatalog.TryResolveProp("footlkr1.frm", 14747)!;
@@ -395,7 +395,7 @@ internal static class KlamathTests
                 KlamathSceneryCatalog.PropsDir + "Kla_Prop_CableSpool.glb",
                 KlamathSceneryCatalog.PropsDir + "Kla_Prop_DirtySleepingMat.glb",
                 KlamathSceneryCatalog.PropsDir + "Kla_Prop_SleepingBag.glb",
-                KlamathSceneryCatalog.PropsDir + "Kla_Prop_SimpleCampfire.glb",
+                KlamathSceneryCatalog.Fo4CampfireAsset,
                 KlamathSceneryCatalog.PropsDir + "Kla_Prop_StreetLamp_Good.glb",
                 KlamathSceneryCatalog.PropsDir + "Kla_Prop_StreetLamp_Bent.glb",
                 KlamathSceneryCatalog.PropsDir + "Kla_Prop_StreetLamp_BrokenStub.glb",

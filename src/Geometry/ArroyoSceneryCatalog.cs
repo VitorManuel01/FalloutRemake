@@ -356,9 +356,10 @@ public static class ArroyoSceneryCatalog
         if (IsVillageWell(obj))
             return new(Vault13Dir + "V13_ArroyoWell.glb", 2.75f, ArroyoSceneryCategory.Well, "Poço da aldeia", ExtraYawRadians: MathF.PI * 1.35f, MetaPropOverride: "ArroyoWell");
 
-        // Fire pits (arvillag / argarden / arbridge) -> authentic low stone ring + charred sticks & glowing coals (matching woodfire.frm!)
+        // Fire pits (arvillag / argarden / arbridge, woodfire.frm): FO4's own campfire, stone ring and logs, at the FO4
+        // human's 0.0128 m per unit (KlamathSceneryCatalog.Fo4CampfireAsset).
         if (pid == 33555044 && idx == 622)
-            return new(RevampDir + "ArroyoStoneFirepit.glb", 1.14f, ArroyoSceneryCategory.Campfire, "Fogueira tribal", EmitWarmLight: true);
+            return new(KlamathSceneryCatalog.Fo4CampfireAsset, KlamathSceneryCatalog.Fo4CampfireWidthUnits * 0.0128f, ArroyoSceneryCategory.Campfire, "Fogueira tribal", EmitWarmLight: true);
 
         // Agricultural wooden wheelbarrow (PID 0x02000170 / FID 0x02000171 -> FarmersWoodenWheelBarrow from High Fidelity Classic Fallout Prop Pack across all maps!)
         if (pid == 33554800 && idx == 369)

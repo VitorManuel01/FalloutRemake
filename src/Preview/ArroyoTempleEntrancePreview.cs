@@ -280,7 +280,7 @@ void fragment() {
                 Position = new Vector3(0f, 0.05f, 0f)
             });
 
-            // Authentic Fallout 4 HD animated flipbook brazier flames, sparks, glow halo & FO4 fire crackling audio!
+            // FO4 brazier fire (MPSFireMed01 particles, see Fo4FirePreview) and its crackling loop.
             AttachTempleHdFire(brazierFx, new Vector3(0f, 0.08f, 0f), bowlPos + new Vector3(0f, 0.08f, 0f),
                 TempleFireKind.BlazingBrazier, 700 + sideIdx * 17, resources);
             container.AddChild(brazierFx);

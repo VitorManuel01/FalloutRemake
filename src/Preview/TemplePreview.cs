@@ -208,6 +208,7 @@ public partial class TemplePreview : Node3D
 				else if (args[i] == "--firearm-burst-test") { _test = true; _debugArsenalTest = _pistolPresentationTest = _firearmBurstTest = true; _firearmTestPid = 9; }
 				else if (args[i] == "--firearm-pid" && i + 1 < args.Length && int.TryParse(args[i + 1], out int firearmPid)) { _firearmTestPid = firearmPid; i++; }
 				else if (args[i] == "--klamath-scene-test") { _test = true; _klamathSceneTest = true; }
+				else if (args[i] == "--fo4-fire-test") { _test = true; _fo4FireTest = true; }
 				else if (args[i] == "--klamath-canyon-test") { _test = true; _klamathCanyonTest = true; }
 				else if (args[i] == "--klamath-day-night-test") { _test = true; _klamathSceneTest = true; _klamathDayNightTest = true; }
 				else if (args[i] == "--nature-test") { _test = true; _natureTest = true; }
@@ -231,7 +232,7 @@ public partial class TemplePreview : Node3D
 				else throw new ArgumentException($"Argumento desconhecido: {args[i]}");
 			}
 			// Scripted checks predate combat and walk past ants; CheckCombat turns encounters on for itself.
-			if (_test && !_modularHudTest && !_vatsTest && !_vatsHandyTest && !_combatTargetTest && !_interfaceAssetsTest && !_fo4ActorsTest && !_inventoryDragTest && !_companionInventoryTest && !_customAppearanceTest && !_friendlyInteractionTest && !_talkingHeadTest && !_blocoATest && !_blocoBTest && !_blocoCTest && !_blocoDTest && !_blocoETest && !_blocoFTest && !_e2eTest && !_prologueTest && !_klamathTest && !_klamathSceneTest && !_klamathCanyonTest && !_prl03Test && !_prl04Test && !_prl05Test) _hud.SetInspectionVisible(true);
+			if (_test && !_modularHudTest && !_vatsTest && !_vatsHandyTest && !_combatTargetTest && !_interfaceAssetsTest && !_fo4ActorsTest && !_inventoryDragTest && !_companionInventoryTest && !_customAppearanceTest && !_friendlyInteractionTest && !_talkingHeadTest && !_blocoATest && !_blocoBTest && !_blocoCTest && !_blocoDTest && !_blocoETest && !_blocoFTest && !_e2eTest && !_prologueTest && !_klamathTest && !_klamathSceneTest && !_fo4FireTest && !_klamathCanyonTest && !_prl03Test && !_prl04Test && !_prl05Test) _hud.SetInspectionVisible(true);
 			_combatEncounters = !_test;
 			string? preferencesNotice = RestoreVisualPreferences();
 			RestoreAnimationPreferences();
@@ -284,6 +285,7 @@ public partial class TemplePreview : Node3D
 				if (_debugArsenalTest) { await CheckDebugArsenal(); await Shutdown(0); return; }
 				if (_klamathDayNightTest) { await CheckKlamathDayNight(); await Shutdown(0); return; }
 				if (_klamathSceneTest) { await CheckKlamathDowntownScene(); await Shutdown(0); return; }
+				if (_fo4FireTest) { await CheckFo4SceneryFire(); await Shutdown(0); return; }
 				if (_klamathCanyonTest) { await CheckKlamathCanyonScene(); await Shutdown(0); return; }
 				if (_vatsHandyTest) { await CheckVatsHandy(); await Shutdown(0); return; }
 				if (_natureTest) { await CheckNatureModels(); await Shutdown(0); return; }
@@ -372,7 +374,7 @@ public partial class TemplePreview : Node3D
 		var data = GetOrLoadGameData(directory);
 		var catalog = new MapCatalog(data.Read("data/maps.txt"));
 		var runtimePrototypes = _runtimePrototypes ??= new PrototypeCatalog(new ResourceCatalog(data.Read));
-		var campaign = new WorldSession(id => catalog.Load(data, id), PrologueWorldMap.CampaignMaps, initialMap: _klamathCanyonTest || _vatsHandyTest ? PrologueWorldMap.Canyon : (_klamathTest || _klamathSceneTest) ? PrologueWorldMap.Downtown : _covNativeTest || _coverRuntimeTest || _coverHudTest || _prologueTest ? 4 : (_test ? 3 : ArroyoSceneryCatalog.TempleMapId), runtimePrototype: runtimePrototypes.Get,
+		var campaign = new WorldSession(id => catalog.Load(data, id), PrologueWorldMap.CampaignMaps, initialMap: _klamathCanyonTest || _vatsHandyTest ? PrologueWorldMap.Canyon : (_klamathTest || _klamathSceneTest || _fo4FireTest) ? PrologueWorldMap.Downtown : _covNativeTest || _coverRuntimeTest || _coverHudTest || _prologueTest ? 4 : (_test ? 3 : ArroyoSceneryCatalog.TempleMapId), runtimePrototype: runtimePrototypes.Get,
 			templeProfile: map => TempleNpcDepartureProfile.Create(map,data.Read),arroyoProfile: map => ArroyoRewardProfile.Create(map,data.Read),
 			elderProfile: map => ArroyoElderStateProfile.Create(map,data.Read),
 			premade: path => CharacterFile.Read(data.Read(path)), aiPackets: _aiPackets = AiPacketCatalog.Read(data.Read("data/ai.txt").Bytes),

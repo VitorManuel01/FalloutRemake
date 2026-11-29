@@ -131,6 +131,12 @@ public static class KlamathSceneryCatalog
     public const string UpperBlastParapetAsset = KitV2Dir + "Kla_V2_UpperBlastParapet_2m.glb";
     public const string RuinedRoofCraterRimAsset = KitV2Dir + "Kla_V2_RuinedRoof_CraterRim_2m.glb";
 
+    // FO4 campfire
+    public const string Fo4CampfireAsset = "res://Assets/Props/Fo4Campfire/CampFireMed01_Off_NoSkirt.glb";
+    /// <summary>CampFireMed01_Off_NoSkirt bounds (FO4 units, Y up): widest 100.94 across, lowest point 3.71 (the logs);
+    /// the ash mound of the full model, left out, tops out at 13.66.</summary>
+    public const float Fo4CampfireWidthUnits = 100.9375f, Fo4CampfireBottomUnits = 3.71484375f, Fo4CampfireGroundUnits = 13.6640625f;
+
     // Classic Fallout 2 Dunton Slaughterhouse Gore GLBs
     public const string GoreBloodPoolLgAsset = PropsDir + "Kla_Gore_BloodPool_Lg.glb";
     public const string GoreBloodPoolMdAsset = PropsDir + "Kla_Gore_BloodPool_Md.glb";
@@ -366,8 +372,12 @@ public static class KlamathSceneryCatalog
             return new(PropsDir + "Kla_Classic_Mailbox.glb", 0.74f, 1.08f, KlamathPropCategory.StreetFixture, "Mailbox", YawRadians: 0f, PreserveNativeScale: true, SnapBackToWall: true);
         if (s == "firehy")
             return new(PropsDir + "Kla_Classic_FireHydrant.glb", 0.46f, 0.80f, KlamathPropCategory.StreetFixture, "Fire Hydrant", PlaceAtSidewalkCurb: true);
+        // FO4's own campfire (Landscape\CampFireMed01_Off_NoSkirt.nif: the stone ring and logs, without the Commonwealth
+        // ground disc around them) at the FO4 human's 0.0128 m per unit: 100.94 units across, the height left free so the
+        // width sets that scale. FO4 rests it on its ash mound, whose top is 13.7 units up: the logs' feet (3.7) go under.
         if (s == "woodfire")
-            return new(PropsDir + "Kla_Prop_SimpleCampfire.glb", 1.24f, 0.24f, KlamathPropCategory.StreetFixture, "Campfire", EmitWarmLight: true, AnimatedFlame: true, PreserveNativeScale: true);
+            return new(Fo4CampfireAsset, Fo4CampfireWidthUnits * 0.0128f, 10f, KlamathPropCategory.StreetFixture, "Campfire",
+                HeightOffset: -(Fo4CampfireGroundUnits - Fo4CampfireBottomUnits) * 0.0128f, EmitWarmLight: true, AnimatedFlame: true);
         if (s is "strlit2" or "strlit3" or "strlit4" or "strlit6" or "strlit7")
             return new(PropsDir + "Kla_Classic_StreetLightV1.glb", 1.57f, 3.25f, KlamathPropCategory.StreetFixture, "Street Lamp", EmitWarmLight: true, PreserveNativeScale: true, FaceNearestStreet: true, PlaceAtSidewalkCurb: true);
         if (s == "strlit5")
