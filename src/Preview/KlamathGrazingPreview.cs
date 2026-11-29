@@ -101,13 +101,14 @@ public partial class TemplePreview
         // 3. Build Hero Dunton / Bugmen Corrugated Shack (walls, bolted corners, doorway lintel, auto-hiding corrugated roof!)
         BuildKlamathGrazingShack(_klamathGrazingRoot, roofQueryPlan.RoofClusters, WallArt, SceneryArt);
 
-        // 4. Build GPU-instanced woodland forest, boulder flanks, pasture dung & flies, shack interior props, campfires & gore!
+        // 4. Build GPU-instanced woodland forest, boulder flanks, FO4 biological goo & flies, shack interior props, campfires & gore!
         _klamathGrazingPropsNode = new Node3D { Name = "KlamathGrazingProps" };
         _klamathGrazingRoot.AddChild(_klamathGrazingPropsNode);
 
         var grazingSolidBounds = new List<(Aabb Bounds, float ShrinkMargin)>();
-        BuildKlamathGrazingSceneryBatches(_klamathGrazingPropsNode, SceneryArt, grazingSolidBounds);
-        BuildKlamathGrazingItems(_klamathGrazingPropsNode, ItemArt, grazingSolidBounds);
+        var pickShapeCache = new Dictionary<Mesh, Shape3D>();
+        BuildKlamathGrazingSceneryBatches(_klamathGrazingPropsNode, SceneryArt, grazingSolidBounds, pickShapeCache);
+        BuildKlamathGrazingItems(_klamathGrazingPropsNode, ItemArt, grazingSolidBounds, pickShapeCache);
 
         // 5. Seamless outer perimeter woodland beyond klagraz.map scroll borders (zero void edges!)
         BuildKlamathGrazingPerimeterWoodland(_klamathGrazingPropsNode);
@@ -353,13 +354,13 @@ public partial class TemplePreview
     private void BuildKlamathGrazingSceneryBatches(
         Node3D parent,
         Func<PreviewObject, string> sceneryArt,
-        List<(Aabb Bounds, float ShrinkMargin)> solidBounds)
+        List<(Aabb Bounds, float ShrinkMargin)> solidBounds,
+        Dictionary<Mesh, Shape3D> pickShapeCache)
     {
         if (_layout == null || _klamathGrazingPlan == null) return;
 
         var batchesShadow = new Dictionary<string, List<Transform3D>>(StringComparer.OrdinalIgnoreCase);
         var batchesNoShadow = new Dictionary<string, List<Transform3D>>(StringComparer.OrdinalIgnoreCase);
-        var dungBatches = new Dictionary<string, List<Transform3D>>(StringComparer.OrdinalIgnoreCase);
         var grassA = new List<Transform3D>(768);
         var grassB = new List<Transform3D>(768);
 
@@ -410,10 +411,10 @@ public partial class TemplePreview
                 continue;
             }
 
-            // Wall-mounted torch inside the North corrugated shack wall (atorch3.frm @ 23526)
+            // Wall-mounted torch inside the North corrugated shack wall (atorch3.frm @ 23526 -> real Tocha_Parede_atorch4.gltf!)
             if (spec.Category == KlamathGrazingPropCategory.WallTorch)
             {
-                BuildKlamathGrazingWallTorch(parent, placePos, shack, obj.Source.Offset);
+                BuildKlamathGrazingWallTorch(parent, obj, placePos, shack, pickShapeCache);
                 _grazingPropCount++;
                 continue;
             }
@@ -428,7 +429,7 @@ public partial class TemplePreview
                 continue;
             }
 
-            // Hovering buzzing flies above Brahmin dung (16501, 16694, 17300) & butchered Brahmin (23500)
+            // Hovering buzzing flies above Biological Goo (16501, 16694, 17300) & butchered Brahmin (23500)
             if (spec.Category == KlamathGrazingPropCategory.Flies)
             {
                 BuildKlamathGrazingFlies(parent, Point(placePos, groundY + 0.58f), obj.Source.Offset);
@@ -458,11 +459,13 @@ public partial class TemplePreview
                 continue;
             }
 
-            // Nudge interior shack furniture & stoneware pots gently inward from wall planes so nothing clips corrugated siding!
+            string stem = KlamathCanyonCatalog.NormalizeStem(art);
+
+            // Coherent 3D shack interior placement: keep furniture & stoneware pots cleanly clear of corrugated walls!
             if (shack != null && shack.Contains(placePos, margin: 0.20)
                 && spec.Category is KlamathGrazingPropCategory.Furniture or KlamathGrazingPropCategory.Clutter)
             {
-                float margin = spec.Category == KlamathGrazingPropCategory.Furniture ? 0.65f : 0.36f;
+                float margin = stem == "table2" ? 0.56f : (spec.Category == KlamathGrazingPropCategory.Furniture ? 0.65f : 0.36f);
                 placePos = ClampInsideShack(placePos, margin);
                 groundY = _klamathGrazingPlan.SampleTerrainHeight(placePos);
             }
@@ -499,7 +502,7 @@ public partial class TemplePreview
             float yOff = spec.Category == KlamathGrazingPropCategory.BloodPool ? 0.006f : -spec.SinkY;
             var tf = new Transform3D(basis, Point(placePos, groundY + yOff) - basis * anchor);
 
-            string stem = KlamathCanyonCatalog.NormalizeStem(art);
+            Aabb wb = TransformAabb(asset.Bounds, tf);
 
             // Hero charred pasture tree (tree1 @ 17502) & weathered hide-draped shack bed (bed2 @ 24126):
             // tint via TintCanyonCliffHierarchy so native bark/fabric textures and alpha-masked twigs stay 100% intact!
@@ -521,16 +524,13 @@ public partial class TemplePreview
                 {
                     Transform3D htf = GroundedTransform(hideAsset, Point(placePos, groundY + 0.34f), 1.92f, spec.YawRadians, sinkY: 0.01f);
                     SpawnKlamathSingleNode(parent, $"ShackBedPelts_{obj.Source.Offset}", hideAsset, htf, castShadow: false);
+                    RegisterKlamath3DPickForAsset(parent, obj, "scenery", hideAsset, htf, pickShapeCache);
+                    wb = wb.Merge(TransformAabb(hideAsset.Bounds, htf));
                 }
-            }
-            else if (spec.Category == KlamathGrazingPropCategory.BrahminDung)
-            {
-                if (!dungBatches.TryGetValue(spec.AssetPath, out var dlist))
-                    dungBatches[spec.AssetPath] = dlist = new List<Transform3D>();
-                dlist.Add(tf);
             }
             else
             {
+                // All authentic PBR assets (including FO4 Mirelurk_NestPile biological goo & F3 DinerTable04) render with native textures!
                 var dict = spec.CastShadow ? batchesShadow : batchesNoShadow;
                 if (!dict.TryGetValue(spec.AssetPath, out var list))
                     dict[spec.AssetPath] = list = new List<Transform3D>();
@@ -547,6 +547,8 @@ public partial class TemplePreview
                     if (!batchesShadow.TryGetValue(KlamathGrazingCatalog.GoreDeadBonesAsset, out var bl))
                         batchesShadow[KlamathGrazingCatalog.GoreDeadBonesAsset] = bl = new List<Transform3D>();
                     bl.Add(btf);
+                    RegisterKlamath3DPickForAsset(parent, obj, "scenery", boneAsset, btf, pickShapeCache);
+                    wb = wb.Merge(TransformAabb(boneAsset.Bounds, btf));
                 }
             }
 
@@ -573,44 +575,25 @@ public partial class TemplePreview
             if (isTree) _grazingTreeCount++;
             else _grazingPropCount++;
 
-            // Inspector Mode picking & 3D solid footprint collision blockers
-            if (spec.Category is KlamathGrazingPropCategory.Tree or KlamathGrazingPropCategory.DeadTree
-                or KlamathGrazingPropCategory.BoulderMound or KlamathGrazingPropCategory.GreenShrub
-                or KlamathGrazingPropCategory.Furniture or KlamathGrazingPropCategory.Campfire
-                or KlamathGrazingPropCategory.GoreCarcass or KlamathGrazingPropCategory.Bones
-                or KlamathGrazingPropCategory.Clutter)
-            {
-                Aabb wb = TransformAabb(asset.Bounds, tf);
-                Vector3 pickCenter = new(wb.Position.X + wb.Size.X * 0.5f, groundY, wb.Position.Z + wb.Size.Z * 0.5f);
-                float rad = Math.Clamp(MathF.Max(wb.Size.X, wb.Size.Z) * 0.45f, 0.42f, 1.45f);
-                var inspRec = new KlamathInspectorProp(obj, wb, pickCenter, spec.YawRadians, rad, "scenery");
-                _klamathInspectorPose[obj.Source.Key] = inspRec;
-                _klamathInspectorPicks.Add(inspRec);
+            // Rule 13: EVERY placed 3D object gets pixel-accurate Layer 4 3D mesh picking & Inspector pose at its REAL 3D bounds!
+            RegisterKlamath3DPickForAsset(parent, obj, "scenery", asset, tf, pickShapeCache);
+            Vector3 pickCenter = new(wb.Position.X + wb.Size.X * 0.5f, groundY, wb.Position.Z + wb.Size.Z * 0.5f);
+            float pickRad = Math.Clamp(MathF.Max(wb.Size.X, wb.Size.Z) * 0.45f, 0.38f, 1.45f);
+            var inspRec = new KlamathInspectorProp(obj, wb, pickCenter, spec.YawRadians, pickRad, "scenery");
+            _klamathInspectorPose[obj.Source.Key] = inspRec;
+            _klamathInspectorPicks.Add(inspRec);
 
-                if (spec.SolidBlocker)
-                {
-                    if (isTree)
-                        solidBounds.Add((new Aabb(new Vector3(pickCenter.X - 0.27f, groundY, pickCenter.Z - 0.27f), new Vector3(0.54f, 2.2f, 0.54f)), 0.02f));
-                    else
-                        solidBounds.Add((wb, spec.BlockerShrink));
-                }
+            if (spec.SolidBlocker)
+            {
+                if (isTree)
+                    solidBounds.Add((new Aabb(new Vector3(pickCenter.X - 0.27f, groundY, pickCenter.Z - 0.27f), new Vector3(0.54f, 2.2f, 0.54f)), 0.02f));
+                else
+                    solidBounds.Add((wb, spec.BlockerShrink));
             }
         }
 
         EmitKlamathMultiMeshBatches(parent, batchesShadow, applyWallCutout: false, castShadow: true);
         EmitKlamathMultiMeshBatches(parent, batchesNoShadow, applyWallCutout: false, castShadow: false);
-
-        // Organic earthy-brown Brahmin dung piles (zero neon green!)
-        if (dungBatches.Count > 0)
-        {
-            var dungMat = _worldResources.Own(new StandardMaterial3D
-            {
-                AlbedoColor = new Color("3a2717"),
-                Roughness = 0.90f,
-                Metallic = 0f
-            });
-            EmitKlamathMultiMeshBatches(parent, dungBatches, applyWallCutout: false, castShadow: false, materialOverride: dungMat);
-        }
 
         void EmitGrassBatch(string name, int variant, List<Transform3D> transforms)
         {
@@ -640,7 +623,8 @@ public partial class TemplePreview
     private void BuildKlamathGrazingItems(
         Node3D parent,
         Func<PreviewObject, string> itemArt,
-        List<(Aabb Bounds, float ShrinkMargin)> solidBounds)
+        List<(Aabb Bounds, float ShrinkMargin)> solidBounds,
+        Dictionary<Mesh, Shape3D> pickShapeCache)
     {
         if (_layout == null || _klamathGrazingPlan == null) return;
         KlamathGrazingShackBounds? shack = _klamathGrazingPlan.Shack;
@@ -673,62 +657,93 @@ public partial class TemplePreview
                     body.SetMeta("prop_model", true);
                 }
 
+                RegisterKlamath3DPickForAsset(parent, obj, "scenery", bcAsset, tf, pickShapeCache);
                 Aabb wb = TransformAabb(bcAsset.Bounds, tf);
                 Vector3 pickCenter = new(wb.Position.X + wb.Size.X * 0.5f, gy, wb.Position.Z + wb.Size.Z * 0.5f);
-                var inspRec = new KlamathInspectorProp(obj, wb, pickCenter, yaw, 0.72f, "item");
+                var inspRec = new KlamathInspectorProp(obj, wb, pickCenter, yaw, 0.72f, "scenery");
                 _klamathInspectorPose[obj.Source.Key] = inspRec;
                 _klamathInspectorPicks.Add(inspRec);
                 solidBounds.Add((wb, 0.12f));
             }
-            // 2. Floor item RADSLIMB.FRM (PID 0x0000011D @ hex 23923 — Bugmen Radscorpion Limbs costume prop!)
-            // Attached directly inside _bodies[key] so picking it up hides the 3D prop automatically via ShowWanderers!
+            // 2. Floor item RADSLIMB.FRM (PID 0x0000011D @ hex 23923 -> real FO4 RadscorpionReplaceClaw.glb!)
+            // Placed coherently on the flat dirt floor inside the shack and attached inside _bodies[key] so picking it
+            // up hides the 3D prop automatically via ShowWanderers while Layer 4 trimesh picking hits any part of the 3D claw!
             else if (pid == KlamathGrazingCatalog.RadscorpionLimbsPid || stem == "radslimb")
             {
+                ArroyoAsset? clawAsset = LoadArroyoAsset(KlamathGrazingCatalog.RadscorpionLimbsAsset);
+                if (clawAsset == null) { _grazingMissingCount++; continue; }
+
+                GroundPoint limbsPos = shack != null
+                    ? new GroundPoint(
+                        Math.Clamp(obj.Position.X, shack.MinX + 0.55, shack.MaxX - 0.65),
+                        Math.Clamp(obj.Position.Z, shack.MinZ + 0.55, shack.MaxZ - 0.55))
+                    : obj.Position;
+                float gy = _klamathGrazingPlan.SampleTerrainHeight(limbsPos);
+                const float limbsYaw = 0.52f;
+                Transform3D worldTf = GroundedTransform(clawAsset, Point(limbsPos, gy), 0.76f, limbsYaw, sinkY: 0.005f);
+
                 if (_bodies.TryGetValue(obj.Source.Key, out StaticBody3D? body))
                 {
                     SuppressAllKlamathBodyVisuals(body);
-                    Node3D limbs = CreateRadscorpionLimbsVisual(_worldResources);
-                    body.AddChild(limbs);
-                    _grazingPropCount++;
+                    body.SetMeta("prop_model", true);
+                    Transform3D localTf = body.Transform.AffineInverse() * worldTf;
+                    SpawnKlamathSingleNode(body, $"RadscorpionLimbs_{obj.Source.Offset}", clawAsset, localTf, castShadow: true);
                 }
+                else
+                {
+                    SpawnKlamathSingleNode(parent, $"RadscorpionLimbs_{obj.Source.Offset}", clawAsset, worldTf, castShadow: true);
+                }
+                _grazingPropCount++;
+
+                RegisterKlamath3DPickForAsset(parent, obj, "scenery", clawAsset, worldTf, pickShapeCache);
+                Aabb wb = TransformAabb(clawAsset.Bounds, worldTf);
+                Vector3 pickCenter = new(wb.Position.X + wb.Size.X * 0.5f, gy, wb.Position.Z + wb.Size.Z * 0.5f);
+                var inspRec = new KlamathInspectorProp(obj, wb, pickCenter, limbsYaw, 0.46f, "scenery");
+                _klamathInspectorPose[obj.Source.Key] = inspRec;
+                _klamathInspectorPicks.Add(inspRec);
             }
         }
     }
 
-    private void BuildKlamathGrazingWallTorch(Node3D parent, GroundPoint rawPos, KlamathGrazingShackBounds? shack, int seed)
+    private void BuildKlamathGrazingWallTorch(
+        Node3D parent,
+        PreviewObject obj,
+        GroundPoint rawPos,
+        KlamathGrazingShackBounds? shack,
+        Dictionary<Mesh, Shape3D> pickShapeCache)
     {
-        // Mount flush on the interior face of the North corrugated shack wall (hex 23526)
+        // Mount the real repository wall torch asset (Tocha_Parede_atorch4.gltf) flush on the interior face of the
+        // North corrugated shack wall (hex 23526), protruding into the shack along +Z. Zero procedural geometry!
         double x = rawPos.X;
-        double z = shack != null ? shack.MinZ + 0.22 : rawPos.Z;
-        Vector3 wallPos = Point(new GroundPoint(x, z), 1.62f);
+        double z = shack != null ? shack.MinZ + 0.08 : rawPos.Z;
+        Vector3 wallPos = Point(new GroundPoint(x, z), 1.48f);
 
-        var holder = new Node3D { Name = $"ShackWallTorch_{seed}", Position = wallPos };
+        var holder = new Node3D { Name = $"ShackWallTorch_{obj.Source.Offset}", Position = wallPos };
         parent.AddChild(holder);
 
-        var ironMat = _worldResources.Own(new StandardMaterial3D { AlbedoColor = new Color("2a2624"), Roughness = 0.72f, Metallic = 0.65f });
-        var woodMat = _worldResources.Own(new StandardMaterial3D { AlbedoColor = new Color("4a3220"), Roughness = 0.90f, Metallic = 0f });
+        const float torchScale = 0.68f;
+        Vector3 localFlamePos = new(0f, 0.93f * torchScale, 0.46f * torchScale);
 
-        // Iron wall bracket + angled wooden torch shaft protruding into the shack interior (+Z)
-        holder.AddChild(new MeshInstance3D
+        if (PropScene(KitTorch) is { } torchScene)
         {
-            Mesh = _worldResources.Own(new BoxMesh { Size = new Vector3(0.10f, 0.18f, 0.08f) }),
-            MaterialOverride = ironMat,
-            Position = new Vector3(0f, -0.06f, -0.10f)
-        });
-        holder.AddChild(new MeshInstance3D
+            var model = torchScene.Instantiate<Node3D>();
+            model.Scale = Vector3.One * torchScale;
+            holder.AddChild(model);
+            IgniteKitCoalBed(model, 3.8f, _worldResources);
+            Vector3 chama = model.GetNodeOrNull<Node3D>("Tocha_Chama")?.Position ?? new Vector3(0f, 0.93f, 0.46f);
+            localFlamePos = chama * torchScale;
+        }
+        else
         {
-            Mesh = _worldResources.Own(new CylinderMesh { TopRadius = 0.048f, BottomRadius = 0.026f, Height = 0.46f, RadialSegments = 10 }),
-            MaterialOverride = woodMat,
-            Position = new Vector3(0f, 0.02f, 0.04f),
-            RotationDegrees = new Vector3(26f, 0f, 0f)
-        });
+            _grazingMissingCount++;
+        }
 
-        Vector3 flameWorld = wallPos + new Vector3(0f, 0.25f, 0.14f);
-        AttachTempleHdFire(parent, flameWorld, flameWorld, TempleFireKind.Torch, seed, _worldResources);
+        Vector3 flameWorld = holder.Transform * localFlamePos;
+        AttachTempleHdFire(holder, localFlamePos, flameWorld, TempleFireKind.Torch, obj.Source.Offset, _worldResources);
 
         var torchLight = new OmniLight3D
         {
-            Name = $"ShackTorchLight_{seed}",
+            Name = $"ShackTorchLight_{obj.Source.Offset}",
             Position = flameWorld + new Vector3(0f, 0.12f, 0.18f),
             LightColor = new Color("ff9a44"),
             LightEnergy = 0.92f,
@@ -738,7 +753,16 @@ public partial class TemplePreview
         };
         parent.AddChild(torchLight);
         _klamathLights.Add(torchLight);
-        RegisterTempleFlickerLight(torchLight, TempleFireKind.Torch, seed);
+        RegisterTempleFlickerLight(torchLight, TempleFireKind.Torch, obj.Source.Offset);
+
+        // Rule 13: register exact 3D mesh trimesh pick collider + Inspector pose right on the wall-mounted 3D torch!
+        Aabb torchBounds = RegisterKlamath3DPickForNodeHierarchy(parent, obj, "scenery", holder, holder.Transform, pickShapeCache);
+        if (torchBounds.Size.LengthSquared() < 0.0001f)
+            torchBounds = new Aabb(wallPos + new Vector3(-0.18f, -0.22f, -0.08f), new Vector3(0.36f, 0.92f, 0.46f));
+        Vector3 pickCenter = torchBounds.GetCenter();
+        var inspRec = new KlamathInspectorProp(obj, torchBounds, pickCenter, 0f, 0.45f, "scenery");
+        _klamathInspectorPose[obj.Source.Key] = inspRec;
+        _klamathInspectorPicks.Add(inspRec);
     }
 
     private void BuildKlamathGrazingSmokePlume(Node3D parent, Vector3 emitterPos)
@@ -849,43 +873,6 @@ public partial class TemplePreview
             DrawPass1 = quad,
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
         });
-    }
-
-    private static Node3D CreateRadscorpionLimbsVisual(ResourceScope resources)
-    {
-        // Compact recognizable 3D Bugmen fake Radscorpion Limbs bundle (chitinous claws + leather harness on floor)
-        var root = new Node3D { Name = "RadscorpionLimbs3D" };
-        var chitinMat = resources.Own(new StandardMaterial3D { AlbedoColor = new Color("4d331d"), Roughness = 0.62f, Metallic = 0.08f });
-        var tipMat = resources.Own(new StandardMaterial3D { AlbedoColor = new Color("2e1d10"), Roughness = 0.55f, Metallic = 0.12f });
-        var strapMat = resources.Own(new StandardMaterial3D { AlbedoColor = new Color("5c422c"), Roughness = 0.88f, Metallic = 0f });
-
-        // Leather harness band binding the two fake chitinous pincer arms
-        root.AddChild(new MeshInstance3D
-        {
-            Mesh = resources.Own(new BoxMesh { Size = new Vector3(0.28f, 0.06f, 0.18f) }),
-            MaterialOverride = strapMat,
-            Position = new Vector3(0f, 0.04f, 0f),
-            RotationDegrees = new Vector3(0f, 22f, 0f)
-        });
-        // Two curved chitinous scorpion arms + claw tips splayed on the dirt floor
-        for (int side = -1; side <= 1; side += 2)
-        {
-            root.AddChild(new MeshInstance3D
-            {
-                Mesh = resources.Own(new CylinderMesh { TopRadius = 0.032f, BottomRadius = 0.048f, Height = 0.42f, RadialSegments = 8 }),
-                MaterialOverride = chitinMat,
-                Position = new Vector3(side * 0.18f, 0.06f, 0.05f * side),
-                RotationDegrees = new Vector3(84f, side * 32f, side * 18f)
-            });
-            root.AddChild(new MeshInstance3D
-            {
-                Mesh = resources.Own(new CylinderMesh { TopRadius = 0.008f, BottomRadius = 0.030f, Height = 0.22f, RadialSegments = 8 }),
-                MaterialOverride = tipMat,
-                Position = new Vector3(side * 0.32f, 0.07f, 0.16f),
-                RotationDegrees = new Vector3(76f, side * -18f, side * 34f)
-            });
-        }
-        return root;
     }
 
     private void BuildKlamathGrazingPerimeterWoodland(Node3D parent)
@@ -1017,6 +1004,37 @@ public partial class TemplePreview
             await Frames(3);
             Assert(!_klamathRoofs[0].Node.Visible, "Shack roof did not auto-hide when player walked inside the shack!");
 
+            // Rule 13 automated 3D picking verification: clicking directly on the 3D meshes of shack wall torch,
+            // Radscorpion Limbs, bookcase, square pedestal table, bed, and biological goo MUST pick each exact object
+            // in BOTH Inspector Mode and Normal Gameplay Mode without turning off 3D architecture!
+            async Task AssertPick3D(string label, Func<PreviewObject, bool> match, float yawForView, float zoom = 11.5f)
+            {
+                PreviewObject target = _layout!.Objects.First(match);
+                Assert(_klamathInspectorPose.TryGetValue(target.Source.Key, out KlamathInspectorProp? prop),
+                    $"Missing 3D picking registration for {label} ({target.Source.Key}).");
+                Vector3 center3D = prop!.WorldBounds.GetCenter();
+                _yaw = yawForView;
+                _camera.Size = zoom;
+                _focus = new Vector3(center3D.X, 0f, center3D.Z);
+                await Frames(4);
+                Vector2 screenPt = _camera.UnprojectPosition(center3D);
+                PreviewObject? inspHit = InspectorObjectAtScreen(screenPt);
+                PreviewObject? gameHit = InteractionObjectAtScreen(screenPt);
+                Assert(inspHit?.Source.Key == target.Source.Key,
+                    $"3D Inspector pick failed for {label}: expected {target.Source.Key}, got {inspHit?.Source.Key ?? "null"}.");
+                Assert(gameHit?.Source.Key == target.Source.Key,
+                    $"3D Gameplay pick failed for {label}: expected {target.Source.Key}, got {gameHit?.Source.Key ?? "null"}.");
+            }
+
+            await AssertPick3D("ShackWallTorch (atorch3)", o => o.Kind == PreviewKind.Scenery && o.Source.Header.Tile == KlamathGrazingCatalog.ShackWallTorchTile && o.Source.Header.Pid == 0x0200055D, DefaultIsometricYaw);
+            await AssertPick3D("RadscorpionLimbs (item 62)", o => o.Kind == PreviewKind.Item && o.Source.Header.Pid == KlamathGrazingCatalog.RadscorpionLimbsPid, DefaultIsometricYaw);
+            await AssertPick3D("ShackBookcase (bokcas6)", o => o.Kind == PreviewKind.Item && o.Source.Header.Pid == KlamathGrazingCatalog.ShackBookcasePid, DefaultIsometricYaw);
+            await AssertPick3D("SquarePedestalTable (table2)", o => o.Kind == PreviewKind.Scenery && o.Source.Header.Pid == 0x0200012D, DefaultIsometricYaw + Mathf.Pi);
+            await AssertPick3D("ShackBed (bed2)", o => o.Kind == PreviewKind.Scenery && o.Source.Header.Pid == 0x020000CF, DefaultIsometricYaw);
+            await AssertPick3D("BiologicalGoo (mstr42)", o => o.Kind == PreviewKind.Scenery && o.Source.Header.Pid == 0x020002E2, DefaultIsometricYaw);
+            _yaw = DefaultIsometricYaw;
+            await Frames(2);
+
             if (_capture != null)
             {
                 SetNavigationGrid(false);
@@ -1026,12 +1044,20 @@ public partial class TemplePreview
                 KlamathGrazingShackBounds shack = grazingPlan.Shack!;
                 GroundPoint shackCenter = new(shack.CenterX, shack.CenterZ);
 
-                // 1. Shack interior closeup (player inside -> roof auto-hidden! Shows bed, bookcase, Radscorpion Limbs, pots, torch, walls)
+                // 1. Shack interior closeup (NE view: torch, bed, bookcase, real FO4 RadscorpionClaw, pots)
                 _yaw = DefaultIsometricYaw;
-                _camera.Size = 13.5f;
+                _camera.Size = 11.5f;
                 _focus = Point(shackCenter, 0f);
                 await Frames(5);
                 await Capture(Path.ChangeExtension(_capture, "shack-interior.png"));
+
+                // 1b. Shack interior reverse view (SW corner closeup showing F3_DinerTable04 square 1-pedestal table!)
+                _yaw = DefaultIsometricYaw + Mathf.Pi;
+                _camera.Size = 11.5f;
+                _focus = Point(shackCenter, 0f);
+                await Frames(5);
+                await Capture(Path.ChangeExtension(_capture, "shack-interior-sw.png"));
+                _yaw = DefaultIsometricYaw;
 
                 // Walk player back outside doorway so roof restores for exterior captures!
                 var routeOut = RequestWalk(24737);

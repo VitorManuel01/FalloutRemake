@@ -108,6 +108,22 @@ internal static class KlamathGrazingTests
                 Assert(spec != null && spec.Category == allExpected[i].Expected,
                     $"FRM {allExpected[i].Frm} expected {allExpected[i].Expected}, got {spec?.Category.ToString() ?? "null"}.");
             }
+
+            // Verify user-approved authentic FO4 / F34 / Repository asset bindings (Rule 12: zero procedural placeholders!)
+            Assert(KlamathGrazingCatalog.TryResolveScenery("table2.frm", 0x0200012D, 25130, 1)?.AssetPath == KlamathGrazingCatalog.SquarePedestalTableAsset);
+            Assert(KlamathGrazingCatalog.TryResolveScenery("atorch3.frm", 0x0200055D, 23526, 2)?.AssetPath == KlamathGrazingCatalog.WallTorchAsset);
+            var gooPaths = new HashSet<string>(StringComparer.Ordinal);
+            for (int m = 42; m <= 51; m++)
+            {
+                var g = KlamathGrazingCatalog.TryResolveScenery($"mstr{m}.frm", 0x020002E2 + (m - 42), 16500 + m, m * 17);
+                Assert(g != null && (g.AssetPath == KlamathGrazingCatalog.BioGooPile01Asset
+                    || g.AssetPath == KlamathGrazingCatalog.BioGooPileSM01Asset
+                    || g.AssetPath == KlamathGrazingCatalog.BioGooPileSM02Asset),
+                    $"Unexpected biological goo asset path for mstr{m}: {g?.AssetPath}");
+                gooPaths.Add(g!.AssetPath);
+            }
+            Assert(gooPaths.Count == 3, $"Expected all 3 FO4 Mirelurk_NestPile biological goo variants across mstr42..51, got {gooPaths.Count}.");
+            Assert(KlamathGrazingCatalog.RadscorpionLimbsAsset.EndsWith("Kla_Item_RadscorpionClaw.glb", StringComparison.Ordinal));
         });
 
         check("Klamath Grazing terrain builder flattens shack interior & critter hexes while sculpting woodland boulder talus", () =>

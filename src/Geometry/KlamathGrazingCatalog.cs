@@ -70,20 +70,25 @@ public static class KlamathGrazingCatalog
     public const int ShackLightSourcePid = 0x0200008D;
 
     public const string CanyonDir = KlamathCanyonCatalog.CanyonDir;
+    public const string GrazingDir = "res://Assets/Klamath/Grazing/";
     public const string PropsDir = KlamathCanyonCatalog.KlamathPropsDir;
     public const string ArroyoBridgeDir = KlamathCanyonCatalog.ArroyoBridgeDir;
     public const string ArroyoOverhaulDir = KlamathCanyonCatalog.ArroyoOverhaulDir;
     public const string ContainersDir = "res://Assets/Containers/";
 
-    // Shared 3D assets already present in Assets/
+    // Real extracted Fallout 4 / Fallout34 / Repository 3D assets (zero procedural/invented models!)
     public const string BookcaseAsset = PropsDir + "Kla_Prop_Bookcase.glb";
     public const string OldMattressAsset = PropsDir + "Kla_Prop_OldMattress.glb";
     public const string HideBedAsset = ArroyoOverhaulDir + "ArroyoHideBed.glb";
-    public const string WoodTableAsset = PropsDir + "Kla_Prop_WoodDiningTable.glb";
+    public const string SquarePedestalTableAsset = GrazingDir + "Kla_Prop_F3DinerTable04.glb";
+    public const string WallTorchAsset = "res://Assets/TempleOfTrials/Godot_Cega_Inca_glTF/Tocha_Parede_atorch4.gltf";
+    public const string RadscorpionLimbsAsset = GrazingDir + "Kla_Item_RadscorpionClaw.glb";
+    public const string BioGooPile01Asset = GrazingDir + "Kla_BioGoo_MirelurkPile01.glb";
+    public const string BioGooPileSM01Asset = GrazingDir + "Kla_BioGoo_MirelurkPileSM01.glb";
+    public const string BioGooPileSM02Asset = GrazingDir + "Kla_BioGoo_MirelurkPileSM02.glb";
     public const string RusticPotAAsset = PropsDir + "Kla_Prop_RusticPotA.glb";
     public const string RusticPotBAsset = PropsDir + "Kla_Prop_RusticPotB.glb";
     public const string SimpleCampfireAsset = PropsDir + "Kla_Prop_SimpleCampfire.glb";
-    public const string DungSplatAsset = ArroyoOverhaulDir + "ArroyoRadGooSplat.glb";
     public const string DeadTreeAAsset = ArroyoOverhaulDir + "ArroyoTreeDeadA.glb";
     public const string DeadScrub01Asset = ArroyoBridgeDir + "BridgeRimDeadScrub01.glb";
     public const string DeadScrub02Asset = ArroyoBridgeDir + "BridgeRimDeadScrub02.glb";
@@ -261,8 +266,8 @@ public static class KlamathGrazingCatalog
             return new(OldMattressAsset, 2.05f, 0.34f, KlamathGrazingPropCategory.Furniture, "Old Mattress",
                 YawRadians: MathF.PI * 0.5f, SinkY: 0.01f, SolidBlocker: false);
         if (s == "table2")
-            return new(WoodTableAsset, 1.48f, 0.78f, KlamathGrazingPropCategory.Furniture, "Table",
-                YawRadians: 0f, SinkY: 0.01f, SolidBlocker: true, BlockerShrink: 0.14f);
+            return new(SquarePedestalTableAsset, 0.96f, 0.80f, KlamathGrazingPropCategory.Furniture, "Table",
+                YawRadians: 0f, SinkY: 0.01f, SolidBlocker: true, BlockerShrink: 0.12f);
         if (s is "pot001" or "pot003" or "pot004")
         {
             float pw = s == "pot001" ? 0.46f : 0.38f;
@@ -281,7 +286,7 @@ public static class KlamathGrazingCatalog
             return new(SimpleCampfireAsset, 0.94f, 0.30f, KlamathGrazingPropCategory.Campfire, "Fire Pit",
                 yaw, SinkY: 0.02f, SolidBlocker: true, BlockerShrink: 0.14f);
         if (s == "atorch3")
-            return new("", 0.24f, 0.68f, KlamathGrazingPropCategory.WallTorch, "Wall Torch",
+            return new(WallTorchAsset, 0.26f, 0.78f, KlamathGrazingPropCategory.WallTorch, "Wall Torch",
                 YawRadians: 0f, SinkY: 0f, CastShadow: false);
         if (s == "smoke01")
             return new("", 0.90f, 1.80f, KlamathGrazingPropCategory.SmokePlume, "Campfire Smoke",
@@ -308,10 +313,20 @@ public static class KlamathGrazingCatalog
                 yaw, SinkY: 0.02f);
         }
 
-        // --- 8. North Brahmin Pasture Organic Dung Mounds (mstr42..51) & Hovering Flies (FLIES01) ---
+        // --- 8. North Brahmin Pasture Noxious Biological Goo (mstr42..51 -> real FO4 Mirelurk_NestPile01/SM01/SM02) & Flies ---
         if (s.StartsWith("mstr", StringComparison.Ordinal))
-            return new(DungSplatAsset, 1.08f * scaleJitter, 0.18f, KlamathGrazingPropCategory.BrahminDung,
-                "Brahmin Dung", yaw, SinkY: 0.006f, ScaleYMult: 2.9f, CastShadow: false);
+        {
+            string gooAsset = (h % 3u) switch
+            {
+                0u => BioGooPile01Asset,
+                1u => BioGooPileSM01Asset,
+                _ => BioGooPileSM02Asset
+            };
+            float gw = (s is "mstr42" or "mstr43" or "mstr45" ? 1.24f : 1.06f) * scaleJitter;
+            float gh = (s is "mstr42" or "mstr43" or "mstr45" ? 0.30f : 0.24f) * scaleJitter;
+            return new(gooAsset, gw, gh, KlamathGrazingPropCategory.BrahminDung,
+                "Noxious Biological Goo", yaw, SinkY: 0.015f, ScaleYMult: 1.0f, CastShadow: true);
+        }
         if (s.StartsWith("flies", StringComparison.Ordinal))
             return new("", 0.65f, 0.65f, KlamathGrazingPropCategory.Flies, "Flies", CastShadow: false);
 
