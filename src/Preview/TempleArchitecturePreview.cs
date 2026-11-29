@@ -196,7 +196,10 @@ public partial class TemplePreview
         var walls = _layout.Objects.Where(IsArchitectureWall).ToArray();
         var fillers = _layout.Objects.Where(IsWallFiller).ToArray();
         var doors = _layout.Objects.Where(IsTempleDoor).ToArray();
-        var torches = _layout.Objects.Where(o => !o.Hidden && o.Kind == PreviewKind.Scenery && TorchPids.Contains(o.Source.Header.Pid)).ToArray();
+        bool isKlamathGrazing = _campaign != null && KlamathGrazingCatalog.IsKlamathGrazingMap(_campaign.CurrentMap);
+        var torches = isKlamathGrazing
+            ? Array.Empty<PreviewObject>()
+            : _layout.Objects.Where(o => !o.Hidden && o.Kind == PreviewKind.Scenery && TorchPids.Contains(o.Source.Header.Pid)).ToArray();
         var pipes = _layout.Objects.Where(o => !o.Hidden && o.Kind == PreviewKind.Scenery && PipePids.Contains(o.Source.Header.Pid)).ToArray();
         var sealedWalls = _kit!.ContainsKey(KitSealedWall) && _kit.ContainsKey(KitBlastedWall)
             ? _layout.Objects.Where(o => o.Kind == PreviewKind.Scenery && o.Source.Header.Pid == SealedWallPid).ToArray() : Array.Empty<PreviewObject>();
@@ -438,11 +441,13 @@ public partial class TemplePreview
         // Klamath Downtown is a daylight map too: its lamps, stoves and fire barrels get their own lights in
         // KlamathDowntownPreview. Turning every original light-source object into an orange Temple torch light
         // (energy up to 4.6, range >= 11.5 m) tinted all interiors orange, unlike the neutral grey rooms of Fallout 2.
+        bool isKlamathGrazing = _campaign != null && KlamathGrazingCatalog.IsKlamathGrazingMap(_campaign.CurrentMap);
         bool ownDaylightLights = _campaign != null
             && (ArroyoSceneryCatalog.IsArroyoExteriorMap(_campaign.CurrentMap)
                 || KlamathSceneryCatalog.IsKlamathDowntownMap(_campaign.CurrentMap)
-                || KlamathCanyonCatalog.IsKlamathCanyonMap(_campaign.CurrentMap));
-        if (ownDaylightLights && torches.Length == 0)
+                || KlamathCanyonCatalog.IsKlamathCanyonMap(_campaign.CurrentMap)
+                || isKlamathGrazing);
+        if (ownDaylightLights && (torches.Length == 0 || isKlamathGrazing))
         {
             foreach (PreviewObject light in lights)
             {
@@ -667,7 +672,8 @@ public partial class TemplePreview
         bool kit = ArchitectureActive;
         bool klamathExterior = kit && _campaign != null
             && (KlamathSceneryCatalog.IsKlamathDowntownMap(_campaign.CurrentMap)
-                || KlamathCanyonCatalog.IsKlamathCanyonMap(_campaign.CurrentMap));
+                || KlamathCanyonCatalog.IsKlamathCanyonMap(_campaign.CurrentMap)
+                || KlamathGrazingCatalog.IsKlamathGrazingMap(_campaign.CurrentMap));
         if (klamathExterior)
         {
             // Klamath daylight calibrated against Fallout 2 screenshots: the original lights rooms almost as evenly as the

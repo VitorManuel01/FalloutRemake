@@ -1744,7 +1744,7 @@ public partial class TemplePreview
             return bestCritter;
 
         // 2. Test all placed 3D Klamath props & doors at their REAL 3D positions (generous +0.12m padding!)
-        if ((KlamathDowntownActive || KlamathCanyonActive) && _klamathInspectorPicks.Count > 0)
+        if ((KlamathDowntownActive || KlamathCanyonActive || KlamathGrazingActive) && _klamathInspectorPicks.Count > 0)
         {
             foreach (KlamathInspectorProp rec in _klamathInspectorPicks)
             {
@@ -1814,6 +1814,15 @@ public partial class TemplePreview
             Protect(18472, withNeighbors: true);
             Protect(17102, withNeighbors: true);
             Protect(19701, withNeighbors: true);
+        }
+        else if (mapId == PrologueWorldMap.Grazing)
+        {
+            Protect(KlamathGrazingCatalog.ScriptedArrivalTile, withNeighbors: true);
+            Protect(KlamathGrazingCatalog.TorrGuardTile, withNeighbors: true);
+            Protect(KlamathGrazingCatalog.ShackDoorwayTile, withNeighbors: true);
+            Protect(24327, withNeighbors: true); // Shack interior center walkable pad
+            Protect(KlamathGrazingCatalog.RadscorpionLimbsTile, withNeighbors: true);
+            Protect(KlamathGrazingCatalog.ShackBookcaseTile, withNeighbors: true);
         }
 
         var interactableTargets = new List<int>();
