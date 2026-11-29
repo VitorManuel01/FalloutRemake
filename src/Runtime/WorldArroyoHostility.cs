@@ -207,7 +207,11 @@ public sealed partial class WorldSession
         if (!_areas.TryGetValue(map, out var area) || area.Map.ObjectLayers.FirstOrDefault(l => l.Elevation == elevation) is not { } layer) return Array.Empty<string>();
         var hexes = new HashSet<int>();
         var keys = new List<string>();
+        // The party joins as allies (PartyCombatants): Smoke's team 0 comes from party_add at run time, not from the
+        // MAP's state, so without this he would also be listed passive and the fight would hold him twice.
+        var party = map == CurrentMap ? PartyMembers().Select(m => m.Key).ToHashSet(StringComparer.Ordinal) : new HashSet<string>(StringComparer.Ordinal);
         foreach (MapObject o in layer.Objects.Select(o => EffectiveObject(map, o)).Where(o => !taken.Contains(o.Key)
+                     && !party.Contains(o.Key)
                      && (o.Header.Pid >> 24) == 1
                      && !_companionEquipment.ContainsKey((map, o.Key)) && !SulikAwayFromHome(map, o.Key)
                      && !IsSmileyCombatant(map, o.Key) && !(IsCaveSmiley(map, o) && SmileyRescued)

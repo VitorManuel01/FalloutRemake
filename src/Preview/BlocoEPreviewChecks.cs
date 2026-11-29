@@ -265,6 +265,7 @@ public partial class TemplePreview
             await Frames(2);
             VatsView called = _calledShot ?? throw new InvalidDataException("#23: VATS did not open.");
             Assert(called.Visible, "#23: VATS not visible.");
+            for (int frame = 0; frame < 300 && !called.Revealed; frame++) await Frames(1);
             Assert(called.FindChild("VatsLeaderLines", true, false) is Control { Visible: true }, "#23: VATS leader lines missing.");
             // combat.msg 1976: the ant's "eyes" are its feelers.
             Assert(called.LocationLabel(HitLocation.Eyes) == (_vatsCombatMessages != null ? "Antenas" : "Olhos"), $"#23: ant eyes label '{called.LocationLabel(HitLocation.Eyes)}'.");

@@ -45,7 +45,12 @@ public partial class VatsView : CanvasLayer
     private readonly PanelContainer _queuePanel = new() { Name = "VatsQueuePanel" };
     private readonly Label _queueList = new() { Name = "VatsQueueList" }, _notice = new() { Name = "VatsNotice" };
     private readonly Button _execute = new() { Name = "VatsExecute", Text = "Executar  ·  Espaço", FocusMode = Control.FocusModeEnum.None };
+    private readonly Button _undo = new() { Name = "VatsUndo", Text = "Desfazer  ·  Backspace", FocusMode = Control.FocusModeEnum.None },
+        _exit = new() { Name = "VatsExit", Text = "Sair  ·  Esc", FocusMode = Control.FocusModeEnum.None };
     private readonly Dictionary<HitLocation, int> _queuedHere = new();
+    /// <summary>Labels are placed once the camera has settled, then stay put (layout on reveal, resize or a text change only).</summary>
+    private bool _revealed;
+    private Vector2 _laidOutFor;
     private readonly Dictionary<HitLocation, string> _odds = new();
     private int _queuedCount;
     private readonly PanelContainer _detailPanel = new() { Name = "VatsDetailPanel" };
@@ -74,6 +79,10 @@ public partial class VatsView : CanvasLayer
     public Button PrevTargetButton => _prevTarget;
     public Button NextTargetButton => _nextTarget;
     public Button ExecuteButton => _execute;
+    public Button UndoButton => _undo;
+    public Button ExitButton => _exit;
+    public bool Revealed => _revealed;
+    public Vector2 LabelPosition(HitLocation location) => _buttons[location].Position;
     public string QueueText => _queueList.Text;
     public string NoticeText => _notice.Text;
     public int QueuedCount => _queuedCount;
@@ -151,7 +160,11 @@ public partial class VatsView : CanvasLayer
         _queueList.AddThemeFontSizeOverride("font_size", 13); _queueList.AddThemeColorOverride("font_color", new Color("b8f09c"));
         _queueList.CustomMinimumSize = new Vector2(260, 0); _queueList.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         Style(_execute); _execute.CustomMinimumSize = new Vector2(260, 38); _execute.Pressed += () => ExecuteRequested?.Invoke();
-        queueBox.AddChild(queueTitle); queueBox.AddChild(_queueList); queueBox.AddChild(_execute);
+        foreach (Button b in new[] { _undo, _exit }) { Style(b); b.CustomMinimumSize = new Vector2(127, 34); b.AddThemeFontSizeOverride("font_size", 13); }
+        _undo.Pressed += () => UnqueueRequested?.Invoke();
+        _exit.Pressed += () => Cancel();
+        var row = new HBoxContainer(); row.AddThemeConstantOverride("separation", 6); row.AddChild(_undo); row.AddChild(_exit);
+        queueBox.AddChild(queueTitle); queueBox.AddChild(_queueList); queueBox.AddChild(_execute); queueBox.AddChild(row);
         _root.AddChild(_queuePanel);
         _notice.AddThemeFontSizeOverride("font_size", 14); _notice.AddThemeColorOverride("font_color", new Color("ffd36b"));
         _root.AddChild(_notice);
@@ -254,13 +267,40 @@ public partial class VatsView : CanvasLayer
 
     public void Cancel() => Cancelled?.Invoke();
 
-    public override void _Process(double delta) { if (!Visible) return; Tick?.Invoke(delta); LayoutLabels(); }
+    public override void _Process(double delta)
+    {
+        if (!Visible) return;
+        Tick?.Invoke(delta);
+        LayoutPanels();
+        Vector2 view = _root.Size.X > 0 ? _root.Size : GetViewport().GetVisibleRect().Size;
+        if (_revealed && view != _laidOutFor) LayoutLabels();
+    }
+
+    /// <summary>The camera has settled: show the labels where the parts are now; they stay there.</summary>
+    public void Reveal()
+    {
+        _revealed = true;
+        LayoutLabels();
+        SetLabelsVisible(true);
+    }
+
+    /// <summary>Hide the labels while the camera moves (a new target), so they never slide across the screen.</summary>
+    public void Conceal()
+    {
+        _revealed = false;
+        SetLabelsVisible(false);
+    }
+
+    private void SetLabelsVisible(bool visible)
+    {
+        foreach (Button b in _buttons.Values) b.Visible = visible;
+        _lines.Visible = visible;
+    }
 
     /// <summary>FO4-style placement: the labels stand in two columns either side of the target, each as level as it can be with its part.</summary>
-    private void LayoutLabels()
+    private void LayoutPanels()
     {
         Vector2 view = _root.Size.X > 0 ? _root.Size : GetViewport()?.GetVisibleRect().Size ?? new Vector2(1280, 720);
-        Vector2 center = TargetCenter?.Invoke() ?? view / 2;
         _ap.Position = new Vector2(view.X - 140, 22);
         _targetBar.Size = _targetBar.GetCombinedMinimumSize();
         _targetBar.Position = new Vector2((view.X - _targetBar.Size.X) / 2, 18);
@@ -269,6 +309,15 @@ public partial class VatsView : CanvasLayer
         _queuePanel.Size = _queuePanel.GetCombinedMinimumSize();
         _queuePanel.Position = new Vector2(view.X - _queuePanel.Size.X - 28, view.Y - _queuePanel.Size.Y - 48);
         _notice.Position = new Vector2(30, view.Y - 180);
+    }
+
+    private void LayoutLabels()
+    {
+        LayoutPanels();
+        if (!_revealed) return;
+        Vector2 view = _root.Size.X > 0 ? _root.Size : GetViewport()?.GetVisibleRect().Size ?? new Vector2(1280, 720);
+        _laidOutFor = view;
+        Vector2 center = TargetCenter?.Invoke() ?? view / 2;
         var anchors = new Dictionary<HitLocation, Vector2>();
         foreach (HitLocation location in VatsAnatomy.Locations) anchors[location] = ScreenAnchor?.Invoke(location) ?? center;
         float gap = Math.Clamp((TargetHalfWidth?.Invoke() ?? view.X * 0.12f) + 48, 110, view.X * 0.36f);

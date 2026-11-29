@@ -1,7 +1,10 @@
+using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using FalloutRemake.Geometry;
+using FalloutRemake.Import;
 using FalloutRemake.Runtime;
 using FalloutRemake.Runtime.Combat;
 using Godot;
@@ -32,6 +35,16 @@ public partial class TemplePreview
             StartCombat(new CombatEncounter(_campaign!.Location, new[] { key }, "player"));
             CombatantState player = _combat!.Get("player"), foe = _combat.Get(key);
             CombatActionProposal Eyes() => CombatActionProposal.Attack("player", key, HitLocation.Eyes);
+            // A creature the blow cannot reach opens no VATS: the log says "Alvo fora de alcance".
+            for (int guard = 0; guard < 50 && _combat?.Active is { IsPlayer: false }; guard++) UpdateCombat(EnemyTurnDelay);
+            bool outOfRangeChecked = false;
+            if (_combat?.Active == player && _combat.Preview(CombatActionProposal.Attack("player", key, HitLocation.Torso)).Status == CombatActionStatus.OutOfRange)
+            {
+                OpenCalledShot(foe);
+                if (_calledShot != null || !_hud.CombatLogText.Contains("Alvo fora de alcance"))
+                    throw new InvalidDataException($"VATS opened on a creature out of reach, or the log did not say so: '{_hud.CombatLogText}'.");
+                outOfRangeChecked = true;
+            }
 
             // Close in until a turn starts beside the creature with the AP for an aimed blow.
             for (int guard = 0; guard < 200; guard++)
@@ -92,7 +105,7 @@ public partial class TemplePreview
             if (_calledShot != null || attack.Location != HitLocation.Eyes || attack.ActionPointsSpent != cost || attack.Chance != eyes
                 || !_hud.CombatLogText.Contains("mirando os olhos"))
                 throw new InvalidDataException("Choosing the eyes did not strike them for the aimed cost: " + _hud.CombatLogText);
-            GD.Print($"CALLED_SHOT_OK: Ctrl+click on {key} opened the eight CE locations with the fight's odds (torso {torso}%, eyes {eyes}%) at {cost} AP; cancelling spent nothing; the eyes were struck for {cost} AP ({(attack.Hit ? "hit" : "miss")}, roll {attack.Roll}).");
+            GD.Print($"CALLED_SHOT_OK: {(outOfRangeChecked ? "out of reach it opened nothing and logged 'Alvo fora de alcance'; " : "")}Ctrl+click on {key} opened the eight CE locations with the fight's odds (torso {torso}%, eyes {eyes}%) at {cost} AP; cancelling spent nothing; the eyes were struck for {cost} AP ({(attack.Hit ? "hit" : "miss")}, roll {attack.Roll}).");
         }
         finally
         {
@@ -103,9 +116,10 @@ public partial class TemplePreview
     }
 
     /// <summary>
-    /// VATS 3D, fatia 2: in a fight with two creatures VATS opens on the far one, ←/→ moves to the near one without
-    /// leaving VATS or spending AP (same camera, labels now the near one's odds, the aimed part kept), and choosing its
-    /// eyes strikes that creature, not the one VATS opened on.
+    /// VATS 3D, fatia 2: with the 10mm pistol (as the Bloco C checks wield it) in a fight with the nearest creatures, the
+    /// targets VATS cycles through are exactly those the shot can reach; ←/→ moves between two of them without leaving
+    /// VATS or spending AP (same camera, the aimed part kept, labels hidden while the camera moves and fixed once it
+    /// stops), and choosing the eyes strikes the one switched to.
     /// </summary>
     private async Task CheckVatsTargets()
     {
@@ -116,62 +130,72 @@ public partial class TemplePreview
         {
             ResetWalker(); if (!_walkMode) ToggleWalkMode();
             RequestWalk(24508); CompleteReadabilityWalk(); UseDoor(_layout!.Objects.Single(o => o.Source.Offset == FirstDoorOffset).Source.Key);
-            PreviewObject[] creatures = _layout.Objects.Where(o => WorldSession.EncounterPids.Contains(o.Source.Header.Pid) && o.Source.Header.Elevation == _campaign!.Location.Elevation
-                    && Enumerable.Range(0, 6).Any(d => FalloutGrid.Neighbor(o.Source.Header.Tile, d) is int n && _reachable!.Distance(n) >= 0))
-                .OrderBy(o => FalloutGrid.Distance(o.Source.Header.Tile, _campaign!.Location.Hex)).ThenBy(o => o.Source.Offset).Take(2).ToArray();
-            if (creatures.Length < 2) throw new InvalidDataException("VATS targets: the Temple has no two creatures on the player's elevation.");
-            string near = creatures[0].Source.Key, far = creatures[1].Source.Key;
+            string[] keys = _layout.Objects.Where(o => WorldSession.EncounterPids.Contains(o.Source.Header.Pid) && o.Source.Header.Elevation == _campaign!.Location.Elevation)
+                .OrderBy(o => FalloutGrid.Distance(o.Source.Header.Tile, _campaign!.Location.Hex)).ThenBy(o => o.Source.Offset).Take(4).Select(o => o.Source.Key).ToArray();
+            var data = new GameData(_directory!);
+            var prototypes = new PrototypeCatalog(new ResourceCatalog(data.Read));
+            var gunData = WeaponPrototypeData.Read(prototypes.Get(8));
+            var pistol = CombatWeapon.Primary("Pistola 10mm", gunData, AmmoPrototypeData.Read(prototypes.Get(29)), gunData.AmmoCapacity);
             _combatSeed = 2027;
-            StartCombat(new CombatEncounter(_campaign!.Location, new[] { near, far }, "player"));
-            CombatantState player = _combat!.Get("player"), nearFoe = _combat.Get(near);
-            CombatActionProposal Eyes(string id) => CombatActionProposal.Attack("player", id, HitLocation.Eyes);
-            for (int guard = 0; guard < 200; guard++)
+            _combatWeapon = NamedWeapon(pistol);
+            _combat = _campaign!.BeginCombat(new CombatEncounter(_campaign.Location, keys, "player"), pistol, new SeededCombatRandom(2027));
+            AttachThrownClassifier(_combat);
+            OpenCombatView("VATS QA: troca de alvo");
+            CombatantState player = _combat.Get("player");
+            for (int guard = 0; guard < 200 && _combat?.Active is { IsPlayer: false }; guard++) UpdateCombat(EnemyTurnDelay);
+            if (_combat?.Active != player) throw new InvalidDataException("VATS targets: no player turn.");
+            if (_combatWeapon.Name.StartsWith("PID ", StringComparison.Ordinal)) throw new InvalidDataException($"VATS targets: the weapon is named '{_combatWeapon.Name}'.");
+            List<CombatantState> targets = VatsTargets(player);
+            var foes = _combat.Combatants.Where(c => !c.PlayerControlled && c.Alive).ToArray();
+            foreach (CombatantState foe in foes)
             {
-                if (_combat == null) throw new InvalidDataException("VATS targets: the fight ended before an aimed blow.");
-                if (_combat.Active is { IsPlayer: false }) { UpdateCombat(EnemyTurnDelay); continue; }
-                if (_combat.Preview(Eyes(near)).Status == CombatActionStatus.Ready) break;
-                CombatActionPreview plain = _combat.Preview(CombatActionProposal.Attack("player", near));
-                if (plain.Status == CombatActionStatus.OutOfRange && player.StepsAffordable(1) > 0
-                    && _combat.Movement.Path(player, h => FalloutGrid.Distance(h, nearFoe.Hex) <= player.Weapon.Range) is { Length: > 0 } path)
-                    ApplyCombatResult(_combat.Execute(CombatActionProposal.Move("player", path[player.StepsAffordable(path.Length) - 1])));
-                else ApplyCombatResult(_combat.Execute(CombatActionProposal.EndTurn("player")));
+                CombatActionStatus status = _combat.Preview(CombatActionProposal.Attack("player", foe.Id, HitLocation.Torso)).Status;
+                bool reachable = status is CombatActionStatus.Ready or CombatActionStatus.NotEnoughActionPoints;
+                if (targets.Contains(foe) != reachable) throw new InvalidDataException($"VATS targets: {foe.Id} listed {targets.Contains(foe)} though its shot is {status}.");
             }
-            if (_combat?.Active != player || _combat.Preview(Eyes(near)).Status != CombatActionStatus.Ready) throw new InvalidDataException("VATS targets: no turn beside the near creature.");
-            if (!_combat.Get(far).Alive) throw new InvalidDataException("VATS targets: the far creature died before the check.");
+            if (targets.Count < 2) throw new InvalidDataException($"VATS targets: only {targets.Count} of {foes.Length} creatures reachable by the pistol.");
+            string first = targets[0].Id, second = targets[1].Id;
             int before = player.ActionPoints;
 
-            OpenCalledShot(_combat.Get(far));
-            await Frames(2);
+            OpenCalledShot(targets[0]);
             VatsView view = _calledShot ?? throw new InvalidDataException("VATS targets: VATS did not open.");
-            if (_vatsFoeId != far || !view.TargetText.Contains("/2")) throw new InvalidDataException($"VATS targets: opened on {_vatsFoeId}, header '{view.TargetText}'.");
+            for (int frame = 0; frame < 300 && !view.Revealed; frame++) await Frames(1);
+            if (!view.Revealed || _vatsFoeId != first || !view.TargetText.Contains($"/{targets.Count}"))
+                throw new InvalidDataException($"VATS targets: opened on {_vatsFoeId}, header '{view.TargetText}', revealed {view.Revealed}.");
+            // The labels stay where they were placed while the creature (paused) and the camera (settled) stay still.
+            Vector2 placed = view.LabelPosition(HitLocation.Head);
+            await Frames(20);
+            if (view.LabelPosition(HitLocation.Head) != placed) throw new InvalidDataException($"VATS targets: the head label moved {placed} → {view.LabelPosition(HitLocation.Head)}.");
             Camera3D? camera = GetViewport().GetCamera3D();
             view.ButtonFor(HitLocation.Eyes).EmitSignal(Control.SignalName.FocusEntered);
-            // ← / → (or the arrows) step through the fight's targets; the near creature is the other one.
-            int steps = 0;
-            while (_vatsFoeId != near && steps++ < 2) view.NextTargetButton.EmitSignal(Button.SignalName.Pressed);
-            await Frames(2);
-            if (_vatsFoeId != near || _calledShot != view || GetViewport().GetCamera3D() != camera || player.ActionPoints != before)
+            view.NextTargetButton.EmitSignal(Button.SignalName.Pressed);
+            if (view.Revealed) throw new InvalidDataException("VATS targets: the labels stayed up while the camera moved.");
+            for (int frame = 0; frame < 300 && !view.Revealed; frame++) await Frames(1);
+            if (_vatsFoeId != second || _calledShot != view || GetViewport().GetCamera3D() != camera || player.ActionPoints != before)
                 throw new InvalidDataException($"VATS targets: switching left VATS, changed camera or spent AP (foe {_vatsFoeId}, AP {player.ActionPoints}/{before}).");
             if (view.HighlightedLocation != HitLocation.Eyes) throw new InvalidDataException($"VATS targets: the aimed part was not kept ({view.HighlightedLocation}).");
             foreach (HitLocation location in VatsAnatomy.Locations)
             {
-                CombatActionPreview odds = _combat.Preview(CombatActionProposal.Attack("player", near, location));
+                CombatActionPreview odds = _combat.Preview(CombatActionProposal.Attack("player", second, location));
                 string text = view.ButtonFor(location).Text;
                 if (odds.ToHit is { } hit && !text.Contains($"{hit.Chance}%")) throw new InvalidDataException($"VATS targets: {location} shows '{text}', the rules {hit.Chance}%.");
             }
-            int eyes = _combat.Preview(Eyes(near)).ToHit!.Chance;
-            if (_capture != null) { await Frames(20); await Capture(Path.ChangeExtension(_capture, "vats-switch.png")); }
+            if (_capture != null) { await Frames(10); await Capture(Path.ChangeExtension(_capture, "vats-switch.png")); }
+            CombatActionPreview eyes = _combat.Preview(CombatActionProposal.Attack("player", second, HitLocation.Eyes));
+            if (eyes.Status != CombatActionStatus.Ready) throw new InvalidDataException($"VATS targets: the eyes of {second} are {eyes.Status}.");
             view.ButtonFor(HitLocation.Eyes).EmitSignal(Button.SignalName.Pressed);
             view.ExecuteButton.EmitSignal(Button.SignalName.Pressed);
             AttackResolved attack = _combat!.Log.OfType<AttackResolved>().Last(a => a.AttackerId == "player");
-            if (_calledShot != null || attack.TargetId != near || attack.Location != HitLocation.Eyes || attack.Chance != eyes)
+            if (_calledShot != null || attack.TargetId != second || attack.Location != HitLocation.Eyes || attack.Chance != eyes.ToHit!.Chance)
                 throw new InvalidDataException($"VATS targets: the switched target was not the one struck ({attack.TargetId}, {attack.Location}, {attack.Chance}%).");
             for (int frame = 0; frame < 900 && VatsQueueBusy; frame++) await Frames(1);
             if (VatsQueueBusy || GetViewport().GetCamera3D() != _camera || Engine.TimeScale != 1) throw new InvalidDataException("VATS targets: the playback did not hand back the isometric camera.");
-            GD.Print($"VATS_TARGETS_OK: VATS opened on {far}, stepped to {near} in {steps} step(s) without spending AP or leaving VATS, kept the eyes, and struck {near}'s eyes at {eyes}% ({(attack.Hit ? "hit" : "miss")}).");
+            GD.Print($"VATS_TARGETS_OK: with '{_combatWeapon.Name}' VATS listed the {targets.Count} of {foes.Length} creatures the shot reaches, opened on {first} with fixed labels, "
+                + $"stepped to {second} without spending AP or leaving VATS, kept the eyes, and struck {second}'s eyes at {eyes.ToHit!.Chance}% ({(attack.Hit ? "hit" : "miss")}).");
         }
         finally
         {
+            _vatsRun.Clear();
             _combatSeed = null; DiscardCombat(); _combatEncounters = encounters; _checkingNavigation = checking;
             if (checkpointBefore != null) File.WriteAllBytes(CheckpointPath, checkpointBefore); else if (File.Exists(CheckpointPath)) File.Delete(CheckpointPath);
             ResetWalker(); if (_walkMode != walking) ToggleWalkMode();
@@ -344,5 +368,47 @@ public partial class TemplePreview
             if (checkpointBefore != null) File.WriteAllBytes(CheckpointPath, checkpointBefore); else if (File.Exists(CheckpointPath)) File.Delete(CheckpointPath);
             ResetWalker(); if (_walkMode != walking) ToggleWalkMode();
         }
+    }
+
+    /// <summary>
+    /// VATS 3D on Mr. Handy (Klamath Canyon, kcrob): the manipulators, motivators (its jet), regulator, sensors and CPU each
+    /// light their own part of the FO4 model. With --capture, one picture per part.
+    /// </summary>
+    private async Task CheckVatsHandy()
+    {
+        async Task Frames(int count) { for (int i = 0; i < count; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
+        if (_campaign?.CurrentMap != PrologueWorldMap.Canyon) throw new InvalidDataException($"VATS Mr. Handy: started on map {_campaign?.CurrentMap}, not the Canyon.");
+        PreviewObject robot = _layout!.Objects.Single(o => o.Source.Header.Tile == 18472 && o.Source.Header.Pid == KlamathCreatureCatalog.MrHandyPid);
+        if (!_walkMode) ToggleWalkMode();
+        if (RequestWalk(18670).Status != RouteStatus.Ready) throw new InvalidDataException("VATS Mr. Handy: no route to the robot.");
+        _walker!.Advance(2000); UpdateWalkerPosition(); RefreshReachability();
+        var data = new GameData(_directory!);
+        var prototypes = new PrototypeCatalog(new ResourceCatalog(data.Read));
+        var gunData = WeaponPrototypeData.Read(prototypes.Get(8));
+        var pistol = CombatWeapon.Primary("Pistola 10mm", gunData, AmmoPrototypeData.Read(prototypes.Get(29)), gunData.AmmoCapacity);
+        _combatWeapon = NamedWeapon(pistol);
+        _combat = _campaign.BeginCombat(new CombatEncounter(_campaign.Location, new[] { robot.Source.Key }, "player"), pistol, new SeededCombatRandom(2030));
+        AttachThrownClassifier(_combat);
+        OpenCombatView("VATS QA: Mr. Handy");
+        CombatantState player = _combat.Get("player");
+        for (int guard = 0; guard < 200 && _combat?.Active is { IsPlayer: false }; guard++) UpdateCombat(EnemyTurnDelay);
+        if (_combat?.Active != player) throw new InvalidDataException("VATS Mr. Handy: no player turn.");
+        player.ActionPoints = Math.Max(player.ActionPoints, 10);
+        OpenCalledShot(_combat.Get(robot.Source.Key));
+        VatsView view = _calledShot ?? throw new InvalidDataException($"VATS Mr. Handy: VATS did not open ({_hud.CombatLogText}).");
+        for (int frame = 0; frame < 300 && !view.Revealed; frame++) await Frames(1);
+        if (_vatsTarget?.Slots is not { } slots) throw new InvalidDataException("VATS Mr. Handy: no anatomy.");
+        // combat.msg 1170s on Mr. Handy's own rig: arms on its three hanging arms, motivators on the jet, regulator on the ring.
+        if (!slots[HitLocation.LeftArm].SequenceEqual(new[] { VatsBodySlot.HandyArm0, VatsBodySlot.HandyArm1 }) || !slots[HitLocation.RightArm].SequenceEqual(new[] { VatsBodySlot.HandyArm2 }) || !slots[HitLocation.RightLeg].SequenceEqual(new[] { VatsBodySlot.Pelvis })
+            || !slots[HitLocation.Groin].SequenceEqual(new[] { VatsBodySlot.Ring }) || !slots[HitLocation.Eyes].SequenceEqual(new[] { VatsBodySlot.Eyes }))
+            throw new InvalidDataException($"VATS Mr. Handy: parts {string.Join("; ", slots.Select(kv => $"{kv.Key}={string.Join(",", kv.Value)}"))}.");
+        foreach (HitLocation location in new[] { HitLocation.LeftArm, HitLocation.RightArm, HitLocation.RightLeg, HitLocation.Groin, HitLocation.Eyes })
+        {
+            view.ButtonFor(location).EmitSignal(Control.SignalName.FocusEntered);
+            if (_capture != null) { await Frames(6); await Capture(Path.ChangeExtension(_capture, $"vats-handy-{location}.png")); }
+        }
+        GD.Print($"VATS_HANDY_OK: Mr. Handy's manipulators sit on its hanging arms, its motivators on the jet, its regulator on the ring and its sensors on the eye stalks ('{view.LocationLabel(HitLocation.RightLeg)}', '{view.LocationLabel(HitLocation.Groin)}').");
+        CloseCalledShot();
+        DiscardCombat();
     }
 }
