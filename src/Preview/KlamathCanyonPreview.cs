@@ -394,23 +394,17 @@ void fragment() {
     {
         if (_layout == null || _klamathCanyonPlan == null) return;
 
-        // Place classic Fallout visceral crimson blood pools squarely beneath both dead Enclave Power Armor soldiers!
-        // Flattened cleanly onto the earth (scaleYMult=0.18) so blood pools under chest/shoulders without obscuring the armor.
-        (int Tile, string AssetPath, float Width, float Yaw, double Dx, double Dz)[] pools =
+        // FO4 blood decals under both dead Enclave soldiers, projected onto the earth beneath their chests.
+        (int Tile, double Width, float Yaw, double Dx, double Dz)[] pools =
         {
-            (KlamathCanyonCatalog.EnclaveWestCorpseTile, KlamathCanyonCatalog.BloodPoolLargeAsset,  1.82f, 0.35f,  0.56,  0.22),
-            (KlamathCanyonCatalog.EnclaveSeCorpseTile,   KlamathCanyonCatalog.BloodPoolMediumAsset, 1.38f, 1.90f, -0.14,  0.10),
+            (KlamathCanyonCatalog.EnclaveWestCorpseTile, 1.9, 0.35f, 0.56, 0.22),
+            (KlamathCanyonCatalog.EnclaveSeCorpseTile, 1.5, 1.90f, -0.14, 0.10),
         };
-        for (int i = 0; i < pools.Length; i++)
+        foreach (var p in pools)
         {
-            var p = pools[i];
-            ArroyoAsset? bloodAsset = LoadArroyoAsset(p.AssetPath);
-            if (bloodAsset == null) continue;
             GroundPoint raw = FalloutGrid.HexCenter(p.Tile) - _layout.Origin;
             GroundPoint pos = new(raw.X + p.Dx, raw.Z + p.Dz);
-            float gy = _klamathCanyonPlan.SampleTerrainHeight(pos);
-            Transform3D tf = GroundedTransform(bloodAsset, Point(pos, gy + 0.005f), p.Width, p.Yaw, sinkY: 0.002f, scaleYMult: 0.18f);
-            SpawnKlamathSingleNode(parent, $"EnclaveCorpseBloodPool_{i}", bloodAsset, tf, castShadow: false);
+            PlaceFo4GoreSet(Fo4GoreCatalog.BloodOnly(p.Tile, p.Width), Point(pos, _klamathCanyonPlan.SampleTerrainHeight(pos)), p.Yaw, parent, null);
         }
     }
 

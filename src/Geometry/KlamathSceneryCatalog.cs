@@ -37,7 +37,8 @@ public sealed record KlamathPropSpec(
     bool PlaceAtSidewalkCurb = false,
     bool AvoidWallClip = false,
     bool SuppressOnAsphaltOrInterior = false,
-    float TiltRollRadians = 0f);
+    float TiltRollRadians = 0f,
+    string? GoreSet = null);
 
 /// <summary>
 /// Pure .NET planned prop placement produced after multi-tile furniture/wreck pair fusion
@@ -131,22 +132,11 @@ public static class KlamathSceneryCatalog
     public const string UpperBlastParapetAsset = KitV2Dir + "Kla_V2_UpperBlastParapet_2m.glb";
     public const string RuinedRoofCraterRimAsset = KitV2Dir + "Kla_V2_RuinedRoof_CraterRim_2m.glb";
 
-    // FO4 campfire
+    // FO4 campfire (the slaughterhouse gore is in Fo4GoreCatalog)
     public const string Fo4CampfireAsset = "res://Assets/Props/Fo4Campfire/CampFireMed01_Off_NoSkirt.glb";
     /// <summary>CampFireMed01_Off_NoSkirt bounds (FO4 units, Y up): widest 100.94 across, lowest point 3.71 (the logs);
     /// the ash mound of the full model, left out, tops out at 13.66.</summary>
     public const float Fo4CampfireWidthUnits = 100.9375f, Fo4CampfireBottomUnits = 3.71484375f, Fo4CampfireGroundUnits = 13.6640625f;
-
-    // Classic Fallout 2 Dunton Slaughterhouse Gore GLBs
-    public const string GoreBloodPoolLgAsset = PropsDir + "Kla_Gore_BloodPool_Lg.glb";
-    public const string GoreBloodPoolMdAsset = PropsDir + "Kla_Gore_BloodPool_Md.glb";
-    public const string GoreEntrailsHeapAsset = PropsDir + "Kla_Gore_EntrailsHeap.glb";
-    public const string GoreBrahminButcheredAAsset = PropsDir + "Kla_Gore_BrahminButchered_A.glb";
-    public const string GoreBrahminButcheredBAsset = PropsDir + "Kla_Gore_BrahminButchered_B.glb";
-    public const string GoreBrahminExplodedAsset = PropsDir + "Kla_Gore_BrahminExploded.glb";
-    public const string GoreButcherTableAsset = PropsDir + "Kla_Gore_ButcherTable.glb";
-    public const string GoreBloodBarrelAsset = PropsDir + "Kla_Gore_BloodBarrel.glb";
-    public const string GoreDeadBonesBloodyAsset = PropsDir + "Kla_Gore_DeadBonesBloody.glb";
 
     /// <summary>Resolves genuine Fallout 4 sculpted 3D street, broken curb, storm drain, manhole, and asphalt rubble KitV2 GLBs.</summary>
     public static string StreetPropAsset(KlamathStreetPropKind kind, int variantSeed) => kind switch
@@ -291,8 +281,9 @@ public static class KlamathSceneryCatalog
             return new(PropsDir + "Kla_Classic_BedStone.glb", 2.15f, 0.80f, KlamathPropCategory.Furniture, "Double Bed", YawRadians: 0f, PreserveNativeScale: true, SnapHeadboardToWall: true);
 
         // --- 3. Authentic Fallout 2 Tables, Pool Table, Home Office Desk, Corner Computer Desk & Tabletop Container (Reviews 11, 21, 22, 23, 24, 25) ---
+        // FO4 gore sets (Fo4GoreCatalog): the asset is the set's main piece, at its FO4 scale (width = its widest side).
         if (s == "table7")
-            return new(GoreButcherTableAsset, 1.88f, 0.96f, KlamathPropCategory.Furniture, "Butcher's Table", YawRadians: 0f, PreserveNativeScale: true, AvoidWallClip: true);
+            return new(Fo4GoreCatalog.Asset("IndustrialMetalTableLarge01"), 131.1f * 0.0128f, 10f, KlamathPropCategory.Furniture, "Butcher's Table", YawRadians: 0f, AvoidWallClip: true, GoreSet: Fo4GoreCatalog.ButcherTable.Name);
         if (s == "tbl1000")
             return new(PropsDir + "Kla_Classic_TableRound.glb", 1.02f, 0.74f, KlamathPropCategory.Furniture, "Round Table", AvoidWallClip: true);
         if (s == "tbl2000")
@@ -423,7 +414,7 @@ public static class KlamathSceneryCatalog
 
         // --- 9. Rusted Metal Oil Drums, Stacked 2-Drums (Rev 14) & Slaughterhouse Blood Drums ---
         if (s is "barrel04" or "barrel05")
-            return new(GoreBloodBarrelAsset, 0.64f, 0.94f, KlamathPropCategory.Clutter, "Blood Barrel", YawRadians: (v % 6) * 1.04f, PreserveNativeScale: true, AvoidWallClip: true);
+            return new(Fo4GoreCatalog.Asset("MetalBarrel01"), 53.2f * 0.0128f, 10f, KlamathPropCategory.Clutter, "Blood Barrel", YawRadians: (v % 6) * 1.04f, AvoidWallClip: true, GoreSet: Fo4GoreCatalog.BloodBarrel.Name);
         if (s == "barrel")
             return new(PropsDir + "Kla_Prop_OilDrumBio.glb", 0.62f, 0.90f, KlamathPropCategory.Clutter, "Metal Drum", YawRadians: (v % 6) * 1.04f, PreserveNativeScale: true, AvoidWallClip: true);
         if (s == "barrel4")
@@ -535,9 +526,9 @@ public static class KlamathSceneryCatalog
         if (s is "bowl1" or "bowl2")
             return new(PropsDir + "Kla_Prop_ShallowPan.glb", 0.42f, 0.11f, KlamathPropCategory.Clutter, "Pan", PreserveNativeScale: true);
         if (s == "dedbrom2" || s.StartsWith("dedbrom", StringComparison.Ordinal))
-            return new(GoreBrahminExplodedAsset, 2.10f, 0.55f, KlamathPropCategory.Clutter, "Butchered Brahmin Remains", YawRadians: (v % 6) * 1.04f, PreserveNativeScale: true);
+            return new(Fo4GoreCatalog.Asset("ButcherMeat03_NoHook"), 92.9f * 0.0128f, 10f, KlamathPropCategory.Clutter, "Butchered Brahmin Remains", YawRadians: (v % 6) * 1.04f, GoreSet: Fo4GoreCatalog.BrahminExploded.Name);
         if (s == "bone05")
-            return new(GoreDeadBonesBloodyAsset, 1.15f, 0.32f, KlamathPropCategory.Clutter, "Bloody Carcass Bones", YawRadians: 0.35f, PreserveNativeScale: true);
+            return new(Fo4GoreCatalog.Asset("BrahminSkull"), 43f * 0.0128f, 10f, KlamathPropCategory.Clutter, "Bloody Carcass Bones", YawRadians: 0.35f, GoreSet: Fo4GoreCatalog.BoneHeap.Name);
         if (s == "arbones")
             return new(ContainersDir + "BonesRibCagePelvis.glb", 0.85f, 0.32f, KlamathPropCategory.Clutter, "Animal Bones");
         if (s is "pelt2itm" or "pelt1itm")

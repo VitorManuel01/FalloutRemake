@@ -327,7 +327,7 @@ internal static class KlamathTests
             Assert(!barrelSpec.AnimatedFlame && !barrelSpec.EmitWarmLight && barrelSpec.AssetPath.Contains("OilDrum", StringComparison.Ordinal),
                 "Klamath barrel.frm must be an unlit metal oil drum, never a flaming wooden barrel.");
             KlamathPropSpec bloodBarrelSpec = KlamathSceneryCatalog.TryResolveProp("barrel04.frm", 14287)!;
-            Assert(bloodBarrelSpec.AssetPath == KlamathSceneryCatalog.GoreBloodBarrelAsset, "barrel04.frm must map to Kla_Gore_BloodBarrel.glb.");
+            Assert(bloodBarrelSpec.GoreSet == Fo4GoreCatalog.BloodBarrel.Name, "barrel04.frm must be FO4's blood barrel set.");
             KlamathPropSpec fireSpec = KlamathSceneryCatalog.TryResolveProp("woodfire.frm", 22958)!;
             Assert(fireSpec.AssetPath == KlamathSceneryCatalog.Fo4CampfireAsset && fireSpec.AnimatedFlame, "woodfire.frm must map to FO4's CampFireMed01_Off.");
             KlamathPropSpec cartSpec = KlamathSceneryCatalog.TryResolveProp("cart1.frm", 28106)!;
@@ -350,10 +350,10 @@ internal static class KlamathTests
             KlamathPropSpec bedSpec = KlamathSceneryCatalog.TryResolveProp("ss122.frm", 26299)!;
             Assert(bedSpec.SnapHeadboardToWall, "Wooden/stone beds must snap headboard flush against nearest wall.");
             KlamathPropSpec butcherSpec = KlamathSceneryCatalog.TryResolveProp("table7.frm", 14289)!;
-            Assert(butcherSpec.AssetPath == KlamathSceneryCatalog.GoreButcherTableAsset, "table7.frm must map to Kla_Gore_ButcherTable.glb.");
+            Assert(butcherSpec.GoreSet == Fo4GoreCatalog.ButcherTable.Name, "table7.frm must be FO4's butcher table set.");
             KlamathPropSpec dedbromSpec = KlamathSceneryCatalog.TryResolveProp("dedbrom2.frm", 15298)!;
-            Assert(dedbromSpec.Category != KlamathPropCategory.SuppressOnly && dedbromSpec.AssetPath == KlamathSceneryCatalog.GoreBrahminExplodedAsset,
-                "dedbrom2.frm must render as Kla_Gore_BrahminExploded.glb.");
+            Assert(dedbromSpec.Category != KlamathPropCategory.SuppressOnly && dedbromSpec.GoreSet == Fo4GoreCatalog.BrahminExploded.Name,
+                "dedbrom2.frm must render as FO4's exploded brahmin set.");
 
             // 3. Multi-tile pair fusion (ss122 rot=0+1, car5 adjacent pair, ltable3+4)
             var baseObj = WorldTests.Map(9, 0).ObjectLayers[0].Objects[0];
@@ -449,19 +449,11 @@ internal static class KlamathTests
                 KlamathSceneryCatalog.PropsDir + "Kla_Prop_LongTable.glb",
                 KlamathSceneryCatalog.PropsDir + "Kla_Prop_TabletopContainer.glb",
                 KlamathSceneryCatalog.PropsDir + "Kla_Prop_Toilet.glb",
-                KlamathSceneryCatalog.GoreBloodPoolLgAsset,
-                KlamathSceneryCatalog.GoreBloodPoolMdAsset,
-                KlamathSceneryCatalog.GoreEntrailsHeapAsset,
-                KlamathSceneryCatalog.GoreBrahminButcheredAAsset,
-                KlamathSceneryCatalog.GoreBrahminButcheredBAsset,
-                KlamathSceneryCatalog.GoreBrahminExplodedAsset,
-                KlamathSceneryCatalog.GoreButcherTableAsset,
-                KlamathSceneryCatalog.GoreBloodBarrelAsset,
-                KlamathSceneryCatalog.GoreDeadBonesBloodyAsset,
-            })
+            }.Concat(Fo4GoreCatalog.All.SelectMany(g => g.Parts.Select(part => part.Asset)))
+             .Concat(Fo4GoreCatalog.BloodTextures.Select(Fo4GoreCatalog.BloodTexture)))
             {
                 string diskPath = Path.Combine(repoRoot, resPath.Replace("res://", "").Replace('/', Path.DirectorySeparatorChar));
-                Assert(File.Exists(diskPath), $"Missing Klamath Props V2 / Gore GLB on disk: {diskPath}");
+                Assert(File.Exists(diskPath), $"Missing Klamath Props V2 / FO4 gore asset on disk: {diskPath}");
             }
 
             // 5. Downtown authored dead critters (hp == 0, DamageFlags.Dead) are recognized as corpses by WorldSession.IsCorpse!

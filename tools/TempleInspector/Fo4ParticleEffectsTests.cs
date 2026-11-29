@@ -91,6 +91,26 @@ internal static class Fo4ParticleEffectsTests
             Assert(Near(fire.AspectAt(0), 1.1) && Near(fire.AspectAt(17.4), 0.8) && Near(fire.AspectAt(100), 0.5), "speed to aspect");
         });
 
+        check("FO4 gore sets are FO4 models and FO4 blood decals, found by the names the Klamath catalog gives", () =>
+        {
+            var sets = Fo4GoreCatalog.All.ToList();
+            Assert(sets.Select(g => g.Name).Distinct().Count() == sets.Count, "set names are unique");
+            foreach (Fo4GoreSet set in sets)
+            {
+                Assert(Fo4GoreCatalog.ByName(set.Name) == set, $"{set.Name} is found by name");
+                Assert(set.Parts.Count > 0 && set.Parts.All(p => p.Asset.StartsWith(Fo4GoreCatalog.GoreDir, StringComparison.Ordinal) && p.Asset.EndsWith(".glb", StringComparison.Ordinal)),
+                    $"{set.Name}: FO4 models under {Fo4GoreCatalog.GoreDir}");
+                Assert(set.Blood.Count > 0 && set.Blood.All(b => Fo4GoreCatalog.BloodTextures.Contains(b.Texture) && b.Width > 0), $"{set.Name}: FO4 blood decals");
+            }
+            // Corpses that keep their own bodies get blood only; every variant picks a smear and a drip that exist.
+            for (int v = -3; v < 40; v++)
+            {
+                Fo4GoreSet blood = Fo4GoreCatalog.BloodOnly(v, 1.4);
+                Assert(blood.Parts.Count == 0 && blood.Blood.Count == 2 && blood.Blood.All(b => Fo4GoreCatalog.BloodTextures.Contains(b.Texture)), $"blood-only variant {v}");
+            }
+            Assert(KlamathSceneryCatalog.TryResolveProp("bone05.frm", 1)?.GoreSet == Fo4GoreCatalog.BoneHeap.Name, "bone05 is FO4's bone heap");
+        });
+
         check("FO4 axes and the flicker light's curve and shake", () =>
         {
             Vec3d up = Fo4Axes.ToGodot(new Vec3d(0, 0, 1)), forward = Fo4Axes.ToGodot(new Vec3d(0, 1, 0));

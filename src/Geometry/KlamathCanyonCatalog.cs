@@ -78,10 +78,6 @@ public static class KlamathCanyonCatalog
     public const string GreenShrubAAsset = CanyonDir + "Kla_Canyon_GreenShrub_A.glb";
     public const string GreenShrubBAsset = CanyonDir + "Kla_Canyon_GreenShrub_B.glb";
 
-    // Classic Fallout blood pools under the two dead Enclave Power Armor soldiers
-    public const string BloodPoolLargeAsset = KlamathPropsDir + "Kla_Gore_BloodPool_Lg.glb";
-    public const string BloodPoolMediumAsset = KlamathPropsDir + "Kla_Gore_BloodPool_Md.glb";
-
     public static bool IsKlamathCanyonMap(int mapId) => mapId == CanyonMapId;
 
     public static bool IsVertibirdPid(int pid) => pid is >= VertibirdFirstPid and <= VertibirdLastShadowPid;

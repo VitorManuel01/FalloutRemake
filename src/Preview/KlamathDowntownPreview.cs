@@ -552,6 +552,14 @@ public partial class TemplePreview
             if (spec.WallMounted && _klamathWallPlan != null)
                 (worldPos, yaw, skipMeshOverDoor) = SnapToNearestKlamathWall(placePos, spec, yaw, _klamathWallPlan);
 
+            if (!skipMeshOverDoor && Fo4GoreCatalog.ByName(spec.GoreSet) is { } goreSet)
+            {
+                // A FO4 gore set (butcher's table, blood barrel, brahmin gibs, bones): its models and blood decals.
+                if (!PlaceFo4GoreSet(goreSet, worldPos, yaw, propsNode, propBatches)) _klamathMissingCount++;
+                _klamathPropCount++;
+                return;
+            }
+
             if (!skipMeshOverDoor)
             {
                 Transform3D tf = BuildKlamathPropTransform(asset.Bounds, worldPos, spec, yaw);
@@ -1467,35 +1475,26 @@ public partial class TemplePreview
     }
 
     /// <summary>
-    /// Spawns classic Fallout 2 visceral gore (butchered gutted Brahmin carcasses, exploded gibs, glossy wet arterial
-    /// crimson blood pools, and spilled coiled intestines) for every authored dead critter in Dunton's Slaughterhouse (Item 9!).
-    /// Preserves every source <see cref="StaticBody3D"/> transform, picking ID, and lootability intact.
+    /// The slaughterhouse's dead critters as FO4 remains (<see cref="Fo4GoreCatalog"/>): a dead brahmin becomes FO4's
+    /// brahmin carcass, an exploded one (death frame 59) FO4's scattered cuts and bones, a pig rat
+    /// FO4's mole rat carcass, each in its FO4 blood; dead geckos and dogs keep their 3D bodies over FO4 blood decals.
+    /// The source <see cref="StaticBody3D"/> keeps its transform, picking and loot.
     /// </summary>
     private void BuildKlamathSlaughterhouseGore(Node3D propsNode, Dictionary<string, List<Transform3D>> propBatches)
     {
         if (_layout == null || _campaign == null) return;
 
-        void AddGore(string assetPath, GroundPoint pos, float yaw, float scale = 1.0f, float wallMargin = 0.85f)
+        void AddSet(Fo4GoreSet set, GroundPoint pos, float yaw)
         {
-            ArroyoAsset? asset = LoadArroyoAsset(assetPath);
-            if (asset == null) { _klamathMissingCount++; return; }
-            GroundPoint cleanPos = _klamathWallPlan != null
-                ? PushClearOfKlamathWalls(pos, new KlamathPropSpec(assetPath, wallMargin * 2.5f, 0.5f, KlamathPropCategory.Clutter, "Gore", PreserveNativeScale: true), asset.Bounds, yaw, _klamathWallPlan)
-                : pos;
-            float gy = _klamathTerrainPlan?.SampleSurfaceHeight(cleanPos) ?? 0f;
-            Vector3 wp = Point(cleanPos, gy + 0.004f);
-            Vector3 sz = asset.Bounds.Size;
-            Vector3 cOff = new(-(asset.Bounds.Position.X + sz.X * 0.5f), -asset.Bounds.Position.Y, -(asset.Bounds.Position.Z + sz.Z * 0.5f));
-            var tf = new Transform3D(Basis.Identity, wp)
-                * new Transform3D(new Basis(Vector3.Up, yaw).Scaled(Vector3.One * scale), Vector3.Zero)
-                * new Transform3D(Basis.Identity, cOff);
-            if (!propBatches.TryGetValue(assetPath, out var list))
-                propBatches[assetPath] = list = new List<Transform3D>();
-            list.Add(tf);
+            GroundPoint clean = pos;
+            if (_klamathWallPlan != null && set.Parts.Count > 0 && LoadArroyoAsset(set.Parts[0].Asset) is { } main)
+                clean = PushClearOfKlamathWalls(pos, new KlamathPropSpec(set.Parts[0].Asset, (float)(main.Bounds.Size.X * set.MetresPerUnit), 10f,
+                    KlamathPropCategory.Clutter, "Gore"), main.Bounds, yaw, _klamathWallPlan);
+            float gy = _klamathTerrainPlan?.SampleSurfaceHeight(clean) ?? 0f;
+            if (!PlaceFo4GoreSet(set, Point(clean, gy), yaw, propsNode, propBatches)) _klamathMissingCount++;
             _klamathPropCount++;
         }
 
-        int brahminIdx = 0;
         foreach (PreviewObject obj in _layout.Objects)
         {
             if (!FriendlyIsCorpse(obj)) continue;
@@ -1503,32 +1502,17 @@ public partial class TemplePreview
             int anim = (obj.Source.Header.Fid >> 16) & 0xFF;
             float yaw = CreatureYaw(FalloutGrid.Facing(obj.Source.Header.Rotation));
 
-            if (pid == BrahminPid)
+            if (pid == BrahminPid || pid == KlamathSceneryCatalog.PigRatPid)
             {
-                // Replace intact Brahmin rig visuals with visceral gutted/exploded Fallout 2 Brahmin gore carcass!
                 if (_bodies.TryGetValue(obj.Source.Key, out StaticBody3D? body))
                     SuppressAllKlamathBodyVisuals(body);
-                string gorePath = anim == 59
-                    ? KlamathSceneryCatalog.GoreBrahminExplodedAsset
-                    : (brahminIdx++ % 2 == 0
-                        ? KlamathSceneryCatalog.GoreBrahminButcheredAAsset
-                        : KlamathSceneryCatalog.GoreBrahminButcheredBAsset);
-                AddGore(gorePath, obj.Position, yaw, scale: 1.02f);
-            }
-            else if (pid == KlamathSceneryCatalog.PigRatPid)
-            {
-                // Classic Fallout 2 exploded bloody PigRat gore pile beside the slaughterhouse blood barrels!
-                if (_bodies.TryGetValue(obj.Source.Key, out StaticBody3D? body))
-                    SuppressAllKlamathBodyVisuals(body);
-                AddGore(KlamathSceneryCatalog.GoreEntrailsHeapAsset, obj.Position, yaw, scale: 1.05f);
+                Fo4GoreSet set = pid == KlamathSceneryCatalog.PigRatPid ? Fo4GoreCatalog.PigRatCarcass
+                    : anim == 59 ? Fo4GoreCatalog.BrahminExploded
+                    : Fo4GoreCatalog.BrahminCarcass;
+                AddSet(set, obj.Position, yaw);
             }
             else
-            {
-                // Dead Golden Gecko & Dead Dog: keep posed dead 3D critter lying flat ON TOP of a glossy arterial crimson blood pool + viscera!
-                AddGore(KlamathSceneryCatalog.GoreBloodPoolMdAsset, obj.Position, yaw, scale: 1.18f);
-                if (pid == DogPid)
-                    AddGore(KlamathSceneryCatalog.GoreEntrailsHeapAsset, new GroundPoint(obj.Position.X + 0.36, obj.Position.Z - 0.18), yaw + 0.8f, scale: 0.52f);
-            }
+                AddSet(Fo4GoreCatalog.BloodOnly(obj.Source.Offset, pid == DogPid ? 1.6 : 1.3), obj.Position, yaw);
         }
     }
 
