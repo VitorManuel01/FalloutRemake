@@ -827,6 +827,8 @@ public partial class TemplePreview
                     lines.Add($"Você troca para {hand.Blow} (0 AP)"); break;
                 case CombatantFleeing fleeing:
                     lines.Add($"{CombatName(fleeing.CombatantId)} foge"); break;
+                case CombatantTaunted taunt:
+                    ShowCombatTaunt(taunt); break;
                 case CombatantDisengaged gone:
                     lines.Add($"{CombatName(gone.CombatantId)} deixa a luta com {gone.HitPoints} HP"); break;
                 case HealingUsed used:

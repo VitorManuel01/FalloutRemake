@@ -11,19 +11,19 @@ namespace FalloutRemake.Runtime.Combat;
 /// - flee when crippled as hurt_too_much fears or below min_hp (_ai_run_away), and keep fleeing;
 /// - pick the danger (_ai_danger_source: whoHitMe while it lives, then the attackers of itself and its friends);
 /// - distance preferences, then _ai_try_attack: approach along the CE pathfinder route to the target's hex, called shots
-///   (called_freq, IN 5 on normal difficulty), attack while AP last; flee when even point blank the chance is below min_to_hit;
+///   (called_freq, IN 5 on normal difficulty, at any critter), attack while AP last; flee when even point blank the chance is below min_to_hit;
 /// - disengage when the danger stands beyond max_dist with no friend near; keep 10 hexes from a friend's corpse whose
 ///   killer it never saw.
 /// - a held weapon: _ai_pick_hit_mode chooses its second mode (a burst) by area_attack_mode, secondary_freq and best_weapon;
 ///   an unsafe burst (_combat_safety_invalidate_weapon) picks again; an empty gun reloads from the carried stacks or is put
 ///   away; a blow it cannot afford falls back to its own blow for the turn (_ai_switch_weapons with nothing else carried).
-/// No drugs, ground items, inventory weapon search or taunts. Flanking and the blocked-shot reposition are the remake's own,
+/// - taunts (_combatai_msg) when it runs away, takes its first step closer and attacks, with CombatSession.Taunts.
+/// No drugs, ground items or inventory weapon search. Flanking and the blocked-shot reposition are the remake's own,
 /// only with <see cref="CombatSession.TacticalApproach"/>.
 /// </summary>
 public static class CombatAi
 {
-    // HIT_MODE_PUNCH: _ai_called_shot passes the hit mode where _determine_to_hit expects the location (CE bug kept).
-    const HitLocation PunchAsLocation = HitLocation.RightLeg;
+    // _ai_called_shot on normal combat difficulty (easy 7, hard 3; the remake has no difficulty setting yet).
     const int CalledShotIntelligence = 5;
 
     public static CombatEvent[] TakeTurn(CombatSession session)
@@ -205,7 +205,7 @@ public static class CombatAi
                     if (Player is { } player && actor.WhoHitMe != player.Id && Distance(player) > 5) MoveStepsCloser(player, Distance(player) - 5);
                     break;
                 case AiPacket.Charge:
-                    if (target != null) MoveStepsCloser(target, actor.ActionPoints);
+                    if (target != null) MoveStepsCloser(target, actor.ActionPoints, taunt: true);
                     break;
                 case AiPacket.Snipe:
                     if (target == null || Distance(target) >= 10) break;
@@ -220,6 +220,8 @@ public static class CombatAi
         {
             if (actor.Team != target.Team) actor.WhoHitMe = target.Id;
             int actionPoints = actor.ActionPoints;
+            // Only the first step closer taunts (AI_MESSAGE_TYPE_MOVE).
+            bool taunt = true;
             if (actor.Weapon.IsItem)
             {
                 PickHitMode(target);
@@ -245,13 +247,15 @@ public static class CombatAi
                         if (actor.Immobile) return;
                         if (session.TacticalApproach && TryRepositionForBlockedShot(target)) break;
                         int beforeBlocked = actor.Hex;
-                        if (MoveStepsCloser(target, actor.ActionPoints) == -1 || actor.Hex == beforeBlocked) return;
+                        if (MoveStepsCloser(target, actor.ActionPoints, taunt) == -1 || actor.Hex == beforeBlocked) return;
+                        taunt = false;
                         break;
                     case CombatActionStatus.OutOfRange:
                         if (actor.Immobile) return;
                         if (Accuracy(target, useDistance: false) < ai.MinToHit) { RunAway(target, "cannot possibly hit"); return; }
                         int beforeOutOfRange = actor.Hex;
-                        if (MoveStepsCloser(target, actor.ActionPoints) == -1 || actor.Hex == beforeOutOfRange) return;
+                        if (MoveStepsCloser(target, actor.ActionPoints, taunt) == -1 || actor.Hex == beforeOutOfRange) return;
+                        taunt = false;
                         break;
                     case CombatActionStatus.Ready:
                         TryStepToPreAttackCover(target);
@@ -276,7 +280,8 @@ public static class CombatAi
                                 }
                             }
                             int beforeMinHit = actor.Hex;
-                            if (MoveStepsCloser(target, use) == -1 || actor.Hex == beforeMinHit) { RunAway(target, "cannot get closer"); return; }
+                            if (MoveStepsCloser(target, use, taunt) == -1 || actor.Hex == beforeMinHit) { RunAway(target, "cannot get closer"); return; }
+                            taunt = false;
                         }
                         if (!Attack(target) || actor.ActionPoints < CombatSession.AttackCost(actor, HitLocation.Uncalled))
                         {
@@ -442,13 +447,29 @@ public static class CombatAi
             session.Active == actor
             && session.Execute(CombatActionProposal.Attack(actor.Id, target.Id, CalledShot(target))).Status == CombatActionStatus.Ready;
 
+        // _ai_called_shot: against any critter, the player or not.
         HitLocation CalledShot(CombatantState target)
         {
-            if (!target.IsPlayer || CombatSession.AttackCost(actor, HitLocation.Head) > actor.ActionPoints || !CombatSession.CanAim(actor)) return HitLocation.Torso;
+            if (CombatSession.AttackCost(actor, HitLocation.Head) > actor.ActionPoints || !CombatSession.CanAim(actor)) return HitLocation.Torso;
             if (session.Random.Between(1, ai.CalledFrequency) != 1 || actor.Stats.Special.Intelligence < CalledShotIntelligence) return HitLocation.Torso;
             var location = (HitLocation)session.Random.Between(0, (int)HitLocation.Uncalled);
-            int chance = session.AiHitChance(actor, target, PunchAsLocation);
-            return chance < ai.MinToHit ? HitLocation.Torso : location;
+            return CalledShotChance(target, location) < ai.MinToHit ? HitLocation.Torso : location;
+        }
+
+        // CE calls _determine_to_hit(attacker, defender, hitMode, hitLocation) where it expects the location first (bug kept).
+        // The hit mode stands for the location: an item's primary mode (2) is the right arm, its secondary (3) the torso, a
+        // blow (HIT_MODE_PUNCH, 4) the right leg. The drawn location stands for the hit mode, which picks the weapon
+        // (critterGetWeaponForHitMode): right arm, torso and groin (2, 3, 7) the right hand, where a creature holds its item;
+        // head, left arm and eyes (0, 1, 6) the empty left hand; legs and uncalled (4, 5, 8) unarmed modes.
+        int CalledShotChance(CombatantState target, HitLocation drawn)
+        {
+            CombatWeapon held = actor.Weapon;
+            if (!held.IsItem) return session.AiHitChance(actor, target, HitLocation.RightLeg);
+            HitLocation asLocation = held.IsSecondary ? HitLocation.Torso : HitLocation.RightArm;
+            if (drawn is HitLocation.RightArm or HitLocation.Torso or HitLocation.Groin) return session.AiHitChance(actor, target, asLocation);
+            actor.Weapon = actor.NaturalWeapon ?? CombatWeapon.Unarmed();
+            try { return session.AiHitChance(actor, target, asLocation); }
+            finally { actor.Weapon = held; }
         }
 
         /// <summary>The CE pathfinder's route (combat costs) toward a hex, the destination's own blocker ignored; null without one.</summary>
@@ -465,12 +486,13 @@ public static class CombatAi
 
         // _ai_move_steps_closer: toward the target's hex; with no way through, the first critter in the way becomes the
         // goal when even stepping past it finds no route (_obj_ai_blocking_at).
-        int MoveStepsCloser(CombatantState target, int actionPoints)
+        int MoveStepsCloser(CombatantState target, int actionPoints, bool taunt = false)
         {
             if (actor.Immobile || actionPoints <= 0 || ai.Distance == AiPacket.Stay) return -1;
             if (ai.Distance == AiPacket.StayClose && Player is { } player && target != player
                 && Distance(player) > 5 && FalloutGrid.Distance(target.Hex, player.Hex) > 5 && Distance(player) + actionPoints > 5) return -1;
             if (Distance(target) <= 1) return -1;
+            if (taunt) session.Taunt(actor, AiMessageType.Move);
             if (session.TacticalApproach)
             {
                 CombatantState[] allies = InList.Where(c => c != actor && c.Team == actor.Team && c.Alive).ToArray();
@@ -563,7 +585,12 @@ public static class CombatAi
             if (Distance(from) >= ai.MaxDistance) { actor.Disengaging = true; return; }
             if (!actor.Fleeing) { actor.Fleeing = true; session.Report(new CombatantFleeing(actor.Id, reason)); }
             int hexBefore = actor.Hex;
-            if (Away(from, actor.ActionPoints) is int destination) Walk(destination, actor.ActionPoints);
+            if (Away(from, actor.ActionPoints) is int destination)
+            {
+                // _ai_run_away: the line goes with the run.
+                session.Taunt(actor, AiMessageType.Run);
+                Walk(destination, actor.ActionPoints);
+            }
             if (actor.Hex == hexBefore && !Perceives(from)
                 && !CritterSight.WithinPerception(from.Hex, from.Rotation, false, from.Perception, actor.Hex, inCombat: true, session.SneakOf(actor)))
                 actor.Disengaging = true;

@@ -385,6 +385,8 @@ public partial class TemplePreview : Node3D
 			trapProfile: map => TrapProfile(map, data.Read), questProfile: map => ArroyoQuestProfile.Create(map, data.Read),
 			scriptProfile: () => ScriptDialogueProfile.Create(data));
 		_campaign = campaign; _mapCatalog = catalog; _directory = directory;
+		try { _combatPalette = data.Read("color.pal").Bytes; }
+		catch (Exception error) when (error is System.IO.IOException or System.IO.InvalidDataException or KeyNotFoundException) { _combatPalette = null; }
 		if (_klamathTest && data.ResolvedProfile == DataProfile.RestorationProject)
 			campaign.StartNewGame(PlayerCharacter.Create("Escolhido", new Runtime.Combat.Special(7, 5, 5, 5, 8, 5, 5),
 				Array.Empty<CharacterTrait>(), new[] { CharacterSkill.Repair, CharacterSkill.FirstAid, CharacterSkill.Doctor }, 25, 0));

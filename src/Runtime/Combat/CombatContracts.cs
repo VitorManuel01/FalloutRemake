@@ -135,6 +135,11 @@ public sealed record ArmorChanged(string CombatantId, string? Armor, int ArmorCl
 public sealed record HandSwitched(string CombatantId, string Blow) : CombatEvent;
 /// <summary>A creature runs from the fight (CE _ai_run_away): too hurt, crippled as its packet fears, or unable to hit at all.</summary>
 public sealed record CombatantFleeing(string CombatantId, string Reason) : CombatEvent;
+/// <summary>CE AI_MESSAGE_TYPE_*: which of the packet's combatai.msg ranges a taunt draws from.</summary>
+public enum AiMessageType { Run, Move, Attack, Miss, Hit }
+/// <summary>_combatai_msg: a critter's line from combatai.msg, with its packet's palette colors (_ai_print_msg floats it
+/// only while no other floating text shows).</summary>
+public sealed record CombatantTaunted(string CombatantId, AiMessageType Type, int MessageId, string Text, int Color, int OutlineColor) : CombatEvent;
 /// <summary>A creature left the fight at a round's end (CE disengaging maneuver); it stays on the map where it stands.</summary>
 public sealed record CombatantDisengaged(string CombatantId, int HitPoints) : CombatEvent;
 /// <summary>A healing dose taken: the rolled amount, the HP actually restored (capped at the maximum) and the HP after.</summary>

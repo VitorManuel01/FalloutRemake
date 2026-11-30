@@ -33,6 +33,11 @@ internal static class AiFirearmTests
     }
     static CombatSession Fight(params CombatantState[] combatants) => new(combatants, new HexNavigation(Array.Empty<MapObject>(), 0), new Low(), "raider");
     sealed class Low : ICombatRandom { public int Between(int min, int max) => min; }
+    // The lowest value everywhere but the called shot's location draw (0..8).
+    sealed class Drawn(HitLocation location) : ICombatRandom
+    {
+        public int Between(int min, int max) => min == 0 && max == (int)HitLocation.Uncalled ? (int)location : min;
+    }
 
     // The tile 3 hexes out on the burst's left line toward a target 5 hexes away.
     static int LeftLine(int target)
@@ -90,6 +95,33 @@ internal static class AiFirearmTests
             var events = CombatAi.TakeTurn(Fight(raider, hero));
             Assert(events.OfType<AttackResolved>().Single() is { AttackerId: "raider", ActionPointsSpent: 3 } && !events.OfType<AmmoSpent>().Any()
                 && raider.Weapon is { Pid: 9, Rounds: 12 }, "A 3 AP punch instead of the 5 AP shot; the SMG is back in hand.");
+        });
+        check("_ai_called_shot with a gun at a critter that is not the player: the right arm's penalty, the weapon of the hand the drawn location names", () =>
+        {
+            // CE passes the hit mode (right weapon primary, 2) as the location and the drawn location as the hit mode: head (0)
+            // names the empty left hand, so the unarmed chance decides; right arm (2) names the gun in the right hand.
+            Func<DerivedCombatStats, DerivedCombatStats> smart = s => s with { Special = s.Special with { Intelligence = 5 } };
+            CombatantState Foe() => new("mutant", "mutant", null, 0, false, Centre + 1000, 0, DerivedCombatStats.ForCharacter(Special.Neutral), CombatWeapon.Unarmed(), 30);
+            CombatSession Setup(AiPacket packet, ICombatRandom random) =>
+                new(new[] { Gunner(packet, 12, Centre, smart), Foe(), Hero(Centre - 2000) }, new HexNavigation(Array.Empty<MapObject>(), 0), random, "raider");
+            // The chances as the raider's turn sees them (the mutant's AC counts the AP it holds).
+            var setup = Setup(Packet(-1, 1), new Low());
+            CombatantState probe = setup.Get("raider"), foe = setup.Get("mutant");
+            int gun = Math.Min(CombatResolver.MaximumChance, CombatResolver.ToHit(probe, foe, HitLocation.RightArm).Raw);
+            probe.Weapon = CombatWeapon.Unarmed();
+            int unarmed = Math.Min(CombatResolver.MaximumChance, CombatResolver.ToHit(probe, foe, HitLocation.RightArm).Raw);
+            Assert(unarmed > gun, $"Fixture: the unarmed chance ({unarmed}) beats the gun's at 5 hexes ({gun}).");
+            AiPacket aiming = new("Gunner", 99, 30, unarmed, 0, 50, 0, 40, 1, 0, -1, -1, 1, -1, -1, -1, -1);
+            HitLocation Shot(HitLocation drawn)
+            {
+                // The player stands 10 hexes away; the mutant is the one that hit the raider (_ai_danger_source).
+                var fight = Setup(aiming, new Drawn(drawn));
+                fight.Get("raider").WhoHitMe = "mutant";
+                return CombatAi.TakeTurn(fight).OfType<AttackResolved>().First(a => a.AttackerId == "raider") is { TargetId: "mutant" } shot ? shot.Location
+                    : throw new Exception("The raider shot someone other than the mutant.");
+            }
+            Assert(Shot(HitLocation.Head) == HitLocation.Head, "Head: the left hand's unarmed chance meets min_to_hit, so the raider aims at a critter.");
+            Assert(Shot(HitLocation.RightArm) == HitLocation.Torso, "Right arm: the gun's chance falls short of min_to_hit, torso.");
         });
     }
 }

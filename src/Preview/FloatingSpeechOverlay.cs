@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using FalloutRemake.Geometry;
 using FalloutRemake.Import;
 using FalloutRemake.Runtime;
+using FalloutRemake.Runtime.Combat;
 using Godot;
 
 namespace FalloutRemake.Preview;
@@ -75,7 +76,28 @@ public partial class TemplePreview
     /// Displays an authentic Fallout 2 overhead floating speech caption (<c>float_msg</c>) with balanced
     /// multi-line wrapping (never collapsing to 1-2 words per line) anchored directly above the speaker's 3D head.
     /// </summary>
-    private void ShowFloatingSpeech(string actorKey, string text, int fo2ColorCode = 8)
+    private void ShowFloatingSpeech(string actorKey, string text, int fo2ColorCode = 8) =>
+        ShowFloatingSpeech(actorKey, text, FalloutFloatColor(fo2ColorCode));
+
+    /// <summary>color.pal, for the combat taunts' palette colors (ai.txt color).</summary>
+    private byte[]? _combatPalette;
+
+    // _ai_print_msg: a taunt floats only while no other floating text shows (textObjectsGetCount() == 0), in its packet's
+    // palette color (CE leaves an unmapped entry black; six bits widened by << 2).
+    private void ShowCombatTaunt(CombatantTaunted taunt)
+    {
+        if (_floatingSpeech.Count > 0) return;
+        Color color = FalloutFloatColor(8);
+        if (_combatPalette is { } pal && taunt.Color is >= 0 and < 256 && pal.Length >= 768)
+        {
+            int p = taunt.Color * 3;
+            color = pal[p] <= 63 && pal[p + 1] <= 63 && pal[p + 2] <= 63
+                ? Color.Color8((byte)(pal[p] << 2), (byte)(pal[p + 1] << 2), (byte)(pal[p + 2] << 2)) : Colors.Black;
+        }
+        ShowFloatingSpeech(taunt.CombatantId, taunt.Text, color);
+    }
+
+    private void ShowFloatingSpeech(string actorKey, string text, Color textColor)
     {
         if (string.IsNullOrWhiteSpace(text) || string.IsNullOrWhiteSpace(actorKey)) return;
         string cleaned = WhitespaceCollapse.Replace(text.Trim(), " ");
@@ -90,7 +112,6 @@ public partial class TemplePreview
             _floatingSpeech.Remove(actorKey);
         }
 
-        Color textColor = FalloutFloatColor(fo2ColorCode);
         var label = new Label
         {
             Name = "FloatSpeech_" + actorKey,

@@ -42,6 +42,11 @@ public sealed partial class CombatSession : ICombatSession
     /// do in CE.
     /// </summary>
     public bool TacticalApproach { get; set; }
+    /// <summary>
+    /// The combatai.msg lines and the dice for CE's _combatai_msg (combat_taunts on). CE rolls them on the fight's own
+    /// randomBetween; here they keep their own source, so the fight's rolls stay as they are. Null: no taunts.
+    /// </summary>
+    public CombatTaunts? Taunts { get; set; }
     internal CombatMovement Movement { get; }
     internal CombatLineOfFire LineOfFire { get; }
     internal Func<HexBlocker, ThrownImpactKind>? ThrownObstacleClassifier { get; set; }
@@ -424,6 +429,38 @@ public sealed partial class CombatSession : ICombatSession
         SpendAmmo(actor, used, fired, failed);
     }
 
+    /// <summary>
+    /// CE _combatai_msg: never the dude, the dead or the knocked out; d100 above the packet's chance says nothing; an empty
+    /// range says nothing; otherwise one line drawn in the range, skipped when combatai.msg lacks it. A hit uses the struck
+    /// location's range (attackCompute turns an uncalled blow into the torso).
+    /// </summary>
+    internal void Taunt(CombatantState critter, AiMessageType type, HitLocation location = HitLocation.Torso)
+    {
+        if (Taunts is not { } taunts || critter.IsPlayer || !critter.Alive || critter.KnockedOut || critter.Ai is not { } ai) return;
+        if (taunts.Random.Between(1, 100) > ai.Chance) return;
+        if (location == HitLocation.Uncalled) location = HitLocation.Torso;
+        FalloutRemake.Import.AiMessageRange range = type switch
+        {
+            AiMessageType.Run => ai.Run,
+            AiMessageType.Move => ai.Move,
+            AiMessageType.Attack => ai.Attack,
+            AiMessageType.Miss => ai.Miss,
+            _ => ai.Hit[(int)location]
+        };
+        if (range.End < range.Start) return;
+        int id = taunts.Random.Between(range.Start, range.End);
+        if (taunts.Message(id) is not { Length: > 0 } text) return;
+        _log.Add(new CombatantTaunted(critter.Id, type, id, text, ai.Color, ai.OutlineColor));
+    }
+
+    // _action_melee: the attacker taunts the hit (a living defender) or the miss; _action_ranged: the defender does.
+    private void TauntOutcome(CombatantState actor, CombatantState target, bool hit, HitLocation location)
+    {
+        CombatantState speaker = actor.Weapon.IsRanged ? target : actor;
+        if (!hit) Taunt(speaker, AiMessageType.Miss);
+        else if (target.Alive) Taunt(speaker, AiMessageType.Hit, location);
+    }
+
     // One shot or blow (attackCompute's randomRoll path); returns the rounds it fires and the critical failure's flags.
     private int Single(CombatantState actor, CombatantState target, CombatActionPreview preview, HitLocation location, out DamageFlags failed)
     {
@@ -471,11 +508,17 @@ public sealed partial class CombatSession : ICombatSession
             target.HitPoints = Math.Max(0, target.HitPoints - damage);
             // DAM_DEAD from the table kills whatever HP are left (_damage_object then critterKill).
             if ((flags & DamageFlags.Dead) != 0) target.HitPoints = 0;
+            Taunt(actor, AiMessageType.Attack);
             _log.Add(new AttackResolved(actor.Id, target.Id, chance, roll, hit, damageRoll, damage, target.HitPoints, preview.ActionPointCost, location, weak));
             if (target.Alive && flags != DamageFlags.None) ApplyResults(target, flags);
             if (target.Alive && damage > 0) ApplyKnockback(actor, target, damage);
         }
-        else _log.Add(new AttackResolved(actor.Id, target.Id, chance, roll, hit, 0, 0, target.HitPoints, preview.ActionPointCost, location, weak));
+        else
+        {
+            Taunt(actor, AiMessageType.Attack);
+            _log.Add(new AttackResolved(actor.Id, target.Id, chance, roll, hit, 0, 0, target.HitPoints, preview.ActionPointCost, location, weak));
+        }
+        TauntOutcome(actor, target, hit, location);
         AfterAttack(actor, target, damage);
         // CE runs the attacker's combat_p_proc (fixed_param 2) after every hit on a critter that stood before it.
         if (hit && actor.PoisonsOnHit && target.IsPlayer) Sting(actor, target);
@@ -512,6 +555,7 @@ public sealed partial class CombatSession : ICombatSession
         if (!hit && !failure && Jinxed && _random.Between(0, 1) == 1) (failure, criticalRoll, needed) = (true, 0, 0);
         if (hit && !critical && actor.IsPlayer && actor.Stats.Perks.Has(FalloutRemake.Runtime.Perk.Sniper) && _random.Between(1, 10) <= actor.Stats.Special.Luck)
             (critical, criticalRoll, needed) = (true, 1, 100);
+        Taunt(actor, AiMessageType.Attack);
         _log.Add(new BurstFired(actor.Id, target.Id, preview.ToHit.Chance, roll, fired, mainRounds, mainHits,
             others.Select(o => new BurstHit(o.Critter.Id, o.Rounds, o.Damage, Math.Max(0, o.Critter.HitPoints - o.Damage))).ToArray()));
         bool weak = actor.IsPlayer && CombatResolver.StrengthShortfall(actor) > 0;
@@ -526,6 +570,7 @@ public sealed partial class CombatSession : ICombatSession
             if (target.Alive && flags != DamageFlags.None) ApplyResults(target, flags);
         }
         else _log.Add(new AttackResolved(actor.Id, target.Id, preview.ToHit.Chance, roll, false, 0, 0, target.HitPoints, preview.ActionPointCost, HitLocation.Uncalled, weak));
+        TauntOutcome(actor, target, hit, HitLocation.Torso);
         AfterAttack(actor, target, damage);
         Killed(actor, target);
         // The others take their damage with the main target's (_combat_display applies them all).
@@ -1379,4 +1424,11 @@ public static class ProvisionalMeleeBehavior
         }
         return events.ToArray();
     }
+}
+
+/// <summary>What _combatai_msg needs from the world: combatai.msg's lines and the dice that pick them.</summary>
+public sealed class CombatTaunts(Func<int, string?> message, ICombatRandom random)
+{
+    public Func<int, string?> Message { get; } = message ?? throw new ArgumentNullException(nameof(message));
+    public ICombatRandom Random { get; } = random ?? throw new ArgumentNullException(nameof(random));
 }

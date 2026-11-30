@@ -653,6 +653,7 @@ public sealed partial class WorldSession
             smartEndRules: true, joinPerceivingHostiles: TryJoinNearbyEncounterCritters, compound: walls,
             onTurn: PrologueWorldMap.KlamathMaps.Contains(combatMap) ? RunKlamathCombatTurn : null);
         session.TacticalApproach = DirectionalCoverEnabled;
+        session.Taunts = CombatTauntsForFight();
         _activeFight = session; _activeFightMap = CurrentMap; _fightLogCursor = 0; session.Thrown = OnThrown; BeginFightRadiationDrugs(session, combatants[0]);
         BeginKlamathGeckoCombat(session, Current.Map);
         session.SetPlayerDrugState(Sheet.EffectiveUnclamped, _drugEvents);
@@ -661,6 +662,12 @@ public sealed partial class WorldSession
         BeginFightTraps(session, random); BeginFightSneak(session);
         return session;
     }
+
+    // _combatai_msg reads combatai.msg (combat_taunts on, CE's default). Its dice are seeded by the clock apart from the
+    // fight's, so a fight's rolls are the same with or without taunts.
+    private CombatTaunts? CombatTauntsForFight() => ScriptProfile() is { } profile
+        ? new CombatTaunts(id => profile.GameMessage("combatai", id), new SeededCombatRandom((ulong)_gameTime ^ 0xC0AB_A1A1UL))
+        : null;
 
     internal ThrownImpactKind ClassifyThrownObstacle(int mapId, HexBlocker blocker)
     {

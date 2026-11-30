@@ -33,10 +33,29 @@ internal static class CombatAiReport
         if (rat is not { MinHitPoints: 0, MinToHit: 0, MaxDistance: 15, HurtTooMuch: 0x40, Distance: -1 } || scorpion is not { MinHitPoints: 0, MinToHit: 0, MaxDistance: 15, Distance: -1 }
             || dumarPacket is not { MinHitPoints: 10, MinToHit: 10, MaxDistance: 10, CalledFrequency: 10, Distance: -1 } || dumar.Special.Intelligence != 5)
             throw new InvalidDataException("The temple packets or Cameron's IN changed.");
+        // _combatai_msg: every packet's ranges against combatai.msg (a missing number is skipped, as CE logs and goes on).
+        var taunts = MessageTextFile.Read(data.Read("text/english/game/combatai.msg"));
+        IEnumerable<AiMessageRange> Ranges(AiPacket p) => new[] { p.Run, p.Move, p.Attack, p.Miss }.Concat(p.Hit).Where(r => r.End >= r.Start);
+        int[] Ids(AiPacket p) => Ranges(p).SelectMany(r => Enumerable.Range(r.Start, r.End - r.Start + 1)).Distinct().ToArray();
+        object Taunts(AiPacket p)
+        {
+            int[] ids = Ids(p);
+            return new { p.Name, p.Chance, p.Color, p.OutlineColor, Run = $"{p.Run.Start}-{p.Run.End}", Attack = $"{p.Attack.Start}-{p.Attack.End}",
+                HitTorso = $"{p.Hit[3].Start}-{p.Hit[3].End}", HitGroin = $"{p.Hit[7].Start}-{p.Hit[7].End}",
+                Lines = ids.Count(taunts.Entries.ContainsKey), Missing = ids.Count(id => !taunts.Entries.ContainsKey(id)) };
+        }
+        if (!packets.Values.Any(p => p.Hit.Any(h => h.End >= h.Start)) || Ids(dumarPacket).All(id => !taunts.Entries.ContainsKey(id)))
+            throw new InvalidDataException("ai.txt hit ranges or Dumar's combatai.msg lines are missing.");
         return new
         {
             Status = "COMBAT_AI_OK",
             PacketsRead = packets.Count,
+            Taunts = new
+            {
+                Lines = taunts.Entries.Count,
+                PacketsThatTalk = packets.Values.Count(p => p.Chance > 0 && Ids(p).Any(taunts.Entries.ContainsKey)),
+                Temple = new[] { Taunts(rat), Taunts(scorpion), Taunts(dumarPacket) }
+            },
             Temple = new[] { Packet(7, "Rat"), Packet(8, "Scorpion"), Packet(143, "Dumar") },
             Cameron = new { Intelligence = dumar.Special.Intelligence, dumar.MaxHitPoints, YieldBelow = dumar.MaxHitPoints / 2, dumar.MaxActionPoints,
                 CalledShotsPossible = dumar.Special.Intelligence >= 5, FleesBeforeYielding = dumarPacket.MinHitPoints > dumar.MaxHitPoints / 2 },

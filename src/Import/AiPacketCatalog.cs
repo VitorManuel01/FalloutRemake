@@ -9,7 +9,7 @@ namespace FalloutRemake.Import;
 /// <summary>
 /// One section of data/ai.txt as CE aiInit reads it. Enumerated keys hold their CE index, -1 when absent; RunAwayMode
 /// and Disposition keep CE's off-by-one (the first listed word becomes -1). HurtTooMuch holds CE damage flags.
-/// Message ranges, font and colors are left out: the project shows no combat taunts.
+/// The combatai.msg ranges, font and colors steer _combatai_msg (the taunts); a packet built in code has none.
 /// </summary>
 public sealed record AiPacket(string Name, int Number, int MaxDistance, int MinToHit, int MinHitPoints, int Aggression, int HurtTooMuch,
     int SecondaryFrequency, int CalledFrequency, int Chance, int AreaAttackMode, int RunAwayMode, int BestWeapon, int Distance, int AttackWho,
@@ -17,6 +17,22 @@ public sealed record AiPacket(string Name, int Number, int MaxDistance, int MinT
 {
     // CE gDistanceModeKeys order.
     public const int StayClose = 0, Charge = 1, Snipe = 2, OnYourOwn = 3, Stay = 4;
+    public int Font { get; init; }
+    /// <summary>Palette indices (color.pal) of the taunt's text and outline.</summary>
+    public int Color { get; init; }
+    public int OutlineColor { get; init; }
+    public AiMessageRange Run { get; init; } = AiMessageRange.None;
+    public AiMessageRange Move { get; init; } = AiMessageRange.None;
+    public AiMessageRange Attack { get; init; } = AiMessageRange.None;
+    public AiMessageRange Miss { get; init; } = AiMessageRange.None;
+    /// <summary>Head to groin (HIT_LOCATION_SPECIFIC_COUNT); aiInit adds 1 to the groin's end.</summary>
+    public IReadOnlyList<AiMessageRange> Hit { get; init; } = Enumerable.Repeat(AiMessageRange.None, 8).ToArray();
+}
+
+/// <summary>A combatai.msg range; empty when End is below Start.</summary>
+public readonly record struct AiMessageRange(int Start, int End)
+{
+    public static AiMessageRange None => new(0, -1);
 }
 
 public static class AiPacketCatalog
@@ -63,6 +79,17 @@ public static class AiPacketCatalog
                 Int("secondary_freq"), Int("called_freq"), Int("chance"), Match("area_attack_mode", AreaAttackModes),
                 runAway >= 0 ? runAway - 1 : runAway, Match("best_weapon", BestWeapons), Match("distance", Distances), Match("attack_who", AttackWho),
                 Match("chem_use", ChemUses), keys.ContainsKey("disposition") ? disposition - 1 : -1);
+            AiMessageRange Range(string key) => new(Int(key + "_start"), Int(key + "_end"));
+            // CE requires the hit ranges too; a section without them (the tests' short packets) keeps them empty.
+            AiMessageRange HitRange(string key) => keys.ContainsKey(key + "_start") && keys.ContainsKey(key + "_end") ? Range(key) : AiMessageRange.None;
+            var hits = new[] { "hit_head", "hit_left_arm", "hit_right_arm", "hit_torso", "hit_right_leg", "hit_left_leg", "hit_eyes", "hit_groin" }
+                .Select(HitRange).ToArray();
+            if (hits[7] != AiMessageRange.None) hits[7] = hits[7] with { End = hits[7].End + 1 };
+            packet = packet with
+            {
+                Font = Int("font"), Color = Int("color"), OutlineColor = Int("outline_color"),
+                Run = Range("run"), Move = Range("move"), Attack = Range("attack"), Miss = Range("miss"), Hit = hits
+            };
             if (packet.CalledFrequency < 1 || packet.SecondaryFrequency < 1) throw new InvalidDataException($"ai.txt [{name}] has a frequency below 1.");
             // CE looks packets up by number in file order: the first section with a number wins.
             packets.TryAdd(packet.Number, packet);

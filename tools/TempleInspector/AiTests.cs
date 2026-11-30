@@ -102,12 +102,74 @@ internal static class AiTests
         secondary_freq=1
         """;
 
+    sealed class Lowest : ICombatRandom { public int Between(int min, int max) => min; }
+
     public static void Run(Action<string, Action> check)
     {
+        check("ai.txt taunt fields as aiInit reads them: font, palette colors, the run/move/attack/miss ranges, the eight hit ranges with the groin's end + 1", () =>
+        {
+            var rat = AiPacketCatalog.Read(Encoding.Latin1.GetBytes(Packets))[7];
+            Assert(rat is { Font: 101, Color: 58, OutlineColor: 55 } && rat.Run == new AiMessageRange(50100, 50100) && rat.Move == new AiMessageRange(50120, 50120)
+                && rat.Attack == new AiMessageRange(50140, 50140) && rat.Miss == new AiMessageRange(50160, 50160) && rat.Hit.All(h => h == AiMessageRange.None),
+                "The Rat's ranges (no hit keys: empty).");
+            var hit = AiPacketCatalog.Read(Encoding.Latin1.GetBytes(Packets.Replace("run_start=50100", string.Join((char)10, "run_start=50100", "hit_head_start=1000", "hit_head_end=1004", "hit_groin_start=1070", "hit_groin_end=1074"))))[7];
+            Assert(hit.Hit[0] == new AiMessageRange(1000, 1004) && hit.Hit[7] == new AiMessageRange(1070, 1075) && hit.Hit[3] == AiMessageRange.None,
+                "Head as written; the groin's end one past it (ai->hit[HIT_LOCATION_GROIN].end++).");
+        });
+        check("_combatai_msg: d100 against the packet's chance, a line in the range; melee taunts the attack and its hit, the first step closer and the run taunt once; the dude and a ranged shot's attacker-side outcome stay silent", () =>
+        {
+            var lines = new Dictionary<int, string> { [10] = "attack", [20] = "torso", [30] = "miss", [40] = "move", [50] = "run" };
+            AiPacket Talker(int chance, int minHp = 0) => Rat(minHp: minHp) with
+            {
+                Chance = chance, Attack = new(10, 10), Miss = new(30, 30), Move = new(40, 40), Run = new(50, 50),
+                Hit = Enumerable.Range(0, 8).Select(i => i == (int)HitLocation.Torso ? new AiMessageRange(20, 20) : AiMessageRange.None).ToArray()
+            };
+            CombatSession Talking(CombatSession fight) { fight.Taunts = new CombatTaunts(id => lines.GetValueOrDefault(id), new Lowest()); return fight; }
+            CombatSession Session(params CombatantState[] fighters) => new(fighters, new HexNavigation(Array.Empty<MapObject>(), 0), new Lowest(), fighters[^1].Id);
+            // Beside the dude: each blow is the attack line, then (the dude alive) the hit line, both the ant's.
+            var melee = Talking(Session(Hero(), Ant(Walk(Centre, 1, 1), "ant", Talker(100))));
+            CombatAi.TakeTurn(melee);
+            var log = melee.Log.ToList();
+            var taunts = log.OfType<CombatantTaunted>().ToArray();
+            int blows = log.OfType<AttackResolved>().Count();
+            Assert(blows > 0 && taunts.Length == 2 * blows && taunts.All(t => t.CombatantId == "ant" && t.Color == 0)
+                && taunts.Select(t => t.Text).SequenceEqual(Enumerable.Repeat(new[] { "attack", "torso" }, blows).SelectMany(x => x)),
+                $"Attack then hit, once per blow ({string.Join(",", taunts.Select(t => t.Text))}).");
+            int first = log.FindIndex(e => e is AttackResolved);
+            Assert(log[first - 1] is CombatantTaunted { Type: AiMessageType.Attack } && log[first + 1] is CombatantTaunted { Type: AiMessageType.Hit, MessageId: 20 },
+                "The attack line before the blow, the hit line after it.");
+            // Chance 0: d100 (here 1) is above it, silence.
+            var quiet = Talking(Session(Hero(), Ant(Walk(Centre, 1, 1), "ant", Talker(0))));
+            CombatAi.TakeTurn(quiet);
+            Assert(!quiet.Log.OfType<CombatantTaunted>().Any() && quiet.Log.OfType<AttackResolved>().Any(), "Chance 0 never talks.");
+            // Three hexes out: one move line, before the step.
+            var far = Talking(Session(Hero(), Ant(Walk(Centre, 1, 3), "ant", Talker(100))));
+            CombatAi.TakeTurn(far);
+            var farLog = far.Log.ToList();
+            Assert(farLog.OfType<CombatantTaunted>().Count(t => t.Type == AiMessageType.Move) == 1
+                && farLog.FindIndex(e => e is CombatantTaunted { Type: AiMessageType.Move }) < farLog.FindIndex(e => e is CombatantMoved), "One move line, then the walk.");
+            // Below min_hp: the run line goes with the run, and nothing else is said.
+            var runner = Talking(Session(Hero(), Ant(Walk(Centre, 1, 3), "ant", Talker(100, minHp: 7))));
+            CombatAi.TakeTurn(runner);
+            Assert(runner.Log.OfType<CombatantTaunted>().Select(t => (t.Type, t.Text)).SequenceEqual(new[] { (AiMessageType.Run, "run") })
+                && runner.Log.OfType<CombatantFleeing>().Any(), "One run line as it flees.");
+            // Without Taunts the log has no lines at all.
+            var plain = Session(Hero(), Ant(Walk(Centre, 1, 1), "ant", Talker(100)));
+            CombatAi.TakeTurn(plain);
+            Assert(!plain.Log.OfType<CombatantTaunted>().Any(), "No CombatTaunts, no taunts.");
+            // The dude shoots the ant: _action_ranged makes the struck defender speak; the dude never does.
+            var pistol = CombatWeapon.Primary("pistol", WeaponPrototypeData.Read(CombatTests.Pistol()), rounds: 12);
+            var shot = Talking(Session(Ant(Walk(Centre, 1, 3), "ant", Talker(100)), Hero(weapon: pistol)));
+            Assert(shot.Execute(CombatActionProposal.Attack("player", "ant")).Status == CombatActionStatus.Ready, "The dude fires.");
+            Assert(shot.Log.OfType<CombatantTaunted>().Select(t => (t.CombatantId, t.Type)).SequenceEqual(new[] { ("ant", AiMessageType.Hit) }),
+                $"Only the ant's hit line ({string.Join(",", shot.Log.OfType<CombatantTaunted>())}).");
+        });
         check("ai.txt packets parse as CE aiInit: required integers, hurt_too_much flags, enumerated keys with CE's off-by-one, first packet number wins", () =>
         {
             var packets = AiPacketCatalog.Read(Encoding.Latin1.GetBytes(Packets));
-            Assert(packets[7] == Rat() && packets.Count == 2, "Rat, and the later packet 7 ignored.");
+            AiPacket rat = Rat(), none = rat with { };
+            AiPacket Plain(AiPacket p) => p with { Font = 0, Color = 0, OutlineColor = 0, Run = none.Run, Move = none.Move, Attack = none.Attack, Miss = none.Miss, Hit = rat.Hit };
+            Assert(Plain(packets[7]) == (rat with { Hit = rat.Hit }) && packets.Count == 2, "Rat, and the later packet 7 ignored.");
             Assert(packets[143] is { MaxDistance: 10, MinToHit: 10, MinHitPoints: 10, CalledFrequency: 10, Chance: 15, Distance: AiPacket.Charge, HurtTooMuch: 0x4C,
                 RunAwayMode: 0, Disposition: -1, AttackWho: -1 }, "Dumar-like packet.");
             try { AiPacketCatalog.Read(Encoding.Latin1.GetBytes(Packets.Replace("max_dist=15", ""))); throw new Exception("Missing max_dist accepted."); }
