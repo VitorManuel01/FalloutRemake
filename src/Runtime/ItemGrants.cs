@@ -233,9 +233,10 @@ public sealed partial class ItemTransferSession
     private int DestroyedQuantity(string itemKey) => (_destroyedGoods.GetValueOrDefault(itemKey)?.Quantity ?? 0)
         + (_critterUsed.GetValueOrDefault(itemKey)?.Quantity ?? 0);
 
-    // CE _ai_check_drugs: drug units a critter took in a fight (itemRemove, then _obj_destroy) leave its own inventory.
+    // Units a critter used up in a fight leave its own inventory: drugs it took (_ai_check_drugs: itemRemove, _obj_destroy)
+    // and weapons it threw (_action_ranged: itemRemove).
     private readonly Dictionary<string, ConsumedItem> _critterUsed = new(StringComparer.Ordinal);
-    /// <summary>A critter used up units of an item of its own MAP inventory (a drug in a fight); false when it holds fewer.</summary>
+    /// <summary>A critter used up units of an item of its own MAP inventory (a drug or a throw in a fight); false when it holds fewer.</summary>
     internal bool UseByCritter(string critter, string itemKey, int quantity)
     {
         if (quantity <= 0 || !_bodies.Contains(critter) || Balance(critter, itemKey) is not { Remaining: var remaining } || remaining < quantity) return false;
@@ -252,7 +253,7 @@ public sealed partial class ItemTransferSession
                 || _owners[row.OwnerKey].Inventory.FirstOrDefault(e => e.Object.Key == row.ItemKey) is not { } entry
                 || row.Quantity + (_taken.GetValueOrDefault(row.ItemKey)?.Quantity ?? 0) + DestroyedQuantity(row.ItemKey) > entry.Quantity
                 || !_critterUsed.TryAdd(row.ItemKey, row))
-                throw new InvalidDataException("Checkpoint drug a critter used is invalid.");
+                throw new InvalidDataException("Checkpoint item a critter used is invalid.");
         }
         Revision++;
     }

@@ -9,10 +9,10 @@ using FalloutRemake.Runtime.Combat;
 namespace FalloutRemake.Runtime;
 
 /// <summary>
-/// Drug units critters of one area took in fights (optional, inside v14): they left the critters' MAP inventories, so a
-/// load neither gives them back nor leaves them on the bodies.
+/// Units critters of one area used up in fights (optional, inside v14): drugs they took and weapons they threw left their
+/// MAP inventories, so a load neither gives them back nor leaves them on the bodies.
 /// </summary>
-public sealed record SavedCritterDrugs([property: JsonRequired] int Map, [property: JsonRequired] ConsumedItem[] Rows);
+public sealed record SavedCritterItems([property: JsonRequired] int Map, [property: JsonRequired] ConsumedItem[] Rows);
 
 public sealed partial class WorldSession
 {
@@ -53,29 +53,33 @@ public sealed partial class WorldSession
         foe.CarriedDrugs = drugs;
     }
 
-    // The units a fight's critters took are still in their inventories (nothing else took them meanwhile).
-    private bool FoeDrugsValid(CombatSession fight) => fight.Combatants.Where(c => !c.PlayerControlled).All(c => c.CarriedDrugs.All(d =>
-        d.Taken == 0 || Current.Items.Balance(c.Id, d.ItemKey) is { Remaining: var remaining } && remaining >= d.Taken));
+    // The units a fight's critters used: the drugs they took and the weapons they threw, by item key.
+    private static IEnumerable<(string Critter, string Item, int Units)> UsedByFoes(CombatSession fight) =>
+        fight.Combatants.Where(c => !c.PlayerControlled).SelectMany(c => c.CarriedDrugs.Where(d => d.Taken > 0).Select(d => (c.Id, d.ItemKey, d.Taken))
+            .Concat(c.ThrownUnits.Where(t => t.Value > 0).Select(t => (c.Id, t.Key, t.Value))));
 
-    // Applying a fight: the drugs its critters took leave their inventories.
-    private void CommitFoeDrugs(CombatSession fight)
+    // Those units are still in the critters' inventories (nothing else took them meanwhile).
+    private bool FoeItemsValid(CombatSession fight) => UsedByFoes(fight).All(u =>
+        Current.Items.Balance(u.Critter, u.Item) is { Remaining: var remaining } && remaining >= u.Units);
+
+    // Applying a fight: what its critters used up leaves their inventories.
+    private void CommitFoeItems(CombatSession fight)
     {
-        foreach (CombatantState foe in fight.Combatants.Where(c => !c.PlayerControlled))
-            foreach (CombatDrug drug in foe.CarriedDrugs.Where(d => d.Taken > 0))
-                if (!Current.Items.UseByCritter(foe.Id, drug.ItemKey, drug.Taken))
-                    throw new InvalidOperationException("A drug a critter took is no longer in its inventory.");
+        foreach (var (critter, item, units) in UsedByFoes(fight))
+            if (!Current.Items.UseByCritter(critter, item, units))
+                throw new InvalidOperationException("An item a critter used is no longer in its inventory.");
     }
 
-    private SavedCritterDrugs[]? CaptureCritterDrugs()
+    private SavedCritterItems[]? CaptureCritterUsed()
     {
-        var rows = Areas.Select(a => new SavedCritterDrugs(a.Map.Prefix.Header.MapIndex, a.Items.CaptureCritterUsed())).Where(r => r.Rows.Length > 0).ToArray();
+        var rows = Areas.Select(a => new SavedCritterItems(a.Map.Prefix.Header.MapIndex, a.Items.CaptureCritterUsed())).Where(r => r.Rows.Length > 0).ToArray();
         return rows.Length == 0 ? null : rows;
     }
 
-    private void RestoreCritterDrugs(SavedCritterDrugs[]? saved)
+    private void RestoreCritterUsed(SavedCritterItems[]? saved)
     {
         var seen = new HashSet<int>();
-        foreach (SavedCritterDrugs row in saved ?? Array.Empty<SavedCritterDrugs>())
+        foreach (SavedCritterItems row in saved ?? Array.Empty<SavedCritterItems>())
         {
             if (row?.Rows == null || !seen.Add(row.Map) || !_areas.TryGetValue(row.Map, out WorldArea? area))
                 throw new InvalidDataException("Checkpoint critter drugs name an unknown or repeated area.");

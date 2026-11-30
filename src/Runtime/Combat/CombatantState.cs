@@ -82,6 +82,8 @@ public sealed class CombatantState
     /// world cannot tell.
     /// </summary>
     public bool SecondModeAnimates { get; internal set; } = true;
+    /// <summary>Units of carried weapons the creature threw in this fight, by item key (they leave its inventory).</summary>
+    internal Dictionary<string, int> ThrownUnits { get; } = new(StringComparer.Ordinal);
     /// <summary>The loads of carried weapons the creature let go of in this fight, by item key, in their primary mode.</summary>
     internal Dictionary<string, CombatWeapon> WeaponLoads { get; } = new(StringComparer.Ordinal);
     /// <summary>
@@ -359,6 +361,8 @@ public sealed class CombatDrug
 public sealed record CarriedWeapon(string ItemKey, CombatWeapon Primary, CombatWeapon? Secondary, int Cost)
 {
     public bool Hidden { get; init; }
+    /// <summary>The units of the stack (a thrown weapon leaves one at a time).</summary>
+    public int Quantity { get; init; } = 1;
     public bool PrimaryAnimates { get; init; } = true;
     public bool SecondaryAnimates { get; init; } = true;
 }

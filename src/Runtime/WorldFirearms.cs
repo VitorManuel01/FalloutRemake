@@ -120,9 +120,10 @@ public sealed partial class WorldSession
     /// <summary>
     /// What the AI's weapon choice reads of a map critter (_ai_search_inven_weap over _inven_find_type ITEM_TYPE_WEAPON):
     /// every weapon it carries, in inventory order and the held one included, with its load, other mode, price with that
-    /// load (itemGetCost) and whether the critter's art has each mode's animation; the key of the held one; and whether its
-    /// art has the bare-handed punch. Left out as <see cref="CritterArms"/> leaves them out: flamers, thrown weapons, stacks
-    /// of guns sharing one load, loads the game cannot read. Without the art index every animation counts as present.
+    /// load (itemGetCost), the units of the stack and whether the critter's art has each mode's animation; the key of the held
+    /// one; and whether its art has the bare-handed punch. Left out as <see cref="CritterArms"/> leaves them out: flamers,
+    /// grenades, stacks of guns sharing one load, loads the game cannot read. Without the art index every animation counts as
+    /// present.
     /// </summary>
     internal void EquipCarriedWeapons(CombatantState foe, int map, MapObject critter, int fid)
     {
@@ -141,7 +142,8 @@ public sealed partial class WorldSession
             try
             {
                 data = WeaponPrototypeData.Read(prototype);
-                if (data.PrimaryMode is WeaponAttackMode.Flame or WeaponAttackMode.Throw || data.AmmoCapacity > 0 && entry.Quantity != 1) continue;
+                if (data.PrimaryMode == WeaponAttackMode.Flame || data.PrimaryMode == WeaponAttackMode.Throw && Grenade(data)
+                    || data.AmmoCapacity > 0 && entry.Quantity != 1) continue;
                 primary = LoadedWeapon(map, entry.Object, data, second: false);
             }
             catch (InvalidDataException) { continue; }
@@ -152,8 +154,11 @@ public sealed partial class WorldSession
             if (primary.Rounds > 0 && ItemPrototype(map, primary.AmmoPid) is { Type: 0, Subtype: AmmoPrototypeData.Subtype, BaseCost: >= 0 } ammo
                 && AmmoPrototypeData.Read(ammo).Quantity is int box and > 0)
                 cost += (long)primary.Rounds * ammo.BaseCost.Value / box;
+            int units = area.Items.Balance(critter.Key, entry.Object.Key)?.Remaining ?? entry.Quantity;
+            if (units <= 0) continue;
             carried.Add(new CarriedWeapon(entry.Object.Key, primary, second, (int)Math.Min(int.MaxValue, cost))
             {
+                Quantity = units,
                 Hidden = (prototype.ExtendedFlags & HiddenItemFlag) != 0,
                 PrimaryAnimates = art?.Animates(fid, data.AnimationCode, data.PrimaryMode) ?? true,
                 SecondaryAnimates = art?.Animates(fid, data.AnimationCode, data.SecondaryMode) ?? true
@@ -169,13 +174,17 @@ public sealed partial class WorldSession
         foe.CanPunch = art?.Animates(fid, 0, WeaponAttackMode.Punch) ?? true;
     }
 
+    // _action_ranged's isGrenade (with sfall): a thrown weapon of explosion, plasma or EMP damage explodes where it lands;
+    // the AI does not throw those here.
+    private static bool Grenade(WeaponPrototypeData data) => data.DamageType is (int)DamageType.Explosion or (int)DamageType.Plasma or (int)DamageType.Emp;
+
     /// <summary>CE ITEM_HIDDEN (item extended flags): an item the inventory never shows, such as a creature's natural weapon.</summary>
     public const int HiddenItemFlag = 0x08000000;
 
     /// <summary>
     /// A map critter's arms for a fight (CE critterGetItem2): the first item it holds in its right hand when that is a weapon
     /// the fight models, with its load and other mode, and the ammunition it carries, in inventory order. Null, so it strikes
-    /// with its own blow, for nothing held, a flamer, a thrown weapon (where it lands is not modeled), a stack of guns sharing
+    /// with its own blow, for nothing held, a flamer, a grenade (its blast is not modeled for critters), a stack of guns sharing
     /// one load, or a load the game cannot read.
     /// </summary>
     internal (CombatWeapon Weapon, CombatWeapon? Second, CombatAmmo[] Ammunition)? CritterArms(int map, MapObject critter)
@@ -192,7 +201,7 @@ public sealed partial class WorldSession
         CombatWeapon? weapon, second = null;
         try { weapon = LoadedWeapon(map, held.Object, data, second: false); }
         catch (InvalidDataException) { return null; }
-        if (weapon == null || weapon.AttackType == WeaponAttackType.Throw) return null;
+        if (weapon == null || weapon.AttackType == WeaponAttackType.Throw && Grenade(data)) return null;
         try { second = LoadedWeapon(map, held.Object, data, second: true) is { IsSecondary: true } other ? other : null; }
         catch (InvalidDataException) { }
         CombatAmmo[] ammunition = critter.Inventory.Where(e => (remaining == null || remaining.Contains(e.Object.Key))

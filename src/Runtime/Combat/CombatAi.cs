@@ -245,7 +245,7 @@ public static class CombatAi
             CarriedWeapon? best = null;
             foreach (CarriedWeapon weapon in actor.CarriedWeapons)
             {
-                if (weapon.ItemKey == actor.HeldItemKey) continue;
+                if (weapon.ItemKey == actor.HeldItemKey || actor.ThrownUnits.GetValueOrDefault(weapon.ItemKey) >= weapon.Quantity) continue;
                 if (checkActionPoints && weapon.Primary.ActionPoints > actor.ActionPoints) continue;
                 if (!weapon.PrimaryAnimates || !CanUse(weapon.Primary, weapon.Primary)) continue;
                 CombatWeapon live = Live(weapon);

@@ -977,6 +977,17 @@ public sealed partial class CombatSession : ICombatSession
         int? obstacleHex = hit ? target.Hex : _strayObstacleHex;
         string weapon = actor.Weapon.Name;
         if (actor.IsPlayer && Thrown?.Invoke(actor, landing) is var (active, other)) { actor.Weapon = active; actor.AlternateWeapon = other; }
+        else if (!actor.IsPlayer && actor.HeldItemKey is string key && actor.CarriedWeapons.FirstOrDefault(w => w.ItemKey == key) is { } carried)
+        {
+            // CE _action_ranged: itemRemove one unit, itemReplace puts the rest of the stack back in the hand. The unit leaves
+            // the critter's inventory; it is not left on the ground here.
+            int thrown = actor.ThrownUnits[key] = actor.ThrownUnits.GetValueOrDefault(key) + 1;
+            if (thrown >= carried.Quantity)
+            {
+                actor.Weapon = actor.NaturalWeapon ?? CombatWeapon.Unarmed();
+                actor.SecondMode = null; actor.HeldItemKey = null;
+            }
+        }
         else actor.Weapon = CombatWeapon.UnarmedFor(actor.Stats, 1, kick: actor.RightHandActive);
         _log.Add(new WeaponThrown(actor.Id, weapon, landing, actor.Hex, target.Hex, impact, obstacleKey, obstacleHex, weaponPid));
     }

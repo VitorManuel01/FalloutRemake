@@ -17,6 +17,10 @@ internal static class AiWeaponChoiceTests
     static CarriedWeapon Knife => new("knife", Melee("Knife", 4, 1, 6, 1), null, 40);
     static CarriedWeapon Spear => new("spear", Melee("Spear", 7, 3, 10, 4), null, 20);
     static CarriedWeapon Sledge => new("sledge", Melee("Sledgehammer", 6, 9, 16, 3), null, 10);
+    // The Rock's PRO (RPU): thrown 1-4, range 15, 4 AP, its second mode a punch.
+    internal static WeaponPrototypeData RockData() => WeaponPrototypeData.Read(CombatTests.Item(19, 3, 122, 0x15, put =>
+    { put(57, 0); put(61, 1); put(65, 4); put(69, 0); put(73, 15); put(77, 1); put(85, 1); put(89, 4); put(93, 3); put(101, -1); put(113, -1); }));
+    static CarriedWeapon Rocks(int units) => new("rocks", CombatWeapon.Primary("Rock", RockData()), null, 0) { Quantity = units };
 
     static CombatantState Raider(AiPacket ai, params CarriedWeapon[] carried) =>
         new("raider", "raider", null, 1, false, Centre, 0, DerivedCombatStats.ForCharacter(Special.Neutral), CombatWeapon.Unarmed(), 30)
@@ -86,6 +90,22 @@ internal static class AiWeaponChoiceTests
             Assert(wields.Length == 2 && wields[0] == new CritterWielded("raider", null, null) && wields[1].ItemKey == "knife", "Put away, then the knife.");
             Assert(raider.HeldItemKey == "knife" && raider.WeaponLoads["smg"].Rounds == 0 && raider.PutAway?.Pid == 9 && events.OfType<AttackResolved>().Any(),
                 "The SMG keeps its (empty) load; the knife strikes.");
+        });
+        check("_action_ranged for a critter: it throws one rock of its stack, the rest stays in hand; after the last it strikes with its own blow", () =>
+        {
+            // ST 5 throws 15 hexes; the dude stands 5 away, armed, so the unarmed raider takes up its rocks.
+            CombatantState raider = Raider(Packet(), Rocks(2));
+            CombatantState hero = Hero(armed: true);
+            hero.Hex = Centre + 1000;
+            var fight = Fight(raider, hero);
+            var first = CombatAi.TakeTurn(fight);
+            Assert(first.OfType<CritterWielded>().Single().ItemKey == "rocks" && first.OfType<WeaponThrown>().Count() == 1
+                && raider.ThrownUnits["rocks"] == 1 && raider.HeldItemKey == "rocks" && raider.Weapon.Throws, "One rock thrown (4 of 7 AP); one left in hand.");
+            // A new round may start with the dude (sequence).
+            for (int guard = 0; guard < 4 && fight.Active is { IsPlayer: true }; guard++) fight.Execute(CombatActionProposal.EndTurn("player"));
+            var second = CombatAi.TakeTurn(fight);
+            Assert(second.OfType<WeaponThrown>().Count() == 1 && raider.ThrownUnits["rocks"] == 2 && raider.HeldItemKey == null && !raider.Weapon.IsItem,
+                "The last rock: the hand is empty.");
         });
         check("CritterArtIndex: critters.lst names and _art_get_code's weapon animation suffixes", () =>
         {

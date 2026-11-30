@@ -157,7 +157,7 @@ public sealed partial class WorldSession
         if (!players[0].Alive) return CombatCommitStatus.PlayerDefeated;
         // Cameron's challenge is fought out: the gate is locked behind both duelists.
         if (!players[0].Poison.Valid || fight.GameTime < _gameTime || (players[0].Conditions & ~DamageFlags.Crippled) != 0) return CombatCommitStatus.InvalidFight;
-        if (!FightAmmoValid(players[0]) || !FoeAmmoValid(fight) || !FoeDrugsValid(fight)) return CombatCommitStatus.InvalidFight;
+        if (!FightAmmoValid(players[0]) || !FoeAmmoValid(fight) || !FoeItemsValid(fight)) return CombatCommitStatus.InvalidFight;
         if (ReferenceEquals(fight, _duelFight))
         {
             CombatCommitStatus duel = fight.Left ? CombatCommitStatus.InvalidFight : CommitTempleDuel(fight, players[0]);
@@ -249,7 +249,7 @@ public sealed partial class WorldSession
         foreach (HealingUsed dose in taken) TakeHealingPowderPenalty(Math.Max(dose.GameTime, CriticalRules.GameStartTicks));
         ProcessDrugEvents(_gameTime);
         CommitFightFirearms(fight, players[0], fightLoads);
-        CommitFoeDrugs(fight);
+        CommitFoeItems(fight);
         CommitFightTraps(fightTraps); KeepFightSneak(fight);
         ApplyGooEffects(fightGoo);
         AdvanceTorrDiversion();
@@ -275,7 +275,7 @@ public sealed partial class WorldSession
         _poison.Active ? new SavedPoison(_poison.Level, _poison.TicksLeft) : null, _gameTime == CriticalRules.GameStartTicks ? null : _gameTime,
         _playerCrippled == DamageFlags.None ? null : (int)_playerCrippled, CaptureHands(),
         _radiation == 0 ? null : _radiation, CaptureKlamathGeckoPelts(), _goo == NoGooEffects ? null : _goo, CaptureRadiationSickness(),
-        CaptureCritterDrugs());
+        CaptureCritterUsed());
 
     // Older checkpoints were capped at 64. Admit every living critter authored on the loaded areas (classic CE lets the player attack any critter).
     private int CombatRecordLimit() => 64 + _areas.Values.Sum(a => a.Map.AllObjects.Count(o => (o.Header.Pid >> 24) == 1));
