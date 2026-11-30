@@ -120,6 +120,7 @@ internal static class KlamathGrazingTests
             Assert(KlamathGrazingCatalog.EmptyTinCan02Asset.EndsWith("Kla_Prop_FO4_TinCan02.glb", StringComparison.Ordinal));
             Assert(KlamathGrazingCatalog.EmptyBeerBottleAsset.EndsWith("Kla_Prop_FO4_BeerBottleEmpty.glb", StringComparison.Ordinal));
             Assert(KlamathGrazingCatalog.EmptyNukaBottleAsset.EndsWith("Kla_Prop_FO4_NukaBottleEmpty.glb", StringComparison.Ordinal));
+            Assert(KlamathGrazingCatalog.TryResolveScenery("FLIES01.frm", 0x02000919, 16694, 5)?.AssetPath == KlamathGrazingCatalog.FliesAnimTextureAsset);
             var gooPaths = new HashSet<string>(StringComparer.Ordinal);
             for (int m = 42; m <= 51; m++)
             {

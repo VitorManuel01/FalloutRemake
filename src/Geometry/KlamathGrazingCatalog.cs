@@ -92,6 +92,7 @@ public static class KlamathGrazingCatalog
     public const string EmptyTinCan02Asset = GrazingDir + "Kla_Prop_FO4_TinCan02.glb";
     public const string EmptyBeerBottleAsset = GrazingDir + "Kla_Prop_FO4_BeerBottleEmpty.glb";
     public const string EmptyNukaBottleAsset = GrazingDir + "Kla_Prop_FO4_NukaBottleEmpty.glb";
+    public const string FliesAnimTextureAsset = GrazingDir + "Kla_FX_FO4_GnatsAnim.png";
     public const string RusticPotAAsset = PropsDir + "Kla_Prop_RusticPotA.glb";
     public const string RusticPotBAsset = PropsDir + "Kla_Prop_RusticPotB.glb";
     public const string SimpleCampfireAsset = PropsDir + "Kla_Prop_SimpleCampfire.glb";
@@ -338,7 +339,7 @@ public static class KlamathGrazingCatalog
                 "Noxious Biological Goo", yaw, SinkY: 0.015f, ScaleYMult: 1.0f, CastShadow: true);
         }
         if (s.StartsWith("flies", StringComparison.Ordinal))
-            return new("", 0.65f, 0.65f, KlamathGrazingPropCategory.Flies, "Flies", CastShadow: false);
+            return new(FliesAnimTextureAsset, 0.65f, 0.65f, KlamathGrazingPropCategory.Flies, "Flies", CastShadow: false);
 
         // --- 9. East Radscorpion Carnage Clearing (DEDBROM1/3/4/5/6, BLOOD02/03/05/07/09, bone05) ---
         if (s == "dedbrom1")

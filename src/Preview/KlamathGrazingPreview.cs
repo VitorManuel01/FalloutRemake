@@ -933,33 +933,71 @@ public partial class TemplePreview
 
     private void BuildKlamathGrazingFlies(Node3D parent, Vector3 centerPos, int seed)
     {
+        // Authentic Fallout 4 Base Game fly swarm flipbook (Meshes\Critters\Gnat\GnatSwarm01.nif -> Textures\Critters\GnatsAnim_d.dds):
+        // 512x1024 8x8 (64-frame) animated sprite sheet of real buzzing flies with motion-blurred wings!
+        Texture2D? flyTex = ResourceLoader.Load<Texture2D>(KlamathGrazingCatalog.FliesAnimTextureAsset);
+        if (flyTex == null)
+        {
+            _grazingMissingCount++;
+            return;
+        }
+
+        var alphaRamp = _worldResources.Own(new Gradient());
+        alphaRamp.Offsets = new[] { 0.0f, 0.12f, 0.82f, 1.0f };
+        alphaRamp.Colors = new[]
+        {
+            new Color(1f, 1f, 1f, 0.0f),
+            new Color(1f, 1f, 1f, 1.0f),
+            new Color(1f, 1f, 1f, 1.0f),
+            new Color(1f, 1f, 1f, 0.0f)
+        };
+        var rampTex = _worldResources.Own(new GradientTexture1D { Gradient = alphaRamp });
+
         var procMat = _worldResources.Own(new ParticleProcessMaterial
         {
             EmissionShape = ParticleProcessMaterial.EmissionShapeEnum.Sphere,
-            EmissionSphereRadius = 0.36f,
+            EmissionSphereRadius = 0.44f,
             Direction = new Vector3(0f, 1f, 0f),
             Spread = 180f,
-            InitialVelocityMin = 0.18f,
-            InitialVelocityMax = 0.42f,
+            InitialVelocityMin = 0.14f,
+            InitialVelocityMax = 0.34f,
             Gravity = Vector3.Zero,
+            AngleMin = -180f,
+            AngleMax = 180f,
+            ScaleMin = 0.72f,
+            ScaleMax = 1.15f,
+            AnimSpeedMin = 1.8f,
+            AnimSpeedMax = 2.8f,
+            AnimOffsetMin = 0.0f,
+            AnimOffsetMax = 1.0f,
+            ColorRamp = rampTex,
             TurbulenceEnabled = true,
-            TurbulenceNoiseStrength = 0.9f,
-            TurbulenceNoiseScale = 3.2f
+            TurbulenceNoiseStrength = 1.25f,
+            TurbulenceNoiseScale = 3.8f,
+            TurbulenceNoiseSpeedRandom = 0.5f
         });
         var flyMat = _worldResources.Own(new StandardMaterial3D
         {
-            AlbedoColor = new Color("151310"),
+            AlbedoTexture = flyTex,
+            AlbedoColor = Colors.White,
+            VertexColorUseAsAlbedo = true,
+            Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
             ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
-            BillboardMode = BaseMaterial3D.BillboardModeEnum.Particles
+            BillboardMode = BaseMaterial3D.BillboardModeEnum.Particles,
+            ParticlesAnimHFrames = 8,
+            ParticlesAnimVFrames = 8,
+            ParticlesAnimLoop = true,
+            DepthDrawMode = BaseMaterial3D.DepthDrawModeEnum.Disabled
         });
-        var quad = _worldResources.Own(new QuadMesh { Size = new Vector2(0.036f, 0.036f), Material = flyMat });
+        // Each 64x128 cell of GnatsAnim_d.dds has a 1:2 aspect ratio (body + flapping wings blur)
+        var quad = _worldResources.Own(new QuadMesh { Size = new Vector2(0.085f, 0.17f), Material = flyMat });
         parent.AddChild(new GpuParticles3D
         {
             Name = $"GrazingFlies_{seed}",
             Position = centerPos,
-            Amount = 10,
-            Lifetime = 1.2,
-            Preprocess = 1.2,
+            Amount = 14,
+            Lifetime = 1.6,
+            Preprocess = 1.6,
             ProcessMaterial = procMat,
             DrawPass1 = quad,
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
@@ -1165,12 +1203,19 @@ public partial class TemplePreview
                 await Frames(5);
                 await Capture(_capture);
 
-                // 3. North Brahmin Pasture: 4 Brahmin, central charred dead tree (17502), 2 fire pits, pot, dung mounds & flies!
+                // 3. North Brahmin Pasture: 4 Brahmin, central charred dead tree (17502), 2 fire pits, pot, dung mounds & FO4 flies!
                 GroundPoint pastureC = FalloutGrid.HexCenter(17100) - _layout.Origin;
                 _camera.Size = 19.5f;
                 _focus = Point(pastureC, 0f);
                 await Frames(5);
                 await Capture(Path.ChangeExtension(_capture, "pasture-north.png"));
+
+                // 3b. Closeup of Biological Goo + Fallout 4 GnatsAnim buzzing flies (hex 16694)
+                GroundPoint gooFliesC = FalloutGrid.HexCenter(16694) - _layout.Origin;
+                _camera.Size = 8.0f;
+                _focus = Point(gooFliesC, 0f);
+                await Frames(5);
+                await Capture(Path.ChangeExtension(_capture, "goo-flies-closeup.png"));
 
                 // 4. NW Clearing: Chuck & Buck Dunton (16315/16517), rock outcrops & pine grove!
                 GroundPoint nwC = FalloutGrid.HexCenter(16516) - _layout.Origin;
