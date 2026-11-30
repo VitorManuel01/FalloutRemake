@@ -465,7 +465,7 @@ public static class KlamathSceneryCatalog
         if (s == "njunk2")
             return new(PropsDir + "Kla_Prop_BigJunkRockPileB.glb", 2.55f, 1.38f, KlamathPropCategory.Clutter, "Junk & Rubble Mound", YawRadians: (v % 6) * 0.85f + 0.6f, PreserveNativeScale: true, AvoidWallClip: true);
         if (s == "njunk4")
-            return new(PropsDir + "Kla_Prop_FO4_ScrapMetalPile.glb", 1.48f, 0.86f, KlamathPropCategory.Clutter, "Scrap Metal Pile", YawRadians: (v % 4) * HalfPi + 0.35f, AvoidWallClip: true);
+            return new(PropsDir + "Kla_Prop_FO4_WoodPlankPile.glb", 1.32f, 1.36f, KlamathPropCategory.Clutter, "Old Wood Boards", YawRadians: 0f, PreserveNativeScale: true, SnapBackToWall: true);
         if (s == "junk5")
             return new(PropsDir + "Kla_Prop_CarPartsA.glb", 1.65f, 0.80f, KlamathPropCategory.Clutter, "Car Scrap Parts", YawRadians: (v % 6) * 1.04f, PreserveNativeScale: true, AvoidWallClip: true);
         if (s == "junk3")

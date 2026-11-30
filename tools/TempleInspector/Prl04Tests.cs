@@ -668,7 +668,7 @@ internal static class Prl04Tests
             }
             Assert(KlamathSceneryCatalog.TryResolveProp("book.frm", 13709)?.AssetPath.EndsWith("Kla_Item_FO4_Magazine.glb", StringComparison.Ordinal) == true);
             Assert(KlamathSceneryCatalog.TryResolveProp("sledge.frm", 14088)?.AssetPath.EndsWith("Kla_Item_FO4_Sledgehammer.glb", StringComparison.Ordinal) == true);
-            Assert(KlamathSceneryCatalog.TryResolveProp("njunk4.frm", 19296)?.AssetPath.EndsWith("Kla_Prop_FO4_ScrapMetalPile.glb", StringComparison.Ordinal) == true);
+            Assert(KlamathSceneryCatalog.TryResolveProp("njunk4.frm", 19296)?.AssetPath.EndsWith("Kla_Prop_FO4_WoodPlankPile.glb", StringComparison.Ordinal) == true);
             Assert(KlamathSceneryCatalog.TryResolveProp("firehy.frm", 1)?.AssetPath.EndsWith("Kla_Classic_FireHydrant.glb", StringComparison.Ordinal) == true);
             Assert(KlamathSceneryCatalog.TryResolveProp("sstove1.frm", 1)?.AssetPath.EndsWith("Kla_V13_Stove01.glb", StringComparison.Ordinal) == true);
             Assert(KlamathSceneryCatalog.TryResolveProp("stop1.frm", 1)?.AssetPath.EndsWith("Kla_Prop_StopSign.glb", StringComparison.Ordinal) == true);

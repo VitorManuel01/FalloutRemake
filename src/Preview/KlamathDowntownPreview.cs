@@ -2986,7 +2986,7 @@ public partial class TemplePreview
             Assert(_klamathInspectorPose.ContainsKey(ripperObj.Source.Key), "Missing 3D placement for ripsign2.frm @ 17080.");
             Assert(_klamathInspectorPose.ContainsKey(catspawObj.Source.Key), "Missing 3D placement for Cat's Paw Magazine (book.frm) @ 13709.");
             Assert(_klamathInspectorPose.ContainsKey(sledgeObj.Source.Key), "Missing 3D placement for Sledgehammer (sledge.frm) @ 14088.");
-            Assert(_klamathInspectorPose.ContainsKey(njunk4Obj.Source.Key), "Missing 3D placement for njunk4 FO4 ScrapMetalPile @ 19296.");
+            Assert(_klamathInspectorPose.ContainsKey(njunk4Obj.Source.Key), "Missing 3D placement for njunk4 FO4 WoodPlankPile @ 19296.");
             Assert(_bodies[catspawObj.Source.Key].Visible && _bodies[sledgeObj.Source.Key].Visible,
                 $"Pickup item body hidden: catspaw={_bodies[catspawObj.Source.Key].Visible}, sledge={_bodies[sledgeObj.Source.Key].Visible}");
             GD.Print($"POLISH_BOUNDS: ripper={_klamathInspectorPose[ripperObj.Source.Key].WorldBounds} catspaw={_klamathInspectorPose[catspawObj.Source.Key].WorldBounds} sledge={_klamathInspectorPose[sledgeObj.Source.Key].WorldBounds} njunk4={_klamathInspectorPose[njunk4Obj.Source.Key].WorldBounds}");
