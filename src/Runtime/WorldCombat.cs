@@ -638,6 +638,7 @@ public sealed partial class WorldSession
                 arms?.Weapon, source.Header.Pid == RadscorpionPid, CritterPacket(scripted?.Source ?? effective, scripted?.Packet),
                 arms?.Second, arms?.Ammunition);
             BeginCritterConditions(CurrentMap, effective, foe);
+            EquipCarriedWeapons(foe, CurrentMap, source, effective.Header.Fid);
             foe.Immobile = foe.Immobile || CombatantState.IsImmobile(source.Header.Pid, prototype.Fid);
             foe.Passive = encounter.PassiveKeys?.Contains(key) == true;
             if (!foe.Passive && encounter.UnawareKeys?.Contains(key) != true) MarkScriptAttack(CurrentMap, effective);
@@ -719,6 +720,7 @@ public sealed partial class WorldSession
                 arms?.Weapon, foe.Header.Pid == RadscorpionPid, CritterPacket(scripted?.Source ?? foe, scripted?.Packet),
                 arms?.Second, arms?.Ammunition);
             BeginCritterConditions(CurrentMap, foe, newcomer);
+            EquipCarriedWeapons(newcomer, CurrentMap, foe, foe.Header.Fid);
             newcomer.Immobile = newcomer.Immobile || CombatantState.IsImmobile(foe.Header.Pid, prototype.Fid);
             if (newcomer.Immobile && FalloutGrid.Distance(newcomer.Hex, playerCombatant.Hex) > Math.Max(1, CombatSession.Range(newcomer))) continue;
             if (session.Movement.Path(newcomer, h => FalloutGrid.Distance(h, playerCombatant.Hex) <= Math.Max(1, CombatSession.Range(newcomer))) == null) continue;

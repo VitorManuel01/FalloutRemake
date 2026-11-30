@@ -274,6 +274,8 @@ public sealed class ScriptDialogueProfile
     /// <summary>KLA-001 slice 29: a line of text/&lt;language&gt;/game/&lt;file&gt;.msg (misc, item, stat), or null when it is missing.</summary>
     public string? GameMessage(string file, int id) => GameText?.Invoke(file, id);
     internal Func<string, int, string?>? GameText { get; init; }
+    /// <summary>critters.lst and the critter art files, for the AI's art checks; null when the data lacks them.</summary>
+    public CritterArtIndex? CritterArt { get; init; }
     public ScriptDialogueProfile WithSkillPrograms(IReadOnlyDictionary<string, IntProgram> programs, Func<int, string>? skillMessage = null,
         Func<int, string>? inventoryMessage = null)
     {
@@ -281,7 +283,7 @@ public sealed class ScriptDialogueProfile
             { SmokeVerified = SmokeVerified, SporePlantsVerified = SporePlantsVerified, ArgardenVerified = ArgardenVerified, GeckosVerified = GeckosVerified,
               BratVerified = BratVerified, ReadProgram = ReadProgram, GrazingStart = GrazingStart, ScriptName = ScriptName,
               KeengDeathProgram = KeengDeathProgram, CanyonRobotProgram = CanyonRobotProgram, BoardProgram = BoardProgram, StillProgram = StillProgram, CorvegaProgram = CorvegaProgram, GameText = GameText,
-              _inventoryMessage = inventoryMessage };
+              CritterArt = CritterArt, _inventoryMessage = inventoryMessage };
         foreach (var (path, program) in programs) profile._skillPrograms[path] = program;
         return profile;
     }
@@ -413,6 +415,15 @@ public sealed class ScriptDialogueProfile
             }
         }
         catch (Exception error) when (error is IOException or InvalidDataException or KeyNotFoundException) { }
+        CritterArtIndex? CritterArtOf()
+        {
+            try
+            {
+                string[] lines = Encoding.ASCII.GetString(data.Read("art/critters/critters.lst").Bytes).Split((char)10);
+                return new CritterArtIndex(lines, () => data.FindPaths("art/critters/"));
+            }
+            catch (Exception error) when (error is IOException or InvalidDataException) { return null; }
+        }
         IntProgram? VerifiedStandaloneProgram(string path, int size, string hash)
         {
             try
@@ -430,7 +441,8 @@ public sealed class ScriptDialogueProfile
               CanyonRobotProgram = VerifiedStandaloneProgram(KlamathCanyon.RobotProgram, 2836, KlamathCanyon.RobotHash),
               BoardProgram = VerifiedStandaloneProgram(KlamathBoard.Program, KlamathBoard.Size, KlamathBoard.Hash),
               StillProgram = VerifiedStandaloneProgram(KlamathStill.Program, KlamathStill.Size, KlamathStill.Hash),
-              CorvegaProgram = VerifiedStandaloneProgram(KlamathCorvega.Program, KlamathCorvega.Size, KlamathCorvega.Hash), GameText = GameLine }
+              CorvegaProgram = VerifiedStandaloneProgram(KlamathCorvega.Program, KlamathCorvega.Size, KlamathCorvega.Hash), GameText = GameLine,
+              CritterArt = CritterArtOf() }
             .WithSkillPrograms(skillPrograms, SkillLine, InventoryLine);
         if (data.IsCachedInstallation)
             CachedProfiles[(data.Root, data.ResolvedProfile)] = createdProfile;

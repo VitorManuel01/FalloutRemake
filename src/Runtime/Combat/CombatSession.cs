@@ -640,6 +640,13 @@ public sealed partial class CombatSession : ICombatSession
             && o.Critter.Stats.Resistance(actor.Weapon.DamageType) * (actor.Weapon.MaxDamage - o.Critter.Stats.Threshold(actor.Weapon.DamageType)) / 100 > 0);
     }
 
+    /// <summary>aiHaveAmmo for <paramref name="weapon"/>: a carried stack with rounds that weaponCanBeReloadedWith accepts.</summary>
+    internal static bool AiHasAmmo(CombatantState actor, CombatWeapon weapon) =>
+        weapon.UsesAmmo && weapon.Pid != FirearmReload.SolarScorcherPid && actor.Ammunition.Any(s => AmmoFits(weapon, s));
+
+    private static bool AmmoFits(CombatWeapon weapon, CombatAmmo stack) =>
+        stack.Rounds > 0 && stack.Data.Caliber == weapon.Caliber && (weapon.Rounds == 0 || stack.Data.Pid == weapon.AmmoPid);
+
     /// <summary>
     /// _ai_try_attack's reload: weaponReload from the first carried stack that fits (aiHaveAmmo), from its top box only
     /// (ammoGetQuantity); an emptied top box is destroyed and the full ones under it stay. The reload's AP are spent, or all
@@ -648,8 +655,7 @@ public sealed partial class CombatSession : ICombatSession
     internal bool AiReload(CombatantState actor)
     {
         CombatWeapon weapon = actor.Weapon;
-        bool Fits(CombatAmmo stack) => stack.Rounds > 0 && stack.Data.Caliber == weapon.Caliber && (weapon.Rounds == 0 || stack.Data.Pid == weapon.AmmoPid);
-        if (!weapon.UsesAmmo || weapon.Pid == FirearmReload.SolarScorcherPid || actor.Ammunition.FirstOrDefault(Fits) is not { } stack) return false;
+        if (!weapon.UsesAmmo || weapon.Pid == FirearmReload.SolarScorcherPid || actor.Ammunition.FirstOrDefault(s => AmmoFits(weapon, s)) is not { } stack) return false;
         int box = Math.Max(1, stack.Data.Quantity), top = (stack.Rounds - 1) % box + 1;
         int take = Math.Min(weapon.AmmoCapacity - weapon.Rounds, top), cost = ReloadCost(weapon);
         stack.Rounds -= take;

@@ -76,6 +76,14 @@ internal static class AiFirearmTests
             var burst = CombatAi.TakeTurn(Fight(careless, Hero(target), bare));
             Assert(burst.OfType<BurstFired>().Single().Others.Any(o => o.TargetId == "friend"), "DR 0: DR x (max - DT) / 100 is 0, so the burst goes and strikes the friend.");
         });
+        check("area_attack_mode always with a burst that endangers a friend: _ai_switch_weapons finds no other weapon, so the gunner closes in to punch", () =>
+        {
+            int target = Centre + 1000;
+            CombatantState raider = Gunner(Packet(0), 30), hero = Hero(target), armored = Friend(LeftLine(target), 20);
+            var events = CombatAi.TakeTurn(Fight(raider, hero, armored));
+            Assert(!events.OfType<BurstFired>().Any() && !events.OfType<AmmoSpent>().Any() && events.OfType<CombatantMoved>().Any() && raider.Weapon.Pid == 9
+                && armored.HitPoints == 30, "No burst and no single shot (CE HIT_MODE_PUNCH); it walks in, the SMG still held at the turn's end.");
+        });
         check("an empty gun reloads from the first fitting stack's top box only (CE weaponReload, reload AP), then fires; with nothing to load it is put away", () =>
         {
             var box = new CombatAmmo("box", Jhp(), 30);

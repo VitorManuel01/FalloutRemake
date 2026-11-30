@@ -226,6 +226,7 @@ internal static class SelfTests
         WorldCombatCoverTests.Run(Check);
             WorldFirearmTests.Run(Check);
             AiFirearmTests.Run(Check);
+            AiWeaponChoiceTests.Run(Check);
             WorldCritterArmsTests.Run(Check);
             TrapTests.Run(Check);
             SneakTests.Run(Check);

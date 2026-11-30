@@ -96,6 +96,11 @@ public sealed record InventoryOpened(string CombatantId, int ActionPointsSpent) 
 public sealed record InventoryClosed(string CombatantId) : CombatEvent;
 /// <summary>Inside the open inventory the player changed what its hands hold: the blows of the active and the other hand.</summary>
 public sealed record WeaponsChanged(string CombatantId, string Blow, string OtherHand) : CombatEvent;
+/// <summary>
+/// _ai_switch_weapons: an AI critter took a weapon it carries into its right hand (_inven_wield, no AP). Null
+/// <paramref name="ItemKey"/> when it let go of its weapon out of ammunition (_inven_unwield).
+/// </summary>
+public sealed record CritterWielded(string CombatantId, string? ItemKey, int? Pid) : CombatEvent;
 public enum ThrownImpactKind { Ground, CritterHit, ThickStoneWall, ThinMetalWall, SceneryObstacle }
 
 /// <summary>A thrown weapon left the attacker's hand and lies on <paramref name="LandingHex"/> (CE _action_ranged).</summary>

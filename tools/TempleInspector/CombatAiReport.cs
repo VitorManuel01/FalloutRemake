@@ -71,6 +71,7 @@ internal static class CombatAiReport
     private static object CampaignCritters(GameData data, PrototypeCatalog prototypes, IReadOnlyDictionary<int, AiPacket> packets)
     {
         var catalog = new MapCatalog(data.Read("data/maps.txt"));
+        var art = new CritterArtIndex(System.Text.Encoding.ASCII.GetString(data.Read("art/critters/critters.lst").Bytes).Split((char)10), () => data.FindPaths("art/critters/"));
         return PrologueWorldMap.CampaignMaps.Select(id =>
         {
             MapDocument map;
@@ -85,7 +86,27 @@ internal static class CombatAiReport
                     Name = packets.TryGetValue(g.Key.Instance, out AiPacket? p) ? p.Name : null }).ToArray();
             if (rows.FirstOrDefault(r => r.Name == null) is { } missing)
                 throw new InvalidDataException($"Map {id}: critter {missing.Pid} stores AI packet {missing.Instance}, which ai.txt lacks.");
-            return (object)new { Map = id, Critters = critters.Length, Rows = rows };
+            // CE _ai_switch_weapons/_ai_search_inven_weap and _ai_check_drugs read the critter's inventory: the weapons it
+            // carries (R/L: the hand flag) with whether its art has each primary animation (_ai_can_use_weapon), and the
+            // drugs (item subtype 2) it could take.
+            string Kind(MapObject item) => prototypes.Get(item.Header.Pid).Subtype switch { 2 => "drug", WeaponPrototypeData.Subtype => "weapon", _ => "" };
+            string Weapon(MapObject critter, InventoryEntry e)
+            {
+                var w = WeaponPrototypeData.Read(prototypes.Get(e.Object.Header.Pid));
+                string hand = (e.Object.Header.Flags & WorldSession.InRightHand) != 0 ? "R" : (e.Object.Header.Flags & 0x01000000) != 0 ? "L" : "";
+                return $"{e.Object.Header.Pid:X}{hand}x{e.Quantity} {w.PrimaryMode}:{(art.Animates(critter.Header.Fid, w.AnimationCode, w.PrimaryMode) ? "art" : "no-art")}";
+            }
+            var gear = critters.Where(o => o.Inventory.Any(e => Kind(e.Object) != "")).Select(o =>
+            {
+                CritterPrototypeData proto = CritterPrototypeData.Read(prototypes.Get(o.Header.Pid));
+                AiPacket? q = packets.GetValueOrDefault(o.State.GetValueOrDefault("aiPacket", -1));
+                return new { o.Key, Pid = $"{o.Header.Pid:X8}", Art = art.Name(o.Header.Fid), proto.BodyType, BestWeapon = q?.BestWeapon, ChemUse = q?.ChemUse,
+                    Punch = art.Animates(o.Header.Fid, 0, WeaponAttackMode.Punch),
+                    Weapons = o.Inventory.Where(e => Kind(e.Object) == "weapon").Select(e => Weapon(o, e)).ToArray(),
+                    Drugs = o.Inventory.Where(e => Kind(e.Object) == "drug").Select(e => $"{e.Object.Header.Pid:X}x{e.Quantity}").ToArray() };
+            }).Where(g => g.Drugs.Length > 0 || g.Weapons.Length > 1 || g.Weapons.Length == 1 && !g.Weapons[0].Contains("Rx")).ToArray();
+            if (gear.FirstOrDefault(g => g.Art == null) is { } unnamed) throw new InvalidDataException($"Map {id}: critter {unnamed.Pid} has no critters.lst art name.");
+            return (object)new { Map = id, Critters = critters.Length, Rows = rows, Gear = gear };
         }).ToArray();
     }
 }

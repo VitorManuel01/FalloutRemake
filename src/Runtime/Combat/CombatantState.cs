@@ -65,11 +65,29 @@ public sealed class CombatantState
     /// <summary>A creature's held weapon's other attack mode (CE HIT_MODE_RIGHT_WEAPON_SECONDARY), such as a burst; null without one.</summary>
     public CombatWeapon? SecondMode { get; internal set; }
     /// <summary>The creature's own blow (CE HIT_MODE_PUNCH), used when it lets go of its weapon or cannot afford it.</summary>
-    public CombatWeapon? NaturalWeapon { get; init; }
+    public CombatWeapon? NaturalWeapon { get; internal set; }
     /// <summary>The weapon a creature put away out of ammunition (CE _inven_unwield): it keeps its load for the world.</summary>
     public CombatWeapon? PutAway { get; internal set; }
     /// <summary>Carried ammunition, in inventory order (reloads draw from it); the rounds left change as the fight goes.</summary>
     public IReadOnlyList<CombatAmmo> Ammunition { get; init; } = Array.Empty<CombatAmmo>();
+    /// <summary>
+    /// The weapons a creature carries, the held one included, in inventory order (CE _inven_find_type ITEM_TYPE_WEAPON):
+    /// what _ai_search_inven_weap picks from when the AI switches weapons.
+    /// </summary>
+    public IReadOnlyList<CarriedWeapon> CarriedWeapons { get; internal set; } = Array.Empty<CarriedWeapon>();
+    /// <summary>The <see cref="CarriedWeapon.ItemKey"/> of the weapon in the creature's right hand (critterGetItem2); null with none.</summary>
+    public string? HeldItemKey { get; internal set; }
+    /// <summary>
+    /// _ai_can_use_weapon's art check for the held weapon's other mode: the critter's art has the animation. True when the
+    /// world cannot tell.
+    /// </summary>
+    public bool SecondModeAnimates { get; internal set; } = true;
+    /// <summary>The loads of carried weapons the creature let go of in this fight, by item key, in their primary mode.</summary>
+    internal Dictionary<string, CombatWeapon> WeaponLoads { get; } = new(StringComparer.Ordinal);
+    /// <summary>PRO body type (critterGetBodyType): 0 biped, 1 quadruped, 2 robotic.</summary>
+    public int BodyType { get; init; }
+    /// <summary>The critter's art has the bare-handed punch (ANIM_THROW_PUNCH with no weapon), which _ai_try_attack checks.</summary>
+    public bool CanPunch { get; internal set; } = true;
     public LifeStatus Status => HitPoints <= 0 ? LifeStatus.Dead : LifeStatus.Active;
     public bool Alive => Status == LifeStatus.Active;
     /// <summary>Yields when its turn starts below half its maximum HP (a duel, not a fight to the death).</summary>
@@ -195,7 +213,7 @@ public sealed class CombatantState
         // CE weaponGetRange: a bare-handed critter reaches 2 hexes with CRITTER_LONG_LIMBS (0x2000), else 1.
         if ((prototype.Flags & LongLimbs) != 0) natural = natural with { Range = 2 };
         return new(source.Key, name, prototype.Pid, team, false, source.Header.Tile, source.Header.Elevation, stats, weapon ?? natural,
-            hp, prototype.Experience) { Rotation = source.Header.Rotation, PoisonsOnHit = poisonsOnHit, KillType = prototype.KillType, Ai = ai,
+            hp, prototype.Experience) { Rotation = source.Header.Rotation, PoisonsOnHit = poisonsOnHit, KillType = prototype.KillType, Ai = ai, BodyType = prototype.BodyType,
             Immobile = IsImmobile(prototype.Pid, prototype.Fid) || IsImmobile(source.Header.Pid, source.Header.Fid),
             NoKnockback = (prototype.Flags & NoKnockbackFlag) != 0,
             NaturalWeapon = weapon == null ? null : natural, SecondMode = weapon == null ? null : secondMode, Ammunition = ammunition ?? Array.Empty<CombatAmmo>() };
@@ -229,6 +247,7 @@ public sealed class CombatantState
         return new(source.Key, name, prototype.Pid, 0, false, hex, elevation, stats, weapon ?? natural, hp, prototype.Experience)
         {
             Rotation = source.Header.Rotation, KillType = prototype.KillType, PartyMember = partyMember, Ai = ai, Ammunition = ammunition ?? Array.Empty<CombatAmmo>(),
+            BodyType = prototype.BodyType,
             Immobile = IsImmobile(prototype.Pid, prototype.Fid), NoKnockback = (prototype.Flags & NoKnockbackFlag) != 0,
         };
     }
@@ -286,4 +305,16 @@ public static class FirearmReload
         }
         return weapon;
     }
+}
+
+/// <summary>
+/// A weapon a critter carries as the AI weighs it (_ai_search_inven_weap, _ai_best_weapon): its modes with the load it
+/// starts the fight with, its price with that load (itemGetCost), ITEM_HIDDEN, and whether the critter's art has each
+/// mode's animation (_ai_can_use_weapon's artExists).
+/// </summary>
+public sealed record CarriedWeapon(string ItemKey, CombatWeapon Primary, CombatWeapon? Secondary, int Cost)
+{
+    public bool Hidden { get; init; }
+    public bool PrimaryAnimates { get; init; } = true;
+    public bool SecondaryAnimates { get; init; } = true;
 }

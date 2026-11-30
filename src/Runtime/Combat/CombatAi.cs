@@ -18,13 +18,16 @@ namespace FalloutRemake.Runtime.Combat;
 ///   an unsafe burst (_combat_safety_invalidate_weapon) picks again; an empty gun reloads from the carried stacks or is put
 ///   away; a blow it cannot afford falls back to its own blow for the turn (_ai_switch_weapons with nothing else carried).
 /// - taunts (_combatai_msg) when it runs away, takes its first step closer and attacks, with CombatSession.Taunts.
-/// No drugs, ground items or inventory weapon search. Flanking and the blocked-shot reposition are the remake's own,
+/// - weapon choice (_ai_switch_weapons, _ai_search_inven_weap, _ai_best_weapon) from the weapons it carries.
+/// No drugs or ground items. Flanking and the blocked-shot reposition are the remake's own,
 /// only with <see cref="CombatSession.TacticalApproach"/>.
 /// </summary>
 public static class CombatAi
 {
     // _ai_called_shot on normal combat difficulty (easy 7, hard 3; the remake has no difficulty setting yet).
     const int CalledShotIntelligence = 5;
+    // critterGetBodyType; ai.txt best_weapon BEST_WEAPON_UNARMED_OVER_THROW (6) and BEST_WEAPON_RANDOM (7); PROTO_ID_FLARE.
+    const int BodyBiped = 0, BodyRobotic = 2, BestWeaponUnarmedOverThrow = 6, BestWeaponRandom = 7, FlarePid = 79;
 
     public static CombatEvent[] TakeTurn(CombatSession session)
     {
@@ -94,6 +97,124 @@ public static class CombatAi
             return actor.Stats.Skill(mode.SkillIndex) >= ai.MinToHit && Prefers(ai, primary.AttackType);
         }
 
+        // The held item while the creature strikes with its own blow or holds it.
+        CombatWeapon? HeldItem => _stowed ?? (actor.Weapon.IsItem ? actor.Weapon : null);
+
+        static CombatWeapon PrimaryMode(CombatWeapon current, CombatWeapon? other) => !current.IsSecondary || other == null ? current
+            : current.UsesAmmo ? other with { Rounds = current.Rounds, AmmoPid = current.AmmoPid, Ammo = current.Ammo } : other;
+
+        // A carried weapon as it is now: the load it kept when the creature let go of it, else the one it started with.
+        CombatWeapon Live(CarriedWeapon weapon) => actor.WeaponLoads.GetValueOrDefault(weapon.ItemKey) ?? weapon.Primary;
+
+        /// <summary>
+        /// CE _ai_switch_weapons: the best other weapon the creature carries (_ai_search_inven_weap with the AP check) goes
+        /// to its right hand (_inven_wield, no AP) with the mode _ai_pick_hit_mode picks; with none, its own blow (the held
+        /// item stays in hand). Weapons on the ground (_ai_search_environ) are not searched. True when the AP pay for the
+        /// attack (CE 0), false otherwise (-1).
+        /// </summary>
+        bool SwitchWeapons(CombatantState target)
+        {
+            if (SearchInventoryWeapon(target, checkActionPoints: true) is { } best)
+            {
+                Wield(best);
+                PickHitMode(target);
+            }
+            else SwitchToNatural();
+            return CombatSession.AttackCost(actor, HitLocation.Uncalled) <= actor.ActionPoints;
+        }
+
+        void Wield(CarriedWeapon weapon)
+        {
+            if (HeldItem is { } held && actor.HeldItemKey is string heldKey)
+                actor.WeaponLoads[heldKey] = PrimaryMode(held, held.IsSecondary ? actor.SecondMode : null);
+            CombatWeapon primary = Live(weapon);
+            actor.WeaponLoads.Remove(weapon.ItemKey);
+            actor.NaturalWeapon ??= Natural;
+            actor.Weapon = primary;
+            actor.SecondMode = weapon.Secondary is { } second && primary.UsesAmmo
+                ? second with { Rounds = primary.Rounds, AmmoPid = primary.AmmoPid, Ammo = primary.Ammo } : weapon.Secondary;
+            actor.SecondModeAnimates = weapon.SecondaryAnimates;
+            actor.HeldItemKey = weapon.ItemKey;
+            _stowed = null; _unwielded = false;
+            session.Report(new CritterWielded(actor.Id, weapon.ItemKey, primary.Pid));
+        }
+
+        // _inven_unwield out of ammunition: the gun leaves the hand and keeps its load.
+        void Unwield()
+        {
+            CombatWeapon held = actor.Weapon;
+            _unwielded = true; actor.PutAway ??= held;
+            if (actor.HeldItemKey is string key)
+            {
+                actor.WeaponLoads[key] = PrimaryMode(held, held.IsSecondary ? actor.SecondMode : null);
+                actor.HeldItemKey = null;
+                session.Report(new CritterWielded(actor.Id, null, null));
+            }
+            actor.Weapon = Natural; actor.SecondMode = null;
+        }
+
+        /// <summary>
+        /// CE _ai_search_inven_weap: bipeds, robots and PID 0x1000098 only; every carried weapon but the one in the right
+        /// hand whose primary AP fit (with the check), that _ai_can_use_weapon allows in its primary mode (arms, art, skill
+        /// at min_to_hit, best_weapon) and, ranged, holds rounds or has ammunition that fits (aiHaveAmmo); _ai_best_weapon
+        /// keeps the better of each pair in inventory order.
+        /// </summary>
+        CarriedWeapon? SearchInventoryWeapon(CombatantState target, bool checkActionPoints)
+        {
+            if (actor.BodyType is not (BodyBiped or BodyRobotic) && actor.Pid != 0x01000098) return null;
+            CarriedWeapon? best = null;
+            foreach (CarriedWeapon weapon in actor.CarriedWeapons)
+            {
+                if (weapon.ItemKey == actor.HeldItemKey) continue;
+                if (checkActionPoints && weapon.Primary.ActionPoints > actor.ActionPoints) continue;
+                if (!weapon.PrimaryAnimates || !CanUse(weapon.Primary, weapon.Primary)) continue;
+                CombatWeapon live = Live(weapon);
+                if (live.AttackType == WeaponAttackType.Ranged && live.Rounds == 0 && !CombatSession.AiHasAmmo(actor, live)) continue;
+                best = BestWeapon(best, weapon, target);
+            }
+            return best;
+        }
+
+        /// <summary>
+        /// CE _ai_best_weapon (with sfall's average and perk fixes): random under best_weapon random; else each side's
+        /// attack type ranks by the packet's preference order (no weapon counts as unarmed within punch reach), a burst that
+        /// endangers friends is not ranked, and a hidden item wins at once. Same rank: within 5 points of average damage the
+        /// pricier, else the stronger; a flare loses to any weapon; no preference or unarmed-over-throw packets take 5 points
+        /// more damage over rank; otherwise the better rank. Explosive radius (more critters struck) is not modeled.
+        /// </summary>
+        CarriedWeapon? BestWeapon(CarriedWeapon? first, CarriedWeapon second, CombatantState target)
+        {
+            if (ai.BestWeapon == BestWeaponRandom) return session.Random.Between(1, 100) <= 50 ? first : second;
+            int[] order = ai.BestWeapon + 1 is int row and >= 0 && row < WeaponPreferences.Length ? WeaponPreferences[row] : Array.Empty<int>();
+            int Rank(int attackType) { int index = Array.IndexOf(order, attackType); return index < 0 ? 999 : index; }
+            (int Rank, int Average, bool Hidden) Weigh(CarriedWeapon weapon)
+            {
+                CombatWeapon live = Live(weapon);
+                int average = (live.MinDamage + live.MaxDamage) / 2 * (live.WeaponPerk != -1 ? 2 : 1);
+                CombatWeapon held = actor.Weapon;
+                actor.Weapon = live;
+                bool unsafeBurst;
+                try { unsafeBurst = session.BurstEndangersFriends(actor, target); } finally { actor.Weapon = held; }
+                return (unsafeBurst ? 999 : Rank((int)live.AttackType), average, weapon.Hidden);
+            }
+            var (rank1, average1, hidden1) = first is null
+                ? (Distance(target) <= Natural.Range ? Rank((int)WeaponAttackType.Unarmed) : 999, 0, false) : Weigh(first);
+            if (hidden1) return first;
+            var (rank2, average2, hidden2) = Weigh(second);
+            if (hidden2) return second;
+            if (rank1 == rank2)
+            {
+                if (rank1 == 999) return null;
+                if (Math.Abs(average2 - average1) <= 5) return second.Cost > (first?.Cost ?? 0) ? second : first;
+                return average2 > average1 ? second : first;
+            }
+            if (first?.Primary.Pid == FlarePid) return second;
+            if (second.Primary.Pid == FlarePid && first != null) return first;
+            if ((ai.BestWeapon == -1 || ai.BestWeapon >= BestWeaponUnarmedOverThrow) && Math.Abs(average2 - average1) > 5)
+                return average2 > average1 ? second : first;
+            return rank1 > rank2 ? second : first;
+        }
+
         /// <summary>
         /// CE _ai_pick_hit_mode for the held weapon: its second mode when area_attack_mode says so (always; sometimes on
         /// 1 in secondary_freq; be_sure, be_careful and be_absolutely_sure at 85, 50 and 95 to hit with a safe burst; without
@@ -104,7 +225,7 @@ public static class CombatAi
         void PickHitMode(CombatantState target)
         {
             UseMode(false);
-            if (actor.SecondMode is not { } second || second.AttackType == WeaponAttackType.None || !CanUse(second, actor.Weapon)) return;
+            if (actor.SecondMode is not { } second || second.AttackType == WeaponAttackType.None || !actor.SecondModeAnimates || !CanUse(second, actor.Weapon)) return;
             UseMode(true);
             int SecondChance() => session.AiHitChance(actor, target, HitLocation.Torso);
             bool use = ai.AreaAttackMode switch
@@ -222,13 +343,15 @@ public static class CombatAi
             int actionPoints = actor.ActionPoints;
             // Only the first step closer taunts (AI_MESSAGE_TYPE_MOVE).
             bool taunt = true;
-            if (actor.Weapon.IsItem)
+            // CE: armed, or a fair fist fight (a biped target that shows no weapon, and punch art), it keeps what it holds
+            // unless the mode picked is unsafe (_combat_safety_invalidate_weapon); otherwise it looks for a weapon.
+            int targetArt = target.Weapon.IsItem ? target.Weapon.AnimationCode : 0;
+            if (actor.Weapon.IsItem || target.BodyType == BodyBiped && targetArt == 0 && actor.CanPunch)
             {
-                PickHitMode(target);
-                // _combat_safety_invalidate_weapon, then _ai_switch_weapons: the held weapon is the best one carried, so its
-                // mode is picked again.
-                if (session.BurstEndangersFriends(actor, target)) PickHitMode(target);
+                if (actor.Weapon.IsItem) PickHitMode(target);
+                if (session.BurstEndangersFriends(actor, target)) SwitchWeapons(target);
             }
+            else SwitchWeapons(target);
             for (int attempt = 0; attempt < 10 && session.Active == actor; attempt++)
             {
                 if (!actor.Alive || (actor.Conditions & (DamageFlags.KnockedOut | DamageFlags.LoseTurn)) != 0) break;
@@ -236,12 +359,12 @@ public static class CombatAi
                 switch (reason)
                 {
                     case CombatActionStatus.NoAmmo:
-                        // aiHaveAmmo: a stack that fits reloads it; with none the gun is put away for the creature's own blow.
-                        if (!session.AiReload(actor)) { _unwielded = true; actor.PutAway ??= actor.Weapon; SwitchToNatural(); }
+                        // aiHaveAmmo: a stack that fits reloads it; with none the gun is put away and another weapon is sought.
+                        if (!session.AiReload(actor)) { Unwield(); SwitchWeapons(target); }
                         break;
                     case CombatActionStatus.NotEnoughActionPoints:
                     case CombatActionStatus.ArmCrippled:
-                        if (!actor.Weapon.IsItem || !SwitchToNatural()) return;
+                        if (!SwitchWeapons(target)) return;
                         break;
                     case CombatActionStatus.AimBlocked:
                         if (actor.Immobile) return;
@@ -253,8 +376,12 @@ public static class CombatAi
                     case CombatActionStatus.OutOfRange:
                         if (actor.Immobile) return;
                         if (Accuracy(target, useDistance: false) < ai.MinToHit) { RunAway(target, "cannot possibly hit"); return; }
-                        int beforeOutOfRange = actor.Hex;
-                        if (MoveStepsCloser(target, actor.ActionPoints, taunt) == -1 || actor.Hex == beforeOutOfRange) return;
+                        // Unarmed, it first looks for a weapon that reaches; it walks closer without one.
+                        if (actor.Weapon.IsItem || !SwitchWeapons(target) || !actor.Weapon.IsItem)
+                        {
+                            int beforeOutOfRange = actor.Hex;
+                            if (MoveStepsCloser(target, actor.ActionPoints, taunt) == -1 || actor.Hex == beforeOutOfRange) return;
+                        }
                         taunt = false;
                         break;
                     case CombatActionStatus.Ready:
