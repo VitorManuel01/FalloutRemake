@@ -102,23 +102,65 @@ public partial class TemplePreview
         Assert(_klamathRoofs.Count(r => r.Node.Visible) == _klamathRoofs.Count,
             "Mall roofs did not restore when returning player outside.");
 
+        // 2b. Automated full-map ground-seating audit: flag ANY non-wall-mounted floor prop floating > 4.5cm above its floor!
+        var woodSqAudit = new HashSet<int>();
+        if (_klamathTerrainPlan?.WoodFloorTiles != null)
+            foreach (KlamathWoodFloorTile wt in _klamathTerrainPlan.WoodFloorTiles) woodSqAudit.Add(wt.Square);
+        int floatingCount = 0;
+        var floatingSamples = new List<string>();
+        foreach (KlamathInspectorProp rec in _klamathInspectorPicks)
+        {
+            if (rec.Obj.Kind is not (PreviewKind.Scenery or PreviewKind.Item)) continue;
+            string lst = rec.Obj.Kind == PreviewKind.Item ? "art/items/items.lst" : "art/scenery/scenery.lst";
+            string art = ArtName(lst, rec.Obj.Source.Header.Fid & 0xFFF);
+            string stem = art.EndsWith(".frm", StringComparison.OrdinalIgnoreCase) ? art[..^4].ToLowerInvariant() : art.ToLowerInvariant();
+            if (stem is "traphol" or "hole2" or "arbones" or "tbltop03" or "tbltop11" or "book" or "sledge" or "beer" or "elvis" or "pelt1itm" or "pelt2itm") continue;
+            KlamathPropSpec? sp = KlamathSceneryCatalog.TryResolveProp(art, rec.Obj.Source.Header.Tile);
+            if (sp == null || sp.WallMounted || sp.HeightOffset > 0.01f || sp.Category == KlamathPropCategory.Signage) continue;
+            var gp = new GroundPoint(rec.WorldBounds.GetCenter().X, rec.WorldBounds.GetCenter().Z);
+            int? sq = FalloutGrid.SquareAt(new GroundPoint(gp.X + _klamathTerrainPlan!.Origin.X, gp.Z + _klamathTerrainPlan.Origin.Z));
+            float expectedY = sq.HasValue && woodSqAudit.Contains(sq.Value)
+                ? MathF.Max(0.0055f, _klamathTerrainPlan.SampleTerrainHeight(gp) + 0.0055f)
+                : _klamathTerrainPlan.SampleSurfaceHeight(gp);
+            float lift = rec.WorldBounds.Position.Y - expectedY;
+            if (lift > 0.045f)
+            {
+                floatingCount++;
+                if (floatingSamples.Count < 12)
+                    floatingSamples.Add($"id={rec.Obj.Source.Header.Id} hex={rec.Obj.Source.Header.Tile} {stem} lift=+{lift:F3}m (minY={rec.WorldBounds.Position.Y:F3} floorY={expectedY:F3})");
+            }
+        }
+        GD.Print($"KLAMATH_MALL_GROUND_AUDIT: floating={floatingCount} {(floatingSamples.Count > 0 ? string.Join("; ", floatingSamples) : "(all floor props seated flush)")}");
+        Assert(floatingCount == 0, $"Klamath Mall has {floatingCount} floating floor props: {string.Join("; ", floatingSamples)}");
+
+        // 2c. Verify restored Art-Deco doorway near hex 22732 (nec168 @ 22532 + nec169 @ 22932 next to ruin nec132 @ 22332)!
+        GroundPoint door22732Pos = FalloutGrid.HexCenter(22732) - _layout!.Origin;
+        bool hasDoor22732 = _klamathWallPlan!.Runs.Any(r => r.Openings.Any(o =>
+        {
+            if (o.Kind is not (KlamathOpeningKind.Door or KlamathOpeningKind.ArtDecoDoor)) return false;
+            GroundPoint op = r.PointAt(o.CenterAlong);
+            double dx = op.X - door22732Pos.X, dz = op.Z - door22732Pos.Z;
+            return dx * dx + dz * dz <= 1.35 * 1.35;
+        }));
+        Assert(hasDoor22732, "Expected restored Art-Deco doorway opening near hex 22732 (nec168+nec169 beside ruin nec132).");
+
         // 3. Rule 13 automated 3D picking verification on hero Mall objects (Inspector + Normal Gameplay mode!)
-        async Task AssertPick3D(string label, Func<PreviewObject, bool> match, int? walkerHex = null, float zoom = 11.5f, Vector3? targetPoint = null)
+        async Task AssertPick3D(string label, Func<PreviewObject, bool> match, int? walkerHex = null, float zoom = 11.5f, Vector3? targetPoint = null, Vector3? targetOffset = null)
         {
             if (walkerHex.HasValue)
             {
                 MoveWalker(walkerHex.Value);
-                await Frames(3);
+                await Frames(2);
             }
             PreviewObject target = _layout!.Objects.First(match);
             Assert(_klamathInspectorPose.TryGetValue(target.Source.Key, out KlamathInspectorProp? prop),
                 $"Missing Layer 4 3D picking registration for {label} ({target.Source.Key}).");
-            Vector3 center3D = targetPoint ?? prop!.WorldBounds.GetCenter();
+            Vector3 center3D = (targetPoint ?? prop!.WorldBounds.GetCenter()) + (targetOffset ?? Vector3.Zero);
             _yaw = DefaultIsometricYaw;
             _camera.Size = zoom;
             _focus = new Vector3(center3D.X, 0f, center3D.Z);
             UpdateCamera();
-            await Frames(4);
+            await Frames(2);
             Vector2 screenPt = _camera.UnprojectPosition(center3D);
             PreviewObject? inspHit = InspectorObjectAtScreen(screenPt);
             PreviewObject? gameHit = InteractionObjectAtScreen(screenPt);
@@ -135,11 +177,18 @@ public partial class TemplePreview
         await AssertPick3D("GUNS Sign (sign04 @ 15890)", o => o.Kind == PreviewKind.Scenery && o.Source.Header.Tile == 15890 && o.Source.Header.Pid == 0x02000365);
         await AssertPick3D("Crimson Caravan Sign (sign08 @ 19738)", o => o.Kind == PreviewKind.Scenery && o.Source.Header.Tile == 19738 && o.Source.Header.Pid == 0x02000369);
         await AssertPick3D("NW Manhole (traphol @ 10690)", o => o.Kind == PreviewKind.Scenery && o.Source.Header.Tile == 10690 && o.Source.Header.Pid == 0x020000C5,
-            walkerHex: 10891, zoom: 10.5f, targetPoint: TilePos(10690) + new Vector3(0.0f, 0.06f, -0.45f));
+            walkerHex: 10891, zoom: 10.5f, targetPoint: TilePos(10690) + new Vector3(0.0f, 0.05f, -0.54f));
         await AssertPick3D("Roadster (car4 @ 28515)", o => o.Kind == PreviewKind.Scenery && o.Source.Header.Tile == 28515 && o.Source.Header.Pid == 0x020000E3, zoom: 13.0f);
-        await AssertPick3D("Garage Floor Hatch (hole2 @ 13469)", o => o.Kind == PreviewKind.Scenery && o.Source.Header.Tile == 13469 && o.Source.Header.Pid == 0x02000248, walkerHex: 14272, zoom: 10.5f);
+        await AssertPick3D("Garage Floor Hatch (hole2 @ 13469)", o => o.Kind == PreviewKind.Scenery && o.Source.Header.Tile == 13469 && o.Source.Header.Pid == 0x02000248,
+            walkerHex: 14272, zoom: 10.5f, targetPoint: TilePos(13469) + new Vector3(0.0f, 0.09f, -0.54f));
         await AssertPick3D("Warehouse Shelf (bigshlf4 @ 18142)", o => o.Kind == PreviewKind.Scenery && o.Source.Header.Tile == 18142 && o.Source.Header.Pid == 0x0200023C, walkerHex: 17943);
         await AssertPick3D("Bedroom Skeleton (arbones @ 17700)", o => o.Kind == PreviewKind.Item && o.Source.Header.Tile == 17700 && o.Source.Header.Pid == 0x000000FA, walkerHex: 17900, zoom: 9.5f);
+        await AssertPick3D("Broken Pew (necpew3 ID 32 @ 20083)", o => o.Kind == PreviewKind.Scenery && o.Source.Header.Tile == 20083 && o.Source.Header.Id == 32, zoom: 10.0f);
+        await AssertPick3D("Ruined Twin Mattress (njunk2 ID 370 @ 21684)", o => o.Kind == PreviewKind.Scenery && o.Source.Header.Tile == 21684 && o.Source.Header.Id == 370, zoom: 10.0f);
+        await AssertPick3D("Ruined Mattress (njunk1 ID 632 @ 19936)", o => o.Kind == PreviewKind.Scenery && o.Source.Header.Tile == 19936 && o.Source.Header.Id == 632, zoom: 10.0f);
+        await AssertPick3D("Destroyed Mattress (njunk7 ID 540 @ 21925)", o => o.Kind == PreviewKind.Scenery && o.Source.Header.Tile == 21925 && o.Source.Header.Id == 540, zoom: 10.0f);
+        await AssertPick3D("Garden Rake (rake3 ID 314 @ 30302)", o => o.Kind == PreviewKind.Scenery && o.Source.Header.Tile == 30302 && o.Source.Header.Id == 314, zoom: 9.0f);
+        await AssertPick3D("Metal Barrel (brl2000 ID 814 @ 12867)", o => o.Kind == PreviewKind.Scenery && o.Source.Header.Tile == 12867 && o.Source.Header.Id == 814, walkerHex: 14272, zoom: 10.0f);
 
         // Restore walker outside for clean exterior captures
         _walkerNode.Position = savedWalkerPos;
@@ -164,11 +213,11 @@ public partial class TemplePreview
                     _occlusionDirty = true;
                     UpdateWallOcclusion();
                 }
-                await Frames(3);
+                await Frames(2);
                 _camera.Size = size;
                 _focus = TilePos(centerHex);
                 UpdateCamera();
-                await Frames(4);
+                await Frames(2);
                 string path = string.IsNullOrEmpty(suffix) ? _capture : Path.ChangeExtension(_capture, suffix);
                 await Capture(path);
             }
@@ -203,6 +252,39 @@ public partial class TemplePreview
             // Z7: NE Buildings + Street (newsp3/4/5, arrow1/3, firehy, mailbx + NE room interior w/ fridge)
             await Snap("z7-ne-buildings.png", 15654, 21.0f);
             await Snap("z7-ne-interior.png", 13846, 14.5f, insideHex: 13846);
+
+            // Targeted Close-Up Verification Captures (for every user-reported audit item!)
+            async Task SnapYaw(string suffix, int centerHex, float size, float yawRad, int? insideHex = null, float focusY = 0f)
+            {
+                if (insideHex.HasValue) MoveWalker(insideHex.Value);
+                else
+                {
+                    _walkerNode!.Position = savedWalkerPos;
+                    _occlusionDirty = true;
+                    UpdateWallOcclusion();
+                }
+                await Frames(2);
+                _yaw = yawRad;
+                _camera.Size = size;
+                _focus = TilePos(centerHex) + new Vector3(0f, focusY, 0f);
+                UpdateCamera();
+                await Frames(2);
+                await Capture(Path.ChangeExtension(_capture, suffix));
+            }
+
+            await SnapYaw("fix-window-19546-ext.png", 19546, 5.2f, DefaultIsometricYaw, focusY: 1.55f);
+            await SnapYaw("fix-window-19546-int.png", 19546, 5.2f, DefaultIsometricYaw + Mathf.Pi, insideHex: 17943, focusY: 1.55f);
+            await SnapYaw("fix-manhole-10690.png", 10690, 5.8f, DefaultIsometricYaw, insideHex: 10891);
+            await SnapYaw("fix-hole2-13469.png", 13469, 8.2f, DefaultIsometricYaw, insideHex: 14272);
+            await SnapYaw("fix-doorway-22732.png", 22732, 9.5f, DefaultIsometricYaw);
+            await SnapYaw("fix-obj32-370-376.png", 21085, 11.5f, DefaultIsometricYaw, insideHex: 21085);
+            await SnapYaw("fix-obj540-21925.png", 21925, 9.5f, DefaultIsometricYaw, insideHex: 21925);
+            await SnapYaw("fix-obj356-17316.png", 17316, 8.5f, DefaultIsometricYaw, insideHex: 17316);
+            await SnapYaw("fix-obj356-23101.png", 23101, 9.0f, DefaultIsometricYaw, insideHex: 23101);
+            await SnapYaw("fix-obj314-rake-30302.png", 30302, 7.2f, DefaultIsometricYaw);
+            await SnapYaw("fix-barrels-12867.png", 13267, 8.2f, DefaultIsometricYaw, insideHex: 14272);
+            await SnapYaw("fix-trash3-trees.png", 24138, 12.0f, DefaultIsometricYaw, insideHex: 23142);
+            _yaw = DefaultIsometricYaw;
         }
 
         // Restore walker outside cleanly

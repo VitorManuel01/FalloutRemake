@@ -331,7 +331,7 @@ public static class KlamathSceneryCatalog
         if (s == "desk1")
             return new(PropsDir + "Kla_Prop_HomeOfficeDesk.glb", 1.56f, 0.80f, KlamathPropCategory.Container, "Office Desk", YawRadians: 0f, PreserveNativeScale: true, AvoidWallClip: true);
         if (s is "desk2" or "desk2_b")
-            return new(MallDir + "Kla_Mall_OfficeDesk.glb", 1.78f, 0.82f, KlamathPropCategory.Container, "Desk", YawRadians: HalfPi, PreserveNativeScale: true, AvoidWallClip: true);
+            return new(PropsDir + "Kla_Prop_HomeOfficeDesk.glb", 1.72f, 0.80f, KlamathPropCategory.Container, "Wooden Desk", YawRadians: HalfPi, PreserveNativeScale: true, AvoidWallClip: true);
         if (s is "mdesk1" or "mdesk2")
             return new(PropsDir + "Kla_Prop_CornerComputerDesk.glb", 2.08f, 1.32f, KlamathPropCategory.Container, "Computer Corner Desk", YawRadians: -HalfPi, PreserveNativeScale: true, SnapBackToWall: true);
         if (s is "tbltop11" or "tbltop03")
@@ -365,8 +365,10 @@ public static class KlamathSceneryCatalog
             float cYaw = s == "char03" ? MathF.PI : (s == "char02" ? 0f : HalfPi);
             return new(PropsDir + "Kla_Classic_ChairMetal.glb", 0.80f, 0.90f, KlamathPropCategory.Furniture, "Chair", YawRadians: cYaw, PreserveNativeScale: true, AvoidWallClip: true);
         }
-        if (s is "necpew2" or "necpew3")
-            return new(MallDir + "Kla_Mall_ChurchPew.glb", 2.05f, 0.88f, KlamathPropCategory.Furniture, "Wooden Bench", YawRadians: s == "necpew3" ? -HalfPi : HalfPi, AvoidWallClip: true);
+        if (s == "necpew2")
+            return new(MallDir + "Kla_Mall_ChurchPew.glb", 2.06f, 0.90f, KlamathPropCategory.Furniture, "Wooden Pew", YawRadians: -HalfPi, PreserveNativeScale: true, SnapBackToWall: true);
+        if (s == "necpew3")
+            return new(MallDir + "Kla_Mall_ChurchPewBroken.glb", 1.86f, 0.88f, KlamathPropCategory.Furniture, "Broken Wooden Pew", YawRadians: -HalfPi, PreserveNativeScale: true, SnapBackToWall: true);
         if (s is "chair9" or "bvs03" or "char01")
         {
             float oYaw = s == "char01" ? -HalfPi : 0f;
@@ -390,7 +392,7 @@ public static class KlamathSceneryCatalog
         if (s == "sstove2")
             return new(PropsDir + "Kla_V13_Stove02.glb", 1.18f, 1.92f, KlamathPropCategory.Furniture, "Wood Stove", EmitWarmLight: true, AvoidWallClip: true);
         if (s == "sstove3")
-            return new(MallDir + "Kla_Mall_KitchenStove.glb", 0.96f, 1.15f, KlamathPropCategory.Furniture, "Stove", YawRadians: 0f, SnapBackToWall: true);
+            return new(PropsDir + "Kla_V13_Stove01.glb", 1.08f, 1.85f, KlamathPropCategory.Furniture, "Wood Stove", EmitWarmLight: true, AvoidWallClip: true);
         if (s == "cola")
             return new(MallDir + "Kla_Mall_NukaColaMachine.glb", 1.18f, 1.88f, KlamathPropCategory.Container, "Nuka-Cola Machine", YawRadians: 0f, AvoidWallClip: true);
 
@@ -488,15 +490,17 @@ public static class KlamathSceneryCatalog
         if (s == "sttools")
             return new("", 0f, 0f, KlamathPropCategory.SuppressOnly, "Wall Tools");
 
-        // --- 9. Rusted Metal Oil Drums, Stacked 2-Drums (Rev 14), Wooden Stave Barrels (brl1000/2000) & Slaughterhouse Blood Drums ---
+        // --- 9. Rusted Metal Oil Drums, Burning Metal Barrel (PID 0x02000001), 2/3-Drum Stacks, Steel Barrels (brl1000/2000) & Slaughterhouse Blood Drums ---
         if (s is "barrel04" or "barrel05")
             return new(Fo4GoreCatalog.Asset("MetalBarrel01"), 53.2f * 0.0128f, 10f, KlamathPropCategory.Clutter, "Blood Barrel", YawRadians: (v % 6) * 1.04f, AvoidWallClip: true, GoreSet: Fo4GoreCatalog.BloodBarrel.Name);
         if (s == "barrel")
-            return new(PropsDir + "Kla_Prop_OilDrumBio.glb", 0.62f, 0.90f, KlamathPropCategory.Clutter, "Metal Drum", YawRadians: (v % 6) * 1.04f, PreserveNativeScale: true, AvoidWallClip: true);
+            return new(PropsDir + "Kla_Prop_OilDrum01.glb", 0.62f, 0.90f, KlamathPropCategory.Clutter, "Metal Drum", YawRadians: (v % 6) * 1.04f, PreserveNativeScale: true, AvoidWallClip: true);
         if (s == "barrel4")
             return new(PropsDir + "Kla_Prop_OilDrumStack2.glb", 0.79f, 1.74f, KlamathPropCategory.Clutter, "Stacked Oil Drums", YawRadians: (v % 6) * 1.04f, PreserveNativeScale: true, AvoidWallClip: true);
+        if (s == "barrel5")
+            return new(MallDir + "Kla_Mall_OilDrumStack3.glb", 0.88f, 2.67f, KlamathPropCategory.Clutter, "Stacked Oil Drums", YawRadians: (v % 6) * 1.04f, PreserveNativeScale: true, AvoidWallClip: true);
         if (s is "brl1000" or "brl2000")
-            return new(ArroyoOverhaulDir + "ArroyoWoodBarrel.glb", 0.68f, 0.88f, KlamathPropCategory.Clutter, "Wooden Barrel", YawRadians: (v % 6) * 1.04f, AvoidWallClip: true);
+            return new((v & 1) == 0 ? PropsDir + "Kla_Prop_OilDrum01.glb" : PropsDir + "Kla_Prop_OilDrum02.glb", 0.62f, 0.90f, KlamathPropCategory.Clutter, "Metal Barrel", YawRadians: (v % 6) * 1.04f, PreserveNativeScale: true, AvoidWallClip: true);
         if (s.StartsWith("barrel", StringComparison.Ordinal) || s.StartsWith("brl", StringComparison.Ordinal))
             return new((v & 1) == 0 ? PropsDir + "Kla_Prop_OilDrum01.glb" : PropsDir + "Kla_Prop_OilDrum02.glb", 0.62f, 0.90f, KlamathPropCategory.Clutter, "Oil Drum", YawRadians: (v % 6) * 1.04f, PreserveNativeScale: true, AvoidWallClip: true);
 
@@ -513,13 +517,15 @@ public static class KlamathSceneryCatalog
             return new(PropsDir + "Kla_Prop_TireStack3.glb", 1.24f, 0.92f, KlamathPropCategory.Clutter, "Stack of Tires", YawRadians: (v % 4) * HalfPi, AvoidWallClip: true);
 
         if (s == "weed07")
-            return new(PropsDir + "Kla_Prop_DirtPlantMound.glb", 1.92f, 0.65f, KlamathPropCategory.Clutter, "Dirt & Weed Mound", YawRadians: (v % 6) * 1.04f, PreserveNativeScale: true, AvoidWallClip: true);
+            return new(KlamathCanyonCatalog.DryScrubMoundAsset, 1.08f, 0.34f, KlamathPropCategory.Flora, "Dead Scrub", YawRadians: (v % 6) * 1.04f, AvoidWallClip: true);
         if (s == "weed08")
             return new(PropsDir + "Kla_Prop_DirtMoundTire.glb", 1.88f, 0.68f, KlamathPropCategory.Clutter, "Dirt Mound with Tire", YawRadians: (v % 6) * 1.04f, PreserveNativeScale: true, AvoidWallClip: true);
         if (s == "weed05")
             return new(PropsDir + "Kla_Prop_DirtMoundBarrelDoor.glb", 2.15f, 0.92f, KlamathPropCategory.Clutter, "Debris Mound", YawRadians: (v % 6) * 1.04f, PreserveNativeScale: true, AvoidWallClip: true);
         if (s == "weed09")
-            return new(PropsDir + "Kla_Prop_BrokenCrates_Sm.glb", 1.28f, 0.42f, KlamathPropCategory.Clutter, "Wood Debris Pile", YawRadians: (v % 6) * 1.04f, AvoidWallClip: true);
+            return new(KlamathCanyonCatalog.PetrifiedWoodAsset, 1.25f, 0.28f, KlamathPropCategory.Clutter, "Petrified Wood", YawRadians: (v % 6) * 1.04f, AvoidWallClip: true);
+        if (s == "weed15")
+            return new(PropsDir + "Kla_Prop_MetalScrap_Med.glb", 1.24f, 0.34f, KlamathPropCategory.Clutter, "Scrap Metal", YawRadians: (v % 6) * 1.04f, AvoidWallClip: true);
         if (s is "weed11" or "weed12" or "weed13")
             return new(PropsDir + "Kla_Prop_DirtPlantMound.glb", 1.15f, 0.36f, KlamathPropCategory.Clutter, "Rubble & Dirt Pile", YawRadians: (v % 6) * 1.04f, AvoidWallClip: true, SuppressOnAsphaltOrInterior: true);
         if (s is "weed18" or "weed19" or "weed20" or "weed21" or "weed22" or "weed23")
@@ -535,27 +541,32 @@ public static class KlamathSceneryCatalog
             return new(PropsDir + "Kla_Prop_CardboardPileA.glb", 1.34f, 1.29f, KlamathPropCategory.Clutter, "Cardboard Boxes", YawRadians: (v % 4) * HalfPi, PreserveNativeScale: true, AvoidWallClip: true);
         if (s == "njunk6")
             return new(PropsDir + "Kla_Prop_CardboardPileB.glb", 1.24f, 1.22f, KlamathPropCategory.Clutter, "Cardboard Boxes", YawRadians: (v % 4) * HalfPi + 0.25f, PreserveNativeScale: true, AvoidWallClip: true);
+        if (s == "crate3")
+            return new(PropsDir + "Kla_Prop_BrokenCrates_Sm.glb", 0.96f, 0.42f, KlamathPropCategory.Clutter, "Broken Crate", YawRadians: (v % 4) * 0.4f, AvoidWallClip: true);
         if (s.StartsWith("crate", StringComparison.Ordinal))
             return new(ArroyoOverhaulDir + "ArroyoWoodCrate.glb", 0.72f, 0.64f, KlamathPropCategory.Clutter, "Crate", YawRadians: (v % 4) * 0.4f, AvoidWallClip: true);
 
+        // Leaning ruined bed mattresses (PID 0x0200010F/110/115) & paired leaning old wood boards (PID 0x02000111/112)
         if (s == "njunk1")
-            return new(PropsDir + "Kla_Prop_BigJunkRockPileA.glb", 2.55f, 1.38f, KlamathPropCategory.Clutter, "Junk & Rubble Mound", YawRadians: (v % 6) * 0.85f, PreserveNativeScale: true, AvoidWallClip: true);
+            return new(MallDir + "Kla_Mall_MattressLean_Wide.glb", 1.34f, 1.42f, KlamathPropCategory.Clutter, "Ruined Mattress", YawRadians: 0f, PreserveNativeScale: true, SnapBackToWall: true);
         if (s == "njunk2")
-            return new(PropsDir + "Kla_Prop_BigJunkRockPileB.glb", 2.55f, 1.38f, KlamathPropCategory.Clutter, "Junk & Rubble Mound", YawRadians: (v % 6) * 0.85f + 0.6f, PreserveNativeScale: true, AvoidWallClip: true);
+            return new(MallDir + "Kla_Mall_MattressLean_Twin.glb", 0.84f, 1.54f, KlamathPropCategory.Clutter, "Ruined Twin Mattress", YawRadians: -HalfPi, PreserveNativeScale: true, SnapBackToWall: true);
+        if (s == "njunk3")
+            return new(PropsDir + "Kla_Prop_FO4_WoodPlankPile.glb", 1.32f, 1.36f, KlamathPropCategory.Clutter, "Old Wood Boards", YawRadians: -HalfPi, PreserveNativeScale: true, SnapBackToWall: true);
         if (s == "njunk4")
             return new(PropsDir + "Kla_Prop_FO4_WoodPlankPile.glb", 1.32f, 1.36f, KlamathPropCategory.Clutter, "Old Wood Boards", YawRadians: 0f, PreserveNativeScale: true, SnapBackToWall: true);
         if (s == "njunk7")
-            return new(MallDir + "Kla_Mall_FridgePanel.glb", 1.06f, 1.56f, KlamathPropCategory.Clutter, "Scrap Door Panel", YawRadians: 0f, PreserveNativeScale: true, AvoidWallClip: true);
+            return new(MallDir + "Kla_Mall_MattressLean_Destroyed.glb", 0.96f, 1.58f, KlamathPropCategory.Clutter, "Destroyed Mattress", YawRadians: 0f, PreserveNativeScale: true, SnapBackToWall: true);
         if (s == "junk5")
             return new(PropsDir + "Kla_Prop_CarPartsA.glb", 1.65f, 0.80f, KlamathPropCategory.Clutter, "Car Scrap Parts", YawRadians: (v % 6) * 1.04f, PreserveNativeScale: true, AvoidWallClip: true);
         if (s == "junk3")
             return new(PropsDir + "Kla_Prop_CarPartsB.glb", 1.36f, 0.48f, KlamathPropCategory.Clutter, "Car Scrap Parts", YawRadians: (v % 6) * 1.04f, PreserveNativeScale: true, AvoidWallClip: true);
-        if (s is "junk1" or "njunk3")
+        if (s == "junk1")
             return new((v & 1) == 0 ? PropsDir + "Kla_Prop_JunkPile_LgA.glb" : PropsDir + "Kla_Prop_JunkPile_LgB.glb", 2.60f, 0.65f, KlamathPropCategory.Clutter, "Junk Pile", YawRadians: (v % 6) * 1.04f, PreserveNativeScale: true, AvoidWallClip: true);
         if (s == "trash1")
             return new(PropsDir + "Kla_Prop_JunkPile_Med.glb", 2.15f, 0.68f, KlamathPropCategory.Clutter, "Trash Pile", YawRadians: (v % 6) * 1.04f, PreserveNativeScale: true, AvoidWallClip: true);
         if (s == "trash3")
-            return new(PropsDir + "Kla_Prop_TrashPile_A.glb", 1.85f, 0.47f, KlamathPropCategory.Clutter, "Trash Pile", YawRadians: (v % 6) * 1.04f, PreserveNativeScale: true, AvoidWallClip: true);
+            return new(KlamathGrazingCatalog.EmptyNukaBottleAsset, 0.72f, 0.36f, KlamathPropCategory.Clutter, "Bottles and Cans", YawRadians: (v % 6) * 1.04f, AvoidWallClip: true);
         if (s == "trash2")
             return new(PropsDir + "Kla_Prop_SmallTrashA.glb", 0.66f, 0.14f, KlamathPropCategory.Clutter, "Broken Glass & Trash", YawRadians: (v % 6) * 1.04f, PreserveNativeScale: true, AvoidWallClip: true);
         if (s == "trash4")
@@ -563,24 +574,42 @@ public static class KlamathSceneryCatalog
         if (s == "weed17")
             return new(PropsDir + "Kla_Prop_SmallTrashB.glb", 0.66f, 0.12f, KlamathPropCategory.Clutter, "Broken Wood Scraps", YawRadians: (v % 6) * 1.04f, PreserveNativeScale: true, AvoidWallClip: true);
 
-        // --- 11. Crops, Flora, Trees, Hay, Dark Cobble Rubble & Subtle Urban Pebbles ---
+        // --- 11. Crops, Flora, Trees, Hay, Dark Cobble Rubble & Subtle Urban Pebbles (Unified with Arroyo & klacanyn!) ---
         if (s.StartsWith("corn", StringComparison.Ordinal))
             return new((v % 3) == 0 ? ArroyoOverhaulDir + "ArroyoMaizeWithered.glb" : ArroyoOverhaulDir + "ArroyoMaizeHealthy.glb", 0.85f, 1.55f, KlamathPropCategory.Flora, "Corn", YawRadians: (v % 6) * 1.04f);
         if (s is "cab1" or "cab2")
             return new(MallDir + "Kla_Mall_Cabbage.glb", 0.86f, 0.52f, KlamathPropCategory.Flora, "Cabbage", YawRadians: (v % 6) * 1.04f);
         if (s == "tum1000")
             return new(ArroyoOverhaulDir + "ArroyoTumbleweed.glb", 0.96f, 0.78f, KlamathPropCategory.Flora, "Tumbleweed", YawRadians: (v % 6) * 1.04f);
+        if (s == "maryj01")
+            return new(KlamathCanyonCatalog.GreenShrubAAsset, 1.24f, 0.92f, KlamathPropCategory.Flora, "Wild Plant", YawRadians: (v % 6) * 1.04f);
         if (s.StartsWith("maryj", StringComparison.Ordinal))
-            return new((v & 1) == 0 ? ArroyoOverhaulDir + "ArroyoDatura.glb" : ArroyoOverhaulDir + "ArroyoDaturaBig.glb", 0.72f, 0.78f, KlamathPropCategory.Flora, "Wild Plant", YawRadians: (v % 6) * 1.04f);
+            return new(KlamathCanyonCatalog.GreenShrubBAsset, 1.36f, 0.94f, KlamathPropCategory.Flora, "Wild Plant", YawRadians: (v % 6) * 1.04f);
+        if (s == "bush1")
+            return new(KlamathCanyonCatalog.GreenShrubAAsset, 1.05f, 0.78f, KlamathPropCategory.Flora, "Bush", YawRadians: (v % 6) * 1.04f);
         if (s == "bush3")
-            return new((v & 1) == 0 ? ArroyoOverhaulDir + "ArroyoCreosoteSm.glb" : ArroyoOverhaulDir + "ArroyoSagebrush.glb", 0.95f, 0.75f, KlamathPropCategory.Flora, "Bush", YawRadians: (v % 6) * 1.04f);
+            return new((v & 1) == 0 ? ArroyoOverhaulDir + "ArroyoCreosoteSm.glb" : ArroyoOverhaulDir + "ArroyoSagebrush.glb", 0.92f, 0.66f, KlamathPropCategory.Flora, "Bush", YawRadians: (v % 6) * 1.04f);
+        if (s == "tree7")
+            return new(KlamathCanyonCatalog.TreeAAsset, 2.70f, 4.95f, KlamathPropCategory.Flora, "Tree", YawRadians: (v % 6) * 1.04f);
+        if (s == "tree8")
+            return new(KlamathCanyonCatalog.TreeBAsset, 2.45f, 5.20f, KlamathPropCategory.Flora, "Tree", YawRadians: (v % 6) * 1.04f);
+        if (s == "tree9")
+            return new(KlamathCanyonCatalog.TreeCAsset, 2.55f, 4.75f, KlamathPropCategory.Flora, "Tree", YawRadians: (v % 6) * 1.04f);
+        if (s == "tree1")
+            return new(KlamathGrazingCatalog.DeadTreeAAsset, 2.65f, 3.95f, KlamathPropCategory.Flora, "Tree", YawRadians: (v % 6) * 1.04f);
+        if (s == "tree4")
+            return new(KlamathGrazingCatalog.DeadScrub02Asset, 1.85f, 3.75f, KlamathPropCategory.Flora, "Tree", YawRadians: (v % 6) * 1.04f);
+        if (s == "tree5")
+            return new(KlamathGrazingCatalog.DeadScrub01Asset, 1.70f, 3.55f, KlamathPropCategory.Flora, "Tree", YawRadians: (v % 6) * 1.04f);
+        if (s == "tree6")
+            return new(KlamathCanyonCatalog.TreeCAsset, 2.30f, 4.45f, KlamathPropCategory.Flora, "Tree", YawRadians: (v % 6) * 1.04f);
         if (s.StartsWith("tree", StringComparison.Ordinal))
             return new((v % 3) switch
             {
-                0 => ArroyoOverhaulDir + "ArroyoTreeDeadA.glb",
-                1 => ArroyoOverhaulDir + "ArroyoTreeCanyonB.glb",
-                _ => ArroyoOverhaulDir + "ArroyoTreeCedarA.glb"
-            }, 2.40f, 3.60f, KlamathPropCategory.Flora, "Tree", YawRadians: (v % 6) * 1.04f);
+                0 => KlamathCanyonCatalog.TreeAAsset,
+                1 => KlamathCanyonCatalog.TreeBAsset,
+                _ => KlamathCanyonCatalog.TreeCAsset
+            }, 2.55f, 4.75f, KlamathPropCategory.Flora, "Tree", YawRadians: (v % 6) * 1.04f);
         if (s.StartsWith("haybed", StringComparison.Ordinal))
             return new(ArroyoRevampDir + "ArroyoHayPile.glb", 1.18f, 0.28f, KlamathPropCategory.Clutter, "Haybed", YawRadians: (v % 6) * 1.04f);
         if (s is "weed01" or "weed02" or "weed03" or "weed04" or "weed14" or "weed24" or "weed25" or "weed26")
@@ -635,7 +664,7 @@ public static class KlamathSceneryCatalog
         if (s == "gbridge1")
             return new(ArroyoOverhaulDir + "ArroyoGardenPlanks.glb", 2.85f, 0.16f, KlamathPropCategory.Clutter, "Bundled Planks", YawRadians: 0.12f);
         if (s is "rake1" or "rake3")
-            return new(ArroyoOverhaulDir + "ArroyoShovel.glb", 0.32f, 1.25f, KlamathPropCategory.Clutter, "Tool");
+            return new(MallDir + "Kla_Mall_Rake.glb", 1.42f, 0.14f, KlamathPropCategory.Clutter, "Rake", YawRadians: -0.25f, PreserveNativeScale: true, AvoidWallClip: true);
         if (s == "book")
             return new(PropsDir + "Kla_Item_FO4_Magazine.glb", 0.56f, 0.06f, KlamathPropCategory.Clutter, "Cat's Paw Magazine", YawRadians: 0.45f, HeightOffset: 0.045f, AvoidWallClip: true);
         if (s == "sledge")
@@ -643,9 +672,14 @@ public static class KlamathSceneryCatalog
         if (s == "beer")
             return new(MallDir + "Kla_Mall_NukaColaBottle.glb", 0.15f, 0.34f, KlamathPropCategory.Clutter, "Nuka-Cola", YawRadians: 0.30f, HeightOffset: 0.005f, AvoidWallClip: true);
 
-        // Brahmin pen dung / organic mire (earth-brown tinted, never neon toxic green)
+        // Biological goo / Brahmin dung (reusing approved klagraz FO4 Mirelurk bio-goo!)
         if (s.StartsWith("mstr", StringComparison.Ordinal))
-            return new(ArroyoOverhaulDir + "ArroyoRadGooSplat.glb", 0.78f, 0.04f, KlamathPropCategory.Clutter, "Brahmin Dung", TintEarthBrown: true);
+            return new((v % 3) switch
+            {
+                0 => KlamathGrazingCatalog.BioGooPile01Asset,
+                1 => KlamathGrazingCatalog.BioGooPileSM01Asset,
+                _ => KlamathGrazingCatalog.BioGooPileSM02Asset
+            }, 0.86f, 0.24f, KlamathPropCategory.Clutter, "Biological Goo", YawRadians: (v % 6) * 1.04f);
 
         // Decals, ambient insects/smoke, flat dirt spots -> suppress cylinder stand-ins cleanly
         if (s.StartsWith("weed", StringComparison.Ordinal) || s.StartsWith("flies", StringComparison.Ordinal)
@@ -784,7 +818,7 @@ public static class KlamathSceneryCatalog
             (a, b) => a.Source.Header.Rotation == 0 && b.Source.Header.Rotation == 1,
             (_, _, sp) => sp with { AssetPath = MallDir + "Kla_Mall_Truck2_Tanker.glb", TargetWidth = 4.75f, TargetHeight = 2.05f, YawRadians = HalfPi, AvoidWallClip = true });
         FusePair("desk2", "desk2_b", 3.00, null,
-            (_, _, sp) => sp with { AssetPath = MallDir + "Kla_Mall_OfficeDesk.glb", TargetWidth = 1.78f, TargetHeight = 0.82f, YawRadians = HalfPi, PreserveNativeScale = true, AvoidWallClip = true });
+            (_, _, sp) => sp with { AssetPath = PropsDir + "Kla_Prop_HomeOfficeDesk.glb", TargetWidth = 1.72f, TargetHeight = 0.80f, YawRadians = HalfPi, PreserveNativeScale = true, AvoidWallClip = true, DisplayLabel = "Wooden Desk" });
 
         // 6. Emit remaining non-fused objects with same-tile collision & duplicate pebble/haybed cleanup
         var seenPebbleTiles = new HashSet<int>();
@@ -844,16 +878,16 @@ public static class KlamathSceneryCatalog
                 pos = new GroundPoint(xSlot, -30.78);
                 propSpec = propSpec with { YawRadians = MathF.PI };
             }
-            // Review 26: Keep Downtown Bathhouse storage room njunk1 (ID 394, tile 16479) & njunk2 (tile 16478) neatly scaled & clear of the interior room walls!
+            // Review 26: Keep Downtown Bathhouse storage room ruined mattresses njunk1 (16479) & njunk2 (16478) neatly leaned clear of doors
             else if (mapId == DowntownMapId && stem == "njunk1" && tile == 16479)
             {
                 pos = new GroundPoint(-4.15, -41.75);
-                propSpec = propSpec with { TargetWidth = 1.72f, TargetHeight = 0.96f, PreserveNativeScale = false, AvoidWallClip = true };
+                propSpec = propSpec with { PreserveNativeScale = true, SnapBackToWall = true };
             }
             else if (mapId == DowntownMapId && stem == "njunk2" && tile == 16478)
             {
                 pos = new GroundPoint(-2.35, -41.65);
-                propSpec = propSpec with { TargetWidth = 1.62f, TargetHeight = 0.92f, PreserveNativeScale = false, AvoidWallClip = true };
+                propSpec = propSpec with { PreserveNativeScale = true, SnapBackToWall = true };
             }
             // Keep Downtown Outhouse Cat's Paw Magazine (13709) cleanly in front of the toilet bowl & Slaughterhouse Sledgehammer (14088) clear of table
             else if (mapId == DowntownMapId && stem == "book" && tile == 13709)
@@ -864,7 +898,24 @@ public static class KlamathSceneryCatalog
             {
                 pos = new GroundPoint(pos.X + 0.72, pos.Z + 1.42);
             }
-            // Klamath Mall exact GECKO RPU overrides (matching z1..z8 side-by-side audits):
+            // Klamath Mall exact GECKO RPU overrides (matching z1..z8 & per-object PRO audits):
+            else if (mapId == MallMapId && stem == "barrel" && obj.Source.Header.Pid == 0x02000001)
+            {
+                // Burning Metal Barrel (PID 0x02000001: "The barrel contains burning paper and other flaming refuse.")
+                propSpec = propSpec with { DisplayLabel = "Burning Metal Barrel", EmitWarmLight = true, AnimatedFlame = true };
+            }
+            else if (mapId == MallMapId && stem is "table6" or "table7")
+            {
+                // Mall table6 & table7 are low wooden coffee tables (NOT the Downtown Slaughterhouse Butcher's Table gore set!)
+                propSpec = new(PropsDir + "Kla_Prop_WoodDiningTable.glb", 1.18f, 0.48f, KlamathPropCategory.Furniture, "Coffee Table",
+                    YawRadians: stem == "table7" ? HalfPi : 0f, PreserveNativeScale: false, AvoidWallClip: true, GoreSet: null);
+            }
+            else if (mapId == MallMapId && stem == "njunk1" && tile == 21887)
+            {
+                // Secondary mattress beside ID 376 (21686): lean flush side-by-side along the SAME North wall (never freestanding in mid-room!)
+                pos = new GroundPoint(pos.X - 0.82, pos.Z - 0.55);
+                propSpec = propSpec with { YawRadians = 0f, SnapBackToWall = true };
+            }
             else if (mapId == MallMapId && stem == "arbones" && tile == 17700)
             {
                 propSpec = propSpec with { HeightOffset = 0.42f };
@@ -874,11 +925,6 @@ public static class KlamathSceneryCatalog
                 // Crimson Caravan sign hangs on the chain-link fence (19534) beside the West Warehouse, matching GECKO z1!
                 GroundPoint shift = FalloutGrid.HexCenter(19534) - FalloutGrid.HexCenter(19738);
                 pos = new GroundPoint(pos.X + shift.X, pos.Z + shift.Z);
-            }
-            else if (mapId == MallMapId && stem == "njunk1" && tile == 19936)
-            {
-                // Leaning salvaged metal panel right under Crimson Caravan sign (njunk1.frm in Mall z1!)
-                propSpec = propSpec with { AssetPath = MallDir + "Kla_Mall_FridgePanel.glb", TargetWidth = 1.12f, TargetHeight = 1.58f, YawRadians = 0f, PreserveNativeScale = false, AvoidWallClip = true };
             }
             else if (mapId == MallMapId && stem == "toilet5" && tile == 20135)
             {

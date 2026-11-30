@@ -97,10 +97,10 @@ internal static class KlamathMallTests
                 ("traphol.frm", KlamathPropCategory.StreetFixture, "Kla_Mall_ManholeOpen.glb"),
                 ("hole2.frm", KlamathPropCategory.StreetFixture, "Kla_Mall_FloorHatchLadder.glb"),
                 ("necpew2.frm", KlamathPropCategory.Furniture, "Kla_Mall_ChurchPew.glb"),
-                ("necpew3.frm", KlamathPropCategory.Furniture, "Kla_Mall_ChurchPew.glb"),
-                ("sstove3.frm", KlamathPropCategory.Furniture, "Kla_Mall_KitchenStove.glb"),
-                ("desk2.frm", KlamathPropCategory.Container, "Kla_Mall_OfficeDesk.glb"),
-                ("desk2_b.frm", KlamathPropCategory.Container, "Kla_Mall_OfficeDesk.glb"),
+                ("necpew3.frm", KlamathPropCategory.Furniture, "Kla_Mall_ChurchPewBroken.glb"),
+                ("sstove3.frm", KlamathPropCategory.Furniture, "Kla_V13_Stove01.glb"),
+                ("desk2.frm", KlamathPropCategory.Container, "Kla_Prop_HomeOfficeDesk.glb"),
+                ("desk2_b.frm", KlamathPropCategory.Container, "Kla_Prop_HomeOfficeDesk.glb"),
                 ("locker6.frm", KlamathPropCategory.Container, "Kla_Prop_Locker.glb"),
                 ("walllkr2.frm", KlamathPropCategory.Container, "Kla_Mall_WallLocker.glb"),
                 ("footlkr2.frm", KlamathPropCategory.Container, "Kla_Prop_Footlocker.glb"),
@@ -108,12 +108,29 @@ internal static class KlamathMallTests
                 ("tire001.frm", KlamathPropCategory.Clutter, "Kla_Prop_TireStack3.glb"),
                 ("tire002.frm", KlamathPropCategory.Clutter, "Kla_Prop_TireStack2.glb"),
                 ("tirs000.frm", KlamathPropCategory.Clutter, "Kla_Prop_TireStack3.glb"),
-                ("brl1000.frm", KlamathPropCategory.Clutter, "ArroyoWoodBarrel.glb"),
-                ("brl2000.frm", KlamathPropCategory.Clutter, "ArroyoWoodBarrel.glb"),
+                ("brl1000.frm", KlamathPropCategory.Clutter, "Kla_Prop_OilDrum01.glb"),
+                ("brl2000.frm", KlamathPropCategory.Clutter, "Kla_Prop_OilDrum02.glb"),
+                ("barrel5.frm", KlamathPropCategory.Clutter, "Kla_Mall_OilDrumStack3.glb"),
+                ("barrel.frm", KlamathPropCategory.Clutter, "Kla_Prop_OilDrum01.glb"),
+                ("rake3.frm", KlamathPropCategory.Clutter, "Kla_Mall_Rake.glb"),
+                ("trash3.frm", KlamathPropCategory.Clutter, "Kla_Prop_FO4_NukaBottleEmpty.glb"),
                 ("cab1.frm", KlamathPropCategory.Flora, "Kla_Mall_Cabbage.glb"),
                 ("cab2.frm", KlamathPropCategory.Flora, "Kla_Mall_Cabbage.glb"),
                 ("tum1000.frm", KlamathPropCategory.Flora, "ArroyoTumbleweed.glb"),
-                ("njunk7.frm", KlamathPropCategory.Clutter, "Kla_Mall_FridgePanel.glb"),
+                ("maryj01.frm", KlamathPropCategory.Flora, "Kla_Canyon_GreenShrub_A.glb"),
+                ("maryj02.frm", KlamathPropCategory.Flora, "Kla_Canyon_GreenShrub_B.glb"),
+                ("tree7.frm", KlamathPropCategory.Flora, "Kla_Canyon_Tree_A.glb"),
+                ("tree8.frm", KlamathPropCategory.Flora, "Kla_Canyon_Tree_B.glb"),
+                ("tree9.frm", KlamathPropCategory.Flora, "Kla_Canyon_Tree_C.glb"),
+                ("njunk1.frm", KlamathPropCategory.Clutter, "Kla_Mall_MattressLean_Wide.glb"),
+                ("njunk2.frm", KlamathPropCategory.Clutter, "Kla_Mall_MattressLean_Twin.glb"),
+                ("njunk3.frm", KlamathPropCategory.Clutter, "Kla_Prop_FO4_WoodPlankPile.glb"),
+                ("njunk4.frm", KlamathPropCategory.Clutter, "Kla_Prop_FO4_WoodPlankPile.glb"),
+                ("njunk7.frm", KlamathPropCategory.Clutter, "Kla_Mall_MattressLean_Destroyed.glb"),
+                ("weed07.frm", KlamathPropCategory.Flora, "Kla_Canyon_DryScrubMound.glb"),
+                ("weed09.frm", KlamathPropCategory.Clutter, "Kla_Canyon_PetrifiedWood.glb"),
+                ("weed15.frm", KlamathPropCategory.Clutter, "Kla_Prop_MetalScrap_Med.glb"),
+                ("mstr45.frm", KlamathPropCategory.Clutter, "Kla_BioGoo_MirelurkPile"),
                 ("wareh05.frm", KlamathPropCategory.StreetFixture, "Kla_Mall_GarageDoor.glb"),
                 ("wareh06.frm", KlamathPropCategory.StreetFixture, "Kla_Mall_GarageDoorDmg.glb"),
                 ("wareh12.frm", KlamathPropCategory.StreetFixture, "Kla_Door_CommercialMetal.glb"),
@@ -131,7 +148,7 @@ internal static class KlamathMallTests
             {
                 var (frm, cat, suffix) = expectedProps[i];
                 KlamathPropSpec? spec = KlamathSceneryCatalog.TryResolveProp(frm, 15000 + i);
-                Assert(spec != null && spec.Category == cat && spec.AssetPath.EndsWith(suffix, StringComparison.Ordinal),
+                Assert(spec != null && spec.Category == cat && (spec.AssetPath.EndsWith(suffix, StringComparison.Ordinal) || spec.AssetPath.Contains(suffix, StringComparison.Ordinal)),
                     $"FRM {frm} expected ({cat}, *{suffix}), got ({spec?.Category.ToString() ?? "null"}, {spec?.AssetPath ?? "null"}).");
             }
 
@@ -199,7 +216,7 @@ internal static class KlamathMallTests
             Assert(truck2.CoveredKeys.Length == 2 && MathF.Abs(truck2.Spec.YawRadians - MathF.PI * 0.5f) < 0.001f);
 
             KlamathPlannedProp desk2 = mallPlan.Single(p => p.ArtStem == "desk2");
-            Assert(desk2.CoveredKeys.Length == 2 && desk2.Spec.AssetPath.EndsWith("Kla_Mall_OfficeDesk.glb", StringComparison.Ordinal));
+            Assert(desk2.CoveredKeys.Length == 2 && desk2.Spec.AssetPath.EndsWith("Kla_Prop_HomeOfficeDesk.glb", StringComparison.Ordinal));
 
             KlamathPlannedProp mallCar5 = mallPlan.Single(p => p.ArtStem == "car5");
             Assert(mallCar5.CoveredKeys.Length == 2
@@ -227,7 +244,7 @@ internal static class KlamathMallTests
                 "Crimson Caravan sign08 must shift onto chain-link fence hex 19534.");
 
             KlamathPlannedProp njunk1 = mallPlan.Single(p => p.ArtStem == "njunk1");
-            Assert(njunk1.Spec.AssetPath.EndsWith("Kla_Mall_FridgePanel.glb", StringComparison.Ordinal));
+            Assert(njunk1.Spec.AssetPath.EndsWith("Kla_Mall_MattressLean_Wide.glb", StringComparison.Ordinal) && njunk1.Spec.SnapBackToWall);
 
             KlamathPlannedProp toilet5 = mallPlan.Single(p => p.ArtStem == "toilet5");
             Assert(toilet5.Spec.AssetPath.EndsWith("Kla_Prop_FoodBoxSquare.glb", StringComparison.Ordinal));
@@ -239,6 +256,48 @@ internal static class KlamathMallTests
 
             KlamathPlannedProp fridge = mallPlan.Single(p => p.ArtStem == "fridge");
             Assert(MathF.Abs(fridge.Spec.YawRadians - MathF.PI * 0.5f) < 0.001f && !fridge.Spec.SnapBackToWall);
+        });
+
+        check("Klamath WallBuilder bridges ruin-adjacent Art-Deco doorway lintels (hex 22732)", () =>
+        {
+            GroundPoint origin = FalloutGrid.HexCenter(22732);
+            var artByKey = new Dictionary<string, string>(StringComparer.Ordinal);
+            int seq = 1;
+
+            PreviewObject AddWall(int tile, string art)
+            {
+                int id = seq++;
+                string key = $"w:{id}";
+                artByKey[key] = art;
+                var src = new MapObject(key, id, 0, 0, 0,
+                    new ObjectHeader(id, tile, 0, 0, 0, 0, 0, 0, 0x03000100 + id, 0, 0, 0x03000100 + id, -1, 0, 0, 0, -1, -1),
+                    0, 0, 0, null, new Dictionary<string, int>(), Array.Empty<InventoryEntry>());
+                return new PreviewObject(src, PreviewKind.Wall, FalloutGrid.HexCenter(tile) - origin, false);
+            }
+
+            var objs = new List<PreviewObject>
+            {
+                AddWall(21932, "nec131.frm"), // DarkRuin north of doorway
+                AddWall(22332, "nec132.frm"), // DarkRuin immediately north of doorway
+                AddWall(22532, "nec168.frm"), // Doorway lintel north half
+                AddWall(22932, "nec169.frm"), // Doorway lintel south half
+                AddWall(23132, "nec013.frm"), // Intact DarkArtDeco south of doorway
+                AddWall(23332, "nec014.frm"), // Intact DarkArtDeco continuing south
+            };
+
+            KlamathWallPlan plan = KlamathWallBuilder.Build(
+                objs,
+                o => artByKey[o.Source.Key],
+                o => artByKey[o.Source.Key],
+                o => new[] { new WallSegment(WallAxis.Z, new GroundPoint(o.Position.X, o.Position.Z - 0.50), new GroundPoint(o.Position.X, o.Position.Z + 0.50)) },
+                roofClusters: null,
+                origin: origin);
+
+            Assert(plan.Ruins.Length >= 1, $"Expected at least 1 ruin run, got {plan.Ruins.Length}.");
+            Assert(plan.Runs.Length == 1, $"Expected 1 intact wall run extended across doorway, got {plan.Runs.Length}.");
+            Assert(plan.Runs[0].Openings.Any(op => op.Kind is KlamathOpeningKind.Door or KlamathOpeningKind.ArtDecoDoor),
+                "Expected carved doorway opening across nec168+nec169 bridged onto collinear DarkRuin.");
+            Assert(plan.Ruins.Any(r => r.ConnectsAtTo), "Expected north DarkRuin (nec132) to weld cleanly onto the extended doorway wall run.");
         });
     }
 

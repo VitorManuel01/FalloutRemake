@@ -764,6 +764,54 @@ public static class KlamathWallBuilder
             }
         }
 
+        // 1.65. Bridge doorless overhead lintel spans (e.g., Klamath Mall hex 22532 nec168 + 22932 nec169 at 22732)
+        // when one side of the doorway is an intact Domain 0 urban wall and the opposite side is a collinear Domain 2 DarkRuin!
+        foreach (Chain ch in chains)
+        {
+            if (ch.Domain != 0) continue;
+            KlamathWallStyle domStyle = DominantStyle(ch.StyleSamples.Select(s => s.Style).ToList(), KlamathWallStyle.DarkArtDeco);
+            foreach (Chain ruinCh in chains)
+            {
+                if (ruinCh.Domain != 2 || ruinCh.Axis != ch.Axis) continue;
+                if (Math.Abs(ruinCh.Perp - ch.Perp) > 0.68) continue;
+
+                if (ch.From > ruinCh.To + 0.65 && ch.From - ruinCh.To <= 4.35
+                    && !HasPerpCrossingIn(ch, ruinCh.To + 0.25, ch.From - 0.25, chains))
+                {
+                    bool hasLintelSpan = lintelPositions.Any(lp =>
+                    {
+                        double lpPerp = ch.Axis == WallAxis.X ? lp.Z : lp.X;
+                        double lpAlong = ch.Axis == WallAxis.X ? lp.X : lp.Z;
+                        return Math.Abs(lpPerp - ch.Perp) <= 0.85 && lpAlong >= ruinCh.To - 0.55 && lpAlong <= ch.From + 0.95;
+                    });
+                    if (hasLintelSpan)
+                    {
+                        double prevFrom = ch.From;
+                        ch.From = ruinCh.To + 0.04;
+                        ch.StyleSamples.Add((0.5 * (ch.From + prevFrom), domStyle));
+                        ch.StyleSamples.Add((ch.From + 0.35, domStyle));
+                    }
+                }
+                else if (ruinCh.From > ch.To + 0.65 && ruinCh.From - ch.To <= 4.35
+                    && !HasPerpCrossingIn(ch, ch.To + 0.25, ruinCh.From - 0.25, chains))
+                {
+                    bool hasLintelSpan = lintelPositions.Any(lp =>
+                    {
+                        double lpPerp = ch.Axis == WallAxis.X ? lp.Z : lp.X;
+                        double lpAlong = ch.Axis == WallAxis.X ? lp.X : lp.Z;
+                        return Math.Abs(lpPerp - ch.Perp) <= 0.85 && lpAlong >= ch.To - 0.95 && lpAlong <= ruinCh.From + 0.55;
+                    });
+                    if (hasLintelSpan)
+                    {
+                        double prevTo = ch.To;
+                        ch.To = ruinCh.From - 0.04;
+                        ch.StyleSamples.Add((0.5 * (prevTo + ch.To), domStyle));
+                        ch.StyleSamples.Add((ch.To - 0.35, domStyle));
+                    }
+                }
+            }
+        }
+
         // 2. Match every Door to its parent chain BEFORE snapping/trimming
         var doorPlacements = new List<KlamathDoorPlacement>();
         var doorsByChain = new Dictionary<Chain, List<KlamathDoorPlacement>>();
