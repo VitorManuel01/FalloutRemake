@@ -124,9 +124,14 @@ public sealed class CombatantState
     public int BodyType { get; init; }
     /// <summary>The critter's art has the bare-handed punch (ANIM_THROW_PUNCH with no weapon), which _ai_try_attack checks.</summary>
     public bool CanPunch { get; internal set; } = true;
+    /// <summary>
+    /// The critter's art has the kick (ANIM_KICK_LEG), which _combat_attack checks before turning a punch into one. Null where
+    /// no art index is known (synthetic fights): CE always has its art, so there the 1d4 is not rolled at all.
+    /// </summary>
+    public bool? CanKick { get; internal set; }
     public LifeStatus Status => HitPoints <= 0 ? LifeStatus.Dead : LifeStatus.Active;
     public bool Alive => Status == LifeStatus.Active;
-    /// <summary>Yields when its turn starts below half its maximum HP (a duel, not a fight to the death).</summary>
+    /// <summary>Yields when its turn starts at or below half its maximum HP, then takes a Healing Powder (actemvil combat_p_proc; a duel, not a fight to the death).</summary>
     public bool YieldsBelowHalf { get; init; }
     public bool Yielded { get; internal set; }
     /// <summary>A hit on the player may poison it (the radscorpion's zclscorp combat_p_proc, see <see cref="PoisonRules"/>).</summary>

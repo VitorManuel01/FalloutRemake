@@ -537,6 +537,10 @@ public partial class TemplePreview
         ApplyCombatResult(result);
     }
 
+    // CE _combat_attack turned a critter's punch into a kick for this blow only (AttackResolved.Kick): animate and name the kick.
+    private static CombatWeapon KickedWith(CombatWeapon weapon, AttackResolved attack) =>
+        attack.Kick && !weapon.Kick ? weapon with { Kick = true, Name = "Chute" } : weapon;
+
     // FO2's hand swap: bare hands punch with the left and kick with the right; no AP.
     private void SwitchCombatHand()
     {
@@ -715,7 +719,7 @@ public partial class TemplePreview
                 case AttackResolved attack:
                     CombatantState attacker = _combat.Get(attack.AttackerId);
                     CombatantState target = _combat.Get(attack.TargetId);
-                    CombatWeapon usedWeapon = attacker.IsPlayer ? _combatWeapon : attacker.Weapon;
+                    CombatWeapon usedWeapon = attacker.IsPlayer ? _combatWeapon : KickedWith(attacker.Weapon, attack);
                     bool threwWeapon = batch.OfType<WeaponThrown>().Any(w => w.AttackerId == attack.AttackerId);
                     hadFirearmAttack |= !threwWeapon && !usedWeapon.Throws && usedWeapon.AttackType == WeaponAttackType.Ranged
                         && Firearm(usedWeapon) != null;
@@ -961,7 +965,7 @@ public partial class TemplePreview
             case AttackResolved attack:
                 CombatantState attacker = session.Get(attack.AttackerId);
                 CombatantState target = session.Get(attack.TargetId);
-                CombatWeapon weapon = attacker.IsPlayer ? _combatWeapon : attacker.Weapon;
+                CombatWeapon weapon = attacker.IsPlayer ? _combatWeapon : KickedWith(attacker.Weapon, attack);
                 string aimText = Aimed(attack.Location, attack.AttackerId == "player");
                 if (!attack.Hit)
                     return $"{roundTag} {CombatName(attack.AttackerId)} -> {CombatName(attack.TargetId)}{aimText} ({weapon.Name}): ERRO (rolagem {attack.Roll} > chance {attack.Chance}%) · {attack.ActionPointsSpent} AP";

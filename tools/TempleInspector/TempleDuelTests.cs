@@ -83,10 +83,11 @@ internal static class TempleDuelTests
         var state = profile.Speech.CreateInitial(); state.Restore(world.TempleProgress!.Scripts);
         return state.TryRead(scope, key, index, out int value) ? value : -1;
     }
-    // Cameron misses three times; the player lands two 3-point punches (22 -> 16); Cameron yields on his next turn.
+    // Cameron misses three times; the player lands two 3-point punches (22 -> 16); Cameron yields on his next turn and
+    // takes his Healing Powder (8).
     static CombatSession YieldFight(WorldSession world, TempleNpcDepartureProfile profile)
     {
-        var fight = world.BeginTempleDuel(profile, new CombatTests.Scripted(99, 99, 99, 1, 3, 1, 3));
+        var fight = world.BeginTempleDuel(profile, new CombatTests.Scripted(99, 99, 99, 1, 3, 1, 3, 8));
         ProvisionalMeleeBehavior.TakeTurn(fight);
         fight.Execute(CombatActionProposal.Attack("player", profile.ActorKey)); fight.Execute(CombatActionProposal.Attack("player", profile.ActorKey));
         fight.Execute(CombatActionProposal.EndTurn("player"));
@@ -180,6 +181,8 @@ internal static class TempleDuelTests
             var (world, profile, _) = Fixture();
             var fight = YieldFight(world, profile);
             Assert(fight.Turn.Over && fight.Turn.WinningTeam == 0 && fight.Log.OfType<CombatantYielded>().Single().HitPoints == 16 && fight.Get(profile.ActorKey).Alive, "Yield.");
+            Assert(fight.Log.SkipWhile(e => e is not CombatantYielded).Skip(1).First() is HealingUsed { Rolled: 8, Healed: 8, HitPoints: 24, ActionPointsSpent: 0 }
+                && fight.Get(profile.ActorKey).HitPoints == 24, "create_object(273) and use_obj_on_obj on himself after the yield.");
             Assert(world.CommitCombat(fight) == CombatCommitStatus.Ready && world.TempleDuel == TempleDuelOutcome.Yielded && world.TempleTrial == TempleTrialPath.Duel
                 && world.Experience == 0 && !world.IsDefeated(3, profile.ActorKey), "Commit.");
             Assert(Read(world, profile, ScriptVariableScope.GameGlobal, profile.Speech.GameKey, 10) == 1 && Read(world, profile, ScriptVariableScope.ScriptLocal, profile.ActorKey, 13) == 2
@@ -215,12 +218,26 @@ internal static class TempleDuelTests
             var node = JsonNode.Parse(CheckpointFile.Encode(saved))!; node.AsObject().Remove("Duel");
             Reject(() => CheckpointFile.Decode(Encoding.UTF8.GetBytes(node.ToJsonString())), "v12 without Duel decoded.");
         });
+        check("RPU actemvil combat_p_proc: Cameron yields at exactly half his max HP (<=), and the Healing Powder stops at his max", () =>
+        {
+            var (world, profile, _) = Fixture();
+            var random = new CombatTests.Scripted(99, 99, 99, 18);
+            var fight = world.BeginTempleDuel(profile, random);
+            ProvisionalMeleeBehavior.TakeTurn(fight);
+            CombatantState cam = fight.Get(profile.ActorKey);
+            cam.HitPoints = cam.Stats.MaxHitPoints / 2;
+            fight.Execute(CombatActionProposal.EndTurn("player"));
+            int healed = Math.Min(18, cam.Stats.MaxHitPoints - cam.Stats.MaxHitPoints / 2);
+            Assert(fight.Turn.Over && cam.Yielded && fight.Log.OfType<CombatantYielded>().Single().HitPoints == cam.Stats.MaxHitPoints / 2
+                && fight.Log.OfType<HealingUsed>().Single() is { Rolled: 18 } heal && heal.Healed == healed && cam.HitPoints == cam.Stats.MaxHitPoints / 2 + healed
+                && cam.HitPoints <= cam.Stats.MaxHitPoints && random.Left == 0, "Half HP yields; the heal is clamped.");
+        });
         check("Cameron still yields on his turn below half HP even if a blow inflicted KnockedOut or LoseTurn", () =>
         {
             foreach (DamageFlags flag in new[] { DamageFlags.KnockedOut, DamageFlags.LoseTurn })
             {
                 var (world, profile, _) = Fixture();
-                var fight = world.BeginTempleDuel(profile, new CombatTests.Scripted(99, 99, 99, 1, 3, 1, 3));
+                var fight = world.BeginTempleDuel(profile, new CombatTests.Scripted(99, 99, 99, 1, 3, 1, 3, 8));
                 ProvisionalMeleeBehavior.TakeTurn(fight);
                 fight.Execute(CombatActionProposal.Attack("player", profile.ActorKey));
                 fight.Execute(CombatActionProposal.Attack("player", profile.ActorKey));

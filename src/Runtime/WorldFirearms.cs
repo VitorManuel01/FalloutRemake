@@ -154,6 +154,7 @@ public sealed partial class WorldSession
             foe.SecondModeAnimates = inHand.SecondaryAnimates;
         }
         foe.CanPunch = art?.Animates(fid, 0, WeaponAttackMode.Punch) ?? true;
+        foe.CanKick = art?.Animates(fid, 0, WeaponAttackMode.Kick);
     }
 
     /// <summary>

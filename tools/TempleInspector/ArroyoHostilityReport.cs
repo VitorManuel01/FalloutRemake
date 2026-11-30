@@ -207,6 +207,7 @@ public static class ArroyoHostilityReport
             Rules = rules,
             KlintTotem = new { Verified = profile.KlintTotemVerified, From = KlintTotemProfile.From, To = KlintTotemProfile.To },
             KlintDeath = rpu ? KlintDeath(Load, packets, prototypes.Get, profile) : null,
+            NpcKicks = rpu ? NpcKicks(Load, packets, prototypes.Get, profile, data.Read) : null,
             Strolls = strolls,
             Flight = new { Villager = fleer.Key, Caught = spotted, From = fleer.Header.Tile, To = ranTo, Lvar5 = new[] { fleeBefore, fleeAfter } },
             Refusal = refusal,
@@ -501,6 +502,32 @@ public static class ArroyoHostilityReport
         if (!spotted || commit != CombatCommitStatus.Ready || !dead || after[0] != before[0] - 10 || after[1] != before[1] - 5 || after[2] != before[2] + 1)
             throw new InvalidOperationException($"Klint's death diverged: caught {spotted}, {commit}, dead {dead}, karma/G47/G5 {string.Join(",", before)} -> {string.Join(",", after)}.");
         return new { Dead = dead, Karma = new[] { before[0], after[0] }, ArroyoReputation = new[] { before[1], after[1] }, Global5 = new[] { before[2], after[2] } };
+    }
+    /// <summary>
+    /// CE _combat_attack on real art: Cameron's challenge (actemvil Node009, bare hands) against an invulnerable dude who
+    /// only ends his turns; his punches turn into kicks on 1d4 = 1, since his art has ANIM_KICK_LEG, at the punch's 3 AP.
+    /// </summary>
+    private static object NpcKicks(Func<int, MapDocument> load, IReadOnlyDictionary<int, AiPacket> packets, Func<int, Prototype> prototypes,
+        ScriptDialogueProfile profile, Func<string, GameResource> read)
+    {
+        var world = new WorldSession(load, ArroyoPrologue.Maps, 3, aiPackets: packets, runtimePrototype: prototypes, scriptProfile: () => profile);
+        world.StartNewGame(PlayerCharacter.Create("Escolhido", new Special(5, 6, 5, 7, 5, 7, 5), Array.Empty<CharacterTrait>(), new[] { 4, 14, 13 }, 25, 0));
+        var temple = TempleNpcDepartureProfile.Create(world.Current.Map, read);
+        world.Current.Travel.Arrive(new(3, 2, 13928, 0));
+        var fight = world.BeginTempleDuel(temple, new SeededCombatRandom(5));
+        fight.Cheats = new CombatCheats(PlayerInvulnerable: true, PlayerOneHitKill: false);
+        CombatantState him = fight.Combatants.Single(c => !c.IsPlayer);
+        for (int n = 0; !fight.Turn.Over && n < 400 && fight.Log.OfType<AttackResolved>().Count(a => a.AttackerId == him.Id) < 40; n++)
+        {
+            if (!fight.Active!.IsPlayer) { CombatAi.TakeTurn(fight); continue; }
+            fight.Execute(CombatActionProposal.EndTurn(fight.Active.Id));
+        }
+        var blows = fight.Log.OfType<AttackResolved>().Where(a => a.AttackerId == him.Id).ToArray();
+        int kicks = blows.Count(b => b.Kick);
+        if (him.Weapon.IsItem || him.CanKick != true || blows.Length < 20 || kicks == 0 || kicks == blows.Length || blows.Any(b => b.ActionPointsSpent != 3))
+            throw new InvalidOperationException($"Cameron's kicks diverged: {him.Weapon.Name}, art {him.CanKick}, {kicks}/{blows.Length}.");
+        world.AbandonCombat();
+        return new { him.CanKick, Blows = blows.Length, Kicks = kicks };
     }
     internal static void Travel(WorldSession world, int to)
     {

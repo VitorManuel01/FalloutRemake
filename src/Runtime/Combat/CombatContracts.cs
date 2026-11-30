@@ -86,9 +86,10 @@ public sealed record CombatantMoved(string CombatantId, int From, int To, int[] 
 public sealed record CombatMoveUndone(string CombatantId, int From, int To, int ActionPointsRestored, int FreeMoveRestored) : CombatEvent;
 public sealed record OverwatchArmed(string CombatantId, OverwatchArc Arc, int ActionPointsReserved) : CombatEvent;
 public sealed record OverwatchTriggered(string CombatantId, string TargetId, int TargetHex) : CombatEvent;
+/// <param name="Kick">The blow was a kick: the player's right hand, or another critter's punch turned into one (CE _combat_attack).</param>
 /// <param name="UnderStrength">The player struck with a weapon whose minimum Strength exceeds its own (CE _combat_display, combat.msg 107).</param>
 public sealed record AttackResolved(string AttackerId, string TargetId, int Chance, int Roll, bool Hit, int DamageRoll, int Damage,
-    int TargetHitPoints, int ActionPointsSpent, HitLocation Location = HitLocation.Uncalled, bool UnderStrength = false) : CombatEvent;
+    int TargetHitPoints, int ActionPointsSpent, HitLocation Location = HitLocation.Uncalled, bool UnderStrength = false, bool Kick = false) : CombatEvent;
 public sealed record RadiationExposure(string AttackerId, int Dose) : CombatEvent;
 public sealed record ToxicGooTriggered(string CombatantId, ToxicGooEvent Exposure) : CombatEvent;
 /// <summary>The player opened the inventory in a fight (4 AP) or closed it.</summary>

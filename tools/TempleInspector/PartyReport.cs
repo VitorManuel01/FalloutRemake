@@ -43,7 +43,7 @@ public static class PartyReport
         var tough = world.SpawnedCritters.First(g => g.Pid == ArroyoGeckoProfile.ToughPid);
         ArroyoHostilityReport.StandFacing(world, world.Current.Map.AllObjects.First(o => o.Key == tough.Key));
         var encounter = world.FindEncounter(world.Location) ?? throw new InvalidOperationException("The Tough Lil Gecko did not attack.");
-        var fight = world.BeginCombat(encounter, world.PlayerWeapon(), new SeededCombatRandom(5));
+        var fight = world.BeginCombat(encounter, world.PlayerWeapon(), new SeededCombatRandom(2));
         fight.Cheats = new CombatCheats(PlayerInvulnerable: true, PlayerOneHitKill: true);
         CombatantState ally = fight.Combatants.SingleOrDefault(c => c.PartyMember) ?? throw new InvalidOperationException("Smoke is not in the fight.");
         int startHex = ally.Hex;

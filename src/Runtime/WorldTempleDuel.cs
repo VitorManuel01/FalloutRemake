@@ -108,6 +108,8 @@ public sealed partial class WorldSession
         CombatantState cameron = CombatantState.FromMapCritter(source, CritterPrototypeData.Read(prototype), "Cameron");
         cameron = new CombatantState(cameron.Id, cameron.Name, cameron.Pid, cameron.Team, false, cameron.Hex, cameron.Elevation, cameron.Stats,
             cameron.Weapon, cameron.HitPoints, cameron.Experience) { YieldsBelowHalf = true, KillType = cameron.KillType, Ai = Packet(CameronPacket) };
+        if (ScriptProfile()?.CritterArt is { } art)
+            (cameron.CanPunch, cameron.CanKick) = (art.Animates(source.Header.Fid, 0, WeaponAttackMode.Punch), art.Animates(source.Header.Fid, 0, WeaponAttackMode.Kick));
         var (navigation, walls) = CaptureCombatCoverNavigation(2);
         var session = new CombatSession(new[] { player, cameron }, navigation, random, cameron.Id, _gameTime,
             cover: CoverForCombat(), unawareFoes: null, isHazard: hex => IsArmedTrap(3, 2, hex),

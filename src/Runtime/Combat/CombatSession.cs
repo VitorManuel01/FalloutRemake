@@ -424,9 +424,15 @@ public sealed partial class CombatSession : ICombatSession
     {
         // _ai_attack and the dude's attack both turn toward the target first (animationRegisterRotateToTile).
         actor.Rotation = OriginalStraightPath.RotationTo(actor.Hex, target.Hex);
+        // CE _combat_attack: anyone but the dude throwing a bare-handed punch rolls 1d4, and on a 1 kicks instead when its art
+        // has ANIM_KICK_LEG. The plain kick (unarmedInitVanilla) has the punch's damage and AP, so only the blow changes.
+        CombatWeapon? punch = null;
+        if (!actor.IsPlayer && actor.CanKick is bool kicks && actor.Weapon is { IsItem: false, AttackType: FalloutRemake.Import.WeaponAttackType.Unarmed, Kick: false } && _random.Between(1, 4) == 1 && kicks)
+            (punch, actor.Weapon) = (actor.Weapon, actor.Weapon with { Kick = true });
         CombatWeapon used = actor.Weapon;
         int fired = used.Burst ? Burst(actor, target, preview, out DamageFlags failed) : Single(actor, target, preview, location, out failed);
         SpendAmmo(actor, used, fired, failed);
+        if (punch != null && actor.Weapon == used) actor.Weapon = punch;
     }
 
     /// <summary>
@@ -509,14 +515,14 @@ public sealed partial class CombatSession : ICombatSession
             // DAM_DEAD from the table kills whatever HP are left (_damage_object then critterKill).
             if ((flags & DamageFlags.Dead) != 0) target.HitPoints = 0;
             Taunt(actor, AiMessageType.Attack);
-            _log.Add(new AttackResolved(actor.Id, target.Id, chance, roll, hit, damageRoll, damage, target.HitPoints, preview.ActionPointCost, location, weak));
+            _log.Add(new AttackResolved(actor.Id, target.Id, chance, roll, hit, damageRoll, damage, target.HitPoints, preview.ActionPointCost, location, weak, actor.Weapon.Kick));
             if (target.Alive && flags != DamageFlags.None) ApplyResults(target, flags);
             if (target.Alive && damage > 0) ApplyKnockback(actor, target, damage);
         }
         else
         {
             Taunt(actor, AiMessageType.Attack);
-            _log.Add(new AttackResolved(actor.Id, target.Id, chance, roll, hit, 0, 0, target.HitPoints, preview.ActionPointCost, location, weak));
+            _log.Add(new AttackResolved(actor.Id, target.Id, chance, roll, hit, 0, 0, target.HitPoints, preview.ActionPointCost, location, weak, actor.Weapon.Kick));
         }
         TauntOutcome(actor, target, hit, location);
         AfterAttack(actor, target, damage);
@@ -1322,11 +1328,16 @@ public sealed partial class CombatSession : ICombatSession
             first = false;
             CombatantState next = Get(_order[_index]);
             _overwatch.Remove(next.Id);
-            // actemvil combat_p_proc, COMBAT_SUBTYPE_TURN: below half of max HP, the duelist ends the fight
-            // even if a heavy blow also inflicted LoseTurn or KnockedOut on the hit that dropped them below half.
-            if (next.YieldsBelowHalf && next.HitPoints < next.Stats.MaxHitPoints / 2)
+            // RPU actemvil combat_p_proc, COMBAT_SUBTYPE_TURN: at or below half of max HP (get_critter_stat(35) <=
+            // get_critter_stat(7) / 2) the duelist ends the fight, even if the blow that brought him there also inflicted
+            // LoseTurn or KnockedOut; then create_object(273) and use_obj_on_obj on himself: a Healing Powder (8–18 HP,
+            // clamped by critterAdjustHitPoints, no AP outside the fight).
+            if (next.YieldsBelowHalf && next.HitPoints <= next.Stats.MaxHitPoints / 2)
             {
                 next.Yielded = true; _hostileEngagementOccurred = true; _log.Add(new CombatantYielded(next.Id, next.HitPoints));
+                int powder = HealingDrugProfile.RollHealing(_random), cured = Math.Min(powder, next.Stats.MaxHitPoints - next.HitPoints);
+                next.HitPoints += cured;
+                _log.Add(new HealingUsed(next.Id, powder, cured, next.HitPoints, 0, GameTime));
                 CheckOver(); if (_over) return;
                 continue;
             }
