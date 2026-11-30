@@ -23,6 +23,7 @@ public static class PrologueDialogueReport
         ("Lucas", "scripts/acfist.int", 4, new[] { 0, 0, 0, 0, 0, 0 }),
         ("Plants", "scripts/acsporpl.int", 4, Array.Empty<int>()),
         ("Herbs", "scripts/argarden.int", 35, Array.Empty<int>()),
+        ("Klint", "scripts/acklint.int", 126, new[] { 0, 0, 0, 0, 0, 0 }),
     };
     public static object Create(GameData data, string? only = null, int[]? path = null, int seed = 7)
     {

@@ -97,9 +97,14 @@ public static class ArroyoHostilityProfile
     {
         int Body(string name) => program.Procedures.FirstOrDefault(p => p.Name == name)?.BodyOffset ?? -1;
         int critter = Body("critter_p_proc"), enter = Body("map_enter_p_proc");
-        if (critter < 0 || enter < 0 || Match(program, enter, Traits) is not { } traits) return null;
-        // The first critter_add_trait sets trait 6 (OBJECT_TEAM_NUM), the second trait 5 (OBJECT_AI_PACKET).
-        int team = traits[7].OperandBits!.Value, packet = traits[13].OperandBits!.Value;
+        if (critter < 0 || enter < 0) return null;
+        // The first critter_add_trait sets trait 6 (OBJECT_TEAM_NUM), the second trait 5 (OBJECT_AI_PACKET). RPU's acklint
+        // pushes one more value (its procedure local) before them, so the two calls are sought among the first instructions.
+        int team, packet;
+        if (Match(program, enter, Traits) is { } traits) { team = traits[7].OperandBits!.Value; packet = traits[13].OperandBits!.Value; }
+        else if (program.Instructions.SkipWhile(i => i.Offset < enter).Take(8).Select(i => Match(program, i.Offset, Traits[4..])).FirstOrDefault(m => m != null) is { } tail)
+        { team = tail[3].OperandBits!.Value; packet = tail[9].OperandBits!.Value; }
+        else return null;
         if (team == 0) return null;
         string path = program.Source.Path;
         if (Match(program, critter, CaughtBranch) != null) return new(path, true, false, null, packet, team);
@@ -118,7 +123,7 @@ public static class ArroyoHostilityProfile
     /// </summary>
     private static ArroyoHostilityRule? VerifyRpu(IntProgram program, int critter, string path, int packet, int team)
     {
-        if (!ScriptDialogueProfile.RpuPrograms.Values.Concat(ScriptDialogueProfile.RpuSkillPrograms.Values).Concat(ScriptDialogueProfile.RpuOptionalPrograms.Values)
+        if (!ScriptDialogueProfile.RpuPrograms.Values.Concat(ScriptDialogueProfile.RpuSkillPrograms.Values).Concat(ScriptDialogueProfile.RpuOptionalPrograms.Values).Concat(ScriptDialogueProfile.RpuOnlyPrograms.Values)
                 .Any(v => v.Sha256 == program.Source.Sha256)) return null;
         var body = program.Instructions.SkipWhile(i => i.Offset < critter).TakeWhile((i, n) => n == 0 || i.Opcode != 0x802B).ToArray();
         if (body.Length == 0 || body[0].Opcode != 0x802B) return null;

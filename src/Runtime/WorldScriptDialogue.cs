@@ -92,6 +92,8 @@ public sealed class ScriptDialogueProfile
         [ElderProgram] = (20658, "7B33E32FF41BC24504658C300D3ED8C068D6F1621CAC02F697321EE204A8D27F"),
     };
     public const string ElderProgram = "scripts/ahelder.int";
+    /// <summary>Klint, the Temple's guard at artemple (talk, damage and death on his own INT).</summary>
+    public const string KlintProgram = "scripts/acklint.int";
     public const string ArdinProgram = "scripts/kcardin.int";
     private static readonly IReadOnlyDictionary<string, (int Size, string Sha256)> RpuKlamathOptionalPrograms =
         new Dictionary<string, (int, string)>
@@ -129,6 +131,14 @@ public sealed class ScriptDialogueProfile
     public static readonly IReadOnlyDictionary<string, (int Size, string Sha256)> RpuOptionalPrograms = new Dictionary<string, (int, string)>
     {
         [ElderProgram] = (19156, "D2018BBDA091F36D9EC9433771AFF32C8A85D5E299C0D7824FAE639B5527EA9B"),
+    };
+    /// <summary>
+    /// Klint joins only as the audited RPU copy: Vanilla's acklint.int reads a local past the count its scripts.lst
+    /// declares, which the bounded interpreter refuses, so on Vanilla he keeps the Preview's own lines.
+    /// </summary>
+    internal static readonly IReadOnlyDictionary<string, (int Size, string Sha256)> RpuOnlyPrograms = new Dictionary<string, (int, string)>
+    {
+        [KlintProgram] = (9106, "115F73FF77226BCFECFE947F645715E0BA6B8B7A0E9F4F8FF14ED4971D9D9ACC"),
     };
     public static readonly IReadOnlyDictionary<string, (int Size, string Sha256)> RpuSkillPrograms = new Dictionary<string, (int, string)>
     {
@@ -242,9 +252,10 @@ public sealed class ScriptDialogueProfile
     private string BeforeSmileyFingerprint { get; }
     private string BeforeTownsfolkFingerprint { get; }
     private string FirstTownsfolkFingerprint { get; }
+    private string BeforeKlintFingerprint { get; }
     internal bool MatchesCheckpoint(string fingerprint) => fingerprint == Fingerprint || fingerprint == BaseFingerprint
         || fingerprint == BeforeSulikFingerprint || fingerprint == BeforeArdinFingerprint || fingerprint == BeforeSmileyFingerprint
-        || fingerprint == BeforeTownsfolkFingerprint || fingerprint == FirstTownsfolkFingerprint;
+        || fingerprint == BeforeTownsfolkFingerprint || fingerprint == FirstTownsfolkFingerprint || fingerprint == BeforeKlintFingerprint;
     public ScriptDialogueProfile(IReadOnlyDictionary<string, IntProgram> programs, IReadOnlyDictionary<int, int> globals,
         Func<int, string?> listPath, Func<string, MessageTextFile?> messages, Func<MapObject, string> nameOf, Func<int, int?> declaredLocals,
         Func<int, string>? skillMessage = null)
@@ -254,14 +265,17 @@ public sealed class ScriptDialogueProfile
         static string Print(IEnumerable<KeyValuePair<string, IntProgram>> set) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join("|",
             set.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => p.Key + ":" + p.Value.Source.Sha256)) + "|script-dialogue-v1")));
         Fingerprint = Print(_programs);
-        var beforeArdin = _programs.Where(p => !RpuKlamathOptionalPrograms.ContainsKey(p.Key));
-        var beforeTownsfolk = _programs.Where(p => !KlamathTownsfolk.Programs.Contains(p.Key)).ToArray();
+        // Checkpoints saved before Klint ran on his INT carry the fingerprints below, all without his program.
+        var beforeKlint = _programs.Where(p => p.Key != KlintProgram).ToArray();
+        BeforeKlintFingerprint = Print(beforeKlint);
+        var beforeArdin = beforeKlint.Where(p => !RpuKlamathOptionalPrograms.ContainsKey(p.Key));
+        var beforeTownsfolk = beforeKlint.Where(p => !KlamathTownsfolk.Programs.Contains(p.Key)).ToArray();
         BaseFingerprint = Print(beforeArdin.Where(p => !OptionalPrograms.ContainsKey(p.Key) && !KlamathMerchants.RpuPrograms.ContainsKey(p.Key) && p.Key != KlamathSulik.Program));
         BeforeSulikFingerprint = Print(beforeArdin.Where(p => p.Key != KlamathSulik.Program));
         BeforeArdinFingerprint = Print(beforeArdin);
         BeforeSmileyFingerprint = Print(beforeTownsfolk.Where(p => p.Key != KlamathSmiley.Program));
         BeforeTownsfolkFingerprint = Print(beforeTownsfolk);
-        FirstTownsfolkFingerprint = Print(_programs.Where(p => !KlamathTownsfolk.Programs.Contains(p.Key) || KlamathTownsfolk.FirstPrograms.Contains(p.Key)));
+        FirstTownsfolkFingerprint = Print(beforeKlint.Where(p => !KlamathTownsfolk.Programs.Contains(p.Key) || KlamathTownsfolk.FirstPrograms.Contains(p.Key)));
     }
     public IntProgram? Program(string path) => _programs.GetValueOrDefault(path);
     /// <summary>A verified program whose use_skill_on_p_proc / pickup_p_proc the Skilldex runs (dialogue programs included).</summary>
@@ -318,12 +332,12 @@ public sealed class ScriptDialogueProfile
             catch (Exception error) when (error is IOException or InvalidDataException or KeyNotFoundException) { }
         }
         // KLA-001: the Klamath conversations join only as the audited RPU copies (other copies keep those NPCs silent).
-        foreach (string path in KlamathMerchants.RpuPrograms.Keys.Concat(RpuKlamathOptionalPrograms.Keys))
+        foreach (string path in KlamathMerchants.RpuPrograms.Keys.Concat(RpuKlamathOptionalPrograms.Keys).Concat(RpuOnlyPrograms.Keys))
         {
             try
             {
                 IntProgram program = IntProgram.Read(data.Read(path));
-                if (Audited(program, path, KlamathMerchants.RpuPrograms, RpuKlamathOptionalPrograms)) programs[path] = program;
+                if (Audited(program, path, KlamathMerchants.RpuPrograms, RpuKlamathOptionalPrograms, RpuOnlyPrograms)) programs[path] = program;
             }
             catch (Exception error) when (error is IOException or InvalidDataException or KeyNotFoundException) { }
         }

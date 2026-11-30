@@ -31,6 +31,10 @@ public static class ArroyoHostilityReport
         if (hakunin is not { FleesWhenWronged: false, SkipMap: 127, Packet: 4, Team: 1 } || hakunin.AttacksWhenCaught != rpu
             || elderRule is not { AttacksWhenCaught: true, FleesWhenWronged: false, SkipMap: null, Packet: 3, Team: 1 })
             throw new InvalidOperationException($"Hakunin or Elder rule diverged (RPU {rpu}): {hakunin} / {elderRule}.");
+        // RPU's Klint (artemple): caught -> attack, GVAR 7 -> attack, team 1, packet 1; Vanilla's copy stays out (NoScript).
+        var klintRule = profile.SkillProgram(ScriptDialogueProfile.KlintProgram) is { } klint ? ArroyoHostilityProfile.Verify(klint) : null;
+        if (rpu ? klintRule is not { AttacksWhenCaught: true, FleesWhenWronged: false, SkipMap: null, Packet: 1, Team: 1 } : klintRule != null)
+            throw new InvalidOperationException($"Klint rule diverged (RPU {rpu}): {klintRule}.");
         var world = new WorldSession(Load, ArroyoPrologue.Maps, 3, aiPackets: packets, runtimePrototype: prototypes.Get, scriptProfile: () => profile);
         world.StartNewGame(PlayerCharacter.Create("Escolhido", new Special(5, 6, 5, 7, 5, 7, 5), Array.Empty<CharacterTrait>(), new[] { 4, 14, 13 }, 25, 0));
         var dice = new Queue<int>();
