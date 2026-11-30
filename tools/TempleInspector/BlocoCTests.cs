@@ -139,7 +139,7 @@ internal static class BlocoCTests
             var cover = new CombatCoverProfile(new[] { new CoverSurface("map3:pillar", pillarHex, 0, CoverHeight.Tall, new(gp.X, 1.0, gp.Z), new(.22, 1.0, .22)) });
             var gunner = GunnerAt(gunnerStart, "gunner", ap: 8);
             var hero = Hero(Pistol(), playerHex);
-            var fight = new CombatSession(new[] { hero, gunner }, new HexNavigation(new[] { pillar }, 0), new CombatTests.Scripted(1, 5, 100), "gunner", cover: cover);
+            var fight = new CombatSession(new[] { hero, gunner }, new HexNavigation(new[] { pillar }, 0), new CombatTests.Scripted(1, 5, 100), "gunner", cover: cover) { TacticalApproach = true };
             Assert(fight.Preview(CombatActionProposal.Attack("gunner", "player")).Status == CombatActionStatus.AimBlocked,
                 "Expected initial AimBlocked behind pillar.");
             CombatEvent[] events = CombatAi.TakeTurn(fight);
@@ -186,10 +186,40 @@ internal static class BlocoCTests
             var ally1 = AntAt(ally1Hex, "ally1", rat);
             var ally2 = AntAt(ally2Hex, "ally2", rat);
             var hero = Hero(Pistol(), playerHex);
-            var fight = new CombatSession(new[] { hero, ally1, ally2 }, new HexNavigation(blockers, 0), new CombatTests.Scripted(100, 100, 100, 100), "ally2");
+            var fight = new CombatSession(new[] { hero, ally1, ally2 }, new HexNavigation(blockers, 0), new CombatTests.Scripted(100, 100, 100, 100), "ally2") { TacticalApproach = true };
             CombatAi.TakeTurn(fight);
             Assert(ally2.Hex != ally2Hex && ally2.Hex != ally1.Hex && FalloutGrid.Distance(ally2.Hex, playerHex) <= 2,
                 $"Ally2 stalled behind ally1 instead of flanking to an open tile (ally2={ally2.Hex}, ally1={ally1.Hex}).");
+        });
+
+        check("AI audit #6: without TacticalApproach an AI creature with friends closes in along the CE pathfinder route", () =>
+        {
+            // Open ground: ally1 beside the target, ally2 two hexes out behind it. Flanking picks a hex no friend touches; CE
+            // (_ai_move_steps_closer) walks the pathfinder's route to the target's hex.
+            int playerHex = Centre, ally1Hex = Step(playerHex, 1, 1), ally2Hex = Step(playerHex, 1, 2);
+            (CombatSession Fight, CombatantState Ally2) Fight(bool? tactical)
+            {
+                var rat = AiTests.Rat();
+                var ally2 = AntAt(ally2Hex, "ally2", rat);
+                var fight = new CombatSession(new[] { Hero(Pistol(), playerHex), AntAt(ally1Hex, "ally1", rat), ally2 },
+                    new HexNavigation(Array.Empty<MapObject>(), 0), new CombatTests.Scripted(100, 100, 100, 100), "ally2");
+                if (tactical is bool on) fight.TacticalApproach = on;
+                return (fight, ally2);
+            }
+            var (ce, ceAlly) = Fight(null);
+            Assert(!ce.TacticalApproach, "TacticalApproach must default to off (CE).");
+            CombatEvent[] events = CombatAi.TakeTurn(ce);
+            int[] rotations = OriginalPathfinder.FindPath(ally2Hex, playerHex, h => h == ally1Hex, inCombat: true, checkDestination: false)
+                ?? throw new InvalidDataException("The fixture has a CE route.");
+            var route = new List<int>();
+            for (int i = 0, hex = ally2Hex; i < rotations.Length; i++) route.Add(hex = OriginalPathfinder.TileInDirection(hex, rotations[i], 1));
+            var moves = events.OfType<CombatantMoved>().Where(m => m.CombatantId == "ally2").ToArray();
+            Assert(moves.Length == 1 && moves[0].Path.SequenceEqual(route.Take(route.Count - 1)) && ceAlly.Hex == route[^2],
+                $"Ally2 left the CE route ({string.Join(",", moves.SelectMany(m => m.Path))} vs {string.Join(",", route)}).");
+            var (tactical, tacticalAlly) = Fight(true);
+            CombatAi.TakeTurn(tactical);
+            Assert(tacticalAlly.Hex != ceAlly.Hex && FalloutGrid.Distance(tacticalAlly.Hex, playerHex) == 1,
+                $"With TacticalApproach ally2 should take another hex beside the target (hex {tacticalAlly.Hex}).");
         });
     }
 }

@@ -36,6 +36,12 @@ public sealed partial class CombatSession : ICombatSession
     /// (their timed_event_p_proc skips the walk while combat_is_initialized).
     /// </summary>
     internal Func<CombatSession, int, IReadOnlyDictionary<string, int[]>>? WorldElapsed { get; set; }
+    /// <summary>
+    /// The remake's own approach, outside CE: an AI creature with friends picks a free hex around its target (flanking), and a
+    /// blocked shot looks for a clear hex first. Off (the default), it closes in as _ai_move_steps_closer and _ai_try_attack
+    /// do in CE.
+    /// </summary>
+    public bool TacticalApproach { get; set; }
     internal CombatMovement Movement { get; }
     internal CombatLineOfFire LineOfFire { get; }
     internal Func<HexBlocker, ThrownImpactKind>? ThrownObstacleClassifier { get; set; }

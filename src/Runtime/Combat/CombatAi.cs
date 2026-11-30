@@ -17,7 +17,8 @@ namespace FalloutRemake.Runtime.Combat;
 /// - a held weapon: _ai_pick_hit_mode chooses its second mode (a burst) by area_attack_mode, secondary_freq and best_weapon;
 ///   an unsafe burst (_combat_safety_invalidate_weapon) picks again; an empty gun reloads from the carried stacks or is put
 ///   away; a blow it cannot afford falls back to its own blow for the turn (_ai_switch_weapons with nothing else carried).
-/// No drugs, ground items, inventory weapon search or taunts.
+/// No drugs, ground items, inventory weapon search or taunts. Flanking and the blocked-shot reposition are the remake's own,
+/// only with <see cref="CombatSession.TacticalApproach"/>.
 /// </summary>
 public static class CombatAi
 {
@@ -242,7 +243,7 @@ public static class CombatAi
                         break;
                     case CombatActionStatus.AimBlocked:
                         if (actor.Immobile) return;
-                        if (TryRepositionForBlockedShot(target)) break;
+                        if (session.TacticalApproach && TryRepositionForBlockedShot(target)) break;
                         int beforeBlocked = actor.Hex;
                         if (MoveStepsCloser(target, actor.ActionPoints) == -1 || actor.Hex == beforeBlocked) return;
                         break;
@@ -470,9 +471,11 @@ public static class CombatAi
             if (ai.Distance == AiPacket.StayClose && Player is { } player && target != player
                 && Distance(player) > 5 && FalloutGrid.Distance(target.Hex, player.Hex) > 5 && Distance(player) + actionPoints > 5) return -1;
             if (Distance(target) <= 1) return -1;
-            CombatantState[] allies = InList.Where(c => c != actor && c.Team == actor.Team && c.Alive).ToArray();
-            if (allies.Length > 0 && TryFlankingRoute(target, allies, actionPoints))
-                return 0;
+            if (session.TacticalApproach)
+            {
+                CombatantState[] allies = InList.Where(c => c != actor && c.Team == actor.Team && c.Alive).ToArray();
+                if (allies.Length > 0 && TryFlankingRoute(target, allies, actionPoints)) return 0;
+            }
             int goal = target.Hex;
             if (PathTo(goal) == null)
             {

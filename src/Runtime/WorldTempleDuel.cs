@@ -112,6 +112,7 @@ public sealed partial class WorldSession
         var session = new CombatSession(new[] { player, cameron }, navigation, random, cameron.Id, _gameTime,
             cover: CoverForCombat(), unawareFoes: null, isHazard: hex => IsArmedTrap(3, 2, hex),
             smartEndRules: false, joinPerceivingHostiles: null, compound: walls);
+        session.TacticalApproach = DirectionalCoverEnabled;
         session.Thrown = OnThrown;
         session.SetPlayerDrugState(Sheet.EffectiveUnclamped, _drugEvents);
         session.ThrownObstacleClassifier = blocker => ClassifyThrownObstacle(3, blocker);
