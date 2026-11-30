@@ -477,6 +477,31 @@ internal static class KlamathTests
             Assert(dtWorld.IsCorpse(9, deadBrahmin.Key), "Authored dead slaughterhouse critter (hp=0, results=128) must be recognized as a corpse.");
             Assert(!dtWorld.IsCorpse(9, aliveBrahmin.Key), "Living Klamath critter (hp=35, results=0) must NOT be marked as a corpse.");
         });
+        check("KLA-001 Downtown townsfolk attack on the critter_p_proc condition of their script: caught, the town hostile, hurt or provoked", () =>
+        {
+            int[] locals = new int[8];
+            var globals = new Dictionary<int, int>();
+            bool Attacks(KlamathTownsfolkReaction reaction, int variable) => KlamathTownsfolkProfile.Attacks(new("test", 43, 24, reaction, variable),
+                i => locals[i], g => globals.GetValueOrDefault(g));
+            Assert(!Attacks(KlamathTownsfolkReaction.Flees, 4) && !Attacks(KlamathTownsfolkReaction.AttacksWhenCaught, 5)
+                && !Attacks(KlamathTownsfolkReaction.AttacksWhenTownHostile, 0) && !Attacks(KlamathTownsfolkReaction.AttacksWhenHurt, 5)
+                && !Attacks(KlamathTownsfolkReaction.AttacksWhenProvoked, 5), "Nobody attacks a dude who did nothing.");
+            locals[5] = KlamathTownsfolkProfile.Calm;
+            Assert(!Attacks(KlamathTownsfolkReaction.AttacksWhenCaught, 5) && Attacks(KlamathTownsfolkReaction.AttacksWhenHurt, 5)
+                && Attacks(KlamathTownsfolkReaction.AttacksWhenProvoked, 5), "LVAR 1: Sally (hurt) and Sullivan (!= 0) attack, Bob waits for 2.");
+            locals[5] = KlamathTownsfolkProfile.Caught;
+            Assert(Attacks(KlamathTownsfolkReaction.AttacksWhenCaught, 5) && !Attacks(KlamathTownsfolkReaction.Flees, 4), "Caught: Bob attacks; a citizen only runs.");
+            globals[KlamathTownsfolkProfile.HostileGlobal] = 1;
+            Assert(Attacks(KlamathTownsfolkReaction.AttacksWhenTownHostile, 0), "GVAR 68: the bar girls and Jenny attack.");
+            globals.Clear(); globals[KlamathTownsfolkProfile.GirlTheftGlobal] = 1;
+            Assert(Attacks(KlamathTownsfolkReaction.AttacksWhenTownHostile, 0), "GVAR 603 (a theft from a bar girl) too.");
+            Assert(KlamathTownsfolkProfile.AttackMark(new("test", 43, 24, KlamathTownsfolkReaction.AttacksWhenCaught, 5)) == 5
+                && KlamathTownsfolkProfile.AttackMark(new("test", 120, 24, KlamathTownsfolkReaction.AttacksWhenProvoked, 5)) == 5
+                && KlamathTownsfolkProfile.AttackMark(new("test", 43, 14, KlamathTownsfolkReaction.AttacksWhenTownHostile, 0)) == -1,
+                "Bob and Sullivan set their LVAR to 1 before attacking; the girls set nothing.");
+            Assert(KlamathTownsfolkProfile.Recognized(KlamathTownsfolk.Citizen) && KlamathTownsfolkProfile.Recognized(ScriptDialogueProfile.ArdinProgram)
+                && !KlamathTownsfolkProfile.Recognized("scripts/kcmaida.int"), "Only the townsfolk programs (and Ardin) are read; the merchants keep theirs.");
+        });
     }
 
     // Scenery stairs/ladders with their prototypes (type 2, subtype 1/3/4) added to a synthetic map; layers up to `elevations`.

@@ -386,7 +386,9 @@ public partial class TemplePreview
         string[] fled = _campaign.UpdateVillageFlight();
         if (fled.Length > 0)
         {
-            string flight = fled.Length == 1 ? "Um aldeão foge de você." : $"{fled.Length} aldeões fogem de você.";
+            bool town = PrologueWorldMap.KlamathMaps.Contains(_campaign.CurrentMap);
+            string flight = fled.Length == 1 ? (town ? "Um morador foge de você." : "Um aldeão foge de você.")
+                : town ? $"{fled.Length} moradores fogem de você." : $"{fled.Length} aldeões fogem de você.";
             _hud.Modular.AppendLog("exploration", flight, repeat: true); NavigationStatus(flight);
             ShowWanderers(fled);
             StartCritterRuns();

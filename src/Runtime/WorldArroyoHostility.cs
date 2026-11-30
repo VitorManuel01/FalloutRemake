@@ -26,7 +26,7 @@ public static class ArroyoHostilityProfile
 {
     public const int CaughtVariable = 5, WrongedVariable = 6, EnemyGlobal = 7, Caught = 2, Calm = 1;
     internal const int Any = int.MinValue;
-    private static readonly (ushort, int?)[] Attack =
+    internal static readonly (ushort, int?)[] Attack =
         { (0x80BF, null), (0xC001, 0), (0xC001, 1), (0xC001, 0), (0xC001, 0), (0xC001, 30000), (0xC001, 0), (0xC001, 0), (0x80D0, null) };
     private static readonly (ushort, int?)[] EnemyBranch =
         new (ushort, int?)[] { (0xC001, Any), (0xC001, EnemyGlobal), (0x80C5, null), (0xC001, 1), (0x8033, null), (0x802F, null) }.Concat(Attack).ToArray();
@@ -160,7 +160,7 @@ public sealed partial class WorldSession
 
     /// <summary>A critter that takes part in fights through a verified Arroyo script or as a spawned argarden gecko.</summary>
     private bool ScriptCombatant(int map, MapObject critter) => HostilityRule(map, critter) != null
-        || KlamathCombatant(map, critter) != null || SpawnedCritter(map, critter.Key) != null
+        || KlamathCombatant(map, critter) != null || TownsfolkRule(map, critter) != null || SpawnedCritter(map, critter.Key) != null
         || GrazingActor(map, critter) == KlamathGrazing.Actor.Brahmin || KlamathRat(map, critter) != KlamathRats.Actor.Other
         || KlamathGecko(map, critter) != KlamathGeckos.Script.Other || IsKlamathSentry(map, critter) || IsCanyonRobot(map, critter);
 
@@ -186,6 +186,7 @@ public sealed partial class WorldSession
         if (KlamathCombatant(map, critter) is { Rule: var merchant })
             return merchant.HostilityGlobal >= 0 ? GlobalValue(merchant.HostilityGlobal) == 1
                 : LocalBlock(map, critter.Header.Sid)?.ElementAtOrDefault(ArroyoHostilityProfile.CaughtVariable) == ArroyoHostilityProfile.Caught;
+        if (TownsfolkRule(map, critter) is { Rule: var folk }) return TownsfolkAttacks(map, critter, folk);
         if (HostilityRule(map, critter) is not { Rule: var rule }) return false;
         int[] locals = LocalBlock(map, critter.Header.Sid) ?? Array.Empty<int>();
         int caught = locals.ElementAtOrDefault(ArroyoHostilityProfile.CaughtVariable);
@@ -242,6 +243,7 @@ public sealed partial class WorldSession
                 KlamathRats.Actor.Keeng => (KlamathRats.Team, KlamathRats.KeengPacket),
                 KlamathRats.Actor.Rat => (KlamathRats.Team, KlamathRats.RatPacket),
                 _ => KlamathCombatant(map, source) is { Rule: var merchant } ? (merchant.Team, merchant.Packet)
+                    : TownsfolkRule(map, source) is { Rule: var folk } ? (folk.Team, folk.Packet)
                     : HostilityRule(map, source) is { Rule: var rule } ? (rule.Team, rule.Packet) : null,
             },
         };
@@ -254,6 +256,13 @@ public sealed partial class WorldSession
     private void MarkScriptAttack(int map, MapObject critter)
     {
         if (IsCanyonRobot(map, critter)) { SetCanyonRobotState(1); return; }
+        if (TownsfolkRule(map, critter) is { Rule: var folk })
+        {
+            // kcbob & co. set LVAR c = 1, Sullivan LVAR v = 1, before attack_complex; the bar girls, Jenny and Sally set nothing.
+            if (KlamathTownsfolkProfile.AttackMark(folk) is int mark and >= 0 && LocalBlock(map, critter.Header.Sid)?.ToArray() is { } marked && mark < marked.Length)
+            { marked[mark] = KlamathTownsfolkProfile.Calm; _scriptLocals[(map, critter.Header.Sid)] = marked; }
+            return;
+        }
         bool respondsLocally = HostilityRule(map, critter) is { Rule.AttacksWhenCaught: true }
             || KlamathCombatant(map, critter) is { Rule.HostilityGlobal: < 0 };
         if (!respondsLocally || LocalBlock(map, critter.Header.Sid)?.ToArray() is not { } locals
@@ -293,7 +302,8 @@ public sealed partial class WorldSession
         {
             if (!roots.TryGetValue(key, out MapObject? critter)) continue;
             if (SpawnedCritter(CurrentMap, key) is { Provoked: false, Unscripted: false } gecko) { SetSpawnedCritter(gecko with { Provoked = true }); continue; }
-            var program = KlamathCombatant(CurrentMap, critter)?.Program ?? HostilityRule(CurrentMap, critter)?.Program ?? SmileyProgram(CurrentMap, critter);
+            var program = KlamathCombatant(CurrentMap, critter)?.Program ?? TownsfolkRule(CurrentMap, critter)?.Program
+                ?? HostilityRule(CurrentMap, critter)?.Program ?? SmileyProgram(CurrentMap, critter);
             if (program != null && program.Procedures.Any(p => p.Name == "damage_p_proc"))
                 RunCritterProc(critter, program, "damage_p_proc");
         }
@@ -301,7 +311,7 @@ public sealed partial class WorldSession
         {
             if (c.WhoHitMe != null) { c.Passive = false; continue; }
             if (!roots.TryGetValue(c.Id, out MapObject? source) || !ScriptHostile(CurrentMap, source)) continue;
-            if (KlamathCombatant(CurrentMap, source) != null)
+            if (KlamathCombatant(CurrentMap, source) != null || TownsfolkRule(CurrentMap, source) != null)
             {
                 var player = session.Combatants.First(a => a.IsPlayer);
                 var observer = source with { Header = source.Header with { Tile = c.Hex, Rotation = c.Rotation } };
@@ -330,11 +340,15 @@ public sealed partial class WorldSession
         foreach (MapObject villager in layer.Objects.Select(o => EffectiveObject(CurrentMap, o)).Where(o => HexNavigation.Valid(o.Header.Tile)
                      && (o.Header.Flags & HexNavigation.Hidden) == 0 && !IsDefeated(CurrentMap, o.Key)).OrderBy(o => o.Key, StringComparer.Ordinal).ToArray())
         {
-            if (HostilityRule(CurrentMap, villager) is not { Rule.FleesWhenWronged: true } || LocalBlock(CurrentMap, villager.Header.Sid)?.ToArray() is not { } locals
-                || locals.ElementAtOrDefault(ArroyoHostilityProfile.CaughtVariable) != ArroyoHostilityProfile.Caught && locals.ElementAtOrDefault(ArroyoHostilityProfile.WrongedVariable) != 1
+            // acvillgr's LVAR 5 / 6, or a fleeing Klamath townsfolk's LVAR c / h (kcitizen, kchild, the customers: 4 / 5).
+            (int Caught, int Wronged)? vars = HostilityRule(CurrentMap, villager) is { Rule.FleesWhenWronged: true }
+                ? (ArroyoHostilityProfile.CaughtVariable, ArroyoHostilityProfile.WrongedVariable)
+                : TownsfolkRule(CurrentMap, villager) is { Rule: { Reaction: KlamathTownsfolkReaction.Flees } folk } ? (folk.Variable, folk.SecondVariable) : null;
+            if (vars is not var (caughtVar, wrongedVar) || LocalBlock(CurrentMap, villager.Header.Sid)?.ToArray() is not { } locals
+                || locals.ElementAtOrDefault(caughtVar) != ArroyoHostilityProfile.Caught && locals.ElementAtOrDefault(wrongedVar) != 1
                 || Current.Map.Prototypes.FirstOrDefault(p => p.Pid == villager.Header.Pid) is not { } prototype
                 || !CritterSight.Sees(villager, CritterSight.Perception(CritterPrototypeData.Read(prototype)), Location.Hex, navigation, Sneak)) continue;
-            locals[ArroyoHostilityProfile.CaughtVariable] = ArroyoHostilityProfile.Calm;
+            locals[caughtVar] = ArroyoHostilityProfile.Calm;
             _scriptLocals[(CurrentMap, villager.Header.Sid)] = locals; TempleRevision++;
             var occupied = layer.Objects.Select(o => EffectiveObject(CurrentMap, o)).Where(o => o.Key != villager.Key && o.Header.Pid >> 24 == 1 && !IsDefeated(CurrentMap, o.Key)
                 && (o.Header.Flags & (HexNavigation.Hidden | HexNavigation.NoBlock)) == 0).Select(o => o.Header.Tile).Append(Location.Hex).ToHashSet();
@@ -378,8 +392,9 @@ public sealed partial class WorldSession
         var merchant = KlamathCombatant(map, critter);
         bool canyonRobot = IsCanyonRobot(map, critter);
         var smiley = SmileyProgram(map, critter);
-        var program = canyonRobot ? ScriptProfile()?.CanyonRobotProgram : merchant?.Program ?? smiley ?? HostilityRule(map, critter)?.Program;
+        var townsfolk = TownsfolkRule(map, critter)?.Program;
+        var program = canyonRobot ? ScriptProfile()?.CanyonRobotProgram : merchant?.Program ?? smiley ?? townsfolk ?? HostilityRule(map, critter)?.Program;
         if (program != null && program.Procedures.Any(p => p.Name == "destroy_p_proc"))
-            RunCritterProc(critter, program, "destroy_p_proc", merchant == null && !canyonRobot && smiley == null || sourceIsDude);
+            RunCritterProc(critter, program, "destroy_p_proc", merchant == null && !canyonRobot && smiley == null && townsfolk == null || sourceIsDude);
     }
 }
