@@ -14,7 +14,16 @@ public partial class TemplePreview
     private static bool IsContainer(PreviewObject obj) => obj.Source.Header.Pid >> 24 == 0 && obj.Source.Subtype == 1;
     private PreviewObject? InteractionObjectAtScreen(Vector2 screen)
     {
+        // Rule 13: On active 3D Klamath scenes, the actual 3D mesh/model is the single source of truth for hovering,
+        // inspecting, looting, and clicking — never force the player to hunt invisible original 2D hex cubes!
+        PreviewObject? picked3D = TryPickKlamath3DObject(screen, inspectorMode: false);
+        if (picked3D != null) return picked3D;
+
         PreviewObject? nearest = WorldObjectAtScreen(screen);
+        // Suppress ghost hits on invisible original 2D hex placeholders that already have a real placed 3D model!
+        if (nearest != null && ArchitectureActive && _klamathInspectorPose.ContainsKey(nearest.Source.Key))
+            nearest = null;
+
         // The source pot shares a hex with a larger scenery placeholder. Resolve only that same-hex overlap.
         if (nearest != null && EntityPresentation.Blocks(nearest.Source) && _layout != null)
             nearest = _layout.Objects.Where(o => (EntityPresentation.Role(o.Source) == EntityVisualRole.LightSource

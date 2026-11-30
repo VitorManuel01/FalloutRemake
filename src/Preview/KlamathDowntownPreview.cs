@@ -35,8 +35,10 @@ public partial class TemplePreview
     private readonly Dictionary<string, KlamathDoorVisual> _klamathDoors = new(StringComparer.Ordinal);
     private readonly List<OmniLight3D> _klamathLights = new();
     private readonly Dictionary<string, string> _klamathLabels = new(StringComparer.Ordinal);
+    private const uint KlamathPick3DLayer = 8u; // Layer 4: real 3D mesh picking bodies (zero interference with Layer 1)
     private readonly Dictionary<string, KlamathInspectorProp> _klamathInspectorPose = new(StringComparer.Ordinal);
     private readonly List<KlamathInspectorProp> _klamathInspectorPicks = new();
+    private readonly Dictionary<ulong, (PreviewObject Obj, string FilterKey)> _klamath3DPickBodies = new();
     private int _klamathWallCount, _klamathPropCount, _klamathSignCount, _klamathMissingCount;
 
     private bool KlamathDowntownActive => ArchitectureActive && _klamathRoot != null && IsInstanceValid(_klamathRoot);
@@ -55,6 +57,7 @@ public partial class TemplePreview
         _klamathLabels.Clear();
         _klamathInspectorPose.Clear();
         _klamathInspectorPicks.Clear();
+        _klamath3DPickBodies.Clear();
         _klamathWallCount = _klamathPropCount = _klamathSignCount = _klamathMissingCount = 0;
     }
 
@@ -1697,22 +1700,194 @@ public partial class TemplePreview
         return true;
     }
 
-    /// <summary>
-    /// Effortless Inspector Mode object picking: ray-tests actual placed 3D Klamath props, doors, and critters using
-    /// padded world AABBs (respecting the separate Roof/Wall/Critter/Object toggles!) before falling back to physics.
-    /// </summary>
-    private PreviewObject? InspectorObjectAtScreen(Vector2 screen)
+    private Shape3D? GetOrCreatePickShapeForMesh(Mesh mesh, Dictionary<Mesh, Shape3D> cache)
     {
+        if (cache.TryGetValue(mesh, out Shape3D? existing))
+            return existing;
+        int faceCount = 0;
+        for (int s = 0; s < mesh.GetSurfaceCount(); s++)
+        {
+            Godot.Collections.Array arrays = mesh.SurfaceGetArrays(s);
+            if (arrays.Count > (int)Mesh.ArrayType.Index && arrays[(int)Mesh.ArrayType.Index].VariantType == Variant.Type.PackedInt32Array)
+                faceCount += arrays[(int)Mesh.ArrayType.Index].AsInt32Array().Length / 3;
+            else if (arrays.Count > (int)Mesh.ArrayType.Vertex && arrays[(int)Mesh.ArrayType.Vertex].VariantType == Variant.Type.PackedVector3Array)
+                faceCount += arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array().Length / 3;
+        }
+        Shape3D shape;
+        if (faceCount > 0 && faceCount <= 5000)
+        {
+            shape = _worldResources.Own(mesh.CreateTrimeshShape());
+        }
+        else
+        {
+            Aabb b = mesh.GetAabb();
+            shape = _worldResources.Own(new BoxShape3D
+            {
+                Size = new Vector3(MathF.Max(0.08f, b.Size.X), MathF.Max(0.08f, b.Size.Y), MathF.Max(0.08f, b.Size.Z))
+            });
+        }
+        cache[mesh] = shape;
+        return shape;
+    }
+
+    /// <summary>
+    /// Registers pixel-accurate 3D picking colliders on <see cref="KlamathPick3DLayer"/> matching the exact visual mesh
+    /// geometry and world transform of a placed 3D object so players can click ANY part of the 3D object to inspect or
+    /// interact with it in both Normal Gameplay and Inspector Mode without ever turning off 3D architecture.
+    /// </summary>
+    private void RegisterKlamath3DPickForAsset(
+        Node3D parent,
+        PreviewObject obj,
+        string filterKey,
+        ArroyoAsset asset,
+        Transform3D worldTransform,
+        Dictionary<Mesh, Shape3D> shapeCache)
+    {
+        var body = new StaticBody3D
+        {
+            Name = $"Pick3D_{obj.Source.Offset}",
+            CollisionLayer = KlamathPick3DLayer,
+            CollisionMask = 0,
+            Transform = worldTransform
+        };
+        bool added = false;
+        foreach (ArroyoPart part in asset.Parts)
+        {
+            Shape3D? shape = GetOrCreatePickShapeForMesh(part.Mesh, shapeCache);
+            if (shape == null) continue;
+            Transform3D partTf = part.Transform;
+            if (shape is BoxShape3D)
+            {
+                Aabb mb = part.Mesh.GetAabb();
+                partTf = partTf * new Transform3D(Basis.Identity, mb.Position + mb.Size * 0.5f);
+            }
+            body.AddChild(new CollisionShape3D { Shape = shape, Transform = partTf });
+            added = true;
+        }
+        if (!added)
+        {
+            body.QueueFree();
+            return;
+        }
+        parent.AddChild(body);
+        _klamath3DPickBodies[body.GetInstanceId()] = (obj, filterKey);
+    }
+
+    /// <summary>
+    /// Registers pixel-accurate 3D picking colliders from an already-instantiated <see cref="Node3D"/> hierarchy
+    /// (e.g. a GLTF wall torch or custom 3D prop) on <see cref="KlamathPick3DLayer"/>.
+    /// </summary>
+    private Aabb RegisterKlamath3DPickForNodeHierarchy(
+        Node3D parent,
+        PreviewObject obj,
+        string filterKey,
+        Node3D visualRoot,
+        Transform3D rootWorldTransform,
+        Dictionary<Mesh, Shape3D> shapeCache)
+    {
+        var body = new StaticBody3D
+        {
+            Name = $"Pick3DNode_{obj.Source.Offset}",
+            CollisionLayer = KlamathPick3DLayer,
+            CollisionMask = 0,
+            Transform = rootWorldTransform
+        };
+        bool hasBounds = false;
+        Aabb worldBounds = default;
+
+        void Walk(Node node, Transform3D localAccum)
+        {
+            if (node is MeshInstance3D mi && mi.Mesh != null)
+            {
+                Shape3D? shape = GetOrCreatePickShapeForMesh(mi.Mesh, shapeCache);
+                if (shape != null)
+                {
+                    Transform3D colTf = localAccum;
+                    if (shape is BoxShape3D)
+                    {
+                        Aabb mb = mi.Mesh.GetAabb();
+                        colTf = colTf * new Transform3D(Basis.Identity, mb.Position + mb.Size * 0.5f);
+                    }
+                    body.AddChild(new CollisionShape3D { Shape = shape, Transform = colTf });
+                }
+                Aabb wb = TransformAabb(mi.Mesh.GetAabb(), rootWorldTransform * localAccum);
+                worldBounds = hasBounds ? worldBounds.Merge(wb) : wb;
+                hasBounds = true;
+            }
+            foreach (Node child in node.GetChildren())
+            {
+                Transform3D next = child is Node3D n3 ? localAccum * n3.Transform : localAccum;
+                Walk(child, next);
+            }
+        }
+
+        Walk(visualRoot, Transform3D.Identity);
+        if (hasBounds)
+        {
+            parent.AddChild(body);
+            _klamath3DPickBodies[body.GetInstanceId()] = (obj, filterKey);
+        }
+        else
+        {
+            body.QueueFree();
+        }
+        return worldBounds;
+    }
+
+    private PreviewObject? RaycastKlamath3DPickLayer(Vector2 screen, bool inspectorMode, out float hitDistance)
+    {
+        hitDistance = float.MaxValue;
+        if (_klamath3DPickBodies.Count == 0 || !ArchitectureActive)
+            return null;
+
         Vector3 rayOrigin = _camera.ProjectRayOrigin(screen);
         Vector3 rayDir = _camera.ProjectRayNormal(screen);
-        float bestT = float.MaxValue;
-        PreviewObject? bestObj = null;
+        Vector3 rayEnd = rayOrigin + rayDir * 700f;
+        var excluded = new Godot.Collections.Array<Rid>();
 
-        // 1. Test all visible critters FIRST using their REAL 3D collision AABBs (so fallen 3D corpses like Enclave
-        // Power Armor bodies lying beside the giant 14m Vertibird are ALWAYS effortlessly clickable on their 3D armor!)
+        for (int attempt = 0; attempt < 12; attempt++)
+        {
+            using var query = PhysicsRayQueryParameters3D.Create(rayOrigin, rayEnd, KlamathPick3DLayer);
+            if (excluded.Count > 0) query.Exclude = excluded;
+            using var hit = GetWorld3D().DirectSpaceState.IntersectRay(query);
+            if (!hit.TryGetValue("collider", out Variant val) || val.AsGodotObject() is not StaticBody3D body)
+                return null;
+            if (!_klamath3DPickBodies.TryGetValue(body.GetInstanceId(), out var rec))
+            {
+                excluded.Add(body.GetRid());
+                continue;
+            }
+            bool filterAllowed = !inspectorMode || (!_hud.Filters.TryGetValue(rec.FilterKey, out bool fOn) || fOn);
+            if (!filterAllowed || !VisibleObject(rec.Obj))
+            {
+                excluded.Add(body.GetRid());
+                continue;
+            }
+            if (hit.TryGetValue("position", out Variant posVar))
+                hitDistance = rayOrigin.DistanceTo(posVar.AsVector3());
+            return rec.Obj;
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Unified 3D-first picking for Klamath scenes (both Inspector Mode and Normal Gameplay Mode):
+    /// 1. Living critters &amp; fallen 3D corpses (exact posed 3D bounds);
+    /// 2. Pixel-accurate Layer 4 3D mesh trimesh raycast (hitting any visible part of the placed 3D object);
+    /// 3. Placed 3D prop world AABBs (preferring small interactive items/props over large enclosing canopies).
+    /// </summary>
+    private PreviewObject? TryPickKlamath3DObject(Vector2 screen, bool inspectorMode)
+    {
+        if (!ArchitectureActive || !(KlamathDowntownActive || KlamathCanyonActive || KlamathGrazingActive))
+            return null;
+
+        Vector3 rayOrigin = _camera.ProjectRayOrigin(screen);
+        Vector3 rayDir = _camera.ProjectRayNormal(screen);
+
+        // 1. Visible critters FIRST using their REAL 3D collision AABBs (living mobs & fallen 3D corpses!)
         float bestCritterT = float.MaxValue;
         PreviewObject? bestCritter = null;
-        if (_layout != null && _hud.Filters["critter"])
+        if (_layout != null && (!inspectorMode || _hud.Filters["critter"]))
         {
             foreach (PreviewObject obj in _layout.Objects)
             {
@@ -1725,29 +1900,67 @@ public partial class TemplePreview
                 }
             }
         }
-
-        // When a visible critter (living or fallen 3D corpse) is directly under the cursor, give it pick priority over
-        // overhanging scenery AABBs (Vertibird wingspan, tree canopies, bushes) so clicking any character/corpse works cleanly!
         if (bestCritter != null)
             return bestCritter;
 
-        // 2. Test all placed 3D Klamath props & doors at their REAL 3D positions (generous +0.12m padding!)
-        if ((KlamathDowntownActive || KlamathCanyonActive) && _klamathInspectorPicks.Count > 0)
+        // 2. Pixel-accurate real 3D mesh raycast on Layer 4 (KlamathPick3DLayer)
+        PreviewObject? trimeshHit = RaycastKlamath3DPickLayer(screen, inspectorMode, out _);
+        if (trimeshHit != null)
+            return trimeshHit;
+
+        // 3. Placed 3D world AABB fallback (covers Downtown/Canyon props and small edge-click tolerance on items/torches!)
+        if (_klamathInspectorPicks.Count > 0)
         {
+            float bestInteractiveT = float.MaxValue;
+            PreviewObject? bestInteractive = null;
+            float bestSceneryT = float.MaxValue;
+            PreviewObject? bestScenery = null;
+
             foreach (KlamathInspectorProp rec in _klamathInspectorPicks)
             {
-                if (!_hud.Filters[rec.FilterKey] || !VisibleObject(rec.Obj)) continue;
-                Aabb padded = rec.WorldBounds.Grow(0.12f);
-                if (TryRayIntersectAabb(rayOrigin, rayDir, padded, out float t) && t < bestT)
+                if (inspectorMode && _hud.Filters.TryGetValue(rec.FilterKey, out bool fOn) && !fOn) continue;
+                if (!VisibleObject(rec.Obj)) continue;
+                float pad = rec.Obj.Kind is PreviewKind.Item or PreviewKind.Door ? 0.10f : (inspectorMode ? 0.08f : 0.04f);
+                Aabb padded = rec.WorldBounds.Grow(pad);
+                if (!TryRayIntersectAabb(rayOrigin, rayDir, padded, out float t)) continue;
+
+                // Prioritize compact interactive items/containers/doors over huge enclosing tree canopies
+                if (rec.Obj.Kind is PreviewKind.Item or PreviewKind.Door)
                 {
-                    bestT = t;
-                    bestObj = rec.Obj;
+                    if (t < bestInteractiveT) { bestInteractiveT = t; bestInteractive = rec.Obj; }
+                }
+                else
+                {
+                    // On normal gameplay, avoid letting oversized AABB corners of giant trees hijack ground clicks
+                    // when the trimesh raycast already missed the actual visible tree geometry!
+                    if (!inspectorMode && _klamath3DPickBodies.Count > 0 && MathF.Max(rec.WorldBounds.Size.X, rec.WorldBounds.Size.Z) > 2.2f)
+                        continue;
+                    if (t < bestSceneryT) { bestSceneryT = t; bestScenery = rec.Obj; }
                 }
             }
+
+            if (bestInteractive != null) return bestInteractive;
+            if (bestScenery != null) return bestScenery;
         }
 
-        if (bestObj != null) return bestObj;
-        return InteractionObjectAtScreen(screen);
+        return null;
+    }
+
+    /// <summary>
+    /// Effortless Inspector Mode object picking: ray-tests actual placed 3D Klamath props, doors, and critters using
+    /// real 3D mesh colliders and world bounds (respecting the separate Roof/Wall/Critter/Object toggles!) before
+    /// falling back to legacy physics picking.
+    /// </summary>
+    private PreviewObject? InspectorObjectAtScreen(Vector2 screen)
+    {
+        PreviewObject? picked3D = TryPickKlamath3DObject(screen, inspectorMode: true);
+        if (picked3D != null) return picked3D;
+
+        PreviewObject? fallback = InteractionObjectAtScreen(screen);
+        // Never allow stale invisible 2D hex placeholder cubes to fire ghost hits when a real 3D model owns that object!
+        if (fallback != null && ArchitectureActive && _klamathInspectorPose.ContainsKey(fallback.Source.Key))
+            return null;
+        return fallback;
     }
 
     /// <summary>
@@ -1802,6 +2015,15 @@ public partial class TemplePreview
             Protect(18472, withNeighbors: true);
             Protect(17102, withNeighbors: true);
             Protect(19701, withNeighbors: true);
+        }
+        else if (mapId == PrologueWorldMap.Grazing)
+        {
+            Protect(KlamathGrazingCatalog.ScriptedArrivalTile, withNeighbors: true);
+            Protect(KlamathGrazingCatalog.TorrGuardTile, withNeighbors: true);
+            Protect(KlamathGrazingCatalog.ShackDoorwayTile, withNeighbors: true);
+            Protect(24327, withNeighbors: true); // Shack interior center walkable pad
+            Protect(KlamathGrazingCatalog.RadscorpionLimbsTile, withNeighbors: true);
+            Protect(KlamathGrazingCatalog.ShackBookcaseTile, withNeighbors: true);
         }
 
         var interactableTargets = new List<int>();
