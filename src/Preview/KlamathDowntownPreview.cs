@@ -25,6 +25,7 @@ public partial class TemplePreview
     private sealed record KlamathInspectorProp(PreviewObject Obj, Aabb WorldBounds, Vector3 Center, float YawRadians, float Radius, string FilterKey);
 
     private bool _klamathSceneTest;
+    private bool _klamathMallTest;
     private Node3D? _klamathRoot;
     private Node3D? _klamathWallsNode;
     private Node3D? _klamathRoofsNode;
@@ -65,7 +66,7 @@ public partial class TemplePreview
     {
         ClearKlamathDowntownState();
         if (_layout == null || _campaign == null || !ArchitectureActive
-            || !KlamathSceneryCatalog.IsKlamathDowntownMap(_campaign.CurrentMap))
+            || !KlamathSceneryCatalog.IsKlamathUrbanMap(_campaign.CurrentMap))
             return;
 
         _klamathRoot = new Node3D { Name = "KlamathDowntown3D" };
@@ -147,13 +148,15 @@ public partial class TemplePreview
             foreach (KlamathWallOpening op in run.Openings)
             {
                 int vSeed = (int)HashU32((int)Math.Round((op.CenterAlong + run.Perp * 3.1) * 10.0) + openSeed++);
-                string? opAsset = (op.Kind == KlamathOpeningKind.Door && !isShackRun)
+                bool isWarehouseRun = run.NegFaceStyle == KlamathWallStyle.WarehouseMetal || run.PosFaceStyle == KlamathWallStyle.WarehouseMetal;
+                string? opAsset = (op.Kind == KlamathOpeningKind.Door && !isShackRun && !isWarehouseRun)
                     ? (run.IsInteriorDivider
                         ? KlamathSceneryCatalog.DoorwayInteriorAsset
                         : KlamathSceneryCatalog.OpeningModuleAsset(KlamathOpeningKind.ArtDecoDoor, isBrick, vSeed))
                     : KlamathSceneryCatalog.OpeningModuleAsset(op.Kind, isBrick, vSeed);
                 if (opAsset == null) continue;
-                AddBatchTransform(wallBatches, opAsset, new Transform3D(new Basis(Vector3.Up, openYaw), Point(run.PointAt(op.CenterAlong), 0f)));
+                float opBaseY = op.Kind == KlamathOpeningKind.WarehouseWindow ? (float)op.BottomY : 0f;
+                AddBatchTransform(wallBatches, opAsset, new Transform3D(new Basis(Vector3.Up, openYaw), Point(run.PointAt(op.CenterAlong), opBaseY)));
             }
         }
 
@@ -188,7 +191,8 @@ public partial class TemplePreview
             if (asset == null) { _klamathMissingCount++; continue; }
 
             Transform3D tf = BuildKlamathWallTransform(asset.Bounds, piece);
-            bool isFence = piece.Kind is KlamathWallPieceKind.FenceRail or KlamathWallPieceKind.FencePost;
+            bool isFence = piece.Kind is KlamathWallPieceKind.FenceRail or KlamathWallPieceKind.FencePost
+                or KlamathWallPieceKind.ChainlinkPanel or KlamathWallPieceKind.ChainlinkDamaged or KlamathWallPieceKind.ChainlinkPost;
             if (isFence && _klamathTerrainPlan != null)
             {
                 float fenceY = _klamathTerrainPlan.SampleSurfaceHeight(piece.Center);
@@ -235,7 +239,8 @@ public partial class TemplePreview
         foreach (KlamathDoorPlacement dp in _klamathWallPlan.Doors)
         {
             if (!doorsByKey.TryGetValue(dp.SourceKey, out PreviewObject? doorObj)) continue;
-            bool isVicMainDoor = Math.Abs(dp.Center.X - 14.59) < 1.5 && Math.Abs(dp.Center.Z - (-33.50)) < 1.5;
+            bool isVicMainDoor = _campaign.CurrentMap == PrologueWorldMap.Downtown
+                && Math.Abs(dp.Center.X - 14.59) < 1.5 && Math.Abs(dp.Center.Z - (-33.50)) < 1.5;
             string doorPath = isVicMainDoor
                 ? KlamathSceneryCatalog.VicIndustrialDoorAsset
                 : KlamathSceneryCatalog.DoorAsset(dp.ArtName, dp.IsFenceGate);
@@ -276,8 +281,9 @@ public partial class TemplePreview
             var meshRootTf = new Transform3D(meshBasis, Vector3.Zero)
                 * new Transform3D(Basis.Identity, centerOff);
 
-            bool isUrbanWoodDoor = !isVicMainDoor && !dp.IsFenceGate && doorPath.Contains("Wood", StringComparison.OrdinalIgnoreCase);
-            bool isUrbanMetalDoor = !isVicMainDoor && !dp.IsFenceGate && !isUrbanWoodDoor;
+            bool isWarehouseGarageDoor = dp.ArtName.StartsWith("wareh13", StringComparison.OrdinalIgnoreCase);
+            bool isUrbanWoodDoor = !isVicMainDoor && !dp.IsFenceGate && !isWarehouseGarageDoor && doorPath.Contains("Wood", StringComparison.OrdinalIgnoreCase);
+            bool isUrbanMetalDoor = !isVicMainDoor && !dp.IsFenceGate && !isWarehouseGarageDoor && !isUrbanWoodDoor;
             foreach (ArroyoPart part in asset.Parts)
             {
                 Material? rawDoorMat = part.Material ?? (part.Mesh.GetSurfaceCount() > 0 ? part.Mesh.SurfaceGetMaterial(0) : null);
@@ -342,7 +348,7 @@ public partial class TemplePreview
         }
 
         // Run Pure .NET multi-tile pair fusion & deduplication!
-        KlamathPlannedProp[] plannedProps = KlamathSceneryCatalog.PlanProps(_layout.Objects, SceneryArt, ItemArt);
+        KlamathPlannedProp[] plannedProps = KlamathSceneryCatalog.PlanProps(_layout.Objects, SceneryArt, ItemArt, _campaign.CurrentMap);
 
         // Three-pass placement:
         // Pass 0 places ALL beds & wide vehicle wrecks first & records their exact 3D AABBs;
@@ -635,7 +641,8 @@ public partial class TemplePreview
                 }
 
                 // Collect solid 3D prop footprints so hex pathfinding blocks the real 3D object volumes (cars, mailbox, furniture, trees, large drums/crates)!
-                if (!spec.WallMounted && obj.Kind != PreviewKind.Item)
+                // Never block walkable Rat Caves manhole/ladder portals (traphol, hole2)!
+                if (!spec.WallMounted && obj.Kind != PreviewKind.Item && planned.ArtStem is not ("traphol" or "hole2"))
                 {
                     if (spec.Category == KlamathPropCategory.Vehicle)
                         solidFootprintBounds.Add((worldBounds, 0.08f));
@@ -669,10 +676,10 @@ public partial class TemplePreview
                     RegisterKlamath3DPickForAsset(propsNode, obj, filterKey, asset, tf, pickShapeCache);
                     _klamathSignCount++;
                 }
-                else if (obj.Kind == PreviewKind.Item && planned.ArtStem is "pelt2itm" or "pelt1itm" or "book" or "sledge"
+                else if (obj.Kind == PreviewKind.Item && planned.ArtStem is "pelt2itm" or "pelt1itm" or "book" or "sledge" or "beer"
                     && _bodies.TryGetValue(obj.Source.Key, out StaticBody3D? itemBody))
                 {
-                    // Attach pickupable 3D floor items (Golden Gecko Pelt, Cat's Paw Magazine, Sledgehammer) directly to
+                    // Attach pickupable 3D floor items (Golden Gecko Pelt, Cat's Paw Magazine, Sledgehammer, Nuka-Cola) directly to
                     // their StaticBody3D so picking them up immediately removes the 3D mesh from the floor, plus Rule 13 3D picking!
                     Transform3D localTf = new Transform3D(Basis.Identity, -itemBody.Position) * tf;
                     SpawnKlamathSingleNode(itemBody, $"PickupItem_{obj.Source.Offset}", asset, localTf, castShadow: true);
@@ -688,10 +695,30 @@ public partial class TemplePreview
                 }
                 else
                 {
-                    if (!propBatches.TryGetValue(spec.AssetPath, out var plist))
-                        propBatches[spec.AssetPath] = plist = new List<Transform3D>();
-                    plist.Add(tf);
-                    if (planned.ArtStem is "njunk4" or "arbones")
+                    // Authentic GECKO Mall weathering tints preserving full PBR textures (dark rusted newsp3/4/5, yellow-ochre arrow1/2/3, dark charred njunk4!)
+                    Color? mallWeatherTint = KlamathSceneryCatalog.IsKlamathMallMap(_campaign.CurrentMap)
+                        ? planned.ArtStem switch
+                        {
+                            "newsp3" or "newsp4" or "newsp5" => new Color(0.36f, 0.29f, 0.23f),
+                            "arrow1" or "arrow2" or "arrow3" => new Color(1.25f, 0.90f, 0.32f),
+                            "njunk4" => new Color(0.46f, 0.37f, 0.28f),
+                            _ => null
+                        }
+                        : null;
+                    bool registerMallPick = KlamathSceneryCatalog.IsKlamathMallMap(_campaign.CurrentMap)
+                        && (spec.Category is KlamathPropCategory.Vehicle or KlamathPropCategory.Container or KlamathPropCategory.Furniture or KlamathPropCategory.StreetFixture
+                            || planned.ArtStem is "njunk1" or "njunk7" or "njunk4" or "arbones" or "traphol" or "hole2");
+                    if (mallWeatherTint.HasValue)
+                    {
+                        SpawnKlamathSingleNode(propsNode, $"TintedProp_{obj.Source.Offset}", asset, tf, castShadow: true, albedoMultiply: mallWeatherTint.Value);
+                    }
+                    else
+                    {
+                        if (!propBatches.TryGetValue(spec.AssetPath, out var plist))
+                            propBatches[spec.AssetPath] = plist = new List<Transform3D>();
+                        plist.Add(tf);
+                    }
+                    if (registerMallPick || planned.ArtStem is "njunk4" or "arbones")
                         RegisterKlamath3DPickForAsset(propsNode, obj, filterKey, asset, tf, pickShapeCache);
                     _klamathPropCount++;
                 }
@@ -762,8 +789,8 @@ public partial class TemplePreview
 
         ApplyDoorVisuals(animate: false);
         UpdateKlamathRoofOcclusion();
-        RegisterKlamath3DFootprintBlockers(PrologueWorldMap.Downtown, solidFootprintBounds);
-        int winOpenings = _klamathWallPlan!.Runs.Sum(r => r.Openings.Count(o => o.Kind is KlamathOpeningKind.Window or KlamathOpeningKind.ShackWindow or KlamathOpeningKind.VicShutterHatch));
+        RegisterKlamath3DFootprintBlockers(_campaign.CurrentMap, solidFootprintBounds);
+        int winOpenings = _klamathWallPlan!.Runs.Sum(r => r.Openings.Count(o => o.Kind is KlamathOpeningKind.Window or KlamathOpeningKind.ShackWindow or KlamathOpeningKind.VicShutterHatch or KlamathOpeningKind.WarehouseWindow));
         int doorOpenings = _klamathWallPlan.Runs.Sum(r => r.Openings.Count(o => IsDoorOpeningKind(o.Kind)));
         GD.Print($"KLAMATH_DOWNTOWN_3D_OK: {_klamathWallPlan.Runs.Length} continuous runs ({winOpenings} windows/shutters, {doorOpenings} doorways), {_klamathWallPlan.Corners.Length} corners, {_klamathWallPlan.Ruins.Length} KitV2 ruins, {_klamathWallPlan.Pieces.Length} fences, {_klamathRoofs.Count} wall-snapped roofs, {_klamathDoors.Count} 3D doors, {_klamathPropCount} props, {_klamathSignCount} signs ({_klamathMissingCount} missing).");
     }
@@ -771,7 +798,7 @@ public partial class TemplePreview
     private static Transform3D BuildKlamathWallTransform(Aabb bounds, KlamathWallPiece piece)
     {
         Vector3 sz = bounds.Size;
-        if (piece.Kind is KlamathWallPieceKind.CinderColumn or KlamathWallPieceKind.FencePost)
+        if (piece.Kind is KlamathWallPieceKind.CinderColumn or KlamathWallPieceKind.FencePost or KlamathWallPieceKind.ChainlinkPost)
         {
             float sx = (float)piece.Length / MathF.Max(0.05f, sz.X);
             float sy = (float)piece.Height / MathF.Max(0.05f, sz.Y);
@@ -823,6 +850,29 @@ public partial class TemplePreview
         KlamathWallPlan plan)
     {
         float heightOffset = spec.HeightOffset;
+        // Klamath Mall Warehouse Roll-Up Shutter Doors (wareh05/06/13): snap centered right inside their carved WarehouseGarageDoor wall bay!
+        if (spec.DisplayLabel == "Warehouse Roll-Up Door")
+        {
+            double bestGD = 2.60;
+            GroundPoint bestGp = rawPos;
+            float bestYaw = defaultYaw;
+            foreach (KlamathWallRun r in plan.Runs)
+            {
+                foreach (KlamathWallOpening op in r.Openings)
+                {
+                    if (op.Kind != KlamathOpeningKind.WarehouseGarageDoor) continue;
+                    GroundPoint gp = r.PointAt(op.CenterAlong);
+                    double d = Math.Sqrt((gp.X - rawPos.X) * (gp.X - rawPos.X) + (gp.Z - rawPos.Z) * (gp.Z - rawPos.Z));
+                    if (d < bestGD)
+                    {
+                        bestGD = d;
+                        bestGp = gp;
+                        bestYaw = r.Axis == WallAxis.X ? 0f : Mathf.Pi * 0.5f;
+                    }
+                }
+            }
+            return (Point(bestGp, heightOffset), bestYaw, false);
+        }
         if (spec.Category == KlamathPropCategory.StreetFixture)
         {
             foreach (KlamathWallRun r in plan.Runs)
@@ -878,9 +928,9 @@ public partial class TemplePreview
             return (Point(lampSnapped, heightOffset), outYaw, false);
         }
 
-        // Items 10, 12, 16: Wall mirrors (bath01 Buckner office East wall & bath02 Bathhouse North wall) mount strictly
-        // on the INTERIOR wall face with flat back (local Z=0) kissing plaster and mirror glass strictly facing into the room!
-        if (spec.DisplayLabel == "Mirror")
+        // Items 10, 12, 16: Wall mirrors (bath01/bath02) & Wall Locker (walllkr2) mount strictly
+        // on the INTERIOR wall face with flat back (local Z=0) kissing plaster and front facing into the room!
+        if (spec.DisplayLabel is "Mirror" or "Wall Locker")
         {
             double bestMirDist = 2.25;
             KlamathWallRun? bestMir = null;
@@ -931,7 +981,33 @@ public partial class TemplePreview
         }
 
         if (best == null)
+        {
+            // Fallback for chain-link fence mounted Mall signage (klasign1 "TRAPPER TOWN", sign08 "CRIMSON CARAVAN"):
+            // snap flush onto the camera-facing front of the nearest ChainlinkFence panel!
+            if (spec.Category == KlamathPropCategory.Signage)
+            {
+                double bestCl = 2.60;
+                KlamathWallPiece? bestPiece = null;
+                foreach (KlamathWallPiece pc in plan.Pieces)
+                {
+                    if (pc.Style != KlamathWallStyle.ChainlinkFence
+                        || pc.Kind is not (KlamathWallPieceKind.ChainlinkPanel or KlamathWallPieceKind.ChainlinkDamaged))
+                        continue;
+                    double dx = pc.Center.X - rawPos.X, dz = pc.Center.Z - rawPos.Z;
+                    double d = Math.Sqrt(dx * dx + dz * dz);
+                    if (d < bestCl) { bestCl = d; bestPiece = pc; }
+                }
+                if (bestPiece != null)
+                {
+                    GroundPoint fSnap = bestPiece.Axis == WallAxis.X
+                        ? new GroundPoint(rawPos.X, bestPiece.Center.Z + 0.14)
+                        : new GroundPoint(bestPiece.Center.X - 0.14, rawPos.Z);
+                    float fYaw = bestPiece.Axis == WallAxis.X ? 0f : -Mathf.Pi * 0.5f;
+                    return (Point(fSnap, heightOffset), fYaw, false);
+                }
+            }
             return (Point(rawPos, heightOffset), defaultYaw, false);
+        }
 
         double alongVal = expectedAxis == WallAxis.X ? rawPos.X : rawPos.Z;
         // Center wide wall-mounted signs into their solid bay between windows/doorways (Blades Razors sign ID 310!),
@@ -1626,16 +1702,30 @@ public partial class TemplePreview
         }
     }
 
-    private void SpawnKlamathSingleNode(Node3D parent, string name, ArroyoAsset asset, Transform3D tf, bool castShadow)
+    private void SpawnKlamathSingleNode(Node3D parent, string name, ArroyoAsset asset, Transform3D tf, bool castShadow, Color? albedoMultiply = null)
     {
         var holder = new Node3D { Name = name, Transform = tf };
         parent.AddChild(holder);
         foreach (ArroyoPart part in asset.Parts)
         {
+            Material? mat = part.Material;
+            if (albedoMultiply.HasValue)
+            {
+                Material? raw = mat ?? (part.Mesh.GetSurfaceCount() > 0 ? part.Mesh.SurfaceGetMaterial(0) : null);
+                if (raw is BaseMaterial3D srcMat)
+                {
+                    var dup = _worldResources.Own((BaseMaterial3D)srcMat.Duplicate());
+                    Color c = srcMat.AlbedoColor;
+                    Color m = albedoMultiply.Value;
+                    dup.AlbedoColor = new Color(MathF.Min(1f, c.R * m.R), MathF.Min(1f, c.G * m.G), MathF.Min(1f, c.B * m.B), c.A);
+                    dup.Roughness = MathF.Max(dup.Roughness, 0.86f);
+                    mat = dup;
+                }
+            }
             var mi = new MeshInstance3D
             {
                 Mesh = part.Mesh,
-                MaterialOverride = part.Material,
+                MaterialOverride = mat,
                 Transform = part.Transform,
                 CastShadow = castShadow ? GeometryInstance3D.ShadowCastingSetting.On : GeometryInstance3D.ShadowCastingSetting.Off
             };
@@ -2013,11 +2103,12 @@ public partial class TemplePreview
                 }
             }
         }
+        // 2. Pixel-accurate real 3D mesh raycast on Layer 4 (KlamathPick3DLayer)
+        PreviewObject? trimeshHit = RaycastKlamath3DPickLayer(screen, inspectorMode, out float trimeshT);
+        if (bestCritter != null && trimeshHit != null)
+            return trimeshT + 0.45f < bestCritterT ? trimeshHit : bestCritter;
         if (bestCritter != null)
             return bestCritter;
-
-        // 2. Pixel-accurate real 3D mesh raycast on Layer 4 (KlamathPick3DLayer)
-        PreviewObject? trimeshHit = RaycastKlamath3DPickLayer(screen, inspectorMode, out _);
         if (trimeshHit != null)
             return trimeshHit;
 
@@ -2121,6 +2212,16 @@ public partial class TemplePreview
             Protect(21871, withNeighbors: true);
             Protect(22699, withNeighbors: true);
             Protect(17704, withNeighbors: true);
+        }
+        else if (mapId == PrologueWorldMap.Mall)
+        {
+            Protect(28479, withNeighbors: true); // East arrival from Downtown
+            Protect(28278, withNeighbors: true);
+            Protect(10690, withNeighbors: true); // NW Rat Caves manhole (traphol)
+            Protect(13469, withNeighbors: true); // North Garage Rat Caves ladder (hole2)
+            Protect(24677, withNeighbors: true); // Chrysalis Motors Highwayman (carspec2)
+            Protect(16072, withNeighbors: true); // Scripted Nuka-Cola machine (zinuke.int)
+            Protect(17073, withNeighbors: true); // Pickupable Nuka-Cola bottle
         }
         else if (mapId == PrologueWorldMap.Canyon)
         {

@@ -390,6 +390,7 @@ public sealed partial class WorldSession
         if (id == KlamathElevatorProfile.Map) BindToxicElevator(map, doors);
         if (id == KlamathCanyon.Map) BindCanyonCorpses(map);
         if (id == PrologueWorldMap.Downtown) BindDowntownCorpses(map);
+        if (id == PrologueWorldMap.Mall) BindMallCorpses(map);
         var items = new ItemTransferSession(map) { CorpseHex = key => _defeated.TryGetValue((id, key), out DefeatedCritter? dead) ? dead.Hex : CanyonCorpseHex(id, key) };
         InstallKlamathMerchants(map, items);
         items.Changed += ReleaseHands;

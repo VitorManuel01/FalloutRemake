@@ -154,6 +154,8 @@ public partial class TemplePreview
         public uint AttackVarietyCounter { get; set; }
         public int LastDeathVariant { get; set; } = -1;
         public bool CorpseApplied { get; set; }
+        public bool CorpseCentered { get; set; }
+        public bool CorpseNeedsCentering { get; set; }
         public bool CorpseColliderFitted { get; set; }
         public int CorpseColliderFitCountdown { get; set; }
         public Aabb? FittedCorpseLocalAabb { get; set; }
@@ -1714,6 +1716,14 @@ public partial class TemplePreview
                         string[] antPool = AntCollapsePool(player, deaths);
                         restClip = antPool[hash % antPool.Length];
                     }
+                    else if ((instant || !rig.Settled) && MathF.Abs(rig.Spec.Scale - HumanScale) < 0.001f && Array.IndexOf(deaths, "Death1") >= 0)
+                    {
+                        // Pre-placed human corpses (e.g., Mall NW dead peasant) use flat Death1 and re-center
+                        // horizontally onto their authored hex once the posed skeleton evaluates so root motion never slides them through walls.
+                        restClip = "Death1";
+                        rig.CorpseNeedsCentering = true;
+                        rig.CorpseCentered = false;
+                    }
                     else
                     {
                         restClip = deaths[hash % deaths.Length];
@@ -1762,6 +1772,17 @@ public partial class TemplePreview
     /// actual 3D body (e.g., Enclave Advanced Power Armor soldier lying horizontally on the ground) rather than leaving
     /// the small upright Godot placeholder box at <c>Vector3.Zero</c>.
     /// </summary>
+    private static bool IsNonBodyHelperBone(string bName) =>
+        bName.Equals("Root", StringComparison.OrdinalIgnoreCase)
+        || bName.Equals("NPC Root [Root]", StringComparison.OrdinalIgnoreCase)
+        || bName.Equals("COM", StringComparison.OrdinalIgnoreCase)
+        || bName.Contains("Camera", StringComparison.OrdinalIgnoreCase)
+        || bName.Contains("Weapon", StringComparison.OrdinalIgnoreCase)
+        || bName.Contains("AnimObject", StringComparison.OrdinalIgnoreCase)
+        || bName.Contains("Attach", StringComparison.OrdinalIgnoreCase)
+        || bName.Contains("Magic", StringComparison.OrdinalIgnoreCase)
+        || bName.Contains("Shield", StringComparison.OrdinalIgnoreCase);
+
     private bool FitCorpseCollisionToModel(StaticBody3D body, Node3D model, ActorRig? rig)
     {
         if (!IsInstanceValid(body) || !IsInstanceValid(model) || !body.IsInsideTree() || !model.IsInsideTree())
@@ -1790,13 +1811,57 @@ public partial class TemplePreview
         {
             Transform3D skelToBody = bodyInv * skeleton.GlobalTransform;
             int boneCount = skeleton.GetBoneCount();
+            bool hasCoreHumanBones = false;
             for (int b = 0; b < boneCount; b++)
             {
-                string bName = skeleton.GetBoneName(b);
-                if (bName.Equals("Root", StringComparison.OrdinalIgnoreCase)
-                    || bName.Equals("NPC Root [Root]", StringComparison.OrdinalIgnoreCase)
-                    || bName.Equals("COM", StringComparison.OrdinalIgnoreCase))
-                    continue;
+                string bn = skeleton.GetBoneName(b);
+                if (bn.Contains("Pelvis", StringComparison.OrdinalIgnoreCase) || bn.Contains("Spine", StringComparison.OrdinalIgnoreCase))
+                {
+                    hasCoreHumanBones = true;
+                    break;
+                }
+            }
+            bool KeepBone(string bn)
+            {
+                if (IsNonBodyHelperBone(bn)) return false;
+                if (!hasCoreHumanBones) return true;
+                return bn.Contains("Pelvis", StringComparison.OrdinalIgnoreCase)
+                    || bn.Contains("Spine", StringComparison.OrdinalIgnoreCase)
+                    || bn.Contains("Chest", StringComparison.OrdinalIgnoreCase)
+                    || bn.Contains("Neck", StringComparison.OrdinalIgnoreCase)
+                    || bn.Contains("Head", StringComparison.OrdinalIgnoreCase)
+                    || bn.Contains("Clavicle", StringComparison.OrdinalIgnoreCase)
+                    || bn.Contains("UpperArm", StringComparison.OrdinalIgnoreCase)
+                    || bn.Contains("Forearm", StringComparison.OrdinalIgnoreCase)
+                    || bn.Contains("Hand", StringComparison.OrdinalIgnoreCase)
+                    || bn.Contains("Thigh", StringComparison.OrdinalIgnoreCase)
+                    || bn.Contains("Calf", StringComparison.OrdinalIgnoreCase)
+                    || bn.Contains("Foot", StringComparison.OrdinalIgnoreCase);
+            }
+
+            // Re-center pre-placed human corpse horizontally onto its authored hex once the posed skeleton evaluates!
+            if (rig != null && rig.CorpseNeedsCentering && !rig.CorpseCentered && rig.CorpseColliderFitCountdown <= 0)
+            {
+                Vector3 sum = Vector3.Zero;
+                int cnt = 0;
+                for (int b = 0; b < boneCount; b++)
+                {
+                    if (!KeepBone(skeleton.GetBoneName(b))) continue;
+                    Vector3 pt = skelToBody * skeleton.GetBoneGlobalPose(b).Origin;
+                    if (float.IsFinite(pt.X) && float.IsFinite(pt.Z)) { sum += pt; cnt++; }
+                }
+                if (cnt > 0)
+                {
+                    Vector3 avg = sum / cnt;
+                    model.Position = new Vector3(model.Position.X - avg.X, model.Position.Y, model.Position.Z - avg.Z);
+                    rig.CorpseCentered = true;
+                    skelToBody = bodyInv * skeleton.GlobalTransform;
+                }
+            }
+
+            for (int b = 0; b < boneCount; b++)
+            {
+                if (!KeepBone(skeleton.GetBoneName(b))) continue;
                 Expand(skelToBody * skeleton.GetBoneGlobalPose(b).Origin);
             }
             if (hasAny)

@@ -631,7 +631,7 @@ void fragment() {
     {
         _klamathTerrain = null;
         _klamathTerrainPlan = null;
-        if (_layout == null || _campaign == null || _map == null || !KlamathSceneryCatalog.IsKlamathDowntownMap(_campaign.CurrentMap))
+        if (_layout == null || _campaign == null || _map == null || !KlamathSceneryCatalog.IsKlamathUrbanMap(_campaign.CurrentMap))
             return;
         if (!EnsureArroyoTerrainTextures())
             return;

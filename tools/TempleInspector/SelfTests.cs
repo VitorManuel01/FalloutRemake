@@ -288,6 +288,7 @@ internal static class SelfTests
             KlamathCreatureTests.RunNpcs(Check);
             KlamathCanyonTests.Run(Check);
             KlamathGrazingTests.Run(Check);
+            KlamathMallTests.Run(Check);
             MapLightTests.Run(Check);
             VatsAnatomyTests.Run(Check);
             Fo4ParticleEffectsTests.Run(Check);

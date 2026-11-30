@@ -444,7 +444,7 @@ public partial class TemplePreview
         bool isKlamathGrazing = _campaign != null && KlamathGrazingCatalog.IsKlamathGrazingMap(_campaign.CurrentMap);
         bool ownDaylightLights = _campaign != null
             && (ArroyoSceneryCatalog.IsArroyoExteriorMap(_campaign.CurrentMap)
-                || KlamathSceneryCatalog.IsKlamathDowntownMap(_campaign.CurrentMap)
+                || KlamathSceneryCatalog.IsKlamathUrbanMap(_campaign.CurrentMap)
                 || KlamathCanyonCatalog.IsKlamathCanyonMap(_campaign.CurrentMap)
                 || isKlamathGrazing);
         if (ownDaylightLights && (torches.Length == 0 || isKlamathGrazing))
@@ -671,7 +671,7 @@ public partial class TemplePreview
         if (_environment == null || _sun == null) return;
         bool kit = ArchitectureActive;
         bool klamathExterior = kit && _campaign != null
-            && (KlamathSceneryCatalog.IsKlamathDowntownMap(_campaign.CurrentMap)
+            && (KlamathSceneryCatalog.IsKlamathUrbanMap(_campaign.CurrentMap)
                 || KlamathCanyonCatalog.IsKlamathCanyonMap(_campaign.CurrentMap)
                 || KlamathGrazingCatalog.IsKlamathGrazingMap(_campaign.CurrentMap));
         if (klamathExterior)
