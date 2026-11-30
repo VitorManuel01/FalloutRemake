@@ -232,53 +232,78 @@ public static class ArroyoHostilityReport
         };
     }
 
-    // acvillgr's stroll dice: every roll hits (random(0,100) == 1), the timer is game_ticks(5), directions turn one by one.
+    // The wander dice: the villagers' random(0,100) and the warriors' random(0,200) hit or not, directions turn one by one,
+    // every other roll (timers, distances) takes its minimum.
     private sealed class StrollDice(bool hit) : ICombatRandom
     {
         private int _direction;
         public int Between(int min, int max) => (min, max) switch
         {
             (0, VillageWanderProfile.RollMax) => hit ? 1 : 0,
+            (0, 200) when VillageWanderProfile.Warrior.RollMax == 200 => hit ? 1 : 0,
             (0, 5) => _direction++ % 6,
             _ => min,
         };
     }
 
     /// <summary>
-    /// A fresh village, game time passing (acvillgr critter_p_proc's roll, timed_event_p_proc's stroll): with no hit nobody
-    /// moves; with hits each villager walks (flag 0) along CE's path to a hex 3 away from home (random(3,7) at its minimum; a
-    /// blocked one is not entered, so the walk may end next to it),
-    /// the world keeps it there (a survivor) and the save restores it.
+    /// A fresh village, game time passing:
+    /// <list type="bullet">
+    /// <item>acbrahmn: map_enter_p_proc's timer (1 s at its minimum) and every timed_event_p_proc after it walk the brahmins
+    /// 3 hexes, hit or not;</item>
+    /// <item>acvillgr (critter_p_proc roll, 1 in 101) and acwarior (1 in 201): with no hit they stay; with hits each walks
+    /// (flag 0) along CE's path 3 hexes (random(3,7) at its minimum; a blocked hex is not entered, so the walk may end next
+    /// to it), the villagers around home.</item>
+    /// </list>
+    /// The world keeps each where it stopped (a survivor) and the save restores it.
     /// </summary>
     private static object Strolls(Func<int, MapDocument> load, MapCatalog catalog, ScriptDialogueProfile profile, IReadOnlyDictionary<int, AiPacket> packets, PrototypeCatalog prototypes)
     {
-        var program = profile.SkillProgram(VillageWanderProfile.Program) ?? throw new InvalidOperationException("acvillgr.int is not loaded.");
-        if (!VillageWanderProfile.Verify(program)) throw new InvalidOperationException("acvillgr's stroll did not verify.");
+        foreach (string path in new[] { VillageWanderProfile.Program, VillageWanderProfile.WarriorProgram, VillageWanderProfile.BrahminProgram })
+            if (VillageWanderProfile.Rule(profile.SkillProgram(path) ?? throw new InvalidOperationException($"{path} is not loaded.")) == null)
+                throw new InvalidOperationException($"{path}'s wander did not verify.");
         var world = new WorldSession(load, ArroyoPrologue.Maps, 3, aiPackets: packets, runtimePrototype: prototypes.Get, scriptProfile: () => profile);
         world.StartNewGame(PlayerCharacter.Create("Escolhido", new Special(5, 6, 5, 7, 5, 7, 5), Array.Empty<CharacterTrait>(), new[] { 4, 14, 13 }, 25, 0));
         Travel(world, 126); Travel(world, 4);
-        var villagers = BoundAll(world, "scripts/acvillgr.int").Where(v => (v.Header.Flags & HexNavigation.Hidden) == 0).ToArray();
+        MapObject[] Drawn(string program) => BoundAll(world, program).Where(v => (v.Header.Flags & HexNavigation.Hidden) == 0).ToArray();
+        MapObject[] villagers = Drawn(VillageWanderProfile.Program), warriors = Drawn(VillageWanderProfile.WarriorProgram), brahmins = Drawn(VillageWanderProfile.BrahminProgram);
+        MapObject[] all = villagers.Concat(warriors).Concat(brahmins).ToArray();
+        void Check(CritterRun[] runs, int most)
+        {
+            foreach (CritterRun run in runs)
+            {
+                MapObject source = all.Single(v => v.Key == run.Key);
+                int end = run.Tiles()[^1], stands = world.EffectiveObject(4, source).Header.Tile;
+                if (run.Running || run.LeavesAtEnd || FalloutGrid.Distance(run.From, end) > most || end != stands)
+                    throw new InvalidOperationException($"Stroll of {run.Key} diverged: {run.From}->{end} (stands {stands}), running {run.Running}.");
+            }
+        }
+        bool Same(IEnumerable<string> a, IEnumerable<string> b) => a.OrderBy(k => k, StringComparer.Ordinal).SequenceEqual(b.OrderBy(k => k, StringComparer.Ordinal));
+        // 1. No hits for 60 s: only the brahmins walk, each on its chain.
         var idle = world.AdvanceTime(600, new StrollDice(false));
-        if (idle.Wandered.Length != 0 || world.TakeCritterRuns().Length != 0 || world.Survivors.Count != 0)
-            throw new InvalidOperationException($"Villagers strolled without a hit: {string.Join(",", idle.Wandered)}.");
+        CritterRun[] chain = world.TakeCritterRuns();
+        Check(chain, VillageWanderProfile.Brahmin.StepsMax + 1);
+        if (brahmins.Length == 0 || chain.Length < brahmins.Length || chain.Any(r => !brahmins.Any(b => b.Key == r.Key))
+            || !Same(idle.Wandered.Distinct(), brahmins.Select(b => b.Key)))
+            throw new InvalidOperationException($"Brahmin chain diverged: {chain.Length} runs, wandered {string.Join(",", idle.Wandered)} of {brahmins.Length} brahmins.");
+        // 2. Hits: the villagers and the warriors walk 3 hexes too (6 s covers the warriors' 3 s and the villagers' 5 s timers).
         var walked = world.AdvanceTime(60, new StrollDice(true));
         CritterRun[] runs = world.TakeCritterRuns();
-        foreach (CritterRun run in runs)
-        {
-            MapObject source = villagers.Single(v => v.Key == run.Key);
-            int end = run.Tiles()[^1], stands = world.EffectiveObject(4, source).Header.Tile;
-            if (run.Running || run.LeavesAtEnd || run.From != source.Header.Tile || end != stands || FalloutGrid.Distance(run.From, end) > VillageWanderProfile.StepsMin + 1)
-                throw new InvalidOperationException($"Stroll of {run.Key} diverged: {run.From}->{end} (stands {stands}), running {run.Running}.");
-        }
-        if (runs.Length == 0 || !runs.Select(r => r.Key).OrderBy(k => k, StringComparer.Ordinal).SequenceEqual(walked.Wandered.OrderBy(k => k, StringComparer.Ordinal))
-            || world.Survivors.Count != runs.Length)
-            throw new InvalidOperationException($"Strolls diverged: {runs.Length} runs, {walked.Wandered.Length} wandered, {world.Survivors.Count} survivors of {villagers.Length}.");
+        Check(runs, VillageWanderProfile.StepsMin + 1);
+        string[] strolled = runs.Select(r => r.Key).Where(k => !brahmins.Any(b => b.Key == k)).Distinct().ToArray();
+        int villagersMoved = strolled.Count(k => villagers.Any(v => v.Key == k)), warriorsMoved = strolled.Count(k => warriors.Any(w => w.Key == k));
+        if (villagersMoved == 0 || warriors.Length == 0 || warriorsMoved == 0 || !Same(runs.Select(r => r.Key).Distinct(), walked.Wandered.Distinct()))
+            throw new InvalidOperationException($"Strolls diverged: {villagersMoved}/{villagers.Length} villagers, {warriorsMoved}/{warriors.Length} warriors, {runs.Length} runs.");
         var restored = WorldSession.Restore(load, ArroyoPrologue.Maps, CheckpointFile.Decode(CheckpointFile.Encode(world.Capture(catalog.Source.Sha256))),
             catalog.Source.Sha256, 3, aiPackets: packets, runtimePrototype: prototypes.Get, scriptProfile: () => profile);
         bool equal = CheckpointFile.Encode(restored.Capture(catalog.Source.Sha256)).SequenceEqual(CheckpointFile.Encode(world.Capture(catalog.Source.Sha256)));
-        if (!equal || runs.Any(r => restored.EffectiveObject(4, villagers.Single(v => v.Key == r.Key)).Header.Tile != r.Tiles()[^1]))
+        if (!equal || runs.Concat(chain).GroupBy(r => r.Key).Any(g => restored.EffectiveObject(4, all.Single(v => v.Key == g.Key)).Header.Tile != world.EffectiveObject(4, all.Single(v => v.Key == g.Key)).Header.Tile))
             throw new InvalidOperationException("The strolled village did not restore equal.");
-        return new { Villagers = villagers.Length, Strolled = runs.Length, Hexes = runs.Select(r => $"{r.From}->{r.Tiles()[^1]}").ToArray(), RestoredEqual = equal };
+        return new
+        {
+            Villagers = villagers.Length, Strolled = villagersMoved, Warriors = warriors.Length, WarriorsStrolled = warriorsMoved,
+            Brahmins = brahmins.Length, BrahminWalks = chain.Length, Hexes = runs.Select(r => $"{r.From}->{r.Tiles()[^1]}").ToArray(), RestoredEqual = equal
+        };
     }
 
     /// <summary>
