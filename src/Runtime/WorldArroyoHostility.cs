@@ -70,7 +70,7 @@ public static class ArroyoHostilityProfile
             (0xC001, 1), (0x8033, null), (0x802F, null) }.Concat(Attack).ToArray();
     // ahhakun: if (cur_map_index == 127) { …the temple… } else <EnemyBranch>
     private static readonly (ushort, int?)[] HakuninBranch = { (0x802B, null), (0xC001, Any), (0x8101, null), (0xC001, 127), (0x8033, null), (0x802F, null) };
-    // map_enter_p_proc: critter_add_trait(self_obj, TRAIT_OBJECT, OBJECT_AI_PACKET, P); critter_add_trait(self_obj, TRAIT_OBJECT, OBJECT_TEAM_NUM, T)
+    // map_enter_p_proc: critter_add_trait(self_obj, TRAIT_OBJECT, OBJECT_TEAM_NUM (6), T); critter_add_trait(self_obj, TRAIT_OBJECT, OBJECT_AI_PACKET (5), P)
     private static readonly (ushort, int?)[] Traits =
     {
         (0x802B, null), (0xC001, 0), (0xC001, Any), (0x8013, null), (0x80BC, null), (0xC001, 1), (0xC001, 6), (0xC001, Any), (0x8102, null), (0x801A, null),
@@ -94,7 +94,8 @@ public static class ArroyoHostilityProfile
         int Body(string name) => program.Procedures.FirstOrDefault(p => p.Name == name)?.BodyOffset ?? -1;
         int critter = Body("critter_p_proc"), enter = Body("map_enter_p_proc");
         if (critter < 0 || enter < 0 || Match(program, enter, Traits) is not { } traits) return null;
-        int packet = traits[7].OperandBits!.Value, team = traits[13].OperandBits!.Value;
+        // The first critter_add_trait sets trait 6 (OBJECT_TEAM_NUM), the second trait 5 (OBJECT_AI_PACKET).
+        int team = traits[7].OperandBits!.Value, packet = traits[13].OperandBits!.Value;
         if (team == 0) return null;
         string path = program.Source.Path;
         if (Match(program, critter, CaughtBranch) != null) return new(path, true, false, null, packet, team);

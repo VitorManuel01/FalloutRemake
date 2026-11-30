@@ -22,8 +22,9 @@ internal static class ArroyoHostilityTests
             .Int(5).Int(1).Op(0x80C2);
         AttackDude(a).Mark("enemy").Ref("done").Int(7).Op(0x80C5).Int(1).Op(0x8033).Op(0x802F);
         AttackDude(a).Mark("done").End();
-        a.Proc("map_enter_p_proc").Int(0).Int(25).Op(0x8013).Op(0x80BC).Int(1).Int(6).Int(1).Op(0x8102).Op(0x801A)
-            .Op(0x80BC).Int(1).Int(5).Int(Team).Op(0x8102).Op(0x801A).End();
+        // TRAIT_OBJECT 6 = OBJECT_TEAM_NUM, 5 = OBJECT_AI_PACKET (CE critterSetTrait), in the scripts' order.
+        a.Proc("map_enter_p_proc").Int(0).Int(25).Op(0x8013).Op(0x80BC).Int(1).Int(6).Int(Team).Op(0x8102).Op(0x801A)
+            .Op(0x80BC).Int(1).Int(5).Int(1).Op(0x8102).Op(0x801A).End();
         a.Proc("pickup_p_proc").Int(5).Int(2).Op(0x80C2).End();
         a.Proc("damage_p_proc").Int(6).Int(1).Op(0x80C2).Int(7).Int(1).Op(0x80C6).End();
         a.Proc("destroy_p_proc").Int(0).Int(0).Op(0x80C5).Int(15).Op(0x803A).Op(0x80C6).End();
