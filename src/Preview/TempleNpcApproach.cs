@@ -29,6 +29,39 @@ public partial class TemplePreview
         if (!_walkMode) ToggleWalkMode();
         RequestWalk(target.Value);
     }
+    /// <summary>
+    /// actemvil critter_p_proc on the scene: with game time running, 6 hexes from Cameron nothing opens; at 5 his talk opens
+    /// by itself (LVAR 15 = 1) from where the dude stands; walking off and back does not open it again. The check starts and
+    /// ends at the dude's checkpoint, so the following checks see the scene unchanged.
+    /// </summary>
+    private void CheckCameronGreeting(PreviewObject actor)
+    {
+        WorldCheckpoint baseline = _campaign!.Capture(_mapCatalog!.Source.Sha256);
+        int startHex = _campaign.Location.Hex, cameron = actor.Source.Header.Tile;
+        int At(int distance) => Enumerable.Range(0, 40000).Where(t => FalloutGrid.Distance(t, cameron) == distance && _reachable!.Distance(t) >= 0 && !_navigation!.IsExit(t))
+            .OrderBy(_reachable!.Distance).ThenBy(t => t).First();
+        void Walk(int target) { RequestWalk(target); CompleteReadabilityWalk(); if (_walker!.CurrentHex != target) throw new InvalidDataException($"Greeting walk to {target} failed."); }
+        int far = At(TempleNpcDepartureProfile.GreetingDistance), near = At(TempleNpcDepartureProfile.GreetingDistance - 1);
+        try
+        {
+            if (_speechWindow != null) throw new InvalidDataException("A conversation was open before the greeting check.");
+            Walk(far); ApplyGameTime(10);
+            if (_speechWindow != null || _campaign.CameronGreetingRequest != null) throw new InvalidDataException("Cameron greeted from 6 hexes.");
+            Walk(near); ApplyGameTime(10);
+            if (_speechWindow?.Visible != true || _selected?.Source.Key != actor.Source.Key || _campaign.CameronGreetingRequest != null)
+                throw new InvalidDataException("Cameron did not open his talk from 5 hexes.");
+            CloseSpeechConsultation();
+            Walk(far); ApplyGameTime(10); Walk(near); ApplyGameTime(10);
+            if (_speechWindow != null || _campaign.CameronGreetingRequest != null) throw new InvalidDataException("Cameron opened his talk twice.");
+        }
+        finally
+        {
+            if (_speechWindow != null) CloseSpeechConsultation();
+            CheckpointFile.Write(CheckpointPath, baseline); LoadCheckpoint();
+        }
+        if (_campaign.Location.Hex != startHex || _walker!.CurrentHex != startHex) throw new InvalidDataException("The greeting check did not restore the dude.");
+        GD.Print($"CAMERON_GREETING_OK: nothing at {TempleNpcDepartureProfile.GreetingDistance} hexes ({far}), talk opened by itself at {TempleNpcDepartureProfile.GreetingDistance - 1} ({near}), once (LVAR 15), checkpoint restored.");
+    }
     private async Task CheckTempleNpcApproach(int expected)
     {
         var actor = _layout!.Objects.Single(o => o.Source.Offset == CameronOffset); SelectObject(actor);

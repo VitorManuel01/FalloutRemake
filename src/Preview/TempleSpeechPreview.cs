@@ -1,3 +1,4 @@
+using System.Linq;
 using System;
 using System.IO;
 using FalloutRemake.Geometry;
@@ -25,7 +26,7 @@ public partial class TemplePreview
         if (_campaign.TempleProgress != null) return "Conversa já aceita nesta partida. Use Saída do NPC para acompanhar a sequência.";
         if (_campaign.TempleDuel != TempleDuelOutcome.None) return "O desafio com Cameron já terminou.";
         if (_walker.Moving) return "Termine ou pare a caminhada antes de consultar a conversa.";
-        if (FalloutGrid.Distance(_walker.CurrentHex, _selected.Source.Header.Tile) > 1) return "Aproxime o personagem a um hex do NPC para consultar a conversa.";
+        if (!_speechGreeting && FalloutGrid.Distance(_walker.CurrentHex, _selected.Source.Header.Tile) > 1) return "Aproxime o personagem a um hex do NPC para consultar a conversa.";
         if (_directory == null || _objectText == null) return "Os textos originais da instalação não estão disponíveis.";
         return null;
     }
@@ -43,6 +44,21 @@ public partial class TemplePreview
         _hud.NpcApproachAction(actor, target.HasValue && target != _walker?.CurrentHex,
             target.HasValue ? "Caminhar até um hex ao lado do NPC. A conversa é aberta separadamente."
                 : "Requer a elevação 2, caminho livre, nenhuma caminhada ou janela aberta. Abra a porta final antes de se aproximar.");
+    }
+    // actemvil critter_p_proc's dialogue_system_enter (WorldSession.CameronGreetingRequest): within 6 hexes Cameron opens
+    // his talk himself, once (LVAR 15). The dude stops at his next hex; the talk opens from where he stands.
+    private bool _speechGreeting;
+    private void OpenCameronGreeting()
+    {
+        if (_campaign?.CameronGreetingRequest is not { } key || InspectorOpen || _speechWindow != null || _elevation != 2) return;
+        if (_walker?.Moving == true) { _walker.RequestStop(); return; }
+        if (_layout?.Objects.FirstOrDefault(o => o.Source.Key == key) is not { } cameron) return;
+        _campaign.TakeCameronGreetingRequest();
+        SelectObject(cameron);
+        _speechGreeting = true;
+        try { OpenSpeechConsultation(); }
+        finally { _speechGreeting = false; }
+        GD.Print($"CAMERON_GREETING: talk opened at {FalloutGrid.Distance(_walker!.CurrentHex, cameron.Source.Header.Tile)} hex(es)");
     }
     private void CloseSpeechConsultation()
     {

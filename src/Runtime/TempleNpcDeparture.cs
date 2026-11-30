@@ -100,8 +100,19 @@ public sealed class TempleNpcDepartureProfile
             Span(10624, (0xC001, 10670), (0x8101, null), (0xC001, 3), (0x8033, null), (0x802F, null), (0xC001, 20), (0xC001, 2), (0x80C4, null),
                 (0xC001, 10), (0xC001, 1), (0x80C6, null));
         }
-        return new(speech, map.ObjectLayers.SelectMany(l => l.Objects).ToArray(), actor, gate, TempleExitDoorProfile.Create(map, read));
+        // critter_p_proc: if (LVAR 15 == 0 and tile_distance_objs(dude, self) < 6 and cur_map_index == 3) { LVAR 15 = 1; dialogue_system_enter }
+        (ushort, int?)[] greeting =
+        {
+            (0xC001, ArroyoHostilityProfile.Any), (0xC001, GreetingVariable), (0x80C1, null), (0xC001, 0), (0x8033, null), (0x80BF, null), (0x80BC, null),
+            (0x80D3, null), (0xC001, GreetingDistance), (0x8037, null), (0x803E, null), (0x8101, null), (0xC001, 3), (0x8033, null), (0x803E, null),
+            (0x802F, null), (0xC001, GreetingVariable), (0xC001, 1), (0x80C2, null), (0x80F9, null),
+        };
+        bool greets = ArroyoHostilityProfile.Match(program, isRpu ? 2496 : 4328, greeting) is { } found && found[0].OperandBits == found[^1].Offset + found[^1].Length;
+        return new(speech, map.ObjectLayers.SelectMany(l => l.Objects).ToArray(), actor, gate, TempleExitDoorProfile.Create(map, read)) { Greets = greets };
     }
+    /// <summary>Cameron's critter_p_proc opens his talk once the dude comes within <see cref="GreetingDistance"/> hexes (verified span).</summary>
+    public bool Greets { get; private init; }
+    public const int GreetingVariable = 15, GreetingDistance = 6;
     internal int[] Route(NpcDeparturePhase phase) => _routes[phase switch
     { NpcDeparturePhase.ToGate => 0, NpcDeparturePhase.ToMiddle => 1, NpcDeparturePhase.ToExit => 2, _ => throw new InvalidDataException("Not a movement phase.") }];
     public int[] RouteSteps => _routes.Select(r => r.Length - 1).ToArray();

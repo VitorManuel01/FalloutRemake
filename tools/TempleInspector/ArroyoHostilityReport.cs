@@ -113,6 +113,12 @@ public static class ArroyoHostilityReport
         fight.Cheats = new CombatCheats(PlayerInvulnerable: true, PlayerOneHitKill: true);
         var (actions, killed) = Fight(fight, world);
         int enemy = world.ScriptVariable(IntVariableScope.GameGlobal, ArroyoHostilityProfile.EnemyGlobal);
+        // Cameron (actemvil) in the village fight: GVAR 7 = 1 turns him hostile only on the RPU; Vanilla's stays passive.
+        string cameronKey = Bound(world, "scripts/actemvil.int").Key;
+        var cameronFought = fight.Combatants.SingleOrDefault(c => c.Id == cameronKey);
+        if (enemy == 1 && (cameronFought == null || cameronFought.Passive == rpu))
+            throw new InvalidOperationException($"Cameron in the hostile village: {(cameronFought == null ? "absent" : cameronFought.Passive ? "passive" : "hostile")} (RPU {rpu}).");
+        var cameronInVillageFight = cameronFought == null ? null : new { cameronFought.Passive, cameronFought.Alive };
         int joinedHostile = fight.Combatants.Count(c => !c.IsPlayer && !c.Passive && c.Id != warrior.Key);
         string elderKey = ArroyoElderSource.Match(world.Current.Map)?.Key ?? throw new InvalidOperationException("The Elder is not on arvillag.");
         var elderCombatant = fight.Combatants.SingleOrDefault(c => c.Id == elderKey);
@@ -208,6 +214,8 @@ public static class ArroyoHostilityReport
             KlintTotem = new { Verified = profile.KlintTotemVerified, From = KlintTotemProfile.From, To = KlintTotemProfile.To },
             KlintDeath = rpu ? KlintDeath(Load, packets, prototypes.Get, profile) : null,
             NpcKicks = rpu ? NpcKicks(Load, packets, prototypes.Get, profile, data.Read) : null,
+            CameronGreeting = CameronGreeting(Load, catalog, packets, prototypes.Get, profile, data.Read),
+            CameronTheft = CameronTheft(Load, packets, prototypes.Get, profile, rpu),
             Strolls = strolls,
             Flight = new { Villager = fleer.Key, Caught = spotted, From = fleer.Header.Tile, To = ranTo, Lvar5 = new[] { fleeBefore, fleeAfter } },
             Refusal = refusal,
@@ -220,6 +228,7 @@ public static class ArroyoHostilityReport
             Geckos = new { Spawned = geckos, Little = little, Tough = tough, Passive = geckoPassive, Actions = geckoActions, Killed = geckoKilled,
                 Status = geckoStatus.ToString(), ToughAfter = toughAfter, Herbs = world.GroundItems.Count(g => g.SourceMap == 35) },
             RestoredEqual = equal,
+            CameronInVillageFight = cameronInVillageFight,
         };
     }
 
@@ -528,6 +537,84 @@ public static class ArroyoHostilityReport
             throw new InvalidOperationException($"Cameron's kicks diverged: {him.Weapon.Name}, art {him.CanKick}, {kicks}/{blows.Length}.");
         world.AbandonCombat();
         return new { him.CanKick, Blows = blows.Length, Kicks = kicks };
+    }
+    /// <summary>
+    /// actemvil critter_p_proc on the real Temple: with the dude 6 hexes from Cameron nothing happens; at 5 his talk is
+    /// requested once (LVAR 15 = 1), not again after walking off and back, nor after a save. Counts the walkable hexes of
+    /// elevations 0 and 1 within 5 of his tile, where CE (distance without elevation) would open it too.
+    /// </summary>
+    private static object CameronGreeting(Func<int, MapDocument> load, MapCatalog catalog, IReadOnlyDictionary<int, AiPacket> packets, Func<int, Prototype> prototypes,
+        ScriptDialogueProfile profile, Func<string, GameResource> read)
+    {
+        TempleNpcDepartureProfile Temple(MapDocument map) => TempleNpcDepartureProfile.Create(map, read);
+        var world = new WorldSession(load, ArroyoPrologue.Maps, 3, aiPackets: packets, runtimePrototype: prototypes, scriptProfile: () => profile, templeProfile: Temple);
+        world.StartNewGame(PlayerCharacter.Create("Escolhido", new Special(5, 6, 5, 7, 5, 7, 5), Array.Empty<CharacterTrait>(), new[] { 4, 14, 13 }, 25, 0));
+        var entry = world.Location;
+        var temple = Temple(world.Current.Map);
+        if (!temple.Greets) throw new InvalidOperationException("Cameron's greeting span did not verify.");
+        int cameron = world.Current.Map.AllObjects.Single(o => o.Key == temple.ActorKey).Header.Tile;
+        HexNavigation floor = world.Current.Doors.Navigation(2);
+        int At(int distance) => Enumerable.Range(0, 40000).First(t => FalloutGrid.Distance(t, cameron) == distance && floor.Walkable(t) && world.Current.Travel.CanArrive(new(3, 2, t, 0)));
+        int far = At(TempleNpcDepartureProfile.GreetingDistance), near = At(TempleNpcDepartureProfile.GreetingDistance - 1);
+        world.Current.Travel.Arrive(new(3, 2, far, 0)); world.AdvanceTime(50, new SeededCombatRandom(1));
+        if (world.CameronGreetingRequest != null) throw new InvalidOperationException("Cameron greeted from 6 hexes.");
+        world.Current.Travel.Arrive(new(3, 2, near, 0)); world.AdvanceTime(50, new SeededCombatRandom(1));
+        if (world.TakeCameronGreetingRequest() != temple.ActorKey) throw new InvalidOperationException("Cameron did not greet from 5 hexes.");
+        world.Current.Travel.Arrive(new(3, 2, far, 0)); world.AdvanceTime(50, new SeededCombatRandom(1));
+        world.Current.Travel.Arrive(new(3, 2, near, 0)); world.AdvanceTime(50, new SeededCombatRandom(1));
+        if (world.CameronGreetingRequest != null) throw new InvalidOperationException("Cameron greeted twice.");
+        var restored = WorldSession.Restore(load, ArroyoPrologue.Maps, CheckpointFile.Decode(CheckpointFile.Encode(world.Capture(catalog.Source.Sha256))),
+            catalog.Source.Sha256, 3, aiPackets: packets, runtimePrototype: prototypes, scriptProfile: () => profile, templeProfile: Temple);
+        restored.AdvanceTime(50, new SeededCombatRandom(1));
+        if (restored.CameronGreetingRequest != null) throw new InvalidOperationException("The save forgot LVAR 15.");
+        // Walkable hexes of the lower floors within range, and those reachable from where the dude walks there (elevation 0:
+        // the map's start; elevation 1: beside its first ant), closed doors included as blockers.
+        var start = new Dictionary<int, int> { [0] = entry.Hex, [1] = FalloutGrid.Neighbor(15686, 0)!.Value };
+        int[] InRange(int e) => Enumerable.Range(0, 40000).Where(t => FalloutGrid.Distance(t, cameron) < TempleNpcDepartureProfile.GreetingDistance
+            && world.Current.Doors.Navigation(e).Walkable(t)).ToArray();
+        var lower = new[] { 0, 1 }.Select(e => new { Elevation = e, Walkable = InRange(e).Length,
+            Reachable = InRange(e).Where(t => world.Current.Doors.Navigation(e).ReachableFrom(start[e]).Distance(t) >= 0).ToArray() }).ToArray();
+        return new { temple.Greets, Cameron = cameron, Far = far, Near = near, LowerFloors = lower, Entry = new { entry.Hex, entry.Elevation } };
+    }
+    /// <summary>
+    /// actemvil in arvillag: the dude caught stealing from Cameron (pickup_p_proc, LVAR 5 = 2) is attacked on sight, after
+    /// Node013's float (actemvil.msg 160), and LVAR 5 goes back to 1. On a fresh village, GVAR 7 = 1 makes him hostile
+    /// only on the RPU (Vanilla's critter_p_proc has no GVAR 7 branch): see the village fight's CameronInVillageFight.
+    /// </summary>
+    private static object CameronTheft(Func<int, MapDocument> load, IReadOnlyDictionary<int, AiPacket> packets, Func<int, Prototype> prototypes,
+        ScriptDialogueProfile profile, bool rpu)
+    {
+        WorldSession Village()
+        {
+            var world = new WorldSession(load, ArroyoPrologue.Maps, 3, aiPackets: packets, runtimePrototype: prototypes, scriptProfile: () => profile);
+            world.StartNewGame(PlayerCharacter.Create("Escolhido", new Special(5, 6, 5, 7, 5, 7, 5), Array.Empty<CharacterTrait>(), new[] { 4, 14, 13 }, 25, 0));
+            Travel(world, 126); Travel(world, 4);
+            return world;
+        }
+        var world = Village();
+        var dice = new Queue<int>(); var random = new Random(11);
+        world.ScriptRandom = (min, max) => dice.Count > 0 ? Math.Clamp(dice.Dequeue(), min, max) : random.Next(min, max + 1);
+        MapObject cameron = Bound(world, "scripts/actemvil.int");
+        StandFacing(world, cameron);
+        if (world.FindEncounter(world.Location) != null) throw new InvalidOperationException("Cameron attacked before the theft.");
+        world.BeginSteal(cameron.Key, false);
+        var loot = world.StealItems ?? Array.Empty<StealItemView>();
+        dice.Clear(); foreach (int v in new[] { 100, 100, 1, 100 }) dice.Enqueue(v); // steal roll fails, the catch roll succeeds
+        StealMove move = loot.Length == 0 ? world.PlantItem(world.PlantItems!.OrderBy(p => p.Weight ?? long.MaxValue).First().Item, 1) : world.StealItem(loot[0].Key, 1);
+        bool caught = world.EndSteal().Caught;
+        int Lvar5() => world.ScriptVariable(IntVariableScope.ScriptLocal, ArroyoHostilityProfile.CaughtVariable, 4, cameron.Header.Sid);
+        int marked = Lvar5();
+        var encounter = world.FindEncounter(world.Location);
+        if (!caught || marked != ArroyoHostilityProfile.Caught || encounter == null || !encounter.FoeKeys.Contains(cameron.Key))
+            throw new InvalidOperationException($"Cameron did not attack the thief he caught ({move.Status}, caught {caught}, LVAR 5 {marked}).");
+        var fight = world.BeginCombat(encounter, world.PlayerWeapon(), new SeededCombatRandom(5));
+        ScriptFloat[] floats = world.TakeScriptFloats();
+        int calm = Lvar5();
+        bool hostile = fight.Combatants.Single(c => c.Id == cameron.Key) is { Passive: false };
+        world.AbandonCombat();
+        if (calm != ArroyoHostilityProfile.Calm || !hostile || !floats.Any(f => f.Speaker == cameron.Key && f.Text.Length > 0))
+            throw new InvalidOperationException($"Cameron's caught branch diverged: LVAR 5 {calm}, hostile {hostile}, floats {floats.Length}.");
+        return new { Caught = caught, Lvar5 = new[] { marked, calm }, Float = floats.First(f => f.Speaker == cameron.Key).Text, Foes = encounter.FoeKeys.Length };
     }
     internal static void Travel(WorldSession world, int to)
     {

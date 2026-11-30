@@ -20,7 +20,10 @@ namespace FalloutRemake.Runtime;
 /// </list>
 /// <see cref="Packet"/> and <see cref="Team"/> are the critter_add_trait values of its map_enter_p_proc.
 /// </summary>
-public sealed record ArroyoHostilityRule(string Program, bool AttacksWhenCaught, bool FleesWhenWronged, int? SkipMap, int Packet, int Team);
+/// <param name="CaughtProcedure">A procedure the caught branch calls between set_local_var(5, 1) and the attack (Cameron's Node013 float).</param>
+/// <param name="EnemyGlobal">Its critter_p_proc attacks while GVAR 7 is 1 (Vanilla's actemvil has no such branch).</param>
+public sealed record ArroyoHostilityRule(string Program, bool AttacksWhenCaught, bool FleesWhenWronged, int? SkipMap, int Packet, int Team,
+    string? CaughtProcedure = null, bool EnemyGlobal = true);
 
 public static class ArroyoHostilityProfile
 {
@@ -112,7 +115,30 @@ public static class ArroyoHostilityProfile
             return new(path, false, true, null, packet, team);
         if (Match(program, critter, HakuninBranch) is { } temple && Match(program, temple[1].OperandBits!.Value, EnemyBranch) != null)
             return new(path, false, false, 127, packet, team);
+        if (VerifyCameron(program, critter, path, packet, team) is { } cameron) return cameron;
         return VerifyRpu(program, critter, path, packet, team);
+    }
+
+    // actemvil (Vanilla and RPU): if (LVAR 13 == 1) attack (the duel) else if (LVAR 5 == 2 and obj_can_see_obj(self, dude))
+    // { set_local_var(5, 1); call Node013 (float_msg(self, message_str(749, 160), 8)); attack } [RPU: else if (GVAR 7 == 1 and
+    // obj_can_see_obj(self, dude)) attack] else …the greeting and the departure…
+    private static readonly (ushort, int?)[] DuelHead =
+        new (ushort, int?)[] { (0x802B, null), (0xC001, 0), (0xC001, Any), (0xC001, 13), (0x80C1, null), (0xC001, 1), (0x8033, null), (0x802F, null) }.Concat(Attack).ToArray();
+    private static readonly (ushort, int?)[] CaughtCall =
+        CaughtHead.Concat(new (ushort, int?)[] { (0xC001, Any), (0x800D, null), (0xC001, 0), (0xC001, Any), (0x8005, null), (0x801A, null) }).Concat(Attack).ToArray();
+    // Node013: float_msg(self_obj, message_str(<its msg list>, 160), 8).
+    private static readonly (ushort, int?)[] FloatLine =
+        { (0x802B, null), (0x80BC, null), (0xC001, Any), (0xC001, 160), (0x8105, null), (0xC001, 8), (0x810A, null) };
+
+    private static ArroyoHostilityRule? VerifyCameron(IntProgram program, int critter, string path, int packet, int team)
+    {
+        if (path != "scripts/actemvil.int" || Match(program, critter, DuelHead) is not { } duel || duel[2].OperandBits != duel[^1].Offset + duel[^1].Length
+            || Match(program, duel[2].OperandBits!.Value, CaughtCall) is not { } caught) return null;
+        int procIndex = caught[16].OperandBits!.Value;
+        if (program.Procedures.ElementAtOrDefault(procIndex) is not { Name: "Node013" } called || Match(program, called.BodyOffset, FloatLine) == null) return null;
+        int after = caught[0].OperandBits!.Value;
+        bool enemy = Match(program, after, EnemyBranchRpu) != null;
+        return new(path, true, false, null, packet, team, called.Name, enemy);
     }
 
     /// <summary>
@@ -192,7 +218,7 @@ public sealed partial class WorldSession
         int caught = locals.ElementAtOrDefault(ArroyoHostilityProfile.CaughtVariable);
         if (rule.AttacksWhenCaught && caught == ArroyoHostilityProfile.Caught) return true;
         // acvillgr's flight (UpdateVillageFlight) has no else: its GVAR 7 attack runs after it all the same.
-        return rule.SkipMap != map && GlobalValue(ArroyoHostilityProfile.EnemyGlobal) == 1;
+        return rule.EnemyGlobal && rule.SkipMap != map && GlobalValue(ArroyoHostilityProfile.EnemyGlobal) == 1;
     }
 
     /// <summary>Attacks the dude when it sees him: the encounter creatures, then the script-driven critters.</summary>
@@ -269,6 +295,9 @@ public sealed partial class WorldSession
             || locals.ElementAtOrDefault(ArroyoHostilityProfile.CaughtVariable) != ArroyoHostilityProfile.Caught) return;
         locals[ArroyoHostilityProfile.CaughtVariable] = ArroyoHostilityProfile.Calm;
         _scriptLocals[(map, critter.Header.Sid)] = locals;
+        // Cameron's caught branch calls Node013 (his float, actemvil.msg 160) before attack_complex.
+        if (HostilityRule(map, critter) is { Rule.CaughtProcedure: { } called, Program: var program } && map == CurrentMap)
+            RunTownsfolkRemark(critter, program, called);
     }
 
     /// <summary>

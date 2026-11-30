@@ -149,6 +149,7 @@ public sealed class ScriptDialogueProfile
         ["scripts/acbrahmn.int"] = (1708, "E082CB148866AE860CA50A1F5FD56DEDA23E7305835C335C01A63A87F20BD79B"),
         ["scripts/acsporpl.int"] = (2872, "99B5AB75AD8DC8FBB3C535EF0330EF0D11875EB4A2473362EC7FE3BA64684333"),
         ["scripts/aswell.int"] = (808, "4FCB4F900D1FCFE4D7B53EEDA197784EFA0B7D671CF8C9677CD0EAE92134DAA6"),
+        ["scripts/actemvil.int"] = (14326, "90BB2DEDB030FF518B4897C729A4EE30642B76962E3286607BC37843B948C7F9"),
     };
     private static bool Audited(IntProgram program, string path, params IReadOnlyDictionary<string, (int Size, string Sha256)>[] sets) =>
         sets.Any(set => set.TryGetValue(path, out var known) && known.Size == program.Source.Size && known.Sha256 == program.Source.Sha256);
@@ -171,6 +172,8 @@ public sealed class ScriptDialogueProfile
         ["scripts/acbrahmn.int"] = (3550, "EE98BCAEB451024738C6DB73C1EB5DFD4F6CB09E00C932343B57244DD1CEB7A1"),
         ["scripts/acsporpl.int"] = (3850, "4771F60791A0F246BCAEDBBEB5B63EC3135EDF00776456D0A476C0F16F211D76"),
         ["scripts/aswell.int"] = (2682, "86F1BFCB26082A5B8B4BAEBDE2451C86529730DA2043B46CFF3AD9A194FDBDA2"),
+        // Cameron (arcaves, arvillag): his pickup_p_proc and critter_p_proc's theft branch; his talk stays the Temple's own.
+        ["scripts/actemvil.int"] = (15276, "D865DF15AA53995F69D9A211034622E34A5D9D9AC10E406AEBBCE6E3B19D61F5"),
     };
     private readonly Dictionary<string, IntProgram> _programs;
     private readonly Dictionary<string, IntProgram> _skillPrograms = new(StringComparer.OrdinalIgnoreCase);
@@ -642,7 +645,7 @@ public sealed partial class WorldSession
     private void ResetScriptWorld()
     {
         _programGlobals.Clear();
-        _talk = null; _scriptGlobals.Clear(); _scriptMapVars.Clear(); _scriptLocals.Clear(); _npcReceived.Clear(); _knownAreas.Clear();
+        _talk = null; _cameronGreetingRequest = null; _scriptGlobals.Clear(); _scriptMapVars.Clear(); _scriptLocals.Clear(); _npcReceived.Clear(); _knownAreas.Clear();
         _scriptExperience = 0; _scriptSkillPoints = new int[CharacterSkill.Count];
         ResetSpawnedCritters(); _scriptHidden.Clear(); _signShown.Clear();
         _grazingTorrTimer = null;

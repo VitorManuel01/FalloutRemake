@@ -91,6 +91,7 @@ public sealed partial class WorldSession
         if (AdvanceRadiation(_gameTime)) return new(lost, true, _poison, Array.Empty<string>());
         AdvanceSneak(sneakRandom ?? random);
         UpdateMorlisFlintWatch();
+        UpdateCameronGreeting();
         string[] moved = random == null ? Array.Empty<string>()
             : Wander(ticks, random, reserved)
                 .Concat(AdvanceVillageStrolls(ticks, random, reserved))
