@@ -77,6 +77,7 @@ try {
     if ($rpu) { $klamathTravelMarkers += @('KLAMATH_GECKOS_OK', 'TOXIC_GOO_OK', 'TOXIC_ELEVATOR_OK', 'TOXIC_SENTRY_OK', 'KLAMATH_CANYON_OK') }
     Invoke-ValidationStep 'klamath-travel' $dotnetPath @($inspector, '--data-dir', $dataPath, '--klamath-travel-report') $klamathTravelMarkers
     Invoke-ValidationStep 'klamath-talk' $dotnetPath @($inspector, '--data-dir', $dataPath, '--klamath-talk-report') @('KLAMATH_TALK_OK')
+    if ($rpu) { Invoke-ValidationStep 'klamath-followers' $dotnetPath @($inspector, '--data-dir', $dataPath, '--klamath-followers-report') @('KLAMATH_FOLLOWERS_OK') }
     # No graphical fallback: this command always passes --headless.
     Invoke-ValidationStep 'godot-nature' $godotPath @('--headless', '--path', $projectRoot, '--', '--data-dir', $dataPath, '--nature-test') @('NATURE_MAP_OK', 'NATURE_TREES_OK', 'NATURE_PICKING_OK', 'NATURE_ASSET_FALLBACK_OK', 'NATURE_MODELS_OK') -CheckGodotLogs
     Invoke-ValidationStep 'godot-preview' $godotPath @('--headless', '--path', $projectRoot, '--', '--data-dir', $dataPath, '--preview-test') @(

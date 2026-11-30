@@ -513,6 +513,7 @@ public sealed partial class WorldSession
         MapObject? npc = Current.Map.FindObject(key);
         if (npc == null || npc.Header.Pid >> 24 != 1 || npc.Header.Sid == -1) return null;
         if (IsCaveSmiley(CurrentMap, npc) && SmileyRescued && _smileyPosition == null) return null;
+        if (CanyonTorrHidden(CurrentMap, npc)) return null;
         var binding = Current.Map.FindScriptBinding(npc.Header.Sid);
         return binding != null && profile.Program(binding.Program.Path) is { } program && binding.Program.Sha256 == program.Source.Sha256 ? (npc, program) : null;
     }
@@ -749,7 +750,8 @@ public sealed partial class WorldSession
         private bool? _sulikPartyChange;
         private bool _sulikRecruitmentPending;
         private int? _sulikTeam;
-        private bool _startSmileyEscort, _teachGeckoSkinning;
+        private bool _startSmileyEscort, _teachGeckoSkinning, _yellowJoinsDude;
+        private readonly bool _yellow;
         public ScriptTalk(WorldSession world, ScriptDialogueProfile profile, MapObject npc, IntProgram program, int skill = -1,
             bool sourceIsDude = true, bool merchantDeath = false, int? map = null)
         {
@@ -759,6 +761,7 @@ public sealed partial class WorldSession
             _sulik = KlamathSulik.Verified(program) && world.SulikDialogueActor(_map, npc);
             _scriptMap = _sulik ? PrologueWorldMap.Downtown : _map;
             _trailing = ScriptDialogueProfile.TrailingLocals.Contains(program.Source.Sha256);
+            _yellow = KlamathFollowers.IsVerifiedYellow(program);
             Machine = new IntDialogueMachine(program, this, world._programGlobals.GetValueOrDefault((_scriptMap, npc.Header.Sid)));
         }
         public bool AllowsBarter(string npcKey) => _map == _world.CurrentMap && _npc.Key == npcKey && _dudeDelta.Count == 0 && _npcDelta.Count == 0;
@@ -928,6 +931,13 @@ public sealed partial class WorldSession
                 && Variable(IntVariableScope.ScriptLocal, KlamathSmiley.Following) == 1 && !_world.SmileyRescued)
             {
                 _startSmileyEscort = true;
+                return value;
+            }
+            // Yellow's Node002 (@6964): LVAR 7 = 1, then critter_add_trait(self_obj, TRAIT_OBJECT, OBJECT_TEAM_NUM, 0).
+            if (who == IntObjectKind.Self && type == 1 && trait == 6 && value == 0 && _map == PrologueWorldMap.Downtown
+                && _yellow && Variable(IntVariableScope.ScriptLocal, KlamathFollowers.YellowFed) == 1)
+            {
+                _yellowJoinsDude = true;
                 return value;
             }
             if (who == IntObjectKind.Dude && type == 0 && trait == Perk.GeckoSkinning && value == 1 && _npc.Key == KlamathSmiley.TownKey)
@@ -1142,6 +1152,7 @@ public sealed partial class WorldSession
                 companion.SulikTeam = team;
             if (_startSmileyEscort) _world.BeginSmileyEscort(_npc);
             if (_teachGeckoSkinning) _world._smileySkinning = true;
+            if (_yellowJoinsDude) _world.JoinYellowToDudeTeam(_npc);
             _world.TempleRevision++;
             return null;
         }

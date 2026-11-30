@@ -20,8 +20,9 @@ namespace FalloutRemake.Runtime;
 /// same roll with random(0,200) and random(17,37); the timer runs saysomething when the dude is within 3 hexes.</item>
 /// </list>
 /// Each critter_p_proc opens with a branch this subset does not run: the flight of a hurt citizen, customer or bath
-/// girl (LVAR 4 == 2 or LVAR 5 == 1; the girls: GVAR 68, GVAR 603 or LVAR 0 == 1) and Yellow's attack (LVAR 5 == 2)
-/// or his following (LVAR 7 == 1, which no audited script sets). While those hold the critter is left where it is.
+/// girl (LVAR 4 == 2 or LVAR 5 == 1; the girls: GVAR 68, GVAR 603 or LVAR 0 == 1) and Yellow's attack (LVAR 5 == 2).
+/// While those hold the critter is left where it is. Yellow's following once fed (LVAR 7 == 1, his Node002) is the
+/// roll's else (<see cref="KlamathFollowers"/>).
 /// Slice 24 adds:
 /// <list type="bullet">
 /// <item>kchild (@1104): the same roll as Yellow (random(0,100), random(6,21)) and a timer that counts down its rest
@@ -47,7 +48,7 @@ internal static class KlamathAmbient
 {
     internal sealed record Rule(int RollMax, int DelayMin, int DelayMax, bool Strolls, bool Runs, string? Remark,
         int SignalVariable, int SignalDistance, string? SignalProcedure, Func<Func<int, int>, Func<int, int>, bool> Busy,
-        bool SignalTalks = false, bool Child = false);
+        bool SignalTalks = false, bool Child = false, int FollowVariable = -1, int FollowDistance = 0);
 
     internal const int StepsMin = 3, StepsMax = 7, RemarkDistance = 3, NoDistance = int.MaxValue, NoRoll = -1;
     // KLA-001 slice 32: zcgecko @554 random(0, 200), zclgecko @514 random(0, 2000).
@@ -61,7 +62,9 @@ internal static class KlamathAmbient
     internal static readonly IReadOnlyDictionary<string, Rule> Rules = new Dictionary<string, Rule>(StringComparer.OrdinalIgnoreCase)
     {
         [KlamathTownsfolk.Citizen] = new(100, 17, 37, true, false, null, -1, 0, null, Hurt),
-        [KlamathTownsfolk.Yellow] = new(100, 6, 21, true, true, null, -1, 0, null, (local, _) => local(5) == 2 || local(7) == 1),
+        // AI audit priority 5: fed (LVAR 7 == 1), the roll's else runs Yellow after the dude (KlamathFollowers).
+        [KlamathTownsfolk.Yellow] = new(100, 6, 21, true, true, null, -1, 0, null, (local, _) => local(5) == 2,
+            FollowVariable: KlamathFollowers.YellowFed, FollowDistance: KlamathFollowers.YellowFollowDistance),
         [KlamathTownsfolk.BarGirl] = new(200, 17, 37, false, false, "saysomething", 16, RemarkDistance, "rate_dude",
             (local, global) => global(68) == 1 || global(603) == 1 || local(0) == 1),
         [KlamathTownsfolk.BuckhornCustomer] = new(200, 17, 37, false, false, "saysomething", 6, NoDistance, "thanks", Hurt),
@@ -135,7 +138,7 @@ public sealed partial class WorldSession
             return Array.Empty<string>();
         var townsfolk = AmbientTownsfolk().ToArray();
         var geckos = AmbientGeckos().ToArray();
-        if (townsfolk.Length == 0 && geckos.Length == 0) return Array.Empty<string>();
+        if (townsfolk.Length == 0 && geckos.Length == 0 && (CurrentMap != KlamathCanyon.Map || CanyonTorr() == null)) return Array.Empty<string>();
         var moved = new List<string>();
         int scripts = Math.Max(1, Current.Map.ScriptBindings.Count(b => Current.Map.AllObjects.Any(o => o.Header.Sid == b.Sid && o.Header.Pid >> 24 == 1)));
         _ambientProcTicks += ticks * BackgroundTicksPerGameTick;
@@ -167,7 +170,17 @@ public sealed partial class WorldSession
                 }
                 if (rule.RollMax != KlamathAmbient.NoRoll && !_ambientTimers.ContainsKey(npc.Key) && random.Between(0, rule.RollMax) == 1)
                     _ambientTimers[npc.Key] = random.Between(rule.DelayMin, rule.DelayMax) * PoisonRules.TicksPerSecond;
+                // kcyellow @1776: else if (LVAR 7 == 1 and tile_distance(self, dude) > 6) run to tile_num_in_direction(dude, random(0,5), 1).
+                else if (rule.FollowVariable >= 0 && locals.ElementAtOrDefault(rule.FollowVariable) == 1)
+                {
+                    MapObject follower = EffectiveObject(CurrentMap, source);
+                    if (follower.Header.Elevation == Location.Elevation
+                        && FalloutGrid.Distance(follower.Header.Tile, Location.Hex) > rule.FollowDistance
+                        && WalkCritterTo(follower, OriginalPathfinder.TileInDirection(Location.Hex, random.Between(0, 5), 1), running: true, reserved))
+                        moved.Add(follower.Key);
+                }
             }
+            if (CanyonTorrRound(random, reserved) && CanyonTorr() is { } torr) moved.Add(torr.Key);
             // KLA-001 slice 32: the caves' geckos (zcgecko / zclgecko critter_p_proc).
             foreach (var (source, rollMax) in geckos)
             {

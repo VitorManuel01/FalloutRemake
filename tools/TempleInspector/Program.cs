@@ -346,6 +346,11 @@ try
         Console.WriteLine(JsonSerializer.Serialize(DuelReport.Create(new GameData(args[1])), new JsonSerializerOptions { WriteIndented = true }));
         return 0;
     }
+    if (args.Length == 3 && args[2] == "--klamath-followers-report")
+    {
+        Console.WriteLine(JsonSerializer.Serialize(KlamathFollowersReport.Create(new GameData(args[1])), new JsonSerializerOptions { WriteIndented = true }));
+        return 0;
+    }
     if (args.Length == 3 && args[2] == "--klamath-townsfolk-report")
     {
         Console.WriteLine(JsonSerializer.Serialize(KlamathTownsfolkReport.Create(new GameData(args[1])), new JsonSerializerOptions { WriteIndented = true }));

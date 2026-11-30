@@ -405,7 +405,7 @@ public static class ArroyoHostilityReport
     }
 
     // The player strikes the nearest combatant that is not passive; the AI plays the others.
-    private static (int Actions, int Killed) Fight(CombatSession fight, WorldSession world)
+    internal static (int Actions, int Killed) Fight(CombatSession fight, WorldSession world)
     {
         int actions = 0;
         var nav = world.Current.Doors.Navigation(world.Location.Elevation);

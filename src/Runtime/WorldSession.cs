@@ -365,7 +365,7 @@ public sealed partial class WorldSession
         _enteredMaps.Add(initialMap);
         TakeStartingInventory();
         RunKlamathRestock();
-        EnterKlamathCanyon();
+        EnterKlamathCanyon(); EnterKlamathFollowers();
         RunGrazingEnter(firstVisit: true);
     }
     private WorldArea EnsureArea(int id)
@@ -495,7 +495,7 @@ public sealed partial class WorldSession
         RunSmileyTownArrival();
         LeaveRatCave(previousMap);
         EnterRatCave();
-        EnterKlamathCanyon();
+        EnterKlamathCanyon(); EnterKlamathFollowers();
         RunArgardenEnter(); RunSmokeEnter(); RunKlamathRestock();
         if (reward is { } entry) { _arroyoReward = entry.Reward; _arroyoGlobals = entry.Globals; GainExperience(entry.Reward.Experience); }
         return option;
@@ -563,7 +563,7 @@ public sealed partial class WorldSession
         TakeStartingInventory();
         CurrentMap = InitialMap;
         RunKlamathRestock();
-        EnterKlamathCanyon();
+        EnterKlamathCanyon(); EnterKlamathFollowers();
         _grazingLines.Clear();
         RunGrazingEnter(firstVisit: true);
     }
@@ -753,6 +753,8 @@ public sealed partial class WorldSession
         candidate._grazingLines.Clear();
         candidate.RestoreGrazing(checkpoint.Script?.TorrTimer);
         candidate.RestoreSmiley(checkpoint.Script?.SmileyPosition, checkpoint.WorldMap?.Active == true);
+        // map_enter_p_proc runs on a load too: Yellow's team 51, Torr's set_critter.
+        candidate.EnterKlamathFollowers();
         candidate.EnterWaitingSulikMap();
         candidate.RestoreWander(checkpoint.Wander);
         candidate.RestoreDrugs(checkpoint.Drugs);

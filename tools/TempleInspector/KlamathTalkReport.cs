@@ -1221,6 +1221,16 @@ public static class KlamathTalkReport
                     speakers.Add(new(program, mapId, npc.Key, profile.CritterName(map, npc), silent.ToString()));
                     continue;
                 }
+                // AI audit priority 5: the RPU Canyon Torr is hidden by set_critter until GVAR 391 == 1 (Maida / Ardin);
+                // --klamath-followers-report asks for the rescue and runs his Canyon talk and escort.
+                if (mapId == PrologueWorldMap.Canyon && program == "scripts/kctorr.int"
+                    && Fresh(mapId) is var unasked && (unasked.EffectiveObject(mapId, npc).Header.Flags & HexNavigation.Hidden) != 0)
+                {
+                    var refused = unasked.CanBeginScriptTalk(npc.Key, false);
+                    if (refused == ScriptTalkStatus.Ready) throw new InvalidOperationException("The hidden Canyon Torr talks before the rescue was asked.");
+                    speakers.Add(new(program, mapId, npc.Key, profile.CritterName(map, npc), "HiddenUntilRescueAsked"));
+                    continue;
+                }
                 var stops = new SortedDictionary<string, int>(StringComparer.Ordinal);
                 var replies = new HashSet<int>();
                 int paths = 0, barter = 0, moved = 0, loads = 0; int[]? departure = null;
