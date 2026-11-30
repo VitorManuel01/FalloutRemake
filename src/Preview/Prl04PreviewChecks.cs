@@ -707,6 +707,15 @@ public partial class TemplePreview
             GroundPoint eastLedgeCenter = MapScrollBounds.FromOriginalScreen(4360.0, 795.0) - _layout.Origin;
             _focus = Point(eastLedgeCenter, 0f); _camera.Size = 13.5f; UpdateCamera();
             await Capture(Path.ChangeExtension(_capture, "prl04-bridge-close.png"));
+
+            // 4) The ravine's animal bones (bone04.frm, the user's Tripo animal skeletons).
+            int boneShot = 0;
+            foreach (PreviewObject bones in _layout.Objects.Where(o => o.Source.Header.Pid == 0x02000055))
+            {
+                _focus = Point(bones.Position, 0f); _camera.Size = 3.2f; UpdateCamera();
+                for (int f = 0; f < 6; f++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                await Capture(Path.ChangeExtension(_capture, $"prl04-bridge-bones{boneShot++}.png"));
+            }
         }
 
         // Verify Mynoc + bridge warriors have 3D human rigs with spears, and test Mynoc classic (non-head) dialogue

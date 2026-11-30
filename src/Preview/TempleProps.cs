@@ -32,8 +32,37 @@ public partial class TemplePreview
     private const float SourceUnitScale = .0142875f * (float)TempleArchitecture.KitScale;
     private static readonly Dictionary<string, string> ContainerModels = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["arvase1.frm"] = "MS09AncientPot.glb", ["arbones.frm"] = "BonesRibCagePelvis.glb"
+        // arbones is a whole human skeleton: FO4's bare skeleton (modelled slumped upright), laid on its back.
+        ["arvase1.frm"] = "MS09AncientPot.glb", ["arbones.frm"] = "SkeletonBareBody01.glb"
     };
+
+    /// <summary>Lays FO4's upright bare skeleton on its back (its face, glTF −Z, turned up), centred on its container and
+    /// resting on the floor, and fits the container's click box to the bones.</summary>
+    private static void LayDownSkeleton(StaticBody3D body, Node3D model)
+    {
+        model.Basis *= new Basis(Vector3.Right, Mathf.Pi / 2);
+        Aabb Bounds()
+        {
+            Aabb? all = null;
+            Transform3D toBody = body.GlobalTransform.AffineInverse();
+            foreach (MeshInstance3D mi in model.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>())
+            {
+                Aabb a = toBody * mi.GlobalTransform * mi.GetAabb();
+                all = all is { } b ? b.Merge(a) : a;
+            }
+            return all ?? new Aabb();
+        }
+        Aabb box = Bounds();
+        Vector3 centre = box.GetCenter();
+        // The body sits at its provisional half height; the floor is at -body.Position.Y in its frame.
+        model.Position += new Vector3(-centre.X, -body.Position.Y - box.Position.Y, -centre.Z);
+        box = Bounds();
+        if (body.GetChildren().OfType<CollisionShape3D>().FirstOrDefault() is { } shape)
+        {
+            shape.Shape = new BoxShape3D { Size = box.Size.Max(new Vector3(0.1f, 0.1f, 0.1f)) };
+            shape.Position = box.GetCenter();
+        }
+    }
     // Meter-space revamped Arroyo & shared container models (matching original Fallout 2 FRM silhouettes 1:1):
     //   abkshlf1.frm -> rustic 2-tier wooden shelf along East (+X) tent wall, open face toward -X
     //   abkshlf2.frm -> rustic 2-tier wooden shelf along North (-Z) tent wall, open face toward +Z
@@ -209,6 +238,7 @@ public partial class TemplePreview
             if (ContainerModels.TryGetValue(art, out string? file) && PropSceneAt(ContainerDirectory + file) is { } scene)
             {
                 Node3D model = AddProp(visual.Body, file, scene, 0, SourceUnitScale, true);
+                if (art.Equals("arbones.frm", StringComparison.OrdinalIgnoreCase)) LayDownSkeleton(visual.Body, model);
                 ApplyContainerYurtClearance(model, item, 0.28f, 0.28f);
                 continue;
             }

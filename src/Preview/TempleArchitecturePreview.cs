@@ -846,6 +846,15 @@ public partial class TemplePreview
                     throw new InvalidDataException($"Kit {cover.Module} covers {item.Source.Key} at hex {item.Source.Header.Tile}.");
             int temple = _layout.Floors.Count(f => IsTempleFloor(f) && !_propSunkSquares.Contains(f.Square));
             CheckTempleProps(elevation);
+            if (_capture != null)
+                foreach (var (key, visual) in _containerVisuals.Where(c => c.Value.Body.GetMeta("prop_model", "").AsString() == "SkeletonBareBody01.glb").ToArray())
+                {
+                    _hud.Filters["roof"] = false; ApplyFilters();
+                    _focus = visual.Body.GlobalPosition with { Y = 0f }; _camera.Size = 3.4f; UpdateCamera();
+                    for (int f = 0; f < 6; f++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                    await Capture(Path.ChangeExtension(_capture, $"temple-skeleton-e{elevation}.png"));
+                    _hud.Filters["roof"] = true; ApplyFilters();
+                }
             if (temple == 0 || _architectureFloorTiles != temple || _architectureFloor.Sum(c => c.Multimesh.InstanceCount) != temple)
                 throw new InvalidDataException("Temple floor squares and kit tiles differ.");
             int lights = _layout.Objects.Count(o => EntityPresentation.Role(o.Source) == EntityVisualRole.LightSource);

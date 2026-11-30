@@ -68,6 +68,7 @@ public static class ArroyoSceneryCatalog
     private const string ArroyoDir = "res://Assets/Arroyo/";
     private const string NatureDir = "res://Assets/Nature/";
     private const string ContainersDir = "res://Assets/Containers/";
+    public static readonly string[] AnimalBones = { "res://Assets/Props/AnimalBones/ossada1.glb", "res://Assets/Props/AnimalBones/ossada2.glb" };
     private const string KlamathCanyonDir = "res://Assets/Klamath/Canyon/";
 
     private static readonly (string AssetPath, float TargetWidth)[] KlamathCanyonTrees =
@@ -427,8 +428,10 @@ public static class ArroyoSceneryCatalog
             return new(RevampDir + "ArroyoHayPile.glb", 1.38f, ArroyoSceneryCategory.Plant, "Palha do curral");
         if (pid == 33554516 && idx == 34) // bone03.frm
             return new(ContainersDir + "BonesRibCagePelvis.glb", 0.78f, ArroyoSceneryCategory.TribalProp, "Ossos do deserto");
+        // bone04/bone05.frm (the bridge ravine's bones) are a small animal's skeleton, not a human's nor a brahmin's:
+        // the user's Tripo animal skeletons, one lying collapsed and one crouched.
         if (pid is 33554517 or 33554518 && idx is 35 or 36)
-            return new(ContainersDir + "BonesRibCagePelvis.glb", 0.98f, ArroyoSceneryCategory.TribalProp, "Ossos do deserto");
+            return new(AnimalBones[DeterministicIndex(obj, AnimalBones.Length)], 0.95f, ArroyoSceneryCategory.TribalProp, "Ossada de animal");
 
         // Authentic Mutated Maize, Desert Gourds, Hakunin's Garden rows (gar001..2, GAR2001..3, corn1..9) & Sacred Datura herbs
         if (pid is 33554801 or 33554802 or 33554803 or 33555395 or 33555396 or 33555397 or 33555398 or 33555399 or 33555400 or 33556295 or 33556296 or 33556297 or 33556316 or 33556317)
