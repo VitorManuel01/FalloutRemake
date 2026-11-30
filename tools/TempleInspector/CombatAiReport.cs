@@ -40,7 +40,33 @@ internal static class CombatAiReport
             Temple = new[] { Packet(7, "Rat"), Packet(8, "Scorpion"), Packet(143, "Dumar") },
             Cameron = new { Intelligence = dumar.Special.Intelligence, dumar.MaxHitPoints, YieldBelow = dumar.MaxHitPoints / 2, dumar.MaxActionPoints,
                 CalledShotsPossible = dumar.Special.Intelligence >= 5, FleesBeforeYielding = dumarPacket.MinHitPoints > dumar.MaxHitPoints / 2 },
+            Critters = CampaignCritters(data, prototypes, packets),
             OriginalReconstruction = "verified"
         };
+    }
+
+    /// <summary>
+    /// The packet every critter on the campaign maps starts with: the one its map record stores (CE critterDataRead reads
+    /// combat.aiPacket from the .map), which must be an ai.txt packet, beside the PRO default.
+    /// </summary>
+    private static object CampaignCritters(GameData data, PrototypeCatalog prototypes, IReadOnlyDictionary<int, AiPacket> packets)
+    {
+        var catalog = new MapCatalog(data.Read("data/maps.txt"));
+        return PrologueWorldMap.CampaignMaps.Select(id =>
+        {
+            MapDocument map;
+            // Vanilla's Rat Caves (11) and Grazing (14) .map headers carry another index; the RPU's match their catalog entries.
+            try { map = catalog.Load(data, id); }
+            catch (InvalidDataException error) when (error.Message.StartsWith("MAP header ID differs", StringComparison.Ordinal))
+            { return (object)new { Map = id, Unavailable = error.Message }; }
+            var critters = map.ObjectLayers.SelectMany(l => l.Objects).Where(o => o.Header.Pid >> 24 == 1).ToArray();
+            var rows = critters.GroupBy(o => (o.Header.Pid, Instance: o.State.GetValueOrDefault("aiPacket", -1),
+                    Proto: CritterPrototypeData.Read(prototypes.Get(o.Header.Pid)).AiPacket))
+                .OrderBy(g => g.Key.Pid).Select(g => new { Pid = $"{g.Key.Pid:X8}", Count = g.Count(), g.Key.Instance, g.Key.Proto,
+                    Name = packets.TryGetValue(g.Key.Instance, out AiPacket? p) ? p.Name : null }).ToArray();
+            if (rows.FirstOrDefault(r => r.Name == null) is { } missing)
+                throw new InvalidDataException($"Map {id}: critter {missing.Pid} stores AI packet {missing.Instance}, which ai.txt lacks.");
+            return (object)new { Map = id, Critters = critters.Length, Rows = rows };
+        }).ToArray();
     }
 }

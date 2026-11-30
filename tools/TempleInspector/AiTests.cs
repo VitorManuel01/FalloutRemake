@@ -203,5 +203,23 @@ internal static class AiTests
             catch (InvalidDataException) { }
             Assert(WorldSession.ScriptPackets[0x0100017E] == 7 && WorldSession.ScriptPackets[0x01000005] == 8 && WorldSession.CameronPacket == 143, "Script packets.");
         });
+        check("a critter without a script packet fights with the one its map record stores (CE critterDataRead), else its PRO default", () =>
+        {
+            const int citizen = 0x01000017, child = 0x01000034;
+            int Tile(int column, int row) => row * 200 + 199 - column;
+            MapDocument map = WorldCombatTests.Map();
+            MapObject stored = CombatTests.Critter(Tile(98, 104), citizen, 6, 1, "map3:citizen");
+            stored = stored with { State = new Dictionary<string, int>(stored.State) { ["aiPacket"] = 24 } };
+            var objects = map.ObjectLayers[0].Objects.Append(stored).Append(CombatTests.Critter(Tile(100, 104), child, 6, 1, "map3:child")).ToArray();
+            map = map with { ObjectLayers = new[] { map.ObjectLayers[0] with { Objects = objects, DeclaredCount = objects.Length } },
+                Prototypes = map.Prototypes.Append(CombatTests.AntPrototype(pid: citizen)).Append(CombatTests.AntPrototype(pid: child)).ToArray() };
+            // The synthetic PRO leaves its AI packet field (offset 36) at 0.
+            var packets = new Dictionary<int, AiPacket> { [7] = Rat(), [24] = Rat() with { Name = "Tough Citizen", Number = 24 }, [0] = Rat() with { Name = "Default", Number = 0 } };
+            var world = new WorldSession(_ => map, new[] { 3, 126 }, aiPackets: packets);
+            var fight = world.BeginCombat(new CombatEncounter(world.Location, new[] { "map3:near-ant", "map3:citizen", "map3:child" }, "map3:near-ant"),
+                WorldCombatTests.Spear(), new CombatTests.Scripted());
+            Assert(fight.Get("map3:near-ant").Ai == packets[7] && fight.Get("map3:citizen").Ai == packets[24] && fight.Get("map3:child").Ai == packets[0],
+                "Script packet, then the map record's, then the PRO's.");
+        });
     }
 }

@@ -396,6 +396,15 @@ public sealed partial class WorldSession
         [0x0100017E] = 7, [0x01000005] = 8, [SporePlantPid] = 5, [GoldenGeckoPid] = 26, [ToughGoldenGeckoPid] = 26
     };
     public const int CameronPacket = 143;
+    /// <summary>
+    /// The packet a critter fights with (CE combat.aiPacket): what its script's map_enter_p_proc sets, else the value its
+    /// map record stores (critterDataRead), else the PRO default (objectDataReset). --combat-ai-report checks every critter
+    /// on the campaign maps stores an ai.txt packet.
+    /// </summary>
+    private AiPacket? CritterPacket(MapObject source, AiPacket? scripted) => scripted
+        ?? Packet(ScriptPackets.TryGetValue(source.Header.Pid, out int set) ? set
+            : source.State.TryGetValue("aiPacket", out int stored) ? stored
+            : Current.Map.Prototypes.FirstOrDefault(p => p.Pid == source.Header.Pid) is { } proto ? CritterPrototypeData.Read(proto).AiPacket : -1);
     private AiPacket? Packet(int number) => number >= 0 && _aiPackets?.TryGetValue(number, out AiPacket? packet) == true ? packet
         : _aiPackets == null || number < 0 ? null : throw new InvalidDataException($"ai.txt has no packet {number}.");
 
@@ -626,7 +635,7 @@ public sealed partial class WorldSession
             if (!hexes.Add(effective.Header.Tile)) continue;
             var scripted = ScriptCombatSource(CurrentMap, effective);
             CombatantState foe = CombatantState.FromMapCritter(scripted?.Source ?? effective, CritterPrototypeData.Read(prototype), $"PID {source.Header.Pid:X8}",
-                arms?.Weapon, source.Header.Pid == RadscorpionPid, scripted != null ? scripted.Value.Packet : Packet(ScriptPackets.GetValueOrDefault(source.Header.Pid, -1)),
+                arms?.Weapon, source.Header.Pid == RadscorpionPid, CritterPacket(scripted?.Source ?? effective, scripted?.Packet),
                 arms?.Second, arms?.Ammunition);
             BeginCritterConditions(CurrentMap, effective, foe);
             foe.Immobile = foe.Immobile || CombatantState.IsImmobile(source.Header.Pid, prototype.Fid);
@@ -699,7 +708,7 @@ public sealed partial class WorldSession
             var arms = CritterArms(CurrentMap, foe);
             var scripted = ScriptCombatSource(CurrentMap, foe);
             CombatantState newcomer = CombatantState.FromMapCritter(scripted?.Source ?? foe, protoData, $"PID {foe.Header.Pid:X8}",
-                arms?.Weapon, foe.Header.Pid == RadscorpionPid, scripted != null ? scripted.Value.Packet : Packet(ScriptPackets.GetValueOrDefault(foe.Header.Pid, -1)),
+                arms?.Weapon, foe.Header.Pid == RadscorpionPid, CritterPacket(scripted?.Source ?? foe, scripted?.Packet),
                 arms?.Second, arms?.Ammunition);
             BeginCritterConditions(CurrentMap, foe, newcomer);
             newcomer.Immobile = newcomer.Immobile || CombatantState.IsImmobile(foe.Header.Pid, prototype.Fid);
