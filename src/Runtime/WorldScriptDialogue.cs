@@ -276,6 +276,8 @@ public sealed class ScriptDialogueProfile
     internal Func<string, int, string?>? GameText { get; init; }
     /// <summary>critters.lst and the critter art files, for the AI's art checks; null when the data lacks them.</summary>
     public CritterArtIndex? CritterArt { get; init; }
+    /// <summary>vault13.gam's global names and their indices (e.g. GVAR_NUKA_COLA_ADDICT).</summary>
+    public IReadOnlyDictionary<string, int> GlobalNames { get; init; } = new Dictionary<string, int>();
     public ScriptDialogueProfile WithSkillPrograms(IReadOnlyDictionary<string, IntProgram> programs, Func<int, string>? skillMessage = null,
         Func<int, string>? inventoryMessage = null)
     {
@@ -283,7 +285,7 @@ public sealed class ScriptDialogueProfile
             { SmokeVerified = SmokeVerified, SporePlantsVerified = SporePlantsVerified, ArgardenVerified = ArgardenVerified, GeckosVerified = GeckosVerified,
               BratVerified = BratVerified, ReadProgram = ReadProgram, GrazingStart = GrazingStart, ScriptName = ScriptName,
               KeengDeathProgram = KeengDeathProgram, CanyonRobotProgram = CanyonRobotProgram, BoardProgram = BoardProgram, StillProgram = StillProgram, CorvegaProgram = CorvegaProgram, GameText = GameText,
-              CritterArt = CritterArt, _inventoryMessage = inventoryMessage };
+              CritterArt = CritterArt, GlobalNames = GlobalNames, _inventoryMessage = inventoryMessage };
         foreach (var (path, program) in programs) profile._skillPrograms[path] = program;
         return profile;
     }
@@ -334,7 +336,10 @@ public sealed class ScriptDialogueProfile
         ActorLocation? grazing = null;
         try { grazing = KlamathMerchants.GrazingStart(IntProgram.Read(data.Read(KlamathMerchants.GrazingProgram))); }
         catch (Exception error) when (error is IOException or InvalidDataException or KeyNotFoundException) { }
-        var globals = GameGlobalFile.Read(data.Read("data/vault13.gam")).Entries.ToDictionary(e => e.Index, e => e.Value);
+        var globalFile = GameGlobalFile.Read(data.Read("data/vault13.gam"));
+        var globals = globalFile.Entries.ToDictionary(e => e.Index, e => e.Value);
+        var globalNames = globalFile.Entries.Where(e => e.Name != null).GroupBy(e => e.Name!, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First().Index, StringComparer.OrdinalIgnoreCase);
         var list = data.Read("scripts/scripts.lst");
         var listCache = new Dictionary<int, ScriptListEntry?>();
         ScriptListEntry? GetListEntry(int idx)
@@ -442,7 +447,7 @@ public sealed class ScriptDialogueProfile
               BoardProgram = VerifiedStandaloneProgram(KlamathBoard.Program, KlamathBoard.Size, KlamathBoard.Hash),
               StillProgram = VerifiedStandaloneProgram(KlamathStill.Program, KlamathStill.Size, KlamathStill.Hash),
               CorvegaProgram = VerifiedStandaloneProgram(KlamathCorvega.Program, KlamathCorvega.Size, KlamathCorvega.Hash), GameText = GameLine,
-              CritterArt = CritterArtOf() }
+              CritterArt = CritterArtOf(), GlobalNames = globalNames }
             .WithSkillPrograms(skillPrograms, SkillLine, InventoryLine);
         if (data.IsCachedInstallation)
             CachedProfiles[(data.Root, data.ResolvedProfile)] = createdProfile;

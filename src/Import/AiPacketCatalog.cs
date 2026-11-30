@@ -27,6 +27,8 @@ public sealed record AiPacket(string Name, int Number, int MaxDistance, int MinT
     public AiMessageRange Miss { get; init; } = AiMessageRange.None;
     /// <summary>Head to groin (HIT_LOCATION_SPECIFIC_COUNT); aiInit adds 1 to the groin's end.</summary>
     public IReadOnlyList<AiMessageRange> Hit { get; init; } = Enumerable.Repeat(AiMessageRange.None, 8).ToArray();
+    /// <summary>chem_primary_desire: up to 3 drug PIDs _ai_check_drugs takes first (-1 where the list stops).</summary>
+    public IReadOnlyList<int> ChemPrimaryDesire { get; init; } = new[] { -1, -1, -1 };
 }
 
 /// <summary>A combatai.msg range; empty when End is below Start.</summary>
@@ -88,12 +90,33 @@ public static class AiPacketCatalog
             packet = packet with
             {
                 Font = Int("font"), Color = Int("color"), OutlineColor = Int("outline_color"),
-                Run = Range("run"), Move = Range("move"), Attack = Range("attack"), Miss = Range("miss"), Hit = hits
+                Run = Range("run"), Move = Range("move"), Attack = Range("attack"), Miss = Range("miss"), Hit = hits,
+                ChemPrimaryDesire = DesireList(keys.GetValueOrDefault("chem_primary_desire"))
             };
             if (packet.CalledFrequency < 1 || packet.SecondaryFrequency < 1) throw new InvalidDataException($"ai.txt [{name}] has a frequency below 1.");
             // CE looks packets up by number in file order: the first section with a number wins.
             packets.TryAdd(packet.Number, packet);
         }
         return packets;
+    }
+
+    // configGetIntList with 3 values: comma-separated, each read with atoi (leading digits, else 0); the rest stay -1.
+    static int[] DesireList(string? text)
+    {
+        var list = new[] { -1, -1, -1 };
+        if (text == null) return list;
+        string[] parts = text.Split(',');
+        for (int i = 0; i < Math.Min(3, parts.Length); i++) list[i] = Atoi(parts[i]);
+        return list;
+    }
+
+    static int Atoi(string text)
+    {
+        string t = text.TrimStart(' ', (char)9);
+        int i = 0, sign = 1;
+        if (i < t.Length && (t[i] == '-' || t[i] == '+')) { sign = t[i] == '-' ? -1 : 1; i++; }
+        long value = 0;
+        while (i < t.Length && char.IsAsciiDigit(t[i]) && value < int.MaxValue) value = value * 10 + (t[i++] - '0');
+        return (int)Math.Clamp(sign * value, int.MinValue, int.MaxValue);
     }
 }

@@ -230,7 +230,32 @@ public sealed partial class ItemTransferSession
 
     // KLA-001: a merchant's own MAP goods that its box's restock destroyed as surplus once a talk had moved them there.
     private readonly Dictionary<string, ConsumedItem> _destroyedGoods = new(StringComparer.Ordinal);
-    private int DestroyedQuantity(string itemKey) => _destroyedGoods.GetValueOrDefault(itemKey)?.Quantity ?? 0;
+    private int DestroyedQuantity(string itemKey) => (_destroyedGoods.GetValueOrDefault(itemKey)?.Quantity ?? 0)
+        + (_critterUsed.GetValueOrDefault(itemKey)?.Quantity ?? 0);
+
+    // CE _ai_check_drugs: drug units a critter took in a fight (itemRemove, then _obj_destroy) leave its own inventory.
+    private readonly Dictionary<string, ConsumedItem> _critterUsed = new(StringComparer.Ordinal);
+    /// <summary>A critter used up units of an item of its own MAP inventory (a drug in a fight); false when it holds fewer.</summary>
+    internal bool UseByCritter(string critter, string itemKey, int quantity)
+    {
+        if (quantity <= 0 || !_bodies.Contains(critter) || Balance(critter, itemKey) is not { Remaining: var remaining } || remaining < quantity) return false;
+        _critterUsed[itemKey] = new(critter, itemKey, quantity + (_critterUsed.GetValueOrDefault(itemKey)?.Quantity ?? 0)); Revision++;
+        return true;
+    }
+    internal ConsumedItem[] CaptureCritterUsed() => _critterUsed.Values.OrderBy(c => c.ItemKey, StringComparer.Ordinal).ToArray();
+    /// <summary>Before body loot: each row stays within the critter's MAP inventory less what was taken from it.</summary>
+    internal void RestoreCritterUsed(IEnumerable<ConsumedItem> rows)
+    {
+        foreach (var row in rows)
+        {
+            if (row?.OwnerKey == null || row.ItemKey == null || row.Quantity <= 0 || !_bodies.Contains(row.OwnerKey)
+                || _owners[row.OwnerKey].Inventory.FirstOrDefault(e => e.Object.Key == row.ItemKey) is not { } entry
+                || row.Quantity + (_taken.GetValueOrDefault(row.ItemKey)?.Quantity ?? 0) + DestroyedQuantity(row.ItemKey) > entry.Quantity
+                || !_critterUsed.TryAdd(row.ItemKey, row))
+                throw new InvalidDataException("Checkpoint drug a critter used is invalid.");
+        }
+        Revision++;
+    }
     /// <summary>A living merchant's own goods in <paramref name="box"/> (moved there by a talk), with the units left.</summary>
     internal (string Npc, MapObject Item, int Remaining)[] MovedGoods(string box) => _movedInventories
         .Where(npc => MerchantBoxOf?.Invoke(npc) == box)

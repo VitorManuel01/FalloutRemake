@@ -827,6 +827,8 @@ public partial class TemplePreview
                     lines.Add($"Você troca para {hand.Blow} (0 AP)"); break;
                 case CombatantFleeing fleeing:
                     lines.Add($"{CombatName(fleeing.CombatantId)} foge"); break;
+                case CritterTookDrug dosed:
+                    lines.Add($"{CombatName(dosed.CombatantId)} usa {(WeaponPrototypeName(dosed.Pid) is { } drugName ? ShortName(drugName) : $"PID {dosed.Pid}")} · {dosed.HitPoints} HP · {dosed.ActionPointsSpent} AP"); break;
                 case CritterWielded wielded:
                     // _ai_switch_weapons: the NPC models hold no weapon art, so the log names the swap.
                     lines.Add(wielded.Pid is int wieldedPid

@@ -168,7 +168,7 @@ internal static class AiTests
         {
             var packets = AiPacketCatalog.Read(Encoding.Latin1.GetBytes(Packets));
             AiPacket rat = Rat(), none = rat with { };
-            AiPacket Plain(AiPacket p) => p with { Font = 0, Color = 0, OutlineColor = 0, Run = none.Run, Move = none.Move, Attack = none.Attack, Miss = none.Miss, Hit = rat.Hit };
+            AiPacket Plain(AiPacket p) => p with { Font = 0, Color = 0, OutlineColor = 0, Run = none.Run, Move = none.Move, Attack = none.Attack, Miss = none.Miss, Hit = rat.Hit, ChemPrimaryDesire = rat.ChemPrimaryDesire };
             Assert(Plain(packets[7]) == (rat with { Hit = rat.Hit }) && packets.Count == 2, "Rat, and the later packet 7 ignored.");
             Assert(packets[143] is { MaxDistance: 10, MinToHit: 10, MinHitPoints: 10, CalledFrequency: 10, Chance: 15, Distance: AiPacket.Charge, HurtTooMuch: 0x4C,
                 RunAwayMode: 0, Disposition: -1, AttackWho: -1 }, "Dumar-like packet.");

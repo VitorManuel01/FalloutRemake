@@ -101,6 +101,8 @@ public sealed record WeaponsChanged(string CombatantId, string Blow, string Othe
 /// <paramref name="ItemKey"/> when it let go of its weapon out of ammunition (_inven_unwield).
 /// </summary>
 public sealed record CritterWielded(string CombatantId, string? ItemKey, int? Pid) : CombatEvent;
+/// <summary>_ai_check_drugs: an AI critter took one unit of a drug it carries (2 AP), with its HP after.</summary>
+public sealed record CritterTookDrug(string CombatantId, string ItemKey, int Pid, int HitPoints, int ActionPointsSpent) : CombatEvent;
 public enum ThrownImpactKind { Ground, CritterHit, ThickStoneWall, ThinMetalWall, SceneryObstacle }
 
 /// <summary>A thrown weapon left the attacker's hand and lies on <paramref name="LandingHex"/> (CE _action_ranged).</summary>

@@ -84,6 +84,32 @@ public sealed class CombatantState
     public bool SecondModeAnimates { get; internal set; } = true;
     /// <summary>The loads of carried weapons the creature let go of in this fight, by item key, in their primary mode.</summary>
     internal Dictionary<string, CombatWeapon> WeaponLoads { get; } = new(StringComparer.Ordinal);
+    /// <summary>
+    /// The drugs a creature carries, one entry per inventory stack in inventory order (CE _inven_find_type ITEM_TYPE_DRUG):
+    /// what _ai_check_drugs takes from.
+    /// </summary>
+    public IReadOnlyList<CombatDrug> CarriedDrugs { get; internal set; } = Array.Empty<CombatDrug>();
+    /// <summary>The map critter's PRO, from which drugs that change its stats recompute them; null for others.</summary>
+    public CritterPrototypeData? Prototype { get; init; }
+    /// <summary>What drugs taken in this fight added to the stats 0–34 (CE critterSetBonusStat), on top of the PRO.</summary>
+    internal int[] DrugBonus { get; } = new int[35];
+    /// <summary>Drug effects queued per drug PID (_insert_drug_effect): _drug_effect_allowed counts them.</summary>
+    internal Dictionary<int, int> DrugEvents { get; } = new();
+
+    /// <summary>
+    /// CE critterSetBonusStat from _perform_drug_effect: current HP heals up to the maximum (critterAdjustHitPoints); poison
+    /// and radiation act only on the dude; stats 0–34 add to the bonus and the critter's stats are recomputed from its PRO.
+    /// An overdose that would kill is not modeled (no drug a campaign critter carries lowers HP): HP stays at 1 or more.
+    /// </summary>
+    internal void AdjustDrugStat(int stat, int amount)
+    {
+        if (stat == DrugPrototypeData.CurrentHitPoints) { HitPoints = Math.Clamp(HitPoints + amount, Math.Min(1, HitPoints), Stats.MaxHitPoints); return; }
+        if (stat is < 0 or >= 35 || Prototype == null) return;
+        DrugBonus[stat] += amount;
+        Stats = DerivedCombatStats.FromCritter(Prototype, DrugBonus);
+        HitPoints = Math.Min(HitPoints, Stats.MaxHitPoints);
+    }
+
     /// <summary>PRO body type (critterGetBodyType): 0 biped, 1 quadruped, 2 robotic.</summary>
     public int BodyType { get; init; }
     /// <summary>The critter's art has the bare-handed punch (ANIM_THROW_PUNCH with no weapon), which _ai_try_attack checks.</summary>
@@ -214,6 +240,7 @@ public sealed class CombatantState
         if ((prototype.Flags & LongLimbs) != 0) natural = natural with { Range = 2 };
         return new(source.Key, name, prototype.Pid, team, false, source.Header.Tile, source.Header.Elevation, stats, weapon ?? natural,
             hp, prototype.Experience) { Rotation = source.Header.Rotation, PoisonsOnHit = poisonsOnHit, KillType = prototype.KillType, Ai = ai, BodyType = prototype.BodyType,
+            Prototype = prototype,
             Immobile = IsImmobile(prototype.Pid, prototype.Fid) || IsImmobile(source.Header.Pid, source.Header.Fid),
             NoKnockback = (prototype.Flags & NoKnockbackFlag) != 0,
             NaturalWeapon = weapon == null ? null : natural, SecondMode = weapon == null ? null : secondMode, Ammunition = ammunition ?? Array.Empty<CombatAmmo>() };
@@ -247,7 +274,7 @@ public sealed class CombatantState
         return new(source.Key, name, prototype.Pid, 0, false, hex, elevation, stats, weapon ?? natural, hp, prototype.Experience)
         {
             Rotation = source.Header.Rotation, KillType = prototype.KillType, PartyMember = partyMember, Ai = ai, Ammunition = ammunition ?? Array.Empty<CombatAmmo>(),
-            BodyType = prototype.BodyType,
+            BodyType = prototype.BodyType, Prototype = prototype,
             Immobile = IsImmobile(prototype.Pid, prototype.Fid), NoKnockback = (prototype.Flags & NoKnockbackFlag) != 0,
         };
     }
@@ -304,6 +331,23 @@ public static class FirearmReload
             taken.Add((stack, take));
         }
         return weapon;
+    }
+}
+
+/// <summary>A drug stack a critter carries: its PRO and the units left in the fight.</summary>
+public sealed class CombatDrug
+{
+    public string ItemKey { get; }
+    public DrugPrototypeData Data { get; }
+    public int Pid => Data.Pid;
+    public int Quantity { get; internal set; }
+    /// <summary>Units taken in this fight (they leave the critter's inventory when the fight is applied).</summary>
+    public int Taken { get; internal set; }
+    public CombatDrug(string itemKey, DrugPrototypeData data, int quantity)
+    {
+        if (string.IsNullOrWhiteSpace(itemKey)) throw new ArgumentException("Drug key is required.", nameof(itemKey));
+        if (quantity < 1) throw new ArgumentOutOfRangeException(nameof(quantity));
+        ItemKey = itemKey; Data = data ?? throw new ArgumentNullException(nameof(data)); Quantity = quantity;
     }
 }
 

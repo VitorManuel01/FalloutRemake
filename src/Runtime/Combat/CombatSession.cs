@@ -640,6 +640,60 @@ public sealed partial class CombatSession : ICombatSession
             && o.Critter.Stats.Resistance(actor.Weapon.DamageType) * (actor.Weapon.MaxDamage - o.Critter.Stats.Threshold(actor.Weapon.DamageType)) / 100 > 0);
     }
 
+    /// <summary>CE _combatNumTurns: the full rounds played before this one (0 in the first).</summary>
+    public int CombatTurns => _round - 1;
+    /// <summary>
+    /// CE dudeIsAddicted(pid): the addiction global of the drug (gDrugDescriptions) is set. _item_d_take_drug asks it even
+    /// for a critter; null counts as not addicted.
+    /// </summary>
+    public Func<int, bool>? PlayerAddicted { get; set; }
+
+    internal const int StimpakPid = 40, SuperStimpakPid = 144, HealingPowderPid = 273, JetPid = 259, JetAntidotePid = 260;
+    // gDrugDescriptions field_8: queued effects of the same drug that stop another dose (Buffout, Mentats, Psycho, Jet).
+    static readonly Dictionary<int, int> DoseLimits = new() { [87] = 4, [53] = 4, [110] = 4, [JetPid] = 4 };
+    /// <summary>CE itemIsHealing (gHealingItemPids): Stimpak, Super Stimpak, Healing Powder.</summary>
+    internal static bool IsHealing(int pid) => pid is StimpakPid or SuperStimpakPid or HealingPowderPid;
+
+    /// <summary>
+    /// CE _item_d_take_drug for an AI critter: none for the dead or robots; the Jet antidote only ends a Jet addiction of
+    /// the dude's (the withdrawal is not modeled); unless _drug_effect_allowed refuses (4 queued effects of Buffout,
+    /// Mentats, Psycho or Jet), the immediate effect (_perform_drug_effect) and its two delayed effects queued; then, unless
+    /// the dude is addicted to it, d100 against the addiction chance (the withdrawal it may start on the critter is not
+    /// modeled). The delayed effects are not applied within the fight, and none of the stat changes outlast it.
+    /// </summary>
+    internal bool TakeDrug(CombatantState critter, CombatDrug drug)
+    {
+        if (!critter.Alive || critter.BodyType == 2) return false;
+        if (drug.Pid == JetAntidotePid && PlayerAddicted?.Invoke(JetPid) == true) return true;
+        FalloutRemake.Import.DrugPrototypeData data = drug.Data;
+        if (!DoseLimits.TryGetValue(drug.Pid, out int limit) || critter.DrugEvents.GetValueOrDefault(drug.Pid) < limit)
+        {
+            PerformDrugEffect(critter, data.Stats, data.Immediate);
+            int queued = (data.First.Any(a => a != 0) ? 1 : 0) + (data.Second.Any(a => a != 0) ? 1 : 0);
+            if (queued > 0) critter.DrugEvents[drug.Pid] = critter.DrugEvents.GetValueOrDefault(drug.Pid) + queued;
+        }
+        if (PlayerAddicted?.Invoke(drug.Pid) != true) _random.Between(1, 100);
+        return true;
+    }
+
+    // CE _perform_drug_effect: stat -2 first makes the next stat random between the first two amounts; current HP stops the
+    // critter fleeing (CRITTER_MANUEVER_FLEEING).
+    private void PerformDrugEffect(CombatantState critter, int[] stats, int[] amounts)
+    {
+        int start = 0;
+        bool minimum = false;
+        if (stats[0] == FalloutRemake.Import.DrugPrototypeData.RandomStat) { start = 1; minimum = true; }
+        for (int i = start; i < 3; i++)
+        {
+            int stat = stats[i];
+            if (stat == FalloutRemake.Import.DrugPrototypeData.UnusedStat) continue;
+            if (stat == FalloutRemake.Import.DrugPrototypeData.CurrentHitPoints) critter.Fleeing = false;
+            int amount = minimum ? _random.Between(amounts[i - 1], amounts[i]) : amounts[i];
+            minimum = false;
+            critter.AdjustDrugStat(stat, amount);
+        }
+    }
+
     /// <summary>aiHaveAmmo for <paramref name="weapon"/>: a carried stack with rounds that weaponCanBeReloadedWith accepts.</summary>
     internal static bool AiHasAmmo(CombatantState actor, CombatWeapon weapon) =>
         weapon.UsesAmmo && weapon.Pid != FirearmReload.SolarScorcherPid && actor.Ammunition.Any(s => AmmoFits(weapon, s));

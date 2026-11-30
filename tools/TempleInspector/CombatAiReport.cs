@@ -71,6 +71,10 @@ internal static class CombatAiReport
     private static object CampaignCritters(GameData data, PrototypeCatalog prototypes, IReadOnlyDictionary<int, AiPacket> packets)
     {
         var catalog = new MapCatalog(data.Read("data/maps.txt"));
+        // dudeIsAddicted reads these globals by name; each must be in vault13.gam.
+        var globalNames = GameGlobalFile.Read(data.Read("data/vault13.gam")).Entries.Select(e => e.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (WorldSession.AddictionGlobals.FirstOrDefault(a => !globalNames.Contains(a.Global)) is { Global: { } missingGlobal })
+            throw new InvalidDataException($"vault13.gam lacks {missingGlobal}.");
         var art = new CritterArtIndex(System.Text.Encoding.ASCII.GetString(data.Read("art/critters/critters.lst").Bytes).Split((char)10), () => data.FindPaths("art/critters/"));
         return PrologueWorldMap.CampaignMaps.Select(id =>
         {
@@ -101,6 +105,7 @@ internal static class CombatAiReport
                 CritterPrototypeData proto = CritterPrototypeData.Read(prototypes.Get(o.Header.Pid));
                 AiPacket? q = packets.GetValueOrDefault(o.State.GetValueOrDefault("aiPacket", -1));
                 return new { o.Key, Pid = $"{o.Header.Pid:X8}", Art = art.Name(o.Header.Fid), proto.BodyType, BestWeapon = q?.BestWeapon, ChemUse = q?.ChemUse,
+                    Desire = q?.ChemPrimaryDesire.Where(d => d >= 0).ToArray(),
                     Punch = art.Animates(o.Header.Fid, 0, WeaponAttackMode.Punch),
                     Weapons = o.Inventory.Where(e => Kind(e.Object) == "weapon").Select(e => Weapon(o, e)).ToArray(),
                     Drugs = o.Inventory.Where(e => Kind(e.Object) == "drug").Select(e => $"{e.Object.Header.Pid:X}x{e.Quantity}").ToArray() };

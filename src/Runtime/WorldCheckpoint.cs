@@ -50,7 +50,8 @@ public sealed record SavedCombat([property: JsonRequired] DefeatedCritter[] Defe
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Radiation = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SavedKlamathGeckoPelt[]? GeckoPelts = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SavedToxicGoo? ToxicGoo = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SavedRadiationSickness? RadiationSickness = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SavedRadiationSickness? RadiationSickness = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SavedCritterDrugs[]? CritterDrugs = null);
 /// <summary>The dude's poison (optional, inside v13): level and game ticks until the next poison event.</summary>
 public sealed record SavedPoison([property: JsonRequired] int Level, [property: JsonRequired] int TicksLeft);
 /// <summary>v10: committed Arroyo elder dialogue state (choices, reaction, audited local/global variables, and optional repeat choices).</summary>

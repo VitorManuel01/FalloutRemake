@@ -19,7 +19,8 @@ namespace FalloutRemake.Runtime.Combat;
 ///   away; a blow it cannot afford falls back to its own blow for the turn (_ai_switch_weapons with nothing else carried).
 /// - taunts (_combatai_msg) when it runs away, takes its first step closer and attacks, with CombatSession.Taunts.
 /// - weapon choice (_ai_switch_weapons, _ai_search_inven_weap, _ai_best_weapon) from the weapons it carries.
-/// No drugs or ground items. Flanking and the blocked-shot reposition are the remake's own,
+/// - drugs it carries (_ai_check_drugs, chem_use, chem_primary_desire).
+/// No ground items. Flanking and the blocked-shot reposition are the remake's own,
 /// only with <see cref="CombatSession.TacticalApproach"/>.
 /// </summary>
 public static class CombatAi
@@ -95,6 +96,85 @@ public static class CombatAi
             DamageFlags arms = actor.Conditions & DamageFlags.CrippledArms;
             if (arms == DamageFlags.CrippledArms || arms != 0 && mode.TwoHanded) return false;
             return actor.Stats.Skill(mode.SkillIndex) >= ai.MinToHit && Prefers(ai, primary.AttackType);
+        }
+
+        /// <summary>
+        /// CE _ai_check_drugs (bipeds): clean packets take nothing. Below max HP x 50% (60% stims_when_hurt_little, 30%
+        /// stims_when_hurt_lots) and with 2 AP, the first healing drug in inventory order (Stimpak, Super Stimpak, Healing
+        /// Powder) is taken, and the search starts over. With none taken, sometimes (25%) and anytime (75%) every third round
+        /// and always (100%) roll d101 under the chance; then the other drugs, chem_primary_desire first, are taken in a
+        /// random order (CE keeps 3 of each kind) while 2 AP remain: one for sometimes, two for anytime. Every dose costs 2 AP.
+        /// Drugs on the ground (_ai_search_environ, aiInfoGetLastItem) are not sought.
+        /// </summary>
+        void CheckDrugs()
+        {
+            const int Clean = 0, HurtLittle = 1, HurtLots = 2, Sometimes = 3, Anytime = 4, Always = 5, Bucket = 3, Dose = 2;
+            if (actor.BodyType != BodyBiped) return;
+            int ratio = 50, chance = 0;
+            switch (ai.ChemUse)
+            {
+                case Clean: return;
+                case HurtLittle: ratio = 60; break;
+                case HurtLots: ratio = 30; break;
+                case Sometimes: if (session.CombatTurns % 3 == 0) chance = 25; break;
+                case Anytime: if (session.CombatTurns % 3 == 0) chance = 75; break;
+                case Always: chance = 100; break;
+            }
+            int minHitPoints = actor.Stats.MaxHitPoints * ratio / 100;
+            bool used = false;
+            int index = -1;
+            while (actor.HitPoints < minHitPoints && actor.ActionPoints >= Dose)
+            {
+                index = NextDrug(index);
+                if (index < 0) break;
+                CombatDrug drug = actor.CarriedDrugs[index];
+                if (!CombatSession.IsHealing(drug.Pid)) continue;
+                used |= Take(drug);
+                index = -1;
+            }
+            if (used || chance <= 0 || session.Random.Between(0, 100) >= chance) return;
+            var primary = new List<CombatDrug>();
+            var secondary = new List<CombatDrug>();
+            for (int i = NextDrug(-1); i >= 0; i = NextDrug(i))
+            {
+                CombatDrug drug = actor.CarriedDrugs[i];
+                if (CombatSession.IsHealing(drug.Pid)) continue;
+                List<CombatDrug> bucket = ai.ChemPrimaryDesire.Contains(drug.Pid) ? primary : secondary;
+                if (bucket.Count < Bucket) bucket.Add(drug);
+            }
+            int taken = 0;
+            while (actor.ActionPoints >= Dose)
+            {
+                if (primary.Count == 0 && secondary.Count == 0) break;
+                List<CombatDrug> bucket = primary.Count > 0 ? primary : secondary;
+                int pick = session.Random.Between(0, bucket.Count - 1);
+                CombatDrug drug = bucket[pick];
+                bucket[pick] = bucket[^1];
+                bucket.RemoveAt(bucket.Count - 1);
+                if (drug.Quantity <= 0) continue;
+                if (Take(drug)) taken++;
+                if (ai.ChemUse == Sometimes || ai.ChemUse == Anytime && taken >= 2) break;
+            }
+
+            // _inven_find_type from the stack after index: the next stack that still holds a unit.
+            int NextDrug(int after)
+            {
+                for (int i = after + 1; i < actor.CarriedDrugs.Count; i++)
+                    if (actor.CarriedDrugs[i].Quantity > 0) return i;
+                return -1;
+            }
+
+            // itemRemove, _item_d_take_drug (put back when it fails), then 2 AP (all that are left when fewer).
+            bool Take(CombatDrug drug)
+            {
+                drug.Quantity--;
+                bool took = session.TakeDrug(actor, drug);
+                if (took) drug.Taken++; else drug.Quantity++;
+                int spent = Math.Min(Dose, actor.ActionPoints);
+                actor.ActionPoints -= spent;
+                if (took) session.Report(new CritterTookDrug(actor.Id, drug.ItemKey, drug.Pid, actor.HitPoints, spent));
+                return took;
+            }
         }
 
         // The held item while the creature strikes with its own blow or holds it.
@@ -258,6 +338,8 @@ public static class CombatAi
                 RunAway(null, actor.Fleeing ? "keeps fleeing" : actor.HitPoints < ai.MinHitPoints ? "below min_hp" : "hurt_too_much");
                 return;
             }
+            // _ai_check_drugs always returns 0, so the "I need DRUGS" flight never happens.
+            CheckDrugs();
             CombatantState? target = DangerSource();
             DistancePreferences(target);
             if (session.Active != actor) return;

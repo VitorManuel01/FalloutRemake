@@ -157,7 +157,7 @@ public sealed partial class WorldSession
         if (!players[0].Alive) return CombatCommitStatus.PlayerDefeated;
         // Cameron's challenge is fought out: the gate is locked behind both duelists.
         if (!players[0].Poison.Valid || fight.GameTime < _gameTime || (players[0].Conditions & ~DamageFlags.Crippled) != 0) return CombatCommitStatus.InvalidFight;
-        if (!FightAmmoValid(players[0]) || !FoeAmmoValid(fight)) return CombatCommitStatus.InvalidFight;
+        if (!FightAmmoValid(players[0]) || !FoeAmmoValid(fight) || !FoeDrugsValid(fight)) return CombatCommitStatus.InvalidFight;
         if (ReferenceEquals(fight, _duelFight))
         {
             CombatCommitStatus duel = fight.Left ? CombatCommitStatus.InvalidFight : CommitTempleDuel(fight, players[0]);
@@ -249,6 +249,7 @@ public sealed partial class WorldSession
         foreach (HealingUsed dose in taken) TakeHealingPowderPenalty(Math.Max(dose.GameTime, CriticalRules.GameStartTicks));
         ProcessDrugEvents(_gameTime);
         CommitFightFirearms(fight, players[0], fightLoads);
+        CommitFoeDrugs(fight);
         CommitFightTraps(fightTraps); KeepFightSneak(fight);
         ApplyGooEffects(fightGoo);
         AdvanceTorrDiversion();
@@ -273,7 +274,8 @@ public sealed partial class WorldSession
     private SavedCombat CaptureCombat() => new(Defeated.ToArray(), _combatExperience, PlayerHitPoints, _survivors.Count == 0 ? null : Survivors.ToArray(),
         _poison.Active ? new SavedPoison(_poison.Level, _poison.TicksLeft) : null, _gameTime == CriticalRules.GameStartTicks ? null : _gameTime,
         _playerCrippled == DamageFlags.None ? null : (int)_playerCrippled, CaptureHands(),
-        _radiation == 0 ? null : _radiation, CaptureKlamathGeckoPelts(), _goo == NoGooEffects ? null : _goo, CaptureRadiationSickness());
+        _radiation == 0 ? null : _radiation, CaptureKlamathGeckoPelts(), _goo == NoGooEffects ? null : _goo, CaptureRadiationSickness(),
+        CaptureCritterDrugs());
 
     // Older checkpoints were capped at 64. Admit every living critter authored on the loaded areas (classic CE lets the player attack any critter).
     private int CombatRecordLimit() => 64 + _areas.Values.Sum(a => a.Map.AllObjects.Count(o => (o.Header.Pid >> 24) == 1));
@@ -639,6 +641,7 @@ public sealed partial class WorldSession
                 arms?.Second, arms?.Ammunition);
             BeginCritterConditions(CurrentMap, effective, foe);
             EquipCarriedWeapons(foe, CurrentMap, source, effective.Header.Fid);
+            EquipCarriedDrugs(foe, CurrentMap, source);
             foe.Immobile = foe.Immobile || CombatantState.IsImmobile(source.Header.Pid, prototype.Fid);
             foe.Passive = encounter.PassiveKeys?.Contains(key) == true;
             if (!foe.Passive && encounter.UnawareKeys?.Contains(key) != true) MarkScriptAttack(CurrentMap, effective);
@@ -655,6 +658,7 @@ public sealed partial class WorldSession
             onTurn: PrologueWorldMap.KlamathMaps.Contains(combatMap) ? RunKlamathCombatTurn : null);
         session.TacticalApproach = DirectionalCoverEnabled;
         session.Taunts = CombatTauntsForFight();
+        session.PlayerAddicted = PlayerAddictedTo;
         _activeFight = session; _activeFightMap = CurrentMap; _fightLogCursor = 0; session.Thrown = OnThrown; BeginFightRadiationDrugs(session, combatants[0]);
         BeginKlamathGeckoCombat(session, Current.Map);
         session.SetPlayerDrugState(Sheet.EffectiveUnclamped, _drugEvents);
@@ -721,6 +725,7 @@ public sealed partial class WorldSession
                 arms?.Second, arms?.Ammunition);
             BeginCritterConditions(CurrentMap, foe, newcomer);
             EquipCarriedWeapons(newcomer, CurrentMap, foe, foe.Header.Fid);
+            EquipCarriedDrugs(newcomer, CurrentMap, foe);
             newcomer.Immobile = newcomer.Immobile || CombatantState.IsImmobile(foe.Header.Pid, prototype.Fid);
             if (newcomer.Immobile && FalloutGrid.Distance(newcomer.Hex, playerCombatant.Hex) > Math.Max(1, CombatSession.Range(newcomer))) continue;
             if (session.Movement.Path(newcomer, h => FalloutGrid.Distance(h, playerCombatant.Hex) <= Math.Max(1, CombatSession.Range(newcomer))) == null) continue;

@@ -54,10 +54,14 @@ public sealed record DerivedCombatStats(Special Special, int MaxHitPoints, int M
         return SkillRules.Select((r, i) => Math.Min(300, r.Default + r.Multiplier * (stats[r.Stat1] + (r.Stat2 < 0 ? 0 : stats[r.Stat2])) + points(i))).ToArray();
     }
 
-    public static DerivedCombatStats FromCritter(CritterPrototypeData critter)
+    public static DerivedCombatStats FromCritter(CritterPrototypeData critter) => FromCritter(critter, null);
+
+    /// <summary>As <see cref="FromCritter(CritterPrototypeData)"/>, with <paramref name="extraBonus"/> (stats 0–34) added to the PRO bonus.</summary>
+    public static DerivedCombatStats FromCritter(CritterPrototypeData critter, System.Collections.Generic.IReadOnlyList<int>? extraBonus)
     {
         ArgumentNullException.ThrowIfNull(critter);
-        int Stat(int index, int min, int max) => Math.Clamp(critter.BaseStat(index) + critter.BonusStat(index), min, max);
+        int Stat(int index, int min, int max) => Math.Clamp(critter.BaseStat(index) + critter.BonusStat(index)
+            + (extraBonus != null && index < extraBonus.Count ? extraBonus[index] : 0), min, max);
         var special = Special.From(Enumerable.Range(0, 7).Select(i => Stat(i, 1, 10)).ToArray());
         return new(special, Stat(MaxHitPointsStat, 0, 999), Stat(MaxActionPointsStat, 1, 99), Stat(ArmorClassStat, 0, 999),
             Stat(MeleeDamageStat, 0, 500), Stat(SequenceStat, 0, 999), Stat(CriticalChanceStat, 0, 100),
