@@ -131,7 +131,7 @@ public sealed partial class WorldSession
     }
     public MapObject EffectiveObject(int map, MapObject source) => map == 3 && _templeProgress?.Profile.ActorKey == source.Key
         ? _templeProgress.Actor
-        : SignVisibility(map, FloorVisibility(map, ScriptVisibility(map, DefeatedObject(map, ProjectRatCollapse(map, ProjectSmiley(map, ProjectGrazing(map, ProjectKlamathFollower(map, ProjectSulik(map, source)))))))));
+        : SignVisibility(map, FloorVisibility(map, ScriptVisibility(map, DefeatedObject(map, ProjectRatCollapse(map, ProjectSmiley(map, ProjectGrazing(map, ProjectKlamathFollower(map, ProjectSulik(map, ProjectKlintTotem(map, source))))))))));
     // KLA-001 slice 34: a loose MAP item that was picked up is no longer drawn where it lay.
     private MapObject FloorVisibility(int map, MapObject projected) => _areas.TryGetValue(map, out WorldArea? area)
         && area.Items.IsFloorItem(projected.Key) && !area.Items.FloorItemPresent(projected.Key)

@@ -40,7 +40,15 @@ public static class ArroyoHostilityReport
         var dice = new Queue<int>();
         var random = new Random(11);
         world.ScriptRandom = (min, max) => dice.Count > 0 ? Math.Clamp(dice.Dequeue(), min, max) : random.Next(min, max + 1);
-        Travel(world, 126); Travel(world, 4);
+        Travel(world, 126);
+        // RPU acklint map_enter_p_proc: the Skull Pole at 21303 moves to 19698 once GVAR 10 != 0 (the trial is not passed here).
+        MapObject pole = world.Current.Map.AllObjects.Single(o => o.Header is { Pid: KlintTotemProfile.Pid, Tile: KlintTotemProfile.From, Elevation: 0 });
+        bool klintBound = world.Current.Map.ScriptBindings.Any(b => b.Program.Path == ScriptDialogueProfile.KlintProgram);
+        var yard = world.Current.Doors.Navigation(0);
+        if (profile.KlintTotemVerified != rpu || !klintBound || world.KlintTotemMoved(126) || world.EffectiveObject(126, pole).Header.Tile != KlintTotemProfile.From
+            || yard.Walkable(KlintTotemProfile.From) || !yard.Walkable(KlintTotemProfile.To) || KlintTotemProfile.Project(pole, 1).Header.Tile != KlintTotemProfile.To)
+            throw new InvalidOperationException($"Klint's Skull Pole diverged (RPU {rpu}): verified {profile.KlintTotemVerified}, bound {klintBound}.");
+        Travel(world, 4);
         var combatRandom = new SeededCombatRandom(5);
 
         // 1. Plant a carried item on a villager (success), then steal it back in the same window.
@@ -197,6 +205,8 @@ public static class ArroyoHostilityReport
         {
             Status = "ARROYO_HOSTILITY_OK",
             Rules = rules,
+            KlintTotem = new { Verified = profile.KlintTotemVerified, From = KlintTotemProfile.From, To = KlintTotemProfile.To },
+            KlintDeath = rpu ? KlintDeath(Load, packets, prototypes.Get, profile) : null,
             Strolls = strolls,
             Flight = new { Villager = fleer.Key, Caught = spotted, From = fleer.Header.Tile, To = ranTo, Lvar5 = new[] { fleeBefore, fleeAfter } },
             Refusal = refusal,
@@ -449,6 +459,48 @@ public static class ArroyoHostilityReport
         int hex = Enumerable.Range(0, 6).Select(d => (preferred + d) % 6).Select(d => FalloutGrid.Neighbor(target.Header.Tile, d)).OfType<int>().First(nav.Walkable);
         int facing = Enumerable.Range(0, 6).First(r => FalloutGrid.Neighbor(hex, r) == target.Header.Tile);
         world.Current.Travel.Arrive(new(world.CurrentMap, target.Header.Elevation, hex, facing));
+    }
+    /// <summary>
+    /// RPU acklint: caught stealing, Klint attacks; killed by the dude, his destroy_p_proc (an adult) adds 1 to GVAR 5, takes
+    /// 10 karma and 5 Arroyo reputation (GVAR 47). A fresh world, so the village fight of <see cref="Create"/> stays as it is.
+    /// </summary>
+    private static object KlintDeath(Func<int, MapDocument> load, IReadOnlyDictionary<int, AiPacket> packets, Func<int, Prototype> prototypes, ScriptDialogueProfile profile)
+    {
+        var world = new WorldSession(load, ArroyoPrologue.Maps, 3, aiPackets: packets, runtimePrototype: prototypes, scriptProfile: () => profile);
+        world.StartNewGame(PlayerCharacter.Create("Escolhido", new Special(5, 6, 5, 7, 5, 7, 5), Array.Empty<CharacterTrait>(), new[] { 4, 14, 13 }, 25, 0));
+        var dice = new Queue<int>(); var random = new Random(11);
+        world.ScriptRandom = (min, max) => dice.Count > 0 ? Math.Clamp(dice.Dequeue(), min, max) : random.Next(min, max + 1);
+        Travel(world, 126);
+        MapObject klint = Bound(world, ScriptDialogueProfile.KlintProgram);
+        StandFacing(world, klint);
+        world.BeginSteal(klint.Key, false);
+        var loot = world.StealItems ?? Array.Empty<StealItemView>();
+        dice.Clear(); foreach (int v in new[] { 100, 100, 1, 100 }) dice.Enqueue(v); // steal roll fails, the catch roll succeeds
+        StealMove caught = loot.Length == 0 ? world.PlantItem(world.PlantItems!.OrderBy(p => p.Weight ?? long.MaxValue).First().Item, 1) : world.StealItem(loot[0].Key, 1);
+        bool spotted = world.EndSteal().Caught;
+        int Global(int index) => world.ScriptVariable(IntVariableScope.GameGlobal, index);
+        int[] before = { Global(0), Global(47), Global(5) };
+        var encounter = world.FindEncounter(world.Location) ?? throw new InvalidOperationException($"Klint did not attack the thief he caught ({caught.Status}).");
+        var fight = world.BeginCombat(encounter, world.PlayerWeapon(), new SeededCombatRandom(5));
+        fight.Cheats = new CombatCheats(PlayerInvulnerable: true, PlayerOneHitKill: true);
+        for (int n = 0; !fight.Turn.Over && fight.Combatants.Single(c => c.Id == klint.Key).Alive && n < 2000; n++)
+        {
+            var actor = fight.Active!;
+            var him = fight.Combatants.Single(c => c.Id == klint.Key);
+            if (!actor.IsPlayer) { CombatAi.TakeTurn(fight); continue; }
+            var hit = fight.Execute(CombatActionProposal.Attack(actor.Id, him.Id));
+            if (hit.Status == CombatActionStatus.OutOfRange && actor.ActionPoints > 0
+                && fight.Movement.Path(actor, h => FalloutGrid.Distance(h, him.Hex) <= 1) is { Length: > 0 } path)
+                hit = fight.Execute(CombatActionProposal.Move(actor.Id, path[Math.Min(path.Length, actor.ActionPoints) - 1]));
+            if (hit.Status != CombatActionStatus.Ready) fight.Execute(CombatActionProposal.EndTurn(actor.Id));
+        }
+        if (!fight.Turn.Over) Fight(fight, world);
+        var commit = world.CommitCombat(fight);
+        int[] after = { Global(0), Global(47), Global(5) };
+        bool dead = world.IsDefeated(126, klint.Key);
+        if (!spotted || commit != CombatCommitStatus.Ready || !dead || after[0] != before[0] - 10 || after[1] != before[1] - 5 || after[2] != before[2] + 1)
+            throw new InvalidOperationException($"Klint's death diverged: caught {spotted}, {commit}, dead {dead}, karma/G47/G5 {string.Join(",", before)} -> {string.Join(",", after)}.");
+        return new { Dead = dead, Karma = new[] { before[0], after[0] }, ArroyoReputation = new[] { before[1], after[1] }, Global5 = new[] { before[2], after[2] } };
     }
     internal static void Travel(WorldSession world, int to)
     {

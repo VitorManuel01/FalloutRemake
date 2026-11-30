@@ -236,6 +236,8 @@ public sealed class ScriptDialogueProfile
     public bool GeckosVerified { get; init; }
     /// <summary>argarden's Kill_Brat, acdog's destroy_p_proc and acnagor's departure passed <see cref="ArroyoBratProfile.Verify"/>.</summary>
     public bool BratVerified { get; init; }
+    /// <summary>acklint.int's map_enter_p_proc passed <see cref="KlintTotemProfile.Verify"/>: the Skull Pole moves after the trial.</summary>
+    public bool KlintTotemVerified { get; init; }
     internal IntProgram? KeengDeathProgram { get; init; }
     internal IntProgram? CanyonRobotProgram { get; init; }
     // KLA-001 slice 28: kept apart from the dialogue programs so the profile fingerprint (and older saves) stay as they were.
@@ -297,7 +299,7 @@ public sealed class ScriptDialogueProfile
     {
         var profile = new ScriptDialogueProfile(_programs, GlobalDefaults, _listPath, _messages, NameOf, DeclaredLocals, skillMessage)
             { SmokeVerified = SmokeVerified, SporePlantsVerified = SporePlantsVerified, ArgardenVerified = ArgardenVerified, GeckosVerified = GeckosVerified,
-              BratVerified = BratVerified, ReadProgram = ReadProgram, GrazingStart = GrazingStart, ScriptName = ScriptName,
+              BratVerified = BratVerified, KlintTotemVerified = KlintTotemVerified, ReadProgram = ReadProgram, GrazingStart = GrazingStart, ScriptName = ScriptName,
               KeengDeathProgram = KeengDeathProgram, CanyonRobotProgram = CanyonRobotProgram, BoardProgram = BoardProgram, StillProgram = StillProgram, CorvegaProgram = CorvegaProgram, GameText = GameText,
               CritterArt = CritterArt, GlobalNames = GlobalNames, _inventoryMessage = inventoryMessage };
         foreach (var (path, program) in programs) profile._skillPrograms[path] = program;
@@ -455,6 +457,7 @@ public sealed class ScriptDialogueProfile
         }
         var createdProfile = new ScriptDialogueProfile(programs, globals, ListPath, Messages, Name, Locals)
             { SmokeVerified = smoke, SporePlantsVerified = plants, ArgardenVerified = garden, GeckosVerified = geckos, BratVerified = brat,
+              KlintTotemVerified = programs.GetValueOrDefault(KlintProgram) is { } klint && KlintTotemProfile.Verify(klint),
               ReadProgram = path => IntProgram.Read(data.Read(path)), GrazingStart = grazing, ScriptName = ScriptNameLine,
               KeengDeathProgram = VerifiedStandaloneProgram(KlamathRats.KeengProgram, 2108, KlamathRats.KeengHash),
               CanyonRobotProgram = VerifiedStandaloneProgram(KlamathCanyon.RobotProgram, 2836, KlamathCanyon.RobotHash),

@@ -231,6 +231,7 @@ internal static class SelfTests
             WorldCritterDrugTests.Run(Check);
             AiGroundItemTests.Run(Check);
             WorldCritterPickupTests.Run(Check);
+            KlintTotemTests.Run(Check);
             WorldCritterArmsTests.Run(Check);
             TrapTests.Run(Check);
             SneakTests.Run(Check);

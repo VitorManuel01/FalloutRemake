@@ -37,7 +37,7 @@ public partial class TemplePreview
         // Corpses of won fights and survivors of left fights are WorldSession projections too: they lie or stand where they stopped.
         // Rebuild from the origin object so a travelling companion is drawn once, even on a map that has no native record for him.
         if (!temple && localVisitors.Length == 0 && !_campaign.Defeated.Any(d => d.Map == map)
-            && !_campaign.Survivors.Any(s => s.Map == map)
+            && !_campaign.Survivors.Any(s => s.Map == map) && !_campaign.KlintTotemMoved(map)
             && map is not (PrologueWorldMap.Downtown or PrologueWorldMap.Grazing or PrologueWorldMap.ToxicCaves)) return layout;
         var originals = roots.ToDictionary(o => o.Key);
         var displayed = layout.Objects.Select(o => o.Source.Key).ToHashSet(StringComparer.Ordinal);
