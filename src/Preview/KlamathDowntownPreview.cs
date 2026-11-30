@@ -558,8 +558,51 @@ public partial class TemplePreview
 
             if (!skipMeshOverDoor && Fo4GoreCatalog.ByName(spec.GoreSet) is { } goreSet)
             {
-                // A FO4 gore set (butcher's table, blood barrel, brahmin gibs, bones): its models and blood decals.
-                if (!PlaceFo4GoreSet(goreSet, worldPos, yaw, propsNode, propBatches)) _klamathMissingCount++;
+                // Push multi-part floor gore sets (dedbrom2, bone05) cleanly clear of nearby slaughterhouse walls!
+                if (_klamathWallPlan != null && goreSet.Parts.Count > 0 && goreSet != Fo4GoreCatalog.ButcherTable && goreSet != Fo4GoreCatalog.BloodBarrel)
+                {
+                    Aabb? combined = null;
+                    foreach (Fo4GorePart part in goreSet.Parts)
+                    {
+                        if (LoadArroyoAsset(part.Asset) is not { } pa) continue;
+                        float sz = (float)(goreSet.MetresPerUnit * part.Size);
+                        Basis pose = (new Basis(Vector3.Forward, Mathf.DegToRad((float)-part.RotZ))
+                            * new Basis(Vector3.Up, Mathf.DegToRad((float)part.RotY))
+                            * new Basis(Vector3.Right, Mathf.DegToRad((float)part.RotX))).Scaled(Vector3.One * sz);
+                        Aabb lb = TransformAabb(pa.Bounds, new Transform3D(pose, Vector3.Zero));
+                        Vector3 centre = lb.Position + lb.Size * 0.5f;
+                        var off = new Vector3((float)(part.X * goreSet.MetresPerUnit) - centre.X, (float)(part.Y * goreSet.MetresPerUnit) - lb.Position.Y,
+                            (float)(part.Z * goreSet.MetresPerUnit) - centre.Z);
+                        Aabb pb = new(lb.Position + off, lb.Size);
+                        combined = combined.HasValue ? combined.Value.Merge(pb) : pb;
+                    }
+                    if (combined.HasValue)
+                    {
+                        Aabb cb = combined.Value;
+                        GroundPoint cleanPos = PushClearOfKlamathWalls(placePos, new KlamathPropSpec(goreSet.Parts[0].Asset, MathF.Max(cb.Size.X, cb.Size.Z), MathF.Max(cb.Size.Y, 1.0f),
+                            KlamathPropCategory.Clutter, "Gore", PreserveNativeScale: true), cb, yaw, _klamathWallPlan);
+                        float cleanGy = _klamathTerrainPlan?.SampleSurfaceHeight(cleanPos) ?? groundY;
+                        worldPos = Point(cleanPos, spec.HeightOffset + cleanGy);
+                    }
+                }
+                // A FO4 gore set (butcher's table, blood barrel, modular brahmin remains, dead brahmin, bones): models + blood decals + Layer 4 3D picking!
+                Aabb? goreBounds = null;
+                if (!PlaceFo4GoreSet(goreSet, worldPos, yaw, propsNode, propBatches, (partAsset, partTf) =>
+                {
+                    RegisterKlamath3DPickForAsset(propsNode, obj, "scenery", partAsset, partTf, pickShapeCache);
+                    Aabb pb = TransformAabb(partAsset.Bounds, partTf);
+                    goreBounds = goreBounds.HasValue ? goreBounds.Value.Merge(pb) : pb;
+                }))
+                    _klamathMissingCount++;
+                if (goreBounds.HasValue)
+                {
+                    Aabb gb = goreBounds.Value;
+                    Vector3 gCenter = new(gb.Position.X + gb.Size.X * 0.5f, gb.Position.Y, gb.Position.Z + gb.Size.Z * 0.5f);
+                    float gRad = Math.Clamp(MathF.Max(gb.Size.X, gb.Size.Z) * 0.52f, 0.45f, 1.55f);
+                    var gRec = new KlamathInspectorProp(obj, gb, gCenter, yaw, gRad, "scenery");
+                    foreach (string coveredKey in planned.CoveredKeys) _klamathInspectorPose[coveredKey] = gRec;
+                    _klamathInspectorPicks.Add(gRec);
+                }
                 _klamathPropCount++;
                 return;
             }
@@ -648,7 +691,7 @@ public partial class TemplePreview
                     if (!propBatches.TryGetValue(spec.AssetPath, out var plist))
                         propBatches[spec.AssetPath] = plist = new List<Transform3D>();
                     plist.Add(tf);
-                    if (planned.ArtStem == "njunk4")
+                    if (planned.ArtStem is "njunk4" or "arbones")
                         RegisterKlamath3DPickForAsset(propsNode, obj, filterKey, asset, tf, pickShapeCache);
                     _klamathPropCount++;
                 }
@@ -702,7 +745,7 @@ public partial class TemplePreview
             if (!IsPass0AnchorProp(p) && IsAlignableChair(p.ArtStem)) PlacePlannedProp(p, chairPass: true);
 
         // 4b. Classic Fallout 2 Visceral Slaughterhouse Gore for all authored dead critters in Klamath Downtown (Item 9!)
-        BuildKlamathSlaughterhouseGore(propsNode, propBatches);
+        BuildKlamathSlaughterhouseGore(propsNode, propBatches, pickShapeCache);
 
         EmitKlamathMultiMeshBatches(propsNode, propBatches, applyWallCutout: false, castShadow: true);
 
@@ -945,8 +988,10 @@ public partial class TemplePreview
     {
         if (spec.PreserveNativeScale) return 1.0f;
         Vector3 sz = bounds.Size;
-        float maxHoriz = MathF.Max(0.05f, MathF.Max(sz.X, sz.Z));
-        float h = MathF.Max(0.05f, sz.Y);
+        float maxHoriz = spec.LayFlatOnBack
+            ? MathF.Max(0.05f, MathF.Max(sz.X, sz.Y))
+            : MathF.Max(0.05f, MathF.Max(sz.X, sz.Z));
+        float h = MathF.Max(0.05f, spec.LayFlatOnBack ? sz.Z : sz.Y);
         float sw = spec.TargetWidth / maxHoriz;
         float sh = spec.TargetHeight / h;
         return Math.Clamp(MathF.Min(sw, sh * 1.15f), 0.002f, 4.0f);
@@ -956,6 +1001,18 @@ public partial class TemplePreview
     {
         Vector3 sz = bounds.Size;
         float scale = ComputeKlamathPropScale(bounds, spec);
+
+        if (spec.LayFlatOnBack)
+        {
+            // Lay upright FO4 skeleton (face along -Z, height along +Y) flat on its back facing skyward, flush on groundY.
+            Basis flatBasis = (new Basis(Vector3.Up, yaw) * new Basis(Vector3.Right, Mathf.Pi * 0.5f)).Scaled(Vector3.One * scale);
+            Aabb rotBox = TransformAabb(bounds, new Transform3D(flatBasis, Vector3.Zero));
+            Vector3 origin = worldPos - new Vector3(
+                rotBox.Position.X + rotBox.Size.X * 0.5f,
+                rotBox.Position.Y,
+                rotBox.Position.Z + rotBox.Size.Z * 0.5f);
+            return new Transform3D(flatBasis, origin);
+        }
 
         // Gooseneck streetlamps keep XY pole base at (0,0); Wall lamps & Mirrors keep Z mount plate at 0 so back kisses wall flush!
         Vector3 centerOff = (spec.PlaceAtSidewalkCurb && spec.FaceNearestStreet && spec.DisplayLabel != "Mailbox")
@@ -1424,9 +1481,12 @@ public partial class TemplePreview
     {
         float scale = ComputeKlamathPropScale(bounds, spec);
         float c = MathF.Abs(MathF.Cos(yaw)), s = MathF.Abs(MathF.Sin(yaw));
-        double extraMargin = spec.Category == KlamathPropCategory.Vehicle ? 0.32 : 0.06;
-        double halfX = Math.Clamp((c * bounds.Size.X + s * bounds.Size.Z) * 0.5 * scale, 0.16, 1.85);
-        double halfZ = Math.Clamp((s * bounds.Size.X + c * bounds.Size.Z) * 0.5 * scale, 0.16, 1.85);
+        float localDepth = spec.LayFlatOnBack ? bounds.Size.Y : bounds.Size.Z;
+        double extraMargin = spec.Category == KlamathPropCategory.Vehicle ? 0.32
+            : (spec.LayFlatOnBack || spec.GoreSet != null || spec.DisplayLabel == "Gore") ? 0.24
+            : 0.06;
+        double halfX = Math.Clamp((c * bounds.Size.X + s * localDepth) * 0.5 * scale, 0.16, 1.85);
+        double halfZ = Math.Clamp((s * bounds.Size.X + c * localDepth) * 0.5 * scale, 0.16, 1.85);
 
         double px = rawPos.X, pz = rawPos.Z;
 
@@ -1489,23 +1549,53 @@ public partial class TemplePreview
     }
 
     /// <summary>
-    /// The slaughterhouse's dead critters as FO4 remains (<see cref="Fo4GoreCatalog"/>): a dead brahmin becomes FO4's
-    /// brahmin carcass, an exploded one (death frame 59) FO4's scattered cuts and bones, a pig rat
-    /// FO4's mole rat carcass, each in its FO4 blood; dead geckos and dogs keep their 3D bodies over FO4 blood decals.
-    /// The source <see cref="StaticBody3D"/> keeps its transform, picking and loot.
+    /// The slaughterhouse's dead critters as modular FO4 remains (<see cref="Fo4GoreCatalog"/>):
+    /// dead Brahmins dispatch by death animation FID — <c>0x35</c> (right head severed &amp; missing), <c>0x38</c> (left head
+    /// severed nearby), <c>0x3B</c> (torn torso + leg + small chunks + distant head), and <c>0x3E</c> (standard full carcass) —
+    /// pig rats use FO4's mole rat carcass, and dead geckos/dogs keep their 3D bodies over generous FO4 blood pools.
+    /// Every placed part registers Layer 4 3D picking while preserving the source <see cref="StaticBody3D"/> transform &amp; loot.
     /// </summary>
-    private void BuildKlamathSlaughterhouseGore(Node3D propsNode, Dictionary<string, List<Transform3D>> propBatches)
+    private void BuildKlamathSlaughterhouseGore(
+        Node3D propsNode,
+        Dictionary<string, List<Transform3D>> propBatches,
+        Dictionary<Mesh, Shape3D> pickShapeCache)
     {
         if (_layout == null || _campaign == null) return;
 
-        void AddSet(Fo4GoreSet set, GroundPoint pos, float yaw)
+        void AddSet(PreviewObject obj, Fo4GoreSet set, GroundPoint pos, float yaw)
         {
             GroundPoint clean = pos;
-            if (_klamathWallPlan != null && set.Parts.Count > 0 && LoadArroyoAsset(set.Parts[0].Asset) is { } main)
-                clean = PushClearOfKlamathWalls(pos, new KlamathPropSpec(set.Parts[0].Asset, (float)(main.Bounds.Size.X * set.MetresPerUnit), 10f,
-                    KlamathPropCategory.Clutter, "Gore"), main.Bounds, yaw, _klamathWallPlan);
+            if (_klamathWallPlan != null && set.Parts.Count > 0)
+            {
+                // Compute full multi-part footprint (including severed heads!) so NO part clips into slaughterhouse walls!
+                Aabb? combined = null;
+                foreach (Fo4GorePart part in set.Parts)
+                {
+                    if (LoadArroyoAsset(part.Asset) is not { } pa) continue;
+                    float sz = (float)(set.MetresPerUnit * part.Size);
+                    Basis pose = (new Basis(Vector3.Forward, Mathf.DegToRad((float)-part.RotZ))
+                        * new Basis(Vector3.Up, Mathf.DegToRad((float)part.RotY))
+                        * new Basis(Vector3.Right, Mathf.DegToRad((float)part.RotX))).Scaled(Vector3.One * sz);
+                    Aabb lb = TransformAabb(pa.Bounds, new Transform3D(pose, Vector3.Zero));
+                    Vector3 centre = lb.Position + lb.Size * 0.5f;
+                    var off = new Vector3((float)(part.X * set.MetresPerUnit) - centre.X, (float)(part.Y * set.MetresPerUnit) - lb.Position.Y,
+                        (float)(part.Z * set.MetresPerUnit) - centre.Z);
+                    Aabb pb = new(lb.Position + off, lb.Size);
+                    combined = combined.HasValue ? combined.Value.Merge(pb) : pb;
+                }
+                if (combined.HasValue)
+                {
+                    Aabb cb = combined.Value;
+                    clean = PushClearOfKlamathWalls(pos, new KlamathPropSpec(set.Parts[0].Asset, MathF.Max(cb.Size.X, cb.Size.Z), MathF.Max(cb.Size.Y, 1.0f),
+                        KlamathPropCategory.Clutter, "Gore", PreserveNativeScale: true), cb, yaw, _klamathWallPlan);
+                }
+            }
             float gy = _klamathTerrainPlan?.SampleSurfaceHeight(clean) ?? 0f;
-            if (!PlaceFo4GoreSet(set, Point(clean, gy), yaw, propsNode, propBatches)) _klamathMissingCount++;
+            if (!PlaceFo4GoreSet(set, Point(clean, gy), yaw, propsNode, propBatches, (partAsset, partTf) =>
+            {
+                RegisterKlamath3DPickForAsset(propsNode, obj, "critter", partAsset, partTf, pickShapeCache);
+            }))
+                _klamathMissingCount++;
             _klamathPropCount++;
         }
 
@@ -1520,13 +1610,19 @@ public partial class TemplePreview
             {
                 if (_bodies.TryGetValue(obj.Source.Key, out StaticBody3D? body))
                     SuppressAllKlamathBodyVisuals(body);
-                Fo4GoreSet set = pid == KlamathSceneryCatalog.PigRatPid ? Fo4GoreCatalog.PigRatCarcass
-                    : anim == 59 ? Fo4GoreCatalog.BrahminExploded
-                    : Fo4GoreCatalog.BrahminCarcass;
-                AddSet(set, obj.Position, yaw);
+                Fo4GoreSet set = pid == KlamathSceneryCatalog.PigRatPid
+                    ? Fo4GoreCatalog.PigRatCarcass
+                    : anim switch
+                    {
+                        0x35 => Fo4GoreCatalog.BrahminRightHeadMissing, // FID 0x0135000F (mabromrf.frm)
+                        0x38 => Fo4GoreCatalog.BrahminLeftHeadSevered,  // FID 0x0138000F (mabromri.frm)
+                        0x3B => Fo4GoreCatalog.BrahminExploded,         // FID 0x013B000F (mabromrl.frm)
+                        _ => Fo4GoreCatalog.BrahminCarcass              // FID 0x013E000F (mabromro.frm)
+                    };
+                AddSet(obj, set, obj.Position, yaw);
             }
             else
-                AddSet(Fo4GoreCatalog.BloodOnly(obj.Source.Offset, pid == DogPid ? 1.6 : 1.3), obj.Position, yaw);
+                AddSet(obj, Fo4GoreCatalog.BloodOnly(obj.Source.Offset, pid == DogPid ? 2.2 : 1.9), obj.Position, yaw);
         }
     }
 
@@ -1573,12 +1669,18 @@ public partial class TemplePreview
                 for (int i = 0; i < transforms.Count; i++)
                     mm.SetInstanceTransform(i, transforms[i] * part.Transform);
 
+                // Put gore carcasses/bones/severed parts on Visual Layer 2 so Layer-1 ground blood decals NEVER stain
+                // over white bones, exposed ribs, or severed heads (keep butcher table & blood barrels on Layer 1 for top/lid blood!).
+                bool skipGroundBloodDecals = assetPath.StartsWith(Fo4GoreCatalog.GoreDir, StringComparison.OrdinalIgnoreCase)
+                    && !assetPath.Contains("IndustrialMetalTableLarge01", StringComparison.OrdinalIgnoreCase)
+                    && !assetPath.Contains("MetalBarrel01", StringComparison.OrdinalIgnoreCase);
                 var mmi = new MultiMeshInstance3D
                 {
                     Name = $"{Path.GetFileNameWithoutExtension(assetPath)}_p{pi}",
                     Multimesh = mm,
                     MaterialOverride = materialOverride ?? part.Material,
-                    CastShadow = castShadow ? GeometryInstance3D.ShadowCastingSetting.On : GeometryInstance3D.ShadowCastingSetting.Off
+                    CastShadow = castShadow ? GeometryInstance3D.ShadowCastingSetting.On : GeometryInstance3D.ShadowCastingSetting.Off,
+                    Layers = skipGroundBloodDecals ? 2u : 1u
                 };
                 if (applyWallCutout)
                 {

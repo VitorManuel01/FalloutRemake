@@ -335,26 +335,29 @@ public static class KlamathGrazingCatalog
             return new(FliesAnimTextureAsset, 0.65f, 0.65f, KlamathGrazingPropCategory.Flies, "Flies", CastShadow: false);
 
         // --- 9. East Radscorpion Carnage Clearing (DEDBROM1/3/4/5/6, BLOOD02/03/05/07/09, bone05) ---
-        // Uses authentic Fallout 4 gore sets & projected FO4 blood decals from Fo4GoreCatalog (zero invented meshes!).
-        if (s == "dedbrom1")
-            return new(Fo4GoreCatalog.Asset("BrahminCorpse01"), 2.10f, 0.56f, KlamathGrazingPropCategory.GoreCarcass, "Butchered Brahmin",
-                YawRadians: 0.40f, SinkY: 0.01f, GoreSet: Fo4GoreCatalog.BrahminCarcass.Name);
+        // Uses our modular butchered Brahmin kit, DeadBrahmin01, BonesForBlood01 & rich layered FO4 blood decals!
+        if (s is "dedbrom1" or "dedbrom2" or "dedbrom3")
+            return new(Fo4GoreCatalog.Asset("BrahminTorsoChunk"), 1.95f, 0.52f, KlamathGrazingPropCategory.GoreCarcass, "Butchered Brahmin Remains",
+                YawRadians: s == "dedbrom1" ? 0.35f : (s == "dedbrom3" ? 2.15f : 1.05f), SinkY: 0.01f, GoreSet: Fo4GoreCatalog.BrahminTornParts.Name);
         if (s == "dedbrom4")
-            return new(Fo4GoreCatalog.Asset("BrahminCorpse01"), 2.10f, 0.56f, KlamathGrazingPropCategory.GoreCarcass, "Butchered Brahmin",
-                YawRadians: 2.15f, SinkY: 0.01f, GoreSet: Fo4GoreCatalog.BrahminCarcass.Name);
-        if (s is "dedbrom3" or "dedbrom5" or "dedbrom6")
-            return new(Fo4GoreCatalog.Asset("ButcherMeat03_NoHook"), 1.90f, 0.48f, KlamathGrazingPropCategory.GoreCarcass, "Brahmin Remains",
-                YawRadians: s == "dedbrom3" ? 1.10f : (s == "dedbrom5" ? 4.20f : 0.85f), SinkY: 0.01f, GoreSet: Fo4GoreCatalog.BrahminExploded.Name);
+            return new(Fo4GoreCatalog.Asset("BrahminLegSevered"), 0.85f, 0.36f, KlamathGrazingPropCategory.GoreCarcass, "Severed Brahmin Leg",
+                YawRadians: 0.75f, SinkY: 0.01f, GoreSet: Fo4GoreCatalog.BrahminLegOnly.Name);
+        if (s == "dedbrom5")
+            return new(Fo4GoreCatalog.Asset("BrahminHeadSeveredL"), 0.85f, 0.42f, KlamathGrazingPropCategory.GoreCarcass, "Severed Brahmin Head",
+                YawRadians: 3.90f, SinkY: 0.01f, GoreSet: Fo4GoreCatalog.BrahminHeadOnlyAlt.Name);
+        if (s == "dedbrom6")
+            return new(Fo4GoreCatalog.Asset("BrahminHeadSeveredR"), 0.85f, 0.42f, KlamathGrazingPropCategory.GoreCarcass, "Severed Brahmin Head",
+                YawRadians: 0.85f, SinkY: 0.01f, GoreSet: Fo4GoreCatalog.BrahminHeadOnly.Name);
         if (s is "blood02" or "blood03" or "blood05" or "blood07" or "blood09")
         {
             bool withBones = s is "blood07" or "blood09";
-            float bw = (withBones ? 2.25f : (s == "blood05" ? 2.05f : 1.65f)) * scaleJitter;
-            return new(withBones ? Fo4GoreCatalog.Asset("BrahminSkull") : "", bw, 0.05f, KlamathGrazingPropCategory.BloodPool,
+            float bw = (withBones ? 2.55f : (s == "blood05" ? 2.65f : 2.35f)) * scaleJitter;
+            return new(withBones ? Fo4GoreCatalog.Asset("BonesForBlood01") : "", bw, 0.05f, KlamathGrazingPropCategory.BloodPool,
                 withBones ? "Blood with Bones" : "Blood Pool",
-                yaw, SinkY: 0.0f, CastShadow: withBones, GoreSet: withBones ? Fo4GoreCatalog.BoneHeap.Name : null);
+                yaw, SinkY: 0.0f, CastShadow: withBones, GoreSet: withBones ? Fo4GoreCatalog.BloodWithBones.Name : null);
         }
         if (s == "bone05")
-            return new(Fo4GoreCatalog.Asset("BrahminSkull"), 1.15f, 0.32f, KlamathGrazingPropCategory.Bones, "Carcass Bones",
+            return new(Fo4GoreCatalog.Asset("DeadBrahmin01"), 2.28f, 0.65f, KlamathGrazingPropCategory.Bones, "Dead Brahmin Carcass",
                 YawRadians: 0.55f, SinkY: 0.01f, GoreSet: Fo4GoreCatalog.BoneHeap.Name);
 
         return null;

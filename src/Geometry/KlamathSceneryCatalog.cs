@@ -38,7 +38,8 @@ public sealed record KlamathPropSpec(
     bool AvoidWallClip = false,
     bool SuppressOnAsphaltOrInterior = false,
     float TiltRollRadians = 0f,
-    string? GoreSet = null);
+    string? GoreSet = null,
+    bool LayFlatOnBack = false);
 
 /// <summary>
 /// Pure .NET planned prop placement produced after multi-tile furniture/wreck pair fusion
@@ -527,12 +528,20 @@ public static class KlamathSceneryCatalog
             return new(PropsDir + "Kla_Prop_FloorPedestal.glb", 0.30f, 0.88f, KlamathPropCategory.Furniture, "Pedestal", PreserveNativeScale: true, AvoidWallClip: true);
         if (s is "bowl1" or "bowl2")
             return new(PropsDir + "Kla_Prop_ShallowPan.glb", 0.42f, 0.11f, KlamathPropCategory.Clutter, "Pan", PreserveNativeScale: true);
-        if (s == "dedbrom2" || s.StartsWith("dedbrom", StringComparison.Ordinal))
-            return new(Fo4GoreCatalog.Asset("ButcherMeat03_NoHook"), 92.9f * 0.0128f, 10f, KlamathPropCategory.Clutter, "Butchered Brahmin Remains", YawRadians: (v % 6) * 1.04f, GoreSet: Fo4GoreCatalog.BrahminExploded.Name);
+        if (s is "dedbrom1" or "dedbrom2" or "dedbrom3")
+            return new(Fo4GoreCatalog.Asset("BrahminTorsoChunk"), 1.95f, 0.52f, KlamathPropCategory.Clutter, "Butchered Brahmin Remains", YawRadians: (v % 6) * 1.04f, GoreSet: Fo4GoreCatalog.BrahminTornParts.Name);
+        if (s == "dedbrom4")
+            return new(Fo4GoreCatalog.Asset("BrahminLegSevered"), 0.85f, 0.36f, KlamathPropCategory.Clutter, "Severed Brahmin Leg", YawRadians: (v % 6) * 1.04f, GoreSet: Fo4GoreCatalog.BrahminLegOnly.Name);
+        if (s == "dedbrom5")
+            return new(Fo4GoreCatalog.Asset("BrahminHeadSeveredL"), 0.85f, 0.42f, KlamathPropCategory.Clutter, "Severed Brahmin Head", YawRadians: (v % 6) * 1.04f, GoreSet: Fo4GoreCatalog.BrahminHeadOnlyAlt.Name);
+        if (s == "dedbrom6" || s.StartsWith("dedbrom", StringComparison.Ordinal))
+            return new(Fo4GoreCatalog.Asset("BrahminHeadSeveredR"), 0.85f, 0.42f, KlamathPropCategory.Clutter, "Severed Brahmin Head", YawRadians: (v % 6) * 1.04f, GoreSet: Fo4GoreCatalog.BrahminHeadOnly.Name);
+        if (s is "blood07" or "blood09")
+            return new(Fo4GoreCatalog.Asset("BonesForBlood01"), 1.25f, 0.32f, KlamathPropCategory.Clutter, "Blood with Bones", YawRadians: (v % 6) * 1.04f, GoreSet: Fo4GoreCatalog.BloodWithBones.Name);
         if (s == "bone05")
-            return new(Fo4GoreCatalog.Asset("BrahminSkull"), 43f * 0.0128f, 10f, KlamathPropCategory.Clutter, "Bloody Carcass Bones", YawRadians: 0.35f, GoreSet: Fo4GoreCatalog.BoneHeap.Name);
+            return new(Fo4GoreCatalog.Asset("DeadBrahmin01"), 2.28f, 0.65f, KlamathPropCategory.Clutter, "Dead Brahmin Carcass", YawRadians: 0.35f, GoreSet: Fo4GoreCatalog.BoneHeap.Name);
         if (s == "arbones")
-            return new(ContainersDir + "BonesRibCagePelvis.glb", 0.85f, 0.32f, KlamathPropCategory.Clutter, "Animal Bones");
+            return new(ContainersDir + "SkeletonBareBody01.glb", 2.02f, 0.54f, KlamathPropCategory.Clutter, "Bones", YawRadians: 0.12f, AvoidWallClip: true, LayFlatOnBack: true);
         if (s is "pelt2itm" or "pelt1itm")
             return new(PropsDir + "Kla_Item_GoldenGeckoPelt.glb", 0.78f, 0.06f, KlamathPropCategory.Clutter,
                 s == "pelt2itm" ? "Golden Gecko Pelt" : "Gecko Pelt",

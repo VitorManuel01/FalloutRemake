@@ -67,17 +67,22 @@ public partial class TemplePreview
         foreach (Fo4BloodDecal blood in set.Blood)
         {
             if (Fo4BloodTexture(blood.Texture) is not { } texture) { complete = false; continue; }
-            var at = ground + turn * new Vector3((float)blood.X, (float)blood.Height + 0.12f, (float)blood.Z);
+            bool elevated = blood.Height > 0.01;
+            // Ground blood decals project strictly along the terrain/floor [-0.26m .. +0.10m] so they NEVER wash over
+            // living/dead critter backs or player legs, while elevated decals (tabletop/barrel lid) hug their top surface.
+            float yCenter = elevated ? (float)blood.Height + 0.04f : -0.08f;
+            float yHeight = elevated ? 0.28f : 0.36f;
+            var at = ground + turn * new Vector3((float)blood.X, yCenter, (float)blood.Z);
             parent.AddChild(new Decal
             {
                 Name = $"Fo4Blood_{set.Name}_{_fo4BloodDecals++}",
-                Size = new Vector3((float)blood.Width, 0.5f, (float)blood.Width),
+                Size = new Vector3((float)blood.Width, yHeight, (float)blood.Width),
                 TextureAlbedo = texture,
                 Position = at,
                 Rotation = new Vector3(0f, yaw + (float)blood.Yaw, 0f),
-                UpperFade = 0.15f,
-                LowerFade = 0.3f,
-                NormalFade = 0.35f,
+                UpperFade = 0.08f,
+                LowerFade = 0.18f,
+                NormalFade = 0.45f,
                 CullMask = 1,
             });
         }

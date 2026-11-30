@@ -484,26 +484,28 @@ public partial class TemplePreview
                     ?? Fo4GoreCatalog.BloodOnly(obj.Source.Header.Tile, spec.TargetWidth);
                 Vector3 goreGround = Point(placePos, groundY);
                 Aabb? goreBounds = null;
+                Aabb? primaryPartBounds = null;
                 bool ok = PlaceFo4GoreSet(goreSet, goreGround, spec.YawRadians, parent, batchesShadow, (partAsset, partTf) =>
                 {
                     RegisterKlamath3DPickForAsset(parent, obj, "scenery", partAsset, partTf, pickShapeCache);
                     Aabb pb = TransformAabb(partAsset.Bounds, partTf);
+                    primaryPartBounds ??= pb;
                     goreBounds = goreBounds.HasValue ? goreBounds.Value.Merge(pb) : pb;
                 });
                 if (!ok) _grazingMissingCount++;
 
-                // BLOOD07 / BLOOD09 ("Blood with Bones"): layer a wide FO4 blood pool beneath the skull & cranium!
+                // BLOOD07 / BLOOD09 ("Blood with Bones"): add one extra wide spread pool around BonesForBlood01 so the clearing is soaked in blood!
                 if (stem is "blood07" or "blood09")
                 {
-                    if (!PlaceFo4GoreSet(Fo4GoreCatalog.BloodOnly(obj.Source.Header.Tile, spec.TargetWidth), goreGround, spec.YawRadians + 0.55f, parent, null))
+                    if (!PlaceFo4GoreSet(Fo4GoreCatalog.BloodOnly(obj.Source.Header.Tile + 7, spec.TargetWidth * 0.92f), goreGround, spec.YawRadians + 0.65f, parent, null))
                         _grazingMissingCount++;
                 }
 
                 // Pure FO4 blood decals have no 3D mesh parts: add a compact ground pick collider on Layer 4 for Rule 13!
                 Aabb wbGore;
-                if (goreBounds.HasValue)
+                if (primaryPartBounds.HasValue)
                 {
-                    wbGore = goreBounds.Value;
+                    wbGore = primaryPartBounds.Value;
                 }
                 else
                 {
@@ -1261,12 +1263,32 @@ public partial class TemplePreview
                 await Frames(5);
                 await Capture(Path.ChangeExtension(_capture, "torr-duntons-nw.png"));
 
-                // 5. East Radscorpion Carnage Clearing: 7 Radscorpions, butchered Brahmin, crimson blood pools & bones!
+                // 5. East Radscorpion Carnage Clearing: 7 Radscorpions, modular butchered Brahmin, BonesForBlood01 & heavy crimson blood!
                 GroundPoint eastC = FalloutGrid.HexCenter(24302) - _layout.Origin;
                 _camera.Size = 18.0f;
                 _focus = Point(eastC, 0f);
                 await Frames(5);
                 await Capture(Path.ChangeExtension(_capture, "scorpions-east.png"));
+
+                // 5b. Tight closeup of North carnage cluster (dedbrom1 torso+leg, dedbrom4 leg, dedbrom6 head, blood09 BonesForBlood01)
+                GroundPoint carn1 = FalloutGrid.HexCenter(23501) - _layout.Origin;
+                _camera.Size = 8.2f;
+                _focus = Point(carn1, 0f);
+                await Frames(5);
+                await Capture(Path.ChangeExtension(_capture, "carnage-north-close.png"));
+
+                // 5c. Tight closeup of South carnage cluster (blood07 BonesForBlood01 + dedbrom5 head) & DeadBrahmin01 (bone05 @ 27708)
+                GroundPoint carn2 = FalloutGrid.HexCenter(25305) - _layout.Origin;
+                _camera.Size = 6.5f;
+                _focus = Point(carn2, 0f);
+                await Frames(5);
+                await Capture(Path.ChangeExtension(_capture, "carnage-south-close.png"));
+
+                GroundPoint bone5C = FalloutGrid.HexCenter(27708) - _layout.Origin;
+                _camera.Size = 5.2f;
+                _focus = Point(bone5C, 0f);
+                await Frames(5);
+                await Capture(Path.ChangeExtension(_capture, "dead-brahmin1-close.png"));
 
                 // 6. Full Panoramic Overview of entire Klamath Grazing Area!
                 GroundPoint midAbs = MapScrollBounds.FromOriginalScreen(3704.0, 764.0);

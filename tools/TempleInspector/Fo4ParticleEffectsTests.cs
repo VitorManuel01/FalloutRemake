@@ -102,13 +102,21 @@ internal static class Fo4ParticleEffectsTests
                     $"{set.Name}: FO4 models under {Fo4GoreCatalog.GoreDir}");
                 Assert(set.Blood.Count > 0 && set.Blood.All(b => Fo4GoreCatalog.BloodTextures.Contains(b.Texture) && b.Width > 0), $"{set.Name}: FO4 blood decals");
             }
-            // Corpses that keep their own bodies get blood only; every variant picks a smear and a drip that exist.
+            // Corpses that keep their own bodies get generous layered blood only; every variant picks existing FO4 textures.
             for (int v = -3; v < 40; v++)
             {
                 Fo4GoreSet blood = Fo4GoreCatalog.BloodOnly(v, 1.4);
-                Assert(blood.Parts.Count == 0 && blood.Blood.Count == 2 && blood.Blood.All(b => Fo4GoreCatalog.BloodTextures.Contains(b.Texture)), $"blood-only variant {v}");
+                Assert(blood.Parts.Count == 0 && blood.Blood.Count >= 2 && blood.Blood.All(b => Fo4GoreCatalog.BloodTextures.Contains(b.Texture)), $"blood-only variant {v}");
             }
-            Assert(KlamathSceneryCatalog.TryResolveProp("bone05.frm", 1)?.GoreSet == Fo4GoreCatalog.BoneHeap.Name, "bone05 is FO4's bone heap");
+            Assert(KlamathSceneryCatalog.TryResolveProp("bone05.frm", 1)?.GoreSet == Fo4GoreCatalog.BoneHeap.Name, "bone05 uses DeadBrahmin01 BoneHeap set");
+            Assert(KlamathSceneryCatalog.TryResolveProp("dedbrom2.frm", 1)?.GoreSet == Fo4GoreCatalog.BrahminTornParts.Name, "dedbrom2 uses modular BrahminTornParts set");
+            Assert(KlamathSceneryCatalog.TryResolveProp("dedbrom4.frm", 1)?.GoreSet == Fo4GoreCatalog.BrahminLegOnly.Name, "dedbrom4 uses BrahminLegOnly set");
+            Assert(KlamathSceneryCatalog.TryResolveProp("dedbrom5.frm", 1)?.GoreSet == Fo4GoreCatalog.BrahminHeadOnlyAlt.Name, "dedbrom5 uses BrahminHeadOnlyAlt set");
+            Assert(KlamathSceneryCatalog.TryResolveProp("dedbrom6.frm", 1)?.GoreSet == Fo4GoreCatalog.BrahminHeadOnly.Name, "dedbrom6 uses BrahminHeadOnly set");
+            Assert(KlamathSceneryCatalog.TryResolveProp("blood09.frm", 1)?.GoreSet == Fo4GoreCatalog.BloodWithBones.Name, "blood09 uses BloodWithBones set");
+            var arbones = KlamathSceneryCatalog.TryResolveProp("arbones.frm", 14703);
+            Assert(arbones != null && arbones.AssetPath.EndsWith("SkeletonBareBody01.glb", StringComparison.Ordinal) && arbones.LayFlatOnBack,
+                $"arbones must use complete Temple skeleton SkeletonBareBody01.glb laid flat on back, got {arbones?.AssetPath}");
         });
 
         check("FO4 axes and the flicker light's curve and shake", () =>
