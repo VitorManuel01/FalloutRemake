@@ -623,6 +623,7 @@ void fragment() {
 
         var batchesShadow = new Dictionary<string, List<Transform3D>>(StringComparer.OrdinalIgnoreCase);
         var batchesNoShadow = new Dictionary<string, List<Transform3D>>(StringComparer.OrdinalIgnoreCase);
+        var foliageBatches = new Dictionary<string, List<Transform3D>>(StringComparer.OrdinalIgnoreCase);
         var grassA = new List<Transform3D>(512);
         var grassB = new List<Transform3D>(512);
 
@@ -694,8 +695,9 @@ void fragment() {
                 asset.Bounds.Position.Z + asset.Bounds.Size.Z * 0.5f);
             var tf = new Transform3D(basis, Point(obj.Position, groundY - spec.SinkY) - basis * anchor);
 
+            bool isFoliageCard = spec.Category is KlamathCanyonPropCategory.Tree or KlamathCanyonPropCategory.GreenShrub or KlamathCanyonPropCategory.DryBush;
             bool castShadow = spec.Category is not (KlamathCanyonPropCategory.Pebbles or KlamathCanyonPropCategory.Cobbles);
-            var dict = castShadow ? batchesShadow : batchesNoShadow;
+            var dict = isFoliageCard ? foliageBatches : (castShadow ? batchesShadow : batchesNoShadow);
             if (!dict.TryGetValue(spec.AssetPath, out var list))
                 dict[spec.AssetPath] = list = new List<Transform3D>();
             list.Add(tf);
@@ -721,6 +723,7 @@ void fragment() {
             }
         }
 
+        EmitKlamathMultiMeshBatches(parent, foliageBatches, applyWallCutout: true, castShadow: true);
         EmitKlamathMultiMeshBatches(parent, batchesShadow, applyWallCutout: false, castShadow: true);
         EmitKlamathMultiMeshBatches(parent, batchesNoShadow, applyWallCutout: false, castShadow: false);
 
@@ -800,7 +803,7 @@ void fragment() {
             AddBorderTree(5325.0 + HashFloat(s++, 23) * 195.0, sy + (HashFloat(s++, 29) - 0.5) * 28.0, s);
         }
 
-        EmitKlamathMultiMeshBatches(parent, extraTrees, applyWallCutout: false, castShadow: true);
+        EmitKlamathMultiMeshBatches(parent, extraTrees, applyWallCutout: true, castShadow: true);
     }
 
     private void ApplyKlamathCanyonFilterVisibility()

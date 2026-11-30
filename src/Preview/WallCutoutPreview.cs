@@ -204,9 +204,11 @@ void fragment() {
         NORMAL_MAP = texture(normal_tex, uv).rgb;
         NORMAL_MAP_DEPTH = (alpha_scissor_threshold > 0.001 ? normal_scale * 0.65 : normal_scale) * dec_nrm_fade;
     }
-    ROUGHNESS = clamp((has_roughness_tex > 0.5 ? dot(texture(roughness_tex, uv), roughness_channel) * roughness_val : roughness_val) + weather_rough_add, 0.08, 0.99);
+    float rough_out = clamp((has_roughness_tex > 0.5 ? dot(texture(roughness_tex, uv), roughness_channel) * roughness_val : roughness_val) + weather_rough_add, 0.08, 0.99);
+    bool guarded_foliage = foliage_normal_guard > 0.5 && alpha_scissor_threshold > 0.001;
+    ROUGHNESS = guarded_foliage ? max(rough_out, 0.78) : rough_out;
     METALLIC = has_metallic_tex > 0.5 ? dot(texture(metallic_tex, uv), metallic_channel) * metallic_val : metallic_val;
-    SPECULAR = specular_val;
+    SPECULAR = guarded_foliage ? min(specular_val, 0.14) : specular_val;
     if (has_ao_tex > 0.5 || urban_weathering > 0.5) {
         float base_ao = has_ao_tex > 0.5 ? dot(texture(ao_tex, uv), ao_channel) : 1.0;
         AO = base_ao * weather_ao_mul;

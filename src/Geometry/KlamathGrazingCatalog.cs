@@ -43,7 +43,8 @@ public sealed record KlamathGrazingPropSpec(
     float ScaleYMult = 1f,
     bool CastShadow = true,
     bool SolidBlocker = false,
-    float BlockerShrink = 0.16f);
+    float BlockerShrink = 0.16f,
+    string? GoreSet = null);
 
 /// <summary>
 /// Pure .NET catalog mapping every verified Fallout 2 scenery FRM/PID on Klamath Grazing Area
@@ -80,8 +81,7 @@ public static class KlamathGrazingCatalog
 
     // Real extracted Fallout 4 / Fallout34 / Repository 3D assets (zero procedural/invented models!)
     public const string BookcaseAsset = PropsDir + "Kla_Prop_Bookcase.glb";
-    public const string OldMattressAsset = PropsDir + "Kla_Prop_OldMattress.glb";
-    public const string HideBedAsset = ArroyoOverhaulDir + "ArroyoHideBed.glb";
+    public const string OldDoubleBedAsset = GrazingDir + "Kla_Prop_FO4_OldDoubleBed.glb";
     public const string SquarePedestalTableAsset = GrazingDir + "Kla_Prop_F3DinerTable04.glb";
     public const string WallTorchAsset = "res://Assets/TempleOfTrials/Godot_Cega_Inca_glTF/Tocha_Parede_atorch4.gltf";
     public const string RadscorpionLimbsAsset = GrazingDir + "Kla_Item_RadscorpionClaw.glb";
@@ -105,14 +105,6 @@ public static class KlamathGrazingCatalog
     public const string TrashPileAAsset = PropsDir + "Kla_Prop_TrashPile_A.glb";
     public const string TireSingleAsset = PropsDir + "Kla_Prop_TireSingle.glb";
     public const string MetalScrapMedAsset = PropsDir + "Kla_Prop_MetalScrap_Med.glb";
-    public const string GoreBrahminAAsset = PropsDir + "Kla_Gore_BrahminButchered_A.glb";
-    public const string GoreBrahminBAsset = PropsDir + "Kla_Gore_BrahminButchered_B.glb";
-    public const string GoreBrahminExplodedAsset = PropsDir + "Kla_Gore_BrahminExploded.glb";
-    public const string GoreEntrailsAsset = PropsDir + "Kla_Gore_EntrailsHeap.glb";
-    public const string GoreBloodPoolLgAsset = PropsDir + "Kla_Gore_BloodPool_Lg.glb";
-    public const string GoreBloodPoolMdAsset = PropsDir + "Kla_Gore_BloodPool_Md.glb";
-    public const string GoreDeadBonesAsset = PropsDir + "Kla_Gore_DeadBonesBloody.glb";
-    public const string RibcageBonesAsset = ContainersDir + "BonesRibCagePelvis.glb";
 
     public static bool IsKlamathGrazingMap(int mapId) => mapId == GrazingMapId;
 
@@ -269,9 +261,10 @@ public static class KlamathGrazingCatalog
                 yaw, SinkY: 0.02f, UseGoldenGrass: true, GrassTuftCount: 1, GrassSpread: 0.0f, CastShadow: false);
 
         // --- 7. Dunton / Bugmen Shack Interior & Exterior Props ---
-        // Verified against GECKO RPU --no-walls render of klagraz.map: bed2 long axis runs N-S (along Z, YawRadians=0f).
+        // Verified against GECKO RPU --no-walls render of klagraz.map: bed2 long axis runs N-S (along Z, YawRadians=0f, headboard -Z).
+        // Authentic FO4 Base Game BedWood01.nif (old weathered wooden double bed with stained mattresses & ZERO pillows!).
         if (s == "bed2")
-            return new(OldMattressAsset, 2.05f, 0.34f, KlamathGrazingPropCategory.Furniture, "Old Mattress",
+            return new(OldDoubleBedAsset, 2.18f, 0.92f, KlamathGrazingPropCategory.Furniture, "Old Double Bed",
                 YawRadians: 0f, SinkY: 0.01f, SolidBlocker: false);
         if (s == "table2")
             return new(SquarePedestalTableAsset, 0.96f, 0.80f, KlamathGrazingPropCategory.Furniture, "Table",
@@ -342,30 +335,27 @@ public static class KlamathGrazingCatalog
             return new(FliesAnimTextureAsset, 0.65f, 0.65f, KlamathGrazingPropCategory.Flies, "Flies", CastShadow: false);
 
         // --- 9. East Radscorpion Carnage Clearing (DEDBROM1/3/4/5/6, BLOOD02/03/05/07/09, bone05) ---
+        // Uses authentic Fallout 4 gore sets & projected FO4 blood decals from Fo4GoreCatalog (zero invented meshes!).
         if (s == "dedbrom1")
-            return new(GoreBrahminAAsset, 1.95f, 0.56f, KlamathGrazingPropCategory.GoreCarcass, "Butchered Brahmin",
-                YawRadians: 0.40f, SinkY: 0.02f, PreserveNativeScale: true);
+            return new(Fo4GoreCatalog.Asset("BrahminCorpse01"), 2.10f, 0.56f, KlamathGrazingPropCategory.GoreCarcass, "Butchered Brahmin",
+                YawRadians: 0.40f, SinkY: 0.01f, GoreSet: Fo4GoreCatalog.BrahminCarcass.Name);
         if (s == "dedbrom4")
-            return new(GoreBrahminBAsset, 1.85f, 0.52f, KlamathGrazingPropCategory.GoreCarcass, "Butchered Brahmin",
-                YawRadians: 2.15f, SinkY: 0.02f, PreserveNativeScale: true);
-        if (s is "dedbrom3" or "dedbrom5")
-            return new(GoreBrahminExplodedAsset, 1.90f, 0.48f, KlamathGrazingPropCategory.GoreCarcass, "Brahmin Remains",
-                YawRadians: s == "dedbrom3" ? 1.10f : 4.20f, SinkY: 0.02f, PreserveNativeScale: true);
-        if (s == "dedbrom6")
-            return new(GoreEntrailsAsset, 1.25f, 0.32f, KlamathGrazingPropCategory.GoreCarcass, "Brahmin Remains",
-                YawRadians: 0.85f, SinkY: 0.01f, PreserveNativeScale: true);
+            return new(Fo4GoreCatalog.Asset("BrahminCorpse01"), 2.10f, 0.56f, KlamathGrazingPropCategory.GoreCarcass, "Butchered Brahmin",
+                YawRadians: 2.15f, SinkY: 0.01f, GoreSet: Fo4GoreCatalog.BrahminCarcass.Name);
+        if (s is "dedbrom3" or "dedbrom5" or "dedbrom6")
+            return new(Fo4GoreCatalog.Asset("ButcherMeat03_NoHook"), 1.90f, 0.48f, KlamathGrazingPropCategory.GoreCarcass, "Brahmin Remains",
+                YawRadians: s == "dedbrom3" ? 1.10f : (s == "dedbrom5" ? 4.20f : 0.85f), SinkY: 0.01f, GoreSet: Fo4GoreCatalog.BrahminExploded.Name);
         if (s is "blood02" or "blood03" or "blood05" or "blood07" or "blood09")
         {
             bool withBones = s is "blood07" or "blood09";
-            string bloodAsset = withBones || s == "blood05" ? GoreBloodPoolLgAsset : GoreBloodPoolMdAsset;
-            float bw = (withBones ? 1.65f : 1.32f) * scaleJitter;
-            return new(bloodAsset, bw, 0.05f, KlamathGrazingPropCategory.BloodPool,
+            float bw = (withBones ? 2.25f : (s == "blood05" ? 2.05f : 1.65f)) * scaleJitter;
+            return new(withBones ? Fo4GoreCatalog.Asset("BrahminSkull") : "", bw, 0.05f, KlamathGrazingPropCategory.BloodPool,
                 withBones ? "Blood with Bones" : "Blood Pool",
-                yaw, SinkY: 0.002f, ScaleYMult: 0.18f, CastShadow: false);
+                yaw, SinkY: 0.0f, CastShadow: withBones, GoreSet: withBones ? Fo4GoreCatalog.BoneHeap.Name : null);
         }
         if (s == "bone05")
-            return new(GoreDeadBonesAsset, 1.15f, 0.32f, KlamathGrazingPropCategory.Bones, "Carcass Bones",
-                YawRadians: 0.55f, SinkY: 0.01f, PreserveNativeScale: true);
+            return new(Fo4GoreCatalog.Asset("BrahminSkull"), 1.15f, 0.32f, KlamathGrazingPropCategory.Bones, "Carcass Bones",
+                YawRadians: 0.55f, SinkY: 0.01f, GoreSet: Fo4GoreCatalog.BoneHeap.Name);
 
         return null;
     }

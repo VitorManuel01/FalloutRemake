@@ -113,7 +113,13 @@ internal static class KlamathGrazingTests
             Assert(KlamathGrazingCatalog.TryResolveScenery("table2.frm", 0x0200012D, 25130, 1)?.AssetPath == KlamathGrazingCatalog.SquarePedestalTableAsset);
             Assert(KlamathGrazingCatalog.TryResolveScenery("atorch3.frm", 0x0200055D, 23526, 2)?.AssetPath == KlamathGrazingCatalog.WallTorchAsset);
             var bedSpec = KlamathGrazingCatalog.TryResolveScenery("bed2.frm", 0x020000CF, 24126, 3);
-            Assert(bedSpec != null && MathF.Abs(bedSpec.YawRadians) < 0.001f, $"Expected bed2 rotated N-S (YawRadians=0), got {bedSpec?.YawRadians}.");
+            Assert(bedSpec != null && bedSpec.AssetPath == KlamathGrazingCatalog.OldDoubleBedAsset && MathF.Abs(bedSpec.YawRadians) < 0.001f,
+                $"Expected bed2 mapped to FO4 OldDoubleBed rotated N-S (YawRadians=0), got {bedSpec?.AssetPath} yaw={bedSpec?.YawRadians}.");
+            Assert(KlamathGrazingCatalog.TryResolveScenery("DEDBROM1.FRM", 0x02000001, 24300, 10)?.GoreSet == Fo4GoreCatalog.BrahminCarcass.Name);
+            Assert(KlamathGrazingCatalog.TryResolveScenery("DEDBROM4.FRM", 0x02000004, 24301, 11)?.GoreSet == Fo4GoreCatalog.BrahminCarcass.Name);
+            Assert(KlamathGrazingCatalog.TryResolveScenery("DEDBROM3.FRM", 0x02000003, 24302, 12)?.GoreSet == Fo4GoreCatalog.BrahminExploded.Name);
+            Assert(KlamathGrazingCatalog.TryResolveScenery("BLOOD07.FRM", 0x02000007, 24303, 13)?.GoreSet == Fo4GoreCatalog.BoneHeap.Name);
+            Assert(KlamathGrazingCatalog.TryResolveScenery("bone05.frm", 0x02000005, 24304, 14)?.GoreSet == Fo4GoreCatalog.BoneHeap.Name);
             var trash3Spec = KlamathGrazingCatalog.TryResolveScenery("trash3.frm", KlamathGrazingCatalog.BottlesTrashPid, 24328, 4);
             Assert(trash3Spec != null && trash3Spec.Category == KlamathGrazingPropCategory.BottlesAndCans);
             Assert(KlamathGrazingCatalog.EmptyTinCan01Asset.EndsWith("Kla_Prop_FO4_TinCan01.glb", StringComparison.Ordinal));

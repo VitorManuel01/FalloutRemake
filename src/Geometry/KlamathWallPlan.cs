@@ -435,8 +435,8 @@ public static class KlamathWallBuilder
                 string sArt = StripFrm(doorArtName(obj) ?? "");
                 if (sArt is "bucksign" or "klasign2" or "klasign3" or "vicsign" or "bladsign")
                     wallMountedAvoid.Add((obj.Position, 1.45));
-                else if (sArt.StartsWith("girlp", StringComparison.Ordinal) || sArt is "wantsign" or "bath01" or "bath02")
-                    wallMountedAvoid.Add((obj.Position, 0.78));
+                else if (sArt.StartsWith("girlp", StringComparison.Ordinal) || sArt is "ripsign2" or "wantsign" or "bath01" or "bath02")
+                    wallMountedAvoid.Add((obj.Position, 0.85));
                 else if (sArt is "wlamp3" or "wlamp7")
                     wallMountedAvoid.Add((obj.Position, 0.46));
                 continue;

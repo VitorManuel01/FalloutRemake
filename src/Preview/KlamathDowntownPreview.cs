@@ -323,6 +323,7 @@ public partial class TemplePreview
 
         var propBatches = new Dictionary<string, List<Transform3D>>(StringComparer.OrdinalIgnoreCase);
         var brownBatches = new Dictionary<string, List<Transform3D>>(StringComparer.OrdinalIgnoreCase);
+        var pickShapeCache = new Dictionary<Mesh, Shape3D>();
         int warmLightsAdded = 0;
 
         // First hide invisible map blockers & unmapped auxiliary barriers/lights
@@ -611,9 +612,10 @@ public partial class TemplePreview
                 }
 
                 // Register actual placed 3D prop AABB & facing yaw for effortless Inspector Mode clicking & yellow directional circle!
+                string filterKey = "scenery";
                 Vector3 pickCenter = new(worldBounds.Position.X + worldBounds.Size.X * 0.5f, worldBounds.Position.Y, worldBounds.Position.Z + worldBounds.Size.Z * 0.5f);
                 float pickRad = Math.Clamp(MathF.Max(worldBounds.Size.X, worldBounds.Size.Z) * 0.52f, 0.45f, 1.55f);
-                var inspRec = new KlamathInspectorProp(obj, worldBounds, pickCenter, yaw, pickRad, "scenery");
+                var inspRec = new KlamathInspectorProp(obj, worldBounds, pickCenter, yaw, pickRad, filterKey);
                 foreach (string coveredKey in planned.CoveredKeys)
                     _klamathInspectorPose[coveredKey] = inspRec;
                 _klamathInspectorPicks.Add(inspRec);
@@ -621,14 +623,17 @@ public partial class TemplePreview
                 if (spec.Category == KlamathPropCategory.Signage)
                 {
                     SpawnKlamathSingleNode(propsNode, $"Sign_{obj.Source.Offset}", asset, tf, castShadow: true);
+                    RegisterKlamath3DPickForAsset(propsNode, obj, filterKey, asset, tf, pickShapeCache);
                     _klamathSignCount++;
                 }
-                else if (obj.Kind == PreviewKind.Item && planned.ArtStem is "pelt2itm" or "pelt1itm"
+                else if (obj.Kind == PreviewKind.Item && planned.ArtStem is "pelt2itm" or "pelt1itm" or "book" or "sledge"
                     && _bodies.TryGetValue(obj.Source.Key, out StaticBody3D? itemBody))
                 {
-                    // Item 17: Attach pickupable 3D Golden Gecko Pelt directly to its StaticBody3D so picking it up removes it from the floor!
+                    // Attach pickupable 3D floor items (Golden Gecko Pelt, Cat's Paw Magazine, Sledgehammer) directly to
+                    // their StaticBody3D so picking them up immediately removes the 3D mesh from the floor, plus Rule 13 3D picking!
                     Transform3D localTf = new Transform3D(Basis.Identity, -itemBody.Position) * tf;
                     SpawnKlamathSingleNode(itemBody, $"PickupItem_{obj.Source.Offset}", asset, localTf, castShadow: true);
+                    RegisterKlamath3DPickForAsset(propsNode, obj, filterKey, asset, tf, pickShapeCache);
                     _klamathPropCount++;
                 }
                 else if (spec.TintEarthBrown)
@@ -643,6 +648,8 @@ public partial class TemplePreview
                     if (!propBatches.TryGetValue(spec.AssetPath, out var plist))
                         propBatches[spec.AssetPath] = plist = new List<Transform3D>();
                     plist.Add(tf);
+                    if (planned.ArtStem == "njunk4")
+                        RegisterKlamath3DPickForAsset(propsNode, obj, filterKey, asset, tf, pickShapeCache);
                     _klamathPropCount++;
                 }
             }
@@ -884,11 +891,15 @@ public partial class TemplePreview
             return (Point(rawPos, heightOffset), defaultYaw, false);
 
         double alongVal = expectedAxis == WallAxis.X ? rawPos.X : rawPos.Z;
-        // Center wall-mounted signage cleanly into its solid bay between windows/doorways (Item 9: Blades Razors sign ID 310!)
+        // Center wide wall-mounted signs into their solid bay between windows/doorways (Blades Razors sign ID 310!),
+        // while wall posters (Pin-up, Ripper, Wanted) stay at their exact GECKO RPU hex positions and only clamp away
+        // from genuine opening overlaps so side-by-side Bathhouse lobby posters never collapse onto the same midpoint!
         if (spec.Category == KlamathPropCategory.Signage && best.Openings.Length > 0)
         {
+            bool isPoster = spec.DisplayLabel.Contains("Poster", StringComparison.Ordinal);
             double signHalf = spec.TargetWidth * 0.5;
-            bool nearOpening = best.Openings.Any(o => Math.Abs(alongVal - o.CenterAlong) < o.Width * 0.5 + signHalf + 0.65);
+            double openingPad = isPoster ? 0.08 : 0.65;
+            bool nearOpening = best.Openings.Any(o => Math.Abs(alongVal - o.CenterAlong) < o.Width * 0.5 + signHalf + openingPad);
             if (nearOpening)
             {
                 var orderedOps = best.Openings.OrderBy(o => o.CenterAlong).ToArray();
@@ -915,7 +926,7 @@ public partial class TemplePreview
 
                     var chosen = clearBays.OrderBy(b => Math.Abs(ClampIntoBay(alongVal, b, signHalf) - alongVal)).First();
 
-                    alongVal = (chosen.A1 - chosen.A0 <= spec.TargetWidth + 3.40)
+                    alongVal = (!isPoster && chosen.A1 - chosen.A0 <= spec.TargetWidth + 3.40)
                         ? 0.5 * (chosen.A0 + chosen.A1)
                         : ClampIntoBay(alongVal, chosen, signHalf);
                 }
@@ -2965,6 +2976,110 @@ public partial class TemplePreview
             ApplyFilters();
             Assert(_highlight is not { Visible: true } && _arrow is not { Visible: true },
                 "Exiting Inspector Mode must immediately hide the yellow directional gizmo.");
+
+            // --- Polish Pass Verification Close-Ups (Items 3, 4, 5, 6, 7 vs GECKO RPU!) ---
+            // Assert ripsign2 (17080), Cat's Paw Magazine (13709), Sledgehammer (14088), and njunk4 (19296) all resolved & registered!
+            PreviewObject ripperObj = _layout!.Objects.Single(o => o.Kind == PreviewKind.Scenery && o.Source.Header.Tile == 17080 && o.Source.Header.Pid == 0x02000383);
+            PreviewObject catspawObj = _layout.Objects.Single(o => o.Kind == PreviewKind.Item && o.Source.Header.Tile == 13709 && o.Source.Header.Pid == 0x000000E1);
+            PreviewObject sledgeObj = _layout.Objects.Single(o => o.Kind == PreviewKind.Item && o.Source.Header.Tile == 14088 && o.Source.Header.Pid == 0x00000006);
+            PreviewObject njunk4Obj = _layout.Objects.Single(o => o.Kind == PreviewKind.Scenery && o.Source.Header.Tile == 19296 && o.Source.Header.Pid == 0x02000112);
+            Assert(_klamathInspectorPose.ContainsKey(ripperObj.Source.Key), "Missing 3D placement for ripsign2.frm @ 17080.");
+            Assert(_klamathInspectorPose.ContainsKey(catspawObj.Source.Key), "Missing 3D placement for Cat's Paw Magazine (book.frm) @ 13709.");
+            Assert(_klamathInspectorPose.ContainsKey(sledgeObj.Source.Key), "Missing 3D placement for Sledgehammer (sledge.frm) @ 14088.");
+            Assert(_klamathInspectorPose.ContainsKey(njunk4Obj.Source.Key), "Missing 3D placement for njunk4 FO4 ScrapMetalPile @ 19296.");
+            Assert(_bodies[catspawObj.Source.Key].Visible && _bodies[sledgeObj.Source.Key].Visible,
+                $"Pickup item body hidden: catspaw={_bodies[catspawObj.Source.Key].Visible}, sledge={_bodies[sledgeObj.Source.Key].Visible}");
+            GD.Print($"POLISH_BOUNDS: ripper={_klamathInspectorPose[ripperObj.Source.Key].WorldBounds} catspaw={_klamathInspectorPose[catspawObj.Source.Key].WorldBounds} sledge={_klamathInspectorPose[sledgeObj.Source.Key].WorldBounds} njunk4={_klamathInspectorPose[njunk4Obj.Source.Key].WorldBounds}");
+
+            // P1: Blades Razors sign lowered cleanly below wall cap (hex 24530)
+            _walkerNode.Position = savedWalkerPos;
+            _occlusionDirty = true;
+            UpdateWallOcclusion();
+            await Frames(2);
+            _camera.Size = 9.0f;
+            _focus = TilePos(24530);
+            UpdateCamera();
+            await Frames(4);
+            await Capture(Path.ChangeExtension(_capture, "polish-01-blades-sign.png"));
+
+            // P2: Bathhouse sign lowered (19078) + Bathhouse North lobby posters full-sized including ripsign2 "RIPPER!" (17078/17080/17082/17068)!
+            _hud.Filters["roof"] = false;
+            ApplyFilters();
+            _camera.Size = 12.5f;
+            _focus = TilePos(18077);
+            UpdateCamera();
+            await Frames(4);
+            await Capture(Path.ChangeExtension(_capture, "polish-02-bathhouse-sign-posters-ripper.png"));
+            Vector2 ripPt = _camera.UnprojectPosition(_klamathInspectorPose[ripperObj.Source.Key].WorldBounds.GetCenter());
+            Assert(InspectorObjectAtScreen(ripPt)?.Source.Key == ripperObj.Source.Key && InteractionObjectAtScreen(ripPt)?.Source.Key == ripperObj.Source.Key,
+                $"Rule 13 3D pick failed for ripsign2 @ 17080: insp={InspectorObjectAtScreen(ripPt)?.Source.Key ?? "null"}, game={InteractionObjectAtScreen(ripPt)?.Source.Key ?? "null"}.");
+
+            // P3: Vic's Traders sign lowered (17458)
+            _hud.Filters["roof"] = true;
+            ApplyFilters();
+            _camera.Size = 9.5f;
+            _focus = TilePos(17458);
+            UpdateCamera();
+            await Frames(4);
+            await Capture(Path.ChangeExtension(_capture, "polish-03-vics-sign.png"));
+
+            // P4: Cat's Paw Magazine (FO4 MagazineGecko_Open @ 13709 inside outhouse right in front of toilet — player stands 0.8m SW at 13710 so cutout opens wall cleanly!)
+            _hud.Filters["roof"] = false;
+            ApplyFilters();
+            _walkerNode.Position = TilePos(13710);
+            _occlusionDirty = true;
+            UpdateWallOcclusion();
+            await Frames(3);
+            _camera.Size = 4.2f;
+            _focus = _klamathInspectorPose[catspawObj.Source.Key].WorldBounds.GetCenter();
+            UpdateCamera();
+            await Frames(4);
+            await Capture(Path.ChangeExtension(_capture, "polish-04-catspaw-magazine.png"));
+            Vector2 magPt = _camera.UnprojectPosition(_klamathInspectorPose[catspawObj.Source.Key].WorldBounds.GetCenter());
+            Assert(InspectorObjectAtScreen(magPt)?.Source.Key == catspawObj.Source.Key && InteractionObjectAtScreen(magPt)?.Source.Key == catspawObj.Source.Key,
+                $"Rule 13 3D pick failed for Cat's Paw Magazine @ 13709: insp={InspectorObjectAtScreen(magPt)?.Source.Key ?? "null"}, game={InteractionObjectAtScreen(magPt)?.Source.Key ?? "null"}.");
+
+            // P5: Sledgehammer (FO4 Sledgehammer @ 14088 on slaughterhouse floor beside Butcher Table — player stands clear!)
+            _walkerNode.Position = savedWalkerPos;
+            _occlusionDirty = true;
+            UpdateWallOcclusion();
+            await Frames(2);
+            _camera.Size = 4.6f;
+            _focus = _klamathInspectorPose[sledgeObj.Source.Key].WorldBounds.GetCenter();
+            UpdateCamera();
+            await Frames(4);
+            await Capture(Path.ChangeExtension(_capture, "polish-05-sledgehammer.png"));
+            Vector2 sledgePt = _camera.UnprojectPosition(_klamathInspectorPose[sledgeObj.Source.Key].WorldBounds.GetCenter());
+            Assert(InspectorObjectAtScreen(sledgePt)?.Source.Key == sledgeObj.Source.Key && InteractionObjectAtScreen(sledgePt)?.Source.Key == sledgeObj.Source.Key,
+                $"Rule 13 3D pick failed for Sledgehammer @ 14088: insp={InspectorObjectAtScreen(sledgePt)?.Source.Key ?? "null"}, game={InteractionObjectAtScreen(sledgePt)?.Source.Key ?? "null"}.");
+
+            // P6: njunk4 FO4 ScrapMetalPile at 19296 (exterior), plus 21121 & 22560 (with roofs off so interior/ruin overhang is unobstructed!)
+            _hud.Filters["roof"] = true;
+            ApplyFilters();
+            _camera.Size = 8.4f;
+            _focus = TilePos(19296);
+            UpdateCamera();
+            await Frames(4);
+            await Capture(Path.ChangeExtension(_capture, "polish-06-wanted-njunk4.png"));
+            Vector2 nj4Pt = _camera.UnprojectPosition(_klamathInspectorPose[njunk4Obj.Source.Key].WorldBounds.GetCenter());
+            Assert(InspectorObjectAtScreen(nj4Pt)?.Source.Key == njunk4Obj.Source.Key && InteractionObjectAtScreen(nj4Pt)?.Source.Key == njunk4Obj.Source.Key,
+                $"Rule 13 3D pick failed for njunk4 @ 19296: insp={InspectorObjectAtScreen(nj4Pt)?.Source.Key ?? "null"}, game={InteractionObjectAtScreen(nj4Pt)?.Source.Key ?? "null"}.");
+
+            _hud.Filters["roof"] = false;
+            ApplyFilters();
+            _camera.Size = 7.6f;
+            _focus = TilePos(21121);
+            UpdateCamera();
+            await Frames(4);
+            await Capture(Path.ChangeExtension(_capture, "polish-06b-njunk4-21121.png"));
+
+            _camera.Size = 7.6f;
+            _focus = TilePos(22560);
+            UpdateCamera();
+            await Frames(4);
+            await Capture(Path.ChangeExtension(_capture, "polish-06c-njunk4-22560.png"));
+            _hud.Filters["roof"] = true;
+            ApplyFilters();
         }
 
         _walkerNode.Position = savedWalkerPos;

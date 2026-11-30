@@ -238,7 +238,7 @@ public static class KlamathSceneryCatalog
 
         int v = Math.Abs(tileSeed);
 
-        // --- 1. Exclusive Klamath Downtown 3D Signage, Posters & Velvet Elvis ---
+        // --- 1. Exclusive Klamath Downtown 3D Signage, Posters & Velvet Elvis (Verified vs GECKO RPU!) ---
         switch (s)
         {
             case "bucksign":
@@ -246,21 +246,23 @@ public static class KlamathSceneryCatalog
             case "klasign2":
                 return new(SignDir + "Kla_Sign_GoldenGecko.glb", 1.95f, 1.20f, KlamathPropCategory.Signage, "Golden Gecko Sign", YawRadians: 0f, HeightOffset: 0.92f, WallMounted: true, PreserveNativeScale: true);
             case "klasign3":
-                return new(SignDir + "Kla_Sign_Bathhouse.glb", 1.48f, 0.56f, KlamathPropCategory.Signage, "Bathhouse Sign", YawRadians: 0f, HeightOffset: 1.56f, WallMounted: true, PreserveNativeScale: true);
+                return new(SignDir + "Kla_Sign_Bathhouse.glb", 1.48f, 0.56f, KlamathPropCategory.Signage, "Bathhouse Sign", YawRadians: 0f, HeightOffset: 1.06f, WallMounted: true, PreserveNativeScale: true);
             case "vicsign":
-                return new(SignDir + "Kla_Sign_Vics.glb", 0.86f, 0.82f, KlamathPropCategory.Signage, "Vic's Traders Sign", YawRadians: -HalfPi, HeightOffset: 1.38f, WallMounted: true, PreserveNativeScale: true);
+                return new(SignDir + "Kla_Sign_Vics.glb", 0.86f, 0.82f, KlamathPropCategory.Signage, "Vic's Traders Sign", YawRadians: -HalfPi, HeightOffset: 0.94f, WallMounted: true, PreserveNativeScale: true);
             case "bladsign":
-                return new(SignDir + "Kla_Sign_BladesRazors.glb", 2.55f, 1.64f, KlamathPropCategory.Signage, "Blades Razors Billboard", YawRadians: 0f, HeightOffset: 0.92f, WallMounted: true, PreserveNativeScale: true);
+                return new(SignDir + "Kla_Sign_BladesRazors.glb", 2.55f, 1.64f, KlamathPropCategory.Signage, "Blades Razors Billboard", YawRadians: 0f, HeightOffset: 0.40f, WallMounted: true, PreserveNativeScale: true);
             case "posts":
                 return new(SignDir + "Kla_Sign_BulletinBoard.glb", 0.78f, 1.24f, KlamathPropCategory.Signage, "Klamath Bulletin Board", YawRadians: -MathF.PI * 0.22f, HeightOffset: 0f, PreserveNativeScale: true);
             case "wantsign":
-                return new(SignDir + "Kla_Sign_Wanted.glb", 0.44f, 0.62f, KlamathPropCategory.Signage, "Wanted Poster", YawRadians: 0f, HeightOffset: 1.45f, WallMounted: true, PreserveNativeScale: true);
+                return new(SignDir + "Kla_Sign_Wanted.glb", 0.82f, 1.14f, KlamathPropCategory.Signage, "Wanted Poster", YawRadians: 0f, HeightOffset: 1.00f, WallMounted: true, PreserveNativeScale: false);
             case "girlp005":
-                return new(SignDir + "Kla_Poster_Pinup01.glb", 0.52f, 0.69f, KlamathPropCategory.Signage, "Pin-up Poster", YawRadians: 0f, HeightOffset: 1.42f, WallMounted: true, PreserveNativeScale: true);
+                return new(SignDir + "Kla_Poster_Pinup01.glb", 1.12f, 1.52f, KlamathPropCategory.Signage, "Pin-up Poster", YawRadians: 0f, HeightOffset: 0.72f, WallMounted: true, PreserveNativeScale: false);
             case "girlp011":
-                return new(SignDir + "Kla_Poster_Pinup02.glb", 0.48f, 0.67f, KlamathPropCategory.Signage, "Pin-up Poster", YawRadians: 0f, HeightOffset: 1.42f, WallMounted: true, PreserveNativeScale: true);
+                return new(SignDir + "Kla_Poster_Pinup02.glb", 1.08f, 1.52f, KlamathPropCategory.Signage, "Pin-up Poster", YawRadians: 0f, HeightOffset: 0.72f, WallMounted: true, PreserveNativeScale: false);
             case "girlp017":
-                return new(SignDir + "Kla_Poster_Pinup03.glb", 0.52f, 0.66f, KlamathPropCategory.Signage, "Pin-up Poster", YawRadians: 0f, HeightOffset: 1.42f, WallMounted: true, PreserveNativeScale: true);
+                return new(SignDir + "Kla_Poster_Pinup03.glb", 1.12f, 1.50f, KlamathPropCategory.Signage, "Pin-up Poster", YawRadians: 0f, HeightOffset: 0.72f, WallMounted: true, PreserveNativeScale: false);
+            case "ripsign2":
+                return new(SignDir + "Kla_Poster_Ripper.glb", 1.12f, 1.58f, KlamathPropCategory.Signage, "Ripper Poster", YawRadians: 0f, HeightOffset: 0.70f, WallMounted: true, PreserveNativeScale: false);
             case "elvis":
                 return new(SignDir + "Kla_Item_ElvisPainting.glb", 0.68f, 0.05f, KlamathPropCategory.Signage, "Velvet Elvis Painting", YawRadians: -MathF.PI * 0.18f, HeightOffset: 0.025f, PreserveNativeScale: true, AvoidWallClip: true);
         }
@@ -463,7 +465,7 @@ public static class KlamathSceneryCatalog
         if (s == "njunk2")
             return new(PropsDir + "Kla_Prop_BigJunkRockPileB.glb", 2.55f, 1.38f, KlamathPropCategory.Clutter, "Junk & Rubble Mound", YawRadians: (v % 6) * 0.85f + 0.6f, PreserveNativeScale: true, AvoidWallClip: true);
         if (s == "njunk4")
-            return new(PropsDir + "Kla_Prop_LeaningWoodBoards.glb", 1.20f, 1.22f, KlamathPropCategory.Clutter, "Old Wood Boards", YawRadians: (v % 4) * HalfPi, PreserveNativeScale: true, SnapBackToWall: true);
+            return new(PropsDir + "Kla_Prop_FO4_ScrapMetalPile.glb", 1.48f, 0.86f, KlamathPropCategory.Clutter, "Scrap Metal Pile", YawRadians: (v % 4) * HalfPi + 0.35f, AvoidWallClip: true);
         if (s == "junk5")
             return new(PropsDir + "Kla_Prop_CarPartsA.glb", 1.65f, 0.80f, KlamathPropCategory.Clutter, "Car Scrap Parts", YawRadians: (v % 6) * 1.04f, PreserveNativeScale: true, AvoidWallClip: true);
         if (s == "junk3")
@@ -544,8 +546,10 @@ public static class KlamathSceneryCatalog
             return new(ArroyoOverhaulDir + "ArroyoGardenPlanks.glb", 2.85f, 0.16f, KlamathPropCategory.Clutter, "Bundled Planks", YawRadians: 0.12f);
         if (s is "rake1" or "rake3")
             return new(ArroyoOverhaulDir + "ArroyoShovel.glb", 0.32f, 1.25f, KlamathPropCategory.Clutter, "Tool");
+        if (s == "book")
+            return new(PropsDir + "Kla_Item_FO4_Magazine.glb", 0.56f, 0.06f, KlamathPropCategory.Clutter, "Cat's Paw Magazine", YawRadians: 0.45f, HeightOffset: 0.045f, AvoidWallClip: true);
         if (s == "sledge")
-            return new(ArroyoOverhaulDir + "ArroyoShovel.glb", 0.30f, 0.96f, KlamathPropCategory.Clutter, "Sledgehammer", YawRadians: 0.6f, HeightOffset: 0.04f, TiltRollRadians: 1.50f);
+            return new(PropsDir + "Kla_Item_FO4_Sledgehammer.glb", 1.18f, 0.26f, KlamathPropCategory.Clutter, "Sledgehammer", YawRadians: 0.75f, HeightOffset: 0.028f, AvoidWallClip: true);
 
         // Brahmin pen dung / organic mire (earth-brown tinted, never neon toxic green)
         if (s.StartsWith("mstr", StringComparison.Ordinal))
@@ -554,7 +558,7 @@ public static class KlamathSceneryCatalog
         // Decals, ambient insects/smoke, flat dirt spots -> suppress cylinder stand-ins cleanly
         if (s.StartsWith("weed", StringComparison.Ordinal) || s.StartsWith("flies", StringComparison.Ordinal)
             || s.StartsWith("smoke", StringComparison.Ordinal) || s.StartsWith("graf", StringComparison.Ordinal)
-            || s.StartsWith("arwlsc", StringComparison.Ordinal) || s.StartsWith("ripsign", StringComparison.Ordinal))
+            || s.StartsWith("arwlsc", StringComparison.Ordinal))
             return new("", 0f, 0f, KlamathPropCategory.SuppressOnly, "Ground Detail");
 
         return null;
@@ -732,6 +736,16 @@ public static class KlamathSceneryCatalog
             {
                 pos = new GroundPoint(-2.35, -41.65);
                 propSpec = propSpec with { TargetWidth = 1.62f, TargetHeight = 0.92f, PreserveNativeScale = false, AvoidWallClip = true };
+            }
+            // Keep Outhouse Cat's Paw Magazine (13709) cleanly in front of the toilet bowl (matching GECKO RPU)
+            // and Slaughterhouse Sledgehammer (14088) lying completely clear in front of the Butcher Table & Blood Barrels!
+            else if (stem == "book" && tile == 13709)
+            {
+                pos = new GroundPoint(pos.X - 0.14, pos.Z + 0.12);
+            }
+            else if (stem == "sledge" && tile == 14088)
+            {
+                pos = new GroundPoint(pos.X + 0.72, pos.Z + 1.42);
             }
             else if (occ.Count > 0)
             {
