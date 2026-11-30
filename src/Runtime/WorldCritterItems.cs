@@ -3,16 +3,18 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json.Serialization;
+using FalloutRemake.Geometry;
 using FalloutRemake.Import;
 using FalloutRemake.Runtime.Combat;
 
 namespace FalloutRemake.Runtime;
 
 /// <summary>
-/// Units critters of one area used up in fights (optional, inside v14): drugs they took and weapons they threw left their
-/// MAP inventories, so a load neither gives them back nor leaves them on the bodies.
+/// Units critters of one area used up in fights (optional, inside v14): the drugs they took left their MAP inventories.
+/// <see cref="Released"/>: units of their own MAP items they threw, which lie on the ground (ground rows) or went on.
 /// </summary>
-public sealed record SavedCritterItems([property: JsonRequired] int Map, [property: JsonRequired] ConsumedItem[] Rows);
+public sealed record SavedCritterItems([property: JsonRequired] int Map, [property: JsonRequired] ConsumedItem[] Rows,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ConsumedItem[]? Released = null);
 
 public sealed partial class WorldSession
 {
@@ -36,7 +38,7 @@ public sealed partial class WorldSession
 
     /// <summary>
     /// What _ai_check_drugs reads of a map critter: every drug stack it carries (item subtype 2), in inventory order, with
-    /// the units it still holds. A drug whose PRO cannot be read is left out.
+    /// the units it still holds, then the drugs stored with it. A drug whose PRO cannot be read is left out.
     /// </summary>
     internal void EquipCarriedDrugs(CombatantState foe, int map, MapObject critter)
     {
@@ -44,35 +46,197 @@ public sealed partial class WorldSession
         if (!_areas.TryGetValue(map, out WorldArea? area)) return;
         var drugs = new List<CombatDrug>();
         foreach (InventoryEntry entry in critter.Inventory)
-        {
-            if (area.Items.PrototypeOf(entry.Object) is not { Type: 0, Subtype: DrugPrototypeData.Subtype } prototype
-                || area.Items.Balance(critter.Key, entry.Object.Key) is not { Remaining: > 0 and var remaining }) continue;
-            try { drugs.Add(new CombatDrug(entry.Object.Key, DrugPrototypeData.Read(prototype), remaining)); }
-            catch (InvalidDataException) { }
-        }
+            if (area.Items.Balance(critter.Key, entry.Object.Key) is { Remaining: > 0 and var remaining } && DrugOf(area.Items.PrototypeOf(entry.Object)) is { } data)
+                drugs.Add(new CombatDrug(entry.Object.Key, data, remaining));
+        foreach (var (sourceMap, row, key) in StoredWithCritter(critter.Key))
+            if (DrugOf(_areas[sourceMap].Items.PrototypeOf(_areas[sourceMap].Items.Source(row.OwnerKey, row.ItemKey)!)) is { } data)
+                drugs.Add(new CombatDrug(key, data, row.Quantity));
         foe.CarriedDrugs = drugs;
     }
 
-    // The units a fight's critters used: the drugs they took and the weapons they threw, by item key.
-    private static IEnumerable<(string Critter, string Item, int Units)> UsedByFoes(CombatSession fight) =>
-        fight.Combatants.Where(c => !c.PlayerControlled).SelectMany(c => c.CarriedDrugs.Where(d => d.Taken > 0).Select(d => (c.Id, d.ItemKey, d.Taken))
-            .Concat(c.ThrownUnits.Where(t => t.Value > 0).Select(t => (c.Id, t.Key, t.Value))));
+    private static DrugPrototypeData? DrugOf(Prototype? prototype)
+    {
+        if (prototype is not { Type: 0, Subtype: DrugPrototypeData.Subtype }) return null;
+        try { return DrugPrototypeData.Read(prototype); } catch (InvalidDataException) { return null; }
+    }
 
-    // Those units are still in the critters' inventories (nothing else took them meanwhile).
-    private bool FoeItemsValid(CombatSession fight) => UsedByFoes(fight).All(u =>
-        Current.Items.Balance(u.Critter, u.Item) is { Remaining: var remaining } && remaining >= u.Units);
+    // Where an item a fight's critter holds or may pick up is: its own MAP item, a stored row with it (planted, or picked up
+    // before), a ground row of this map (kept by the area of its source), or a loose floor item of this map.
+    private abstract record FightItem;
+    private sealed record OwnItem(string Critter, string ItemKey) : FightItem;
+    private sealed record StoredItemWith(int SourceMap, string OwnerKey, string ItemKey, string Critter) : FightItem;
+    private sealed record GroundItemAt(int SourceMap, string OwnerKey, string ItemKey, ActorLocation Place) : FightItem;
+    private sealed record FloorItem(string OwnerKey, string ItemKey) : FightItem;
+    private readonly Dictionary<string, FightItem> _fightItems = new(StringComparer.Ordinal);
 
-    // Applying a fight: what its critters used up leaves their inventories.
+    // The rows stored with a critter of this map, with the key the fight knows them by.
+    private IEnumerable<(int SourceMap, StoredItem Row, string Key)> StoredWithCritter(string critter)
+    {
+        foreach (WorldArea area in Areas)
+        {
+            int sourceMap = area.Map.Prefix.Header.MapIndex;
+            foreach (StoredItem row in area.Items.Stored.Where(r => r.DestinationMap == CurrentMap && r.DestinationOwnerKey == critter && r.Quantity > 0))
+            {
+                string key = StoredKey(sourceMap, row);
+                _fightItems[key] = new StoredItemWith(sourceMap, row.OwnerKey, row.ItemKey, critter);
+                yield return (sourceMap, row, key);
+            }
+        }
+    }
+
+    private static string GroundKey(int sourceMap, GroundItem row) =>
+        $"ground:{sourceMap}:{row.Place.Map}:{row.Place.Elevation}:{row.Place.Hex}:{row.OwnerKey}:{row.ItemKey}";
+
+    /// <summary>
+    /// The items lying on this map that a fight's critter may find (_ai_search_environ): the ground rows of every area
+    /// placed here and the loose floor items the dude could take, weapons and drugs only.
+    /// </summary>
+    private IEnumerable<CombatGroundItem> FightGroundItems()
+    {
+        var items = new List<CombatGroundItem>();
+        foreach (WorldArea area in Areas)
+        {
+            int sourceMap = area.Map.Prefix.Header.MapIndex;
+            foreach (GroundItem row in area.Items.CaptureGround().Where(r => r.Place.Map == CurrentMap))
+                if (area.Items.Source(row.OwnerKey, row.ItemKey) is { } source
+                    && GroundItemOf(GroundKey(sourceMap, row), sourceMap, source, area.Items.PrototypeOf(source), row.Quantity, row.Place.Hex, row.Place.Elevation) is { } item)
+                {
+                    _fightItems[item.Key] = new GroundItemAt(sourceMap, row.OwnerKey, row.ItemKey, row.Place);
+                    items.Add(item);
+                }
+        }
+        foreach (MapObject loose in Current.Map.ObjectLayers.SelectMany(l => l.Objects).Where(o => Current.Items.IsFloorItem(o.Key)
+            && Current.Items.ContainerStatus(o.Key) == ItemTakeStatus.Ready))
+            foreach (ContainerItem content in Current.Items.Contents(loose.Key).Where(c => c.Quantity > 0))
+                if (GroundItemOf($"floor:{loose.Key}", CurrentMap, content.Source, Current.Items.PrototypeOf(content.Source), content.Quantity,
+                    loose.Header.Tile, loose.Header.Elevation) is { } item)
+                {
+                    _fightItems[item.Key] = new FloorItem(loose.Key, content.Source.Key);
+                    items.Add(item);
+                }
+        return items;
+    }
+
+    private CombatGroundItem? GroundItemOf(string key, int map, MapObject source, Prototype? prototype, int quantity, int hex, int elevation)
+    {
+        if (!HexNavigation.Valid(hex) || quantity <= 0) return null;
+        if (DrugOf(prototype) is { } drug) return new CombatGroundItem(key, hex, elevation, source.Header.Pid, quantity) { Drug = drug };
+        if (CarriedWeaponOf(map, key, source, prototype, quantity, quantity, null) is not { } weapon) return null;
+        return new CombatGroundItem(key, hex, elevation, source.Header.Pid, quantity)
+            { Weapon = weapon, AnimationCode = weapon.Primary.AnimationCode, PrimaryMode = weapon.PrimaryMode, SecondaryMode = weapon.SecondaryMode };
+    }
+
+    /// <summary>The fight's critters picked up this ground row: the dude cannot take it meanwhile.</summary>
+    private bool GroundTakenInFight(int sourceMap, GroundItem row) => _activeFight?.GroundTakenInFight(GroundKey(sourceMap, row)) == true;
+    public bool IsGroundItemTakenInFight(int sourceMap, GroundItem row) => GroundTakenInFight(sourceMap, row);
+
+    // Before the fight applies: what its critters did with items can still be done (nothing else took those units).
+    private bool FoeItemsValid(CombatSession fight)
+    {
+        var own = new Dictionary<(string, string), int>();
+        var stored = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (CritterItemMove move in fight.ItemMoves)
+        {
+            if (move.Kind == CritterItemMoveKind.PickUp)
+            {
+                bool present = _fightItems.GetValueOrDefault(move.ItemKey) switch
+                {
+                    GroundItemAt g => _areas.TryGetValue(g.SourceMap, out var a) && a.Items.CaptureGround().Any(r => r.OwnerKey == g.OwnerKey && r.ItemKey == g.ItemKey && r.Place == g.Place),
+                    FloorItem f => Current.Items.Contents(f.OwnerKey).Any(c => c.Source.Key == f.ItemKey && c.Quantity >= move.Quantity),
+                    null => move.ItemKey.StartsWith("thrown:", StringComparison.Ordinal),
+                    _ => false
+                };
+                if (!present) return false;
+            }
+            else if (_fightItems.GetValueOrDefault(move.ItemKey) is StoredItemWith s)
+                stored[move.ItemKey] = stored.GetValueOrDefault(move.ItemKey) + move.Quantity;
+            else if (!_fightItems.ContainsKey(move.ItemKey) && !move.ItemKey.StartsWith("thrown:", StringComparison.Ordinal)
+                && fight.ItemMoves.All(m => m.Kind != CritterItemMoveKind.PickUp || m.ItemKey != move.ItemKey))
+                own[(move.CritterId, move.ItemKey)] = own.GetValueOrDefault((move.CritterId, move.ItemKey)) + move.Quantity;
+        }
+        return own.All(u => Current.Items.Balance(u.Key.Item1, u.Key.Item2) is { Remaining: var r } && r >= u.Value)
+            && stored.All(u => _fightItems[u.Key] is StoredItemWith s && _areas[s.SourceMap].Items.Stored
+                .FirstOrDefault(r => r.OwnerKey == s.OwnerKey && r.ItemKey == s.ItemKey && r.DestinationMap == CurrentMap && r.DestinationOwnerKey == s.Critter) is { } row
+                && row.Quantity >= u.Value);
+    }
+
+    /// <summary>
+    /// Applying a fight: what its critters did with items, in order. A pick-up takes the ground row (or the floor item) and
+    /// stores it with the critter; its own thrown units go back to its inventory. A throw leaves a unit on the landing hex:
+    /// from its own MAP item (ReleaseByCritter) or from what is stored with it. A drug leaves its inventory: its own item
+    /// (UseByCritter) or a stored unit, consumed.
+    /// </summary>
     private void CommitFoeItems(CombatSession fight)
     {
-        foreach (var (critter, item, units) in UsedByFoes(fight))
-            if (!Current.Items.UseByCritter(critter, item, units))
-                throw new InvalidOperationException("An item a critter used is no longer in its inventory.");
+        var where = new Dictionary<string, FightItem>(_fightItems, StringComparer.Ordinal);
+        void Fail() => throw new InvalidOperationException("An item a critter used or picked up is no longer where the fight left it.");
+        StoredItem StoredRow(StoredItemWith s) => _areas[s.SourceMap].Items.Stored.FirstOrDefault(r => r.OwnerKey == s.OwnerKey && r.ItemKey == s.ItemKey
+            && r.DestinationMap == CurrentMap && r.DestinationOwnerKey == s.Critter) ?? throw new InvalidOperationException("A stored item is gone.");
+        for (int i = 0; i < fight.ItemMoves.Count; i++)
+        {
+            CritterItemMove move = fight.ItemMoves[i];
+            FightItem item = where.GetValueOrDefault(move.ItemKey) ?? new OwnItem(move.CritterId, move.ItemKey);
+            switch (move.Kind)
+            {
+                case CritterItemMoveKind.PickUp when item is GroundItemAt g:
+                {
+                    ItemTransferSession items = _areas[g.SourceMap].Items;
+                    GroundItem row = items.CaptureGround().FirstOrDefault(r => r.OwnerKey == g.OwnerKey && r.ItemKey == g.ItemKey && r.Place == g.Place) ?? throw new InvalidOperationException("A ground item is gone.");
+                    if (g.SourceMap == CurrentMap && row.OwnerKey == move.CritterId && items.ReleasedQuantity(row.ItemKey) >= row.Quantity && items.Unrelease(row))
+                        where[move.ItemKey] = new OwnItem(move.CritterId, row.ItemKey);
+                    else
+                    {
+                        if (items.PickUp(row) != ItemTakeStatus.Ready) Fail();
+                        items.Store(row.OwnerKey, row.ItemKey, row.Quantity, CurrentMap, move.CritterId);
+                        where[move.ItemKey] = new StoredItemWith(g.SourceMap, row.OwnerKey, row.ItemKey, move.CritterId);
+                    }
+                    break;
+                }
+                case CritterItemMoveKind.PickUp when item is FloorItem f:
+                    if (!Current.Items.TakeForCritter(f.OwnerKey, f.ItemKey, move.Quantity)) Fail();
+                    Current.Items.Store(f.OwnerKey, f.ItemKey, move.Quantity, CurrentMap, move.CritterId);
+                    where[move.ItemKey] = new StoredItemWith(CurrentMap, f.OwnerKey, f.ItemKey, move.CritterId);
+                    break;
+                case CritterItemMoveKind.Throw:
+                {
+                    var place = new ActorLocation(CurrentMap, move.Elevation, move.LandingHex, 0);
+                    if (item is OwnItem own)
+                    {
+                        if (!Current.Items.ReleaseByCritter(own.Critter, own.ItemKey, place)) Fail();
+                        where[$"thrown:{i}"] = new GroundItemAt(CurrentMap, own.Critter, own.ItemKey, place);
+                    }
+                    else if (item is StoredItemWith s)
+                    {
+                        ItemTransferSession items = _areas[s.SourceMap].Items;
+                        items.Retrieve(StoredRow(s), 1);
+                        if (items.Drop(s.OwnerKey, s.ItemKey, place) != ItemUseStatus.Ready) Fail();
+                        where[$"thrown:{i}"] = new GroundItemAt(s.SourceMap, s.OwnerKey, s.ItemKey, place);
+                    }
+                    else Fail();
+                    break;
+                }
+                case CritterItemMoveKind.Drug:
+                    if (item is OwnItem mine) { if (!Current.Items.UseByCritter(mine.Critter, mine.ItemKey, move.Quantity)) Fail(); }
+                    else if (item is StoredItemWith s)
+                    {
+                        ItemTransferSession items = _areas[s.SourceMap].Items;
+                        items.Retrieve(StoredRow(s), move.Quantity);
+                        if (items.ConsumeCarried(s.OwnerKey, s.ItemKey, move.Quantity) != ItemUseStatus.Ready) Fail();
+                    }
+                    else Fail();
+                    break;
+                default:
+                    Fail();
+                    break;
+            }
+        }
+        _fightItems.Clear();
     }
 
     private SavedCritterItems[]? CaptureCritterUsed()
     {
-        var rows = Areas.Select(a => new SavedCritterItems(a.Map.Prefix.Header.MapIndex, a.Items.CaptureCritterUsed())).Where(r => r.Rows.Length > 0).ToArray();
+        var rows = Areas.Select(a => new SavedCritterItems(a.Map.Prefix.Header.MapIndex, a.Items.CaptureCritterUsed(),
+            a.Items.CaptureReleased() is { Length: > 0 } released ? released : null)).Where(r => r.Rows.Length > 0 || r.Released != null).ToArray();
         return rows.Length == 0 ? null : rows;
     }
 
@@ -81,9 +245,14 @@ public sealed partial class WorldSession
         var seen = new HashSet<int>();
         foreach (SavedCritterItems row in saved ?? Array.Empty<SavedCritterItems>())
         {
-            if (row?.Rows == null || !seen.Add(row.Map) || !_areas.TryGetValue(row.Map, out WorldArea? area))
-                throw new InvalidDataException("Checkpoint critter drugs name an unknown or repeated area.");
+            if (row?.Rows == null || row.Released is { Length: 0 } || !seen.Add(row.Map) || !_areas.TryGetValue(row.Map, out WorldArea? area))
+                throw new InvalidDataException("Checkpoint critter items name an unknown or repeated area.");
             area.Items.RestoreCritterUsed(row.Rows);
+            if (row.Released != null) area.Items.RestoreReleased(row.Released);
         }
     }
+
+    /// <summary>A critter of this map that may hold stored items it picked up.</summary>
+    private bool CritterPickupDestination(int map, string owner) => _areas.TryGetValue(map, out var area)
+        && area.Map.AllObjects.Any(o => o.Key == owner && o.Header.Pid >> 24 == 1);
 }

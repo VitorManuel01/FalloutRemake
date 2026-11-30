@@ -112,6 +112,14 @@ public sealed class CombatantState
         HitPoints = Math.Min(HitPoints, Stats.MaxHitPoints);
     }
 
+    /// <summary>
+    /// artExists for this critter's art with a weapon's animation code and attack mode (_ai_can_use_weapon), for weapons
+    /// it may pick up; null counts every animation as present.
+    /// </summary>
+    public Func<int, WeaponAttackMode, bool>? Animates { get; internal set; }
+    /// <summary>CE aiInfoGetLastItem: the ground item it walked toward but could not reach, sought again next turn.</summary>
+    internal string? LastItem { get; set; }
+
     /// <summary>PRO body type (critterGetBodyType): 0 biped, 1 quadruped, 2 robotic.</summary>
     public int BodyType { get; init; }
     /// <summary>The critter's art has the bare-handed punch (ANIM_THROW_PUNCH with no weapon), which _ai_try_attack checks.</summary>
@@ -365,4 +373,7 @@ public sealed record CarriedWeapon(string ItemKey, CombatWeapon Primary, CombatW
     public int Quantity { get; init; } = 1;
     public bool PrimaryAnimates { get; init; } = true;
     public bool SecondaryAnimates { get; init; } = true;
+    /// <summary>The PRO's attack modes (for the art check of a critter that picks it up).</summary>
+    public WeaponAttackMode PrimaryMode { get; init; }
+    public WeaponAttackMode SecondaryMode { get; init; }
 }

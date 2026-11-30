@@ -149,7 +149,7 @@ public sealed partial class WorldSession
                     || KlamathBoxDestination(row.DestinationMap, row.DestinationOwnerKey);
                 bool sameOwner = row.DestinationMap == area.Map && row.DestinationOwnerKey == row.OwnerKey;
                 return (npc || CompanionStorageDestination(row.DestinationMap, row.DestinationOwnerKey)
-                    || ValidStorageDestination(row.DestinationMap, row.DestinationOwnerKey))
+                    || ValidStorageDestination(row.DestinationMap, row.DestinationOwnerKey) || CritterPickupDestination(row.DestinationMap, row.DestinationOwnerKey))
                     && (!sameOwner || npc && items.IsGrant(row.ItemKey));
             });
         }

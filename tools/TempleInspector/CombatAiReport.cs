@@ -111,7 +111,15 @@ internal static class CombatAiReport
                     Drugs = o.Inventory.Where(e => Kind(e.Object) == "drug").Select(e => $"{e.Object.Header.Pid:X}x{e.Quantity}").ToArray() };
             }).Where(g => g.Drugs.Length > 0 || g.Weapons.Length > 1 || g.Weapons.Length == 1 && !g.Weapons[0].Contains("Rx")).ToArray();
             if (gear.FirstOrDefault(g => g.Art == null) is { } unnamed) throw new InvalidDataException($"Map {id}: critter {unnamed.Pid} has no critters.lst art name.");
-            return (object)new { Map = id, Critters = critters.Length, Rows = rows, Gear = gear };
+            // _ai_search_environ reads the items lying on the critter's elevation (objectListCreate OBJ_TYPE_ITEM) within PE + 5
+            // hexes: weapons, ammunition, drugs and misc items. Here, those on the floor of the MAP and the bipeds near them.
+            var floor = map.ObjectLayers.SelectMany(l => l.Objects).Where(o => o.Header.Pid >> 24 == 0 && o.Header.Tile >= 0
+                    && (o.Header.Flags & 0x1) == 0 && prototypes.Get(o.Header.Pid).Subtype is 2 or 3 or 4 or 5)
+                .Select(o => new { o.Key, Pid = $"{o.Header.Pid:X}", Subtype = prototypes.Get(o.Header.Pid).Subtype, o.Header.Tile, o.Header.Elevation,
+                    Bipeds = critters.Count(c => c.Header.Elevation == o.Header.Elevation && CritterPrototypeData.Read(prototypes.Get(c.Header.Pid)).BodyType == 0
+                        && FalloutRemake.Geometry.FalloutGrid.Distance(c.Header.Tile, o.Header.Tile) <= CritterPrototypeData.Read(prototypes.Get(c.Header.Pid)).BaseStat(1) + 5) })
+                .Where(o => o.Subtype != 5 || o.Bipeds > 0).ToArray();
+            return (object)new { Map = id, Critters = critters.Length, Rows = rows, Gear = gear, Floor = floor };
         }).ToArray();
     }
 }

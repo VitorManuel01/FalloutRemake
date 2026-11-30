@@ -145,7 +145,9 @@ public sealed partial class ItemTransferSession
         ArgumentNullException.ThrowIfNull(place);
         if (quantity <= 0 || !HexNavigation.Valid(place.Hex) || place.Elevation is < 0 or > 2) return ItemUseStatus.InvalidState;
         bool validSource = _grants.TryGetValue(itemKey, out var grant) && grant.OwnerKey == ownerKey
-            || Eligibility(ownerKey, itemKey, out _, out _) == ItemTakeStatus.Ready;
+            || Eligibility(ownerKey, itemKey, out _, out _) == ItemTakeStatus.Ready
+            // Units a living critter threw (ReleaseByCritter) may be dropped again by whoever picked them up.
+            || _released.GetValueOrDefault(itemKey)?.OwnerKey == ownerKey;
         if (!validSource || _taken.GetValueOrDefault(itemKey)?.OwnerKey != ownerKey) return ItemUseStatus.NoItem;
         if (CarriedQuantity(itemKey) < quantity) return ItemUseStatus.Empty;
         var spot = place with { Rotation = 0 };
@@ -217,7 +219,7 @@ public sealed partial class ItemTransferSession
             _uses.Values.Where(u => u.ItemKey == itemKey && u.Phase == ItemUsePhase.Consumed).Sum(u => u.Quantity) + (_consumed.GetValueOrDefault(itemKey)?.Quantity ?? 0),
             (_custody.GetValueOrDefault(itemKey)?.Quantity ?? 0) + StoredQuantity(itemKey), GroundQuantity(itemKey));
     }
-    public void Reset() { _taken.Clear(); _uses.Clear(); _consumed.Clear(); _custody.Clear(); _ground.Clear(); _stored.Clear(); _grants.Clear(); _scriptGrants.Clear(); _scriptTaken.Clear(); _boxStock.Clear(); _movedInventories.Clear(); _destroyedGoods.Clear(); _merchantBoxRecipients.Clear(); _critterUsed.Clear(); Revision++; }
+    public void Reset() { _taken.Clear(); _uses.Clear(); _consumed.Clear(); _custody.Clear(); _ground.Clear(); _stored.Clear(); _grants.Clear(); _scriptGrants.Clear(); _scriptTaken.Clear(); _boxStock.Clear(); _movedInventories.Clear(); _destroyedGoods.Clear(); _merchantBoxRecipients.Clear(); _critterUsed.Clear(); _released.Clear(); Revision++; }
     internal Prototype? PrototypeOf(MapObject item) => _prototypes.GetValueOrDefault(item.Header.Pid)
         ?? (_grants.TryGetValue(item.Key, out var grant) ? grant.Prototype : _boxStock.TryGetValue(item.Key, out var stock) ? stock.Prototype : null);
     /// <summary>Uses up carried units of one collected source item; the caller has already checked what the item does.</summary>
@@ -409,8 +411,11 @@ public sealed partial class ItemTransferSession
         var candidate = new Dictionary<string, TakenItem>(StringComparer.Ordinal);
         foreach (TakenItem row in rows ?? throw new InvalidDataException("Missing body loot rows."))
             if (row?.OwnerKey == null || row.ItemKey == null || !_bodies.Contains(row.OwnerKey) || row.Quantity <= 0 || _taken.ContainsKey(row.ItemKey)
-                || Eligibility(row.OwnerKey, row.ItemKey, out _, out InventoryEntry? entry) != ItemTakeStatus.Ready || row.Quantity > entry!.Quantity
-                || !candidate.TryAdd(row.ItemKey, row))
+                || Eligibility(row.OwnerKey, row.ItemKey, out _, out InventoryEntry? entry) is var eligibility && entry == null
+                // A living critter's units are only those it threw (ReleaseByCritter).
+                || eligibility != ItemTakeStatus.Ready && !(_released.GetValueOrDefault(row.ItemKey) is { } thrown && thrown.OwnerKey == row.OwnerKey
+                    && row.Quantity <= thrown.Quantity)
+                || row.Quantity > entry!.Quantity || !candidate.TryAdd(row.ItemKey, row))
                 throw new InvalidDataException("Item taken from a body that is not a corpse, or with an invalid quantity.");
         foreach (var row in candidate) _taken.Add(row.Key, row.Value);
         if (candidate.Count != 0) Revision++;

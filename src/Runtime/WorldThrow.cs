@@ -112,7 +112,7 @@ public sealed partial class WorldSession
         ArgumentNullException.ThrowIfNull(item);
         if (!_areas.TryGetValue(sourceMap, out WorldArea? area) || !area.Items.CaptureGround().Contains(item)) return ItemTakeStatus.NoItem;
         if (item.Place.Map != CurrentMap || item.Place.Elevation != Location.Elevation) return ItemTakeStatus.Unavailable;
-        if (moving || _activeFight is { } fight && fight.Active is not { IsPlayer: true }) return ItemTakeStatus.Busy;
+        if (moving || _activeFight is { } fight && fight.Active is not { IsPlayer: true } || GroundTakenInFight(sourceMap, item)) return ItemTakeStatus.Busy;
         if (Location.Hex != item.Place.Hex && FalloutGrid.Distance(Location.Hex, item.Place.Hex) != 1) return ItemTakeStatus.TooFar;
         // CE itemAdd refuses what the carry weight cannot take.
         long? unit = GroundSource(sourceMap, item) is { } source ? UnitWeight(sourceMap, source) : null, carried = CarriedWeight;

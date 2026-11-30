@@ -260,7 +260,9 @@ public partial class TemplePreview
         foreach (var stale in _thrownGroundVisuals.Keys.Where(k => !activeKeys.Contains(k)).ToArray())
             _thrownGroundVisuals.Remove(stale);
 
-        foreach (var (sourceMap, item) in _campaign.GroundItems.Where(g => g.Item.Place.Map == _campaign.CurrentMap && g.Item.Place.Elevation == _elevation))
+        // A row an AI critter picked up in the running fight is in its hands until the fight is applied.
+        foreach (var (sourceMap, item) in _campaign.GroundItems.Where(g => g.Item.Place.Map == _campaign.CurrentMap && g.Item.Place.Elevation == _elevation
+            && !_campaign.IsGroundItemTakenInFight(g.SourceMap, g.Item)))
         {
             var node = new Node3D { Name = $"Ground_{item.ItemKey.Replace(':', '_')}_{item.Place.Hex}", Position = Point(FalloutGrid.HexCenter(item.Place.Hex) - _layout.Origin, .06f) };
             node.SetMeta("source_map", sourceMap); node.SetMeta("item_key", item.ItemKey); node.SetMeta("hex", item.Place.Hex);

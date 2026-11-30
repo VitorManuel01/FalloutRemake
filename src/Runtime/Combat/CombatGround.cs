@@ -1,0 +1,40 @@
+using System;
+using FalloutRemake.Import;
+
+namespace FalloutRemake.Runtime.Combat;
+
+/// <summary>
+/// An item lying on the fight's map that _ai_search_environ may find (objectListCreate OBJ_TYPE_ITEM): a weapon, with its
+/// modes and load, or a drug. <see cref="Quantity"/> units lie there; CE picks the whole stack up.
+/// </summary>
+public sealed class CombatGroundItem
+{
+    public string Key { get; }
+    public int Hex { get; }
+    public int Elevation { get; }
+    public int Pid { get; }
+    public int Quantity { get; }
+    /// <summary>The weapon, for a weapon (its <see cref="CarriedWeapon.ItemKey"/> is this item's key); null otherwise.</summary>
+    public CarriedWeapon? Weapon { get; init; }
+    /// <summary>The weapon's PRO animation code and attack modes, for the picker's art check.</summary>
+    public int AnimationCode { get; init; }
+    public WeaponAttackMode PrimaryMode { get; init; }
+    public WeaponAttackMode SecondaryMode { get; init; }
+    /// <summary>The drug, for a drug; null otherwise.</summary>
+    public DrugPrototypeData? Drug { get; init; }
+
+    public CombatGroundItem(string key, int hex, int elevation, int pid, int quantity)
+    {
+        if (string.IsNullOrWhiteSpace(key)) throw new ArgumentException("Ground item key is required.", nameof(key));
+        if (quantity < 1) throw new ArgumentOutOfRangeException(nameof(quantity));
+        Key = key; Hex = hex; Elevation = elevation; Pid = pid; Quantity = quantity;
+    }
+}
+
+public enum CritterItemMoveKind { PickUp, Throw, Drug }
+
+/// <summary>
+/// One change an AI critter made to the items of the fight, in the order it happened, applied with the fight: it picked
+/// up a ground item, threw a unit of a weapon (landing on <see cref="LandingHex"/>), or took a unit of a drug.
+/// </summary>
+public sealed record CritterItemMove(CritterItemMoveKind Kind, string CritterId, string ItemKey, int Quantity, int LandingHex = -1, int Elevation = 0);

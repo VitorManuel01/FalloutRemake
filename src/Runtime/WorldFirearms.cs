@@ -132,38 +132,20 @@ public sealed partial class WorldSession
         bool merchant = KlamathCombatant(map, critter) != null;
         var remaining = merchant ? area.Items.Contents(critter.Key).Where(e => e.Quantity > 0).Select(e => e.Key).ToHashSet(StringComparer.Ordinal) : null;
         CritterArtIndex? art = ScriptProfile()?.CritterArt;
+        foe.Animates = art == null ? null : (code, mode) => art.Animates(fid, code, mode);
         var carried = new List<CarriedWeapon>();
         foreach (InventoryEntry entry in critter.Inventory)
         {
-            if (remaining != null && !remaining.Contains(entry.Object.Key)
-                || area.Items.PrototypeOf(entry.Object) is not { Type: 0, Subtype: WeaponPrototypeData.Subtype } prototype) continue;
-            WeaponPrototypeData data;
-            CombatWeapon? primary, second = null;
-            try
-            {
-                data = WeaponPrototypeData.Read(prototype);
-                if (data.PrimaryMode == WeaponAttackMode.Flame || data.PrimaryMode == WeaponAttackMode.Throw && Grenade(data)
-                    || data.AmmoCapacity > 0 && entry.Quantity != 1) continue;
-                primary = LoadedWeapon(map, entry.Object, data, second: false);
-            }
-            catch (InvalidDataException) { continue; }
-            if (primary == null) continue;
-            try { second = LoadedWeapon(map, entry.Object, data, second: true) is { IsSecondary: true } other ? other : null; }
-            catch (InvalidDataException) { }
-            long cost = Math.Max(0, prototype.BaseCost ?? 0);
-            if (primary.Rounds > 0 && ItemPrototype(map, primary.AmmoPid) is { Type: 0, Subtype: AmmoPrototypeData.Subtype, BaseCost: >= 0 } ammo
-                && AmmoPrototypeData.Read(ammo).Quantity is int box and > 0)
-                cost += (long)primary.Rounds * ammo.BaseCost.Value / box;
+            if (remaining != null && !remaining.Contains(entry.Object.Key)) continue;
             int units = area.Items.Balance(critter.Key, entry.Object.Key)?.Remaining ?? entry.Quantity;
-            if (units <= 0) continue;
-            carried.Add(new CarriedWeapon(entry.Object.Key, primary, second, (int)Math.Min(int.MaxValue, cost))
-            {
-                Quantity = units,
-                Hidden = (prototype.ExtendedFlags & HiddenItemFlag) != 0,
-                PrimaryAnimates = art?.Animates(fid, data.AnimationCode, data.PrimaryMode) ?? true,
-                SecondaryAnimates = art?.Animates(fid, data.AnimationCode, data.SecondaryMode) ?? true
-            });
+            if (units > 0 && CarriedWeaponOf(map, entry.Object.Key, entry.Object, area.Items.PrototypeOf(entry.Object), units, entry.Quantity, foe) is { } weapon)
+                carried.Add(weapon);
         }
+        // Weapons stored with it (planted, or picked up in an earlier fight).
+        foreach (var (sourceMap, row, key) in StoredWithCritter(critter.Key))
+            if (CarriedWeaponOf(sourceMap, key, _areas[sourceMap].Items.Source(row.OwnerKey, row.ItemKey)!, _areas[sourceMap].Items.PrototypeOf(_areas[sourceMap].Items.Source(row.OwnerKey, row.ItemKey)!),
+                row.Quantity, row.Quantity, foe) is { } weapon)
+                carried.Add(weapon);
         foe.CarriedWeapons = carried;
         InventoryEntry? held = critter.Inventory.FirstOrDefault(e => (e.Object.Header.Flags & InRightHand) != 0 && (remaining == null || remaining.Contains(e.Object.Key)));
         if (foe.Weapon.IsItem && held != null && carried.FirstOrDefault(w => w.ItemKey == held.Object.Key) is { } inHand)
@@ -172,6 +154,42 @@ public sealed partial class WorldSession
             foe.SecondModeAnimates = inHand.SecondaryAnimates;
         }
         foe.CanPunch = art?.Animates(fid, 0, WeaponAttackMode.Punch) ?? true;
+    }
+
+    /// <summary>
+    /// A weapon item as the AI weighs it: its modes with its load, its price with that load (itemGetCost), ITEM_HIDDEN, the
+    /// units of its stack and, for <paramref name="holder"/>, whether its art has each mode's animation. Null for what the
+    /// fight does not model: flamers, grenades, a stack of guns sharing one load (<paramref name="stack"/> above 1), a load
+    /// the game cannot read.
+    /// </summary>
+    internal CarriedWeapon? CarriedWeaponOf(int map, string key, MapObject item, Prototype? prototype, int units, int stack, CombatantState? holder)
+    {
+        if (prototype is not { Type: 0, Subtype: WeaponPrototypeData.Subtype }) return null;
+        WeaponPrototypeData data;
+        CombatWeapon? primary, second = null;
+        try
+        {
+            data = WeaponPrototypeData.Read(prototype);
+            if (data.PrimaryMode == WeaponAttackMode.Flame || data.PrimaryMode == WeaponAttackMode.Throw && Grenade(data)
+                || data.AmmoCapacity > 0 && stack != 1) return null;
+            primary = LoadedWeapon(map, item, data, second: false);
+        }
+        catch (InvalidDataException) { return null; }
+        if (primary == null) return null;
+        try { second = LoadedWeapon(map, item, data, second: true) is { IsSecondary: true } other ? other : null; }
+        catch (InvalidDataException) { }
+        long cost = Math.Max(0, prototype.BaseCost ?? 0);
+        if (primary.Rounds > 0 && ItemPrototype(map, primary.AmmoPid) is { Type: 0, Subtype: AmmoPrototypeData.Subtype, BaseCost: >= 0 } ammo
+            && AmmoPrototypeData.Read(ammo).Quantity is int box and > 0)
+            cost += (long)primary.Rounds * ammo.BaseCost.Value / box;
+        return new CarriedWeapon(key, primary, second, (int)Math.Min(int.MaxValue, cost))
+        {
+            Quantity = units,
+            Hidden = (prototype.ExtendedFlags & HiddenItemFlag) != 0,
+            PrimaryMode = data.PrimaryMode, SecondaryMode = data.SecondaryMode,
+            PrimaryAnimates = holder?.Animates?.Invoke(data.AnimationCode, data.PrimaryMode) ?? true,
+            SecondaryAnimates = holder?.Animates?.Invoke(data.AnimationCode, data.SecondaryMode) ?? true
+        };
     }
 
     // _action_ranged's isGrenade (with sfall): a thrown weapon of explosion, plasma or EMP damage explodes where it lands;

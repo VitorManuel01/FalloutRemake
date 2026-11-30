@@ -827,6 +827,9 @@ public partial class TemplePreview
                     lines.Add($"Você troca para {hand.Blow} (0 AP)"); break;
                 case CombatantFleeing fleeing:
                     lines.Add($"{CombatName(fleeing.CombatantId)} foge"); break;
+                case CritterPickedUp picked:
+                    lines.Add($"{CombatName(picked.CombatantId)} pega {(WeaponPrototypeName(picked.Pid) is { } pickedName ? ShortName(pickedName) : $"PID {picked.Pid}")} do chão · {picked.ActionPointsSpent} AP");
+                    RefreshGroundItems(); break;
                 case CritterTookDrug dosed:
                     lines.Add($"{CombatName(dosed.CombatantId)} usa {(WeaponPrototypeName(dosed.Pid) is { } drugName ? ShortName(drugName) : $"PID {dosed.Pid}")} · {dosed.HitPoints} HP · {dosed.ActionPointsSpent} AP"); break;
                 case CritterWielded wielded:

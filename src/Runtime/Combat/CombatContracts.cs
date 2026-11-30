@@ -102,6 +102,8 @@ public sealed record WeaponsChanged(string CombatantId, string Blow, string Othe
 /// </summary>
 public sealed record CritterWielded(string CombatantId, string? ItemKey, int? Pid) : CombatEvent;
 /// <summary>_ai_check_drugs: an AI critter took one unit of a drug it carries (2 AP), with its HP after.</summary>
+/// <summary>_ai_retrieve_object: an AI critter picked up a ground item (3 AP, _check_scenery_ap_cost) after walking beside it.</summary>
+public sealed record CritterPickedUp(string CombatantId, string ItemKey, int Pid, int Hex, int ActionPointsSpent) : CombatEvent;
 public sealed record CritterTookDrug(string CombatantId, string ItemKey, int Pid, int HitPoints, int ActionPointsSpent) : CombatEvent;
 public enum ThrownImpactKind { Ground, CritterHit, ThickStoneWall, ThinMetalWall, SceneryObstacle }
 

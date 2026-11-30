@@ -15,13 +15,13 @@ namespace FalloutRemake.Runtime.Combat;
 /// - disengage when the danger stands beyond max_dist with no friend near; keep 10 hexes from a friend's corpse whose
 ///   killer it never saw.
 /// - a held weapon: _ai_pick_hit_mode chooses its second mode (a burst) by area_attack_mode, secondary_freq and best_weapon;
-///   an unsafe burst (_combat_safety_invalidate_weapon) picks again; an empty gun reloads from the carried stacks or is put
+///   an unsafe burst (_combat_safety_invalidate_weapon) looks for another weapon; an empty gun reloads from the carried stacks or is put
 ///   away; a blow it cannot afford falls back to its own blow for the turn (_ai_switch_weapons with nothing else carried).
 /// - taunts (_combatai_msg) when it runs away, takes its first step closer and attacks, with CombatSession.Taunts.
 /// - weapon choice (_ai_switch_weapons, _ai_search_inven_weap, _ai_best_weapon) from the weapons it carries.
 /// - drugs it carries (_ai_check_drugs, chem_use, chem_primary_desire).
-/// No ground items. Flanking and the blocked-shot reposition are the remake's own,
-/// only with <see cref="CombatSession.TacticalApproach"/>.
+/// - items on the ground: weapons and drugs it fetches (_ai_search_environ, _ai_retrieve_object); not ammunition.
+/// Flanking and the blocked-shot reposition are the remake's own, only with <see cref="CombatSession.TacticalApproach"/>.
 /// </summary>
 public static class CombatAi
 {
@@ -104,57 +104,80 @@ public static class CombatAi
         /// Powder) is taken, and the search starts over. With none taken, sometimes (25%) and anytime (75%) every third round
         /// and always (100%) roll d101 under the chance; then the other drugs, chem_primary_desire first, are taken in a
         /// random order (CE keeps 3 of each kind) while 2 AP remain: one for sometimes, two for anytime. Every dose costs 2 AP.
-        /// Drugs on the ground (_ai_search_environ, aiInfoGetLastItem) are not sought.
+        /// When nothing was taken and the inventory was searched through, or an item it could not reach last turn waits
+        /// (aiInfoGetLastItem), a drug on the ground it may use (_ai_search_environ) is fetched and taken. CE takes a weapon
+        /// left as the last item as a drug too; here it is only picked up. Misc items on the ground are not sought.
         /// </summary>
         void CheckDrugs()
         {
             const int Clean = 0, HurtLittle = 1, HurtLots = 2, Sometimes = 3, Anytime = 4, Always = 5, Bucket = 3, Dose = 2;
             if (actor.BodyType != BodyBiped) return;
-            int ratio = 50, chance = 0;
-            switch (ai.ChemUse)
+            bool used = false, searched = false;
+            CombatGroundItem? last = actor.LastItem is string lastKey ? session.GroundAt(actor.Elevation).FirstOrDefault(g => g.Key == lastKey) : null;
+            actor.LastItem = null;
+            if (last == null)
             {
-                case Clean: return;
-                case HurtLittle: ratio = 60; break;
-                case HurtLots: ratio = 30; break;
-                case Sometimes: if (session.CombatTurns % 3 == 0) chance = 25; break;
-                case Anytime: if (session.CombatTurns % 3 == 0) chance = 75; break;
-                case Always: chance = 100; break;
+                int ratio = 50, chance = 0;
+                switch (ai.ChemUse)
+                {
+                    case Clean: return;
+                    case HurtLittle: ratio = 60; break;
+                    case HurtLots: ratio = 30; break;
+                    case Sometimes: if (session.CombatTurns % 3 == 0) chance = 25; break;
+                    case Anytime: if (session.CombatTurns % 3 == 0) chance = 75; break;
+                    case Always: chance = 100; break;
+                }
+                int minHitPoints = actor.Stats.MaxHitPoints * ratio / 100;
+                int index = -1;
+                while (actor.HitPoints < minHitPoints && actor.ActionPoints >= Dose)
+                {
+                    index = NextDrug(index);
+                    if (index < 0) { searched = true; break; }
+                    CombatDrug drug = actor.CarriedDrugs[index];
+                    if (!CombatSession.IsHealing(drug.Pid)) continue;
+                    used |= Take(drug);
+                    index = -1;
+                }
+                if (!used && chance > 0 && session.Random.Between(0, 100) < chance)
+                {
+                    searched = false;
+                    var primary = new List<CombatDrug>();
+                    var secondary = new List<CombatDrug>();
+                    for (int i = NextDrug(-1); i >= 0; i = NextDrug(i))
+                    {
+                        CombatDrug drug = actor.CarriedDrugs[i];
+                        if (CombatSession.IsHealing(drug.Pid)) continue;
+                        List<CombatDrug> bucket = ai.ChemPrimaryDesire.Contains(drug.Pid) ? primary : secondary;
+                        if (bucket.Count < Bucket) bucket.Add(drug);
+                    }
+                    searched = true;
+                    int taken = 0;
+                    while (actor.ActionPoints >= Dose)
+                    {
+                        if (primary.Count == 0 && secondary.Count == 0) break;
+                        List<CombatDrug> bucket = primary.Count > 0 ? primary : secondary;
+                        int pick = session.Random.Between(0, bucket.Count - 1);
+                        CombatDrug drug = bucket[pick];
+                        bucket[pick] = bucket[^1];
+                        bucket.RemoveAt(bucket.Count - 1);
+                        if (drug.Quantity <= 0) continue;
+                        bool took = Take(drug);
+                        used |= took;
+                        if (took) taken++;
+                        if (ai.ChemUse == Sometimes || ai.ChemUse == Anytime && taken >= 2) break;
+                    }
+                }
             }
-            int minHitPoints = actor.Stats.MaxHitPoints * ratio / 100;
-            bool used = false;
-            int index = -1;
-            while (actor.HitPoints < minHitPoints && actor.ActionPoints >= Dose)
+            if (last == null && (used || !searched)) return;
+            do
             {
-                index = NextDrug(index);
-                if (index < 0) break;
-                CombatDrug drug = actor.CarriedDrugs[index];
-                if (!CombatSession.IsHealing(drug.Pid)) continue;
-                used |= Take(drug);
-                index = -1;
-            }
-            if (used || chance <= 0 || session.Random.Between(0, 100) >= chance) return;
-            var primary = new List<CombatDrug>();
-            var secondary = new List<CombatDrug>();
-            for (int i = NextDrug(-1); i >= 0; i = NextDrug(i))
-            {
-                CombatDrug drug = actor.CarriedDrugs[i];
-                if (CombatSession.IsHealing(drug.Pid)) continue;
-                List<CombatDrug> bucket = ai.ChemPrimaryDesire.Contains(drug.Pid) ? primary : secondary;
-                if (bucket.Count < Bucket) bucket.Add(drug);
-            }
-            int taken = 0;
-            while (actor.ActionPoints >= Dose)
-            {
-                if (primary.Count == 0 && secondary.Count == 0) break;
-                List<CombatDrug> bucket = primary.Count > 0 ? primary : secondary;
-                int pick = session.Random.Between(0, bucket.Count - 1);
-                CombatDrug drug = bucket[pick];
-                bucket[pick] = bucket[^1];
-                bucket.RemoveAt(bucket.Count - 1);
-                if (drug.Quantity <= 0) continue;
-                if (Take(drug)) taken++;
-                if (ai.ChemUse == Sometimes || ai.ChemUse == Anytime && taken >= 2) break;
-            }
+                last ??= SearchEnviron(DrugType);
+                if (last == null) break;
+                if (Retrieve(last) is not { } item) break;
+                last = null;
+                if (item.Drug is not CombatDrug fetched || fetched.Quantity <= 0) break;
+                Take(fetched);
+            } while (last != null && actor.ActionPoints >= Dose);
 
             // _inven_find_type from the stack after index: the next stack that still holds a unit.
             int NextDrug(int after)
@@ -169,12 +192,84 @@ public static class CombatAi
             {
                 drug.Quantity--;
                 bool took = session.TakeDrug(actor, drug);
-                if (took) drug.Taken++; else drug.Quantity++;
+                if (took) { drug.Taken++; session.RecordItemMove(new CritterItemMove(CritterItemMoveKind.Drug, actor.Id, drug.ItemKey, 1)); }
+                else drug.Quantity++;
                 int spent = Math.Min(Dose, actor.ActionPoints);
                 actor.ActionPoints -= spent;
                 if (took) session.Report(new CritterTookDrug(actor.Id, drug.ItemKey, drug.Pid, actor.HitPoints, spent));
                 return took;
             }
+        }
+
+        const int DrugType = 2, WeaponType = 3;
+        // CE critterGetKillType for aiCanUseItem: man, woman, child, super mutant, ghoul.
+        static bool Humanlike(int killType) => killType is >= 0 and <= 4;
+
+        /// <summary>
+        /// CE _ai_search_environ (bipeds): the items on its elevation nearest first, within PE + 5 hexes; the first of the type
+        /// it can use: a weapon _ai_can_use_weapon allows in its primary mode, or a drug aiCanUseItem allows.
+        /// </summary>
+        CombatGroundItem? SearchEnviron(int itemType)
+        {
+            if (actor.BodyType != BodyBiped) return null;
+            int reach = actor.Perception + 5;
+            foreach (CombatGroundItem item in session.GroundAt(actor.Elevation).Select((g, i) => (g, i))
+                .OrderBy(x => FalloutGrid.Distance(actor.Hex, x.g.Hex)).ThenBy(x => x.i).Select(x => x.g))
+            {
+                if (FalloutGrid.Distance(actor.Hex, item.Hex) > reach) break;
+                bool fits = itemType switch
+                {
+                    WeaponType => item.Weapon is { } weapon && (actor.Animates?.Invoke(item.AnimationCode, item.PrimaryMode) ?? true)
+                        && CanUse(weapon.Primary, weapon.Primary),
+                    DrugType => item.Drug != null && CanUseItem(item.Pid),
+                    _ => false
+                };
+                if (fits) return item;
+            }
+            return null;
+        }
+
+        // CE aiCanUseItem: a chem_primary_desire PID, or a healing drug for a biped man, woman, child, super mutant or ghoul
+        // of IN 3 or more at or below max HP x 50% (60%, 30% by chem_use; never when clean).
+        bool CanUseItem(int pid)
+        {
+            if (ai.ChemPrimaryDesire.Contains(pid)) return true;
+            if (actor.BodyType != BodyBiped || !Humanlike(actor.KillType) || actor.Stats.Special.Intelligence < 3 || !CombatSession.IsHealing(pid)) return false;
+            int ratio = ai.ChemUse switch { 0 => 0, 1 => 60, 2 => 30, _ => 50 };
+            return actor.HitPoints <= actor.Stats.MaxHitPoints * ratio / 100;
+        }
+
+        /// <summary>
+        /// CE _ai_retrieve_object (actionPickUp in combat): it walks toward the item with its AP and stops beside it; beside it
+        /// with 3 AP (_check_scenery_ap_cost) it picks the stack up. Out of reach, the item is kept for next turn
+        /// (aiInfoSetLastItem) and nothing is returned.
+        /// </summary>
+        (CarriedWeapon? Weapon, CombatDrug? Drug)? Retrieve(CombatGroundItem item)
+        {
+            const int PickUpCost = 3;
+            if (FalloutGrid.Distance(actor.Hex, item.Hex) > 1 && !actor.Immobile && PathTo(item.Hex) is { } path && path.Length > 1)
+            {
+                int length = Math.Min(Math.Min(path.Length - 1, actor.ActionPoints), actor.StepsAffordable(path.Length - 1));
+                if (length > 0) session.Execute(CombatActionProposal.MoveAlong(actor.Id, path[..length]));
+            }
+            if (session.Active != actor || FalloutGrid.Distance(actor.Hex, item.Hex) > 1 || actor.ActionPoints < PickUpCost)
+            {
+                actor.LastItem = item.Key;
+                return null;
+            }
+            actor.ActionPoints -= PickUpCost;
+            session.TakeGround(item, actor.Id);
+            session.Report(new CritterPickedUp(actor.Id, item.Key, item.Pid, item.Hex, PickUpCost));
+            CarriedWeapon? weapon = item.Weapon is { } w ? w with
+            {
+                ItemKey = item.Key, Quantity = item.Quantity,
+                PrimaryAnimates = actor.Animates?.Invoke(item.AnimationCode, item.PrimaryMode) ?? true,
+                SecondaryAnimates = actor.Animates?.Invoke(item.AnimationCode, item.SecondaryMode) ?? true
+            } : null;
+            CombatDrug? drug = item.Drug is { } d ? new CombatDrug(item.Key, d, item.Quantity) : null;
+            if (weapon != null) actor.CarriedWeapons = actor.CarriedWeapons.Append(weapon).ToArray();
+            if (drug != null) actor.CarriedDrugs = actor.CarriedDrugs.Append(drug).ToArray();
+            return (weapon, drug);
         }
 
         // The held item while the creature strikes with its own blow or holds it.
@@ -189,7 +284,7 @@ public static class CombatAi
         /// <summary>
         /// CE _ai_switch_weapons: the best other weapon the creature carries (_ai_search_inven_weap with the AP check) goes
         /// to its right hand (_inven_wield, no AP) with the mode _ai_pick_hit_mode picks; with none, its own blow (the held
-        /// item stays in hand). Weapons on the ground (_ai_search_environ) are not searched. True when the AP pay for the
+        /// item stays in hand); with none carried, one on the ground (_ai_search_environ) is fetched. True when the AP pay for the
         /// attack (CE 0), false otherwise (-1).
         /// </summary>
         bool SwitchWeapons(CombatantState target)
@@ -198,8 +293,17 @@ public static class CombatAi
             {
                 Wield(best);
                 PickHitMode(target);
+                return CombatSession.AttackCost(actor, HitLocation.Uncalled) <= actor.ActionPoints;
             }
-            else SwitchToNatural();
+            if (SearchEnviron(WeaponType) is not { } nearby)
+            {
+                SwitchToNatural();
+                return CombatSession.AttackCost(actor, HitLocation.Uncalled) <= actor.ActionPoints;
+            }
+            // A weapon on the ground: fetched, wielded; out of reach this turn, the attack waits (CE -1).
+            if (Retrieve(nearby) is not { Weapon: { } fetched }) return false;
+            Wield(fetched);
+            PickHitMode(target);
             return CombatSession.AttackCost(actor, HitLocation.Uncalled) <= actor.ActionPoints;
         }
 

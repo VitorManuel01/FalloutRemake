@@ -134,7 +134,7 @@ public sealed partial class WorldSession
     }
 
     /// <summary>Drops the open fight without applying it (load, reset or a refused outcome).</summary>
-    public void AbandonCombat() { _activeFight = null; _fightLoads = null; DropFightTraps(); AbandonTempleDuel(); }
+    public void AbandonCombat() { _activeFight = null; _fightLoads = null; _fightItems.Clear(); DropFightTraps(); AbandonTempleDuel(); }
 
     public CombatCommitStatus CommitCombat(CombatSession fight)
     {
@@ -620,6 +620,7 @@ public sealed partial class WorldSession
         if (InCombat || _activeFight != null && _companionEquipment.Count != 0)
             throw new InvalidOperationException("The previous fight is still open or its outcome has not been committed.");
         var roots = Current.Map.ObjectLayers.SelectMany(l => l.Objects).ToDictionary(o => o.Key, StringComparer.Ordinal);
+        _fightItems.Clear();
         var stats = PlayerStats();
         var combatants = new List<CombatantState> { new("player", Character.Name, null, 0, true, Location.Hex, Location.Elevation, stats,
             playerWeapon, HitPoints, healingDoses: HealingDoses) { Rotation = Location.Rotation, PoisonResistance = Sheet.PoisonResistance, Poison = _poison, Conditions = _playerCrippled,
@@ -659,6 +660,7 @@ public sealed partial class WorldSession
         session.TacticalApproach = DirectionalCoverEnabled;
         session.Taunts = CombatTauntsForFight();
         session.PlayerAddicted = PlayerAddictedTo;
+        session.GroundItems = FightGroundItems;
         _activeFight = session; _activeFightMap = CurrentMap; _fightLogCursor = 0; session.Thrown = OnThrown; BeginFightRadiationDrugs(session, combatants[0]);
         BeginKlamathGeckoCombat(session, Current.Map);
         session.SetPlayerDrugState(Sheet.EffectiveUnclamped, _drugEvents);

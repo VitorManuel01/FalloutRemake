@@ -640,6 +640,25 @@ public sealed partial class CombatSession : ICombatSession
             && o.Critter.Stats.Resistance(actor.Weapon.DamageType) * (actor.Weapon.MaxDamage - o.Critter.Stats.Threshold(actor.Weapon.DamageType)) / 100 > 0);
     }
 
+    /// <summary>The items lying on the fight's map, as the world has them now (_ai_search_environ); null for none.</summary>
+    public Func<IEnumerable<CombatGroundItem>>? GroundItems { get; set; }
+    private readonly List<CombatGroundItem> _thrownGround = new();
+    private readonly Dictionary<string, string> _groundTaken = new(StringComparer.Ordinal);
+    private readonly List<CritterItemMove> _itemMoves = new();
+    /// <summary>What AI critters did with items in this fight, in order (applied with the fight).</summary>
+    public IReadOnlyList<CritterItemMove> ItemMoves => _itemMoves;
+    /// <summary>A ground item an AI critter picked up in this fight (the dude can no longer take it).</summary>
+    public bool GroundTakenInFight(string key) => _groundTaken.ContainsKey(key);
+    // The items on an elevation: the world's and the units critters threw in this fight, less those picked up.
+    internal IEnumerable<CombatGroundItem> GroundAt(int elevation) => (GroundItems?.Invoke() ?? Enumerable.Empty<CombatGroundItem>())
+        .Concat(_thrownGround).Where(g => g.Elevation == elevation && !_groundTaken.ContainsKey(g.Key));
+    internal void RecordItemMove(CritterItemMove move) => _itemMoves.Add(move);
+    internal void TakeGround(CombatGroundItem item, string critter)
+    {
+        _groundTaken[item.Key] = critter;
+        _itemMoves.Add(new CritterItemMove(CritterItemMoveKind.PickUp, critter, item.Key, item.Quantity));
+    }
+
     /// <summary>CE _combatNumTurns: the full rounds played before this one (0 in the first).</summary>
     public int CombatTurns => _round - 1;
     /// <summary>
@@ -979,9 +998,14 @@ public sealed partial class CombatSession : ICombatSession
         if (actor.IsPlayer && Thrown?.Invoke(actor, landing) is var (active, other)) { actor.Weapon = active; actor.AlternateWeapon = other; }
         else if (!actor.IsPlayer && actor.HeldItemKey is string key && actor.CarriedWeapons.FirstOrDefault(w => w.ItemKey == key) is { } carried)
         {
-            // CE _action_ranged: itemRemove one unit, itemReplace puts the rest of the stack back in the hand. The unit leaves
-            // the critter's inventory; it is not left on the ground here.
+            // CE _action_ranged: itemRemove one unit, itemReplace puts the rest of the stack back in the hand. The unit lies
+            // where it landed (applied with the fight); another critter may pick it up meanwhile.
             int thrown = actor.ThrownUnits[key] = actor.ThrownUnits.GetValueOrDefault(key) + 1;
+            string groundKey = $"thrown:{_itemMoves.Count}";
+            _itemMoves.Add(new CritterItemMove(CritterItemMoveKind.Throw, actor.Id, key, 1, landing, actor.Elevation));
+            _thrownGround.Add(new CombatGroundItem(groundKey, landing, actor.Elevation, carried.Primary.Pid ?? 0, 1)
+                { Weapon = carried with { ItemKey = groundKey, Quantity = 1 }, AnimationCode = carried.Primary.AnimationCode,
+                  PrimaryMode = carried.PrimaryMode, SecondaryMode = carried.SecondaryMode });
             if (thrown >= carried.Quantity)
             {
                 actor.Weapon = actor.NaturalWeapon ?? CombatWeapon.Unarmed();
