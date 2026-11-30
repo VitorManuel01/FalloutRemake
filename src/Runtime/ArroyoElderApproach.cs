@@ -40,7 +40,7 @@ public sealed partial class WorldSession
     // Reads only the current area's source and navigation. Does not load, talk, travel or grant rewards.
     public ArroyoElderRoute InspectArroyoElderApproach(bool moving)
     {
-        if (CurrentMap!=4 || Location.Elevation!=0 || ArroyoElderSource.Match(Current.Map) is not { } actor)
+        if (CurrentMap!=4 || Location.Elevation!=0 || ArroyoElderSource.Match(Current.Map) is not { } actor || _defeated.ContainsKey((4,actor.Key)))
             return new(TempleWorldStatus.Unavailable);
         if (moving) return new(TempleWorldStatus.Busy,actor.Key);
         var navigation=Current.Doors.Navigation(0);

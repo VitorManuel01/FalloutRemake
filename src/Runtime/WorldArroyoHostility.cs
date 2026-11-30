@@ -68,6 +68,10 @@ public static class ArroyoHostilityProfile
     private static readonly (ushort, int?)[] HakuninSightRpu =
         new (ushort, int?)[] { (0xC001, Any), (0x80BC, null), (0x80BF, null), (0x80DC, null), (0x802F, null), (0xC001, Any), (0xC001, EnemyGlobal), (0x80C5, null),
             (0xC001, 1), (0x8033, null), (0x802F, null) }.Concat(Attack).ToArray();
+    // …and inside the same sight block: if (LVAR 5 == 2) { set_local_var(5, 1); attack_complex(dude_obj, …) } (no second sight check).
+    private static readonly (ushort, int?)[] HakuninCaughtRpu =
+        new (ushort, int?)[] { (0xC001, Any), (0xC001, CaughtVariable), (0x80C1, null), (0xC001, Caught), (0x8033, null), (0x802F, null),
+            (0xC001, CaughtVariable), (0xC001, Calm), (0x80C2, null) }.Concat(Attack).ToArray();
     // ahhakun: if (cur_map_index == 127) { …the temple… } else <EnemyBranch>
     private static readonly (ushort, int?)[] HakuninBranch = { (0x802B, null), (0xC001, Any), (0x8101, null), (0xC001, 127), (0x8033, null), (0x802F, null) };
     // map_enter_p_proc: critter_add_trait(self_obj, TRAIT_OBJECT, OBJECT_TEAM_NUM (6), T); critter_add_trait(self_obj, TRAIT_OBJECT, OBJECT_AI_PACKET (5), P)
@@ -114,14 +118,15 @@ public static class ArroyoHostilityProfile
     /// </summary>
     private static ArroyoHostilityRule? VerifyRpu(IntProgram program, int critter, string path, int packet, int team)
     {
-        if (!ScriptDialogueProfile.RpuPrograms.Values.Concat(ScriptDialogueProfile.RpuSkillPrograms.Values).Any(v => v.Sha256 == program.Source.Sha256)) return null;
+        if (!ScriptDialogueProfile.RpuPrograms.Values.Concat(ScriptDialogueProfile.RpuSkillPrograms.Values).Concat(ScriptDialogueProfile.RpuOptionalPrograms.Values)
+                .Any(v => v.Sha256 == program.Source.Sha256)) return null;
         var body = program.Instructions.SkipWhile(i => i.Offset < critter).TakeWhile((i, n) => n == 0 || i.Opcode != 0x802B).ToArray();
         if (body.Length == 0 || body[0].Opcode != 0x802B) return null;
         if (body.Skip(1).Any(i => Match(program, i.Offset, CaughtBranchRpu) != null)) return new(path, true, false, null, packet, team);
         if (Match(program, body[1].Offset, FleeBranch.Skip(1).Take(18).ToArray()) is { } flee && Match(program, flee[0].OperandBits!.Value, EnemyBranchRpu) != null)
             return new(path, false, true, null, packet, team);
         if (Match(program, critter, HakuninBranch) is { } temple && Match(program, temple[1].OperandBits!.Value, HakuninSightRpu) != null
-            && body.Any(i => Match(program, i.Offset, CaughtHead.Concat(Attack).ToArray()) != null))
+            && body.Any(i => Match(program, i.Offset, HakuninCaughtRpu) != null))
             return new(path, true, false, 127, packet, team);
         return null;
     }
@@ -137,16 +142,6 @@ public sealed partial class WorldSession
 {
     private readonly Dictionary<string, ArroyoHostilityRule?> _hostilityRules = new(StringComparer.OrdinalIgnoreCase);
     private int _fightLogCursor;
-    private MapDocument? _cachedElderDoc;
-    private string? _cachedElderKey;
-
-    private string? ArroyoElderKey(MapDocument mapDoc)
-    {
-        if (ReferenceEquals(_cachedElderDoc, mapDoc)) return _cachedElderKey;
-        _cachedElderDoc = mapDoc;
-        _cachedElderKey = ArroyoElderSource.Match(mapDoc)?.Key;
-        return _cachedElderKey;
-    }
 
     private (ArroyoHostilityRule Rule, IntProgram Program)? HostilityRule(int map, MapObject critter)
     {
@@ -154,8 +149,8 @@ public sealed partial class WorldSession
         var binding = area.Map.FindScriptBinding(critter.Header.Sid);
         if (binding == null || profile.SkillProgram(binding.Program.Path) is not { } program || program.Source.Sha256 != binding.Program.Sha256) return null;
         if (!_hostilityRules.TryGetValue(program.Source.Path, out var rule)) _hostilityRules[program.Source.Path] = rule = ArroyoHostilityProfile.Verify(program);
-        // The Elder's inventory belongs to the quest (BeginSteal reserves it); she keeps out of fights here too.
-        return rule == null || map == 4 && ArroyoElderKey(area.Map) == critter.Key ? null : (rule, program);
+        // The Elder (ahelder) fights like the rest (GVAR 7, damage_p_proc, destroy_p_proc); only theft on her stays reserved (BeginSteal).
+        return rule == null ? null : (rule, program);
     }
 
     /// <summary>A critter that takes part in fights through a verified Arroyo script or as a spawned argarden gecko.</summary>

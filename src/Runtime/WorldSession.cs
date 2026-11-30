@@ -226,6 +226,7 @@ public sealed partial class WorldSession
             throw new InvalidDataException("Elder dialogue requires map 4 at elevation 0.");
         var source = ArroyoElderSource.Match(Current.Map)
             ?? throw new InvalidDataException("Original Arroyo elder actor is unavailable on the current map.");
+        if (_defeated.ContainsKey((4, source.Key))) throw new InvalidDataException("The Arroyo elder is dead.");
         if (FalloutGrid.Distance(Location.Hex, source.Header.Tile) != 1 || !Current.Travel.CanArrive(Location)
             || Current.Doors.Navigation(0).IsExit(Location.Hex))
             throw new InvalidDataException("Player must stand on a walkable non-exit hex adjacent to the Arroyo elder.");

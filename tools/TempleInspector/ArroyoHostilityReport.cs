@@ -20,8 +20,17 @@ public static class ArroyoHostilityReport
         if (!profile.GeckosVerified) throw new InvalidOperationException("argarden Make_Geckos / acgecko.int did not verify.");
         var prototypes = new PrototypeCatalog(new ResourceCatalog(data.Read));
         var packets = AiPacketCatalog.Read(data.Read("data/ai.txt").Bytes);
-        var rules = ScriptDialogueProfile.Programs.Keys.Concat(ScriptDialogueProfile.SkillPrograms.Keys).OrderBy(p => p, StringComparer.Ordinal)
+        var rules = ScriptDialogueProfile.Programs.Keys.Concat(ScriptDialogueProfile.SkillPrograms.Keys).Append(ScriptDialogueProfile.ElderProgram)
+            .OrderBy(p => p, StringComparer.Ordinal)
             .Select(p => new { Program = p, Rule = profile.SkillProgram(p) is { } program ? ArroyoHostilityProfile.Verify(program) : null }).ToArray();
+        // Hakunin: map 127 skipped, packet 4; RPU also attacks the thief he caught (LVAR 5 == 2 inside his sight block), Vanilla only on GVAR 7.
+        // The Elder (both copies): caught → attack, GVAR 7 → attack, packet 3.
+        bool rpu = profile.SkillProgram("scripts/ahhakun.int")?.Source.Sha256 == ScriptDialogueProfile.RpuPrograms["scripts/ahhakun.int"].Sha256;
+        var hakunin = rules.Single(r => r.Program == "scripts/ahhakun.int").Rule;
+        var elderRule = rules.Single(r => r.Program == ScriptDialogueProfile.ElderProgram).Rule;
+        if (hakunin is not { FleesWhenWronged: false, SkipMap: 127, Packet: 4, Team: 1 } || hakunin.AttacksWhenCaught != rpu
+            || elderRule is not { AttacksWhenCaught: true, FleesWhenWronged: false, SkipMap: null, Packet: 3, Team: 1 })
+            throw new InvalidOperationException($"Hakunin or Elder rule diverged (RPU {rpu}): {hakunin} / {elderRule}.");
         var world = new WorldSession(Load, ArroyoPrologue.Maps, 3, aiPackets: packets, runtimePrototype: prototypes.Get, scriptProfile: () => profile);
         world.StartNewGame(PlayerCharacter.Create("Escolhido", new Special(5, 6, 5, 7, 5, 7, 5), Array.Empty<CharacterTrait>(), new[] { 4, 14, 13 }, 25, 0));
         var dice = new Queue<int>();
@@ -93,7 +102,47 @@ public static class ArroyoHostilityReport
         var (actions, killed) = Fight(fight, world);
         int enemy = world.ScriptVariable(IntVariableScope.GameGlobal, ArroyoHostilityProfile.EnemyGlobal);
         int joinedHostile = fight.Combatants.Count(c => !c.IsPlayer && !c.Passive && c.Id != warrior.Key);
+        string elderKey = ArroyoElderSource.Match(world.Current.Map)?.Key ?? throw new InvalidOperationException("The Elder is not on arvillag.");
+        var elderCombatant = fight.Combatants.SingleOrDefault(c => c.Id == elderKey);
         var village = world.CommitCombat(fight);
+        if (elderCombatant == null || village != CombatCommitStatus.Ready)
+            throw new InvalidOperationException($"The Elder kept out of the village fight ({village}).");
+        // 2b. With GVAR 7 = 1 the Elder's critter_p_proc attacks on sight; killing her runs destroy_p_proc and ends her dialogue.
+        MapObject elder = world.Current.Map.AllObjects.First(o => o.Key == elderKey);
+        bool elderAlive = !world.IsDefeated(4, elderKey);
+        int karmaElder = world.ScriptVariable(IntVariableScope.GameGlobal, 0);
+        if (elderAlive)
+        {
+            StandFacing(world, elder);
+            var elderEncounter = world.FindEncounter(world.Location) ?? throw new InvalidOperationException("The Elder did not attack with GVAR 7 = 1.");
+            var elderFight = world.BeginCombat(elderEncounter, world.PlayerWeapon(), combatRandom);
+            elderFight.Cheats = new CombatCheats(PlayerInvulnerable: true, PlayerOneHitKill: true);
+            if (!elderEncounter.FoeKeys.Contains(elderKey) || elderEncounter.PassiveKeys?.Contains(elderKey) == true)
+                throw new InvalidOperationException("The Elder was not a hostile foe of her own encounter.");
+            for (int n = 0; !elderFight.Turn.Over && elderFight.Combatants.Single(c => c.Id == elderKey).Alive && n < 2000; n++)
+            {
+                var actor = elderFight.Active!;
+                var her = elderFight.Combatants.Single(c => c.Id == elderKey);
+                if (!actor.IsPlayer) { CombatAi.TakeTurn(elderFight); continue; }
+                var hit = her.Alive ? elderFight.Execute(CombatActionProposal.Attack(actor.Id, her.Id)) : null;
+                if (hit?.Status == CombatActionStatus.OutOfRange && actor.ActionPoints > 0
+                    && elderFight.Movement.Path(actor, h => FalloutGrid.Distance(h, her.Hex) <= 1) is { Length: > 0 } path)
+                    hit = elderFight.Execute(CombatActionProposal.Move(actor.Id, path[Math.Min(path.Length, actor.ActionPoints) - 1]));
+                if (hit?.Status != CombatActionStatus.Ready)
+                    elderFight.Execute(CombatActionProposal.EndTurn(actor.Id));
+            }
+            if (!elderFight.Turn.Over) Fight(elderFight, world); // the rest of the hostile village
+            var elderCommit = world.CommitCombat(elderFight);
+            if (elderCommit != CombatCommitStatus.Ready)
+                throw new InvalidOperationException($"The Elder's fight did not commit: {elderCommit}, over {elderFight.Turn.Over}, her {elderFight.Combatants.Single(c => c.Id == elderKey).Alive}; "
+                    + string.Join(" | ", elderFight.Log.TakeLast(12).Select(e => e.ToString())));
+        }
+        bool elderDead = world.IsDefeated(4, elderKey);
+        var elderRoute = world.InspectArroyoElderApproach(false).Status;
+        // RPU ahelder destroy_p_proc: GVAR 700 = -1 (Vanilla's leaves it); both take the karma of an adult kill.
+        int elderGlobal = world.ScriptVariable(IntVariableScope.GameGlobal, 700), karmaDead = world.ScriptVariable(IntVariableScope.GameGlobal, 0);
+        if (!elderDead || elderRoute != TempleWorldStatus.Unavailable || rpu && elderGlobal != -1 || elderAlive && karmaDead >= karmaElder)
+            throw new InvalidOperationException($"The Elder's death diverged: dead {elderDead}, route {elderRoute}, GVAR 700 {elderGlobal}, karma {karmaElder}->{karmaDead}.");
         string[] deathLines = world.TakeDeathLines();
         int karma1 = world.ScriptVariable(IntVariableScope.GameGlobal, 0);
         if (!encounter.FoeKeys.Contains(warrior.Key) || encounter.PassiveKeys?.Contains(warrior.Key) != false || calm != ArroyoHostilityProfile.Calm || passiveAtStart == 0
@@ -150,7 +199,9 @@ public static class ArroyoHostilityReport
             Planting = new { Villager = villager.Key, Plant = plant, Retake = retake, End = plantEnd, LeftOn = survivor.Key, Left = left, LeftEnd = leftEnd },
             Theft = new { Warrior = warrior.Key, Begin = theft, Caught = caught, End = theftEnd },
             VillageFight = new { Foes = encounter.FoeKeys.Length, PassiveAtStart = passiveAtStart, JoinedHostile = joinedHostile, Actions = actions, Killed = killed,
-                Enemy = enemy, Karma = new[] { karma0, karma1 }, Status = village.ToString(), Lines = deathLines },
+                Enemy = enemy, Karma = new[] { karma0, karma1 }, Status = village.ToString(), Lines = deathLines,
+                Elder = new { Key = elderKey, PassiveInVillageFight = elderCombatant.Passive, KilledThere = !elderAlive, Dead = elderDead, Route = elderRoute.ToString(),
+                    Global700 = elderGlobal, Karma = new[] { karmaElder, karmaDead } } },
             Geckos = new { Spawned = geckos, Little = little, Tough = tough, Passive = geckoPassive, Actions = geckoActions, Killed = geckoKilled,
                 Status = geckoStatus.ToString(), ToughAfter = toughAfter, Herbs = world.GroundItems.Count(g => g.SourceMap == 35) },
             RestoredEqual = equal,
