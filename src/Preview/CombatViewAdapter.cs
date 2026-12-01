@@ -318,7 +318,7 @@ public partial class TemplePreview
     // Screen proximity along the critter's full body height rather than a physics ray:
     // tall kit walls must not swallow a click on a creature behind them, and clicking head/chest hits human NPCs cleanly.
     private CombatantState? EnemyAtScreen(Vector2 screen) => _combat?.Combatants
-        .Where(c => !c.PlayerControlled && !IsSmileyCombatAlly(c) && c.Alive && _bodies.ContainsKey(c.Id))
+        .Where(c => !c.DudeParty && !IsSmileyCombatAlly(c) && c.Alive && _bodies.ContainsKey(c.Id))
         .Select(c => (Foe: c, Distance: EnemyScreenDistance(c, _bodies[c.Id], screen)))
         .Where(p => p.Distance <= 40).OrderBy(p => p.Distance).Select(p => p.Foe).FirstOrDefault();
 
@@ -909,7 +909,7 @@ public partial class TemplePreview
                     {
                         bool backToBackPlayer = started.CombatantId == "player" && _lastLoggedTurnActorId == "player"
                             && !batch.Any(ev => ev is TurnLost);
-                        string roundMsg = backToBackPlayer && started.Round == 2 && _combat.Combatants.Any(c => !c.PlayerControlled && c.ParticipatingInCombat)
+                        string roundMsg = backToBackPlayer && started.Round == 2 && _combat.Combatants.Any(c => !c.DudeParty && c.ParticipatingInCombat)
                             ? $"Rodada {started.Round} · sua Sequência maior faz você agir primeiro."
                             : backToBackPlayer
                                 ? $"Rodada {started.Round} · seu turno novamente."
@@ -1425,13 +1425,13 @@ public partial class TemplePreview
         string State(CombatantState c) => (Conditions(c.Conditions) is { Length: > 0 } words ? $" · {words}" : "")
             + (c.Alive && c.YieldsBelowHalf && c.HitPoints < c.Stats.MaxHitPoints / 2 ? " · pronto para se render" : "");
         string Line(CombatantState c) => $"{CombatName(c.Id)}: {(c.Alive ? $"{c.HitPoints}/{c.Stats.MaxHitPoints} HP · AC {c.EffectiveArmorClass}{State(c)}" : "morto")}";
-        string foes = string.Join("   ", _combat.Combatants.Where(c => !c.PlayerControlled && !IsSmileyCombatAlly(c) && (c.ParticipatingInCombat || !c.Alive)).Select(Line));
+        string foes = string.Join("   ", _combat.Combatants.Where(c => !c.DudeParty && !IsSmileyCombatAlly(c) && (c.ParticipatingInCombat || !c.Alive)).Select(Line));
         string escort = string.Join("   ", _combat.Combatants.Where(IsSmileyCombatAlly).Select(Line));
         // CMP-001: the party's line (HP, AP, AC), played by hand on its own turns.
         string party = string.Join("   ", _combat.Combatants.Where(c => c.PartyMember).Select(c => c.Alive ? $"{Line(c)} · {c.ActionPoints}/{c.Stats.MaxActionPoints} AP" : Line(c)));
         bool mine = _presentingTurnActorId == null && _combat.Active?.IsPlayer == true;
         CombatantState? ally = _presentingTurnActorId == null && _combat.Active is { PartyMember: true } member ? member : null;
-        CombatantState? yieldingFoe = mine ? _combat.Combatants.FirstOrDefault(c => !c.PlayerControlled && !IsSmileyCombatAlly(c)
+        CombatantState? yieldingFoe = mine ? _combat.Combatants.FirstOrDefault(c => !c.DudeParty && !IsSmileyCombatAlly(c)
             && c.Alive && c.YieldsBelowHalf && c.HitPoints < c.Stats.MaxHitPoints / 2) : null;
         _hud.Combat(true, $"COMBATE · Rodada {displayRound} · {(mine ? "seu turno" : ally != null ? $"turno de {CombatName(ally.Id)} (você controla)" : $"turno de {CombatName(displayActiveId!)}")}",
             $"Você: {player.HitPoints}/{player.Stats.MaxHitPoints} HP · {player.ActionPoints}/{player.Stats.MaxActionPoints} AP · AC {player.EffectiveArmorClass} · {_combatWeapon.Name}{(player.HealingDoses > 0 ? $" · Healing Powder ×{player.HealingDoses}" : "")}{(player.Poison.Active ? $" · envenenado ({player.Poison.Level})" : "")}{State(player)}"

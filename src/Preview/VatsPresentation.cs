@@ -396,7 +396,7 @@ public partial class TemplePreview
     {
         if (_combat == null) return new();
         return _combat.Combatants
-            .Where(c => !c.PlayerControlled && !IsSmileyCombatAlly(c) && c.Alive && _bodies.ContainsKey(c.Id))
+            .Where(c => !c.DudeParty && !IsSmileyCombatAlly(c) && c.Alive && _bodies.ContainsKey(c.Id))
             .Where(c => VatsReachable(player, c))
             .OrderBy(c => _camera.UnprojectPosition(_bodies[c.Id].GlobalPosition).X).ThenBy(c => c.Id, StringComparer.Ordinal)
             .ToList();

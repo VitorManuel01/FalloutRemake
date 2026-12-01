@@ -40,6 +40,10 @@ public partial class ClassicDialogueWindow : AcceptDialog
 
     public event Action<int>? OptionChosen;
     public Action? BarterRequested { get; set; }
+    /// <summary>CE partyMemberControlWindow: Combat Control for a party member speaker.</summary>
+    public Action? CombatControlRequested { get; set; }
+    private readonly Button _combatControl = new() { Name = "DialogueCombatControl", Text = "CONTROLE DE COMBATE", Visible = false, FocusMode = Control.FocusModeEnum.None };
+    private Button? _classicCombatControlButton;
     public bool HasWorldCutout => _classicMode && _worldCutout is { HasWorld: true, Visible: true };
     public IReadOnlyList<string> Options => _optionTexts;
     public string ReplyText => _classicMode && _classicReplies != null ? _classicReplies.Text : _reply.Text;
@@ -63,6 +67,8 @@ public partial class ClassicDialogueWindow : AcceptDialog
         _compactLayout.AddChild(_options);
         _barter.Pressed += () => BarterRequested?.Invoke();
         _compactLayout.AddChild(_barter);
+        _combatControl.Pressed += () => CombatControlRequested?.Invoke();
+        _compactLayout.AddChild(_combatControl);
         AddChild(_compactLayout);
         GetOkButton().Hide();
 
@@ -247,6 +253,24 @@ public partial class ClassicDialogueWindow : AcceptDialog
         _classicBarterButton.Pressed += () => BarterRequested?.Invoke();
         _stage.AddChild(_classicBarterButton);
 
+        _classicCombatControlButton = new Button
+        {
+            Name = "ClassicDialogueCombatControlButton",
+            Position = new Vector2(500, 372),
+            Size = new Vector2(130, 22),
+            Text = "Controle de combate",
+            FocusMode = Control.FocusModeEnum.None,
+            MouseDefaultCursorShape = Control.CursorShape.PointingHand,
+            TooltipText = "Controle de combate do companheiro (disposição e escolhas personalizadas)",
+            Visible = _combatControl.Visible
+        };
+        ClassicUiFonts.Apply(_classicCombatControlButton, 101);
+        _classicCombatControlButton.AddThemeColorOverride("font_color", ClassicUiFonts.Gold);
+        _classicCombatControlButton.AddThemeColorOverride("font_hover_color", ClassicUiFonts.Green);
+        StyleTransparentHotspot(_classicCombatControlButton);
+        _classicCombatControlButton.Pressed += () => CombatControlRequested?.Invoke();
+        _stage.AddChild(_classicCombatControlButton);
+
         var closeBtn = new Button
         {
             Name = "ClassicDialogueCloseBtn",
@@ -284,6 +308,12 @@ public partial class ClassicDialogueWindow : AcceptDialog
     {
         if (_classicReplies?.GetVScrollBar() is not { } bar) return;
         bar.Value = Math.Clamp(bar.Value + delta, bar.MinValue, bar.MaxValue);
+    }
+
+    public void SetCombatControlAvailable(bool available)
+    {
+        _combatControl.Visible = available;
+        if (_classicCombatControlButton != null) _classicCombatControlButton.Visible = available;
     }
 
     public void SetBarterAvailable(bool available)

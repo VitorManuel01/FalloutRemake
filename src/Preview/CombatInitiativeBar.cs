@@ -342,7 +342,7 @@ public partial class CombatInitiativeBar : Control
         CombatantState? activeActor = shownActiveId != null
             ? combat.Combatants.FirstOrDefault(c => c.Id == shownActiveId)
             : combat.Active;
-        bool IsAlly(CombatantState c) => c.PlayerControlled || autonomousAlly?.Invoke(c) == true;
+        bool IsAlly(CombatantState c) => c.DudeParty || autonomousAlly?.Invoke(c) == true;
         bool activeIsPlayer = activeActor?.IsPlayer == true;
         bool activeIsAlly = activeActor != null && IsAlly(activeActor);
         string rawActiveName = activeActor == null ? "—"
@@ -725,7 +725,7 @@ public partial class CombatInitiativeBar : Control
             : combatant.Pid is ArroyoGeckoProfile.LittlePid or ArroyoGeckoProfile.ToughPid or WorldSession.GoldenGeckoPid or WorldSession.ToughGoldenGeckoPid ? "gecko"
             : combatant.Pid == 0x01000009 ? "dog"
             : combatant.Pid == 0x0100000A ? "brahmin"
-            : combatant.PlayerControlled ? "ally"
+            : combatant.DudeParty ? "ally"
             : "human";
         if (_placeholderPortraits.TryGetValue(kind, out Texture2D? existing)) return existing;
 

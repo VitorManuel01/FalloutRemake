@@ -162,6 +162,7 @@ public partial class TemplePreview : Node3D
 			_hud.OriginalFloorRequested = ChangeOriginalFloor;
 			_hud.NatureModelsRequested = ChangeNatureModels;
 			_hud.DirectionalCoverRequested = ChangeCoverPreference;
+			_hud.CompanionAiRequested = ChangeCompanionAiPreference;
 			_hud.StopRequested = StopWalking;
 			_hud.RevealActorRequested = ChangeRevealActor;
 			_hud.InventoryRequested = OpenInventory;
@@ -383,7 +384,8 @@ public partial class TemplePreview : Node3D
 			elderProfile: map => ArroyoElderStateProfile.Create(map,data.Read),
 			premade: path => CharacterFile.Read(data.Read(path)), aiPackets: _aiPackets = AiPacketCatalog.Read(data.Read("data/ai.txt").Bytes),
 			trapProfile: map => TrapProfile(map, data.Read), questProfile: map => ArroyoQuestProfile.Create(map, data.Read),
-			scriptProfile: () => ScriptDialogueProfile.Create(data));
+			scriptProfile: () => ScriptDialogueProfile.Create(data), partyMembers: _partyMembers = ReadPartyMembers(data));
+		campaign.CompanionsAutomated = _combatPreferences.CompanionsAutomated;
 		_campaign = campaign; _mapCatalog = catalog; _directory = directory;
 		try { _combatPalette = data.Read("color.pal").Bytes; }
 		catch (Exception error) when (error is System.IO.IOException or System.IO.InvalidDataException or KeyNotFoundException) { _combatPalette = null; }

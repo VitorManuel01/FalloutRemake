@@ -321,8 +321,10 @@ public partial class TemplePreview
         }
         dialog.Canceled += Abandon; dialog.CloseRequested += Abandon;
         dialog.BarterRequested = () => OpenBarterWindow(npc.Source.Key, view.Speaker, dialog);
+        dialog.CombatControlRequested = () => OpenCombatControlWindow(npc.Source.Key, view.Speaker, dialog);
         void Show(ScriptTalkView node)
         {
+            dialog.SetCombatControlAvailable(node.Stop == IntDialogueStop.AwaitingChoice && CombatControlAvailable(npc.Source.Key));
             foreach (string line in node.Lines) _hud.Modular.AppendLog("dialogue", line, repeat: true);
             dialog.ShowNode(node.Speaker, node.Reply, node.Stop == IntDialogueStop.AwaitingMessage ? new[] { "[Mais]" } : node.Options);
             dialog.SetBarterAvailable(node.Stop == IntDialogueStop.AwaitingChoice && CanOpenBarter(npc.Source.Key));

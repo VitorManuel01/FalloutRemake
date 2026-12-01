@@ -164,7 +164,15 @@ internal static class WorldCombatCoverTests
             {
                 Assert(CombatPreferencesFile.Read(path) == CombatPreferences.Defaults, "Missing file is classic.");
                 CombatPreferencesFile.Write(path, new(true)); Assert(CombatPreferencesFile.Read(path).DirectionalCoverEnabled, "Opt-in persisted.");
+                // Version 2 adds the companions-by-AI choice; a version 1 file still reads with it off.
+                CombatPreferencesFile.Write(path, new(false, true));
+                Assert(CombatPreferencesFile.Read(path) == new CombatPreferences(false, true), "The companions-by-AI choice was not persisted.");
+                Assert(CombatPreferencesFile.Decode(Encoding.UTF8.GetBytes("{\"Version\":1,\"DirectionalCoverEnabled\":true}")) == new CombatPreferences(true),
+                    "A version 1 preference file was not read.");
+                CombatPreferencesFile.Write(path, new(true));
                 foreach (string json in new[] { "{}", "{", "{\"Version\":2,\"DirectionalCoverEnabled\":true}",
+                    "{\"Version\":2,\"DirectionalCoverEnabled\":true,\"CompanionsAutomated\":1}",
+                    "{\"Version\":1,\"DirectionalCoverEnabled\":true,\"CompanionsAutomated\":true}",
                     "{\"Version\":1,\"DirectionalCoverEnabled\":\"true\"}", "{\"Version\":1,\"Version\":1,\"DirectionalCoverEnabled\":true}",
                     "{\"Version\":1,\"DirectionalCoverEnabled\":true,\"Other\":0}" })
                 {

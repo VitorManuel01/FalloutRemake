@@ -94,6 +94,7 @@ public partial class TemplePreview
         BuildTacticalArchitectureCover();
         ConfigureSceneCombatCover(_combatPreferences.DirectionalCoverEnabled);
         RefreshCoverChoice();
+        ApplyCompanionAiPreference();
     }
 
     private bool ConfigureSceneCombatCover(bool enabled)
@@ -252,7 +253,7 @@ public partial class TemplePreview
     private void ChangeCoverPreference(bool enabled)
     {
         if (!CanChangeCover || !ConfigureSceneCombatCover(enabled)) { RefreshCoverChoice(); return; }
-        _combatPreferences = new(enabled);
+        _combatPreferences = _combatPreferences with { DirectionalCoverEnabled = enabled };
         _encounterCheckedHex = -1;
         if (!_test || _checkingCombatPreferences)
         {

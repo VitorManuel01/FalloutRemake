@@ -52,7 +52,9 @@ public partial class TemplePreview
                 templeProfile: map => TempleNpcDepartureProfile.Create(map,data.Read),arroyoProfile: map => ArroyoRewardProfile.Create(map,data.Read),
                 elderProfile: map => ArroyoElderStateProfile.Create(map,data.Read),
                 premade: path => CharacterFile.Read(data.Read(path)), aiPackets: _aiPackets, trapProfile: map => TrapProfile(map, data.Read),
-                questProfile: map => ArroyoQuestProfile.Create(map, data.Read), scriptProfile: () => ScriptDialogueProfile.Create(data));
+                questProfile: map => ArroyoQuestProfile.Create(map, data.Read), scriptProfile: () => ScriptDialogueProfile.Create(data),
+                partyMembers: _partyMembers ??= ReadPartyMembers(data));
+            restored.CompanionsAutomated = _combatPreferences.CompanionsAutomated;
             bool walking = _walkMode; string? selectedKey = _selected?.Source.Key;
             _campaign = restored; _mapCatalog = catalog; BindCharacter(); BindCurrentArea();
             ChangeElevation(_travel!.Location.Elevation); if (walking != _walkMode) ToggleWalkMode();

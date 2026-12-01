@@ -527,6 +527,32 @@ public partial class TemplePreview
             CloseBag();
             GD.Print("KLA001_SULIK_OK: Maida's payment, Sulik's recruitment and his original gear in the companion window.");
 
+            // Combat Control (game_dialog.cc): the window's buttons and lists follow party.txt and set his packets.
+            Assert(CombatControlAvailable(sulik.Source.Key), "A recruited Sulik offered no Combat Control.");
+            var own = _campaign.CombatControl(sulik.Source.Key)!;
+            int customPacket = own.Packet + own.Disposition;
+            OpenCombatControlWindow(sulik.Source.Key, "Sulik"); await Frames();
+            var control = _combatControlWindow ?? throw new InvalidOperationException("The Combat Control window did not open.");
+            Button Disposition(int d) => control.FindChild($"Disposition{d}", true, false) as Button ?? throw new InvalidOperationException($"No disposition button {d}.");
+            Assert(Disposition(1).Disabled && !Disposition(4).Disabled && Disposition(own.Disposition).ButtonPressed,
+                "The disposition buttons do not follow Sulik's party.txt entry.");
+            Disposition(4).EmitSignal(BaseButton.SignalName.Pressed); await Frames();
+            Assert(_campaign.CombatControl(sulik.Source.Key)!.Packet == customPacket - 4, "The berserk button did not choose his berserk packet.");
+            var runAway = control.FindChild($"Custom{CombatControlOption.RunAwayMode}", true, false) as OptionButton
+                ?? throw new InvalidOperationException("No run-away list.");
+            Assert(runAway.Disabled, "The Custom lists were open outside the custom disposition.");
+            Disposition(0).EmitSignal(BaseButton.SignalName.Pressed); await Frames();
+            Assert(!runAway.Disabled && runAway.IsItemDisabled(0) && !runAway.IsItemDisabled(5), "The run-away list does not follow party.txt.");
+            runAway.Select(5); runAway.EmitSignal(OptionButton.SignalName.ItemSelected, 5L); await Frames();
+            var chosen = _campaign.CombatControl(sulik.Source.Key)!;
+            Assert(chosen.Packet == customPacket && chosen.RunAwayMode == 5, "The Custom window did not set his run-away mode.");
+            control.EmitSignal(AcceptDialog.SignalName.Confirmed); await Frames();
+            bool automated = _campaign.CompanionsAutomated;
+            ChangeCompanionAiPreference(true);
+            Assert(_campaign.CompanionsAutomated, "The companions-by-AI preference did not reach the world.");
+            ChangeCompanionAiPreference(automated);
+            GD.Print($"COMBAT_CONTROL_OK: Sulik packet {own.Packet} (disposition {own.Disposition}); berserk {customPacket - 4}; custom {customPacket} with run-away 'never'; coward off as in party.txt.");
+
             string sulikKey = sulik.Source.Key;
             var gear = _campaign.CompanionItems(sulikKey);
             PreviewObject SulikView() => _layout!.Objects.Single(o => o.Source.Header.Pid == KlamathSulik.Pid);
