@@ -124,7 +124,8 @@ public sealed partial class WorldSession
             int sourceMap = area.Map.Prefix.Header.MapIndex;
             foreach (GroundItem row in area.Items.CaptureGround().Where(r => r.Place.Map == CurrentMap))
                 if (area.Items.Source(row.OwnerKey, row.ItemKey) is { } source
-                    && GroundItemOf(GroundKey(sourceMap, row), sourceMap, source, area.Items.PrototypeOf(source), row.Quantity, row.Place.Hex, row.Place.Elevation) is { } item)
+                    && GroundItemOf(GroundKey(sourceMap, row), sourceMap, source, area.Items.PrototypeOf(source), row.Quantity, row.Place.Hex, row.Place.Elevation,
+                        area.Items.Balance(row.OwnerKey, row.ItemKey)?.Original == 1) is { } item)
                 {
                     _fightItems[item.Key] = new GroundItemAt(sourceMap, row.OwnerKey, row.ItemKey, row.Place);
                     items.Add(item);
@@ -134,7 +135,7 @@ public sealed partial class WorldSession
             && Current.Items.ContainerStatus(o.Key) == ItemTakeStatus.Ready))
             foreach (ContainerItem content in Current.Items.Contents(loose.Key).Where(c => c.Quantity > 0))
                 if (GroundItemOf($"floor:{loose.Key}", CurrentMap, content.Source, Current.Items.PrototypeOf(content.Source), content.Quantity,
-                    loose.Header.Tile, loose.Header.Elevation) is { } item)
+                    loose.Header.Tile, loose.Header.Elevation, Current.Items.Balance(loose.Key, content.Source.Key)?.Original == 1) is { } item)
                 {
                     _fightItems[item.Key] = new FloorItem(loose.Key, content.Source.Key);
                     items.Add(item);
@@ -142,13 +143,22 @@ public sealed partial class WorldSession
         return items;
     }
 
-    private CombatGroundItem? GroundItemOf(string key, int map, MapObject source, Prototype? prototype, int quantity, int hex, int elevation)
+    private CombatGroundItem? GroundItemOf(string key, int map, MapObject source, Prototype? prototype, int quantity, int hex, int elevation, bool singleSource)
     {
         if (!HexNavigation.Valid(hex) || quantity <= 0) return null;
-        if (DrugOf(prototype) is { } drug) return new CombatGroundItem(key, hex, elevation, source.Header.Pid, quantity) { Drug = drug };
+        long? weight = UnitWeight(map, source) is long unit ? unit * quantity : null;
+        if (DrugOf(prototype) is { } drug)
+            return new CombatGroundItem(key, hex, elevation, source.Header.Pid, quantity) { Drug = drug, Weight = weight, PartyPickable = weight != null && CanRestoreConsumedItem(prototype) };
         if (CarriedWeaponOf(map, key, source, prototype, quantity, quantity, null) is not { } weapon) return null;
+        // CompanionWeaponFor's rules but strength, which the picker checks: no thrown or flame weapon, a gun of one unit.
+        bool companionWeapon = weapon.PrimaryMode is not (WeaponAttackMode.None or WeaponAttackMode.Throw or WeaponAttackMode.Flame)
+            && (!weapon.Primary.UsesAmmo || singleSource && SourceItem(map, source.Key) != null);
         return new CombatGroundItem(key, hex, elevation, source.Header.Pid, quantity)
-            { Weapon = weapon, AnimationCode = weapon.Primary.AnimationCode, PrimaryMode = weapon.PrimaryMode, SecondaryMode = weapon.SecondaryMode };
+        {
+            Weapon = weapon,
+            AnimationCode = weapon.Primary.AnimationCode, PrimaryMode = weapon.PrimaryMode, SecondaryMode = weapon.SecondaryMode,
+            Weight = weight, PartyPickable = weight != null && companionWeapon
+        };
     }
 
     /// <summary>The fight's critters picked up this ground row: the dude cannot take it meanwhile.</summary>
@@ -196,6 +206,10 @@ public sealed partial class WorldSession
         void Fail() => throw new InvalidOperationException("An item a critter used or picked up is no longer where the fight left it.");
         StoredItem StoredRow(StoredItemWith s) => _areas[s.SourceMap].Items.Stored.FirstOrDefault(r => s.Holds(r, CurrentMap))
             ?? throw new InvalidOperationException("A stored item is gone.");
+        // A companion's find goes to its bag, which lives with its origin map (party:<key>).
+        (int Map, string Owner)? Bag(string critter) =>
+            fight.Combatants.FirstOrDefault(c => c.Id == critter) is { PartyMember: true } && CompanionAt(CurrentMap, critter) is { Origin: var origin }
+                ? (origin, CompanionDestination(critter)) : null;
         for (int i = 0; i < fight.ItemMoves.Count; i++)
         {
             CritterItemMove move = fight.ItemMoves[i];
@@ -206,7 +220,13 @@ public sealed partial class WorldSession
                 {
                     ItemTransferSession items = _areas[g.SourceMap].Items;
                     GroundItem row = items.CaptureGround().FirstOrDefault(r => r.OwnerKey == g.OwnerKey && r.ItemKey == g.ItemKey && r.Place == g.Place) ?? throw new InvalidOperationException("A ground item is gone.");
-                    if (g.SourceMap == CurrentMap && row.OwnerKey == move.CritterId && items.ReleasedQuantity(row.ItemKey) >= row.Quantity && items.Unrelease(row))
+                    if (Bag(move.CritterId) is { } bag)
+                    {
+                        if (items.PickUp(row) != ItemTakeStatus.Ready) Fail();
+                        items.Store(row.OwnerKey, row.ItemKey, row.Quantity, bag.Map, bag.Owner);
+                        where[move.ItemKey] = new StoredItemWith(g.SourceMap, row.OwnerKey, row.ItemKey, move.CritterId, bag);
+                    }
+                    else if (g.SourceMap == CurrentMap && row.OwnerKey == move.CritterId && items.ReleasedQuantity(row.ItemKey) >= row.Quantity && items.Unrelease(row))
                         where[move.ItemKey] = new OwnItem(move.CritterId, row.ItemKey);
                     else
                     {
@@ -217,10 +237,13 @@ public sealed partial class WorldSession
                     break;
                 }
                 case CritterItemMoveKind.PickUp when item is FloorItem f:
+                {
                     if (!Current.Items.TakeForCritter(f.OwnerKey, f.ItemKey, move.Quantity)) Fail();
-                    Current.Items.Store(f.OwnerKey, f.ItemKey, move.Quantity, CurrentMap, move.CritterId);
-                    where[move.ItemKey] = new StoredItemWith(CurrentMap, f.OwnerKey, f.ItemKey, move.CritterId);
+                    var bag = Bag(move.CritterId);
+                    Current.Items.Store(f.OwnerKey, f.ItemKey, move.Quantity, bag?.Map ?? CurrentMap, bag?.Owner ?? move.CritterId);
+                    where[move.ItemKey] = new StoredItemWith(CurrentMap, f.OwnerKey, f.ItemKey, move.CritterId, bag);
                     break;
+                }
                 case CritterItemMoveKind.Throw:
                 {
                     var place = new ActorLocation(CurrentMap, move.Elevation, move.LandingHex, 0);

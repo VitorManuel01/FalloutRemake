@@ -85,6 +85,11 @@ public sealed class CombatantState
     /// <summary>The <see cref="CarriedWeapon.ItemKey"/> of the weapon in the creature's right hand (critterGetItem2); null with none.</summary>
     public string? HeldItemKey { get; internal set; }
     /// <summary>
+    /// A companion played by its packet: the carry weight its bag still takes (CE itemAdd refuses a pick-up past
+    /// STAT_CARRY_WEIGHT). Null for everyone else, whose finds the fight does not weigh.
+    /// </summary>
+    public long? CarryRoom { get; internal set; }
+    /// <summary>
     /// _ai_can_use_weapon's art check for the held weapon's other mode: the critter's art has the animation. True when the
     /// world cannot tell.
     /// </summary>

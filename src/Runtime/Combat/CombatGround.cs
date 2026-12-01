@@ -22,6 +22,13 @@ public sealed class CombatGroundItem
     public WeaponAttackMode SecondaryMode { get; init; }
     /// <summary>The drug, for a drug; null otherwise.</summary>
     public DrugPrototypeData? Drug { get; init; }
+    /// <summary>The stack's carry weight; null when unknown (a unit thrown in this fight).</summary>
+    public long? Weight { get; init; }
+    /// <summary>
+    /// A companion played by its packet may take it into its bag: a drug the save accounts for as consumed, or a weapon the
+    /// companion could equip (no thrown or flame weapon, a gun of one unit), with its weight known.
+    /// </summary>
+    public bool PartyPickable { get; init; }
 
     public CombatGroundItem(string key, int hex, int elevation, int pid, int quantity)
     {

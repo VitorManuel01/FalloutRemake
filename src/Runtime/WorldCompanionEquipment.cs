@@ -240,6 +240,9 @@ public sealed partial class WorldSession
         }
         ally.CanPunch = art?.Animates(fid, 0, WeaponAttackMode.Punch) ?? true;
         ally.CanKick = art?.Animates(fid, 0, WeaponAttackMode.Kick);
+        // The room its bag still has (MoveCompanionItem's rule); an unknown weight leaves none.
+        long? bagWeight = CarryWeight.Total(CompanionStock(key).Select(s => (UnitWeight(s.Item.Map, s.Item.Source), s.Item.Quantity)));
+        ally.CarryRoom = bagWeight is long used ? Math.Max(0, CarryWeight.CapacityForStrength(equipment.Strength) - used) : 0;
     }
 
     private void CommitCompanionFirearms(CombatSession fight, Dictionary<(int Map, string Key), (int AmmoPid, int Rounds)> loads)
@@ -251,9 +254,16 @@ public sealed partial class WorldSession
             {
                 // _ai_switch_weapons: the weapons it let go of keep their loads; the one in its hand is its equipped weapon now
                 // (none after a gun out of ammunition left the hand) and keeps what it fired.
+                // A weapon it picked up in the fight is named by the ground or floor item it came from (stored in its bag next).
+                HeldItem? Identity(string weaponKey) => CompanionWeaponId(weaponKey) ?? _fightItems.GetValueOrDefault(weaponKey) switch
+                {
+                    GroundItemAt g => new HeldItem(g.SourceMap, g.ItemKey),
+                    FloorItem f => new HeldItem(CurrentMap, f.ItemKey),
+                    _ => null
+                };
                 foreach (var (weaponKey, weapon) in ally.WeaponLoads)
-                    if (weapon.UsesAmmo && CompanionWeaponId(weaponKey) is { } let) loads[(let.Map, let.ItemKey)] = (weapon.AmmoPid, weapon.Rounds);
-                HeldItem? inHand = ally.HeldItemKey is string heldKey ? CompanionWeaponId(heldKey) : null;
+                    if (weapon.UsesAmmo && Identity(weaponKey) is { } let) loads[(let.Map, let.ItemKey)] = (weapon.AmmoPid, weapon.Rounds);
+                HeldItem? inHand = ally.HeldItemKey is string heldKey ? Identity(heldKey) : null;
                 if (inHand is { } hand && ally.Weapon is { UsesAmmo: true } current) loads[(hand.Map, hand.ItemKey)] = (current.AmmoPid, current.Rounds);
                 if (inHand != null || equipment.Weapon is { } before && ally.CarriedWeapons.Any(w => w.ItemKey == CompanionWeaponKey(before)))
                     equipment.Weapon = inHand;

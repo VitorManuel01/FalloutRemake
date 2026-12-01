@@ -294,13 +294,15 @@ public static class CombatAi
         /// </summary>
         CombatGroundItem? SearchEnviron(int itemType)
         {
-            // A party member's finds would go to its bag, whose carry weight the remake checks; not ported, so it leaves them.
-            if (actor.BodyType != BodyBiped || actor.PartyMember) return null;
+            if (actor.BodyType != BodyBiped) return null;
             int reach = actor.Perception + 5;
             foreach (CombatGroundItem item in session.GroundAt(actor.Elevation).Select((g, i) => (g, i))
                 .OrderBy(x => FalloutGrid.Distance(actor.Hex, x.g.Hex)).ThenBy(x => x.i).Select(x => x.g))
             {
                 if (FalloutGrid.Distance(actor.Hex, item.Hex) > reach) break;
+                // A party member's find goes to its bag (CE itemAdd: past STAT_CARRY_WEIGHT it stays on the ground).
+                if (actor.PartyMember && (!item.PartyPickable || item.Weight is not long weight || actor.CarryRoom is not long room || weight > room
+                    || item.Weapon is { } heavy && heavy.Primary.MinStrength > actor.Stats.Special.Strength)) continue;
                 bool fits = itemType switch
                 {
                     WeaponType => item.Weapon is { } weapon && (actor.Animates?.Invoke(item.AnimationCode, item.PrimaryMode) ?? true)
@@ -342,6 +344,7 @@ public static class CombatAi
                 return null;
             }
             actor.ActionPoints -= PickUpCost;
+            if (actor.CarryRoom is long room && item.Weight is long weight) actor.CarryRoom = room - weight;
             session.TakeGround(item, actor.Id);
             session.Report(new CritterPickedUp(actor.Id, item.Key, item.Pid, item.Hex, PickUpCost));
             CarriedWeapon? weapon = item.Weapon is { } w ? w with
@@ -350,6 +353,8 @@ public static class CombatAi
                 PrimaryAnimates = actor.Animates?.Invoke(item.AnimationCode, item.PrimaryMode) ?? true,
                 SecondaryAnimates = actor.Animates?.Invoke(item.AnimationCode, item.SecondaryMode) ?? true
             } : null;
+            // As with its bag's weapons, a companion does not throw (the unit would leave its bag on the ground).
+            if (actor.PartyMember && weapon is { SecondaryMode: WeaponAttackMode.Throw }) weapon = weapon with { Secondary = null };
             CombatDrug? drug = item.Drug is { } d ? new CombatDrug(item.Key, d, item.Quantity) : null;
             if (weapon != null) actor.CarriedWeapons = actor.CarriedWeapons.Append(weapon).ToArray();
             if (drug != null) actor.CarriedDrugs = actor.CarriedDrugs.Append(drug).ToArray();

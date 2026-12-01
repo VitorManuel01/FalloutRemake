@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using FalloutRemake.Geometry;
 using FalloutRemake.Import;
 using FalloutRemake.Runtime;
 using FalloutRemake.Runtime.Combat;
@@ -29,9 +30,21 @@ internal static class CompanionEquipmentTests
     private static Prototype LightSpear() => CombatTests.Item(7, 3, 122, 0xA054, put =>
     { put(57, 4); put(61, 3); put(65, 10); put(69, 0); put(73, 2); put(77, 8); put(81, 0x5000007); put(85, 1); put(89, 4); put(93, 6); put(101, -1); put(113, -1); });
 
-    private static MapDocument Map(bool heavy = false, bool stimpak = false, bool lightSpear = false)
+    private const string FloorKnife = "map3:floor-knife";
+    // A knife of Strength 1 (WorldCritterPickupTests' PRO otherwise) lying beside the ally.
+    private static Prototype LightKnife() => CombatTests.Item(4, 3, 122, 0x43, put =>
+    { put(57, 1); put(61, 1); put(65, 6); put(69, 0); put(73, 1); put(77, 1); put(85, 1); put(89, 3); put(93, 3); put(101, -1); put(113, -1); });
+
+    private static MapDocument Map(bool heavy = false, bool stimpak = false, bool lightSpear = false, bool floorKnife = false)
     {
         MapDocument map = WorldFirearmTests.Map();
+        if (floorKnife)
+        {
+            MapObject knife = CombatTests.Blocker(FalloutGrid.Neighbor(20301, 4)!.Value, 0, 4, FloorKnife) is var k ? k with { Subtype = 3 } : null!;
+            var floorObjects = map.ObjectLayers[0].Objects.Append(knife).ToArray();
+            map = map with { ObjectLayers = new[] { map.ObjectLayers[0] with { Objects = floorObjects, DeclaredCount = floorObjects.Length } },
+                Prototypes = map.Prototypes.Append(LightKnife()).ToArray() };
+        }
         if (lightSpear) map = map with { Prototypes = map.Prototypes.Select(pr => pr.Pid == 7 && pr.Type == 0 ? LightSpear() : pr).ToArray() };
         if (stimpak)
         {
@@ -86,9 +99,9 @@ internal static class CompanionEquipmentTests
     }
 
     private static WorldSession World(bool heavy = false, bool stimpak = false, IReadOnlyDictionary<int, AiPacket>? aiPackets = null, bool lightSpear = false,
-        IReadOnlyDictionary<int, PartyMemberOptions>? partyMembers = null)
+        IReadOnlyDictionary<int, PartyMemberOptions>? partyMembers = null, bool floorKnife = false)
     {
-        var world = new WorldSession(_ => Map(heavy, stimpak, lightSpear), new[] { 3 }, aiPackets: aiPackets, partyMembers: partyMembers);
+        var world = new WorldSession(_ => Map(heavy, stimpak, lightSpear, floorKnife), new[] { 3 }, aiPackets: aiPackets, partyMembers: partyMembers);
         world.Current.Travel.Arrive(new(3, 0, 20101, 0));
         world.JoinCompanionEquipmentTest(Ally);
         world.SetFollowerHex(Ally, 20301);
@@ -113,6 +126,47 @@ internal static class CompanionEquipmentTests
 
     public static void Run(Action<string, Action> check)
     {
+        check("Combat Control a companion played by its packet with no weapon fetches the knife lying beside it into its bag (within its carry weight) and keeps it in hand", () =>
+        {
+            int number = CritterPrototypeData.Read(Map().Prototypes.Single(pr => pr.Pid == HumanPid)).AiPacket;
+            var packet = new AiPacket("ALLY TEST", number, 50, 0, 0, 100, 0, 0, 1, 0, 0, -1, 0, AiPacket.OnYourOwn, AiPacket.Closest, 0, -1);
+            var packets = new Dictionary<int, AiPacket> { [number] = packet, [7] = packet with { Name = "ANT TEST", Number = 7 } };
+            CombatSession Play(WorldSession world, bool full)
+            {
+                world.CompanionsAutomated = true;
+                CombatSession fight = Begin(world);
+                CombatantState ally = fight.Get(Ally);
+                Assert(ally is { CarryRoom: > 0, HeldItemKey: null } && !ally.Weapon.IsItem, "The ally starts unarmed with room in its bag.");
+                if (full) ally.CarryRoom = 0;
+                Assert(fight.Execute(CombatActionProposal.EndTurn("player")).Status == CombatActionStatus.Ready && fight.Active == ally, "The ally's turn did not come.");
+                CombatAi.TakeTurn(fight);
+                return fight;
+            }
+
+            WorldSession world = World(aiPackets: packets, floorKnife: true);
+            CombatSession fight = Play(world, full: false);
+            CombatantState fetched = fight.Get(Ally);
+            Assert(fight.Log.OfType<CritterPickedUp>().SingleOrDefault() is { CombatantId: Ally, ItemKey: $"floor:{FloorKnife}", Pid: 4 }
+                && fetched.HeldItemKey == $"floor:{FloorKnife}" && fetched.Weapon.Pid == 4,
+                $"The ally did not fetch and wield the knife ({fetched.HeldItemKey}, PID {fetched.Weapon.Pid}).");
+            for (int guard = 0; !fight.Turn.Over && guard < 40; guard++)
+                if (fight.Active!.IsPlayer) fight.Execute(CombatActionProposal.EndTurn("player")); else CombatAi.TakeTurn(fight);
+            if (!fight.Turn.Over) fight.Execute(CombatActionProposal.LeaveCombat("player"));
+            var applied = world.CommitCombat(fight);
+            Assert(applied == CombatCommitStatus.Ready && world.CompanionItems(Ally).SingleOrDefault() is { Source.Key: FloorKnife, Quantity: 1 }
+                && world.CompanionWeapon(Ally) == new HeldItem(3, FloorKnife) && world.Current.Items.Contents(FloorKnife).All(c => c.Quantity == 0),
+                $"The knife did not go from the floor to the ally's bag and hand ({applied}, {world.CompanionWeapon(Ally)}).");
+            var restored = WorldSession.Restore(_ => Map(false, false, false, true), new[] { 3 }, CheckpointFile.Decode(CheckpointFile.Encode(world.Capture("catalog"))), "catalog",
+                aiPackets: packets, companionEligible: (map, source) => map.Prefix.Header.MapIndex == 3 && source.Header.Pid == HumanPid && source.Key is Ally or Other);
+            Assert(restored.CompanionWeapon(Ally) == new HeldItem(3, FloorKnife) && restored.CompanionItems(Ally).Single().Source.Key == FloorKnife,
+                "The save lost the knife the ally fetched.");
+
+            WorldSession crowded = World(aiPackets: packets, floorKnife: true);
+            CombatSession refused = Play(crowded, full: true);
+            Assert(!refused.Log.OfType<CritterPickedUp>().Any(), "An ally with a full bag fetched the knife (CE itemAdd refuses it past its carry weight).");
+            crowded.AbandonCombat();
+        });
+
         check("Combat Control best-weapon button (CE W): the companion lets go of its weapon, takes the best of its bag by best_weapon and reloads it from its bag", () =>
         {
             int number = CritterPrototypeData.Read(Map().Prototypes.Single(pr => pr.Pid == HumanPid)).AiPacket;
