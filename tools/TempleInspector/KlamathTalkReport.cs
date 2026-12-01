@@ -1915,7 +1915,57 @@ public static class KlamathTalkReport
                         evening.Current.Map.AllObjects.First(o => o.Key == duntonsMorning[0].Key).Header.Sid);
                     if (KlamathDuntons.Area(evenLocal) != 1 && FalloutGrid.Distance(evenLocal, KlamathDuntons.Evening) > KlamathDuntons.RunMax)
                         throw new InvalidOperationException($"gettarget did not aim at 17926 after 16:00: LVAR 5 = {evenLocal}.");
-                    duntonDay = new { Morning = duntonsMorning.Select(d => d.To).ToArray(), Night = duntonsNight, NightTarget = evenLocal,
+                    // trespass.int (KlamathTrespass): the spatial behind the Duntons' counter turns MVAR 17 on for 3 seconds; a
+                    // Dunton in the 18100 area that sees the dude then raises the alarm (line 600, GVAR 204 = 1). stuff.int sits
+                    // on the store's shelves, a scripted container the remake does not open (ScriptRequired), so it never signals.
+                    WorldSession Copy(WorldSession source) => WorldSession.Restore(Load, PrologueWorldMap.CampaignMaps,
+                        CheckpointFile.Decode(CheckpointFile.Encode(source.Capture(catalog.Source.Sha256))), catalog.Source.Sha256, mapId,
+                        runtimePrototype: prototypes.Get, aiPackets: aiPackets, scriptProfile: () => profile);
+                    int Alarm(WorldSession w) => w.ScriptVariable(IntVariableScope.Map, KlamathDuntons.AlarmVariable, mapId);
+                    if (world.TrespassSpatials is not [{ Tile: 18093, Elevation: 0, Radius: 2 } spatial]
+                        || world.TrespassStuff is not [{ Header.Pid: 151 } shelves] || world.Current.Items.ContainerStatus(shelves.Key) != ItemTakeStatus.ScriptRequired)
+                        throw new InvalidOperationException($"trespass/stuff moved: {string.Join(",", world.TrespassSpatials)} / {string.Join(",", world.TrespassStuff.Select(o => o.Header.Tile))}.");
+                    int[] inside = Enumerable.Range(0, 40000).Where(t => FalloutGrid.Distance(t, spatial.Tile) <= spatial.Radius).ToArray();
+                    // The spatial is the Duntons' storeroom, behind the locked door at 17896: the dude picks it (a success, as a
+                    // player would after some tries) and walks in.
+                    bool BreakIn(WorldSession w)
+                    {
+                        var storeDoor = w.Current.Map.AllObjects.First(o => o.Header.Tile == 17896 && w.Current.Doors.Get(o.Key) != null);
+                        if (!WalkNextTo(w, storeDoor.Header.Tile)) return false;
+                        if (w.Current.Doors.Get(storeDoor.Key)!.IsLocked
+                            && w.Current.Doors.UseLockpick(storeDoor.Key, w.Location.Hex, 0, false, _ => SkillRollOutcome.Success).Status != DoorUseStatus.Ready) return false;
+                        if (!w.Current.Doors.Get(storeDoor.Key)!.IsOpen && w.Current.Doors.Toggle(storeDoor.Key, w.Location.Hex, 0, false) != DoorUseStatus.Ready) return false;
+                        return WalkTo(w, inside);
+                    }
+                    var caught = Copy(world);
+                    caught.TakeTownsfolkLines();
+                    if (!BreakIn(caught) || Alarm(caught) != 0) throw new InvalidOperationException($"The dude did not reach the trespass spatial: at {caught.Location.Hex}.");
+                    caught.EnterTriggerHex();
+                    if (Alarm(caught) != 1) throw new InvalidOperationException("The trespass spatial did not set MVAR 17.");
+                    var alarmLines = new List<string>();
+                    Pass(caught, 1, () => { alarmLines.AddRange(caught.TakeTownsfolkLines()); return caught.ScriptVariable(IntVariableScope.GameGlobal, KlamathDuntons.HostileGlobal) == 1; });
+                    alarmLines.AddRange(caught.TakeTownsfolkLines());
+                    string alarmText = profile.Message(KlamathDuntons.AlarmList, KlamathDuntons.AlarmMessage);
+                    if (caught.ScriptVariable(IntVariableScope.GameGlobal, KlamathDuntons.HostileGlobal) != 1 || Alarm(caught) != 0 || !alarmLines.Contains(alarmText))
+                        throw new InvalidOperationException($"The Duntons did not raise the alarm on the trespasser: GVAR 204 {caught.ScriptVariable(IntVariableScope.GameGlobal, KlamathDuntons.HostileGlobal)}, MVAR 17 {Alarm(caught)}.");
+                    // At night the Duntons are at the bar: the switch goes off after 3 seconds with no alarm; a save with it on
+                    // loads with a full timer.
+                    var unseen = Copy(evening);
+                    if (!BreakIn(unseen)) throw new InvalidOperationException($"The dude did not reach the trespass spatial at night: at {unseen.Location.Hex}.");
+                    unseen.EnterTriggerHex();
+                    var reloaded = Copy(unseen);
+                    int litAfterLoad = Alarm(reloaded);
+                    foreach (var w in new[] { unseen, reloaded })
+                    {
+                        w.AdvanceTime(20, dice);
+                        if (Alarm(w) != 1) throw new InvalidOperationException("MVAR 17 went off before 3 seconds.");
+                        w.AdvanceTime(10, dice);
+                        if (Alarm(w) != 0 || w.ScriptVariable(IntVariableScope.GameGlobal, KlamathDuntons.HostileGlobal) != 0)
+                            throw new InvalidOperationException($"MVAR 17 did not go off after 3 seconds at night ({Alarm(w)}).");
+                    }
+                    var trespass = new { Spatial = $"{spatial.Tile}/r{spatial.Radius}", Shelves = shelves.Header.Tile, AlarmLine = alarmText,
+                        Hostile = 1, NightOffAfterTicks = KlamathTrespass.SignalTicks, LitAfterLoad = litAfterLoad };
+                    duntonDay = new { Morning = duntonsMorning.Select(d => d.To).ToArray(), Night = duntonsNight, NightTarget = evenLocal, Trespass = trespass,
                         OpenedDoors = openedDoors.Select(d => $"PID {d.Source.Header.Pid:X8} hex {d.Source.Header.Tile} {Program(d) ?? "unscripted"}").ToArray(), Torr = torrs.Select(t => $"{t.From}->{t.To}").ToArray() };
                 }
                 if (!stopped.Any(s => s.From != s.To)

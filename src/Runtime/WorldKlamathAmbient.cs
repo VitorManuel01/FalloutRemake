@@ -137,6 +137,13 @@ public sealed partial class WorldSession
     /// </summary>
     private string[] AdvanceKlamathAmbient(int ticks, ICombatRandom random, IReadOnlyCollection<int>? reserved)
     {
+        // The scripts of this stretch of time run first (the Duntons see MVAR 17), then trespass's timers fire.
+        try { return AdvanceKlamathAmbientScripts(ticks, random, reserved); }
+        finally { AdvanceTrespassTimers(ticks); }
+    }
+
+    private string[] AdvanceKlamathAmbientScripts(int ticks, ICombatRandom random, IReadOnlyCollection<int>? reserved)
+    {
         if (_ambientMap != CurrentMap)
         {
             _ambientTimers.Clear(); _childVariables.Clear(); _duntonVariables.Clear(); _townsfolkTalkRequest = null; _ambientProcTicks = 0; _ambientMap = CurrentMap;

@@ -46,10 +46,15 @@ public sealed partial class WorldSession
         return lines;
     }
 
-    /// <summary>Run the <c>ktsmoke</c> spatials on the hex the dude just walked onto (CE runs spatials after each step).</summary>
+    /// <summary>
+    /// Run the spatials on the hex the dude just walked onto (CE runs spatials after each step): <c>ktsmoke</c>'s line, and
+    /// Downtown's <c>trespass</c> (<see cref="KlamathTrespass"/>). True when a line was shown.
+    /// </summary>
     public bool EnterTriggerHex()
     {
-        if (InCombat || OnWorldMap || ScriptProfile() is not { } profile) return false;
+        if (InCombat || OnWorldMap) return false;
+        EnterTrespassHex();
+        if (ScriptProfile() is not { } profile) return false;
         bool shown = false;
         foreach (KlamathTriggerSpatial spatial in KlamathTriggerSpatials)
         {
