@@ -25,9 +25,14 @@ internal static class CompanionEquipmentTests
         put(81, 0); put(97, 0); put(113, 0);
     });
 
-    private static MapDocument Map(bool heavy = false, bool stimpak = false)
+    // The spear with a minimum Strength of 1, which the test ally meets.
+    private static Prototype LightSpear() => CombatTests.Item(7, 3, 122, 0xA054, put =>
+    { put(57, 4); put(61, 3); put(65, 10); put(69, 0); put(73, 2); put(77, 8); put(81, 0x5000007); put(85, 1); put(89, 4); put(93, 6); put(101, -1); put(113, -1); });
+
+    private static MapDocument Map(bool heavy = false, bool stimpak = false, bool lightSpear = false)
     {
         MapDocument map = WorldFirearmTests.Map();
+        if (lightSpear) map = map with { Prototypes = map.Prototypes.Select(pr => pr.Pid == 7 && pr.Type == 0 ? LightSpear() : pr).ToArray() };
         if (stimpak)
         {
             var layer = map.ObjectLayers[0];
@@ -64,8 +69,8 @@ internal static class CompanionEquipmentTests
         return map with { Prototypes = prototypes, ObjectLayers = new[] { map.ObjectLayers[0] with { Objects = objects, DeclaredCount = objects.Length } } };
     }
 
-    private static WorldSession CompanionEquipmentRestore(WorldSession world, bool stimpak, IReadOnlyDictionary<int, AiPacket> packets) =>
-        WorldSession.Restore(_ => Map(false, stimpak), new[] { 3 }, CheckpointFile.Decode(CheckpointFile.Encode(world.Capture("catalog"))), "catalog",
+    private static WorldSession CompanionEquipmentRestore(WorldSession world, bool stimpak, IReadOnlyDictionary<int, AiPacket> packets, bool lightSpear = false) =>
+        WorldSession.Restore(_ => Map(false, stimpak, lightSpear), new[] { 3 }, CheckpointFile.Decode(CheckpointFile.Encode(world.Capture("catalog"))), "catalog",
             aiPackets: packets,
             companionEligible: (map, source) => map.Prefix.Header.MapIndex == 3 && source.Header.Pid == HumanPid && source.Key is Ally or Other);
 
@@ -80,9 +85,9 @@ internal static class CompanionEquipmentTests
         throw new Exception("An invalid companion checkpoint was accepted.");
     }
 
-    private static WorldSession World(bool heavy = false, bool stimpak = false, IReadOnlyDictionary<int, AiPacket>? aiPackets = null)
+    private static WorldSession World(bool heavy = false, bool stimpak = false, IReadOnlyDictionary<int, AiPacket>? aiPackets = null, bool lightSpear = false)
     {
-        var world = new WorldSession(_ => Map(heavy, stimpak), new[] { 3 }, aiPackets: aiPackets);
+        var world = new WorldSession(_ => Map(heavy, stimpak, lightSpear), new[] { 3 }, aiPackets: aiPackets);
         world.Current.Travel.Arrive(new(3, 0, 20101, 0));
         world.JoinCompanionEquipmentTest(Ally);
         world.SetFollowerHex(Ally, 20301);
@@ -107,6 +112,41 @@ internal static class CompanionEquipmentTests
 
     public static void Run(Action<string, Action> check)
     {
+        check("Combat Control a companion played by its packet puts away its empty gun and wields the spear of its bag; the switch and the load stay after the fight", () =>
+        {
+            int number = CritterPrototypeData.Read(Map().Prototypes.Single(pr => pr.Pid == HumanPid)).AiPacket;
+            var packet = new AiPacket("ALLY TEST", number, 50, 0, 0, 100, 0, 0, 1, 0, 0, -1, 0, AiPacket.OnYourOwn, AiPacket.Closest, 0, -1);
+            var packets = new Dictionary<int, AiPacket> { [number] = packet, [7] = packet with { Name = "ANT TEST", Number = 7 } };
+            WorldSession world = World(aiPackets: packets, lightSpear: true);
+            CarriedItem pistol = Take(world, Gun), spear = Take(world, Spear);
+            Assert(world.GiveCompanionItem(Ally, pistol, 1) == ItemTakeStatus.Ready && world.GiveCompanionItem(Ally, spear, 1) == ItemTakeStatus.Ready
+                && world.EquipCompanionWeapon(Ally, pistol) == HandStatus.Ready, "Give the ally the empty pistol, in hand, and the spear.");
+            world.CompanionsAutomated = true;
+            CombatSession fight = Begin(world);
+            CombatantState ally = fight.Get(Ally);
+            Assert(ally.CarriedWeapons.Count == 2 && ally.HeldItemKey == $"3|{Gun}" && ally.Weapon is { Pid: 8, Rounds: 0 }
+                && ally.CarriedWeapons.Single(w => w.ItemKey == $"3|{Spear}").Secondary == null,
+                $"The ally's AI does not weigh the two weapons of its bag (or may throw the spear): {string.Join(",", ally.CarriedWeapons.Select(w => w.ItemKey + "/" + (w.Secondary != null)))} held {ally.HeldItemKey} PID {ally.Weapon.Pid} rounds {ally.Weapon.Rounds}.");
+            Assert(fight.Execute(CombatActionProposal.EndTurn("player")).Status == CombatActionStatus.Ready && fight.Active == ally, "The ally's turn did not come.");
+            CombatAi.TakeTurn(fight);
+            Assert(ally.HeldItemKey == $"3|{Spear}" && ally.Weapon.Pid == 7 && ally.WeaponLoads.ContainsKey($"3|{Gun}"),
+                $"The ally did not put away the empty pistol and wield the spear ({ally.HeldItemKey}, PID {ally.Weapon.Pid}).");
+            for (int guard = 0; !fight.Turn.Over && guard < 40; guard++)
+                if (fight.Active!.IsPlayer) fight.Execute(CombatActionProposal.EndTurn("player")); else CombatAi.TakeTurn(fight);
+            if (!fight.Turn.Over) fight.Execute(CombatActionProposal.LeaveCombat("player"));
+            var applied = world.CommitCombat(fight);
+            Assert(applied == CombatCommitStatus.Ready && world.CompanionWeapon(Ally) == new HeldItem(3, Spear)
+                && world.WeaponLoad(3, pistol.Source).Rounds == 0 && world.CompanionItems(Ally).Length == 2,
+                $"The spear is not the ally's weapon after the fight ({applied}, {world.CompanionWeapon(Ally)}).");
+            var restored = CompanionEquipmentRestore(world, stimpak: false, packets, lightSpear: true);
+            Assert(restored.CompanionWeapon(Ally) == new HeldItem(3, Spear), "The save lost the ally's switch to the spear.");
+            world.CompanionsAutomated = false;
+            CombatSession manual = Begin(world, "map3:far-ant");
+            Assert(manual.Get(Ally) is { AutoTurns: false, HeldItemKey: null } manualAlly && manualAlly.CarriedWeapons.Count == 0 && manualAlly.Weapon.Pid == 7,
+                "Under the player's control (CMP-001) the ally holds the spear and weighs no bag weapons.");
+            world.AbandonCombat();
+        });
+
         check("Combat Control a companion played by its packet takes a healing drug from its bag (chem_use 60%) and the unit leaves the bag when the fight applies", () =>
         {
             int number = CritterPrototypeData.Read(Map().Prototypes.Single(pr => pr.Pid == HumanPid)).AiPacket;

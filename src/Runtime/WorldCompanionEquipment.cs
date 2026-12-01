@@ -207,15 +207,61 @@ public sealed partial class WorldSession
         return (weapon, ammunition.ToArray());
     }
 
+    // A bag weapon as the AI weighs it: its stock identity (source map and item key).
+    private static string CompanionWeaponKey(HeldItem id) => $"{id.Map}|{id.ItemKey}";
+    private static HeldItem? CompanionWeaponId(string key) =>
+        key.IndexOf('|') is int bar and > 0 && int.TryParse(key.AsSpan(0, bar), out int map) ? new(map, key[(bar + 1)..]) : null;
+
+    /// <summary>
+    /// Combat Control: a companion played by its packet weighs every weapon of its bag (_ai_search_inven_weap over its
+    /// inventory, best_weapon deciding), the equipped one in its right hand, with the art checks of its FID. Only the weapons
+    /// the companion could equip here (<see cref="CompanionWeaponFor"/>: its strength, no thrown or flame weapon, a gun of one
+    /// unit) are offered; the switches and loads are applied with the fight.
+    /// </summary>
+    private void EquipCompanionWeapons(CombatantState ally, string key, int fid)
+    {
+        if (CompanionAt(CurrentMap, key) is not { Equipment: var equipment }) return;
+        CritterArtIndex? art = ScriptProfile()?.CritterArt;
+        ally.Animates = art == null ? null : (code, mode) => art.Animates(fid, code, mode);
+        var carried = new List<CarriedWeapon>();
+        foreach (var (_, row, item) in CompanionStock(key))
+            if (PrototypeOf(item) is { Type: 0, Subtype: WeaponPrototypeData.Subtype } prototype
+                && CompanionWeaponFor(item, equipment.Strength, prototype) != null
+                && CarriedWeaponOf(item.Map, CompanionWeaponKey(StockIdentity(item)), item.Source, prototype, row.Quantity, row.Quantity, ally) is { } weapon)
+                // A throw (the spear's other mode) would leave the bag on the ground, which the fight does not apply for it.
+                carried.Add(weapon.SecondaryMode == WeaponAttackMode.Throw ? weapon with { Secondary = null } : weapon);
+        ally.CarriedWeapons = carried;
+        if (equipment.Weapon is { } held && ally.Weapon.IsItem && carried.FirstOrDefault(w => w.ItemKey == CompanionWeaponKey(held)) is { } inHand)
+        {
+            ally.HeldItemKey = inHand.ItemKey;
+            ally.SecondMode = inHand.Secondary is { } second && ally.Weapon.UsesAmmo
+                ? second with { Rounds = ally.Weapon.Rounds, AmmoPid = ally.Weapon.AmmoPid, Ammo = ally.Weapon.Ammo } : inHand.Secondary;
+            ally.SecondModeAnimates = inHand.SecondaryAnimates;
+        }
+        ally.CanPunch = art?.Animates(fid, 0, WeaponAttackMode.Punch) ?? true;
+        ally.CanKick = art?.Animates(fid, 0, WeaponAttackMode.Kick);
+    }
+
     private void CommitCompanionFirearms(CombatSession fight, Dictionary<(int Map, string Key), (int AmmoPid, int Rounds)> loads)
     {
         foreach (CombatantState ally in fight.Combatants.Where(c => c.PartyMember))
         {
             if (CompanionAt(CurrentMap, ally.Id) is not { Equipment: var equipment }) continue;
+            if (ally.AutoTurns)
+            {
+                // _ai_switch_weapons: the weapons it let go of keep their loads; the one in its hand is its equipped weapon now
+                // (none after a gun out of ammunition left the hand) and keeps what it fired.
+                foreach (var (weaponKey, weapon) in ally.WeaponLoads)
+                    if (weapon.UsesAmmo && CompanionWeaponId(weaponKey) is { } let) loads[(let.Map, let.ItemKey)] = (weapon.AmmoPid, weapon.Rounds);
+                HeldItem? inHand = ally.HeldItemKey is string heldKey ? CompanionWeaponId(heldKey) : null;
+                if (inHand is { } hand && ally.Weapon is { UsesAmmo: true } current) loads[(hand.Map, hand.ItemKey)] = (current.AmmoPid, current.Rounds);
+                if (inHand != null || equipment.Weapon is { } before && ally.CarriedWeapons.Any(w => w.ItemKey == CompanionWeaponKey(before)))
+                    equipment.Weapon = inHand;
+            }
             foreach (var (area, row, item) in CompanionStock(ally.Id).ToArray())
             {
                 HeldItem id = StockIdentity(item);
-                if (id == equipment.Weapon && ally.Weapon is { UsesAmmo: true } gun)
+                if (!ally.AutoTurns && id == equipment.Weapon && ally.Weapon is { UsesAmmo: true } gun)
                     loads[(id.Map, id.ItemKey)] = (gun.AmmoPid, gun.Rounds);
                 if (ally.Ammunition.FirstOrDefault(a => a.Key == AmmoKey(item.Map, item.OwnerKey, item.Source.Key)) is not { } stack)
                     continue;

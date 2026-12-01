@@ -114,7 +114,11 @@ public sealed partial class WorldSession
             AiPacket? auto = CompanionsAutomated ? CompanionPacket(CurrentMap, member, prototype) : null;
             CombatantState ally = CombatantState.FromPartyMember(member, CritterPrototypeData.Read(prototype),
                 $"PID {member.Header.Pid:X8}", hex, Location.Elevation, weapon, ammunition, auto);
-            if (auto != null) EquipCompanionDrugs(ally, member.Key);
+            if (auto != null)
+            {
+                EquipCompanionDrugs(ally, member.Key);
+                EquipCompanionWeapons(ally, member.Key, member.Header.Fid);
+            }
             if (_survivors.TryGetValue((CurrentMap, member.Key), out SurvivingCritter? hurt)) ally.SetConditions(hurt.Crippled);
             yield return ally;
         }
