@@ -230,7 +230,7 @@ public sealed partial class WorldSession
                 break;
             case KlamathGrazing.Actor.Scorpion:
                 // KLA-001 slice 33: destroy_p_proc puts the tail in the corpse before counting the kill.
-                InstallScorpionTail(actor);
+                InstallScorpionTail(map, actor);
                 int killed = GrazingVariable(KlamathGrazing.ScorpionsKilled) + 1;
                 _scriptMapVars[(map, KlamathGrazing.ScorpionsKilled)] = killed;
                 if (killed >= GrazingVariable(KlamathGrazing.ScorpionTotal)) _deathLines.Add(ScriptProfile()!.Message(20, 500));

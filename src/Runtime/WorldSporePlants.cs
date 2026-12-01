@@ -84,6 +84,7 @@ public sealed partial class WorldSession
             RunGrazingDeath(map, key, playerCaused);
             RunKeengDeath(map, key);
             RunKlamathGeckoDeath(map, key);
+            RunScorpionTailDeath(map, key);
             if (!IsVerifiedPlant(map, key, out _)) continue;
             int count = ScriptVariable(IntVariableScope.Map, ArroyoSporePlantProfile.CounterVariable, map) + 1;
             _scriptMapVars[(map, ArroyoSporePlantProfile.CounterVariable)] = count;

@@ -687,7 +687,7 @@ public sealed partial class WorldSession
             // Script-created bodies and pelts on native geckos are installed after their scripts and combat outcomes.
             bool Body(TakenItem t) => t?.OwnerKey != null && (area.Items.IsBody(t.OwnerKey)
                 || t.OwnerKey.StartsWith(SpawnedKeyPrefix(saved.Map), StringComparison.Ordinal)
-                || candidate.KlamathGeckoSource(saved.Map, t.OwnerKey) != null || candidate.GrazingScorpionSource(saved.Map, t.OwnerKey) != null);
+                || candidate.KlamathGeckoSource(saved.Map, t.OwnerKey) != null || candidate.ScorpionTailSource(saved.Map, t.OwnerKey) != null);
             bodyLoot.Add((area, taken.Where(Body).ToArray()));
             var nativeTaken = taken.Where(t => !Body(t)).ToArray();
             var nativeKeys = nativeTaken.Where(t => t?.ItemKey != null).Select(t => t.ItemKey).ToHashSet(StringComparer.Ordinal);

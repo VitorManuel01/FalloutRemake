@@ -216,6 +216,7 @@ public static class ArroyoHostilityReport
             NpcKicks = rpu ? NpcKicks(Load, packets, prototypes.Get, profile, data.Read) : null,
             CameronGreeting = CameronGreeting(Load, catalog, packets, prototypes.Get, profile, data.Read),
             CameronTheft = CameronTheft(Load, packets, prototypes.Get, profile, rpu),
+            TempleScorpionTails = TempleScorpionTails(Load, catalog, packets, prototypes.Get, profile, rpu),
             Strolls = strolls,
             Flight = new { Villager = fleer.Key, Caught = spotted, From = fleer.Header.Tile, To = ranTo, Lvar5 = new[] { fleeBefore, fleeAfter } },
             Refusal = refusal,
@@ -601,6 +602,44 @@ public static class ArroyoHostilityReport
             Reachable = InRange(e).Where(t => world.Current.Doors.Navigation(e).ReachableFrom(start[e]).Distance(t) >= 0).ToArray() }).ToArray();
         return new { temple.Greets, Cameron = cameron, Far = far, Near = near, LowerFloors = lower, Entry = new { entry.Hex, entry.Elevation } };
     }
+    /// <summary>
+    /// AI audit priority 8: zclscorp's destroy_p_proc in the Temple (arcaves) puts a tail in each radscorpion corpse: on the RPU
+    /// the Small Scorpion Tail (591, the radscorpion PID 0x1000005), on Vanilla the Scorpion Tail (92). The ants (zclrat) get
+    /// none. One tail taken survives save/load and the others are rebuilt from their corpses.
+    /// </summary>
+    private static object TempleScorpionTails(Func<int, MapDocument> load, MapCatalog catalog, IReadOnlyDictionary<int, AiPacket> packets,
+        Func<int, Prototype> prototypes, ScriptDialogueProfile profile, bool rpu)
+    {
+        var world = new WorldSession(load, ArroyoPrologue.Maps, 3, aiPackets: packets, runtimePrototype: prototypes, scriptProfile: () => profile);
+        world.StartNewGame(PlayerCharacter.Create("Escolhido", new Special(5, 6, 5, 7, 5, 7, 5), Array.Empty<CharacterTrait>(), new[] { 4, 14, 13 }, 25, 0));
+        int expected = rpu ? WorldSession.SmallScorpionTailPid : WorldSession.ScorpionTailPid;
+        var scorpions = world.Current.Map.AllObjects.Where(o => ScorpionTails.Pid(world.Current.Map, o) != null).ToArray();
+        if (scorpions.Length == 0 || scorpions.Any(o => ScorpionTails.Pid(world.Current.Map, o) != expected))
+            throw new InvalidOperationException($"The Temple's zclscorp radscorpions did not verify ({scorpions.Length}).");
+        var killed = world.DebugKillHostilesOnMap();
+        ContainerItem[] Tails(WorldSession w, string key) => w.ContainerContents(key).Where(i => i.Source.Header.Pid is WorldSession.SmallScorpionTailPid
+            or WorldSession.ScorpionTailPid && i.Quantity > 0).ToArray();
+        var others = killed.Where(k => scorpions.All(s => s.Key != k)).ToArray();
+        if (scorpions.Any(s => !killed.Contains(s.Key) || Tails(world, s.Key) is not [{ Quantity: 1 } tail] || tail.Source.Header.Pid != expected)
+            || others.Length == 0 || others.Any(k => Tails(world, k).Length != 0))
+            throw new InvalidOperationException("A Temple corpse did not hold exactly the tail its destroy_p_proc makes.");
+        WorldSession Reload(WorldSession w) => WorldSession.Restore(load, ArroyoPrologue.Maps, CheckpointFile.Decode(CheckpointFile.Encode(w.Capture(catalog.Source.Sha256))),
+            catalog.Source.Sha256, 3, aiPackets: packets, runtimePrototype: prototypes, scriptProfile: () => profile);
+        world = Reload(world);
+        if (scorpions.Any(s => Tails(world, s.Key).Length != 1)) throw new InvalidOperationException("Save/load lost a Temple scorpion tail.");
+        var first = world.Defeated.First(d => d.Map == 3 && scorpions.Any(s => s.Key == d.Key));
+        int beside = Enumerable.Range(0, 6).Select(r => FalloutGrid.Neighbor(first.Hex, r)).OfType<int>()
+            .First(t => world.Current.Doors.Navigation(first.Elevation).Walkable(t) && world.Current.Travel.CanArrive(new(3, first.Elevation, t, 0)));
+        world.Current.Travel.Arrive(new(3, first.Elevation, beside, 0));
+        if (world.TakeItem(first.Key, Tails(world, first.Key).Single().Source.Key, 1, false) != ItemTakeStatus.Ready)
+            throw new InvalidOperationException("The Temple scorpion tail could not be taken.");
+        world = Reload(world);
+        if (world.Carried.Count(c => c.Source.Header.Pid == expected) != 1 || Tails(world, first.Key).Length != 0
+            || scorpions.Where(s => s.Key != first.Key).Any(s => Tails(world, s.Key).Length != 1))
+            throw new InvalidOperationException("Save/load duplicated or lost the Temple scorpion tails.");
+        return new { Pid = expected, Scorpions = scorpions.Length, OtherCorpses = others.Length, Taken = first.Key, Restored = true };
+    }
+
     /// <summary>
     /// actemvil in arvillag: the dude caught stealing from Cameron (pickup_p_proc, LVAR 5 = 2) is attacked on sight, after
     /// Node013's float (actemvil.msg 160), and LVAR 5 goes back to 1. On a fresh village, GVAR 7 = 1 makes him hostile
