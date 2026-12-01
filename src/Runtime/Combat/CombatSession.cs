@@ -734,15 +734,26 @@ public sealed partial class CombatSession : ICombatSession
     internal bool AiReload(CombatantState actor)
     {
         CombatWeapon weapon = actor.Weapon;
-        if (!weapon.UsesAmmo || weapon.Pid == FirearmReload.SolarScorcherPid || actor.Ammunition.FirstOrDefault(s => AmmoFits(weapon, s)) is not { } stack) return false;
-        int box = Math.Max(1, stack.Data.Quantity), top = (stack.Rounds - 1) % box + 1;
-        int take = Math.Min(weapon.AmmoCapacity - weapon.Rounds, top), cost = ReloadCost(weapon);
+        if (AiReloadFrom(weapon, actor.Ammunition) is not var (stack, take)) return false;
+        int cost = ReloadCost(weapon);
         stack.Rounds -= take;
         actor.Weapon = weapon with { Rounds = weapon.Rounds + take, AmmoPid = stack.Data.Pid, Ammo = stack.Data };
         int spent = Math.Min(cost, actor.ActionPoints);
         actor.ActionPoints -= spent;
         _log.Add(new WeaponReloaded(actor.Id, stack.Key, stack.Data.Pid, take, actor.Weapon.Rounds, spent));
         return true;
+    }
+
+    /// <summary>
+    /// aiHaveAmmo and weaponReload: the first stack that fits and the rounds its top box gives the weapon (up to its
+    /// magazine); null when nothing fits or it takes no ammunition (the Solar Scorcher neither).
+    /// </summary>
+    internal static (CombatAmmo Stack, int Rounds)? AiReloadFrom(CombatWeapon weapon, IEnumerable<CombatAmmo> ammunition)
+    {
+        if (!weapon.UsesAmmo || weapon.Pid == FirearmReload.SolarScorcherPid || ammunition.FirstOrDefault(s => AmmoFits(weapon, s)) is not { } stack)
+            return null;
+        int box = Math.Max(1, stack.Data.Quantity), top = (stack.Rounds - 1) % box + 1;
+        return (stack, Math.Min(weapon.AmmoCapacity - weapon.Rounds, top));
     }
 
     // randomRoll(difficulty, 0) >= ROLL_SUCCESS: the d100, then the critical die from day 1 (its result unused here).

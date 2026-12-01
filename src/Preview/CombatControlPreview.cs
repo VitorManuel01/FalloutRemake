@@ -47,7 +47,9 @@ public partial class TemplePreview
         (CombatControlOption.ChemUse, 5, new[] { (600, 0), (601, 1), (602, 2), (603, 3), (604, 4) }),
     };
     private IReadOnlyDictionary<int, PartyMemberOptions>? _partyMembers;
-    private MessageTextFile? _customMessages;
+    private MessageTextFile? _customMessages, _protoMessages;
+    // CE's W button (party control window): here P, since W and A walk.
+    private const Key BestWeaponKey = Key.P;
     private AcceptDialog? _combatControlWindow;
 
     private bool CanChangeCompanionAi => _campaign != null && _combat == null && !_campaign.InCombat;
@@ -95,6 +97,17 @@ public partial class TemplePreview
         return _customMessages?.Entries.TryGetValue(id, out var entry) == true ? entry.Text : $"[{id}]";
     }
 
+    // proto.msg (CE gProtoMessageList): the companion's answer to the best-weapon button.
+    private string ProtoText(int id)
+    {
+        if (_protoMessages == null && _directory != null)
+        {
+            try { _protoMessages = MessageTextFile.Read(GetOrLoadGameData(_directory).Read($"text/{_objectText?.Language ?? "english"}/game/proto.msg")); }
+            catch (Exception error) when (error is IOException or InvalidDataException or KeyNotFoundException) { GD.Print("PROTO_MSG_UNAVAILABLE: " + error.Message); }
+        }
+        return _protoMessages?.Entries.TryGetValue(id, out var entry) == true ? entry.Text : $"[{id}]";
+    }
+
     private void OpenCombatControlWindow(string key, string name, Window? parent = null)
     {
         if (_campaign is not { } world || world.CombatControl(key) is not { Options: { } options }) { NavigationStatus("Controle de combate indisponível agora."); return; }
@@ -107,7 +120,13 @@ public partial class TemplePreview
         var status = new Label { Name = "CombatControlStatus", Modulate = new Color("9fb2a8") };
         var dispositions = new HBoxContainer { Name = "CombatControlDispositions" };
         var custom = new GridContainer { Name = "CombatControlCustom", Columns = 2 };
-        layout.AddChild(dispositions); layout.AddChild(new HSeparator()); layout.AddChild(custom); layout.AddChild(status);
+        // CE's W button: the companion takes the best weapon of its bag by its packet and reloads it.
+        var bestWeapon = new Button
+        {
+            Name = "CombatControlBestWeapon", Text = $"Pegar melhor arma ({OS.GetKeycodeString(BestWeaponKey)})", FocusMode = Control.FocusModeEnum.None,
+            Shortcut = new Shortcut { Events = new Godot.Collections.Array { new InputEventKey { Keycode = BestWeaponKey } } }
+        };
+        layout.AddChild(dispositions); layout.AddChild(bestWeapon); layout.AddChild(new HSeparator()); layout.AddChild(custom); layout.AddChild(status);
         window.AddChild(layout);
 
         void Refresh()
@@ -134,6 +153,21 @@ public partial class TemplePreview
             status.Text = $"Pacote {now.Packet}" + (world.CompanionsAutomated ? " · joga pela IA" : " · você joga o turno dele (ligue \"Companheiros pela IA\" no HUD)");
         }
 
+        bestWeapon.Pressed += () =>
+        {
+            if (world.UseCompanionBestWeapon(key, new FalloutRemake.Runtime.Combat.SeededCombatRandom((ulong)DateTime.UtcNow.Ticks)) is not { } result)
+            {
+                NavigationStatus("Controle de combate indisponível agora.");
+                Refresh();
+                return;
+            }
+            string weaponName = result.Weapon is { } held && world.CompanionItems(key).FirstOrDefault(i => i.Map == held.Map && i.Source.Key == held.ItemKey) is { } item
+                ? ShortName(OriginalText(item.Source)?.Name ?? WeaponPrototypeName(item.Source.Header.Pid) ?? $"PID {item.Source.Header.Pid}") : "";
+            Refresh();
+            status.Text = result.Message is int message
+                ? $"{name}: \"{ProtoText(message)}\" · empunha {weaponName}" + (result.RoundsLoaded > 0 ? $", recarregada com {result.RoundsLoaded}" : "")
+                : $"{name} não tem arma que o pacote dele use; fica de mãos vazias.";
+        };
         foreach (var (disposition, label) in DispositionButtons)
         {
             var button = new Button { Name = $"Disposition{disposition}", Text = label, ToggleMode = true, FocusMode = Control.FocusModeEnum.None };

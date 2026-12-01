@@ -62,6 +62,94 @@ public static class CombatAi
     public static bool Prefers(AiPacket ai, WeaponAttackType type) =>
         ai.BestWeapon + 1 is int row and >= 0 && row < WeaponPreferences.Length && WeaponPreferences[row].Contains((int)type);
 
+    // _ai_can_use_weapon (the art check aside): arms that can hold it, the mode's skill at min_to_hit, and best_weapon
+    // allowing the weapon's primary attack type.
+    static bool CanUseWeapon(CombatantState actor, AiPacket ai, CombatWeapon mode, CombatWeapon primary)
+    {
+        DamageFlags arms = actor.Conditions & DamageFlags.CrippledArms;
+        if (arms == DamageFlags.CrippledArms || arms != 0 && mode.TwoHanded) return false;
+        return actor.Stats.Skill(mode.SkillIndex) >= ai.MinToHit && Prefers(ai, primary.AttackType);
+    }
+
+    /// <summary>
+    /// CE _ai_search_inven_weap: bipeds, robots and PID 0x1000098 only; every carried weapon but the one in the right
+    /// hand whose primary AP fit (with the check), that _ai_can_use_weapon allows in its primary mode (arms, art, skill
+    /// at min_to_hit, best_weapon) and, ranged, holds rounds or has ammunition that fits (aiHaveAmmo); _ai_best_weapon
+    /// keeps the better of each pair in inventory order.
+    /// </summary>
+    static CarriedWeapon? SearchWeapon(CombatantState actor, AiPacket ai, bool checkActionPoints, Func<CarriedWeapon, CombatWeapon> live,
+        Func<CarriedWeapon?, CarriedWeapon, CarriedWeapon?> better)
+    {
+        if (actor.BodyType is not (BodyBiped or BodyRobotic) && actor.Pid != 0x01000098) return null;
+        CarriedWeapon? best = null;
+        foreach (CarriedWeapon weapon in actor.CarriedWeapons)
+        {
+            if (weapon.ItemKey == actor.HeldItemKey || actor.ThrownUnits.GetValueOrDefault(weapon.ItemKey) >= weapon.Quantity) continue;
+            if (checkActionPoints && weapon.Primary.ActionPoints > actor.ActionPoints) continue;
+            if (!weapon.PrimaryAnimates || !CanUseWeapon(actor, ai, weapon.Primary, weapon.Primary)) continue;
+            CombatWeapon loaded = live(weapon);
+            if (loaded.AttackType == WeaponAttackType.Ranged && loaded.Rounds == 0 && !CombatSession.AiHasAmmo(actor, loaded)) continue;
+            best = better(best, weapon);
+        }
+        return best;
+    }
+
+    /// <summary>
+    /// CE _ai_best_weapon (with sfall's average and perk fixes): random under best_weapon random; else each side's
+    /// attack type ranks by the packet's preference order (no weapon counts as unarmed within punch reach), a burst that
+    /// endangers friends is not ranked, and a hidden item wins at once. Same rank: within 5 points of average damage the
+    /// pricier, else the stronger; a flare loses to any weapon; no preference or unarmed-over-throw packets take 5 points
+    /// more damage over rank; otherwise the better rank. Explosive radius (more critters struck) is not modeled.
+    /// </summary>
+    static CarriedWeapon? BetterWeapon(AiPacket ai, CarriedWeapon? first, CarriedWeapon second, Func<CarriedWeapon, CombatWeapon> live,
+        bool unarmedReaches, Func<CombatWeapon, bool> unsafeBurst, Func<int, int, int> between)
+    {
+        if (ai.BestWeapon == BestWeaponRandom) return between(1, 100) <= 50 ? first : second;
+        int[] order = ai.BestWeapon + 1 is int row and >= 0 && row < WeaponPreferences.Length ? WeaponPreferences[row] : Array.Empty<int>();
+        int Rank(int attackType) { int index = Array.IndexOf(order, attackType); return index < 0 ? 999 : index; }
+        (int Rank, int Average, bool Hidden) Weigh(CarriedWeapon weapon)
+        {
+            CombatWeapon loaded = live(weapon);
+            int average = (loaded.MinDamage + loaded.MaxDamage) / 2 * (loaded.WeaponPerk != -1 ? 2 : 1);
+            return (unsafeBurst(loaded) ? 999 : Rank((int)loaded.AttackType), average, weapon.Hidden);
+        }
+        var (rank1, average1, hidden1) = first is null
+            ? (unarmedReaches ? Rank((int)WeaponAttackType.Unarmed) : 999, 0, false) : Weigh(first);
+        if (hidden1) return first;
+        var (rank2, average2, hidden2) = Weigh(second);
+        if (hidden2) return second;
+        if (rank1 == rank2)
+        {
+            if (rank1 == 999) return null;
+            if (Math.Abs(average2 - average1) <= 5) return second.Cost > (first?.Cost ?? 0) ? second : first;
+            return average2 > average1 ? second : first;
+        }
+        if (first?.Primary.Pid == FlarePid) return second;
+        if (second.Primary.Pid == FlarePid && first != null) return first;
+        if ((ai.BestWeapon == -1 || ai.BestWeapon >= BestWeaponUnarmedOverThrow) && Math.Abs(average2 - average1) > 5)
+            return average2 > average1 ? second : first;
+        return rank1 > rank2 ? second : first;
+    }
+
+    /// <summary>
+    /// The Combat Control "best weapon" button (CE game_dialog: _inven_unwield, then _ai_search_inven_weap with no AP check
+    /// and no defender): the best weapon the companion carries, the one in its hand included, or null. With no defender
+    /// there is no burst safety check, and having no weapon ranks as unarmed (objectGetDistanceBetween is 0).
+    /// </summary>
+    public static CarriedWeapon? BestCarriedWeapon(CombatantState actor, AiPacket ai, ICombatRandom random)
+    {
+        ArgumentNullException.ThrowIfNull(actor); ArgumentNullException.ThrowIfNull(ai); ArgumentNullException.ThrowIfNull(random);
+        string? held = actor.HeldItemKey;
+        actor.HeldItemKey = null;
+        try
+        {
+            CombatWeapon Live(CarriedWeapon weapon) => actor.WeaponLoads.GetValueOrDefault(weapon.ItemKey) ?? weapon.Primary;
+            return SearchWeapon(actor, ai, checkActionPoints: false, Live,
+                (first, second) => BetterWeapon(ai, first, second, Live, unarmedReaches: true, _ => false, random.Between));
+        }
+        finally { actor.HeldItemKey = held; }
+    }
+
     private sealed class Turn(CombatSession session, CombatantState actor, AiPacket ai)
     {
         // The held weapon while the creature strikes with its own blow this turn; it is still held (CE never unwields then).
@@ -91,12 +179,7 @@ public static class CombatAi
 
         // _ai_can_use_weapon (the art check aside): arms that can hold it, the mode's skill at min_to_hit, and best_weapon
         // allowing the weapon's primary attack type.
-        bool CanUse(CombatWeapon mode, CombatWeapon primary)
-        {
-            DamageFlags arms = actor.Conditions & DamageFlags.CrippledArms;
-            if (arms == DamageFlags.CrippledArms || arms != 0 && mode.TwoHanded) return false;
-            return actor.Stats.Skill(mode.SkillIndex) >= ai.MinToHit && Prefers(ai, primary.AttackType);
-        }
+        bool CanUse(CombatWeapon mode, CombatWeapon primary) => CanUseWeapon(actor, ai, mode, primary);
 
         /// <summary>
         /// CE _ai_check_drugs (bipeds): clean packets take nothing. Below max HP x 50% (60% stims_when_hurt_little, 30%
@@ -338,67 +421,17 @@ public static class CombatAi
             actor.Weapon = Natural; actor.SecondMode = null;
         }
 
-        /// <summary>
-        /// CE _ai_search_inven_weap: bipeds, robots and PID 0x1000098 only; every carried weapon but the one in the right
-        /// hand whose primary AP fit (with the check), that _ai_can_use_weapon allows in its primary mode (arms, art, skill
-        /// at min_to_hit, best_weapon) and, ranged, holds rounds or has ammunition that fits (aiHaveAmmo); _ai_best_weapon
-        /// keeps the better of each pair in inventory order.
-        /// </summary>
-        CarriedWeapon? SearchInventoryWeapon(CombatantState target, bool checkActionPoints)
-        {
-            if (actor.BodyType is not (BodyBiped or BodyRobotic) && actor.Pid != 0x01000098) return null;
-            CarriedWeapon? best = null;
-            foreach (CarriedWeapon weapon in actor.CarriedWeapons)
-            {
-                if (weapon.ItemKey == actor.HeldItemKey || actor.ThrownUnits.GetValueOrDefault(weapon.ItemKey) >= weapon.Quantity) continue;
-                if (checkActionPoints && weapon.Primary.ActionPoints > actor.ActionPoints) continue;
-                if (!weapon.PrimaryAnimates || !CanUse(weapon.Primary, weapon.Primary)) continue;
-                CombatWeapon live = Live(weapon);
-                if (live.AttackType == WeaponAttackType.Ranged && live.Rounds == 0 && !CombatSession.AiHasAmmo(actor, live)) continue;
-                best = BestWeapon(best, weapon, target);
-            }
-            return best;
-        }
+        // _ai_search_inven_weap and _ai_best_weapon against the target: the burst safety check and the punch reach.
+        CarriedWeapon? SearchInventoryWeapon(CombatantState target, bool checkActionPoints) =>
+            SearchWeapon(actor, ai, checkActionPoints, Live, (first, second) => BestWeapon(first, second, target));
 
-        /// <summary>
-        /// CE _ai_best_weapon (with sfall's average and perk fixes): random under best_weapon random; else each side's
-        /// attack type ranks by the packet's preference order (no weapon counts as unarmed within punch reach), a burst that
-        /// endangers friends is not ranked, and a hidden item wins at once. Same rank: within 5 points of average damage the
-        /// pricier, else the stronger; a flare loses to any weapon; no preference or unarmed-over-throw packets take 5 points
-        /// more damage over rank; otherwise the better rank. Explosive radius (more critters struck) is not modeled.
-        /// </summary>
-        CarriedWeapon? BestWeapon(CarriedWeapon? first, CarriedWeapon second, CombatantState target)
-        {
-            if (ai.BestWeapon == BestWeaponRandom) return session.Random.Between(1, 100) <= 50 ? first : second;
-            int[] order = ai.BestWeapon + 1 is int row and >= 0 && row < WeaponPreferences.Length ? WeaponPreferences[row] : Array.Empty<int>();
-            int Rank(int attackType) { int index = Array.IndexOf(order, attackType); return index < 0 ? 999 : index; }
-            (int Rank, int Average, bool Hidden) Weigh(CarriedWeapon weapon)
+        CarriedWeapon? BestWeapon(CarriedWeapon? first, CarriedWeapon second, CombatantState target) =>
+            BetterWeapon(ai, first, second, Live, unarmedReaches: Distance(target) <= Natural.Range, live =>
             {
-                CombatWeapon live = Live(weapon);
-                int average = (live.MinDamage + live.MaxDamage) / 2 * (live.WeaponPerk != -1 ? 2 : 1);
                 CombatWeapon held = actor.Weapon;
                 actor.Weapon = live;
-                bool unsafeBurst;
-                try { unsafeBurst = session.BurstEndangersFriends(actor, target); } finally { actor.Weapon = held; }
-                return (unsafeBurst ? 999 : Rank((int)live.AttackType), average, weapon.Hidden);
-            }
-            var (rank1, average1, hidden1) = first is null
-                ? (Distance(target) <= Natural.Range ? Rank((int)WeaponAttackType.Unarmed) : 999, 0, false) : Weigh(first);
-            if (hidden1) return first;
-            var (rank2, average2, hidden2) = Weigh(second);
-            if (hidden2) return second;
-            if (rank1 == rank2)
-            {
-                if (rank1 == 999) return null;
-                if (Math.Abs(average2 - average1) <= 5) return second.Cost > (first?.Cost ?? 0) ? second : first;
-                return average2 > average1 ? second : first;
-            }
-            if (first?.Primary.Pid == FlarePid) return second;
-            if (second.Primary.Pid == FlarePid && first != null) return first;
-            if ((ai.BestWeapon == -1 || ai.BestWeapon >= BestWeaponUnarmedOverThrow) && Math.Abs(average2 - average1) > 5)
-                return average2 > average1 ? second : first;
-            return rank1 > rank2 ? second : first;
-        }
+                try { return session.BurstEndangersFriends(actor, target); } finally { actor.Weapon = held; }
+            }, session.Random.Between);
 
         /// <summary>
         /// CE _ai_pick_hit_mode for the held weapon: its second mode when area_attack_mode says so (always; sometimes on

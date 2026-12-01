@@ -546,6 +546,16 @@ public partial class TemplePreview
             runAway.Select(5); runAway.EmitSignal(OptionButton.SignalName.ItemSelected, 5L); await Frames();
             var chosen = _campaign.CombatControl(sulik.Source.Key)!;
             Assert(chosen.Packet == customPacket && chosen.RunAwayMode == 5, "The Custom window did not set his run-away mode.");
+            // CE's W button (P here): the window answers with proto.msg and the world's choice is his weapon now.
+            var bestWeapon = control.FindChild("CombatControlBestWeapon", true, false) as Button ?? throw new InvalidOperationException("No best-weapon button.");
+            var statusLabel = control.FindChild("CombatControlStatus", true, false) as Label ?? throw new InvalidOperationException("No Combat Control status.");
+            Assert(bestWeapon.Shortcut?.Events.Count == 1 && bestWeapon.Shortcut.Events[0].As<InputEventKey>().Keycode == Key.P,
+                "The best-weapon button is not on P.");
+            bestWeapon.EmitSignal(BaseButton.SignalName.Pressed); await Frames();
+            var bestHeld = _campaign.CompanionWeapon(sulik.Source.Key);
+            Assert(bestHeld == null ? statusLabel.Text.Contains("mãos vazias") : statusLabel.Text.StartsWith("Sulik: \"") && statusLabel.Text.Contains("empunha"),
+                $"The best-weapon button did not answer as CE does: {statusLabel.Text}");
+            GD.Print($"COMBAT_CONTROL_BEST_WEAPON_OK: {statusLabel.Text}");
             control.EmitSignal(AcceptDialog.SignalName.Confirmed); await Frames();
             bool automated = _campaign.CompanionsAutomated;
             ChangeCompanionAiPreference(true);

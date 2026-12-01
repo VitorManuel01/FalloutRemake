@@ -85,9 +85,10 @@ internal static class CompanionEquipmentTests
         throw new Exception("An invalid companion checkpoint was accepted.");
     }
 
-    private static WorldSession World(bool heavy = false, bool stimpak = false, IReadOnlyDictionary<int, AiPacket>? aiPackets = null, bool lightSpear = false)
+    private static WorldSession World(bool heavy = false, bool stimpak = false, IReadOnlyDictionary<int, AiPacket>? aiPackets = null, bool lightSpear = false,
+        IReadOnlyDictionary<int, PartyMemberOptions>? partyMembers = null)
     {
-        var world = new WorldSession(_ => Map(heavy, stimpak, lightSpear), new[] { 3 }, aiPackets: aiPackets);
+        var world = new WorldSession(_ => Map(heavy, stimpak, lightSpear), new[] { 3 }, aiPackets: aiPackets, partyMembers: partyMembers);
         world.Current.Travel.Arrive(new(3, 0, 20101, 0));
         world.JoinCompanionEquipmentTest(Ally);
         world.SetFollowerHex(Ally, 20301);
@@ -112,6 +113,45 @@ internal static class CompanionEquipmentTests
 
     public static void Run(Action<string, Action> check)
     {
+        check("Combat Control best-weapon button (CE W): the companion lets go of its weapon, takes the best of its bag by best_weapon and reloads it from its bag", () =>
+        {
+            int number = CritterPrototypeData.Read(Map().Prototypes.Single(pr => pr.Pid == HumanPid)).AiPacket;
+            var all = new HashSet<int>(Enumerable.Range(-1, 10));
+            var options = new Dictionary<int, PartyMemberOptions> { [HumanPid] = new(HumanPid, all, all, all, all, all, all, all) };
+            WorldSession Setup(int bestWeapon, bool ammo, out CarriedItem pistol)
+            {
+                var packet = new AiPacket("ALLY TEST", number, 50, 0, 0, 100, 0, 0, 1, 0, 0, -1, bestWeapon, AiPacket.OnYourOwn, AiPacket.Closest, 0, -1);
+                WorldSession world = World(aiPackets: new Dictionary<int, AiPacket> { [number] = packet }, lightSpear: true, partyMembers: options);
+                pistol = Take(world, Gun);
+                CarriedItem spear = Take(world, Spear);
+                Assert(world.GiveCompanionItem(Ally, pistol, 1) == ItemTakeStatus.Ready && world.GiveCompanionItem(Ally, spear, 1) == ItemTakeStatus.Ready
+                    && world.EquipCompanionWeapon(Ally, pistol) == HandStatus.Ready, "Give the ally the empty pistol, in hand, and the spear.");
+                if (ammo) Assert(world.GiveCompanionItem(Ally, Take(world, Ammo), 1) == ItemTakeStatus.Ready, "Give the ally the top box (10 rounds).");
+                return world;
+            }
+
+            WorldSession melee = Setup(bestWeapon: 1, ammo: true, out _);
+            Assert(melee.UseCompanionBestWeapon(Ally, new Low()) is { Weapon: { ItemKey: Spear }, RoundsLoaded: 0, Message: 670 }
+                && melee.CompanionWeapon(Ally) == new HeldItem(3, Spear), "best_weapon melee takes the spear and answers \"Okay.\" (proto.msg 670).");
+
+            WorldSession ranged = Setup(bestWeapon: 4, ammo: true, out CarriedItem gun);
+            Assert(ranged.UseCompanionBestWeapon(Ally, new Low()) is { Weapon: { ItemKey: Gun }, RoundsLoaded: 10, Message: 670 }
+                && ranged.CompanionWeapon(Ally) == new HeldItem(3, Gun) && ranged.WeaponLoad(3, gun.Source).Rounds == 10
+                && !ranged.CompanionItems(Ally).Any(c => c.Source.Key == Ammo)
+                && ranged.Current.Items.Balance(Pot, Ammo) is { Consumed: 1, InCustody: 0 },
+                "best_weapon ranged keeps the pistol and loads the 10 rounds of its box, which is used up.");
+            var restored = WorldSession.Restore(_ => Map(false, false, true), new[] { 3 }, CheckpointFile.Decode(CheckpointFile.Encode(ranged.Capture("catalog"))), "catalog",
+                companionEligible: (map, source) => map.Prefix.Header.MapIndex == 3 && source.Header.Pid == HumanPid && source.Key is Ally or Other);
+            Assert(restored.CompanionWeapon(Ally) == new HeldItem(3, Gun) && restored.WeaponLoad(3, gun.Source).Rounds == 10, "The save lost the loaded pistol.");
+
+            WorldSession empty = Setup(bestWeapon: 4, ammo: false, out _);
+            Assert(empty.UseCompanionBestWeapon(Ally, new Low()) is { Weapon: null, Message: null } && empty.CompanionWeapon(Ally) == null,
+                "With no usable weapon (an empty pistol, no ammunition, a spear its packet refuses) the hand stays empty and it says nothing.");
+
+            WorldSession unlisted = World(lightSpear: true);
+            Assert(unlisted.UseCompanionBestWeapon(Ally, new Low()) == null, "A companion party.txt does not list has no Combat Control.");
+        });
+
         check("Combat Control a companion played by its packet puts away its empty gun and wields the spear of its bag; the switch and the load stay after the fight", () =>
         {
             int number = CritterPrototypeData.Read(Map().Prototypes.Single(pr => pr.Pid == HumanPid)).AiPacket;

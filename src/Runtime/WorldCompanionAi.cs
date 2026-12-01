@@ -24,6 +24,12 @@ public sealed record SavedCustomPacket([property: JsonRequired] int AreaAttackMo
 public enum CombatControlOption { AreaAttackMode, RunAwayMode, BestWeapon, Distance, AttackWho, ChemUse }
 
 /// <summary>
+/// The Combat Control "best weapon" button: the weapon now in the companion's hand (null: none), the rounds a reload gave it,
+/// and the proto.msg line it answers with (CE _gdPickAIUpdateMsg; null when it found no weapon and says nothing).
+/// </summary>
+public sealed record CompanionBestWeapon(HeldItem? Weapon, int RoundsLoaded, int? Message);
+
+/// <summary>
 /// What a companion's Combat Control shows: its party.txt choices (null when party.txt does not list it: nothing can be set)
 /// and the current packet's values as CE's aiGet* read them (aiGetRunAwayMode derives the mode from min_hp when unset).
 /// </summary>
@@ -92,6 +98,43 @@ public sealed partial class WorldSession
         int ratio = maxHitPoints > 0 ? 100 * ai.MinHitPoints / maxHitPoints : 0, mode = -1;
         for (int index = 0; index < RunAwayValues.Length; index++) if (ratio >= RunAwayValues[index]) mode = index;
         return mode;
+    }
+
+    // CE _Dogs (game_dialog.cc): the party members that answer with a bark.
+    private static readonly int[] DogPids = { 0x1000088, 0x1000156, 0x1000180 };
+
+    /// <summary>
+    /// The Combat Control "best weapon" button (CE game_dialog: _inven_unwield; _ai_search_inven_weap with no AP check and no
+    /// defender; _inven_wield; aiAttemptWeaponReload; _gdPickAIUpdateMsg): the companion lets go of its weapon, takes the best
+    /// one of its bag by its packet (<see cref="CombatAi.BestCarriedWeapon"/>, the same weapons its AI weighs in a fight) and
+    /// reloads it from its bag's first fitting stack (the top box, as <c>weaponReload</c> does in a fight), with no AP. With no
+    /// weapon found its hand stays empty and it says nothing; otherwise proto.msg 670–674 (677–678 for a dog). Null when the
+    /// companion has no Combat Control now (out of the party, in combat, no packet).
+    /// </summary>
+    public CompanionBestWeapon? UseCompanionBestWeapon(string key, ICombatRandom random)
+    {
+        ArgumentNullException.ThrowIfNull(random);
+        if (ControlledCompanion(key) is not var (member, prototype, equipment) || PartyOptions(member.Header.Pid) is null
+            || CompanionPacket(CurrentMap, member, prototype) is not { } ai) return null;
+        var (weapon, ammunition) = CompanionArms(key);
+        CombatantState companion = CombatantState.FromPartyMember(member, CritterPrototypeData.Read(prototype), $"PID {member.Header.Pid:X8}",
+            member.Header.Tile, member.Header.Elevation, weapon, ammunition, ai);
+        EquipCompanionWeapons(companion, key, member.Header.Fid);
+        if (_survivors.TryGetValue((CurrentMap, key), out SurvivingCritter? hurt)) companion.SetConditions(hurt.Crippled);
+        CarriedWeapon? best = CombatAi.BestCarriedWeapon(companion, ai, random);
+        equipment.Weapon = best == null ? null : CompanionWeaponId(best.ItemKey);
+        TempleRevision++;
+        if (best == null || equipment.Weapon is not { } held) return new CompanionBestWeapon(null, 0, null);
+        int loaded = 0;
+        if (best.Primary.Rounds < best.Primary.AmmoCapacity && CombatSession.AiReloadFrom(best.Primary, companion.Ammunition) is var (stack, take))
+        {
+            stack.Rounds -= take;
+            loaded = take;
+            _loads[(held.Map, held.ItemKey)] = (stack.Data.Pid, best.Primary.Rounds + take);
+            SpendCompanionAmmo(key, equipment, companion.Ammunition);
+        }
+        int message = DogPids.Contains(member.Header.Pid) ? 677 + random.Between(0, 1) : 670 + random.Between(0, 4);
+        return new CompanionBestWeapon(held, loaded, message);
     }
 
     /// <summary>A disposition button (0 custom .. 4 berserk): false when party.txt does not offer it or the packet is missing.</summary>

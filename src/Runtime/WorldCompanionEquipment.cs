@@ -258,17 +258,22 @@ public sealed partial class WorldSession
                 if (inHand != null || equipment.Weapon is { } before && ally.CarriedWeapons.Any(w => w.ItemKey == CompanionWeaponKey(before)))
                     equipment.Weapon = inHand;
             }
-            foreach (var (area, row, item) in CompanionStock(ally.Id).ToArray())
-            {
-                HeldItem id = StockIdentity(item);
-                if (!ally.AutoTurns && id == equipment.Weapon && ally.Weapon is { UsesAmmo: true } gun)
-                    loads[(id.Map, id.ItemKey)] = (gun.AmmoPid, gun.Rounds);
-                if (ally.Ammunition.FirstOrDefault(a => a.Key == AmmoKey(item.Map, item.OwnerKey, item.Source.Key)) is not { } stack)
-                    continue;
-                int empty = row.Quantity - Boxes(stack.Rounds, Box(item.Map, item.Source));
-                SetCompanionRounds(equipment, id, stack.Rounds);
-                if (empty > 0) area.Items.Retrieve(row, empty, discarded: empty);
-            }
+            if (!ally.AutoTurns && equipment.Weapon is { } id && ally.Weapon is { UsesAmmo: true } gun
+                && CompanionStock(ally.Id).Any(s => StockIdentity(s.Item) == id))
+                loads[(id.Map, id.ItemKey)] = (gun.AmmoPid, gun.Rounds);
+            SpendCompanionAmmo(ally.Id, equipment, ally.Ammunition);
+        }
+    }
+
+    // The bag's ammunition stacks keep the rounds a fight or a reload left them; emptied boxes are dropped.
+    private void SpendCompanionAmmo(string key, CompanionEquipment equipment, IReadOnlyList<CombatAmmo> ammunition)
+    {
+        foreach (var (area, row, item) in CompanionStock(key).ToArray())
+        {
+            if (ammunition.FirstOrDefault(a => a.Key == AmmoKey(item.Map, item.OwnerKey, item.Source.Key)) is not { } stack) continue;
+            int empty = row.Quantity - Boxes(stack.Rounds, Box(item.Map, item.Source));
+            SetCompanionRounds(equipment, StockIdentity(item), stack.Rounds);
+            if (empty > 0) area.Items.Retrieve(row, empty, discarded: empty);
         }
     }
 }
