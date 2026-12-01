@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
@@ -34,6 +35,7 @@ public partial class TemplePreview
             await CheckPrl04AmbientAudio();
             await CheckPrl04VillageAndCreatures();
             await CheckPrl04VillageRevampAndLoot3d();
+            await CheckPrl04BrahminDrink();
             await CheckPrl04ArroyoNpcsAndTalkingHeads();
             await CheckPrl04BridgeAndGarden();
             await CheckPrl04CombatInitiativeFloatAndGeckos();
@@ -468,6 +470,56 @@ public partial class TemplePreview
         }
 
         GD.Print($"PRL04_VILLAGE_OK: arvillag.map {_arroyoStructureCount} yurts, {_arroyoPropCount} props, {_arroyoLights.Count} campfires, {brahmins.Length} Brahmin rigs, {spores.Length} SporePlant rigs verified.");
+    }
+
+    /// <summary>
+    /// acbrahmn use_obj_on_p_proc on arvillag: a Beer used on a village brahmin (the bag's item-use path) is drunk, and the
+    /// rig plays its fall (Hit_React, LayDown) and then lies on the ground (LayIdle).
+    /// </summary>
+    private async Task CheckPrl04BrahminDrink()
+    {
+        const int BeerPid = 124;
+        // The village with its scripts (the exterior preview world above has no script profile), as the game builds it.
+        var data = GetOrLoadGameData(_directory!);
+        _campaign = new WorldSession(id => _mapCatalog!.Load(data, id), ArroyoPrologue.Maps, initialMap: 4,
+            runtimePrototype: (_runtimePrototypes ??= new PrototypeCatalog(new ResourceCatalog(data.Read))).Get,
+            scriptProfile: () => ScriptDialogueProfile.Create(data), aiPackets: _aiPackets);
+        BindCurrentArea();
+        ChangeElevation(0);
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        var (key, rig) = _creatureModels.Where(p => p.Value.Spec == BrahminModel).OrderBy(p => p.Key, StringComparer.Ordinal).First();
+        PreviewObject brahmin = _layout!.Objects.Single(o => o.Source.Key == key);
+        AssertPrl04(rig.Player is { } p0 && p0.HasAnimation("LayDown") && p0.HasAnimation("LayIdle") && p0.HasAnimation("StandUp"),
+            "Brahmin.glb has no LayDown/LayIdle/StandUp clips.");
+        Prototype beer = _campaign!.Current.Map.Prototypes.FirstOrDefault(p => p.Pid == BeerPid) ?? (_runtimePrototypes ??= new PrototypeCatalog(new ResourceCatalog(new GameData(_directory!).Read))).Get(BeerPid);
+        MapObject source = _campaign.Current.Map.AllObjects.First(o => o.Key == key);
+        var grant = new MapObject($"grant:script:4:{key}:{BeerPid}", -1, 0, 0, source.ContainerElevation,
+            new ObjectHeader(-1, -1, 0, 0, 0, 0, 0, 0, beer.Fid, 0, source.Header.Elevation, beer.Pid, 0, 0, 0, 0, -1, -1),
+            0, 0, 0, beer.Subtype, new Dictionary<string, int>(), Array.Empty<InventoryEntry>());
+        _campaign.Current.Items.GrantScriptItem(key, grant, beer, 1);
+        CarriedItem drink = _campaign.Carried.First(c => c.Source.Header.Pid == BeerPid);
+        AssertPrl04(ItemUseSceneryHere() && IsToxicToolTarget(brahmin, drink), $"The bag does not offer the brahmin as a target for the Beer: here {ItemUseSceneryHere()}, accepts {_campaign.AcceptsItemUse(key)}, visible {VisibleObject(brahmin)}, kind {brahmin.Kind}, elevation {brahmin.Source.Header.Elevation}/{_elevation}.");
+        UseItemOnScenery(brahmin, drink);
+        AssertPrl04(_campaign.BrahminLying(key) && !_campaign.Carried.Any(c => c.Source.Header.Pid == BeerPid && c.Quantity > 0),
+            "The brahmin did not drink the Beer and lie down.");
+        var seen = new List<string>();
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        while (clock.Elapsed.TotalSeconds < 30)
+        {
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            string clip = rig.Player!.CurrentAnimation.ToString();
+            if (seen.Count == 0 || seen[^1] != clip) seen.Add(clip);
+            if (clip == "LayIdle") break;
+        }
+        int hit = seen.IndexOf("Hit_React"), down = seen.IndexOf("LayDown"), lie = seen.IndexOf("LayIdle");
+        AssertPrl04(hit >= 0 && down > hit && lie > down, $"The brahmin's fall played {string.Join(" > ", seen)}.");
+        if (!string.IsNullOrEmpty(_capture))
+        {
+            for (int f = 0; f < 30; f++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            _focus = rig.Node.Position; _camera.Size = 10f; UpdateCamera();
+            await Capture(Path.ChangeExtension(_capture, "prl04-brahmin-lying.png"));
+        }
+        GD.Print($"PRL04_BRAHMIN_DRINK_OK: Beer used on {key}: drunk, the rig played {string.Join(" > ", seen.Skip(hit))}.");
     }
 
     private async Task CheckPrl04VillageRevampAndLoot3d()

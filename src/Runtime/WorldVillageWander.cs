@@ -267,6 +267,8 @@ public sealed partial class WorldSession
 
     private bool Stroll(MapObject villager, WanderRule rule, ICombatRandom random, IReadOnlyCollection<int>? reserved)
     {
+        // acbrahmn timed_event_p_proc: not (critter_state(self) bwand 2) — a brahmin lying after its drink stays down.
+        if (rule == VillageWanderProfile.Brahmin && BrahminLying(villager.Key)) return false;
         int from = villager.Header.Tile, center = from;
         if (rule.Home)
         {

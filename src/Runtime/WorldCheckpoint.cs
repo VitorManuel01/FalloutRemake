@@ -22,7 +22,8 @@ public sealed record WorldCheckpoint(int Version, string Profile, string Catalog
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SavedScriptWorld? Script = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SavedWorldMap? WorldMap = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SavedCompanionEquipment[]? Companions = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SavedToxicElevator? ToxicElevator = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SavedToxicElevator? ToxicElevator = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SavedLyingCritter[]? Lying = null);
 /// <summary>
 /// Drug state (optional, inside v14): the SPECIAL bonus stats drugs hold and the drug events still queued (CE DRUG queue
 /// events), so a load neither drops a penalty nor replays one. Absent when no drug is acting.

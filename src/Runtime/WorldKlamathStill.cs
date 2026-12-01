@@ -35,7 +35,8 @@ public sealed partial class WorldSession
     }
 
     /// <summary>The scenery runs a use_obj_on_p_proc for carried items (Whiskey Bob's still).</summary>
-    public bool AcceptsItemUse(string sceneryKey) => KlamathStillUse(sceneryKey) != null || KlamathNukaMachine(sceneryKey) != null;
+    public bool AcceptsItemUse(string sceneryKey) => KlamathStillUse(sceneryKey) != null || KlamathNukaMachine(sceneryKey) != null
+        || ArroyoBrahminDrinking(CurrentMap, sceneryKey) != null;
 
     /// <summary>CE actionUseItemOn for the dude: the scenery's use_obj_on_p_proc with the item (obj_being_used_with).</summary>
     public SceneryItemUse UseItemOnScenery(CarriedItem item, string sceneryKey, bool moving)
@@ -46,6 +47,8 @@ public sealed partial class WorldSession
         if (!Carried.Any(c => c.Map == item.Map && c.OwnerKey == item.OwnerKey && c.Source.Key == item.Source.Key && c.Quantity > 0))
             return new(SceneryItemUseStatus.NoItem, Array.Empty<string>());
         if (KlamathNukaMachine(sceneryKey) is { } machine) return UseNukaMachine(machine, item);
+        // Arroyo's brahmins (a critter, not scenery: the same actionUseItemOn).
+        if (ArroyoBrahminDrinking(CurrentMap, sceneryKey) is { } feeding) return GiveBrahminDrink(item, feeding);
         if (KlamathStillUse(sceneryKey) is not { } use) return new(SceneryItemUseStatus.NoScript, Array.Empty<string>());
         int xp = Experience;
         var talk = new ScriptTalk(this, ScriptProfile()!, use.Still, use.Program) { UsedItemPid = item.Source.Header.Pid };

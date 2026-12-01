@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using FalloutRemake.Geometry;
 using FalloutRemake.Runtime;
@@ -13,8 +14,13 @@ public partial class TemplePreview
         if (_campaign == null) return;
         SceneryItemUse result = _campaign.UseItemOnScenery(item, obj.Source.Key, _walker?.Moving == true);
         foreach (string line in result.Lines) _hud.Modular.AppendLog("exploration", line, repeat: true);
+        // acbrahmn: the brahmin given a drink plays its fall (hit from behind, falling down) and then lies on the ground.
+        string[] falls = _campaign.TakeBrahminDrinks();
+        foreach (string fallen in falls) _brahminFalls[fallen] = new BrahminFall(new[] { "Hit_React", "LayDown" });
+        bool brahmin = _campaign.BrahminLying(obj.Source.Key);
         NavigationStatus(result.Status switch
         {
+            SceneryItemUseStatus.Ready when brahmin => falls.Length != 0 ? "O brâmane bebe e cai." : "O brâmane bebe.",
             SceneryItemUseStatus.Ready => result.Lines.LastOrDefault() ?? "Nada acontece.",
             SceneryItemUseStatus.Busy => "Aguarde o personagem terminar de caminhar.",
             SceneryItemUseStatus.InCombat => "Não é possível usar itens assim em combate.",

@@ -1068,6 +1068,35 @@ public partial class TemplePreview
         if (_barterWindow != null && IsInstanceValid(_barterWindow)) _barterWindow.SetPlayerOutfit(outfit);
     }
 
+    // The fall still to play for each brahmin just given a drink (the clips in order, the first one already started or not);
+    // presentation only.
+    private sealed class BrahminFall(IEnumerable<string> clips)
+    {
+        public Queue<string> Clips { get; } = new(clips);
+        public bool Started { get; set; }
+    }
+    private readonly Dictionary<string, BrahminFall> _brahminFalls = new(StringComparer.Ordinal);
+
+    private string? LyingBrahminKey(ActorRig rig) =>
+        _campaign == null ? null : _creatureModels.FirstOrDefault(p => p.Value == rig) is { Key: { } key } && _campaign.BrahminLying(key) ? key : null;
+
+    private void PoseLyingBrahmin(AnimationPlayer player, string key)
+    {
+        player.SpeedScale = 1f;
+        if (_brahminFalls.TryGetValue(key, out BrahminFall? fall) && fall.Clips.Count > 0)
+        {
+            string clip = fall.Clips.Peek();
+            if (!player.HasAnimation(clip)) { fall.Clips.Dequeue(); fall.Started = false; return; }
+            if (!fall.Started) { player.Play(clip, .15); fall.Started = true; return; }
+            if (player.IsPlaying() && player.CurrentAnimation.ToString() == clip) return;
+            fall.Clips.Dequeue(); fall.Started = false;
+            if (fall.Clips.Count > 0) { player.Play(fall.Clips.Peek(), .15); fall.Started = true; }
+            return;
+        }
+        _brahminFalls.Remove(key);
+        PlayClip(player, new[] { "LayIdle" }, .2);
+    }
+
     private static void PlayClip(AnimationPlayer player, IEnumerable<string> clips, double blend = .2)
     {
         string? clip = clips.FirstOrDefault(c => player.HasAnimation(c));
@@ -1495,6 +1524,8 @@ public partial class TemplePreview
             }
             return;
         }
+        // acbrahmn: a village brahmin lying after a drink plays its fall, then stays down (LayIdle) until it stands up.
+        if (!InCombat && rig.Spec == BrahminModel && LyingBrahminKey(rig) is { } lying) { PoseLyingBrahmin(player, lying); return; }
         string currentClip = player.CurrentAnimation.ToString();
         bool movingOutOfStow = rig.Moving > 0 && IsPistolStow(currentClip);
         bool attacking = player.IsPlaying() && OneShot(rig, currentClip) && !movingOutOfStow;

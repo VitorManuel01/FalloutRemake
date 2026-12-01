@@ -84,6 +84,18 @@ public static class ArroyoHostilityProfile
         (0x80BC, null), (0xC001, 1), (0xC001, 5), (0xC001, Any), (0x8102, null), (0x801A, null),
     };
 
+    // acbrahmn damage_p_proc (RPU and Vanilla): if (source_obj == dude_obj) set_global_var(7, 1); return.
+    private static readonly (ushort, int?)[] BrahminDamage =
+    {
+        (0x802B, null), (0xC001, Any), (0x80BD, null), (0x80BF, null), (0x8033, null), (0x802F, null), (0xC001, EnemyGlobal), (0xC001, 1),
+        (0x80C6, null), (0xC001, 0), (0x800D, null),
+    };
+
+    /// <summary>The Arroyo brahmin's damage_p_proc is exactly <see cref="BrahminDamage"/> (the jump lands on its return).</summary>
+    internal static bool VerifyBrahminDamage(IntProgram program) =>
+        program.Procedures.FirstOrDefault(p => p.Name == "damage_p_proc") is { } proc
+        && Match(program, proc.BodyOffset, BrahminDamage) is { } found && found[1].OperandBits == found[9].Offset;
+
     /// <summary>The instructions from <paramref name="start"/> match <paramref name="pattern"/> (Any = any operand); null when not.</summary>
     internal static IntInstruction[]? Match(IntProgram program, int start, (ushort Op, int? Arg)[] pattern)
     {
@@ -182,6 +194,19 @@ public sealed partial class WorldSession
         if (!_hostilityRules.TryGetValue(program.Source.Path, out var rule)) _hostilityRules[program.Source.Path] = rule = ArroyoHostilityProfile.Verify(program);
         // The Elder (ahelder) fights like the rest (GVAR 7, damage_p_proc, destroy_p_proc); only theft on her stays reserved (BeginSteal).
         return rule == null ? null : (rule, program);
+    }
+
+    /// <summary>
+    /// An Arroyo brahmin (acbrahmn, audited RPU or Vanilla program) whose damage_p_proc turns the village hostile when the dude
+    /// hurts it. It joins fights as any passive critter (<see cref="PassiveCritters"/>); only its damage_p_proc is run here.
+    /// </summary>
+    private IntProgram? ArroyoBrahminProgram(int map, MapObject critter)
+    {
+        if (critter.Header.Pid >> 24 != 1 || critter.Header.Sid == -1 || !_areas.TryGetValue(map, out var area) || ScriptProfile() is not { } profile) return null;
+        var binding = area.Map.FindScriptBinding(critter.Header.Sid);
+        if (binding?.Program.Path != VillageWanderProfile.BrahminProgram || profile.SkillProgram(binding.Program.Path) is not { } program
+            || program.Source.Sha256 != binding.Program.Sha256) return null;
+        return ArroyoHostilityProfile.VerifyBrahminDamage(program) ? program : null;
     }
 
     /// <summary>A critter that takes part in fights through a verified Arroyo script or as a spawned argarden gecko.</summary>
@@ -332,9 +357,10 @@ public sealed partial class WorldSession
             if (!roots.TryGetValue(key, out MapObject? critter)) continue;
             if (SpawnedCritter(CurrentMap, key) is { Provoked: false, Unscripted: false } gecko) { SetSpawnedCritter(gecko with { Provoked = true }); continue; }
             var program = KlamathCombatant(CurrentMap, critter)?.Program ?? TownsfolkRule(CurrentMap, critter)?.Program
-                ?? HostilityRule(CurrentMap, critter)?.Program ?? SmileyProgram(CurrentMap, critter);
+                ?? HostilityRule(CurrentMap, critter)?.Program ?? SmileyProgram(CurrentMap, critter) ?? ArroyoBrahminProgram(CurrentMap, critter);
             if (program != null && program.Procedures.Any(p => p.Name == "damage_p_proc"))
                 RunCritterProc(critter, program, "damage_p_proc");
+            StandHitBrahmin(CurrentMap, key);
         }
         foreach (CombatantState c in session.Combatants.Where(c => c.Passive && c.Alive))
         {

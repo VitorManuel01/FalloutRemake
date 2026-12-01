@@ -216,6 +216,8 @@ public static class ArroyoHostilityReport
             NpcKicks = rpu ? NpcKicks(Load, packets, prototypes.Get, profile, data.Read) : null,
             CameronGreeting = CameronGreeting(Load, catalog, packets, prototypes.Get, profile, data.Read),
             CameronTheft = CameronTheft(Load, packets, prototypes.Get, profile, rpu),
+            BrahminBlow = BrahminBlow(Load, packets, prototypes.Get, profile),
+            BrahminDrink = BrahminDrink(Load, catalog, packets, prototypes.Get, profile, rpu),
             TempleScorpionTails = TempleScorpionTails(Load, catalog, packets, prototypes.Get, profile, rpu),
             Strolls = strolls,
             Flight = new { Villager = fleer.Key, Caught = spotted, From = fleer.Header.Tile, To = ranTo, Lvar5 = new[] { fleeBefore, fleeAfter } },
@@ -680,6 +682,110 @@ public static class ArroyoHostilityReport
             throw new InvalidOperationException($"Cameron's caught branch diverged: LVAR 5 {calm}, hostile {hostile}, floats {floats.Length}.");
         return new { Caught = caught, Lvar5 = new[] { marked, calm }, Float = floats.First(f => f.Speaker == cameron.Key).Text, Foes = encounter.FoeKeys.Length };
     }
+    /// <summary>
+    /// acbrahmn damage_p_proc (RPU and Vanilla): the dude's blow on a village brahmin sets GVAR 7 = 1, and the villagers whose
+    /// critter_p_proc attacks on it join the fight against him.
+    /// </summary>
+    private static object BrahminBlow(Func<int, MapDocument> load, IReadOnlyDictionary<int, AiPacket> packets, Func<int, Prototype> prototypes,
+        ScriptDialogueProfile profile)
+    {
+        var world = new WorldSession(load, ArroyoPrologue.Maps, 3, aiPackets: packets, runtimePrototype: prototypes, scriptProfile: () => profile);
+        world.StartNewGame(PlayerCharacter.Create("Escolhido", new Special(5, 6, 5, 7, 5, 7, 5), Array.Empty<CharacterTrait>(), new[] { 4, 14, 13 }, 25, 0));
+        Travel(world, 126); Travel(world, 4);
+        MapObject brahmin = Bound(world, VillageWanderProfile.BrahminProgram);
+        // Beside the brahmin's footprint (a multihex critter: its neighbours are its own hexes).
+        var near = world.Current.Doors.Navigation(brahmin.Header.Elevation);
+        int beside = Enumerable.Range(0, 40000).Where(t => FalloutGrid.Distance(t, brahmin.Header.Tile) is 1 or 2 && near.Walkable(t))
+            .OrderBy(t => FalloutGrid.Distance(t, brahmin.Header.Tile)).ThenBy(t => t).First();
+        world.Current.Travel.Arrive(new(world.CurrentMap, brahmin.Header.Elevation, beside, 0));
+        var manual = world.FindManualEncounter(world.Location);
+        if (manual?.PassiveKeys?.Contains(brahmin.Key) != true || world.ScriptVariable(IntVariableScope.GameGlobal, ArroyoHostilityProfile.EnemyGlobal) != 0)
+            throw new InvalidOperationException("The brahmin is not a passive critter of a manual fight in the village.");
+        var fight = world.BeginCombat(manual, world.PlayerWeapon(), new SeededCombatRandom(9));
+        fight.Cheats = new CombatCheats(PlayerInvulnerable: true, PlayerOneHitKill: true);
+        int passiveBefore = fight.Combatants.Count(c => c.Passive);
+        bool hit = false;
+        var statuses = new List<string>();
+        for (int guard = 0; guard < 400 && !fight.Turn.Over && !hit; guard++)
+        {
+            var actor = fight.Active!;
+            if (!actor.IsPlayer) { CombatAi.TakeTurn(fight); continue; }
+            var target = fight.Get(brahmin.Key);
+            var result = fight.Execute(CombatActionProposal.Attack(actor.Id, target.Id));
+            if (result.Status == CombatActionStatus.OutOfRange
+                && fight.Movement.Path(actor, h => FalloutGrid.Distance(h, target.Hex) <= 1) is { Length: > 0 } path && actor.ActionPoints > 0)
+                result = fight.Execute(CombatActionProposal.Move(actor.Id, path[Math.Min(path.Length, actor.ActionPoints) - 1]));
+            statuses.Add($"{result.Status}@{FalloutGrid.Distance(actor.Hex, target.Hex)}");
+            if (result.Status != CombatActionStatus.Ready) fight.Execute(CombatActionProposal.EndTurn(actor.Id));
+            hit = fight.Log.OfType<AttackResolved>().Any(a => a is { AttackerId: "player", Damage: > 0 } && a.TargetId == brahmin.Key);
+        }
+        if (!hit) throw new InvalidOperationException($"The dude never hurt the brahmin: over {fight.Turn.Over}, {string.Join(" ", statuses.Take(12))}, log {string.Join(" | ", fight.Log.OfType<AttackResolved>().Take(4))}.");
+        // The brahmin dies at the first blow (one-hit cheat) and the fight ends; its damage_p_proc runs as the fight is applied.
+        var (actions, killed) = Fight(fight, world);
+        var status = world.CommitCombat(fight);
+        int enemy = world.ScriptVariable(IntVariableScope.GameGlobal, ArroyoHostilityProfile.EnemyGlobal);
+        var revenge = world.FindManualEncounter(world.Location);
+        string[] hostile = revenge?.FoeKeys.Where(k => revenge.PassiveKeys?.Contains(k) != true).ToArray() ?? Array.Empty<string>();
+        string[] programs = hostile.Select(k => world.Current.Map.ScriptBindings.FirstOrDefault(b => b.Sid == world.Current.Map.AllObjects.First(o => o.Key == k).Header.Sid)?.Program.Path ?? "none").Distinct().OrderBy(p => p).ToArray();
+        if (enemy != 1 || status != CombatCommitStatus.Ready || revenge == null || programs.Contains(VillageWanderProfile.BrahminProgram))
+            throw new InvalidOperationException($"The brahmin's blow did not turn the village: GVAR 7 {enemy}, {status}, attackers {string.Join(",", programs)}.");
+        return new { Brahmin = brahmin.Key, Enemy = enemy, PassiveBefore = passiveBefore, Killed = killed, Attackers = hostile.Length, Programs = programs };
+    }
+
+    /// <summary>
+    /// acbrahmn use_obj_on_p_proc (ArroyoBrahminDrink): a Beer given to a village brahmin is drunk (one unit) and the brahmin lies
+    /// down; it no longer strolls; a second Beer is drunk with no new fall; the save keeps it down; an entry to the map stands it
+    /// up on the RPU (map_enter_p_proc's animate_stand_obj), while the Vanilla one stays down.
+    /// </summary>
+    private static object BrahminDrink(Func<int, MapDocument> load, MapCatalog catalog, IReadOnlyDictionary<int, AiPacket> packets, Func<int, Prototype> prototypes,
+        ScriptDialogueProfile profile, bool rpu)
+    {
+        const int BeerPid = 124;
+        var world = new WorldSession(load, ArroyoPrologue.Maps, 3, aiPackets: packets, runtimePrototype: prototypes, scriptProfile: () => profile);
+        world.StartNewGame(PlayerCharacter.Create("Escolhido", new Special(5, 6, 5, 7, 5, 7, 5), Array.Empty<CharacterTrait>(), new[] { 4, 14, 13 }, 25, 0));
+        Travel(world, 126); Travel(world, 4);
+        MapObject brahmin = Bound(world, VillageWanderProfile.BrahminProgram);
+        Prototype beer = prototypes(BeerPid);
+        var source = new MapObject($"grant:script:4:{brahmin.Key}:{BeerPid}", -1, 0, 0, brahmin.ContainerElevation,
+            new ObjectHeader(-1, -1, 0, 0, 0, 0, 0, 0, beer.Fid, 0, brahmin.Header.Elevation, beer.Pid, 0, 0, 0, 0, -1, -1),
+            0, 0, 0, beer.Subtype, new Dictionary<string, int>(), Array.Empty<InventoryEntry>());
+        world.Current.Items.GrantScriptItem(brahmin.Key, source, beer, 2);
+        int Beers(WorldSession w) => w.Carried.Where(c => c.Source.Header.Pid == BeerPid).Sum(c => c.Quantity);
+        CarriedItem Beer(WorldSession w) => w.Carried.First(c => c.Source.Header.Pid == BeerPid && c.Quantity > 0);
+        if (!world.AcceptsItemUse(brahmin.Key) || world.BrahminLying(brahmin.Key) || Beers(world) != 2)
+            throw new InvalidOperationException("The brahmin does not take items, or the dude holds no Beer.");
+        // A carried item that is not one of its drinks: the script does not override (nothing happens).
+        var other = world.Carried.FirstOrDefault(c => c.Source.Header.Pid != BeerPid && c.Quantity > 0);
+        var refused = other == null ? null : world.UseItemOnScenery(other, brahmin.Key, false);
+        var first = world.UseItemOnScenery(Beer(world), brahmin.Key, false);
+        string[] falls = world.TakeBrahminDrinks();
+        if (refused is { Status: SceneryItemUseStatus.Ready } || first.Status != SceneryItemUseStatus.Ready || !world.BrahminLying(brahmin.Key)
+            || Beers(world) != 1 || !falls.SequenceEqual(new[] { brahmin.Key }))
+            throw new InvalidOperationException($"The brahmin did not drink and lie down: {refused?.Status}, {first.Status}, lying {world.BrahminLying(brahmin.Key)}, beers {Beers(world)}.");
+        var second = world.UseItemOnScenery(Beer(world), brahmin.Key, false);
+        if (second.Status != SceneryItemUseStatus.Ready || Beers(world) != 0 || world.TakeBrahminDrinks().Length != 0)
+            throw new InvalidOperationException("A lying brahmin did not drink the second Beer without a new fall.");
+        // timed_event_p_proc's prone check: it stays on its hex while the others stroll.
+        var dice = new SeededCombatRandom(17);
+        int tile = world.EffectiveObject(4, brahmin).Header.Tile;
+        var moved = new HashSet<string>(StringComparer.Ordinal);
+        for (int t = 0; t < 2 * 600; t += 10) foreach (string key in world.AdvanceTime(10, dice).Wandered) moved.Add(key);
+        if (moved.Contains(brahmin.Key) || world.EffectiveObject(4, brahmin).Header.Tile != tile || moved.Count == 0)
+            throw new InvalidOperationException($"The lying brahmin strolled (or nobody did): {string.Join(",", moved)}.");
+        var restored = WorldSession.Restore(load, ArroyoPrologue.Maps, CheckpointFile.Decode(CheckpointFile.Encode(world.Capture(catalog.Source.Sha256))),
+            catalog.Source.Sha256, 3, aiPackets: packets, runtimePrototype: prototypes, scriptProfile: () => profile);
+        if (!restored.BrahminLying(brahmin.Key) || Beers(restored) != 0)
+            throw new InvalidOperationException("The save did not keep the brahmin down or the Beer drunk.");
+        var exit = world.Current.Map.ObjectLayers.SelectMany(l => l.Objects).Where(o => o.Header.Pid is >= 0x05000010 and <= 0x05000017)
+            .Select(o => o.State.GetValueOrDefault("destinationMap", int.MinValue)).First(d => d is not (4 or int.MinValue) && ArroyoPrologue.Maps.Contains(d));
+        Travel(world, exit); Travel(world, 4);
+        bool lyingAfterEntry = world.BrahminLying(brahmin.Key);
+        if (lyingAfterEntry == rpu)
+            throw new InvalidOperationException($"Re-entering the village: lying {lyingAfterEntry} (RPU stands it up, Vanilla does not).");
+        return new { Brahmin = brahmin.Key, Drinks = new[] { first.Status.ToString(), second.Status.ToString() }, Refused = refused?.Status.ToString(),
+            StrollersMoved = moved.Count, KeptOnLoad = true, ViaMap = exit, LyingAfterEntry = lyingAfterEntry };
+    }
+
     internal static void Travel(WorldSession world, int to)
     {
         MapObject exit = world.Current.Map.ObjectLayers.SelectMany(l => l.Objects)

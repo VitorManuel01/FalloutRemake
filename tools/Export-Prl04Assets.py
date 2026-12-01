@@ -34,6 +34,7 @@ FNV_DATA = Path(r"D:\SteamLibrary\steamapps\common\Fallout New Vegas\Data")
 PYNIFLY_DIR = Path(r"C:\Users\VITOR\AppData\Roaming\Blender Foundation\Blender\5.2\scripts\addons\io_scene_nifly")
 
 CREATURES_OUT = PROJECT_ROOT / "Assets" / "Creatures"
+CREATURE_FILTER: str | None = None
 ARROYO_OUT = PROJECT_ROOT / "Assets" / "Arroyo"
 ARROYO_TERRAIN_OUT = ARROYO_OUT / "Terrain"
 
@@ -122,6 +123,11 @@ FO4_CREATURE_SPECS: dict[str, dict[str, Any]] = {
             ("Hit_Stagger_Back", "meshes/actors/brahmin/animations/staggermedium.hkx", False),
             ("Death1", "meshes/actors/brahmin/animations/death1.hkx", False),
             ("Death2", "meshes/actors/brahmin/animations/death2.hkx", False),
+            # 01/12/2026, at the user's request: acbrahmn use_obj_on_p_proc (given alcohol, it staggers and lies down) and the
+            # RPU map_enter_p_proc's stand-up.
+            ("LayDown", "meshes/actors/brahmin/animations/dynamicanimation/idlelayingenter.hkx", False),
+            ("LayIdle", "meshes/actors/brahmin/animations/dynamicanimation/idlelayingloop1.hkx", True),
+            ("StandUp", "meshes/actors/brahmin/animations/dynamicanimation/idlelayingexit.hkx", False),
         ],
     },
     "Dog": {
@@ -1285,8 +1291,9 @@ def _run_blender(only: str) -> None:
 
     if only in ("all", "creatures"):
         for cname, cinfo in manifest["creatures"].items():
-            _export_fo4_creature(cname, cinfo)
-    if only in ("all", "creatures", "sporeplant"):
+            if CREATURE_FILTER is None or cname == CREATURE_FILTER:
+                _export_fo4_creature(cname, cinfo)
+    if only in ("all", "creatures", "sporeplant") and CREATURE_FILTER is None:
         if manifest.get("fnv_sporeplant"):
             _export_fnv_sporeplant(manifest["fnv_sporeplant"])
 
@@ -1314,7 +1321,14 @@ def main() -> None:
     ap.add_argument("--extract", action="store_true")
     ap.add_argument("--blender", action="store_true")
     ap.add_argument("--only", choices=["all", "creatures", "scenery", "sporeplant", "monument", "terrain"], default="all")
+    # One FO4 creature only (e.g. Brahmin), written to --out instead of Assets/Creatures (a trial export to compare first).
+    ap.add_argument("--creature")
+    ap.add_argument("--out")
     args = ap.parse_args(argv)
+    global CREATURES_OUT, CREATURE_FILTER
+    if args.out:
+        CREATURES_OUT = Path(args.out)
+    CREATURE_FILTER = args.creature
     if args.extract:
         _extract_all()
     if args.blender:

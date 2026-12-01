@@ -22,7 +22,8 @@ public partial class TemplePreview
     });
 
     // KLA-001 slice 34: scenery whose use_obj_on_p_proc takes any carried item (Whiskey Bob's still); kstill decides by PID.
-    private bool ItemUseSceneryHere() => _layout != null && System.Linq.Enumerable.Any(_layout.Objects, o => o.Kind == PreviewKind.Scenery && o.Source.Header.Elevation == _elevation
+    // Arroyo's village brahmins too (acbrahmn use_obj_on_p_proc: its drinks).
+    private bool ItemUseSceneryHere() => _layout != null && System.Linq.Enumerable.Any(_layout.Objects, o => o.Kind is PreviewKind.Scenery or PreviewKind.Critter && o.Source.Header.Elevation == _elevation
         && _campaign?.AcceptsItemUse(o.Source.Key) == true);
     private bool IsToxicToolTarget(PreviewObject obj, CarriedItem item) => VisibleObject(obj) && (_campaign?.AcceptsItemUse(obj.Source.Key) == true || item.Source.Header.Pid switch
     {

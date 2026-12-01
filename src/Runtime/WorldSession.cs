@@ -498,6 +498,7 @@ public sealed partial class WorldSession
         LeaveRatCave(previousMap);
         EnterRatCave();
         EnterKlamathCanyon(); EnterKlamathFollowers();
+        EnterArroyoBrahmins();
         RunArgardenEnter(); RunSmokeEnter(); RunKlamathRestock();
         if (reward is { } entry) { _arroyoReward = entry.Reward; _arroyoGlobals = entry.Globals; GainExperience(entry.Reward.Experience); }
         return option;
@@ -557,6 +558,7 @@ public sealed partial class WorldSession
     {
         _companionEquipment.Clear();
         _toxicElevatorState = null;
+        _lyingBrahmins.Clear(); _brahminDrinks.Clear();
         ResetCombatCover();
         CameronState = new SavedCameronDialogue();
         _templeProgress = null; _elderDialogue = null; _elderRepeatDialogue = null; _elderQuestDialogue = null; _elderQuestRepeatDialogue = null; _elderInventory = null; TempleToken = Guid.NewGuid(); TempleRevision = 0;
@@ -588,7 +590,8 @@ public sealed partial class WorldSession
                 a.Items.CaptureGround() is { Length: > 0 } ground ? ground : null,
                 a.Items.Stored is { Length: > 0 } stored ? stored : null)).ToArray(), _templeProgress?.Capture(),CaptureEntries(),
             CaptureCombat(), Character.Capture(), CaptureTempleDuel(), CaptureSkills(), CaptureFirearms(), SavedElder, _elderInventory, CaptureTraps(), CaptureSneak(),
-            CameronState.IsDefault ? null : CameronState, CaptureWander(), CaptureDrugs(), CaptureQuests(), CaptureScriptWorld(), CaptureWorldMap(), CaptureCompanionEquipment(), _toxicElevatorState);
+            CameronState.IsDefault ? null : CameronState, CaptureWander(), CaptureDrugs(), CaptureQuests(), CaptureScriptWorld(), CaptureWorldMap(), CaptureCompanionEquipment(), _toxicElevatorState,
+            CaptureLyingBrahmins());
     }
     private void RestoreElderDialogue(SavedElderState? saved)
     {
@@ -658,7 +661,7 @@ public sealed partial class WorldSession
             || checkpoint.Version < 8 && checkpoint.Entries != null
             || checkpoint.Version < 9 && checkpoint.Entries?.ArroyoGlobals != null
             || checkpoint.Version < 14 && checkpoint.Cameron != null || checkpoint.Version < 14 && checkpoint.Quests != null || checkpoint.Version < 14 && checkpoint.Script != null
-            || checkpoint.Version < 14 && (checkpoint.WorldMap != null || checkpoint.Companions != null || checkpoint.ToxicElevator != null)
+            || checkpoint.Version < 14 && (checkpoint.WorldMap != null || checkpoint.Companions != null || checkpoint.ToxicElevator != null || checkpoint.Lying != null)
             || checkpoint.InitialMap != initialMap || checkpoint.Areas is not { Length: > 0 and <= 16 })
             throw new InvalidDataException("Checkpoint version, profile or catalog is incompatible.");
         var allowed = allowedMaps.ToHashSet();
@@ -713,6 +716,7 @@ public sealed partial class WorldSession
         candidate.RestoreTempleProgress(checkpoint.Temple);
         candidate.RestoreEntries(checkpoint);
         candidate.RestoreToxicElevator(checkpoint.ToxicElevator);
+        candidate.RestoreLyingBrahmins(checkpoint.Lying);
         candidate.RestoreQuests(checkpoint.Quests);
         candidate.RestoreScriptState(checkpoint.Script);
         candidate.RestoreRatCollapse(checkpoint.Script?.RatCollapse, checkpoint.CurrentMap,
