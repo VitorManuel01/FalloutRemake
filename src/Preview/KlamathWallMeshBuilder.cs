@@ -786,17 +786,17 @@ void fragment() {
                 Metallic = 0.45f,
                 MetallicSpecular = 0.35f
             }),
-            // Oxidized rust-red industrial corrugated steel panels for Klamath Mall West Warehouse & North Garage (ware001..020)
+            // Very dark weathered charcoal-gray corrugated industrial steel panels for Klamath Mall West Warehouse & North Garage (ware001..020)
             [KlamathMatSlot.WarehouseMetal] = LoadKlamathWallPbrMaterial(
-                "KlaWall_ShackCorrugated", new Color(0.76f, 0.50f, 0.44f), roughnessScale: 0.88f, metallic: 0.14f, normalScale: 1.45f, useMetallicMap: false, specular: 0.28f),
+                "KlaWall_WarehouseSteel", new Color(0.95f, 0.97f, 1.00f), roughnessScale: 0.92f, metallic: 0.42f, normalScale: 1.55f, useMetallicMap: true, specular: 0.26f),
             [KlamathMatSlot.SkylightGlass] = _worldResources.Own(new StandardMaterial3D
             {
-                AlbedoColor = new Color(0.36f, 0.25f, 0.13f),
-                Roughness = 0.36f,
-                Metallic = 0.08f,
+                AlbedoColor = new Color(0.18f, 0.19f, 0.21f),
+                Roughness = 0.34f,
+                Metallic = 0.16f,
                 EmissionEnabled = true,
-                Emission = new Color(0.28f, 0.18f, 0.07f),
-                EmissionEnergyMultiplier = 0.35f
+                Emission = new Color(0.14f, 0.13f, 0.11f),
+                EmissionEnergyMultiplier = 0.14f
             })
         };
         return mats;
@@ -820,7 +820,7 @@ void fragment() {
         KlamathWallStyle.Cinderblock => 1.8f,
         KlamathWallStyle.ShackCorrugated => 2.3f,
         KlamathWallStyle.ShackMetal => 2.3f,
-        KlamathWallStyle.WarehouseMetal => 1.65f,
+        KlamathWallStyle.WarehouseMetal => 2.10f,
         _ => 2.35f
     };
 
@@ -1053,12 +1053,20 @@ void fragment() {
             bool hit = false;
             if (Math.Abs(r.Perp - from) < 0.45) { connFrom = true; hit = true; }
             if (Math.Abs(r.Perp - to) < 0.45) { connTo = true; hit = true; }
-            // the building lies on the side the perpendicular wall extends to: that face is interior plaster
+            // the building lies on the side the perpendicular wall extends to (or BOTH sides if T-junction into middle of a wall -> InteriorPlaster!)
             if (hit && neighbour == null)
             {
-                bool insideIsPos = 0.5 * (r.From + r.To) > perp;
-                fallbackNeg = insideIsPos ? KlamathWallStyle.DarkArtDeco : KlamathWallStyle.InteriorPlaster;
-                fallbackPos = insideIsPos ? KlamathWallStyle.InteriorPlaster : KlamathWallStyle.DarkArtDeco;
+                if (perp > r.From + 0.80 && perp < r.To - 0.80)
+                {
+                    fallbackNeg = KlamathWallStyle.InteriorPlaster;
+                    fallbackPos = KlamathWallStyle.InteriorPlaster;
+                }
+                else
+                {
+                    bool insideIsPos = 0.5 * (r.From + r.To) > perp;
+                    fallbackNeg = insideIsPos ? KlamathWallStyle.DarkArtDeco : KlamathWallStyle.InteriorPlaster;
+                    fallbackPos = insideIsPos ? KlamathWallStyle.InteriorPlaster : KlamathWallStyle.DarkArtDeco;
+                }
             }
         }
         KlamathWallRun synth = neighbour != null
@@ -1627,7 +1635,7 @@ void fragment() {
                 for (int k = 1; k < bays; k++)
                 {
                     float bx = s0 + k * step;
-                    EmitChamferedLocal(KlamathMatSlot.RustyRebar, bx - 0.020f, bx + 0.020f, 0.30f, bodyTopY, -ht - 0.014f, ht + 0.014f, bevel: 0.004f);
+                    EmitChamferedLocal(KlamathMatSlot.TrimDark, bx - 0.020f, bx + 0.020f, 0.30f, bodyTopY, -ht - 0.014f, ht + 0.014f, bevel: 0.004f);
                 }
             }
             // Heavy steel frames around warehouse windows, roll-up garage bays, and man-doors
@@ -2214,12 +2222,12 @@ void fragment() {
         {
             var skyMat = _worldResources.Own(new StandardMaterial3D
             {
-                AlbedoColor = new Color(0.42f, 0.28f, 0.14f),
-                Roughness = 0.35f,
-                Metallic = 0.08f,
+                AlbedoColor = new Color(0.20f, 0.21f, 0.23f),
+                Roughness = 0.34f,
+                Metallic = 0.16f,
                 EmissionEnabled = true,
-                Emission = new Color(0.32f, 0.20f, 0.08f),
-                EmissionEnergyMultiplier = 0.42f
+                Emission = new Color(0.14f, 0.13f, 0.11f),
+                EmissionEnergyMultiplier = 0.14f
             });
             bldgNode.AddChild(new MeshInstance3D
             {

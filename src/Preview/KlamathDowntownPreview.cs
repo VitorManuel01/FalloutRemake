@@ -369,6 +369,7 @@ public partial class TemplePreview
         var placedTables = new List<(string Stem, GroundPoint Center, double HalfX, double HalfZ, bool IsRound)>();
         var placedDesks = new List<(GroundPoint Center, float Yaw)>();
         var placedBedRects = new List<(double MinX, double MaxX, double MinZ, double MaxZ)>();
+        var placedFloorBeds = new Dictionary<int, (GroundPoint Center, float MattressTopY, float Yaw)>();
         var placedVehicleRects = new List<(double MinX, double MaxX, double MinZ, double MaxZ)>();
         var solidFootprintBounds = new List<(Aabb Bounds, float ShrinkMargin)>();
 
@@ -453,8 +454,8 @@ public partial class TemplePreview
             if (spec.FaceNearestStreet && _klamathTerrainPlan != null)
                 yaw = ResolveNearestKlamathStreetYaw(placePos, _klamathTerrainPlan, yaw, _klamathWallPlan);
 
-            // Review 20: Orient every toilet strictly toward its room's doorway with tank flush against back wall!
-            if (planned.ArtStem is "toilet1" or "toilet2" or "toilet5" && _klamathWallPlan != null)
+            // Review 20: Orient every indoor/outhouse wall-backed toilet strictly toward its room's doorway with tank flush against back wall!
+            if (planned.ArtStem is "toilet1" or "toilet2" or "toilet5" && spec.SnapBackToWall && _klamathWallPlan != null)
             {
                 (placePos, yaw) = SnapToiletFacingNearestDoor(placePos, spec, asset.Bounds, yaw, _klamathWallPlan);
             }
@@ -531,8 +532,19 @@ public partial class TemplePreview
                 }
             }
 
+            // Seat bedroom skeleton (arbones @ 17700) directly centered & flush on top of its same-tile floor mattress (bed2)!
+            bool seatedOnFloorBed = false;
+            float bedSeatTopY = 0f;
+            if (planned.ArtStem == "arbones" && placedFloorBeds.TryGetValue(obj.Source.Header.Tile, out var bedSpot))
+            {
+                placePos = bedSpot.Center;
+                yaw = bedSpot.Yaw + 0.14f;
+                bedSeatTopY = bedSpot.MattressTopY;
+                seatedOnFloorBed = true;
+            }
+
             // Reviews 11, 12, 22, 26: Real-AABB wall clearance against OUR 3D walls!
-            if (spec.AvoidWallClip && !spec.SnapBackToWall && !spec.SnapHeadboardToWall && _klamathWallPlan != null)
+            if (!seatedOnFloorBed && spec.AvoidWallClip && !spec.SnapBackToWall && !spec.SnapHeadboardToWall && _klamathWallPlan != null)
                 placePos = PushClearOfKlamathWalls(placePos, spec, asset.Bounds, yaw, _klamathWallPlan);
 
             // Review 10: Guarantee chairs, dressers & bedroom tables NEVER overlap any placed bed's real 3D footprint!
@@ -589,7 +601,9 @@ public partial class TemplePreview
             }
             if (spec.Category == KlamathPropCategory.Flora && !spec.DisplayLabel.Equals("Tree", StringComparison.Ordinal))
                 groundY -= 0.022f;
-            Vector3 worldPos = Point(placePos, spec.HeightOffset + groundY);
+            Vector3 worldPos = seatedOnFloorBed
+                ? Point(placePos, bedSeatTopY)
+                : Point(placePos, spec.HeightOffset + groundY);
             bool skipMeshOverDoor = false;
 
             if (spec.WallMounted && _klamathWallPlan != null)
@@ -666,6 +680,8 @@ public partial class TemplePreview
                     else if (spec.SnapHeadboardToWall || planned.ArtStem is "bed1" or "bed2")
                     {
                         placedBedRects.Add((worldBounds.Position.X, worldBounds.End.X, worldBounds.Position.Z, worldBounds.End.Z));
+                        if (planned.ArtStem == "bed2")
+                            placedFloorBeds[obj.Source.Header.Tile] = (placePos, groundY + 0.265f, yaw);
                     }
                     else if (IsWideVehicleProp(planned))
                     {
@@ -745,10 +761,10 @@ public partial class TemplePreview
                         : null;
                     bool registerMallPick = KlamathSceneryCatalog.IsKlamathMallMap(_campaign.CurrentMap)
                         && (spec.Category is KlamathPropCategory.Vehicle or KlamathPropCategory.Container or KlamathPropCategory.Furniture or KlamathPropCategory.StreetFixture
-                            || planned.ArtStem is "njunk1" or "njunk2" or "njunk3" or "njunk4" or "njunk7"
+                            || planned.ArtStem is "njunk1" or "njunk2" or "njunk3" or "njunk4" or "njunk5" or "njunk6" or "njunk7"
                                 or "rake1" or "rake3" or "brl1000" or "brl2000" or "barrel" or "barrel4" or "barrel5"
-                                or "boxes1" or "boxes2" or "boxes3" or "boxes4" or "crate1" or "crate2" or "crate3"
-                                or "arbones" or "traphol" or "hole2"
+                                or "boxes1" or "boxes2" or "boxes3" or "boxes4" or "crate1" or "crate2" or "crate3" or "crate4"
+                                or "arbones" or "rug2" or "traphol" or "hole2"
                             || planned.ArtStem.StartsWith("mstr", StringComparison.Ordinal));
                     if (mallWeatherTint.HasValue)
                     {
@@ -1470,11 +1486,16 @@ public partial class TemplePreview
         bool isMailbox = spec.DisplayLabel == "Mailbox";
         bool isLeaningProp = spec.DisplayLabel is "Ruined Mattress" or "Ruined Twin Mattress" or "Destroyed Mattress" or "Old Wood Boards";
         bool isWallPew = spec.DisplayLabel is "Wooden Pew" or "Broken Wooden Pew";
+        bool isWallAppliance = spec.DisplayLabel is "Bathtub" or "Nuka-Cola Machine" or "Refrigerator" or "Wood Stove";
         float scale = ComputeKlamathPropScale(bounds, spec);
         double halfWidth = Math.Clamp(bounds.Size.X * 0.5 * scale, 0.24, 1.62);
-        double halfDepth = Math.Clamp(bounds.Size.Z * 0.5 * scale, 0.16, 1.15);
+        // For Old Wood Boards (Kla_Prop_FO4_WoodPlankPile.glb), upright leaning planks sit around Z=-0.35m while loose ground splinters extend further;
+        // using 0.34m seats the tall upright planks flush against the wall with zero floating air gap!
+        double halfDepth = spec.DisplayLabel == "Old Wood Boards"
+            ? 0.34
+            : Math.Clamp(bounds.Size.Z * 0.5 * scale, 0.16, 1.15);
 
-        double maxDist = isBed ? 3.85 : (isLowStill || isMailbox || isLeaningProp || isWallPew ? 2.65 : 1.85);
+        double maxDist = isBed ? 3.85 : (isLowStill || isMailbox || isLeaningProp || isWallPew || isWallAppliance ? 2.65 : 1.85);
         double bestScore = double.MaxValue;
         KlamathWallRun? best = null;
 
@@ -1503,7 +1524,7 @@ public partial class TemplePreview
                     : (!run.NegIsInside || run.NegFaceStyle != KlamathWallStyle.InteriorPlaster);
                 if (!sideIsExterior) continue;
             }
-            bool blocksWindow = !isLowStill && !isMailbox && run.Openings.Any(o => !IsDoorOpeningKind(o.Kind) && Math.Abs(along - o.CenterAlong) < o.Width * 0.5 + 0.42);
+            bool blocksWindow = !isLowStill && !isMailbox && !isLeaningProp && run.Openings.Any(o => !IsDoorOpeningKind(o.Kind) && Math.Abs(along - o.CenterAlong) < o.Width * 0.5 + 0.42);
             double score = d;
             if (isBed)
             {
@@ -1530,7 +1551,15 @@ public partial class TemplePreview
                 bool matchesSide = matchesAxis && ((run.Axis == WallAxis.X && side * prefFz > 0.5) || (run.Axis == WallAxis.Z && side * prefFx > 0.5));
                 if (!matchesAxis) score += 1.85;
                 else if (!matchesSide) score += 0.85;
-                if (blocksWindow) score += 0.30;
+            }
+            else if (isWallAppliance)
+            {
+                bool matchesAxis = run.Axis == prefAxis;
+                bool matchesSide = matchesAxis && ((run.Axis == WallAxis.X && side * prefFz > 0.5) || (run.Axis == WallAxis.Z && side * prefFx > 0.5));
+                bool strongPref = spec.DisplayLabel != "Refrigerator" || MathF.Abs(defaultYaw) > 0.5f;
+                if (!matchesAxis) score += strongPref ? 1.85 : 0.45;
+                else if (!matchesSide) score += strongPref ? 0.95 : 0.25;
+                if (blocksWindow) score += 0.35;
             }
             else if (isMailbox)
             {
@@ -1549,54 +1578,62 @@ public partial class TemplePreview
                 best = run;
             }
         }
-        if (best == null)
+        // Allow leaning props placed right against a ChainlinkFence (e.g., ID 632 njunk1 under Crimson Caravan sign!) to win cleanly over distant walls!
+        if (isLeaningProp)
         {
-            // Fallback for leaning mattresses/planks placed against chain-link security fences (e.g., njunk1 @ 19936 under Crimson Caravan sign!)
-            if (isLeaningProp)
+            double bestFenceScore = Math.Min(bestScore - 0.15, 1.85);
+            KlamathWallPiece? bestFence = null;
+            foreach (KlamathWallPiece pc in plan.Pieces)
             {
-                double bestCl = 2.40;
-                KlamathWallPiece? bestFence = null;
-                foreach (KlamathWallPiece pc in plan.Pieces)
+                if (pc.Style != KlamathWallStyle.ChainlinkFence
+                    || pc.Kind is not (KlamathWallPieceKind.ChainlinkPanel or KlamathWallPieceKind.ChainlinkDamaged))
+                    continue;
+                double along = pc.Axis == WallAxis.X ? rawPos.X : rawPos.Z;
+                double cAlong = pc.Axis == WallAxis.X ? pc.Center.X : pc.Center.Z;
+                if (Math.Abs(along - cAlong) > pc.Length * 0.5 + 0.45) continue;
+                double perp = pc.Axis == WallAxis.X ? rawPos.Z : rawPos.X;
+                double cPerp = pc.Axis == WallAxis.X ? pc.Center.Z : pc.Center.X;
+                double d = Math.Abs(perp - cPerp);
+                double fScore = d + (pc.Axis == prefAxis ? 0.0 : 1.50);
+                if (fScore < bestFenceScore) { bestFenceScore = fScore; bestFence = pc; }
+            }
+            if (bestFence != null)
+            {
+                double fOff = 0.08 + halfDepth + 0.02;
+                if (bestFence.Axis == WallAxis.X)
                 {
-                    if (pc.Style != KlamathWallStyle.ChainlinkFence
-                        || pc.Kind is not (KlamathWallPieceKind.ChainlinkPanel or KlamathWallPieceKind.ChainlinkDamaged))
-                        continue;
-                    double dx = pc.Center.X - rawPos.X, dz = pc.Center.Z - rawPos.Z;
-                    double d = Math.Sqrt(dx * dx + dz * dz);
-                    if (d < bestCl) { bestCl = d; bestFence = pc; }
+                    double side = rawPos.Z >= bestFence.Center.Z ? 1.0 : -1.0;
+                    return (new GroundPoint(rawPos.X, bestFence.Center.Z + side * fOff), side >= 0 ? 0f : Mathf.Pi);
                 }
-                if (bestFence != null)
+                else
                 {
-                    double fOff = 0.08 + halfDepth + 0.02;
-                    if (bestFence.Axis == WallAxis.X)
-                    {
-                        double side = rawPos.Z >= bestFence.Center.Z ? 1.0 : -1.0;
-                        return (new GroundPoint(rawPos.X, bestFence.Center.Z + side * fOff), side >= 0 ? 0f : Mathf.Pi);
-                    }
-                    else
-                    {
-                        double side = rawPos.X >= bestFence.Center.X ? 1.0 : -1.0;
-                        return (new GroundPoint(bestFence.Center.X + side * fOff, rawPos.Z), side >= 0 ? Mathf.Pi * 0.5f : -Mathf.Pi * 0.5f);
-                    }
+                    double side = rawPos.X >= bestFence.Center.X ? 1.0 : -1.0;
+                    return (new GroundPoint(bestFence.Center.X + side * fOff, rawPos.Z), side >= 0 ? Mathf.Pi * 0.5f : -Mathf.Pi * 0.5f);
                 }
             }
+        }
+        if (best == null)
+        {
             return (PushClearOfKlamathWalls(rawPos, spec, bounds, defaultYaw, plan), defaultYaw);
         }
 
         double alongVal = best.Axis == WallAxis.X ? rawPos.X : rawPos.Z;
         double propHalfAlong = halfWidth;
 
-        // Slide bookcases/dressers/lockers/fridges/beds clear of doorways & narrow windows (except low Alembic Still benches that sit below upper windows!)
+        // Slide bookcases/dressers/lockers/fridges/beds clear of doorways & narrow windows
+        // (leaning props & low stills stay below upper windows, only avoiding doorways!)
         if (!isLowStill && best.Openings.Length > 0)
         {
-            bool overlapsAny = best.Openings.Any(o => (isBed ? IsDoorOpeningKind(o.Kind) || Math.Abs(alongVal - o.CenterAlong) < o.Width * 0.5 + 0.32 : true)
+            var blockingOps = isLeaningProp
+                ? best.Openings.Where(o => IsDoorOpeningKind(o.Kind)).OrderBy(o => o.CenterAlong).ToArray()
+                : best.Openings.OrderBy(o => o.CenterAlong).ToArray();
+            bool overlapsAny = blockingOps.Any(o => (isBed ? IsDoorOpeningKind(o.Kind) || Math.Abs(alongVal - o.CenterAlong) < o.Width * 0.5 + 0.32 : true)
                 && Math.Abs(alongVal - o.CenterAlong) < o.Width * 0.5 + propHalfAlong + 0.08);
             if (overlapsAny)
             {
-                var orderedOps = best.Openings.OrderBy(o => o.CenterAlong).ToArray();
                 var clearBays = new List<(double A0, double A1)>();
                 double cur = best.From + 0.22;
-                foreach (var o in orderedOps)
+                foreach (var o in blockingOps)
                 {
                     double cut0 = o.CenterAlong - o.Width * 0.5 - 0.08;
                     double cut1 = o.CenterAlong + o.Width * 0.5 + 0.08;
@@ -1634,7 +1671,7 @@ public partial class TemplePreview
                 alongVal = Math.Clamp(alongVal, lo, hi);
         }
 
-        double offset = best.Thickness * 0.5 + halfDepth + (isLeaningProp ? 0.012 : 0.045);
+        double offset = best.Thickness * 0.5 + halfDepth + (isLeaningProp ? 0.012 : (isWallAppliance ? 0.025 : 0.045));
         GroundPoint snappedPos;
         float faceYaw;
         if (best.Axis == WallAxis.X)

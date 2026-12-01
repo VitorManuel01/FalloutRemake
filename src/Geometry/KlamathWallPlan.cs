@@ -591,8 +591,26 @@ public static class KlamathWallBuilder
                         : new WallSegment(WallAxis.Z, new GroundPoint(perpPos, alongCenter - ruinHalfHex), new GroundPoint(perpPos, alongCenter + ruinHalfHex))
                 };
             }
+            else if (stripped == "nec124")
+            {
+                // nec124.frm is a 4-way interior plaster cross (+): guarantee both Axis-X & Axis-Z arms extend across the intersection
+                // (WallFootprint only captures the visible south-facing Z arm [-61.10..-60.29], missing the north arm back to hex 15716!)
+                WallSegment[] xSegs = segs.Where(s => s.Axis == WallAxis.X && s.To - s.From >= 0.40).OrderByDescending(s => s.To - s.From).ToArray();
+                WallSegment[] zSegs = segs.Where(s => s.Axis == WallAxis.Z && s.To - s.From >= 0.40).OrderByDescending(s => s.To - s.From).ToArray();
+                double xPerp = xSegs.Length > 0 ? xSegs[0].Perp : obj.Position.Z;
+                double zPerp = zSegs.Length > 0 ? zSegs[0].Perp : obj.Position.X;
+                double xFrom = xSegs.Length > 0 ? Math.Min(xSegs[0].From, zPerp - 0.85) : zPerp - 0.85;
+                double xTo = xSegs.Length > 0 ? Math.Max(xSegs[0].To, zPerp + 0.85) : zPerp + 0.85;
+                double zFrom = zSegs.Length > 0 ? Math.Min(zSegs[0].From, xPerp - 1.25) : xPerp - 1.25;
+                double zTo = zSegs.Length > 0 ? Math.Max(zSegs[0].To, xPerp + 0.98) : xPerp + 0.98;
+                segs = new[]
+                {
+                    new WallSegment(WallAxis.X, new GroundPoint(xFrom, xPerp), new GroundPoint(xTo, xPerp)),
+                    new WallSegment(WallAxis.Z, new GroundPoint(zPerp, zFrom), new GroundPoint(zPerp, zTo))
+                };
+            }
             else if (segs.Length > 1 && !stripped.StartsWith("cni", StringComparison.Ordinal) && !stripped.StartsWith("corn", StringComparison.Ordinal)
-                     && stripped is not ("nec117" or "nec121" or "nec020" or "cath20"))
+                     && stripped is not ("nec117" or "nec121" or "nec124" or "nec020" or "cath20"))
             {
                 // Straight wall sprites (e.g. jcw1003 shutter, jds2001, jcs2000, cnx1000/1004) must NEVER emit secondary perpendicular stub walls!
                 segs = new[] { segs.OrderByDescending(s => s.To - s.From).First() };
@@ -766,6 +784,11 @@ public static class KlamathWallBuilder
 
         // 1.65. Bridge doorless overhead lintel spans (e.g., Klamath Mall hex 22532 nec168 + 22932 nec169 at 22732)
         // when one side of the doorway is an intact Domain 0 urban wall and the opposite side is a collinear Domain 2 DarkRuin!
+        // Never bridge across another collinear DarkRuin or match lintels outside the open gap (keeps Mall breach hex 22132 100% open & walkable!).
+        static bool HasCollinearRuinIn(Chain ch, double a0, double a1, List<Chain> allChains) =>
+            allChains.Any(o => o.Domain == 2 && o.Axis == ch.Axis && Math.Abs(o.Perp - ch.Perp) <= 0.68
+                && o.To > a0 && o.From < a1);
+
         foreach (Chain ch in chains)
         {
             if (ch.Domain != 0) continue;
@@ -776,13 +799,14 @@ public static class KlamathWallBuilder
                 if (Math.Abs(ruinCh.Perp - ch.Perp) > 0.68) continue;
 
                 if (ch.From > ruinCh.To + 0.65 && ch.From - ruinCh.To <= 4.35
-                    && !HasPerpCrossingIn(ch, ruinCh.To + 0.25, ch.From - 0.25, chains))
+                    && !HasPerpCrossingIn(ch, ruinCh.To + 0.25, ch.From - 0.25, chains)
+                    && !HasCollinearRuinIn(ch, ruinCh.To + 0.15, ch.From - 0.15, chains))
                 {
                     bool hasLintelSpan = lintelPositions.Any(lp =>
                     {
                         double lpPerp = ch.Axis == WallAxis.X ? lp.Z : lp.X;
                         double lpAlong = ch.Axis == WallAxis.X ? lp.X : lp.Z;
-                        return Math.Abs(lpPerp - ch.Perp) <= 0.85 && lpAlong >= ruinCh.To - 0.55 && lpAlong <= ch.From + 0.95;
+                        return Math.Abs(lpPerp - ch.Perp) <= 0.85 && lpAlong >= ruinCh.To + 0.15 && lpAlong <= ch.From - 0.15;
                     });
                     if (hasLintelSpan)
                     {
@@ -793,13 +817,14 @@ public static class KlamathWallBuilder
                     }
                 }
                 else if (ruinCh.From > ch.To + 0.65 && ruinCh.From - ch.To <= 4.35
-                    && !HasPerpCrossingIn(ch, ch.To + 0.25, ruinCh.From - 0.25, chains))
+                    && !HasPerpCrossingIn(ch, ch.To + 0.25, ruinCh.From - 0.25, chains)
+                    && !HasCollinearRuinIn(ch, ch.To + 0.15, ruinCh.From - 0.15, chains))
                 {
                     bool hasLintelSpan = lintelPositions.Any(lp =>
                     {
                         double lpPerp = ch.Axis == WallAxis.X ? lp.Z : lp.X;
                         double lpAlong = ch.Axis == WallAxis.X ? lp.X : lp.Z;
-                        return Math.Abs(lpPerp - ch.Perp) <= 0.85 && lpAlong >= ch.To - 0.95 && lpAlong <= ruinCh.From + 0.55;
+                        return Math.Abs(lpPerp - ch.Perp) <= 0.85 && lpAlong >= ch.To + 0.15 && lpAlong <= ruinCh.From - 0.15;
                     });
                     if (hasLintelSpan)
                     {
@@ -1313,15 +1338,20 @@ public static class KlamathWallBuilder
                 else
                 {
                     // Carve horizontal industrial steel sash windows (wareh01..04) & wide roll-up garage shutter bays (wareh05/06/13) on WarehouseMetal walls!
+                    // Clamp window centers strictly inside [sr.A0 + 0.97, sr.A1 - 0.97] so no window frame ever protrudes past a wall corner (e.g. hex 15678)!
+                    const double wareWinW = 1.62;
+                    const double wareWinEndPad = wareWinW * 0.5 + 0.16;
                     foreach (var (wPos, wAxis) in warehouseWinAnchors)
                     {
                         if (wAxis != ch.Axis) continue;
+                        if (sr.A1 - sr.A0 < wareWinEndPad * 2.0 + 0.04) continue;
                         double wAlong = ch.Axis == WallAxis.X ? wPos.X : wPos.Z;
                         double wPerp = ch.Axis == WallAxis.X ? wPos.Z : wPos.X;
                         if (Math.Abs(wPerp - ch.Perp) > 1.25) continue;
-                        if (wAlong < sr.A0 + 0.65 || wAlong > sr.A1 - 0.65) continue;
-                        if (openings.Any(o => Math.Abs(o.CenterAlong - wAlong) < o.Width * 0.5 + 0.90)) continue;
-                        openings.Add(new KlamathWallOpening(KlamathOpeningKind.WarehouseWindow, wAlong, 1.62, 1.44, 2.38));
+                        if (wAlong < sr.A0 + 0.25 || wAlong > sr.A1 - 0.25) continue;
+                        wAlong = Math.Clamp(wAlong, sr.A0 + wareWinEndPad, sr.A1 - wareWinEndPad);
+                        if (openings.Any(o => Math.Abs(o.CenterAlong - wAlong) < o.Width * 0.5 + wareWinW * 0.5 + 0.18)) continue;
+                        openings.Add(new KlamathWallOpening(KlamathOpeningKind.WarehouseWindow, wAlong, wareWinW, 1.44, 2.38));
                     }
                     foreach (var (gPos, gAxis) in warehouseGarageAnchors)
                     {
@@ -1538,7 +1568,7 @@ public static class KlamathWallBuilder
             return 0f;
         }
 
-        // True ONLY when the outward ornament quadrant is genuinely OUTSIDE all roofed interiors and not blocked by an interior room wall!
+        // True ONLY when the outward ornament quadrant is genuinely OUTSIDE all roofed interiors and not blocked by ANY wall arm (rejects 4-way crosses like 15916 & T-junctions)!
         bool IsTrueExteriorConvexCorner(GroundPoint pt, float cYaw)
         {
             var (ox, oz) = OutwardDiagonalFromYaw(cYaw);
@@ -1546,17 +1576,29 @@ public static class KlamathWallBuilder
             double sz = oz >= 0 ? 1.0 : -1.0;
             if (roofClusters is { Count: > 0 } && PointUnderRoof(new GroundPoint(pt.X + sx * 0.95, pt.Z + sz * 0.95), 0.15))
                 return false;
-            // Also reject if an interior divider run extends from pt into the outward half-space!
-            foreach (KlamathWallRun ir in runs)
+            // Reject ANY 4-way cross or T-junction where ANY wall run (exterior OR interior!) extends from pt into the outward half-space!
+            foreach (KlamathWallRun wr in runs)
             {
-                if (!ir.IsInteriorDivider) continue;
-                if (ir.Axis == WallAxis.X && Math.Abs(ir.Perp - pt.Z) <= 0.45 && ir.From <= pt.X + 0.45 && ir.To >= pt.X - 0.45)
+                if (wr.Axis == WallAxis.X && Math.Abs(wr.Perp - pt.Z) <= 0.58 && wr.From <= pt.X + 0.58 && wr.To >= pt.X - 0.58)
                 {
-                    if ((sx > 0 && ir.To - pt.X > 0.65) || (sx < 0 && pt.X - ir.From > 0.65)) return false;
+                    if ((sx > 0 && wr.To - pt.X > 0.45) || (sx < 0 && pt.X - wr.From > 0.45)) return false;
                 }
-                else if (ir.Axis == WallAxis.Z && Math.Abs(ir.Perp - pt.X) <= 0.45 && ir.From <= pt.Z + 0.45 && ir.To >= pt.Z - 0.45)
+                else if (wr.Axis == WallAxis.Z && Math.Abs(wr.Perp - pt.X) <= 0.58 && wr.From <= pt.Z + 0.58 && wr.To >= pt.Z - 0.58)
                 {
-                    if ((sz > 0 && ir.To - pt.Z > 0.65) || (sz < 0 && pt.Z - ir.From > 0.65)) return false;
+                    if ((sz > 0 && wr.To - pt.Z > 0.45) || (sz < 0 && pt.Z - wr.From > 0.45)) return false;
+                }
+            }
+            // Also reject if a crumbled DarkRuin wall arm continues from pt into the outward half-space (e.g. hex 15516 above 15716->15916!)
+            foreach (Chain rc in chains)
+            {
+                if (rc.Domain != 2) continue;
+                if (rc.Axis == WallAxis.X && Math.Abs(rc.Perp - pt.Z) <= 0.65 && rc.From <= pt.X + 1.45 && rc.To >= pt.X - 1.45)
+                {
+                    if ((sx > 0 && rc.To - pt.X > 0.45) || (sx < 0 && pt.X - rc.From > 0.45)) return false;
+                }
+                else if (rc.Axis == WallAxis.Z && Math.Abs(rc.Perp - pt.X) <= 0.65 && rc.From <= pt.Z + 1.45 && rc.To >= pt.Z - 1.45)
+                {
+                    if ((sz > 0 && rc.To - pt.Z > 0.45) || (sz < 0 && pt.Z - rc.From > 0.45)) return false;
                 }
             }
             return true;
@@ -1684,6 +1726,26 @@ public static class KlamathWallBuilder
                     to = Math.Max(to, r.From + 0.04);
                     perp = r.Perp;
                     connTo = true;
+                }
+            }
+            // Also weld ruin ends that terminate T-style against a perpendicular intact urban wall (e.g. Mall hex 15710 nec140 -> 15910 cath24)!
+            if (!connFrom || !connTo)
+            {
+                foreach (KlamathWallRun r in runs)
+                {
+                    if (r.Axis == ch.Axis || IsShackStyle(r.PosFaceStyle) || r.PosFaceStyle == KlamathWallStyle.WarehouseMetal) continue;
+                    if (perp < r.From - 0.55 || perp > r.To + 0.55) continue;
+                    double rHalf = r.Thickness * 0.5;
+                    if (!connFrom && r.Perp <= from + 0.45 && from - r.Perp <= 1.45)
+                    {
+                        from = Math.Min(from, r.Perp + rHalf - 0.06);
+                        connFrom = true;
+                    }
+                    if (!connTo && r.Perp >= to - 0.45 && r.Perp - to <= 1.45)
+                    {
+                        to = Math.Max(to, r.Perp - rHalf + 0.06);
+                        connTo = true;
+                    }
                 }
             }
             // Guarantee minimum visible broken masonry width (>= 0.95m)

@@ -736,7 +736,7 @@ void fragment() {
                     LodBias = 0.80f
                 };
                 if (tallCutout)
-                    ApplyWallCutoutToMultiMesh(node, disableFoliageNormalGuard: stem.StartsWith("Kla_Canyon_Tree_", StringComparison.OrdinalIgnoreCase));
+                    ApplyWallCutoutToMultiMesh(node);
                 forestRoot.AddChild(node);
             }
         }

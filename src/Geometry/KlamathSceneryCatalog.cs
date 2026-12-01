@@ -362,7 +362,8 @@ public static class KlamathSceneryCatalog
             return new(PropsDir + "Kla_Prop_WoodDebrisTrash.glb", 0.85f, 0.38f, KlamathPropCategory.Clutter, "Broken Chair", YawRadians: (v % 4) * HalfPi, PreserveNativeScale: true, AvoidWallClip: true);
         if (s is "char02" or "char03" or "char04")
         {
-            float cYaw = s == "char03" ? MathF.PI : (s == "char02" ? 0f : HalfPi);
+            // char02 faces SE (+Z), char03 faces NE (+X), char04 faces NW (-Z) — verified against GECKO parking lot (IDs 194, 218, 216) & Bathhouse!
+            float cYaw = s == "char03" ? HalfPi : (s == "char02" ? 0f : MathF.PI);
             return new(PropsDir + "Kla_Classic_ChairMetal.glb", 0.80f, 0.90f, KlamathPropCategory.Furniture, "Chair", YawRadians: cYaw, PreserveNativeScale: true, AvoidWallClip: true);
         }
         if (s == "necpew2")
@@ -394,7 +395,7 @@ public static class KlamathSceneryCatalog
         if (s == "sstove3")
             return new(PropsDir + "Kla_V13_Stove01.glb", 1.08f, 1.85f, KlamathPropCategory.Furniture, "Wood Stove", EmitWarmLight: true, AvoidWallClip: true);
         if (s == "cola")
-            return new(MallDir + "Kla_Mall_NukaColaMachine.glb", 1.18f, 1.88f, KlamathPropCategory.Container, "Nuka-Cola Machine", YawRadians: 0f, AvoidWallClip: true);
+            return new(MallDir + "Kla_Mall_NukaColaMachine.glb", 1.18f, 1.88f, KlamathPropCategory.Container, "Nuka-Cola Machine", YawRadians: 0f, SnapBackToWall: true);
 
         // --- 6. Classic Streetlamps, Curbside Hydrants, Mailbox, LampPost, Newsstand, Portals & Campfire (Items 5, 6, 11, 12, 13, 42) ---
         if (s is "wlamp3" or "wlamp7")
@@ -532,11 +533,11 @@ public static class KlamathSceneryCatalog
             return new((v & 1) == 0 ? PropsDir + "Kla_Prop_TrashPile_A.glb" : PropsDir + "Kla_Prop_CobbleRubble.glb", 1.22f, 0.38f, KlamathPropCategory.Clutter, "Rubble Mound", YawRadians: (v % 6) * 1.04f, AvoidWallClip: true, SuppressOnAsphaltOrInterior: true);
 
         if (s == "boxes1")
-            return new(PropsDir + "Kla_Prop_BrokenCrates_Lg.glb", 1.56f, 1.17f, KlamathPropCategory.Clutter, "Large Broken Crates", YawRadians: (v % 4) * HalfPi + 0.10f, PreserveNativeScale: true, AvoidWallClip: true);
+            return new(PropsDir + "Kla_Prop_BrokenCrates_Lg.glb", 1.32f, 0.98f, KlamathPropCategory.Clutter, "Large Broken Crates", YawRadians: (v % 4) * HalfPi + 0.10f, PreserveNativeScale: false, AvoidWallClip: true);
         if (s is "boxes2" or "boxes4")
-            return new(PropsDir + "Kla_Prop_BrokenCrates_Med.glb", 1.38f, 0.58f, KlamathPropCategory.Clutter, "Broken Crates", YawRadians: (v % 4) * HalfPi + (s == "boxes4" ? 0.5f : 0f), PreserveNativeScale: true, AvoidWallClip: true);
+            return new(PropsDir + "Kla_Prop_BrokenCrates_Sm.glb", s == "boxes2" ? 1.06f : 0.96f, 0.48f, KlamathPropCategory.Clutter, "Broken Crates", YawRadians: (v % 4) * HalfPi + (s == "boxes4" ? HalfPi : 0f), PreserveNativeScale: false, AvoidWallClip: true);
         if (s == "boxes3")
-            return new(PropsDir + "Kla_Prop_BrokenCrates_Sm.glb", 1.18f, 0.55f, KlamathPropCategory.Clutter, "Small Broken Crates", YawRadians: (v % 4) * HalfPi - 0.12f, PreserveNativeScale: true, AvoidWallClip: true);
+            return new(PropsDir + "Kla_Prop_BrokenCrates_Sm.glb", 0.94f, 0.44f, KlamathPropCategory.Clutter, "Small Broken Crates", YawRadians: (v % 4) * HalfPi - 0.12f, PreserveNativeScale: false, AvoidWallClip: true);
         if (s == "njunk5")
             return new(PropsDir + "Kla_Prop_CardboardPileA.glb", 1.34f, 1.29f, KlamathPropCategory.Clutter, "Cardboard Boxes", YawRadians: (v % 4) * HalfPi, PreserveNativeScale: true, AvoidWallClip: true);
         if (s == "njunk6")
@@ -651,14 +652,14 @@ public static class KlamathSceneryCatalog
         if (s == "bone05")
             return new(Fo4GoreCatalog.Asset("DeadBrahmin01"), 2.28f, 0.65f, KlamathPropCategory.Clutter, "Dead Brahmin Carcass", YawRadians: 0.35f, GoreSet: Fo4GoreCatalog.BoneHeap.Name);
         if (s == "arbones")
-            return new(ContainersDir + "SkeletonBareBody01.glb", 2.02f, 0.54f, KlamathPropCategory.Clutter, "Bones", YawRadians: 0.12f, AvoidWallClip: true, LayFlatOnBack: true);
+            return new(ContainersDir + "SkeletonBareBody01.glb", 1.58f, 0.44f, KlamathPropCategory.Clutter, "Bones", YawRadians: 0.12f, AvoidWallClip: true, LayFlatOnBack: true);
         if (s is "pelt2itm" or "pelt1itm")
             return new(PropsDir + "Kla_Item_GoldenGeckoPelt.glb", 0.78f, 0.06f, KlamathPropCategory.Clutter,
                 s == "pelt2itm" ? "Golden Gecko Pelt" : "Gecko Pelt",
                 YawRadians: 0.25f, HeightOffset: 0.006f, PreserveNativeScale: true, AvoidWallClip: true);
 
         if (s == "rug2")
-            return new(ArroyoOverhaulDir + "ArroyoRug01.glb", 1.75f, 0.025f, KlamathPropCategory.Clutter, "Rug");
+            return new(ArroyoOverhaulDir + "ArroyoRug01.glb", 1.75f, 0.025f, KlamathPropCategory.Clutter, "Rug", HeightOffset: 0.018f, AvoidWallClip: true);
         if (s is "brace1" or "brace2")
             return new(PropsDir + "Kla_Prop_WallBrace.glb", 1.24f, 1.16f, KlamathPropCategory.Clutter, "Wall Brace", YawRadians: s == "brace1" ? HalfPi : -HalfPi, PreserveNativeScale: true);
         if (s == "gbridge1")
@@ -910,15 +911,44 @@ public static class KlamathSceneryCatalog
                 propSpec = new(PropsDir + "Kla_Prop_WoodDiningTable.glb", 1.18f, 0.48f, KlamathPropCategory.Furniture, "Coffee Table",
                     YawRadians: stem == "table7" ? HalfPi : 0f, PreserveNativeScale: false, AvoidWallClip: true, GoreSet: null);
             }
+            else if (mapId == MallMapId && stem == "njunk1" && tile == 19936)
+            {
+                // ID 632: Ruined mattress leans directly against the chain-link fence beneath Crimson Caravan sign (19534), matching GECKO!
+                GroundPoint shift = FalloutGrid.HexCenter(19534) - FalloutGrid.HexCenter(19936);
+                pos = new GroundPoint(pos.X + shift.X - 0.48, pos.Z + shift.Z + 0.32);
+                propSpec = propSpec with { YawRadians = 0f, SnapBackToWall = true };
+            }
             else if (mapId == MallMapId && stem == "njunk1" && tile == 21887)
             {
                 // Secondary mattress beside ID 376 (21686): lean flush side-by-side along the SAME North wall (never freestanding in mid-room!)
                 pos = new GroundPoint(pos.X - 0.82, pos.Z - 0.55);
                 propSpec = propSpec with { YawRadians = 0f, SnapBackToWall = true };
             }
-            else if (mapId == MallMapId && stem == "arbones" && tile == 17700)
+            else if (mapId == MallMapId && stem == "njunk2" && tile == 21684)
             {
-                propSpec = propSpec with { HeightOffset = 0.42f };
+                // ID 370: Twin mattress leans against the interior North Axis-X wall beside ID 376, matching GECKO!
+                propSpec = propSpec with { YawRadians = 0f, SnapBackToWall = true };
+            }
+            else if (mapId == MallMapId && stem == "njunk2" && tile == 14514)
+            {
+                // ID 248: Twin mattress leans against the interior West Axis-Z wall facing East (+X), matching GECKO!
+                propSpec = propSpec with { YawRadians = HalfPi, SnapBackToWall = true };
+            }
+            else if (mapId == MallMapId && stem == "njunk3" && tile == 20901)
+            {
+                // ID 514: Old wood boards lean against the interior North Axis-X wall behind trapper NPC, matching GECKO!
+                propSpec = propSpec with { YawRadians = 0f, SnapBackToWall = true };
+            }
+            else if (mapId == MallMapId && stem == "njunk4" && tile == 21329)
+            {
+                // ID 626: Old wood boards lean flush against the interior North Axis-X wall (21130..21131) clear of doorway 21329!
+                pos = new GroundPoint(pos.X - 0.52, pos.Z - 0.48);
+                propSpec = propSpec with { YawRadians = 0f, SnapBackToWall = true };
+            }
+            else if (mapId == MallMapId && stem == "njunk7" && tile == 21925)
+            {
+                // ID 540: Destroyed mattress leans flush against the interior East Axis-Z wall in the tire room, matching GECKO!
+                propSpec = propSpec with { YawRadians = -HalfPi, SnapBackToWall = true };
             }
             else if (mapId == MallMapId && stem == "sign08" && tile == 19738)
             {
@@ -928,20 +958,40 @@ public static class KlamathSceneryCatalog
             }
             else if (mapId == MallMapId && stem == "toilet5" && tile == 20135)
             {
-                // toilet5.frm is a squat dark weathered wooden outhouse seat box (NOT a white porcelain house toilet!)
-                propSpec = propSpec with { AssetPath = PropsDir + "Kla_Prop_FoodBoxSquare.glb", TargetWidth = 0.72f, TargetHeight = 0.56f, PreserveNativeScale = false, SnapBackToWall = false, AvoidWallClip = true };
+                // ID 498: Official FO4 Far Harbor crude weathered wooden outhouse toilet seat box with round hole, matching toilet5.frm!
+                propSpec = propSpec with
+                {
+                    AssetPath = MallDir + "Kla_Mall_OuthouseToilet.glb",
+                    TargetWidth = 0.92f,
+                    TargetHeight = 0.48f,
+                    YawRadians = 0f,
+                    PreserveNativeScale = true,
+                    SnapBackToWall = false,
+                    AvoidWallClip = true
+                };
+            }
+            else if (mapId == MallMapId && stem == "footlkr2" && tile == 20946)
+            {
+                // ID 65: SW Shack storage room footlocker sits in front of cardboard boxes facing SE (+Z), matching GECKO!
+                pos = new GroundPoint(pos.X - 0.08, pos.Z + 0.24);
+                propSpec = propSpec with { YawRadians = 0f, AvoidWallClip = true };
+            }
+            else if (mapId == MallMapId && stem == "tub1" && tile == 20950)
+            {
+                // ID 684: Broken bathtub sits directly against the exterior West corrugated wall of SW Shack, matching GECKO!
+                propSpec = propSpec with { YawRadians = -HalfPi, SnapBackToWall = true, AvoidWallClip = false };
             }
             else if (mapId == MallMapId && stem == "sstove3" && tile == 24138)
             {
-                // Shift SW Shack stove cleanly INSIDE the SE corner of the shack (hex 23939) so wall clearance never pushes it outside!
-                GroundPoint shift = FalloutGrid.HexCenter(23939) - FalloutGrid.HexCenter(24138);
+                // ID 452: SW Shack wood stove sits cleanly INSIDE the SE interior corner against the East wall (zero South wall bleed)!
+                GroundPoint shift = FalloutGrid.HexCenter(23739) - FalloutGrid.HexCenter(24138);
                 pos = new GroundPoint(pos.X + shift.X, pos.Z + shift.Z);
+                propSpec = propSpec with { YawRadians = -HalfPi, SnapBackToWall = true, AvoidWallClip = false };
             }
             else if (mapId == MallMapId && stem == "fridge" && tile == 13449)
             {
-                // Keep NE diner fridge cleanly inside the NW corner with zero exterior wall bleed!
-                pos = new GroundPoint(pos.X + 0.45, pos.Z + 0.45);
-                propSpec = propSpec with { SnapBackToWall = false, AvoidWallClip = true, YawRadians = HalfPi };
+                // ID 950: NE Diner fridge tucks flush against the West wall in the NW interior corner facing East (+X), matching GECKO!
+                propSpec = propSpec with { SnapBackToWall = true, AvoidWallClip = false, YawRadians = HalfPi };
             }
             else if (occ.Count > 0)
             {

@@ -168,7 +168,7 @@ $rpuData = @("--data", "$rpu\master.dat", "--data", "$rpu\critter.dat", "--data"
 
 ## 15. Regras Obrigatórias para Construção e Auditoria de Mapas 3D (Regra Crítica)
 
-Por solicitação do usuário em 30/11/2026, todo agente responsável por construir, adaptar ou revisar qualquer mapa 3D (Klamath, Arroyo, Rat Caves, Den, etc.) **deve cumprir rigorosamente os 4 critérios abaixo** antes de declarar o mapa concluído:
+Por solicitação do usuário em 30/11/2026 e expandido em 01/12/2026, todo agente responsável por construir, adaptar ou revisar qualquer mapa 3D (Klamath, Arroyo, Rat Caves, Den, etc.) **deve cumprir rigorosamente os 5 critérios abaixo** antes de declarar o mapa concluído:
 
 1. **Fidelidade estrita ao Nome, Descrição (`pro_*.msg`) e Sprite original:**
    - Antes de escolher o modelo 3D de qualquer objeto, consulte o **nome** e a **descrição de inspeção** reais da RPU (`pro_scen.msg`, `pro_item.msg`, `pro_wall.msg`) junto com o sprite FRM original.
@@ -178,6 +178,8 @@ Por solicitação do usuário em 30/11/2026, todo agente responsável por constr
 3. **Verificação individual de orientação/rotação contra o GECKO:**
    - Na checagem no GECKO (`--no-walls` e com paredes), valide **individualmente cada objeto relevante** (não apenas visão geral distante) confirmando que o modelo, o lado frontal e a rotação no remake 3D batem 1:1 com o GECKO.
 4. **Verificação física de encaixe no cenário (sem flutuar e sem descolar da parede):**
-   - Inspecione cada objeto em close-up 3D para garantir que objetos de parede (colchões encostados, tábuas, armários, placas, móveis de parede) estejam **encostados/alinhados à parede** sem flutuar soltos no meio da sala, e que objetos de chão estejam **assentados no piso** sem flutuar nem enterrar.
+   - Inspecione cada objeto em close-up 3D para garantir que objetos de parede (colchões encostados, tábuas, armários, geladeiras, banheiras, máquinas, placas, móveis de parede) estejam **encostados/alinhados à parede/cerca** sem flutuar soltos no meio da sala, e que objetos de chão/superfície (cômodas, tapetes, caixas, esqueletos sobre camas) estejam **assentados corretamente** sem flutuar nem enterrar causando z-fighting.
+5. **Coerência física de posicionamento de assets em pé / encostados:**
+   - O agente responsável pela construção deve analisar individualmente se o posicionamento de cada asset que está em pé ou inclinado (ex.: colchões `njunk1/2/7`, pilhas de tábuas `njunk3/4`, fogões `sstove*`, geladeiras, máquinas, bancos, banheiras) está fisicamente coerente no mapa 3D — proibindo que objetos que deveriam estar encostados na parede/cerca fiquem soltos em pé no meio do chão, em arbustos ou rotacionados para o lado errado.
 
 

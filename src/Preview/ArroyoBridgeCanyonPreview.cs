@@ -549,7 +549,7 @@ void fragment() {
                     LodBias = 0.85f
                 };
                 if (isTree || isCactus || stem.Contains("AnchorRock", StringComparison.OrdinalIgnoreCase))
-                    ApplyWallCutoutToMultiMesh(mmNode, disableFoliageNormalGuard: stem.StartsWith("Kla_Canyon_Tree_", StringComparison.OrdinalIgnoreCase));
+                    ApplyWallCutoutToMultiMesh(mmNode);
                 canyonRoot.AddChild(mmNode);
             }
         }

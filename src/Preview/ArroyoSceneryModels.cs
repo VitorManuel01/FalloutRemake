@@ -896,7 +896,7 @@ void fragment() {
                     LodBias = 0.75f
                 };
                 if (applyCutout)
-                    ApplyWallCutoutToMultiMesh(node, disableFoliageNormalGuard: batchBase.StartsWith("Kla_Canyon_Tree_", StringComparison.OrdinalIgnoreCase));
+                    ApplyWallCutoutToMultiMesh(node);
                 _world.AddChild(node);
                 _arroyoBatches.Add(new ArroyoBatch(node, partInstances));
             }

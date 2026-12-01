@@ -234,9 +234,10 @@ internal static class KlamathMallTests
                 && MathF.Abs(dwtwnPlan[0].Spec.TargetWidth - 3.15f) < 0.01f,
                 "Downtown car5 fusion must preserve 0.42 rad yaw and 3.15m width.");
 
-            // Verify Mall GECKO overrides
+            // Verify Mall GECKO overrides (round 2)
             KlamathPlannedProp arbones = mallPlan.Single(p => p.ArtStem == "arbones");
-            Assert(MathF.Abs(arbones.Spec.HeightOffset - 0.42f) < 0.001f, "Bedroom skeleton must sit on bed top (+0.42m).");
+            Assert(MathF.Abs(arbones.Spec.TargetWidth - 1.58f) < 0.01f && MathF.Abs(arbones.Spec.HeightOffset) < 0.001f,
+                "Bedroom skeleton must use realistic 1.58m scale and seat onto bed2 at placement time (no hardcoded 0.42m float).");
 
             KlamathPlannedProp sign08 = mallPlan.Single(p => p.ArtStem == "sign08");
             GroundPoint expectedFencePos = FalloutGrid.HexCenter(19534) - origin;
@@ -244,60 +245,147 @@ internal static class KlamathMallTests
                 "Crimson Caravan sign08 must shift onto chain-link fence hex 19534.");
 
             KlamathPlannedProp njunk1 = mallPlan.Single(p => p.ArtStem == "njunk1");
-            Assert(njunk1.Spec.AssetPath.EndsWith("Kla_Mall_MattressLean_Wide.glb", StringComparison.Ordinal) && njunk1.Spec.SnapBackToWall);
+            Assert(njunk1.Spec.AssetPath.EndsWith("Kla_Mall_MattressLean_Wide.glb", StringComparison.Ordinal)
+                && njunk1.Spec.SnapBackToWall
+                && Math.Abs(njunk1.Position.Z - (expectedFencePos.Z + 0.32)) < 0.05,
+                "ID 632 njunk1 must shift forward onto chain-link fence beneath Crimson Caravan sign.");
 
             KlamathPlannedProp toilet5 = mallPlan.Single(p => p.ArtStem == "toilet5");
-            Assert(toilet5.Spec.AssetPath.EndsWith("Kla_Prop_FoodBoxSquare.glb", StringComparison.Ordinal));
+            Assert(toilet5.Spec.AssetPath.EndsWith("Kla_Mall_OuthouseToilet.glb", StringComparison.Ordinal) && !toilet5.Spec.SnapBackToWall,
+                "ID 498 toilet5 must use authentic FO4 Far Harbor outhouse toilet GLB.");
 
             KlamathPlannedProp sstove3 = mallPlan.Single(p => p.ArtStem == "sstove3");
-            GroundPoint expectedStovePos = FalloutGrid.HexCenter(23939) - origin;
-            Assert(Math.Abs(sstove3.Position.X - expectedStovePos.X) < 0.01 && Math.Abs(sstove3.Position.Z - expectedStovePos.Z) < 0.01,
-                "SW Shack stove must shift cleanly inside shack corner hex 23939.");
+            GroundPoint expectedStovePos = FalloutGrid.HexCenter(23739) - origin;
+            Assert(Math.Abs(sstove3.Position.X - expectedStovePos.X) < 0.01 && Math.Abs(sstove3.Position.Z - expectedStovePos.Z) < 0.01
+                && sstove3.Spec.SnapBackToWall && MathF.Abs(sstove3.Spec.YawRadians - (-MathF.PI * 0.5f)) < 0.001f,
+                "ID 452 SW Shack stove must shift cleanly inside SE corner (hex 23739) snapped against East wall.");
 
             KlamathPlannedProp fridge = mallPlan.Single(p => p.ArtStem == "fridge");
-            Assert(MathF.Abs(fridge.Spec.YawRadians - MathF.PI * 0.5f) < 0.001f && !fridge.Spec.SnapBackToWall);
+            Assert(MathF.Abs(fridge.Spec.YawRadians - MathF.PI * 0.5f) < 0.001f && fridge.Spec.SnapBackToWall,
+                "ID 950 NE Diner fridge must snap cleanly against West wall facing East.");
+
+            // Verify swapped char03 (+PI/2) / char04 (PI) chair rotations & rug2 anti-z-fight height lift
+            KlamathPropSpec? char03 = KlamathSceneryCatalog.TryResolveProp("char03.frm", 26509);
+            KlamathPropSpec? char04 = KlamathSceneryCatalog.TryResolveProp("char04.frm", 27904);
+            KlamathPropSpec? rug2 = KlamathSceneryCatalog.TryResolveProp("rug2.frm", 22319);
+            Assert(char03 != null && MathF.Abs(char03.YawRadians - MathF.PI * 0.5f) < 0.001f, "char03 must face +X (+PI/2).");
+            Assert(char04 != null && MathF.Abs(char04.YawRadians - MathF.PI) < 0.001f, "char04 must face -Z (PI).");
+            Assert(rug2 != null && rug2.HeightOffset >= 0.015f, "rug2 must lift >= 1.5cm above WoodFloorTiles to prevent z-fighting.");
         });
 
-        check("Klamath WallBuilder bridges ruin-adjacent Art-Deco doorway lintels (hex 22732)", () =>
+        check("Klamath WallBuilder keeps hex 22132 open breach while bridging doorway 22732, welds 15710 perpendicular ruin, forms 15916 cross & clamps warehouse windows", () =>
         {
             GroundPoint origin = FalloutGrid.HexCenter(22732);
             var artByKey = new Dictionary<string, string>(StringComparer.Ordinal);
             int seq = 1;
 
-            PreviewObject AddWall(int tile, string art)
+            PreviewObject AddObj(int tile, PreviewKind kind, string art)
             {
                 int id = seq++;
                 string key = $"w:{id}";
                 artByKey[key] = art;
                 var src = new MapObject(key, id, 0, 0, 0,
-                    new ObjectHeader(id, tile, 0, 0, 0, 0, 0, 0, 0x03000100 + id, 0, 0, 0x03000100 + id, -1, 0, 0, 0, -1, -1),
+                    new ObjectHeader(id, tile, 0, 0, 0, 0, 0, 0, (kind == PreviewKind.Wall ? 0x03000100 : 0x02000100) + id, 0, 0, 0x03000100 + id, -1, 0, 0, 0, -1, -1),
                     0, 0, 0, null, new Dictionary<string, int>(), Array.Empty<InventoryEntry>());
-                return new PreviewObject(src, PreviewKind.Wall, FalloutGrid.HexCenter(tile) - origin, false);
+                return new PreviewObject(src, kind, FalloutGrid.HexCenter(tile) - origin, false);
             }
 
-            var objs = new List<PreviewObject>
+            // 1) Hex 22132 open breach + 22732 doorway test
+            var breachObjs = new List<PreviewObject>
             {
-                AddWall(21932, "nec131.frm"), // DarkRuin north of doorway
-                AddWall(22332, "nec132.frm"), // DarkRuin immediately north of doorway
-                AddWall(22532, "nec168.frm"), // Doorway lintel north half
-                AddWall(22932, "nec169.frm"), // Doorway lintel south half
-                AddWall(23132, "nec013.frm"), // Intact DarkArtDeco south of doorway
-                AddWall(23332, "nec014.frm"), // Intact DarkArtDeco continuing south
+                AddObj(21532, PreviewKind.Wall, "nec015.frm"),
+                AddObj(21732, PreviewKind.Wall, "nec017.frm"),
+                AddObj(21932, PreviewKind.Wall, "nec131.frm"), // DarkRuin north of open breach 22132
+                // hex 22132 intentionally EMPTY (open walkable breach!)
+                AddObj(22332, PreviewKind.Wall, "nec132.frm"), // DarkRuin south of breach / north of doorway 22732
+                AddObj(22532, PreviewKind.Wall, "nec168.frm"), // Doorway lintel north half
+                AddObj(22932, PreviewKind.Wall, "nec169.frm"), // Doorway lintel south half
+                AddObj(23132, PreviewKind.Wall, "nec013.frm"),
+                AddObj(23332, PreviewKind.Wall, "nec014.frm"),
             };
-
-            KlamathWallPlan plan = KlamathWallBuilder.Build(
-                objs,
+            KlamathWallPlan breachPlan = KlamathWallBuilder.Build(
+                breachObjs,
                 o => artByKey[o.Source.Key],
                 o => artByKey[o.Source.Key],
                 o => new[] { new WallSegment(WallAxis.Z, new GroundPoint(o.Position.X, o.Position.Z - 0.50), new GroundPoint(o.Position.X, o.Position.Z + 0.50)) },
                 roofClusters: null,
                 origin: origin);
 
-            Assert(plan.Ruins.Length >= 1, $"Expected at least 1 ruin run, got {plan.Ruins.Length}.");
-            Assert(plan.Runs.Length == 1, $"Expected 1 intact wall run extended across doorway, got {plan.Runs.Length}.");
-            Assert(plan.Runs[0].Openings.Any(op => op.Kind is KlamathOpeningKind.Door or KlamathOpeningKind.ArtDecoDoor),
-                "Expected carved doorway opening across nec168+nec169 bridged onto collinear DarkRuin.");
-            Assert(plan.Ruins.Any(r => r.ConnectsAtTo), "Expected north DarkRuin (nec132) to weld cleanly onto the extended doorway wall run.");
+            GroundPoint hex22132 = FalloutGrid.HexCenter(22132) - origin;
+            Assert(!breachPlan.Runs.Any(r => r.Axis == WallAxis.Z && Math.Abs(r.Perp - hex22132.X) < 0.75 && hex22132.Z >= r.From - 0.10 && hex22132.Z <= r.To + 0.10),
+                "Hex 22132 must remain an OPEN walkable breach (never bridged by an intact wall run!).");
+            Assert(breachPlan.Runs.Any(r => r.Openings.Any(op => op.Kind is KlamathOpeningKind.Door or KlamathOpeningKind.ArtDecoDoor)),
+                "Doorway 22732 (nec168+nec169) must still be carved cleanly.");
+            Assert(breachPlan.Ruins.Any(r => r.ConnectsAtFrom) && breachPlan.Ruins.Any(r => r.ConnectsAtTo),
+                "Expected north ruin 21932 (ConnectsAtFrom) and south ruin 22332 (ConnectsAtTo) welded cleanly to their respective intact walls.");
+
+            // 2) Hex 15916 internal cross (nec124) & Hex 15710 perpendicular ruin weld (nec140 -> 15910 cath24)
+            var crossObjs = new List<PreviewObject>
+            {
+                AddObj(15516, PreviewKind.Wall, "nec140.frm"),
+                AddObj(15710, PreviewKind.Wall, "nec140.frm"),
+                AddObj(15908, PreviewKind.Wall, "nec003.frm"),
+                AddObj(15909, PreviewKind.Wall, "nec011.frm"),
+                AddObj(15910, PreviewKind.Wall, "cath24.frm"),
+                AddObj(15911, PreviewKind.Wall, "nec008.frm"),
+                AddObj(15912, PreviewKind.Wall, "nec003.frm"),
+                AddObj(15913, PreviewKind.Wall, "nec011.frm"),
+                AddObj(15914, PreviewKind.Wall, "nec009.frm"),
+                AddObj(15915, PreviewKind.Wall, "nec008.frm"),
+                AddObj(15916, PreviewKind.Wall, "nec124.frm"),
+                AddObj(15917, PreviewKind.Wall, "nec076.frm"),
+                AddObj(15716, PreviewKind.Wall, "nec103.frm"),
+                AddObj(16316, PreviewKind.Wall, "nec102.frm"),
+                AddObj(16516, PreviewKind.Wall, "nec103.frm"),
+            };
+            double row79WallZ = (FalloutGrid.HexCenter(15916) - origin).Z;
+            KlamathWallPlan crossPlan = KlamathWallBuilder.Build(
+                crossObjs,
+                o => artByKey[o.Source.Key],
+                o => artByKey[o.Source.Key],
+                o =>
+                {
+                    string a = artByKey[o.Source.Key];
+                    bool isZ = a is "nec102.frm" or "nec103.frm" or "nec140.frm";
+                    return isZ
+                        ? new[] { new WallSegment(WallAxis.Z, new GroundPoint(o.Position.X, o.Position.Z - 0.55), new GroundPoint(o.Position.X, o.Position.Z + 0.55)) }
+                        : new[] { new WallSegment(WallAxis.X, new GroundPoint(o.Position.X - 0.55, row79WallZ), new GroundPoint(o.Position.X + 0.55, row79WallZ)) };
+                },
+                roofClusters: null,
+                origin: origin);
+
+            GroundPoint hex15916 = FalloutGrid.HexCenter(15916) - origin;
+            Assert(crossPlan.Runs.Any(r => r.Axis == WallAxis.Z && Math.Abs(r.Perp - hex15916.X) < 0.75 && hex15916.Z >= r.From - 0.1 && hex15916.Z <= r.To + 0.1),
+                "Hex 15916 (nec124) must bridge 15716..16316 along Axis-Z into a complete 4-way cross.");
+            var badCorners = crossPlan.Corners.Where(c => c.IsExteriorArtDecoCorner && Math.Abs(c.Center.X - hex15916.X) < 0.95 && Math.Abs(c.Center.Z - hex15916.Z) < 0.95).ToArray();
+            Assert(badCorners.Length == 0,
+                $"4-way cross at hex 15916 must NEVER spawn an exterior Art-Deco brass corner pillar. hex=({hex15916.X:F2},{hex15916.Z:F2}) corners=[{string.Join("; ", badCorners.Select(c => $"({c.Center.X:F2},{c.Center.Z:F2}) yaw={c.YawRadians:F2}"))}] runs=[{string.Join("; ", crossPlan.Runs.Select(r => $"{r.Axis} perp={r.Perp:F2} [{r.From:F2}..{r.To:F2}] int={r.IsInteriorDivider}"))}]");
+            Assert(crossPlan.Ruins.Any(r => r.Axis == WallAxis.Z && r.ConnectsAtTo),
+                "Perpendicular ruin 15710 (nec140) must weld onto intact Axis-X wall 15910 (ConnectsAtTo == true).");
+
+            // 3) Warehouse window corner clamp (hex 15678 near SE corner 15878)
+            var wareObjs = new List<PreviewObject>
+            {
+                AddObj(14678, PreviewKind.Wall, "ware005.frm"),
+                AddObj(14878, PreviewKind.Wall, "ware006.frm"),
+                AddObj(15078, PreviewKind.Wall, "ware005.frm"),
+                AddObj(15278, PreviewKind.Wall, "ware006.frm"),
+                AddObj(15478, PreviewKind.Wall, "ware005.frm"),
+                AddObj(15678, PreviewKind.Wall, "ware006.frm"),
+                AddObj(15678, PreviewKind.Scenery, "wareh01.frm"),
+                AddObj(15878, PreviewKind.Wall, "ware004.frm"),
+            };
+            KlamathWallPlan warePlan = KlamathWallBuilder.Build(
+                wareObjs,
+                o => artByKey[o.Source.Key],
+                o => artByKey[o.Source.Key],
+                _ => Array.Empty<WallSegment>(),
+                roofClusters: null,
+                origin: origin);
+            KlamathWallRun wareRun = warePlan.Runs.Single(r => r.Axis == WallAxis.Z);
+            KlamathWallOpening winOp = wareRun.Openings.Single(op => op.Kind == KlamathOpeningKind.WarehouseWindow);
+            Assert(winOp.CenterAlong - winOp.Width * 0.5 >= wareRun.From + 0.10 && winOp.CenterAlong + winOp.Width * 0.5 <= wareRun.To - 0.10,
+                $"Warehouse window [{winOp.CenterAlong - winOp.Width * 0.5:F2}..{winOp.CenterAlong + winOp.Width * 0.5:F2}] protruded past wall run [{wareRun.From:F2}..{wareRun.To:F2}].");
         });
     }
 

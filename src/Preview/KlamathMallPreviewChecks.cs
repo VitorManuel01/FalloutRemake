@@ -133,7 +133,8 @@ public partial class TemplePreview
         GD.Print($"KLAMATH_MALL_GROUND_AUDIT: floating={floatingCount} {(floatingSamples.Count > 0 ? string.Join("; ", floatingSamples) : "(all floor props seated flush)")}");
         Assert(floatingCount == 0, $"Klamath Mall has {floatingCount} floating floor props: {string.Join("; ", floatingSamples)}");
 
-        // 2c. Verify restored Art-Deco doorway near hex 22732 (nec168 @ 22532 + nec169 @ 22932 next to ruin nec132 @ 22332)!
+        // 2c. Verify restored Art-Deco doorway near hex 22732, OPEN breach at 22132, 15916 internal cross (no interior brass pillar),
+        // 15710 ruin welded to perpendicular wall 15910, and EVERY WarehouseWindow strictly clamped inside its wall run!
         GroundPoint door22732Pos = FalloutGrid.HexCenter(22732) - _layout!.Origin;
         bool hasDoor22732 = _klamathWallPlan!.Runs.Any(r => r.Openings.Any(o =>
         {
@@ -143,6 +144,35 @@ public partial class TemplePreview
             return dx * dx + dz * dz <= 1.35 * 1.35;
         }));
         Assert(hasDoor22732, "Expected restored Art-Deco doorway opening near hex 22732 (nec168+nec169 beside ruin nec132).");
+
+        GroundPoint hex22132Pos = FalloutGrid.HexCenter(22132) - _layout!.Origin;
+        bool blocked22132 = _klamathWallPlan.Runs.Any(r => r.Axis == WallAxis.Z
+            && Math.Abs(r.Perp - hex22132Pos.X) < 0.70 && hex22132Pos.Z >= r.From - 0.08 && hex22132Pos.Z <= r.To + 0.08);
+        Assert(!blocked22132, "Hex 22132 must remain an OPEN walkable breach (not covered by an intact wall run).");
+
+        GroundPoint hex15916Pos = FalloutGrid.HexCenter(15916) - _layout!.Origin;
+        bool hasCross15916Z = _klamathWallPlan.Runs.Any(r => r.Axis == WallAxis.Z
+            && Math.Abs(r.Perp - hex15916Pos.X) < 0.70 && hex15916Pos.Z >= r.From - 0.10 && hex15916Pos.Z <= r.To + 0.10);
+        Assert(hasCross15916Z, "Hex 15916 (nec124) must form a complete interior Axis-Z cross wall.");
+        bool hasBadBrass15916 = _klamathWallPlan.Corners.Any(c => c.IsExteriorArtDecoCorner
+            && Math.Abs(c.Center.X - hex15916Pos.X) < 0.95 && Math.Abs(c.Center.Z - hex15916Pos.Z) < 0.95);
+        Assert(!hasBadBrass15916, "Hex 15916 interior cross must NOT spawn an exterior Art-Deco brass corner pillar.");
+
+        GroundPoint hex15710Pos = FalloutGrid.HexCenter(15710) - _layout!.Origin;
+        bool welded15710 = _klamathWallPlan.Ruins.Any(r => r.Axis == WallAxis.Z
+            && Math.Abs(r.Perp - hex15710Pos.X) < 0.85 && hex15710Pos.Z >= r.From - 0.65 && hex15710Pos.Z <= r.To + 0.65
+            && r.ConnectsAtTo);
+        Assert(welded15710, "Hex 15710 broken ruin (nec140) must weld onto perpendicular intact wall 15910 (ConnectsAtTo == true).");
+
+        foreach (KlamathWallRun wr in _klamathWallPlan.Runs)
+        {
+            foreach (KlamathWallOpening op in wr.Openings)
+            {
+                if (op.Kind != KlamathOpeningKind.WarehouseWindow) continue;
+                Assert(op.CenterAlong - op.Width * 0.5 >= wr.From + 0.08 && op.CenterAlong + op.Width * 0.5 <= wr.To - 0.08,
+                    $"WarehouseWindow at {op.CenterAlong:F2} protrudes past wall run [{wr.From:F2}..{wr.To:F2}].");
+            }
+        }
 
         // 3. Rule 13 automated 3D picking verification on hero Mall objects (Inspector + Normal Gameplay mode!)
         async Task AssertPick3D(string label, Func<PreviewObject, bool> match, int? walkerHex = null, float zoom = 11.5f, Vector3? targetPoint = null, Vector3? targetOffset = null)
@@ -189,6 +219,14 @@ public partial class TemplePreview
         await AssertPick3D("Destroyed Mattress (njunk7 ID 540 @ 21925)", o => o.Kind == PreviewKind.Scenery && o.Source.Header.Tile == 21925 && o.Source.Header.Id == 540, zoom: 10.0f);
         await AssertPick3D("Garden Rake (rake3 ID 314 @ 30302)", o => o.Kind == PreviewKind.Scenery && o.Source.Header.Tile == 30302 && o.Source.Header.Id == 314, zoom: 9.0f);
         await AssertPick3D("Metal Barrel (brl2000 ID 814 @ 12867)", o => o.Kind == PreviewKind.Scenery && o.Source.Header.Tile == 12867 && o.Source.Header.Id == 814, walkerHex: 14272, zoom: 10.0f);
+        await AssertPick3D("Outhouse Toilet (toilet5 ID 498 @ 20135)", o => o.Kind == PreviewKind.Scenery && o.Source.Header.Tile == 20135 && o.Source.Header.Id == 498, zoom: 9.5f);
+        await AssertPick3D("Woven Rug (rug2 ID 3413 @ 22319)", o => o.Kind == PreviewKind.Scenery && o.Source.Header.Tile == 22319 && o.Source.Header.Id == 3413, walkerHex: 22319, zoom: 9.5f);
+        await AssertPick3D("NE Diner Fridge (fridge ID 950 @ 13449)", o => o.Kind == PreviewKind.Item && o.Source.Header.Tile == 13449 && o.Source.Header.Id == 950, walkerHex: 13846, zoom: 9.5f);
+        await AssertPick3D("SW Shack Bathtub (tub1 ID 684 @ 20950)", o => o.Kind == PreviewKind.Scenery && o.Source.Header.Tile == 20950 && o.Source.Header.Id == 684, zoom: 9.5f);
+        await AssertPick3D("SW Shack Footlocker (footlkr2 ID 65 @ 20946)", o => o.Kind == PreviewKind.Item && o.Source.Header.Tile == 20946 && o.Source.Header.Id == 65, walkerHex: 20946, zoom: 9.0f);
+        await AssertPick3D("Blades Wood Boards (njunk4 ID 260 @ 24493)", o => o.Kind == PreviewKind.Scenery && o.Source.Header.Tile == 24493 && o.Source.Header.Id == 260, zoom: 9.5f);
+        await AssertPick3D("Hallway Wood Boards (njunk4 ID 626 @ 21329)", o => o.Kind == PreviewKind.Scenery && o.Source.Header.Tile == 21329 && o.Source.Header.Id == 626, walkerHex: 21329, zoom: 9.5f);
+        await AssertPick3D("SW Shack Stove (sstove3 ID 452 @ 24138)", o => o.Kind == PreviewKind.Scenery && o.Source.Header.Tile == 24138 && o.Source.Header.Id == 452, walkerHex: 23142, zoom: 9.5f);
 
         // Restore walker outside for clean exterior captures
         _walkerNode.Position = savedWalkerPos;
@@ -284,6 +322,20 @@ public partial class TemplePreview
             await SnapYaw("fix-obj314-rake-30302.png", 30302, 7.2f, DefaultIsometricYaw);
             await SnapYaw("fix-barrels-12867.png", 13267, 8.2f, DefaultIsometricYaw, insideHex: 14272);
             await SnapYaw("fix-trash3-trees.png", 24138, 12.0f, DefaultIsometricYaw, insideHex: 23142);
+
+            // Round-2 Targeted Close-Ups for ALL 11 user corrections + Rule 5 leaning props
+            await SnapYaw("fix2-15916-cross-15710-ruin.png", 15913, 12.5f, DefaultIsometricYaw, insideHex: 16514);
+            await SnapYaw("fix2-22132-breach-626.png", 21931, 11.5f, DefaultIsometricYaw, insideHex: 21329);
+            await SnapYaw("fix2-chairs-194-216-218-260.png", 26503, 14.5f, DefaultIsometricYaw);
+            await SnapYaw("fix2-shack-65-684-498-632.png", 20542, 13.5f, DefaultIsometricYaw, insideHex: 20946);
+            await SnapYaw("fix2-stove-452.png", 23740, 9.5f, DefaultIsometricYaw, insideHex: 23142);
+            await SnapYaw("fix2-ware-gray-win-cola28.png", 15674, 12.5f, DefaultIsometricYaw);
+            await SnapYaw("fix2-fridge-950.png", 13449, 8.5f, DefaultIsometricYaw + Mathf.Pi * 0.5f, insideHex: 13846);
+            await SnapYaw("fix2-rug-3413.png", 22319, 8.5f, DefaultIsometricYaw, insideHex: 22319);
+            await SnapYaw("fix2-skel-704.png", 17700, 6.8f, DefaultIsometricYaw, insideHex: 17900);
+            await SnapYaw("fix2-crates-19726.png", 19727, 8.5f, DefaultIsometricYaw, insideHex: 19727);
+            await SnapYaw("fix2-njunk-north-mid.png", 14514, 14.0f, DefaultIsometricYaw, insideHex: 14514);
+            await SnapYaw("fix2-njunk-20901.png", 20901, 10.0f, DefaultIsometricYaw, insideHex: 20901);
             _yaw = DefaultIsometricYaw;
         }
 
