@@ -15,9 +15,30 @@ internal static class CompanionEquipmentTests
         if (!condition) throw new Exception(message);
     }
 
-    private static MapDocument Map(bool heavy = false)
+    private const string Stim = "map3:stimpak";
+
+    // A Stimpak PRO (RPU fields, AiDrugTests): heals 10–20 HP.
+    private static Prototype StimpakPrototype() => CombatTests.Item(40, DrugPrototypeData.Subtype, 125, 0, put =>
+    {
+        int[] stats = { -2, 35, -1 }, immediate = { 10, 20, 0 };
+        for (int i = 0; i < 3; i++) { put(57 + 4 * i, stats[i]); put(69 + 4 * i, immediate[i]); put(85 + 4 * i, 0); put(101 + 4 * i, 0); }
+        put(81, 0); put(97, 0); put(113, 0);
+    });
+
+    private static MapDocument Map(bool heavy = false, bool stimpak = false)
     {
         MapDocument map = WorldFirearmTests.Map();
+        if (stimpak)
+        {
+            var layer = map.ObjectLayers[0];
+            var objects0 = layer.Objects.Select(o => o.Key != Pot ? o : o with
+            {
+                InventoryCount = o.InventoryCount + 1,
+                Inventory = o.Inventory.Append(new InventoryEntry(0, 1, CombatTests.Blocker(-1, 0, 40, Stim) with
+                    { Subtype = DrugPrototypeData.Subtype, Header = CombatTests.Blocker(-1, 0, 40, Stim).Header with { Tile = -1 }, State = new Dictionary<string, int>() })).ToArray()
+            }).ToArray();
+            map = map with { ObjectLayers = new[] { layer with { Objects = objects0 } }, Prototypes = map.Prototypes.Append(StimpakPrototype()).ToArray() };
+        }
         byte[] bytes = (byte[])CombatTests.AntPrototype(pid: HumanPid).RawBytes.Clone();
         void Set(int offset, int value) => BinaryPrimitives.WriteInt32BigEndian(bytes.AsSpan(offset, 4), value);
         Set(48, 3);                 // Strength supports the pistol but not the spear.
@@ -43,6 +64,11 @@ internal static class CompanionEquipmentTests
         return map with { Prototypes = prototypes, ObjectLayers = new[] { map.ObjectLayers[0] with { Objects = objects, DeclaredCount = objects.Length } } };
     }
 
+    private static WorldSession CompanionEquipmentRestore(WorldSession world, bool stimpak, IReadOnlyDictionary<int, AiPacket> packets) =>
+        WorldSession.Restore(_ => Map(false, stimpak), new[] { 3 }, CheckpointFile.Decode(CheckpointFile.Encode(world.Capture("catalog"))), "catalog",
+            aiPackets: packets,
+            companionEligible: (map, source) => map.Prefix.Header.MapIndex == 3 && source.Header.Pid == HumanPid && source.Key is Ally or Other);
+
     private static WorldSession Restore(WorldCheckpoint checkpoint, bool heavy = false) =>
         WorldSession.Restore(_ => Map(heavy), new[] { 3 }, checkpoint, "catalog",
             companionEligible: (map, source) => map.Prefix.Header.MapIndex == 3 && source.Header.Pid == HumanPid && source.Key is Ally or Other);
@@ -54,9 +80,9 @@ internal static class CompanionEquipmentTests
         throw new Exception("An invalid companion checkpoint was accepted.");
     }
 
-    private static WorldSession World(bool heavy = false)
+    private static WorldSession World(bool heavy = false, bool stimpak = false, IReadOnlyDictionary<int, AiPacket>? aiPackets = null)
     {
-        var world = new WorldSession(_ => Map(heavy), new[] { 3 });
+        var world = new WorldSession(_ => Map(heavy, stimpak), new[] { 3 }, aiPackets: aiPackets);
         world.Current.Travel.Arrive(new(3, 0, 20101, 0));
         world.JoinCompanionEquipmentTest(Ally);
         world.SetFollowerHex(Ally, 20301);
@@ -81,6 +107,35 @@ internal static class CompanionEquipmentTests
 
     public static void Run(Action<string, Action> check)
     {
+        check("Combat Control a companion played by its packet takes a healing drug from its bag (chem_use 60%) and the unit leaves the bag when the fight applies", () =>
+        {
+            int number = CritterPrototypeData.Read(Map().Prototypes.Single(pr => pr.Pid == HumanPid)).AiPacket;
+            var packet = new AiPacket("ALLY TEST", number, 50, 0, 0, 100, 0, 1, 1, 0, 0, -1, 0, AiPacket.OnYourOwn, AiPacket.Closest, 1, -1);
+            // The ant fights with its zclrat packet (7); a plain one serves.
+            var packets = new Dictionary<int, AiPacket> { [number] = packet, [7] = packet with { Name = "ANT TEST", Number = 7, ChemUse = 0 } };
+            WorldSession world = World(stimpak: true, aiPackets: packets);
+            CarriedItem stim = Take(world, Stim);
+            Assert(world.GiveCompanionItem(Ally, stim, 1) == ItemTakeStatus.Ready, "Give the ally the Stimpak.");
+            world.CompanionsAutomated = true;
+            // The far ant lets the dude leave the fight afterwards.
+            CombatSession fight = Begin(world, "map3:far-ant");
+            CombatantState ally = fight.Get(Ally);
+            Assert(ally is { AutoTurns: true } && ally.CarriedDrugs.Single() is { Pid: 40, Quantity: 1 }, "The ally's AI does not see the drug in its bag.");
+            ally.HitPoints = 1; // below 60% of its maximum
+            int wounded = ally.HitPoints;
+            Assert(fight.Execute(CombatActionProposal.EndTurn("player")).Status == CombatActionStatus.Ready && fight.Active == ally, "The ally's turn did not come.");
+            CombatAi.TakeTurn(fight);
+            Assert(ally.CarriedDrugs.Single().Taken == 1 && ally.HitPoints > wounded, $"The ally did not take its Stimpak below 60% HP (HP {wounded} → {ally.HitPoints}).");
+            for (int guard = 0; !fight.Turn.Over && !fight.Active!.IsPlayer && guard < 10; guard++) CombatAi.TakeTurn(fight);
+            if (!fight.Turn.Over) fight.Execute(CombatActionProposal.LeaveCombat("player"));
+            var applied = world.CommitCombat(fight);
+            Assert(applied == CombatCommitStatus.Ready && !world.CompanionItems(Ally).Any(c => c.Source.Key == Stim)
+                && world.Current.Items.Balance(Pot, Stim) is { Original: 1, InCustody: 0, Consumed: 1 },
+                $"The Stimpak did not leave the ally's bag as a consumed unit ({applied}, {world.Current.Items.Balance(Pot, Stim)}, over {fight.Turn.Over}).");
+            var restored = CompanionEquipmentRestore(world, stimpak: true, packets);
+            Assert(!restored.CompanionItems(Ally).Any(c => c.Source.Key == Stim), "The save brought the used Stimpak back.");
+        });
+
         check("CMP-001 companion custody validates weight, minimum Strength and ownership before touching hands", () =>
         {
             WorldSession heavy = World(heavy: true);

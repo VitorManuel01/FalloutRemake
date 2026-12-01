@@ -211,7 +211,8 @@ public static class CombatAi
         /// </summary>
         CombatGroundItem? SearchEnviron(int itemType)
         {
-            if (actor.BodyType != BodyBiped) return null;
+            // A party member's finds would go to its bag, whose carry weight the remake checks; not ported, so it leaves them.
+            if (actor.BodyType != BodyBiped || actor.PartyMember) return null;
             int reach = actor.Perception + 5;
             foreach (CombatGroundItem item in session.GroundAt(actor.Elevation).Select((g, i) => (g, i))
                 .OrderBy(x => FalloutGrid.Distance(actor.Hex, x.g.Hex)).ThenBy(x => x.i).Select(x => x.g))

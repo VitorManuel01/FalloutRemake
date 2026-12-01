@@ -568,8 +568,13 @@ public sealed partial class WorldSession
         _grazingLines.Clear();
         RunGrazingEnter(firstVisit: true);
     }
+    // Besides the dude's own (Healing Powder, RadAway, Rad-X: their verified PROs only), a companion played by its AI packet
+    // takes the other drugs of its bag (_ai_check_drugs: Stimpak, Super Stimpak, ...).
     private static bool CanRestoreConsumedItem(Prototype? prototype) =>
-        HealingDrugProfile.Supported(prototype) || RadiationDrugProfile.Supported(prototype) != null || MedicalKits.Supported(prototype) || IsAmmo(prototype) || prototype?.Pid == RubberBootsPid;
+        HealingDrugProfile.Supported(prototype) || CompanionDrug(prototype) || RadiationDrugProfile.Supported(prototype) != null || MedicalKits.Supported(prototype) || IsAmmo(prototype) || prototype?.Pid == RubberBootsPid;
+
+    internal static bool CompanionDrug(Prototype? prototype) => prototype is { Type: 0, Subtype: DrugPrototypeData.Subtype }
+        && prototype.Pid is not (HealingDrugProfile.Pid or RadiationDrugProfile.RadAwayPid or RadiationDrugProfile.RadXPid);
 
     private static string DependenciesHash(MapDocument map) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
         string.Join("\n", map.Dependencies.OrderBy(d => d.Path, StringComparer.Ordinal).Select(d => $"{d.Path}|{d.Size}|{d.Sha256}")))));

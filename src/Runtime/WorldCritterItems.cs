@@ -54,6 +54,25 @@ public sealed partial class WorldSession
         foe.CarriedDrugs = drugs;
     }
 
+    /// <summary>
+    /// A companion played by its AI packet takes the drugs of its bag (_ai_check_drugs reads the critter's inventory): each
+    /// drug stack of its custody, with the units it holds. The units it takes leave the bag when the fight is applied.
+    /// </summary>
+    private void EquipCompanionDrugs(CombatantState ally, string key)
+    {
+        var drugs = new List<CombatDrug>();
+        // Only drugs the save can account for as consumed (CanRestoreConsumedItem): the verified ones and the companion drugs.
+        foreach (var (area, row, item) in CompanionStock(key))
+            if (area.Items.PrototypeOf(item.Source) is { } prototype && CanRestoreConsumedItem(prototype) && DrugOf(prototype) is { } data)
+            {
+                int sourceMap = area.Map.Prefix.Header.MapIndex;
+                string fightKey = $"party:{sourceMap}:{row.OwnerKey}:{row.ItemKey}";
+                _fightItems[fightKey] = new StoredItemWith(sourceMap, row.OwnerKey, row.ItemKey, ally.Id, (row.DestinationMap, row.DestinationOwnerKey));
+                drugs.Add(new CombatDrug(fightKey, data, row.Quantity));
+            }
+        ally.CarriedDrugs = drugs;
+    }
+
     private static DrugPrototypeData? DrugOf(Prototype? prototype)
     {
         if (prototype is not { Type: 0, Subtype: DrugPrototypeData.Subtype }) return null;
@@ -64,7 +83,13 @@ public sealed partial class WorldSession
     // before), a ground row of this map (kept by the area of its source), or a loose floor item of this map.
     private abstract record FightItem;
     private sealed record OwnItem(string Critter, string ItemKey) : FightItem;
-    private sealed record StoredItemWith(int SourceMap, string OwnerKey, string ItemKey, string Critter) : FightItem;
+    // A row stored with a critter of this map, or (Destination set) a row of a companion's bag, which lives with its origin map.
+    private sealed record StoredItemWith(int SourceMap, string OwnerKey, string ItemKey, string Critter, (int Map, string Owner)? Destination = null) : FightItem
+    {
+        public bool Holds(StoredItem row, int currentMap) => row.OwnerKey == OwnerKey && row.ItemKey == ItemKey
+            && (Destination is { } d ? row.DestinationMap == d.Map && row.DestinationOwnerKey == d.Owner
+                : row.DestinationMap == currentMap && row.DestinationOwnerKey == Critter);
+    }
     private sealed record GroundItemAt(int SourceMap, string OwnerKey, string ItemKey, ActorLocation Place) : FightItem;
     private sealed record FloorItem(string OwnerKey, string ItemKey) : FightItem;
     private readonly Dictionary<string, FightItem> _fightItems = new(StringComparer.Ordinal);
@@ -156,8 +181,7 @@ public sealed partial class WorldSession
         }
         return own.All(u => Current.Items.Balance(u.Key.Item1, u.Key.Item2) is { Remaining: var r } && r >= u.Value)
             && stored.All(u => _fightItems[u.Key] is StoredItemWith s && _areas[s.SourceMap].Items.Stored
-                .FirstOrDefault(r => r.OwnerKey == s.OwnerKey && r.ItemKey == s.ItemKey && r.DestinationMap == CurrentMap && r.DestinationOwnerKey == s.Critter) is { } row
-                && row.Quantity >= u.Value);
+                .FirstOrDefault(r => s.Holds(r, CurrentMap)) is { } row && row.Quantity >= u.Value);
     }
 
     /// <summary>
@@ -170,8 +194,8 @@ public sealed partial class WorldSession
     {
         var where = new Dictionary<string, FightItem>(_fightItems, StringComparer.Ordinal);
         void Fail() => throw new InvalidOperationException("An item a critter used or picked up is no longer where the fight left it.");
-        StoredItem StoredRow(StoredItemWith s) => _areas[s.SourceMap].Items.Stored.FirstOrDefault(r => r.OwnerKey == s.OwnerKey && r.ItemKey == s.ItemKey
-            && r.DestinationMap == CurrentMap && r.DestinationOwnerKey == s.Critter) ?? throw new InvalidOperationException("A stored item is gone.");
+        StoredItem StoredRow(StoredItemWith s) => _areas[s.SourceMap].Items.Stored.FirstOrDefault(r => s.Holds(r, CurrentMap))
+            ?? throw new InvalidOperationException("A stored item is gone.");
         for (int i = 0; i < fight.ItemMoves.Count; i++)
         {
             CritterItemMove move = fight.ItemMoves[i];
