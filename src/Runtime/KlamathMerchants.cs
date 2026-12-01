@@ -79,6 +79,7 @@ public static class KlamathMerchants
     }
 
     public const string GrazingProgram = "scripts/klagraz.int";
+    public const string DuntonProgram = "scripts/kcdunton.int", TorrProgram = "scripts/kctorr.int";
     public const int GrazingProgramSize = 3250;
     public const string GrazingProgramSha256 = "1AA8B101024CC4CBECB93CC5458E8B7C9EC2E950FA37EFC5E5D1DB337A1DB402";
     // if (global_var(GVAR_LOAD_MAP_INDEX) == 13) override_map_start(17704 % 200, 88, 0, 1); J = the if's jump target.

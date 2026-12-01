@@ -1801,17 +1801,50 @@ public static class KlamathTalkReport
             }
             int Tile(WorldSession world, string key) => world.EffectiveObject(world.CurrentMap, world.Current.Map.AllObjects.First(o => o.Key == key)).Header.Tile;
             var strolls = new List<object>();
+            object? duntonDay = null;
             foreach (int mapId in new[] { PrologueWorldMap.Downtown, PrologueWorldMap.Mall })
             {
                 var world = Fresh(mapId);
-                var walkers = new[] { KlamathTownsfolk.Citizen, KlamathTownsfolk.Yellow, KlamathTownsfolk.Child }
+                // AI audit priority 8: Downtown's Duntons (their day between 18100 and 17926) and Torr (around 23893) walk too.
+                var walkers = new[] { KlamathTownsfolk.Citizen, KlamathTownsfolk.Yellow, KlamathTownsfolk.Child, KlamathMerchants.DuntonProgram, KlamathMerchants.TorrProgram }
                     .SelectMany(p => Speakers(world, p).Select(o => (Program: p, o.Key, From: o.Header.Tile))).ToArray();
                 // Slice 27: the Mall's zclrat rodents also walk on their own timers (WorldWander, checked by the travel report).
                 var rats = Speakers(world, "scripts/zclrat.int").Select(o => o.Key).ToHashSet(StringComparer.Ordinal);
                 string[] moved = Pass(world, 30).Where(k => !rats.Contains(k)).ToArray();
                 var stopped = walkers.Select(w => (w.Program, w.Key, w.From, To: Tile(world, w.Key))).ToArray();
+                string ProgramOf(string key) => world.Current.Map.ScriptBindings.FirstOrDefault(b => b.Sid == world.Current.Map.AllObjects.First(o => o.Key == key).Header.Sid)?.Program.Path ?? "none";
                 if (moved.Any(k => walkers.All(w => w.Key != k)))
-                    throw new InvalidOperationException($"Someone other than the citizens, the children and Yellow strolled on map {mapId}: {string.Join(",", moved)}.");
+                    throw new InvalidOperationException($"Someone other than the citizens, the children, Yellow, the Duntons and Torr strolled on map {mapId}: {string.Join(",", moved.Where(k => walkers.All(w => w.Key != k)).Select(ProgramOf))}.");
+                // Morning (the game starts at 08:00): the Duntons end in the 18100 area; Torr within 7 (+1 for a blocked hex) of 23893.
+                if (mapId == PrologueWorldMap.Downtown)
+                {
+                    var duntonsMorning = stopped.Where(s => s.Program == KlamathMerchants.DuntonProgram).ToArray();
+                    var torrs = stopped.Where(s => s.Program == KlamathMerchants.TorrProgram).ToArray();
+                    if (duntonsMorning.Length != 2 || duntonsMorning.Any(d => KlamathDuntons.Area(d.To) != 2)
+                        || torrs.Any(t => t.From != t.To && FalloutGrid.Distance(t.To, KlamathAmbient.TorrAnchor) > KlamathAmbient.StepsMax + 1))
+                        throw new InvalidOperationException($"Duntons/Torr diverged: {string.Join(",", duntonsMorning.Select(d => $"{d.From}->{d.To}"))} / {string.Join(",", torrs.Select(t => $"{t.From}->{t.To}"))}.");
+                    // 22:00: the evening area around 17926.
+                    var evening = Fresh(mapId);
+                    var late = evening.Capture(catalog.Source.Sha256);
+                    late = late with { Combat = late.Combat! with { GameTime = CriticalRules.GameStartTicks + 14 * 36000 } };
+                    evening = WorldSession.Restore(Load, PrologueWorldMap.CampaignMaps, CheckpointFile.Decode(CheckpointFile.Encode(late)),
+                        catalog.Source.Sha256, mapId, runtimePrototype: prototypes.Get, aiPackets: aiPackets, scriptProfile: () => profile);
+                    Pass(evening, 10);
+                    // The evening area is the Golden Gecko's floor: the run there crosses closed doors, which critters out of a
+                    // fight do not open in this runtime (WorldCritterRuns.CritterMovePath), so a Dunton that did not arrive must
+                    // be held by a door on CE's route.
+                    var nightRoutes = duntonsMorning.Select(d => (d.Key, Tile: Tile(evening, d.Key), Route: evening.CritterRoute(d.Key, KlamathDuntons.Evening, out string[] doors), Doors: doors)).ToArray();
+                    if (nightRoutes.Any(r => KlamathDuntons.Area(r.Tile) != 1 && (r.Route == null || r.Doors.Length == 0)))
+                        throw new InvalidOperationException($"The Duntons did not go to the 17926 area after 16:00: {string.Join(" ", nightRoutes.Select(r => $"{r.Tile}:{r.Route?.Length}:{string.Join("/", r.Doors)}"))}.");
+                    var duntonsNight = nightRoutes.Select(r => r.Tile).ToArray();
+                    int heldByDoors = nightRoutes.Count(r => KlamathDuntons.Area(r.Tile) != 1);
+                    int evenLocal = evening.ScriptVariable(IntVariableScope.ScriptLocal, KlamathDuntons.TargetVariable, PrologueWorldMap.Downtown,
+                        evening.Current.Map.AllObjects.First(o => o.Key == duntonsMorning[0].Key).Header.Sid);
+                    if (KlamathDuntons.Area(evenLocal) != 1 && FalloutGrid.Distance(evenLocal, KlamathDuntons.Evening) > KlamathDuntons.RunMax)
+                        throw new InvalidOperationException($"gettarget did not aim at 17926 after 16:00: LVAR 5 = {evenLocal}.");
+                    duntonDay = new { Morning = duntonsMorning.Select(d => d.To).ToArray(), Night = duntonsNight, NightTarget = evenLocal, HeldByDoors = heldByDoors,
+                        NightDoors = nightRoutes.SelectMany(r => r.Doors).Distinct().ToArray(), Torr = torrs.Select(t => $"{t.From}->{t.To}").ToArray() };
+                }
                 if (!stopped.Any(s => s.From != s.To)
                     || walkers.Any(w => w.Program == KlamathTownsfolk.Yellow) && !stopped.Any(s => s.Program == KlamathTownsfolk.Yellow && s.From != s.To))
                     throw new InvalidOperationException($"The townsfolk of map {mapId} did not stroll in 30 minutes.");
@@ -1954,7 +1987,7 @@ public static class KlamathTalkReport
                 if (world.TownsfolkTalkRequest != null) throw new InvalidOperationException("Jenny asked to talk again with MVAR 16 cleared.");
                 jennyTalk = new { Jenny = jenny.Key, Reply = reply, Choices = replies, Cleared = true };
             }
-            ambient = new { Strolls = strolls, Remarks = remarks, Rating = rating, Children = new { Wary = wary, Follows = follows }, Jenny = jennyTalk };
+            ambient = new { Strolls = strolls, DuntonDay = duntonDay, Remarks = remarks, Rating = rating, Children = new { Wary = wary, Follows = follows }, Jenny = jennyTalk };
         }
 
         // Guided runs: the option that is statically closest to a target procedure (option and call edges of the INT), with

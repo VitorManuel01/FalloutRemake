@@ -48,9 +48,10 @@ internal static class KlamathAmbient
 {
     internal sealed record Rule(int RollMax, int DelayMin, int DelayMax, bool Strolls, bool Runs, string? Remark,
         int SignalVariable, int SignalDistance, string? SignalProcedure, Func<Func<int, int>, Func<int, int>, bool> Busy,
-        bool SignalTalks = false, bool Child = false, int FollowVariable = -1, int FollowDistance = 0);
+        bool SignalTalks = false, bool Child = false, int FollowVariable = -1, int FollowDistance = 0,
+        int RollMin = 0, int Anchor = -1, int OnlyMap = -1, bool RollsWhilePending = false);
 
-    internal const int StepsMin = 3, StepsMax = 7, RemarkDistance = 3, NoDistance = int.MaxValue, NoRoll = -1;
+    internal const int StepsMin = 3, StepsMax = 7, RemarkDistance = 3, NoDistance = int.MaxValue, NoRoll = -1, TorrAnchor = 23893;
     // KLA-001 slice 32: zcgecko @554 random(0, 200), zclgecko @514 random(0, 2000).
     internal const int GeckoRoll = 200, LittleGeckoRoll = 2000;
     // kchild: its program variables (14, var 7 starting at 1), the town reputation and the perk that takes its absolute value.
@@ -62,6 +63,12 @@ internal static class KlamathAmbient
     internal static readonly IReadOnlyDictionary<string, Rule> Rules = new Dictionary<string, Rule>(StringComparer.OrdinalIgnoreCase)
     {
         [KlamathTownsfolk.Citizen] = new(100, 17, 37, true, false, null, -1, 0, null, Hurt),
+        // AI audit priority 8: kctorr @2946 (RPU, pinned in KlamathMerchants): else if (LVAR 10 == 0) if (cur_map_index == 9)
+        // if (random(1,100) == 1 and var 9 == 0) { var 9 = 1; add_timer_event(self, game_ticks(random(17,37)), 5) };
+        // timed_event_p_proc @8468 (fixed_param 5): walk to tile_num_in_direction(23893, random(0,5), random(3,7)); var 9 = 0.
+        // Its earlier branches (MVAR 18, the caught thief LVAR 5 == 2, the Canyon escort LVAR 10 == 1) hold him.
+        [KlamathMerchants.TorrProgram] = new(100, 17, 37, true, false, null, -1, 0, null, (local, _) => local(5) == 2 || local(10) != 0,
+            RollMin: 1, Anchor: TorrAnchor, OnlyMap: PrologueWorldMap.Downtown, RollsWhilePending: true),
         // AI audit priority 5: fed (LVAR 7 == 1), the roll's else runs Yellow after the dude (KlamathFollowers).
         [KlamathTownsfolk.Yellow] = new(100, 6, 21, true, true, null, -1, 0, null, (local, _) => local(5) == 2,
             FollowVariable: KlamathFollowers.YellowFed, FollowDistance: KlamathFollowers.YellowFollowDistance),
@@ -113,7 +120,7 @@ public sealed partial class WorldSession
         if (ScriptProfile() is not { } profile) yield break;
         foreach (ScriptBinding binding in Current.Map.ScriptBindings)
         {
-            if (!KlamathAmbient.Rules.TryGetValue(binding.Program.Path, out var rule)
+            if (!KlamathAmbient.Rules.TryGetValue(binding.Program.Path, out var rule) || rule.OnlyMap >= 0 && rule.OnlyMap != CurrentMap
                 || profile.Program(binding.Program.Path) is not { } program || program.Source.Sha256 != binding.Program.Sha256) continue;
             foreach (MapObject source in Current.Map.ObjectLayers.SelectMany(l => l.Objects).Where(o => o.Header.Sid == binding.Sid && o.Header.Pid >> 24 == 1))
             {
@@ -132,13 +139,14 @@ public sealed partial class WorldSession
     {
         if (_ambientMap != CurrentMap)
         {
-            _ambientTimers.Clear(); _childVariables.Clear(); _townsfolkTalkRequest = null; _ambientProcTicks = 0; _ambientMap = CurrentMap;
+            _ambientTimers.Clear(); _childVariables.Clear(); _duntonVariables.Clear(); _townsfolkTalkRequest = null; _ambientProcTicks = 0; _ambientMap = CurrentMap;
         }
         if (InCombat || _talk != null || ticks <= 0 || _townsfolkTalkRequest != null || !PrologueWorldMap.KlamathMaps.Contains(CurrentMap))
             return Array.Empty<string>();
         var townsfolk = AmbientTownsfolk().ToArray();
         var geckos = AmbientGeckos().ToArray();
-        if (townsfolk.Length == 0 && geckos.Length == 0 && (CurrentMap != KlamathCanyon.Map || CanyonTorr() == null)) return Array.Empty<string>();
+        var duntons = DowntownDuntons().ToArray();
+        if (townsfolk.Length == 0 && geckos.Length == 0 && duntons.Length == 0 && (CurrentMap != KlamathCanyon.Map || CanyonTorr() == null)) return Array.Empty<string>();
         var moved = new List<string>();
         int scripts = Math.Max(1, Current.Map.ScriptBindings.Count(b => Current.Map.AllObjects.Any(o => o.Header.Sid == b.Sid && o.Header.Pid >> 24 == 1)));
         _ambientProcTicks += ticks * BackgroundTicksPerGameTick;
@@ -168,7 +176,13 @@ public sealed partial class WorldSession
                     }
                     continue;
                 }
-                if (rule.RollMax != KlamathAmbient.NoRoll && !_ambientTimers.ContainsKey(npc.Key) && random.Between(0, rule.RollMax) == 1)
+                if (rule.RollsWhilePending && rule.RollMax != KlamathAmbient.NoRoll)
+                {
+                    // Both operands of the and are evaluated: the roll happens with the timer pending too.
+                    if (random.Between(rule.RollMin, rule.RollMax) == 1 && !_ambientTimers.ContainsKey(npc.Key))
+                        _ambientTimers[npc.Key] = random.Between(rule.DelayMin, rule.DelayMax) * PoisonRules.TicksPerSecond;
+                }
+                else if (rule.RollMax != KlamathAmbient.NoRoll && !_ambientTimers.ContainsKey(npc.Key) && random.Between(rule.RollMin, rule.RollMax) == 1)
                     _ambientTimers[npc.Key] = random.Between(rule.DelayMin, rule.DelayMax) * PoisonRules.TicksPerSecond;
                 // kcyellow @1776: else if (LVAR 7 == 1 and tile_distance(self, dude) > 6) run to tile_num_in_direction(dude, random(0,5), 1).
                 else if (rule.FollowVariable >= 0 && locals.ElementAtOrDefault(rule.FollowVariable) == 1)
@@ -181,6 +195,8 @@ public sealed partial class WorldSession
                 }
             }
             if (CanyonTorrRound(random, reserved) && CanyonTorr() is { } torr) moved.Add(torr.Key);
+            foreach (var (dunton, program) in duntons)
+                if (DuntonRound(EffectiveObject(CurrentMap, dunton), program, random, reserved)) moved.Add(dunton.Key);
             // KLA-001 slice 32: the caves' geckos (zcgecko / zclgecko critter_p_proc).
             foreach (var (source, rollMax) in geckos)
             {
@@ -195,6 +211,11 @@ public sealed partial class WorldSession
         {
             if ((_ambientTimers[key] -= ticks) > 0) continue;
             _ambientTimers.Remove(key);
+            if (duntons.FirstOrDefault(d => d.Source.Key == key) is { Source: not null } idle)
+            {
+                if (DuntonStroll(EffectiveObject(CurrentMap, idle.Source), random, reserved)) moved.Add(key);
+                continue;
+            }
             if (townsfolk.FirstOrDefault(t => t.Npc.Key == key) is not { Npc: not null } due) continue;
             var (source, snapshot, program, rule) = due;
             MapObject npc = rule.Child ? EffectiveObject(CurrentMap, source) : snapshot;
@@ -212,7 +233,7 @@ public sealed partial class WorldSession
             }
             else if (rule.Strolls)
             {
-                int target = OriginalPathfinder.TileInDirection(npc.Header.Tile, random.Between(0, 5), random.Between(KlamathAmbient.StepsMin, KlamathAmbient.StepsMax));
+                int target = OriginalPathfinder.TileInDirection(rule.Anchor >= 0 ? rule.Anchor : npc.Header.Tile, random.Between(0, 5), random.Between(KlamathAmbient.StepsMin, KlamathAmbient.StepsMax));
                 if (WalkCritterTo(npc, target, rule.Runs, reserved)) moved.Add(key);
             }
             else if (rule.Remark != null && FalloutGrid.Distance(Location.Hex, npc.Header.Tile) < KlamathAmbient.RemarkDistance)

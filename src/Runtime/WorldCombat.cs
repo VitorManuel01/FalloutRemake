@@ -351,7 +351,8 @@ public sealed partial class WorldSession
                 || alive.HitPoints < 1 || alive.HitPoints > DerivedCombatStats.FromCritter(CritterPrototypeData.Read(prototype)).MaxHitPoints)
                 throw new InvalidDataException("Checkpoint survivor does not match an encounter critter of its MAP.");
             HexNavigation navigation = area.Doors.Navigation(alive.Elevation);
-            if (navigation.IsExit(alive.Hex) || navigation.BlockersAt(alive.Hex).Any(b => b.FidType != 1 && !b.IsDoor && !IsRatRubble(b.Key)))
+            // A strolling townsperson may stop on an exit grid (CE's critters walk over them; only the dude uses them).
+            if (navigation.IsExit(alive.Hex) && !AmbientWalker(alive.Map, source) && !VillageWalker(alive.Map, source) || navigation.BlockersAt(alive.Hex).Any(b => b.FidType != 1 && !b.IsDoor && !IsRatRubble(b.Key)))
                 throw new InvalidDataException("Checkpoint survivor stands on geometry no critter can stand on.");
             _survivors.Add((alive.Map, alive.Key), alive);
         }

@@ -198,6 +198,17 @@ public sealed partial class WorldSession
         _strollSources = sources.ToArray();
     }
 
+    /// <summary>A villager, warrior or brahmin of <paramref name="map"/> whose verified script makes it stroll.</summary>
+    private bool VillageWalker(int map, MapObject source)
+    {
+        if (source.Header.Pid >> 24 != 1 || !_areas.TryGetValue(map, out WorldArea? area) || ScriptProfile() is not { } profile
+            || area.Map.ScriptBindings.FirstOrDefault(b => b.Sid == source.Header.Sid) is not { } binding
+            || binding.Program.Path is not (VillageWanderProfile.Program or VillageWanderProfile.WarriorProgram or VillageWanderProfile.BrahminProgram)
+            || profile.SkillProgram(binding.Program.Path) is not { } program || program.Source.Sha256 != binding.Program.Sha256) return false;
+        if (!_strollVerified.TryGetValue(program.Source.Sha256, out WanderRule? rule)) _strollVerified[program.Source.Sha256] = rule = VillageWanderProfile.Rule(program);
+        return rule != null;
+    }
+
     /// <summary>The villagers, warriors and brahmins of the current map that stroll (verified script, living, drawn).</summary>
     private IEnumerable<(MapObject Critter, WanderRule Rule)> StrollingVillagers()
     {
