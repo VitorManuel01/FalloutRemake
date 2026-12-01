@@ -1695,7 +1695,7 @@ O KLA-001 foi encerrado por decisão do usuário em 27/11/2026. As fatias 1–38
 As seções 6–43 trazem a verificação de cada fatia. O que ficou de fora está listado abaixo, separado entre regra de
 jogo e apresentação.
 
-### Os brâmanes de Downtown (`zcbrahmn`), lido e não implementado
+### Os brâmanes de Downtown (`zcbrahmn`), lido e implementado em 01/12/2026 (ver `ai-audit-2026-11-29.md`)
 
 São três critters em Downtown com o `zcbrahmn.int` RPU (2502 bytes, SHA-256 `0DA0050E…EFACABE2`, mensagens da lista
 203).
@@ -1707,7 +1707,7 @@ São três critters em Downtown com o `zcbrahmn.int` RPU (2502 bytes, SHA-256 `0
   script agenda esses dois timers. São código morto, como o `fixed_param 2` das crianças (seção 29).
 - **`fixed_param` 3 (o que roda), a cada 120–300 s.** Com `random(1, 3) == 1`:
   - mostra a mensagem 206 (":: GRUNT ::") em balão;
-  - cria o objeto `0x20004EC` (o esterco) no hex atrás do brâmane, na direção `(rotação + 3) % 6`.
+  - cria o objeto `0x020002EC` (o esterco: "Goo", `MSTR52.FRM`, plano e sem bloqueio; o valor do script é 33555180) no hex atrás do brâmane, na direção `(rotação + 3) % 6`. Correção de 01/12/2026: esta seção dizia `0x20004EC`, que é a placa "Hall of Congress".
 - **`push_p_proc`.** Se quem empurra é do grupo e passa no `do_check` de ST, o brâmane cai (animações 14, 20 e 48) e
   levanta 10–30 s depois (`fixed_param 4`, animação 37).
 - **`use_obj_on_p_proc`.** Os PIDs 124, 125, 310, 311, 469 e 542 são consumidos (`rm_obj_from_inven` e `destroy`) e
@@ -1926,8 +1926,8 @@ map_enter_p_proc: if (metarule(22, 0) == 0) {
 - **`csopen3`.** Está em duas geladeiras de Downtown, não em portas.
   - O script fecha e destranca a geladeira na entrada e a fecha 3 s depois do uso.
   - O modelo 3D da geladeira não tem estado aberto, então não haveria nada a mostrar.
-- **Brâmanes de Downtown (`zcbrahmn`).** Continuam como na seção 44. O balão ":: GRUNT ::" já teria onde aparecer, mas o
-  mesmo timer cria o esterco, que precisa de cenário criado por script e salvo no checkpoint.
+- **Brâmanes de Downtown (`zcbrahmn`).** Implementados em 01/12/2026 (balão, esterco salvo no checkpoint, bebida e exame;
+  ver `ai-audit-2026-11-29.md`). Fica de fora só o `push_p_proc`.
 
 
 **Verificação.**

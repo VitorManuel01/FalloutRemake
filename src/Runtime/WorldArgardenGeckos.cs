@@ -18,7 +18,9 @@ public sealed record SavedSpawnedCritter([property: JsonRequired] int Map, [prop
     [property: JsonRequired] int Tile, bool Provoked = false,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Unscripted = false,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int Rotation = 0,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int[]? Items = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int[]? Items = null,
+    // Its script's own local variables once a script run changed them (the pen's kcdunbra description); absent otherwise.
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int[]? Locals = null);
 
 /// <summary>
 /// PRL-02 argarden geckos. argarden.int Make_Geckos creates Little Geckos (PID 0x01000050) and Tough Lil Geckos (0x01000051)
@@ -224,7 +226,7 @@ public sealed partial class WorldSession
                 if (rows[i].Key != SpawnedKeyPrefix(map) + (i + 1) || rows[i].Rotation is < 0 or > 5
                     || (rows[i].Unscripted ? !ArroyoBratProfile.CreatedPids.Contains(rows[i].Pid)
                         : rows[i].Pid is not (ArroyoGeckoProfile.LittlePid or ArroyoGeckoProfile.ToughPid) || rows[i].Rotation != 0)
-                    || !SpawnedItemsValid(rows[i])
+                    || !SpawnedItemsValid(rows[i]) || rows[i].Locals != null
                     || map != ArgardenHerbProfile.Map || !_areas.ContainsKey(map) || !HexNavigation.Valid(rows[i].Tile) || CritterPrototype(map, rows[i].Pid) == null)
                     throw new InvalidDataException("Checkpoint spawned critter is invalid.");
             // Kill_Brat ran once (MVAR 6): its boy, Tough Lil Gecko and, while MVAR 7 was 0, a dog, created in that order.

@@ -53,6 +53,7 @@ public sealed partial class WorldSession
 
         target.Travel.Arrive(destination);
         if (CurrentMap != mapId) _grazingTorrTimer = null;
+        int previousMap = CurrentMap;
         CurrentMap = mapId;
         ResetSneak();
         _programGlobals.Clear();
@@ -62,6 +63,7 @@ public sealed partial class WorldSession
         RunSmokeEnter();
         RunKlamathRestock();
         RunGrazingEnter(firstVisit: false);
+        EnterKlamathBrahmins(previousMap);
         return destination;
     }
 

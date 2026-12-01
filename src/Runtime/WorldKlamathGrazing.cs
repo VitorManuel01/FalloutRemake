@@ -191,6 +191,7 @@ public sealed partial class WorldSession
         for (int i = 0; i < rows.Length; i++)
             if (rows[i].Key != SpawnedKeyPrefix(PrologueWorldMap.Downtown) + (i + 1) || !RustledBrahmin(rows[i]) || rows[i].Rotation != 0
                 || rows[i].Items != null || rows[i].Provoked || !HexNavigation.Valid(rows[i].Tile)
+                || rows[i].Locals != null && rows[i].Locals!.Length != SpawnedLocals(rows[i] with { Locals = null })?.Length
                 || CritterPrototype(PrologueWorldMap.Downtown, rows[i].Pid) == null)
                 throw new InvalidDataException("Checkpoint Downtown brahmin is invalid.");
     }

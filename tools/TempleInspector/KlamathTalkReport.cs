@@ -1943,7 +1943,24 @@ public static class KlamathTalkReport
                     caught.EnterTriggerHex();
                     if (Alarm(caught) != 1) throw new InvalidOperationException("The trespass spatial did not set MVAR 17.");
                     var alarmLines = new List<string>();
-                    Pass(caught, 1, () => { alarmLines.AddRange(caught.TakeTownsfolkLines()); return caught.ScriptVariable(IntVariableScope.GameGlobal, KlamathDuntons.HostileGlobal) == 1; });
+                    // Whether a Dunton is looking within the 3 seconds depends on where their strolls left them (one random
+                    // stream for every script, as in CE): the dude keeps moving inside the storeroom, each step onto a hex of
+                    // the spatial signalling again (spatial_p_proc), for up to a minute.
+                    int[] room = inside.Where(t => caught.Current.Doors.Navigation(0).Walkable(t)).ToArray();
+                    for (int step = 0; step < 20 && caught.ScriptVariable(IntVariableScope.GameGlobal, KlamathDuntons.HostileGlobal) != 1; step++)
+                    {
+                        if (step > 0)
+                        {
+                            caught.Current.Travel.Arrive(new(mapId, 0, room[step % room.Length], 0));
+                            caught.EnterTriggerHex();
+                        }
+                        for (int t = 0; t < KlamathTrespass.SignalTicks && caught.ScriptVariable(IntVariableScope.GameGlobal, KlamathDuntons.HostileGlobal) != 1; t += 10)
+                        {
+                            caught.AdvanceTime(10, dice);
+                            alarmLines.AddRange(caught.TakeTownsfolkLines());
+                        }
+                    }
+                    Pass(caught, 1);
                     alarmLines.AddRange(caught.TakeTownsfolkLines());
                     string alarmText = profile.Message(KlamathDuntons.AlarmList, KlamathDuntons.AlarmMessage);
                     if (caught.ScriptVariable(IntVariableScope.GameGlobal, KlamathDuntons.HostileGlobal) != 1 || Alarm(caught) != 0 || !alarmLines.Contains(alarmText))

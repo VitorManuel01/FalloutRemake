@@ -6,7 +6,7 @@ using FalloutRemake.Runtime;
 
 namespace FalloutRemake.Preview;
 
-/// <summary>KLA-001 slice 34: a carried item used on scripted scenery (Whiskey Bob's still) and loose MAP items leaving the floor.</summary>
+/// <summary>KLA-001 slice 34: a carried item used on scripted scenery (Whiskey Bob's still, a brahmin's pile) and loose MAP items leaving the floor.</summary>
 public partial class TemplePreview
 {
     private void UseItemOnScenery(PreviewObject obj, CarriedItem item)
@@ -14,13 +14,15 @@ public partial class TemplePreview
         if (_campaign == null) return;
         SceneryItemUse result = _campaign.UseItemOnScenery(item, obj.Source.Key, _walker?.Moving == true);
         foreach (string line in result.Lines) _hud.Modular.AppendLog("exploration", line, repeat: true);
-        // acbrahmn: the brahmin given a drink plays its fall (hit from behind, falling down) and then lies on the ground.
+        // acbrahmn and Klamath's brahmins: the one given a drink plays its fall (hit from behind, falling down) and then lies down.
         string[] falls = _campaign.TakeBrahminDrinks();
         foreach (string fallen in falls) _brahminFalls[fallen] = new BrahminFall(new[] { "Hit_React", "LayDown" });
-        bool brahmin = _campaign.BrahminLying(obj.Source.Key);
+        bool brahmin = _campaign.BrahminLying(obj.Source.Key), dung = IsDungKey(obj.Source.Key);
+        if (dung) RefreshBrahminDung();
         NavigationStatus(result.Status switch
         {
             SceneryItemUseStatus.Ready when brahmin => falls.Length != 0 ? "O brâmane bebe e cai." : "O brâmane bebe.",
+            SceneryItemUseStatus.Ready when dung => "Você remove o esterco com a pá.",
             SceneryItemUseStatus.Ready => result.Lines.LastOrDefault() ?? "Nada acontece.",
             SceneryItemUseStatus.Busy => "Aguarde o personagem terminar de caminhar.",
             SceneryItemUseStatus.InCombat => "Não é possível usar itens assim em combate.",

@@ -431,7 +431,7 @@ public partial class TemplePreview : Node3D
 		ClearFloatingSpeech();
 		_worldLabels.Clear();
 		ResetNpcRouteView();
-		_placedUseLayer = null; _placedUseNodes.Clear(); _placedUseVisuals.Clear(); _groundLayer = null; _groundNodes.Clear(); _flyingSpearLayer = null; _coverIndicatorsLayer = null;
+		_placedUseLayer = null; _placedUseNodes.Clear(); _placedUseVisuals.Clear(); _groundLayer = null; _groundNodes.Clear(); _flyingSpearLayer = null; _coverIndicatorsLayer = null; ForgetBrahminDungLayer();
 		_replacementNodes.Clear();
 		_containerVisuals.Clear(); _containerVisualRevision = -1;
 		CleanupWorldBeforeRebuild();
@@ -509,6 +509,7 @@ public partial class TemplePreview : Node3D
 		SetOriginalFloor(_useOriginalFloor);
 		RefreshPlacedUses();
 		RefreshGroundItems();
+		RefreshBrahminDung();
 		RefreshContainerVisuals(true);
 		BuildAppliedSceneryVisuals();
 		ApplyWorldVisualCleanup();
@@ -784,6 +785,7 @@ public partial class TemplePreview : Node3D
 			if (key.PhysicalKeycode == Key.I) OpenBag();
 			if (key.PhysicalKeycode == Key.G) ChangeNavigationGrid(!_showNavigationGrid);
 			if (key.PhysicalKeycode == Key.T) FrameRoute();
+			if (key.PhysicalKeycode == Key.O) ExamineCritterUnderMouse();
 			if (key.PhysicalKeycode == Key.J && !PickUpGroundItem()) OpenLoot();
 			if (key.PhysicalKeycode == Key.Z) ToggleAttackMode();
 			if (key.PhysicalKeycode == Key.X) SwitchUnarmedHand();

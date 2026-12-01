@@ -498,7 +498,7 @@ public sealed partial class WorldSession
         LeaveRatCave(previousMap);
         EnterRatCave();
         EnterKlamathCanyon(); EnterKlamathFollowers();
-        EnterArroyoBrahmins();
+        EnterArroyoBrahmins(); EnterKlamathBrahmins(previousMap);
         RunArgardenEnter(); RunSmokeEnter(); RunKlamathRestock();
         if (reward is { } entry) { _arroyoReward = entry.Reward; _arroyoGlobals = entry.Globals; GainExperience(entry.Reward.Experience); }
         return option;
@@ -558,7 +558,7 @@ public sealed partial class WorldSession
     {
         _companionEquipment.Clear();
         _toxicElevatorState = null;
-        _lyingBrahmins.Clear(); _brahminDrinks.Clear();
+        _lyingBrahmins.Clear(); _brahminDrinks.Clear(); ResetBrahminDung();
         ResetCombatCover();
         CameronState = new SavedCameronDialogue();
         _templeProgress = null; _elderDialogue = null; _elderRepeatDialogue = null; _elderQuestDialogue = null; _elderQuestRepeatDialogue = null; _elderInventory = null; TempleToken = Guid.NewGuid(); TempleRevision = 0;
@@ -716,7 +716,6 @@ public sealed partial class WorldSession
         candidate.RestoreTempleProgress(checkpoint.Temple);
         candidate.RestoreEntries(checkpoint);
         candidate.RestoreToxicElevator(checkpoint.ToxicElevator);
-        candidate.RestoreLyingBrahmins(checkpoint.Lying);
         candidate.RestoreQuests(checkpoint.Quests);
         candidate.RestoreScriptState(checkpoint.Script);
         candidate.RestoreRatCollapse(checkpoint.Script?.RatCollapse, checkpoint.CurrentMap,
@@ -726,6 +725,9 @@ public sealed partial class WorldSession
         candidate.RestoreElderInventory(checkpoint);
         candidate.RestoreCompanionRoster(checkpoint.Companions, companionEligible);
         candidate.RestoreCombat(checkpoint.Combat, checkpoint.Duel?.Outcome == TempleDuelOutcome.Killed);
+        // After the created critters (the pen's herd) and the dead: a lying brahmin is a living one.
+        candidate.RestoreLyingBrahmins(checkpoint.Lying);
+        candidate.RestoreBrahminDung(checkpoint.Script?.Dung, checkpoint.CurrentMap);
         candidate.ValidateKeengDeath();
         candidate.ValidateCompanionCombatPositions();
         candidate.RestoreMerchantCombat(checkpoint.Script);

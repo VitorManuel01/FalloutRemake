@@ -49,6 +49,7 @@ public partial class TemplePreview
         }
         ShowWanderers(step.Wandered);
         StartCritterRuns();
+        RefreshBrahminDung();
         OpenTownsfolkTalkRequest();
         OpenCameronGreeting();
         ShowWanderTraps();

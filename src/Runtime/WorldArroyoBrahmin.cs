@@ -93,14 +93,17 @@ public sealed partial class WorldSession
         return drinks;
     }
 
-    private (MapObject Brahmin, int[] Drinks, bool StandsOnEntry)? ArroyoBrahminDrinking(int map, string key)
+    /// <summary>A brahmin whose verified use_obj_on_p_proc takes drinks: Arroyo's acbrahmn or Klamath's (<see cref="KlamathBrahmins"/>).</summary>
+    private (MapObject Brahmin, int[] Drinks, bool StandsOnEntry)? BrahminDrinking(int map, string key)
     {
-        if (!_areas.TryGetValue(map, out var area) || area.Map.AllObjects.FirstOrDefault(o => o.Key == key) is not { } source
-            || ArroyoBrahminProgram(map, source) is not { } program || ArroyoBrahminDrink.Verify(program) is not { } drinks) return null;
-        return (EffectiveObject(map, source), drinks, ArroyoBrahminDrink.StandsOnEntry(program));
+        if (!_areas.TryGetValue(map, out var area) || area.Map.AllObjects.FirstOrDefault(o => o.Key == key) is not { } source) return null;
+        if (ArroyoBrahminProgram(map, source) is { } program)
+            return ArroyoBrahminDrink.Verify(program) is { } drinks ? (EffectiveObject(map, source), drinks, ArroyoBrahminDrink.StandsOnEntry(program)) : null;
+        return KlamathBrahmin(map, source) is { Program: var klamath }
+            ? (EffectiveObject(map, source), KlamathBrahmins.Drinks, ArroyoBrahminDrink.StandsOnEntry(klamath)) : null;
     }
 
-    /// <summary>The dude uses a carried item on a village brahmin (CE actionUseItemOn, its use_obj_on_p_proc).</summary>
+    /// <summary>The dude uses a carried item on a brahmin (CE actionUseItemOn, its use_obj_on_p_proc).</summary>
     private SceneryItemUse GiveBrahminDrink(CarriedItem item, (MapObject Brahmin, int[] Drinks, bool StandsOnEntry) feeding)
     {
         string key = feeding.Brahmin.Key;
@@ -113,26 +116,27 @@ public sealed partial class WorldSession
         return new(SceneryItemUseStatus.Ready, Array.Empty<string>());
     }
 
-    /// <summary>RPU map_enter_p_proc on an entry (not a load): the brahmins lying on this map stand up.</summary>
+    /// <summary>RPU map_enter_p_proc on an entry (not a load): the brahmins lying on this map stand up (Arroyo and Klamath).</summary>
     private void EnterArroyoBrahmins()
     {
         foreach (var lying in _lyingBrahmins.Where(l => l.Map == CurrentMap).ToArray())
-            if (ArroyoBrahminDrinking(lying.Map, lying.Key) is not { } feeding || feeding.StandsOnEntry) _lyingBrahmins.Remove(lying);
+            if (BrahminDrinking(lying.Map, lying.Key) is not { } feeding || feeding.StandsOnEntry) _lyingBrahmins.Remove(lying);
     }
 
     /// <summary>A blow plays the brahmin's hit animation: it no longer lies on its last frame.</summary>
     private void StandHitBrahmin(int map, string key) => _lyingBrahmins.Remove((map, key));
 
-    private SavedLyingCritter[]? CaptureLyingBrahmins() => _lyingBrahmins.Count == 0 ? null
-        : _lyingBrahmins.OrderBy(l => l.Map).ThenBy(l => l.Key, StringComparer.Ordinal).Select(l => new SavedLyingCritter(l.Map, l.Key)).ToArray();
+    // A brahmin killed while lying is no longer drawn lying (BrahminLying); it is not saved either.
+    private SavedLyingCritter[]? CaptureLyingBrahmins() => _lyingBrahmins.All(l => IsDefeated(l.Map, l.Key)) ? null
+        : _lyingBrahmins.Where(l => !IsDefeated(l.Map, l.Key)).OrderBy(l => l.Map).ThenBy(l => l.Key, StringComparer.Ordinal).Select(l => new SavedLyingCritter(l.Map, l.Key)).ToArray();
 
     private void RestoreLyingBrahmins(SavedLyingCritter[]? saved)
     {
         _lyingBrahmins.Clear(); _brahminDrinks.Clear();
         foreach (SavedLyingCritter row in saved ?? Array.Empty<SavedLyingCritter>())
         {
-            if (row.Key == null || ArroyoBrahminDrinking(row.Map, row.Key) == null || IsDefeated(row.Map, row.Key) || !_lyingBrahmins.Add((row.Map, row.Key)))
-                throw new InvalidDataException("Checkpoint lying brahmin is not a verified living village brahmin.");
+            if (row.Key == null || BrahminDrinking(row.Map, row.Key) == null || IsDefeated(row.Map, row.Key) || !_lyingBrahmins.Add((row.Map, row.Key)))
+                throw new InvalidDataException("Checkpoint lying brahmin is not a verified living brahmin.");
         }
     }
 }

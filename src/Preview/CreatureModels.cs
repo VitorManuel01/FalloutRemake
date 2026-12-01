@@ -1525,7 +1525,8 @@ public partial class TemplePreview
             return;
         }
         // acbrahmn: a village brahmin lying after a drink plays its fall, then stays down (LayIdle) until it stands up.
-        if (!InCombat && rig.Spec == BrahminModel && LyingBrahminKey(rig) is { } lying) { PoseLyingBrahmin(player, lying); return; }
+        // By the model file: Klamath's Weak Brahmin share the Brahmin's rig at another scale (a `with` copy of the spec).
+        if (!InCombat && rig.Spec.Path == BrahminModel.Path && LyingBrahminKey(rig) is { } lying) { PoseLyingBrahmin(player, lying); return; }
         string currentClip = player.CurrentAnimation.ToString();
         bool movingOutOfStow = rig.Moving > 0 && IsPistolStow(currentClip);
         bool attacking = player.IsPlaying() && OneShot(rig, currentClip) && !movingOutOfStow;

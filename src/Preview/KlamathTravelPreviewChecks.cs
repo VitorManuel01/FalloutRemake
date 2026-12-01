@@ -830,6 +830,8 @@ public partial class TemplePreview
                 && CountItem(41) == beforeCaps + 50 && CountItem(284) == beforeMeat + 5,
                 "Finishing Dunton's payout did not award the verified caps, meat and XP.");
             GD.Print("KLA001_DUNTON_RUSTLING_OK: Dunton offered the job, Torr left the Grazing after both timers, and the Downtown dialogue paid.");
+            // AI audit: the pen's brahmins (kcdunbra) and their piles, right after the herd's entry.
+            if (IsRpu) await CheckKlamathBrahmins();
         }
         if (IsRpu)
         {

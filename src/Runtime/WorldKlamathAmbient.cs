@@ -138,7 +138,12 @@ public sealed partial class WorldSession
     private string[] AdvanceKlamathAmbient(int ticks, ICombatRandom random, IReadOnlyCollection<int>? reserved)
     {
         // The scripts of this stretch of time run first (the Duntons see MVAR 17), then trespass's timers fire.
-        try { return AdvanceKlamathAmbientScripts(ticks, random, reserved); }
+        try
+        {
+            UpdateGrazingTorrAnger();
+            AdvanceBrahminDung(ticks, random);
+            return AdvanceKlamathAmbientScripts(ticks, random, reserved);
+        }
         finally { AdvanceTrespassTimers(ticks); }
     }
 

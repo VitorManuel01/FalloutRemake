@@ -45,6 +45,8 @@ public sealed record SavedScriptWorld([property: JsonRequired] string Profile, [
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public ActorLocation? SmileyPosition { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool SmileySkinning { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public SavedRatCollapse? RatCollapse { get; init; }
+    /// <summary>The piles the Klamath brahmins dropped on the current map (<see cref="KlamathBrahmins"/>); absent when none.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public SavedBrahminDung[]? Dung { get; init; }
 }
 
 public sealed record ScriptTalkView(IntDialogueStop Stop, string Speaker, string Reply, string[] Options, string[] Lines, string? Problem = null, int ReplyMessage = -1)
@@ -667,7 +669,7 @@ public sealed partial class WorldSession
         }
         if (_scriptGlobals.Count == 0 && _scriptMapVars.Count == 0 && _scriptLocals.Count == 0 && granted.Count == 0 && taken.Count == 0
             && _npcReceived.Count == 0 && _scriptExperience == 0 && _scriptSkillPoints.All(p => p == 0) && _knownAreas.Count == 0 && _spawnedCritters.Count == 0
-            && _scriptHidden.Count == 0 && Areas.All(a => a.Items.CaptureBoxStock().Length == 0 && a.Items.CaptureMovedInventories().Length == 0
+            && _scriptHidden.Count == 0 && _brahminDung.Count == 0 && Areas.All(a => a.Items.CaptureBoxStock().Length == 0 && a.Items.CaptureMovedInventories().Length == 0
                 && a.Items.CaptureDestroyedGoods().Length == 0 && a.Items.CaptureBoxStock(merchantWeapons: true).Length == 0
                 && a.Items.CaptureMerchantBoxRecipients().Length == 0)) return null;
         string fingerprint = ScriptProfile()?.Fingerprint ?? (Areas.Any(area => IsRpuBarterMap(area.Map)) ? RpuBarterCheckpointProfile : "");
@@ -682,7 +684,8 @@ public sealed partial class WorldSession
                 Destroyed = CaptureDestroyedGoods() is { Length: > 0 } destroyed ? destroyed : null,
                 MerchantWeapons = CaptureMerchantWeapons() is { Length: > 0 } weapons ? weapons : null,
                 MerchantBoxRecipients = CaptureMerchantBoxRecipients() is { Length: > 0 } recipients ? recipients : null,
-                TorrTimer = _grazingTorrTimer, SmileyPosition = _smileyPosition, SmileySkinning = _smileySkinning, RatCollapse = _ratCollapse };
+                TorrTimer = _grazingTorrTimer, SmileyPosition = _smileyPosition, SmileySkinning = _smileySkinning, RatCollapse = _ratCollapse,
+                Dung = CaptureBrahminDung() };
     }
     private static string CreatedKey(int map, MapObject npc, int pid) => $"grant:script:{map}:{npc.Key}:{pid}";
     // Early: variables, XP and skill points (the level and HP bounds read them). Items wait for the area ledgers.
@@ -885,7 +888,7 @@ public sealed partial class WorldSession
                 : throw new InvalidDataException("Script local outside its block."),
         };
         private readonly bool _trailing;
-        private int[]? Locals() => _locals ??= _world.LocalBlock(_scriptMap, _npc.Header.Sid)?.ToArray();
+        private int[]? Locals() => _locals ??= _world.ScriptLocalBlock(_scriptMap, _npc)?.ToArray();
         public void SetVariable(IntVariableScope scope, int index, int value)
         {
             if (scope == IntVariableScope.GameGlobal) { if (index < 0) throw new InvalidDataException("Negative GVAR."); _globals[index] = value; }
@@ -1172,8 +1175,7 @@ public sealed partial class WorldSession
             foreach (var (k, v) in _globals) _world._scriptGlobals[k] = v;
             _world._programGlobals[(_scriptMap, _npc.Header.Sid)] = Machine.Globals;
             foreach (var (k, v) in _mapVars) _world._scriptMapVars[(_map, k)] = v;
-            if (_locals != null && !_locals.SequenceEqual(_world.LocalBlock(_scriptMap, _npc.Header.Sid) ?? Array.Empty<int>()))
-                _world._scriptLocals[(_scriptMap, _npc.Header.Sid)] = _locals;
+            if (_locals != null) _world.CommitScriptLocals(_scriptMap, _npc, _locals);
             for (int s = 0; s < _skills.Length; s++) _world._scriptSkillPoints[s] += _skills[s];
             foreach (int a in _areas) _world._knownAreas.Add(a);
             if (_healed > 0) _world._playerDamage = Math.Max(0, _world._playerDamage - _healed);
