@@ -285,13 +285,16 @@ public sealed partial class WorldSession
     private bool WalkCritterTo(MapObject villager, int target, bool running, IReadOnlyCollection<int>? reserved)
     {
         int from = villager.Header.Tile;
-        if (CritterMovePath(villager.Key, from, target, reserved) is not { } steps
+        var doors = new List<(int Step, string Door)>();
+        if (CritterMovePath(villager.Key, from, target, reserved, doors) is not { } steps
             || Current.Map.Prototypes.FirstOrDefault(p => p.Pid == villager.Header.Pid) is not { } prototype) return false;
+        // CE _obj_use_door on the way: the doors open as the critter walks into them and stay open.
+        foreach ((_, string door) in doors) Current.Doors.OpenForCritter(door);
         int end = new CritterRun(CurrentMap, villager.Key, from, steps, running, false).Tiles()[^1];
         int hp = villager.State.TryGetValue("hp", out int stored) ? stored : DerivedCombatStats.FromCritter(CritterPrototypeData.Read(prototype)).MaxHitPoints;
         DamageFlags crippled = _survivors.TryGetValue((CurrentMap, villager.Key), out SurvivingCritter? before) ? before.Crippled : DamageFlags.None;
         _survivors[(CurrentMap, villager.Key)] = new SurvivingCritter(CurrentMap, villager.Key, villager.Header.Pid, villager.Header.Elevation, end, hp, steps[^1], crippled);
-        RecordCritterRun(villager.Key, from, steps, running, leavesAtEnd: false);
+        RecordCritterRun(villager.Key, from, steps, running, leavesAtEnd: false, doors);
         TempleRevision++;
         return true;
     }

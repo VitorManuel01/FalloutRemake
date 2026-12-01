@@ -1896,20 +1896,27 @@ public static class KlamathTalkReport
                     evening = WorldSession.Restore(Load, PrologueWorldMap.CampaignMaps, CheckpointFile.Decode(CheckpointFile.Encode(late)),
                         catalog.Source.Sha256, mapId, runtimePrototype: prototypes.Get, aiPackets: aiPackets, scriptProfile: () => profile);
                     Pass(evening, 10);
-                    // The evening area is the Golden Gecko's floor: the run there crosses closed doors, which critters out of a
-                    // fight do not open in this runtime (WorldCritterRuns.CritterMovePath), so a Dunton that did not arrive must
-                    // be held by a door on CE's route.
-                    var nightRoutes = duntonsMorning.Select(d => (d.Key, Tile: Tile(evening, d.Key), Route: evening.CritterRoute(d.Key, KlamathDuntons.Evening, out string[] doors), Doors: doors)).ToArray();
-                    if (nightRoutes.Any(r => KlamathDuntons.Area(r.Tile) != 1 && (r.Route == null || r.Doors.Length == 0)))
-                        throw new InvalidOperationException($"The Duntons did not go to the 17926 area after 16:00: {string.Join(" ", nightRoutes.Select(r => $"{r.Tile}:{r.Route?.Length}:{string.Join("/", r.Doors)}"))}.");
+                    // The evening area is the Golden Gecko's floor: the run there crosses the two closed zimtldor doors, which
+                    // the Duntons open on the way as CE's _obj_use_door does (template doors with the trap off fall to the
+                    // engine's default use, DoorSession.CritterCanOpen), and the doors stay open.
+                    var nightRoutes = duntonsMorning.Select(d => (d.Key, Tile: Tile(evening, d.Key))).ToArray();
+                    if (nightRoutes.Any(r => KlamathDuntons.Area(r.Tile) != 1))
+                        throw new InvalidOperationException($"The Duntons did not go to the 17926 area after 16:00: {string.Join(" ", nightRoutes.Select(r => r.Tile))}.");
+                    var closedAtStart = Fresh(mapId).Current.Doors;
+                    var openedDoors = evening.Current.Map.AllObjects.Where(o => evening.Current.Doors.Get(o.Key) is { IsOpen: true }
+                        && closedAtStart.Get(o.Key) is { IsOpen: false }).Select(o => evening.Current.Doors.Get(o.Key)!).ToArray();
+                    // The Duntons' route from the counter crosses the zimtldor doors at 19100 and 19124 (other townsfolk open the
+                    // doors on their own strolls too, the same rule).
+                    string? Program(DoorState d) => evening.Current.Map.ScriptBindings.FirstOrDefault(b => b.Sid == d.Source.Header.Sid)?.Program.Path;
+                    if (new[] { 19100, 19124 }.Any(t => !openedDoors.Any(d => d.Source.Header.Tile == t && Program(d) == "scripts/zimtldor.int")))
+                        throw new InvalidOperationException($"The Duntons did not open the zimtldor doors on their way: {string.Join(",", openedDoors.Select(d => d.Source.Header.Tile))}.");
                     var duntonsNight = nightRoutes.Select(r => r.Tile).ToArray();
-                    int heldByDoors = nightRoutes.Count(r => KlamathDuntons.Area(r.Tile) != 1);
                     int evenLocal = evening.ScriptVariable(IntVariableScope.ScriptLocal, KlamathDuntons.TargetVariable, PrologueWorldMap.Downtown,
                         evening.Current.Map.AllObjects.First(o => o.Key == duntonsMorning[0].Key).Header.Sid);
                     if (KlamathDuntons.Area(evenLocal) != 1 && FalloutGrid.Distance(evenLocal, KlamathDuntons.Evening) > KlamathDuntons.RunMax)
                         throw new InvalidOperationException($"gettarget did not aim at 17926 after 16:00: LVAR 5 = {evenLocal}.");
-                    duntonDay = new { Morning = duntonsMorning.Select(d => d.To).ToArray(), Night = duntonsNight, NightTarget = evenLocal, HeldByDoors = heldByDoors,
-                        NightDoors = nightRoutes.SelectMany(r => r.Doors).Distinct().ToArray(), Torr = torrs.Select(t => $"{t.From}->{t.To}").ToArray() };
+                    duntonDay = new { Morning = duntonsMorning.Select(d => d.To).ToArray(), Night = duntonsNight, NightTarget = evenLocal,
+                        OpenedDoors = openedDoors.Select(d => $"PID {d.Source.Header.Pid:X8} hex {d.Source.Header.Tile} {Program(d) ?? "unscripted"}").ToArray(), Torr = torrs.Select(t => $"{t.From}->{t.To}").ToArray() };
                 }
                 if (!stopped.Any(s => s.From != s.To)
                     || walkers.Any(w => w.Program == KlamathTownsfolk.Yellow) && !stopped.Any(s => s.Program == KlamathTownsfolk.Yellow && s.From != s.To))

@@ -275,6 +275,33 @@ public sealed class DoorSession
         _revision++;
         return DoorUseStatus.Ready;
     }
+    /// <summary>
+    /// CE _object_move → _obj_use_door for a critter walking through a closed, unlocked door on its path (canUseDoor already
+    /// let the path in): the door's use_p_proc runs with the critter as source_obj and, unless it overrides, the engine opens
+    /// the door, which stays open (no auto-close in animation.cc). Only doors whose use the remake knows are opened: an
+    /// unscripted door, or a template door with its trap off, whose use_p_proc falls to the engine's default use when unlocked
+    /// (<see cref="TemplateDoorProfile"/>). Every other scripted door (an armed trap rolls Traps for the source, the Temple
+    /// and powered doors, the initial gate) is refused.
+    /// </summary>
+    public bool CritterCanOpen(string key)
+    {
+        if (ProjectDoor?.Invoke(key) != null || !_doors.TryGetValue(key, out DoorState? door) || door.IsOpen || door.IsLocked
+            || door.IsOpen != ((door.Flags & HexNavigation.NoBlock) != 0) || ((door.Source.Header.Fid >> 24) & 15) != 2
+            || (door.Flags & (HexNavigation.Hidden | HexNavigation.Multihex)) != 0
+            || key == _temple?.SourceKey || key == _poweredDoorKey || key == _initialGateKey || key == _templeExitKey) return false;
+        return !door.Scripted || _templates.TryGetValue(key, out TemplateDoorInstance? template) && !template.TrapArmed;
+    }
+
+    /// <summary>Opens a door a walking critter passes (<see cref="CritterCanOpen"/>); false, and nothing changes, otherwise.</summary>
+    internal bool OpenForCritter(string key)
+    {
+        if (!CritterCanOpen(key)) return false;
+        DoorState door = _doors[key];
+        _doors[key] = door with { Flags = door.Flags | OpenDoorMask, OpenFlags = door.OpenFlags | 1 };
+        _revision++;
+        return true;
+    }
+
     public LockpickResult UseLockpick(string key, int actorHex, int elevation, bool moving,
         Func<LockpickRequest, SkillRollOutcome> resolve)
     {

@@ -42,6 +42,18 @@ internal static class DoorTests
             MapObject locked = plain with { State = new Dictionary<string, int> { ["openFlags"] = 0x02000000 } };
             Assert(new DoorSession(new[] { locked }).Toggle(locked.Key, adjacent, 0, false) == DoorUseStatus.Locked);
         });
+        check("a walking critter opens only closed, unlocked doors whose use the remake knows (CE _obj_use_door), and they stay open", () =>
+        {
+            MapObject plain = Door(tile);
+            Assert(new DoorSession(new[] { plain }).CritterCanOpen(plain.Key));
+            Assert(!new DoorSession(new[] { plain with { Header = plain.Header with { Sid = 123 } } }).CritterCanOpen(plain.Key));
+            Assert(!new DoorSession(new[] { plain }, new[] { plain.Header.Pid }).CritterCanOpen(plain.Key));
+            MapObject locked = plain with { State = new Dictionary<string, int> { ["openFlags"] = 0x02000000 } };
+            Assert(!new DoorSession(new[] { locked }).CritterCanOpen(locked.Key));
+            var session = new DoorSession(new[] { plain });
+            session.Toggle(plain.Key, adjacent, 0, false);
+            Assert(!session.CritterCanOpen(plain.Key));
+        });
         check("open doors cannot close onto the marker or another blocker including multihex footprints", () =>
         {
             MapObject door = Door(tile) with { Header = Door(tile).Header with { Flags = DoorSession.OpenDoorMask },

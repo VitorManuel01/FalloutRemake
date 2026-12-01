@@ -21,6 +21,8 @@ public partial class TemplePreview
         public required int EndTile;
         public required bool Running, LeavesAtEnd;
         public float Travelled;
+        // The doors the world opened on the way (CE _obj_use_door), each drawn open as the body reaches the hex before it.
+        public List<(int Point, string Door)> Doors = new();
     }
 
     private readonly Dictionary<string, CritterRunPlayback> _critterRunPlayback = new(StringComparer.Ordinal);
@@ -41,7 +43,7 @@ public partial class TemplePreview
             if (actor == null && run.Map is PrologueWorldMap.Downtown or PrologueWorldMap.Mall)
                 actor = _campaign.PartyMembers().FirstOrDefault(o => o.Key == run.Key);
             bool follower = actor != null && ProjectWalkingActor(actor);
-            PlayCritterRun(run.Key, run.Tiles(), run.Running, run.LeavesAtEnd, append: follower);
+            PlayCritterRun(run.Key, run.Tiles(), run.Running, run.LeavesAtEnd, append: follower, run.Doors);
         }
         if (_campaign.CurrentMap == PrologueWorldMap.ToxicCaves)
             ShowSmileyLines();
@@ -82,14 +84,23 @@ public partial class TemplePreview
         return true;
     }
 
-    private void PlayCritterRun(string key, int[] tiles, bool running, bool leavesAtEnd, bool append = false)
+    private void PlayCritterRun(string key, int[] tiles, bool running, bool leavesAtEnd, bool append = false,
+        IReadOnlyList<(int Step, string Door)>? doors = null)
     {
-        if (_layout == null || tiles.Length < 2 || !_bodies.TryGetValue(key, out StaticBody3D? body) || !IsInstanceValid(body)) return;
+        // Until the body reaches them, the doors it opens are drawn closed (the world has them open already).
+        foreach ((_, string door) in doors ?? Array.Empty<(int, string)>()) PoseRunDoor(door, open: false);
+        if (_layout == null || tiles.Length < 2 || !_bodies.TryGetValue(key, out StaticBody3D? body) || !IsInstanceValid(body))
+        {
+            foreach ((_, string door) in doors ?? Array.Empty<(int, string)>()) PoseRunDoor(door, open: true);
+            return;
+        }
         float y = Dimensions(PreviewKind.Critter).Y / 2;
         GroundPoint origin = _layout.Origin;
         var points = tiles.Select(t => Point(FalloutGrid.HexCenter(t) - origin, y)).ToArray();
         if (append && _critterRunPlayback.TryGetValue(key, out var active) && active.EndTile == tiles[0])
         {
+            int offset = active.Points.Length - 1;
+            active.Doors.AddRange((doors ?? Array.Empty<(int, string)>()).Select(d => (d.Step + offset, d.Door)));
             active.Points = active.Points.Concat(points.Skip(1)).ToArray();
             active.EndTile = tiles[^1];
             active.Running = running;
@@ -99,6 +110,7 @@ public partial class TemplePreview
         {
             Points = points,
             EndTile = tiles[^1], Running = running, LeavesAtEnd = leavesAtEnd,
+            Doors = (doors ?? Array.Empty<(int, string)>()).Select(d => (d.Step, d.Door)).ToList(),
         };
         body.Position = _critterRunPlayback[key].Points[0];
     }
@@ -125,11 +137,28 @@ public partial class TemplePreview
                 left -= length;
             }
             body.Position = at;
+            // Step i walks from point i into point i + 1: the door of that hex opens once the body stands on point i.
+            float reached = finish ? float.MaxValue : run.Travelled;
+            for (int i = 0; i < run.Points.Length - 1 && run.Doors.Count > 0; i++)
+            {
+                foreach (var door in run.Doors.Where(d => d.Point == i).ToArray()) { PoseRunDoor(door.Door, open: true); run.Doors.Remove(door); }
+                reached -= run.Points[i].DistanceTo(run.Points[i + 1]);
+                if (reached < 0) break;
+            }
             if (at != run.Points[^1]) continue;
+            foreach (var door in run.Doors) PoseRunDoor(door.Door, open: true);
             _critterRunPlayback.Remove(key);
             refilter |= run.LeavesAtEnd;
         }
         if (refilter) ApplyFilters();
+    }
+
+    /// <summary>Draws a door a walking critter opens: closed while it is still on its way, then open as the world has it.</summary>
+    private void PoseRunDoor(string key, bool open)
+    {
+        if (open) { ApplyDoorVisualForKey(key, animate: true); _navigationStale = true; return; }
+        if (_klamathDoors.TryGetValue(key, out KlamathDoorVisual? klaDoor)) PoseKlamathDoor(klaDoor, false);
+        if (_kitDoors.TryGetValue(key, out KitDoorModel? kit)) PoseKitDoor(kit, false, false);
     }
 
     private bool CritterRunning(Node3D node) => _critterRunPlayback.Count > 0

@@ -39,16 +39,19 @@ public sealed partial class WorldSession
 
     /// <summary>The closed doors a run through <paramref name="steps"/> from <paramref name="start"/> walks into (CE _obj_use_door on the way).</summary>
     private string[] DoorsOnRun(HexNavigation navigation, int start, int[]? steps)
+        => steps == null ? Array.Empty<string>() : DoorStepsOnRun(navigation, start, steps).Select(d => d.Door).ToArray();
+
+    /// <summary>The closed doors of <see cref="DoorsOnRun"/>, each with the index of the step that walks into its hex.</summary>
+    private List<(int Step, string Door)> DoorStepsOnRun(HexNavigation navigation, int start, int[] steps)
     {
-        if (steps == null) return Array.Empty<string>();
-        var doors = new List<string>();
+        var doors = new List<(int Step, string Door)>();
         int hex = start;
-        foreach (int rotation in steps)
+        for (int i = 0; i < steps.Length; i++)
         {
-            hex = OriginalPathfinder.TileInDirection(hex, rotation, 1);
+            hex = OriginalPathfinder.TileInDirection(hex, steps[i], 1);
             if (!navigation.Walkable(hex) && UsableDoorsOnly(navigation, hex))
-                doors.AddRange(navigation.BlockersAt(hex).Select(b => b.Key).Where(k => !doors.Contains(k)));
+                doors.AddRange(navigation.BlockersAt(hex).Select(b => b.Key).Where(k => !doors.Any(d => d.Door == k)).Select(k => (i, k)));
         }
-        return doors.ToArray();
+        return doors;
     }
 }
