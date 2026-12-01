@@ -2309,7 +2309,7 @@ public partial class TemplePreview
     /// </summary>
     private PreviewObject? TryPickKlamath3DObject(Vector2 screen, bool inspectorMode)
     {
-        if (!ArchitectureActive || !(KlamathDowntownActive || KlamathCanyonActive || KlamathGrazingActive || KlamathTrappingActive))
+        if (!ArchitectureActive || !(KlamathDowntownActive || KlamathCanyonActive || KlamathGrazingActive || KlamathTrappingActive || KlamathToxicActive))
             return null;
 
         Vector3 rayOrigin = _camera.ProjectRayOrigin(screen);
@@ -2480,6 +2480,36 @@ public partial class TemplePreview
             Protect(KlamathTrappingCatalog.BoozeTileB, withNeighbors: true);
             Protect(KlamathTrappingCatalog.NorthBookcaseTile, withNeighbors: true);
             Protect(KlamathTrappingCatalog.EastBookcaseTile, withNeighbors: true);
+        }
+        else if (mapId == PrologueWorldMap.ToxicCaves)
+        {
+            if (_elevation == 0)
+            {
+                Protect(KlamathToxicCavesCatalog.Elev0EntryTile, withNeighbors: true);
+                Protect(18335, withNeighbors: true); // Smiley rescue arrival hex
+                Protect(KlamathToxicCavesCatalog.Elev0AlcoveDoorTile, withNeighbors: true);
+                Protect(KlamathToxicCavesCatalog.Elev0LadderDownTile, withNeighbors: true);
+            }
+            else if (_elevation == 1)
+            {
+                Protect(KlamathToxicCavesCatalog.Elev1LadderUpTile, withNeighbors: true);
+                Protect(KlamathToxicCavesCatalog.Elev1TorchTile, withNeighbors: true);
+                Protect(15652, withNeighbors: true); // Elevator trigger
+                Protect(KlamathToxicCavesCatalog.Elev1ElevatorDoorTile, withNeighbors: true);
+                Protect(16052, withNeighbors: true); // Elevator arrival
+                Protect(KlamathToxicCavesCatalog.Elev1GeneratorDoorTile, withNeighbors: true);
+                Protect(KlamathToxicCavesCatalog.Elev1GeneratorTile, withNeighbors: true);
+                Protect(KlamathToxicCavesCatalog.Elev1SmileyTile, withNeighbors: true);
+            }
+            else if (_elevation == 2)
+            {
+                Protect(14080, withNeighbors: true); // Elevator trigger
+                Protect(KlamathToxicCavesCatalog.Elev2ElevatorDoorTile, withNeighbors: true);
+                Protect(14480, withNeighbors: true); // Elevator arrival
+                Protect(KlamathToxicCavesCatalog.Elev2SentryBotTile, withNeighbors: true);
+                Protect(KlamathToxicCavesCatalog.Elev2RobotPodTileA, withNeighbors: true);
+                Protect(KlamathToxicCavesCatalog.Elev2RobotPodTileB, withNeighbors: true);
+            }
         }
 
         var interactableTargets = new List<int>();

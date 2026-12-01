@@ -442,7 +442,8 @@ public partial class TemplePreview
         // KlamathDowntownPreview. Turning every original light-source object into an orange Temple torch light
         // (energy up to 4.6, range >= 11.5 m) tinted all interiors orange, unlike the neutral grey rooms of Fallout 2.
         bool isKlamathGrazing = _campaign != null && (KlamathGrazingCatalog.IsKlamathGrazingMap(_campaign.CurrentMap)
-            || KlamathTrappingCatalog.IsKlamathTrappingMap(_campaign.CurrentMap));
+            || KlamathTrappingCatalog.IsKlamathTrappingMap(_campaign.CurrentMap)
+            || KlamathToxicCavesCatalog.IsKlamathToxicCavesMap(_campaign.CurrentMap));
         bool ownDaylightLights = _campaign != null
             && (ArroyoSceneryCatalog.IsArroyoExteriorMap(_campaign.CurrentMap)
                 || KlamathSceneryCatalog.IsKlamathUrbanMap(_campaign.CurrentMap)
@@ -671,6 +672,50 @@ public partial class TemplePreview
     {
         if (_environment == null || _sun == null) return;
         bool kit = ArchitectureActive;
+        bool klamathToxic = kit && _campaign != null && KlamathToxicCavesCatalog.IsKlamathToxicCavesMap(_campaign.CurrentMap);
+        if (klamathToxic)
+        {
+            // Subterranean Toxic Caves & Pre-War Military Bunker lighting: crisp readability in cave/sewer tunnels and
+            // bunker corridors while allowing radioactive goo rivers, gecko eggs, torch & elevator glow to bloom cleanly!
+            bool isBunkerElev = _elevation == 2;
+            _environment.BackgroundColor = new Color("0f0e0d");
+            _environment.AmbientLightColor = isBunkerElev ? new Color("9fa8a2") : new Color("969e94");
+            _environment.AmbientLightEnergy = isBunkerElev ? 0.88f : 0.78f;
+            _environment.TonemapMode = Godot.Environment.ToneMapper.Aces;
+            _environment.TonemapExposure = 0.96f;
+            _environment.TonemapWhite = 5.8f;
+            _environment.SsaoEnabled = true;
+            _environment.SsaoRadius = 0.85f;
+            _environment.SsaoIntensity = 2.60f;
+            _environment.SsaoPower = 1.50f;
+            _environment.SsaoDetail = 0.90f;
+            _environment.SsaoHorizon = 0.12f;
+            _environment.SsilEnabled = false;
+            _environment.GlowEnabled = true;
+            _environment.GlowIntensity = 0.45f;
+            _environment.GlowBloom = 0.055f;
+            _environment.GlowHdrThreshold = 1.02f;
+            _environment.AdjustmentEnabled = true;
+            _environment.AdjustmentBrightness = 1.00f;
+            _environment.AdjustmentContrast = 1.06f;
+            _environment.AdjustmentSaturation = 1.02f;
+            _environment.FogEnabled = false;
+
+            _sun.RotationDegrees = new Vector3(-52f, -34f, 0f);
+            _sun.LightColor = isBunkerElev ? new Color("eef2eb") : new Color("e2e8dc");
+            _sun.LightEnergy = isBunkerElev ? 1.12f : 1.02f;
+            _sun.ShadowEnabled = true;
+            _sun.DirectionalShadowMode = DirectionalLight3D.ShadowMode.Parallel4Splits;
+            _sun.DirectionalShadowMaxDistance = 82f;
+            _sun.DirectionalShadowSplit1 = 0.16f;
+            _sun.DirectionalShadowSplit2 = 0.36f;
+            _sun.DirectionalShadowSplit3 = 0.64f;
+            _sun.DirectionalShadowBlendSplits = true;
+            _sun.ShadowBias = 0.028f;
+            _sun.ShadowNormalBias = 1.15f;
+            _sun.ShadowBlur = 0.90f;
+            return;
+        }
         bool klamathExterior = kit && _campaign != null
             && (KlamathSceneryCatalog.IsKlamathUrbanMap(_campaign.CurrentMap)
                 || KlamathCanyonCatalog.IsKlamathCanyonMap(_campaign.CurrentMap)

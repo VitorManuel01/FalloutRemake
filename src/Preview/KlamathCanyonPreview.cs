@@ -810,6 +810,7 @@ void fragment() {
     {
         ApplyKlamathGrazingFilterVisibility();
         ApplyKlamathTrappingFilterVisibility();
+        ApplyKlamathToxicFilterVisibility();
         if (_klamathCanyonRoot == null || !IsInstanceValid(_klamathCanyonRoot)) return;
         _klamathCanyonRoot.Visible = ArchitectureActive;
         if (_klamathCanyonCliffNode != null && IsInstanceValid(_klamathCanyonCliffNode))
