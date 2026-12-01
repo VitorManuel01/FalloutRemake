@@ -1923,7 +1923,7 @@ public static class KlamathTalkReport
                         runtimePrototype: prototypes.Get, aiPackets: aiPackets, scriptProfile: () => profile);
                     int Alarm(WorldSession w) => w.ScriptVariable(IntVariableScope.Map, KlamathDuntons.AlarmVariable, mapId);
                     if (world.TrespassSpatials is not [{ Tile: 18093, Elevation: 0, Radius: 2 } spatial]
-                        || world.TrespassStuff is not [{ Header.Pid: 151 } shelves] || world.Current.Items.ContainerStatus(shelves.Key) != ItemTakeStatus.ScriptRequired)
+                        || world.TrespassStuff is not [{ Header.Pid: 151 } shelves] || world.Current.Items.ContainerStatus(shelves.Key) != ItemTakeStatus.Ready)
                         throw new InvalidOperationException($"trespass/stuff moved: {string.Join(",", world.TrespassSpatials)} / {string.Join(",", world.TrespassStuff.Select(o => o.Header.Tile))}.");
                     int[] inside = Enumerable.Range(0, 40000).Where(t => FalloutGrid.Distance(t, spatial.Tile) <= spatial.Radius).ToArray();
                     // The spatial is the Duntons' storeroom, behind the locked door at 17896: the dude picks it (a success, as a
@@ -1948,6 +1948,24 @@ public static class KlamathTalkReport
                     string alarmText = profile.Message(KlamathDuntons.AlarmList, KlamathDuntons.AlarmMessage);
                     if (caught.ScriptVariable(IntVariableScope.GameGlobal, KlamathDuntons.HostileGlobal) != 1 || Alarm(caught) != 0 || !alarmLines.Contains(alarmText))
                         throw new InvalidOperationException($"The Duntons did not raise the alarm on the trespasser: GVAR 204 {caught.ScriptVariable(IntVariableScope.GameGlobal, KlamathDuntons.HostileGlobal)}, MVAR 17 {Alarm(caught)}.");
+                    // The store's shelves (stuff.int): opening them next to them runs use_p_proc, the same 3-second signal; the
+                    // Duntons at the counter see the dude and raise the alarm. Taking the jerky still works (no override).
+                    var shopper = Copy(world);
+                    shopper.TakeTownsfolkLines();
+                    if (!WalkNextTo(shopper, shelves.Header.Tile) || shopper.UseContainer(shelves.Key, false) != ItemTakeStatus.Ready || Alarm(shopper) != 1)
+                        throw new InvalidOperationException($"Opening the stuff.int shelves did not signal: at {shopper.Location.Hex}, {shopper.Current.Items.ContainerStatus(shelves.Key)}, MVAR 17 {Alarm(shopper)}.");
+                    var jerky = shopper.Current.Items.Contents(shelves.Key).Single(i => i.Quantity > 0);
+                    if (shopper.TakeItem(shelves.Key, jerky.Source.Key, 1, false) != ItemTakeStatus.Ready || jerky.Source.Header.Pid != 284)
+                        throw new InvalidOperationException("The jerky on the stuff.int shelves could not be taken.");
+                    var shopperLines = new List<string>();
+                    Pass(shopper, 1, () => { shopperLines.AddRange(shopper.TakeTownsfolkLines()); return shopper.ScriptVariable(IntVariableScope.GameGlobal, KlamathDuntons.HostileGlobal) == 1; });
+                    shopperLines.AddRange(shopper.TakeTownsfolkLines());
+                    bool shelvesAlarm = shopper.ScriptVariable(IntVariableScope.GameGlobal, KlamathDuntons.HostileGlobal) == 1 && shopperLines.Contains(alarmText);
+                    if (!shelvesAlarm) throw new InvalidOperationException("The Duntons did not see the dude at their shelves.");
+                    var shelvesSaved = Copy(shopper);
+                    int Left(WorldSession w) => w.Current.Items.Contents(shelves.Key).Where(c => c.Source.Key == jerky.Source.Key).Sum(c => c.Quantity);
+                    if (Left(shopper) != jerky.Quantity - 1 || Left(shelvesSaved) != jerky.Quantity - 1 || !shelvesSaved.Current.Items.Carried.Any(c => c.Source.Key == jerky.Source.Key))
+                        throw new InvalidOperationException($"A save did not keep the jerky taken from the shelves: {jerky.Quantity} -> {Left(shopper)} / {Left(shelvesSaved)}.");
                     // At night the Duntons are at the bar: the switch goes off after 3 seconds with no alarm; a save with it on
                     // loads with a full timer.
                     var unseen = Copy(evening);
@@ -1963,7 +1981,7 @@ public static class KlamathTalkReport
                         if (Alarm(w) != 0 || w.ScriptVariable(IntVariableScope.GameGlobal, KlamathDuntons.HostileGlobal) != 0)
                             throw new InvalidOperationException($"MVAR 17 did not go off after 3 seconds at night ({Alarm(w)}).");
                     }
-                    var trespass = new { Spatial = $"{spatial.Tile}/r{spatial.Radius}", Shelves = shelves.Header.Tile, AlarmLine = alarmText,
+                    var trespass = new { Spatial = $"{spatial.Tile}/r{spatial.Radius}", Shelves = shelves.Header.Tile, ShelvesAlarm = shelvesAlarm, AlarmLine = alarmText,
                         Hostile = 1, NightOffAfterTicks = KlamathTrespass.SignalTicks, LitAfterLoad = litAfterLoad };
                     duntonDay = new { Morning = duntonsMorning.Select(d => d.To).ToArray(), Night = duntonsNight, NightTarget = evenLocal, Trespass = trespass,
                         OpenedDoors = openedDoors.Select(d => $"PID {d.Source.Header.Pid:X8} hex {d.Source.Header.Tile} {Program(d) ?? "unscripted"}").ToArray(), Torr = torrs.Select(t => $"{t.From}->{t.To}").ToArray() };

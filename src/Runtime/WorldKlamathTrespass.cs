@@ -59,6 +59,28 @@ public sealed partial class WorldSession
         }
     }
 
+    /// <summary>The stuff.int containers of Downtown open (their use_p_proc only signals, <see cref="UseContainer"/>).</summary>
+    private void BindTrespassStuff(MapDocument map, ItemTransferSession items)
+    {
+        var sids = map.ScriptBindings.Where(b => KlamathTrespass.Pinned(b, KlamathTrespass.StuffProgram, KlamathTrespass.StuffPrograms))
+            .Select(b => b.Sid).ToHashSet();
+        var shelves = map.AllObjects.Where(o => sids.Contains(o.Header.Sid) && o.Header.Pid >> 24 == 0 && o.Subtype == 1)
+            .Select(o => o.Key).ToHashSet(StringComparer.Ordinal);
+        if (shelves.Count != 0) items.ScriptedContainerOpens = shelves.Contains;
+    }
+
+    /// <summary>
+    /// The dude uses (opens) a container: CE runs its use_p_proc before the loot screen. For Downtown's stuff.int shelves that
+    /// is signal_critter (MVAR 17 on for 3 seconds), which never overrides. Ready when the dude can open it from where he stands.
+    /// </summary>
+    public ItemTakeStatus UseContainer(string owner, bool moving)
+    {
+        if (_activeFight != null) return ItemTakeStatus.Busy;
+        ItemTakeStatus access = Current.Items.AccessContainer(owner, Location, Current.Doors.Navigation(Location.Elevation), moving);
+        if (access == ItemTakeStatus.Ready && TrespassStuff.Any(o => o.Key == owner)) SignalTrespass();
+        return access;
+    }
+
     private static KlamathTriggerSpatial[] ReadSpatials(int mapId, MapDocument map, Func<ScriptBinding, bool> program)
     {
         var sids = map.ScriptBindings.Where(program).Select(b => b.Sid).ToHashSet();

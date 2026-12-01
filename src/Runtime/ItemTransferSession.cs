@@ -37,6 +37,11 @@ public sealed partial class ItemTransferSession
     private readonly string? _unlootableSentry;
     /// <summary>Hex of a critter's corpse, or null while it lives; set by the world, which owns the fight outcomes.</summary>
     internal Func<string, int?>? CorpseHex { get; set; }
+    /// <summary>
+    /// A scripted container the world verified opens as an unscripted one: its use_p_proc never overrides the use and the world
+    /// runs it (<see cref="WorldSession.UseContainer"/>; Downtown's stuff.int shelves, extended at the user's request, 01/12/2026).
+    /// </summary>
+    internal Func<string, bool>? ScriptedContainerOpens { get; set; }
     private readonly Dictionary<int, Prototype> _prototypes;
     private Dictionary<string, TakenItem> _taken = new(StringComparer.Ordinal);
     private readonly Dictionary<Guid, ItemUseAllocation> _uses = new();
@@ -241,7 +246,7 @@ public sealed partial class ItemTransferSession
         if (ownerKey == _unlootableSentry || IsVirtualInventoryOwner(ownerKey)) return ItemTakeStatus.Unavailable;
         // A body is looted without its script, as the CE loot screen; a living critter keeps its inventory.
         if (_bodies.Contains(ownerKey)) return CorpseHex?.Invoke(ownerKey) is int hex && HexNavigation.Valid(hex) ? ItemTakeStatus.Ready : ItemTakeStatus.Unavailable;
-        if (Scripted(owner)) return ItemTakeStatus.ScriptRequired;
+        if (Scripted(owner) && ScriptedContainerOpens?.Invoke(ownerKey) != true) return ItemTakeStatus.ScriptRequired;
         // A loose item has no lock or lid: drawn on the floor and not hidden, it can be picked up.
         if (_floor.Contains(ownerKey)) return HexNavigation.Valid(owner.Header.Tile) && (owner.Header.Flags & HexNavigation.Hidden) == 0
             ? ItemTakeStatus.Ready : ItemTakeStatus.Unavailable;

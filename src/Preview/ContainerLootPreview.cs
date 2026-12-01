@@ -36,6 +36,8 @@ public partial class TemplePreview
         // The challenge chest gives back what Cameron's challenge stored (CE looting, take all).
         if (_campaign.IsTempleChest(owner.Key) && _campaign.TempleChestCustody.Length != 0) { RetrieveFromTempleChest(); return; }
         CloseBarrierEffectReview(); CloseUseClock(); CloseExplosivePreparation(); CloseInventory(); ClearRouteHover(); _lootOwner = owner.Key;
+        // CE runs the container's use_p_proc as the dude opens it (Downtown's stuff.int shelves signal the Duntons).
+        _campaign.UseContainer(owner.Key, _walker?.Moving == true);
         GetTree().Root.GuiEmbedSubwindows = true;
         var dialog = new ContainerLootWindow { Size = new Vector2I(900, 560), Theme = _hud.GetChild<Control>(0).Theme };
         _loot = dialog; _hud.AddChild(dialog);

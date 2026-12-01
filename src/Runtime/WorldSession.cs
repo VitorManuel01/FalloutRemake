@@ -394,6 +394,7 @@ public sealed partial class WorldSession
         if (id == PrologueWorldMap.Downtown) BindDowntownCorpses(map);
         var items = new ItemTransferSession(map) { CorpseHex = key => _defeated.TryGetValue((id, key), out DefeatedCritter? dead) ? dead.Hex : CanyonCorpseHex(id, key) };
         InstallKlamathMerchants(map, items);
+        if (id == KlamathDuntons.Map) BindTrespassStuff(map, items);
         items.Changed += ReleaseHands;
         doors.ExperienceGained += GainExperience;
         var travel = new TempleTravel(map, doors);
