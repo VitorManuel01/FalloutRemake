@@ -563,6 +563,39 @@ public partial class TemplePreview
             ChangeCompanionAiPreference(automated);
             GD.Print($"COMBAT_CONTROL_OK: Sulik packet {own.Packet} (disposition {own.Disposition}); berserk {customPacket - 4}; custom {customPacket} with run-away 'never'; coward off as in party.txt.");
 
+            // With "Companheiros pela IA" on, the combat view's own driver (RunEnemyTurn) plays Sulik's turn by his packet; he
+            // stays on the dude's side in the initiative bar and the picker never offers him as an enemy.
+            ChangeCompanionAiPreference(true);
+            int packetNow = _campaign.CombatControl(sulik.Source.Key)!.Packet;
+            var aiEncounter = _campaign.FindManualEncounter(_campaign.Location)
+                ?? throw new InvalidOperationException("Downtown offered no encounter for Sulik's AI turn.");
+            StartCombat(aiEncounter, manual: true);
+            try
+            {
+                string fighterKey = sulik.Source.Key;
+                var fighter = _combat!.Combatants.Single(c => c.Id == fighterKey);
+                Assert(fighter is { AutoTurns: true, PlayerControlled: false, DudeParty: true } && fighter.Ai?.Number == packetNow
+                    &&_hud.InitiativeBar.SlotButtonFor(fighterKey) != null,
+                    "Sulik did not join the fight as an ally played by his packet.");
+                if (_bodies.TryGetValue(fighterKey, out var fighterNode))
+                    Assert(EnemyAtScreen(_camera.UnprojectPosition(fighterNode.GlobalPosition))?.Id != fighterKey, "The combat picker offered Sulik as an enemy.");
+                int sulikTurns = 0;
+                for (int step = 0; step < 60 && _combat is { Turn.Over: false } && sulikTurns == 0; step++)
+                {
+                    if (_combat.Active!.IsPlayer) { ApplyCombatResult(_combat.Execute(Runtime.Combat.CombatActionProposal.EndTurn("player"))); continue; }
+                    bool his = _combat.Active.Id == fighterKey;
+                    string before = _combat.Active.Id;
+                    int round = _combat.Turn.Round;
+                    RunEnemyTurn();
+                    Assert(_combat == null || _combat.Turn.Over || _combat.Active?.Id != before || _combat.Turn.Round != round,
+                        $"The combat view did not play {(his ? "Sulik's" : before)} turn.");
+                    if (his) sulikTurns++;
+                }
+                Assert(sulikTurns > 0, "Sulik's turn never came by his packet.");
+            }
+            finally { DiscardCombat(); SyncWorldAfterCombat(); ChangeCompanionAiPreference(automated); }
+            GD.Print("COMBAT_CONTROL_AI_TURN_OK: with companions by AI the combat view played Sulik's turn by his packet, as an ally in the bar and never a target.");
+
             string sulikKey = sulik.Source.Key;
             var gear = _campaign.CompanionItems(sulikKey);
             PreviewObject SulikView() => _layout!.Objects.Single(o => o.Source.Header.Pid == KlamathSulik.Pid);
