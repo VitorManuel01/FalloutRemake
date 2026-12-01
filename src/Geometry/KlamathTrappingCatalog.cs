@@ -103,9 +103,7 @@ public static class KlamathTrappingCatalog
     public const string SnappedPipeAsset = PropsDir + "Kla_Prop_SnappedPipe.glb";           // trash4.frm
     public const string WoodDebrisTrashAsset = PropsDir + "Kla_Prop_WoodDebrisTrash.glb";   // weed16.frm (broken wood pieces)
     public const string SmallTrashBAsset = PropsDir + "Kla_Prop_SmallTrashB.glb";           // weed17.frm (random junk pile)
-    public const string BonesForBloodAsset = GoreDir + "BonesForBlood01.glb";               // Bleached splintered bones (zero blood)
-    public const string BonesRibCageAsset = GoreDir + "BonesRibCagePelvis.glb";             // Bleached ribcage & pelvis (bone03.frm)
-    public const string BonesSpineAsset = GoreDir + "BonesSpine.glb";                       // Bleached spine
+    public const string BonePile03Asset = GoreDir + "BonePile03.glb";                       // PID 0x02000054 · FID 0x02000022 (bone03.frm, ossada3)
 
     public static bool IsKlamathTrappingMap(int mapId) => mapId == TrappingMapId;
 
@@ -313,10 +311,10 @@ public static class KlamathTrappingCatalog
             return new(SnappedPipeAsset, 0.68f, 0.10f, KlamathTrappingPropCategory.Clutter, "Snapped Rusted Pipe",
                 YawRadians: 0.65f, SinkY: 0.005f, PreserveNativeScale: true, CastShadow: false);
 
-        // --- 12. Bleached Critter Bone Piles (bone03.frm x14, ZERO blood — gecko hunting ground kills!) ---
-        if (s == "bone03")
-            return new(BonesForBloodAsset, 1.48f * scaleJitter, 0.34f, KlamathTrappingPropCategory.BonePile,
-                "Bleached Bones", yaw, SinkY: 0.01f, CastShadow: true);
+        // --- 12. Bleached Critter Bone Piles (PID 0x02000054 · FID 0x02000022, bone03.frm x14, ossada3) ---
+        if (s == "bone03" || pid == 0x02000054)
+            return new(BonePile03Asset, 1.60f * scaleJitter, 0f, KlamathTrappingPropCategory.BonePile,
+                "Bleached Bones", yaw, SinkY: 0.015f, CastShadow: true);
 
         return null;
     }

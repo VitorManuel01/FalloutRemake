@@ -649,6 +649,8 @@ public static class KlamathSceneryCatalog
             return new(Fo4GoreCatalog.Asset("BrahminHeadSeveredR"), 0.85f, 0.42f, KlamathPropCategory.Clutter, "Severed Brahmin Head", YawRadians: (v % 6) * 1.04f, GoreSet: Fo4GoreCatalog.BrahminHeadOnly.Name);
         if (s is "blood07" or "blood09")
             return new(Fo4GoreCatalog.Asset("BonesForBlood01"), 1.25f, 0.32f, KlamathPropCategory.Clutter, "Blood with Bones", YawRadians: (v % 6) * 1.04f, GoreSet: Fo4GoreCatalog.BloodWithBones.Name);
+        if (s == "bone03")
+            return new(Fo4GoreCatalog.Asset("BonePile03"), 1.60f, 0.43f, KlamathPropCategory.Clutter, "Bones", YawRadians: (v % 6) * 1.04f);
         if (s == "bone05")
             return new(Fo4GoreCatalog.Asset("DeadBrahmin01"), 2.28f, 0.65f, KlamathPropCategory.Clutter, "Dead Brahmin Carcass", YawRadians: 0.35f, GoreSet: Fo4GoreCatalog.BoneHeap.Name);
         if (s == "arbones")

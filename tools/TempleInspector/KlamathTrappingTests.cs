@@ -98,7 +98,8 @@ internal static class KlamathTrappingTests
             Assert(KlamathTrappingCatalog.TryResolveScenery("weed08.frm", 0x0200006D, 21933, 5)?.AssetPath == KlamathTrappingCatalog.DirtMoundTireAsset);
             Assert(KlamathTrappingCatalog.TryResolveScenery("trash4.frm", 0x0200013A, 19921, 6)?.AssetPath == KlamathTrappingCatalog.SnappedPipeAsset);
             Assert(KlamathTrappingCatalog.TryResolveScenery("barrel4.frm", 0x0200018E, 21732, 7)?.AssetPath == KlamathTrappingCatalog.OilDrumStack2Asset);
-            Assert(KlamathTrappingCatalog.TryResolveScenery("bone03.frm", 0x02000054, 15694, 8)?.Category == KlamathTrappingPropCategory.BonePile);
+            var bone03Spec = KlamathTrappingCatalog.TryResolveScenery("bone03.frm", 0x02000054, 15694, 8);
+            Assert(bone03Spec != null && bone03Spec.Category == KlamathTrappingPropCategory.BonePile && bone03Spec.AssetPath == KlamathTrappingCatalog.BonePile03Asset);
             Assert(KlamathTrappingCatalog.BoozeBottleAsset.EndsWith("Kla_Trap_BoozeBottle.glb", StringComparison.Ordinal));
             Assert(KlamathTrappingCatalog.FirewoodAsset.EndsWith("ArroyoFirewood.glb", StringComparison.Ordinal));
             Assert(!KlamathWallBuilder.IsOverheadLintelArt("jdd1004.frm"), "jdd1004.frm is a solid corrugated wall jamb, never an overhead doorway lintel.");

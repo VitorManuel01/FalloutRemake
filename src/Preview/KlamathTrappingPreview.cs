@@ -460,14 +460,6 @@ public partial class TemplePreview
                 continue;
             }
 
-            // Bleached critter bone piles (bone03.frm x14, ZERO blood — gecko hunting ground kills!)
-            if (spec.Category == KlamathTrappingPropCategory.BonePile)
-            {
-                BuildKlamathTrappingBonePile(parent, obj, placePos, spec.YawRadians, spec.TargetWidth, batchesShadow, pickShapeCache);
-                _trappingPropCount++;
-                continue;
-            }
-
             // GPU-instanced tall golden Oregon woodland bunchgrass (weed01..04, 24..26)
             if (spec.UseGoldenGrass)
             {
@@ -647,70 +639,6 @@ public partial class TemplePreview
 
         EmitGrassBatch("TrappingGoldenGrass_A", 0, grassA);
         EmitGrassBatch("TrappingGoldenGrass_B", 1, grassB);
-    }
-
-    private void BuildKlamathTrappingBonePile(
-        Node3D parent,
-        PreviewObject obj,
-        GroundPoint centerPos,
-        float pileYaw,
-        float targetWidth,
-        Dictionary<string, List<Transform3D>> batchesShadow,
-        Dictionary<Mesh, Shape3D> pickShapeCache)
-    {
-        if (_klamathTrappingPlan == null) return;
-
-        // Authentic bleached critter bone pile matching bone03.frm (ZERO blood decals — old sun-bleached gecko kills!):
-        // composes BonesForBlood01.glb (scattered splintered bones/ribs) + BonesRibCagePelvis.glb + BonesSpine.glb.
-        float scaleRef = Math.Clamp(targetWidth / 1.48f, 0.80f, 1.25f);
-        (string Path, float Dx, float Dz, float Width, float LocalYaw)[] pieces =
-        {
-            (KlamathTrappingCatalog.BonesForBloodAsset,  0.00f,  0.00f, 1.18f * scaleRef, 0.00f),
-            (KlamathTrappingCatalog.BonesRibCageAsset,   0.26f * scaleRef, -0.18f * scaleRef, 0.72f * scaleRef, 1.35f),
-            (KlamathTrappingCatalog.BonesSpineAsset,    -0.28f * scaleRef,  0.22f * scaleRef, 0.58f * scaleRef, 2.70f),
-        };
-
-        float cosY = MathF.Cos(pileYaw);
-        float sinY = MathF.Sin(pileYaw);
-        Aabb clusterBounds = default;
-        bool hasBounds = false;
-
-        foreach (var p in pieces)
-        {
-            ArroyoAsset? boneAsset = LoadArroyoAsset(p.Path);
-            if (boneAsset == null)
-            {
-                _trappingMissingCount++;
-                continue;
-            }
-
-            float wx = (float)centerPos.X + p.Dx * cosY - p.Dz * sinY;
-            float wz = (float)centerPos.Z + p.Dx * sinY + p.Dz * cosY;
-            float gy = _klamathTrappingPlan.SampleTerrainHeight(new GroundPoint(wx, wz));
-            Transform3D tf = GroundedTransform(boneAsset, new Vector3(wx, gy, wz), p.Width, pileYaw + p.LocalYaw, sinkY: 0.012f);
-
-            if (!batchesShadow.TryGetValue(p.Path, out var list))
-                batchesShadow[p.Path] = list = new List<Transform3D>();
-            list.Add(tf);
-
-            RegisterKlamath3DPickForAsset(parent, obj, "scenery", boneAsset, tf, pickShapeCache);
-            Aabb wb = TransformAabb(boneAsset.Bounds, tf);
-            clusterBounds = hasBounds ? clusterBounds.Merge(wb) : wb;
-            hasBounds = true;
-        }
-
-        if (hasBounds)
-        {
-            float baseGroundY = _klamathTrappingPlan.SampleTerrainHeight(centerPos);
-            Vector3 pickCenter = new(
-                clusterBounds.Position.X + clusterBounds.Size.X * 0.5f,
-                baseGroundY,
-                clusterBounds.Position.Z + clusterBounds.Size.Z * 0.5f);
-            float pickRad = Math.Clamp(MathF.Max(clusterBounds.Size.X, clusterBounds.Size.Z) * 0.50f, 0.42f, 1.15f);
-            var inspRec = new KlamathInspectorProp(obj, clusterBounds, pickCenter, pileYaw, pickRad, "scenery");
-            _klamathInspectorPose[obj.Source.Key] = inspRec;
-            _klamathInspectorPicks.Add(inspRec);
-        }
     }
 
     private void BuildKlamathTrappingBottlesAndCans(

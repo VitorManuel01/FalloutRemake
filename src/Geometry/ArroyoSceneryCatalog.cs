@@ -425,8 +425,8 @@ public static class ArroyoSceneryCatalog
             return new(OverhaulDir + "ArroyoClayPot02.glb", 0.40f, ArroyoSceneryCategory.TribalProp, "Vaso de barro tribal");
         if (pid is >= 33555680 and <= 33555685) // haybed01..06.frm -> dry corral straw bedding
             return new(RevampDir + "ArroyoHayPile.glb", 1.38f, ArroyoSceneryCategory.Plant, "Palha do curral");
-        if (pid == 33554516 && idx == 34) // bone03.frm
-            return new(ContainersDir + "BonesRibCagePelvis.glb", 0.78f, ArroyoSceneryCategory.TribalProp, "Ossos do deserto");
+        if (pid == 33554516 && idx == 34) // PID 0x02000054 · FID 0x02000022 (bone03.frm, ossada3)
+            return new(Fo4GoreCatalog.Asset("BonePile03"), 1.50f, ArroyoSceneryCategory.TribalProp, "Ossos do deserto");
         if (pid is 33554517 or 33554518 && idx is 35 or 36)
             return new(ContainersDir + "BonesRibCagePelvis.glb", 0.98f, ArroyoSceneryCategory.TribalProp, "Ossos do deserto");
 
