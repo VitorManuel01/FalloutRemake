@@ -441,7 +441,8 @@ public partial class TemplePreview
         // Klamath Downtown is a daylight map too: its lamps, stoves and fire barrels get their own lights in
         // KlamathDowntownPreview. Turning every original light-source object into an orange Temple torch light
         // (energy up to 4.6, range >= 11.5 m) tinted all interiors orange, unlike the neutral grey rooms of Fallout 2.
-        bool isKlamathGrazing = _campaign != null && KlamathGrazingCatalog.IsKlamathGrazingMap(_campaign.CurrentMap);
+        bool isKlamathGrazing = _campaign != null && (KlamathGrazingCatalog.IsKlamathGrazingMap(_campaign.CurrentMap)
+            || KlamathTrappingCatalog.IsKlamathTrappingMap(_campaign.CurrentMap));
         bool ownDaylightLights = _campaign != null
             && (ArroyoSceneryCatalog.IsArroyoExteriorMap(_campaign.CurrentMap)
                 || KlamathSceneryCatalog.IsKlamathUrbanMap(_campaign.CurrentMap)
@@ -673,7 +674,8 @@ public partial class TemplePreview
         bool klamathExterior = kit && _campaign != null
             && (KlamathSceneryCatalog.IsKlamathUrbanMap(_campaign.CurrentMap)
                 || KlamathCanyonCatalog.IsKlamathCanyonMap(_campaign.CurrentMap)
-                || KlamathGrazingCatalog.IsKlamathGrazingMap(_campaign.CurrentMap));
+                || KlamathGrazingCatalog.IsKlamathGrazingMap(_campaign.CurrentMap)
+                || KlamathTrappingCatalog.IsKlamathTrappingMap(_campaign.CurrentMap));
         if (klamathExterior)
         {
             // Klamath daylight calibrated against Fallout 2 screenshots: the original lights rooms almost as evenly as the

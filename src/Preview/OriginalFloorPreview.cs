@@ -62,6 +62,7 @@ public partial class TemplePreview
         bool klamathPbr = KlamathTerrainActive;
         bool klamathCanyonPbr = KlamathCanyonTerrainActive;
         bool klamathGrazingPbr = KlamathGrazingTerrainActive;
+        bool klamathTrappingPbr = KlamathTrappingTerrainActive;
         if (_arroyoTerrain != null && IsInstanceValid(_arroyoTerrain))
             _arroyoTerrain.Visible = showFloor && arroyoPbr;
         if (_klamathTerrain != null && IsInstanceValid(_klamathTerrain))
@@ -70,7 +71,9 @@ public partial class TemplePreview
             _klamathCanyonTerrain.Visible = showFloor && klamathCanyonPbr;
         if (_klamathGrazingTerrain != null && IsInstanceValid(_klamathGrazingTerrain))
             _klamathGrazingTerrain.Visible = showFloor && klamathGrazingPbr;
-        if (_floor != null) _floor.Visible = showFloor && !_useOriginalFloor && !arroyoPbr && !klamathPbr && !klamathCanyonPbr && !klamathGrazingPbr;
+        if (_klamathTrappingTerrain != null && IsInstanceValid(_klamathTrappingTerrain))
+            _klamathTrappingTerrain.Visible = showFloor && klamathTrappingPbr;
+        if (_floor != null) _floor.Visible = showFloor && !_useOriginalFloor && !arroyoPbr && !klamathPbr && !klamathCanyonPbr && !klamathGrazingPbr && !klamathTrappingPbr;
         if (_originalFloor != null) _originalFloor.Visible = showFloor && _useOriginalFloor;
         foreach (MultiMeshInstance3D chunk in _architectureFloor) chunk.Visible = showFloor && !_useOriginalFloor;
     }

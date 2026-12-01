@@ -7,7 +7,7 @@ param(
     [ValidateRange(1024, 3840)][int]$Width = 1440,
     [ValidateRange(720, 2160)][int]$Height = 900,
     [ValidateRange(1, 900)][int]$TimeoutSeconds = 90,
-    [ValidateSet('Preview', 'TempleArchitecture', 'VisualPreferencesStartup', 'SceneReview', 'ExplosivePreparation', 'Nature', 'CoverHud', 'ModularHud', 'HudLab', 'CombatTargets', 'InterfaceAssets', 'InterfaceLayout', 'Fo4Actors', 'InventoryDrag', 'CustomAppearance', 'FriendlyWorld', 'TalkingHead', 'Prl04', 'BlocoB', 'KlamathScene', 'KlamathMall', 'KlamathCanyon', 'KlamathGrazing', 'KlamathDayNight', 'Pistol', 'Vats', 'VatsHandy', 'Fo4Fire', 'Fo4Gore')][string]$Check = 'Preview'
+    [ValidateSet('Preview', 'TempleArchitecture', 'VisualPreferencesStartup', 'SceneReview', 'ExplosivePreparation', 'Nature', 'CoverHud', 'ModularHud', 'HudLab', 'CombatTargets', 'InterfaceAssets', 'InterfaceLayout', 'Fo4Actors', 'InventoryDrag', 'CustomAppearance', 'FriendlyWorld', 'TalkingHead', 'Prl04', 'BlocoB', 'KlamathScene', 'KlamathMall', 'KlamathCanyon', 'KlamathGrazing', 'KlamathTrapping', 'KlamathDayNight', 'Pistol', 'Vats', 'VatsHandy', 'Fo4Fire', 'Fo4Gore')][string]$Check = 'Preview'
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'GodotLogValidation.ps1')
@@ -29,6 +29,7 @@ if ($Check -eq 'KlamathScene') { $quietCheckArgument = '--klamath-scene-test' }
 if ($Check -eq 'KlamathMall') { $quietCheckArgument = '--klamath-mall-test' }
 if ($Check -eq 'KlamathCanyon') { $quietCheckArgument = '--klamath-canyon-test' }
 if ($Check -eq 'KlamathGrazing') { $quietCheckArgument = '--klamath-grazing-test' }
+if ($Check -eq 'KlamathTrapping') { $quietCheckArgument = '--klamath-trapping-test' }
 if ($Check -eq 'KlamathDayNight') { $quietCheckArgument = '--klamath-day-night-test' }
 if ($Check -eq 'Pistol') { $quietCheckArgument = '--pistol-presentation-test' }
 if ($Check -eq 'Vats') { $quietCheckArgument = '--vats-test' }
@@ -51,6 +52,7 @@ $quietMarkers = switch ($Check) {
     'KlamathMall' { @('KLAMATH_TERRAIN_OK', 'KLAMATH_DOWNTOWN_3D_OK', 'KLAMATH_MALL_TEST_OK') }
     'KlamathCanyon' { @('KLAMATH_CANYON_3D_OK', 'KLAMATH_CANYON_TEST_OK') }
     'KlamathGrazing' { @('KLAMATH_GRAZING_3D_OK', 'KLAMATH_GRAZING_TEST_OK') }
+    'KlamathTrapping' { @('KLAMATH_TRAPPING_3D_OK', 'KLAMATH_TRAPPING_TEST_OK') }
     'KlamathDayNight' { @('KLAMATH_DAY_NIGHT_CAPTURE_OK') }
     'Fo4Fire' { @('FO4_FIRE_OK') }
     'Fo4Gore' { @('FO4_GORE_OK') }

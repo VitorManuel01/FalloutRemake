@@ -2309,7 +2309,7 @@ public partial class TemplePreview
     /// </summary>
     private PreviewObject? TryPickKlamath3DObject(Vector2 screen, bool inspectorMode)
     {
-        if (!ArchitectureActive || !(KlamathDowntownActive || KlamathCanyonActive || KlamathGrazingActive))
+        if (!ArchitectureActive || !(KlamathDowntownActive || KlamathCanyonActive || KlamathGrazingActive || KlamathTrappingActive))
             return null;
 
         Vector3 rayOrigin = _camera.ProjectRayOrigin(screen);
@@ -2466,6 +2466,20 @@ public partial class TemplePreview
             Protect(24327, withNeighbors: true); // Shack interior center walkable pad
             Protect(KlamathGrazingCatalog.RadscorpionLimbsTile, withNeighbors: true);
             Protect(KlamathGrazingCatalog.ShackBookcaseTile, withNeighbors: true);
+        }
+        else if (mapId == PrologueWorldMap.TrappingCaves)
+        {
+            Protect(KlamathTrappingCatalog.DefaultEnteringTile, withNeighbors: true);
+            Protect(KlamathTrappingCatalog.ShackDoorTile, withNeighbors: true);
+            Protect(KlamathTrappingCatalog.ShackDoorwayTile, withNeighbors: true);
+            Protect(KlamathTrappingCatalog.ShackLightTile, withNeighbors: true); // Shack interior center walkable pad
+            Protect(KlamathTrappingCatalog.StillTile, withNeighbors: true);
+            Protect(KlamathTrappingCatalog.FirewoodTileA, withNeighbors: true);
+            Protect(KlamathTrappingCatalog.FirewoodTileB, withNeighbors: true);
+            Protect(KlamathTrappingCatalog.BoozeTileA, withNeighbors: true);
+            Protect(KlamathTrappingCatalog.BoozeTileB, withNeighbors: true);
+            Protect(KlamathTrappingCatalog.NorthBookcaseTile, withNeighbors: true);
+            Protect(KlamathTrappingCatalog.EastBookcaseTile, withNeighbors: true);
         }
 
         var interactableTargets = new List<int>();

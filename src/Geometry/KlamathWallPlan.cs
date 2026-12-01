@@ -262,9 +262,11 @@ public static class KlamathWallBuilder
     {
         if (string.IsNullOrWhiteSpace(artName)) return false;
         string s = StripFrm(artName);
+        // Note: jdd1004.frm is a full-height solid corrugated wall jamb (29x118, used North of wdoor5 in kladwtwn/klamall/klatrap),
+        // NOT an overhead doorway lintel; only jdd1003 and jdd1005 are overhead doorway lintels.
         if (s is "dorfrm1" or "dorfrm2" or "inside1" or "inside2" or "inside3"
             or "ware016" or "ware018" or "ware020"
-            or "jcd1000" or "jcd1002" or "jdd1003" or "jdd1004" or "jdd1005"
+            or "jcd1000" or "jcd1002" or "jdd1003" or "jdd1005"
             or "jad1000" or "jad1001" or "gizw003")
             return true;
         if (s.StartsWith("nec", StringComparison.Ordinal) && !s.StartsWith("necrn", StringComparison.Ordinal))
