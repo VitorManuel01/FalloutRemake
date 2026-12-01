@@ -641,6 +641,41 @@ def _run_blender(only: str) -> None:
                 reference_skel=str(skel_nif),
             )
 
+        # FO4 matches bone names without case: the Brahmin's skin names SPINE1/SPINE2 where the HKX skeleton has
+        # Spine1/Spine2, and the NIF import adds them as separate, unanimated bones at the standing rest (the back stayed
+        # up, a hump, whenever the body went down). Their weights go to the HKX bone and the duplicates are removed.
+        hkx_names = set(skel_hkx.bones)
+        canonical = {b.lower(): b for b in arma.data.bones.keys() if b in hkx_names}
+        duplicates = [b for b in arma.data.bones.keys() if b not in hkx_names and canonical.get(b.lower(), b) != b]
+        for obj in [o for o in bpy.data.objects if o.type == "MESH"]:
+            for vg in list(obj.vertex_groups):
+                target = canonical.get(vg.name.lower())
+                if target is None or target == vg.name:
+                    continue
+                dst = obj.vertex_groups.get(target) or obj.vertex_groups.new(name=target)
+                moved = 0
+                for v in obj.data.vertices:
+                    for g in v.groups:
+                        if g.group == vg.index and g.weight > 0:
+                            dst.add([v.index], g.weight, "ADD")
+                            moved += 1
+                print(f"[blender] {cname}: {obj.name} vertex group {vg.name} -> {target} ({moved} vertices)")
+                obj.vertex_groups.remove(vg)
+        if duplicates:
+            bpy.ops.object.select_all(action="DESELECT")
+            bpy.context.view_layer.objects.active = arma
+            bpy.ops.object.mode_set(mode="EDIT")
+            try:
+                for name in duplicates:
+                    eb = arma.data.edit_bones.get(name)
+                    if eb is not None:
+                        for child in list(eb.children):
+                            child.parent = arma.data.edit_bones.get(canonical[name.lower()])
+                        arma.data.edit_bones.remove(eb)
+            finally:
+                bpy.ops.object.mode_set(mode="OBJECT")
+            print(f"[blender] {cname}: removed case-duplicate bones {duplicates}")
+
         # Remove duplicate armatures / non-visual meshes; ensure all visual meshes bind cleanly to primary arma
         bone_set = set(arma.data.bones.keys())
         bone_lower = {b.lower(): b for b in bone_set}
