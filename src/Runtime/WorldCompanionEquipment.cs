@@ -17,6 +17,9 @@ public sealed partial class WorldSession
         public int SulikTeam { get; set; }
         public HeldItem? Weapon { get; set; }
         public Dictionary<HeldItem, int> AmmoRounds { get; } = new();
+        /// <summary>Combat Control: the packet its disposition chose (null: its own) and its edited custom packet.</summary>
+        public int? PacketNumber { get; set; }
+        public AiPacket? CustomPacket { get; set; }
     }
 
     private readonly Dictionary<(int Map, string Key), CompanionEquipment> _companionEquipment = new();

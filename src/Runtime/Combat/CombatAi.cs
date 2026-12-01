@@ -455,7 +455,7 @@ public static class CombatAi
                 if (!actor.Immobile && Corpse() is { } corpse) { MoveAway(corpse, 10); actor.FriendlyDead = null; }
                 else if (actor.Immobile || !FindFriend(actor.Perception * 2, 5)) actor.Disengaging = true;
             }
-            if (!actor.Immobile && target == null && actor.WhoHitMe is string danger && session.Get(danger).Alive && actor.DamageTaken > 0)
+            if (!actor.Immobile && target == null && !actor.PartyMember && actor.WhoHitMe is string danger && session.Get(danger).Alive && actor.DamageTaken > 0)
             {
                 if (Corpse() is { } corpse) { MoveAway(corpse, 10); actor.FriendlyDead = null; }
                 else RunAway(null, "hit by someone it cannot see");
@@ -482,11 +482,31 @@ public static class CombatAi
         CombatantState? DangerSource()
         {
             var targets = new CombatantState?[4];
+            // A party member (objectIsPartyMember) chooses by its packet's disposition and attack_who.
+            bool ignoreFleeing = false;
+            int attackWho = -1;
+            if (actor.PartyMember)
+            {
+                // switch (disposition + 1): custom, coward, defensive, aggressive ignore fleeing critters; none and berserk do not.
+                ignoreFleeing = ai.Disposition is >= 0 and <= 3 && ai.Distance != AiPacket.Charge;
+                attackWho = ai.AttackWho;
+                if (attackWho == AiPacket.WhomeverAttackingMe)
+                {
+                    // CE's improvement: keep the last target while it still attacks the dude, else the nearest that does.
+                    bool Valid(CombatantState c) => c.Alive && !c.KnockedOut && c.Team != actor.Team && c.LastTarget == Player?.Id
+                        && !(ignoreFleeing && c.Fleeing);
+                    if (actor.LastTarget is string last && session.Get(last) is { } kept && Valid(kept)) return kept;
+                    foreach (CombatantState c in InList.Where(c => c != actor).OrderBy(Distance))
+                        if (Valid(c) && PathTo(c.Hex) != null && session.Preview(CombatActionProposal.Attack(actor.Id, c.Id)).Status
+                            is CombatActionStatus.Ready or CombatActionStatus.NoAmmo or CombatActionStatus.OutOfRange) return c;
+                }
+                else if (attackWho is AiPacket.Strongest or AiPacket.Weakest or AiPacket.Closest) actor.WhoHitMe = null;
+            }
             if (actor.WhoHitMe is string id && id != actor.Id)
             {
                 CombatantState danger = session.Get(id);
-                if (danger.Alive) return danger;
-                if (danger.Team != actor.Team) targets[0] = Nearest(c => c.Team == danger.Team);
+                if (danger.Alive) { if (attackWho == AiPacket.Whomever || attackWho == -1) return danger; }
+                else if (danger.Team != actor.Team) targets[0] = Nearest(c => c.Team == danger.Team);
             }
             // aiFindAttackers: the nearest who holds it as its danger, the danger of a friend, an enemy a friend holds as its danger.
             foreach (CombatantState candidate in InList.Where(c => c != actor).OrderBy(Distance))
@@ -497,7 +517,12 @@ public static class CombatAi
                 if (targets[3] == null && candidate.Team != actor.Team && candidate.Alive && candidate.WhoHitMe is string v
                     && session.Get(v).Team == actor.Team) targets[3] = candidate;
             }
-            foreach (CombatantState candidate in targets.Where(t => t != null).Select(t => t!).OrderBy(Distance))
+            if (ignoreFleeing) for (int i = 0; i < targets.Length; i++) if (targets[i]?.Fleeing == true) targets[i] = null;
+            // _ai_sort_list_strength sorts the lowest _combatai_rating first and _ai_sort_list_weakness the highest (CE's
+            // comparators, kept as they are); the rest by distance.
+            IEnumerable<CombatantState> listed = targets.Where(t => t != null).Select(t => t!);
+            listed = attackWho == AiPacket.Strongest ? listed.OrderBy(Rating) : attackWho == AiPacket.Weakest ? listed.OrderByDescending(Rating) : listed.OrderBy(Distance);
+            foreach (CombatantState candidate in listed)
                 if (Perceives(candidate) && (PathTo(candidate.Hex) != null
                     || session.Preview(CombatActionProposal.Attack(actor.Id, candidate.Id)).Status == CombatActionStatus.Ready)) return candidate;
             return null;

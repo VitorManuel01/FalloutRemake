@@ -206,6 +206,7 @@ internal static class SelfTests
             CriticalTests.Run(Check);
             AiTests.Run(Check);
             PartySessionTests.Run(Check);
+            CompanionAiTests.Run(Check);
             CompanionEquipmentTests.Run(Check);
             KlamathTests.Run(Check);
             KlamathTalkTests.Run(Check);

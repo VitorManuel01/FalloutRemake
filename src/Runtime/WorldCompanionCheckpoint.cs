@@ -17,6 +17,8 @@ public sealed record SavedCompanionEquipment([property: JsonRequired] int Map, [
 {
     /// <summary>Optional travelling position. Map on the enclosing record remains the authenticated inventory origin.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public ActorLocation? Position { get; init; }
+    /// <summary>Optional Combat Control (<see cref="SavedCompanionAi"/>).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public SavedCompanionAi? Ai { get; init; }
 }
 
 public sealed partial class WorldSession
@@ -30,7 +32,7 @@ public sealed partial class WorldSession
                 SavedCompanionAmmo[] ammo = pair.Value.AmmoRounds.OrderBy(a => a.Key.Map).ThenBy(a => a.Key.ItemKey, StringComparer.Ordinal)
                     .Select(a => new SavedCompanionAmmo(a.Key, a.Value)).ToArray();
                 return new SavedCompanionEquipment(pair.Key.Map, pair.Key.Key, pair.Value.Weapon, ammo.Length > 0 ? ammo : null)
-                    { Position = pair.Value.Position };
+                    { Position = pair.Value.Position, Ai = CaptureCompanionAi(pair.Value) };
             }).ToArray();
     }
 
@@ -63,6 +65,7 @@ public sealed partial class WorldSession
             }
             if (!_companionEquipment.TryAdd((companion.Map, key), new(strength, travelsInKlamath: sulik) { Position = companion.Position }))
                 throw new InvalidDataException("Checkpoint companion identity is duplicated.");
+            RestoreCompanionAi(companion.Map, key, companion.Ai);
         }
     }
 

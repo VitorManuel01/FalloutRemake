@@ -24,8 +24,15 @@ public sealed class CombatantState
     /// leaving the fight) stay his.
     /// </summary>
     public bool PartyMember { get; init; }
-    /// <summary>The player chooses this combatant's actions: the dude or a party member.</summary>
-    public bool PlayerControlled => IsPlayer || PartyMember;
+    /// <summary>
+    /// A party member whose turns CE's combat_ai plays with its AI packet (the companions-by-AI preference, with the
+    /// Combat Control the companion's talk sets) instead of the player's hand.
+    /// </summary>
+    public bool AutoTurns { get; init; }
+    /// <summary>The player chooses this combatant's actions: the dude or a party member played by hand.</summary>
+    public bool PlayerControlled => IsPlayer || PartyMember && !AutoTurns;
+    /// <summary>The dude and his party (CE objectIsPartyMember, the dude included), whoever plays their turns.</summary>
+    public bool DudeParty => IsPlayer || PartyMember;
     public int Elevation { get; }
     /// <summary>Effective stats; the player's change only when it puts on or takes off armor in the open inventory.</summary>
     public DerivedCombatStats Stats { get; internal set; }
@@ -154,6 +161,8 @@ public sealed class CombatantState
     public AiPacket? Ai { get; init; }
     /// <summary>CE combat.whoHitMe: the id of the combatant this one holds as its danger (attacker, retaliation, its own target).</summary>
     public string? WhoHitMe { get; internal set; }
+    /// <summary>CE aiInfo lastTarget: whom this combatant attacked last in this fight (_combat_attack sets it).</summary>
+    public string? LastTarget { get; internal set; }
     /// <summary>CE maneuvers: engaging (noticed the fight), fleeing (runs every turn), disengaging (leaves at the round's end).</summary>
     public bool Engaging { get; internal set; }
     /// <summary>In the fight but not against the player (a villager, an unprovoked gecko): it neither wakes on sight nor acts until hit.</summary>
@@ -266,18 +275,18 @@ public sealed class CombatantState
     /// its instance ("hp"), standing at <paramref name="hex"/> on the dude's elevation (CE carries followers along with him).
     /// </summary>
     public static CombatantState FromPartyMember(MapObject source, CritterPrototypeData prototype, string name, int hex, int elevation,
-        CombatWeapon? weapon = null, IReadOnlyList<CombatAmmo>? ammunition = null)
-        => Ally(source, prototype, name, hex, elevation, weapon, ammunition, partyMember: true, ai: null);
+        CombatWeapon? weapon = null, IReadOnlyList<CombatAmmo>? ammunition = null, AiPacket? autoTurns = null)
+        => Ally(source, prototype, name, hex, elevation, weapon, ammunition, partyMember: true, ai: autoTurns, autoTurns: autoTurns != null);
 
     /// <summary>
     /// A script escort on the dude's side (KLA-001: Smiley, whose combat_p_proc sets team 0): the party member's stats,
     /// but its own AI packet plays its turns.
     /// </summary>
     public static CombatantState FromEscort(MapObject source, CritterPrototypeData prototype, string name, int hex, int elevation, AiPacket? ai)
-        => Ally(source, prototype, name, hex, elevation, null, null, partyMember: false, ai);
+        => Ally(source, prototype, name, hex, elevation, null, null, partyMember: false, ai, autoTurns: false);
 
     private static CombatantState Ally(MapObject source, CritterPrototypeData prototype, string name, int hex, int elevation,
-        CombatWeapon? weapon, IReadOnlyList<CombatAmmo>? ammunition, bool partyMember, AiPacket? ai)
+        CombatWeapon? weapon, IReadOnlyList<CombatAmmo>? ammunition, bool partyMember, AiPacket? ai, bool autoTurns)
     {
         ArgumentNullException.ThrowIfNull(source); ArgumentNullException.ThrowIfNull(prototype);
         if (source.Header.Pid != prototype.Pid) throw new InvalidDataException("Critter instance and prototype differ.");
@@ -288,7 +297,7 @@ public sealed class CombatantState
         if ((prototype.Flags & LongLimbs) != 0) natural = natural with { Range = 2 };
         return new(source.Key, name, prototype.Pid, 0, false, hex, elevation, stats, weapon ?? natural, hp, prototype.Experience)
         {
-            Rotation = source.Header.Rotation, KillType = prototype.KillType, PartyMember = partyMember, Ai = ai, Ammunition = ammunition ?? Array.Empty<CombatAmmo>(),
+            Rotation = source.Header.Rotation, KillType = prototype.KillType, PartyMember = partyMember, AutoTurns = autoTurns, Ai = ai, Ammunition = ammunition ?? Array.Empty<CombatAmmo>(),
             BodyType = prototype.BodyType, Prototype = prototype,
             Immobile = IsImmobile(prototype.Pid, prototype.Fid), NoKnockback = (prototype.Flags & NoKnockbackFlag) != 0,
         };

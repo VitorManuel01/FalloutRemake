@@ -17,6 +17,8 @@ public sealed record AiPacket(string Name, int Number, int MaxDistance, int MinT
 {
     // CE gDistanceModeKeys order.
     public const int StayClose = 0, Charge = 1, Snipe = 2, OnYourOwn = 3, Stay = 4;
+    // CE gAttackWhoKeys order.
+    public const int WhomeverAttackingMe = 0, Strongest = 1, Weakest = 2, Whomever = 3, Closest = 4;
     public int Font { get; init; }
     /// <summary>Palette indices (color.pal) of the taunt's text and outline.</summary>
     public int Color { get; init; }

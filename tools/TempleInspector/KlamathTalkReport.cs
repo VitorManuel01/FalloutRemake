@@ -113,12 +113,13 @@ public static class KlamathTalkReport
 
         var prototypes = new PrototypeCatalog(new ResourceCatalog(data.Read));
         var aiPackets = AiPacketCatalog.Read(data.Read("data/ai.txt").Bytes);
+        var partyMembers = PartyMemberCatalog.Read(data.Read("data/party.txt").Bytes);
         // Reproducible script rolls (random, do_check, roll_vs_skill): the sessions the report opens draw from one seeded
         // sequence, so the paths still meet both outcomes of a roll (Slim's barter) and every run meets the same ones.
         var rolls = new Random(20261125);
         WorldSession Seeded(WorldSession w) { w.ScriptRandom = (min, max) => rolls.Next(min, max + 1); return w; }
         WorldSession Fresh(int map) => Seeded(new(Load, PrologueWorldMap.CampaignMaps, map, runtimePrototype: prototypes.Get, aiPackets: aiPackets,
-            scriptProfile: () => profile));
+            scriptProfile: () => profile, partyMembers: partyMembers));
         // Downtown's unscripted containers that hold caps (RPU: two, 56 + 45): the dude walks next to each and takes them,
         // as a player would, so the paths that cost money (Sajag's room, his drinks) can run.
         // Walks the dude next to a tile, opening only unlocked doors (no lockpicks: their XP would mix in).
@@ -681,7 +682,7 @@ public static class KlamathTalkReport
             {
                 var bytes = CheckpointFile.Encode(w.Capture(catalog.Source.Sha256));
                 var restored = WorldSession.Restore(Load, PrologueWorldMap.CampaignMaps, CheckpointFile.Decode(bytes), catalog.Source.Sha256,
-                    w.InitialMap, runtimePrototype: prototypes.Get, aiPackets: aiPackets, scriptProfile: () => profile);
+                    w.InitialMap, runtimePrototype: prototypes.Get, aiPackets: aiPackets, scriptProfile: () => profile, partyMembers: partyMembers);
                 if (!CheckpointFile.Encode(restored.Capture(catalog.Source.Sha256)).SequenceEqual(bytes))
                     throw new InvalidOperationException($"Sulik recruitment: checkpoint changed after {stage}.");
                 saves++;
@@ -969,7 +970,8 @@ public static class KlamathTalkReport
             Paid(world);
             if (world.Carried.Where(Matches).Sum(c => c.Quantity) != 1 || world.CompanionItems(sulik.Key).Any(Matches))
                 throw new InvalidOperationException("The returned spear did not survive save/load as a single unit.");
-            return new { Status = "SULIK_RECRUITMENT_OK", Sulik = sulik.Key, Funds = new { Elder = elderCaps, RatCaves = caveCaps, Downtown = downtownCaps },
+            var combatControl = CombatControl(world);
+            return new { Status = "SULIK_RECRUITMENT_OK", CombatControl = combatControl, Sulik = sulik.Key, Funds = new { Elder = elderCaps, RatCaves = caveCaps, Downtown = downtownCaps },
                 InsufficientCaps = poorCaps, BeforeCaps = beforeCaps, PaidCaps = price, AfterCaps = Caps(world), Payment = payment, Repeat = repeat,
                 Join = join, Experience = world.Experience - beforeXp, Global235 = Global(world, released), Global716 = Global(world, metSulik),
                 KlamathReputation = Global(world, townReputation), BagItem = item.Source.Header.Pid, Restored = true,
@@ -985,6 +987,70 @@ public static class KlamathTalkReport
         }
 
         object? sulikRecruitment = profile.Program(KlamathSulik.Program) == null ? null : SulikRecruitment();
+
+        // Combat Control (game_dialog.cc): Sulik's disposition buttons and Custom window as party.txt offers them, the save, and
+        // a fight with the companions-by-AI preference where his packet plays his turns.
+        object CombatControl(WorldSession world)
+        {
+            string key = world.PartyMembers().Single(m => m.Header.Pid == KlamathSulik.Pid).Key;
+            var own = world.CombatControl(key) ?? throw new InvalidOperationException("Sulik has no Combat Control.");
+            if (own.Options == null || own.Disposition is < 0 or > 4) throw new InvalidOperationException($"Sulik's party.txt entry or packet is missing ({own.Packet}).");
+            int custom = own.Packet + own.Disposition;
+            bool coward = world.SetCompanionDisposition(key, 1);
+            if (coward || !world.SetCompanionDisposition(key, 4) || world.CombatControl(key)!.Packet != custom - 4)
+                throw new InvalidOperationException("Sulik's disposition buttons did not follow party.txt (coward off, berserk on).");
+            if (world.SetCompanionCustom(key, CombatControlOption.Distance, AiPacket.StayClose))
+                throw new InvalidOperationException("The Custom window changed a packet other than the custom one.");
+            if (!world.SetCompanionDisposition(key, 0) || world.CombatControl(key)!.Packet != custom)
+                throw new InvalidOperationException("The Custom button did not pick the custom packet.");
+            // Run-away "coward" (0) is not in Sulik's list; "never" (5) is, and keeps min_hp 0.
+            if (world.SetCompanionCustom(key, CombatControlOption.RunAwayMode, 0) || !world.SetCompanionCustom(key, CombatControlOption.RunAwayMode, 5)
+                || !world.SetCompanionCustom(key, CombatControlOption.Distance, AiPacket.StayClose)
+                || !world.SetCompanionCustom(key, CombatControlOption.AttackWho, AiPacket.Closest))
+                throw new InvalidOperationException("Sulik's Custom window did not follow party.txt.");
+            bool noPreference = world.SetCompanionCustom(key, CombatControlOption.BestWeapon, 0);
+            var set = world.CombatControl(key)!;
+            if (set is not { RunAwayMode: 5, Distance: AiPacket.StayClose, AttackWho: AiPacket.Closest } || set.BestWeapon != (noPreference ? 0 : own.BestWeapon))
+                throw new InvalidOperationException("Sulik's Custom values were not kept.");
+            var saved = world.Capture(catalog.Source.Sha256);
+            var row = saved.Companions!.Single(c => c.Key == key);
+            if (row.Ai is not { Custom: { RunAwayMode: 5, MinHitPoints: 0 } } ai || ai.Packet != custom)
+                throw new InvalidOperationException("Sulik's Combat Control was not saved.");
+            WorldSession Restore(WorldCheckpoint checkpoint) => WorldSession.Restore(Load, PrologueWorldMap.CampaignMaps,
+                CheckpointFile.Decode(CheckpointFile.Encode(checkpoint)), catalog.Source.Sha256, world.InitialMap, runtimePrototype: prototypes.Get,
+                aiPackets: aiPackets, scriptProfile: () => profile, partyMembers: partyMembers);
+            var restored = Restore(saved);
+            if (restored.CombatControl(key) != set) throw new InvalidOperationException("Sulik's Combat Control changed after save/load.");
+            string? Refused(SavedCompanionAi wrong)
+            {
+                try { Restore(saved with { Companions = saved.Companions!.Select(c => c.Key == key ? c with { Ai = wrong } : c).ToArray() }); return null; }
+                catch (InvalidDataException e) when (e.Message.Contains("Combat Control", StringComparison.Ordinal)) { return e.Message; }
+            }
+            if (Refused(ai with { Packet = custom - 1 }) == null || Refused(ai with { Custom = ai.Custom! with { RunAwayMode = 0, MinHitPoints = 0 } }) == null)
+                throw new InvalidOperationException("A Combat Control Sulik cannot choose was restored.");
+            // The preference: his packet plays his turns.
+            restored.CompanionsAutomated = true;
+            var encounter = restored.FindManualEncounter(restored.Location) ?? throw new InvalidOperationException("No manual encounter for Sulik's AI fight.");
+            var fight = restored.BeginCombat(encounter, restored.PlayerWeapon(), new SeededCombatRandom(17));
+            var ally = fight.Combatants.Single(c => c.Id == key);
+            if (ally is not { AutoTurns: true, PlayerControlled: false, DudeParty: true } || ally.Ai?.Number != custom || ally.Ai.Distance != AiPacket.StayClose)
+                throw new InvalidOperationException("Sulik did not fight with his custom packet under the AI preference.");
+            int guard = 0, aiTurns = 0;
+            while (!fight.Turn.Over && guard++ < 40)
+            {
+                if (fight.Active!.IsPlayer)
+                {
+                    if (aiTurns > 0) { fight.Execute(CombatActionProposal.LeaveCombat("player")); break; }
+                    fight.Execute(CombatActionProposal.EndTurn("player"));
+                    continue;
+                }
+                if (fight.Active == ally) aiTurns++;
+                CombatAi.TakeTurn(fight);
+            }
+            if (aiTurns == 0) throw new InvalidOperationException("Sulik's AI never played a turn.");
+            return new { Packet = own.Packet, OwnDisposition = own.Disposition, Custom = custom, Berserk = custom - 4, CowardOffered = coward,
+                NoPreferenceOffered = noPreference, Saved = ai, AiFight = new { ally.AutoTurns, Packet = ally.Ai.Number, AiTurns = aiTurns } };
+        }
 
         (object Report, WorldSession Loaded) MerchantFight(WorldSession world, string program, MapObject npc)
         {

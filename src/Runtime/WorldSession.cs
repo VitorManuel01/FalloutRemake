@@ -356,10 +356,11 @@ public sealed partial class WorldSession
         Func<MapDocument, ArroyoElderStateProfile>? elderProfile = null,
         Func<string, CharacterFile>? premade = null, IReadOnlyDictionary<int, AiPacket>? aiPackets = null,
         Func<MapDocument, ArroyoElderQuestProfile>? elderQuestProfile = null, Func<MapDocument, TempleTrapProfile>? trapProfile = null,
-        Func<MapDocument, ArroyoQuestProfile>? questProfile = null, Func<ScriptDialogueProfile>? scriptProfile = null)
+        Func<MapDocument, ArroyoQuestProfile>? questProfile = null, Func<ScriptDialogueProfile>? scriptProfile = null,
+        IReadOnlyDictionary<int, PartyMemberOptions>? partyMembers = null)
     {
         _trapProfile = trapProfile; _questProfile = questProfile; _scriptProfileSource = scriptProfile;
-        _load = load; _premade = premade; _aiPackets = aiPackets; _runtimePrototype = runtimePrototype; _templeProfile = templeProfile; _arroyoProfile = arroyoProfile; _elderProfile = elderProfile; _elderQuestProfile = elderQuestProfile; _allowed = allowedMaps.ToHashSet(); InitialMap = initialMap;
+        _load = load; _premade = premade; _aiPackets = aiPackets; _partyMembers = partyMembers; _runtimePrototype = runtimePrototype; _templeProfile = templeProfile; _arroyoProfile = arroyoProfile; _elderProfile = elderProfile; _elderQuestProfile = elderQuestProfile; _allowed = allowedMaps.ToHashSet(); InitialMap = initialMap;
         if (!_allowed.Contains(initialMap)) throw new ArgumentException("Initial map must belong to the supported area profile.");
         EnsureArea(initialMap); CurrentMap = initialMap;
         _enteredMaps.Add(initialMap);
@@ -628,7 +629,7 @@ public sealed partial class WorldSession
         Func<string, CharacterFile>? premade = null, IReadOnlyDictionary<int, AiPacket>? aiPackets = null,
         Func<MapDocument, ArroyoElderQuestProfile>? elderQuestProfile = null, Func<MapDocument, TempleTrapProfile>? trapProfile = null,
         Func<MapDocument, ArroyoQuestProfile>? questProfile = null, Func<ScriptDialogueProfile>? scriptProfile = null,
-        Func<MapDocument, MapObject, bool>? companionEligible = null)
+        Func<MapDocument, MapObject, bool>? companionEligible = null, IReadOnlyDictionary<int, PartyMemberOptions>? partyMembers = null)
     {
         if (checkpoint == null || !(checkpoint.Version == 1 && checkpoint.Profile == "neutral-v1" || checkpoint.Version == 2 && checkpoint.Profile == "neutral-v2"
             || checkpoint.Version == 3 && checkpoint.Profile == "neutral-v3" || checkpoint.Version == 4 && checkpoint.Profile == "neutral-v4"
@@ -659,7 +660,7 @@ public sealed partial class WorldSession
             || checkpoint.Areas.Select(a => a.Map).Distinct().Count() != checkpoint.Areas.Length
             || !checkpoint.Areas.Any(a => a.Map == initialMap) || !checkpoint.Areas.Any(a => a.Map == checkpoint.CurrentMap))
             throw new InvalidDataException("Checkpoint area set is invalid.");
-        var candidate = new WorldSession(load, allowed, initialMap, runtimePrototype, templeProfile,arroyoProfile, elderProfile, premade, aiPackets, elderQuestProfile, trapProfile, questProfile, scriptProfile);
+        var candidate = new WorldSession(load, allowed, initialMap, runtimePrototype, templeProfile,arroyoProfile, elderProfile, premade, aiPackets, elderQuestProfile, trapProfile, questProfile, scriptProfile, partyMembers);
         // The character decides the level's HP bound checked by the combat block, so it comes first.
         try { candidate.Character = checkpoint.Character == null ? PlayerCharacter.Neutral : PlayerCharacter.Restore(checkpoint.Character, premade); }
         catch (Exception error) when (error is IOException or ArgumentException or KeyNotFoundException)

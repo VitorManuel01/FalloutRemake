@@ -110,8 +110,10 @@ public sealed partial class WorldSession
                 || PartyCombatHex(member, occupied) is not int hex) continue;
             occupied.Add(hex);
             var (weapon, ammunition) = CompanionArms(member.Key);
+            // The companions-by-AI preference: its packet plays its turns (Combat Control), else the player does (CMP-001).
+            AiPacket? auto = CompanionsAutomated ? CompanionPacket(CurrentMap, member, prototype) : null;
             CombatantState ally = CombatantState.FromPartyMember(member, CritterPrototypeData.Read(prototype),
-                $"PID {member.Header.Pid:X8}", hex, Location.Elevation, weapon, ammunition);
+                $"PID {member.Header.Pid:X8}", hex, Location.Elevation, weapon, ammunition, auto);
             if (_survivors.TryGetValue((CurrentMap, member.Key), out SurvivingCritter? hurt)) ally.SetConditions(hurt.Crippled);
             yield return ally;
         }

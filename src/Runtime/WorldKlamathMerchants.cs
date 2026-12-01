@@ -122,7 +122,7 @@ public sealed partial class WorldSession
     private void RunKlamathCombatTurn(CombatantState actor)
     {
         const int duntonArmedLocal = 11;
-        if (actor.PlayerControlled || Current.Map.AllObjects.FirstOrDefault(o => o.Key == actor.Id) is not { } npc
+        if (actor.DudeParty || Current.Map.AllObjects.FirstOrDefault(o => o.Key == actor.Id) is not { } npc
             || KlamathCombatant(CurrentMap, npc) is not { Rule: { WeaponPid: > 0 } rule }
             || ItemPrototype(CurrentMap, rule.WeaponPid) is not { Type: 0, Subtype: WeaponPrototypeData.Subtype } prototype) return;
         bool dunton = rule.HostilityGlobal >= 0;

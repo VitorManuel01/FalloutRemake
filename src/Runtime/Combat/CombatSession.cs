@@ -321,7 +321,7 @@ public sealed partial class CombatSession : ICombatSession
         if (target.Elevation != actor.Elevation) return CombatActionPreview.Refused(CombatActionStatus.OtherElevation, ap);
         if (location is < HitLocation.Head or > HitLocation.Uncalled) return CombatActionPreview.Refused(CombatActionStatus.InvalidTarget, ap);
         int attackCost = AttackCost(actor, location);
-        CombatActionStatus status = location != HitLocation.Uncalled && (actor.PartyMember || actor.IsPlayer && !CanAim(actor)) ? CombatActionStatus.CannotAim
+        CombatActionStatus status = location != HitLocation.Uncalled && (actor.PartyMember && !actor.AutoTurns || actor.IsPlayer && !CanAim(actor)) ? CombatActionStatus.CannotAim
             : WeaponBlockedByArms(actor) ? CombatActionStatus.ArmCrippled
             : CombatResolver.Reach(actor, target) > Range(actor) ? CombatActionStatus.OutOfRange
             : attackCost > ap ? CombatActionStatus.NotEnoughActionPoints
@@ -1094,6 +1094,7 @@ public sealed partial class CombatSession : ICombatSession
     private void AfterAttack(CombatantState attacker, CombatantState defender, int damage)
     {
         _hostileEngagementOccurred = true;
+        if (attacker != defender) attacker.LastTarget = defender.Id;
         if (attacker.IsPlayer) attacker.WhoHitMe = defender.Id;
         if (attacker.Team != defender.Team)
         {
@@ -1350,8 +1351,8 @@ public sealed partial class CombatSession : ICombatSession
                 ElapseWorldShare(roundEnd: false);
                 continue;
             }
-            // A party member the player controls always gets its turn (it needs no danger of its own to act).
-            if (!next.PlayerControlled && next.WhoHitMe == null && !next.Engaging)
+            // A party member always gets its turn (it needs no danger of its own to act), whoever plays it.
+            if (!next.DudeParty && next.WhoHitMe == null && !next.Engaging)
             {
                 RefreshPerceptionAndJoiners();
                 if (next.WhoHitMe == null && !next.Engaging) continue;
