@@ -96,6 +96,8 @@ public interface IIntScriptHost
     int SetCritterTrait(IntObjectKind who, int type, int trait, int value) => throw new InvalidDataException("critter_add_trait outside the subset.");
     /// <summary>use_obj_on_obj(item, target) (CE opUseObjectOnObject): self uses an item handle on the target.</summary>
     void UseItemOn(IntObject item, IntObjectKind target) => throw new InvalidDataException("use_obj_on_obj outside the subset.");
+    /// <summary>attack_complex(who, ...) (CE opAttackComplex): self attacks who; out of combat it requests a fight.</summary>
+    void AttackComplex(IntObjectKind target) => throw new InvalidDataException("attack_complex outside the subset.");
 }
 
 /// <summary>
@@ -458,6 +460,13 @@ public sealed class IntDialogueMachine
                 var target = PopWho(); var item = Pop();
                 if (item.Object is not { Kind: IntObjectKind.Item } handle) { reason = "use_obj_on_obj outside an item"; return false; }
                 _host.UseItemOn(handle, target); return true;
+            }
+            case 0x80D0:
+            {
+                // attack_complex(who, called_shot, num_attacks, bonus, min_damage, max_damage, attacker_results, target_results):
+                // the seven numbers are popped first.
+                for (int skipped = 0; skipped < 7; skipped++) PopInt();
+                _host.AttackComplex(PopWho()); return true;
             }
             case 0x80EA: Push(_host.GameTime); return true;
             case 0x8101: Push(_host.CurrentMap); return true;

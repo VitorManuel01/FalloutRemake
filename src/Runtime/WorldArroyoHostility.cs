@@ -227,9 +227,13 @@ public sealed partial class WorldSession
         return (rule, program);
     }
 
+    /// <summary>Critters whose script ran attack_complex on the dude out of combat (not saved: CE starts that fight at once).</summary>
+    internal readonly HashSet<(int Map, string Key)> _scriptAttackers = new();
+
     /// <summary>Its critter_p_proc would attack the dude now (sight is checked by the caller, as FindEncounter does).</summary>
     private bool ScriptHostile(int map, MapObject critter)
     {
+        if (_scriptAttackers.Contains((map, critter.Key))) return true;
         if (SpawnedCritter(map, critter.Key) is { } spawned) return !spawned.Unscripted && (spawned.Pid == ArroyoGeckoProfile.ToughPid || spawned.Provoked);
         if (KlamathRat(map, critter) != KlamathRats.Actor.Other) return true;
         if (KlamathGecko(map, critter) != KlamathGeckos.Script.Other || IsKlamathSentry(map, critter)) return true;

@@ -112,9 +112,35 @@ public static class KlamathTownsfolkReport
             || after != KlamathTownsfolkProfile.Calm || FalloutGrid.Distance(ranTo, watcher.Header.Tile) is < ArroyoHostilityProfile.FleeMin or > ArroyoHostilityProfile.FleeMax)
             throw new InvalidOperationException($"The citizen's flight diverged: {begin.Status} {spotted.Status} LVAR 4 {caught}->{after}, attack {attacked}, fled {string.Join(",", fled)}, {watcher.Header.Tile}->{ranTo}.");
 
+        // 5. John Sullivan's pickup_p_proc (hcsulvan @2010): every catch floats a line and adds 1 to LVAR 7; from the second
+        // catch on (LVAR 7 >= 1 before it) he attacks the thief (attack_complex), which opens a fight he starts.
+        var gym = Fresh();
+        MapObject sullivan = Bound(gym, KlamathTownsfolk.Sulvan).First();
+        Stand(gym, sullivan);
+        var sullivanDice = new Queue<int>();
+        var sullivanRolls = new Random(37);
+        gym.ScriptRandom = (min, max) => sullivanDice.Count > 0 ? Math.Clamp(sullivanDice.Dequeue(), min, max) : sullivanRolls.Next(min, max + 1);
+        (int Lvar7, bool Attacks) Catch()
+        {
+            gym.BeginSteal(sullivan.Key, false);
+            var goods = gym.StealItems ?? Array.Empty<StealItemView>();
+            foreach (int v in new[] { 100, 100, 1, 100 }) sullivanDice.Enqueue(v); // the steal roll fails, the catch roll succeeds
+            StealMove move = goods.Length > 0 ? gym.StealItem(goods[0].Key, 1) : gym.PlantItem(gym.PlantItems!.OrderBy(p => p.Weight ?? long.MaxValue).First().Item, 1);
+            var theft = gym.EndSteal();
+            sullivanDice.Clear();
+            if (move.Status != StealMoveStatus.Caught || !theft.Caught) throw new InvalidOperationException($"Sullivan did not catch the dude: {move.Status}.");
+            return (gym.ScriptVariable(IntVariableScope.ScriptLocal, 7, PrologueWorldMap.Downtown, sullivan.Header.Sid),
+                gym.FindEncounter(gym.Location) is { } attack && attack.InitiatorKey == sullivan.Key);
+        }
+        var firstCatch = Catch();
+        var secondCatch = Catch();
+        if (firstCatch != (1, false) || secondCatch != (2, true))
+            throw new InvalidOperationException($"Sullivan's catches diverged: first {firstCatch}, second {secondCatch}.");
+
         return new
         {
             Status = "KLAMATH_TOWNSFOLK_OK",
+            Sullivan = new { sullivan.Key, First = new { firstCatch.Lvar7, firstCatch.Attacks }, Second = new { secondCatch.Lvar7, secondCatch.Attacks } },
             Rules = rules,
             CitizenDeath = new { citizen.Key, Townsfolk = townsfolk.Length, Hostile = hostile, Karma = new[] { karma0, karma1 }, Town = new[] { town0, town1 } },
             BarGirl = new { girl.Key, Initiator = girlFight.InitiatorKey, Foes = girlFight.FoeKeys.Length },

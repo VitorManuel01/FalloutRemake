@@ -649,7 +649,7 @@ public sealed partial class WorldSession
         _programGlobals.Clear();
         _talk = null; _cameronGreetingRequest = null; _scriptGlobals.Clear(); _scriptMapVars.Clear(); _scriptLocals.Clear(); _npcReceived.Clear(); _knownAreas.Clear();
         _scriptExperience = 0; _scriptSkillPoints = new int[CharacterSkill.Count];
-        ResetSpawnedCritters(); _scriptHidden.Clear(); _signShown.Clear();
+        ResetSpawnedCritters(); _scriptHidden.Clear(); _signShown.Clear(); _scriptAttackers.Clear();
         _grazingTorrTimer = null; _grazingDuntonScampers.Clear();
         _smileyPosition = null; _smileySkinning = false; _smileyLines.Clear(); _scriptFloats.Clear();
         _ratCollapse = null; _ratRubble = Array.Empty<MapObject>(); _ratCollapseLines.Clear();
@@ -1142,6 +1142,14 @@ public sealed partial class WorldSession
         public void Display(string text) => _lines.Add(text);
         public bool DialogueRequested { get; private set; }
         public void RequestDialogue() => DialogueRequested = true;
+        /// <summary>A caught theft's pickup_p_proc may attack the thief (hcsulvan's second catch); elsewhere it stays unsupported.</summary>
+        public bool AttackAllowed { get; init; }
+        public bool AttackRequested { get; private set; }
+        public void AttackComplex(IntObjectKind target)
+        {
+            if (!AttackAllowed || target != IntObjectKind.Dude) throw new InvalidDataException("attack_complex outside a caught theft's attack on the dude.");
+            AttackRequested = true;
+        }
         public void Float(IntObjectKind who, string text) { }
         // CE wmAreaVisitedState: 0 unknown, 1 known (mark_area_known MARK_STATE_KNOWN), 2 visited. Only "known" is staged here.
         public void MarkAreaKnown(int type, int area, int state)

@@ -329,10 +329,13 @@ public sealed partial class WorldSession
                 if (_count > 0 && _program.Procedures.Any(p => p.Name == "pickup_p_proc"))
                 {
                     _world.UpdateMorlisFlintWatch();
-                    var talk = new ScriptTalk(_world, _world.ScriptProfile()!, Npc, _program);
+                    var talk = new ScriptTalk(_world, _world.ScriptProfile()!, Npc, _program) { AttackAllowed = true };
                     talk.Machine.Start("pickup_p_proc");
                     bool committed = talk.Machine.Stop == IntDialogueStop.Halted && talk.Commit() == null;
                     _lines.AddRange(talk.Lines);
+                    // CE opAttackComplex out of combat requests the fight (scriptsRequestCombat): the critter attacks on the
+                    // next encounter check (ScriptHostile).
+                    if (committed && talk.AttackRequested) _world._scriptAttackers.Add((_world.CurrentMap, Npc.Key));
                     // CE handles the request after the script returns: gameDialogEnter runs the target's talk_p_proc.
                     if (committed && talk.DialogueRequested) return new(0, true, _lines.ToArray(), _world.BeginDialogueRequest(Npc.Key));
                 }

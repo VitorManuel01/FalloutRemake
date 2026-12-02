@@ -626,6 +626,8 @@ public sealed partial class WorldSession
             throw new InvalidOperationException("The previous fight is still open or its outcome has not been committed.");
         var roots = Current.Map.ObjectLayers.SelectMany(l => l.Objects).ToDictionary(o => o.Key, StringComparer.Ordinal);
         _fightItems.Clear();
+        // A script's requested attack (attack_complex) is the fight now opening.
+        _scriptAttackers.RemoveWhere(a => a.Map == CurrentMap && encounter.FoeKeys.Contains(a.Key));
         var stats = PlayerStats();
         var combatants = new List<CombatantState> { new("player", Character.Name, null, 0, true, Location.Hex, Location.Elevation, stats,
             playerWeapon, HitPoints, healingDoses: HealingDoses) { Rotation = Location.Rotation, PoisonResistance = Sheet.PoisonResistance, Poison = _poison, Conditions = _playerCrippled,
