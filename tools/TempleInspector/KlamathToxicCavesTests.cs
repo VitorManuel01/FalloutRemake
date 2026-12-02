@@ -123,7 +123,8 @@ internal static class KlamathToxicCavesTests
 
         check("Klamath Toxic Caves builder classifies floor biomes, merges bunker & cave walls and carves doorway openings", () =>
         {
-            Assert(KlamathToxicCavesBuilder.ClassifyWall("ca059.frm") == KlamathToxicWallStyle.CaveRock);
+            Assert(KlamathToxicCavesBuilder.ClassifyWall("ca007.frm") == KlamathToxicWallStyle.CaveRock);
+            Assert(KlamathToxicCavesBuilder.ClassifyWall("ca059.frm") == KlamathToxicWallStyle.CaveRim);
             Assert(KlamathToxicCavesBuilder.ClassifyWall("dv1004.frm") == KlamathToxicWallStyle.MilitaryBunker);
             Assert(KlamathToxicCavesBuilder.ClassifyWall("velvdr04.frm") == KlamathToxicWallStyle.MilitaryBunker);
             Assert(KlamathToxicCavesBuilder.ClassifyWall("MINEDOR2.FRM") == KlamathToxicWallStyle.MineCorrugated);

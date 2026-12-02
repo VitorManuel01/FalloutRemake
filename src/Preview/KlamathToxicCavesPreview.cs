@@ -11,35 +11,148 @@ using Godot;
 namespace FalloutRemake.Preview;
 
 /// <summary>
-/// Full 3-elevation 3D presentation for Klamath Toxic Caves (<c>maps/klatoxcv.map</c>, Map 12 —
-/// Elevations 0, 1 and 2) using the authentic assembled Fallout 4 Toxic Caves mod cell
-/// (<c>Toxic Cave v1.esp</c> -> <c>AAAToxiccave01</c>, converted directly via <c>FalloutAssetPipeline</c>
-/// into <c>Assets/Klamath/ToxicCaves/ModCell/Kla_Tox_Mod_E{0,1,2}_{Floor,Walls,Props}.glb</c>):
+/// Full 3-elevation 3D presentation for Klamath Toxic Caves (<c>maps/klatoxcv.map</c>, Map 12):
 /// <list type="bullet">
-///   <item>Zero invented procedural walls or synthetic floors: every cave cliff, brick sewer corridor,
-///   HighTech military bunker room, glowing rad barrel, Wattz generator, elevator cab, robot pod,
-///   armory shelf, server bank, office desk, locker, pipe, vent, and the mod's custom
-///   <c>ElectronicLockPick1.nif</c> comes verbatim from <c>Toxic Cave v1.esp</c> at its authored
-///   3D coordinates, aligned onto Fallout 2's <c>klatoxcv.map</c> hex grid per elevation;</item>
-///   <item>Applies Fallout 2's circular <c>WallCutout</c> shader to every mod wall layer
-///   (<c>Kla_Tox_Mod_E*_Walls.glb</c>) while keeping floors (<c>Floor</c>) and interior set dressing
-///   (<c>Props</c>) solid, plus seamless glowing bubbling radioactive goo pools (<c>goop01..04</c>),
-///   toxic vapor plumes (<c>steam01</c>), animated interactive mod doors (<c>_klamathDoors</c>), and
-///   HD fire wall torch (<c>atorch1</c>);</item>
-///   <item>Preserves 100% of Fallout 2 RPU gameplay (<c>WorldKlamathGoo</c>, <c>WorldKlamathElevator</c>,
-///   <c>WorldKlamathSentry</c>, <c>WorldKlamathSmiley</c>), <c>[O]</c> Original Floor toggling, and
-///   Rule §13 Layer-4 3D picking across all 3 elevations.</item>
+///   <item><b>Elevation 0 (Sculpted 3D Cave Remake Architecture):</b> single continuous strictly-flat (<c>Y = 0</c>)
+///   4x4-subdivided PBR cave floor mesh (zero overlapping floor decals or white jagged fringes), reusable
+///   Blender-sculpted 100% solid double-sided 3D rock cliffs (<c>CaveKit_CliffWall_A/B/C</c>, <c>CaveKit_CliffCorner_A/B</c>)
+///   and foreground cutaway rims (<c>CaveKit_CliffRim_A/B</c>, <c>CaveKit_CliffRimCorner</c>) aligned physically 1:1
+///   to <c>klatoxcv.map</c> wall boundaries (zero invisible walls, zero pass-through walls), sculpted 3D ribbed
+///   corrugated steel &amp; timber mine bulkhead (<c>CaveKit_MineBulkhead</c>) with gooseneck lamp and animated wooden
+///   door, wall-hugging FO4 cave depth props, seamless glowing radioactive goo pools, and 100% physical FO4 3D props
+///   with pixel-accurate Layer-4 mesh picking (<c>RegisterKlamath3DPickForAsset</c>) and synchronized 3D navigation
+///   footprint blockers (<c>RegisterKlamath3DFootprintBlockers</c>);</item>
+///   <item><b>Elevations 1 &amp; 2:</b> preserved cleanly until their dedicated elevation passes.</item>
 /// </list>
 /// </summary>
 public partial class TemplePreview
 {
+    private const string KlamathToxicE0FloorShaderCode = @"
+shader_type spatial;
+render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_schlick_ggx;
+
+uniform sampler2D cave_albedo : source_color, filter_linear_mipmap, repeat_enable;
+uniform sampler2D cave_normal : hint_normal, filter_linear_mipmap, repeat_enable;
+uniform sampler2D cave_orm : filter_linear_mipmap, repeat_enable;
+
+uniform sampler2D mouth_albedo : source_color, filter_linear_mipmap, repeat_enable;
+uniform sampler2D mouth_normal : hint_normal, filter_linear_mipmap, repeat_enable;
+uniform sampler2D mouth_orm : filter_linear_mipmap, repeat_enable;
+
+uniform sampler2D rock_albedo : source_color, filter_linear_mipmap, repeat_enable;
+uniform sampler2D rock_normal : hint_normal, filter_linear_mipmap, repeat_enable;
+
+varying vec3 v_world_pos;
+varying vec4 v_vcol;
+
+float ktx_hash(vec2 p) {
+    p = fract(p * vec2(127.1, 311.7));
+    p += dot(p, p + 34.23);
+    return fract(p.x * p.y);
+}
+
+float ktx_noise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(
+        mix(ktx_hash(i), ktx_hash(i + vec2(1.0, 0.0)), f.x),
+        mix(ktx_hash(i + vec2(0.0, 1.0)), ktx_hash(i + vec2(1.0, 1.0)), f.x),
+        f.y);
+}
+
+float ktx_fbm(vec2 p) {
+    float v = 0.0;
+    float a = 0.55;
+    mat2 rot = mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8));
+    for (int i = 0; i < 3; i++) {
+        v += a * ktx_noise(p);
+        p = rot * p * 2.07 + vec2(9.4, 5.1);
+        a *= 0.45;
+    }
+    return v;
+}
+
+void vertex() {
+    v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+    v_vcol = COLOR;
+}
+
+void fragment() {
+    vec2 wp = v_world_pos.xz;
+    mat2 rot_uv = mat2(vec2(0.866, 0.500), vec2(-0.500, 0.866));
+    vec2 uv1 = wp * 0.42;
+    vec2 uv2 = (rot_uv * wp) * 0.23 + vec2(3.7, 1.9);
+
+    float macro = ktx_fbm(wp * 0.19);
+    float grit = ktx_noise(wp * 3.8) * 0.65 + ktx_noise(wp * 9.5 + 2.4) * 0.35;
+
+    // 1. Base subterranean damp rocky cave floor (anti-tiled dual-rotation FO4 cavefloormud01)
+    vec3 cave_a = mix(texture(cave_albedo, uv1).rgb, texture(cave_albedo, uv2).rgb, 0.36);
+    vec3 cave_n = normalize(mix(
+        texture(cave_normal, uv1).rgb * 2.0 - 1.0,
+        texture(cave_normal, uv2).rgb * 2.0 - 1.0,
+        0.34));
+    vec3 cave_o = texture(cave_orm, uv1).rgb;
+
+    vec3 col = cave_a * vec3(0.68, 0.63, 0.58) * mix(0.82, 1.15, macro) * mix(0.92, 1.08, grit);
+    vec3 nrm = cave_n;
+    float rough = clamp(cave_o.g * 0.88 + 0.14, 0.78, 0.96);
+    float ao = clamp(cave_o.r, 0.55, 1.0);
+
+    // 2. West cave mouth sunlit sandy gravel transition (COLOR.r — warm ochre dust, soft organic feather!)
+    float w_mouth = smoothstep(0.02, 0.90, v_vcol.r + (macro - 0.5) * 0.52);
+    if (w_mouth > 0.001) {
+        vec3 m_a = mix(texture(mouth_albedo, wp * 0.44).rgb, cave_a, 0.55);
+        vec3 m_n = normalize(mix(texture(mouth_normal, wp * 0.44).rgb * 2.0 - 1.0, cave_n, 0.50));
+        vec3 sand_col = m_a * vec3(1.06, 0.88, 0.66) * mix(0.88, 1.12, macro);
+        col = mix(col, sand_col, w_mouth);
+        nrm = normalize(mix(nrm, m_n, w_mouth));
+        rough = mix(rough, 0.92, w_mouth);
+    }
+
+    // 3. Slick wet dark mud & toxic green residue halo around Radioactive Goo Pools (COLOR.g)
+    float w_wet = clamp(v_vcol.g * (0.78 + 0.36 * grit), 0.0, 1.0);
+    if (w_wet > 0.001) {
+        vec3 wet_col = col * vec3(0.46, 0.58, 0.40) + vec3(0.015, 0.055, 0.010) * w_wet;
+        col = mix(col, wet_col, w_wet * 0.86);
+        rough = mix(rough, 0.22, w_wet * 0.85);
+    }
+
+    // 4. Soft grounded Wall-Foot Ambient Occlusion under sculpted 3D cave cliffs & rims (COLOR.b)
+    float w_foot = clamp(v_vcol.b, 0.0, 1.0);
+    col *= mix(1.0, 0.54, w_foot * 0.82);
+    ao *= mix(1.0, 0.58, w_foot);
+
+    // 5. Dark subterranean outer bedrock surrounding the carved cavern (COLOR.a -> cav4009/4010)
+    float w_outer = smoothstep(0.08, 0.82, v_vcol.a);
+    if (w_outer > 0.001) {
+        vec3 rk_a = texture(rock_albedo, wp * 0.34).rgb;
+        vec3 rk_n = texture(rock_normal, wp * 0.34).rgb * 2.0 - 1.0;
+        vec3 outer_col = rk_a * vec3(0.11, 0.10, 0.095) * mix(0.80, 1.18, macro);
+        col = mix(col, outer_col, w_outer);
+        nrm = normalize(mix(nrm, rk_n, w_outer * 0.75));
+        rough = mix(rough, 0.97, w_outer);
+        ao = mix(ao, 0.45, w_outer);
+    }
+
+    ALBEDO = col;
+    NORMAL_MAP = nrm * 0.5 + 0.5;
+    NORMAL_MAP_DEPTH = 1.15;
+    ROUGHNESS = rough;
+    METALLIC = 0.0;
+    SPECULAR = mix(0.32, 0.72, w_wet);
+    AO = ao;
+}
+";
+
     private const string KlamathToxicGooRiverShaderCode = @"
 shader_type spatial;
 render_mode blend_mix, depth_draw_never, cull_back, diffuse_burley, specular_schlick_ggx;
 
-uniform vec3 deep_color : source_color = vec3(0.06, 0.28, 0.04);
-uniform vec3 slime_color : source_color = vec3(0.22, 0.76, 0.10);
-uniform vec3 bubble_color : source_color = vec3(0.58, 1.00, 0.20);
+uniform vec3 deep_color : source_color = vec3(0.05, 0.26, 0.03);
+uniform vec3 slime_color : source_color = vec3(0.20, 0.74, 0.09);
+uniform vec3 bubble_color : source_color = vec3(0.56, 1.00, 0.18);
 
 varying vec3 v_world_pos;
 
@@ -66,24 +179,31 @@ void vertex() {
 void fragment() {
     vec2 p = UV * 2.0 - 1.0;
     vec2 wp = v_world_pos.xz;
-    float edge_warp = (g_noise(wp * 2.4) - 0.5) * 0.32 + (g_noise(wp * 5.8 + 4.3) - 0.5) * 0.14;
+    // Domain-warped organic smooth slime (zero blocky grid texels!)
+    vec2 warp = vec2(
+        g_noise(wp * 1.45 + vec2(TIME * 0.10, -TIME * 0.08)) - 0.5,
+        g_noise(wp * 1.45 + vec2(5.7 - TIME * 0.09, 3.1 + TIME * 0.11)) - 0.5);
+    float edge_warp = (g_noise(wp * 1.8 + warp * 0.9) - 0.5) * 0.38;
     float r = length(p) + edge_warp;
-    float mask = smoothstep(0.98, 0.56, r);
-    if (mask < 0.04) discard;
+    float mask = smoothstep(0.98, 0.28, r);
+    if (mask < 0.03) discard;
 
-    float flow1 = g_noise(wp * 1.45 + vec2(TIME * 0.14, -TIME * 0.11));
-    float flow2 = g_noise(wp * 3.10 + vec2(-TIME * 0.18, TIME * 0.15) + flow1 * 0.85);
-    float bubbles = smoothstep(0.73, 0.88, g_noise(wp * 5.6 + vec2(TIME * 0.22, TIME * 0.26)));
-    float froth = smoothstep(0.60, 0.85, flow2);
+    vec2 swp = wp + warp * 0.72;
+    float flow1 = g_noise(swp * 1.35 + vec2(TIME * 0.11, -TIME * 0.08));
+    float flow2 = g_noise(swp * 2.40 + vec2(-TIME * 0.13, TIME * 0.11) + flow1 * 0.65);
+    // Smooth organic circular caustic swirls instead of square high-freq noise pixels
+    float swirl = 0.5 + 0.5 * sin(swp.x * 3.8 + flow2 * 4.5 + TIME * 0.55) * cos(swp.y * 3.8 - flow1 * 4.2 - TIME * 0.48);
+    float bubbles = smoothstep(0.84, 0.97, swirl * flow2 * 1.25);
+    float froth = smoothstep(0.55, 0.86, flow2);
 
-    vec3 col = mix(deep_color, slime_color, flow1 * 0.55 + froth * 0.45);
-    col = mix(col, bubble_color, bubbles * 0.72);
+    vec3 col = mix(deep_color, slime_color, flow1 * 0.52 + froth * 0.48);
+    col = mix(col, bubble_color, bubbles * 0.65);
 
     ALBEDO = col;
-    ROUGHNESS = 0.14;
-    SPECULAR = 0.85;
-    EMISSION = (slime_color * (0.58 + 0.45 * flow2) + bubble_color * bubbles * 1.05) * mask;
-    ALPHA = clamp(mask * 0.94, 0.0, 0.94);
+    ROUGHNESS = 0.36;
+    SPECULAR = 0.18;
+    EMISSION = (slime_color * (0.48 + 0.36 * flow2) + bubble_color * bubbles * 0.80) * mask;
+    ALPHA = clamp(mask * 0.90, 0.0, 0.90);
 }
 ";
 
@@ -91,7 +211,7 @@ void fragment() {
 shader_type spatial;
 render_mode blend_mix, depth_draw_never, cull_disabled, unshaded;
 
-uniform vec3 steam_color : source_color = vec3(0.32, 0.42, 0.28);
+uniform vec3 steam_color : source_color = vec3(0.32, 0.46, 0.26);
 
 float s_hash(vec2 p) {
     p = fract(p * vec2(127.1, 311.7));
@@ -117,7 +237,7 @@ void fragment() {
     float puff = n1 * 0.62 + n2 * 0.38;
     float horiz = smoothstep(0.95, 0.18, x + (puff - 0.5) * 0.45);
     float vert = smoothstep(0.0, 0.22, y) * smoothstep(1.0, 0.25, y);
-    float alpha = horiz * vert * smoothstep(0.30, 0.78, puff) * 0.34;
+    float alpha = horiz * vert * smoothstep(0.30, 0.78, puff) * 0.32;
     if (alpha < 0.02) discard;
     ALBEDO = steam_color * mix(0.72, 1.15, puff);
     ALPHA = alpha;
@@ -125,6 +245,7 @@ void fragment() {
 ";
 
     private bool _klamathToxicCavesTest;
+    private Shader? _klamathToxicE0FloorShader;
     private Shader? _klamathToxicGooShader;
     private Shader? _klamathToxicSteamShader;
     private Node3D? _klamathToxicRoot;
@@ -132,6 +253,7 @@ void fragment() {
     private Node3D? _klamathToxicWallsNode;
     private Node3D? _klamathToxicPropsNode;
     private Node3D? _klamathToxicFxNode;
+    private KlamathToxicTerrainPlan? _klamathToxicPlan;
     private int _toxicPropCount, _toxicGooCount, _toxicMissingCount;
 
     private bool KlamathToxicTerrainActive => ArchitectureActive && !_useOriginalFloor
@@ -146,14 +268,12 @@ void fragment() {
         _klamathToxicWallsNode = null;
         _klamathToxicPropsNode = null;
         _klamathToxicFxNode = null;
+        _klamathToxicPlan = null;
         _toxicPropCount = _toxicGooCount = _toxicMissingCount = 0;
     }
 
     /// <summary>
-    /// Calibrated per-elevation alignment transform mapping the authentic <c>Toxic Cave v1.esp</c>
-    /// (<c>AAAToxiccave01</c>) mod cell GLBs (baked at 1/64 m/FO4u with pure rigid rotation) onto
-    /// Fallout 2's <c>klatoxcv.map</c> hex coordinates relative to <paramref name="origin"/>
-    /// (<c>PreviewLayout.Origin = FalloutGrid.HexCenter(EnteringTile)</c>).
+    /// Calibrated per-elevation alignment transform for Elevations 1 &amp; 2 until their dedicated sculpted rebuild passes.
     /// </summary>
     private static Transform3D GetToxicModLevelTransform(int elevation, GroundPoint origin)
     {
@@ -168,35 +288,846 @@ void fragment() {
             new Vector3(absX - (float)origin.X, 0.0f, absZ - (float)origin.Z));
     }
 
-    /// <summary>
-    /// Exact mod doorway anchors from <c>Toxic Cave v1.esp</c> (in baked mod GLB local coordinates)
-    /// so interactive animated FO4 doors snap cleanly inside the real mod doorframes.
-    /// </summary>
-    private static readonly (Vector3 LocalPos, WallAxis Axis, double Width, double Height)[] ToxicModDoorsE0 =
-    {
-        (new Vector3(0.0f, 0.0f, 12.0f), WallAxis.X, 1.32, 2.25), // BarnDoorSmR01 (Alcove Door)
-    };
-
     private static readonly (Vector3 LocalPos, WallAxis Axis, double Width, double Height)[] ToxicModDoorsE1 =
     {
-        (new Vector3(32.0f, 0.0f, -8.2645f), WallAxis.X, 1.90, 2.38), // ElevatorDoorOutUtility
-        (new Vector3(26.75f, 0.0f, 3.0f), WallAxis.X, 1.62, 2.34),    // HitDoorLg01 (Generator Room Door)
+        (new Vector3(32.0f, 0.0f, -8.2645f), WallAxis.X, 1.90, 2.38),
+        (new Vector3(26.75f, 0.0f, 3.0f), WallAxis.X, 1.62, 2.34),
     };
 
     private static readonly (Vector3 LocalPos, WallAxis Axis, double Width, double Height)[] ToxicModDoorsE2 =
     {
-        (new Vector3(3.25f, 0.0f, -19.5f), WallAxis.Z, 1.90, 2.38),   // ElevatorDoorOutUtility (opens -X into lobby)
-        (new Vector3(-1.0f, 0.0f, -17.75f), WallAxis.Z, 1.62, 2.34),  // Comm Room Entry Door
-        (new Vector3(-22.0f, 0.0f, -18.0f), WallAxis.X, 1.62, 2.34),  // Comm Server Annex Door
-        (new Vector3(2.0f, 0.0f, -9.0f), WallAxis.X, 1.62, 2.34),     // Central Hallway Entry Door
-        (new Vector3(-2.0f, 0.0f, -5.0f), WallAxis.Z, 1.62, 2.34),    // West Bay 1 Door
-        (new Vector3(-2.0f, 0.0f, 3.0f), WallAxis.Z, 1.62, 2.34),     // West Bay 2 Door
-        (new Vector3(-2.0f, 0.0f, 11.0f), WallAxis.Z, 1.62, 2.34),    // West Bay 3 Door
-        (new Vector3(3.0f, 0.0f, -8.0f), WallAxis.Z, 1.62, 2.34),     // East Bay 1 Door
-        (new Vector3(3.0f, 0.0f, 0.0f), WallAxis.Z, 1.62, 2.34),      // East Bay 2 Door
-        (new Vector3(3.0f, 0.0f, 8.0f), WallAxis.Z, 1.62, 2.34),      // East Bay 3 Door
-        (new Vector3(2.0f, 0.0f, 12.0f), WallAxis.X, 1.62, 2.34),     // South Vault Door
+        (new Vector3(3.25f, 0.0f, -19.5f), WallAxis.Z, 1.90, 2.38),
+        (new Vector3(-1.0f, 0.0f, -17.75f), WallAxis.Z, 1.62, 2.34),
+        (new Vector3(-22.0f, 0.0f, -18.0f), WallAxis.X, 1.62, 2.34),
+        (new Vector3(2.0f, 0.0f, -9.0f), WallAxis.X, 1.62, 2.34),
+        (new Vector3(-2.0f, 0.0f, -5.0f), WallAxis.Z, 1.62, 2.34),
+        (new Vector3(-2.0f, 0.0f, 3.0f), WallAxis.Z, 1.62, 2.34),
+        (new Vector3(-2.0f, 0.0f, 11.0f), WallAxis.Z, 1.62, 2.34),
+        (new Vector3(3.0f, 0.0f, -8.0f), WallAxis.Z, 1.62, 2.34),
+        (new Vector3(3.0f, 0.0f, 0.0f), WallAxis.Z, 1.62, 2.34),
+        (new Vector3(3.0f, 0.0f, 8.0f), WallAxis.Z, 1.62, 2.34),
+        (new Vector3(2.0f, 0.0f, 12.0f), WallAxis.X, 1.62, 2.34),
     };
+
+    private void BuildKlamathToxicCaves()
+    {
+        ClearKlamathToxicCavesState();
+        if (_layout == null || _campaign == null || _map == null || !ArchitectureActive
+            || !KlamathToxicCavesCatalog.IsKlamathToxicCavesMap(_campaign.CurrentMap))
+            return;
+
+        string TileArt(int id) => ArtName("art/tiles/tiles.lst", id);
+        string WallArt(PreviewObject o) => ArtName("art/walls/walls.lst", o.Source.Header.Fid & 0xFFF);
+        string SceneryArt(PreviewObject o) => ArtName("art/scenery/scenery.lst", o.Source.Header.Fid & 0xFFF);
+        string ItemArt(PreviewObject o) => ArtName("art/items/items.lst", o.Source.Header.Fid & 0xFFF);
+
+        if (_elevation == 0)
+        {
+            BuildKlamathToxicElevation0(TileArt, WallArt, SceneryArt, ItemArt);
+            return;
+        }
+
+        // Elevations 1 & 2 preserved cleanly until their dedicated elevation rebuild passes
+        BuildKlamathToxicLegacyModElevation(SceneryArt, ItemArt);
+    }
+
+    /// <summary>
+    /// Builds Elevation 0 using our true AAA sculpted 3D Cave Remake Architecture:
+    /// strictly-flat seamless 4x4 PBR cave floor + solid double-sided Blender-sculpted rock cliffs, corners &amp;
+    /// foreground cutaway rims aligned 1:1 to real blocked wall boundaries + sculpted corrugated mine bulkhead &amp;
+    /// gooseneck lamp + 100% physical FO4 props with Layer-4 mesh picking and synchronized navigation blockers.
+    /// </summary>
+    private void BuildKlamathToxicElevation0(
+        Func<int, string> tileArt,
+        Func<PreviewObject, string> wallArt,
+        Func<PreviewObject, string> sceneryArt,
+        Func<PreviewObject, string> itemArt)
+    {
+        if (_layout == null || _campaign == null) return;
+
+        var spriteCache = new Dictionary<(string List, int Fid, int Rot), SpriteSilhouette?>();
+        WallSegment[] ResolveFootprint(PreviewObject obj)
+        {
+            string list = obj.Kind == PreviewKind.Wall ? "art/walls/walls.lst" : "art/scenery/scenery.lst";
+            string folder = obj.Kind == PreviewKind.Wall ? "art/walls/" : "art/scenery/";
+            ObjectHeader h = obj.Source.Header;
+            string art = ArtName(list, h.Fid & 0xFFF);
+            var key = (list, h.Fid, h.Rotation);
+            if (!spriteCache.TryGetValue(key, out SpriteSilhouette? sprite))
+            {
+                try { sprite = art.Length == 0 ? null : SpriteSilhouette.Decode(_artLists!.Read(folder + art), h.Rotation); }
+                catch (Exception e) when (e is InvalidDataException or FileNotFoundException or KeyNotFoundException) { sprite = null; }
+                spriteCache[key] = sprite;
+            }
+            return sprite == null ? Array.Empty<WallSegment>() : WallFootprint.Of(sprite, h.Tile, h.X, h.Y, _layout.Origin, baseBand: 0);
+        }
+
+        _klamathToxicPlan = KlamathToxicCavesBuilder.Build(
+            _campaign.CurrentMap,
+            0,
+            _layout.Floors,
+            _layout.Objects,
+            _layout.Origin,
+            tileArt,
+            wallArt,
+            sceneryArt,
+            ResolveFootprint);
+
+        _klamathToxicRoot = new Node3D { Name = "KlamathToxicCaves_E0_Sculpted" };
+        _world.AddChild(_klamathToxicRoot);
+
+        // 1. Strictly-flat (Y=0) seamless 4x4-subdivided PBR Cave Floor + subterranean outer skirt
+        _klamathToxicFloorNode = new Node3D { Name = "KlamathToxicE0_FlatFloor" };
+        _klamathToxicRoot.AddChild(_klamathToxicFloorNode);
+        BuildKlamathToxicE0FloorMesh(_klamathToxicFloorNode, _klamathToxicPlan);
+
+        // 2. Solid double-sided Blender-sculpted 3D Cave Cliffs, Cutaway Rims, Corner Buttresses & Mine Bulkhead
+        _klamathToxicWallsNode = new Node3D { Name = "KlamathToxicE0_SculptedWalls" };
+        _klamathToxicRoot.AddChild(_klamathToxicWallsNode);
+        BuildKlamathToxicE0SculptedWalls(_klamathToxicWallsNode, _klamathToxicPlan);
+
+        // 3. Animated interactive wooden door snapped dead-center inside the sculpted Mine Bulkhead doorway (23107)
+        var pickShapeCache = new Dictionary<Mesh, Shape3D>();
+        var solidBounds = new List<(Aabb Bounds, float ShrinkMargin)>();
+        BuildKlamathToxicE0Doors(_klamathToxicRoot, _klamathToxicPlan, sceneryArt, pickShapeCache);
+
+        // 4. 100% physical FO4 3D props (barrels, glowing goo inside open barrels, locker, tables, crates, ladder pit,
+        //    cave rocks, pebbles, cave-mouth scrub) with exact Layer-4 3D mesh picking & footprint blockers!
+        _klamathToxicPropsNode = new Node3D { Name = "KlamathToxicE0_PhysicalProps" };
+        _klamathToxicRoot.AddChild(_klamathToxicPropsNode);
+        _klamathToxicFxNode = new Node3D { Name = "KlamathToxicE0_GooSteamLights" };
+        _klamathToxicRoot.AddChild(_klamathToxicFxNode);
+        BuildKlamathToxicE0PropsAndFx(_klamathToxicPropsNode, _klamathToxicFxNode, sceneryArt, itemArt, solidBounds, pickShapeCache);
+
+        // 5. Hide ALL provisional 2D/cube wall visuals on E0 (physical blocking stays 100% active on HexNavigation!)
+        foreach (PreviewObject obj in _layout.Objects)
+        {
+            if (obj.Kind == PreviewKind.Wall && _bodies.TryGetValue(obj.Source.Key, out StaticBody3D? wBody))
+                SuppressAllKlamathBodyVisuals(wBody);
+        }
+
+        // 6. Synchronize 3D solid prop footprints (barrels, locker, tables, crates) with HexNavigation!
+        RegisterKlamath3DFootprintBlockers(PrologueWorldMap.ToxicCaves, solidBounds);
+
+        GD.Print($"KLAMATH_TOXIC_3D_OK: mode=SCULPTED_CAVE_KIT, elev=0, tiles={_klamathToxicPlan.TileCount}, wallRuns={_klamathToxicPlan.WallRuns.Length}, corners={_klamathToxicPlan.Corners.Length}, doors={_klamathDoors.Count}, goo={_toxicGooCount}, props={_toxicPropCount}, blockers={solidBounds.Count}, missing={_toxicMissingCount}.");
+    }
+
+    private void BuildKlamathToxicE0FloorMesh(Node3D parent, KlamathToxicTerrainPlan plan)
+    {
+        if (plan.Indices.Length == 0) return;
+
+        int vCount = plan.Positions.Length / 3;
+        var verts = new Vector3[vCount];
+        var norms = new Vector3[vCount];
+        var uvs = new Vector2[vCount];
+        var cols = new Color[vCount];
+        for (int i = 0; i < vCount; i++)
+        {
+            verts[i] = new Vector3(plan.Positions[i * 3], plan.Positions[i * 3 + 1], plan.Positions[i * 3 + 2]);
+            norms[i] = new Vector3(plan.Normals[i * 3], plan.Normals[i * 3 + 1], plan.Normals[i * 3 + 2]);
+            uvs[i] = new Vector2(plan.Uvs[i * 2], plan.Uvs[i * 2 + 1]);
+            cols[i] = new Color(plan.VertexColors[i * 4], plan.VertexColors[i * 4 + 1], plan.VertexColors[i * 4 + 2], plan.VertexColors[i * 4 + 3]);
+        }
+
+        var arrays = new Godot.Collections.Array();
+        arrays.Resize((int)Mesh.ArrayType.Max);
+        arrays[(int)Mesh.ArrayType.Vertex] = verts;
+        arrays[(int)Mesh.ArrayType.Normal] = norms;
+        arrays[(int)Mesh.ArrayType.Tangent] = plan.Tangents;
+        arrays[(int)Mesh.ArrayType.TexUV] = uvs;
+        arrays[(int)Mesh.ArrayType.Color] = cols;
+        arrays[(int)Mesh.ArrayType.Index] = plan.Indices;
+
+        var mesh = _worldResources.Own(new ArrayMesh());
+        mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
+
+        _klamathToxicE0FloorShader ??= _resources.Own(new Shader { Code = KlamathToxicE0FloorShaderCode });
+        var mat = _worldResources.Own(new ShaderMaterial { Shader = _klamathToxicE0FloorShader });
+
+        Texture2D? LoadTex(string path) => ResourceLoader.Exists(path) ? ResourceLoader.Load<Texture2D>(path) : null;
+        string td = KlamathToxicCavesCatalog.ToxicTexDir;
+        const string dt = "res://Assets/Klamath/Downtown/Textures/";
+
+        if (LoadTex(td + "KlaTox_CaveFloor_albedo.png") is { } ca) mat.SetShaderParameter("cave_albedo", ca);
+        if (LoadTex(td + "KlaTox_CaveFloor_normal.png") is { } cn) mat.SetShaderParameter("cave_normal", cn);
+        if (LoadTex(td + "KlaTox_CaveFloor_orm.png") is { } co) mat.SetShaderParameter("cave_orm", co);
+
+        if (LoadTex(dt + "KlaStreet_FO4Rubble_albedo.png") is { } ma) mat.SetShaderParameter("mouth_albedo", ma);
+        if (LoadTex(dt + "KlaStreet_FO4Rubble_normal.png") is { } mn) mat.SetShaderParameter("mouth_normal", mn);
+        if (LoadTex(dt + "KlaStreet_FO4Rubble_orm.png") is { } mo) mat.SetShaderParameter("mouth_orm", mo);
+
+        if (LoadTex(td + "KlaTox_CaveRockWall_albedo.png") is { } ra) mat.SetShaderParameter("rock_albedo", ra);
+        if (LoadTex(td + "KlaTox_CaveRockWall_normal.png") is { } rn) mat.SetShaderParameter("rock_normal", rn);
+
+        parent.AddChild(new MeshInstance3D
+        {
+            Name = "KlamathToxicE0_TerrainMesh",
+            Mesh = mesh,
+            MaterialOverride = mat,
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+        });
+
+        // Seamless dark subterranean outer rock skirt extending far beyond map scroll bounds
+        var skirtMesh = _worldResources.Own(new PlaneMesh { Size = new Vector2(360f, 360f) });
+        var skirtMat = _worldResources.Own(new StandardMaterial3D
+        {
+            AlbedoColor = new Color("0f0e0d"),
+            Roughness = 0.98f,
+            Metallic = 0f
+        });
+        Vector3 midPt = _layout != null
+            ? Point(FalloutGrid.HexCenter(19510) - _layout.Origin, -0.06f)
+            : new Vector3(0f, -0.06f, 0f);
+        parent.AddChild(new MeshInstance3D
+        {
+            Name = "KlamathToxicOuterSkirt",
+            Mesh = skirtMesh,
+            MaterialOverride = skirtMat,
+            Position = midPt,
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+        });
+    }
+
+    private void BuildKlamathToxicE0SculptedWalls(Node3D parent, KlamathToxicTerrainPlan plan)
+    {
+        var tallCutoutBatches = new Dictionary<string, List<Transform3D>>(StringComparer.OrdinalIgnoreCase);
+        var rimSolidBatches = new Dictionary<string, List<Transform3D>>(StringComparer.OrdinalIgnoreCase);
+
+        static void AddBatch(Dictionary<string, List<Transform3D>> dict, string assetPath, Transform3D tf)
+        {
+            if (!dict.TryGetValue(assetPath, out var list))
+                dict[assetPath] = list = new List<Transform3D>();
+            list.Add(tf);
+        }
+
+        string[] tallCliffs =
+        {
+            KlamathToxicCavesCatalog.CaveCliffWallAAsset,
+            KlamathToxicCavesCatalog.CaveCliffWallBAsset,
+            KlamathToxicCavesCatalog.CaveCliffWallCAsset
+        };
+        string[] rimCliffs =
+        {
+            KlamathToxicCavesCatalog.CaveCliffRimAAsset,
+            KlamathToxicCavesCatalog.CaveCliffRimBAsset
+        };
+        string[] tallCorners =
+        {
+            KlamathToxicCavesCatalog.CaveCliffCornerAAsset,
+            KlamathToxicCavesCatalog.CaveCliffCornerBAsset
+        };
+
+        int segSeed = 1001;
+        foreach (KlamathToxicWallRun run in plan.WallRuns)
+        {
+            if (run.Style == KlamathToxicWallStyle.MineCorrugated)
+            {
+                // Place our sculpted double-sided 3D ribbed corrugated steel & timber mine bulkhead + gooseneck lamp!
+                KlamathToxicDoorOpening? door = run.Openings.FirstOrDefault()
+                    ?? plan.Doors.FirstOrDefault(d => d.Tile == KlamathToxicCavesCatalog.Elev0AlcoveDoorTile);
+                GroundPoint center = door != null
+                    ? door.Center
+                    : run.PointAt((run.From + run.To) * 0.5);
+                float runLen = 4.60f;
+                float yaw = run.Axis == WallAxis.X ? 0f : -Mathf.Pi * 0.5f;
+                var tf = new Transform3D(
+                    new Basis(Vector3.Up, yaw),
+                    Point(center, 0f));
+                AddBatch(tallCutoutBatches, KlamathToxicCavesCatalog.CaveMineBulkheadAsset, tf);
+
+                // Warm amber industrial gooseneck lamp pool illuminating the alcove bulkhead & doorway!
+                Vector3 lampPos = Point(center, 2.38f) + new Vector3(0f, 0f, 0.42f);
+                var bulbMesh = _worldResources.Own(new SphereMesh { Radius = 0.055f, Height = 0.11f });
+                var bulbMat = _worldResources.Own(new StandardMaterial3D
+                {
+                    AlbedoColor = new Color("ffd89a"),
+                    EmissionEnabled = true,
+                    Emission = new Color("ffab45"),
+                    EmissionEnergyMultiplier = 3.2f,
+                    Roughness = 0.3f
+                });
+                parent.AddChild(new MeshInstance3D
+                {
+                    Name = "MineBulkheadLampBulb",
+                    Mesh = bulbMesh,
+                    MaterialOverride = bulbMat,
+                    Position = lampPos + new Vector3(0.04f, -0.02f, -0.06f),
+                    CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+                });
+                var lampLight = new OmniLight3D
+                {
+                    Name = "MineBulkheadLampLight",
+                    Position = lampPos + new Vector3(0f, -0.18f, 0.25f),
+                    LightColor = new Color("ffbb6e"),
+                    LightEnergy = 1.65f,
+                    OmniRange = 7.8f,
+                    OmniAttenuation = 1.38f,
+                    ShadowEnabled = false,
+                    DistanceFadeEnabled = false
+                };
+                parent.AddChild(lampLight);
+                _klamathLights.Add(lampLight);
+
+                // Flank both ends of the corrugated mine bulkhead with weathered mine timber support braces!
+                float braceOff = runLen * 0.5f - 0.18f;
+                AddBatch(tallCutoutBatches, KlamathToxicCavesCatalog.CaveMineTimberBraceAsset,
+                    new Transform3D(new Basis(Vector3.Up, 0f), Point(center, 0f) + new Vector3(-braceOff, 0f, 0.12f)));
+                AddBatch(tallCutoutBatches, KlamathToxicCavesCatalog.CaveMineTimberBraceAsset,
+                    new Transform3D(new Basis(Vector3.Up, 0f), Point(center, 0f) + new Vector3(braceOff, 0f, 0.12f)));
+                continue;
+            }
+
+            if (run.Style is not (KlamathToxicWallStyle.CaveRock or KlamathToxicWallStyle.CaveRim))
+                continue;
+
+            bool isRim = run.Style == KlamathToxicWallStyle.CaveRim;
+            string[] variants = isRim ? rimCliffs : tallCliffs;
+            var targetDict = isRim ? rimSolidBatches : tallCutoutBatches;
+
+            // Tile sculpted 2.0m-pitch solid rock modules seamlessly along the run (0.32m built-in overlap welds joints!)
+            double len = Math.Max(0.95, run.Length);
+            int count = Math.Max(1, (int)Math.Ceiling(len / 1.88));
+            double pitch = len / count;
+            float baseYaw = run.Axis == WallAxis.X ? 0f : -Mathf.Pi * 0.5f;
+
+            for (int i = 0; i < count; i++)
+            {
+                segSeed++;
+                double along = run.From + (i + 0.5) * pitch;
+                GroundPoint pt = run.PointAt(along);
+                string assetPath = variants[(segSeed + i * 3) % variants.Length];
+
+                // Deterministic organic variation: subtle flip, height/depth modulation -> zero repetitive tiling!
+                // Clamp depth scale <= 0.98 and jitter <= 0.04m so rock faces stay strictly flush on the FO2 wall line!
+                float flipYaw = ((segSeed & 1) == 1) ? Mathf.Pi : 0f;
+                float sx = (float)Math.Clamp((pitch + 0.36) / 2.28, 0.52, 1.18);
+                float sy = 0.94f + HashFloat(segSeed, 17) * 0.14f;
+                float sz = 0.86f + HashFloat(segSeed, 31) * 0.12f;
+                float jitterPerp = (HashFloat(segSeed, 53) - 0.5f) * 0.08f;
+
+                Vector3 worldPos = Point(pt, 0f) + (run.Axis == WallAxis.X
+                    ? new Vector3(0f, 0f, jitterPerp)
+                    : new Vector3(jitterPerp, 0f, 0f));
+
+                var tf = new Transform3D(
+                    new Basis(Vector3.Up, baseYaw + flipYaw) * Basis.FromScale(new Vector3(sx, sy, sz)),
+                    worldPos);
+                AddBatch(targetDict, assetPath, tf);
+            }
+        }
+
+        // Seal EVERY corner, bend & cliff endpoint with sculpted solid 3D rock buttresses!
+        int cornerSeed = 4001;
+        foreach (KlamathToxicCornerJoint corner in plan.Corners)
+        {
+            cornerSeed++;
+            bool isRim = corner.Style == KlamathToxicWallStyle.CaveRim;
+            string assetPath = isRim
+                ? KlamathToxicCavesCatalog.CaveCliffRimCornerAsset
+                : tallCorners[cornerSeed % tallCorners.Length];
+            float yaw = HashFloat(cornerSeed, 23) * Mathf.Tau;
+            float sXZ = 0.92f + HashFloat(cornerSeed, 41) * 0.18f;
+            float sY = 0.95f + HashFloat(cornerSeed, 61) * 0.12f;
+            var tf = new Transform3D(
+                new Basis(Vector3.Up, yaw) * Basis.FromScale(new Vector3(sXZ, sY, sXZ)),
+                Point(corner.Center, 0f));
+            AddBatch(isRim ? rimSolidBatches : tallCutoutBatches, assetPath, tf);
+        }
+
+        // Subtle modern FO4 Toxic Caves wall-hugging storytelling props (strictly embedded in North rock cliffs — NEVER blocking walkable hexes!):
+        if (_layout != null)
+        {
+            Vector3 TilePt(int tile, float y = 0f) => Point(FalloutGrid.HexCenter(tile) - _layout.Origin, y);
+            // 1. Weathered mine timber braces framing the sunlit West Cave Entrance cliffs (row 87 north wall)
+            AddBatch(tallCutoutBatches, KlamathToxicCavesCatalog.CaveMineTimberBraceAsset,
+                new Transform3D(new Basis(Vector3.Up, 0f), TilePt(17538, 0f) + new Vector3(0f, 0f, 0.58f)));
+            AddBatch(tallCutoutBatches, KlamathToxicCavesCatalog.CaveMineTimberBraceAsset,
+                new Transform3D(new Basis(Vector3.Up, 0f), TilePt(17532, 0f) + new Vector3(0f, 0f, 0.58f)));
+
+            // 2. Corroded cast-iron drainage pipes emerging from the north rock cliff above the two radioactive goo pools!
+            AddBatch(tallCutoutBatches, KlamathToxicCavesCatalog.CaveWallPipeAsset,
+                new Transform3D(new Basis(Vector3.Up, 0f), TilePt(18105, 1.38f) + new Vector3(0f, 0f, 0.20f)));
+            AddBatch(tallCutoutBatches, KlamathToxicCavesCatalog.CaveWallPipeAsset,
+                new Transform3D(new Basis(Vector3.Up, 0f), TilePt(18490, 1.35f) + new Vector3(0f, 0f, 0.25f)));
+
+            // 3. Bioluminescent FO4 cave fungus tucked along damp cliff footings near the goo pools (strictly on wall edge!)
+            if (LoadArroyoAsset(KlamathToxicCavesCatalog.GlowingFungusAsset) is { } fungusAsset)
+            {
+                int[] fungusHexes = { 18105, 19713, 19895, 20080 };
+                foreach (int fh in fungusHexes)
+                {
+                    float fyaw = HashFloat(fh, 79) * Mathf.Tau;
+                    Transform3D ftf = GroundedTransform(fungusAsset, TilePt(fh, 0f) + new Vector3(0f, 0f, 0.35f), 0.42f, fyaw, sinkY: 0.02f);
+                    AddBatch(rimSolidBatches, KlamathToxicCavesCatalog.GlowingFungusAsset, ftf);
+                }
+            }
+        }
+
+        // Emit all sculpted tall walls with WallCutout and all foreground cutaway rims solid!
+        EmitKlamathMultiMeshBatches(parent, tallCutoutBatches, applyWallCutout: true, castShadow: true);
+        EmitKlamathMultiMeshBatches(parent, rimSolidBatches, applyWallCutout: false, castShadow: true);
+    }
+
+    private void BuildKlamathToxicE0Doors(
+        Node3D root,
+        KlamathToxicTerrainPlan plan,
+        Func<PreviewObject, string> sceneryArt,
+        Dictionary<Mesh, Shape3D> pickShapeCache)
+    {
+        if (_layout == null) return;
+        var doorsNode = new Node3D { Name = "KlamathToxicE0_Doors" };
+        _klamathDoorsNode = doorsNode;
+        root.AddChild(doorsNode);
+
+        foreach (PreviewObject doorObj in _layout.Objects)
+        {
+            if (doorObj.Kind != PreviewKind.Door) continue;
+            string art = sceneryArt(doorObj);
+            string doorPath = KlamathToxicCavesCatalog.DoorAsset(art);
+            ArroyoAsset? asset = LoadArroyoAsset(doorPath);
+            if (asset == null) { _toxicMissingCount++; continue; }
+
+            KlamathToxicDoorOpening? opening = plan.Doors.FirstOrDefault(d => d.SourceKey == doorObj.Source.Key);
+            WallAxis axis = opening?.Axis ?? WallAxis.X;
+            GroundPoint center = opening?.Center ?? doorObj.Position;
+            double width = opening?.Width ?? 1.24;
+            double height = opening?.Height ?? 2.24;
+
+            EmitKlamathToxicDoorInstance(doorsNode, doorObj, asset, axis, center, width, height, isElevatorDoor: false, isBunkerDoor: false, pickShapeCache);
+        }
+    }
+
+    private void EmitKlamathToxicDoorInstance(
+        Node3D doorsNode,
+        PreviewObject doorObj,
+        ArroyoAsset asset,
+        WallAxis axis,
+        GroundPoint center,
+        double width,
+        double height,
+        bool isElevatorDoor,
+        bool isBunkerDoor,
+        Dictionary<Mesh, Shape3D> pickShapeCache)
+    {
+        var pivot = new Node3D { Name = $"KlaToxDoor_{doorObj.Source.Offset}" };
+        doorsNode.AddChild(pivot);
+
+        float baseYaw = axis == WallAxis.X ? 0f : -Mathf.Pi * 0.5f;
+        Vector3 hingeOffset = axis == WallAxis.X
+            ? new Vector3(-(float)(width * 0.5), 0f, 0f)
+            : new Vector3(0f, 0f, -(float)(width * 0.5));
+        pivot.Position = Point(center, 0f) + hingeOffset;
+
+        Vector3 sz = asset.Bounds.Size;
+        bool meshLongZ = sz.Z > sz.X;
+        float meshWidth = MathF.Max(0.05f, meshLongZ ? sz.Z : sz.X);
+        float meshThick = MathF.Max(0.02f, meshLongZ ? sz.X : sz.Z);
+        float meshHeight = MathF.Max(0.05f, sz.Y);
+
+        float sx = (float)width / meshWidth;
+        float sy = (float)height / meshHeight;
+        float targetThick = isElevatorDoor ? 0.22f : (isBunkerDoor ? 0.18f : 0.10f);
+        float st = Math.Clamp(targetThick / meshThick, sx * 0.35f, sx * 2.40f);
+
+        var leaf = new Node3D { Name = "Leaf" };
+        pivot.AddChild(leaf);
+        leaf.Position = new Vector3((float)(width * 0.5), 0f, 0f);
+
+        float meshRot = meshLongZ ? Mathf.Pi * 0.5f : 0f;
+        Vector3 scaleVec = meshLongZ ? new Vector3(st, sy, sx) : new Vector3(sx, sy, st);
+        Vector3 centerOff = new(
+            -(asset.Bounds.Position.X + sz.X * 0.5f),
+            -asset.Bounds.Position.Y,
+            -(asset.Bounds.Position.Z + sz.Z * 0.5f));
+        Basis meshBasis = new Basis(Vector3.Up, meshRot) * Basis.FromScale(scaleVec);
+        var meshRootTf = new Transform3D(meshBasis, Vector3.Zero) * new Transform3D(Basis.Identity, centerOff);
+
+        foreach (ArroyoPart part in asset.Parts)
+        {
+            Material? doorMat = part.Material;
+            if (!isElevatorDoor && !isBunkerDoor && part.Material is BaseMaterial3D baseMat)
+            {
+                // Weather wdoor3.frm into dark rustic industrial wood matching MINEDOR corrugated bulkhead (gecko_e0_alcove_walls.png)
+                var weathered = _worldResources.Own((BaseMaterial3D)baseMat.Duplicate());
+                weathered.AlbedoColor = new Color(0.52f, 0.42f, 0.34f);
+                weathered.Roughness = MathF.Max(weathered.Roughness, 0.88f);
+                doorMat = weathered;
+            }
+            leaf.AddChild(new MeshInstance3D
+            {
+                Mesh = part.Mesh,
+                MaterialOverride = doorMat,
+                Transform = meshRootTf * part.Transform,
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.On
+            });
+        }
+
+        pivot.Rotation = new Vector3(0f, baseYaw, 0f);
+        bool alreadyOpen = _doors?.Get(doorObj.Source.Key)?.IsOpen == true;
+        var doorVisual = new KlamathDoorVisual(doorObj, pivot, baseYaw, IsFenceGate: false);
+        _klamathDoors[doorObj.Source.Key] = doorVisual;
+        if (alreadyOpen) PoseKlamathDoor(doorVisual, open: true);
+
+        Transform3D worldDoorTf = new Transform3D(new Basis(Vector3.Up, baseYaw), pivot.Position)
+            * new Transform3D(Basis.Identity, leaf.Position)
+            * meshRootTf;
+        RegisterKlamath3DPickForAsset(doorsNode, doorObj, "exit", asset, worldDoorTf, pickShapeCache);
+
+        float halfW = (float)(width * 0.5);
+        Vector3 dHalf = axis == WallAxis.X ? new Vector3(halfW, (float)(height * 0.5), 0.22f) : new Vector3(0.22f, (float)(height * 0.5), halfW);
+        Vector3 dCenter = Point(center, (float)(height * 0.5));
+        var doorPick = new KlamathInspectorProp(doorObj, new Aabb(dCenter - dHalf, dHalf * 2f), Point(center, 0f), baseYaw, MathF.Max(0.65f, halfW), "exit");
+        _klamathInspectorPose[doorObj.Source.Key] = doorPick;
+        _klamathInspectorPicks.Add(doorPick);
+
+        if (_bodies.TryGetValue(doorObj.Source.Key, out StaticBody3D? dBody))
+            SuppressAllKlamathBodyVisuals(dBody);
+    }
+
+    private void BuildKlamathToxicE0PropsAndFx(
+        Node3D propsNode,
+        Node3D fxNode,
+        Func<PreviewObject, string> sceneryArt,
+        Func<PreviewObject, string> itemArt,
+        List<(Aabb Bounds, float ShrinkMargin)> solidBounds,
+        Dictionary<Mesh, Shape3D> pickShapeCache)
+    {
+        if (_layout == null) return;
+
+        _klamathToxicGooShader ??= _resources.Own(new Shader { Code = KlamathToxicGooRiverShaderCode });
+        _klamathToxicSteamShader ??= _resources.Own(new Shader { Code = KlamathToxicSteamShaderCode });
+
+        var gooMat = _worldResources.Own(new ShaderMaterial { Shader = _klamathToxicGooShader });
+        var gooPlane = _worldResources.Own(new PlaneMesh { Size = new Vector2(2.08f, 2.08f) });
+        var steamMat = _worldResources.Own(new ShaderMaterial { Shader = _klamathToxicSteamShader });
+        var steamQuad = _worldResources.Own(new QuadMesh { Size = new Vector2(1.05f, 1.85f) });
+
+        // Glowing green goo cap disc seated inside the open top of every barrel7 (RadBarrelGoo)
+        var barrelGooDisk = _worldResources.Own(new CylinderMesh { TopRadius = 0.27f, BottomRadius = 0.27f, Height = 0.04f, RadialSegments = 16 });
+        var barrelGooMat = _worldResources.Own(new StandardMaterial3D
+        {
+            AlbedoColor = new Color("4eff26"),
+            EmissionEnabled = true,
+            Emission = new Color("48ff22"),
+            EmissionEnergyMultiplier = 2.4f,
+            Roughness = 0.14f,
+            Metallic = 0f
+        });
+
+        var batchesShadow = new Dictionary<string, List<Transform3D>>(StringComparer.OrdinalIgnoreCase);
+        var batchesNoShadow = new Dictionary<string, List<Transform3D>>(StringComparer.OrdinalIgnoreCase);
+        var gooPositions = new List<Vector3>();
+        var gooLightClusters = new List<Vector3>();
+
+        static void AddBatch(Dictionary<string, List<Transform3D>> dict, string path, Transform3D tf)
+        {
+            if (!dict.TryGetValue(path, out var list))
+                dict[path] = list = new List<Transform3D>();
+            list.Add(tf);
+        }
+
+        void RegisterPlacedProp(PreviewObject obj, string filterKey, ArroyoAsset asset, Transform3D tf, float yaw, bool solidBlocker, float shrink)
+        {
+            RegisterKlamath3DPickForAsset(propsNode, obj, filterKey, asset, tf, pickShapeCache);
+            Aabb wb = TransformAabb(asset.Bounds, tf);
+            Vector3 c = new(wb.Position.X + wb.Size.X * 0.5f, MathF.Max(0f, wb.Position.Y), wb.Position.Z + wb.Size.Z * 0.5f);
+            float rad = Math.Clamp(MathF.Max(wb.Size.X, wb.Size.Z) * 0.48f, 0.42f, 1.45f);
+            var rec = new KlamathInspectorProp(obj, wb, c, yaw, rad, filterKey);
+            _klamathInspectorPose[obj.Source.Key] = rec;
+            _klamathInspectorPicks.Add(rec);
+            if (solidBlocker)
+                solidBounds.Add((wb, shrink));
+        }
+
+        foreach (PreviewObject obj in _layout.Objects)
+        {
+            if (obj.Kind == PreviewKind.Scenery)
+            {
+                string art = sceneryArt(obj);
+                KlamathToxicPropSpec? spec = KlamathToxicCavesCatalog.TryResolveScenery(
+                    art, obj.Source.Header.Pid, obj.Source.Header.Tile, obj.Source.Offset, 0);
+
+                if (_bodies.TryGetValue(obj.Source.Key, out StaticBody3D? body))
+                    SuppressAllKlamathBodyVisuals(body);
+
+                if (spec == null || spec.Category == KlamathToxicPropCategory.SuppressOnly)
+                    continue;
+
+                if (spec.Category == KlamathToxicPropCategory.LightSourceOnly)
+                {
+                    // Warm sunlit daylight streaming into the West Cave Mouth (cols >= 125) vs subtle cave fill deeper inside
+                    int col = obj.Source.Header.Tile % 200;
+                    bool isEntranceLight = col >= 128;
+                    var light = new OmniLight3D
+                    {
+                        Name = $"ToxicE0Light_{obj.Source.Offset}",
+                        Position = Point(obj.Position, isEntranceLight ? 3.2f : 2.65f),
+                        LightColor = isEntranceLight ? new Color("ffe1b8") : new Color("c8bda8"),
+                        LightEnergy = isEntranceLight ? 1.55f : 0.72f,
+                        OmniRange = isEntranceLight ? 13.5f : 10.0f,
+                        OmniAttenuation = 1.35f,
+                        ShadowEnabled = false,
+                        DistanceFadeEnabled = false
+                    };
+                    fxNode.AddChild(light);
+                    _klamathLights.Add(light);
+                    _toxicPropCount++;
+                    continue;
+                }
+
+                if (spec.Category == KlamathToxicPropCategory.RadioactiveGoo)
+                {
+                    float yLift = 0.024f + (obj.Source.Offset % 7) * 0.0005f;
+                    Vector3 wp = Point(obj.Position, yLift);
+                    gooPositions.Add(wp);
+                    _toxicGooCount++;
+
+                    if (!gooLightClusters.Any(c => c.DistanceSquaredTo(wp) < 3.6f * 3.6f))
+                    {
+                        gooLightClusters.Add(wp);
+                        var gooLight = new OmniLight3D
+                        {
+                            Name = $"ToxicGooGlow_{obj.Source.Offset}",
+                            Position = wp + new Vector3(0f, 0.72f, 0f),
+                            LightColor = new Color("56ff3a"),
+                            LightEnergy = 1.15f,
+                            OmniRange = 6.4f,
+                            OmniAttenuation = 1.48f,
+                            ShadowEnabled = false,
+                            DistanceFadeEnabled = false
+                        };
+                        fxNode.AddChild(gooLight);
+                        _klamathLights.Add(gooLight);
+                    }
+
+                    var gooBounds = new Aabb(wp - new Vector3(0.62f, 0.04f, 0.62f), new Vector3(1.24f, 0.14f, 1.24f));
+                    var gooRec = new KlamathInspectorProp(obj, gooBounds, wp, 0f, 0.62f, "scenery");
+                    _klamathInspectorPose[obj.Source.Key] = gooRec;
+                    _klamathInspectorPicks.Add(gooRec);
+                    continue;
+                }
+
+                if (spec.Category == KlamathToxicPropCategory.ToxicSteam)
+                {
+                    Vector3 wp = Point(obj.Position, 0.94f);
+                    var steamRoot = new Node3D { Name = $"ToxicSteam_{obj.Source.Offset}", Position = wp };
+                    steamRoot.AddChild(new MeshInstance3D { Mesh = steamQuad, MaterialOverride = steamMat, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+                    steamRoot.AddChild(new MeshInstance3D { Mesh = steamQuad, MaterialOverride = steamMat, Rotation = new Vector3(0f, Mathf.Pi * 0.5f, 0f), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+                    fxNode.AddChild(steamRoot);
+                    _toxicPropCount++;
+                    continue;
+                }
+
+                if (spec.Category == KlamathToxicPropCategory.LadderDown)
+                {
+                    // Manmade subterranean ladder pit (20879): dark recessed shaft + FO4 manhole rim + real metal ladder!
+                    Vector3 wp = Point(obj.Position, 0f);
+                    var pitRoot = new Node3D { Name = $"ToxicE0_LadderDown_{obj.Source.Offset}", Position = wp };
+                    propsNode.AddChild(pitRoot);
+
+                    // Dark subterranean shaft interior disc flush with floor
+                    var holeMesh = _worldResources.Own(new CylinderMesh { TopRadius = 0.66f, BottomRadius = 0.66f, Height = 0.02f, RadialSegments = 24 });
+                    var holeMat = _worldResources.Own(new StandardMaterial3D { AlbedoColor = new Color("050504"), Roughness = 1.0f, Metallic = 0f });
+                    pitRoot.AddChild(new MeshInstance3D
+                    {
+                        Mesh = holeMesh,
+                        MaterialOverride = holeMat,
+                        Position = new Vector3(0f, 0.012f, 0f),
+                        CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+                    });
+
+                    // Stone/concrete rim collar around pit (Kla_Mall_ManholeOpen.glb has subterranean tube min.Y=-1.86..max.Y=+0.06,
+                    // so sink 1.72m underground to seat ONLY the iron collar ring cleanly +0.06m flush on the flat cave floor!)
+                    ArroyoAsset? rimAsset = LoadArroyoAsset(KlamathToxicCavesCatalog.ManholeOpenAsset);
+                    if (rimAsset != null)
+                    {
+                        float rimScale = 1.62f / MathF.Max(0.05f, MathF.Max(rimAsset.Bounds.Size.X, rimAsset.Bounds.Size.Z));
+                        float rimSink = MathF.Max(0f, -rimAsset.Bounds.Position.Y * rimScale);
+                        Transform3D rimTf = GroundedTransform(rimAsset, wp, 1.62f, 0.35f, sinkY: rimSink, scaleYMult: 1.0f);
+                        AddBatch(batchesShadow, KlamathToxicCavesCatalog.ManholeOpenAsset, rimTf);
+                        RegisterKlamath3DPickForAsset(propsNode, obj, "scenery", rimAsset, rimTf, pickShapeCache);
+                    }
+                    else
+                    {
+                        _toxicMissingCount++;
+                    }
+
+                    // Real FO4 metal ladder descending cleanly down into the pit against its NE inner rim (top rails rise ~0.48m above rim)!
+                    ArroyoAsset? ladderAsset = LoadArroyoAsset(KlamathToxicCavesCatalog.MetalLadderAsset);
+                    if (ladderAsset != null)
+                    {
+                        float ladScale = 0.56f / MathF.Max(0.05f, MathF.Max(ladderAsset.Bounds.Size.X, ladderAsset.Bounds.Size.Z));
+                        float ladTotalH = ladderAsset.Bounds.Size.Y * ladScale;
+                        float ladSink = MathF.Max(0f, ladTotalH - 0.52f);
+                        Transform3D ladTf = GroundedTransform(ladderAsset, wp + new Vector3(0.24f, 0f, -0.24f), 0.56f, -Mathf.Pi * 0.25f, sinkY: ladSink, scaleYMult: 1.0f);
+                        AddBatch(batchesShadow, KlamathToxicCavesCatalog.MetalLadderAsset, ladTf);
+                        RegisterKlamath3DPickForAsset(propsNode, obj, "scenery", ladderAsset, ladTf, pickShapeCache);
+                    }
+
+                    var pitBounds = new Aabb(wp - new Vector3(0.82f, 0.05f, 0.82f), new Vector3(1.64f, 0.95f, 1.64f));
+                    var pitRec = new KlamathInspectorProp(obj, pitBounds, wp, 0f, 0.82f, "scenery");
+                    _klamathInspectorPose[obj.Source.Key] = pitRec;
+                    _klamathInspectorPicks.Add(pitRec);
+                    _toxicPropCount++;
+                    continue;
+                }
+
+                if (string.IsNullOrEmpty(spec.AssetPath))
+                    continue;
+
+                ArroyoAsset? asset = LoadArroyoAsset(spec.AssetPath);
+                if (asset == null)
+                {
+                    _toxicMissingCount++;
+                    continue;
+                }
+
+                // Exact GECKO-audited pose & wall-snapping for Elevation 0 Alcove furniture (gecko_e0_alcove_nowalls.png!)
+                Vector3 pos = Point(obj.Position, spec.MountHeightY);
+                float yaw = spec.YawRadians;
+                float targetW = spec.TargetWidth;
+                float scaleY = spec.ScaleYMult;
+
+                if (obj.Source.Header.Tile == 24305) // tblrust3.frm — Rusted Metal Table in SE alcove corner
+                {
+                    pos += new Vector3(-0.68f, 0f, 0.08f); // clear East sculpted rock cliff face completely!
+                    yaw = 0.0f; // long edge matches gecko_e0_alcove_nowalls.png
+                    targetW = 1.60f;
+                }
+                else if (obj.Source.Header.Tile == 23710) // table3.frm — Broken Wooden Table beside Locker
+                {
+                    pos += new Vector3(0.24f, 0f, 0.44f);
+                    yaw = 0.55f;
+                    targetW = 1.05f;
+                }
+                else if (obj.Source.Header.Tile == 23705) // boxes2.frm — Stacked Wooden Crates against NE alcove wall
+                {
+                    pos += new Vector3(-0.56f, 0f, 0.16f); // clear East sculpted rock cliff face cleanly
+                    yaw = -0.35f;
+                    targetW = 0.96f;
+                }
+
+                // Compute scale matching TargetHeight when explicitly specified for upright furniture/barrels
+                if (spec.TargetHeight > 0.1f && asset.Bounds.Size.Y > 0.01f)
+                {
+                    float wMax = MathF.Max(0.05f, MathF.Max(asset.Bounds.Size.X, asset.Bounds.Size.Z));
+                    float uniformScale = targetW / wMax;
+                    float curH = asset.Bounds.Size.Y * uniformScale;
+                    if (curH > 0.01f)
+                        scaleY = Math.Clamp(spec.TargetHeight / curH, 0.55f, 1.65f);
+                }
+
+                Transform3D tf = GroundedTransform(asset, pos, targetW, yaw, sinkY: spec.SinkY, scaleYMult: scaleY);
+                AddBatch(spec.CastShadow ? batchesShadow : batchesNoShadow, spec.AssetPath, tf);
+
+                // Open Radioactive Goo Barrels (barrel7): add glowing green goo liquid inside the open rim!
+                if (spec.Category == KlamathToxicPropCategory.RadBarrelGoo)
+                {
+                    Aabb bWb = TransformAabb(asset.Bounds, tf);
+                    Vector3 topCenter = new(bWb.Position.X + bWb.Size.X * 0.5f, bWb.End.Y - 0.07f, bWb.Position.Z + bWb.Size.Z * 0.5f);
+                    fxNode.AddChild(new MeshInstance3D
+                    {
+                        Name = $"RadBarrelGooTop_{obj.Source.Offset}",
+                        Mesh = barrelGooDisk,
+                        MaterialOverride = barrelGooMat,
+                        Position = topCenter,
+                        CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+                    });
+                }
+
+                // Pixel-accurate Layer-4 3D mesh picking on every interactive / inspectable prop & rock!
+                bool registerPick = spec.Category is KlamathToxicPropCategory.RadBarrelClosed
+                    or KlamathToxicPropCategory.RadBarrelGoo
+                    or KlamathToxicPropCategory.Furniture
+                    or KlamathToxicPropCategory.Clutter
+                    or KlamathToxicPropCategory.CaveRock;
+                if (registerPick)
+                    RegisterPlacedProp(obj, "scenery", asset, tf, yaw, spec.SolidBlocker, spec.BlockerShrink);
+
+                _toxicPropCount++;
+            }
+            else if (obj.Kind == PreviewKind.Item)
+            {
+                int pid = obj.Source.Header.Pid;
+                string stem = KlamathCanyonCatalog.NormalizeStem(itemArt(obj));
+                bool isLocker = pid == KlamathToxicCavesCatalog.Locker5Pid || stem == "locker5";
+                if (!isLocker) continue;
+
+                if (_bodies.TryGetValue(obj.Source.Key, out StaticBody3D? body))
+                {
+                    SuppressAllKlamathBodyVisuals(body);
+                    body.SetMeta("prop_model", true);
+                }
+
+                const string rustyLockerPath = "res://Assets/Klamath/ToxicCaves/Kla_Tox_MilitaryLocker.glb";
+                ArroyoAsset? lockerAsset = LoadArroyoAsset(rustyLockerPath) ?? LoadArroyoAsset(KlamathToxicCavesCatalog.MilitaryLockerAsset);
+                if (lockerAsset == null) { _toxicMissingCount++; continue; }
+
+                // GECKO verified (gecko_e0_alcove_nowalls.png): upright tall rusted metal locker at 23712 against NW/SW alcove wall,
+                // louvered front door facing SE (+Z/+X into the alcove)!
+                Vector3 pos = Point(obj.Position, 0f) + new Vector3(0.18f, 0f, 0.22f);
+                float yaw = 0.22f; // Kla_Tox_MilitaryLocker front louvers face +Z -> slightly angled SE into alcove
+                float wMax = MathF.Max(0.05f, MathF.Max(lockerAsset.Bounds.Size.X, lockerAsset.Bounds.Size.Z));
+                float scaleY = Math.Clamp(1.88f / MathF.Max(0.05f, lockerAsset.Bounds.Size.Y * (0.76f / wMax)), 0.70f, 1.45f);
+                Transform3D tf = GroundedTransform(lockerAsset, pos, 0.76f, yaw, sinkY: 0.01f, scaleYMult: scaleY);
+                AddBatch(batchesShadow, ResourceLoader.Exists(rustyLockerPath) ? rustyLockerPath : KlamathToxicCavesCatalog.MilitaryLockerAsset, tf);
+                RegisterPlacedProp(obj, "item", lockerAsset, tf, yaw, solidBlocker: true, shrink: 0.12f);
+                _toxicPropCount++;
+            }
+        }
+
+        // Emit all physical E0 3D props cleanly via GPU MultiMesh batches!
+        EmitKlamathMultiMeshBatches(propsNode, batchesShadow, applyWallCutout: false, castShadow: true);
+        EmitKlamathMultiMeshBatches(propsNode, batchesNoShadow, applyWallCutout: false, castShadow: false);
+
+        // Emit seamless glowing radioactive goo pools!
+        if (gooPositions.Count > 0)
+        {
+            var gooMulti = _worldResources.Own(new MultiMesh
+            {
+                TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
+                Mesh = gooPlane,
+                InstanceCount = gooPositions.Count,
+                VisibleInstanceCount = gooPositions.Count
+            });
+            for (int i = 0; i < gooPositions.Count; i++)
+                gooMulti.SetInstanceTransform(i, new Transform3D(Basis.Identity, gooPositions[i]));
+            fxNode.AddChild(new MultiMeshInstance3D
+            {
+                Name = "ToxicGooRiverBatch",
+                Multimesh = gooMulti,
+                MaterialOverride = gooMat,
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+            });
+        }
+
+        // Dedicated subtle cavern ambient fill lights in East Ladder Chamber & South Alcove so sculpted rock strata shine!
+        void AddCaveFill(string name, int tile, float y, Color col, float energy, float range)
+        {
+            var l = new OmniLight3D
+            {
+                Name = name,
+                Position = Point(FalloutGrid.HexCenter(tile) - _layout.Origin, y),
+                LightColor = col,
+                LightEnergy = energy,
+                OmniRange = range,
+                OmniAttenuation = 1.42f,
+                ShadowEnabled = false,
+                DistanceFadeEnabled = false
+            };
+            fxNode.AddChild(l);
+            _klamathLights.Add(l);
+        }
+
+        AddCaveFill("CaveFill_WestTunnel", 18527, 2.8f, new Color("d8c3a2"), 0.85f, 11.5f);
+        AddCaveFill("CaveFill_NorthWestBay", 18109, 2.6f, new Color("9ab886"), 0.72f, 9.5f);
+        AddCaveFill("CaveFill_AlcoveInterior", 23908, 2.4f, new Color("e8bf8a"), 0.95f, 8.5f);
+        AddCaveFill("CaveFill_EastLadder", 20681, 2.7f, new Color("cbb89c"), 0.92f, 11.5f);
+    }
+
+    // -------------------------------------------------------------------------------------------------------------
+    // Elevations 1 & 2 (kept functional until their dedicated sculpted rebuild passes)
+    // -------------------------------------------------------------------------------------------------------------
 
     private Node3D? InstantiateToxicModLayer(string assetPath, string name, Transform3D levelTf, bool applyCutout, bool castShadows)
     {
@@ -234,34 +1165,21 @@ void fragment() {
         return instance;
     }
 
-    private void BuildKlamathToxicCaves()
+    private void BuildKlamathToxicLegacyModElevation(Func<PreviewObject, string> sceneryArt, Func<PreviewObject, string> itemArt)
     {
-        ClearKlamathToxicCavesState();
-        if (_layout == null || _campaign == null || _map == null || !ArchitectureActive
-            || !KlamathToxicCavesCatalog.IsKlamathToxicCavesMap(_campaign.CurrentMap))
-            return;
-
-        string SceneryArt(PreviewObject o) => ArtName("art/scenery/scenery.lst", o.Source.Header.Fid & 0xFFF);
-        string ItemArt(PreviewObject o) => ArtName("art/items/items.lst", o.Source.Header.Fid & 0xFFF);
-
+        if (_layout == null) return;
         Transform3D levelTf = GetToxicModLevelTransform(_elevation, _layout.Origin);
 
         _klamathToxicRoot = new Node3D { Name = $"KlamathToxicCavesMod_E{_elevation}" };
         _world.AddChild(_klamathToxicRoot);
 
-        // 1. Authentic Toxic Cave v1.esp Floor Layer + dark subterranean outer skirt
         _klamathToxicFloorNode = new Node3D { Name = $"KlamathToxicModFloor_E{_elevation}" };
         _klamathToxicRoot.AddChild(_klamathToxicFloorNode);
         if (InstantiateToxicModLayer(KlamathToxicCavesCatalog.ModCellFloorAsset(_elevation), "ModFloorMesh", levelTf, applyCutout: false, castShadows: true) is { } floorInst)
             _klamathToxicFloorNode.AddChild(floorInst);
 
         var skirtMesh = _worldResources.Own(new PlaneMesh { Size = new Vector2(300f, 300f) });
-        var skirtMat = _worldResources.Own(new StandardMaterial3D
-        {
-            AlbedoColor = new Color("100f0e"),
-            Roughness = 0.98f,
-            Metallic = 0f
-        });
+        var skirtMat = _worldResources.Own(new StandardMaterial3D { AlbedoColor = new Color("100f0e"), Roughness = 0.98f, Metallic = 0f });
         _klamathToxicFloorNode.AddChild(new MeshInstance3D
         {
             Name = "KlamathToxicOuterSkirt",
@@ -271,44 +1189,36 @@ void fragment() {
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
         });
 
-        // 2. Authentic Toxic Cave v1.esp Walls Layer (with Fallout 2 circular WallCutout!)
         if (InstantiateToxicModLayer(KlamathToxicCavesCatalog.ModCellWallsAsset(_elevation), $"KlamathToxicModWalls_E{_elevation}", levelTf, applyCutout: true, castShadows: true) is { } wallsInst)
         {
             _klamathToxicWallsNode = wallsInst;
             _klamathToxicRoot.AddChild(wallsInst);
         }
 
-        // 3. Authentic Toxic Cave v1.esp Props Layer (barrels, generator, pod, shelves, consoles, desks, lockers, ElectronicLockPick1!)
         if (InstantiateToxicModLayer(KlamathToxicCavesCatalog.ModCellPropsAsset(_elevation), $"KlamathToxicModProps_E{_elevation}", levelTf, applyCutout: false, castShadows: true) is { } propsInst)
         {
             _klamathToxicPropsNode = propsInst;
             _klamathToxicRoot.AddChild(propsInst);
         }
 
-        // 4. Interactive animated mod doors synced to FO2 _doors & _klamathDoors
         var pickShapeCache = new Dictionary<Mesh, Shape3D>();
-        BuildKlamathToxicDoors(_klamathToxicRoot, levelTf, SceneryArt, pickShapeCache);
+        BuildKlamathToxicLegacyModDoors(_klamathToxicRoot, levelTf, sceneryArt, pickShapeCache);
 
-        // 5. Dynamic FX (glowing radioactive goo rivers, toxic steam, wall torch fire, FO2 subterranean lights)
-        //    + suppress ALL provisional placeholder cubes + register Rule §13 Layer-4 3D picking on all interactive FO2 objects!
         _klamathToxicFxNode = new Node3D { Name = $"KlamathToxicFxAndPicks_E{_elevation}" };
         _klamathToxicRoot.AddChild(_klamathToxicFxNode);
-        BuildKlamathToxicEffectsAndPicking(_klamathToxicFxNode, SceneryArt, ItemArt, pickShapeCache);
+        BuildKlamathToxicLegacyEffectsAndPicking(_klamathToxicFxNode, sceneryArt, itemArt);
 
-        // Hide ALL provisional wall cubes on this elevation
         foreach (PreviewObject obj in _layout.Objects)
         {
             if (obj.Kind == PreviewKind.Wall && _bodies.TryGetValue(obj.Source.Key, out StaticBody3D? wBody))
                 SuppressAllKlamathBodyVisuals(wBody);
         }
 
-        // Keep original FO2 hex navigation intact (zero artificial blockers breaking mod corridors!)
         RegisterKlamath3DFootprintBlockers(PrologueWorldMap.ToxicCaves, new List<(Aabb, float)>());
-
         GD.Print($"KLAMATH_TOXIC_3D_OK: mode=FO4_MOD_CELL, elev={_elevation}, doors={_klamathDoors.Count}, goo={_toxicGooCount}, picks={_toxicPropCount}, missing={_toxicMissingCount}.");
     }
 
-    private void BuildKlamathToxicDoors(
+    private void BuildKlamathToxicLegacyModDoors(
         Node3D root,
         Transform3D levelTf,
         Func<PreviewObject, string> sceneryArt,
@@ -319,12 +1229,8 @@ void fragment() {
         _klamathDoorsNode = doorsNode;
         root.AddChild(doorsNode);
 
-        var modDoorList = (_elevation switch
-        {
-            0 => ToxicModDoorsE0,
-            1 => ToxicModDoorsE1,
-            _ => ToxicModDoorsE2,
-        }).Select(d => (WorldPos: levelTf * d.LocalPos, d.Axis, d.Width, d.Height)).ToList();
+        var modDoorList = (_elevation == 1 ? ToxicModDoorsE1 : ToxicModDoorsE2)
+            .Select(d => (WorldPos: levelTf * d.LocalPos, d.Axis, d.Width, d.Height)).ToList();
         var usedModDoors = new HashSet<int>();
 
         foreach (PreviewObject doorObj in _layout.Objects)
@@ -338,15 +1244,11 @@ void fragment() {
 
             bool isElevatorDoor = stem == "velev08";
             bool isBunkerDoor = stem is "brndor01" or "brndor02";
-
-            WallAxis axis = (_elevation == 2 && isElevatorDoor)
-                ? WallAxis.Z
-                : (stem == "brndor01" ? WallAxis.Z : WallAxis.X);
+            WallAxis axis = (_elevation == 2 && isElevatorDoor) ? WallAxis.Z : (stem == "brndor01" ? WallAxis.Z : WallAxis.X);
             double width = isElevatorDoor ? 1.88 : (isBunkerDoor ? 1.56 : 1.32);
             double height = isElevatorDoor ? 2.38 : (isBunkerDoor ? 2.32 : 2.24);
             GroundPoint center = doorObj.Position;
 
-            // Snap interactive door cleanly into the closest matching real FO4 mod doorway when nearby!
             int bestIdx = -1;
             double bestDist = 10.5;
             for (int i = 0; i < modDoorList.Count; i++)
@@ -355,11 +1257,7 @@ void fragment() {
                 var md = modDoorList[i];
                 if (md.Axis != axis) continue;
                 double d = Math.Sqrt(Math.Pow(md.WorldPos.X - center.X, 2) + Math.Pow(md.WorldPos.Z - center.Z, 2));
-                if (d < bestDist)
-                {
-                    bestDist = d;
-                    bestIdx = i;
-                }
+                if (d < bestDist) { bestDist = d; bestIdx = i; }
             }
             if (bestIdx >= 0)
             {
@@ -370,70 +1268,7 @@ void fragment() {
                 height = md.Height;
             }
 
-            var pivot = new Node3D { Name = $"KlaToxDoor_{doorObj.Source.Offset}" };
-            doorsNode.AddChild(pivot);
-
-            float baseYaw = axis == WallAxis.X ? 0f : -Mathf.Pi * 0.5f;
-            Vector3 hingeOffset = axis == WallAxis.X
-                ? new Vector3(-(float)(width * 0.5), 0f, 0f)
-                : new Vector3(0f, 0f, -(float)(width * 0.5));
-            pivot.Position = Point(center, 0f) + hingeOffset;
-
-            Vector3 sz = asset.Bounds.Size;
-            bool meshLongZ = sz.Z > sz.X;
-            float meshWidth = MathF.Max(0.05f, meshLongZ ? sz.Z : sz.X);
-            float meshThick = MathF.Max(0.02f, meshLongZ ? sz.X : sz.Z);
-            float meshHeight = MathF.Max(0.05f, sz.Y);
-
-            float sx = (float)width / meshWidth;
-            float sy = (float)height / meshHeight;
-            float targetThick = isElevatorDoor ? 0.22f : (isBunkerDoor ? 0.18f : 0.12f);
-            float st = Math.Clamp(targetThick / meshThick, sx * 0.35f, sx * 2.40f);
-
-            var leaf = new Node3D { Name = "Leaf" };
-            pivot.AddChild(leaf);
-            leaf.Position = new Vector3((float)(width * 0.5), 0f, 0f);
-
-            float meshRot = meshLongZ ? Mathf.Pi * 0.5f : 0f;
-            Vector3 scaleVec = meshLongZ ? new Vector3(st, sy, sx) : new Vector3(sx, sy, st);
-            Vector3 centerOff = new(
-                -(asset.Bounds.Position.X + sz.X * 0.5f),
-                -asset.Bounds.Position.Y,
-                -(asset.Bounds.Position.Z + sz.Z * 0.5f));
-            Basis meshBasis = new Basis(Vector3.Up, meshRot) * Basis.FromScale(scaleVec);
-            var meshRootTf = new Transform3D(meshBasis, Vector3.Zero) * new Transform3D(Basis.Identity, centerOff);
-
-            foreach (ArroyoPart part in asset.Parts)
-            {
-                leaf.AddChild(new MeshInstance3D
-                {
-                    Mesh = part.Mesh,
-                    MaterialOverride = part.Material,
-                    Transform = meshRootTf * part.Transform,
-                    CastShadow = GeometryInstance3D.ShadowCastingSetting.On
-                });
-            }
-
-            pivot.Rotation = new Vector3(0f, baseYaw, 0f);
-            bool alreadyOpen = _doors?.Get(doorObj.Source.Key)?.IsOpen == true;
-            var doorVisual = new KlamathDoorVisual(doorObj, pivot, baseYaw, IsFenceGate: false);
-            _klamathDoors[doorObj.Source.Key] = doorVisual;
-            if (alreadyOpen) PoseKlamathDoor(doorVisual, open: true);
-
-            Transform3D worldDoorTf = new Transform3D(new Basis(Vector3.Up, baseYaw), pivot.Position)
-                * new Transform3D(Basis.Identity, leaf.Position)
-                * meshRootTf;
-            RegisterKlamath3DPickForAsset(doorsNode, doorObj, "exit", asset, worldDoorTf, pickShapeCache);
-
-            float halfW = (float)(width * 0.5);
-            Vector3 dHalf = axis == WallAxis.X ? new Vector3(halfW, (float)(height * 0.5), 0.22f) : new Vector3(0.22f, (float)(height * 0.5), halfW);
-            Vector3 dCenter = Point(center, (float)(height * 0.5));
-            var doorPick = new KlamathInspectorProp(doorObj, new Aabb(dCenter - dHalf, dHalf * 2f), Point(center, 0f), baseYaw, MathF.Max(0.65f, halfW), "exit");
-            _klamathInspectorPose[doorObj.Source.Key] = doorPick;
-            _klamathInspectorPicks.Add(doorPick);
-
-            if (_bodies.TryGetValue(doorObj.Source.Key, out StaticBody3D? dBody))
-                SuppressAllKlamathBodyVisuals(dBody);
+            EmitKlamathToxicDoorInstance(doorsNode, doorObj, asset, axis, center, width, height, isElevatorDoor, isBunkerDoor, pickShapeCache);
         }
     }
 
@@ -458,11 +1293,10 @@ void fragment() {
         _klamathInspectorPicks.Add(rec);
     }
 
-    private void BuildKlamathToxicEffectsAndPicking(
+    private void BuildKlamathToxicLegacyEffectsAndPicking(
         Node3D parent,
         Func<PreviewObject, string> sceneryArt,
-        Func<PreviewObject, string> itemArt,
-        Dictionary<Mesh, Shape3D> pickShapeCache)
+        Func<PreviewObject, string> itemArt)
     {
         if (_layout == null) return;
 
@@ -594,8 +1428,6 @@ void fragment() {
                 if (spec.Category == KlamathToxicPropCategory.SewerBrickPatch)
                     continue;
 
-                // Register clean Layer-4 3D pick box for every interactive/inspectable FO2 scenery object
-                // (Power Generator, Ladders, Robot Pod, Armory Shelves, Computers, Barrels, etc. already live in the mod cell!)
                 float pickW = Math.Clamp(spec.TargetWidth, 0.65f, 2.20f);
                 float pickH = Math.Clamp(spec.TargetHeight > 0.1f ? spec.TargetHeight : 0.90f, 0.45f, 2.30f);
                 Vector3 pickCenter = Point(obj.Position, spec.MountHeightY + pickH * 0.5f);
@@ -733,8 +1565,8 @@ void fragment() {
             }
 
             Assert(KlamathToxicActive && KlamathToxicTerrainActive && _klamathToxicWallsNode != null && _klamathToxicPropsNode != null,
-                $"Toxic Caves authentic FO4 mod cell did not load on elevation {elev}.");
-            Assert(_toxicMissingCount == 0, $"Missing {_toxicMissingCount} Toxic Caves mod assets on elevation {elev}.");
+                $"Toxic Caves 3D scene did not load on elevation {elev}.");
+            Assert(_toxicMissingCount == 0, $"Missing {_toxicMissingCount} Toxic Caves assets on elevation {elev}.");
             totalMissing += _toxicMissingCount;
             totalGoo += _toxicGooCount;
             totalProps += _toxicPropCount;
@@ -760,10 +1592,10 @@ void fragment() {
                 SetOriginalFloor(true);
                 await Frames(2);
                 Assert(!_klamathToxicFloorNode!.Visible && _originalFloor != null && _originalFloor.Visible,
-                    "Original floor toggle [O] did not swap Toxic Caves mod floor on elev 0.");
+                    "Original floor toggle [O] did not swap Toxic Caves floor on elev 0.");
                 SetOriginalFloor(false);
                 await Frames(2);
-                Assert(_klamathToxicFloorNode.Visible, "Disabling [O] did not restore Toxic Caves mod floor on elev 0.");
+                Assert(_klamathToxicFloorNode.Visible, "Disabling [O] did not restore Toxic Caves floor on elev 0.");
             }
 
             if (_klamathDoors.Count > 0)
@@ -779,9 +1611,13 @@ void fragment() {
             SetCameraFollow(false);
             if (elev == 0)
             {
+                // Verify real 3D mesh picking on ALL key E0 physical props (Rule §13)!
                 await AssertPick3D("LadderDown (20879)", o => o.Kind == PreviewKind.Scenery && o.Source.Header.Tile == KlamathToxicCavesCatalog.Elev0LadderDownTile && o.Source.Header.Pid == KlamathToxicCavesCatalog.LadderDownPid);
                 await AssertPick3D("AlcoveLocker (23712)", o => o.Kind == PreviewKind.Item && o.Source.Header.Tile == 23712);
                 await AssertPick3D("AlcoveDoor (23107)", o => o.Kind == PreviewKind.Door && o.Source.Header.Tile == KlamathToxicCavesCatalog.Elev0AlcoveDoorTile);
+                await AssertPick3D("RustedMetalTable (24305)", o => o.Kind == PreviewKind.Scenery && o.Source.Header.Tile == 24305);
+                await AssertPick3D("AlcoveCrates (23705)", o => o.Kind == PreviewKind.Scenery && o.Source.Header.Tile == 23705);
+                await AssertPick3D("RadGooBarrel (18107)", o => o.Kind == PreviewKind.Scenery && o.Source.Header.Tile == 18107 && o.Source.Header.Pid == 0x02000228);
             }
             else if (elev == 1)
             {
@@ -805,53 +1641,43 @@ void fragment() {
                 if (elev == 0)
                 {
                     _camera.Size = 24f;
-                    _focus = TilePt(19510);
+                    _focus = TilePt(19906);
                     UpdateCamera(); await Frames(4);
                     await Capture(Path.ChangeExtension(_capture, "e0-01-overview.png"));
 
-                    _camera.Size = 12.5f;
+                    _camera.Size = 15.5f;
+                    _focus = TilePt(18534);
+                    UpdateCamera(); await Frames(4);
+                    await Capture(Path.ChangeExtension(_capture, "e0-02-entrance.png"));
+
+                    _camera.Size = 11.5f;
                     _focus = TilePt(23508);
                     UpdateCamera(); await Frames(4);
-                    await Capture(Path.ChangeExtension(_capture, "e0-02-alcove.png"));
+                    await Capture(Path.ChangeExtension(_capture, "e0-03-alcove.png"));
 
-                    _camera.Size = 14.5f;
-                    _focus = TilePt(20879);
+                    _camera.Size = 13.5f;
+                    _focus = TilePt(19707);
                     UpdateCamera(); await Frames(4);
-                    await Capture(Path.ChangeExtension(_capture, "e0-03-ladder-down.png"));
+                    await Capture(Path.ChangeExtension(_capture, "e0-04-goo-barrels.png"));
+
+                    _camera.Size = 13.5f;
+                    _focus = TilePt(20881);
+                    UpdateCamera(); await Frames(4);
+                    await Capture(Path.ChangeExtension(_capture, "e0-05-ladder-down.png"));
                 }
                 else if (elev == 1)
                 {
-                    _camera.Size = 14.5f;
-                    _focus = TilePt(15546);
-                    UpdateCamera(); await Frames(4);
-                    await Capture(Path.ChangeExtension(_capture, "e1-01-ladder-torch.png"));
-
-                    _camera.Size = 22f;
-                    _focus = TilePt(17696);
-                    UpdateCamera(); await Frames(4);
-                    await Capture(Path.ChangeExtension(_capture, "e1-02-sewer-goo-tunnels.png"));
-
                     _camera.Size = 18.5f;
                     _focus = TilePt(17452);
                     UpdateCamera(); await Frames(4);
-                    await Capture(Path.ChangeExtension(_capture, "e1-03-bunker-vestibule-generator.png"));
+                    await Capture(Path.ChangeExtension(_capture, "e1-01-bunker-vestibule.png"));
                 }
                 else if (elev == 2)
                 {
-                    _camera.Size = 16.5f;
+                    _camera.Size = 18.5f;
                     _focus = TilePt(14880);
                     UpdateCamera(); await Frames(4);
-                    await Capture(Path.ChangeExtension(_capture, "e2-01-elevator-sentry-pod.png"));
-
-                    _camera.Size = 17.5f;
-                    _focus = TilePt(14896);
-                    UpdateCamera(); await Frames(4);
-                    await Capture(Path.ChangeExtension(_capture, "e2-02-comm-room.png"));
-
-                    _camera.Size = 22.5f;
-                    _focus = TilePt(19480);
-                    UpdateCamera(); await Frames(4);
-                    await Capture(Path.ChangeExtension(_capture, "e2-03-armory-bays-south.png"));
+                    await Capture(Path.ChangeExtension(_capture, "e2-01-elevator-sentry.png"));
                 }
             }
         }
@@ -861,6 +1687,6 @@ void fragment() {
         ChangeElevation(0);
         await Frames(2);
 
-        GD.Print($"KLAMATH_TOXIC_CAVES_TEST_OK: mode=FO4_MOD_CELL, elevations=3, doors={totalDoors}, goo={totalGoo}, picks={totalProps}, smiley={sawSmiley}, sentry={sawSentry}, missing={totalMissing}.");
+        GD.Print($"KLAMATH_TOXIC_CAVES_TEST_OK: mode=SCULPTED_E0, elevations=3, doors={totalDoors}, goo={totalGoo}, picks={totalProps}, smiley={sawSmiley}, sentry={sawSentry}, missing={totalMissing}.");
     }
 }

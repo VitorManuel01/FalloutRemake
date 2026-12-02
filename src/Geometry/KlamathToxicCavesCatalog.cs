@@ -100,8 +100,22 @@ public static class KlamathToxicCavesCatalog
     public const int Desk4Pid = 0x000000B8;
 
     private const string ToxicDir = "res://Assets/Klamath/ToxicCaves/";
+    public const string CaveKitDir = ToxicDir + "CaveKit/";
     public const string ToxicModCellDir = ToxicDir + "ModCell/";
     public const string ToxicTexDir = ToxicDir + "Textures/";
+
+    // Reusable sculpted solid 3D Cave Architecture Kit (Blender-sculpted, FO4 Cave Rock PBR, double-sided watertight)
+    public const string CaveCliffWallAAsset = CaveKitDir + "CaveKit_CliffWall_A.glb";
+    public const string CaveCliffWallBAsset = CaveKitDir + "CaveKit_CliffWall_B.glb";
+    public const string CaveCliffWallCAsset = CaveKitDir + "CaveKit_CliffWall_C.glb";
+    public const string CaveCliffCornerAAsset = CaveKitDir + "CaveKit_CliffCorner_A.glb";
+    public const string CaveCliffCornerBAsset = CaveKitDir + "CaveKit_CliffCorner_B.glb";
+    public const string CaveCliffRimAAsset = CaveKitDir + "CaveKit_CliffRim_A.glb";
+    public const string CaveCliffRimBAsset = CaveKitDir + "CaveKit_CliffRim_B.glb";
+    public const string CaveCliffRimCornerAsset = CaveKitDir + "CaveKit_CliffRimCorner.glb";
+    public const string CaveMineBulkheadAsset = CaveKitDir + "CaveKit_MineBulkhead.glb";
+    public const string CaveMineTimberBraceAsset = CaveKitDir + "CaveKit_MineTimberBrace.glb";
+    public const string CaveWallPipeAsset = CaveKitDir + "CaveKit_WallPipe.glb";
 
     public static string ModCellFloorAsset(int elevation) => $"{ToxicModCellDir}Kla_Tox_Mod_E{Math.Clamp(elevation, 0, 2)}_Floor.glb";
     public static string ModCellWallsAsset(int elevation) => $"{ToxicModCellDir}Kla_Tox_Mod_E{Math.Clamp(elevation, 0, 2)}_Walls.glb";
