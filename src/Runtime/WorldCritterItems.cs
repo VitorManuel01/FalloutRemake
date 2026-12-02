@@ -202,6 +202,7 @@ public sealed partial class WorldSession
     /// </summary>
     private void CommitFoeItems(CombatSession fight)
     {
+        KeepFightHands(fight);
         var where = new Dictionary<string, FightItem>(_fightItems, StringComparer.Ordinal);
         void Fail() => throw new InvalidOperationException("An item a critter used or picked up is no longer where the fight left it.");
         StoredItem StoredRow(StoredItemWith s) => _areas[s.SourceMap].Items.Stored.FirstOrDefault(r => s.Holds(r, CurrentMap))
@@ -279,6 +280,66 @@ public sealed partial class WorldSession
             }
         }
         _fightItems.Clear();
+    }
+
+    // A critter's right hand as its last fight left it (CE keeps the wielded item's flag in its inventory): the item key
+    // its next fight knows it by (its own, or stored:...), null for an empty hand.
+    private readonly Dictionary<(int Map, string Critter), string?> _critterHands = new();
+
+    /// <summary>
+    /// A fight starts with the hand the last one left (<see cref="_critterHands"/>): the item it held, when it still carries
+    /// it, with its ammunition; an empty hand, or a held item now gone, strikes naturally.
+    /// </summary>
+    private void KeepCritterHand(CombatantState foe, int map, MapObject critter)
+    {
+        if (_critterHands.TryGetValue((map, critter.Key), out string? key))
+        {
+            if (key != null && foe.CarriedWeapons.FirstOrDefault(w => w.ItemKey == key) is { } held)
+            {
+                foe.Weapon = held.Primary; foe.SecondMode = held.Secondary; foe.HeldItemKey = key;
+                foe.SecondModeAnimates = held.SecondaryAnimates;
+                if (foe.Ammunition.Count == 0) foe.Ammunition = CritterAmmunition(map, critter);
+            }
+            else
+            {
+                if (foe.HeldItemKey != null || foe.Weapon.IsItem) foe.Weapon = foe.NaturalWeapon ?? CombatWeapon.Unarmed();
+                foe.SecondMode = null; foe.HeldItemKey = null;
+            }
+        }
+        foe.HeldAtStart = foe.HeldItemKey;
+    }
+
+    // Applying a fight: a critter whose hand changed (it wielded another weapon, put its gun away, lost or threw what it
+    // held) keeps that hand. A weapon it picked up here is stored with it now (stored:<map>:<critter>:<item>).
+    private void KeepFightHands(CombatSession fight)
+    {
+        foreach (CombatantState foe in fight.Combatants.Where(c => !c.IsPlayer && !c.DudeParty && c.HeldItemKey != c.HeldAtStart))
+        {
+            string? key = foe.HeldItemKey;
+            if (key != null && _fightItems.TryGetValue(key, out FightItem? item))
+                key = item switch
+                {
+                    GroundItemAt g => $"stored:{g.SourceMap}:{foe.Id}:{g.ItemKey}",
+                    FloorItem f => $"stored:{CurrentMap}:{foe.Id}:{f.ItemKey}",
+                    StoredItemWith or OwnItem => key,
+                    _ => null,
+                };
+            else if (key != null && Current.Map.FindObject(foe.Id)?.Inventory.Any(e => e.Object.Key == key) != true) continue;
+            _critterHands[(CurrentMap, foe.Id)] = key;
+        }
+    }
+
+    private SavedCritterHand[]? CaptureCritterHands() => _critterHands.Count == 0 ? null
+        : _critterHands.OrderBy(p => p.Key.Map).ThenBy(p => p.Key.Critter, StringComparer.Ordinal).Select(p => new SavedCritterHand(p.Key.Map, p.Key.Critter, p.Value)).ToArray();
+
+    private void RestoreCritterHands(SavedCritterHand[]? saved)
+    {
+        foreach (SavedCritterHand hand in saved ?? Array.Empty<SavedCritterHand>())
+        {
+            if (hand == null || string.IsNullOrWhiteSpace(hand.Critter) || !_areas.ContainsKey(hand.Map) || hand.Item is { Length: 0 }
+                || !_critterHands.TryAdd((hand.Map, hand.Critter), hand.Item))
+                throw new InvalidDataException("Checkpoint critter hands name an unknown area or repeat a critter.");
+        }
     }
 
     private SavedCritterItems[]? CaptureCritterUsed()

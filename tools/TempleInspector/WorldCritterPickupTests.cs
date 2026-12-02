@@ -61,6 +61,33 @@ internal static class WorldCritterPickupTests
             Assert(restored.ContainerContents("map3:near-ant").Single(c => c.Source.Key == "map3:floor-knife").Quantity == 1
                 && restored.Current.Items.Contents("map3:floor-knife").All(c => c.Quantity == 0), "Restored.");
         });
+        check("a critter keeps the hand its fight left (CE keeps the wielded flag): the rocks it took in hand are in its hand next fight, through a checkpoint", () =>
+        {
+            var world = World();
+            var fight = Fight(world);
+            CombatantState ant = fight.Get("map3:near-ant");
+            fight.Cheats = new CombatCheats(PlayerInvulnerable: true);
+            for (int guard = 0; guard < 120 && !fight.Turn.Over && ant.HeldItemKey != "map3:ant-rocks"; guard++)
+            {
+                if (fight.Active is not { IsPlayer: true }) { CombatAi.TakeTurn(fight); continue; }
+                fight.Execute(CombatActionProposal.EndTurn("player"));
+            }
+            Assert(ant.HeldItemKey == "map3:ant-rocks" && ant.Weapon.Pid == 19, $"The ant wields its rocks ({ant.HeldItemKey}).");
+            // It then wants to stop (fleeing past max_dist): the dude ends the fight with it standing.
+            ant.Fleeing = true; ant.Disengaging = true;
+            while (fight.Active is not { IsPlayer: true } && !fight.Turn.Over) CombatAi.TakeTurn(fight);
+            Assert(fight.Execute(CombatActionProposal.LeaveCombat("player")).Status == CombatActionStatus.Ready && ant.Alive, "Ended with the ant standing.");
+            Assert(world.CommitCombat(fight) == CombatCommitStatus.Ready, "Applied.");
+            const string Kept = "map3:ant-rocks";
+            Assert(Saved(world).Combat!.CritterHands is [{ Map: 3, Critter: "map3:near-ant", Item: Kept }], "The hand is saved.");
+            var restored = WorldSession.Restore(_ => Map(), new[] { 3, 126 }, Saved(world), "catalog", aiPackets: Packets);
+            var next = restored.BeginCombat(WorldCombatTests.NearAnt(restored),
+                CombatWeapon.Primary("Pistola", WeaponPrototypeData.Read(CombatTests.Pistol()), AmmoPrototypeData.Read(Jhp()), 12), new Low());
+            Assert(next.Get("map3:near-ant") is { HeldItemKey: Kept, Weapon.Pid: 19 }, $"The next fight starts with the rocks in hand ({next.Get("map3:near-ant").HeldItemKey}).");
+            restored.AbandonCombat();
+            Assert(WorldSession.Restore(_ => Map(), new[] { 3, 126 }, Saved(restored), "catalog", aiPackets: Packets) is { } again
+                && Saved(again).Combat!.CritterHands?.Single().Item == Kept, "Kept through another checkpoint.");
+        });
         check("units a critter that still lives threw lie on the ground: checkpoints keep them, and the dude picks them up", () =>
         {
             var world = World();

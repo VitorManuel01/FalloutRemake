@@ -52,7 +52,13 @@ public sealed record SavedCombat([property: JsonRequired] DefeatedCritter[] Defe
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SavedKlamathGeckoPelt[]? GeckoPelts = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SavedToxicGoo? ToxicGoo = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SavedRadiationSickness? RadiationSickness = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SavedCritterItems[]? CritterUsed = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SavedCritterItems[]? CritterUsed = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SavedCritterHand[]? CritterHands = null);
+/// <summary>
+/// A critter's right hand as a fight left it (optional, inside v14): <paramref name="Item"/> is its own inventory item's key
+/// or a stored item's key (stored:&lt;map&gt;:&lt;critter&gt;:&lt;item&gt;), null for an empty hand. Absent, the MAP's hand holds.
+/// </summary>
+public sealed record SavedCritterHand([property: JsonRequired] int Map, [property: JsonRequired] string Critter, string? Item);
 /// <summary>The dude's poison (optional, inside v13): level and game ticks until the next poison event.</summary>
 public sealed record SavedPoison([property: JsonRequired] int Level, [property: JsonRequired] int TicksLeft);
 /// <summary>v10: committed Arroyo elder dialogue state (choices, reaction, audited local/global variables, and optional repeat choices).</summary>

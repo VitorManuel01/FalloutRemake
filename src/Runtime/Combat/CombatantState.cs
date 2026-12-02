@@ -77,7 +77,7 @@ public sealed class CombatantState
     /// <summary>The weapon a creature put away out of ammunition (CE _inven_unwield): it keeps its load for the world.</summary>
     public CombatWeapon? PutAway { get; internal set; }
     /// <summary>Carried ammunition, in inventory order (reloads draw from it); the rounds left change as the fight goes.</summary>
-    public IReadOnlyList<CombatAmmo> Ammunition { get; init; } = Array.Empty<CombatAmmo>();
+    public IReadOnlyList<CombatAmmo> Ammunition { get; internal set; } = Array.Empty<CombatAmmo>();
     /// <summary>
     /// The weapons a creature carries, the held one included, in inventory order (CE _inven_find_type ITEM_TYPE_WEAPON):
     /// what _ai_search_inven_weap picks from when the AI switches weapons.
@@ -85,6 +85,8 @@ public sealed class CombatantState
     public IReadOnlyList<CarriedWeapon> CarriedWeapons { get; internal set; } = Array.Empty<CarriedWeapon>();
     /// <summary>The <see cref="CarriedWeapon.ItemKey"/> of the weapon in the creature's right hand (critterGetItem2); null with none.</summary>
     public string? HeldItemKey { get; internal set; }
+    /// <summary>The held item when the fight took it in (the world keeps the hand only when the fight changed it).</summary>
+    internal string? HeldAtStart { get; set; }
     /// <summary>
     /// A companion played by its packet: the carry weight its bag still takes (CE itemAdd refuses a pick-up past
     /// STAT_CARRY_WEIGHT). Null for everyone else, whose finds the fight does not weigh.

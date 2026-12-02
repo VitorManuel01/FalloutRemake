@@ -240,11 +240,19 @@ public sealed partial class WorldSession
         if (weapon == null) return null;
         try { second = LoadedWeapon(map, held.Object, data, second: true) is { IsSecondary: true } other ? other : null; }
         catch (InvalidDataException) { }
-        CombatAmmo[] ammunition = critter.Inventory.Where(e => (remaining == null || remaining.Contains(e.Object.Key))
+        return (weapon, second, CritterAmmunition(map, critter));
+    }
+
+    /// <summary>The ammunition stacks a critter carries (a merchant's, only those still in its stock), as its reloads see them.</summary>
+    internal CombatAmmo[] CritterAmmunition(int map, MapObject critter)
+    {
+        if (!_areas.TryGetValue(map, out WorldArea? area)) return Array.Empty<CombatAmmo>();
+        var remaining = KlamathCombatant(map, critter) != null
+            ? area.Items.Contents(critter.Key).Where(e => e.Quantity > 0).Select(e => e.Key).ToHashSet(StringComparer.Ordinal) : null;
+        return critter.Inventory.Where(e => (remaining == null || remaining.Contains(e.Object.Key))
                 && Box(map, e.Object) > 0 && OwnerRounds(map, critter.Key, e.Object) > 0)
             .Select(e => new CombatAmmo(AmmoKey(map, critter.Key, e.Object.Key), AmmoPrototypeData.Read(area.Items.PrototypeOf(e.Object)!), OwnerRounds(map, critter.Key, e.Object)))
             .ToArray();
-        return (weapon, second, ammunition);
     }
 
     private CarriedItem? AmmoByKey(string key)

@@ -656,7 +656,7 @@ public sealed partial class WorldSession
             || checkpoint.CatalogHash != catalogHash
             || checkpoint.Version < 10 && checkpoint.Combat != null || checkpoint.Version >= 10 && checkpoint.Combat == null
             || checkpoint.Version < 14 && (checkpoint.Combat?.Radiation != null || checkpoint.Combat?.GeckoPelts != null || checkpoint.Combat?.ToxicGoo != null
-                || checkpoint.Combat?.RadiationSickness != null || checkpoint.Combat?.CritterUsed != null)
+                || checkpoint.Combat?.RadiationSickness != null || checkpoint.Combat?.CritterUsed != null || checkpoint.Combat?.CritterHands != null)
             || checkpoint.Version < 10 && checkpoint.Elder != null
             || checkpoint.Version < 13 && checkpoint.Firearms != null
             || checkpoint.Version < 6 && checkpoint.Temple != null
@@ -735,6 +735,7 @@ public sealed partial class WorldSession
         candidate.RestoreMerchantCombat(checkpoint.Script);
         candidate.RestoreKlamathGeckoPelts(checkpoint.Combat?.GeckoPelts);
         candidate.RestoreCritterUsed(checkpoint.Combat?.CritterUsed);
+        candidate.RestoreCritterHands(checkpoint.Combat?.CritterHands);
         candidate.RestoreScorpionTails();
         foreach (var (area, rows) in bodyLoot) area.Items.RestoreBodyLoot(rows);
         // Script grants and takes act on carried items, which body loot completes; dropped or stored grants follow.

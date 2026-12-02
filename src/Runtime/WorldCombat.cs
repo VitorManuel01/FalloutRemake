@@ -271,7 +271,7 @@ public sealed partial class WorldSession
         ResetKlamathGeckos(); ResetScorpionTails();
         _goo = NoGooEffects; _fightGoo = null;
         _defeated.Clear(); _survivors.Clear(); _combatExperience = 0; _playerDamage = 0; _poison = PoisonState.None; _activeFight = null; ResetWandering();
-        _explosionStruck = null; _critterRuns.Clear();
+        _explosionStruck = null; _critterRuns.Clear(); _critterHands.Clear();
         _gameTime = CriticalRules.GameStartTicks; _playerCrippled = DamageFlags.None; ResetHands(); ResetDrugs(); ResetRadiationSickness();
     }
 
@@ -279,7 +279,7 @@ public sealed partial class WorldSession
         _poison.Active ? new SavedPoison(_poison.Level, _poison.TicksLeft) : null, _gameTime == CriticalRules.GameStartTicks ? null : _gameTime,
         _playerCrippled == DamageFlags.None ? null : (int)_playerCrippled, CaptureHands(),
         _radiation == 0 ? null : _radiation, CaptureKlamathGeckoPelts(), _goo == NoGooEffects ? null : _goo, CaptureRadiationSickness(),
-        CaptureCritterUsed());
+        CaptureCritterUsed(), CaptureCritterHands());
 
     // Older checkpoints were capped at 64. Admit every living critter authored on the loaded areas (classic CE lets the player attack any critter).
     private int CombatRecordLimit() => 64 + _areas.Values.Sum(a => a.Map.AllObjects.Count(o => (o.Header.Pid >> 24) == 1));
@@ -650,6 +650,7 @@ public sealed partial class WorldSession
             BeginCritterConditions(CurrentMap, effective, foe);
             EquipCarriedWeapons(foe, CurrentMap, source, effective.Header.Fid);
             EquipCarriedDrugs(foe, CurrentMap, source);
+            KeepCritterHand(foe, CurrentMap, effective);
             foe.Immobile = foe.Immobile || CombatantState.IsImmobile(source.Header.Pid, prototype.Fid);
             foe.Passive = encounter.PassiveKeys?.Contains(key) == true;
             if (!foe.Passive && encounter.UnawareKeys?.Contains(key) != true) MarkScriptAttack(CurrentMap, effective);
@@ -720,6 +721,7 @@ public sealed partial class WorldSession
         BeginCritterConditions(CurrentMap, foe, newcomer);
         EquipCarriedWeapons(newcomer, CurrentMap, foe, foe.Header.Fid);
         EquipCarriedDrugs(newcomer, CurrentMap, foe);
+        KeepCritterHand(newcomer, CurrentMap, foe);
         newcomer.Immobile = newcomer.Immobile || CombatantState.IsImmobile(foe.Header.Pid, prototype.Fid);
         return newcomer;
     }

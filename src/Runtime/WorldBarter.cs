@@ -107,8 +107,11 @@ public sealed partial class WorldSession
         return (critter.Flags & CritterBarter) != 0 ? (npc, critter) : null;
     }
 
-    private static string? BarterProtectedWeapon(MapObject npc, IEnumerable<ContainerItem> stock) =>
-        npc.Inventory.FirstOrDefault(entry => (entry.Object.Header.Flags & InRightHand) != 0)?.Object.Key
+    // The hand a fight left (_critterHands) replaces the MAP's: its own item, or none.
+    private string? BarterProtectedWeapon(MapObject npc, IEnumerable<ContainerItem> stock) =>
+        (_critterHands.TryGetValue((CurrentMap, npc.Key), out string? kept)
+            ? npc.Inventory.FirstOrDefault(entry => entry.Object.Key == kept)?.Object.Key
+            : npc.Inventory.FirstOrDefault(entry => (entry.Object.Header.Flags & InRightHand) != 0)?.Object.Key)
         ?? stock.FirstOrDefault(item => item.Quantity > 0 && item.Source.Subtype == WeaponPrototypeData.Subtype
             && (item.Source.Header.Flags & HexNavigation.Hidden) == 0)?.Key;
 
