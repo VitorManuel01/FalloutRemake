@@ -34,7 +34,6 @@ public partial class TemplePreview
     private readonly Dictionary<string, MessageTextFile?> _floatMsgFiles = new(StringComparer.OrdinalIgnoreCase);
     private readonly Random _floatSpeechRng = new();
     private bool _feargusFixedThanked;
-    private bool _mynocBridgeFloatShown;
     private int _hakuninWarnedStage;
     private double _approachFloatCooldown;
 
@@ -67,7 +66,6 @@ public partial class TemplePreview
         foreach (FloatingSpeechEntry entry in _floatingSpeech.Values)
             if (GodotObject.IsInstanceValid(entry.Label)) entry.Label.QueueFree();
         _floatingSpeech.Clear();
-        _mynocBridgeFloatShown = false;
         _hakuninWarnedStage = 0;
         _approachFloatCooldown = 0.25;
     }
@@ -275,22 +273,13 @@ public partial class TemplePreview
         if (_test || _checkingNavigation || InCombat || InspectorOpen || _campaign == null || _layout == null || _camera == null)
             return;
 
-        // 1) Mynoc on Arroyo Bridge (Map 5): acmynoc.int critter_p_proc @3282
-        if (_campaign.CurrentMap == 5 && !_mynocBridgeFloatShown
-            && _campaign.ScriptVariable(IntVariableScope.GameGlobal, ArroyoElderQuestProfile.TalkedToElderGlobal) == 0
-            && _campaign.ScriptVariable(IntVariableScope.GameGlobal, ArroyoHostilityProfile.EnemyGlobal) == 0)
+        // 1) Mynoc on Arroyo Bridge (Map 5): acmynoc.int critter_p_proc. The rule and GVAR 531 live in the runtime
+        // (WorldSession.MynocBridgeReminder); the scene only supplies tile_is_visible.
+        if (_campaign.CurrentMap == ArroyoMynoc.Map && _campaign.BridgeMynoc() is { } mynoc
+            && _campaign.MynocBridgeReminder(IsCritterVisibleOnScreen(mynoc.Key)) is { } reminder)
         {
-            PreviewObject? mynoc = _layout.Objects.FirstOrDefault(o =>
-                o.Kind == PreviewKind.Critter && o.Source.Header.Elevation == _elevation
-                && !_campaign.IsDefeated(5, o.Source.Key)
-                && (o.Source.Header.Pid == ArroyoNpcCatalog.MynocPid || ArroyoNpcCatalog.NormalizeScript(ScriptNameFor(o.Source)) == "acmynoc"));
-            if (mynoc != null && IsCritterVisibleOnScreen(mynoc.Source.Key) && CritterCanSeePlayer(mynoc.Source))
-            {
-                _mynocBridgeFloatShown = true;
-                string line = ReadDialogMessage("acmynoc.msg", 500) ?? "Have you talked to the Elder yet?";
-                ShowFloatingSpeech(mynoc.Source.Key, line, 8);
-                _hud.Modular.AppendLog("dialogue", $"Mynoc: \"{line}\"", repeat: true);
-            }
+            ShowFloatingSpeech(mynoc.Key, reminder, ArroyoMynoc.Color);
+            _hud.Modular.AppendLog("dialogue", $"Mynoc: \"{reminder}\"", repeat: true);
         }
 
         // 2) Hakunin in Arroyo Village (Map 4): ahhakun.int critter_p_proc @5062/@5132/@5202 (chest theft warnings)

@@ -207,6 +207,7 @@ public static class ArroyoHostilityReport
         if (!equal || restored.SpawnedCritters.Count != geckos.Length) throw new InvalidOperationException("The hostility save did not restore equal.");
         var refusal = Refusal(Load, catalog, profile, packets, prototypes);
         var strolls = Strolls(Load, catalog, profile, packets, prototypes);
+        var mynoc = MynocReminder(Load, catalog, profile, packets, prototypes);
         return new
         {
             Status = "ARROYO_HOSTILITY_OK",
@@ -220,6 +221,7 @@ public static class ArroyoHostilityReport
             BrahminDrink = BrahminDrink(Load, catalog, packets, prototypes.Get, profile, rpu),
             TempleScorpionTails = TempleScorpionTails(Load, catalog, packets, prototypes.Get, profile, rpu),
             Strolls = strolls,
+            MynocReminder = mynoc,
             Flight = new { Villager = fleer.Key, Caught = spotted, From = fleer.Header.Tile, To = ranTo, Lvar5 = new[] { fleeBefore, fleeAfter } },
             Refusal = refusal,
             Planting = new { Villager = villager.Key, Plant = plant, Retake = retake, End = plantEnd, LeftOn = survivor.Key, Left = left, LeftEnd = leftEnd },
@@ -247,6 +249,35 @@ public static class ArroyoHostilityReport
             (0, 5) => _direction++ % 6,
             _ => min,
         };
+    }
+
+    /// <summary>
+    /// Mynoc's bridge reminder (WorldArroyoMynoc): with his tile off screen nothing happens; on screen and seeing the dude he
+    /// floats message 500 once, GVAR 531 (GVAR_TALKED_TO_ELDER) becomes 1 and the save keeps it, so he never repeats it.
+    /// </summary>
+    private static object MynocReminder(Func<int, MapDocument> load, MapCatalog catalog, ScriptDialogueProfile profile, IReadOnlyDictionary<int, AiPacket> packets, PrototypeCatalog prototypes)
+    {
+        var world = new WorldSession(load, ArroyoPrologue.Maps, 3, aiPackets: packets, runtimePrototype: prototypes.Get, scriptProfile: () => profile);
+        world.StartNewGame(PlayerCharacter.Create("Escolhido", new Special(5, 6, 5, 7, 5, 7, 5), Array.Empty<CharacterTrait>(), new[] { 4, 14, 13 }, 25, 0));
+        Travel(world, 126); Travel(world, 4); Travel(world, ArroyoMynoc.Map);
+        MapObject mynoc = world.BridgeMynoc() ?? throw new InvalidOperationException("The bridge has no verified Mynoc.");
+        var nav = world.Current.Doors.Navigation(mynoc.Header.Elevation);
+        int beside = Enumerable.Range(0, 6).Select(d => FalloutGrid.Neighbor(mynoc.Header.Tile, (mynoc.Header.Rotation + d) % 6)).OfType<int>()
+            .First(h => nav.Walkable(h) && !nav.IsExit(h));
+        world.Current.Travel.Arrive(new(ArroyoMynoc.Map, mynoc.Header.Elevation, beside, 0));
+        int Talked(WorldSession w) => w.ScriptVariable(IntVariableScope.GameGlobal, ArroyoMynoc.TalkedToElder);
+        if (world.MynocBridgeReminder(tileOnScreen: false) != null || Talked(world) != 0)
+            throw new InvalidOperationException("Mynoc reminded the dude with his tile off screen.");
+        WorldSession Reload(WorldSession w) => WorldSession.Restore(load, ArroyoPrologue.Maps, CheckpointFile.Decode(CheckpointFile.Encode(w.Capture(catalog.Source.Sha256))),
+            catalog.Source.Sha256, 3, aiPackets: packets, runtimePrototype: prototypes.Get, scriptProfile: () => profile);
+        string? line = world.MynocBridgeReminder(tileOnScreen: true);
+        string expected = profile.Message(ArroyoMynoc.Messages, ArroyoMynoc.Reminder);
+        if (line != expected || string.IsNullOrWhiteSpace(line) || Talked(world) != 1 || world.MynocBridgeReminder(tileOnScreen: true) != null)
+            throw new InvalidOperationException($"Mynoc's reminder: \"{line}\" (expected \"{expected}\"), GVAR 531 = {Talked(world)}.");
+        var restored = Reload(world);
+        if (Talked(restored) != 1 || restored.MynocBridgeReminder(tileOnScreen: true) != null)
+            throw new InvalidOperationException("The save lost GVAR 531 or let Mynoc repeat the reminder.");
+        return new { Mynoc = mynoc.Key, Line = line, Global531 = 1, OffScreen = "silent", Repeats = false, KeptOnLoad = true };
     }
 
     /// <summary>

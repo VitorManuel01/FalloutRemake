@@ -1011,7 +1011,7 @@ public static class KlamathTalkReport
                 if (Hurt(w)) throw new InvalidOperationException($"Sulik starts the healing fixture at his chem_use threshold ({Hp(w)}/{max}).");
                 var skillRuns = new List<object>();
                 int firstBefore = Hp(w);
-                for (int attempt = 0; attempt < 8 && Hp(w) < max; attempt++)
+                for (int attempt = 0; attempt < 40 && Hp(w) < max; attempt++) // the roll is random: a low First Aid may miss many times
                 {
                     var (ticks, before, after) = Heal(w);
                     (int lo, int hi) = ticks == 36000 ? (10, 25) : ticks == 9000 ? (5, 15) : throw new InvalidOperationException($"Node1001 by skill took {ticks} ticks.");
