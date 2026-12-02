@@ -94,6 +94,8 @@ public interface IIntScriptHost
     int ObjectPid(IntObject obj) => throw new InvalidDataException("obj_pid outside the subset.");
     int CritterState(IntObjectKind who) => throw new InvalidDataException("critter_state outside the subset.");
     int SetCritterTrait(IntObjectKind who, int type, int trait, int value) => throw new InvalidDataException("critter_add_trait outside the subset.");
+    /// <summary>use_obj_on_obj(item, target) (CE opUseObjectOnObject): self uses an item handle on the target.</summary>
+    void UseItemOn(IntObject item, IntObjectKind target) => throw new InvalidDataException("use_obj_on_obj outside the subset.");
 }
 
 /// <summary>
@@ -142,7 +144,7 @@ public sealed class IntDialogueMachine
         _program = program ?? throw new ArgumentNullException(nameof(program));
         _host = host ?? throw new ArgumentNullException(nameof(host));
         _code = program.Instructions.ToDictionary(i => i.Offset);
-        RunInitialisation();
+        _globals.AddRange(InitialGlobals(program, _code));
         // CE keeps a loaded script's globals between its procedures (they are not in the save): the instance's last values.
         if (globals != null && globals.Count == _globals.Count) { _globals.Clear(); _globals.AddRange(globals); }
     }
@@ -151,30 +153,35 @@ public sealed class IntDialogueMachine
     /// <summary>The script's own global variables after this run.</summary>
     public IReadOnlyList<IntValue> Globals => _globals.ToArray();
 
-    private void RunInitialisation()
+    /// <summary>The script's own globals as a freshly loaded program holds them (its header block).</summary>
+    public static IReadOnlyList<IntValue> InitialGlobals(IntProgram program) =>
+        InitialGlobals(program ?? throw new ArgumentNullException(nameof(program)), program.Instructions.ToDictionary(i => i.Offset));
+
+    private static List<IntValue> InitialGlobals(IntProgram program, IReadOnlyDictionary<int, IntInstruction> code)
     {
         // The header block: set_global marks the global base, then the initial values are pushed until the jump to the loop.
-        int pc = _program.CodeOffset; int? globalBase = null;
-        for (int guard = 0; guard < 4096 && _code.TryGetValue(pc, out var i); guard++)
+        var data = new List<IntValue>();
+        int pc = program.CodeOffset; int? globalBase = null;
+        for (int guard = 0; guard < 4096 && code.TryGetValue(pc, out var i); guard++)
         {
             pc = i.Offset + i.Length;
             switch (i.Opcode)
             {
-                case 0x802C: globalBase = _data.Count; break;
-                case 0xC001: _data.Add(new(i.OperandBits!.Value)); break;
-                case 0x9001: _data.Add(new(0, StringAt(i.OperandBits!.Value))); break;
+                case 0x802C: globalBase = data.Count; break;
+                case 0xC001: data.Add(new(i.OperandBits!.Value)); break;
+                case 0x9001: data.Add(new(0, StringAt(program, i.OperandBits!.Value))); break;
                 case 0x8002: case 0x8003: case 0x800D: case 0x8000: break;
                 case 0x8004: case 0x8010:
-                    if (globalBase is int g) _globals.AddRange(_data.Skip(g));
-                    _data.Clear(); return;
+                    return globalBase is int g ? data.Skip(g).ToList() : new List<IntValue>();
                 default: throw new InvalidDataException($"Unsupported INT initialisation opcode 0x{i.Opcode:X4} at {i.Offset}.");
             }
         }
         throw new InvalidDataException("INT initialisation did not reach its jump.");
     }
-    private string StringAt(int offset)
+    private string StringAt(int offset) => StringAt(_program, offset);
+    private static string StringAt(IntProgram program, int offset)
     {
-        try { return _program.StringAt(offset); }
+        try { return program.StringAt(offset); }
         catch (InvalidDataException) { return ""; }
     }
 
@@ -443,7 +450,15 @@ public sealed class IntDialogueMachine
             case 0x813C: { int amount = PopInt(), skill = PopInt(); var who = PopWho(); _host.ModifySkill(who, skill, amount); return true; }
             case 0x8123: Push(_host.Poison(PopWho())); return true;
             case 0x8122: { int amount = PopInt(); var who = PopWho(); _host.AdjustPoison(who, amount); return true; }
-            case 0x80E8: { int amount = PopInt(); var who = PopWho(); _host.Heal(who, amount); return true; }
+            // critter_heal (CE opCritterHeal) pushes critterAdjustHitPoints's result: 0 for a critter.
+            case 0x80E8: { int amount = PopInt(); var who = PopWho(); _host.Heal(who, amount); Push(0); return true; }
+            case 0x8145:
+            {
+                // use_obj_on_obj(item, target): the target is popped first.
+                var target = PopWho(); var item = Pop();
+                if (item.Object is not { Kind: IntObjectKind.Item } handle) { reason = "use_obj_on_obj outside an item"; return false; }
+                _host.UseItemOn(handle, target); return true;
+            }
             case 0x80EA: Push(_host.GameTime); return true;
             case 0x8101: Push(_host.CurrentMap); return true;
             case 0x80B4: { int max = PopInt(), min = PopInt(); Push(_host.Random(min, max)); return true; }

@@ -84,9 +84,10 @@ public sealed partial class WorldSession
             && GlobalValue(KlamathGrazing.RustleQuest) == KlamathGrazing.Success);
 
     // kcdunton.map_enter_p_proc: rustle_status (@12328) sets var 16 when GVAR 179, 180 or 182 is 1 and clears it when
-    // GVAR 77, 76, 70, 188 or 184 is 1; should_i_be_here (@12658) shows or hides the brother by it. Nothing else runs it
-    // while the map stays loaded (scamper needs a timer the Grazing never queues), so the brothers who saw Torr diverted
-    // stay until the dude leaves: their talk (var 10 = 3 on map 14) then reaches Node008 and pays the cut there.
+    // GVAR 77, 76, 70, 188 or 184 is 1; should_i_be_here (@12658) shows or hides the brother by it. While the map stays
+    // loaded only scamper runs it again (their critter_p_proc's timer, WorldKlamathGrazingDuntons), which GVAR 77 = 1 keeps
+    // from starting, so the brothers who saw Torr diverted stay until the dude leaves: their talk (var 10 = 3 on map 14)
+    // then reaches Node008 and pays the cut there.
     private bool GrazingDuntonsAtEntry() =>
         (GlobalValue(KlamathGrazing.Rustling) == 1 || GlobalValue(KlamathGrazing.DuntonJob) == 1 || GlobalValue(KlamathGrazing.GuardStatus) == KlamathGrazing.Active)
         && GlobalValue(KlamathGrazing.HerdStatus) != KlamathGrazing.HerdRustled && GlobalValue(KlamathGrazing.Enemy) != 1
@@ -105,7 +106,8 @@ public sealed partial class WorldSession
         {
             KlamathGrazing.Actor.Brahmin => GrazingHerdMoved(),
             KlamathGrazing.Actor.Torr => !GrazingDutyRequested() || GrazingVariable(KlamathGrazing.TorrPresent) != 1,
-            KlamathGrazing.Actor.Dunton => !GrazingDuntonsAtEntry() && !GrazingJustRustled(),
+            // A Dunton running to 13915 stays drawn until its scamper timer hides it.
+            KlamathGrazing.Actor.Dunton => !GrazingDuntonsAtEntry() && !GrazingJustRustled() && !GrazingDuntonScampering(actor.Key),
             _ => false,
         };
         if (hidden) return actor with { Header = actor.Header with { Flags = actor.Header.Flags | HexNavigation.Hidden } };

@@ -142,7 +142,9 @@ public sealed partial class WorldSession
         {
             UpdateGrazingTorrAnger();
             AdvanceBrahminDung(ticks, random);
-            return AdvanceKlamathAmbientScripts(ticks, random, reserved);
+            string[] fled = ticks > 0 ? AdvanceGrazingDuntons(reserved) : Array.Empty<string>();
+            string[] moved = AdvanceKlamathAmbientScripts(ticks, random, reserved);
+            return fled.Length == 0 ? moved : moved.Concat(fled).Distinct(StringComparer.Ordinal).ToArray();
         }
         finally { AdvanceTrespassTimers(ticks); }
     }

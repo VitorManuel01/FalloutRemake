@@ -961,6 +961,108 @@ public static class KlamathTalkReport
             if (returnDistance is < 1 or > 4 || returnedFollower.State.GetValueOrDefault("hp") != mallHealth.After)
                 throw new InvalidOperationException("Returning to Downtown changed Sulik's health or left him away from the player.");
 
+            // AI audit, Sulik's consumables (KlamathSulikHealing): the party menu's Node1001 by skill (no item), with a Stimpak of
+            // his bag, and held by map_update_p_proc's flag (global 2) once he is hurt to his chem_use threshold.
+            object SulikHealing(WorldSession w)
+            {
+                const int stimpakPid = 40, minute = 600;
+                string key = sulik.Key;
+                Prototype stimpak = prototypes.Get(stimpakPid);
+                int max = DerivedCombatStats.FromCritter(CritterPrototypeData.Read(prototypes.Get(KlamathSulik.Pid))).MaxHitPoints;
+                int Hp(WorldSession x) => x.EffectiveObject(x.CurrentMap, x.PartyMembers().Single(m => m.Key == key)).State.GetValueOrDefault("hp", max);
+                int Bag(WorldSession x) => x.CompanionItems(key).Where(i => i.Source.Header.Pid == stimpakPid).Sum(i => i.Quantity);
+                int chem = w.CombatControl(key)!.ChemUse, threshold = chem switch { 1 => 60, 2 => 30, 3 or 4 => 50, _ => -1 };
+                bool Hurt(WorldSession x) => threshold >= 0 && 100 * Hp(x) / max <= threshold;
+                void Hit(WorldSession x)
+                {
+                    var encounter = x.FindManualEncounter(x.Location) ?? throw new InvalidOperationException("No manual encounter for Sulik's wound.");
+                    var fight = x.BeginCombat(encounter, x.PlayerWeapon(), new SeededCombatRandom(17));
+                    var ally = fight.Combatants.Single(c => c.Id == key && c.PartyMember);
+                    fight.ApplyExplosion(ally.Hex, 0, 8, 8);
+                    if (!ally.Alive || fight.Execute(CombatActionProposal.LeaveCombat("player")).Status != CombatActionStatus.Ready
+                        || x.CommitCombat(fight) != CombatCommitStatus.Ready)
+                        throw new InvalidOperationException("Sulik's healing fixture wound did not commit.");
+                }
+                void GiveStimpak(WorldSession x)
+                {
+                    MapObject owner = x.Current.Map.AllObjects.First(o => o.Header.Pid >> 24 == 1 && o.Header.Sid != -1 && o.Key != key);
+                    var source = new MapObject($"grant:script:{x.CurrentMap}:{owner.Key}:{stimpakPid}", -1, 0, 0, owner.ContainerElevation,
+                        new ObjectHeader(-1, -1, 0, 0, 0, 0, 0, 0, stimpak.Fid, 0, owner.Header.Elevation, stimpak.Pid, 0, 0, 0, 0, -1, -1),
+                        0, 0, 0, stimpak.Subtype, new Dictionary<string, int>(), Array.Empty<InventoryEntry>());
+                    x.Current.Items.GrantScriptItem(owner.Key, source, stimpak, 1);
+                    var carried = x.Carried.First(c => c.Source.Header.Pid == stimpakPid);
+                    if (x.GiveCompanionItem(key, carried, 1) != ItemTakeStatus.Ready) throw new InvalidOperationException("The Stimpak did not reach Sulik's bag.");
+                }
+                // One Node1001 from the party menu; the game time and HP it changed.
+                (long Ticks, int Before, int After) Heal(WorldSession x)
+                {
+                    var view = Begin(x, sulik);
+                    long t0 = x.GameTime; int before = Hp(x);
+                    if (!Pick(x, ref view, "Node1001")) throw new InvalidOperationException($"Sulik's menu did not offer Node1001 at {before}/{max} HP: {string.Join(", ", view.OptionProcedureNames)}.");
+                    Finish(x, view, sulikProgram);
+                    return (x.GameTime - t0, before, Hp(x));
+                }
+                var drug = DrugPrototypeData.Read(stimpak);
+                bool rolled = drug.Stats[0] == DrugPrototypeData.RandomStat;
+                int stimMin = drug.Immediate[0], stimMax = rolled ? drug.Immediate[1] : drug.Immediate[0];
+
+                // 1. The skill branch (no item, no flag): an hour for Doctor or 15 minutes for First Aid, 10–25 or 5–15 HP.
+                while (Hp(w) == max) Hit(w);
+                if (Hurt(w)) throw new InvalidOperationException($"Sulik starts the healing fixture at his chem_use threshold ({Hp(w)}/{max}).");
+                var skillRuns = new List<object>();
+                int firstBefore = Hp(w);
+                for (int attempt = 0; attempt < 8 && Hp(w) < max; attempt++)
+                {
+                    var (ticks, before, after) = Heal(w);
+                    (int lo, int hi) = ticks == 36000 ? (10, 25) : ticks == 9000 ? (5, 15) : throw new InvalidOperationException($"Node1001 by skill took {ticks} ticks.");
+                    int gain = after - before;
+                    if (gain != 0 && (gain < Math.Min(lo, max - before) || gain > Math.Min(hi, max - before)))
+                        throw new InvalidOperationException($"Node1001 by skill healed {gain} HP ({before}/{max}, {ticks} ticks).");
+                    skillRuns.Add(new { Ticks = ticks, Before = before, After = after });
+                    if (gain > 0) break;
+                }
+                if (skillRuns.Count == 0 || Hp(w) == firstBefore) throw new InvalidOperationException("Node1001 never healed Sulik by skill.");
+                w = Reload(w, "Sulik healed by skill");
+
+                // 2. A Stimpak of his bag: one unit leaves it, no time passes, its HP land with the talk.
+                while (Hp(w) == max) Hit(w);
+                if (Hurt(w)) throw new InvalidOperationException("Sulik reached his chem_use threshold before the Stimpak step.");
+                GiveStimpak(w);
+                var stim = Heal(w);
+                if (stim.Ticks != 0 || Bag(w) != 0 || stim.After - stim.Before < Math.Min(stimMin, max - stim.Before) || stim.After - stim.Before > Math.Min(stimMax, max - stim.Before))
+                    throw new InvalidOperationException($"Sulik's Stimpak: {stim.Ticks} ticks, bag {Bag(w)}, HP {stim.Before} → {stim.After} (range {stimMin}–{stimMax}).");
+                w = Reload(w, "Sulik used a Stimpak");
+
+                // 3. map_update_p_proc: at the threshold a game minute makes him take the Stimpak himself (no talk) and raises
+                // global 2, under which Node1001's skill branch skips its game_time_advance; Node1001 then clears the flag.
+                var wounds = 0;
+                if (threshold >= 0)
+                {
+                    while (!Hurt(w)) { Hit(w); wounds++; }
+                    GiveStimpak(w);
+                    int unaided = Hp(w);
+                    w.AdvanceTime(minute);
+                    int auto = Hp(w) - unaided;
+                    if (Bag(w) != 0 || auto < Math.Min(stimMin, max - unaided) || auto > Math.Min(stimMax, max - unaided))
+                        throw new InvalidOperationException($"map_update_p_proc at {unaided}/{max} HP: bag {Bag(w)}, healed {auto} (range {stimMin}–{stimMax}).");
+                    while (Hp(w) == max) Hit(w);
+                    var quiet = Heal(w);
+                    if (quiet.Ticks != 0) throw new InvalidOperationException($"Node1001 under map_update_p_proc's flag advanced {quiet.Ticks} ticks.");
+                    (long Ticks, int Before, int After)? timed = null;
+                    if (Hp(w) < max && !Hurt(w))
+                    {
+                        timed = Heal(w);
+                        if (timed.Value.Ticks is not (36000 or 9000)) throw new InvalidOperationException($"Node1001 after the cleared flag advanced {timed.Value.Ticks} ticks.");
+                    }
+                    w = Reload(w, "Sulik's own Stimpak");
+                    return new { Status = "SULIK_HEALING_OK", MaxHitPoints = max, ChemUse = chem, Threshold = threshold, Skill = skillRuns,
+                        Stimpak = new { stim.Before, stim.After, Range = new[] { stimMin, stimMax } },
+                        MapUpdate = new { Wounds = wounds, Before = unaided, After = unaided + auto, QuietTicks = quiet.Ticks, TimedTicks = timed?.Ticks } };
+                }
+                return new { Status = "SULIK_HEALING_OK", MaxHitPoints = max, ChemUse = chem, Threshold = threshold, Skill = skillRuns,
+                    Stimpak = new { stim.Before, stim.After, Range = new[] { stimMin, stimMax } }, MapUpdate = (object?)null };
+            }
+
             var stored = world.CompanionItems(sulik.Key).Single(Matches);
             if (stored.Quantity != 1 || world.TakeCompanionItem(sulik.Key, stored, 1) != ItemTakeStatus.Ready)
                 throw new InvalidOperationException("The saved spear could not be returned from Sulik's bag.");
@@ -971,7 +1073,8 @@ public static class KlamathTalkReport
             if (world.Carried.Where(Matches).Sum(c => c.Quantity) != 1 || world.CompanionItems(sulik.Key).Any(Matches))
                 throw new InvalidOperationException("The returned spear did not survive save/load as a single unit.");
             var combatControl = CombatControl(world);
-            return new { Status = "SULIK_RECRUITMENT_OK", CombatControl = combatControl, Sulik = sulik.Key, Funds = new { Elder = elderCaps, RatCaves = caveCaps, Downtown = downtownCaps },
+            var healing = SulikHealing(world);
+            return new { Status = "SULIK_RECRUITMENT_OK", CombatControl = combatControl, Healing = healing, Sulik = sulik.Key, Funds = new { Elder = elderCaps, RatCaves = caveCaps, Downtown = downtownCaps },
                 InsufficientCaps = poorCaps, BeforeCaps = beforeCaps, PaidCaps = price, AfterCaps = Caps(world), Payment = payment, Repeat = repeat,
                 Join = join, Experience = world.Experience - beforeXp, Global235 = Global(world, released), Global716 = Global(world, metSulik),
                 KlamathReputation = Global(world, townReputation), BagItem = item.Source.Header.Pid, Restored = true,

@@ -650,7 +650,7 @@ public sealed partial class WorldSession
         _talk = null; _cameronGreetingRequest = null; _scriptGlobals.Clear(); _scriptMapVars.Clear(); _scriptLocals.Clear(); _npcReceived.Clear(); _knownAreas.Clear();
         _scriptExperience = 0; _scriptSkillPoints = new int[CharacterSkill.Count];
         ResetSpawnedCritters(); _scriptHidden.Clear(); _signShown.Clear();
-        _grazingTorrTimer = null;
+        _grazingTorrTimer = null; _grazingDuntonScampers.Clear();
         _smileyPosition = null; _smileySkinning = false; _smileyLines.Clear(); _scriptFloats.Clear();
         _ratCollapse = null; _ratRubble = Array.Empty<MapObject>(); _ratCollapseLines.Clear();
         // The boxes' restock and the goods talks moved belong to this script world (their box locals are cleared above).
@@ -790,6 +790,9 @@ public sealed partial class WorldSession
         private bool? _sulikPartyChange;
         private bool _sulikRecruitmentPending;
         private int? _sulikTeam;
+        // Node1001: critter_heal on Sulik (immediate) and his use_obj_on_obj on himself (applied with the talk).
+        private int _sulikHealed;
+        private SulikItemUse? _sulikItemUse;
         private bool _startSmileyEscort, _teachGeckoSkinning, _yellowJoinsDude;
         private readonly bool _yellow;
         public ScriptTalk(WorldSession world, ScriptDialogueProfile profile, MapObject npc, IntProgram program, int skill = -1,
@@ -914,7 +917,7 @@ public sealed partial class WorldSession
             if (_sulik && stat is 7 or 35)
             {
                 int max = DerivedCombatStats.FromCritter(critter).MaxHitPoints;
-                return stat == 7 ? max : _world.EffectiveObject(_map, _npc).State.GetValueOrDefault("hp", max);
+                return stat == 7 ? max : Math.Min(max, _world.EffectiveObject(_map, _npc).State.GetValueOrDefault("hp", max) + _sulikHealed);
             }
             throw new InvalidDataException($"NPC stat {stat} outside the dialogue subset.");
         }
@@ -928,10 +931,7 @@ public sealed partial class WorldSession
             if (who != IntObjectKind.Dude)
             {
                 // CE skillGetValue for a critter without a sheet: default + multiplier * (stat1 + stat2) + the PRO's skill points.
-                if (skill < 0 || skill >= CharacterSkill.Count) throw new InvalidDataException("NPC skill outside the table.");
-                var critter = NpcData(); var rule = CharacterSkill.Rules[skill];
-                int Stat(int stat) => stat < 0 ? 0 : critter.BaseStat(stat) + critter.BonusStat(stat);
-                return Math.Min(300, rule.Default + rule.Multiplier * (Stat(rule.Stat1) + Stat(rule.Stat2)) + critter.Skill(skill));
+                return KlamathSulikHealing.SkillValue(NpcData(), skill);
             }
             int points = _skills[skill];
             var sheet = _world.Sheet;
@@ -1011,6 +1011,8 @@ public sealed partial class WorldSession
         }
         public int Carrying(IntObjectKind who, int pid) => who == IntObjectKind.Dude
             ? _world.Carried.Where(c => c.Source.Header.Pid == pid).Sum(c => c.Quantity) + _dudeDelta.GetValueOrDefault(pid)
+            // A companion Sulik carries his bag (the custody rows CMP-001 keeps for him).
+            : _sulik && _world.SulikBagCount(_npc.Key, pid) is int bag ? bag + _npcDelta.GetValueOrDefault(pid)
             : _world._areas[_scriptMap].Items.OwnerRemaining(_npc.Key, pid) + _world._npcReceived.GetValueOrDefault((_scriptMap, _npc.Key, pid)) + _npcDelta.GetValueOrDefault(pid)
                 + _world.PlantedQuantity(_map, _npc.Key, pid);
         public int RemoveItems(IntObjectKind who, int pid, int quantity)
@@ -1113,8 +1115,20 @@ public sealed partial class WorldSession
         /// <summary>critter_heal on the dude: HP rise up to the maximum (CE critterAdjustHitPoints).</summary>
         public void Heal(IntObjectKind who, int amount)
         {
+            // Node1001's skill branch: critter_heal(self) on the recruited Sulik, up to his maximum (CritterStat reads it).
+            if (_sulik && who == IntObjectKind.Self && amount >= 0 && SulikInParty) { _sulikHealed += amount; return; }
             if (who != IntObjectKind.Dude || amount < 0) throw new InvalidDataException("critter_heal outside healing the dude.");
             _healed = Math.Min(_world.MaxHitPoints - _world.HitPoints, _healed + amount);
+        }
+        /// <summary>Node1001's use_obj_on_obj(item, self): the recruited Sulik uses an item of his bag on himself, once a talk.</summary>
+        public void UseItemOn(IntObject item, IntObjectKind target)
+        {
+            if (!_sulik || !SulikInParty || target != IntObjectKind.Self || item.Holder != IntObjectKind.Self || _sulikItemUse != null
+                || _world.InCombat || Carrying(IntObjectKind.Self, item.Pid) <= 0)
+                throw new InvalidDataException("use_obj_on_obj outside Sulik using his own item on himself.");
+            int critical = KlamathSulikHealing.CriticalChance(NpcData());
+            int skill = MedicalKits.For(item.Pid) is { } kit ? Skill(IntObjectKind.Self, kit.Skill) : 0;
+            _sulikItemUse = _world.PlanSulikItemUse(_npc.Key, item.Pid, skill, critical, _world.ScriptRandom, _lines);
         }
         public int GameTime => (int)Math.Min(int.MaxValue, _world.GameTime + _ticks);
         public int CurrentMap => _map;
@@ -1174,6 +1188,7 @@ public sealed partial class WorldSession
                 _world._npcReceived[(_scriptMap, _npc.Key, m.Key)] = _world._npcReceived.GetValueOrDefault((_scriptMap, _npc.Key, m.Key)) + m.Count();
             foreach (var (k, v) in _globals) _world._scriptGlobals[k] = v;
             _world._programGlobals[(_scriptMap, _npc.Header.Sid)] = Machine.Globals;
+            if (_sulik && (_sulikHealed > 0 || _sulikItemUse != null)) _world.ApplySulikHealing(_npc.Key, _sulikHealed, _sulikItemUse);
             foreach (var (k, v) in _mapVars) _world._scriptMapVars[(_map, k)] = v;
             if (_locals != null) _world.CommitScriptLocals(_scriptMap, _npc, _locals);
             for (int s = 0; s < _skills.Length; s++) _world._scriptSkillPoints[s] += _skills[s];

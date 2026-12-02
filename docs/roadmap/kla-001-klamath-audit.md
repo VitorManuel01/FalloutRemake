@@ -453,7 +453,7 @@ depois das duas conversas (`KLA001_SULIK_OK`), com 350 caps fornecidos à sessã
 
 **Limites em relação ao CE.** A fatia cobre a exploração e a passagem entre Downtown e Mall. O jogo original também
 transporta o grupo por outras áreas, escolhe um desvio aleatório perto do ponto de seguimento e tem rotinas próprias para
-espera, abandono e uso de consumíveis. Aqui o desvio é determinístico, a posição de chegada é escolhida entre os vizinhos
+espera e abandono. O uso de consumíveis entrou em 01/12/2026 (`map_update_p_proc` e `Node1001`, ver a auditoria de IA). Aqui o desvio é determinístico, a posição de chegada é escolhida entre os vizinhos
 livres, e Sulik permanece no mapa em que estava quando o jogador sai do trecho coberto.
 
 **Verificação RPU.** O relatório percorreu as duas saídas originais, andou com Sulik no Mall e recarregou lá antes da volta.

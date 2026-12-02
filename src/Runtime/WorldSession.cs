@@ -500,6 +500,7 @@ public sealed partial class WorldSession
         EnterKlamathCanyon(); EnterKlamathFollowers();
         EnterArroyoBrahmins(); EnterKlamathBrahmins(previousMap);
         RunArgardenEnter(); RunSmokeEnter(); RunKlamathRestock();
+        RunSulikMapUpdate(); // CE runs map_update_p_proc as the map is entered.
         if (reward is { } entry) { _arroyoReward = entry.Reward; _arroyoGlobals = entry.Globals; GainExperience(entry.Reward.Experience); }
         return option;
     }

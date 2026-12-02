@@ -223,6 +223,42 @@ public static class KlamathBrahminReport
         if (TorrLocal(angry) != ArroyoHostilityProfile.Caught || torrFloats is not [{ } torrFloat] || !node021.Contains(torrFloat.Text) || !attacks)
             throw new InvalidOperationException($"Torr with MVAR 18: LVAR 5 = {TorrLocal(angry)}, floats {torrFloats.Length}, attacks {attacks}.");
 
+        // The Duntons on the Grazing (kcdunton @5220, KlamathGrazingDuntons): with the guard job they stand on the field and the
+        // calm run above left GVAR 184 alone. The scorpions all dead (MVAR 5 >= MVAR 19), or GVAR 75 (a violent failure), end the
+        // rustle: GVAR 184 = 1, both run toward 13915 and their scamper 2 s later hides them with MVAR 3 = 1, which a save keeps.
+        MapObject[] duntons = Bound(guarded, KlamathMerchants.DuntonProgram);
+        bool Drawn(WorldSession w, MapObject o) => (Live(w, o).Header.Flags & HexNavigation.Hidden) == 0;
+        if (duntons.Length != 2 || !duntons.All(d => Drawn(guarded, d)) || Global(guarded, KlamathGrazingDuntons.RustleOver) != 0)
+            throw new InvalidOperationException($"The guard job's Grazing holds {duntons.Length} Duntons, drawn {duntons.Count(d => Drawn(guarded, d))}, GVAR 184 = {Global(guarded, KlamathGrazingDuntons.RustleOver)}.");
+        int scorpions = MapVar(guarded, Grazing, KlamathGrazing.ScorpionTotal);
+        object Flee(WorldSession w, string cause)
+        {
+            w.TakeCritterRuns();
+            var dice = new SeededCombatRandom(5);
+            w.AdvanceTime(1, dice);
+            var runs = w.TakeCritterRuns().Where(r => duntons.Any(d => d.Key == r.Key)).ToArray();
+            if (Global(w, KlamathGrazingDuntons.RustleOver) != 1 || !duntons.All(d => Drawn(w, d)) || runs.Length != 2 || runs.Any(r => !r.Running)
+                || runs.Any(r => FalloutGrid.Distance(r.Tiles()[^1], KlamathGrazingDuntons.Exit) >= FalloutGrid.Distance(r.Tiles()[0], KlamathGrazingDuntons.Exit)))
+                throw new InvalidOperationException($"{cause}: GVAR 184 = {Global(w, KlamathGrazingDuntons.RustleOver)}, {runs.Length} runs toward 13915.");
+            w.AdvanceTime(KlamathGrazingDuntons.ScamperTicks - 1, dice); // add_timer_event counts from the tick critter_p_proc ran on
+            if (duntons.Any(d => !Drawn(w, d)) || MapVar(w, Grazing, KlamathGrazingDuntons.OffMap) != 0)
+                throw new InvalidOperationException($"{cause}: a Dunton scampered before its 2 s timer.");
+            w.AdvanceTime(1, dice);
+            if (duntons.Any(d => Drawn(w, d)) || MapVar(w, Grazing, KlamathGrazingDuntons.OffMap) != 1)
+                throw new InvalidOperationException($"{cause}: the scamper did not hide both Duntons with MVAR 3 = 1.");
+            var loaded = Reload(Save(w));
+            if (duntons.Any(d => Drawn(loaded, d)) || Global(loaded, KlamathGrazingDuntons.RustleOver) != 1 || MapVar(loaded, Grazing, KlamathGrazingDuntons.OffMap) != 1)
+                throw new InvalidOperationException($"{cause}: the save brought the Duntons back.");
+            return new { Cause = cause, Runs = runs.Select(r => new { r.Key, From = r.Tiles()[0], To = r.Tiles()[^1] }).ToArray() };
+        }
+        // The field's scorpions die where they stand (their kcscorp destroy_p_proc counts MVAR 5), with no time passing.
+        WorldSession hunted = Reload(Save(guarded));
+        string[] slain = hunted.DebugKillHostilesOnMap();
+        if (MapVar(hunted, Grazing, KlamathGrazing.ScorpionsKilled) < scorpions || slain.Any(k => duntons.Any(d => d.Key == k)))
+            throw new InvalidOperationException($"Killing the field's {slain.Length} hostiles left MVAR 5 = {MapVar(hunted, Grazing, KlamathGrazing.ScorpionsKilled)} of {scorpions}.");
+        var cleared = Flee(hunted, "scorpions killed");
+        var violent = Flee(Edit(guarded, new[] { (KlamathGrazingDuntons.RustleFailViolent, 1) }, Array.Empty<(int, int, int)>()), "GVAR 75");
+
         return new
         {
             Status = "KLAMATH_BRAHMINS_OK",
@@ -232,6 +268,7 @@ public static class KlamathBrahminReport
             Drinks = new { Rustled = drank.Status.ToString(), Generic = genericDrank.Status.ToString(), Refused = refused.Status.ToString(),
                 KeptOnLoad = true, StoodOnEntry = true, Via = away },
             GrazingTorr = new { Node021 = torrFloat.Text, Local5 = ArroyoHostilityProfile.Caught, Attacks = attacks },
+            GrazingDuntons = new { Scorpions = scorpions, Cleared = cleared, Violent = violent },
         };
     }
 }

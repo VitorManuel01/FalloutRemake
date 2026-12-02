@@ -83,7 +83,10 @@ public sealed partial class WorldSession
         PoisonState next = _poison.Advance(ticks, out int lost);
         if (lost > 0 && lost >= HitPoints) return new(lost, true, next, Array.Empty<string>());
         _poison = next; _playerDamage += lost;
+        long minute = _gameTime / 600;
         _gameTime = Math.Min(_gameTime + ticks, CriticalRules.GameEndTicks - 1);
+        // mapUpdateEventProcess: the map scripts' map_update_p_proc every 600 ticks (Sulik's is the one with an effect here).
+        if (_gameTime / 600 != minute) RunSulikMapUpdate();
         AdvanceRatCollapse(_gameTime);
         if (HitPoints <= 0) return new(lost, true, _poison, Array.Empty<string>());
         ProcessDrugEvents(_gameTime);
