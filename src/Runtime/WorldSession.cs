@@ -90,7 +90,12 @@ public sealed partial class WorldSession
         }
         ItemTakeStatus status = CanTakeItem(ownerKey, itemKey, quantity, moving);
         if (status != ItemTakeStatus.Ready) return status;
-        if (StoredAt(ownerKey, itemKey) is { } stored) { stored.Area.Items.Retrieve(stored.Row, quantity); return ItemTakeStatus.Ready; }
+        if (StoredAt(ownerKey, itemKey) is { } stored)
+        {
+            stored.Area.Items.Retrieve(stored.Row, quantity);
+            StoredAmmoTaken(stored.Area.Map.Prefix.Header.MapIndex, stored.Row, itemKey);
+            return ItemTakeStatus.Ready;
+        }
         status = Current.Items.Take(ownerKey, itemKey, quantity, Location, Current.Doors.Navigation(Location.Elevation), moving);
         if (status == ItemTakeStatus.Ready) AmmoTaken(CurrentMap, ownerKey, Current.Items.Carried.Single(c => c.Source.Key == itemKey).Source, quantity);
         return status;

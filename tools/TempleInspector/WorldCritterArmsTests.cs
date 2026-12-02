@@ -100,6 +100,61 @@ internal static class WorldCritterArmsTests
             }
             Assert(fight.Log.OfType<AmmoSpent>().Where(a => a.CombatantId == "map3:near-ant").Sum(a => a.Rounds) == 10 - left, "Every round the ant fired.");
         });
+        check("an empty gun and no box: the critter fetches a box lying on the MAP floor and loads it (_ai_search_environ ammo); applied, the box is stored with it missing the rounds, through checkpoints, the next fight and the loot", () =>
+        {
+            // An empty pistol in the ant's right hand; a full JHP box (24) lying 2 hexes away.
+            MapDocument FloorMap()
+            {
+                var map = Map(new InventoryEntry(0, 1, Item("map3:ant-pistol", 8, 3, WorldSession.InRightHand, new() { ["ammoQuantity"] = 0, ["ammoTypePid"] = 29 })));
+                MapObject box = CombatTests.Blocker(20100 + 600 - 2, 0, 29, "map3:floor-jhp") is var j ? j with { Subtype = 4, State = new Dictionary<string, int> { ["ammoQuantity"] = 24 } } : null!;
+                var objects = map.ObjectLayers[0].Objects.Append(box).ToArray();
+                return map with { ObjectLayers = new[] { map.ObjectLayers[0] with { Objects = objects, DeclaredCount = objects.Length } } };
+            }
+            var world = World(FloorMap);
+            MapObject ant0 = world.Current.Map.FindObject("map3:near-ant")!;
+            MapObject lying = world.Current.Map.FindObject("map3:floor-jhp")!;
+            Assert(FalloutGrid.Distance(ant0.Header.Tile, lying.Header.Tile) <= 6, $"The box lies within the ant's reach ({FalloutGrid.Distance(ant0.Header.Tile, lying.Header.Tile)}).");
+            var fight = Fight(world);
+            fight.Cheats = new CombatCheats(PlayerInvulnerable: true);
+            CombatantState ant = fight.Get("map3:near-ant");
+            for (int guard = 0; guard < 120 && !fight.Turn.Over && !fight.Log.OfType<WeaponReloaded>().Any(); guard++)
+            {
+                if (fight.Active is not { IsPlayer: true }) { CombatAi.TakeTurn(fight); continue; }
+                fight.Execute(CombatActionProposal.EndTurn("player"));
+            }
+            Assert(fight.Log.OfType<CritterPickedUp>().Single() is { ItemKey: "floor:map3:floor-jhp", Pid: 29 }, "The ant fetched the box.");
+            Assert(fight.Log.OfType<WeaponReloaded>().Single() is { CombatantId: "map3:near-ant", AmmoKey: "floor:map3:floor-jhp", RoundsLoaded: 12 } && ant.Weapon.Rounds == 12,
+                "It loaded 12 rounds from the box.");
+            ant.Fleeing = true; ant.Disengaging = true;
+            while (fight.Active is not { IsPlayer: true } && !fight.Turn.Over) CombatAi.TakeTurn(fight);
+            Assert(fight.Execute(CombatActionProposal.LeaveCombat("player")).Status == CombatActionStatus.Ready && ant.Alive, "Ended with the ant standing.");
+            Assert(world.CommitCombat(fight) == CombatCommitStatus.Ready, "Applied.");
+            const string Stored = "stored:3:map3:near-ant:map3:floor-jhp";
+            Assert(world.ContainerContents("map3:near-ant").Single(c => c.Source.Key == "map3:floor-jhp") is { Quantity: 1, TransferKey: Stored }
+                && !world.Current.Items.FloorItemPresent("map3:floor-jhp"), "The box is stored with the ant, gone from the floor.");
+            Assert(Saved(world).Firearms!.Ammo!.Single(p => p.ItemKey == Stored) is { Map: 3, PlayerDeficit: 0, ContainerDeficit: 12 }, "Its top box misses 12.");
+
+            var restored = WorldSession.Restore(_ => FloorMap(), new[] { 3, 126 }, Saved(world), "catalog", aiPackets: Packets);
+            var next = Fight(restored);
+            Assert(next.Get("map3:near-ant").Ammunition.Single() is { Key: Stored, Rounds: 12 }, "The next fight finds 12 rounds stored with it.");
+            next.Cheats = new CombatCheats(PlayerInvulnerable: true, PlayerOneHitKill: true);
+            for (int guard = 0; guard < 200 && !next.Turn.Over; guard++)
+            {
+                if (next.Active is not { IsPlayer: true }) { CombatAi.TakeTurn(next); continue; }
+                if (next.Execute(CombatActionProposal.Attack("player", "map3:near-ant")).Status != CombatActionStatus.Ready) next.Execute(CombatActionProposal.EndTurn("player"));
+            }
+            int left = next.Get("map3:near-ant").Ammunition.Single().Rounds;
+            Assert(restored.CommitCombat(next) == CombatCommitStatus.Ready && !next.Get("map3:near-ant").Alive, "The ant falls.");
+            var corpseNav = restored.Current.Doors.Navigation(0);
+            int corpse = restored.Current.Items.Owner("map3:near-ant")!.Header.Tile;
+            restored.Current.Travel.Arrive(new(3, 0, Enumerable.Range(0, 6).Select(d => FalloutGrid.Neighbor(corpse, d)).OfType<int>()
+                .First(h => corpseNav.Walkable(h) && !corpseNav.IsExit(h)), 0));
+            ItemTakeStatus took = restored.TakeItem("map3:near-ant", Stored, 1, false);
+            Assert(took == ItemTakeStatus.Ready && Rounds(restored, "map3:floor-jhp") == left,
+                $"The dude takes the box with the rounds it still holds ({took}: {Rounds(restored, "map3:floor-jhp")} of {left}).");
+            var again = WorldSession.Restore(_ => FloorMap(), new[] { 3, 126 }, Saved(restored), "catalog", aiPackets: Packets);
+            Assert(Rounds(again, "map3:floor-jhp") == left, "Kept through a checkpoint.");
+        });
         check("a fight dropped without being applied leaves the critter's gun and boxes as the MAP has them", () =>
         {
             var world = World(() => Map());

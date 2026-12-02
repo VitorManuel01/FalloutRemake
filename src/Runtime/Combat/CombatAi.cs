@@ -284,13 +284,14 @@ public static class CombatAi
             }
         }
 
-        const int DrugType = 2, WeaponType = 3;
+        const int DrugType = 2, WeaponType = 3, AmmoType = 4;
         // CE critterGetKillType for aiCanUseItem: man, woman, child, super mutant, ghoul.
         static bool Humanlike(int killType) => killType is >= 0 and <= 4;
 
         /// <summary>
         /// CE _ai_search_environ (bipeds): the items on its elevation nearest first, within PE + 5 hexes; the first of the type
-        /// it can use: a weapon _ai_can_use_weapon allows in its primary mode, or a drug aiCanUseItem allows.
+        /// it can use: a weapon _ai_can_use_weapon allows in its primary mode, a drug aiCanUseItem allows, or ammunition its
+        /// held weapon takes (weaponCanBeReloadedWith: the caliber, and the same kind while it still holds rounds).
         /// </summary>
         CombatGroundItem? SearchEnviron(int itemType)
         {
@@ -308,6 +309,8 @@ public static class CombatAi
                     WeaponType => item.Weapon is { } weapon && (actor.Animates?.Invoke(item.AnimationCode, item.PrimaryMode) ?? true)
                         && CanUse(weapon.Primary, weapon.Primary),
                     DrugType => item.Drug != null && CanUseItem(item.Pid),
+                    AmmoType => item.Ammo is { } ammo && item.Rounds > 0 && actor.Weapon is { UsesAmmo: true } gun && gun.Pid != FirearmReload.SolarScorcherPid
+                        && ammo.Caliber == gun.Caliber && (gun.Rounds == 0 || ammo.Pid == gun.AmmoPid),
                     _ => false
                 };
                 if (fits) return item;
@@ -330,7 +333,7 @@ public static class CombatAi
         /// with 3 AP (_check_scenery_ap_cost) it picks the stack up. Out of reach, the item is kept for next turn
         /// (aiInfoSetLastItem) and nothing is returned.
         /// </summary>
-        (CarriedWeapon? Weapon, CombatDrug? Drug)? Retrieve(CombatGroundItem item)
+        (CarriedWeapon? Weapon, CombatDrug? Drug, CombatAmmo? Ammo)? Retrieve(CombatGroundItem item)
         {
             const int PickUpCost = 3;
             if (FalloutGrid.Distance(actor.Hex, item.Hex) > 1 && !actor.Immobile && PathTo(item.Hex) is { } path && path.Length > 1)
@@ -358,7 +361,9 @@ public static class CombatAi
             CombatDrug? drug = item.Drug is { } d ? new CombatDrug(item.Key, d, item.Quantity) : null;
             if (weapon != null) actor.CarriedWeapons = actor.CarriedWeapons.Append(weapon).ToArray();
             if (drug != null) actor.CarriedDrugs = actor.CarriedDrugs.Append(drug).ToArray();
-            return (weapon, drug);
+            CombatAmmo? ammo = item.Ammo is { } a ? new CombatAmmo(item.Key, a, item.Rounds) : null;
+            if (ammo != null) actor.Ammunition = actor.Ammunition.Append(ammo).ToArray();
+            return (weapon, drug, ammo);
         }
 
         // The held item while the creature strikes with its own blow or holds it.
@@ -639,8 +644,16 @@ public static class CombatAi
                 switch (reason)
                 {
                     case CombatActionStatus.NoAmmo:
-                        // aiHaveAmmo: a stack that fits reloads it; with none the gun is put away and another weapon is sought.
-                        if (!session.AiReload(actor)) { Unwield(); SwitchWeapons(target); }
+                        // aiHaveAmmo: a stack that fits reloads it; with none, ammunition on the ground is fetched and loaded
+                        // (_ai_search_environ, _ai_retrieve_object; out of reach, the attack waits); with none there either,
+                        // the gun is put away and another weapon is sought.
+                        if (session.AiReload(actor)) break;
+                        if (SearchEnviron(AmmoType) is { } lying)
+                        {
+                            if (Retrieve(lying) is not { Ammo: not null } || !session.AiReload(actor)) return;
+                            break;
+                        }
+                        Unwield(); SwitchWeapons(target);
                         break;
                     case CombatActionStatus.NotEnoughActionPoints:
                     case CombatActionStatus.ArmCrippled:

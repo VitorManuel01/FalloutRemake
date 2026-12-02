@@ -5,7 +5,7 @@ namespace FalloutRemake.Runtime.Combat;
 
 /// <summary>
 /// An item lying on the fight's map that _ai_search_environ may find (objectListCreate OBJ_TYPE_ITEM): a weapon, with its
-/// modes and load, or a drug. <see cref="Quantity"/> units lie there; CE picks the whole stack up.
+/// modes and load, a drug, or ammunition with its rounds. <see cref="Quantity"/> units lie there; CE picks the whole stack up.
 /// </summary>
 public sealed class CombatGroundItem
 {
@@ -22,6 +22,9 @@ public sealed class CombatGroundItem
     public WeaponAttackMode SecondaryMode { get; init; }
     /// <summary>The drug, for a drug; null otherwise.</summary>
     public DrugPrototypeData? Drug { get; init; }
+    /// <summary>The ammunition, for ammunition (its stack's <see cref="Rounds"/>: full boxes less what its top box misses).</summary>
+    public AmmoPrototypeData? Ammo { get; init; }
+    public int Rounds { get; init; }
     /// <summary>The stack's carry weight; null when unknown (a unit thrown in this fight).</summary>
     public long? Weight { get; init; }
     /// <summary>

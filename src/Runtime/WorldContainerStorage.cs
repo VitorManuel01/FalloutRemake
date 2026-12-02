@@ -180,8 +180,11 @@ public sealed partial class WorldSession
             Current.Items.TakeAll(owner, Location, Current.Doors.Navigation(Location.Elevation), moving);
             foreach (var line in native) AmmoTaken(CurrentMap, owner, line.Source, line.Quantity);
         }
-        foreach (var area in Areas) foreach (var row in area.Items.Stored.Where(s => s.DestinationMap == CurrentMap && s.DestinationOwnerKey == owner))
+        foreach (var area in Areas) foreach (var row in area.Items.Stored.Where(s => s.DestinationMap == CurrentMap && s.DestinationOwnerKey == owner).ToArray())
+        {
             area.Items.Retrieve(row, row.Quantity);
+            StoredAmmoTaken(area.Map.Prefix.Header.MapIndex, row, StoredKey(area.Map.Prefix.Header.MapIndex, row));
+        }
         return ItemTakeStatus.Ready;
     }
 }

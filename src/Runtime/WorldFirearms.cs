@@ -243,16 +243,53 @@ public sealed partial class WorldSession
         return (weapon, second, CritterAmmunition(map, critter));
     }
 
-    /// <summary>The ammunition stacks a critter carries (a merchant's, only those still in its stock), as its reloads see them.</summary>
+    /// <summary>
+    /// The ammunition stacks a critter carries (a merchant's, only those still in its stock), then those stored with it
+    /// (picked up in an earlier fight: its boxes less what its top box misses, <see cref="StoredRounds"/>), as its reloads
+    /// see them.
+    /// </summary>
     internal CombatAmmo[] CritterAmmunition(int map, MapObject critter)
     {
         if (!_areas.TryGetValue(map, out WorldArea? area)) return Array.Empty<CombatAmmo>();
         var remaining = KlamathCombatant(map, critter) != null
             ? area.Items.Contents(critter.Key).Where(e => e.Quantity > 0).Select(e => e.Key).ToHashSet(StringComparer.Ordinal) : null;
-        return critter.Inventory.Where(e => (remaining == null || remaining.Contains(e.Object.Key))
+        var own = critter.Inventory.Where(e => (remaining == null || remaining.Contains(e.Object.Key))
                 && Box(map, e.Object) > 0 && OwnerRounds(map, critter.Key, e.Object) > 0)
-            .Select(e => new CombatAmmo(AmmoKey(map, critter.Key, e.Object.Key), AmmoPrototypeData.Read(area.Items.PrototypeOf(e.Object)!), OwnerRounds(map, critter.Key, e.Object)))
-            .ToArray();
+            .Select(e => new CombatAmmo(AmmoKey(map, critter.Key, e.Object.Key), AmmoPrototypeData.Read(area.Items.PrototypeOf(e.Object)!), OwnerRounds(map, critter.Key, e.Object)));
+        if (map != CurrentMap) return own.ToArray();
+        var stored = StoredWithCritter(critter.Key).Select(s => (s.Key, Source: _areas[s.SourceMap].Items.Source(s.Row.OwnerKey, s.Row.ItemKey), s.SourceMap, s.Row))
+            .Where(s => s.Source != null && Box(s.SourceMap, s.Source) > 0 && StoredRounds(s.SourceMap, s.Row, s.Key) > 0)
+            .Select(s => new CombatAmmo(s.Key, AmmoPrototypeData.Read(_areas[s.SourceMap].Items.PrototypeOf(s.Source!)!), StoredRounds(s.SourceMap, s.Row, s.Key)));
+        return own.Concat(stored).ToArray();
+    }
+
+    /// <summary>Ammunition stored with a critter: its boxes less what its top box misses (the pool under its stored key).</summary>
+    private int StoredRounds(int sourceMap, StoredItem row, string storedKey)
+    {
+        MapObject? source = _areas[sourceMap].Items.Source(row.OwnerKey, row.ItemKey);
+        int box = source == null ? 0 : Box(sourceMap, source);
+        return box == 0 ? 0 : Math.Max(0, row.Quantity * box - _ammoDeficits.GetValueOrDefault((sourceMap, storedKey)).Container);
+    }
+
+    /// <summary>
+    /// The player took units of ammunition stored with a critter: its partial top box goes with them and joins the player's
+    /// (itemAdd adds the tops; two tops that fit one box leave one box fewer), as <see cref="AmmoTaken"/> does for a
+    /// container's.
+    /// </summary>
+    private void StoredAmmoTaken(int sourceMap, StoredItem row, string storedKey)
+    {
+        if (!_ammoDeficits.Remove((sourceMap, storedKey), out var pool) || pool.Container == 0) return;
+        MapObject source = _areas[sourceMap].Items.Source(row.OwnerKey, row.ItemKey)!;
+        int box = Box(sourceMap, source);
+        if (box == 0) return;
+        var (player, container) = Deficits(sourceMap, source, box);
+        player += pool.Container;
+        while (player >= box)
+        {
+            if (_areas[sourceMap].Items.ConsumeCarried(row.OwnerKey, row.ItemKey, 1) != ItemUseStatus.Ready) throw new InvalidOperationException("A merged ammunition box could not be dropped.");
+            player -= box;
+        }
+        _ammoDeficits[(sourceMap, source.Key)] = (player, container);
     }
 
     private CarriedItem? AmmoByKey(string key)
@@ -349,9 +386,13 @@ public sealed partial class WorldSession
     // Before a fight is applied: every stack it reloaded from is still carried with the rounds it gave.
     private bool FightAmmoValid(CombatantState player) => player.Ammunition.All(a => AmmoByKey(a.Key) is { } carried && CarriedRounds(carried) >= a.Rounds);
 
-    // And every stack a critter reloaded from still holds the rounds it gave.
+    // And every stack a critter reloaded from still holds the rounds it gave (one it found on the ground or stored with it is
+    // checked with the critters' item moves).
     private bool FoeAmmoValid(CombatSession fight) => fight.Combatants.Where(c => !c.DudeParty).SelectMany(c => c.Ammunition)
-        .All(a => OwnedAmmo(a.Key) is { } owned && OwnerRounds(owned.Map, owned.Owner, owned.Source) >= a.Rounds);
+        .All(a => _fightItems.TryGetValue(a.Key, out FightItem? found)
+            ? found is not StoredItemWith s || _areas[s.SourceMap].Items.Stored.FirstOrDefault(r => s.Holds(r, CurrentMap)) is { } row
+                && StoredRounds(s.SourceMap, row, a.Key) >= a.StartRounds
+            : OwnedAmmo(a.Key) is { } owned && OwnerRounds(owned.Map, owned.Owner, owned.Source) >= a.Rounds);
 
     // Applying a fight: a critter's reloads empty its own stacks (an emptied box stays as rounds the stack misses until it is
     // picked up and dropped), and its gun keeps the rounds it ends with, held or put away.
@@ -410,6 +451,8 @@ public sealed partial class WorldSession
     {
         if (!_areas.TryGetValue(map, out WorldArea? area)) return null;
         if (area.Items.DebugArsenalSource(key) is { } debug) return (ItemTransferSession.DebugArsenalOwner, debug);
+        // A loose item lying on the MAP floor is its own owner (ItemTransferSession's floor items).
+        if (area.Items.IsFloorItem(key) && area.Items.Source(key, key) is { } loose) return (key, loose);
         foreach (MapObject owner in area.Map.ObjectLayers.SelectMany(l => l.Objects))
             if (owner.Inventory.FirstOrDefault(e => e.Object.Key == key) is { } entry) return (owner.Key, entry.Object);
         return null;
@@ -434,6 +477,17 @@ public sealed partial class WorldSession
         }
         foreach (SavedAmmoPool pool in saved.Ammo ?? Array.Empty<SavedAmmoPool>())
         {
+            // Ammunition a critter found and stored with it: its partial top box, inside one box of a stack still there.
+            if (pool?.ItemKey?.StartsWith("stored:", StringComparison.Ordinal) == true)
+            {
+                StoredItem? row = _areas.TryGetValue(pool.Map, out WorldArea? storedArea)
+                    ? storedArea.Items.Stored.FirstOrDefault(r => StoredKey(pool.Map, r) == pool.ItemKey && r.Quantity > 0) : null;
+                int storedBox = row != null && storedArea!.Items.Source(row.OwnerKey, row.ItemKey) is { } storedSource ? Box(pool.Map, storedSource) : 0;
+                if (storedBox == 0 || pool.PlayerDeficit != 0 || pool.ContainerDeficit <= 0 || pool.ContainerDeficit >= storedBox
+                    || !_ammoDeficits.TryAdd((pool.Map, pool.ItemKey), (0, pool.ContainerDeficit)))
+                    throw new InvalidDataException("Checkpoint stored ammunition pool is not possible.");
+                continue;
+            }
             if (pool?.ItemKey == null || SourceItem(pool.Map, pool.ItemKey) is not { } found) throw new InvalidDataException("Checkpoint ammunition pool names no item.");
             var (owner, source) = found;
             int box = Box(pool.Map, source);

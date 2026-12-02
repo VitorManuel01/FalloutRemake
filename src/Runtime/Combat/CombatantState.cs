@@ -321,11 +321,14 @@ public sealed class CombatAmmo
     public string Key { get; }
     public AmmoPrototypeData Data { get; }
     public int Rounds { get; internal set; }
+    /// <summary>The rounds the stack held when the fight took it (what it spent is the difference).</summary>
+    public int StartRounds { get; }
     public CombatAmmo(string key, AmmoPrototypeData data, int rounds)
     {
         if (string.IsNullOrWhiteSpace(key)) throw new ArgumentException("Ammunition key is required.", nameof(key));
         Key = key; Data = data ?? throw new ArgumentNullException(nameof(data));
         Rounds = rounds >= 0 ? rounds : throw new ArgumentOutOfRangeException(nameof(rounds));
+        StartRounds = rounds;
     }
 }
 

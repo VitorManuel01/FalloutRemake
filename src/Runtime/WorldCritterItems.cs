@@ -114,7 +114,8 @@ public sealed partial class WorldSession
 
     /// <summary>
     /// The items lying on this map that a fight's critter may find (_ai_search_environ): the ground rows of every area
-    /// placed here and the loose floor items the dude could take, weapons and drugs only.
+    /// placed here and the loose floor items the dude could take: weapons, drugs and ammunition (a ground row holds full
+    /// boxes, the player's partial one never leaves him; a floor item's top box may miss rounds).
     /// </summary>
     private IEnumerable<CombatGroundItem> FightGroundItems()
     {
@@ -125,7 +126,7 @@ public sealed partial class WorldSession
             foreach (GroundItem row in area.Items.CaptureGround().Where(r => r.Place.Map == CurrentMap))
                 if (area.Items.Source(row.OwnerKey, row.ItemKey) is { } source
                     && GroundItemOf(GroundKey(sourceMap, row), sourceMap, source, area.Items.PrototypeOf(source), row.Quantity, row.Place.Hex, row.Place.Elevation,
-                        area.Items.Balance(row.OwnerKey, row.ItemKey)?.Original == 1) is { } item)
+                        area.Items.Balance(row.OwnerKey, row.ItemKey)?.Original == 1, row.Quantity * Box(sourceMap, source)) is { } item)
                 {
                     _fightItems[item.Key] = new GroundItemAt(sourceMap, row.OwnerKey, row.ItemKey, row.Place);
                     items.Add(item);
@@ -135,7 +136,8 @@ public sealed partial class WorldSession
             && Current.Items.ContainerStatus(o.Key) == ItemTakeStatus.Ready))
             foreach (ContainerItem content in Current.Items.Contents(loose.Key).Where(c => c.Quantity > 0))
                 if (GroundItemOf($"floor:{loose.Key}", CurrentMap, content.Source, Current.Items.PrototypeOf(content.Source), content.Quantity,
-                    loose.Header.Tile, loose.Header.Elevation, Current.Items.Balance(loose.Key, content.Source.Key)?.Original == 1) is { } item)
+                    loose.Header.Tile, loose.Header.Elevation, Current.Items.Balance(loose.Key, content.Source.Key)?.Original == 1,
+                    OwnerRounds(CurrentMap, loose.Key, content.Source)) is { } item)
                 {
                     _fightItems[item.Key] = new FloorItem(loose.Key, content.Source.Key);
                     items.Add(item);
@@ -143,10 +145,14 @@ public sealed partial class WorldSession
         return items;
     }
 
-    private CombatGroundItem? GroundItemOf(string key, int map, MapObject source, Prototype? prototype, int quantity, int hex, int elevation, bool singleSource)
+    private CombatGroundItem? GroundItemOf(string key, int map, MapObject source, Prototype? prototype, int quantity, int hex, int elevation, bool singleSource,
+        int rounds)
     {
         if (!HexNavigation.Valid(hex) || quantity <= 0) return null;
         long? weight = UnitWeight(map, source) is long unit ? unit * quantity : null;
+        if (IsAmmo(prototype))
+            return rounds <= 0 ? null : new CombatGroundItem(key, hex, elevation, source.Header.Pid, quantity)
+                { Ammo = AmmoPrototypeData.Read(prototype!), Rounds = rounds, Weight = weight };
         if (DrugOf(prototype) is { } drug)
             return new CombatGroundItem(key, hex, elevation, source.Header.Pid, quantity) { Drug = drug, Weight = weight, PartyPickable = weight != null && CanRestoreConsumedItem(prototype) };
         if (CarriedWeaponOf(map, key, source, prototype, quantity, quantity, null) is not { } weapon) return null;
@@ -204,6 +210,15 @@ public sealed partial class WorldSession
     {
         KeepFightHands(fight);
         var where = new Dictionary<string, FightItem>(_fightItems, StringComparer.Ordinal);
+        // Ammunition the critters found here or had stored with them: where it was and what its top box missed then.
+        var foundAmmo = fight.Combatants.Where(c => !c.IsPlayer && !c.DudeParty)
+            .SelectMany(c => c.Ammunition.Where(a => _fightItems.ContainsKey(a.Key)).Select(a => (Critter: c.Id, Stack: a, Before: _fightItems[a.Key])))
+            .Select(x => (x.Critter, x.Stack, x.Before, Missing: x.Before switch
+            {
+                FloorItem f when Current.Items.Source(f.OwnerKey, f.ItemKey) is { } source => Deficits(CurrentMap, source, Box(CurrentMap, source)).Container,
+                StoredItemWith => _ammoDeficits.GetValueOrDefault((((StoredItemWith)x.Before).SourceMap, x.Stack.Key)).Container,
+                _ => 0,
+            })).ToArray();
         void Fail() => throw new InvalidOperationException("An item a critter used or picked up is no longer where the fight left it.");
         StoredItem StoredRow(StoredItemWith s) => _areas[s.SourceMap].Items.Stored.FirstOrDefault(r => s.Holds(r, CurrentMap))
             ?? throw new InvalidOperationException("A stored item is gone.");
@@ -279,7 +294,50 @@ public sealed partial class WorldSession
                     break;
             }
         }
+        foreach (var (critter, stack, before, missing) in foundAmmo) SettleFoundAmmo(critter, stack, before, where[stack.Key], missing, StoredRow);
         _fightItems.Clear();
+    }
+
+    /// <summary>
+    /// Ammunition a critter found (on the ground, a floor item) or had stored with it, once the fight's moves are applied:
+    /// the stack is stored with it, its emptied boxes are gone (weaponReload, _obj_destroy) and its partial top box misses
+    /// what is left of the rounds spent, under the stored key's pool. A floor item's own missing rounds went with the stack.
+    /// </summary>
+    private void SettleFoundAmmo(string critter, CombatAmmo stack, FightItem before, FightItem after, int missing, Func<StoredItemWith, StoredItem> storedRow)
+    {
+        int used = stack.StartRounds - stack.Rounds;
+        if (after is OwnItem own && Current.Items.Source(own.Critter, own.ItemKey) is { } ownSource)
+        {
+            if (used <= 0) return;
+            var (p, c) = Deficits(CurrentMap, ownSource, Box(CurrentMap, ownSource));
+            _ammoDeficits[(CurrentMap, ownSource.Key)] = (p, c + used);
+            return;
+        }
+        if (after is not StoredItemWith { Destination: null } s) return;
+        ItemTransferSession items = _areas[s.SourceMap].Items;
+        MapObject source = items.Source(s.OwnerKey, s.ItemKey) ?? throw new InvalidOperationException("Found ammunition has no source.");
+        int box = Box(s.SourceMap, source);
+        if (box == 0) return;
+        // The floor item's own missing rounds left with the whole stack (its MAP ammoQuantity no longer counts: none remain).
+        if (before is FloorItem && _ammoDeficits.TryGetValue((CurrentMap, source.Key), out var floor))
+        {
+            if (floor.Player == 0) _ammoDeficits.Remove((CurrentMap, source.Key));
+            else _ammoDeficits[(CurrentMap, source.Key)] = (floor.Player, 0);
+        }
+        string storedKey = $"stored:{s.SourceMap}:{critter}:{s.ItemKey}";
+        missing += used;
+        StoredItem row = storedRow(s);
+        int empty = Math.Min(row.Quantity, missing / box);
+        if (empty > 0)
+        {
+            items.Retrieve(row, empty);
+            if (items.ConsumeCarried(s.OwnerKey, s.ItemKey, empty) != ItemUseStatus.Ready)
+                throw new InvalidOperationException("An emptied ammunition box could not be dropped.");
+            missing -= empty * box;
+        }
+        int left = items.Stored.FirstOrDefault(r => s.Holds(r, CurrentMap))?.Quantity ?? 0;
+        if (left == 0 || missing <= 0) _ammoDeficits.Remove((s.SourceMap, storedKey));
+        else _ammoDeficits[(s.SourceMap, storedKey)] = (0, missing);
     }
 
     // A critter's right hand as its last fight left it (CE keeps the wielded item's flag in its inventory): the item key
