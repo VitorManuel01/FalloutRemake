@@ -169,9 +169,16 @@ internal static class WorldCombatCoverTests
                 Assert(CombatPreferencesFile.Read(path) == new CombatPreferences(false, true), "The companions-by-AI choice was not persisted.");
                 Assert(CombatPreferencesFile.Decode(Encoding.UTF8.GetBytes("{\"Version\":1,\"DirectionalCoverEnabled\":true}")) == new CombatPreferences(true),
                     "A version 1 preference file was not read.");
+                // Version 3 adds the automatic end of a fight (off by default); a version 2 file reads with it off.
+                CombatPreferencesFile.Write(path, new(false, false, true));
+                Assert(CombatPreferencesFile.Read(path) == new CombatPreferences(false, false, true), "The automatic end of a fight was not persisted.");
+                Assert(CombatPreferencesFile.Decode(Encoding.UTF8.GetBytes("{\"Version\":2,\"DirectionalCoverEnabled\":false,\"CompanionsAutomated\":true}"))
+                    == new CombatPreferences(false, true), "A version 2 preference file was not read.");
                 CombatPreferencesFile.Write(path, new(true));
                 foreach (string json in new[] { "{}", "{", "{\"Version\":2,\"DirectionalCoverEnabled\":true}",
                     "{\"Version\":2,\"DirectionalCoverEnabled\":true,\"CompanionsAutomated\":1}",
+                    "{\"Version\":3,\"DirectionalCoverEnabled\":true,\"CompanionsAutomated\":true}",
+                    "{\"Version\":3,\"DirectionalCoverEnabled\":true,\"CompanionsAutomated\":true,\"AutoEndCombat\":0}",
                     "{\"Version\":1,\"DirectionalCoverEnabled\":true,\"CompanionsAutomated\":true}",
                     "{\"Version\":1,\"DirectionalCoverEnabled\":\"true\"}", "{\"Version\":1,\"Version\":1,\"DirectionalCoverEnabled\":true}",
                     "{\"Version\":1,\"DirectionalCoverEnabled\":true,\"Other\":0}" })

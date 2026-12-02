@@ -55,6 +55,7 @@ public partial class TemplePreview
                 questProfile: map => ArroyoQuestProfile.Create(map, data.Read), scriptProfile: () => ScriptDialogueProfile.Create(data),
                 partyMembers: _partyMembers ??= ReadPartyMembers(data));
             restored.CompanionsAutomated = _combatPreferences.CompanionsAutomated;
+            restored.AutoEndCombat = _combatPreferences.AutoEndCombat;
             bool walking = _walkMode; string? selectedKey = _selected?.Source.Key;
             _campaign = restored; _mapCatalog = catalog; BindCharacter(); BindCurrentArea();
             ChangeElevation(_travel!.Location.Elevation); if (walking != _walkMode) ToggleWalkMode();

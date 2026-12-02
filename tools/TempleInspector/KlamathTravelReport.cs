@@ -1663,12 +1663,16 @@ public static class KlamathTravelReport
                 var ally = Copy(world);
                 int allyXp = ally.Experience;
                 var (allyFight, allyEscort, allyDice) = Open(ally);
+                // The fight lasts until every gecko is down or the dude ends it (CE: no automatic end), and the surface goo
+                // burns him each round; he is kept standing, the trial being about Smiley's turns.
+                allyFight.Cheats = new CombatCheats(PlayerInvulnerable: true);
                 int allyActions = KlamathTalkReport.FightToCompletion(allyFight, allyDice, (player, foes) => foes.Where(c => Gecko(c) && c.Team != player.Team)
                     .OrderBy(c => FalloutGrid.Distance(player.Hex, c.Hex)).FirstOrDefault());
                 var smileyBlows = allyFight.Log.OfType<AttackResolved>().Where(a => a.AttackerId == smiley.Key).ToArray();
                 var allyStatus = ally.CommitCombat(allyFight);
                 if (!allyFight.Turn.Over || allyStatus != CombatCommitStatus.Ready || smileyBlows.Length == 0 || smileyBlows.Any(a => !Gecko(allyFight.Get(a.TargetId))))
-                    throw new InvalidOperationException($"The ally fight: {allyStatus}, {allyActions} actions, Smiley struck {smileyBlows.Length} times.");
+                    throw new InvalidOperationException($"The ally fight: {allyStatus}, {allyActions} actions, Smiley struck {smileyBlows.Length} times. "
+                        + string.Join<CombatEvent>(" | ", allyFight.Log.Where(e => e is CombatantFleeing or CombatantDied or CombatantDisengaged or CombatLeft or TurnStarted).TakeLast(30)));
                 bool allySurvived = allyEscort.Alive;
                 if (allySurvived ? ally.SmileyEscort != new ActorLocation(caveMap, 0, allyEscort.Hex, allyEscort.Rotation) || ally.SmileyDead || G(ally, 205) != 0
                     : !ally.SmileyDead || ally.SmileyEscort != null)
@@ -1681,6 +1685,7 @@ public static class KlamathTravelReport
                 var traitor = Copy(world);
                 int startXp = traitor.Experience, startKarma = G(traitor, 0);
                 var (betrayal, betrayed, betrayalDice) = Open(traitor);
+                betrayal.Cheats = new CombatCheats(PlayerInvulnerable: true); // the goo, as in the ally fight
                 int betrayalActions = KlamathTalkReport.FightToCompletion(betrayal, betrayalDice, (player, foes) =>
                     foes.FirstOrDefault(c => c.Id == smiley.Key && c.Alive) ?? foes.Where(c => Gecko(c) && c.Team != player.Team)
                         .OrderBy(c => FalloutGrid.Distance(player.Hex, c.Hex)).FirstOrDefault());

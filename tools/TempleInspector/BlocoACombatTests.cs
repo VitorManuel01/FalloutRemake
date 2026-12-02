@@ -53,7 +53,7 @@ internal static class BlocoACombatTests
         check("Bloco A #3/#29: manual combat ends immediately on last aware kill, skips unaware foes, wakes perceivers and joins nearby hostiles", () =>
         {
             MapDocument map = ManualMap();
-            var world = new WorldSession(_ => map, new[] { 3, 126 });
+            var world = new WorldSession(_ => map, new[] { 3, 126 }) { AutoEndCombat = true };
             // Place player and open the door if needed: near-ant is within 1 hex so manual encounter marks near-ant aware and far-unaware as Unaware.
             CombatEncounter? enc = world.FindManualEncounter(world.Location);
             Assert(enc != null && enc.FoeKeys.Length == 2 && enc.UnawareKeys!.Contains("map3:far-unaware") && !enc.UnawareKeys.Contains("map3:near-ant"),
@@ -89,7 +89,7 @@ internal static class BlocoACombatTests
             {
                 ObjectLayers = new[] { map.ObjectLayers[0] with { Objects = joinMapObjects, DeclaredCount = joinMapObjects.Length } }
             };
-            var joinWorld = new WorldSession(_ => joinMap, new[] { 3, 126 });
+            var joinWorld = new WorldSession(_ => joinMap, new[] { 3, 126 }) { AutoEndCombat = true };
             var joinEnc = new CombatEncounter(joinWorld.Location, new[] { "map3:near-ant" }, "player");
             CombatSession joinFight = joinWorld.BeginCombat(joinEnc, WorldCombatTests.Spear(), new CombatTests.Scripted(1, 10));
             // Killing near-ant alone must trigger RefreshPerceptionAndJoiners -> TryJoinNearbyEncounterCritters -> joiner-ant joins dynamically, keeping fight alive!
@@ -102,7 +102,7 @@ internal static class BlocoACombatTests
         {
             // Case 1: KnockedOut last active foe ends combat cleanly via smartEndRules and commits safely to WorldSession.
             MapDocument map = ManualMap();
-            var world = new WorldSession(_ => map, new[] { 3, 126 });
+            var world = new WorldSession(_ => map, new[] { 3, 126 }) { AutoEndCombat = true };
             world.AdvanceTime((int)CriticalRules.TicksPerDay);
             // Scripted rolls: hit=1, critRoll=9 (<=9), effectRoll=91 (Giant Ant torso KO+Bypass), damageRoll=1 (-> 3 damage, 3 HP left, KnockedOut).
             CombatEncounter enc = world.FindManualEncounter(world.Location)!;
@@ -116,7 +116,7 @@ internal static class BlocoACombatTests
             Assert(world.CommitCombat(koFight) == CombatCommitStatus.Ready && world.Survivors.SingleOrDefault(s => s.Key == "map3:near-ant") is { HitPoints: 3 },
                 "CommitCombat failed or lost the knocked-out survivor's state.");
 
-            // Case 2: Cornered fleeing foe outside mutual perception disengages instead of stalling combat forever.
+            // Case 2: a hurt foe past max_dist disengages (not fleeing, so it leaves the list) instead of stalling combat forever.
             int centre = Tile(100, 100);
             var fleeAi = AiTests.Rat(minHp: 6) with { HurtTooMuch = 0 };
             int farFoeHex = Tile(130, 100);
@@ -131,7 +131,7 @@ internal static class BlocoACombatTests
             { Rotation = 4 };
             var fleeFight = new CombatSession(new[] { hero, woundedCornered }, farNav, new CombatTests.Scripted(), initiatorId: "cornered", smartEndRules: true);
             CombatAi.TakeTurn(fleeFight);
-            Assert(woundedCornered.Disengaging, "Blocked fleeing critter outside mutual perception did not disengage.");
+            Assert(woundedCornered.Disengaging && !woundedCornered.Fleeing, "Past max_dist the runner disengages (CE _ai_run_away), without fleeing.");
             if (!fleeFight.Turn.Over && fleeFight.Active?.IsPlayer == true)
                 fleeFight.Execute(CombatActionProposal.EndTurn("player"));
             Assert(fleeFight.Turn.Over && fleeFight.Log.OfType<CombatantDisengaged>().Any(d => d.CombatantId == "cornered"),

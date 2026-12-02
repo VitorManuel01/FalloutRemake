@@ -965,7 +965,8 @@ public static class CombatAi
         }
 
         // _ai_run_away: from the danger (the player when none is given), as far as AP allow straight away or 60 degrees aside;
-        // beyond max_dist it disengages instead.
+        // beyond max_dist it disengages instead. A runner with nowhere to go stays fleeing (it wants to stop, so the dude may
+        // end the fight).
         void RunAway(CombatantState? from, string reason)
         {
             if (actor.Immobile) return;
@@ -973,16 +974,12 @@ public static class CombatAi
             if (from == null) return;
             if (Distance(from) >= ai.MaxDistance) { actor.Disengaging = true; return; }
             if (!actor.Fleeing) { actor.Fleeing = true; session.Report(new CombatantFleeing(actor.Id, reason)); }
-            int hexBefore = actor.Hex;
             if (Away(from, actor.ActionPoints) is int destination)
             {
                 // _ai_run_away: the line goes with the run.
                 session.Taunt(actor, AiMessageType.Run);
                 Walk(destination, actor.ActionPoints);
             }
-            if (actor.Hex == hexBefore && !Perceives(from)
-                && !CritterSight.WithinPerception(from.Hex, from.Rotation, false, from.Perception, actor.Hex, inCombat: true, session.SneakOf(actor)))
-                actor.Disengaging = true;
         }
 
         // _ai_move_away: only when within the distance; walks at most that many hexes.

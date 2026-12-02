@@ -60,6 +60,13 @@ public sealed partial class WorldSession
     /// </summary>
     public bool CompanionsAutomated { get; set; }
 
+    /// <summary>
+    /// Preference (not saved), off by default: a fight ends by itself once no foe threatens the dude (all left, knocked out,
+    /// or fleeing where neither sees the other). CE has no such rule: there the dude ends it (combatAttemptEnd) once every foe
+    /// wants to stop. Read when a fight opens.
+    /// </summary>
+    public bool AutoEndCombat { get; set; }
+
     private PartyMemberOptions? PartyOptions(int pid) => _partyMembers?.GetValueOrDefault(pid);
 
     /// <summary>The packet a companion's turns play with: the one its disposition chose (edited, for the custom one) or its own.</summary>

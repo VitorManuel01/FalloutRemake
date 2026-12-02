@@ -7,9 +7,10 @@ namespace FalloutRemake.Runtime;
 
 /// <summary>
 /// DirectionalCoverEnabled: experimental cover. CompanionsAutomated: party members play their turns with their AI packet
-/// (CE combat_ai and the companion's Combat Control) instead of by hand (CMP-001).
+/// (CE combat_ai and the companion's Combat Control) instead of by hand (CMP-001). AutoEndCombat: a fight ends by itself
+/// once no foe threatens the dude (not in CE, where the dude ends it; <see cref="WorldSession.AutoEndCombat"/>).
 /// </summary>
-public sealed record CombatPreferences(bool DirectionalCoverEnabled = false, bool CompanionsAutomated = false)
+public sealed record CombatPreferences(bool DirectionalCoverEnabled = false, bool CompanionsAutomated = false, bool AutoEndCombat = false)
 {
     public static CombatPreferences Defaults { get; } = new();
 }
@@ -38,9 +39,9 @@ public static class CombatPreferencesFile
         {
             using var doc = JsonDocument.Parse(bytes, new JsonDocumentOptions { MaxDepth = 4 });
             var root = doc.RootElement;
-            // Version 1: the cover only; version 2 adds the companions-by-AI choice.
+            // Version 1: the cover only; version 2 adds the companions-by-AI choice; version 3 the automatic end of a fight.
             if (root.ValueKind != JsonValueKind.Object
-                || !root.TryGetProperty("Version", out var version) || !version.TryGetInt32(out int n) || n is not (1 or 2)
+                || !root.TryGetProperty("Version", out var version) || !version.TryGetInt32(out int n) || n is not (1 or 2 or 3)
                 || root.EnumerateObject().Count() != n + 1
                 || !root.TryGetProperty("DirectionalCoverEnabled", out var enabled)
                 || enabled.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
@@ -48,7 +49,10 @@ public static class CombatPreferencesFile
             if (n == 1) return new(enabled.GetBoolean());
             if (!root.TryGetProperty("CompanionsAutomated", out var automated) || automated.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
                 throw new InvalidDataException("Unsupported combat preferences schema.");
-            return new(enabled.GetBoolean(), automated.GetBoolean());
+            if (n == 2) return new(enabled.GetBoolean(), automated.GetBoolean());
+            if (!root.TryGetProperty("AutoEndCombat", out var autoEnd) || autoEnd.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                throw new InvalidDataException("Unsupported combat preferences schema.");
+            return new(enabled.GetBoolean(), automated.GetBoolean(), autoEnd.GetBoolean());
         }
         catch (JsonException error) { throw new InvalidDataException("Malformed combat preferences JSON.", error); }
         catch (InvalidOperationException error) { throw new InvalidDataException("Invalid combat preferences types.", error); }
@@ -61,7 +65,7 @@ public static class CombatPreferencesFile
         string temporary = Path.Combine(directory, $"combat-preferences-{Guid.NewGuid():N}.tmp");
         try
         {
-            File.WriteAllBytes(temporary, JsonSerializer.SerializeToUtf8Bytes(new { Version = 2, preferences.DirectionalCoverEnabled, preferences.CompanionsAutomated }));
+            File.WriteAllBytes(temporary, JsonSerializer.SerializeToUtf8Bytes(new { Version = 3, preferences.DirectionalCoverEnabled, preferences.CompanionsAutomated, preferences.AutoEndCombat }));
             AtomicFileReplacement.Replace(temporary, full);
         }
         finally { if (File.Exists(temporary)) File.Delete(temporary); }

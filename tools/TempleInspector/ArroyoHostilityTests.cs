@@ -80,8 +80,9 @@ internal static class ArroyoHostilityTests
             Assert(manual != null && manual.PassiveKeys!.Contains("map4:npc"));
             var fight = world.BeginCombat(manual!, world.PlayerWeapon(), new SeededCombatRandom(5));
             Assert(fight.Combatants.Single(c => !c.IsPlayer).Passive);
-            for (int i = 0; i < 3; i++) fight.Execute(CombatActionProposal.EndTurn("player"));
-            Assert(!fight.Turn.Over && !fight.Log.OfType<AttackResolved>().Any(a => a.AttackerId != "player") && world.ScriptVariable(IntVariableScope.GameGlobal, 7) == 0);
+            // Out of the combatant list (CE _combat_should_end would end a fight with nobody else in it), it is struck at once.
+            Assert(!fight.Turn.Over && fight.Active?.IsPlayer == true && !fight.Combatants.Single(c => !c.IsPlayer).ParticipatingInCombat
+                && world.ScriptVariable(IntVariableScope.GameGlobal, 7) == 0);
             fight.Cheats = new CombatCheats(PlayerInvulnerable: true, PlayerOneHitKill: true);
             for (int guard = 0; guard < 200 && !fight.Turn.Over; guard++)
             {

@@ -206,7 +206,7 @@ internal static class AiTests
             CombatAi.TakeTurn(plain);
             Assert(plain.Log.OfType<AttackResolved>().Single().Location == HitLocation.Torso, "IN 1: no location draw.");
         });
-        check("too hurt (min_hp, hurt_too_much) or unable to hit, a creature flees each turn, disengages past max_dist and leaves the fight at the round's end", () =>
+        check("too hurt (min_hp, hurt_too_much) or unable to hit, a creature flees each turn and disengages past max_dist; fleeing too, it stays in the list (CE maneuver == DISENGAGING) and the dude ends the fight", () =>
         {
             var fight = Fight(new[] { Hero(), Ant(Walk(Centre, 1, 3), "ant", Rat(minHp: 7)) }, "ant");
             var ant = fight.Get("ant");
@@ -219,8 +219,10 @@ internal static class AiTests
             Assert(FalloutGrid.Distance(ant.Hex, Centre) == 18 && !ant.Disengaging && fight.Log.OfType<CombatantFleeing>().Count() == 1, "Still fleeing, below max_dist.");
             Until(fight, "ant"); CombatAi.TakeTurn(fight);
             Assert(FalloutGrid.Distance(ant.Hex, Centre) == 18, "Past max_dist: disengaging, no step.");
-            Assert(ant.Disengaged && !ant.InFight && fight.Turn is { Over: true, WinningTeam: 0 } && fight.Log.OfType<CombatantDisengaged>().Single().HitPoints == 6,
-                "Gone at the round's end; the fight is over.");
+            Until(fight, "player");
+            Assert(ant.Disengaging && ant.Fleeing && ant.InFight && !fight.Turn.Over && !fight.Log.OfType<CombatantDisengaged>().Any(),
+                "Fleeing and disengaging: still in the list after the round's end.");
+            Assert(fight.Preview(CombatActionProposal.LeaveCombat("player")).Status == CombatActionStatus.Ready, "The dude may end the fight.");
             var blind = Fight(new[] { Hero(), Ant(Walk(Centre, 1, 3), "ant", Rat()) }, "ant");
             blind.Get("ant").SetConditions(DamageFlags.Blind);
             CombatAi.TakeTurn(blind);

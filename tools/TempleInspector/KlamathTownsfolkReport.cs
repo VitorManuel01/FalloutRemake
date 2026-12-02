@@ -149,9 +149,9 @@ public static class KlamathTownsfolkReport
         {
             var actor = fight.Active!;
             if (!actor.IsPlayer) { CombatAi.TakeTurn(fight); continue; }
-            var foe = fight.Combatants.Where(c => !c.IsPlayer && c.Alive && !c.Passive && c.InFight && (c.WhoHitMe != null || c.Engaging))
+            var foe = fight.Combatants.Where(c => KlamathTalkReport.Chased(c) && c.Alive && !c.Passive && (c.WhoHitMe != null || c.Engaging))
                 .OrderBy(c => FalloutGrid.Distance(c.Hex, actor.Hex)).FirstOrDefault();
-            if (foe == null) { fight.Execute(CombatActionProposal.EndTurn(actor.Id)); continue; }
+            if (foe == null) { if (!KlamathTalkReport.EndCombatIfAllowed(fight, actor)) fight.Execute(CombatActionProposal.EndTurn(actor.Id)); continue; }
             var result = fight.Execute(CombatActionProposal.Attack(actor.Id, foe.Id));
             if (result.Status == CombatActionStatus.OutOfRange && actor.ActionPoints > 0
                 && fight.Movement.Path(actor, h => FalloutGrid.Distance(h, foe.Hex) <= 1) is { Length: > 0 } path)

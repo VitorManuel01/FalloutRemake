@@ -45,6 +45,17 @@ public static class KlamathTalkReport
         }
     }
 
+    /// <summary>
+    /// The dude's End Combat button (CE combatAttemptEnd), taken as a player would once nobody is left to strike: it works when
+    /// every foe wants to stop (fleeing, disengaging, out of sight). Returns whether the fight ended.
+    /// </summary>
+    internal static bool EndCombatIfAllowed(CombatSession fight, CombatantState player) =>
+        fight.Preview(CombatActionProposal.LeaveCombat(player.Id)).Status == CombatActionStatus.Ready
+        && fight.Execute(CombatActionProposal.LeaveCombat(player.Id)).Status == CombatActionStatus.Ready;
+
+    /// <summary>A foe past its max_dist that disengages (CE stays in the list when it also flees or engages): no longer chased.</summary>
+    internal static bool Chased(CombatantState c) => !c.IsPlayer && c.InFight && !c.Disengaging;
+
     internal static int FightToCompletion(CombatSession fight, FightDice dice,
         Func<CombatantState, IEnumerable<CombatantState>, CombatantState?> pickTarget)
     {
@@ -53,7 +64,8 @@ public static class KlamathTalkReport
         {
             var actor = fight.Active!;
             if (!actor.IsPlayer) { CombatAi.TakeTurn(fight); continue; }
-            var target = pickTarget(actor, fight.Combatants.Where(c => !c.IsPlayer && c.InFight));
+            var target = pickTarget(actor, fight.Combatants.Where(Chased));
+            if (target == null && EndCombatIfAllowed(fight, actor)) continue;
             if (target != null)
             {
                 var attack = dice.Attack(fight, CombatActionProposal.Attack(actor.Id, target.Id));

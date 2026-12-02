@@ -660,7 +660,7 @@ public sealed partial class WorldSession
         var (navigation, walls) = CaptureCombatCoverNavigation(combatElevation);
         var session = new CombatSession(combatants, navigation, random, encounter.InitiatorKey, _gameTime,
             cover: CoverForCombat(), unawareFoes: encounter.UnawareKeys, isHazard: hex => IsArmedTrap(combatMap, combatElevation, hex),
-            smartEndRules: true, joinPerceivingHostiles: TryJoinNearbyEncounterCritters, compound: walls,
+            smartEndRules: AutoEndCombat, joinPerceivingHostiles: TryJoinNearbyEncounterCritters, compound: walls,
             onTurn: PrologueWorldMap.KlamathMaps.Contains(combatMap) ? RunKlamathCombatTurn : null);
         session.TacticalApproach = DirectionalCoverEnabled;
         session.Taunts = CombatTauntsForFight();

@@ -235,6 +235,7 @@ public partial class PreviewHud : CanvasLayer
         _grid.Toggled += enabled => NavigationGridRequested?.Invoke(enabled); guide.AddChild(_grid);
         BuildCoverChoice(guide);
         BuildCompanionAiChoice(guide);
+        BuildAutoEndChoice(guide);
         _frameRoute.Pressed += () => FrameRouteRequested?.Invoke(); guide.AddChild(_frameRoute);
         _loot.Pressed += () => LootRequested?.Invoke(); guide.AddChild(_loot);
         _useClock.Pressed += () => UseClockRequested?.Invoke(); guide.AddChild(_useClock);

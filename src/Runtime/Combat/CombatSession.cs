@@ -1588,8 +1588,9 @@ public sealed partial class CombatSession : ICombatSession
         RefreshPerceptionAndJoiners();
         foreach (CombatantState combatant in _combatants) combatant.Rejoining = false;
         // Disengaging creatures leave the list for good (want_to_join refuses them); _combat_should_end then ends a fight
-        // with no enemy of the player left in it.
-        foreach (CombatantState leaving in _combatants.Where(c => c.InFight && !c.IsPlayer && c.Disengaging))
+        // with no enemy of the player left in it. CE tests maneuver == CRITTER_MANEUVER_DISENGAGING: one also fleeing or
+        // engaging stays in the list (it still wants to stop, so the dude may end the fight).
+        foreach (CombatantState leaving in _combatants.Where(c => c.InFight && !c.IsPlayer && c.Disengaging && !c.Fleeing && !c.Engaging))
         {
             leaving.Disengaged = true;
             _log.Add(new CombatantDisengaged(leaving.Id, leaving.HitPoints));
@@ -1634,7 +1635,10 @@ public sealed partial class CombatSession : ICombatSession
             }
         }
         CombatantState? defeatedPlayer = _combatants.FirstOrDefault(c => c.IsPlayer && !c.Alive);
-        int[] teams = _combatants.Where(c => c.InFight && c.Team != defeatedPlayer?.Team).Select(c => c.Team).Distinct().ToArray();
+        // _combat_should_end reads the combatant list only: a passive critter that never joined (no danger, not engaging) or
+        // an unaware one is a noncombatant there (ParticipatingInCombat).
+        int[] teams = _combatants.Where(c => c.InFight && c.Team != defeatedPlayer?.Team && (c.IsPlayer || c.ParticipatingInCombat))
+            .Select(c => c.Team).Distinct().ToArray();
         if (teams.Length > 1 && defeatedPlayer == null) return;
         _over = true; _winner = teams.Length == 1 ? teams[0] : null;
         EndConditions();

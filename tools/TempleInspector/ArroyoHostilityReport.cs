@@ -535,8 +535,8 @@ public static class ArroyoHostilityReport
         {
             var actor = fight.Active!;
             if (!actor.IsPlayer) { CombatAi.TakeTurn(fight); continue; }
-            var target = fight.Combatants.Where(c => !c.IsPlayer && c.Alive && !c.Passive && c.InFight && (c.WhoHitMe != null || c.Engaging)).OrderBy(c => FalloutGrid.Distance(c.Hex, actor.Hex)).FirstOrDefault();
-            if (target == null) { fight.Execute(CombatActionProposal.EndTurn(actor.Id)); continue; }
+            var target = fight.Combatants.Where(c => KlamathTalkReport.Chased(c) && c.Alive && !c.Passive && (c.WhoHitMe != null || c.Engaging)).OrderBy(c => FalloutGrid.Distance(c.Hex, actor.Hex)).FirstOrDefault();
+            if (target == null) { if (!KlamathTalkReport.EndCombatIfAllowed(fight, actor)) fight.Execute(CombatActionProposal.EndTurn(actor.Id)); continue; }
             var result = fight.Execute(CombatActionProposal.Attack(actor.Id, target.Id));
             if (result.Status == CombatActionStatus.OutOfRange
                 && fight.Movement.Path(actor, h => FalloutGrid.Distance(h, target.Hex) <= 1) is { Length: > 0 } path && actor.ActionPoints > 0)

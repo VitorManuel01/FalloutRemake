@@ -15,6 +15,20 @@ public partial class PreviewHud
     public Action<bool>? CompanionAiRequested;
     private void BuildCompanionAiChoice(Container parent)
     { parent.AddChild(_companionAiChoice); _companionAiChoice.Toggled += value => CompanionAiRequested?.Invoke(value); }
+    private readonly CheckButton _autoEndChoice = new() { Name = "AutoEndCombatAction", Text = "Fim automático da luta", Disabled = true };
+    private (bool Enabled, bool CanChange)? _lastAutoEndChoice;
+    public Action<bool>? AutoEndRequested;
+    private void BuildAutoEndChoice(Container parent)
+    { parent.AddChild(_autoEndChoice); _autoEndChoice.Toggled += value => AutoEndRequested?.Invoke(value); }
+    public void AutoEndChoice(bool enabled, bool canChange)
+    {
+        if (_lastAutoEndChoice == (enabled, canChange)) return;
+        _lastAutoEndChoice = (enabled, canChange);
+        _autoEndChoice.SetPressedNoSignal(enabled); _autoEndChoice.Disabled = !canChange;
+        _autoEndChoice.TooltipText = enabled
+            ? "Fim automático da luta: ligado · a luta acaba sozinha quando nenhum inimigo ameaça mais você (todos saíram, desmaiaram ou fogem fora de vista). Não existe no Fallout 2. Alterar somente fora de combate."
+            : "Fim automático da luta: desligado (como no Fallout 2) · com os inimigos fugindo ou se afastando, você encerra a luta pelo botão. Alterar somente fora de combate.";
+    }
     public void CompanionAiChoice(bool enabled, bool canChange)
     {
         if (_lastCompanionAiChoice == (enabled, canChange)) return;
@@ -56,8 +70,27 @@ public partial class TemplePreview
 
     private void ApplyCompanionAiPreference()
     {
-        if (_campaign != null) _campaign.CompanionsAutomated = _combatPreferences.CompanionsAutomated;
+        if (_campaign != null) { _campaign.CompanionsAutomated = _combatPreferences.CompanionsAutomated; _campaign.AutoEndCombat = _combatPreferences.AutoEndCombat; }
         _hud.CompanionAiChoice(_combatPreferences.CompanionsAutomated, CanChangeCompanionAi);
+        _hud.AutoEndChoice(_combatPreferences.AutoEndCombat, CanChangeCompanionAi);
+    }
+
+    // The automatic end of a fight (not in CE), off by default; read when a fight opens.
+    private void ChangeAutoEndPreference(bool enabled)
+    {
+        if (!CanChangeCompanionAi) { ApplyCompanionAiPreference(); return; }
+        _combatPreferences = _combatPreferences with { AutoEndCombat = enabled };
+        if (!_test || _checkingCombatPreferences)
+        {
+            try { CombatPreferencesFile.Write(CombatPreferencesPath, _combatPreferences); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                GD.Print("COMBAT_PREFERENCES_SAVE_FAILED: " + error.Message);
+                NavigationStatus("Preferência aplicada nesta sessão · não foi possível salvá-la");
+            }
+        }
+        ApplyCompanionAiPreference();
+        NavigationStatus(enabled ? "Fim automático da luta: a luta acaba quando nenhum inimigo ameaça mais." : "Fim da luta como no Fallout 2: você a encerra pelo botão.");
     }
 
     private void ChangeCompanionAiPreference(bool enabled)
