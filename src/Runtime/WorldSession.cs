@@ -22,6 +22,32 @@ public sealed partial class WorldSession
     private readonly HashSet<int> _allowed;
     private readonly Dictionary<int, WorldArea> _areas = new();
     private readonly Dictionary<(int Map, int Elevation), HashSet<int>> _extraBlockedHexes = new();
+    private readonly Dictionary<(int Map, string Key), CritterOverride> _authoredCritterOverrides = new();
+    /// <summary>Registers or clears Layer-2 authored spawn/facing overrides for existing MAP critters on a map.</summary>
+    public void SetAuthoredCritterOverrides(int map, IReadOnlyDictionary<string, CritterOverride>? overrides)
+    {
+        foreach (var k in _authoredCritterOverrides.Keys.Where(k => k.Map == map).ToArray())
+            _authoredCritterOverrides.Remove(k);
+        if (overrides == null || overrides.Count == 0) return;
+        foreach (var (key, ov) in overrides)
+        {
+            if (string.IsNullOrWhiteSpace(key) || ov == null) continue;
+            if (ov.SpawnHex is int h && !HexNavigation.Valid(h)) continue;
+            if (ov.Facing is int f && (f < 0 || f > 5)) continue;
+            _authoredCritterOverrides[(map, key)] = ov;
+        }
+    }
+    public bool HasAuthoredCritterOverrides(int map) => _authoredCritterOverrides.Keys.Any(k => k.Map == map);
+    private MapObject ProjectAuthoredCritter(int map, MapObject source)
+    {
+        if (_authoredCritterOverrides.Count == 0 || (source.Header.Pid >> 24) != 1) return source;
+        if (!_authoredCritterOverrides.TryGetValue((map, source.Key), out CritterOverride? ov)) return source;
+        int tile = ov.SpawnHex ?? source.Header.Tile;
+        int rot = ov.Facing ?? source.Header.Rotation;
+        int flags = ov.Hidden ? (source.Header.Flags | HexNavigation.Hidden) : source.Header.Flags;
+        if (tile == source.Header.Tile && rot == source.Header.Rotation && flags == source.Header.Flags) return source;
+        return source with { Header = source.Header with { Tile = tile, Rotation = rot, Flags = flags } };
+    }
     /// <summary>Registers or clears presentation-derived 3D prop footprint hex blockers for a map elevation.</summary>
     public void SetExtraBlockedHexes(int map, int elevation, IReadOnlyCollection<int>? hexes)
     {

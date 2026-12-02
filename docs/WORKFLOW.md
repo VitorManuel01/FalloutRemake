@@ -132,6 +132,28 @@ $GODOT = "D:\Downloads\Godot_v4.7.2-stable_mono_win64\Godot_v4.7.2-stable_mono_w
 
 ---
 
+### G. Editor Visual Híbrido de Mapas (Padrão Oficial para Todos os Mapas)
+O plugin `addons/fallout_map_editor` + camada `maps_authored/<mapa>_e<elev>/` é o padrão oficial para edição visual de **qualquer mapa** da RPU (Arroyo, Klamath, Rat Caves, Temple of Trials, Den, Modoc, etc.):
+
+```powershell
+# Exportar qualquer mapa/elevação da RPU para cena editável (.local/editor_scenes/):
+& $GODOT --headless --path "C:\Dev\FalloutRemake" -- --data-dir $DATA_DIR --export-editor-scene --editor-map klatoxcv --editor-elev 0
+
+# Gerar catálogo JSON completo de todos os mapas RPU para o seletor do dock:
+& $GODOT --headless --path "C:\Dev\FalloutRemake" -- --data-dir $DATA_DIR --list-editor-maps
+
+# Inicializar volume Voxel/SDF 3D (cave_walls.fvox) para qualquer mapa/elevação:
+& $GODOT --headless --path "C:\Dev\FalloutRemake" -- --data-dir $DATA_DIR --init-cave-voxels --editor-map klatoxcv --editor-elev 0
+
+# Validar Layer-2 overrides + Voxel/SDF 3D em headless:
+& $GODOT --headless --path "C:\Dev\FalloutRemake" -- --data-dir $DATA_DIR --map-authoring-test
+& $GODOT --headless --path "C:\Dev\FalloutRemake" -- --data-dir $DATA_DIR --cave-voxel-test
+```
+
+> Use `--no-authored-overrides` ao auditar a base procedural pura sem remover arquivos em `maps_authored/`.
+
+---
+
 ## 4. Matriz de Escolha de Testes
 
 Utilize esta matriz para escolher a validação adequada para o escopo da sua tarefa, minimizando o tempo de espera:

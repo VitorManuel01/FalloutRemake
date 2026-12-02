@@ -835,7 +835,55 @@ void fragment() {
                 Transform3D placement = isGrassBatch
                     ? GoldenGrassTransform(Point(visualPos, groundY), spec.TargetWidth * variation * 0.88f, 0.92f + HashFloat(obj.Source.Header.Tile, 73) * 0.24f, yaw, sinkY: 0.02f)
                     : new Transform3D(basis, Point(visualPos, groundY) - basis * anchor);
-                placements.Add(new ArroyoInstance(obj.Source.Key, placement, obj.Kind));
+
+                if (!isGrassBatch && asset != null)
+                {
+                    string effAssetPath = spec.AssetPath;
+                    ArroyoAsset effAsset = asset;
+                    bool effSolid = false;
+                    float effShrink = 0.16f;
+                    bool effCastShadow = spec.Category is not (ArroyoSceneryCategory.Plant or ArroyoSceneryCategory.Crop);
+                    bool effWallCutout = spec.Category is ArroyoSceneryCategory.Tree or ArroyoSceneryCategory.Cliff
+                        or ArroyoSceneryCategory.Fence or ArroyoSceneryCategory.FenceGate or ArroyoSceneryCategory.Rock
+                        or ArroyoSceneryCategory.Well or ArroyoSceneryCategory.TribalProp or ArroyoSceneryCategory.Cactus
+                        or ArroyoSceneryCategory.Plant or ArroyoSceneryCategory.Crop;
+
+                    bool emitBatch = ResolveAuthoredPropPlacement(
+                        obj.Source.Key,
+                        "map_object",
+                        $"{spec.DisplayLabel}_{obj.Source.Offset}",
+                        ref effAssetPath,
+                        ref effAsset,
+                        ref placement,
+                        ref effSolid,
+                        ref effShrink,
+                        ref effCastShadow,
+                        ref effWallCutout,
+                        out bool hiddenByOverride,
+                        sourceObject: obj);
+
+                    if (hiddenByOverride)
+                        continue;
+
+                    if (emitBatch)
+                    {
+                        if (string.Equals(effAssetPath, group.Key, StringComparison.OrdinalIgnoreCase))
+                        {
+                            placements.Add(new ArroyoInstance(obj.Source.Key, placement, obj.Kind));
+                        }
+                        else
+                        {
+                            PivotFromTransform(effAsset, placement, out Vector3 spPos, out Vector3 spRot, out Vector3 spScl);
+                            SpawnBottomCenteredAssetNode(
+                                _world, $"ArroyoOverride_{obj.Source.Offset}", effAsset, spPos, spRot, spScl,
+                                castShadow: effCastShadow, wallCutout: effWallCutout);
+                        }
+                    }
+                }
+                else
+                {
+                    placements.Add(new ArroyoInstance(obj.Source.Key, placement, obj.Kind));
+                }
                 _arroyoLabels[obj.Source.Key] = spec.DisplayLabel;
                 body.SetMeta("arroyo_prop", spec.MetaPropOverride ?? Path.GetFileNameWithoutExtension(spec.AssetPath));
                 _arroyoPropCount++;
@@ -861,7 +909,7 @@ void fragment() {
                     VisibleInstanceCount = partInstances.Length
                 });
                 for (int i = 0; i < partInstances.Length; i++)
-                    multi.SetInstanceTransform(i, partInstances[i].Transform);
+                    SetMultiMeshInstanceTransform(multi, i, partInstances[i].Transform);
                 var node = new MultiMeshInstance3D
                 {
                     Name = "Arroyo_" + batchBase,
@@ -886,7 +934,7 @@ void fragment() {
                     VisibleInstanceCount = partInstances.Length
                 });
                 for (int i = 0; i < partInstances.Length; i++)
-                    multi.SetInstanceTransform(i, partInstances[i].Transform);
+                    SetMultiMeshInstanceTransform(multi, i, partInstances[i].Transform);
                 var node = new MultiMeshInstance3D
                 {
                     Name = "Arroyo_" + batchBase,
@@ -1427,21 +1475,31 @@ void fragment() {
         var dressingRoot = new Node3D { Name = "ArroyoStorytellingDressing" };
         var batchedProps = new Dictionary<string, List<Transform3D>>(StringComparer.OrdinalIgnoreCase);
 
-        void QueueProp(string file, Vector3 pos, float targetWidth, float yaw, float sinkY = 0f, float scaleYMult = 1f)
+        void QueueProp(string authKey, string file, Vector3 pos, float targetWidth, float yaw, float sinkY = 0f, float scaleYMult = 1f)
         {
             string full = file.StartsWith("res://", StringComparison.OrdinalIgnoreCase) ? file : ArroyoOverhaulDir + file;
             ArroyoAsset? a = LoadArroyoAsset(full);
             if (a == null) return;
-            if (!batchedProps.TryGetValue(full, out var list))
-                batchedProps[full] = list = new List<Transform3D>();
-            list.Add(GroundedTransform(a, pos, targetWidth, yaw, sinkY, scaleYMult));
+            Transform3D tf = GroundedTransform(a, pos, targetWidth, yaw, sinkY, scaleYMult);
+            string effPath = full;
+            ArroyoAsset effAsset = a;
+            bool effSolid = false, effShadow = true, effCutout = true;
+            float effShrink = 0.14f;
+            bool emit = ResolveAuthoredPropPlacement(
+                authKey, "dressing", Path.GetFileNameWithoutExtension(full),
+                ref effPath, ref effAsset, ref tf,
+                ref effSolid, ref effShrink, ref effShadow, ref effCutout, out bool hidden);
+            if (hidden || !emit) return;
+            if (!batchedProps.TryGetValue(effPath, out var list))
+                batchedProps[effPath] = list = new List<Transform3D>();
+            list.Add(tf);
         }
 
         if (mapId == ArroyoSceneryCatalog.VillageMapId)
         {
             var (troughPos, troughWidth, barrelPos, barrelWidth) = ArroyoSceneryCatalog.BrahminCorralTroughAndBarrel();
-            QueueProp("ArroyoWaterTrough.glb", Point(troughPos, 0f), troughWidth, 0.0f);
-            QueueProp("ArroyoWoodBarrel.glb", Point(barrelPos, 0f), barrelWidth, 0.5f);
+            QueueProp("dress:arvillag:corral_trough", "ArroyoWaterTrough.glb", Point(troughPos, 0f), troughWidth, 0.0f);
+            QueueProp("dress:arvillag:corral_barrel", "ArroyoWoodBarrel.glb", Point(barrelPos, 0f), barrelWidth, 0.5f);
         }
 
         // Emit one MultiMesh per unique storytelling asset for crisp batched Forward+ rendering
@@ -1467,7 +1525,7 @@ void fragment() {
                     VisibleInstanceCount = transforms.Count
                 });
                 for (int i = 0; i < transforms.Count; i++)
-                    multi.SetInstanceTransform(i, transforms[i] * part.Transform);
+                    SetMultiMeshInstanceTransform(multi, i, transforms[i] * part.Transform);
                 var dressNode = new MultiMeshInstance3D
                 {
                     Name = "ArroyoDress_" + stem,
@@ -1839,7 +1897,7 @@ void fragment() {
                 VisibleInstanceCount = list.Count
             });
             for (int i = 0; i < list.Count; i++)
-                multi.SetInstanceTransform(i, list[i]);
+                SetMultiMeshInstanceTransform(multi, i, list[i]);
             grassRoot.AddChild(new MultiMeshInstance3D
             {
                 Name = name,
@@ -1863,7 +1921,7 @@ void fragment() {
                     VisibleInstanceCount = extraCacti.Count
                 });
                 for (int i = 0; i < extraCacti.Count; i++)
-                    multi.SetInstanceTransform(i, extraCacti[i] * part.Transform);
+                    SetMultiMeshInstanceTransform(multi, i, extraCacti[i] * part.Transform);
                 var cactusNode = new MultiMeshInstance3D
                 {
                     Name = "ArroyoExtraBarrelCacti",
@@ -1915,9 +1973,9 @@ void fragment() {
             foreach (ArroyoInstance inst in batch.Instances)
             {
                 if (active && _bodies.TryGetValue(inst.Key, out StaticBody3D? body) && body.Visible)
-                    batch.Node.Multimesh.SetInstanceTransform(idx++, inst.Transform);
+                    SetMultiMeshInstanceTransform(batch.Node.Multimesh, idx++, inst.Transform);
             }
-            batch.Node.Multimesh.VisibleInstanceCount = idx;
+            SetMultiMeshVisibleCount(batch.Node.Multimesh, idx);
             batch.Node.Visible = idx > 0;
         }
 

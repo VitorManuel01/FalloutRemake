@@ -294,6 +294,8 @@ internal static class SelfTests
             MapLightTests.Run(Check);
             VatsAnatomyTests.Run(Check);
             Fo4ParticleEffectsTests.Run(Check);
+            MapAuthoringTests.Run(Check, root);
+            CaveVoxelTests.Run(Check, root);
             Console.WriteLine($"{passed} synthetic test groups passed.");
             return 0;
         }

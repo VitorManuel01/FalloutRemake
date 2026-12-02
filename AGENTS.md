@@ -182,4 +182,29 @@ Por solicitação do usuário em 30/11/2026 e expandido em 01/12/2026, todo agen
 5. **Coerência física de posicionamento de assets em pé / encostados:**
    - O agente responsável pela construção deve analisar individualmente se o posicionamento de cada asset que está em pé ou inclinado (ex.: colchões `njunk1/2/7`, pilhas de tábuas `njunk3/4`, fogões `sstove*`, geladeiras, máquinas, bancos, banheiras) está fisicamente coerente no mapa 3D — proibindo que objetos que deveriam estar encostados na parede/cerca fiquem soltos em pé no meio do chão, em arbustos ou rotacionados para o lado errado.
 
+## 16. Editor Visual Híbrido de Mapas — Padrão Oficial para Todos os Mapas (`maps_authored/`)
+
+Aprovado pelo usuário em 02/12/2026 como **padrão oficial para TODOS os mapas do projeto**, o sistema híbrido em 3 camadas (`addons/fallout_map_editor` + `maps_authored/`) concilia o trabalho paralelo dos agentes com edição visual direta no Godot Editor sem código:
+
+- **Camada 0 (RPU somente leitura):** binários `.map`/`.pro`/`.int`/`.msg` permanecem intocados (Regra 5).
+- **Camada 1 (Base C# dos agentes):** builders procedurais/catálogos (`src/Geometry` + `src/Preview`). Quando não existe pasta correspondente em `maps_authored/`, o mapa roda 100% na base C#.
+- **Camada 2 (Overrides versionados no Git em `maps_authored/<mapa>_e<elev>/`):**
+  - `overrides.json` (`schema_version = 1`): overrides de transform/visibilidade/troca de asset de objetos `.map` e dressing (`objects`), props extras com suporte a `layer: "scenery" | "wall"` (`extra_props`), luzes extras (`extra_lights`), spawn/facing hexagonal de critters existentes (`critter_overrides`), bloqueio/desbloqueio manual de hexes (`hex_blocks`) e `sync_cave_voxel_blockers`.
+  - `terrain_height_delta.fhd` (`FHD1`, float32): deltas de relevo do chão somados em C# puro (`SampleWalkableGroundY`) e aplicados na malha 3D.
+  - `terrain_splat.png` (RGBA8, canal `A` = máscara autoral): pintura de texturas PBR sobre os shaders nativos dos mapas.
+  - `cave_walls.fvox` (`FVOX`, ZLib + `int16` em mm): volume Voxel/SDF 3D contínuo por chunks `16×16×16` (Surface Nets) para paredes orgânicas de caverna na camada `wall` com shader triplanar FO4 + `WallCutout` e sincronia opcional de hexes bloqueados (suportado em qualquer mapa via `BuildAuthoredMapExtras()`).
+- **Camada 3 (Workspace temporário do Godot Editor):** cenas geradas em `.local/editor_scenes/*_work.scn` e `map_catalog.json` são **ignoradas pelo Git** e regeneradas sob demanda pelo plugin (`--export-editor-scene`, `--list-editor-maps`).
+- **Contrato obrigatório para TODO mapa 3D (atual e futuro — Arroyo, Klamath, Den, Modoc, Vault City, etc.):**
+  1. **Terreno editável:** todo builder de terreno procedural deve chamar `ApplyAuthoredTerrainDeltaToMesh(...)` antes de montar o `ArrayMesh`, declarar os uniforms `authored_splat_map` / `authored_splat_bounds` / `use_authored_splat` no shader e chamar `RegisterAuthoredTerrainMesh(...)`.
+  2. **Props editáveis individualmente:** todo builder de scenery/props 3D deve passar cada objeto `.map` (e props de dressing relevantes) por `ResolveAuthoredPropPlacement(...)` antes de emitir para `MultiMesh` ou nó individual, garantindo que o modo `--export-editor-scene` promova cada prop a `Node3D` selecionável em `MapObjects`/`Dressing` e o runtime respeite `overrides.json`.
+  3. **Extras, Voxels e Navegação:** `BuildAuthoredMapExtras()` roda universalmente em `TemplePreview.BuildWorld()` para todos os mapas, montando `extra_props`, `extra_lights`, `cave_walls.fvox` genérico e sincronizando `hex_blocks` / bloqueios sólidos na `HexNavigation`.
+  4. **Descoberta universal:** o dock do editor (`addons/fallout_map_editor`) lê `KNOWN_MAPS` + catálogo RPU completo (`--list-editor-maps`), permitindo abrir, editar, salvar e testar qualquer mapa `.map` da RPU.
+- **Regras obrigatórias de convivência para agentes de IA:**
+  1. Antes de alterar um mapa 3D, verifique se existe `maps_authored/<mapa>_e<elev>/`.
+  2. **Nunca sobrescreva nem remova** entradas marcadas com `"authored_by": "human"` em `overrides.json`, nem delete `terrain_height_delta.fhd`, `terrain_splat.png` ou `cave_walls.fvox` sem autorização explícita do usuário.
+  3. Agentes podem ler `maps_authored/` para respeitar ajustes manuais ou adicionar entradas com `"authored_by": "agent"`.
+  4. Para validar a base procedural pura em auditorias/testes, use `--no-authored-overrides` (não apague arquivos autorais).
+  5. Ao sincronizar worktrees (Seção 8), mantenha `maps_authored/` e `addons/fallout_map_editor/` sincronizados junto com o código.
+
+
 

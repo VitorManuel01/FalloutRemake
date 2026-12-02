@@ -30,7 +30,7 @@ project/assembly_name="Fallout Remake"
 
 [editor_plugins]
 
-enabled=PackedStringArray("res://addons/temple_kit_import/plugin.cfg")
+enabled=PackedStringArray("res://addons/fallout_map_editor/plugin.cfg", "res://addons/temple_kit_import/plugin.cfg")
 
 [physics]
 

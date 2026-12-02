@@ -138,6 +138,8 @@ public partial class TemplePreview
                 plan.VertexColors[i * 4 + 3]);
         }
 
+        ApplyAuthoredTerrainDeltaToMesh(verts, norms, plan.Indices);
+
         var arrays = new Godot.Collections.Array();
         arrays.Resize((int)Mesh.ArrayType.Max);
         arrays[(int)Mesh.ArrayType.Vertex] = verts;
@@ -164,6 +166,9 @@ public partial class TemplePreview
             MaterialOverride = mat,
             CastShadow = GeometryInstance3D.ShadowCastingSetting.On
         };
+        RegisterAuthoredTerrainMesh(
+            _klamathTrappingTerrain, mat, ComputeVertexAabb(verts),
+            new[] { "Trapping Dirt (Base)", "Rocky Gravel (R)", "Woodland Soil (G)", "Dark Mud/Scorch (B)" });
         _world.AddChild(_klamathTrappingTerrain);
 
         // Seamless wide outer earth skirt below Y=-0.38 so inspector zoom/pan never reveals void
@@ -552,63 +557,90 @@ public partial class TemplePreview
             float yOff = -spec.SinkY;
             var tf = new Transform3D(basis, Point(placePos, groundY + yOff) - basis * anchor);
 
-            Aabb wb = TransformAabb(asset.Bounds, tf);
+            string effAssetPath = spec.AssetPath;
+            ArroyoAsset effAsset = asset;
+            bool effSolid = spec.SolidBlocker;
+            float effShrink = isTree ? 0.02f : spec.BlockerShrink;
+            bool effCastShadow = spec.CastShadow;
+            bool effWallCutout = isFoliageCard;
 
-            if (spec.Category == KlamathTrappingPropCategory.Still)
+            bool emitBatch = ResolveAuthoredPropPlacement(
+                obj.Source.Key,
+                "map_object",
+                $"{spec.Category}_{obj.Source.Offset}",
+                ref effAssetPath,
+                ref effAsset,
+                ref tf,
+                ref effSolid,
+                ref effShrink,
+                ref effCastShadow,
+                ref effWallCutout,
+                out bool hiddenByOverride,
+                sourceObject: obj);
+
+            if (hiddenByOverride) continue;
+
+            Aabb wb = TransformAabb(effAsset.Bounds, tf);
+
+            if (emitBatch)
             {
-                // Hero Whiskey Bob's Moonshine Still (FO4 Nuka-World DLC04_ShineStill.nif): dedicated named node + subtle warm firebox ember glow!
-                string stillName = $"WhiskeyBobStill_{obj.Source.Offset}";
-                SpawnKlamathSingleNode(parent, stillName, asset, tf, castShadow: true);
-                var emberLight = new OmniLight3D
+                bool sameAsset = string.Equals(effAssetPath, spec.AssetPath, StringComparison.OrdinalIgnoreCase);
+                if (spec.Category == KlamathTrappingPropCategory.Still && sameAsset)
                 {
-                    Name = $"StillFireboxGlow_{obj.Source.Offset}",
-                    Position = Point(placePos, groundY + 0.45f) + new Vector3(0.05f, 0f, 0.42f),
-                    LightColor = new Color("ff7e28"),
-                    LightEnergy = 0.55f,
-                    OmniRange = 3.4f,
-                    OmniAttenuation = 1.85f,
-                    ShadowEnabled = false
-                };
-                parent.AddChild(emberLight);
-                _klamathLights.Add(emberLight);
-                RegisterTempleFlickerLight(emberLight, TempleFireKind.Campfire, obj.Source.Offset);
-            }
-            else if (stem is "tree1" or "tree3")
-            {
-                string treeName = $"DeadWoodTree_{obj.Source.Offset}";
-                SpawnKlamathSingleNode(parent, treeName, asset, tf, castShadow: true);
-                if (parent.GetNodeOrNull<Node3D>(treeName) is { } deadTree)
-                {
-                    TintCanyonCliffHierarchy(deadTree, _worldResources, new Color(0.40f, 0.34f, 0.28f));
-                    ApplyWallCutoutToNode(deadTree);
+                    // Hero Whiskey Bob's Moonshine Still (FO4 Nuka-World DLC04_ShineStill.nif): dedicated named node + subtle warm firebox ember glow!
+                    string stillName = $"WhiskeyBobStill_{obj.Source.Offset}";
+                    SpawnKlamathSingleNode(parent, stillName, effAsset, tf, castShadow: effCastShadow);
+                    var emberLight = new OmniLight3D
+                    {
+                        Name = $"StillFireboxGlow_{obj.Source.Offset}",
+                        Position = Point(placePos, groundY + 0.45f) + new Vector3(0.05f, 0f, 0.42f),
+                        LightColor = new Color("ff7e28"),
+                        LightEnergy = 0.55f,
+                        OmniRange = 3.4f,
+                        OmniAttenuation = 1.85f,
+                        ShadowEnabled = false
+                    };
+                    parent.AddChild(emberLight);
+                    _klamathLights.Add(emberLight);
+                    RegisterTempleFlickerLight(emberLight, TempleFireKind.Campfire, obj.Source.Offset);
                 }
-            }
-            else
-            {
-                // Double-sided trees/shrubs/bushes route through foliageBatches (applyWallCutout: true) for normal hemisphere guard!
-                var dict = isFoliageCard ? foliageBatches : (spec.CastShadow ? batchesShadow : batchesNoShadow);
-                if (!dict.TryGetValue(spec.AssetPath, out var list))
-                    dict[spec.AssetPath] = list = new List<Transform3D>();
-                list.Add(tf);
+                else if (stem is "tree1" or "tree3" && sameAsset)
+                {
+                    string treeName = $"DeadWoodTree_{obj.Source.Offset}";
+                    SpawnKlamathSingleNode(parent, treeName, effAsset, tf, castShadow: effCastShadow);
+                    if (parent.GetNodeOrNull<Node3D>(treeName) is { } deadTree)
+                    {
+                        TintCanyonCliffHierarchy(deadTree, _worldResources, new Color(0.40f, 0.34f, 0.28f));
+                        ApplyWallCutoutToNode(deadTree);
+                    }
+                }
+                else
+                {
+                    // Double-sided trees/shrubs/bushes route through foliageBatches (applyWallCutout: true) for normal hemisphere guard!
+                    var dict = effWallCutout ? foliageBatches : (effCastShadow ? batchesShadow : batchesNoShadow);
+                    if (!dict.TryGetValue(effAssetPath, out var list))
+                        dict[effAssetPath] = list = new List<Transform3D>();
+                    list.Add(tf);
+                }
             }
 
             if (isTree) _trappingTreeCount++;
             else _trappingPropCount++;
 
             // Rule §13: pixel-accurate Layer-4 3D mesh picking & Inspector pose on EVERY placed 3D object!
-            RegisterKlamath3DPickForAsset(parent, obj, "scenery", asset, tf, pickShapeCache);
+            RegisterKlamath3DPickForAsset(parent, obj, "scenery", effAsset, tf, pickShapeCache);
             Vector3 pickCenter = new(wb.Position.X + wb.Size.X * 0.5f, groundY, wb.Position.Z + wb.Size.Z * 0.5f);
             float pickRad = Math.Clamp(MathF.Max(wb.Size.X, wb.Size.Z) * 0.45f, 0.38f, 1.45f);
             var inspRec = new KlamathInspectorProp(obj, wb, pickCenter, spec.YawRadians, pickRad, "scenery");
             _klamathInspectorPose[obj.Source.Key] = inspRec;
             _klamathInspectorPicks.Add(inspRec);
 
-            if (spec.SolidBlocker)
+            if (effSolid)
             {
-                if (isTree)
-                    solidBounds.Add((new Aabb(new Vector3(pickCenter.X - 0.27f, groundY, pickCenter.Z - 0.27f), new Vector3(0.54f, 2.2f, 0.54f)), 0.02f));
+                if (isTree && string.Equals(effAssetPath, spec.AssetPath, StringComparison.OrdinalIgnoreCase))
+                    solidBounds.Add((new Aabb(new Vector3(pickCenter.X - 0.27f, groundY, pickCenter.Z - 0.27f), new Vector3(0.54f, 2.2f, 0.54f)), effShrink));
                 else
-                    solidBounds.Add((wb, spec.BlockerShrink));
+                    solidBounds.Add((wb, effShrink));
             }
         }
 
@@ -628,7 +660,7 @@ public partial class TemplePreview
                 VisibleInstanceCount = transforms.Count
             });
             for (int i = 0; i < transforms.Count; i++)
-                multi.SetInstanceTransform(i, transforms[i]);
+                SetMultiMeshInstanceTransform(multi, i, transforms[i]);
             parent.AddChild(new MultiMeshInstance3D
             {
                 Name = name,

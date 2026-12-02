@@ -101,8 +101,158 @@ public static class KlamathToxicCavesCatalog
 
     private const string ToxicDir = "res://Assets/Klamath/ToxicCaves/";
     public const string CaveKitDir = ToxicDir + "CaveKit/";
+    public const string SewerKitDir = ToxicDir + "SewerKit/";
+    public const string SewerPropsDir = ToxicDir + "SewerProps/";
+    public const string BunkerKitDir = ToxicDir + "BunkerKit/";
+    public const string BunkerPropsDir = ToxicDir + "BunkerProps/";
     public const string ToxicModCellDir = ToxicDir + "ModCell/";
     public const string ToxicTexDir = ToxicDir + "Textures/";
+
+    // Solid double-sided meter-scale modular Fallout 4 Brick Sewer Kit (Elevation 1 — full 3.2m, 1.6m, 0.8m, 0.4m, EndCap, L/T/X junctions, broken holes & separate columns!)
+    public const string BrickWall01Asset = SewerKitDir + "Kla_Tox_BrickWall01.glb";
+    public const string BrickWall04Asset = SewerKitDir + "Kla_Tox_BrickWall04.glb";
+    public const string BrickWallHalfAsset = SewerKitDir + "Kla_Tox_BrickWall_Half.glb";
+    public const string BrickWallQuarterAsset = SewerKitDir + "Kla_Tox_BrickWall_Quarter.glb";
+    public const string BrickWallShortAsset = SewerKitDir + "Kla_Tox_BrickWall_Short.glb";
+    public const string BrickWallEndCapAsset = SewerKitDir + "Kla_Tox_BrickWall_EndCap.glb";
+    public const string BrickCornerLAsset = SewerKitDir + "Kla_Tox_BrickCorner_L.glb";
+    public const string BrickCornerTightAsset = SewerKitDir + "Kla_Tox_BrickCorner_Tight.glb";
+    public const string BrickJunctionTAsset = SewerKitDir + "Kla_Tox_BrickJunction_T.glb";
+    public const string BrickJunctionXAsset = SewerKitDir + "Kla_Tox_BrickJunction_X.glb";
+    public const string PlasterWall03Asset = SewerKitDir + "Kla_Tox_PlasterWall03.glb";
+    public const string BrickWallHole03Asset = SewerKitDir + "Kla_Tox_BrickWallHole03.glb";
+    public const string BrickWallHole04Asset = SewerKitDir + "Kla_Tox_BrickWallHole04.glb";
+    public const string BrickWallHole05Asset = SewerKitDir + "Kla_Tox_BrickWallHole05.glb";
+    public const string BrickWallHole06Asset = SewerKitDir + "Kla_Tox_BrickWallHole06.glb";
+    public const string BrickWallHole07Asset = SewerKitDir + "Kla_Tox_BrickWallHole07.glb";
+    public const string BrickWallHole08Asset = SewerKitDir + "Kla_Tox_BrickWallHole08.glb";
+    public const string BrickWallHole09Asset = SewerKitDir + "Kla_Tox_BrickWallHole09.glb";
+    public const string BrickWallHoleHalfAsset = SewerKitDir + "Kla_Tox_BrickWallHole_Half.glb";
+    public const string BrickPillarAsset = SewerKitDir + "Kla_Tox_BrickPillar.glb";
+    public const string SewerColumnAsset = SewerKitDir + "Kla_Tox_SewerColumn.glb";
+
+    // Individual meter-scale Fallout 4 Toxic Cave v1.esp Elevation 1 Sewer Props (Map Editor & procedural E1 assembly!)
+    public const string BrickWallChunk01Asset = SewerPropsDir + "Kla_Tox_BrickWallChunk01.glb";
+    public const string BrickWallChunk02Asset = SewerPropsDir + "Kla_Tox_BrickWallChunk02.glb";
+    public const string BrickWallChunk03Asset = SewerPropsDir + "Kla_Tox_BrickWallChunk03.glb";
+    public const string BrickWallChunk04Asset = SewerPropsDir + "Kla_Tox_BrickWallChunk04.glb";
+    public const string BrickDebrisLg01Asset = SewerPropsDir + "Kla_Tox_BrickDebrisLg01.glb";
+    public const string BrickDebrisLg02Asset = SewerPropsDir + "Kla_Tox_BrickDebrisLg02.glb";
+    public const string BrickDebrisLg03Asset = SewerPropsDir + "Kla_Tox_BrickDebrisLg03.glb";
+    public const string BrickDebrisSm01Asset = SewerPropsDir + "Kla_Tox_BrickDebrisSm01.glb";
+    public const string BrickDebrisSm02Asset = SewerPropsDir + "Kla_Tox_BrickDebrisSm02.glb";
+    public const string BrickDebrisSm03Asset = SewerPropsDir + "Kla_Tox_BrickDebrisSm03.glb";
+    public const string BrickDebrisSm04Asset = SewerPropsDir + "Kla_Tox_BrickDebrisSm04.glb";
+    public const string DebrisPile01Asset = SewerPropsDir + "Kla_Tox_DebrisPile01.glb";
+    public const string DebrisPile04Asset = SewerPropsDir + "Kla_Tox_DebrisPile04.glb";
+    public const string HiTecDebrisExt01Asset = SewerPropsDir + "Kla_Tox_HiTecDebrisExt01.glb";
+    public const string FungusStalk01Asset = SewerPropsDir + "Kla_Tox_FungusStalk01.glb";
+    public const string FungusStalk02Asset = SewerPropsDir + "Kla_Tox_FungusStalk02.glb";
+    public const string FungusStalk03Asset = SewerPropsDir + "Kla_Tox_FungusStalk03.glb";
+    public const string FungusStalk04Asset = SewerPropsDir + "Kla_Tox_FungusStalk04.glb";
+    public const string SewerPipeWall01Asset = SewerPropsDir + "Kla_Tox_SewerPipeWall01.glb";
+    public const string PipeStraight01Asset = SewerPropsDir + "Kla_Tox_PipeStraight01.glb";
+    public const string PipeBroken02Asset = SewerPropsDir + "Kla_Tox_PipeBroken02.glb";
+    public const string ConcretePipe01Asset = SewerPropsDir + "Kla_Tox_ConcretePipe01.glb";
+    public const string ACDuct01Asset = SewerPropsDir + "Kla_Tox_ACDuct01.glb";
+    public const string ACDuctShortAsset = SewerPropsDir + "Kla_Tox_ACDuctShort.glb";
+    public const string ACDuct2WayAsset = SewerPropsDir + "Kla_Tox_ACDuct2Way.glb";
+    public const string VaultVentRectAsset = SewerPropsDir + "Kla_Tox_VaultVentRect.glb";
+    public const string VaultVentHalfAsset = SewerPropsDir + "Kla_Tox_VaultVentHalf.glb";
+    public const string FenceChainlinkAsset = SewerPropsDir + "Kla_Tox_FenceChainlink.glb";
+    public const string SecurityGateFrameAsset = SewerPropsDir + "Kla_Tox_SecurityGateFrame.glb";
+    public const string SecurityGateFillerAsset = SewerPropsDir + "Kla_Tox_SecurityGateFiller.glb";
+    public const string MetalMeshDoorAsset = SewerPropsDir + "Kla_Tox_MetalMeshDoor.glb";
+    public const string IndMachine02Asset = SewerPropsDir + "Kla_Tox_IndMachine02.glb";
+    public const string IndMachine18Asset = SewerPropsDir + "Kla_Tox_IndMachine18.glb";
+    public const string IndMachine27Asset = SewerPropsDir + "Kla_Tox_IndMachine27.glb";
+    public const string IndMachine29Asset = SewerPropsDir + "Kla_Tox_IndMachine29.glb";
+    public const string SignReactorRightAsset = SewerPropsDir + "Kla_Tox_SignReactorRight.glb";
+    public const string SignExitLeftAsset = SewerPropsDir + "Kla_Tox_SignExitLeft.glb";
+    public const string ExitSignOffAsset = SewerPropsDir + "Kla_Tox_ExitSignOff.glb";
+    public const string SignSafetyBg03Asset = SewerPropsDir + "Kla_Tox_SignSafetyBg03.glb";
+    public const string SignSafetyBg12Asset = SewerPropsDir + "Kla_Tox_SignSafetyBg12.glb";
+    public const string GasCanisterAsset = SewerPropsDir + "Kla_Tox_GasCanister.glb";
+    public const string MarshScumAsset = SewerPropsDir + "Kla_Tox_MarshScum.glb";
+    public const string HitWallDmgLAsset = SewerPropsDir + "Kla_Tox_HitWallDmgL.glb";
+    public const string HitWallDmgRAsset = SewerPropsDir + "Kla_Tox_HitWallDmgR.glb";
+
+    // Solid double-sided meter-scale modular Fallout 4 HighTech Military Bunker Kit (Elevations 1 & 2 — 3.2m, 1.6m, 0.8m, 0.4m, EndCap, L/T/X junctions, doorways, window & separate corners!)
+    public const string HitWall01Asset = BunkerKitDir + "Kla_Tox_HitWall01.glb";
+    public const string HitWall02Asset = BunkerKitDir + "Kla_Tox_HitWall02.glb";
+    public const string HitWall03Asset = BunkerKitDir + "Kla_Tox_HitWall03.glb";
+    public const string HitWall05Asset = BunkerKitDir + "Kla_Tox_HitWall05.glb";
+    public const string HitWallHalfAsset = BunkerKitDir + "Kla_Tox_HitWall_Half.glb";
+    public const string HitWallQuarterAsset = BunkerKitDir + "Kla_Tox_HitWall_Quarter.glb";
+    public const string HitWallShortAsset = BunkerKitDir + "Kla_Tox_HitWall_Short.glb";
+    public const string HitWallEndCapAsset = BunkerKitDir + "Kla_Tox_HitWall_EndCap.glb";
+    public const string HitCornerLAsset = BunkerKitDir + "Kla_Tox_HitCorner_L.glb";
+    public const string HitCornerTightAsset = BunkerKitDir + "Kla_Tox_HitCorner_Tight.glb";
+    public const string HitJunctionTAsset = BunkerKitDir + "Kla_Tox_HitJunction_T.glb";
+    public const string HitJunctionXAsset = BunkerKitDir + "Kla_Tox_HitJunction_X.glb";
+    public const string HitWallDoorwaySmAsset = BunkerKitDir + "Kla_Tox_HitWallDoorwaySm.glb";
+    public const string HitWallDoorwayLgAsset = BunkerKitDir + "Kla_Tox_HitWallDoorwayLg.glb";
+    public const string HitWallWindowAsset = BunkerKitDir + "Kla_Tox_HitWallWindow.glb";
+    public const string HitCornerAsset = BunkerKitDir + "Kla_Tox_HitCorner.glb";
+    public const string HitPartitionCoverAsset = BunkerKitDir + "Kla_Tox_HitPartitionCover.glb";
+
+    // Individual meter-scale Fallout 4 Toxic Cave v1.esp Elevation 2 Bunker Props (Map Editor & procedural E2 assembly!)
+    public const string ServerTower02Asset = BunkerPropsDir + "Kla_Tox_ServerTower02.glb";
+    public const string ConsoleBank01Asset = BunkerPropsDir + "Kla_Tox_ConsoleBank01.glb";
+    public const string MainframeConsoleAsset = BunkerPropsDir + "Kla_Tox_MainframeConsole.glb";
+    public const string HighTechCubicleAsset = BunkerPropsDir + "Kla_Tox_HighTechCubicle.glb";
+    public const string TerminalWallBrokenAsset = BunkerPropsDir + "Kla_Tox_TerminalWallBroken.glb";
+    public const string MicroficheAsset = BunkerPropsDir + "Kla_Tox_Microfiche.glb";
+    public const string RadioMicAsset = BunkerPropsDir + "Kla_Tox_RadioMic.glb";
+    public const string TypewriterAsset = BunkerPropsDir + "Kla_Tox_Typewriter.glb";
+    public const string AmmoBoxAsset = BunkerPropsDir + "Kla_Tox_AmmoBox.glb";
+    public const string VaultCrateAsset = BunkerPropsDir + "Kla_Tox_VaultCrate.glb";
+    public const string FootLockerAsset = BunkerPropsDir + "Kla_Tox_FootLocker.glb";
+    public const string PrewarLockerEmptyAsset = BunkerPropsDir + "Kla_Tox_PrewarLockerEmpty.glb";
+    public const string SafeOpenAsset = BunkerPropsDir + "Kla_Tox_SafeOpen.glb";
+    public const string SafeDoorAsset = BunkerPropsDir + "Kla_Tox_SafeDoor.glb";
+    public const string ToolboxAsset = BunkerPropsDir + "Kla_Tox_Toolbox.glb";
+    public const string ToolCaseAsset = BunkerPropsDir + "Kla_Tox_ToolCase.glb";
+    public const string ModCrateAsset = BunkerPropsDir + "Kla_Tox_ModCrate.glb";
+    public const string RefrigeratorBrokenAsset = BunkerPropsDir + "Kla_Tox_RefrigeratorBroken.glb";
+    public const string CartGarageAsset = BunkerPropsDir + "Kla_Tox_CartGarage.glb";
+    public const string FlatbedCartAsset = BunkerPropsDir + "Kla_Tox_FlatbedCart.glb";
+    public const string StepLadderAsset = BunkerPropsDir + "Kla_Tox_StepLadder.glb";
+    public const string FileCabinet01Asset = BunkerPropsDir + "Kla_Tox_FileCabinet01.glb";
+    public const string FileCabinet02Asset = BunkerPropsDir + "Kla_Tox_FileCabinet02.glb";
+    public const string FileCabinet03Asset = BunkerPropsDir + "Kla_Tox_FileCabinet03.glb";
+    public const string FileCabinetEmptyAsset = BunkerPropsDir + "Kla_Tox_FileCabinetEmpty.glb";
+    public const string FileDrawerAsset = BunkerPropsDir + "Kla_Tox_FileDrawer.glb";
+    public const string BoxPapers01Asset = BunkerPropsDir + "Kla_Tox_BoxPapers01.glb";
+    public const string BoxPapers02Asset = BunkerPropsDir + "Kla_Tox_BoxPapers02.glb";
+    public const string BoxPapers03Asset = BunkerPropsDir + "Kla_Tox_BoxPapers03.glb";
+    public const string DeskClutterAAsset = BunkerPropsDir + "Kla_Tox_DeskClutterA.glb";
+    public const string DeskClutterBAsset = BunkerPropsDir + "Kla_Tox_DeskClutterB.glb";
+    public const string DeskClutterCAsset = BunkerPropsDir + "Kla_Tox_DeskClutterC.glb";
+    public const string DeskClutterDAsset = BunkerPropsDir + "Kla_Tox_DeskClutterD.glb";
+    public const string FolderPapersAsset = BunkerPropsDir + "Kla_Tox_FolderPapers.glb";
+    public const string FloorMatMedAsset = BunkerPropsDir + "Kla_Tox_FloorMatMed.glb";
+    public const string FloorMatLgAsset = BunkerPropsDir + "Kla_Tox_FloorMatLg.glb";
+    public const string HighTechDebris01Asset = BunkerPropsDir + "Kla_Tox_HighTechDebris01.glb";
+    public const string HighTechDebris02Asset = BunkerPropsDir + "Kla_Tox_HighTechDebris02.glb";
+    public const string HighTechDebris03Asset = BunkerPropsDir + "Kla_Tox_HighTechDebris03.glb";
+    public const string HighTechDebris04Asset = BunkerPropsDir + "Kla_Tox_HighTechDebris04.glb";
+    public const string TileDebris01Asset = BunkerPropsDir + "Kla_Tox_TileDebris01.glb";
+    public const string TileDebris02Asset = BunkerPropsDir + "Kla_Tox_TileDebris02.glb";
+    public const string TileDebris03Asset = BunkerPropsDir + "Kla_Tox_TileDebris03.glb";
+    public const string PaperDebris01Asset = BunkerPropsDir + "Kla_Tox_PaperDebris01.glb";
+    public const string PaperDebris02Asset = BunkerPropsDir + "Kla_Tox_PaperDebris02.glb";
+    public const string PaperDebris03Asset = BunkerPropsDir + "Kla_Tox_PaperDebris03.glb";
+    public const string ElevatorLiftButtonAsset = BunkerPropsDir + "Kla_Tox_ElevatorLiftButton.glb";
+    public const string FuseboxAsset = BunkerPropsDir + "Kla_Tox_Fusebox.glb";
+    public const string SignElecAsset = BunkerPropsDir + "Kla_Tox_SignElec.glb";
+    public const string SignSafety01Asset = BunkerPropsDir + "Kla_Tox_SignSafety01.glb";
+    public const string SignSafety03Asset = BunkerPropsDir + "Kla_Tox_SignSafety03.glb";
+    public const string Poster01Asset = BunkerPropsDir + "Kla_Tox_Poster01.glb";
+    public const string Poster02Asset = BunkerPropsDir + "Kla_Tox_Poster02.glb";
+    public const string Poster03Asset = BunkerPropsDir + "Kla_Tox_Poster03.glb";
+    public const string Poster04Asset = BunkerPropsDir + "Kla_Tox_Poster04.glb";
+    public const string BunkerMetalTableAsset = ToxicDir + "Kla_Tox_RustedMetalTable.glb";
 
     // Reusable sculpted solid 3D Cave Architecture Kit (Blender-sculpted, FO4 Cave Rock PBR, double-sided watertight)
     public const string CaveE0SculptedCavernAsset = CaveKitDir + "CaveE0_SculptedCavern.glb";
@@ -311,54 +461,60 @@ public static class KlamathToxicCavesCatalog
             return new(ElevatorCarAsset, 2.18f, 2.65f, KlamathToxicPropCategory.ElevatorShaft,
                 "Elevator Shaft", YawRadians: 0f, SinkY: 0.0f, CastShadow: true);
         if (s == "robcomp2")
-            return new(RobotPodAsset, 1.38f, 2.22f, KlamathToxicPropCategory.RobotPod,
-                "Robot Recharging Bay", YawRadians: 0.28f, SinkY: 0.01f, SolidBlocker: false);
+            return new(RobotPodAsset, 1.32f, 2.18f, KlamathToxicPropCategory.RobotPod,
+                "Robot Recharging Bay", YawRadians: -MathF.PI * 0.25f, SinkY: 0.01f, SolidBlocker: false);
         if (s == "robcomp3")
-            return new(RobotPodAsset, 1.20f, 2.05f, KlamathToxicPropCategory.RobotPod,
-                "Robot Recharging Bay", YawRadians: 0.28f, SinkY: 0.01f, SolidBlocker: false);
+            return new(elevation == 2 ? FloorMatMedAsset : RobotPodAsset,
+                elevation == 2 ? 1.65f : 1.20f,
+                elevation == 2 ? 0.04f : 2.05f,
+                KlamathToxicPropCategory.RobotPod,
+                "Robot Recharging Bay", YawRadians: 0f, SinkY: 0.005f, SolidBlocker: false, CastShadow: elevation != 2);
 
         // --- 7. Bunker Computers, Monitors, Wall Vents, Bulletproof Glass & Wiring ---
         if (s == "glcomp02")
-            return new(ServerTowerAsset, 0.92f, 2.15f, KlamathToxicPropCategory.ServerTower,
+            return new(((h & 1u) == 0u) ? ConsoleBank01Asset : ServerTower02Asset, 0.88f, 2.05f, KlamathToxicPropCategory.ServerTower,
                 "Computer Server Tower", YawRadians: 0f, SinkY: 0.01f, SolidBlocker: true, BlockerShrink: 0.10f);
         if (s == "bvs30")
             return new(ServerTowerAsset, 0.88f, 1.98f, KlamathToxicPropCategory.ServerTower,
                 "Damaged Monitor Bank", YawRadians: -MathF.PI * 0.5f, SinkY: 0.01f, SolidBlocker: true, BlockerShrink: 0.10f);
         if (s is "bvs35" or "bvs47")
-            return new(ComputerConsoleAsset, 1.52f, 1.28f, KlamathToxicPropCategory.ComputerConsole,
+            return new(elevation == 2 ? MainframeConsoleAsset : ComputerConsoleAsset, 1.72f, 1.24f, KlamathToxicPropCategory.ComputerConsole,
                 "Broken Computer Console", YawRadians: 0f, SinkY: 0.01f, SolidBlocker: true, BlockerShrink: 0.12f);
         if (s == "bvs44")
             return new(ComputerConsoleAsset, 1.48f, 1.28f, KlamathToxicPropCategory.ComputerConsole,
                 "Power Control Computer", YawRadians: -MathF.PI * 0.5f, SinkY: 0.01f, SolidBlocker: true, BlockerShrink: 0.12f);
         if (s == "bvs32")
-            return new(BrokenCubicleMonitorAsset, 0.96f, 1.35f, KlamathToxicPropCategory.BrokenMonitor,
+            return new(BrokenCubicleMonitorAsset, 0.92f, 1.32f, KlamathToxicPropCategory.BrokenMonitor,
                 "Broken Monitor", YawRadians: 0f, SinkY: 0.01f, SolidBlocker: true, BlockerShrink: 0.14f);
         if (s is "bvs21" or "bvs23")
             return new(WallVentFanAsset, 0.84f, 0.84f, KlamathToxicPropCategory.WallVentFan,
-                "Wall Vent Fan", YawRadians: -MathF.PI * 0.5f, SinkY: 0f, CastShadow: false, WallMounted: true, MountHeightY: 1.52f);
+                "Wall Vent Fan", YawRadians: -MathF.PI * 0.5f, SinkY: 0f, CastShadow: false, WallMounted: true, MountHeightY: 1.56f);
         if (s == "bvs24")
             return new(WallVentFanAsset, 0.84f, 0.84f, KlamathToxicPropCategory.WallVentFan,
-                "Wall Vent Fan", YawRadians: 0f, SinkY: 0f, CastShadow: false, WallMounted: true, MountHeightY: 1.52f);
+                "Wall Vent Fan", YawRadians: 0f, SinkY: 0f, CastShadow: false, WallMounted: true, MountHeightY: 1.56f);
         if (s is "vwin01" or "vwin04")
             return new("", 0.88f, 1.28f, KlamathToxicPropCategory.BulletproofGlass,
                 "Bulletproof Glass Window", YawRadians: 0f, SinkY: 0f, CastShadow: false, WallMounted: true, MountHeightY: 1.35f);
         if (s == "wire02")
-            return new(WallConduitWireAsset, 0.92f, 0.42f, KlamathToxicPropCategory.WallWire,
-                "Computer Wiring", YawRadians: elevation == 1 ? MathF.PI * 0.5f : 0f, SinkY: 0f, CastShadow: false, WallMounted: true, MountHeightY: 1.45f);
+            return new(elevation is 1 or 2 ? FuseboxAsset : WallConduitWireAsset,
+                elevation is 1 or 2 ? 0.56f : 0.92f,
+                elevation is 1 or 2 ? 0.82f : 0.42f,
+                KlamathToxicPropCategory.WallWire,
+                "Computer Wiring", YawRadians: 0f, SinkY: 0f, CastShadow: false, WallMounted: true, MountHeightY: 1.32f);
 
         // --- 8. Heavy Metal Armory Shelves (bigshlf1 along X, bigshlf2 along Z), Tables, Chairs & Crates ---
         if (s == "bigshlf1")
-            return new(ArmoryShelfAsset, 2.28f, 2.05f, KlamathToxicPropCategory.ArmoryShelf,
+            return new(ArmoryShelfAsset, 2.24f, 2.02f, KlamathToxicPropCategory.ArmoryShelf,
                 "Metal Armory Shelves", YawRadians: MathF.PI * 0.5f, SinkY: 0.01f, SolidBlocker: true, BlockerShrink: 0.14f);
         if (s == "bigshlf2")
-            return new(ArmoryShelfAsset, 2.28f, 2.05f, KlamathToxicPropCategory.ArmoryShelf,
+            return new(ArmoryShelfAsset, 2.24f, 2.02f, KlamathToxicPropCategory.ArmoryShelf,
                 "Metal Armory Shelves", YawRadians: 0f, SinkY: 0.01f, SolidBlocker: true, BlockerShrink: 0.14f);
         if (s == "tblrust1")
-            return new(RustedMetalTableAsset, 1.72f, 0.82f, KlamathToxicPropCategory.Furniture,
+            return new(elevation == 2 ? BunkerMetalTableAsset : RustedMetalTableAsset, 1.66f, 0.80f, KlamathToxicPropCategory.Furniture,
                 "Rusted Metal Table", YawRadians: 0f, SinkY: 0.01f, SolidBlocker: true, BlockerShrink: 0.14f);
         if (s == "tblrust3")
-            return new(RustedMetalTableAsset, 1.72f, 0.82f, KlamathToxicPropCategory.Furniture,
-                "Rusted Metal Table", YawRadians: MathF.PI * 0.5f, SinkY: 0.01f, SolidBlocker: true, BlockerShrink: 0.14f);
+            return new(elevation == 2 ? BunkerMetalTableAsset : RustedMetalTableAsset, 1.66f, 0.80f, KlamathToxicPropCategory.Furniture,
+                "Rusted Metal Table", YawRadians: elevation == 2 ? 0f : MathF.PI * 0.5f, SinkY: 0.01f, SolidBlocker: true, BlockerShrink: 0.14f);
         if (s == "bvs25")
             return new(BunkerTableAsset, 1.62f, 0.78f, KlamathToxicPropCategory.Furniture,
                 "Damaged Bunker Table", YawRadians: 0f, SinkY: 0.01f, SolidBlocker: true, BlockerShrink: 0.14f);

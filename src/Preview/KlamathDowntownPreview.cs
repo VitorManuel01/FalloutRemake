@@ -663,7 +663,46 @@ public partial class TemplePreview
             if (!skipMeshOverDoor)
             {
                 Transform3D tf = BuildKlamathPropTransform(asset.Bounds, worldPos, spec, yaw);
-                Aabb worldBounds = TransformAabb(asset.Bounds, tf);
+                Aabb preBounds = TransformAabb(asset.Bounds, tf);
+
+                bool defaultSolid = false;
+                float defaultShrink = 0.10f;
+                bool isTreeSolid = false;
+                if (!spec.WallMounted && obj.Kind != PreviewKind.Item && planned.ArtStem is not ("traphol" or "hole2"))
+                {
+                    if (spec.Category == KlamathPropCategory.Vehicle) { defaultSolid = true; defaultShrink = 0.08f; }
+                    else if (spec.Category == KlamathPropCategory.Container) { defaultSolid = true; defaultShrink = 0.08f; }
+                    else if (spec.Category == KlamathPropCategory.StreetFixture && !spec.AnimatedFlame) { defaultSolid = true; defaultShrink = 0.06f; }
+                    else if (spec.Category == KlamathPropCategory.Furniture && !IsAlignableChair(planned.ArtStem) && preBounds.Size.Y >= 0.42f) { defaultSolid = true; defaultShrink = 0.10f; }
+                    else if (spec.Category == KlamathPropCategory.Flora && spec.DisplayLabel.Equals("Tree", StringComparison.Ordinal)) { defaultSolid = true; defaultShrink = 0.02f; isTreeSolid = true; }
+                    else if (spec.Category == KlamathPropCategory.Clutter && preBounds.Size.Y >= 0.55f && MathF.Max(preBounds.Size.X, preBounds.Size.Z) >= 0.62f) { defaultSolid = true; defaultShrink = 0.10f; }
+                }
+
+                string effAssetPath = spec.AssetPath;
+                ArroyoAsset effAsset = asset;
+                bool effSolid = defaultSolid;
+                float effShrink = defaultShrink;
+                bool effCastShadow = true;
+                bool effWallCutout = spec.Category == KlamathPropCategory.Flora && (spec.DisplayLabel is "Tree" or "Wild Plant" or "Bush");
+
+                bool emitProp = ResolveAuthoredPropPlacement(
+                    obj.Source.Key,
+                    "map_object",
+                    $"{spec.DisplayLabel}_{obj.Source.Offset}",
+                    ref effAssetPath,
+                    ref effAsset,
+                    ref tf,
+                    ref effSolid,
+                    ref effShrink,
+                    ref effCastShadow,
+                    ref effWallCutout,
+                    out bool hiddenByOverride,
+                    sourceObject: obj);
+
+                if (hiddenByOverride)
+                    return;
+
+                Aabb worldBounds = TransformAabb(effAsset.Bounds, tf);
 
                 // Record tables, desks & beds during Pass 1 for Pass 2 alignment & overlap clearance!
                 if (!chairPass)
@@ -689,25 +728,18 @@ public partial class TemplePreview
                     }
                 }
 
-                // Collect solid 3D prop footprints so hex pathfinding blocks the real 3D object volumes (cars, mailbox, furniture, trees, large drums/crates)!
-                // Never block walkable Rat Caves manhole/ladder portals (traphol, hole2)!
-                if (!spec.WallMounted && obj.Kind != PreviewKind.Item && planned.ArtStem is not ("traphol" or "hole2"))
+                // Collect solid 3D prop footprints so hex pathfinding blocks the real 3D object volumes!
+                if (effSolid)
                 {
-                    if (spec.Category == KlamathPropCategory.Vehicle)
-                        solidFootprintBounds.Add((worldBounds, 0.08f));
-                    else if (spec.Category == KlamathPropCategory.Container)
-                        solidFootprintBounds.Add((worldBounds, 0.08f));
-                    else if (spec.Category == KlamathPropCategory.StreetFixture && !spec.AnimatedFlame)
-                        solidFootprintBounds.Add((worldBounds, 0.06f));
-                    else if (spec.Category == KlamathPropCategory.Furniture && !IsAlignableChair(planned.ArtStem) && worldBounds.Size.Y >= 0.42f)
-                        solidFootprintBounds.Add((worldBounds, 0.10f));
-                    else if (spec.Category == KlamathPropCategory.Flora && spec.DisplayLabel.Equals("Tree", StringComparison.Ordinal))
+                    if (isTreeSolid && string.Equals(effAssetPath, spec.AssetPath, StringComparison.OrdinalIgnoreCase))
                     {
                         Vector3 tc = worldBounds.GetCenter();
-                        solidFootprintBounds.Add((new Aabb(new Vector3(tc.X - 0.32f, worldBounds.Position.Y, tc.Z - 0.32f), new Vector3(0.64f, 2.0f, 0.64f)), 0.02f));
+                        solidFootprintBounds.Add((new Aabb(new Vector3(tc.X - 0.32f, worldBounds.Position.Y, tc.Z - 0.32f), new Vector3(0.64f, 2.0f, 0.64f)), effShrink));
                     }
-                    else if (spec.Category == KlamathPropCategory.Clutter && worldBounds.Size.Y >= 0.55f && MathF.Max(worldBounds.Size.X, worldBounds.Size.Z) >= 0.62f)
-                        solidFootprintBounds.Add((worldBounds, 0.10f));
+                    else
+                    {
+                        solidFootprintBounds.Add((worldBounds, effShrink));
+                    }
                 }
 
                 // Register actual placed 3D prop AABB & facing yaw for effortless Inspector Mode clicking & yellow directional circle!
@@ -724,66 +756,77 @@ public partial class TemplePreview
                     _klamathInspectorPose[coveredKey] = inspRec;
                 _klamathInspectorPicks.Add(inspRec);
 
-                if (spec.Category == KlamathPropCategory.Signage)
+                if (emitProp)
                 {
-                    SpawnKlamathSingleNode(propsNode, $"Sign_{obj.Source.Offset}", asset, tf, castShadow: true);
-                    RegisterKlamath3DPickForAsset(propsNode, obj, filterKey, asset, tf, pickShapeCache);
-                    _klamathSignCount++;
-                }
-                else if (obj.Kind == PreviewKind.Item && planned.ArtStem is "pelt2itm" or "pelt1itm" or "book" or "sledge" or "beer"
-                    && _bodies.TryGetValue(obj.Source.Key, out StaticBody3D? itemBody))
-                {
-                    // Attach pickupable 3D floor items (Golden Gecko Pelt, Cat's Paw Magazine, Sledgehammer, Nuka-Cola) directly to
-                    // their StaticBody3D so picking them up immediately removes the 3D mesh from the floor, plus Rule 13 3D picking!
-                    Transform3D localTf = new Transform3D(Basis.Identity, -itemBody.Position) * tf;
-                    SpawnKlamathSingleNode(itemBody, $"PickupItem_{obj.Source.Offset}", asset, localTf, castShadow: true);
-                    RegisterKlamath3DPickForAsset(propsNode, obj, filterKey, asset, tf, pickShapeCache);
-                    _klamathPropCount++;
-                }
-                else if (spec.TintEarthBrown)
-                {
-                    if (!brownBatches.TryGetValue(spec.AssetPath, out var blist))
-                        brownBatches[spec.AssetPath] = blist = new List<Transform3D>();
-                    blist.Add(tf);
-                    _klamathPropCount++;
-                }
-                else
-                {
-                    // Authentic GECKO Mall weathering tints preserving full PBR textures (dark rusted newsp3/4/5, yellow-ochre arrow1/2/3, matching wood planks njunk3/4!)
-                    Color? mallWeatherTint = KlamathSceneryCatalog.IsKlamathMallMap(_campaign.CurrentMap)
-                        ? planned.ArtStem switch
-                        {
-                            "newsp3" or "newsp4" or "newsp5" => new Color(0.36f, 0.29f, 0.23f),
-                            "arrow1" or "arrow2" or "arrow3" => new Color(1.25f, 0.90f, 0.32f),
-                            "njunk3" or "njunk4" => new Color(0.68f, 0.60f, 0.52f),
-                            _ => null
-                        }
-                        : null;
-                    bool registerMallPick = KlamathSceneryCatalog.IsKlamathMallMap(_campaign.CurrentMap)
-                        && (spec.Category is KlamathPropCategory.Vehicle or KlamathPropCategory.Container or KlamathPropCategory.Furniture or KlamathPropCategory.StreetFixture
-                            || planned.ArtStem is "njunk1" or "njunk2" or "njunk3" or "njunk4" or "njunk5" or "njunk6" or "njunk7"
-                                or "rake1" or "rake3" or "brl1000" or "brl2000" or "barrel" or "barrel4" or "barrel5"
-                                or "boxes1" or "boxes2" or "boxes3" or "boxes4" or "crate1" or "crate2" or "crate3" or "crate4"
-                                or "arbones" or "rug2" or "traphol" or "hole2"
-                            || planned.ArtStem.StartsWith("mstr", StringComparison.Ordinal));
-                    if (mallWeatherTint.HasValue)
+                    bool swappedAsset = !string.Equals(effAssetPath, spec.AssetPath, StringComparison.OrdinalIgnoreCase);
+                    if (swappedAsset)
                     {
-                        SpawnKlamathSingleNode(propsNode, $"TintedProp_{obj.Source.Offset}", asset, tf, castShadow: true, albedoMultiply: mallWeatherTint.Value);
+                        var targetBatches = effWallCutout ? foliageBatches : propBatches;
+                        if (!targetBatches.TryGetValue(effAssetPath, out var slist))
+                            targetBatches[effAssetPath] = slist = new List<Transform3D>();
+                        slist.Add(tf);
+                        RegisterKlamath3DPickForAsset(propsNode, obj, filterKey, effAsset, tf, pickShapeCache);
+                        _klamathPropCount++;
+                    }
+                    else if (spec.Category == KlamathPropCategory.Signage)
+                    {
+                        SpawnKlamathSingleNode(propsNode, $"Sign_{obj.Source.Offset}", effAsset, tf, castShadow: effCastShadow);
+                        RegisterKlamath3DPickForAsset(propsNode, obj, filterKey, effAsset, tf, pickShapeCache);
+                        _klamathSignCount++;
+                    }
+                    else if (obj.Kind == PreviewKind.Item && planned.ArtStem is "pelt2itm" or "pelt1itm" or "book" or "sledge" or "beer"
+                        && _bodies.TryGetValue(obj.Source.Key, out StaticBody3D? itemBody))
+                    {
+                        // Attach pickupable 3D floor items (Golden Gecko Pelt, Cat's Paw Magazine, Sledgehammer, Nuka-Cola) directly to
+                        // their StaticBody3D so picking them up immediately removes the 3D mesh from the floor, plus Rule 13 3D picking!
+                        Transform3D localTf = new Transform3D(Basis.Identity, -itemBody.Position) * tf;
+                        SpawnKlamathSingleNode(itemBody, $"PickupItem_{obj.Source.Offset}", effAsset, localTf, castShadow: effCastShadow);
+                        RegisterKlamath3DPickForAsset(propsNode, obj, filterKey, effAsset, tf, pickShapeCache);
+                        _klamathPropCount++;
+                    }
+                    else if (spec.TintEarthBrown)
+                    {
+                        if (!brownBatches.TryGetValue(effAssetPath, out var blist))
+                            brownBatches[effAssetPath] = blist = new List<Transform3D>();
+                        blist.Add(tf);
+                        _klamathPropCount++;
                     }
                     else
                     {
-                        // Double-sided foliage & trees (Kla_Canyon_Tree_A/B/C, GreenShrub_A/B, bushes) go through
-                        // foliageBatches (applyWallCutout: true) for the double-sided normal hemisphere guard & player cutout!
-                        bool useFoliageGuard = spec.Category == KlamathPropCategory.Flora
-                            && (spec.DisplayLabel is "Tree" or "Wild Plant" or "Bush");
-                        var targetBatches = useFoliageGuard ? foliageBatches : propBatches;
-                        if (!targetBatches.TryGetValue(spec.AssetPath, out var plist))
-                            targetBatches[spec.AssetPath] = plist = new List<Transform3D>();
-                        plist.Add(tf);
+                        // Authentic GECKO Mall weathering tints preserving full PBR textures (dark rusted newsp3/4/5, yellow-ochre arrow1/2/3, matching wood planks njunk3/4!)
+                        Color? mallWeatherTint = KlamathSceneryCatalog.IsKlamathMallMap(_campaign.CurrentMap)
+                            ? planned.ArtStem switch
+                            {
+                                "newsp3" or "newsp4" or "newsp5" => new Color(0.36f, 0.29f, 0.23f),
+                                "arrow1" or "arrow2" or "arrow3" => new Color(1.25f, 0.90f, 0.32f),
+                                "njunk3" or "njunk4" => new Color(0.68f, 0.60f, 0.52f),
+                                _ => null
+                            }
+                            : null;
+                        bool registerMallPick = KlamathSceneryCatalog.IsKlamathMallMap(_campaign.CurrentMap)
+                            && (spec.Category is KlamathPropCategory.Vehicle or KlamathPropCategory.Container or KlamathPropCategory.Furniture or KlamathPropCategory.StreetFixture
+                                || planned.ArtStem is "njunk1" or "njunk2" or "njunk3" or "njunk4" or "njunk5" or "njunk6" or "njunk7"
+                                    or "rake1" or "rake3" or "brl1000" or "brl2000" or "barrel" or "barrel4" or "barrel5"
+                                    or "boxes1" or "boxes2" or "boxes3" or "boxes4" or "crate1" or "crate2" or "crate3" or "crate4"
+                                    or "arbones" or "rug2" or "traphol" or "hole2"
+                                || planned.ArtStem.StartsWith("mstr", StringComparison.Ordinal));
+                        if (mallWeatherTint.HasValue)
+                        {
+                            SpawnKlamathSingleNode(propsNode, $"TintedProp_{obj.Source.Offset}", effAsset, tf, castShadow: effCastShadow, albedoMultiply: mallWeatherTint.Value);
+                        }
+                        else
+                        {
+                            // Double-sided foliage & trees (Kla_Canyon_Tree_A/B/C, GreenShrub_A/B, bushes) go through
+                            // foliageBatches (applyWallCutout: true) for the double-sided normal hemisphere guard & player cutout!
+                            var targetBatches = effWallCutout ? foliageBatches : propBatches;
+                            if (!targetBatches.TryGetValue(effAssetPath, out var plist))
+                                targetBatches[effAssetPath] = plist = new List<Transform3D>();
+                            plist.Add(tf);
+                        }
+                        if (registerMallPick || planned.ArtStem is "njunk3" or "njunk4" or "arbones")
+                            RegisterKlamath3DPickForAsset(propsNode, obj, filterKey, effAsset, tf, pickShapeCache);
+                        _klamathPropCount++;
                     }
-                    if (registerMallPick || planned.ArtStem is "njunk3" or "njunk4" or "arbones")
-                        RegisterKlamath3DPickForAsset(propsNode, obj, filterKey, asset, tf, pickShapeCache);
-                    _klamathPropCount++;
                 }
             }
 
@@ -1985,7 +2028,7 @@ public partial class TemplePreview
                     InstanceCount = transforms.Count
                 });
                 for (int i = 0; i < transforms.Count; i++)
-                    mm.SetInstanceTransform(i, transforms[i] * part.Transform);
+                    SetMultiMeshInstanceTransform(mm, i, transforms[i] * part.Transform);
 
                 // Put gore carcasses/bones/severed parts on Visual Layer 2 so Layer-1 ground blood decals NEVER stain
                 // over white bones, exposed ribs, or severed heads (keep butcher table & blood barrels on Layer 1 for top/lid blood!).
@@ -2403,10 +2446,14 @@ public partial class TemplePreview
     private void RegisterKlamath3DFootprintBlockers(
         int mapId,
         List<(Aabb Bounds, float ShrinkMargin)> solidBounds,
-        IEnumerable<int>? explicitBlockedHexes = null)
+        IEnumerable<int>? explicitBlockedHexes = null,
+        HexBlockOverrides? authoredHexBlocks = null)
     {
         if (_campaign == null || _layout == null || _doors == null) return;
-        if (!ArchitectureActive || (solidBounds.Count == 0 && explicitBlockedHexes == null))
+        if (authoredHexBlocks == null)
+            RecordLastFootprintInputs(mapId, solidBounds, explicitBlockedHexes);
+        bool hasManualHexOverrides = authoredHexBlocks != null && (authoredHexBlocks.Block.Length > 0 || authoredHexBlocks.Unblock.Length > 0);
+        if (!ArchitectureActive || (solidBounds.Count == 0 && explicitBlockedHexes == null && !hasManualHexOverrides))
         {
             _campaign.SetExtraBlockedHexes(mapId, _elevation, null);
             _navigation = _doors.Navigation(_elevation);
@@ -2573,6 +2620,9 @@ public partial class TemplePreview
             if (walkableBefore > 0 && walkableAfter == 0 && bestRestore.HasValue)
                 candidateBlocked.Remove(bestRestore.Value);
         }
+
+        if (authoredHexBlocks != null)
+            candidateBlocked = MapAuthoringStore.MergeHexBlocks(candidateBlocked, authoredHexBlocks, protectedHexes);
 
         _campaign.SetExtraBlockedHexes(mapId, _elevation, candidateBlocked);
         _navigation = _doors.Navigation(_elevation);

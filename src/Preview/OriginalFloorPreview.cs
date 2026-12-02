@@ -35,7 +35,7 @@ public partial class TemplePreview
                     var instances = resources.Own(new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
                         Mesh = FloorArtworkMesh(), InstanceCount = cells.Length });
                     for (int i = 0; i < cells.Length; i++)
-                        instances.SetInstanceTransform(i, new Transform3D(Basis.Identity, Point(cells[i].Position, -.02f)));
+                        SetMultiMeshInstanceTransform(instances, i, new Transform3D(Basis.Identity, Point(cells[i].Position, -.02f)));
                     var node = new MultiMeshInstance3D { Name = $"Floor_{tile.Id}", Multimesh = instances,
                         MaterialOverride = material, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
                     node.SetMeta("floor_id", tile.Id); node.SetMeta("source_path", tile.Source.Path); node.SetMeta("source_hash", tile.Source.Sha256);

@@ -364,7 +364,7 @@ public partial class TemplePreview
             {
                 bool turned = ((uint)squares[i].Square * 2246822519u >> 31) != 0;
                 Vector3 corner = turned ? new Vector3(.867f, 0, -1) : new Vector3(-.867f, 0, 1);
-                instances.SetInstanceTransform(i, new Transform3D(new Basis(Vector3.Up, turned ? Mathf.Pi : 0), Point(squares[i].Position, 0) + corner));
+                SetMultiMeshInstanceTransform(instances, i, new Transform3D(new Basis(Vector3.Up, turned ? Mathf.Pi : 0), Point(squares[i].Position, 0) + corner));
             }
             var node = new MultiMeshInstance3D { Name = $"TempleFloor_{chunk.Key.Item1}_{chunk.Key.Item2}", Multimesh = instances,
                 CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
@@ -382,16 +382,16 @@ public partial class TemplePreview
             {
                 if (arroyoExterior)
                 {
-                    cellsMesh.SetInstanceColor(i, ArroyoExteriorFloorColor(_layout.Floors[i]));
+                    SetMultiMeshInstanceColor(cellsMesh, i, ArroyoExteriorFloorColor(_layout.Floors[i]));
                     continue;
                 }
                 bool temple = IsTempleFloor(_layout.Floors[i]);
                 bool sunkenBasin = _propSunkSquares.Contains(_layout.Floors[i].Square);
                 bool playableCave = IsTempleMap && IsTemplePlayableCaveFloor(_layout.Floors[i]);
-                if (sunkenBasin || (IsTempleMap && !temple && !playableCave)) cellsMesh.SetInstanceTransform(i, new Transform3D(Basis.Identity, Point(_layout.Floors[i].Position, -1.5f)));
-                else if (temple || playableCave) cellsMesh.SetInstanceTransform(i, new Transform3D(Basis.Identity, Point(_layout.Floors[i].Position, -.35f)));
-                if (pit.Contains(_layout.Floors[i].Square)) { cellsMesh.SetInstanceTransform(i, new Transform3D(Basis.Identity, Point(_layout.Floors[i].Position, PitSink))); _pitSunkSquares++; }
-                cellsMesh.SetInstanceColor(i, temple ? new Color(.02f, .018f, .016f) : new Color(.012f, .014f, .016f));
+                if (sunkenBasin || (IsTempleMap && !temple && !playableCave)) SetMultiMeshInstanceTransform(cellsMesh, i, new Transform3D(Basis.Identity, Point(_layout.Floors[i].Position, -1.5f)));
+                else if (temple || playableCave) SetMultiMeshInstanceTransform(cellsMesh, i, new Transform3D(Basis.Identity, Point(_layout.Floors[i].Position, -.35f)));
+                if (pit.Contains(_layout.Floors[i].Square)) { SetMultiMeshInstanceTransform(cellsMesh, i, new Transform3D(Basis.Identity, Point(_layout.Floors[i].Position, PitSink))); _pitSunkSquares++; }
+                SetMultiMeshInstanceColor(cellsMesh, i, temple ? new Color(.02f, .018f, .016f) : new Color(.012f, .014f, .016f));
             }
     }
 

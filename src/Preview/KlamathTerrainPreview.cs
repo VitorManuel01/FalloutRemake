@@ -38,6 +38,9 @@ uniform sampler2D rubble_orm : hint_default_white, filter_linear_mipmap_anisotro
 uniform float world_uv_scale = 0.24;
 uniform vec4 shaft_hole_0 = vec4(0.0, 0.0, 0.0, 0.0);
 uniform vec4 shaft_hole_1 = vec4(0.0, 0.0, 0.0, 0.0);
+uniform sampler2D authored_splat_map : filter_linear, repeat_disable;
+uniform vec4 authored_splat_bounds = vec4(-50.0, -50.0, 50.0, 50.0);
+uniform float use_authored_splat = 0.0;
 
 varying vec3 v_world_pos;
 varying vec3 v_world_nrm;
@@ -202,6 +205,34 @@ void fragment() {
     float ao = mix(1.0, rub_orm.r, subbase_mix * 0.65) * mix(1.0, 0.62, low_pit) * (1.0 - furrow_toe * 0.18) * w_dirt
         + mix(0.52, 1.0, clod_dome) * w_garden
         + 0.85 * w_wood;
+
+    if (use_authored_splat > 0.5) {
+        vec2 sp_span = max(authored_splat_bounds.zw - authored_splat_bounds.xy, vec2(0.001));
+        vec2 sp_uv = (wp - authored_splat_bounds.xy) / sp_span;
+        if (sp_uv.x >= 0.0 && sp_uv.x <= 1.0 && sp_uv.y >= 0.0 && sp_uv.y <= 1.0) {
+            vec4 asp = texture(authored_splat_map, sp_uv);
+            float amask = clamp(asp.a, 0.0, 1.0);
+            if (amask > 0.002) {
+                vec3 p_col = dirt_col;
+                vec3 p_nrm = n_dirt;
+                float p_rough = 0.93;
+                float r_w = clamp(asp.r, 0.0, 1.0);
+                float g_w = clamp(asp.g, 0.0, 1.0);
+                float b_w = clamp(asp.b, 0.0, 1.0);
+                p_col = mix(p_col, dirt_col * vec3(1.12, 1.05, 0.94), r_w);
+                p_nrm = normalize(mix(p_nrm, n_path, r_w));
+                p_col = mix(p_col, garden_col, g_w);
+                p_nrm = normalize(mix(p_nrm, garden_nrm, g_w));
+                p_rough = mix(p_rough, 0.95, g_w);
+                p_col = mix(p_col, subbase_col, b_w);
+                p_nrm = normalize(mix(p_nrm, rub_nrm, b_w));
+                p_rough = mix(p_rough, 0.92, b_w);
+                albedo = mix(albedo, p_col, amask);
+                norm = normalize(mix(norm, p_nrm, amask));
+                rough = mix(rough, p_rough, amask);
+            }
+        }
+    }
 
     ALBEDO = albedo;
     NORMAL_MAP = norm * 0.5 + 0.5;
@@ -713,6 +744,8 @@ void fragment() {
                 : new Color(0f, 0f, 0f, 1f);
         }
 
+        ApplyAuthoredTerrainDeltaToMesh(verts, norms, _klamathTerrainPlan.Indices);
+
         var arrays = new Godot.Collections.Array();
         arrays.Resize((int)Mesh.ArrayType.Max);
         arrays[(int)Mesh.ArrayType.Vertex] = verts;
@@ -767,6 +800,9 @@ void fragment() {
             MaterialOverride = mat,
             CastShadow = GeometryInstance3D.ShadowCastingSetting.On
         };
+        RegisterAuthoredTerrainMesh(
+            _klamathTerrain, mat, ComputeVertexAabb(verts),
+            new[] { "Frontier Dirt (Base)", "Packed Trail (R)", "Garden Soil (G)", "Rubble Gravel (B)" });
         _world.AddChild(_klamathTerrain);
 
         // Wide outer frontier dirt skirt below terrain (dropped to -2.20m when open manhole shafts exist so subterranean shafts stay clear!)
@@ -1185,7 +1221,7 @@ void fragment() {
                     InstanceCount = transforms.Count
                 });
                 for (int i = 0; i < transforms.Count; i++)
-                    mm.SetInstanceTransform(i, transforms[i] * part.Transform);
+                    SetMultiMeshInstanceTransform(mm, i, transforms[i] * part.Transform);
 
                 parent.AddChild(new MultiMeshInstance3D
                 {

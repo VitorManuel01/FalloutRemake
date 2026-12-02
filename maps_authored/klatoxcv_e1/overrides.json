@@ -1,0 +1,15 @@
+{
+  "critter_overrides": {},
+  "elevation": 1,
+  "extra_lights": [],
+  "extra_props": [],
+  "hex_blocks": {
+    "block": [],
+    "unblock": []
+  },
+  "map_id": 12,
+  "map_name": "klatoxcv",
+  "objects": {},
+  "schema_version": 1,
+  "sync_cave_voxel_blockers": true
+}

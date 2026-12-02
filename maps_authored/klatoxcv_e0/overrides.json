@@ -1,0 +1,6368 @@
+{
+  "critter_overrides": {},
+  "elevation": 0,
+  "extra_lights": [],
+  "extra_props": [
+    {
+      "asset_path": "res://Assets/Arroyo/Overhaul/ArroyoBoulder04.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "ArroyoBoulder04_31950",
+      "label": "ArroyoBoulder04",
+      "layer": "scenery",
+      "position": [
+        -19.1224,
+        0.0,
+        -8.095
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Arroyo/Overhaul/ArroyoBoulder04.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "ArroyoBoulder04_38646",
+      "label": "ArroyoBoulder04",
+      "layer": "scenery",
+      "position": [
+        -17.9844,
+        0.0,
+        -6.8699
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Arroyo/Overhaul/ArroyoBoulder04.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "ArroyoBoulder04_50106",
+      "label": "ArroyoBoulder04",
+      "layer": "scenery",
+      "position": [
+        -17.7984,
+        0.0,
+        -5.1465
+      ],
+      "rotation_deg": [
+        0.0,
+        111.2587,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Arroyo/Overhaul/ArroyoWoodCrate.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "ArroyoWoodCrate_94726",
+      "label": "ArroyoWoodCrate",
+      "layer": "scenery",
+      "position": [
+        -3.8922,
+        0.0,
+        17.2955
+      ],
+      "rotation_deg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_BoulderMound_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_BoulderMound_A_13731",
+      "label": "Kla_Canyon_BoulderMound_A",
+      "layer": "scenery",
+      "position": [
+        8.7668,
+        0.0,
+        -9.7259
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_BoulderMound_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_BoulderMound_A_14847",
+      "label": "Kla_Canyon_BoulderMound_A",
+      "layer": "scenery",
+      "position": [
+        9.2665,
+        0.0,
+        -8.8709
+      ],
+      "rotation_deg": [
+        0.0,
+        149.8669,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_BoulderMound_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_BoulderMound_A_34634",
+      "label": "Kla_Canyon_BoulderMound_A",
+      "layer": "scenery",
+      "position": [
+        -2.3076,
+        0.0,
+        -4.7642
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_BoulderMound_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_BoulderMound_A_35811",
+      "label": "Kla_Canyon_BoulderMound_A",
+      "layer": "scenery",
+      "position": [
+        -1.6796,
+        0.0,
+        -3.8649
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_BoulderMound_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_BoulderMound_A_79812",
+      "label": "Kla_Canyon_BoulderMound_A",
+      "layer": "scenery",
+      "position": [
+        -23.0488,
+        0.0,
+        -10.8398
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_BoulderMound_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_BoulderMound_A_95563",
+      "label": "Kla_Canyon_BoulderMound_A",
+      "layer": "scenery",
+      "position": [
+        -15.2711,
+        0.0,
+        -3.5292
+      ],
+      "rotation_deg": [
+        0.0,
+        79.472,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_BoulderMound_B.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_BoulderMound_B_21689",
+      "label": "Kla_Canyon_BoulderMound_B",
+      "layer": "scenery",
+      "position": [
+        -10.0233,
+        0.0,
+        -12.9291
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_BoulderMound_C.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_BoulderMound_C_29140",
+      "label": "Kla_Canyon_BoulderMound_C",
+      "layer": "scenery",
+      "position": [
+        -8.1524,
+        0.0,
+        -13.419
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_BoulderMound_D.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_BoulderMound_D_10169",
+      "label": "Kla_Canyon_BoulderMound_D",
+      "layer": "scenery",
+      "position": [
+        5.0707,
+        0.0,
+        -10.2832
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_BoulderMound_D.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_BoulderMound_D_11174",
+      "label": "Kla_Canyon_BoulderMound_D",
+      "layer": "scenery",
+      "position": [
+        -24.454,
+        0.0,
+        -11.4817
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_BoulderMound_D.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_BoulderMound_D_11286",
+      "label": "Kla_Canyon_BoulderMound_D",
+      "layer": "scenery",
+      "position": [
+        5.8948,
+        0.0,
+        -10.3826
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_BoulderMound_D.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_BoulderMound_D_11720",
+      "label": "Kla_Canyon_BoulderMound_D",
+      "layer": "scenery",
+      "position": [
+        6.5138,
+        0.0,
+        -10.6844
+      ],
+      "rotation_deg": [
+        0.0,
+        170.6476,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.6882,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_BoulderMound_D.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_BoulderMound_D_12969",
+      "label": "Kla_Canyon_BoulderMound_D",
+      "layer": "scenery",
+      "position": [
+        7.2074,
+        0.0,
+        -10.3331
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_BoulderMound_D.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_BoulderMound_D_13503",
+      "label": "Kla_Canyon_BoulderMound_D",
+      "layer": "scenery",
+      "position": [
+        7.6212,
+        0.0,
+        -10.295
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_BoulderMound_D.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_BoulderMound_D_31301",
+      "label": "Kla_Canyon_BoulderMound_D",
+      "layer": "scenery",
+      "position": [
+        10.345,
+        0.0,
+        -6.3167
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_BoulderMound_D.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_BoulderMound_D_33067",
+      "label": "Kla_Canyon_BoulderMound_D",
+      "layer": "scenery",
+      "position": [
+        11.68,
+        0.0,
+        -3.7311
+      ],
+      "rotation_deg": [
+        0.0,
+        118.6441,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_BoulderMound_D.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_BoulderMound_D_37911",
+      "label": "Kla_Canyon_BoulderMound_D",
+      "layer": "scenery",
+      "position": [
+        -6.4683,
+        0.0,
+        -12.8907
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_BoulderMound_D.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_BoulderMound_D_6952",
+      "label": "Kla_Canyon_BoulderMound_D",
+      "layer": "scenery",
+      "position": [
+        3.0104,
+        0.0,
+        -9.0839
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_BoulderMound_D.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_BoulderMound_D_7969",
+      "label": "Kla_Canyon_BoulderMound_D",
+      "layer": "scenery",
+      "position": [
+        3.5982,
+        0.0,
+        -9.5333
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_BoulderMound_D.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_BoulderMound_D_86313",
+      "label": "Kla_Canyon_BoulderMound_D",
+      "layer": "scenery",
+      "position": [
+        -21.193,
+        0.0,
+        -10.1994
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_BoulderMound_D.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_BoulderMound_D_88129",
+      "label": "Kla_Canyon_BoulderMound_D",
+      "layer": "scenery",
+      "position": [
+        -21.7916,
+        0.0,
+        -10.7546
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_BoulderMound_D.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_BoulderMound_D_89779",
+      "label": "Kla_Canyon_BoulderMound_D",
+      "layer": "scenery",
+      "position": [
+        -20.1514,
+        0.0,
+        -9.9124
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_BoulderMound_D.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_BoulderMound_D_9119",
+      "label": "Kla_Canyon_BoulderMound_D",
+      "layer": "scenery",
+      "position": [
+        4.3478,
+        0.0,
+        -10.2212
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_BoulderMound_D.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_BoulderMound_D_9135",
+      "label": "Kla_Canyon_BoulderMound_D",
+      "layer": "scenery",
+      "position": [
+        -28.1738,
+        0.0,
+        -13.0422
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_BoulderMound_D.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_BoulderMound_D_95874",
+      "label": "Kla_Canyon_BoulderMound_D",
+      "layer": "scenery",
+      "position": [
+        -19.3697,
+        0.0,
+        -9.652
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Cobbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Cobbles_A_9791",
+      "label": "Kla_Canyon_Cobbles_A",
+      "layer": "scenery",
+      "position": [
+        -10.2969,
+        0.0,
+        -8.8219
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_10697",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        19.3031,
+        0.0,
+        2.3398
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_11080",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        18.301,
+        0.0,
+        2.6385
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_11734",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        11.2763,
+        0.0928,
+        -1.3189
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.2941,
+        1.8725,
+        1.3358
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_11813",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        19.0671,
+        0.0,
+        2.6925
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_12497",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        19.7683,
+        0.0,
+        2.1552
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_12533",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        11.5998,
+        0.0,
+        -1.286
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_13064",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        19.9893,
+        0.0,
+        1.6303
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_13314",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        20.4845,
+        0.0,
+        1.9006
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_13318",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        11.9311,
+        0.0,
+        -0.9005
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_13514",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        20.5708,
+        0.0,
+        2.1882
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_13832",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        12.2309,
+        0.0,
+        -1.5808
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_14916",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        11.1427,
+        0.0,
+        -0.8882
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_16813",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        3.7081,
+        0.0,
+        -8.396
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_17029",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        3.222,
+        0.0,
+        -7.6739
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_17230",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        3.0395,
+        0.0,
+        -7.1347
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_17513",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        2.6001,
+        0.0,
+        -5.2972
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_17680",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        2.6282,
+        0.0,
+        -4.8898
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_17863",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        3.3372,
+        0.0,
+        -5.5983
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_18046",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        3.3609,
+        0.0,
+        -6.8159
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_18230",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        3.2226,
+        0.0,
+        -8.3603
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_18413",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        3.2413,
+        0.0,
+        -8.5082
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_18580",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        3.5809,
+        0.0,
+        -7.8441
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_18763",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        3.5882,
+        0.0,
+        -6.4694
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_18946",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        3.2299,
+        0.0,
+        -5.0065
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_19113",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        2.9522,
+        0.0,
+        -4.9681
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_19329",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        3.5372,
+        0.0,
+        -7.8682
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_19496",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        3.8727,
+        0.0,
+        -8.8622
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_19697",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        3.8201,
+        0.0,
+        -8.1754
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_24113",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        3.3273,
+        0.0,
+        -6.0965
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_24292",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        3.533,
+        0.0,
+        -6.3686
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_24464",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        3.3202,
+        0.0,
+        -6.7008
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_24646",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        2.9778,
+        0.0,
+        -6.4171
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_24813",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        3.139,
+        0.0,
+        -5.9068
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_24980",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        3.2569,
+        0.0,
+        -5.8631
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_25180",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        3.3842,
+        0.0,
+        -6.9357
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_25353",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        3.4767,
+        0.0,
+        -7.4173
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_25550",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        3.7565,
+        0.0,
+        -7.7969
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_27247",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        8.1016,
+        0.0,
+        -8.086
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_27413",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        7.8208,
+        0.0,
+        -7.5873
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_27575",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        7.6945,
+        0.0,
+        -7.3027
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_27763",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        7.4127,
+        0.0,
+        -7.159
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_27964",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        7.3153,
+        0.0,
+        -7.9517
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_28130",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        7.7564,
+        0.0,
+        -8.5841
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_28302",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        7.7059,
+        0.0,
+        -8.7983
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_28480",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        7.9856,
+        0.0,
+        -7.8869
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_28664",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        8.3775,
+        0.0,
+        -7.7972
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_28847",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        8.638,
+        0.0,
+        -7.8256
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_29146",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        7.3112,
+        0.0,
+        -9.004
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_29342",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        7.3354,
+        0.0,
+        -9.5566
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_29529",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        6.4738,
+        0.0,
+        -9.7501
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_29696",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        5.9526,
+        0.0,
+        -9.6018
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_29885",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        5.8525,
+        0.0,
+        -9.5475
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_3458",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        12.9189,
+        0.0,
+        -1.0357
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_35363",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        2.5012,
+        0.0,
+        -1.3526
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_35547",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        2.3088,
+        0.0,
+        -1.243
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_35730",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        2.0357,
+        0.0,
+        -1.1916
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_35913",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        1.8011,
+        0.0,
+        -1.3118
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_36113",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        1.8794,
+        0.0,
+        -1.5674
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_36297",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        2.3404,
+        0.0,
+        -1.5954
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_36479",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        2.4595,
+        0.0,
+        -1.7057
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_36663",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        1.9722,
+        0.0,
+        -1.1691
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_36846",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        1.5669,
+        0.0,
+        -1.1954
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_37030",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        1.0616,
+        0.0,
+        -1.3487
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_37213",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        0.5646,
+        0.0,
+        -1.3629
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_4200",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        12.8808,
+        0.0,
+        -0.5768
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_44927",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        -0.3417,
+        0.0,
+        -1.1285
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_45341",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        0.2607,
+        0.0,
+        -1.0819
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_45527",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        0.3625,
+        0.0,
+        -1.1013
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_45701",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        -0.0836,
+        0.0,
+        -1.0945
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_4623",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        13.0745,
+        0.0,
+        -0.4562
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_46246",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        -1.8809,
+        0.0,
+        -1.8629
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_46447",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        -1.6633,
+        0.0,
+        -2.5813
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_46616",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        -1.3625,
+        0.0,
+        -2.496
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_46780",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        -1.3852,
+        0.0,
+        -1.9243
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_46929",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        -1.41,
+        0.0,
+        -1.76
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_4697",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        17.481,
+        0.0,
+        2.0849
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_47163",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        -1.5415,
+        0.0,
+        -2.1014
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_4880",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        18.2198,
+        0.0,
+        2.0272
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_4883",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        13.7346,
+        0.0,
+        -0.2591
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_5047",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        18.4734,
+        0.0,
+        2.1503
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_5230",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        18.1736,
+        0.0,
+        2.2231
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_5349",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        13.2792,
+        0.0,
+        -0.6534
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_5413",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        17.721,
+        0.0,
+        2.2411
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_5540",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        13.0686,
+        0.0,
+        -0.6656
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_5596",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        17.6071,
+        0.0,
+        2.0992
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_5733",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        12.8573,
+        0.0,
+        -0.8895
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_5780",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        16.9992,
+        0.0,
+        1.7807
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_5900",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        12.5612,
+        0.0,
+        -0.8209
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_5947",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        16.7586,
+        0.0,
+        1.7284
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_6067",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        12.4264,
+        0.0,
+        -1.4974
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_6114",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        16.1959,
+        0.0,
+        1.5255
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_6250",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        12.0872,
+        0.0,
+        -1.1672
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.1827,
+        1.0,
+        1.8495
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_6417",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        11.9007,
+        0.0,
+        -1.4227
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_6583",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        11.7291,
+        0.0,
+        -1.7288
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.2271,
+        1.0,
+        1.8984
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_6766",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        11.165,
+        0.0,
+        -2.361
+      ],
+      "rotation_deg": [
+        0.0,
+        29.0585,
+        0.0
+      ],
+      "scale": [
+        1.4523,
+        1.1522,
+        1.5456
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_6997",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        16.7864,
+        0.0,
+        1.6392
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_7246",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        17.1565,
+        0.0,
+        1.8321
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_7448",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        17.1337,
+        0.0,
+        2.1706
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_8363",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        18.3679,
+        0.0,
+        2.2825
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_8692",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        19.1011,
+        0.0,
+        2.4981
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_8897",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        18.7156,
+        0.0,
+        2.2557
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_9263",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        17.8225,
+        0.0,
+        1.7342
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_A.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_A_9798",
+      "label": "Kla_Canyon_Pebbles_A",
+      "layer": "scenery",
+      "position": [
+        17.9983,
+        0.0,
+        2.1434
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_B.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_B_1164",
+      "label": "Kla_Canyon_Pebbles_B",
+      "layer": "scenery",
+      "position": [
+        16.6417,
+        0.0,
+        1.5663
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_B.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_B_1331",
+      "label": "Kla_Canyon_Pebbles_B",
+      "layer": "scenery",
+      "position": [
+        16.9855,
+        0.0,
+        1.9514
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_B.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_B_1514",
+      "label": "Kla_Canyon_Pebbles_B",
+      "layer": "scenery",
+      "position": [
+        17.2116,
+        0.0,
+        2.1079
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_B.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_B_1714",
+      "label": "Kla_Canyon_Pebbles_B",
+      "layer": "scenery",
+      "position": [
+        17.0971,
+        0.0,
+        1.7491
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_B.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_B_1894",
+      "label": "Kla_Canyon_Pebbles_B",
+      "layer": "scenery",
+      "position": [
+        16.6767,
+        0.0,
+        1.42
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_B.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_B_2081",
+      "label": "Kla_Canyon_Pebbles_B",
+      "layer": "scenery",
+      "position": [
+        17.2601,
+        0.0,
+        1.5763
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_B.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_B_2248",
+      "label": "Kla_Canyon_Pebbles_B",
+      "layer": "scenery",
+      "position": [
+        17.5044,
+        0.0,
+        2.0112
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_B.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_B_230",
+      "label": "Kla_Canyon_Pebbles_B",
+      "layer": "scenery",
+      "position": [
+        16.5665,
+        0.0,
+        1.4755
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_B.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_B_2415",
+      "label": "Kla_Canyon_Pebbles_B",
+      "layer": "scenery",
+      "position": [
+        17.6488,
+        0.0,
+        2.3396
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_B.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_B_2597",
+      "label": "Kla_Canyon_Pebbles_B",
+      "layer": "scenery",
+      "position": [
+        18.0823,
+        0.0,
+        2.222
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_B.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_B_2763",
+      "label": "Kla_Canyon_Pebbles_B",
+      "layer": "scenery",
+      "position": [
+        17.4341,
+        0.0,
+        1.7593
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_B.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_B_30565",
+      "label": "Kla_Canyon_Pebbles_B",
+      "layer": "scenery",
+      "position": [
+        7.7403,
+        0.0,
+        -7.5777
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_B.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_B_31516",
+      "label": "Kla_Canyon_Pebbles_B",
+      "layer": "scenery",
+      "position": [
+        7.8116,
+        0.0,
+        -8.4275
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_B.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_B_32466",
+      "label": "Kla_Canyon_Pebbles_B",
+      "layer": "scenery",
+      "position": [
+        8.5702,
+        0.0,
+        -7.8296
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_B.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_B_33166",
+      "label": "Kla_Canyon_Pebbles_B",
+      "layer": "scenery",
+      "position": [
+        7.0984,
+        0.0,
+        -6.907
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_B.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_B_413",
+      "label": "Kla_Canyon_Pebbles_B",
+      "layer": "scenery",
+      "position": [
+        16.4162,
+        0.0,
+        1.2827
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_B.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_B_581",
+      "label": "Kla_Canyon_Pebbles_B",
+      "layer": "scenery",
+      "position": [
+        16.2941,
+        0.0,
+        1.2029
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_B.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_B_69528",
+      "label": "Kla_Canyon_Pebbles_B",
+      "layer": "scenery",
+      "position": [
+        13.9412,
+        0.0,
+        -0.1875
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_B.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_B_70991",
+      "label": "Kla_Canyon_Pebbles_B",
+      "layer": "scenery",
+      "position": [
+        14.1639,
+        0.0,
+        -0.038
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_B.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_B_780",
+      "label": "Kla_Canyon_Pebbles_B",
+      "layer": "scenery",
+      "position": [
+        16.0378,
+        0.0,
+        1.0714
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_B.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_B_81670",
+      "label": "Kla_Canyon_Pebbles_B",
+      "layer": "scenery",
+      "position": [
+        14.5742,
+        0.0,
+        0.2857
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_B.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_B_83286",
+      "label": "Kla_Canyon_Pebbles_B",
+      "layer": "scenery",
+      "position": [
+        15.2831,
+        0.0,
+        0.192
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_B.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_B_83900",
+      "label": "Kla_Canyon_Pebbles_B",
+      "layer": "scenery",
+      "position": [
+        15.6025,
+        0.0,
+        0.311
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_B.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_B_84821",
+      "label": "Kla_Canyon_Pebbles_B",
+      "layer": "scenery",
+      "position": [
+        15.2818,
+        0.0,
+        0.3455
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_B.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_B_85426",
+      "label": "Kla_Canyon_Pebbles_B",
+      "layer": "scenery",
+      "position": [
+        15.5447,
+        0.0,
+        0.5284
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_B.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_B_86066",
+      "label": "Kla_Canyon_Pebbles_B",
+      "layer": "scenery",
+      "position": [
+        15.3419,
+        0.0,
+        0.3807
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_B.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_B_86597",
+      "label": "Kla_Canyon_Pebbles_B",
+      "layer": "scenery",
+      "position": [
+        15.2991,
+        0.0,
+        0.7836
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_B.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_B_86974",
+      "label": "Kla_Canyon_Pebbles_B",
+      "layer": "scenery",
+      "position": [
+        15.0568,
+        0.0,
+        0.7663
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_B.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_B_87452",
+      "label": "Kla_Canyon_Pebbles_B",
+      "layer": "scenery",
+      "position": [
+        15.1152,
+        0.0,
+        0.6068
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_B.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_B_87630",
+      "label": "Kla_Canyon_Pebbles_B",
+      "layer": "scenery",
+      "position": [
+        15.3553,
+        0.0,
+        0.6834
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_B.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_B_87831",
+      "label": "Kla_Canyon_Pebbles_B",
+      "layer": "scenery",
+      "position": [
+        15.4061,
+        0.0,
+        0.9369
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_B.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_B_88014",
+      "label": "Kla_Canyon_Pebbles_B",
+      "layer": "scenery",
+      "position": [
+        15.4928,
+        0.0,
+        1.1673
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_B.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_B_88213",
+      "label": "Kla_Canyon_Pebbles_B",
+      "layer": "scenery",
+      "position": [
+        15.5454,
+        0.0,
+        1.2075
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_B.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_B_88606",
+      "label": "Kla_Canyon_Pebbles_B",
+      "layer": "scenery",
+      "position": [
+        15.8919,
+        0.0,
+        1.3456
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_B.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_B_88814",
+      "label": "Kla_Canyon_Pebbles_B",
+      "layer": "scenery",
+      "position": [
+        16.0515,
+        0.0,
+        1.4191
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_B.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_B_89001",
+      "label": "Kla_Canyon_Pebbles_B",
+      "layer": "scenery",
+      "position": [
+        16.0429,
+        0.0,
+        1.4156
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_B.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_B_89227",
+      "label": "Kla_Canyon_Pebbles_B",
+      "layer": "scenery",
+      "position": [
+        15.631,
+        0.0,
+        1.0568
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_B.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_B_89497",
+      "label": "Kla_Canyon_Pebbles_B",
+      "layer": "scenery",
+      "position": [
+        15.5951,
+        0.0,
+        0.8721
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_B.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_B_89847",
+      "label": "Kla_Canyon_Pebbles_B",
+      "layer": "scenery",
+      "position": [
+        15.7515,
+        0.0,
+        0.7496
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_B.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_B_981",
+      "label": "Kla_Canyon_Pebbles_B",
+      "layer": "scenery",
+      "position": [
+        16.1223,
+        0.0,
+        1.2206
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_B.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_B_99059",
+      "label": "Kla_Canyon_Pebbles_B",
+      "layer": "scenery",
+      "position": [
+        16.2674,
+        0.0,
+        1.3153
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_B.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_B_99263",
+      "label": "Kla_Canyon_Pebbles_B",
+      "layer": "scenery",
+      "position": [
+        16.2221,
+        0.0,
+        1.5135
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_B.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_B_99438",
+      "label": "Kla_Canyon_Pebbles_B",
+      "layer": "scenery",
+      "position": [
+        16.2913,
+        0.0,
+        1.6158
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_B.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_B_99602",
+      "label": "Kla_Canyon_Pebbles_B",
+      "layer": "scenery",
+      "position": [
+        16.3533,
+        0.0,
+        1.6787
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Canyon/Kla_Canyon_Pebbles_B.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Canyon_Pebbles_B_99795",
+      "label": "Kla_Canyon_Pebbles_B",
+      "layer": "scenery",
+      "position": [
+        16.4358,
+        0.0,
+        1.7261
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Mall/Kla_Mall_ManholeOpen.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Mall_ManholeOpen_72315",
+      "label": "Kla_Mall_ManholeOpen",
+      "layer": "scenery",
+      "position": [
+        18.3021,
+        -1.7152,
+        3.5965
+      ],
+      "rotation_deg": [
+        0.0,
+        -50.7589,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Downtown/Props/Kla_Prop_BrokenCrates_Lg.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Prop_BrokenCrates_Lg_22058",
+      "label": "Kla_Prop_BrokenCrates_Lg",
+      "layer": "scenery",
+      "position": [
+        -3.5715,
+        0.0,
+        18.7619
+      ],
+      "rotation_deg": [
+        0.0,
+        -95.0175,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Downtown/Props/Kla_Prop_CobbleRubble.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Prop_CobbleRubble_22000",
+      "label": "Kla_Prop_CobbleRubble",
+      "layer": "scenery",
+      "position": [
+        -7.8279,
+        0.0,
+        -10.5476
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Downtown/Props/Kla_Prop_CobbleRubble.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Prop_CobbleRubble_31428",
+      "label": "Kla_Prop_CobbleRubble",
+      "layer": "scenery",
+      "position": [
+        -37.6286,
+        0.0,
+        -13.435
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Downtown/Props/Kla_Prop_CobbleRubble.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Prop_CobbleRubble_31845",
+      "label": "Kla_Prop_CobbleRubble",
+      "layer": "scenery",
+      "position": [
+        -38.7105,
+        0.0,
+        -13.1953
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Downtown/Props/Kla_Prop_CobbleRubble.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Prop_CobbleRubble_31974",
+      "label": "Kla_Prop_CobbleRubble",
+      "layer": "scenery",
+      "position": [
+        -10.8672,
+        0.0,
+        -3.9419
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Downtown/Props/Kla_Prop_CobbleRubble.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Prop_CobbleRubble_32178",
+      "label": "Kla_Prop_CobbleRubble",
+      "layer": "scenery",
+      "position": [
+        -39.5902,
+        0.0,
+        -13.2881
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Downtown/Props/Kla_Prop_CobbleRubble.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Prop_CobbleRubble_32444",
+      "label": "Kla_Prop_CobbleRubble",
+      "layer": "scenery",
+      "position": [
+        -40.7042,
+        0.0,
+        -13.5163
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Downtown/Props/Kla_Prop_CobbleRubble.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Prop_CobbleRubble_32891",
+      "label": "Kla_Prop_CobbleRubble",
+      "layer": "scenery",
+      "position": [
+        -10.6095,
+        0.0,
+        -5.1047
+      ],
+      "rotation_deg": [
+        0.0,
+        -152.2828,
+        0.0
+      ],
+      "scale": [
+        1.2146,
+        0.4193,
+        1.149
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Downtown/Props/Kla_Prop_CobbleRubble.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Prop_CobbleRubble_35924",
+      "label": "Kla_Prop_CobbleRubble",
+      "layer": "scenery",
+      "position": [
+        -10.6143,
+        0.0,
+        -5.864
+      ],
+      "rotation_deg": [
+        0.0,
+        43.2756,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Downtown/Props/Kla_Prop_CobbleRubble.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Prop_CobbleRubble_36725",
+      "label": "Kla_Prop_CobbleRubble",
+      "layer": "scenery",
+      "position": [
+        -10.439,
+        0.0,
+        -6.9718
+      ],
+      "rotation_deg": [
+        0.0,
+        153.8242,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Downtown/Props/Kla_Prop_CobbleRubble.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Prop_CobbleRubble_37458",
+      "label": "Kla_Prop_CobbleRubble",
+      "layer": "scenery",
+      "position": [
+        -10.8081,
+        0.0,
+        -8.1751
+      ],
+      "rotation_deg": [
+        0.0,
+        -3.4206,
+        0.0
+      ],
+      "scale": [
+        1.3997,
+        1.0,
+        1.4447
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Downtown/Props/Kla_Prop_CobbleRubble.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Prop_CobbleRubble_37808",
+      "label": "Kla_Prop_CobbleRubble",
+      "layer": "scenery",
+      "position": [
+        -10.4445,
+        0.0,
+        -9.4998
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Downtown/Props/Kla_Prop_CobbleRubble.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Prop_CobbleRubble_39141",
+      "label": "Kla_Prop_CobbleRubble",
+      "layer": "scenery",
+      "position": [
+        -9.7873,
+        0.0,
+        -9.5653
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Downtown/Props/Kla_Prop_CobbleRubble.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Prop_CobbleRubble_39231",
+      "label": "Kla_Prop_CobbleRubble",
+      "layer": "scenery",
+      "position": [
+        21.5575,
+        0.0,
+        7.4899
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Downtown/Props/Kla_Prop_CobbleRubble.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Prop_CobbleRubble_41511",
+      "label": "Kla_Prop_CobbleRubble",
+      "layer": "scenery",
+      "position": [
+        21.0717,
+        0.0,
+        7.969
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Downtown/Props/Kla_Prop_CobbleRubble.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Prop_CobbleRubble_41945",
+      "label": "Kla_Prop_CobbleRubble",
+      "layer": "scenery",
+      "position": [
+        20.6014,
+        0.0,
+        7.878
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Downtown/Props/Kla_Prop_CobbleRubble.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Prop_CobbleRubble_42160",
+      "label": "Kla_Prop_CobbleRubble",
+      "layer": "scenery",
+      "position": [
+        19.8998,
+        0.0,
+        7.5758
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Downtown/Props/Kla_Prop_CobbleRubble.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Prop_CobbleRubble_42393",
+      "label": "Kla_Prop_CobbleRubble",
+      "layer": "scenery",
+      "position": [
+        19.6489,
+        0.0,
+        7.5879
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Downtown/Props/Kla_Prop_CobbleRubble.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Prop_CobbleRubble_43010",
+      "label": "Kla_Prop_CobbleRubble",
+      "layer": "scenery",
+      "position": [
+        22.4979,
+        0.0,
+        8.4108
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Downtown/Props/Kla_Prop_CobbleRubble.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Prop_CobbleRubble_43209",
+      "label": "Kla_Prop_CobbleRubble",
+      "layer": "scenery",
+      "position": [
+        22.8919,
+        0.0,
+        8.7367
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Downtown/Props/Kla_Prop_CobbleRubble.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Prop_CobbleRubble_43410",
+      "label": "Kla_Prop_CobbleRubble",
+      "layer": "scenery",
+      "position": [
+        22.7772,
+        0.0,
+        9.156
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Downtown/Props/Kla_Prop_CobbleRubble.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Prop_CobbleRubble_44431",
+      "label": "Kla_Prop_CobbleRubble",
+      "layer": "scenery",
+      "position": [
+        -8.7831,
+        0.0,
+        -12.083
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Downtown/Props/Kla_Prop_CobbleRubble.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Prop_CobbleRubble_45443",
+      "label": "Kla_Prop_CobbleRubble",
+      "layer": "scenery",
+      "position": [
+        -8.5081,
+        0.0,
+        -10.1396
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/Downtown/Props/Kla_Prop_CobbleRubble.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Prop_CobbleRubble_48156",
+      "label": "Kla_Prop_CobbleRubble",
+      "layer": "scenery",
+      "position": [
+        -8.0405,
+        0.0,
+        -11.4455
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/ToxicCaves/Kla_Tox_BlastedRubble01.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Tox_BlastedRubble01_30426",
+      "label": "Kla_Tox_BlastedRubble01",
+      "layer": "scenery",
+      "position": [
+        -27.1296,
+        0.0,
+        -11.0976
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        0.0058,
+        0.004,
+        0.0067
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/ToxicCaves/Kla_Tox_CaveBoulder01.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Tox_CaveBoulder01_28992",
+      "label": "Kla_Tox_CaveBoulder01",
+      "layer": "scenery",
+      "position": [
+        4.4333,
+        0.7092,
+        -10.8785
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        0.0128,
+        0.0128,
+        0.0128
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/ToxicCaves/Kla_Tox_CaveBoulder01.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Tox_CaveBoulder01_30630",
+      "label": "Kla_Tox_CaveBoulder01",
+      "layer": "scenery",
+      "position": [
+        4.9096,
+        0.6012,
+        -10.9936
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        0.0128,
+        0.0128,
+        0.0128
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/ToxicCaves/Kla_Tox_CaveBoulder01.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Tox_CaveBoulder01_40850",
+      "label": "Kla_Tox_CaveBoulder01",
+      "layer": "scenery",
+      "position": [
+        12.1475,
+        0.0,
+        -2.4766
+      ],
+      "rotation_deg": [
+        0.0,
+        139.1698,
+        0.0
+      ],
+      "scale": [
+        0.0128,
+        0.0128,
+        0.0128
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/ToxicCaves/Kla_Tox_CaveBoulder01.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Tox_CaveBoulder01_46100",
+      "label": "Kla_Tox_CaveBoulder01",
+      "layer": "scenery",
+      "position": [
+        13.4293,
+        0.0,
+        -1.3557
+      ],
+      "rotation_deg": [
+        0.0,
+        -22.6072,
+        0.0
+      ],
+      "scale": [
+        0.0128,
+        0.0128,
+        0.0128
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/ToxicCaves/Kla_Tox_CaveBoulder01.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Tox_CaveBoulder01_61522",
+      "label": "Kla_Tox_CaveBoulder01",
+      "layer": "scenery",
+      "position": [
+        3.9008,
+        0.435,
+        -10.0224
+      ],
+      "rotation_deg": [
+        0.0,
+        128.5566,
+        0.0
+      ],
+      "scale": [
+        0.0128,
+        0.0128,
+        0.0128
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/ToxicCaves/Kla_Tox_CaveBoulder01.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Tox_CaveBoulder01_63563",
+      "label": "Kla_Tox_CaveBoulder01",
+      "layer": "scenery",
+      "position": [
+        4.1561,
+        0.9026,
+        -10.593
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        0.0128,
+        0.0128,
+        0.0128
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/ToxicCaves/Kla_Tox_CaveMoundRocks02.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Tox_CaveMoundRocks02_63719",
+      "label": "Kla_Tox_CaveMoundRocks02",
+      "layer": "scenery",
+      "position": [
+        -13.428,
+        0.0,
+        16.9863
+      ],
+      "rotation_deg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        0.0128,
+        0.0128,
+        0.0128
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/ToxicCaves/Kla_Tox_CaveMoundRocks02.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Tox_CaveMoundRocks02_81413",
+      "label": "Kla_Tox_CaveMoundRocks02",
+      "layer": "scenery",
+      "position": [
+        21.0881,
+        -0.0282,
+        10.0138
+      ],
+      "rotation_deg": [
+        0.0,
+        120.0,
+        0.0
+      ],
+      "scale": [
+        0.0102,
+        0.0102,
+        0.0102
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/ToxicCaves/Kla_Tox_CaveMoundRocks04.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Tox_CaveMoundRocks04_68659",
+      "label": "Kla_Tox_CaveMoundRocks04",
+      "layer": "scenery",
+      "position": [
+        -13.6465,
+        0.0,
+        21.0485
+      ],
+      "rotation_deg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        0.0128,
+        0.0128,
+        0.0128
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/ToxicCaves/Kla_Tox_CaveRock01.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Tox_CaveRock01_81660",
+      "label": "Kla_Tox_CaveRock01",
+      "layer": "scenery",
+      "position": [
+        -12.1195,
+        0.0,
+        24.6354
+      ],
+      "rotation_deg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        0.0128,
+        0.0128,
+        0.0128
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/ToxicCaves/Kla_Tox_CaveRockM03.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Tox_CaveRock01_85715",
+      "label": "Kla_Tox_CaveRock01",
+      "layer": "scenery",
+      "position": [
+        -10.4482,
+        0.0,
+        25.3043
+      ],
+      "rotation_deg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        0.0123,
+        0.0123,
+        0.0123
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/ToxicCaves/Kla_Tox_CaveRockM02.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Tox_CaveRock01_87584",
+      "label": "Kla_Tox_CaveRock01",
+      "layer": "scenery",
+      "position": [
+        -8.8937,
+        0.0,
+        25.1555
+      ],
+      "rotation_deg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        0.0127,
+        0.0127,
+        0.0127
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/ToxicCaves/Kla_Tox_CaveRock01.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Tox_CaveRock01_91134",
+      "label": "Kla_Tox_CaveRock01",
+      "layer": "scenery",
+      "position": [
+        -4.8508,
+        0.0,
+        25.1981
+      ],
+      "rotation_deg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        0.0128,
+        0.0128,
+        0.0128
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/ToxicCaves/Kla_Tox_CaveRock01.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Tox_CaveRock01_97535",
+      "label": "Kla_Tox_CaveRock01",
+      "layer": "scenery",
+      "position": [
+        -3.7139,
+        0.0,
+        24.7461
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        0.0128,
+        0.0128,
+        0.0128
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/Klamath/ToxicCaves/Kla_Tox_CaveRock01.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "Kla_Tox_CaveRock01_99665",
+      "label": "Kla_Tox_CaveRock01",
+      "layer": "scenery",
+      "position": [
+        -3.2123,
+        0.0,
+        23.687
+      ],
+      "rotation_deg": [
+        0.0,
+        90.0,
+        0.0
+      ],
+      "scale": [
+        0.0128,
+        0.0128,
+        0.0128
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/TempleOfTrials/Cave/TempleCaveRock01.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "TempleCaveRock01_66585",
+      "label": "TempleCaveRock01",
+      "layer": "scenery",
+      "position": [
+        -7.7585,
+        0.0,
+        24.5808
+      ],
+      "rotation_deg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    },
+    {
+      "asset_path": "res://Assets/TempleOfTrials/Cave/TempleCaveRock01.glb",
+      "authored_by": "human",
+      "blocker_shrink": 0.16,
+      "cast_shadow": true,
+      "id": "TempleCaveRock01_68284",
+      "label": "TempleCaveRock01",
+      "layer": "scenery",
+      "position": [
+        -7.0726,
+        0.0,
+        25.0147
+      ],
+      "rotation_deg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "solid_blocker": true,
+      "wall_cutout": false
+    }
+  ],
+  "hex_blocks": {
+    "block": [
+      17706,
+      17707,
+      17906,
+      17907,
+      18722,
+      18921,
+      19121,
+      19320,
+      19321,
+      19518,
+      19519,
+      19723,
+      23714,
+      23715,
+      23914,
+      23915,
+      24114,
+      24115,
+      24314,
+      24315,
+      24514,
+      24515,
+      24714,
+      24715,
+      24914,
+      24915
+    ],
+    "unblock": [
+      17734,
+      17934,
+      18294,
+      18326,
+      18328,
+      18330,
+      18331,
+      18333,
+      18493,
+      18495,
+      18692,
+      18906,
+      19105,
+      19106,
+      19107,
+      19307,
+      19507,
+      19512,
+      19528,
+      19529,
+      19530,
+      19707,
+      19712,
+      19713,
+      19718,
+      19719,
+      19728,
+      19729,
+      19906,
+      19907,
+      19912,
+      19914,
+      19916,
+      19917,
+      19920,
+      19921,
+      20104,
+      20105,
+      20106,
+      20107,
+      20113,
+      20115,
+      20303,
+      20305,
+      20307,
+      20911,
+      20912,
+      20913,
+      20915,
+      21103,
+      21104,
+      21111,
+      21115,
+      21311,
+      21511,
+      22290,
+      22491,
+      22690,
+      22691,
+      22891,
+      22892,
+      23092,
+      23506,
+      23510,
+      23706,
+      23710,
+      23712,
+      23906,
+      23911,
+      24106,
+      24305,
+      24306,
+      24505
+    ]
+  },
+  "map_id": 12,
+  "map_name": "klatoxcv",
+  "objects": {
+    "233118CB446DB13340ED3C421EE908FE6E639CF5985A5ED682C606F99C795D5C:146952": {
+      "asset_path": null,
+      "authored_by": "human",
+      "blocker_shrink": null,
+      "cast_shadow": true,
+      "hidden": false,
+      "position": [
+        -23.8788,
+        0.109,
+        -9.8175
+      ],
+      "rotation_deg": [
+        0.0,
+        120.823,
+        0.0
+      ],
+      "scale": null,
+      "solid_blocker": null,
+      "wall_cutout": false
+    },
+    "233118CB446DB13340ED3C421EE908FE6E639CF5985A5ED682C606F99C795D5C:151048": {
+      "asset_path": null,
+      "authored_by": "human",
+      "blocker_shrink": null,
+      "cast_shadow": true,
+      "hidden": false,
+      "position": [
+        6.9543,
+        -0.01,
+        -8.0644
+      ],
+      "rotation_deg": null,
+      "scale": null,
+      "solid_blocker": null,
+      "wall_cutout": false
+    },
+    "233118CB446DB13340ED3C421EE908FE6E639CF5985A5ED682C606F99C795D5C:153720": {
+      "asset_path": null,
+      "authored_by": "human",
+      "blocker_shrink": null,
+      "cast_shadow": false,
+      "hidden": false,
+      "position": [
+        -5.0774,
+        -0.03,
+        -7.0
+      ],
+      "rotation_deg": null,
+      "scale": [
+        0.0033,
+        0.0034,
+        0.0034
+      ],
+      "solid_blocker": null,
+      "wall_cutout": false
+    },
+    "233118CB446DB13340ED3C421EE908FE6E639CF5985A5ED682C606F99C795D5C:153808": {
+      "asset_path": null,
+      "authored_by": "human",
+      "blocker_shrink": null,
+      "cast_shadow": false,
+      "hidden": false,
+      "position": [
+        -4.1766,
+        -0.03,
+        -6.5694
+      ],
+      "rotation_deg": null,
+      "scale": [
+        0.0034,
+        0.0059,
+        0.0026
+      ],
+      "solid_blocker": null,
+      "wall_cutout": false
+    },
+    "233118CB446DB13340ED3C421EE908FE6E639CF5985A5ED682C606F99C795D5C:170136": {
+      "asset_path": null,
+      "authored_by": "human",
+      "blocker_shrink": null,
+      "cast_shadow": true,
+      "hidden": false,
+      "position": [
+        14.7224,
+        -0.05,
+        0.1396
+      ],
+      "rotation_deg": null,
+      "scale": null,
+      "solid_blocker": null,
+      "wall_cutout": false
+    },
+    "233118CB446DB13340ED3C421EE908FE6E639CF5985A5ED682C606F99C795D5C:198116": {
+      "asset_path": null,
+      "authored_by": "human",
+      "blocker_shrink": null,
+      "cast_shadow": true,
+      "hidden": false,
+      "position": [
+        -3.6733,
+        -0.0588,
+        22.0154
+      ],
+      "rotation_deg": [
+        0.0,
+        -123.5523,
+        0.0
+      ],
+      "scale": null,
+      "solid_blocker": null,
+      "wall_cutout": false
+    },
+    "233118CB446DB13340ED3C421EE908FE6E639CF5985A5ED682C606F99C795D5C:198292": {
+      "asset_path": "res://Assets/Klamath/Downtown/Props/Kla_Prop_FallenPedestalTable.glb",
+      "authored_by": "human",
+      "blocker_shrink": null,
+      "cast_shadow": true,
+      "hidden": false,
+      "position": [
+        -8.8685,
+        -0.02,
+        16.205
+      ],
+      "rotation_deg": [
+        -1.8518,
+        -102.6185,
+        0.7687
+      ],
+      "scale": [
+        1.0625,
+        1.0625,
+        1.0625
+      ],
+      "solid_blocker": null,
+      "wall_cutout": false
+    },
+    "233118CB446DB13340ED3C421EE908FE6E639CF5985A5ED682C606F99C795D5C:198468": {
+      "asset_path": null,
+      "authored_by": "human",
+      "blocker_shrink": null,
+      "cast_shadow": true,
+      "hidden": false,
+      "position": [
+        -10.2123,
+        -0.01,
+        16.5699
+      ],
+      "rotation_deg": null,
+      "scale": null,
+      "solid_blocker": null,
+      "wall_cutout": false
+    },
+    "233118CB446DB13340ED3C421EE908FE6E639CF5985A5ED682C606F99C795D5C:201224": {
+      "asset_path": null,
+      "authored_by": "human",
+      "blocker_shrink": null,
+      "cast_shadow": true,
+      "hidden": false,
+      "position": [
+        -3.3041,
+        -0.01,
+        20.4
+      ],
+      "rotation_deg": [
+        0.0,
+        93.9802,
+        0.0
+      ],
+      "scale": null,
+      "solid_blocker": null,
+      "wall_cutout": false
+    },
+    "dress:e0:collapse_1": {
+      "asset_path": null,
+      "authored_by": "human",
+      "blocker_shrink": null,
+      "cast_shadow": true,
+      "hidden": false,
+      "position": [
+        21.8094,
+        -0.0835,
+        4.1144
+      ],
+      "rotation_deg": [
+        0.0,
+        25.7511,
+        0.0
+      ],
+      "scale": [
+        0.0167,
+        0.0115,
+        0.019
+      ],
+      "solid_blocker": null,
+      "wall_cutout": false
+    },
+    "dress:e0:lamp_forklift": {
+      "asset_path": null,
+      "authored_by": "human",
+      "blocker_shrink": null,
+      "cast_shadow": true,
+      "hidden": false,
+      "position": [
+        -16.4549,
+        1.86,
+        -4.4087
+      ],
+      "rotation_deg": [
+        0.0,
+        -150.0984,
+        0.0
+      ],
+      "scale": null,
+      "solid_blocker": null,
+      "wall_cutout": true
+    },
+    "dress:e0:mine_bulkhead": {
+      "asset_path": "res://Assets/Klamath/ToxicCaves/Kla_Tox_WrhsOfficeWallDoor.glb",
+      "authored_by": "human",
+      "blocker_shrink": null,
+      "cast_shadow": true,
+      "hidden": false,
+      "position": [
+        -6.1908,
+        0.0,
+        15.1185
+      ],
+      "rotation_deg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        0.0123,
+        0.011,
+        0.0221
+      ],
+      "solid_blocker": null,
+      "wall_cutout": true
+    },
+    "dress:e0:pallet_1": {
+      "asset_path": null,
+      "authored_by": "human",
+      "blocker_shrink": null,
+      "cast_shadow": false,
+      "hidden": false,
+      "position": null,
+      "rotation_deg": [
+        0.0,
+        82.0142,
+        0.0
+      ],
+      "scale": null,
+      "solid_blocker": null,
+      "wall_cutout": false
+    },
+    "dress:e0:pallet_2": {
+      "asset_path": null,
+      "authored_by": "human",
+      "blocker_shrink": null,
+      "cast_shadow": false,
+      "hidden": false,
+      "position": [
+        -10.1609,
+        -0.2534,
+        1.1336
+      ],
+      "rotation_deg": [
+        0.0,
+        87.7166,
+        0.0
+      ],
+      "scale": null,
+      "solid_blocker": null,
+      "wall_cutout": false
+    },
+    "dress:e0:rock_9": {
+      "asset_path": null,
+      "authored_by": "human",
+      "blocker_shrink": null,
+      "cast_shadow": true,
+      "hidden": false,
+      "position": null,
+      "rotation_deg": null,
+      "scale": [
+        0.017,
+        0.011,
+        0.0151
+      ],
+      "solid_blocker": null,
+      "wall_cutout": false
+    },
+    "dress:e0:shoring_panel_0": {
+      "asset_path": null,
+      "authored_by": "human",
+      "blocker_shrink": null,
+      "cast_shadow": true,
+      "hidden": false,
+      "position": [
+        -34.65,
+        -0.04,
+        -13.1184
+      ],
+      "rotation_deg": null,
+      "scale": null,
+      "solid_blocker": null,
+      "wall_cutout": true
+    },
+    "dress:e0:shoring_panel_1": {
+      "asset_path": null,
+      "authored_by": "human",
+      "blocker_shrink": null,
+      "cast_shadow": true,
+      "hidden": false,
+      "position": [
+        -32.9,
+        -0.04,
+        -13.058
+      ],
+      "rotation_deg": null,
+      "scale": null,
+      "solid_blocker": null,
+      "wall_cutout": true
+    },
+    "dress:e0:shoring_panel_5": {
+      "asset_path": null,
+      "authored_by": "human",
+      "blocker_shrink": null,
+      "cast_shadow": true,
+      "hidden": false,
+      "position": [
+        -16.65,
+        -0.04,
+        -5.3497
+      ],
+      "rotation_deg": null,
+      "scale": null,
+      "solid_blocker": null,
+      "wall_cutout": true
+    },
+    "dress:e0:shoring_panel_8": {
+      "asset_path": null,
+      "authored_by": "human",
+      "blocker_shrink": null,
+      "cast_shadow": true,
+      "hidden": false,
+      "position": [
+        16.75,
+        -0.04,
+        0.6266
+      ],
+      "rotation_deg": null,
+      "scale": null,
+      "solid_blocker": null,
+      "wall_cutout": true
+    },
+    "dress:e0:shoring_panel_9": {
+      "asset_path": null,
+      "authored_by": "human",
+      "blocker_shrink": null,
+      "cast_shadow": true,
+      "hidden": false,
+      "position": [
+        18.42,
+        -0.04,
+        1.1436
+      ],
+      "rotation_deg": null,
+      "scale": null,
+      "solid_blocker": null,
+      "wall_cutout": true
+    },
+    "dress:e0:shoring_post_10": {
+      "asset_path": null,
+      "authored_by": "human",
+      "blocker_shrink": null,
+      "cast_shadow": true,
+      "hidden": false,
+      "position": [
+        15.92,
+        -0.04,
+        0.3606
+      ],
+      "rotation_deg": null,
+      "scale": null,
+      "solid_blocker": null,
+      "wall_cutout": true
+    },
+    "dress:e0:shoring_post_11": {
+      "asset_path": null,
+      "authored_by": "human",
+      "blocker_shrink": null,
+      "cast_shadow": true,
+      "hidden": false,
+      "position": [
+        17.58,
+        -0.04,
+        0.8989
+      ],
+      "rotation_deg": null,
+      "scale": null,
+      "solid_blocker": null,
+      "wall_cutout": true
+    },
+    "dress:e0:shoring_post_12": {
+      "asset_path": null,
+      "authored_by": "human",
+      "blocker_shrink": null,
+      "cast_shadow": true,
+      "hidden": false,
+      "position": [
+        19.25,
+        -0.04,
+        1.3645
+      ],
+      "rotation_deg": null,
+      "scale": null,
+      "solid_blocker": null,
+      "wall_cutout": true
+    },
+    "dress:e0:shoring_post_2": {
+      "asset_path": null,
+      "authored_by": "human",
+      "blocker_shrink": null,
+      "cast_shadow": true,
+      "hidden": false,
+      "position": [
+        -35.52,
+        -0.04,
+        -13.1395
+      ],
+      "rotation_deg": null,
+      "scale": null,
+      "solid_blocker": null,
+      "wall_cutout": true
+    },
+    "dress:e0:shoring_post_3": {
+      "asset_path": null,
+      "authored_by": "human",
+      "blocker_shrink": null,
+      "cast_shadow": true,
+      "hidden": false,
+      "position": [
+        -33.77,
+        -0.04,
+        -13.068
+      ],
+      "rotation_deg": null,
+      "scale": null,
+      "solid_blocker": null,
+      "wall_cutout": true
+    },
+    "dress:e0:shoring_post_4": {
+      "asset_path": null,
+      "authored_by": "human",
+      "blocker_shrink": null,
+      "cast_shadow": true,
+      "hidden": false,
+      "position": [
+        -32.02,
+        -0.04,
+        -13.0582
+      ],
+      "rotation_deg": null,
+      "scale": null,
+      "solid_blocker": null,
+      "wall_cutout": true
+    },
+    "dress:e0:shoring_post_6": {
+      "asset_path": null,
+      "authored_by": "human",
+      "blocker_shrink": null,
+      "cast_shadow": true,
+      "hidden": false,
+      "position": [
+        -17.1409,
+        -0.04,
+        -5.9927
+      ],
+      "rotation_deg": [
+        0.0,
+        158.6823,
+        0.0
+      ],
+      "scale": null,
+      "solid_blocker": null,
+      "wall_cutout": true
+    },
+    "dress:e0:shoring_post_7": {
+      "asset_path": null,
+      "authored_by": "human",
+      "blocker_shrink": null,
+      "cast_shadow": true,
+      "hidden": false,
+      "position": [
+        -16.18,
+        -0.04,
+        -4.574
+      ],
+      "rotation_deg": null,
+      "scale": null,
+      "solid_blocker": null,
+      "wall_cutout": true
+    }
+  },
+  "schema_version": 1,
+  "sync_cave_voxel_blockers": true
+}
