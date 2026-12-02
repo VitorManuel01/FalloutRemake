@@ -132,6 +132,15 @@ public static class KlamathToxicCavesCatalog
     public const string PlywoodBoardAsset = ToxicDir + "Kla_Tox_PlywoodBoard.glb";
     public const string FloorRockSlab01Asset = ToxicDir + "Kla_Tox_FloorRockSlab01.glb";
     public const string FloorRockSlab02Asset = ToxicDir + "Kla_Tox_FloorRockSlab02.glb";
+    public const string CaveMoundRocks02Asset = ToxicDir + "Kla_Tox_CaveMoundRocks02.glb";
+    public const string CaveMoundRocks04Asset = ToxicDir + "Kla_Tox_CaveMoundRocks04.glb";
+    public const string CaveMoundMud04Asset = ToxicDir + "Kla_Tox_CaveMoundMud04.glb";
+    public const string CaveRockM01Asset = ToxicDir + "Kla_Tox_CaveRockM01.glb";
+    public const string CaveRockM02Asset = ToxicDir + "Kla_Tox_CaveRockM02.glb";
+    public const string CaveRockM03Asset = ToxicDir + "Kla_Tox_CaveRockM03.glb";
+    public const string BlastedBoulder01Asset = ToxicDir + "Kla_Tox_BlastedBoulder01.glb";
+    public const string BlastedRubble01Asset = ToxicDir + "Kla_Tox_BlastedRubble01.glb";
+    public const string BlastedRubble03Asset = ToxicDir + "Kla_Tox_BlastedRubble03.glb";
     public const string CaveBoulder01Asset = ToxicDir + "Kla_Tox_CaveBoulder01.glb";
     public const string CaveRubble01Asset = ToxicDir + "Kla_Tox_CaveRubble01.glb";
     public const string CollapseDebris01Asset = ToxicDir + "Kla_Tox_CollapseDebris01.glb";
@@ -374,25 +383,27 @@ public static class KlamathToxicCavesCatalog
                 "Glowing Egg Shell", yaw, SinkY: 0.02f, CastShadow: false);
         }
 
-        // --- 10. Cave Boulders, Cobbles, Small Rocks & Cave Mouth Desert Scrub (Elev 0) ---
+        // --- 10. Authentic FO4 Cave Boulders, Rock Mounds & Wall-Foot Rubble (Elev 0 — zero pitch-black river rocks!) ---
         if (s is "rock03" or "rock06")
-            return new(CaveRockMoundAsset, 1.55f * jitter, 0.62f, KlamathToxicPropCategory.CaveRock,
-                "Cave Rocks", yaw, SinkY: 0.06f, SolidBlocker: false, CastShadow: true);
+            return new((h & 1u) == 0u ? CaveMoundRocks02Asset : CaveMoundRocks04Asset, 1.48f * jitter, 0.54f,
+                KlamathToxicPropCategory.CaveRock, "Cave Rocks", yaw, SinkY: 0.08f, SolidBlocker: false, CastShadow: true);
         if (s is "rock01" or "rock02" or "rock04" or "rock05")
         {
-            string rAsset = (s is "rock01" or "rock04") ? CaveRock01Asset : (((h & 1u) == 0u) ? CobblesAAsset : CobblesBAsset);
-            return new(rAsset, (s is "rock01" or "rock04" ? 1.15f : 0.92f) * jitter, 0.36f, KlamathToxicPropCategory.CaveRock,
-                "Cave Rocks", yaw, SinkY: 0.04f, SolidBlocker: false, CastShadow: true);
+            string rAsset = (s is "rock01" or "rock04")
+                ? (((h & 1u) == 0u) ? CaveRockM01Asset : CaveRockM02Asset)
+                : (((h & 1u) == 0u) ? BlastedRubble01Asset : BlastedRubble03Asset);
+            return new(rAsset, (s is "rock01" or "rock04" ? 1.08f : 1.18f) * jitter, 0.34f, KlamathToxicPropCategory.CaveRock,
+                "Cave Rocks", yaw, SinkY: 0.05f, SolidBlocker: false, CastShadow: true);
         }
         if (s is "eggs6" or "eggs7")
-            return new(((h & 1u) == 0u) ? PebblesAAsset : PebblesBAsset, 0.62f * jitter, 0.12f, KlamathToxicPropCategory.Pebbles,
-                "Small Rocks", yaw, SinkY: 0.015f, CastShadow: false);
+            return new(((h & 1u) == 0u) ? BlastedRubble01Asset : BlastedRubble03Asset, 0.78f * jitter, 0.14f,
+                KlamathToxicPropCategory.Pebbles, "Small Rocks", yaw, SinkY: 0.03f, CastShadow: false);
         if (s is "weed02" or "weed04" or "weed07" or "weed25" or "bush3")
-            return new(DryScrubMoundAsset, 0.78f * jitter, 0.38f, KlamathToxicPropCategory.EntranceScrub,
-                "Desert Scrub", yaw, SinkY: 0.03f, CastShadow: false);
+            return new(BlastedRubble03Asset, 0.92f * jitter, 0.20f, KlamathToxicPropCategory.EntranceScrub,
+                "Desert Scrub", yaw, SinkY: 0.04f, CastShadow: false);
         if (s is "weed19" or "weed20" or "weed21" or "weed22" or "weed23")
-            return new(PebblesBAsset, 0.56f * jitter, 0.09f, KlamathToxicPropCategory.Pebbles,
-                "Dirt Pile", yaw, SinkY: 0.01f, CastShadow: false);
+            return new(BlastedRubble01Asset, 0.72f * jitter, 0.12f, KlamathToxicPropCategory.Pebbles,
+                "Dirt Pile", yaw, SinkY: 0.03f, CastShadow: false);
 
         return null;
     }

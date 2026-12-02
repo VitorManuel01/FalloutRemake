@@ -150,13 +150,6 @@ public static class KlamathToxicCavesBuilder
             int row = fl.Square / 100;
             string art = tileArt((int)(fl.Raw & 0xFFF));
             var w = ClassifyFloorTile(art);
-            if (elevation == 0 && w.A < 0.5f)
-            {
-                string st = KlamathCanyonCatalog.NormalizeStem(art);
-                // On Elevation 0, R = sunlit sandy gravel transition at the western cave mouth (edg*, extra008)
-                if (st.StartsWith("edg", StringComparison.Ordinal) || st.StartsWith("extra", StringComparison.Ordinal))
-                    w = (1f, 0f, 0f, 0f);
-            }
             tileWeights[(col, row)] = w;
             if (w.A < 0.5f) playableCount++;
             if (col < minCol) minCol = col;
@@ -223,22 +216,86 @@ public static class KlamathToxicCavesBuilder
             return (sr * inv, sg * inv, sb * inv, sa * inv);
         }
 
-        static float PointToRunDistSq(double px, double pz, KlamathToxicWallRun run)
-        {
-            double a = run.Axis == WallAxis.X ? px : pz;
-            double p = run.Axis == WallAxis.X ? pz : px;
-            double clamped = Math.Clamp(a, run.From, run.To);
-            double da = a - clamped;
-            double dp = p - run.Perp;
-            return (float)(da * da + dp * dp);
-        }
-
         // Convert floor square (col, row) sub-vertex (gx, gz) directly to local meters using FalloutGrid.SquareCenter!
         GroundPoint c00 = FalloutGrid.SquareCenter(minRow * 100 + minCol) - origin;
         double stepX = -FalloutGrid.FloorWidth / Subdiv;
         double stepZ = FalloutGrid.FloorDepth / Subdiv;
         double baseX = c00.X + FalloutGrid.FloorWidth * 0.5;
         double baseZ = c00.Z - FalloutGrid.FloorDepth * 0.5;
+
+        // Level anchor zones on Elevation 0 so Alcove furniture, Door 23107, Ladder Pit 20879 & Forklift sit 100% flush!
+        GroundPoint entryCenter = FalloutGrid.HexCenter(KlamathToxicCavesCatalog.Elev0EntryTile) - origin;
+        GroundPoint alcoveCenter = FalloutGrid.HexCenter(23908) - origin;
+        GroundPoint ladderCenter = FalloutGrid.HexCenter(KlamathToxicCavesCatalog.Elev0LadderDownTile) - origin;
+        GroundPoint doorCenter = FalloutGrid.HexCenter(KlamathToxicCavesCatalog.Elev0AlcoveDoorTile) - origin;
+        GroundPoint forkliftCenter = FalloutGrid.HexCenter(19721) - origin;
+
+        static float E0Hash2(int ix, int iz)
+        {
+            uint n = (uint)(ix * 374761393 + iz * 668265263);
+            n = (n ^ (n >> 13)) * 1274126177u;
+            n ^= n >> 16;
+            return (n & 0xFFFFFFu) / 16777216f;
+        }
+
+        static float E0Noise2(float x, float z)
+        {
+            int ix = (int)MathF.Floor(x);
+            int iz = (int)MathF.Floor(z);
+            float fx = x - ix;
+            float fz = z - iz;
+            float ux = fx * fx * (3f - 2f * fx);
+            float uz = fz * fz * (3f - 2f * fz);
+            float a = E0Hash2(ix, iz);
+            float b = E0Hash2(ix + 1, iz);
+            float c = E0Hash2(ix, iz + 1);
+            float d = E0Hash2(ix + 1, iz + 1);
+            return a + (b - a) * ux + (c - a) * uz + (a - b - c + d) * ux * uz;
+        }
+
+        float SampleE0FloorHeight(float wx, float wz)
+        {
+            if (elevation != 0) return 0f;
+            // Authentic 3D cave dirt & bedrock floor relief (+-0.075m rolling ridges & depressions) + sunken wet goo basins!
+            float broad = (E0Noise2(wx * 0.25f + 7.3f, wz * 0.25f - 4.1f) - 0.5f) * 0.135f;
+            float med = (E0Noise2(wx * 0.72f - 12.1f, wz * 0.72f + 9.4f) - 0.5f) * 0.068f;
+            float fine = (E0Noise2(wx * 1.65f + 3.7f, wz * 1.65f + 2.2f) - 0.5f) * 0.028f;
+            float h = broad + med + fine;
+
+            // Recess smooth flat-bottomed wet muddy basins (-0.056m inside r<=1.20m) beneath every Radioactive Goo pool!
+            float minGooD2 = float.MaxValue;
+            for (int gi = 0; gi < gooCenters.Count; gi++)
+            {
+                float dx = wx - (float)gooCenters[gi].X;
+                float dz = wz - (float)gooCenters[gi].Z;
+                float d2 = dx * dx + dz * dz;
+                if (d2 < minGooD2) minGooD2 = d2;
+            }
+            if (minGooD2 < 2.35f * 2.35f)
+            {
+                float gd = MathF.Sqrt(minGooD2);
+                float t = Math.Clamp((2.35f - gd) / (2.35f - 1.15f), 0f, 1f);
+                float basin = t * t * (3f - 2f * t);
+                h = h * (1f - basin * 0.88f) - basin * 0.056f;
+            }
+
+            // Smoothly level key architectural & furniture pads (Alcove, Door 23107, Ladder Collar 20879, Forklift)
+            static float FlattenFactor(float px, float pz, GroundPoint c, float innerR, float outerR)
+            {
+                float dx = px - (float)c.X, dz = pz - (float)c.Z;
+                float d = MathF.Sqrt(dx * dx + dz * dz);
+                if (d <= innerR) return 0f;
+                if (d >= outerR) return 1f;
+                float t = (d - innerR) / (outerR - innerR);
+                return t * t * (3f - 2f * t);
+            }
+            float keep = 1f;
+            keep = MathF.Min(keep, FlattenFactor(wx, wz, alcoveCenter, 4.4f, 6.2f));
+            keep = MathF.Min(keep, FlattenFactor(wx, wz, doorCenter, 1.8f, 3.0f));
+            keep = MathF.Min(keep, FlattenFactor(wx, wz, ladderCenter, 1.9f, 3.2f));
+            keep = MathF.Min(keep, FlattenFactor(wx, wz, forkliftCenter, 2.0f, 3.4f));
+            return h * keep;
+        }
 
         int GetOrAddVertex(int gx, int gz)
         {
@@ -251,8 +308,21 @@ public static class KlamathToxicCavesBuilder
             float wz = (float)(baseZ + gz * stepZ);
             var (r, g, b, a) = SampleWeightsAt(gx, gz);
 
-            if (elevation == 0 && a < 0.99f)
+            if (elevation == 0)
             {
+                // On Elevation 0, NEVER bake per-tile square R/G/B/A weights (eliminates 100% of square floor seams!):
+                // R = smooth continuous radial cave-mouth sunlit gravel near entry 18542;
+                // G = smooth continuous radial wet muddy basin halo around Radioactive Goo pools;
+                // B = 0, A = 0.
+                float edx = wx - (float)entryCenter.X;
+                float edz = wz - (float)entryCenter.Z;
+                float ed = MathF.Sqrt(edx * edx + edz * edz);
+                float mouthT = Math.Clamp(1f - ed / 9.2f, 0f, 1f);
+                r = mouthT * mouthT * (3f - 2f * mouthT);
+                g = 0f;
+                b = 0f;
+                a = 0f;
+
                 // Paint smooth wet muddy slime halo (G) around every Radioactive Goo hex
                 float minGooD2 = float.MaxValue;
                 for (int gi = 0; gi < gooCenters.Count; gi++)
@@ -262,31 +332,28 @@ public static class KlamathToxicCavesBuilder
                     float d2 = (float)(dx * dx + dz * dz);
                     if (d2 < minGooD2) minGooD2 = d2;
                 }
-                if (minGooD2 < 2.15f * 2.15f)
+                if (minGooD2 < 2.35f * 2.35f)
                 {
-                    float t = 1f - MathF.Sqrt(minGooD2) / 2.15f;
+                    float t = 1f - MathF.Sqrt(minGooD2) / 2.35f;
                     g = Math.Clamp(t * t * (3f - 2f * t), 0f, 1f);
-                }
-
-                // Paint smooth wall-foot Ambient Occlusion shadow (B) under every sculpted rock cliff & rim
-                float minWallD2 = float.MaxValue;
-                for (int wi = 0; wi < runs.Length; wi++)
-                {
-                    float d2 = PointToRunDistSq(wx, wz, runs[wi]);
-                    if (d2 < minWallD2) minWallD2 = d2;
-                }
-                if (minWallD2 < 1.55f * 1.55f)
-                {
-                    float t = 1f - MathF.Sqrt(minWallD2) / 1.55f;
-                    b = Math.Clamp(t * t * (3f - 2f * t), 0f, 1f);
                 }
             }
 
-            // Strictly FLAT (Y = 0) across the entire playable cave floor!
-            const float wy = 0f;
+            float wy = SampleE0FloorHeight(wx, wz);
+            float nx = 0f, ny = 1f, nz = 0f;
+            if (elevation == 0)
+            {
+                const float eps = 0.25f;
+                float dhdx = (SampleE0FloorHeight(wx + eps, wz) - SampleE0FloorHeight(wx - eps, wz)) / (2f * eps);
+                float dhdz = (SampleE0FloorHeight(wx, wz + eps) - SampleE0FloorHeight(wx, wz - eps)) / (2f * eps);
+                float invLen = 1f / MathF.Sqrt(dhdx * dhdx + 1f + dhdz * dhdz);
+                nx = -dhdx * invLen;
+                ny = invLen;
+                nz = -dhdz * invLen;
+            }
 
             posList.Add(wx); posList.Add(wy); posList.Add(wz);
-            normList.Add(0f); normList.Add(1f); normList.Add(0f);
+            normList.Add(nx); normList.Add(ny); normList.Add(nz);
             tanList.Add(1f); tanList.Add(0f); tanList.Add(0f); tanList.Add(1f);
             uvList.Add(wx * 0.35f); uvList.Add(wz * 0.35f);
             colList.Add(r); colList.Add(g); colList.Add(b); colList.Add(a);

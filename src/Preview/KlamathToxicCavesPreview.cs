@@ -45,32 +45,30 @@ uniform sampler2D rock_normal : hint_normal, filter_linear_mipmap, repeat_enable
 varying vec3 v_world_pos;
 varying vec4 v_vcol;
 
-float ktx_hash(vec2 p) {
-    p = fract(p * vec2(127.1, 311.7));
-    p += dot(p, p + 34.23);
-    return fract(p.x * p.y);
+// Purely continuous C-infinity multi-directional wave fields (ZERO floor/fract grid cells, ZERO square seams!)
+float ktx_wave_macro(vec2 p) {
+    float a = sin(p.x * 0.31 + p.y * 0.19 + 0.8) * cos(p.y * 0.27 - p.x * 0.14 + 1.4);
+    float b = sin(p.x * 0.59 - p.y * 0.43 + 2.1) * cos(p.x * 0.23 + p.y * 0.53 - 0.6);
+    float c = sin(p.x * 1.07 + p.y * 0.89 - 1.3) * 0.45;
+    return clamp(0.5 + a * 0.28 + b * 0.20 + c * 0.11, 0.0, 1.0);
 }
 
-float ktx_noise(vec2 p) {
-    vec2 i = floor(p);
-    vec2 f = fract(p);
-    f = f * f * (3.0 - 2.0 * f);
-    return mix(
-        mix(ktx_hash(i), ktx_hash(i + vec2(1.0, 0.0)), f.x),
-        mix(ktx_hash(i + vec2(0.0, 1.0)), ktx_hash(i + vec2(1.0, 1.0)), f.x),
-        f.y);
+float ktx_wave_stone(vec2 p) {
+    // Domain-warped continuous organic stone strata (guaranteed smooth curved patches, never rectangular!)
+    vec2 w = vec2(
+        sin(p.x * 0.24 + p.y * 0.37 + 1.1) + 0.5 * cos(p.y * 0.51 - p.x * 0.18 + 2.3),
+        cos(p.x * 0.33 - p.y * 0.26 - 0.7) + 0.5 * sin(p.x * 0.47 + p.y * 0.21 + 0.4));
+    vec2 q = p + w * 1.45;
+    float s1 = sin(q.x * 0.29 + q.y * 0.17 + 0.5) * cos(q.y * 0.31 - q.x * 0.22 + 1.8);
+    float s2 = sin(q.x * 0.63 - q.y * 0.52 + 2.7) * cos(q.x * 0.38 + q.y * 0.61 - 1.2);
+    float s3 = sin(q.x * 1.31 + q.y * 1.13 + 0.3) * 0.35;
+    return clamp(0.5 + s1 * 0.34 + s2 * 0.24 + s3 * 0.12, 0.0, 1.0);
 }
 
-float ktx_fbm(vec2 p) {
-    float v = 0.0;
-    float a = 0.55;
-    mat2 rot = mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8));
-    for (int i = 0; i < 3; i++) {
-        v += a * ktx_noise(p);
-        p = rot * p * 2.07 + vec2(9.4, 5.1);
-        a *= 0.45;
-    }
-    return v;
+float ktx_wave_grit(vec2 p) {
+    float g1 = sin(p.x * 3.1 + p.y * 2.3) * cos(p.y * 2.9 - p.x * 1.7);
+    float g2 = sin(p.x * 6.7 - p.y * 5.4 + 1.1) * 0.5;
+    return clamp(0.5 + g1 * 0.32 + g2 * 0.18, 0.0, 1.0);
 }
 
 void vertex() {
@@ -84,77 +82,58 @@ void fragment() {
     vec2 uv1 = wp * 0.42;
     vec2 uv2 = (rot_uv * wp) * 0.23 + vec2(3.7, 1.9);
 
-    float macro = ktx_fbm(wp * 0.19);
-    float grit = ktx_noise(wp * 3.8) * 0.65 + ktx_noise(wp * 9.5 + 2.4) * 0.35;
+    float macro = ktx_wave_macro(wp);
+    float grit = ktx_wave_grit(wp);
 
-    // 1. Base subterranean damp rocky cave floor: warm excavated earth blended organically with exposed FO4 slate bedrock patches!
-    vec3 cave_a = mix(texture(cave_albedo, uv1).rgb, texture(cave_albedo, uv2).rgb, 0.36);
+    // 1. Base subterranean damp rocky cave floor: dusty Fallout wasteland ochre-taupe earth (FO4 cavefloormud01)
+    vec3 cave_a = mix(texture(cave_albedo, uv1).rgb, texture(cave_albedo, uv2).rgb, 0.38);
+    float cave_luma = dot(cave_a, vec3(0.299, 0.587, 0.114));
+    vec3 cave_dusty = mix(vec3(cave_luma), cave_a, 0.66);
     vec3 cave_n = normalize(mix(
         texture(cave_normal, uv1).rgb * 2.0 - 1.0,
         texture(cave_normal, uv2).rgb * 2.0 - 1.0,
-        0.34));
+        0.36));
     vec3 cave_o = texture(cave_orm, uv1).rgb;
 
-    vec3 col = cave_a * vec3(0.68, 0.60, 0.52) * mix(0.84, 1.14, macro) * mix(0.92, 1.08, grit);
+    vec3 col = cave_dusty * vec3(1.10, 1.02, 0.90) * mix(0.85, 1.15, macro) * mix(0.92, 1.08, grit);
     vec3 nrm = cave_n;
-    float rough = clamp(cave_o.g * 0.88 + 0.14, 0.78, 0.96);
-    float ao = clamp(cave_o.r, 0.55, 1.0);
+    float rough = clamp(cave_o.g * 0.86 + 0.14, 0.78, 0.95);
+    float ao = clamp(cave_o.r, 0.62, 1.0);
 
-    // 1b. Exposed natural 3D-textured slate/stone bedrock blended organically into cave dirt (FO4 Toxic Caves art direction!)
-    float stone_field = ktx_fbm(wp * 0.26 + vec2(4.7, -3.1)) * 0.68 + ktx_noise(wp * 0.82 - vec2(2.3, 6.4)) * 0.32;
-    float w_stone = smoothstep(0.45, 0.72, stone_field) * (1.0 - v_vcol.g * 0.58) * (1.0 - v_vcol.a);
-    if (w_stone > 0.001) {
-        vec3 st_a = mix(texture(rock_albedo, wp * 0.42).rgb, texture(rock_albedo, (rot_uv * wp) * 0.25 + vec2(1.4, 5.2)).rgb, 0.38);
-        vec3 st_n = normalize(texture(rock_normal, wp * 0.42).rgb * 2.0 - 1.0);
-        // Cool weathered grey-slate bedrock contrasting richly with warm brown cave dirt!
-        vec3 stone_col = st_a * vec3(0.76, 0.78, 0.82) * mix(0.84, 1.18, grit);
-        col = mix(col, stone_col, w_stone * 0.88);
-        nrm = normalize(mix(nrm, st_n, w_stone * 0.90));
-        rough = mix(rough, 0.76, w_stone * 0.78);
-    }
+    // 1b. Branchless organic FO4 limestone bedrock patches blended smoothly into cave dirt (ZERO square tile cutoffs!)
+    float stone_field = ktx_wave_stone(wp) * 0.82 + grit * 0.18;
+    float w_stone = smoothstep(0.46, 0.74, stone_field) * (1.0 - v_vcol.g * 0.55);
+    vec3 st_a = mix(texture(rock_albedo, wp * 0.38).rgb, texture(rock_albedo, (rot_uv * wp) * 0.23 + vec2(1.4, 5.2)).rgb, 0.40);
+    vec3 st_n = normalize(mix(
+        texture(rock_normal, wp * 0.38).rgb * 2.0 - 1.0,
+        texture(rock_normal, (rot_uv * wp) * 0.23 + vec2(1.4, 5.2)).rgb * 2.0 - 1.0,
+        0.36));
+    vec3 stone_col = st_a * vec3(1.02, 1.01, 0.98) * mix(0.88, 1.14, grit);
+    col = mix(col, stone_col, w_stone * 0.84);
+    nrm = normalize(mix(nrm, st_n, w_stone * 0.90));
+    rough = mix(rough, 0.74, w_stone * 0.80);
 
-    // 2. West cave mouth sunlit sandy gravel transition (COLOR.r — warm ochre dust, soft organic feather!)
-    float w_mouth = smoothstep(0.02, 0.90, v_vcol.r + (macro - 0.5) * 0.52);
-    if (w_mouth > 0.001) {
-        vec3 m_a = mix(texture(mouth_albedo, wp * 0.44).rgb, cave_a, 0.55);
-        vec3 m_n = normalize(mix(texture(mouth_normal, wp * 0.44).rgb * 2.0 - 1.0, cave_n, 0.50));
-        vec3 sand_col = m_a * vec3(1.06, 0.88, 0.66) * mix(0.88, 1.12, macro);
-        col = mix(col, sand_col, w_mouth);
-        nrm = normalize(mix(nrm, m_n, w_mouth));
-        rough = mix(rough, 0.92, w_mouth);
-    }
+    // 2. West cave mouth sunlit sandy gravel transition (branchless smooth radial COLOR.r — ZERO square seams!)
+    float w_mouth = smoothstep(0.06, 0.90, v_vcol.r + (macro - 0.5) * 0.38);
+    vec3 m_a = mix(texture(mouth_albedo, wp * 0.44).rgb, cave_dusty, 0.52);
+    vec3 m_n = normalize(mix(texture(mouth_normal, wp * 0.44).rgb * 2.0 - 1.0, cave_n, 0.48));
+    vec3 sand_col = m_a * vec3(1.16, 1.04, 0.84) * mix(0.88, 1.12, macro);
+    col = mix(col, sand_col, w_mouth * 0.85);
+    nrm = normalize(mix(nrm, m_n, w_mouth));
+    rough = mix(rough, 0.90, w_mouth);
 
-    // 3. Slick wet dark mud & toxic green residue halo around Radioactive Goo Pools (COLOR.g)
+    // 3. Slick wet dark mud & toxic green residue halo inside sunken Radioactive Goo basins (COLOR.g)
     float w_wet = clamp(v_vcol.g * (0.78 + 0.36 * grit), 0.0, 1.0);
-    if (w_wet > 0.001) {
-        vec3 wet_col = col * vec3(0.46, 0.58, 0.40) + vec3(0.015, 0.055, 0.010) * w_wet;
-        col = mix(col, wet_col, w_wet * 0.86);
-        rough = mix(rough, 0.22, w_wet * 0.85);
-    }
-
-    // 4. Subtle ambient grounding (avoid sharp straight-line legacy run shadows across curved organic cave floor!)
-    float w_foot = clamp(v_vcol.b, 0.0, 1.0);
-    col *= mix(1.0, 0.90, w_foot * 0.40);
-    ao *= mix(1.0, 0.88, w_foot * 0.40);
-
-    // 5. Continuous textured subterranean outer earth/rock matching the sculpted cavern roof mass (COLOR.a)
-    float w_outer = smoothstep(0.08, 0.82, v_vcol.a);
-    if (w_outer > 0.001) {
-        vec3 rk_a = mix(texture(cave_albedo, wp * 0.30).rgb, texture(rock_albedo, wp * 0.26).rgb, 0.45);
-        vec3 rk_n = texture(rock_normal, wp * 0.30).rgb * 2.0 - 1.0;
-        vec3 outer_col = rk_a * vec3(0.24, 0.20, 0.17) * mix(0.82, 1.16, macro);
-        col = mix(col, outer_col, w_outer);
-        nrm = normalize(mix(nrm, rk_n, w_outer * 0.75));
-        rough = mix(rough, 0.96, w_outer);
-        ao = mix(ao, 0.55, w_outer);
-    }
+    vec3 wet_col = col * vec3(0.46, 0.60, 0.40) + vec3(0.015, 0.055, 0.010) * w_wet;
+    col = mix(col, wet_col, w_wet * 0.86);
+    rough = mix(rough, 0.22, w_wet * 0.85);
 
     ALBEDO = col;
     NORMAL_MAP = nrm * 0.5 + 0.5;
-    NORMAL_MAP_DEPTH = 1.60;
+    NORMAL_MAP_DEPTH = 1.90;
     ROUGHNESS = rough;
     METALLIC = 0.0;
-    SPECULAR = mix(0.32, 0.72, w_wet);
+    SPECULAR = mix(0.36, 0.76, w_wet);
     AO = ao;
 }
 ";
@@ -270,49 +249,58 @@ void fragment() {
     float carve_v = c_noise(vec2((v_world_pos.x + v_world_pos.z) * 1.85, v_world_pos.y * 0.42));
     float micro = c_noise(v_world_pos.xz * 2.9 + v_world_pos.y * 1.7);
 
-    // 1. Authentic FO4 Toxic Caves mod excavated brown cave earth & embedded rock wall (cavewall01_d + cavewall01_n!)
-    vec2 wall_scale = vec2(0.54, 0.42);
-    vec3 wall_tex = sample_triplanar_col(wall_albedo, v_world_pos, tw, wall_scale);
-    vec3 wall_wn  = sample_triplanar_nrm(wall_normal, v_world_pos, wn, tw, wall_scale, 1.35);
-    vec3 wall_col = wall_tex * vec3(1.22, 1.06, 0.92) * mix(0.76, 1.20, carve_v) * mix(0.86, 1.14, macro);
+    // 1. Authentic FO4 Toxic Caves mod excavated wasteland khaki-ochre cave earth (cavewall01_d + cavewall01_n!)
+    //    Mildly desaturated from dark reddish-chocolate mud into natural dusty Fallout 2/4 subterranean earth!
+    vec2 wall_scale = vec2(0.52, 0.42);
+    vec3 wall_raw = sample_triplanar_col(wall_albedo, v_world_pos, tw, wall_scale);
+    float wall_luma = dot(wall_raw, vec3(0.299, 0.587, 0.114));
+    vec3 wall_tex = mix(vec3(wall_luma), wall_raw, 0.64);
+    vec3 wall_wn  = sample_triplanar_nrm(wall_normal, v_world_pos, wn, tw, wall_scale, 1.65);
+    vec3 wall_col = wall_tex * vec3(1.80, 1.66, 1.44) * mix(0.80, 1.20, carve_v) * mix(0.86, 1.14, macro);
 
-    // 2. Authentic FO4 commonwealthrockslab01cave rocky outcrops protruding from carved earth (COLOR.r)
-    vec2 rock_scale = vec2(0.38, 0.38);
+    // 2. Authentic FO4 commonwealthrockslab01cave weathered limestone rock strata protruding from carved earth!
+    vec2 rock_scale = vec2(0.36, 0.36);
     vec3 rock_tex = sample_triplanar_col(rock_albedo, v_world_pos, tw, rock_scale);
-    vec3 rock_wn  = sample_triplanar_nrm(rock_normal, v_world_pos, wn, tw, rock_scale, 1.45);
-    vec3 rock_col = rock_tex * vec3(1.06, 1.02, 0.96) * mix(0.82, 1.18, micro);
+    vec3 rock_wn  = sample_triplanar_nrm(rock_normal, v_world_pos, wn, tw, rock_scale, 1.70);
+    vec3 rock_col = rock_tex * vec3(1.18, 1.15, 1.10) * mix(0.84, 1.16, micro);
 
-    float rock_w = clamp(v_vcol.r * (0.72 + 0.48 * micro), 0.0, 1.0);
-    vec3 col = mix(wall_col, rock_col, rock_w * 0.80);
-    vec3 final_wn = normalize(mix(wall_wn, rock_wn, rock_w * 0.80));
-    float rough = mix(0.92, 0.82, rock_w);
+    // Blend BOTH sculpted vertex rock protrusions (COLOR.r) AND natural horizontal/diagonal limestone strata bands!
+    float strata = c_noise(vec2((v_world_pos.x - v_world_pos.z) * 0.46, v_world_pos.y * 1.15)) * 0.62
+                 + c_noise(vec2(v_world_pos.x * 0.95 + v_world_pos.z * 0.72, v_world_pos.y * 2.1)) * 0.38;
+    float wall_steep = 1.0 - smoothstep(0.35, 0.78, abs(wn.y));
+    float rock_w = clamp(max(v_vcol.r * (0.78 + 0.42 * micro), smoothstep(0.46, 0.74, strata) * wall_steep * 0.85), 0.0, 1.0);
+    vec3 col = mix(wall_col, rock_col, rock_w * 0.82);
+    vec3 final_wn = normalize(mix(wall_wn, rock_wn, rock_w * 0.84));
+    float rough = mix(0.90, 0.78, rock_w);
 
-    // 3. Soft wall-foot mud transition so steep walls seat organically into the FO4 cavefloormud01 floor!
-    float foot_blend = 1.0 - smoothstep(0.0, 0.38, v_world_pos.y);
-    vec3 mud_tex = sample_triplanar_col(mud_albedo, v_world_pos, tw, vec2(0.42, 0.42));
-    col = mix(col, mud_tex * vec3(0.74, 0.65, 0.56), foot_blend * 0.52);
+    // 3. Soft wall-foot earth transition so steep walls seat organically into the FO4 cavefloormud01 floor!
+    float foot_blend = 1.0 - smoothstep(0.0, 0.42, v_world_pos.y);
+    vec3 mud_raw = sample_triplanar_col(mud_albedo, v_world_pos, tw, vec2(0.42, 0.42));
+    float mud_luma = dot(mud_raw, vec3(0.299, 0.587, 0.114));
+    vec3 mud_tex = mix(vec3(mud_luma), mud_raw, 0.66);
+    col = mix(col, mud_tex * vec3(1.10, 1.02, 0.90), foot_blend * 0.56);
 
     // 4. Damp dark moss & toxic moisture stain on steep walls near Radioactive Goo pools (COLOR.g)
     float moss_w = clamp(v_vcol.g * (0.68 + 0.55 * micro), 0.0, 1.0);
     if (moss_w > 0.001) {
         vec3 moss_col = col * vec3(0.56, 0.86, 0.46) + vec3(0.015, 0.055, 0.012) * moss_w;
-        col = mix(col, moss_col, moss_w * 0.80);
-        rough = mix(rough, 0.36, moss_w * 0.72);
+        col = mix(col, moss_col, moss_w * 0.76);
+        rough = mix(rough, 0.38, moss_w * 0.72);
     }
 
-    // 5. Baked deep excavated furrow & wall-foot crevice AO (COLOR.b)
-    float geom_ao = clamp(v_vcol.b, 0.32, 1.0);
-    col *= mix(0.58, 1.08, geom_ao);
+    // 5. Balanced carved furrow & wall-foot crevice AO (COLOR.b — preserves crisp FO4 rock & excavated clay detail!)
+    float geom_ao = clamp(v_vcol.b, 0.54, 1.0);
+    col *= mix(0.74, 1.10, geom_ao);
 
     // 6. SEAMLESS CONTINUOUS EXTERIOR ROOF / SUBTERRANEAN EARTH CONTINUITY (COLOR.a -> ZERO pitch-black top!)
-    // Uses the EXACT same FO4 cavewall01 + cavefloormud01 texture darkened naturally into the surrounding earth mass!
-    float roof_w = smoothstep(0.06, 0.90, v_vcol.a);
+    // Uses dusty desaturated FO4 cavewall01 + rockslab + cavefloormud01 darkened cleanly into the surrounding earth mass!
+    float roof_w = smoothstep(0.08, 0.90, v_vcol.a);
     if (roof_w > 0.001) {
-        vec3 roof_tex = mix(wall_tex, mud_tex, 0.42);
-        vec3 roof_col = roof_tex * vec3(0.30, 0.25, 0.21) * mix(0.80, 1.18, macro) * mix(0.90, 1.10, micro);
+        vec3 roof_tex = mix(mix(wall_tex, mud_tex, 0.40), rock_tex, 0.24);
+        vec3 roof_col = roof_tex * vec3(0.58, 0.54, 0.48) * mix(0.84, 1.16, macro) * mix(0.90, 1.10, micro);
         col = mix(col, roof_col, roof_w);
-        final_wn = normalize(mix(final_wn, mix(wn, wall_wn, 0.55), roof_w));
-        rough = mix(rough, 0.96, roof_w);
+        final_wn = normalize(mix(final_wn, mix(wn, wall_wn, 0.62), roof_w));
+        rough = mix(rough, 0.94, roof_w);
     }
 
     NORMAL = normalize((VIEW_MATRIX * vec4(final_wn, 0.0)).xyz);
@@ -592,7 +580,7 @@ void fragment() {
         // 6. Synchronize 3D solid prop footprints (barrels, locker, tables, crates) with HexNavigation!
         RegisterKlamath3DFootprintBlockers(PrologueWorldMap.ToxicCaves, solidBounds);
 
-        GD.Print($"KLAMATH_TOXIC_3D_OK: mode=SCULPTED_CAVE_KIT, elev=0, tiles={_klamathToxicPlan.TileCount}, wallRuns={_klamathToxicPlan.WallRuns.Length}, corners={_klamathToxicPlan.Corners.Length}, doors={_klamathDoors.Count}, goo={_toxicGooCount}, props={_toxicPropCount}, blockers={solidBounds.Count}, missing={_toxicMissingCount}.");
+        GD.Print($"KLAMATH_TOXIC_3D_OK: mode=SCULPTED_CAVE_KIT, elev=0, tiles={_klamathToxicPlan.TileCount}, wallRuns={_klamathToxicPlan.WallRuns.Length}, corners={_klamathToxicPlan.Corners.Length}, doors={_klamathDoors.Count}, goo={_toxicGooCount}, props={_toxicPropCount}, blockers={solidBounds.Count}, lights={_klamathLights.Count}, missing={_toxicMissingCount}.");
     }
 
     private void BuildKlamathToxicE0FloorMesh(Node3D parent, KlamathToxicTerrainPlan plan)
@@ -650,7 +638,7 @@ void fragment() {
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
         });
 
-        // Seamless dark subterranean outer rock skirt extending far beyond map scroll bounds
+        // Seamless dark subterranean outer rock skirt extending far below sunken 3D floor basins (Y = -0.85m!)
         var skirtMesh = _worldResources.Own(new PlaneMesh { Size = new Vector2(360f, 360f) });
         var skirtMat = _worldResources.Own(new StandardMaterial3D
         {
@@ -659,8 +647,8 @@ void fragment() {
             Metallic = 0f
         });
         Vector3 midPt = _layout != null
-            ? Point(FalloutGrid.HexCenter(19510) - _layout.Origin, -0.06f)
-            : new Vector3(0f, -0.06f, 0f);
+            ? Point(FalloutGrid.HexCenter(19510) - _layout.Origin, -0.85f)
+            : new Vector3(0f, -0.85f, 0f);
         parent.AddChild(new MeshInstance3D
         {
             Name = "KlamathToxicOuterSkirt",
@@ -719,33 +707,9 @@ void fragment() {
             _toxicMissingCount++;
         }
 
-        // 1b. CONTOUR-HUGGING 3D BOULDER PILES CLINGING TO STEEP WALLS + HUNDRED+ ROUNDED COBBLES AT WALL FOOT!
-        //     Directly sculpted along the exact curved SDF contour with real FO4 commonwealthrockslab01/02cave PBR!
-        ArroyoAsset? wallRockPiles = LoadArroyoAsset(KlamathToxicCavesCatalog.CaveE0WallRockPilesAsset);
-        if (wallRockPiles != null)
-        {
-            var rocksRoot = new Node3D
-            {
-                Name = "CaveE0_WallRockPilesAndCobbles",
-                Position = anchor20100
-            };
-            parent.AddChild(rocksRoot);
-            foreach (ArroyoPart part in wallRockPiles.Parts)
-            {
-                rocksRoot.AddChild(new MeshInstance3D
-                {
-                    Mesh = part.Mesh,
-                    MaterialOverride = part.Material,
-                    Transform = part.Transform,
-                    CastShadow = GeometryInstance3D.ShadowCastingSetting.On
-                });
-            }
-            ApplyWallCutoutToNode(rocksRoot);
-        }
-        else
-        {
-            _toxicMissingCount++;
-        }
+        // NOTE: ZERO homemade Blender rock-pile potatoes or homemade wooden boxes/pillars!
+        // Every rock mound, wall boulder, floor rubble, timber shoring panel, wooden post, and floor pallet below
+        // comes 100% directly from authentic Fallout 4 / Toxic Cave v1.esp mod assets, with strict hex blocking!
 
         var tallCutoutBatches = new Dictionary<string, List<Transform3D>>(StringComparer.OrdinalIgnoreCase);
         var solidBatches = new Dictionary<string, List<Transform3D>>(StringComparer.OrdinalIgnoreCase);
@@ -771,7 +735,7 @@ void fragment() {
             float sinkY = 0.02f,
             float scaleYMult = 1f,
             bool solidBlocker = false,
-            float blockerShrink = 0.16f)
+            float blockerShrink = 0.12f)
         {
             ArroyoAsset? a = LoadArroyoAsset(assetPath);
             if (a == null) { _toxicMissingCount++; return; }
@@ -781,9 +745,27 @@ void fragment() {
                 solidBounds.Add((TransformAabb(a.Bounds, tf), blockerShrink));
         }
 
-        // 2. Sculpted double-sided 3D Corrugated Steel & Heavy Timber Mine Bulkhead (MINEDOR1..4) framed cleanly
-        //    into the curved earthen Alcove mouth (scaleX=1.20 embeds both wings solidly into curved earthen cheeks,
-        //    scaleY=0.875 anchors top header beam flush into the 2.38m sculpted cavern roof!)
+        void PlaceNative(
+            Dictionary<string, List<Transform3D>> batch,
+            string assetPath,
+            Vector3 pos,
+            float yaw,
+            float uniformScale = 1f,
+            float sinkY = 0.02f,
+            bool solidBlocker = false,
+            float blockerShrink = -0.04f)
+        {
+            ArroyoAsset? a = LoadArroyoAsset(assetPath);
+            if (a == null) { _toxicMissingCount++; return; }
+            Vector3 sz = a.Bounds.Size;
+            float baseW = MathF.Max(0.05f, MathF.Max(sz.X, sz.Z)) * uniformScale;
+            Transform3D tf = GroundedTransform(a, pos, baseW, yaw, sinkY: sinkY, scaleYMult: 1f);
+            AddBatch(batch, assetPath, tf);
+            if (solidBlocker)
+                solidBounds.Add((TransformAabb(a.Bounds, tf), blockerShrink));
+        }
+
+        // 2. Corrugated Steel & Heavy Timber Mine Bulkhead (MINEDOR1..4) framed solidly into curved Alcove cheeks!
         KlamathToxicWallRun? mineRun = plan.WallRuns.FirstOrDefault(r => r.Style == KlamathToxicWallStyle.MineCorrugated);
         KlamathToxicDoorOpening? alcoveDoor = mineRun?.Openings.FirstOrDefault()
             ?? plan.Doors.FirstOrDefault(d => d.Tile == KlamathToxicCavesCatalog.Elev0AlcoveDoorTile);
@@ -791,13 +773,12 @@ void fragment() {
         {
             GroundPoint center = alcoveDoor.Center;
             float bulkheadScaleX = 1.20f;
-            float bulkheadScaleY = 0.875f; // 2.72 * 0.875 = 2.38m -> anchors seamlessly into the sculpted cavern roof!
+            float bulkheadScaleY = 0.885f;
             var tf = new Transform3D(
                 Basis.FromScale(new Vector3(bulkheadScaleX, bulkheadScaleY, 1.0f)),
                 Point(center, 0f));
             AddBatch(tallCutoutBatches, KlamathToxicCavesCatalog.CaveMineBulkheadAsset, tf);
 
-            // Warm amber industrial gooseneck lamp pool illuminating the alcove bulkhead & doorway!
             Vector3 lampPos = Point(center, 2.08f) + new Vector3(0f, 0f, 0.42f);
             var bulbMesh = _worldResources.Own(new SphereMesh { Radius = 0.055f, Height = 0.11f });
             var bulbMat = _worldResources.Own(new StandardMaterial3D
@@ -822,163 +803,165 @@ void fragment() {
                 Position = lampPos + new Vector3(0f, -0.16f, 0.25f),
                 LightColor = new Color("ffbb6e"),
                 LightEnergy = 1.85f,
-                OmniRange = 8.8f,
+                OmniRange = 9.0f,
                 OmniAttenuation = 1.32f,
                 ShadowEnabled = false,
                 DistanceFadeEnabled = false
             };
             parent.AddChild(lampLight);
             _klamathLights.Add(lampLight);
-
-            // Flank both cheeks of the corrugated bulkhead cleanly with mine timber braces embedded in the earthen walls!
-            float braceOff = 4.60f * bulkheadScaleX * 0.5f - 0.15f;
-            AddBatch(tallCutoutBatches, KlamathToxicCavesCatalog.CaveMineTimberBraceAsset,
-                new Transform3D(Basis.FromScale(new Vector3(1f, bulkheadScaleY, 1f)), Point(center, 0f) + new Vector3(-braceOff, 0f, 0.05f)));
-            AddBatch(tallCutoutBatches, KlamathToxicCavesCatalog.CaveMineTimberBraceAsset,
-                new Transform3D(Basis.FromScale(new Vector3(1f, bulkheadScaleY, 1f)), Point(center, 0f) + new Vector3(braceOff, 0f, 0.05f)));
         }
 
-        // 3. FO4 TOXIC CAVES ART DIRECTION — RUSTED INDUSTRIAL EXCAVATOR / FORKLIFT IN CARVED WEST MINING BAY!
+        // 3. FO4 TOXIC CAVES HERO — RUSTED INDUSTRIAL EXCAVATOR / FORKLIFT (Forklift.nif) IN CARVED WEST MINING BAY!
+        //    Clean open mining alcove with solid physical hex blocking on vehicle & crates (ZERO clipping walls!)
         Vector3 forkliftPos = Anchor20100Pt(-18.19f, -2.50f, 0f);
         PlaceGrounded(solidBatches, KlamathToxicCavesCatalog.ForkliftAsset, forkliftPos,
-            targetW: 2.85f, yaw: 0.42f, sinkY: 0.02f, scaleYMult: 1.0f, solidBlocker: true, blockerShrink: 0.28f);
-        PlaceGrounded(solidBatches, KlamathToxicCavesCatalog.OrangeCrateAsset, forkliftPos + new Vector3(-1.55f, 0f, 1.05f),
-            targetW: 1.25f, yaw: 0.28f, sinkY: 0.02f, solidBlocker: true, blockerShrink: 0.14f);
-        PlaceGrounded(solidBatches, KlamathToxicCavesCatalog.WoodCrate02Asset, forkliftPos + new Vector3(1.48f, 0f, 1.15f),
-            targetW: 0.82f, yaw: -0.45f, sinkY: 0.02f, solidBlocker: true, blockerShrink: 0.10f);
+            targetW: 2.85f, yaw: 0.38f, sinkY: 0.02f, scaleYMult: 1.0f, solidBlocker: true, blockerShrink: 0.15f);
+        PlaceGrounded(solidBatches, KlamathToxicCavesCatalog.OrangeCrateAsset, forkliftPos + new Vector3(-1.80f, 0f, 0.85f),
+            targetW: 1.22f, yaw: 0.25f, sinkY: 0.02f, solidBlocker: true, blockerShrink: 0.08f);
+        PlaceGrounded(solidBatches, KlamathToxicCavesCatalog.WoodCrate02Asset, forkliftPos + new Vector3(1.55f, 0f, 1.05f),
+            targetW: 0.82f, yaw: -0.40f, sinkY: 0.02f, solidBlocker: true, blockerShrink: 0.05f);
 
-        // 4. FO4 TOXIC CAVES ART DIRECTION — CONTINUOUS WOODEN PLANK BOARDWALKS & GOO BRIDGE OVER IRREGULAR TERRAIN!
-        //    Strictly flat & walkable (non-blocking!), connecting West Cave Mouth -> Forklift Bay -> Central Goo Bridge -> Alcove & East Ladder!
-        (Vector3 Pos, float Yaw, float Length, bool IsBridge)[] woodPaths =
+        // 4. AUTHENTIC FO4 WOOD PALLET WALKWAYS (WoodPallet01 / WoodPallet02) — USED SPARINGLY ONLY WHERE COHERENT!
+        //    (1) Short makeshift pallet bridge strictly across the muddy radioactive goo crossing (like toxic.e0-01!)
+        //    (2) Single weathered pallet at the muddy West rocky entry & Alcove doorway threshold (NOT spammed across dry cave!)
+        (Vector3 Pos, float Yaw, float Width, bool Alt)[] fo4Pallets =
         {
-            // West Entrance Continuous Boardwalk Trail (stepping cleanly over the rocky slate entrance floor!)
-            (TilePt(18341, 0f),  0.04f, 2.55f, true),
-            (TilePt(18338, 0f), -0.02f, 2.55f, true),
-            (TilePt(18335, 0f),  0.05f, 2.55f, true),
-            (TilePt(18532, 0f),  0.14f, 2.55f, true),
-            (TilePt(18729, 0f),  0.22f, 2.55f, true),
-            (TilePt(18926, 0f),  0.30f, 2.55f, true),
-            // Forklift Bay -> Continuous Wooden Duckboard Bridge Spanning Past & Over the Muddy Goo Neck!
-            (TilePt(19519, 0f),  0.50f, 2.55f, true),
-            (TilePt(19916, 0f),  0.46f, 2.65f, true),
-            (TilePt(20313, 0f),  0.42f, 2.65f, true),
-            (TilePt(20710, 0f),  0.34f, 2.60f, true),
-            (TilePt(21108, 0f),  0.22f, 2.55f, true),
-            // Alcove Threshold & Interior Floor Duckboards
-            (TilePt(22507, 0f),  0.02f, 1.75f, false),
-            (TilePt(23908, 0f), -0.08f, 1.72f, false),
-            // East Corridor Continuous Wooden Walkway Leading Straight to Concrete Ladder Shaft (20879)
-            (TilePt(20300, 0f),  0.10f, 2.55f, true),
-            (TilePt(20497, 0f),  0.08f, 2.55f, true),
-            (TilePt(20694, 0f),  0.06f, 2.55f, true),
-            (TilePt(20691, 0f),  0.10f, 2.55f, true),
-            (TilePt(20888, 0f),  0.08f, 2.55f, true),
-            (TilePt(20885, 0f),  0.04f, 2.45f, true),
+            // Muddy West Cave Mouth rocky threshold
+            (TilePt(18538, 0f),  0.06f, 1.75f, false),
+            // Makeshift Wooden Bridge crossing ONLY the muddy toxic goo neck (20114 -> 20511 -> 20908)!
+            (TilePt(20114, 0f),  0.46f, 1.82f, true),
+            (TilePt(20511, 0f),  0.40f, 1.85f, false),
+            (TilePt(20908, 0f),  0.30f, 1.80f, true),
+            // Alcove muddy doorway threshold (centered squarely in front of Door 23107!) & interior pallet pad
+            (Anchor20100Pt(-6.06f, 12.95f, 0f),  0.02f, 1.75f, false),
+            (TilePt(23908, 0f),                 -0.06f, 1.72f, true),
         };
-        foreach (var (wPos, wYaw, wLen, isBridge) in woodPaths)
+        foreach (var (pPos, pYaw, pW, pAlt) in fo4Pallets)
         {
-            if (isBridge)
+            string pPath = pAlt ? KlamathToxicCavesCatalog.WoodWalkway02Asset : KlamathToxicCavesCatalog.WoodWalkway01Asset;
+            PlaceGrounded(flatWalkwayBatches, pPath, pPos, targetW: pW, yaw: pYaw, sinkY: 0.11f, scaleYMult: 0.72f);
+        }
+
+        // 5. AUTHENTIC FO4 TIMBER SHORING PANELS (WrhsWoodPalette01 upright!) & WOOD POSTS (FenceWoodPost01 2.22m!)
+        //    Verified exact wall-toe raycast coordinates on CaveE0_SculptedCavern.glb:
+        //    - Kla_Tox_TimberShoring.glb local width runs along Z (1.63m), so yaw = faceYaw + PI/2 aligns flush parallel!
+        //    - Weathered into damp aged mine timber (eliminates pale white fence-post glare under lamps!)
+        //    - 100% PHYSICAL HEX BLOCKED (solidBlocker: true, blockerShrink: -0.06f -> NEVER pass-through!)
+        var shoringPanelBatches = new Dictionary<string, List<Transform3D>>(StringComparer.OrdinalIgnoreCase);
+        var shoringPostBatches = new Dictionary<string, List<Transform3D>>(StringComparer.OrdinalIgnoreCase);
+
+        (Vector3 Pos, float FaceYaw, bool IsPanel)[] fo4Shoring =
+        {
+            // A. West Entrance North Bank (wall toe Z = -12.94, facing South -> faceYaw = 0.0, flush at Z = -12.64!)
+            (Anchor20100Pt(-34.65f, -12.64f, 0f),  0.00f, true),
+            (Anchor20100Pt(-32.90f, -12.64f, 0f),  0.00f, true),
+            (Anchor20100Pt(-35.52f, -12.54f, 0f),  0.00f, false),
+            (Anchor20100Pt(-33.77f, -12.54f, 0f),  0.00f, false),
+            (Anchor20100Pt(-32.02f, -12.54f, 0f),  0.00f, false),
+
+            // B. Forklift Mining Bay Back Wall (angled wall toe (-16.44, -5.02), normal (-0.80, 0.55) -> faceYaw = -0.96!)
+            (Anchor20100Pt(-16.65f,  -4.88f, 0f), -0.96f, true),
+            (Anchor20100Pt(-17.12f,  -5.57f, 0f), -0.96f, false),
+            (Anchor20100Pt(-16.18f,  -4.19f, 0f), -0.96f, false),
+
+            // C. East Ladder Pit North Bank (wall toe (16.7, 0.85)..(19.4, 1.58), normal (-0.31, 0.94) -> faceYaw = -0.32!)
+            (Anchor20100Pt( 16.75f,   1.12f, 0f), -0.32f, true),
+            (Anchor20100Pt( 18.42f,   1.68f, 0f), -0.32f, true),
+            (Anchor20100Pt( 15.92f,   0.94f, 0f), -0.32f, false),
+            (Anchor20100Pt( 17.58f,   1.49f, 0f), -0.32f, false),
+            (Anchor20100Pt( 19.25f,   2.04f, 0f), -0.32f, false),
+        };
+        foreach (var (sPos, faceYaw, isPanel) in fo4Shoring)
+        {
+            if (isPanel)
             {
-                // Continuous dark weathered rough-plank boardwalk bridge (0.14m thick -> sink 0.06m so planks sit +0.08m above dirt!)
-                PlaceGrounded(flatWalkwayBatches, KlamathToxicCavesCatalog.CaveWoodBridgeAsset, wPos,
-                    targetW: wLen, yaw: wYaw, sinkY: 0.06f, scaleYMult: 0.90f);
+                PlaceNative(shoringPanelBatches, KlamathToxicCavesCatalog.TimberShoringAsset, sPos,
+                    yaw: faceYaw + Mathf.Pi * 0.5f, uniformScale: 1.0f, sinkY: 0.04f, solidBlocker: true, blockerShrink: -0.06f);
             }
             else
             {
-                PlaceGrounded(flatWalkwayBatches, KlamathToxicCavesCatalog.WoodWalkway01Asset, wPos,
-                    targetW: wLen, yaw: wYaw, sinkY: 0.12f, scaleYMult: 0.72f);
+                PlaceNative(shoringPostBatches, KlamathToxicCavesCatalog.TimberPostAsset, sPos,
+                    yaw: faceYaw, uniformScale: 1.0f, sinkY: 0.04f, solidBlocker: true, blockerShrink: -0.06f);
             }
         }
 
-        // 5. FO4 TOXIC CAVES ART DIRECTION — UPRIGHT DARK-WOOD MINE SHORING WALLS & EXACT 2.28m TIMBER SUPPORT POSTS!
-        //    Bracing the curved excavated clay banks — matching toxic.e0-01/03 cleanly without ever poking above the cave roof!
-        (Vector3 Pos, float Yaw, bool IsShoringWall)[] timberSupports =
+        // 6. AUTHENTIC FO4 HOODED MINING WORK-LAMPS (HoodedLamp02) MOUNTED DIRECTLY ON REAL TIMBER POSTS!
+        void AddMineWorkLamp(string name, Vector3 postPos, float faceYaw, float energy, float range)
         {
-            // West Entrance North Excavated Clay Bank Shoring Panels
-            (TilePt(17542, 0f) + new Vector3(0f, 0f, 0.35f),   0.04f, true),
-            (TilePt(17538, 0f) + new Vector3(0f, 0f, 0.35f),  -0.02f, true),
-            (TilePt(17534, 0f) + new Vector3(0f, 0f, 0.35f),   0.06f, true),
-            (TilePt(17927, 0f) + new Vector3(0f, 0f, 0.45f),   0.28f, true),
-            // Forklift Bay Retaining Timber Wall & Dark Wood Support Posts
-            (forkliftPos + new Vector3(-0.75f, 0f, -1.95f),    0.34f, true),
-            (forkliftPos + new Vector3( 1.55f, 0f, -1.25f),    0.45f, true),
-            (forkliftPos + new Vector3(-2.15f, 0f, -0.60f),    0.10f, false),
-            (forkliftPos + new Vector3( 1.95f, 0f, -0.50f),   -0.25f, false),
-            // Central Junction Curved Earth Peninsula Shoring & Goo Bridge Posts
-            (TilePt(19703, 0f) + new Vector3(0f, 0f, 0.25f),  -0.14f, true),
-            (TilePt(19898, 0f) + new Vector3(0f, 0f, 0.30f),   0.18f, true),
-            (TilePt(20512, 0f) + new Vector3(-0.35f, 0f, 0f),  0.42f, false),
-            (TilePt(20906, 0f) + new Vector3( 0.35f, 0f, 0f),  0.22f, false),
-            // East Ladder Chamber Mining Shoring & Support Posts (matches toxic.e0-03-ladder-down.png!)
-            (TilePt(19685, 0f) + new Vector3(0f, 0f, 0.35f),   0.08f, true),
-            (TilePt(20082, 0f) + new Vector3(0.20f, 0f, 0.25f), 0.22f, true),
-            (TilePt(20681, 0f) + new Vector3(-1.85f, 0f, -1.60f), 0.15f, false),
-            (TilePt(20681, 0f) + new Vector3( 1.60f, 0f, -1.45f), -0.30f, false),
-        };
-        foreach (var (tPos, tYaw, isWall) in timberSupports)
-        {
-            if (isWall)
-            {
-                // Upright 2.15m x 2.05m weathered dark oak retaining shoring panel leaning snugly against the curved clay bank!
-                AddBatch(tallCutoutBatches, KlamathToxicCavesCatalog.CaveMineShoringWallAsset,
-                    new Transform3D(new Basis(Vector3.Up, tYaw), tPos));
-            }
-            else
-            {
-                // Exact 2.28m tall dark weathered timber support post with corbel cap & iron brackets (fits cleanly under 2.38m roof!)
-                AddBatch(tallCutoutBatches, KlamathToxicCavesCatalog.CaveMineSupportPostAsset,
-                    new Transform3D(new Basis(Vector3.Up, tYaw), tPos));
-            }
-        }
-
-        // 6. WARM INDUSTRIAL MINING WORK-LAMPS (HoodedLamp02 + warm tungsten OmniLight3D) MOUNTED ON TIMBER SUPPORT POSTS!
-        void AddMineWorkLamp(string name, Vector3 pos, float yaw, float energy, float range)
-        {
-            PlaceGrounded(tallCutoutBatches, KlamathToxicCavesCatalog.HoodedLampAsset, pos + new Vector3(0f, 1.88f, 0.16f),
-                targetW: 0.56f, yaw: yaw, sinkY: 0f);
+            Vector3 fwd = new(MathF.Sin(faceYaw), 0f, MathF.Cos(faceYaw));
+            PlaceGrounded(tallCutoutBatches, KlamathToxicCavesCatalog.HoodedLampAsset, postPos + new Vector3(0f, 1.86f, 0f) + fwd * 0.14f,
+                targetW: 0.54f, yaw: faceYaw, sinkY: 0f);
             var l = new OmniLight3D
             {
                 Name = name,
-                Position = pos + new Vector3(0f, 1.72f, 0.35f),
-                LightColor = new Color("ffc478"),
+                Position = postPos + new Vector3(0f, 1.68f, 0f) + fwd * 0.42f,
+                LightColor = new Color("ffc67c"),
                 LightEnergy = energy,
                 OmniRange = range,
-                OmniAttenuation = 1.35f,
+                OmniAttenuation = 1.36f,
                 ShadowEnabled = false,
                 DistanceFadeEnabled = false
             };
             parent.AddChild(l);
             _klamathLights.Add(l);
         }
-        AddMineWorkLamp("MineLamp_ForkliftBay", forkliftPos + new Vector3(1.95f, 0f, -0.50f), -0.6f, 1.45f, 10.0f);
-        AddMineWorkLamp("MineLamp_CentralBridge", TilePt(20512, 0f) + new Vector3(-0.35f, 0f, 0f), 0.4f, 1.25f, 9.2f);
-        AddMineWorkLamp("MineLamp_LadderShaft", TilePt(20681, 0f) + new Vector3(1.60f, 0f, -1.45f), -0.9f, 1.55f, 11.0f);
+        AddMineWorkLamp("MineLamp_WestEntry",   Anchor20100Pt(-33.77f, -12.54f, 0f),  0.00f, 1.05f, 9.5f);
+        AddMineWorkLamp("MineLamp_ForkliftBay", Anchor20100Pt(-16.18f,  -4.19f, 0f), -0.96f, 1.35f, 10.5f);
+        AddMineWorkLamp("MineLamp_LadderShaft", Anchor20100Pt( 17.58f,   1.49f, 0f), -0.32f, 1.45f, 11.0f);
 
-        // 7. LOW 3D FO4 FLOOR ROCK SLABS BLENDED ORGANICALLY WITH CAVE DIRT (complementing CaveE0_WallRockPiles!)
-        (Vector3 Pos, float Width, float Yaw, bool Med)[] floorSlabs =
+        // 7. 100% AUTHENTIC FALLOUT 4 BETHESDA CAVE ROCK MOUNDS, BOULDERS & WALL-FOOT RUBBLE!
+        //    Snugly nestled directly into exact raycasted curved wall-toe contours of CaveE0_SculptedCavern.glb
+        //    (matching FO2 & FO4 wall-base talus piles; zero chalk-white boulders, zero overlap with timber shoring,
+        //    and strict physical hex blocking on every tall mound/boulder!)
+        (string Path, Vector3 Pos, float Width, float Yaw, float SinkY, float ScaleY, bool Blocker)[] fo4Rocks =
         {
-            (TilePt(17545, 0f) + new Vector3(0f, 0f,  0.65f), 2.10f, 0.4f, false),
-            (TilePt(18125, 0f) + new Vector3(0f, 0f,  0.40f), 2.20f, 2.7f, true),
-            (TilePt(17508, 0f) + new Vector3(0f, 0f,  0.45f), 2.15f, 0.8f, false),
-            (TilePt(17892, 0f) + new Vector3(0f, 0f,  0.50f), 2.20f, 1.4f, true),
-            (TilePt(21895, 0f) + new Vector3(0f, 0f, -0.45f), 2.15f, 0.6f, false),
+            // West Tunnel North & South wall-foot rock mounds (strictly East/South of timber shoring -> zero overlap!)
+            (KlamathToxicCavesCatalog.CaveMoundRocks02Asset, Anchor20100Pt(-27.55f, -11.20f, 0f), 3.30f, 0.35f, 0.24f, 0.80f, true),
+            (KlamathToxicCavesCatalog.BlastedRubble01Asset,  Anchor20100Pt(-25.10f, -10.45f, 0f), 2.55f, 1.40f, 0.16f, 0.65f, false),
+            (KlamathToxicCavesCatalog.CaveMoundMud04Asset,   Anchor20100Pt(-22.80f, -10.15f, 0f), 3.10f, 2.15f, 0.22f, 0.72f, true),
+            (KlamathToxicCavesCatalog.FloorRockSlab01Asset,  Anchor20100Pt(-31.00f,  -2.95f, 0f), 3.05f, 3.05f, 0.20f, 0.62f, false),
+            (KlamathToxicCavesCatalog.CaveMoundRocks04Asset, Anchor20100Pt(-25.20f,  -1.80f, 0f), 3.25f, 2.55f, 0.24f, 0.78f, true),
+            (KlamathToxicCavesCatalog.BlastedRubble03Asset,  Anchor20100Pt(-18.60f,   4.45f, 0f), 2.75f, 0.85f, 0.16f, 0.64f, false),
+
+            // NW Gecko Chamber natural curved rock outcrops & wall-foot rubble
+            (KlamathToxicCavesCatalog.CaveMoundRocks02Asset, Anchor20100Pt(-10.05f, -11.40f, 0f), 3.45f, 1.15f, 0.24f, 0.82f, true),
+            (KlamathToxicCavesCatalog.CaveMoundRocks04Asset, Anchor20100Pt( -7.45f, -12.00f, 0f), 3.35f, 0.25f, 0.24f, 0.78f, true),
+            (KlamathToxicCavesCatalog.BlastedRubble03Asset,  Anchor20100Pt( -4.65f,  -8.95f, 0f), 2.50f, 2.40f, 0.16f, 0.64f, false),
+
+            // Central Peninsula rock crags & wall-foot talus (cleanly spaced away from goo bridge & Vault Dweller 20100!)
+            (KlamathToxicCavesCatalog.CaveMoundRocks02Asset, Anchor20100Pt( -3.15f,  -2.65f, 0f), 3.25f, 3.85f, 0.24f, 0.80f, true),
+            (KlamathToxicCavesCatalog.CaveRockM02Asset,      Anchor20100Pt(  3.25f,  -3.45f, 0f), 2.30f, 1.35f, 0.24f, 0.84f, true),
+            (KlamathToxicCavesCatalog.BlastedRubble01Asset,  Anchor20100Pt(  3.45f,  -1.45f, 0f), 2.45f, 0.60f, 0.15f, 0.62f, false),
+
+            // NE Goo Bay rugged limestone outcrops & wall-foot rubble
+            (KlamathToxicCavesCatalog.CaveMoundRocks04Asset, Anchor20100Pt(  4.55f, -10.05f, 0f), 3.40f, 0.90f, 0.24f, 0.80f, true),
+            (KlamathToxicCavesCatalog.FloorRockSlab02Asset,  Anchor20100Pt(  8.40f,  -8.85f, 0f), 3.20f, 2.75f, 0.22f, 0.74f, true),
+            (KlamathToxicCavesCatalog.BlastedRubble03Asset,  Anchor20100Pt( 10.55f,  -4.45f, 0f), 2.55f, 4.10f, 0.16f, 0.62f, false),
+
+            // South Corridor & East Ladder Chamber wall-foot boulders & low 3D stone slabs (zero overlap with shoring or ladder!)
+            (KlamathToxicCavesCatalog.FloorRockSlab02Asset,  Anchor20100Pt(-11.45f,   5.25f, 0f), 3.15f, 2.40f, 0.22f, 0.72f, true),
+            (KlamathToxicCavesCatalog.CaveMoundMud04Asset,   Anchor20100Pt( 12.15f,  -1.30f, 0f), 3.00f, 1.95f, 0.22f, 0.72f, true),
+            (KlamathToxicCavesCatalog.FloorRockSlab01Asset,  Anchor20100Pt( 13.20f,   5.60f, 0f), 3.10f, 2.25f, 0.20f, 0.64f, false),
+            (KlamathToxicCavesCatalog.BlastedRubble01Asset,  Anchor20100Pt( 15.95f,  12.35f, 0f), 2.75f, 0.45f, 0.16f, 0.64f, false),
+            (KlamathToxicCavesCatalog.CaveRockM03Asset,      Anchor20100Pt( 20.15f,  12.40f, 0f), 2.35f, 3.10f, 0.24f, 0.84f, true),
         };
-        foreach (var (rPos, rW, rYaw, isMed) in floorSlabs)
+        foreach (var (rPath, rPos, rW, rYaw, rSink, rSy, rBlock) in fo4Rocks)
         {
-            string rPath = isMed ? KlamathToxicCavesCatalog.FloorRockSlab02Asset : KlamathToxicCavesCatalog.FloorRockSlab01Asset;
-            PlaceGrounded(solidBatches, rPath, rPos, targetW: rW, yaw: rYaw, sinkY: 0.18f, scaleYMult: 0.58f);
+            PlaceGrounded(solidBatches, rPath, rPos, targetW: rW, yaw: rYaw, sinkY: rSink, scaleYMult: rSy,
+                solidBlocker: rBlock, blockerShrink: 0.22f);
         }
 
-        // 8. DRAMATIC COLLAPSED ROCK & RUSTED STEEL GIRDER CAVE-IN BEHIND EAST LADDER CHAMBER (like toxic.e0-03-ladder-down.png!)
+        // 8. DRAMATIC FO4 COLLAPSED ROCK & RUSTED STEEL GIRDER CAVE-IN BEHIND EAST LADDER CHAMBER (toxic.e0-03!)
         Vector3 collapsePos = Anchor20100Pt(22.04f, 4.85f, 0f);
         PlaceGrounded(solidBatches, KlamathToxicCavesCatalog.CollapseDebris01Asset, collapsePos,
-            targetW: 4.85f, yaw: -0.55f, sinkY: 0.12f, scaleYMult: 0.92f, solidBlocker: true, blockerShrink: 0.35f);
-        PlaceGrounded(solidBatches, KlamathToxicCavesCatalog.CollapseRock01Asset, collapsePos + new Vector3(-1.35f, 0f, -1.05f),
-            targetW: 2.95f, yaw: 1.25f, sinkY: 0.15f, scaleYMult: 1.05f, solidBlocker: true, blockerShrink: 0.25f);
+            targetW: 4.85f, yaw: -0.55f, sinkY: 0.12f, scaleYMult: 0.92f, solidBlocker: true, blockerShrink: 0.25f);
+        PlaceGrounded(solidBatches, KlamathToxicCavesCatalog.CaveMoundRocks02Asset, collapsePos + new Vector3(-1.30f, 0f, -1.00f),
+            targetW: 3.15f, yaw: 1.25f, sinkY: 0.22f, scaleYMult: 0.92f, solidBlocker: true, blockerShrink: 0.20f);
         PlaceGrounded(solidBatches, KlamathToxicCavesCatalog.FloorRockSlab02Asset, collapsePos + new Vector3(-1.80f, 0f, 1.35f),
-            targetW: 2.65f, yaw: 2.35f, sinkY: 0.14f, scaleYMult: 0.85f);
+            targetW: 2.80f, yaw: 2.35f, sinkY: 0.18f, scaleYMult: 0.76f, solidBlocker: true, blockerShrink: 0.20f);
 
-        // 9. Bioluminescent FO4 cave fungus tucked along damp wall footings near the goo pools (strictly grounded!)
+        // 9. Bioluminescent FO4 cave fungus tucked naturally along damp wall footings near the goo pools
         if (LoadArroyoAsset(KlamathToxicCavesCatalog.GlowingFungusAsset) is { } fungusAsset)
         {
             int[] fungusHexes = { 18105, 19713, 19895, 20080 };
@@ -990,7 +973,24 @@ void fragment() {
             }
         }
 
+        // Helper: gently weather pale FO4 timber shoring/posts into authentic damp subterranean mine timber
+        Material? WeatheredTimberMat(string assetPath, Color tint)
+        {
+            if (LoadArroyoAsset(assetPath) is { Parts.Length: > 0 } a && a.Parts[0].Material is BaseMaterial3D bm)
+            {
+                var copy = _worldResources.Own((BaseMaterial3D)bm.Duplicate());
+                copy.AlbedoColor = tint;
+                copy.Roughness = MathF.Max(copy.Roughness, 0.92f);
+                return copy;
+            }
+            return null;
+        }
+
         // Emit batches cleanly!
+        EmitKlamathMultiMeshBatches(parent, shoringPanelBatches, applyWallCutout: true, castShadow: true,
+            materialOverride: WeatheredTimberMat(KlamathToxicCavesCatalog.TimberShoringAsset, new Color(0.42f, 0.34f, 0.27f)));
+        EmitKlamathMultiMeshBatches(parent, shoringPostBatches, applyWallCutout: true, castShadow: true,
+            materialOverride: WeatheredTimberMat(KlamathToxicCavesCatalog.TimberPostAsset, new Color(0.35f, 0.28f, 0.21f)));
         EmitKlamathMultiMeshBatches(parent, tallCutoutBatches, applyWallCutout: true, castShadow: true);
         EmitKlamathMultiMeshBatches(parent, solidBatches, applyWallCutout: false, castShadow: true);
         EmitKlamathMultiMeshBatches(parent, flatWalkwayBatches, applyWallCutout: false, castShadow: false);
@@ -1205,7 +1205,8 @@ void fragment() {
 
                 if (spec.Category == KlamathToxicPropCategory.RadioactiveGoo)
                 {
-                    float yLift = 0.024f + (obj.Source.Offset % 7) * 0.0005f;
+                    // Rest liquid glowing goo cleanly inside the flat-bottomed -0.056m wet mud floor basins!
+                    float yLift = -0.022f + (obj.Source.Offset % 7) * 0.0005f;
                     Vector3 wp = Point(obj.Position, yLift);
                     gooPositions.Add(wp);
                     _toxicGooCount++;
