@@ -181,6 +181,31 @@ internal static class CriticalTests
             var hobbled = Hero(conditions: CrippledLeftLeg);
             Assert(Fight(hobbled, Ant(), Day1, "player", new CombatTests.Scripted()) != null && hobbled.StepsAffordable(5) == 1, "Steps the AP pay for.");
         });
+        check("DAM_EXPLODE (critical failure column 4 of types 3-6): the weapon strikes its wielder once, bursts over 3 hexes from the wielder's hex and is gone", () =>
+        {
+            // A spear on failure type 6: 96 misses (margin -50: a critical failure), 96 draws column 4 (OnFire | Explode | LoseTurn).
+            CombatWeapon spear = CombatWeapon.Primary("Spear", WeaponPrototypeData.Read(CombatTests.Spear())) with { CriticalFailureType = 6 };
+            var hero = Hero(spear);
+            var ant = Ant();
+            var far = CombatantState.FromMapCritter(CombatTests.Critter(OriginalPathfinder.TileInDirection(Centre, 4, 2), 0x0100017E, 6, 1, "far"),
+                CritterPrototypeData.Read(AntOfKind(17)), "far");
+            var outside = CombatantState.FromMapCritter(CombatTests.Critter(OriginalPathfinder.TileInDirection(Centre, 3, 4), 0x0100017E, 6, 1, "outside"),
+                CritterPrototypeData.Read(AntOfKind(17)), "outside");
+            var dice = new CombatTests.Scripted(96, 5, 96, 3, 3, 3, 3, 3, 3);
+            var fight = new CombatSession(new[] { hero, ant, far, outside }, new HexNavigation(Array.Empty<MapObject>(), 0), dice, "player", Day6);
+            int before = hero.HitPoints;
+            fight.Execute(CombatActionProposal.Attack("player", "ant"));
+            var failure = fight.Log.OfType<CriticalFailure>().Single();
+            Assert((failure.Flags & Explode) != 0 && failure.SelfDamage > 0 && hero.HitPoints == before - failure.SelfDamage && hero.ActionPoints == 0,
+                $"The wielder's own blow: {failure.Flags} {failure.SelfDamage} {hero.HitPoints}.");
+            var blast = fight.Log.OfType<WeaponExploded>().Single();
+            Assert(blast is { AttackerId: "player", CenterHex: Centre, Radius: 3, Backwash: null } && blast.Hits.Select(h => h.TargetId).OrderBy(i => i).SequenceEqual(new[] { "ant", "far" }),
+                $"The blast from the wielder: {blast.CenterHex} r{blast.Radius} [{string.Join(",", blast.Hits.Select(h => h.TargetId))}].");
+            Assert(fight.Log.OfType<WeaponLost>().Single() is { CombatantId: "player", Weapon: "Spear" } && hero.Weapon.Name != "Spear", "The spear is gone.");
+            var log = fight.Log.ToList();
+            int afterBlast = log.IndexOf(blast), afterFailure = log.IndexOf(failure);
+            Assert(afterFailure < afterBlast && fight.Log.OfType<WeaponLost>().Single() is var lost && log.IndexOf(lost) > afterBlast, "Order: the failure, the blast, the loss.");
+        });
         check("the world runs the game clock through exploration and fights, carries crippled limbs, saves both and refuses forged values", () =>
         {
             WorldSession Load(WorldCheckpoint checkpoint) => WorldSession.Restore(_ => WorldCombatTests.Map(), new[] { 3, 126 }, checkpoint, "catalog");

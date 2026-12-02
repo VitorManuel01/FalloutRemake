@@ -59,6 +59,8 @@ public sealed partial class CombatSession : ICombatSession
     /// Without it the thrower falls back to its bare-handed blow.
     /// </summary>
     internal Func<CombatantState, int, bool, (CombatWeapon Active, CombatWeapon Other)?>? Thrown { get; set; }
+    /// <summary>The dude's held weapon blew up (DAM_EXPLODE): the world takes the item away and says what the hands hold now.</summary>
+    internal Func<CombatantState, (CombatWeapon Active, CombatWeapon Other)?>? WeaponLost { get; set; }
     /// <summary>
     /// The dude's sneak in this fight: watchers perceive it less (isWithinPerception), and the sneak event keeps rolling on
     /// the fight's game time (SneakNext is the next one).
@@ -607,9 +609,9 @@ public sealed partial class CombatSession : ICombatSession
     /// The attacker within reach takes it on its own DT and DR (DAM_BACKWASH), outside the count and without knockback.
     /// The knockbacks are applied once the rings are read (CE moves nobody before the display).
     /// </summary>
-    private void Explode(CombatantState actor, int center, CombatantState? struck)
+    private void Explode(CombatantState actor, int center, CombatantState? struck, int? reach = null)
     {
-        int radius = actor.Weapon.BlastRadius;
+        int radius = reach ?? actor.Weapon.BlastRadius;
         var hits = new List<(CombatantState Critter, int Roll, int Damage)>();
         (int Roll, int Damage)? backwash = null;
         foreach (int tile in BlastTiles(center, radius))
@@ -1184,6 +1186,35 @@ public sealed partial class CombatSession : ICombatSession
     }
 
     /// <summary>
+    /// DAM_EXPLODE's weapon loss: _obj_drop takes the whole held object out of the inventory and the explosion hides it. The
+    /// dude's world takes the item (<see cref="WeaponLost"/>); a critter's carried weapon is spent with the fight
+    /// (<see cref="CritterItemMoveKind.Spend"/>, every unit not thrown yet). The hand then strikes bare (or naturally).
+    /// </summary>
+    private void LoseWeapon(CombatantState actor)
+    {
+        string weapon = actor.Weapon.Name;
+        string? itemKey = null;
+        if (actor.IsPlayer)
+        {
+            if (WeaponLost?.Invoke(actor) is var (active, other)) { actor.Weapon = active; actor.AlternateWeapon = other; }
+            else actor.Weapon = CombatWeapon.UnarmedFor(actor.Stats, 1, kick: actor.RightHandActive);
+        }
+        else
+        {
+            if (actor.HeldItemKey is string key && actor.CarriedWeapons.FirstOrDefault(w => w.ItemKey == key) is { } carried)
+            {
+                int left = carried.Quantity - actor.ThrownUnits.GetValueOrDefault(key);
+                if (left > 0) _itemMoves.Add(new CritterItemMove(CritterItemMoveKind.Spend, actor.Id, key, left));
+                actor.ThrownUnits[key] = carried.Quantity;
+                itemKey = key;
+            }
+            actor.Weapon = actor.NaturalWeapon ?? CombatWeapon.Unarmed();
+            actor.SecondMode = null; actor.HeldItemKey = null;
+        }
+        _log.Add(new WeaponLost(actor.Id, weapon, itemKey));
+    }
+
+    /// <summary>
     /// attackComputeCriticalHit on the torso row: d100 + Better Criticals picks the effect; a row with a massive check rolls
     /// d10 against the defender's stat + modifier and adds its flags on a failure (statRoll). Returns the multiplier and flags.
     /// </summary>
@@ -1208,8 +1239,10 @@ public sealed partial class CombatSession : ICombatSession
     /// attackComputeCriticalFailure: the player's wait for game day 6 (a plain miss before). d100 - 5 x (LK - 5) picks the
     /// weapon's failure column. Applied: lost turn (no AP left now, the next turn lost), knockdown, random cripple and the
     /// self hit (x2, the attacker's own DT/DR, one roll per round a firearm fired). HurtSelf has no effect in CE. LoseAmmo
-    /// empties a firearm (<see cref="SpendAmmo"/>). Drop, RandomHit, Destroy, Explode, Dud and OnFire are reported but not
-    /// applied. Returns the flags drawn.
+    /// empties a firearm (<see cref="SpendAmmo"/>). Explode: the weapon's damage x2 on the attacker's own DT/DR (one round),
+    /// a blast from the attacker's hex over the others (_compute_explosion_on_extras(attack, 1): a grenade's radius, else
+    /// the rocket's) and the weapon gone (<see cref="LoseWeapon"/>). Drop, RandomHit, Destroy, Dud and OnFire are reported
+    /// but not applied. Returns the flags drawn.
     /// </summary>
     private DamageFlags CriticalMiss(CombatantState attacker, int roll, int needed, int rounds = 1)
     {
@@ -1228,9 +1261,22 @@ public sealed partial class CombatSession : ICombatSession
             }
             attacker.HitPoints = Math.Max(0, attacker.HitPoints - selfDamage);
         }
+        if ((flags & DamageFlags.Explode) != 0)
+        {
+            // attackComputeCriticalFailure: attackComputeDamage(attack, 1, 2) with DAM_HIT cleared strikes the attacker.
+            selfDamage = RoundsDamage(attacker, attacker, 1, DamageCalculator.NormalHitMultiplier, false, out selfRoll);
+            attacker.HitPoints = Math.Max(0, attacker.HitPoints - selfDamage);
+        }
         if ((flags & DamageFlags.LoseTurn) != 0) attacker.ActionPoints = 0;
         if ((flags & DamageFlags.CrippleRandom) != 0) flags = flags & ~DamageFlags.CrippleRandom | CriticalRules.RandomCripple(_random.Between(0, 3));
         _log.Add(new CriticalFailure(attacker.Id, roll, needed, effectRoll, effect, flags, selfRoll, selfDamage, attacker.HitPoints));
+        if ((flags & DamageFlags.Explode) != 0)
+        {
+            // attackCompute ends with the blast from the attacker (DAM_CRITICAL set, so not the defender's), then
+            // _action_ranged/_action_melee drops the weapon and hides it.
+            Explode(attacker, attacker.Hex, attacker, attacker.Weapon.Grenade ? CombatWeapon.GrenadeRadius : CombatWeapon.RocketRadius);
+            LoseWeapon(attacker);
+        }
         if (!attacker.Alive)
         {
             // Killed by its own blow: no XP, and its turn ends here.

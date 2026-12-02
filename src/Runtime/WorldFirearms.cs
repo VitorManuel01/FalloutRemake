@@ -196,6 +196,14 @@ public sealed partial class WorldSession
     private static bool Grenade(WeaponPrototypeData data) => data.DamageType is (int)DamageType.Explosion or (int)DamageType.Plasma or (int)DamageType.Emp;
 
     /// <summary>A weapon that throws as a grenade: the dude's units are spent in their blast, which a save records as consumed.</summary>
+    /// <summary>A weapon whose critical failure row can draw DAM_EXPLODE (types 3–6): a save may record it consumed.</summary>
+    private static bool ExplodingWeapon(Prototype? prototype)
+    {
+        if (prototype is not { Type: 0, Subtype: WeaponPrototypeData.Subtype }) return false;
+        try { return WeaponPrototypeData.Read(prototype).CriticalFailureType is >= 3 and <= 6; }
+        catch (InvalidDataException) { return false; }
+    }
+
     private static bool ThrownGrenade(Prototype? prototype)
     {
         if (prototype is not { Type: 0, Subtype: WeaponPrototypeData.Subtype }) return false;

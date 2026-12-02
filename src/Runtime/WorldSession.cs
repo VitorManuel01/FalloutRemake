@@ -576,7 +576,7 @@ public sealed partial class WorldSession
     // takes the other drugs of its bag (_ai_check_drugs: Stimpak, Super Stimpak, ...).
     private static bool CanRestoreConsumedItem(Prototype? prototype) =>
         HealingDrugProfile.Supported(prototype) || CompanionDrug(prototype) || RadiationDrugProfile.Supported(prototype) != null || MedicalKits.Supported(prototype) || IsAmmo(prototype) || prototype?.Pid == RubberBootsPid
-        || ThrownGrenade(prototype);
+        || ThrownGrenade(prototype) || ExplodingWeapon(prototype);
 
     internal static bool CompanionDrug(Prototype? prototype) => prototype is { Type: 0, Subtype: DrugPrototypeData.Subtype }
         && prototype.Pid is not (HealingDrugProfile.Pid or RadiationDrugProfile.RadAwayPid or RadiationDrugProfile.RadXPid);

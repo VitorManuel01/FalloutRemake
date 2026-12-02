@@ -669,7 +669,7 @@ public sealed partial class WorldSession
         session.Taunts = CombatTauntsForFight();
         session.PlayerAddicted = PlayerAddictedTo;
         session.GroundItems = FightGroundItems;
-        _activeFight = session; _activeFightMap = CurrentMap; _fightLogCursor = 0; session.Thrown = OnThrown; BeginFightRadiationDrugs(session, combatants[0]);
+        _activeFight = session; _activeFightMap = CurrentMap; _fightLogCursor = 0; session.Thrown = OnThrown; session.WeaponLost = OnWeaponLost; BeginFightRadiationDrugs(session, combatants[0]);
         BeginKlamathGeckoCombat(session, Current.Map);
         if (PrologueWorldMap.KlamathMaps.Contains(combatMap)) session.WantToJoin = critter => { RunSmileyCombatTurn(critter); JoinYellowAtRound(critter); };
         BeginArgardenGeckoCombat(session);

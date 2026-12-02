@@ -789,6 +789,9 @@ public partial class TemplePreview
                     };
                     lines.Add($"{CombatName(thrown.AttackerId)} arremessou {(thrown.AttackerId == "player" ? "a arma" : "")}: {impactDetail}"
                         + (thrown.AttackerId == "player" && !thrown.Spent ? " · clique nela para recolher" : "")); break;
+                case WeaponLost lost:
+                    if (lost.CombatantId == "player") { _combatWeapon = NamedWeapon(_combat.Get("player").Weapon); UpdatePlayerSpear(); RefreshDoorAction(); }
+                    lines.Add($"A arma de {CombatName(lost.CombatantId)} ({lost.Weapon}) explodiu e se perdeu."); break;
                 case WeaponExploded exploded:
                     foreach (ExplosionHit struck in exploded.Backwash is { } own ? exploded.Hits.Append(own) : exploded.Hits)
                     {

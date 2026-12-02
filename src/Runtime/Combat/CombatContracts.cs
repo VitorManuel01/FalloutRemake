@@ -123,6 +123,11 @@ public sealed record WeaponThrown(
     int? ObstacleHex = null,
     int? WeaponPid = null,
     bool Spent = false) : CombatEvent;
+/// <summary>
+/// A critical failure's DAM_EXPLODE took the attacker's weapon (CE _obj_drop, then the weapon hidden): the whole held item,
+/// <paramref name="ItemKey"/> when it was a carried one, is gone.
+/// </summary>
+public sealed record WeaponLost(string CombatantId, string Weapon, string? ItemKey) : CombatEvent;
 /// <summary>A spear trap reached by a combatant's step (spatial_p_proc): noticed, dodged or hit, and where its spear lands.</summary>
 public sealed record TrapTriggered(string CombatantId, int Sid, TrapEventKind Kind, int Damage, int? SpearLanding) : CombatEvent;
 public sealed record ExplosionHit(string TargetId, int DamageRoll, int Damage, int HitPoints);

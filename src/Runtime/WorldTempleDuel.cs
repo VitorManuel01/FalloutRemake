@@ -117,6 +117,7 @@ public sealed partial class WorldSession
         session.TacticalApproach = DirectionalCoverEnabled;
         session.Taunts = CombatTauntsForFight();
         session.Thrown = OnThrown;
+        session.WeaponLost = OnWeaponLost;
         session.SetPlayerDrugState(Sheet.EffectiveUnclamped, _drugEvents);
         session.ThrownObstacleClassifier = blocker => ClassifyThrownObstacle(3, blocker);
         _activeFight = session; _activeFightMap = 3; _duelFight = session; BeginFightSneak(session);

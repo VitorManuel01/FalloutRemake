@@ -22,6 +22,7 @@ public partial class TemplePreview
             ? $"{CombatName(hit.AttackerId)} acertou {CombatName(hit.TargetId)} e causou {hit.Damage} pontos de dano."
             : $"{CombatName(hit.AttackerId)} errou o ataque contra {CombatName(hit.TargetId)}."),
         WeaponThrown thrown => $"{CombatName(thrown.AttackerId)} arremessou a arma.",
+        WeaponLost lost => $"A arma de {CombatName(lost.CombatantId)} explodiu e se perdeu.",
         StrayHit stray => $"O arremesso atingiu {CombatName(stray.TargetId)} e causou {stray.Damage} pontos de dano.",
         WeaponExploded blast => blast.Hits.Length == 0 && blast.Backwash == null ? "A explosão não atingiu ninguém."
             : "A explosão atingiu " + string.Join(", ", blast.Hits.Append(blast.Backwash).OfType<ExplosionHit>().Select(h => $"{CombatName(h.TargetId)} ({h.Damage})")) + ".",

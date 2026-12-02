@@ -102,6 +102,18 @@ public sealed partial class WorldSession
         return (HandWeapon(hand), HandWeapon(Other(hand)));
     }
 
+    /// <summary>
+    /// The fight's player lost the weapon of the active hand to a critical failure's DAM_EXPLODE: the whole carried item is
+    /// gone (CE _obj_drop of the held object, then hidden by the blast); the hands strike with what is left.
+    /// </summary>
+    private (CombatWeapon Active, CombatWeapon Other)? OnWeaponLost(CombatantState player)
+    {
+        Hand hand = player.RightHandActive ? Hand.Right : Hand.Left;
+        if (Held(hand) is not { } held || CarriedHeld(held) is not { } item || !_areas.TryGetValue(item.Map, out WorldArea? area)) return null;
+        if (area.Items.ConsumeCarried(item.OwnerKey, held.ItemKey, item.Quantity) != ItemUseStatus.Ready) return null;
+        return (HandWeapon(hand), HandWeapon(Other(hand)));
+    }
+
     /// <summary>Thrown units lying anywhere, by the area that keeps their source item.</summary>
     public (int SourceMap, GroundItem Item)[] GroundItems =>
         Areas.SelectMany(a => a.Items.CaptureGround().Select(g => (a.Map.Prefix.Header.MapIndex, g))).ToArray();
