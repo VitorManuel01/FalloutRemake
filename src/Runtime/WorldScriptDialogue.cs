@@ -95,12 +95,12 @@ public sealed class ScriptDialogueProfile
     };
     public const string ElderProgram = "scripts/ahelder.int";
     /// <summary>
-    /// AI audit (02/12/2026): Jordan and Feargus talk on their own INT (talk_p_proc and its nodes) when the
+    /// AI audit (02/12/2026): Jordan, Feargus and the villagers talk on their own INT (talk_p_proc and its nodes) when the
     /// installed copy is the one their skill entry pins (<see cref="SkillPrograms"/> / <see cref="RpuSkillPrograms"/>);
     /// another copy leaves them on the ported talk.
     /// </summary>
-    public const string JordanProgram = "scripts/acjordan.int", FeargusProgram = "scripts/aceric.int";
-    internal static readonly IReadOnlySet<string> ArroyoSpeakers = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { JordanProgram, FeargusProgram };
+    public const string JordanProgram = "scripts/acjordan.int", FeargusProgram = "scripts/aceric.int", VillagerProgram = "scripts/acvillgr.int";
+    internal static readonly IReadOnlySet<string> ArroyoSpeakers = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { JordanProgram, FeargusProgram, VillagerProgram };
     /// <summary>Klint, the Temple's guard at artemple (talk, damage and death on his own INT).</summary>
     public const string KlintProgram = "scripts/acklint.int";
     public const string ArdinProgram = "scripts/kcardin.int";
@@ -280,7 +280,7 @@ public sealed class ScriptDialogueProfile
         static string Print(IEnumerable<KeyValuePair<string, IntProgram>> set) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join("|",
             set.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => p.Key + ":" + p.Value.Source.Sha256)) + "|script-dialogue-v1")));
         Fingerprint = Print(_programs);
-        // Checkpoints saved before Jordan and Feargus talked on their INT carry the fingerprints below, all
+        // Checkpoints saved before Jordan, Feargus and the villagers talked on their INT carry the fingerprints below, all
         // without those programs; before Klint ran on his, without his as well.
         var beforeSpeakers = _programs.Where(p => !ArroyoSpeakers.Contains(p.Key)).ToArray();
         BeforeArroyoSpeakersFingerprint = Print(beforeSpeakers);

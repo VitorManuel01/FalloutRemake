@@ -430,7 +430,7 @@ public partial class TemplePreview
         }
         else if (FriendlyHasSpeech(obj))
         {
-            // The NPC's own INT first (Jordan and Feargus too, AI audit 02/12/2026); the ported talks below
+            // The NPC's own INT first (Jordan, Feargus and the villagers too, AI audit 02/12/2026); the ported talks below
             // stay for data whose copies are not the audited ones.
             if (_campaign.HasScriptedDialogue(obj.Source.Key)) OpenScriptDialogue(obj);
             else if (IsJordan(obj)) OpenJordanDialogue();

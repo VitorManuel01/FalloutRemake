@@ -3,13 +3,14 @@ using FalloutRemake.Import;
 using FalloutRemake.Runtime;
 
 /// <summary>
-/// AI audit (02/12/2026) on the installed data: Jordan (acjordan) and Feargus (aceric) talk on their own INT. Jordan's talk_p_proc offers the training (Node002), Node003 gives +10 Melee, LVAR 7 = 1 and 8 hours, then he
+/// AI audit (02/12/2026) on the installed data: Jordan (acjordan), Feargus (aceric) and a villager (acvillgr) talk on their
+/// own INT. Jordan's talk_p_proc offers the training (Node002), Node003 gives +10 Melee, LVAR 7 = 1 and 8 hours, then he
 /// only floats 102; a ported training (saved flag) seeds LVAR 7. Feargus floats 101–103 with the well broken and 104,
-/// then 104–106, once it is fixed (MVAR 4). A save/load keeps it all.
+/// then 104–106, once it is fixed (MVAR 4). A villager opens Node001. A save/load keeps it all.
 /// </summary>
 public static class ArroyoVillageTalkReport
 {
-    const int JordanList = 213, FeargusList = 216;
+    const int JordanList = 213, FeargusList = 216, VillagerList = 9;
 
     public static object Create(GameData data)
     {
@@ -19,7 +20,7 @@ public static class ArroyoVillageTalkReport
         var profile = ScriptDialogueProfile.Create(data);
         ArroyoQuestProfile Quests(MapDocument map) => ArroyoQuestProfile.Create(map, data.Read);
         var prototypes = new PrototypeCatalog(new ResourceCatalog(data.Read));
-        foreach (string path in new[] { ScriptDialogueProfile.JordanProgram, ScriptDialogueProfile.FeargusProgram })
+        foreach (string path in new[] { ScriptDialogueProfile.JordanProgram, ScriptDialogueProfile.FeargusProgram, ScriptDialogueProfile.VillagerProgram })
             if (profile.Program(path) == null) throw new InvalidOperationException($"{path} is not a verified speaker on these data.");
         WorldSession Fresh()
         {
@@ -117,7 +118,24 @@ public static class ArroyoVillageTalkReport
         if (thanks[0] != grateful[0] || thanks.Any(t => !grateful.Contains(t)))
             throw new InvalidOperationException($"Feargus with the well fixed: [{string.Join(" | ", thanks)}].");
 
-        // 4. Save and load keep the training and Feargus's thanks.
+        // 4. A villager: Node001 (the season's line or 152) and the options; the last one leaves.
+        MapObject villager = Bound(world, ScriptDialogueProfile.VillagerProgram);
+        var greeting = Talk(world, villager);
+        int[] seasons = { 152, 300, 301, 302, 303 };
+        // Before day 90 the reply is message_str(152) (a string, no message number); later the season's 300-303.
+        if (!greeting.Open || !seasons.Select(id => Msg(VillagerList, id)).Contains(greeting.Reply) || greeting.Options.Length < 3
+            || !greeting.Options.TakeLast(3).SequenceEqual(new[] { 153, 154, 155 }.Select(id => Msg(VillagerList, id))))
+            throw new InvalidOperationException($"The villager's Node001 diverged: {greeting.Stop} {greeting.ReplyMessage} [{string.Join(" | ", greeting.Options)}] {greeting.Problem}");
+        var asked = world.ChooseScriptTalk(0)!;
+        var nodes = new List<object> { new { greeting.Reply, greeting.Options }, new { asked.Reply, asked.Options } };
+        for (int guard = 0; guard < 8 && asked.Open; guard++)
+        {
+            asked = world.ChooseScriptTalk(asked.Options.Length - 1)!;
+            nodes.Add(new { asked.Reply, asked.Options });
+        }
+        Settled(asked, "The villager");
+
+        // 5. Save and load keep the training, Feargus's thanks and the villager's locals.
         var restored = WorldSession.Restore(Load, ArroyoPrologue.Maps, CheckpointFile.Decode(CheckpointFile.Encode(world.Capture(catalog.Source.Sha256))),
             catalog.Source.Sha256, 3, runtimePrototype: prototypes.Get, scriptProfile: () => profile, questProfile: Quests);
         bool equal = CheckpointFile.Encode(restored.Capture(catalog.Source.Sha256)).SequenceEqual(CheckpointFile.Encode(world.Capture(catalog.Source.Sha256)));
@@ -130,6 +148,7 @@ public static class ArroyoVillageTalkReport
             Jordan = new { jordan.Key, Offer = offer.Options, Lesson = lesson.Reply, Trained = trained.Reply, MeleeGained = gained, Hours = passed / PrologueWorldMap.TicksPerHour,
                 Again = again.Floats.Select(f => f.Text).ToArray(), LegacySeeded = true },
             Feargus = new { feargus.Key, Broken = broken, Fixed = thanks },
+            Villager = new { villager.Key, Nodes = nodes },
             RestoredEqual = equal,
         };
     }
