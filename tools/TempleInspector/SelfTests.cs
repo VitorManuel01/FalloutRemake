@@ -301,6 +301,7 @@ internal static class SelfTests
             MapLightTests.Run(Check);
             VatsAnatomyTests.Run(Check);
             Fo4ParticleEffectsTests.Run(Check);
+            Fo4BurstEffectsTests.Run(Check);
             Console.WriteLine($"{passed} synthetic test groups passed.");
             return 0;
         }

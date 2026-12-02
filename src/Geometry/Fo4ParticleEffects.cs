@@ -95,18 +95,25 @@ public sealed record Fo4Effect(string Name, IReadOnlyList<Fo4ParticleSystem> Sys
     internal static double[] Doubles(JsonElement a) => a.EnumerateArray().Select(x => x.GetDouble()).ToArray();
 }
 
-public enum Fo4EmitterShape { Cylinder, Sphere, Box }
+/// <summary>Volume emitters, or a mesh emitter (NiPSysMeshEmitter: points on a shape, velocity along their normals).</summary>
+public enum Fo4EmitterShape { Cylinder, Sphere, Box, Mesh }
 
 public enum Fo4ParticleBlend { Additive, Mix }
 
-/// <summary>One planar gravity pull: an acceleration (FO4 units/s²) along a world axis (FO4 axes).</summary>
-public sealed record Fo4Gravity(Vec3d Axis, double Strength, double Turbulence, double TurbulenceScale);
+/// <summary>
+/// One gravity pull: planar, an acceleration (FO4 units/s²) along a world axis (FO4 axes); or spherical, towards the
+/// gravity object's position (<see cref="Center"/>, effect space) by Strength. The spherical direction (towards the
+/// object for a positive strength) is inferred, not read from FO4's code.
+/// </summary>
+public sealed record Fo4Gravity(Vec3d Axis, double Strength, double Turbulence, double TurbulenceScale, bool Spherical = false, Vec3d Center = default, int Node = -1);
 
 public readonly record struct Vec3d(double X, double Y, double Z)
 {
     public double Length => Math.Sqrt(X * X + Y * Y + Z * Z);
     public static Vec3d operator +(Vec3d a, Vec3d b) => new(a.X + b.X, a.Y + b.Y, a.Z + b.Z);
     public static Vec3d operator *(Vec3d a, double s) => new(a.X * s, a.Y * s, a.Z * s);
+    public static Vec3d operator -(Vec3d a, Vec3d b) => new(a.X - b.X, a.Y - b.Y, a.Z - b.Z);
+    public Vec3d Normalized() => Length > 1e-12 ? this * (1 / Length) : this;
 }
 
 /// <summary>FO4 is Z up (X right, Y forward); Godot is Y up with −Z forward: (x, y, z) → (x, z, −y).</summary>
@@ -145,6 +152,14 @@ public sealed record Fo4ParticleSystem
     public double[] EmitterSize { get; init; } = Array.Empty<double>();
     /// <summary>The emitter object's world rotation, row-major, FO4 axes.</summary>
     public double[] EmitterRotation { get; init; } = Fo4Effect.Identity;
+    /// <summary>The emitter object's node index (a mesh emitter's first shape).</summary>
+    public int EmitterNode { get; init; } = -1;
+    /// <summary>Mesh emitter: the points it emits from and their normals (node-local, FO4 axes).</summary>
+    public IReadOnlyList<Vec3d> MeshPoints { get; init; } = Array.Empty<Vec3d>();
+    public IReadOnlyList<Vec3d> MeshNormals { get; init; } = Array.Empty<Vec3d>();
+    /// <summary>Mesh emitter initial velocity: 0 vertex normals, 1 face normals, 2 the emission axis.</summary>
+    public int MeshVelocityType { get; init; }
+    public Vec3d MeshEmissionAxis { get; init; }
     /// <summary>The emitter object's position in the effect (FO4 units and axes).</summary>
     public Vec3d EmitterOffset { get; init; }
     public double Speed { get; init; }
@@ -221,7 +236,7 @@ public sealed record Fo4ParticleSystem
     public double PoolCycle => BirthRate > 0 ? PoolSize / BirthRate : MaxLife;
 
     /// <summary>Sum of the planar gravities as one acceleration (FO4 units/s², FO4 axes).</summary>
-    public Vec3d GravityAcceleration => Gravity.Aggregate(new Vec3d(0, 0, 0), (sum, g) => sum + g.Axis * g.Strength);
+    public Vec3d GravityAcceleration => Gravity.Where(g => !g.Spherical).Aggregate(new Vec3d(0, 0, 0), (sum, g) => sum + g.Axis * g.Strength);
 
     /// <summary>Continuous drag rate per axis (1/s): a share p per 1/60 s is −ln(1 − p)·60.</summary>
     public Vec3d DragRate => new(Rate(Drag.X), Rate(Drag.Y), Rate(Drag.Z));
@@ -294,14 +309,28 @@ public sealed record Fo4ParticleSystem
         JsonElement? Mod(string type) => mods.FirstOrDefault(m => m.GetProperty("type").GetString() == type) is { ValueKind: JsonValueKind.Object } m ? m : null;
         JsonElement emitter = mods.First(m => m.GetProperty("type").GetString()!.EndsWith("Emitter", StringComparison.Ordinal));
         string emitterType = emitter.GetProperty("type").GetString()!;
+        bool mesh = emitterType == "NiPSysMeshEmitter";
+        int emitterNode = mesh ? emitter.GetProperty("emitter_meshes")[0].GetInt32() : emitter.GetProperty("emitter_object").GetInt32();
+        Vec3d V(JsonElement a) => new(a[0].GetDouble(), a[1].GetDouble(), a[2].GetDouble());
+        IReadOnlyList<Vec3d> MeshList(string key) => mesh
+            ? emitter.GetProperty("meshes").EnumerateArray().SelectMany(m => m.GetProperty(key).EnumerateArray().Select(V)).ToList()
+            : Array.Empty<Vec3d>();
+        if (mesh && emitter.GetProperty("meshes").GetArrayLength() != 1) throw new NotSupportedException("mesh emitter with several shapes");
         var gravity = mods.Where(m => m.GetProperty("type").GetString() == "NiPSysGravityModifier" && m.GetProperty("active").GetBoolean())
             .Select(m =>
             {
                 var axis = new Vec3d(m.GetProperty("axis")[0].GetDouble(), m.GetProperty("axis")[1].GetDouble(), m.GetProperty("axis")[2].GetDouble());
-                if (!m.GetProperty("world_aligned").GetBoolean()) axis = Fo4Axes.Apply(worldRotation(m.GetProperty("gravity_object").GetInt32()), axis);
-                if (m.GetProperty("force_type").GetInt32() != 0) throw new NotSupportedException("spherical gravity");
+                int node = m.GetProperty("gravity_object").GetInt32();
+                if (!m.GetProperty("world_aligned").GetBoolean()) axis = Fo4Axes.Apply(worldRotation(node), axis);
+                bool spherical = m.GetProperty("force_type").GetInt32() switch
+                {
+                    0 => false,
+                    1 => true,
+                    int other => throw new NotSupportedException($"gravity force type {other}"),
+                };
                 double len = axis.Length;
-                return new Fo4Gravity(len > 0 ? axis * (1 / len) : axis, D(m, "strength"), D(m, "turbulence"), D(m, "turbulence_scale"));
+                return new Fo4Gravity(len > 0 ? axis * (1 / len) : axis, D(m, "strength"), D(m, "turbulence"), D(m, "turbulence_scale"),
+                    spherical, spherical ? worldPosition(node) : default, node);
             }).ToList();
         Vec3d drag = new(0, 0, 0);
         foreach (JsonElement m in mods.Where(m => m.GetProperty("type").GetString() == "NiPSysDragModifier"))
@@ -325,16 +354,23 @@ public sealed record Fo4ParticleSystem
                 "NiPSysCylinderEmitter" => Fo4EmitterShape.Cylinder,
                 "NiPSysSphereEmitter" => Fo4EmitterShape.Sphere,
                 "NiPSysBoxEmitter" => Fo4EmitterShape.Box,
+                "NiPSysMeshEmitter" => Fo4EmitterShape.Mesh,
                 _ => throw new NotSupportedException(emitterType),
             },
             EmitterSize = emitterType switch
             {
                 "NiPSysCylinderEmitter" => new[] { D(emitter, "radius"), D(emitter, "height") },
                 "NiPSysSphereEmitter" => new[] { D(emitter, "radius") },
+                "NiPSysMeshEmitter" => new[] { 0.0 },
                 _ => new[] { D(emitter, "width"), D(emitter, "height"), D(emitter, "depth") },
             },
-            EmitterRotation = worldRotation(emitter.GetProperty("emitter_object").GetInt32()),
-            EmitterOffset = worldPosition(emitter.GetProperty("emitter_object").GetInt32()),
+            EmitterRotation = worldRotation(emitterNode),
+            EmitterOffset = worldPosition(emitterNode),
+            EmitterNode = emitterNode,
+            MeshPoints = MeshList("points"),
+            MeshNormals = MeshList("normals"),
+            MeshVelocityType = mesh ? emitter.GetProperty("initial_velocity_type").GetInt32() : 0,
+            MeshEmissionAxis = mesh ? V(emitter.GetProperty("emission_axis")) : default,
             Speed = D(emitter, "speed"), SpeedVariation = D(emitter, "speed_variation"),
             Declination = D(emitter, "declination"), DeclinationVariation = D(emitter, "declination_variation"),
             PlanarAngle = D(emitter, "planar_angle"), PlanarAngleVariation = D(emitter, "planar_angle_variation"),

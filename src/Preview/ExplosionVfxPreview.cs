@@ -399,6 +399,7 @@ void fragment() {
 
     private void ClearExplosionVfx()
     {
+        ClearFo4Bursts();
         foreach (ActiveExplosion exp in _activeExplosions)
             if (IsInstanceValid(exp.Root))
                 exp.Root.QueueFree();
@@ -732,6 +733,7 @@ void fragment() {
 
     private void UpdateExplosionVfx(double delta)
     {
+        UpdateFo4Bursts(delta);
         float dt = (float)Math.Clamp(delta, 0.0, 0.12);
         int curMap = _campaign?.CurrentMap ?? -1;
 

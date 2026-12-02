@@ -56,13 +56,19 @@ public partial class TemplePreview
         _fo4Fire = Fo4ParticleLibrary.Parse(FileAccess.GetFileAsString(path));
         foreach (Fo4Effect effect in _fo4Fire.Effects.Values)
             if (effect.Lights.Count > 0) { _fo4Flicker = effect.Lights[0]; _fo4FlickerMean = (float)Math.Max(_fo4Flicker.MeanDimmer, 1e-3); }
+        EnsureFo4ParticleShaders();
+        return _fo4Fire;
+    }
+
+    private void EnsureFo4ParticleShaders()
+    {
+        if (_fo4ParticleProcessShader != null) return;
         _fo4ParticleProcessShader = _resources.Own(new Shader { Code = Fo4ParticleProcessShaderCode });
         _fo4ParticleAddShader = _resources.Own(new Shader { Code = Fo4ParticleDrawShaderCode.Replace("BLEND_MODE", "blend_add").Replace("LIT_DEFINE", "") });
         // A blended effect (smoke) takes the scene's light by its lighting influence: NifSkope's mix(colour,
         // colour × light, influence) as emission (1 − influence) plus a lit albedo (influence).
         _fo4ParticleMixShader = _resources.Own(new Shader { Code = Fo4ParticleDrawShaderCode.Replace("BLEND_MODE, unshaded", "blend_mix").Replace("LIT_DEFINE", "#define LIT") });
         _fo4ParticleQuad = _resources.Own(new QuadMesh { Size = Vector2.One });
-        return _fo4Fire;
     }
 
     private Texture2D? Fo4FireTexture(string fo4Path)
@@ -92,8 +98,9 @@ public partial class TemplePreview
         return root;
     }
 
-    private GpuParticles3D Fo4Particles(string effect, Fo4ParticleSystem s, float scale, int seed)
+    private GpuParticles3D Fo4Particles(string effect, Fo4ParticleSystem s, float scale, int seed, Func<string, Texture2D?>? texture = null)
     {
+        texture ??= Fo4FireTexture;
         float unit = Fo4WorldScale * scale;
         (int cols, int rows) = s.AtlasGrid ?? (1, 1);
         var process = _resources.Own(new ShaderMaterial { Shader = _fo4ParticleProcessShader });
@@ -162,8 +169,8 @@ public partial class TemplePreview
         {
             draw = _resources.Own(new ShaderMaterial { Shader = s.Blend == Fo4ParticleBlend.Additive ? _fo4ParticleAddShader : _fo4ParticleMixShader });
             draw.SetShaderParameter("lighting_influence", (float)s.LightingInfluence);
-            draw.SetShaderParameter("base_tex", Fo4FireTexture(s.SourceTexture));
-            draw.SetShaderParameter("palette_tex", Fo4FireTexture(s.GreyscaleTexture));
+            draw.SetShaderParameter("base_tex", texture(s.SourceTexture));
+            draw.SetShaderParameter("palette_tex", texture(s.GreyscaleTexture));
             draw.SetShaderParameter("grey_color", s.GreyscaleToPaletteColor);
             draw.SetShaderParameter("grey_alpha", s.GreyscaleToPaletteAlpha);
             draw.SetShaderParameter("emissive", new Color((float)s.EmissiveColor[0], (float)s.EmissiveColor[1], (float)s.EmissiveColor[2], (float)s.EmissiveColor[3]));
@@ -250,6 +257,7 @@ uniform bool has_color;
 uniform float fade_in; uniform float fade_out = 1.0;
 uniform float c1_end; uniform float c1_start; uniform float c2_end; uniform float c2_start = 1.0;
 uniform vec4 col0 = vec4(1.0); uniform vec4 col1 = vec4(1.0); uniform vec4 col2 = vec4(1.0);
+uniform bool color_alpha = false;
 uniform float scales[256];
 uniform int scale_count;
 uniform bool has_subtex;
@@ -262,6 +270,15 @@ uniform bool rot_random_sign;
 uniform float aspect = 1.0; uniform float aspect2 = 1.0; uniform float aspect_s1; uniform float aspect_s2;
 uniform bool speed_to_aspect;
 uniform uint seed;
+// Scripted emission (FO4 bursts): one row per particle, (position, spawn time), (direction, radius), (life, speed, -, -),
+// FO4 units and axes in effect space; the particle waits hidden until its spawn time. Drag stops at drag_until
+// (sequence time); a spherical pull towards sph_center by sph_strength.
+uniform bool scripted = false;
+uniform sampler2D spawn_tex : filter_nearest, repeat_disable;
+uniform float drag_until = 1e9;
+uniform bool sph_gravity = false;
+uniform vec3 sph_center;
+uniform float sph_strength;
 
 float hash01(uint x) {
     x ^= x >> 16u; x *= 0x7feb352du; x ^= x >> 15u; x *= 0x846ca68bu; x ^= x >> 16u;
@@ -289,6 +306,7 @@ vec4 color_at(float t) {
     float a = 1.0;
     if (fade_in > 0.0 && t < fade_in) a = t / fade_in;
     if (fade_out < 1.0 && t > fade_out) a = min(a, (1.0 - t) / (1.0 - fade_out));
+    if (color_alpha) a *= c.a;
     return vec4(c.rgb, a) * initial_color;
 }
 
@@ -317,6 +335,17 @@ void start() {
     VELOCITY = em * (emitter_basis * fo4_to_godot(dir)) * spd * unit_scale;
     float lifespan = max(life + life_var * (rnd(bk, 7u) - 0.5), 0.02);
     float size = max(radius + radius_var * (rnd(bk, 8u) - 0.5), 0.0);
+    float wait = 0.0;
+    if (scripted) {
+        vec4 a = texelFetch(spawn_tex, ivec2(0, int(INDEX)), 0);
+        vec4 b = texelFetch(spawn_tex, ivec2(1, int(INDEX)), 0);
+        vec4 c = texelFetch(spawn_tex, ivec2(2, int(INDEX)), 0);
+        TRANSFORM[3] = EMISSION_TRANSFORM * vec4(fo4_to_godot(a.xyz) * unit_scale, 1.0);
+        VELOCITY = em * fo4_to_godot(b.xyz) * c.y * unit_scale;
+        lifespan = c.x;
+        size = b.w;
+        wait = a.w;
+    }
     float first = has_subtex ? start_frame + floor(rnd(bk, 9u) * start_fudge) : floor(rnd(bk, 9u) * float(frame_total));
     float frames = has_subtex ? max(frame_count + count_fudge * (rnd(bk, 10u) - 0.5), 0.0) : 0.0;
     USERDATA1 = vec4(lifespan, size, first, frames);
@@ -326,8 +355,9 @@ void start() {
         spin_speed = rot_speed + rot_speed_var * (rnd(bk, 12u) * 2.0 - 1.0);
         if (rot_random_sign && rnd(bk, 13u) < 0.5) spin_speed = -spin_speed;
     }
-    USERDATA2 = vec4(spin, spin_speed, 0.0, 0.0);
+    USERDATA2 = vec4(spin, spin_speed, -wait, wait);
     COLOR = vec4(0.0);
+    if (scripted) { TRANSFORM[0] = vec4(0.0); TRANSFORM[1] = vec4(0.0); TRANSFORM[2] = vec4(0.0, 0.0, 1.0, 0.0); }
 }
 
 void process() {
@@ -335,6 +365,7 @@ void process() {
     float age = USERDATA2.z + DELTA;
     USERDATA2.z = age;
     float lifespan = USERDATA1.x;
+    if (age < 0.0) { COLOR = vec4(0.0); TRANSFORM[0] = vec4(0.0); } else
     if (age >= lifespan) { ACTIVE = false; COLOR = vec4(0.0); } else {
     float t = age / lifespan;
     mat3 em = mat3(EMISSION_TRANSFORM);
@@ -344,8 +375,13 @@ void process() {
         vec3 jitter = vec3(rnd(bk, 20u + uint(age * 60.0) * 3u), rnd(bk, 21u + uint(age * 60.0) * 3u), rnd(bk, 22u + uint(age * 60.0) * 3u)) * 2.0 - 1.0;
         acc += jitter * turbulence * 60.0 * unit_scale * node_scale;
     }
+    if (sph_gravity) {
+        vec3 center = (EMISSION_TRANSFORM * vec4(fo4_to_godot(sph_center) * unit_scale, 1.0)).xyz;
+        vec3 to = center - TRANSFORM[3].xyz;
+        if (length(to) > 1e-5) acc += normalize(to) * sph_strength * unit_scale * node_scale;
+    }
     vec3 vel = VELOCITY + acc * DELTA;
-    vel *= exp(-drag_rate * DELTA);
+    if (USERDATA2.w + age < drag_until) vel *= exp(-drag_rate * DELTA);
     VELOCITY = vel;
     vec3 pos = TRANSFORM[3].xyz + vel * DELTA;
 
@@ -394,6 +430,7 @@ uniform bool soft = false;
 uniform float soft_depth = 0.4;
 uniform bool velocity_oriented = false;
 uniform float lighting_influence = 0.0;
+uniform float alpha_mult = 1.0;
 
 varying vec4 v_color;
 varying float v_frame;
@@ -434,7 +471,7 @@ void fragment() {
     else rgb = tex.rgb * C.rgb * emissive.rgb * emissive_mult;
     if (grey_alpha) a = textureLod(palette_tex, vec2(tex.a, clamp(C.a, 0.0, 1.0)), 0.0).a;
     else a = tex.a * C.a;
-    a *= emissive.a * emissive.a;
+    a *= emissive.a * emissive.a * alpha_mult;
     if (soft) {
         float depth = texture(depth_tex, SCREEN_UV).r;
         vec4 view = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, depth, 1.0);

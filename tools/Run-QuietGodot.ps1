@@ -1,4 +1,4 @@
-param(
+﻿param(
     [Parameter(Mandatory = $true)][string]$GodotExe,
     [Parameter(Mandatory = $true)][string]$ProjectPath,
     [Parameter(Mandatory = $true)][string]$CapturePath,
@@ -7,7 +7,7 @@ param(
     [ValidateRange(1024, 3840)][int]$Width = 1440,
     [ValidateRange(720, 2160)][int]$Height = 900,
     [ValidateRange(1, 900)][int]$TimeoutSeconds = 90,
-    [ValidateSet('Preview', 'TempleArchitecture', 'VisualPreferencesStartup', 'SceneReview', 'ExplosivePreparation', 'Nature', 'CoverHud', 'ModularHud', 'HudLab', 'CombatTargets', 'InterfaceAssets', 'InterfaceLayout', 'Fo4Actors', 'InventoryDrag', 'CustomAppearance', 'FriendlyWorld', 'TalkingHead', 'Prl04', 'BlocoB', 'KlamathScene', 'KlamathCanyon', 'KlamathGrazing', 'KlamathTravel', 'KlamathDayNight', 'Pistol', 'Vats', 'VatsHandy', 'Fo4Fire', 'Fo4Gore')][string]$Check = 'Preview'
+    [ValidateSet('Preview', 'TempleArchitecture', 'VisualPreferencesStartup', 'SceneReview', 'ExplosivePreparation', 'Nature', 'CoverHud', 'ModularHud', 'HudLab', 'CombatTargets', 'InterfaceAssets', 'InterfaceLayout', 'Fo4Actors', 'InventoryDrag', 'CustomAppearance', 'FriendlyWorld', 'TalkingHead', 'Prl04', 'BlocoB', 'KlamathScene', 'KlamathCanyon', 'KlamathGrazing', 'KlamathTravel', 'KlamathDayNight', 'Pistol', 'Vats', 'VatsHandy', 'Fo4Fire', 'Fo4Burst', 'Fo4Gore')][string]$Check = 'Preview'
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'GodotLogValidation.ps1')
@@ -34,6 +34,7 @@ if ($Check -eq 'Pistol') { $quietCheckArgument = '--pistol-presentation-test' }
 if ($Check -eq 'Vats') { $quietCheckArgument = '--vats-test' }
 if ($Check -eq 'VatsHandy') { $quietCheckArgument = '--vats-handy-test' }
 if ($Check -eq 'Fo4Fire') { $quietCheckArgument = '--fo4-fire-test' }
+if ($Check -eq 'Fo4Burst') { $quietCheckArgument = '--fo4-burst-test' }
 if ($Check -eq 'Fo4Gore') { $quietCheckArgument = '--fo4-gore-test' }
 if ($Check -eq 'HudLab') { $quietArguments += @('res://scenes/HudLab.tscn', '--borderless') }
 $quietArguments += @('--resolution', ("{0}x{1}" -f $Width, $Height), '--audio-driver', 'Dummy', '--max-fps', '30', '--', $quietCheckArgument, '--capture', $quietCapture)
@@ -53,6 +54,7 @@ $quietMarkers = switch ($Check) {
     'KlamathTravel' { @('KLA001_BRAHMINS_OK', 'KLA001_TRAVEL_OK') }
     'KlamathDayNight' { @('KLAMATH_DAY_NIGHT_CAPTURE_OK') }
     'Fo4Fire' { @('FO4_FIRE_OK') }
+    'Fo4Burst' { @('FO4_BURST_OK') }
     'Fo4Gore' { @('FO4_GORE_OK') }
     'Pistol' { @('PISTOL_PRESENTATION_OK', 'DEBUG_ARSENAL_KLAMATH_OK') }
     'CustomAppearance' { @('CHARACTER_APPEARANCE_CATALOG_OK', 'CUSTOM_APPEARANCE_SELECTION_OK', 'CUSTOM_APPEARANCE_WORLD_OK', 'CUSTOM_APPEARANCE_TEST_OK') }

@@ -8,6 +8,26 @@ try
         try { return SelfTests.Run(); }
         catch (Exception error) { Console.Error.WriteLine($"Synthetic tests failed: {error}"); return 1; }
     }
+    if (args.Length == 2 && args[0] == "--fo4-burst-report")
+    {
+        // The FO4 grenade bursts as exported (Assets/Effects/Fo4Explosions/fo4_explosion_fx.json): per system, the
+        // particles the sequence emits against the NIF's max particles, and the emission window.
+        var library = FalloutRemake.Geometry.Fo4BurstLibrary.Parse(File.ReadAllText(args[1]));
+        foreach (var (name, burst) in library.Effects)
+        {
+            Console.WriteLine($"{name}: sequence {burst.Duration:0.###} s");
+            foreach (var system in burst.Systems)
+            {
+                var spawns = system.Spawns(burst, seed: 1);
+                string window = spawns.Count > 0 ? $"{spawns[0].Time:0.000}-{spawns[^1].Time:0.000} s" : "none";
+                double end = spawns.Count > 0 ? spawns.Max(p => p.Time + p.Life) : 0;
+                Console.WriteLine($"  {system.Particles.Name,-20} {system.Particles.Shape,-8} {spawns.Count,4} / max {system.Particles.MaxParticles,4}  window {window,-15} gone by {end:0.00} s  drag until {system.DragUntil:0.###}");
+            }
+            if (burst.Light is { } light)
+                Console.WriteLine($"  light: dimmer {light.DimmerAt(0):0.##} → peak {Enumerable.Range(0, 400).Max(i => light.DimmerAt(i / 100.0)):0.##}, radius {light.RadiusAt(0):0} → {light.RadiusAt(2):0}, visible to {Enumerable.Range(0, 700).LastOrDefault(i => burst.Visible(light.Node, i / 100.0)) / 100.0:0.00} s");
+        }
+        return 0;
+    }
     if (args.Length < 2 || args[0] != "--data-dir")
     {
         Console.Error.WriteLine("Usage: TempleInspector --self-test | --data-dir <language-folder> [--map maps/arcaves.map] [--export-local] [--navigation] | --data-dir <language-folder> --script scripts/<name>.int [--instructions] | --data-dir <language-folder> <report>");

@@ -1046,14 +1046,21 @@ public partial class TemplePreview
 
     /// <summary>
     /// A grenade's or rocket's blast (<see cref="WeaponExploded"/>): the FO4 explosion VFX and sound the placed explosives use
-    /// (<see cref="SpawnExplosionVfx"/>), on the center hex. Plasma and EMP grenades share it (CE draws them with other FRMs).
+    /// (<see cref="SpawnExplosionVfx"/>), on the center hex. Plasma and EMP blasts play FO4's own plasma and EMP grenade
+    /// explosions instead (<see cref="SpawnFo4Burst"/>; CE also draws them with their own FRMs), the generic one without
+    /// the FO4 data.
     /// </summary>
     private void ScheduleWeaponBlast(WeaponExploded blast, double delay)
     {
         if (_layout == null || _campaign == null || !HexNavigation.Valid(blast.CenterHex)) return;
         Vector3 position = Point(FalloutGrid.HexCenter(blast.CenterHex) - _layout.Origin, 0f);
         int map = _campaign.CurrentMap, elevation = _elevation;
-        void Detonate() { PlayExplosionSfx(false); SpawnExplosionVfx(position, false, map, elevation); }
+        string? fo4 = Fo4BurstFor(blast.DamageType);
+        void Detonate()
+        {
+            PlayExplosionSfx(false);
+            if (fo4 == null || !SpawnFo4Burst(fo4, position, map, elevation)) SpawnExplosionVfx(position, false, map, elevation);
+        }
         if (AnimateCombat) SchedulePresentation(delay, Detonate); else Detonate();
     }
 
