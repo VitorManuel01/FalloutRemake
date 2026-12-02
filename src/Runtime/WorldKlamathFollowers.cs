@@ -24,9 +24,10 @@ namespace FalloutRemake.Runtime;
 /// load.</item>
 /// </list>
 /// Both run at the townsfolk's critter_p_proc cadence (<see cref="WorldSession"/> AdvanceKlamathAmbient) and stand where the
-/// run ends as saved survivors. Not covered: Torr's first branch (LVAR 5 == 0, MVAR 18 &gt; 0: Node021 and LVAR 5 = 2; no
-/// Canyon script writes MVAR 18), Yellow fighting on the dude's side (on team 0 he stays out of fights) and following
-/// across maps (neither script does).
+/// run ends as saved survivors. On team 0 Yellow fights beside the dude (<see cref="WorldSession"/> YellowCombatant): CE's
+/// _combatai_notify_friends engages a teammate who perceives the dude, and _combatai_want_to_join takes him in. Not
+/// covered: Torr's first branch (LVAR 5 == 0, MVAR 18 &gt; 0: Node021 and LVAR 5 = 2; no Canyon script writes MVAR 18) and
+/// following across maps (neither script does).
 /// </summary>
 internal static class KlamathFollowers
 {
@@ -99,6 +100,47 @@ public sealed partial class WorldSession
         _scriptMapVars[(CurrentMap, KlamathFollowers.TorrPresent)] = 1;
         TempleRevision++;
     }
+
+    /// <summary>
+    /// Yellow on the dude's team (Node002) in a fight on his elevation, on team 0 with his script's packet: within his
+    /// perception of the dude he engages at once (CE _combatai_notify_friends) and plays his own turns; otherwise he waits
+    /// out of the fight and joins at a round's sequence once he perceives the dude (<see cref="JoinYellowAtRound"/>).
+    /// </summary>
+    private CombatantState? YellowCombatant(ISet<int> occupied)
+    {
+        if (_yellowTeamZero is not { } key || CurrentMap != PrologueWorldMap.Downtown || IsDefeated(CurrentMap, key)
+            || Current.Map.AllObjects.FirstOrDefault(o => o.Key == key) is not { } source) return null;
+        MapObject yellow = EffectiveObject(CurrentMap, source);
+        if (yellow.Header.Elevation != Location.Elevation || !HexNavigation.Valid(yellow.Header.Tile) || occupied.Contains(yellow.Header.Tile)
+            || (yellow.Header.Flags & HexNavigation.Hidden) != 0
+            || Current.Map.Prototypes.FirstOrDefault(p => p.Pid == yellow.Header.Pid) is not { } prototype) return null;
+        var data = CritterPrototypeData.Read(prototype);
+        bool perceives = CritterSight.WithinPerception(yellow.Header.Tile, yellow.Header.Rotation, (yellow.Header.Flags & HexNavigation.Multihex) != 0,
+            CritterSight.Perception(data), Location.Hex, inCombat: true, Sneak);
+        occupied.Add(yellow.Header.Tile);
+        AiPacket? packet = TownsfolkRule(CurrentMap, source) is { Rule: var rule } ? Packet(rule.Packet) : CritterPacket(yellow, null);
+        CombatantState ally = CombatantState.FromEscort(yellow, data, $"PID {yellow.Header.Pid:X8}", yellow.Header.Tile, yellow.Header.Elevation, packet);
+        ally.Engaging = perceives;
+        ally.Passive = !perceives;
+        if (_survivors.TryGetValue((CurrentMap, key), out SurvivingCritter? hurt)) ally.SetConditions(hurt.Crippled);
+        return ally;
+    }
+
+    /// <summary>
+    /// _combat_add_noncoms: _combatai_notify_friends(dude) engages a teammate out of the fight who perceives the dude, and
+    /// _combatai_want_to_join takes him in.
+    /// </summary>
+    private void JoinYellowAtRound(CombatantState actor)
+    {
+        if (!actor.Passive || actor.Team != 0 || !IsYellowAlly(CurrentMap, actor.Id)
+            || _activeFight?.Combatants.FirstOrDefault(c => c.IsPlayer && c.Alive) is not { } dude
+            || !CritterSight.WithinPerception(actor.Hex, actor.Rotation, false, actor.Perception, dude.Hex, inCombat: true, Sneak)) return;
+        actor.Passive = false;
+        actor.Engaging = true;
+    }
+
+    /// <summary>Yellow fights for the dude this visit: the commit keeps him as it keeps Smiley (standing or fallen).</summary>
+    private bool IsYellowAlly(int map, string key) => _yellowTeamZero == key && map == CurrentMap && map == PrologueWorldMap.Downtown;
 
     /// <summary>Yellow's Node002 put him on the dude's team (critter_add_trait OBJECT_TEAM_NUM 0).</summary>
     private void JoinYellowToDudeTeam(MapObject yellow)

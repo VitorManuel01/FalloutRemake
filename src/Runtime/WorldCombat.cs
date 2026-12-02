@@ -173,7 +173,7 @@ public sealed partial class WorldSession
         var standing = new List<SurvivingCritter>();
         foreach (CombatantState foe in fight.Combatants.Where(c => !c.IsPlayer))
         {
-            bool escort = IsSmileyCombatant(CurrentMap, foe.Id);
+            bool escort = IsSmileyCombatant(CurrentMap, foe.Id) || IsYellowAlly(CurrentMap, foe.Id);
             if (!roots.TryGetValue(foe.Id, out MapObject? source) || SulikAwayFromHome(CurrentMap, foe.Id) || source.Header.Pid != foe.Pid
                 || source.Header.Elevation != foe.Elevation && !escort || (source.Header.Pid >> 24) != 1) return CombatCommitStatus.StaleSource;
             if (IsDefeated(CurrentMap, foe.Id)) return CombatCommitStatus.AlreadyDefeated;
@@ -656,6 +656,7 @@ public sealed partial class WorldSession
             combatants.Add(foe);
         }
         if (SmileyCombatant(hexes) is { } escort) combatants.Add(escort);
+        if (YellowCombatant(hexes) is { } yellow) combatants.Add(yellow);
         // CMP-001: the party fights beside the dude, played by hand.
         combatants.AddRange(PartyCombatants(hexes));
         int combatMap = CurrentMap, combatElevation = Location.Elevation;
@@ -670,7 +671,7 @@ public sealed partial class WorldSession
         session.GroundItems = FightGroundItems;
         _activeFight = session; _activeFightMap = CurrentMap; _fightLogCursor = 0; session.Thrown = OnThrown; BeginFightRadiationDrugs(session, combatants[0]);
         BeginKlamathGeckoCombat(session, Current.Map);
-        if (PrologueWorldMap.KlamathMaps.Contains(combatMap)) session.WantToJoin = RunSmileyCombatTurn;
+        if (PrologueWorldMap.KlamathMaps.Contains(combatMap)) session.WantToJoin = critter => { RunSmileyCombatTurn(critter); JoinYellowAtRound(critter); };
         BeginArgardenGeckoCombat(session);
         session.SetPlayerDrugState(Sheet.EffectiveUnclamped, _drugEvents);
         if (LiveWorldRandom != null) session.WorldElapsed = AdvanceWorldDuringCombat;

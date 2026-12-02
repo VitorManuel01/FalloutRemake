@@ -1601,7 +1601,7 @@ public sealed partial class CombatSession : ICombatSession
 
     /// <summary>
     /// _combat_add_noncoms at each round's sequence: _combatai_want_to_join runs every noncombatant's combat_p_proc
-    /// (fixed_param 5) before it decides; the world plays the scripts it ports here (Smiley's team).
+    /// (fixed_param 5) before it decides; the world plays the scripts it ports here (Smiley's team, Yellow joining).
     /// </summary>
     internal Action<CombatantState>? WantToJoin { get; set; }
 

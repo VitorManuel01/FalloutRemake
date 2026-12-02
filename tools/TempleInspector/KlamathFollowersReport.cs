@@ -290,7 +290,53 @@ public static class KlamathFollowersReport
             int last = Live(loaded, yellow).Header.Tile;
             if (FalloutGrid.Distance(last, loaded.Location.Hex) > KlamathFollowers.YellowFollowDistance + 1)
                 throw new InvalidOperationException($"Yellow stopped following after a load: at {last}, dude at {loaded.Location.Hex}.");
-            return new { Key = yellow.Key, Fed = true, TeamWhileFed = 0, DudeAt = far, YellowAt = now, Runs = runs.Length, AfterLoad = new { DudeAt = again, YellowAt = last } };
+            // Still on team 0 in this visit (w was never reloaded): a fight he perceives the dude in takes him in on the dude's
+            // side (CE _combatai_notify_friends), playing his own turns; the commit keeps him standing or fallen.
+            var target = w.DebugKlamathTrainingTargets().Where(o => o.Key != yellow.Key).FirstOrDefault()
+                ?? throw new InvalidOperationException("No Downtown townsfolk to fight beside Yellow.");
+            var training = w.DebugKlamathTrainingEncounter(target.Key) ?? throw new InvalidOperationException("No fight against the townsfolk.");
+            var dice = new KlamathTalkReport.FightDice();
+            var yellowFight = w.BeginCombat(training, w.PlayerWeapon(), dice);
+            yellowFight.Cheats = new CombatCheats(PlayerInvulnerable: true, PlayerOneHitKill: true);
+            var ally = yellowFight.Combatants.SingleOrDefault(c => c.Id == yellow.Key);
+            if (ally is not { Team: 0, Passive: false, PartyMember: false, IsPlayer: false } || ally.Ai?.Number != 21)
+                throw new InvalidOperationException($"Fed Yellow did not join the fight on the dude's side: {ally?.Team} {ally?.Passive} {ally?.Ai?.Number}.");
+            int actions = KlamathTalkReport.FightToCompletion(yellowFight, dice, (_, foes) => foes.Where(c => c.Team != 0 && !c.Passive).OrderBy(c => c.Id == target.Key ? 0 : 1).FirstOrDefault());
+            int yellowTurns = yellowFight.Log.OfType<TurnStarted>().Count(t => t.CombatantId == yellow.Key);
+            if (!yellowFight.Turn.Over || w.CommitCombat(yellowFight) != CombatCommitStatus.Ready || yellowTurns == 0
+                || (ally.Alive ? w.IsDefeated(PrologueWorldMap.Downtown, yellow.Key) : !w.IsDefeated(PrologueWorldMap.Downtown, yellow.Key)))
+                throw new InvalidOperationException($"The fight beside Yellow did not commit him: over {yellowFight.Turn.Over}, {yellowTurns} turn(s), alive {ally.Alive}.");
+            // Opened out of his perception, he waits out of the fight; at a round's sequence once he perceives the dude
+            // (_combatai_notify_friends) he joins.
+            int yellowHex = Live(w, yellow).Header.Tile;
+            int remote = Enumerable.Range(0, 40000).Where(h => HexNavigation.Valid(h) && nav.Walkable(h) && !nav.IsExit(h) && !nav.IsHazard(h)
+                    && FalloutGrid.Distance(h, yellowHex) is >= 32 and <= 36)
+                .OrderBy(h => h).First(h => nav.FindRoute(h, yellowHex).Status == RouteStatus.Ready || nav.FindRoute(h, w.Location.Hex).Status == RouteStatus.Ready);
+            Place(w, remote);
+            var remoteTarget = w.DebugKlamathTrainingTargets().Where(o => o.Key != yellow.Key).FirstOrDefault()
+                ?? throw new InvalidOperationException("No Downtown townsfolk to fight apart from Yellow.");
+            var remoteDice = new KlamathTalkReport.FightDice();
+            var remoteFight = w.BeginCombat(w.DebugKlamathTrainingEncounter(remoteTarget.Key)!, w.PlayerWeapon(), remoteDice);
+            remoteFight.Cheats = new CombatCheats(PlayerInvulnerable: true);
+            var waiting = remoteFight.Combatants.SingleOrDefault(c => c.Id == yellow.Key);
+            if (waiting is not { Team: 0, Passive: true }) throw new InvalidOperationException($"Yellow far off joined at once: {waiting?.Passive}.");
+            int dudeTurns = 0;
+            for (int guard = 0; guard < 300 && !remoteFight.Turn.Over && waiting.Passive; guard++)
+            {
+                var actor = remoteFight.Active!;
+                if (!actor.IsPlayer) { CombatAi.TakeTurn(remoteFight); continue; }
+                dudeTurns++;
+                if (remoteFight.Movement.Path(actor, h => FalloutGrid.Distance(h, waiting.Hex) <= 3) is { Length: > 0 } toward
+                    && actor.StepsAffordable(toward.Length) is int steps and > 0)
+                    remoteFight.Execute(CombatActionProposal.Move(actor.Id, toward[steps - 1]));
+                remoteFight.Execute(CombatActionProposal.EndTurn(actor.Id));
+            }
+            if (waiting.Passive) throw new InvalidOperationException($"Yellow never joined as the dude came near ({dudeTurns} turns, {FalloutGrid.Distance(remoteFight.Get("player").Hex, waiting.Hex)} hexes).");
+            w.AbandonCombat();
+
+            return new { Key = yellow.Key, Fed = true, TeamWhileFed = 0, DudeAt = far, YellowAt = now, Runs = runs.Length, AfterLoad = new { DudeAt = again, YellowAt = last },
+                LateJoin = new { From = remote, DudeTurns = dudeTurns },
+                Fight = new { Against = target.Key, Actions = actions, YellowTurns = yellowTurns, YellowAlive = ally.Alive } };
         }
     }
 }
