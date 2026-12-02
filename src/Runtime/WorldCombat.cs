@@ -669,7 +669,7 @@ public sealed partial class WorldSession
         session.Taunts = CombatTauntsForFight();
         session.PlayerAddicted = PlayerAddictedTo;
         session.GroundItems = FightGroundItems;
-        _activeFight = session; _activeFightMap = CurrentMap; _fightLogCursor = 0; session.Thrown = OnThrown; session.WeaponLost = OnWeaponLost; BeginFightRadiationDrugs(session, combatants[0]);
+        _activeFight = session; _activeFightMap = CurrentMap; _fightLogCursor = 0; session.Thrown = OnThrown; session.WeaponLost = OnWeaponLost; session.Bystander = (tile, elevation) => FightBystander(session, tile, elevation); BeginFightRadiationDrugs(session, combatants[0]);
         BeginKlamathGeckoCombat(session, Current.Map);
         if (PrologueWorldMap.KlamathMaps.Contains(combatMap)) session.WantToJoin = critter => { RunSmileyCombatTurn(critter); JoinYellowAtRound(critter); };
         BeginArgardenGeckoCombat(session);
@@ -709,6 +709,38 @@ public sealed partial class WorldSession
         return blocker.FidType == 3 ? ThrownImpactKind.ThickStoneWall : ThrownImpactKind.SceneryObstacle;
     }
 
+    /// <summary>A map critter built for a fight already running (its arms, drugs, conditions, script team and packet).</summary>
+    private CombatantState Newcomer(MapObject foe, Prototype prototype, CritterPrototypeData protoData)
+    {
+        var arms = CritterArms(CurrentMap, foe);
+        var scripted = ScriptCombatSource(CurrentMap, foe);
+        CombatantState newcomer = CombatantState.FromMapCritter(scripted?.Source ?? foe, protoData, $"PID {foe.Header.Pid:X8}",
+            arms?.Weapon, foe.Header.Pid == RadscorpionPid, CritterPacket(scripted?.Source ?? foe, scripted?.Packet),
+            arms?.Second, arms?.Ammunition);
+        BeginCritterConditions(CurrentMap, foe, newcomer);
+        EquipCarriedWeapons(newcomer, CurrentMap, foe, foe.Header.Fid);
+        EquipCarriedDrugs(newcomer, CurrentMap, foe);
+        newcomer.Immobile = newcomer.Immobile || CombatantState.IsImmobile(foe.Header.Pid, prototype.Fid);
+        return newcomer;
+    }
+
+    /// <summary>
+    /// <see cref="CombatSession.Bystander"/>: the living, visible critter of this map on that hex, outside the fight, built
+    /// as a newcomer (companions and escorts away from their own fight rules stay out).
+    /// </summary>
+    private CombatantState? FightBystander(CombatSession session, int tile, int elevation)
+    {
+        if (!ReferenceEquals(session, _activeFight) || CurrentMap != _activeFightMap) return null;
+        if (Current.Map.ObjectLayers.FirstOrDefault(l => l.Elevation == elevation) is not { } layer) return null;
+        var inFight = session.Combatants.Select(c => c.Id).ToHashSet(StringComparer.Ordinal);
+        MapObject? critter = layer.Objects.Select(o => EffectiveObject(CurrentMap, o)).FirstOrDefault(o => o.Header.Pid >> 24 == 1
+            && o.Header.Tile == tile && o.Header.Elevation == elevation && !inFight.Contains(o.Key) && (o.Header.Flags & HexNavigation.Hidden) == 0
+            && !IsDefeated(CurrentMap, o.Key) && !_companionEquipment.ContainsKey((CurrentMap, o.Key)) && !SulikAwayFromHome(CurrentMap, o.Key)
+            && CompanionActor(CurrentMap, o.Key) == null);
+        if (critter == null || Current.Map.Prototypes.FirstOrDefault(p => p.Pid == critter.Header.Pid) is not { } prototype) return null;
+        return Newcomer(critter, prototype, CritterPrototypeData.Read(prototype));
+    }
+
     private void TryJoinNearbyEncounterCritters(CombatSession session)
     {
         if (session.Turn.Over || !ReferenceEquals(session, _activeFight) || CurrentMap != _activeFightMap) return;
@@ -730,15 +762,7 @@ public sealed partial class WorldSession
             if (prototype == null) continue;
             CritterPrototypeData protoData = CritterPrototypeData.Read(prototype);
             if (!CritterSight.Sees(foe, CritterSight.Perception(protoData), playerCombatant.Hex, navigation, session.PlayerSneak, session.SightWalls)) continue;
-            var arms = CritterArms(CurrentMap, foe);
-            var scripted = ScriptCombatSource(CurrentMap, foe);
-            CombatantState newcomer = CombatantState.FromMapCritter(scripted?.Source ?? foe, protoData, $"PID {foe.Header.Pid:X8}",
-                arms?.Weapon, foe.Header.Pid == RadscorpionPid, CritterPacket(scripted?.Source ?? foe, scripted?.Packet),
-                arms?.Second, arms?.Ammunition);
-            BeginCritterConditions(CurrentMap, foe, newcomer);
-            EquipCarriedWeapons(newcomer, CurrentMap, foe, foe.Header.Fid);
-            EquipCarriedDrugs(newcomer, CurrentMap, foe);
-            newcomer.Immobile = newcomer.Immobile || CombatantState.IsImmobile(foe.Header.Pid, prototype.Fid);
+            CombatantState newcomer = Newcomer(foe, prototype, protoData);
             if (newcomer.Immobile && FalloutGrid.Distance(newcomer.Hex, playerCombatant.Hex) > Math.Max(1, CombatSession.Range(newcomer))) continue;
             if (session.Movement.Path(newcomer, h => FalloutGrid.Distance(h, playerCombatant.Hex) <= Math.Max(1, CombatSession.Range(newcomer))) == null) continue;
             if (session.TryJoinCombatant(newcomer)) { occupied.Add(newcomer.Hex); MarkScriptAttack(CurrentMap, foe); }

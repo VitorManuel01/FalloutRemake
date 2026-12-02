@@ -78,6 +78,25 @@ internal static class ExplosiveTests
                 "All three die.");
             Assert(fight.Log.OfType<WeaponThrown>().Single() is { Spent: true, LandingHex: var l } && l == target && !hero.Weapon.IsItem, "Spent on the ant's hex.");
         });
+        check("the blast meets critters outside the fight too (CE's list holds the whole map): one in reach joins as it is struck, engaging the dude", () =>
+        {
+            int target = Centre + 600, besideHex = FalloutGrid.Neighbor(target, 1)!.Value, awayHex = OriginalPathfinder.TileInDirection(target, 2, 3);
+            CombatantState hero = Hero(Frag()), ant = AntAt(target, "ant");
+            CombatantState bystander = AntAt(besideHex, "bystander"), away = AntAt(awayHex, "away");
+            var fight = Fight(Open(), new CombatTests.Scripted(1, 20, 21), "player", hero, ant);
+            var asked = new List<int>();
+            fight.Bystander = (tile, elevation) =>
+            {
+                asked.Add(tile);
+                return elevation == 0 && tile == besideHex ? bystander : tile == awayHex ? away : null;
+            };
+            fight.Execute(CombatActionProposal.Attack("player", "ant"));
+            WeaponExploded blast = fight.Log.OfType<WeaponExploded>().Single();
+            Assert(blast.Hits.Select(h => (h.TargetId, h.DamageRoll)).SequenceEqual(new[] { ("bystander", 21) }), $"Struck: [{string.Join(",", blast.Hits.Select(h => h.TargetId))}].");
+            Assert(fight.Combatants.Contains(bystander) && !fight.Combatants.Contains(away) && fight.Log.OfType<CombatantJoined>().Single().CombatantId == "bystander"
+                && !asked.Contains(awayHex) && asked.Contains(besideHex), "Only the critter within the radius joins.");
+            Assert(!bystander.Alive || bystander is { Engaging: true, WhoHitMe: "player" }, "It takes the dude as its foe.");
+        });
         check("a missed grenade lands 1 to distance / 2 hexes from the defender in a random direction; the defender and the thrower may be caught (backwash)", () =>
         {
             int target = Centre + 400, toward = OriginalStraightPath.RotationTo(target, Centre), landing = FalloutGrid.Neighbor(target, toward)!.Value;

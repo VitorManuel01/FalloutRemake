@@ -59,6 +59,11 @@ public sealed partial class CombatSession : ICombatSession
     /// Without it the thrower falls back to its bare-handed blow.
     /// </summary>
     internal Func<CombatantState, int, bool, (CombatWeapon Active, CombatWeapon Other)?>? Thrown { get; set; }
+    /// <summary>
+    /// A living critter of the map standing on a hex, outside this fight (null for none): CE's blast meets every critter
+    /// (_obj_blocking_at), so the world builds it here and it joins the fight as it is struck.
+    /// </summary>
+    internal Func<int, int, CombatantState?>? Bystander { get; set; }
     /// <summary>The dude's held weapon blew up (DAM_EXPLODE): the world takes the item away and says what the hands hold now.</summary>
     internal Func<CombatantState, (CombatWeapon Active, CombatWeapon Other)?>? WeaponLost { get; set; }
     /// <summary>
@@ -478,6 +483,9 @@ public sealed partial class CombatSession : ICombatSession
         _strayObstacleKey = null;
         _strayObstacleHex = null;
         int? thrownPid = actor.Weapon.Pid;
+        // An explosive's defender may die before its blast is worked out: the end of the fight waits for the blast.
+        bool holding = actor.Weapon.Explodes;
+        if (holding) HoldEnd();
         // attackCompute takes the defender's tile and the distance before anything moves (a blast centers on the tile struck).
         int targetHex = target.Hex, distance = FalloutGrid.Distance(actor.Hex, targetHex);
         int chance = preview.ToHit!.Chance, roll = _random.Between(1, 100), margin = chance - roll;
@@ -552,6 +560,7 @@ public sealed partial class CombatSession : ICombatSession
         // tile, else where the miss ended.
         int? blast = actor.Weapon.Explodes && !failure ? hit ? targetHex : _landing : null;
         if (blast is int center) Explode(actor, center, struck);
+        if (holding) ReleaseEnd();
         // _action_ranged: unless the throw failed critically, the weapon flies to the struck defender or the miss's
         // landing hex and stays there; a grenade is spent in its blast (hideProjectile).
         if (actor.Weapon.Throws && !failure) Throw(actor, target, hit, thrownPid, blast);
@@ -605,11 +614,19 @@ public sealed partial class CombatSession : ICombatSession
     /// <summary>
     /// CE _compute_explosion_on_extras after an attack: over <see cref="BlastTiles"/>, up to <see cref="MaxBlastTargets"/>
     /// living critters other than the one struck, each with no scenery between it and the center (critters do not shield),
-    /// take the weapon's damage x2 at the torso (attackComputeDamage(1, 2)) and explosion knockback away from the attacker.
+    /// take the weapon's damage x2 at the torso (attackComputeDamage(1, 2)) and explosion knockback away from the attacker;
+    /// a critter outside the fight joins it as it is struck (<see cref="Bystander"/>).
     /// The attacker within reach takes it on its own DT and DR (DAM_BACKWASH), outside the count and without knockback.
     /// The knockbacks are applied once the rings are read (CE moves nobody before the display).
     /// </summary>
     private void Explode(CombatantState actor, int center, CombatantState? struck, int? reach = null)
+    {
+        HoldEnd();
+        try { Blast(actor, center, struck, reach); }
+        finally { ReleaseEnd(); }
+    }
+
+    private void Blast(CombatantState actor, int center, CombatantState? struck, int? reach)
     {
         int radius = reach ?? actor.Weapon.BlastRadius;
         var hits = new List<(CombatantState Critter, int Roll, int Damage)>();
@@ -618,6 +635,10 @@ public sealed partial class CombatSession : ICombatSession
         {
             if (hits.Count >= MaxBlastTargets) break;
             CombatantState? critter = _combatants.FirstOrDefault(c => c.Alive && c.Hex == tile && c.Elevation == actor.Elevation && c != struck);
+            // Out of the fight: CE's combat list holds the whole map, so the blast strikes it and it takes part from now on.
+            if (critter == null && !_combatants.Any(c => c.Hex == tile && c.Elevation == actor.Elevation && c.Alive)
+                && Bystander?.Invoke(tile, actor.Elevation) is { } outsider && outsider.Alive && !LineOfFire.SceneryBetween(outsider, center)
+                && TryJoinCombatant(outsider)) critter = outsider;
             if (critter == null || LineOfFire.SceneryBetween(critter, center)) continue;
             int damage = RoundsDamage(actor, critter, 1, DamageCalculator.NormalHitMultiplier, false, out int damageRoll);
             if (critter == actor) backwash = (damageRoll, damage);
@@ -1687,9 +1708,23 @@ public sealed partial class CombatSession : ICombatSession
             c.ActionPoints = c.Stats.MaxActionPoints;
     }
 
+    // CE checks the end of a fight once an attack is displayed (_combat_should_end at the turn's end): while a blast is
+    // still being worked out (the defender may already be dead), the check waits for it, so a critter outside the fight it
+    // strikes is in the list by then.
+    private int _endHolds;
+    private bool _endDue;
+    private void HoldEnd() => _endHolds++;
+    private void ReleaseEnd()
+    {
+        if (--_endHolds > 0 || !_endDue) return;
+        _endDue = false;
+        CheckOver();
+    }
+
     private void CheckOver()
     {
         if (_over) return;
+        if (_endHolds > 0) { _endDue = true; return; }
         RefreshPerceptionAndJoiners();
         if (_smartEndRules && _hostileEngagementOccurred && _combatants.FirstOrDefault(c => c.IsPlayer && c.Alive) is { } livePlayer)
         {
