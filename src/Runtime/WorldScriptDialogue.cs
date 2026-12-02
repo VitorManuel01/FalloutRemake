@@ -95,12 +95,13 @@ public sealed class ScriptDialogueProfile
     };
     public const string ElderProgram = "scripts/ahelder.int";
     /// <summary>
-    /// AI audit (02/12/2026): Jordan, Feargus and the villagers talk on their own INT (talk_p_proc and its nodes) when the
+    /// AI audit (02/12/2026): Jordan, Feargus, the villagers and the warriors talk on their own INT (talk_p_proc and its nodes) when the
     /// installed copy is the one their skill entry pins (<see cref="SkillPrograms"/> / <see cref="RpuSkillPrograms"/>);
     /// another copy leaves them on the ported talk.
     /// </summary>
-    public const string JordanProgram = "scripts/acjordan.int", FeargusProgram = "scripts/aceric.int", VillagerProgram = "scripts/acvillgr.int";
-    internal static readonly IReadOnlySet<string> ArroyoSpeakers = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { JordanProgram, FeargusProgram, VillagerProgram };
+    public const string JordanProgram = "scripts/acjordan.int", FeargusProgram = "scripts/aceric.int", VillagerProgram = "scripts/acvillgr.int",
+        WarriorProgram = "scripts/acwarior.int";
+    internal static readonly IReadOnlySet<string> ArroyoSpeakers = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { JordanProgram, FeargusProgram, VillagerProgram, WarriorProgram };
     /// <summary>Klint, the Temple's guard at artemple (talk, damage and death on his own INT).</summary>
     public const string KlintProgram = "scripts/acklint.int";
     public const string ArdinProgram = "scripts/kcardin.int";
@@ -268,7 +269,9 @@ public sealed class ScriptDialogueProfile
     private string FirstTownsfolkFingerprint { get; }
     private string BeforeKlintFingerprint { get; }
     private string BeforeArroyoSpeakersFingerprint { get; }
-    internal bool MatchesCheckpoint(string fingerprint) => fingerprint == Fingerprint || fingerprint == BeforeArroyoSpeakersFingerprint || fingerprint == BaseFingerprint
+    /// <summary>The profile with Jordan, Feargus and the villagers but not yet the warriors (saves of 02/12/2026).</summary>
+    private string BeforeWarriorFingerprint { get; }
+    internal bool MatchesCheckpoint(string fingerprint) => fingerprint == Fingerprint || fingerprint == BeforeWarriorFingerprint || fingerprint == BeforeArroyoSpeakersFingerprint || fingerprint == BaseFingerprint
         || fingerprint == BeforeSulikFingerprint || fingerprint == BeforeArdinFingerprint || fingerprint == BeforeSmileyFingerprint
         || fingerprint == BeforeTownsfolkFingerprint || fingerprint == FirstTownsfolkFingerprint || fingerprint == BeforeKlintFingerprint;
     public ScriptDialogueProfile(IReadOnlyDictionary<string, IntProgram> programs, IReadOnlyDictionary<int, int> globals,
@@ -282,6 +285,7 @@ public sealed class ScriptDialogueProfile
         Fingerprint = Print(_programs);
         // Checkpoints saved before Jordan, Feargus and the villagers talked on their INT carry the fingerprints below, all
         // without those programs; before Klint ran on his, without his as well.
+        BeforeWarriorFingerprint = Print(_programs.Where(p => !p.Key.Equals(WarriorProgram, StringComparison.OrdinalIgnoreCase)));
         var beforeSpeakers = _programs.Where(p => !ArroyoSpeakers.Contains(p.Key)).ToArray();
         BeforeArroyoSpeakersFingerprint = Print(beforeSpeakers);
         var beforeKlint = beforeSpeakers.Where(p => p.Key != KlintProgram).ToArray();

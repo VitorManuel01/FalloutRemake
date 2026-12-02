@@ -6,11 +6,11 @@ using FalloutRemake.Runtime;
 /// AI audit (02/12/2026) on the installed data: Jordan (acjordan), Feargus (aceric) and a villager (acvillgr) talk on their
 /// own INT. Jordan's talk_p_proc offers the training (Node002), Node003 gives +10 Melee, LVAR 7 = 1 and 8 hours, then he
 /// only floats 102; a ported training (saved flag) seeds LVAR 7. Feargus floats 101–103 with the well broken and 104,
-/// then 104–106, once it is fixed (MVAR 4). A villager opens Node001. A save/load keeps it all.
+/// then 104–106, once it is fixed (MVAR 4). A villager and a warrior (acwarior) open their Node001. A save/load keeps it all.
 /// </summary>
 public static class ArroyoVillageTalkReport
 {
-    const int JordanList = 213, FeargusList = 216, VillagerList = 9;
+    const int JordanList = 213, FeargusList = 216, VillagerList = 9, WarriorList = 8;
 
     public static object Create(GameData data)
     {
@@ -20,7 +20,7 @@ public static class ArroyoVillageTalkReport
         var profile = ScriptDialogueProfile.Create(data);
         ArroyoQuestProfile Quests(MapDocument map) => ArroyoQuestProfile.Create(map, data.Read);
         var prototypes = new PrototypeCatalog(new ResourceCatalog(data.Read));
-        foreach (string path in new[] { ScriptDialogueProfile.JordanProgram, ScriptDialogueProfile.FeargusProgram, ScriptDialogueProfile.VillagerProgram })
+        foreach (string path in new[] { ScriptDialogueProfile.JordanProgram, ScriptDialogueProfile.FeargusProgram, ScriptDialogueProfile.VillagerProgram, ScriptDialogueProfile.WarriorProgram })
             if (profile.Program(path) == null) throw new InvalidOperationException($"{path} is not a verified speaker on these data.");
         WorldSession Fresh()
         {
@@ -135,6 +135,28 @@ public static class ArroyoVillageTalkReport
         }
         Settled(asked, "The villager");
 
+        // 4b. A warrior: Node001 (the season's line or 152) offers 153-155; each is answered (156, 180, 159) and left by
+        // its goodbye (158, 182, 160 or "never mind").
+        MapObject warrior = Bound(world, ScriptDialogueProfile.WarriorProgram);
+        var hello = Talk(world, warrior);
+        string[] questions = new[] { 153, 154, 155 }.Select(id => Msg(WarriorList, id)).ToArray();
+        if (!hello.Open || !seasons.Select(id => Msg(WarriorList, id)).Contains(hello.Reply) || !hello.Options.SequenceEqual(questions))
+            throw new InvalidOperationException($"The warrior's Node001 diverged: {hello.Stop} {hello.ReplyMessage} [{string.Join(" | ", hello.Options)}] {hello.Problem}");
+        var warriorNodes = new List<object> { new { hello.Reply, hello.Options } };
+        string[] expected = new[] { 156, 180, 159 }.Select(id => Msg(WarriorList, id)).ToArray();
+        string[] goodbyes = new[] { 158, 160, 162, 166, 171, 182 }.Select(id => Msg(WarriorList, id)).ToArray();
+        for (int question = 0; question < questions.Length; question++)
+        {
+            var opening = question == 0 ? hello : Talk(world, warrior);
+            var answer = world.ChooseScriptTalk(question)!;
+            warriorNodes.Add(new { Asked = opening.Options[question], answer.Reply, answer.Options });
+            if (answer.Reply != expected[question])
+                throw new InvalidOperationException($"The warrior answered \"{answer.Reply}\" to \"{questions[question]}\", not \"{expected[question]}\".");
+            int leave = Array.FindIndex(answer.Options, goodbyes.Contains);
+            if (leave < 0) throw new InvalidOperationException($"The warrior's answer offers no goodbye: [{string.Join(" | ", answer.Options)}].");
+            Settled(world.ChooseScriptTalk(leave)!, "The warrior");
+        }
+
         // 5. Save and load keep the training, Feargus's thanks and the villager's locals.
         var restored = WorldSession.Restore(Load, ArroyoPrologue.Maps, CheckpointFile.Decode(CheckpointFile.Encode(world.Capture(catalog.Source.Sha256))),
             catalog.Source.Sha256, 3, runtimePrototype: prototypes.Get, scriptProfile: () => profile, questProfile: Quests);
@@ -149,6 +171,7 @@ public static class ArroyoVillageTalkReport
                 Again = again.Floats.Select(f => f.Text).ToArray(), LegacySeeded = true },
             Feargus = new { feargus.Key, Broken = broken, Fixed = thanks },
             Villager = new { villager.Key, Nodes = nodes },
+            Warrior = new { warrior.Key, Nodes = warriorNodes },
             RestoredEqual = equal,
         };
     }
