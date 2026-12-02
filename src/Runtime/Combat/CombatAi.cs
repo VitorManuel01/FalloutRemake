@@ -584,6 +584,34 @@ public static class CombatAi
                     if (movement <= 0 || movement + Distance(target) - 1 < 5 && Rating(actor) < Rating(target)) MoveAway(target, 10);
                     break;
             }
+            // _cai_perform_distance_prefs ends by stepping out of a stronger friend's line of fire, with all its AP.
+            if (target != null && !actor.Immobile && session.Active == actor && Retarget(target, actor.Hex) is int aside && aside != actor.Hex)
+                Walk(aside, actor.ActionPoints);
+        }
+
+        /// <summary>
+        /// CE _cai_retargetTileFromFriendlyFire for a move toward <paramref name="tile"/>: the living teammates in the list
+        /// whose last target is this one and whose rating is at least the actor's, nearest first; the first whose attack would
+        /// strike the actor (<see cref="CombatSession.AttackWouldIntersect"/>; the actor's own hex counts, not the tile) gives
+        /// the two hexes beside the tile 60 degrees off its facing, and the unblocked one nearest the tile is taken. IN 0 or
+        /// less never retargets. The tile is kept otherwise.
+        /// </summary>
+        int Retarget(CombatantState target, int tile)
+        {
+            if (!HexNavigation.Valid(tile) || actor.Stats.Special.Intelligence <= 0) return tile;
+            int rating = Rating(actor);
+            CombatantState? inLine = InList.Where(c => c.Alive && c.Team == actor.Team && c.LastTarget == target.Id && c != actor && Rating(c) >= rating)
+                .OrderBy(c => Distance(c)).FirstOrDefault(c => session.AttackWouldIntersect(c, target, actor));
+            if (inLine == null) return tile;
+            int best = tile, nearest = int.MaxValue;
+            foreach (int beside in new[] { (inLine.Rotation + 1) % 6, (inLine.Rotation + 5) % 6 }.Select(r => OriginalPathfinder.TileInDirection(tile, r, 1)))
+            {
+                // _obj_blocking_at(nullptr, ...): anything standing there, the actor included.
+                if (beside == actor.Hex || !Movement.Passable(beside, actor)) continue;
+                int distance = FalloutGrid.Distance(tile, beside);
+                if (distance < nearest) (best, nearest) = (beside, distance);
+            }
+            return best;
         }
 
         // _ai_try_attack: the held weapon's mode, then up to 10 tries; a missing reach or a blocked line means closing in.
@@ -888,6 +916,7 @@ public static class CombatAi
                 if (allies.Length > 0 && TryFlankingRoute(target, allies, actionPoints)) return 0;
             }
             int goal = target.Hex;
+            bool retarget = true;
             if (PathTo(goal) == null)
             {
                 int? stepPast = null;
@@ -897,8 +926,10 @@ public static class CombatAi
                     if (stepPast == null && Movement.CritterAt(hex, actor) && !NonCritterBlocks(hex)) { stepPast = hex; return false; }
                     return true;
                 }
-                if (PathTo(goal, AiBlocked) == null && stepPast is int blocker) goal = blocker;
+                if (PathTo(goal, AiBlocked) == null && stepPast is int blocker) { goal = blocker; retarget = false; }
             }
+            // Toward the target itself, a stronger friend's line of fire moves the goal aside (_cai_retargetTileFromFriendlyFire).
+            if (retarget) goal = Retarget(target, goal);
             Walk(goal, actionPoints);
             return 0;
         }

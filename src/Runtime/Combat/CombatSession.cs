@@ -739,7 +739,14 @@ public sealed partial class CombatSession : ICombatSession
     /// when <paramref name="movesAway"/> (_ai_try_attack then steps back), else unsafe. A burst: a simulated spray at the
     /// torso is unsafe when it would strike a friend. Other attacks are safe.
     /// </summary>
-    internal bool WeaponEndangersFriends(CombatantState actor, CombatantState target, bool movesAway, out int safeDistance)
+    internal bool WeaponEndangersFriends(CombatantState actor, CombatantState target, bool movesAway, out int safeDistance) =>
+        WeaponEndangersFriends(actor, target, movesAway, out safeDistance, null);
+
+    /// <summary>
+    /// The same with CE's attackerFriend (_combatTestIncidentalHit): also unsafe when <paramref name="attackerFriend"/> stands
+    /// nearer the target than the radius, or among those a simulated burst strikes.
+    /// </summary>
+    internal bool WeaponEndangersFriends(CombatantState actor, CombatantState target, bool movesAway, out int safeDistance, CombatantState? attackerFriend)
     {
         safeDistance = 0;
         CombatWeapon weapon = actor.Weapon;
@@ -749,6 +756,7 @@ public sealed partial class CombatSession : ICombatSession
         {
             int intelligence = actor.Stats.Special.Intelligence;
             if (intelligence < 5) radius = Math.Max(0, radius - (5 - intelligence));
+            if (attackerFriend != null && FalloutGrid.Distance(target.Hex, attackerFriend.Hex) < radius) return true;
             if (_combatants.Any(c => Friend(c) && FalloutGrid.Distance(target.Hex, c.Hex) < radius))
                 return true;
             int own = FalloutGrid.Distance(target.Hex, actor.Hex);
@@ -760,7 +768,19 @@ public sealed partial class CombatSession : ICombatSession
         if (!weapon.Burst || weapon.Rounds <= 0) return false;
         LineOfFire.Blocked(actor, target, out int crowd);
         var spray = Spray(actor, target, DetermineToHit(actor, target, HitLocation.Torso, crittersOnLine: crowd).Chance);
-        return spray.Others.Any(o => Friend(o.Critter));
+        return attackerFriend != null && spray.Others.Any(o => o.Critter == attackerFriend) || spray.Others.Any(o => Friend(o.Critter));
+    }
+
+    /// <summary>
+    /// CE _cai_attackWouldIntersect: <paramref name="attacker"/>, holding a weapon, would strike <paramref name="friend"/> going
+    /// for <paramref name="defender"/>: the friend is the first thing its line of fire meets, or its weapon is unsafe for the
+    /// friend (_combatTestIncidentalHit: in a blast's reach or a burst's lines).
+    /// </summary>
+    internal bool AttackWouldIntersect(CombatantState attacker, CombatantState defender, CombatantState friend)
+    {
+        if (!attacker.Weapon.IsItem || Range(attacker) < 1) return false;
+        if (LineOfFire.First(attacker.Hex, defender.Hex, attacker, attacker)?.Combatant == friend) return true;
+        return WeaponEndangersFriends(attacker, defender, false, out _, friend);
     }
 
     /// <summary>The items lying on the fight's map, as the world has them now (_ai_search_environ); null for none.</summary>

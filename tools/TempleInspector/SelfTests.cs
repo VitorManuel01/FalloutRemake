@@ -229,6 +229,7 @@ internal static class SelfTests
             WorldFirearmTests.Run(Check);
             AiFirearmTests.Run(Check);
             AiWeaponChoiceTests.Run(Check);
+            AiFriendlyFireTests.Run(Check);
             AiDrugTests.Run(Check);
             WorldCritterDrugTests.Run(Check);
             AiGroundItemTests.Run(Check);
