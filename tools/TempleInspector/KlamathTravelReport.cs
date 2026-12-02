@@ -1133,14 +1133,21 @@ public static class KlamathTravelReport
                 if (rocketHit is not { DamageRoll: 30, Damage: 30, ActionPointsSpent: 3 } || spent is not { Rounds: 1, Left: 5 })
                     throw new InvalidOperationException("The sentry's first turn did not use the native explosive shot against the player. "
                         + string.Join<CombatEvent>(" | ", botTurn));
+                // The rocket bursts too (attackCompute): its misses fly on to the cave wall beside the dude and their blasts would
+                // finish him at 3 HP. He is kept standing so the fight can show the sentry's corpse and XP.
+                if (botTurn.OfType<WeaponExploded>().FirstOrDefault(b => b.AttackerId == bot.Id) is not { Radius: 3, CenterHex: var firstBlast } || firstBlast != engagedAt.Hex && firstBlast != fight.Get("player").Hex)
+                    throw new InvalidOperationException("The sentry's rocket did not burst on the player.");
+                fight.Cheats = new CombatCheats(PlayerInvulnerable: true);
                 int sentryXp = world.Experience;
                 int actions = KlamathTalkReport.FightToCompletion(fight, dice, (_, foes) => foes.SingleOrDefault(c => c.Id == sentry.Key));
+                int sentryBlasts = fight.Log.OfType<WeaponExploded>().Count(b => b.AttackerId == bot.Id);
                 var death = fight.Log.OfType<CombatantDied>().SingleOrDefault(d => d.CombatantId == sentry.Key);
                 if (!fight.Turn.Over || death is not { KillerId: "player", Experience: sentryAward }
                     || world.CommitCombat(fight) != CombatCommitStatus.Ready || world.Experience != sentryXp + sentryAward
                     || world.MaxHitPoints - world.HitPoints != startingDamage + rocketHit.Damage)
                     throw new InvalidOperationException($"The native sentry fight did not apply the rocket hit, corpse and {sentryAward} XP ({actions} actions). "
-                        + string.Join(" | ", fight.Log.OfType<AttackResolved>().TakeLast(4)));
+                        + string.Join(" | ", fight.Log.OfType<AttackResolved>().TakeLast(4)) + " || "
+                        + string.Join<CombatEvent>(" | ", fight.Log.Where(e => e is WeaponExploded or CombatantDied or StrayHit or CombatantMoved)));
 
                 var body = world.Defeated.Single(d => d.Map == caveMap && d.Key == sentry.Key);
                 var launcherItem = sentry.Inventory.Single(i => i.Object.Header.Pid == rocketLauncher).Object;
@@ -1176,7 +1183,7 @@ public static class KlamathTravelReport
                     throw new InvalidOperationException("Reload returned the native armory's looted gear to its original container.");
                 var sentryResult = new { Status = "TOXIC_SENTRY_OK", Key = sentry.Key, EngagedAt = engagedAt, Team = bot.Team, AiPacket = bot.Ai?.Number,
                     RocketHit = rocketHit, InitialAmmo = launcher.Rounds, Spent = spent, FinalLoad = new { finalLoad.AmmoPid, finalLoad.Rounds },
-                    Reloaded = fight.Log.OfType<WeaponReloaded>().Where(a => a.CombatantId == bot.Id).ToArray(), Actions = actions,
+                    Reloaded = fight.Log.OfType<WeaponReloaded>().Where(a => a.CombatantId == bot.Id).ToArray(), Actions = actions, RocketBlasts = sentryBlasts,
                     Experience = sentryAward, Body = body, CorpseEquipmentUnavailable = true, Armory = armory.Key,
                     Loot = equipment.Select(i => new { i.Object.Key, i.Object.Header.Pid }).ToArray(), Restored = true };
 

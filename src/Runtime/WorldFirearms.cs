@@ -122,7 +122,7 @@ public sealed partial class WorldSession
     /// every weapon it carries, in inventory order and the held one included, with its load, other mode, price with that
     /// load (itemGetCost), the units of the stack and whether the critter's art has each mode's animation; the key of the held
     /// one; and whether its art has the bare-handed punch. Left out as <see cref="CritterArms"/> leaves them out: flamers,
-    /// grenades, stacks of guns sharing one load, loads the game cannot read. Without the art index every animation counts as
+    /// stacks of guns sharing one load, loads the game cannot read. Without the art index every animation counts as
     /// present.
     /// </summary>
     internal void EquipCarriedWeapons(CombatantState foe, int map, MapObject critter, int fid)
@@ -160,8 +160,8 @@ public sealed partial class WorldSession
     /// <summary>
     /// A weapon item as the AI weighs it: its modes with its load, its price with that load (itemGetCost), ITEM_HIDDEN, the
     /// units of its stack and, for <paramref name="holder"/>, whether its art has each mode's animation. Null for what the
-    /// fight does not model: flamers, grenades, a stack of guns sharing one load (<paramref name="stack"/> above 1), a load
-    /// the game cannot read.
+    /// fight does not model: flamers, a stack of guns sharing one load (<paramref name="stack"/> above 1), a load the game
+    /// cannot read. Grenades count: their blast is modeled (<see cref="CombatWeapon.Explodes"/>).
     /// </summary>
     internal CarriedWeapon? CarriedWeaponOf(int map, string key, MapObject item, Prototype? prototype, int units, int stack, CombatantState? holder)
     {
@@ -171,8 +171,7 @@ public sealed partial class WorldSession
         try
         {
             data = WeaponPrototypeData.Read(prototype);
-            if (data.PrimaryMode == WeaponAttackMode.Flame || data.PrimaryMode == WeaponAttackMode.Throw && Grenade(data)
-                || data.AmmoCapacity > 0 && stack != 1) return null;
+            if (data.PrimaryMode == WeaponAttackMode.Flame || data.AmmoCapacity > 0 && stack != 1) return null;
             primary = LoadedWeapon(map, item, data, second: false);
         }
         catch (InvalidDataException) { return null; }
@@ -193,9 +192,20 @@ public sealed partial class WorldSession
         };
     }
 
-    // _action_ranged's isGrenade (with sfall): a thrown weapon of explosion, plasma or EMP damage explodes where it lands;
-    // the AI does not throw those here.
+    // _action_ranged's isGrenade (with sfall): a thrown weapon of explosion, plasma or EMP damage explodes where it lands.
     private static bool Grenade(WeaponPrototypeData data) => data.DamageType is (int)DamageType.Explosion or (int)DamageType.Plasma or (int)DamageType.Emp;
+
+    /// <summary>A weapon that throws as a grenade: the dude's units are spent in their blast, which a save records as consumed.</summary>
+    private static bool ThrownGrenade(Prototype? prototype)
+    {
+        if (prototype is not { Type: 0, Subtype: WeaponPrototypeData.Subtype }) return false;
+        try
+        {
+            WeaponPrototypeData data = WeaponPrototypeData.Read(prototype);
+            return (data.PrimaryMode == WeaponAttackMode.Throw || data.SecondaryMode == WeaponAttackMode.Throw) && Grenade(data);
+        }
+        catch (InvalidDataException) { return false; }
+    }
 
     /// <summary>CE ITEM_HIDDEN (item extended flags): an item the inventory never shows, such as a creature's natural weapon.</summary>
     public const int HiddenItemFlag = 0x08000000;
@@ -203,8 +213,7 @@ public sealed partial class WorldSession
     /// <summary>
     /// A map critter's arms for a fight (CE critterGetItem2): the first item it holds in its right hand when that is a weapon
     /// the fight models, with its load and other mode, and the ammunition it carries, in inventory order. Null, so it strikes
-    /// with its own blow, for nothing held, a flamer, a grenade (its blast is not modeled for critters), a stack of guns sharing
-    /// one load, or a load the game cannot read.
+    /// with its own blow, for nothing held, a flamer, a stack of guns sharing one load, or a load the game cannot read.
     /// </summary>
     internal (CombatWeapon Weapon, CombatWeapon? Second, CombatAmmo[] Ammunition)? CritterArms(int map, MapObject critter)
     {
@@ -220,7 +229,7 @@ public sealed partial class WorldSession
         CombatWeapon? weapon, second = null;
         try { weapon = LoadedWeapon(map, held.Object, data, second: false); }
         catch (InvalidDataException) { return null; }
-        if (weapon == null || weapon.AttackType == WeaponAttackType.Throw && Grenade(data)) return null;
+        if (weapon == null) return null;
         try { second = LoadedWeapon(map, held.Object, data, second: true) is { IsSecondary: true } other ? other : null; }
         catch (InvalidDataException) { }
         CombatAmmo[] ammunition = critter.Inventory.Where(e => (remaining == null || remaining.Contains(e.Object.Key))

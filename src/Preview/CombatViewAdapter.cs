@@ -781,14 +781,24 @@ public partial class TemplePreview
                     RefreshGroundItems();
                     SpawnThrownSpearFlight(thrown, lastAttackDelay);
                     if (thrown.AttackerId == "player") RefreshDoorAction();
-                    string impactDetail = thrown.Impact switch
+                    string impactDetail = thrown.Spent ? $"explodiu no hex {thrown.LandingHex}" : thrown.Impact switch
                     {
                         ThrownImpactKind.ThinMetalWall => $"fincou na estrutura metálica no hex {thrown.LandingHex}",
                         ThrownImpactKind.ThickStoneWall => $"ricocheteou na parede de pedra e caiu no hex {thrown.LandingHex}",
                         _ => $"caiu no hex {thrown.LandingHex}"
                     };
                     lines.Add($"{CombatName(thrown.AttackerId)} arremessou {(thrown.AttackerId == "player" ? "a arma" : "")}: {impactDetail}"
-                        + (thrown.AttackerId == "player" ? " · clique nela para recolher" : "")); break;
+                        + (thrown.AttackerId == "player" && !thrown.Spent ? " · clique nela para recolher" : "")); break;
+                case WeaponExploded exploded:
+                    foreach (ExplosionHit struck in exploded.Backwash is { } own ? exploded.Hits.Append(own) : exploded.Hits)
+                    {
+                        if (struck.HitPoints <= 0 && !struck.TargetId.Equals("player", StringComparison.Ordinal)) handledDeaths.Add(struck.TargetId);
+                        ScheduleExtraImpact(exploded.AttackerId, struck.TargetId, struck.Damage, struck.HitPoints, BlastDelay(lastAttackDelay));
+                    }
+                    ScheduleWeaponBlast(exploded, BlastDelay(lastAttackDelay));
+                    lines.Add($"Explosão no hex {exploded.CenterHex} (raio {exploded.Radius})"
+                        + string.Concat(exploded.Hits.Select(h => $" · {CombatName(h.TargetId)} −{h.Damage} HP ({h.HitPoints} HP)"))
+                        + (exploded.Backwash is { } back ? $" · retorno em {CombatName(back.TargetId)} −{back.Damage} HP ({back.HitPoints} HP)" : "")); break;
                 case StrayHit stray:
                     if (stray.TargetHitPoints <= 0 && !stray.TargetId.Equals("player", StringComparison.Ordinal))
                         handledDeaths.Add(stray.TargetId);
@@ -995,6 +1005,10 @@ public partial class TemplePreview
                     : $"{roundTag} {CombatName(sting.TargetId)}: resistiu ao veneno (Sorte {sting.LuckRoll} <= {sting.Needed})";
             case PoisonDamage pd:
                 return $"{roundTag} {CombatName(pd.CombatantId)}: veneno causou {pd.Lost} de dano (HP {pd.HitPoints}, nível {pd.Level})";
+            case WeaponExploded exploded:
+                return $"{roundTag} {CombatName(exploded.AttackerId)}: explosão no hex {exploded.CenterHex} (raio {exploded.Radius}, {exploded.DamageType})"
+                    + (exploded.Hits.Length == 0 ? ": sem atingidos" : ": " + string.Join("; ", exploded.Hits.Select(h => $"{CombatName(h.TargetId)} bruto {h.DamageRoll} -> {h.Damage} dano (HP {h.HitPoints})")))
+                    + (exploded.Backwash is { } own ? $" · retorno: bruto {own.DamageRoll} -> {own.Damage} dano (HP {own.HitPoints})" : "");
             case ExplosionTriggered blast:
                 return blast.Hits.Length == 0
                     ? $"{roundTag} Explosão no hex {blast.CenterHex} (raio {blast.Radius}): sem atingidos"
@@ -1022,6 +1036,22 @@ public partial class TemplePreview
         main.RotationDegrees = new Vector3(0, 0, 90);
         main.Position = new Vector3(0, .25f - body.Position.Y, 0);
         main.MaterialOverride = EntityMaterial("5b3a33");
+    }
+
+    // The blast goes off once the grenade or rocket has flown (the attack's own impact delay plus a short flight).
+    private double BlastDelay(double attackDelay) => Math.Max(0.15, attackDelay) + 0.3 / EffectiveAnimationSpeed;
+
+    /// <summary>
+    /// A grenade's or rocket's blast (<see cref="WeaponExploded"/>): the FO4 explosion VFX and sound the placed explosives use
+    /// (<see cref="SpawnExplosionVfx"/>), on the center hex. Plasma and EMP grenades share it (CE draws them with other FRMs).
+    /// </summary>
+    private void ScheduleWeaponBlast(WeaponExploded blast, double delay)
+    {
+        if (_layout == null || _campaign == null || !HexNavigation.Valid(blast.CenterHex)) return;
+        Vector3 position = Point(FalloutGrid.HexCenter(blast.CenterHex) - _layout.Origin, 0f);
+        int map = _campaign.CurrentMap, elevation = _elevation;
+        void Detonate() { PlayExplosionSfx(false); SpawnExplosionVfx(position, false, map, elevation); }
+        if (AnimateCombat) SchedulePresentation(delay, Detonate); else Detonate();
     }
 
     private void ScheduleExtraImpact(string attackerId, string targetId, int damage, int targetHpAfter, double impactDelay)

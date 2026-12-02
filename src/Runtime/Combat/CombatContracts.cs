@@ -108,7 +108,10 @@ public sealed record CritterPickedUp(string CombatantId, string ItemKey, int Pid
 public sealed record CritterTookDrug(string CombatantId, string ItemKey, int Pid, int HitPoints, int ActionPointsSpent) : CombatEvent;
 public enum ThrownImpactKind { Ground, CritterHit, ThickStoneWall, ThinMetalWall, SceneryObstacle }
 
-/// <summary>A thrown weapon left the attacker's hand and lies on <paramref name="LandingHex"/> (CE _action_ranged).</summary>
+/// <summary>
+/// A thrown weapon left the attacker's hand and lies on <paramref name="LandingHex"/> (CE _action_ranged), or burst there
+/// and is gone (<paramref name="Spent"/>, a grenade).
+/// </summary>
 public sealed record WeaponThrown(
     string AttackerId,
     string Weapon,
@@ -118,12 +121,20 @@ public sealed record WeaponThrown(
     ThrownImpactKind Impact = ThrownImpactKind.Ground,
     string? ObstacleKey = null,
     int? ObstacleHex = null,
-    int? WeaponPid = null) : CombatEvent;
+    int? WeaponPid = null,
+    bool Spent = false) : CombatEvent;
 /// <summary>A spear trap reached by a combatant's step (spatial_p_proc): noticed, dodged or hit, and where its spear lands.</summary>
 public sealed record TrapTriggered(string CombatantId, int Sid, TrapEventKind Kind, int Damage, int? SpearLanding) : CombatEvent;
 public sealed record ExplosionHit(string TargetId, int DamageRoll, int Damage, int HitPoints);
 /// <summary>A placed explosive detonated at <paramref name="CenterHex"/> (CE _queue_do_explosion / _action_explode).</summary>
 public sealed record ExplosionTriggered(int CenterHex, int Radius, ExplosionHit[] Hits) : CombatEvent;
+/// <summary>
+/// A grenade or rocket burst at <paramref name="CenterHex"/> (attackCompute's _compute_explosion_on_extras): the others
+/// within <paramref name="Radius"/> it struck, and the attacker's own backwash (<paramref name="Backwash"/> null when it
+/// stood clear) with its HP after.
+/// </summary>
+public sealed record WeaponExploded(string AttackerId, int? WeaponPid, DamageType DamageType, int CenterHex, int Radius, ExplosionHit[] Hits,
+    ExplosionHit? Backwash) : CombatEvent;
 /// <summary>A missed shot or throw flew on and struck someone else (attackCompute's accidental target).</summary>
 public sealed record StrayHit(string AttackerId, string TargetId, int DamageRoll, int Damage, int TargetHitPoints) : CombatEvent;
 /// <summary>A weapon that takes ammunition spent rounds on an attack (CE _combat_anim_finished): how many and how many are left.</summary>

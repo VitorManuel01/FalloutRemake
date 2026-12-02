@@ -38,10 +38,11 @@ public sealed class CombatGroundItem
     }
 }
 
-public enum CritterItemMoveKind { PickUp, Throw, Drug }
+public enum CritterItemMoveKind { PickUp, Throw, Drug, Spend }
 
 /// <summary>
 /// One change an AI critter made to the items of the fight, in the order it happened, applied with the fight: it picked
-/// up a ground item, threw a unit of a weapon (landing on <see cref="LandingHex"/>), or took a unit of a drug.
+/// up a ground item, threw a unit of a weapon (landing on <see cref="LandingHex"/>), took a unit of a drug, or threw a
+/// grenade that burst (the unit is gone).
 /// </summary>
 public sealed record CritterItemMove(CritterItemMoveKind Kind, string CritterId, string ItemKey, int Quantity, int LandingHex = -1, int Elevation = 0);

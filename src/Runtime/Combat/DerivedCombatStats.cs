@@ -235,6 +235,24 @@ public sealed record CombatWeapon(string Name, int? Pid, WeaponAttackType Attack
     /// <summary>A thrown attack: the weapon itself leaves the hand and lands where the throw ends.</summary>
     public bool Throws => AttackType == WeaponAttackType.Throw;
 
+    /// <summary>CE gGrenadeExplosionRadius and gRocketExplosionRadius (no sfall override).</summary>
+    public const int GrenadeRadius = 2, RocketRadius = 3;
+    /// <summary>CE attackCompute's isGrenade: a throw that deals explosion, plasma or EMP damage (weaponIsGrenade).</summary>
+    public bool Grenade => Throws && DamageType is DamageType.Explosion or DamageType.Plasma or DamageType.Emp;
+    /// <summary>
+    /// attackCompute's blast (_compute_explosion_on_extras): a grenade, or a shot or throw dealing explosion damage. Bursts,
+    /// blows and natural attacks are left out (FO2 has no such weapon; CE would center a missed blow on no tile).
+    /// </summary>
+    public bool Explodes => IsItem && !Burst && (Grenade || IsRanged && DamageType == DamageType.Explosion);
+    /// <summary>Hexes the blast reaches: 2 for a grenade, 3 otherwise (_compute_explosion_on_extras); 0 for no blast.</summary>
+    public int BlastRadius => !Explodes ? 0 : Grenade ? GrenadeRadius : RocketRadius;
+    /// <summary>
+    /// CE weaponGetDamageRadius, which the AI's safety check reads: a single shot of explosion damage (the rocket's 3) or a
+    /// grenade (2); 0 otherwise.
+    /// </summary>
+    public int DamageRadius => AttackType == WeaponAttackType.Ranged && !Burst && DamageType == DamageType.Explosion ? RocketRadius
+        : Grenade ? GrenadeRadius : 0;
+
     /// <summary>PRO critical failure table row; -1 for natural attacks and bare hands (CE weaponGetCriticalFailureType of no weapon).</summary>
     public int CriticalFailureType { get; init; } = -1;
     public bool TwoHanded { get; init; }

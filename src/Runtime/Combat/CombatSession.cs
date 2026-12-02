@@ -58,7 +58,7 @@ public sealed partial class CombatSession : ICombatSession
     /// hex and returns the blows the hands now give (the next unit of a stack stays in the hand, else the bare hand's blow).
     /// Without it the thrower falls back to its bare-handed blow.
     /// </summary>
-    internal Func<CombatantState, int, (CombatWeapon Active, CombatWeapon Other)?>? Thrown { get; set; }
+    internal Func<CombatantState, int, bool, (CombatWeapon Active, CombatWeapon Other)?>? Thrown { get; set; }
     /// <summary>
     /// The dude's sneak in this fight: watchers perceive it less (isWithinPerception), and the sneak event keeps rolling on
     /// the fight's game time (SneakNext is the next one).
@@ -476,6 +476,8 @@ public sealed partial class CombatSession : ICombatSession
         _strayObstacleKey = null;
         _strayObstacleHex = null;
         int? thrownPid = actor.Weapon.Pid;
+        // attackCompute takes the defender's tile and the distance before anything moves (a blast centers on the tile struck).
+        int targetHex = target.Hex, distance = FalloutGrid.Distance(actor.Hex, targetHex);
         int chance = preview.ToHit!.Chance, roll = _random.Between(1, 100), margin = chance - roll;
         bool hit = CombatResolver.Hits(chance, roll), critical = false, failure = false;
         // randomTranslateRoll: from game day 1 a second d100 may upgrade the hit (margin / 10 + Critical Chance - the
@@ -540,12 +542,101 @@ public sealed partial class CombatSession : ICombatSession
             _log.Add(new CombatantDied(target.Id, actor.Id, experience));
             CheckOver();
         }
-        if (actor.Weapon.IsRanged && !hit && !failure) StrayShot(actor, target, location);
+        // attackCompute: a missed shot flies on past the defender; a missed grenade lands near it (both may strike another).
+        CombatantState? struck = hit ? target : null;
+        if (actor.Weapon.IsRanged && !hit && !failure)
+            struck = StrayShot(actor, target, location, actor.Weapon.Grenade ? GrenadeLanding(targetHex, distance) : null);
+        // A blast follows a hit or a plain miss (a critical failure sets DAM_CRITICAL, and nothing flies): on the defender's
+        // tile, else where the miss ended.
+        int? blast = actor.Weapon.Explodes && !failure ? hit ? targetHex : _landing : null;
+        if (blast is int center) Explode(actor, center, struck);
         // _action_ranged: unless the throw failed critically, the weapon flies to the struck defender or the miss's
-        // landing hex and stays there.
-        if (actor.Weapon.Throws && !failure) Throw(actor, target, hit, thrownPid);
+        // landing hex and stays there; a grenade is spent in its blast (hideProjectile).
+        if (actor.Weapon.Throws && !failure) Throw(actor, target, hit, thrownPid, blast);
         failed = failure ? CriticalMiss(actor, criticalRoll, needed) : DamageFlags.None;
+        // Killed by its own backwash: its turn ends here, as after a fatal critical failure.
+        if (blast != null && !actor.Alive && !_over && Active == actor) EndTurn(actor);
         return 1;
+    }
+
+    /// <summary>
+    /// attackCompute for a missed grenade: 1 to distance / 2 hexes (at least 1; CE's randomBetween(1, 0) still rolls and
+    /// returns 1) from the defender, in a random direction.
+    /// </summary>
+    private int GrenadeLanding(int targetHex, int distance)
+    {
+        int throwDistance;
+        if (distance / 2 >= 1) throwDistance = _random.Between(1, distance / 2);
+        else { _random.Between(0, 1); throwDistance = 1; }
+        int rotation = _random.Between(0, 5);
+        return OriginalPathfinder.TileInDirection(targetHex, rotation, throwDistance);
+    }
+
+    /// <summary>CE explosionGetMaxTargets without sfall: the others one blast can strike.</summary>
+    public const int MaxBlastTargets = 6;
+
+    /// <summary>
+    /// The hexes _compute_explosion_on_extras visits, ring by ring out to <paramref name="radius"/>: each ring starts one hex
+    /// north-east of the last ring's start and walks clockwise (south-east first), turning every <c>ring</c> steps. The
+    /// center is not visited; the walk stops at the map's edge.
+    /// </summary>
+    internal static IEnumerable<int> BlastTiles(int center, int radius)
+    {
+        int ringFirst = center;
+        for (int ring = 1; ring <= radius; ring++)
+        {
+            if (FalloutGrid.Neighbor(ringFirst, 0) is not int first) yield break;
+            ringFirst = first;
+            int tile = first, rotation = 2;
+            yield return tile;
+            for (int index = 1; ; index++)
+            {
+                if (FalloutGrid.Neighbor(tile, rotation) is not int next) yield break;
+                if (next == ringFirst) break;
+                tile = next;
+                if (index % ring == 0) rotation = (rotation + 1) % 6;
+                yield return tile;
+            }
+        }
+    }
+
+    /// <summary>
+    /// CE _compute_explosion_on_extras after an attack: over <see cref="BlastTiles"/>, up to <see cref="MaxBlastTargets"/>
+    /// living critters other than the one struck, each with no scenery between it and the center (critters do not shield),
+    /// take the weapon's damage x2 at the torso (attackComputeDamage(1, 2)) and explosion knockback away from the attacker.
+    /// The attacker within reach takes it on its own DT and DR (DAM_BACKWASH), outside the count and without knockback.
+    /// The knockbacks are applied once the rings are read (CE moves nobody before the display).
+    /// </summary>
+    private void Explode(CombatantState actor, int center, CombatantState? struck)
+    {
+        int radius = actor.Weapon.BlastRadius;
+        var hits = new List<(CombatantState Critter, int Roll, int Damage)>();
+        (int Roll, int Damage)? backwash = null;
+        foreach (int tile in BlastTiles(center, radius))
+        {
+            if (hits.Count >= MaxBlastTargets) break;
+            CombatantState? critter = _combatants.FirstOrDefault(c => c.Alive && c.Hex == tile && c.Elevation == actor.Elevation && c != struck);
+            if (critter == null || LineOfFire.SceneryBetween(critter, center)) continue;
+            int damage = RoundsDamage(actor, critter, 1, DamageCalculator.NormalHitMultiplier, false, out int damageRoll);
+            if (critter == actor) backwash = (damageRoll, damage);
+            else if (!hits.Any(h => h.Critter == critter)) hits.Add((critter, damageRoll, CheatDamage(actor, critter, damage)));
+        }
+        foreach (var (critter, _, damage) in hits) critter.HitPoints = Math.Max(0, critter.HitPoints - damage);
+        if (backwash is { } own) actor.HitPoints = Math.Max(0, actor.HitPoints - own.Damage);
+        _log.Add(new WeaponExploded(actor.Id, actor.Weapon.Pid, actor.Weapon.DamageType, center, radius,
+            hits.Select(h => new ExplosionHit(h.Critter.Id, h.Roll, h.Damage, h.Critter.HitPoints)).ToArray(),
+            backwash is { } self ? new ExplosionHit(actor.Id, self.Roll, self.Damage, actor.HitPoints) : null));
+        foreach (var (critter, _, damage) in hits)
+        {
+            if (critter.Alive && damage > 0) ApplyKnockback(actor, critter, damage);
+            AfterAttack(actor, critter, damage);
+            Killed(actor, critter);
+        }
+        if (backwash != null && !actor.Alive && !_log.OfType<CombatantDied>().Any(d => d.CombatantId == actor.Id))
+        {
+            _log.Add(new CombatantDied(actor.Id, actor.Id, 0));
+            CheckOver();
+        }
     }
 
     /// <summary>
@@ -636,17 +727,40 @@ public sealed partial class CombatSession : ICombatSession
     }
 
     /// <summary>
-    /// CE _combat_safety_invalidate_weapon for a burst: a simulated spray at the torso; it is unsafe when it would strike a
-    /// living teammate other than the target whose DR x (the weapon's maximum - its DT) / 100 is above 0 (CE's own test).
-    /// Single shots are always safe; explosives (damage radius) are not modeled.
+    /// CE _combat_safety_invalidate_weapon with no safe distance asked: an attacker within the blast is unsafe too.
     /// </summary>
-    internal bool BurstEndangersFriends(CombatantState actor, CombatantState target)
+    internal bool WeaponEndangersFriends(CombatantState actor, CombatantState target) => WeaponEndangersFriends(actor, target, false, out _);
+
+    /// <summary>
+    /// CE _combat_safety_invalidate_weapon. A friend is a living teammate other than the attacker and the target, not its
+    /// own danger, whose DR x (the weapon's maximum - its DT) / 100 is above 0 (CE's own test). With a damage radius
+    /// (<see cref="CombatWeapon.DamageRadius"/>, IN below 5 taking 5 - IN off it): unsafe with a friend nearer the target
+    /// than the radius; with the attacker itself within it, safe at <paramref name="safeDistance"/> = radius - distance + 1
+    /// when <paramref name="movesAway"/> (_ai_try_attack then steps back), else unsafe. A burst: a simulated spray at the
+    /// torso is unsafe when it would strike a friend. Other attacks are safe.
+    /// </summary>
+    internal bool WeaponEndangersFriends(CombatantState actor, CombatantState target, bool movesAway, out int safeDistance)
     {
-        if (!actor.Weapon.Burst || actor.Weapon.Rounds <= 0) return false;
+        safeDistance = 0;
+        CombatWeapon weapon = actor.Weapon;
+        bool Friend(CombatantState c) => c.Team == actor.Team && c != actor && c != target && c.Alive && c.WhoHitMe != c.Id
+            && c.Stats.Resistance(weapon.DamageType) * (weapon.MaxDamage - c.Stats.Threshold(weapon.DamageType)) / 100 > 0;
+        if (weapon.DamageRadius is int radius and > 0)
+        {
+            int intelligence = actor.Stats.Special.Intelligence;
+            if (intelligence < 5) radius = Math.Max(0, radius - (5 - intelligence));
+            if (_combatants.Any(c => Friend(c) && FalloutGrid.Distance(target.Hex, c.Hex) < radius))
+                return true;
+            int own = FalloutGrid.Distance(target.Hex, actor.Hex);
+            if (own > radius) return false;
+            if (!movesAway) return true;
+            safeDistance = radius - own + 1;
+            return false;
+        }
+        if (!weapon.Burst || weapon.Rounds <= 0) return false;
         LineOfFire.Blocked(actor, target, out int crowd);
         var spray = Spray(actor, target, DetermineToHit(actor, target, HitLocation.Torso, crittersOnLine: crowd).Chance);
-        return spray.Others.Any(o => o.Critter.Team == actor.Team && o.Critter != actor && o.Critter != target && o.Critter.Alive && o.Critter.WhoHitMe != o.Critter.Id
-            && o.Critter.Stats.Resistance(actor.Weapon.DamageType) * (actor.Weapon.MaxDamage - o.Critter.Stats.Threshold(actor.Weapon.DamageType)) / 100 > 0);
+        return spray.Others.Any(o => Friend(o.Critter));
     }
 
     /// <summary>The items lying on the fight's map, as the world has them now (_ai_search_environ); null for none.</summary>
@@ -806,14 +920,19 @@ public sealed partial class CombatSession : ICombatSession
 
     // attackComputeDamage(attack, rounds, multiplier): a damage roll per round, each through DT and DR, then the dude's
     // after-bonus once.
-    private int RoundsDamage(CombatantState actor, CombatantState victim, int rounds, int multiplier, bool bypass)
+    private int RoundsDamage(CombatantState actor, CombatantState victim, int rounds, int multiplier, bool bypass) =>
+        RoundsDamage(actor, victim, rounds, multiplier, bypass, out _);
+
+    // The same, with the last round's damage roll.
+    private int RoundsDamage(CombatantState actor, CombatantState victim, int rounds, int multiplier, bool bypass, out int lastRoll)
     {
         var (min, max) = DamageCalculator.RollRange(actor, actor.Weapon);
         int threshold = DamageCalculator.Threshold(victim, actor.Weapon, bypass);
         int resistance = DamageCalculator.Resistance(victim, actor.Weapon, bypass, DamageCalculator.HasFinesse(actor));
         int total = 0, bonus = DamageCalculator.RollBonus(actor);
+        lastRoll = 0;
         for (int round = 0; round < rounds; round++)
-            total += DamageCalculator.Apply(_random.Between(min, max), actor.Weapon, threshold, resistance, multiplier, bonus);
+            total += DamageCalculator.Apply(lastRoll = _random.Between(min, max), actor.Weapon, threshold, resistance, multiplier, bonus);
         return total + DamageCalculator.AfterBonus(actor, victim);
     }
 
@@ -926,20 +1045,21 @@ public sealed partial class CombatSession : ICombatSession
 
     /// <summary>
     /// attackCompute after a plain ranged miss: the shot flies on _tile_num_beyond's distance (the weapon's range) past the
-    /// defender; the first obstacle on that stretch, else whatever blocks walkers where it lands, is struck instead (normal
-    /// damage, no critical). A wall only stops it. _check_ranged_miss never strikes anyone in CE (its final test is
-    /// inverted), so it is not reproduced.
+    /// defender (a grenade toward <paramref name="landing"/>); the first obstacle on that stretch, else whatever blocks
+    /// walkers where it lands, is struck instead (normal damage, no critical, explosion knockback). A wall only stops it.
+    /// _check_ranged_miss never strikes anyone in CE (its final test is inverted), so it is not reproduced. Returns the
+    /// critter struck, if any.
     /// </summary>
-    private void StrayShot(CombatantState actor, CombatantState target, HitLocation location)
+    private CombatantState? StrayShot(CombatantState actor, CombatantState target, HitLocation location, int? landing = null)
     {
-        _landing = OriginalStraightPath.TileBeyond(actor.Hex, target.Hex, Range(actor));
+        _landing = landing ?? OriginalStraightPath.TileBeyond(actor.Hex, target.Hex, Range(actor));
         CombatLineOfFire.Obstacle? struck = LineOfFire.Beyond(target, _landing);
         if (struck == null)
         {
             _strayImpact = ThrownImpactKind.Ground;
             _strayObstacleKey = null;
             _strayObstacleHex = null;
-            return;
+            return null;
         }
         _landing = struck.Hex;
         if (struck.Combatant is not { Alive: true } victim)
@@ -947,7 +1067,7 @@ public sealed partial class CombatSession : ICombatSession
             _strayImpact = struck.Source != null ? ClassifyThrownObstacle(struck.Source) : ThrownImpactKind.SceneryObstacle;
             _strayObstacleKey = struck.Source?.Key;
             _strayObstacleHex = struck.Hex;
-            return;
+            return null;
         }
         CoverResult cover = CoverAt(actor, victim);
         if (cover.Kind == CoverKind.Full)
@@ -958,7 +1078,7 @@ public sealed partial class CombatSession : ICombatSession
             _strayImpact = coverBlocker != null ? ClassifyThrownObstacle(coverBlocker) : ThrownImpactKind.ThickStoneWall;
             _strayObstacleKey = coverKey;
             _strayObstacleHex = _landing;
-            return;
+            return null;
         }
         _strayImpact = ThrownImpactKind.CritterHit;
         _strayObstacleKey = victim.Id;
@@ -969,6 +1089,7 @@ public sealed partial class CombatSession : ICombatSession
             DamageCalculator.RollBonus(actor), DamageCalculator.AfterBonus(actor, victim));
         victim.HitPoints = Math.Max(0, victim.HitPoints - damage);
         _log.Add(new StrayHit(actor.Id, victim.Id, damageRoll, damage, victim.HitPoints));
+        if (victim.Alive && damage > 0) ApplyKnockback(actor, victim, damage);
         AfterAttack(actor, victim, damage);
         if (!victim.Alive)
         {
@@ -977,6 +1098,7 @@ public sealed partial class CombatSession : ICombatSession
             _log.Add(new CombatantDied(victim.Id, actor.Id, experience));
             CheckOver();
         }
+        return victim;
     }
 
     private ThrownImpactKind ClassifyThrownObstacle(HexBlocker blocker)
@@ -1007,25 +1129,30 @@ public sealed partial class CombatSession : ICombatSession
         return fromHex;
     }
 
-    // The thrown weapon leaves the hand; the world places it and says what the hands hold now.
-    private void Throw(CombatantState actor, CombatantState target, bool hit, int? weaponPid)
+    // The thrown weapon leaves the hand; the world places it (or spends it, when it burst at <blast>) and says what the
+    // hands hold now.
+    private void Throw(CombatantState actor, CombatantState target, bool hit, int? weaponPid, int? blast = null)
     {
-        int landing = EnsureRecoverableLandingHex(actor, actor.Hex, hit ? target.Hex : _landing);
+        int landing = blast ?? EnsureRecoverableLandingHex(actor, actor.Hex, hit ? target.Hex : _landing);
         ThrownImpactKind impact = hit ? ThrownImpactKind.CritterHit : _strayImpact;
         string? obstacleKey = hit ? target.Id : _strayObstacleKey;
         int? obstacleHex = hit ? target.Hex : _strayObstacleHex;
         string weapon = actor.Weapon.Name;
-        if (actor.IsPlayer && Thrown?.Invoke(actor, landing) is var (active, other)) { actor.Weapon = active; actor.AlternateWeapon = other; }
+        if (actor.IsPlayer && Thrown?.Invoke(actor, landing, blast != null) is var (active, other)) { actor.Weapon = active; actor.AlternateWeapon = other; }
         else if (!actor.IsPlayer && actor.HeldItemKey is string key && actor.CarriedWeapons.FirstOrDefault(w => w.ItemKey == key) is { } carried)
         {
             // CE _action_ranged: itemRemove one unit, itemReplace puts the rest of the stack back in the hand. The unit lies
             // where it landed (applied with the fight); another critter may pick it up meanwhile.
             int thrown = actor.ThrownUnits[key] = actor.ThrownUnits.GetValueOrDefault(key) + 1;
             string groundKey = $"thrown:{_itemMoves.Count}";
-            _itemMoves.Add(new CritterItemMove(CritterItemMoveKind.Throw, actor.Id, key, 1, landing, actor.Elevation));
-            _thrownGround.Add(new CombatGroundItem(groundKey, landing, actor.Elevation, carried.Primary.Pid ?? 0, 1)
-                { Weapon = carried with { ItemKey = groundKey, Quantity = 1 }, AnimationCode = carried.Primary.AnimationCode,
-                  PrimaryMode = carried.PrimaryMode, SecondaryMode = carried.SecondaryMode });
+            if (blast != null) _itemMoves.Add(new CritterItemMove(CritterItemMoveKind.Spend, actor.Id, key, 1));
+            else
+            {
+                _itemMoves.Add(new CritterItemMove(CritterItemMoveKind.Throw, actor.Id, key, 1, landing, actor.Elevation));
+                _thrownGround.Add(new CombatGroundItem(groundKey, landing, actor.Elevation, carried.Primary.Pid ?? 0, 1)
+                    { Weapon = carried with { ItemKey = groundKey, Quantity = 1 }, AnimationCode = carried.Primary.AnimationCode,
+                      PrimaryMode = carried.PrimaryMode, SecondaryMode = carried.SecondaryMode });
+            }
             if (thrown >= carried.Quantity)
             {
                 actor.Weapon = actor.NaturalWeapon ?? CombatWeapon.Unarmed();
@@ -1033,7 +1160,7 @@ public sealed partial class CombatSession : ICombatSession
             }
         }
         else actor.Weapon = CombatWeapon.UnarmedFor(actor.Stats, 1, kick: actor.RightHandActive);
-        _log.Add(new WeaponThrown(actor.Id, weapon, landing, actor.Hex, target.Hex, impact, obstacleKey, obstacleHex, weaponPid));
+        _log.Add(new WeaponThrown(actor.Id, weapon, landing, actor.Hex, target.Hex, impact, obstacleKey, obstacleHex, weaponPid, Spent: blast != null));
     }
 
     /// <summary>

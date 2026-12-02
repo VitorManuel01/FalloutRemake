@@ -263,6 +263,7 @@ public sealed partial class WorldSession
                     break;
                 }
                 case CritterItemMoveKind.Drug:
+                case CritterItemMoveKind.Spend:
                     if (item is OwnItem mine) { if (!Current.Items.UseByCritter(mine.Critter, mine.ItemKey, move.Quantity)) Fail(); }
                     else if (item is StoredItemWith s)
                     {

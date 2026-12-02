@@ -351,6 +351,11 @@ try
         Console.WriteLine(JsonSerializer.Serialize(KlamathBrahminReport.Create(new GameData(args[1])), new JsonSerializerOptions { WriteIndented = true }));
         return 0;
     }
+    if (args.Length == 3 && args[2] == "--klamath-explosives-report")
+    {
+        Console.WriteLine(JsonSerializer.Serialize(KlamathExplosivesReport.Create(new GameData(args[1])), new JsonSerializerOptions { WriteIndented = true }));
+        return 0;
+    }
     if (args.Length == 3 && args[2] == "--klamath-followers-report")
     {
         Console.WriteLine(JsonSerializer.Serialize(KlamathFollowersReport.Create(new GameData(args[1])), new JsonSerializerOptions { WriteIndented = true }));

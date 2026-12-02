@@ -343,6 +343,7 @@ public sealed partial class WorldSession
                 case ExplosionTriggered x: blasted.AddRange(x.Hits.Where(h => h.HitPoints > 0 && h.TargetId != "player").Select(h => h.TargetId)); break;
                 case AttackResolved { AttackerId: "player", Damage: > 0 } a: hit.Add(a.TargetId); break;
                 case StrayHit { AttackerId: "player", Damage: > 0 } s: hit.Add(s.TargetId); break;
+                case WeaponExploded { AttackerId: "player" } w: hit.AddRange(w.Hits.Where(h => h.Damage > 0).Select(h => h.TargetId)); break;
                 case BurstFired { AttackerId: "player" } b:
                     if (b.MainHits > 0) hit.Add(b.TargetId);
                     hit.AddRange(b.Others.Where(o => o.Damage > 0).Select(o => o.TargetId)); break;

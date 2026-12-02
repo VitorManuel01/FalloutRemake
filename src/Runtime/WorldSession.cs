@@ -575,7 +575,8 @@ public sealed partial class WorldSession
     // Besides the dude's own (Healing Powder, RadAway, Rad-X: their verified PROs only), a companion played by its AI packet
     // takes the other drugs of its bag (_ai_check_drugs: Stimpak, Super Stimpak, ...).
     private static bool CanRestoreConsumedItem(Prototype? prototype) =>
-        HealingDrugProfile.Supported(prototype) || CompanionDrug(prototype) || RadiationDrugProfile.Supported(prototype) != null || MedicalKits.Supported(prototype) || IsAmmo(prototype) || prototype?.Pid == RubberBootsPid;
+        HealingDrugProfile.Supported(prototype) || CompanionDrug(prototype) || RadiationDrugProfile.Supported(prototype) != null || MedicalKits.Supported(prototype) || IsAmmo(prototype) || prototype?.Pid == RubberBootsPid
+        || ThrownGrenade(prototype);
 
     internal static bool CompanionDrug(Prototype? prototype) => prototype is { Type: 0, Subtype: DrugPrototypeData.Subtype }
         && prototype.Pid is not (HealingDrugProfile.Pid or RadiationDrugProfile.RadAwayPid or RadiationDrugProfile.RadXPid);

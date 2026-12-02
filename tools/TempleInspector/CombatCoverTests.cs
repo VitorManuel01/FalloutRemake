@@ -225,8 +225,8 @@ internal static class CombatCoverTests
                 $"Only the side victim is protected: friend={friendHex}, low={lowHex}, cover={protectedHit.Cover}, odds={open.Chance}/{protectedHit.Chance}, main={modern.Fight.CoverAt(modern.Hero, modern.Target).Kind}.");
             int roll = (open.Chance + protectedHit.Chance) / 2;
             baseline.Random.Percentile = roll; modern.Random.Percentile = roll;
-            Assert(baseline.Fight.BurstEndangersFriends(baseline.Hero, baseline.Target)
-                && !modern.Fight.BurstEndangersFriends(modern.Hero, modern.Target), "AI simulation uses the victim's actual cover.");
+            Assert(baseline.Fight.WeaponEndangersFriends(baseline.Hero, baseline.Target)
+                && !modern.Fight.WeaponEndangersFriends(modern.Hero, modern.Target), "AI simulation uses the victim's actual cover.");
             Assert(baseline.Hero.Weapon.Rounds == 30 && modern.Hero.Weapon.Rounds == 30 && modern.Friend.HitPoints == 500, "Simulation does not spend real ammunition or HP.");
             var exposed = baseline.Fight.Execute(CombatActionProposal.Attack("player", "target")).Events.OfType<BurstFired>().Single();
             var sheltered = modern.Fight.Execute(CombatActionProposal.Attack("player", "target")).Events.OfType<BurstFired>().Single();

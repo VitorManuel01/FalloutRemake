@@ -435,7 +435,7 @@ public static class CombatAi
             {
                 CombatWeapon held = actor.Weapon;
                 actor.Weapon = live;
-                try { return session.BurstEndangersFriends(actor, target); } finally { actor.Weapon = held; }
+                try { return session.WeaponEndangersFriends(actor, target); } finally { actor.Weapon = held; }
             }, session.Random.Between);
 
         /// <summary>
@@ -455,9 +455,9 @@ public static class CombatAi
             {
                 0 => true,
                 1 => session.Random.Between(1, ai.SecondaryFrequency) == 1,
-                2 => SecondChance() >= 85 && !session.BurstEndangersFriends(actor, target),
-                3 => SecondChance() >= 50 && !session.BurstEndangersFriends(actor, target),
-                4 => SecondChance() >= 95 && !session.BurstEndangersFriends(actor, target),
+                2 => SecondChance() >= 85 && !session.WeaponEndangersFriends(actor, target),
+                3 => SecondChance() >= 50 && !session.WeaponEndangersFriends(actor, target),
+                4 => SecondChance() >= 95 && !session.WeaponEndangersFriends(actor, target),
                 _ => (actor.Stats.Special.Intelligence < 6 || Distance(target) < 10) && session.Random.Between(1, ai.SecondaryFrequency) == 1
             };
             use = use && Prefers(ai, actor.Weapon.AttackType) && Distance(target) <= CombatSession.Range(actor)
@@ -596,10 +596,12 @@ public static class CombatAi
             // CE: armed, or a fair fist fight (a biped target that shows no weapon, and punch art), it keeps what it holds
             // unless the mode picked is unsafe (_combat_safety_invalidate_weapon); otherwise it looks for a weapon.
             int targetArt = target.Weapon.IsItem ? target.Weapon.AnimationCode : 0;
+            // Standing within its own blast, it keeps the weapon and steps back first (safeDistance, below).
+            int safeDistance = 0;
             if (actor.Weapon.IsItem || target.BodyType == BodyBiped && targetArt == 0 && actor.CanPunch)
             {
                 if (actor.Weapon.IsItem) PickHitMode(target);
-                if (session.BurstEndangersFriends(actor, target)) SwitchWeapons(target);
+                if (session.WeaponEndangersFriends(actor, target, movesAway: true, out safeDistance)) SwitchWeapons(target);
             }
             else SwitchWeapons(target);
             for (int attempt = 0; attempt < 10 && session.Active == actor; attempt++)
@@ -635,9 +637,19 @@ public static class CombatAi
                         taunt = false;
                         break;
                     case CombatActionStatus.Ready:
+                        // _ai_try_attack takes the accuracy, then steps back out of its own blast (_ai_move_away; a critter
+                        // told to stay gives up) and keeps the accuracy it had.
+                        int? heldAccuracy = null;
+                        if (safeDistance != 0)
+                        {
+                            heldAccuracy = Accuracy(target);
+                            if (ai.Distance == AiPacket.Stay) return;
+                            MoveAway(target, safeDistance);
+                            if (session.Active != actor) return;
+                        }
                         TryStepToPreAttackCover(target);
                         if (session.Active != actor) return;
-                        if (Accuracy(target) < ai.MinToHit)
+                        if ((heldAccuracy ?? Accuracy(target)) < ai.MinToHit)
                         {
                             if (actor.Immobile) return;
                             if (Accuracy(target, useDistance: false) < ai.MinToHit) { RunAway(target, "cannot possibly hit"); return; }
@@ -749,7 +761,7 @@ public static class CombatAi
                 .FirstOrDefault();
             if (best.Path == null || best.Path.Length == 0) return false;
             if (session.Execute(CombatActionProposal.MoveAlong(actor.Id, best.Path)).Status != CombatActionStatus.Ready) return false;
-            if (session.Active == actor && actor.Weapon.Burst && session.BurstEndangersFriends(actor, target)) UseMode(false);
+            if (session.Active == actor && actor.Weapon.Burst && session.WeaponEndangersFriends(actor, target)) UseMode(false);
             return true;
         }
 
@@ -780,7 +792,7 @@ public static class CombatAi
                 .FirstOrDefault();
             if (best.Path == null || best.Path.Length == 0) return;
             session.Execute(CombatActionProposal.MoveAlong(actor.Id, best.Path));
-            if (actor.Weapon.Burst && session.BurstEndangersFriends(actor, target)) UseMode(false);
+            if (actor.Weapon.Burst && session.WeaponEndangersFriends(actor, target)) UseMode(false);
         }
 
         void TrySeekPostAttackCover(CombatantState target)

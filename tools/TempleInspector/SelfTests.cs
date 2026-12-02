@@ -212,6 +212,7 @@ internal static class SelfTests
             KlamathTalkTests.Run(Check);
             DuelRulesTests.Run(Check);
             ThrowTests.Run(Check);
+            ExplosiveTests.Run(Check);
             StartingInventoryTests.Run(Check);
             ContainerStorageTests.Run(Check);
             ObjectPortraitTests.Run(Check);

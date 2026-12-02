@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using FalloutRemake.Runtime.Combat;
 
 namespace FalloutRemake.Preview;
@@ -22,6 +23,8 @@ public partial class TemplePreview
             : $"{CombatName(hit.AttackerId)} errou o ataque contra {CombatName(hit.TargetId)}."),
         WeaponThrown thrown => $"{CombatName(thrown.AttackerId)} arremessou a arma.",
         StrayHit stray => $"O arremesso atingiu {CombatName(stray.TargetId)} e causou {stray.Damage} pontos de dano.",
+        WeaponExploded blast => blast.Hits.Length == 0 && blast.Backwash == null ? "A explosão não atingiu ninguém."
+            : "A explosão atingiu " + string.Join(", ", blast.Hits.Append(blast.Backwash).OfType<ExplosionHit>().Select(h => $"{CombatName(h.TargetId)} ({h.Damage})")) + ".",
         WeaponReloaded => "Arma recarregada.",
         BurstFired burst => $"{CombatName(burst.AttackerId)} disparou uma rajada.",
         CombatantFleeing fleeing => $"{CombatName(fleeing.CombatantId)} foge.",

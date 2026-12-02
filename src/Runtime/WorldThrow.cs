@@ -90,12 +90,15 @@ public sealed partial class WorldSession
     // A hand that takes another item starts on its first attack.
     private void ResetModeIfChanged(Hand hand, HeldItem? held) { if (Held(hand) != held) { _secondMode.Remove(hand); _aimedMode.Remove(hand); } }
 
-    // The fight's player threw the weapon of its active hand: one unit lies on the landing hex, the hands strike with what is left.
-    private (CombatWeapon Active, CombatWeapon Other)? OnThrown(CombatantState player, int landing)
+    // The fight's player threw the weapon of its active hand: one unit lies on the landing hex (a grenade that burst is gone),
+    // the hands strike with what is left.
+    private (CombatWeapon Active, CombatWeapon Other)? OnThrown(CombatantState player, int landing, bool spent)
     {
         Hand hand = player.RightHandActive ? Hand.Right : Hand.Left;
         if (Held(hand) is not { } held || CarriedHeld(held) is not { } item || !_areas.TryGetValue(item.Map, out WorldArea? area)) return null;
-        if (area.Items.Drop(item.OwnerKey, held.ItemKey, new ActorLocation(CurrentMap, Location.Elevation, landing, 0)) != ItemUseStatus.Ready) return null;
+        ItemUseStatus status = spent ? area.Items.ConsumeCarried(item.OwnerKey, held.ItemKey, 1)
+            : area.Items.Drop(item.OwnerKey, held.ItemKey, new ActorLocation(CurrentMap, Location.Elevation, landing, 0));
+        if (status != ItemUseStatus.Ready) return null;
         return (HandWeapon(hand), HandWeapon(Other(hand)));
     }
 

@@ -89,6 +89,24 @@ public sealed class CombatLineOfFire
     }
 
     /// <summary>
+    /// CE _combat_is_shot_blocked(critter, its tile, <paramref name="to"/>, no target) for a blast: walking from the critter to
+    /// the center, anything but a critter blocks (the center's own blocker included).
+    /// </summary>
+    public bool SceneryBetween(CombatantState critter, int to)
+    {
+        ArgumentNullException.ThrowIfNull(critter);
+        int current = critter.Hex; object? previous = critter;
+        for (int guard = 0; guard < 400 && current != to; guard++)
+        {
+            Obstacle? obstacle = First(current, to, critter, previous);
+            if (obstacle == null) return false;
+            if (!obstacle.Critter) return true;
+            current = obstacle.Hex; previous = obstacle.Identity;
+        }
+        return false;
+    }
+
+    /// <summary>
     /// attackCompute after a plain ranged miss: the shot flies on to <paramref name="landing"/> (_tile_num_beyond); the first
     /// obstacle past the defender takes its place, else whatever blocks walkers on the landing hex (_obj_blocking_at).
     /// </summary>
