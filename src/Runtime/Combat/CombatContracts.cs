@@ -149,6 +149,8 @@ public sealed record CombatantFleeing(string CombatantId, string Reason) : Comba
 public enum AiMessageType { Run, Move, Attack, Miss, Hit }
 /// <summary>_combatai_msg: a critter's line from combatai.msg, with its packet's palette colors (_ai_print_msg floats it
 /// only while no other floating text shows).</summary>
+/// <summary>A line an attacker's combat_p_proc shows in the message window after a hit (display_msg; acgecko's sneer).</summary>
+public sealed record CombatRemark(string CombatantId, string Text) : CombatEvent;
 public sealed record CombatantTaunted(string CombatantId, AiMessageType Type, int MessageId, string Text, int Color, int OutlineColor) : CombatEvent;
 /// <summary>A creature left the fight at a round's end (CE disengaging maneuver); it stays on the map where it stands.</summary>
 public sealed record CombatantDisengaged(string CombatantId, int HitPoints) : CombatEvent;

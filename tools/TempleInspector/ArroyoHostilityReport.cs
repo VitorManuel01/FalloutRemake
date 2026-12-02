@@ -208,6 +208,7 @@ public static class ArroyoHostilityReport
         var refusal = Refusal(Load, catalog, profile, packets, prototypes);
         var strolls = Strolls(Load, catalog, profile, packets, prototypes);
         var mynoc = MynocReminder(Load, catalog, profile, packets, prototypes);
+        var sneer = GeckoSneer(Load, profile, packets, prototypes);
         return new
         {
             Status = "ARROYO_HOSTILITY_OK",
@@ -222,6 +223,7 @@ public static class ArroyoHostilityReport
             TempleScorpionTails = TempleScorpionTails(Load, catalog, packets, prototypes.Get, profile, rpu),
             Strolls = strolls,
             MynocReminder = mynoc,
+            GeckoSneer = sneer,
             Flight = new { Villager = fleer.Key, Caught = spotted, From = fleer.Header.Tile, To = ranTo, Lvar5 = new[] { fleeBefore, fleeAfter } },
             Refusal = refusal,
             Planting = new { Villager = villager.Key, Plant = plant, Retake = retake, End = plantEnd, LeftOn = survivor.Key, Left = left, LeftEnd = leftEnd },
@@ -249,6 +251,43 @@ public static class ArroyoHostilityReport
             (0, 5) => _direction++ % 6,
             _ => min,
         };
+    }
+
+    // The fight's dice with acgecko's random(0,100) forced to 1; every other roll as the seeded generator gives it.
+    private sealed class SneerDice(ulong seed) : ICombatRandom
+    {
+        private readonly SeededCombatRandom _inner = new(seed);
+        public int Between(int min, int max) => (min, max) == (0, 100) ? 1 : _inner.Between(min, max);
+    }
+
+    /// <summary>
+    /// acgecko's combat_p_proc (WorldArgardenGeckoCombat): with random(0,100) at 1, every bite that hits shows "The gecko
+    /// sneers at " and the last obj_name a script returned (CE's _strName; none yet in a fresh game: "&lt;Critter&gt;"); the
+    /// dude's own hits show nothing.
+    /// </summary>
+    private static object GeckoSneer(Func<int, MapDocument> load, ScriptDialogueProfile profile, IReadOnlyDictionary<int, AiPacket> packets, PrototypeCatalog prototypes)
+    {
+        var world = new WorldSession(load, ArroyoPrologue.Maps, 3, aiPackets: packets, runtimePrototype: prototypes.Get, scriptProfile: () => profile);
+        world.StartNewGame(PlayerCharacter.Create("Escolhido", new Special(5, 6, 5, 7, 5, 7, 5), Array.Empty<CharacterTrait>(), new[] { 4, 14, 13 }, 25, 0));
+        Travel(world, 126); Travel(world, 4); Travel(world, 35);
+        var tough = world.SpawnedCritters.First(g => g.Pid == ArroyoGeckoProfile.ToughPid);
+        StandFacing(world, world.Current.Map.AllObjects.First(o => o.Key == tough.Key));
+        var encounter = world.FindEncounter(world.Location) ?? throw new InvalidOperationException("The Tough Lil Gecko did not attack on sight.");
+        var fight = world.BeginCombat(encounter, world.PlayerWeapon(), new SneerDice(9));
+        fight.Cheats = new CombatCheats(PlayerInvulnerable: true, PlayerOneHitKill: true);
+        // The dude waits a few rounds so the gecko bites, then the fight is played out.
+        for (int guard = 0; guard < 400 && !fight.Turn.Over && fight.Log.OfType<AttackResolved>().Count(a => a.Hit && a.AttackerId == tough.Key) < 3; guard++)
+        {
+            if (fight.Active!.IsPlayer) fight.Execute(CombatActionProposal.EndTurn(fight.Active.Id)); else CombatAi.TakeTurn(fight);
+        }
+        Fight(fight, world);
+        string expected = profile.Message(ArroyoGeckoProfile.Sid, 101) + "<Critter>";
+        var hits = fight.Log.OfType<AttackResolved>().Where(a => a.Hit).ToArray();
+        var remarks = fight.Log.OfType<CombatRemark>().ToArray();
+        int geckoHits = hits.Count(a => world.SpawnedCritters.Any(g => g.Key == a.AttackerId));
+        if (geckoHits == 0 || remarks.Length != geckoHits || remarks.Any(r => r.Text != expected || !world.SpawnedCritters.Any(g => g.Key == r.CombatantId)))
+            throw new InvalidOperationException($"acgecko's sneer: {geckoHits} gecko hits, {remarks.Length} remarks ({string.Join(" | ", remarks.Select(r => r.Text).Distinct())}).");
+        return new { GeckoHits = geckoHits, Remarks = remarks.Length, Line = expected, DudeHits = hits.Length - geckoHits };
     }
 
     /// <summary>

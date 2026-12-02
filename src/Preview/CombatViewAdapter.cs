@@ -880,6 +880,8 @@ public partial class TemplePreview
                         : $"Ferroada: Sorte {sting.LuckRoll} até {sting.Needed} · você resistiu ao veneno"); break;
                 case RadiationExposure exposure:
                     lines.Add($"{CombatName(exposure.AttackerId)}: +{exposure.Dose} rad"); break;
+                case CombatRemark remark:
+                    lines.Add(remark.Text); break;
                 case PoisonDamage poisoned:
                     lines.Add($"Veneno: −{poisoned.Lost} HP ({poisoned.HitPoints} HP) · nível {poisoned.Level}"); break;
                 case CriticalFailure failure when failure.Flags != DamageFlags.None:
@@ -983,6 +985,8 @@ public partial class TemplePreview
                     + (burst.Others.Length > 0 ? " · " + string.Join(", ", burst.Others.Select(o => $"{CombatName(o.TargetId)}: {o.Rounds} tiro(s), {o.Damage} dano (HP {o.HitPoints})")) : "");
             case RadiationExposure exposure:
                 return $"{roundTag} {CombatName(exposure.AttackerId)}: +{exposure.Dose} rad";
+            case CombatRemark remark:
+                return $"{roundTag} {CombatName(remark.CombatantId)}: {remark.Text}";
             case ToxicGooTriggered goo when ToxicGooCombatText(goo) is { } gooText:
                 return $"{roundTag} {gooText}";
             case PoisonChecked sting:

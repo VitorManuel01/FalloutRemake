@@ -77,6 +77,8 @@ public sealed partial class CombatSession : ICombatSession
     /// </summary>
     internal Func<CombatantState, int, (bool Stop, int Damage, CombatEvent[] Events, bool Rolled)>? Entered { get; set; }
     internal Func<CombatantState, CombatantState, int>? ScriptedPlayerExposure { get; set; }
+    /// <summary>The attacker's combat_p_proc (fixed_param 2) after a hit: a display_msg line, or null (the world's scripts).</summary>
+    internal Func<CombatantState, CombatantState, string?>? HitRemark { get; set; }
     /// <summary>KLA-001 slice 31: Rad-X taken in this fight (+50 each to the resistance the exposures use).</summary>
     public int PlayerRadiationResistanceBonus { get; private set; }
     /// <summary>GVAR_RADAWAY_ADDICT as the fight began, then as its RadAway rolls leave it; the chance those rolls use.</summary>
@@ -530,6 +532,7 @@ public sealed partial class CombatSession : ICombatSession
         if (hit && actor.PoisonsOnHit && target.IsPlayer) Sting(actor, target);
         if (hit && target.IsPlayer && ScriptedPlayerExposure?.Invoke(actor, target) is int dose and > 0)
             _log.Add(new RadiationExposure(actor.Id, dose));
+        if (hit && HitRemark?.Invoke(actor, target) is { Length: > 0 } remark) _log.Add(new CombatRemark(actor.Id, remark));
         if (!target.Alive)
         {
             int experience = actor.IsPlayer && !target.PartyMember ? target.Experience : 0;

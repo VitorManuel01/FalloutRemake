@@ -1134,7 +1134,8 @@ public sealed partial class WorldSession
         public int CurrentMap => _map;
         public int Random(int min, int max) => max < min ? min : _world.ScriptRandom(min, max);
         public string Message(int list, int id) => _profile.Message(list, id);
-        public string Name(IntObjectKind who) => who == IntObjectKind.Dude ? _world.Character.Name : NpcName;
+        // CE opGetObjectName keeps the name in a static (_strName) that obj_name of a null object returns again.
+        public string Name(IntObjectKind who) => _world.LastObjectName = who == IntObjectKind.Dude ? _world.Character.Name : NpcName;
         private string NpcName => _npc.Key == KlamathSmiley.TownKey && _world.SmileyCaveActor() is { } smiley
             ? _profile.CritterName(_world._areas[PrologueWorldMap.ToxicCaves].Map, smiley)
             : _profile.CritterName(_world._areas[_scriptMap].Map, _npc);
