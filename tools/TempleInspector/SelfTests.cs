@@ -291,6 +291,7 @@ internal static class SelfTests
             ElderScriptTests.Run(Check);
             ElderScriptTests.RunMoods(Check);
             ElderScriptTests.RunRpuMotor(Check);
+            ArroyoSpeakerTests.Run(Check);
             BarterRulesTests.Run(Check);
             Prl04Tests.Run(Check);
             KlamathCreatureTests.Run(Check);

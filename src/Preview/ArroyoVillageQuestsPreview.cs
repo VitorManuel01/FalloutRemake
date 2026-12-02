@@ -504,16 +504,21 @@ public partial class TemplePreview
             UseRepairOn(well);
             Assert(_campaign.Experience == xp + ArroyoQuestProfile.WellExperience, "Repairing the well twice granted XP again.");
 
-            // Jordan's offer and training.
+            // Jordan's offer and training, on his own acjordan.int (Node002 → Node003's message → 107).
             int melee = _campaign.Sheet.Skill(CharacterSkill.MeleeWeapons);
-            OpenJordanDialogue(); await Frames();
-            Assert(_villageDialogue == null && _npcDialogueWindow is { ClassicHeaderVisible: true, OptionCount: 2 } && _npcDialogueSession is JordanDialogueSession,
+            PreviewObject jordanObj = _layout!.Objects.Single(IsJordan);
+            Assert(_campaign.HasScriptedDialogue(jordanObj.Source.Key), "Jordan does not talk on his INT.");
+            OpenScriptDialogue(jordanObj); await Frames();
+            Assert(_villageDialogue == null && _npcDialogueWindow is { ClassicHeaderVisible: true, OptionCount: 2 } && _npcDialogueSession is ScriptNpcDialogueSession,
                 "Jordan's Node002 offer did not open in the original dialogue screen.");
             _npcDialogueWindow!.SelectOption(0); await Frames();
-            Assert(_campaign.JordanTrained && _campaign.Sheet.Skill(CharacterSkill.MeleeWeapons) == melee + 10 && _npcDialogueWindow?.OptionCount == 1,
-                "Jordan's training did not apply +10 Melee.");
+            Assert(_npcDialogueWindow?.OptionCount == 1 && _campaign.ActiveScriptTalk is { Stop: IntDialogueStop.AwaitingMessage, ReplyMessage: 106 },
+                "Jordan's Node003 message (106) did not wait for the dude.");
             _npcDialogueWindow!.SelectOption(0); await Frames();
-            Assert(_npcDialogueWindow == null, "Jordan's farewell did not close the dialogue.");
+            Assert(_npcDialogueWindow?.OptionCount == 1 && _campaign.ActiveScriptTalk is { ReplyMessage: 107 }, "Jordan's Node003 reply (107) did not show.");
+            _npcDialogueWindow!.SelectOption(0); await Frames();
+            Assert(_npcDialogueWindow == null && _campaign.JordanTrained && _campaign.Sheet.Skill(CharacterSkill.MeleeWeapons) == melee + 10,
+                "Jordan's training did not apply +10 Melee.");
             // Nagor through the INT interpreter and the dialogue window: "What do you need help with?" → the Smoke quest (GVAR 191 = 1).
             var nagorBinding = _campaign.Current.Map.ScriptBindings.Single(b => b.Program.Path == "scripts/acnagor.int");
             PreviewObject nagor = _layout!.Objects.Single(o => o.Source.Header.Sid == nagorBinding.Sid);

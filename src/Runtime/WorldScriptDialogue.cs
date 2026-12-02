@@ -94,6 +94,13 @@ public sealed class ScriptDialogueProfile
         [ElderProgram] = (20658, "7B33E32FF41BC24504658C300D3ED8C068D6F1621CAC02F697321EE204A8D27F"),
     };
     public const string ElderProgram = "scripts/ahelder.int";
+    /// <summary>
+    /// AI audit (02/12/2026): Jordan and Feargus talk on their own INT (talk_p_proc and its nodes) when the
+    /// installed copy is the one their skill entry pins (<see cref="SkillPrograms"/> / <see cref="RpuSkillPrograms"/>);
+    /// another copy leaves them on the ported talk.
+    /// </summary>
+    public const string JordanProgram = "scripts/acjordan.int", FeargusProgram = "scripts/aceric.int";
+    internal static readonly IReadOnlySet<string> ArroyoSpeakers = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { JordanProgram, FeargusProgram };
     /// <summary>Klint, the Temple's guard at artemple (talk, damage and death on his own INT).</summary>
     public const string KlintProgram = "scripts/acklint.int";
     public const string ArdinProgram = "scripts/kcardin.int";
@@ -260,7 +267,8 @@ public sealed class ScriptDialogueProfile
     private string BeforeTownsfolkFingerprint { get; }
     private string FirstTownsfolkFingerprint { get; }
     private string BeforeKlintFingerprint { get; }
-    internal bool MatchesCheckpoint(string fingerprint) => fingerprint == Fingerprint || fingerprint == BaseFingerprint
+    private string BeforeArroyoSpeakersFingerprint { get; }
+    internal bool MatchesCheckpoint(string fingerprint) => fingerprint == Fingerprint || fingerprint == BeforeArroyoSpeakersFingerprint || fingerprint == BaseFingerprint
         || fingerprint == BeforeSulikFingerprint || fingerprint == BeforeArdinFingerprint || fingerprint == BeforeSmileyFingerprint
         || fingerprint == BeforeTownsfolkFingerprint || fingerprint == FirstTownsfolkFingerprint || fingerprint == BeforeKlintFingerprint;
     public ScriptDialogueProfile(IReadOnlyDictionary<string, IntProgram> programs, IReadOnlyDictionary<int, int> globals,
@@ -272,8 +280,11 @@ public sealed class ScriptDialogueProfile
         static string Print(IEnumerable<KeyValuePair<string, IntProgram>> set) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join("|",
             set.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => p.Key + ":" + p.Value.Source.Sha256)) + "|script-dialogue-v1")));
         Fingerprint = Print(_programs);
-        // Checkpoints saved before Klint ran on his INT carry the fingerprints below, all without his program.
-        var beforeKlint = _programs.Where(p => p.Key != KlintProgram).ToArray();
+        // Checkpoints saved before Jordan and Feargus talked on their INT carry the fingerprints below, all
+        // without those programs; before Klint ran on his, without his as well.
+        var beforeSpeakers = _programs.Where(p => !ArroyoSpeakers.Contains(p.Key)).ToArray();
+        BeforeArroyoSpeakersFingerprint = Print(beforeSpeakers);
+        var beforeKlint = beforeSpeakers.Where(p => p.Key != KlintProgram).ToArray();
         BeforeKlintFingerprint = Print(beforeKlint);
         var beforeArdin = beforeKlint.Where(p => !RpuKlamathOptionalPrograms.ContainsKey(p.Key));
         var beforeTownsfolk = beforeKlint.Where(p => !KlamathTownsfolk.Programs.Contains(p.Key)).ToArray();
@@ -335,6 +346,15 @@ public sealed class ScriptDialogueProfile
             {
                 IntProgram program = IntProgram.Read(data.Read(path));
                 if (Audited(program, path, OptionalPrograms, RpuOptionalPrograms)) programs[path] = program;
+            }
+            catch (Exception error) when (error is IOException or InvalidDataException or KeyNotFoundException) { }
+        }
+        foreach (string path in ArroyoSpeakers)
+        {
+            try
+            {
+                IntProgram program = IntProgram.Read(data.Read(path));
+                if (Audited(program, path, SkillPrograms, RpuSkillPrograms)) programs[path] = program;
             }
             catch (Exception error) when (error is IOException or InvalidDataException or KeyNotFoundException) { }
         }
@@ -508,7 +528,10 @@ public sealed partial class WorldSession
     public int ScriptVariable(IntVariableScope scope, int index, int map = -1, int sid = -1) => scope switch
     {
         IntVariableScope.GameGlobal => GlobalValue(index),
-        IntVariableScope.Map => _scriptMapVars.TryGetValue((map, index), out int m) ? m : _areas[map].Map.Prefix.GlobalVariables.ElementAtOrDefault(index),
+        // The ported well repair (aswell use_skill_on_p_proc) is saved as SavedArroyoQuests.WellRepaired; its MVAR 4 = 1 reads from it.
+        IntVariableScope.Map => _scriptMapVars.TryGetValue((map, index), out int m) ? m
+            : map == ArroyoQuestProfile.VillageMap && index == ArroyoQuestProfile.WellMapVariable && WellRepaired ? 1
+            : _areas[map].Map.Prefix.GlobalVariables.ElementAtOrDefault(index),
         _ => ToxicElevatorLocal(map, sid, index) ?? LocalBlock(map, sid)?.ElementAtOrDefault(index) ?? 0,
     };
     private int GlobalValue(int index)
@@ -577,6 +600,7 @@ public sealed partial class WorldSession
         if (CanBeginScriptTalk(npcKey, moving) != ScriptTalkStatus.Ready) return null;
         var (npc, program) = ScriptedNpc(npcKey)!.Value;
         if (program.Source.Path == ScriptDialogueProfile.ElderProgram) SeedElderFromLegacy(npc);
+        if (program.Source.Path == ScriptDialogueProfile.JordanProgram) SeedJordanFromLegacy(npc);
         UpdateMorlisFlintWatch();
         var talk = new ScriptTalk(this, ScriptProfile()!, npc, program);
         _talk = talk;
@@ -607,6 +631,19 @@ public sealed partial class WorldSession
             else if (block.Scope == ScriptVariableScope.GameGlobal)
                 for (int i = 0; i < block.Indices.Length; i++) _scriptGlobals.TryAdd(block.Indices[i], block.Values[i]);
         }
+        TempleRevision++;
+    }
+    /// <summary>
+    /// Jordan's training through the ported talk (<see cref="TrainWithJordan"/>, saved as SavedArroyoQuests.JordanTrained,
+    /// which keeps its +10 Melee) set no script local: his own talk_p_proc starts from LVAR 7 = 1, so Node003 never runs twice.
+    /// </summary>
+    private void SeedJordanFromLegacy(MapObject jordan)
+    {
+        if (!LegacyJordanTrained) return;
+        int[] locals = LocalBlock(CurrentMap, jordan.Header.Sid)?.ToArray() ?? throw new InvalidDataException("Jordan's locals unavailable.");
+        if (locals.Length <= ArroyoQuestProfile.JordanTrainedLocal || locals[ArroyoQuestProfile.JordanTrainedLocal] != 0) return;
+        locals[ArroyoQuestProfile.JordanTrainedLocal] = 1;
+        _scriptLocals[(CurrentMap, jordan.Header.Sid)] = locals;
         TempleRevision++;
     }
     /// <summary>A script's dialogue_system_enter: the NPC's talk opens as a click would open it (null when it cannot).</summary>

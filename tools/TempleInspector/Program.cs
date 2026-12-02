@@ -361,6 +361,11 @@ try
         Console.WriteLine(JsonSerializer.Serialize(KlamathFollowersReport.Create(new GameData(args[1])), new JsonSerializerOptions { WriteIndented = true }));
         return 0;
     }
+    if (args.Length == 3 && args[2] == "--arroyo-village-talk-report")
+    {
+        Console.WriteLine(JsonSerializer.Serialize(ArroyoVillageTalkReport.Create(new GameData(args[1])), new JsonSerializerOptions { WriteIndented = true }));
+        return 0;
+    }
     if (args.Length == 3 && args[2] == "--klamath-townsfolk-report")
     {
         Console.WriteLine(JsonSerializer.Serialize(KlamathTownsfolkReport.Create(new GameData(args[1])), new JsonSerializerOptions { WriteIndented = true }));

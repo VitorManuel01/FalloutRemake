@@ -78,6 +78,7 @@ try {
     Invoke-ValidationStep 'klamath-travel' $dotnetPath @($inspector, '--data-dir', $dataPath, '--klamath-travel-report') $klamathTravelMarkers
     Invoke-ValidationStep 'klamath-talk' $dotnetPath @($inspector, '--data-dir', $dataPath, '--klamath-talk-report') @('KLAMATH_TALK_OK')
     Invoke-ValidationStep 'klamath-explosives' $dotnetPath @($inspector, '--data-dir', $dataPath, '--klamath-explosives-report') @('KLAMATH_EXPLOSIVES_OK')
+    Invoke-ValidationStep 'arroyo-village-talk' $dotnetPath @($inspector, '--data-dir', $dataPath, '--arroyo-village-talk-report') @('ARROYO_VILLAGE_TALK_OK')
     if ($rpu) { Invoke-ValidationStep 'klamath-followers' $dotnetPath @($inspector, '--data-dir', $dataPath, '--klamath-followers-report') @('KLAMATH_FOLLOWERS_OK') }
     if ($rpu) { Invoke-ValidationStep 'klamath-brahmins' $dotnetPath @($inspector, '--data-dir', $dataPath, '--klamath-brahmin-report') @('KLAMATH_BRAHMINS_OK') }
     # No graphical fallback: this command always passes --headless.

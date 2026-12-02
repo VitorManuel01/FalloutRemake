@@ -904,7 +904,9 @@ public partial class TemplePreview
             PreviewObject feargus = _layout!.Objects.Single(o =>
                 o.Kind == PreviewKind.Critter && ArroyoNpcCatalog.NormalizeScript(ScriptNameFor(o.Source)) == "aceric");
             _focus = _bodies[feargus.Source.Key].Position; _camera.Size = 11f; UpdateCamera();
-            AssertPrl04(TryFloatFeargusTalk(feargus), "Feargus (aceric.int) did not emit float_msg talk.");
+            AssertPrl04(_campaign!.HasScriptedDialogue(feargus.Source.Key), "Feargus does not talk on his aceric.int.");
+            OpenScriptDialogue(feargus);
+            AssertPrl04(_campaign.ActiveScriptTalk == null && _npcDialogueWindow == null, "Feargus (aceric.int) opened a dialogue instead of a float_msg.");
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             AssertPrl04(_floatingSpeech.TryGetValue(feargus.Source.Key, out FloatingSpeechEntry? floatEntry) && floatEntry != null,

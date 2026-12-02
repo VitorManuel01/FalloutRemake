@@ -11,7 +11,7 @@ internal static class ElderScriptTests
     private const int CapsPid = 41;
     // talk_p_proc: LVAR 0 = item_caps_total(self); item_caps_adjust(self, -LVAR 0); item_caps_adjust(dude, LVAR 0);
     // LVAR 1 = item_caps_adjust(dude, -5000).
-    private static IntProgram Program()
+    internal static IntProgram Program()
     {
         var a = new ScriptDialogueTests.Asm();
         a.Proc("talk_p_proc").Int(0).Op(0x80BC).Op(0x8138).Op(0x80C2)

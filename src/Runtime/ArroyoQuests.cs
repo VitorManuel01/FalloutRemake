@@ -42,6 +42,10 @@ public sealed class ArroyoQuestProfile
     /// <summary>acjordan talk_p_proc: Node001 (refusal) when IN &lt; 4, LVAR 7 == 1 or Melee &lt; 36; Node003: +10 Melee, 8 hours.</summary>
     public const int JordanMinimumIntelligence = 4, JordanMinimumMelee = 36, JordanSkill = CharacterSkill.MeleeWeapons, JordanPoints = 10;
     public const int JordanTicks = 8 * 60 * 60 * 10;
+    /// <summary>acjordan LVAR 7: Node003 ran (the training is given once).</summary>
+    public const int JordanTrainedLocal = 7;
+    /// <summary>arvillag, where the well and Jordan stand.</summary>
+    public const int VillageMap = 4;
     /// <summary>aswell look_at/description: 100 while MVAR 4 == 0, 101 once repaired; acjordan Node003 reply 107.</summary>
     public const int WellBrokenMessage = 100, WellRepairedMessage = 101;
     public string Fingerprint { get; }
@@ -152,7 +156,13 @@ public sealed partial class WorldSession
     private ArroyoQuestProfile? _questProfileCached;
     public SavedArroyoQuests? ArroyoQuests => _quests;
     public bool WellRepaired => _quests?.WellRepaired == true;
-    public bool JordanTrained => _quests?.JordanTrained == true;
+    /// <summary>Jordan trained the dude: through the ported talk (saved flag) or his own talk_p_proc's Node003 (LVAR 7 = 1).</summary>
+    public bool JordanTrained => LegacyJordanTrained || JordanSid() is int sid
+        && ScriptVariable(IntVariableScope.ScriptLocal, ArroyoQuestProfile.JordanTrainedLocal, ArroyoQuestProfile.VillageMap, sid) == 1;
+    /// <summary>The ported talk's training, whose +10 Melee the saved flag carries (the INT's goes to the script skill points).</summary>
+    private bool LegacyJordanTrained => _quests?.JordanTrained == true;
+    private int? JordanSid() => _areas.TryGetValue(ArroyoQuestProfile.VillageMap, out var village)
+        && village.Map.ScriptBindings.FirstOrDefault(b => b.Program.Path == ArroyoQuestProfile.JordanProgram) is { } binding ? binding.Sid : null;
     private int QuestExperience => WellRepaired ? ArroyoQuestProfile.WellExperience : 0;
     /// <summary>critter_mod_skill on the dude (CE skillAddForce): free points, halved for a tagged skill, which doubles them.</summary>
     private int[] QuestSkillPoints
@@ -160,7 +170,7 @@ public sealed partial class WorldSession
         get
         {
             var points = _scriptSkillPoints.ToArray();
-            if (JordanTrained) points[ArroyoQuestProfile.JordanSkill] += Character.IsTagged(ArroyoQuestProfile.JordanSkill)
+            if (LegacyJordanTrained) points[ArroyoQuestProfile.JordanSkill] += Character.IsTagged(ArroyoQuestProfile.JordanSkill)
                 ? ArroyoQuestProfile.JordanPoints / 2 : ArroyoQuestProfile.JordanPoints;
             return points;
         }
