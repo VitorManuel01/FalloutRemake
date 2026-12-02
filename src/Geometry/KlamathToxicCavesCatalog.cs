@@ -105,6 +105,8 @@ public static class KlamathToxicCavesCatalog
     public const string ToxicTexDir = ToxicDir + "Textures/";
 
     // Reusable sculpted solid 3D Cave Architecture Kit (Blender-sculpted, FO4 Cave Rock PBR, double-sided watertight)
+    public const string CaveE0SculptedCavernAsset = CaveKitDir + "CaveE0_SculptedCavern.glb";
+    public const string CaveE0WallRockPilesAsset = CaveKitDir + "CaveE0_WallRockPiles.glb";
     public const string CaveCliffWallAAsset = CaveKitDir + "CaveKit_CliffWall_A.glb";
     public const string CaveCliffWallBAsset = CaveKitDir + "CaveKit_CliffWall_B.glb";
     public const string CaveCliffWallCAsset = CaveKitDir + "CaveKit_CliffWall_C.glb";
@@ -115,7 +117,28 @@ public static class KlamathToxicCavesCatalog
     public const string CaveCliffRimCornerAsset = CaveKitDir + "CaveKit_CliffRimCorner.glb";
     public const string CaveMineBulkheadAsset = CaveKitDir + "CaveKit_MineBulkhead.glb";
     public const string CaveMineTimberBraceAsset = CaveKitDir + "CaveKit_MineTimberBrace.glb";
+    public const string CaveMineShoringWallAsset = CaveKitDir + "CaveKit_MineShoringWall.glb";
+    public const string CaveMineSupportPostAsset = CaveKitDir + "CaveKit_MineSupportPost.glb";
+    public const string CaveWoodBridgeAsset = CaveKitDir + "CaveKit_WoodBridge.glb";
     public const string CaveWallPipeAsset = CaveKitDir + "CaveKit_WallPipe.glb";
+
+    // Authentic FO4 Toxic Caves mod Elevation 0 hero storytelling props (excavator, walkways, mine shoring, concrete shaft, 3D floor stone slabs, cave-in debris)
+    public const string ForkliftAsset = ToxicDir + "Kla_Tox_Forklift.glb";
+    public const string LadderPitCollarAsset = ToxicDir + "Kla_Tox_LadderPitCollar.glb";
+    public const string WoodWalkway01Asset = ToxicDir + "Kla_Tox_WoodWalkway01.glb";
+    public const string WoodWalkway02Asset = ToxicDir + "Kla_Tox_WoodWalkway02.glb";
+    public const string TimberPostAsset = ToxicDir + "Kla_Tox_TimberPost.glb";
+    public const string TimberShoringAsset = ToxicDir + "Kla_Tox_TimberShoring.glb";
+    public const string PlywoodBoardAsset = ToxicDir + "Kla_Tox_PlywoodBoard.glb";
+    public const string FloorRockSlab01Asset = ToxicDir + "Kla_Tox_FloorRockSlab01.glb";
+    public const string FloorRockSlab02Asset = ToxicDir + "Kla_Tox_FloorRockSlab02.glb";
+    public const string CaveBoulder01Asset = ToxicDir + "Kla_Tox_CaveBoulder01.glb";
+    public const string CaveRubble01Asset = ToxicDir + "Kla_Tox_CaveRubble01.glb";
+    public const string CollapseDebris01Asset = ToxicDir + "Kla_Tox_CollapseDebris01.glb";
+    public const string CollapseRock01Asset = ToxicDir + "Kla_Tox_CollapseRock01.glb";
+    public const string WoodCrate02Asset = ToxicDir + "Kla_Tox_WoodCrate02.glb";
+    public const string OrangeCrateAsset = ToxicDir + "Kla_Tox_OrangeCrate.glb";
+    public const string HoodedLampAsset = ToxicDir + "Kla_Tox_HoodedLamp.glb";
 
     public static string ModCellFloorAsset(int elevation) => $"{ToxicModCellDir}Kla_Tox_Mod_E{Math.Clamp(elevation, 0, 2)}_Floor.glb";
     public static string ModCellWallsAsset(int elevation) => $"{ToxicModCellDir}Kla_Tox_Mod_E{Math.Clamp(elevation, 0, 2)}_Walls.glb";
