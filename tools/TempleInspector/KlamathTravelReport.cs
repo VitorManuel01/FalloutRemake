@@ -1702,7 +1702,41 @@ public static class KlamathTravelReport
                     || traitorLoaded.Defeated.SingleOrDefault(d => d.Key == smiley.Key) != corpse || G(traitorLoaded, 0) != G(traitor, 0))
                     throw new InvalidOperationException("Save/load changed Smiley's death.");
                 saves++;
-                return new { Status = "SMILEY_COMBAT_OK", Team = allyEscort.Team, Packet = allyEscort.Ai!.Number,
+
+                // combat_p_proc runs at each of Smiley's turns: with the dude 9-11 hexes off when the fight opens he stands
+                // passive on team 43; once the dude walks within 7 hexes, his next turn puts him on team 0.
+                var late = Copy(world);
+                var lateNav = late.Current.Doors.Navigation(0);
+                int escortHex = late.SmileyEscort!.Hex;
+                int apart = Enumerable.Range(0, 40000).Where(h => HexNavigation.Valid(h) && lateNav.Walkable(h) && !lateNav.IsExit(h) && !lateNav.IsHazard(h)
+                        && FalloutGrid.Distance(h, escortHex) is >= 9 and <= 11)
+                    .First(h => lateNav.FindRoute(h, late.Location.Hex).Status == RouteStatus.Ready);
+                late.Current.Travel.Arrive(new(caveMap, 0, apart, 0));
+                var lateEncounter = late.FindManualEncounter(late.Location) ?? throw new InvalidOperationException("No fight could open apart from Smiley.");
+                var lateDice = new KlamathTalkReport.FightDice();
+                var lateFight = late.BeginCombat(lateEncounter, late.PlayerWeapon(), lateDice);
+                lateFight.Cheats = new CombatCheats(PlayerInvulnerable: true);
+                var lateEscort = lateFight.Combatants.SingleOrDefault(c => c.Id == smiley.Key)
+                    ?? throw new InvalidOperationException("Smiley is not in the fight opened apart from him.");
+                if (!lateEscort.Passive || lateEscort.Team != KlamathSmiley.Team)
+                    throw new InvalidOperationException($"Smiley 9+ hexes off joined at once: team {lateEscort.Team}, passive {lateEscort.Passive}.");
+                int lateTurns = 0;
+                for (int guard = 0; guard < 200 && !lateFight.Turn.Over && lateEscort.Team != 0; guard++)
+                {
+                    var actor = lateFight.Active!;
+                    if (!actor.IsPlayer) { CombatAi.TakeTurn(lateFight); continue; }
+                    lateTurns++;
+                    if (FalloutGrid.Distance(actor.Hex, lateEscort.Hex) >= 4
+                        && lateFight.Movement.Path(actor, h => FalloutGrid.Distance(h, lateEscort.Hex) <= 3) is { Length: > 0 } path
+                        && actor.StepsAffordable(path.Length) is int steps and > 0)
+                        lateFight.Execute(CombatActionProposal.Move(actor.Id, path[steps - 1]));
+                    lateFight.Execute(CombatActionProposal.EndTurn(actor.Id));
+                }
+                if (lateEscort.Team != 0 || lateEscort.Passive)
+                    throw new InvalidOperationException($"Smiley did not join once the dude came near: team {lateEscort.Team}, {FalloutGrid.Distance(lateFight.Get("player").Hex, lateEscort.Hex)} hexes.");
+                late.AbandonCombat();
+
+                return new { Status = "SMILEY_COMBAT_OK", Team = allyEscort.Team, Packet = allyEscort.Ai!.Number, LateJoin = new { From = apart, DudeTurns = lateTurns },
                     Ally = new { Actions = allyActions, SmileyBlows = smileyBlows.Length, Survived = allySurvived, HitPoints = allyEscort.HitPoints,
                         EscortAfter = ally.SmileyEscort, Experience = ally.Experience - allyXp },
                     Betrayal = new { Actions = betrayalActions, Hurt = G(traitor, 205), Status197 = G(traitor, rescueGlobal), Corpse = corpse,

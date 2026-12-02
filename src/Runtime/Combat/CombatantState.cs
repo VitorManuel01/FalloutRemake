@@ -15,7 +15,8 @@ public sealed class CombatantState
     public string Id { get; }
     public string Name { get; }
     public int? Pid { get; }
-    public int Team { get; }
+    /// <summary>The critter's team; a script's critter_add_trait(OBJECT_TEAM_NUM) may change it mid-fight (Smiley's combat_p_proc).</summary>
+    public int Team { get; internal set; }
     /// <summary>The dude: experience, perks, poison, sneak, hands and the inventory are his alone.</summary>
     public bool IsPlayer { get; }
     /// <summary>

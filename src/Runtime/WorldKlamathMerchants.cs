@@ -121,6 +121,7 @@ public sealed partial class WorldSession
     /// <summary>Provisioning from the verified combat_p_proc at the start of an actual NPC turn (CE fixed_param 4).</summary>
     private void RunKlamathCombatTurn(CombatantState actor)
     {
+        RunSmileyCombatTurn(actor);
         const int duntonArmedLocal = 11;
         if (actor.DudeParty || Current.Map.AllObjects.FirstOrDefault(o => o.Key == actor.Id) is not { } npc
             || KlamathCombatant(CurrentMap, npc) is not { Rule: { WeaponPid: > 0 } rule }

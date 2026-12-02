@@ -670,6 +670,7 @@ public sealed partial class WorldSession
         session.GroundItems = FightGroundItems;
         _activeFight = session; _activeFightMap = CurrentMap; _fightLogCursor = 0; session.Thrown = OnThrown; BeginFightRadiationDrugs(session, combatants[0]);
         BeginKlamathGeckoCombat(session, Current.Map);
+        if (PrologueWorldMap.KlamathMaps.Contains(combatMap)) session.WantToJoin = RunSmileyCombatTurn;
         BeginArgardenGeckoCombat(session);
         session.SetPlayerDrugState(Sheet.EffectiveUnclamped, _drugEvents);
         if (LiveWorldRandom != null) session.WorldElapsed = AdvanceWorldDuringCombat;

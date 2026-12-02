@@ -1599,12 +1599,20 @@ public sealed partial class CombatSession : ICombatSession
         finally { _refreshingJoiners = false; }
     }
 
+    /// <summary>
+    /// _combat_add_noncoms at each round's sequence: _combatai_want_to_join runs every noncombatant's combat_p_proc
+    /// (fixed_param 5) before it decides; the world plays the scripts it ports here (Smiley's team).
+    /// </summary>
+    internal Action<CombatantState>? WantToJoin { get; set; }
+
     // _combat_sequence: last round's late joiners take their sorted place; the round's time passes; whoever woke now waits
     // outside the order and acts after everyone else this round (_combat_add_noncoms at the next sequence).
     private void NextRound()
     {
         ElapseWorldShare(roundEnd: true);
         _worldTicksGiven = 0;
+        if (WantToJoin is { } wantToJoin)
+            foreach (CombatantState noncombatant in _combatants.Where(c => c.InFight && !c.IsPlayer && !c.ParticipatingInCombat).ToArray()) wantToJoin(noncombatant);
         RefreshPerceptionAndJoiners();
         foreach (CombatantState combatant in _combatants) combatant.Rejoining = false;
         // Disengaging creatures leave the list for good (want_to_join refuses them); _combat_should_end then ends a fight

@@ -45,7 +45,7 @@ public sealed partial class WorldSession
     /// The escort in the dude's fight (CE puts every critter of the elevation in it): map_enter_p_proc's team 43 and AI
     /// packet 24, and combat_p_proc's team 0 on map 12 while he is not rescued (GVAR 197 &lt; 2), the dude never hurt him
     /// (GVAR 205 == 0) and he stands within 7 hexes. On team 0 he plays his own turns; on 43 he stands passive until hit.
-    /// The team is taken when the fight opens (CE runs combat_p_proc on each turn too; this team does not change mid-fight).
+    /// The team is taken when the fight opens and again at each of his turns (<see cref="RunSmileyCombatTurn"/>).
     /// </summary>
     private CombatantState? SmileyCombatant(ISet<int> occupied)
     {
@@ -66,6 +66,23 @@ public sealed partial class WorldSession
         smiley.Passive = !joins;
         if (_survivors.TryGetValue((CurrentMap, source.Key), out SurvivingCritter? hurt)) smiley.SetConditions(hurt.Crippled);
         return smiley;
+    }
+
+    /// <summary>
+    /// kcsmiley combat_p_proc (RPU @7612), run at the start of his turns and, while he stands out of the fight, at each round's
+    /// _combatai_want_to_join (CE runs it then too): on map 12, not rescued (GVAR 197 &lt; 2),
+    /// never hurt by the dude (GVAR 205 == 0, nor in this fight) and within 7 hexes of him, critter_add_trait puts him on
+    /// team 0, so a Smiley who stood apart when the fight opened joins the dude once he comes near.
+    /// </summary>
+    private void RunSmileyCombatTurn(CombatantState actor)
+    {
+        if (CurrentMap != PrologueWorldMap.ToxicCaves || actor.Team == 0 || !IsSmileyCombatant(CurrentMap, actor.Id)
+            || _activeFight?.Combatants.FirstOrDefault(c => c.IsPlayer && c.Alive) is not { } dude || actor.WhoHitMe == dude.Id
+            || GlobalValue(KlamathSmiley.Status) >= KlamathSmiley.Rescued || GlobalValue(KlamathSmiley.HurtByDude) != 0
+            || FalloutGrid.Distance(actor.Hex, dude.Hex) >= KlamathSmiley.JoinDistance) return;
+        actor.Team = 0;
+        actor.Passive = false;
+        actor.Engaging = true;
     }
 
     /// <summary>The escort after a fight: he walks on from where he stood, or lies there (his destroy_p_proc set GVAR 197 = 4).</summary>
