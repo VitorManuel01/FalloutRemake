@@ -46,6 +46,12 @@ public partial class TemplePreview
                     throw new InvalidDataException($"FO4 burst: {name}/{system.Particles.Name} is missing {system.Particles.SourceTexture} or {system.Particles.GreyscaleTexture}.");
             }
             int systems = active.Parts.Count, particles = active.Parts.Sum(p => p.Node.Amount);
+            if (active.Meshes.Count != burst.Meshes.Count || active.Bolts.Count != burst.Bolts.Count)
+                throw new InvalidDataException($"FO4 burst: {name} built {active.Meshes.Count}/{burst.Meshes.Count} meshes and {active.Bolts.Count}/{burst.Bolts.Count} bolts.");
+            foreach (var mesh in active.Meshes)
+                if (mesh.Material.GetShaderParameter("base_tex").AsGodotObject() is not Texture2D)
+                    throw new InvalidDataException($"FO4 burst: {name}/{mesh.Mesh.Name} is missing {mesh.Mesh.Shader.SourceTexture}.");
+            int meshCount = active.Meshes.Count, boltCount = active.Bolts.Count;
             OmniLight3D light = active.Light ?? throw new InvalidDataException($"FO4 burst: {name} has no light.");
             float firstEnergy = light.LightEnergy;
             if (_capture != null)
@@ -86,7 +92,7 @@ public partial class TemplePreview
                     await Capture(Path.ChangeExtension(_capture, $"fo4-burst-{name.ToLowerInvariant()}-only-{system.Particles.Name}.png"));
                 }
             ClearFo4Bursts();
-            summary += $"{name}: {systems} systems, {particles} particles, light {firstEnergy:0.#} → {peak:0.#}, gone by {last.End:0.##} s; ";
+            summary += $"{name}: {systems} systems, {particles} particles, {meshCount} meshes, {boltCount} bolts, light {firstEnergy:0.#} → {peak:0.#}, gone by {last.End:0.##} s; ";
         }
         if (_capture != null) { _hud.Filters["roof"] = true; ApplyFilters(); }
         GD.Print($"FO4_BURST_OK: {summary.TrimEnd(' ', ';')}.");

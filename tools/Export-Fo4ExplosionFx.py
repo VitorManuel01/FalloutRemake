@@ -11,7 +11,9 @@ exporter's NIF reader (tools/Export-Fo4FireFx.py) and adds what the explosions n
   - the extra node kinds (billboard, ordered) so world transforms resolve.
 
 Writes Assets/Effects/Fo4Explosions/fo4_explosion_fx.json and the DDS textures the particle systems use, byte for byte.
-The animated meshes (spheres, flares, the EMP rings) and the EMP's procedural lightning are listed but not rebuilt yet.
+Also the effect-shaded meshes (plasma cores, glows and flares; the EMP plane) with vertices, UVs, colours and
+triangles, and the EMP's procedural lightning (BSProceduralLightningController rest values; the keyed ones are in the
+sequence). The plasma's refraction meshes (lighting shader) are listed under not_rebuilt.
 
 Usage (python 3.12):
   python tools/Export-Fo4ExplosionFx.py [--data "D:/SteamLibrary/steamapps/common/Fallout 4/Data"]
@@ -148,9 +150,10 @@ def tri_shape(n, r):
     attrs = (desc >> 44) & 0xFFF
     normal_offset = ((desc >> 16) & 0xF) * 4
     uv_offset = ((desc >> 8) & 0xF) * 4
+    color_offset = ((desc >> 24) & 0xF) * 4
     full = bool(attrs & 0x400)
     d["vertex_attributes"] = attrs
-    points, normals, uvs = [], [], []
+    points, normals, uvs, colors = [], [], [], []
     if size:
         for _ in range(nverts):
             v = Reader(r.b, r.o)
@@ -160,9 +163,25 @@ def tri_shape(n, r):
             if attrs & 0x8:
                 nr = Reader(r.b, r.o + normal_offset)
                 normals.append([round(nr.u8() / 255 * 2 - 1, 4) for _ in range(3)])
+            if attrs & 0x20:
+                cr = Reader(r.b, r.o + color_offset)
+                colors.append([round(cr.u8() / 255, 4) for _ in range(4)])
             r.o += stride
         d["triangles"] = [[r.u16(), r.u16(), r.u16()] for _ in range(ntris)]
-    d["points"], d["normals"], d["uvs"] = points, normals, uvs
+    d["points"], d["normals"], d["uvs"], d["colors"] = points, normals, uvs, colors
+    return d
+
+
+def lightning_ctlr(n, r):
+    """BSProceduralLightningController (BS 130): the keyed values come from the sequence; these are the rest values."""
+    d = fx.time_controller(n, r)
+    names = ("generation", "mutation", "subdivision", "num_branches", "num_branches_variation", "length",
+             "length_variation", "width", "arc_offset")
+    d["interpolators"] = {k: r.i32() for k in names}
+    d["subdivisions"], d["num_branches"], d["num_branches_variation"] = r.u16(), r.u16(), r.u16()
+    d["length"], d["length_variation"], d["width"], d["child_width_mult"], d["arc_offset"] = r.f32(), r.f32(), r.f32(), r.f32(), r.f32()
+    d["fade_main_bolt"], d["fade_child_bolts"], d["animate_arc_offset"] = bool(r.u8()), bool(r.u8()), bool(r.u8())
+    d["shader"] = r.i32()
     return d
 
 
@@ -186,6 +205,7 @@ EXTRA_PARSERS = {
     "NiPSysGravityStrengthCtlr": fx.modifier_ctlr, "NiPSysEmitterInitialRadiusCtlr": fx.modifier_ctlr,
     "NiBillboardNode": billboard_node, "BSOrderedNode": ordered_node,
     "NiPSysMeshEmitter": mesh_emitter, "BSTriShape": tri_shape, "BSPositionData": position_data,
+    "BSProceduralLightningController": lightning_ctlr,
 }
 fx.PARSERS.update(EXTRA_PARSERS)
 
@@ -273,7 +293,8 @@ def describe(nif: Nif) -> dict:
         })
 
     nodes = {b["index"]: {"name": b["name"], "type": b["type"], "translation": b["translation"], "rotation": b["rotation"],
-                          "scale": b["scale"], "children": b.get("children", []) + b.get("particle_systems", [])}
+                          "scale": b["scale"], "children": b.get("children", []) + b.get("particle_systems", []),
+                          **({"billboard_mode": b["billboard_mode"]} if "billboard_mode" in b else {})}
              for b in blocks if b["type"] in NODE_TYPES}
 
     lights = []
@@ -281,21 +302,35 @@ def describe(nif: Nif) -> dict:
         if b["type"] != "NiPointLight": continue
         lights.append({k: b[k] for k in ("name", "dimmer", "ambient", "diffuse", "specular", "attenuation", "translation")})
 
-    # What is listed and not rebuilt yet: the shaded meshes (not emitter sources) and the procedural lightning.
+    # The shaded meshes (not emitter sources): effect-shader ones are rebuilt; the refraction ones (lighting shader) not.
     emitter_sources = {mi for s in systems for m in s["modifiers"] if m["type"] == "NiPSysMeshEmitter" for mi in m["emitter_meshes"]}
-    meshes = []
+    meshes, skipped = [], []
     for b in blocks:
-        if b["type"] != "BSTriShape" or b["index"] in emitter_sources: continue
+        if b["type"] != "BSTriShape" or b["index"] in emitter_sources or not b["points"]: continue
         shader = blocks[b["shader"]] if b["shader"] >= 0 else {}
-        meshes.append({"node": b["index"], "name": b["name"], "vertices": len(b["points"]),
-                       "shader": shader.get("type"), "source_texture": shader.get("source_texture"),
-                       "greyscale_texture": shader.get("greyscale_texture")})
-    lightning = sum(1 for b in blocks if b["type"] == "BSProceduralLightningController")
+        if shader.get("type") != "BSEffectShaderProperty":
+            skipped.append({"node": b["index"], "name": b["name"], "vertices": len(b["points"]), "shader": shader.get("type")})
+            continue
+        meshes.append({"node": b["index"], "name": b["name"], "points": b["points"], "normals": b["normals"], "uvs": b["uvs"],
+                       "colors": b["colors"], "triangles": b["triangles"], "shader": shader,
+                       "alpha": blocks[b["alpha"]] if b["alpha"] >= 0 else None})
+    # Procedural lightning: the controller on a node whose child shape (no vertices) carries the bolt's shader.
+    lightning = []
+    for b in blocks:
+        if b["type"] != "BSProceduralLightningController": continue
+        target = blocks[b["target"]]
+        shape = next((blocks[c] for c in target.get("children", []) if c >= 0 and blocks[c]["type"] == "BSTriShape"), None)
+        lightning.append({"node": target["index"], "name": target["name"], "shape": shape["name"] if shape else None,
+                          **{k: b[k] for k in ("start_time", "stop_time", "subdivisions", "num_branches", "num_branches_variation",
+                                               "length", "length_variation", "width", "child_width_mult", "arc_offset",
+                                               "fade_main_bolt", "fade_child_bolts", "animate_arc_offset")},
+                          "shader": blocks[b["shader"]] if b["shader"] >= 0 else None,
+                          "alpha": blocks[shape["alpha"]] if shape and shape["alpha"] >= 0 else None})
 
     return {"systems": systems, "lights": lights, "node_motion": [], "nodes": nodes,
             "sequence": {"name": seq["name"], "cycle_type": seq["cycle_type"], "frequency": seq["frequency"],
                          "start_time": seq["start_time"], "stop_time": seq["stop_time"], "blocks": timeline},
-            "not_rebuilt": {"meshes": meshes, "procedural_lightning_controllers": lightning}}
+            "meshes": meshes, "lightning": lightning, "not_rebuilt": {"meshes": skipped}}
 
 
 def main() -> int:
@@ -327,8 +362,11 @@ def main() -> int:
         spec = describe(Nif(read(path)))
         result["effects"][key] = spec
         textures |= fx.textures_of(spec)
-        print(f"{key}: {len(spec['systems'])} particle systems, {len(spec['lights'])} lights, "
-              f"{len(spec['sequence']['blocks'])} sequence blocks, {len(spec['not_rebuilt']['meshes'])} meshes not rebuilt")
+        for shaded in spec["meshes"] + spec["lightning"]:
+            for k in ("source_texture", "greyscale_texture"):
+                if (shaded["shader"] or {}).get(k): textures.add(shaded["shader"][k])
+        print(f"{key}: {len(spec['systems'])} particle systems, {len(spec['meshes'])} meshes, {len(spec['lightning'])} lightning bolts, "
+              f"{len(spec['lights'])} lights, {len(spec['sequence']['blocks'])} sequence blocks, {len(spec['not_rebuilt']['meshes'])} meshes not rebuilt")
     result["textures"] = {}
     if not a.dry_run: out.mkdir(parents=True, exist_ok=True)
     for tex in sorted(textures):

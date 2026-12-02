@@ -31,13 +31,17 @@ internal static class Fo4BurstEffectsTests
     private static readonly string Json = $$"""
     {"effects": {"Test": {
       "nodes": {
-        "0": {"name": "Root", "type": "NiNode", "translation": [0, 0, 0], "rotation": [1,0,0,0,1,0,0,0,1], "scale": 1.0, "children": [1, 2, 3, 6]},
+        "0": {"name": "Root", "type": "NiNode", "translation": [0, 0, 0], "rotation": [1,0,0,0,1,0,0,0,1], "scale": 1.0, "children": [1, 2, 3, 6, 7, 9]},
         "1": {"name": "ArcEmit", "type": "NiNode", "translation": [0, 0, 0], "rotation": [1,0,0,0,1,0,0,0,1], "scale": 1.0, "children": [10]},
         "10": {"name": "ArcEmit:0", "type": "BSTriShape", "translation": [0, 0, 0], "rotation": [1,0,0,0,1,0,0,0,1], "scale": 0.5, "children": []},
         "2": {"name": "FireBall-Emitter", "type": "NiNode", "translation": [0, 0, 50], "rotation": [1,0,0,0,1,0,0,0,1], "scale": 1.0, "children": []},
         "3": {"name": "MarkLight", "type": "NiNode", "translation": [0, 0, 0], "rotation": [1,0,0,0,1,0,0,0,1], "scale": 1.0, "children": [4]},
         "4": {"name": "object0", "type": "NiPointLight", "translation": [0, 0, 20], "rotation": [1,0,0,0,1,0,0,0,1], "scale": 1.0, "children": []},
-        "6": {"name": "Drag", "type": "NiNode", "translation": [0, 0, 0], "rotation": [1,0,0,0,1,0,0,0,1], "scale": 1.0, "children": []}
+        "6": {"name": "Drag", "type": "NiNode", "translation": [0, 0, 0], "rotation": [1,0,0,0,1,0,0,0,1], "scale": 1.0, "children": []},
+        "7": {"name": "Glow", "type": "NiBillboardNode", "billboard_mode": 2, "translation": [0, 0, 30], "rotation": [1,0,0,0,1,0,0,0,1], "scale": 1.0, "children": [8]},
+        "8": {"name": "Glow:0", "type": "BSTriShape", "translation": [0, 0, 0], "rotation": [1,0,0,0,1,0,0,0,1], "scale": 2.0, "children": []},
+        "9": {"name": "Bolt", "type": "NiNode", "translation": [0, 0, 0], "rotation": [1,0,0,0,1,0,0,0,1], "scale": 1.0, "children": [11]},
+        "11": {"name": "object1", "type": "BSTriShape", "translation": [0, 0, 0], "rotation": [1,0,0,0,1,0,0,0,1], "scale": 1.0, "children": []}
       },
       "systems": [
         {"name": "Arcs", "birth_rate": null, {{Shader}}, {{Data(62)}},
@@ -79,9 +83,33 @@ internal static class Fo4BurstEffectsTests
          "keys": [{"time": 0.0, "value": 500.0, "tbc": [0, 0, 0]}, {"time": 0.8, "value": 600.0, "tbc": [0, 0, 0]}, {"time": 2.0, "value": 12.0, "tbc": [0, 0, 0]}]},
         {"node": "object0", "controller_type": "NiLightColorController", "controller_id": null, "interpolator_id": null, "property_type": "Diffuse", "kind": "point3",
          "value": [-3.4028234663852886e+38, -3.4028234663852886e+38, -3.4028234663852886e+38], "interpolation": 1,
-         "keys": [{"time": 0.0, "value": [0.259, 0.608, 0.0]}, {"time": 0.233333, "value": [0.6, 1.0, 0.506]}]}
+         "keys": [{"time": 0.0, "value": [0.259, 0.608, 0.0]}, {"time": 0.233333, "value": [0.6, 1.0, 0.506]}]},
+        {"node": "Glow:0", "controller_type": "BSEffectShaderPropertyFloatController", "controller_id": "5", "variable": "alpha", "interpolator_id": null, "property_type": null,
+         "kind": "float", "value": -3.4028234663852886e+38, "interpolation": 1, "keys": [{"time": 0.0, "value": 0.1}, {"time": 1.0, "value": 0.5}]},
+        {"node": "Bolt", "controller_type": "BSProceduralLightningController", "controller_id": "ProcLightningController", "interpolator_id": "Generation", "property_type": null,
+         "kind": "bool", "value": 2, "interpolation": 5, "keys": [{"time": 0.0, "value": 1}, {"time": 0.1, "value": 0}, {"time": 0.2, "value": 1}, {"time": 1.0, "value": 0}]},
+        {"node": "Bolt", "controller_type": "BSProceduralLightningController", "controller_id": "ProcLightningController", "interpolator_id": "Mutation", "property_type": null,
+         "kind": "bool", "value": 0},
+        {"node": "Bolt", "controller_type": "BSProceduralLightningController", "controller_id": "ProcLightningController", "interpolator_id": "Length", "property_type": null,
+         "kind": "float", "value": -3.4028234663852886e+38, "interpolation": 1, "keys": [{"time": 0.0, "value": 10.0}, {"time": 0.3, "value": 64.0}]},
+        {"node": "Bolt", "controller_type": "BSProceduralLightningController", "controller_id": "ProcLightningController", "interpolator_id": "Width", "property_type": null,
+         "kind": "float", "value": -3.4028234663852886e+38, "interpolation": 1, "keys": [{"time": 0.0, "value": 5.0}, {"time": 0.333333, "value": 1.0}]}
       ]},
-      "not_rebuilt": {"meshes": [], "procedural_lightning_controllers": 0}
+      "meshes": [{"node": 8, "name": "Glow:0", "points": [[-10, -10, 0], [10, -10, 0], [10, 10, 0]], "normals": [[0, 0, 1], [0, 0, 1], [0, 0, 1]],
+                  "uvs": [[0, 0], [1, 0], [1, 1]], "colors": [[1, 1, 1, 1], [1, 1, 1, 0], [1, 1, 1, 0]], "triangles": [[0, 1, 2]],
+                  "shader": {"flags1": 3221225552, "flags2": 32, "source_texture": "textures\\Effects\\GlowWhite01.dds", "greyscale_texture": "",
+                             "emissive_color": [0.25, 0.25, 0.25, 3.0], "emissive_multiple": 1.0, "uv_offset": [0, 0], "uv_scale": [1, 1],
+                             "falloff_start_angle": 0.906, "falloff_stop_angle": 0.087, "falloff_start_opacity": 1.0, "falloff_stop_opacity": 0.0, "soft_falloff_depth": 100.0},
+                  "alpha": {"flags": 4109, "threshold": 0} }],
+      "lightning": [{"node": 9, "name": "Bolt", "shape": "object1", "start_time": 0.0, "stop_time": 1.8, "subdivisions": 5, "num_branches": 2,
+                     "num_branches_variation": 1, "length": 10.0, "length_variation": 0.0, "width": 5.0, "child_width_mult": 0.5, "arc_offset": 0.17,
+                     "fade_main_bolt": false, "fade_child_bolts": true, "animate_arc_offset": true,
+                     "shader": {"flags1": 3221225488, "flags2": 16, "source_texture": "textures\\Effects\\GlowSpotLaserNoise.dds",
+                                "greyscale_texture": "textures\\Effects\\Gradients\\EMPgrad_d.dds", "emissive_color": [1, 1, 1, 2.0], "emissive_multiple": 3.0,
+                                "uv_offset": [0, 0], "uv_scale": [1, 1], "falloff_start_angle": 1.0, "falloff_stop_angle": 1.0, "falloff_start_opacity": 0.0,
+                                "falloff_stop_opacity": 0.0, "soft_falloff_depth": 10.0},
+                     "alpha": {"flags": 4109, "threshold": 0} }],
+      "not_rebuilt": {"meshes": []}
     } }, "textures": {} }
     """;
 
@@ -134,6 +162,36 @@ internal static class Fo4BurstEffectsTests
             Assert(slow.Count > 17 && slow.All(p => p.Time < 1.2), $"keeps emitting as old ones die, only while on: {slow.Count}");
             Assert(burst.Systems.Single(s => s.Particles.Name == "Slow").Spawns(burst, seed: 3).Select(p => p.Time).SequenceEqual(slow.Select(p => p.Time)),
                 "deterministic for a seed");
+        });
+
+        check("FO4 burst meshes: effect shader with its keyed alpha; a billboard node takes the facing it is given", () =>
+        {
+            Fo4Burst burst = Fo4BurstLibrary.Parse(Json).Effects["Test"];
+            Fo4BurstMesh glow = burst.Meshes.Single();
+            Assert(glow.Name == "Glow:0" && glow.Triangles.SequenceEqual(new[] { 0, 1, 2 }) && glow.Colors[1][3] == 0, "shape, triangles and vertex colours");
+            Fo4EffectShader sh = glow.Shader;
+            Assert(sh.Blend == Fo4ParticleBlend.Additive && sh.VertexColors && sh.UseFalloff && sh.GreyscaleToPaletteColor && !sh.GreyscaleToPaletteAlpha, "flags 0xC0000050: palette colour, falloff; additive");
+            Assert(Near(sh.EmissiveAt(0).A, 0.1) && Near(sh.EmissiveAt(0.5).A, 0.3) && Near(sh.EmissiveAt(0).R, 0.25), "alpha transparency keys the emissive alpha");
+            double[] facing = { 0, 0, 1, 1, 0, 0, 0, 1, 0 };
+            var (rotation, position, scale) = burst.World(glow.Node, 0, (node, at) => node.BillboardMode == 2 ? facing : Fo4Effect.Identity);
+            Assert(rotation.SequenceEqual(facing) && Near(position.Z, 30) && Near(scale, 2), "billboard rotation, its position and the shape's scale");
+            Assert(burst.World(glow.Node, 0).Rotation.SequenceEqual(new double[] { 1, 0, 0, 0, 1, 0, 0, 0, 1 }), "without a facing: its own rotation");
+        });
+
+        check("FO4 burst lightning: keyed length and width, branches, a new shape per Generation key, gone after its stop", () =>
+        {
+            Fo4Burst burst = Fo4BurstLibrary.Parse(Json).Effects["Test"];
+            Fo4BurstLightning bolt = burst.Bolts.Single();
+            Assert(bolt.Shader.GreyscaleToPaletteColor && Near(bolt.Shader.EmissiveMultiple, 3), "the bolt shape's shader");
+            var a = bolt.Strands(seed: 5, t: 0.05);
+            Assert(a.Count is >= 2 and <= 4, $"main strand and 2 ± 1 branches: {a.Count}");
+            Assert(a[0].Points.Count == 33 && !a[0].Fade && a.Skip(1).All(s => s.Fade && Near(s.Width, a[0].Width * 0.5)), "5 subdivisions; branches fade at half width");
+            Assert(Near(a[0].Points[^1].Y, 10 + 54 * 0.05 / 0.3, 1e-6) && Near(a[0].Width, 5 - 4 * 0.05 / 0.333333, 1e-4), "keyed length and width");
+            var same = bolt.Strands(seed: 5, t: 0.05, frame: 9);
+            Assert(same[0].Points.SequenceEqual(a[0].Points), "no mutation: the same shape every frame");
+            var regenerated = bolt.Strands(seed: 5, t: 0.25);
+            Assert(!regenerated[0].Points.Skip(1).Take(5).SequenceEqual(a[0].Points.Skip(1).Take(5)), "a new shape after the next Generation key");
+            Assert(bolt.Strands(seed: 5, t: 1.9).Count == 0, "gone after the controller's stop");
         });
 
         check("FO4 burst light: colour, dimmer and radius keyed; hidden with its marker node", () =>

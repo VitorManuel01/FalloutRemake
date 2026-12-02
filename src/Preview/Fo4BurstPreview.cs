@@ -13,7 +13,7 @@ namespace FalloutRemake.Preview;
 /// system replays its emitter's sequence (<see cref="Fo4BurstSystem.Spawns"/>) through the FO4 particle shaders of the
 /// fire, as a one-shot GPU particle node whose particles wait for their spawn time; the shader values the sequence keys
 /// (emissive multiple and colour, alpha, UV offset), the gravity strength and the light follow the sequence time.
-/// Stage 1: particles and light. The animated meshes and the EMP's lightning are not rebuilt yet.
+/// The animated meshes and the EMP's lightning: <see cref="BuildFo4BurstMeshes"/>, <see cref="BuildFo4BurstBolts"/>.
 /// </summary>
 public partial class TemplePreview
 {
@@ -38,6 +38,8 @@ public partial class TemplePreview
         public required Fo4Burst Burst { get; init; }
         public required List<(Fo4BurstSystem System, GpuParticles3D Node, ShaderMaterial Process, ShaderMaterial Draw)> Parts { get; init; }
         public OmniLight3D? Light { get; init; }
+        public List<Fo4BurstMeshPart> Meshes { get; init; } = new();
+        public List<Fo4BurstBoltPart> Bolts { get; init; } = new();
         public required float Unit { get; init; }
         public required float End { get; init; }
         public int MapIndex { get; init; }
@@ -125,6 +127,10 @@ public partial class TemplePreview
             node.Emitting = true;
             parts.Add((system, node, process, draw));
         }
+        List<Fo4BurstMeshPart> meshes = onlySystem == null ? BuildFo4BurstMeshes(burst, root, unit) : new();
+        List<Fo4BurstBoltPart> bolts = onlySystem == null ? BuildFo4BurstBolts(burst, root, unit, id) : new();
+        if (meshes.Count > 0) end = Math.Max(end, MeshesEnd(burst));
+        foreach (Fo4BurstBoltPart bolt in bolts) end = Math.Max(end, (float)Math.Min(bolt.Bolt.StopTime, burst.Duration));
         OmniLight3D? light = null;
         if (burst.Light is { } l)
         {
@@ -134,7 +140,7 @@ public partial class TemplePreview
         }
         var active = new ActiveFo4Burst
         {
-            Root = root, Burst = burst, Parts = parts, Light = light, Unit = unit, End = end + 0.1f,
+            Root = root, Burst = burst, Parts = parts, Light = light, Meshes = meshes, Bolts = bolts, Unit = unit, End = end + 0.1f,
             MapIndex = mapIndex, Elevation = elevation,
         };
         _activeFo4Bursts.Add(active);
@@ -150,6 +156,17 @@ public partial class TemplePreview
         for (double t = 0; t <= burst.Duration; t += step)
             if (burst.Visible(light.Node, t) && light.DimmerAt(t) > 1e-3) lastLit = t;
         return (float)(lastLit + step);
+    }
+
+    /// <summary>When the last mesh is gone: hidden, or its emissive alpha at zero, from there to the sequence end.</summary>
+    private static float MeshesEnd(Fo4Burst burst)
+    {
+        const double step = 1.0 / 60;
+        double last = 0;
+        for (double t = 0; t <= burst.Duration; t += step)
+            foreach (Fo4BurstMesh mesh in burst.Meshes)
+                if (burst.Visible(mesh.Node, t) && mesh.Shader.EmissiveAt(t).A > 1e-3) { last = t; break; }
+        return (float)(last + step);
     }
 
     /// <summary>One row per particle, three RGBA float texels (see the process shader's scripted emission).</summary>
@@ -226,6 +243,7 @@ public partial class TemplePreview
                 process.SetShaderParameter("gravity", new Vector3((float)g.X, (float)g.Y, (float)g.Z));
             }
         }
+        AdvanceFo4BurstMeshes(burst.Burst, burst.Meshes, burst.Bolts, t, burst.Unit);
         if (burst.Light is { } light && burst.Burst.Light is { } spec)
         {
             bool on = burst.Burst.Visible(spec.Node, t);
