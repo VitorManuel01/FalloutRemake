@@ -298,10 +298,15 @@ internal static class SelfTests
             KlamathCreatureTests.RunNpcs(Check);
             KlamathCanyonTests.Run(Check);
             KlamathGrazingTests.Run(Check);
+            KlamathTrappingTests.Run(Check);
+            KlamathMallTests.Run(Check);
+            KlamathToxicCavesTests.Run(Check);
             MapLightTests.Run(Check);
             VatsAnatomyTests.Run(Check);
             Fo4ParticleEffectsTests.Run(Check);
             Fo4BurstEffectsTests.Run(Check);
+            MapAuthoringTests.Run(Check, root);
+            CaveVoxelTests.Run(Check, root);
             Console.WriteLine($"{passed} synthetic test groups passed.");
             return 0;
         }

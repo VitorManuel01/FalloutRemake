@@ -210,11 +210,14 @@ public partial class TemplePreview : Node3D
 				else if (args[i] == "--firearm-burst-test") { _test = true; _debugArsenalTest = _pistolPresentationTest = _firearmBurstTest = true; _firearmTestPid = 9; }
 				else if (args[i] == "--firearm-pid" && i + 1 < args.Length && int.TryParse(args[i + 1], out int firearmPid)) { _firearmTestPid = firearmPid; i++; }
 				else if (args[i] == "--klamath-scene-test") { _test = true; _klamathSceneTest = true; }
+				else if (args[i] == "--klamath-mall-test") { _test = true; _klamathMallTest = true; }
 				else if (args[i] == "--fo4-fire-test") { _test = true; _fo4FireTest = true; }
 				else if (args[i] == "--fo4-burst-test") { _test = true; _fo4BurstTest = true; }
 				else if (args[i] == "--fo4-gore-test") { _test = true; _fo4GoreTest = true; }
 				else if (args[i] == "--klamath-canyon-test") { _test = true; _klamathCanyonTest = true; }
 				else if (args[i] == "--klamath-grazing-test") { _test = true; _klamathGrazingTest = true; }
+				else if (args[i] == "--klamath-trapping-test") { _test = true; _klamathTrappingTest = true; }
+				else if (args[i] == "--klamath-toxic-caves-test") { _test = true; _klamathToxicCavesTest = true; }
 				else if (args[i] == "--klamath-day-night-test") { _test = true; _klamathSceneTest = true; _klamathDayNightTest = true; }
 				else if (args[i] == "--nature-test") { _test = true; _natureTest = true; }
 				else if (args[i] == "--explosive-preparation-test") { _test = true; _explosivePreparationTest = true; }
@@ -234,10 +237,21 @@ public partial class TemplePreview : Node3D
 				else if (args[i] == "--bloco-e-test") { _test = true; _blocoETest = true; }
 				else if (args[i] == "--polish-capture" && i + 1 < args.Length) { _test = true; _polishCaptureDir = args[++i]; }
 				else if (args[i] == "--visual-preferences-smoke") { _test = true; _preferencesStartupTest = true; }
+				else if (args[i] == "--no-authored-overrides") _disableAuthoredOverrides = true;
+				else if (args[i] == "--authored-dir" && i + 1 < args.Length) _authoredRootOverride = args[++i];
+				else if (args[i] == "--map-authoring-test") { _test = true; _mapAuthoringTest = true; }
+				else if (args[i] == "--cave-voxel-test") { _test = true; _caveVoxelTest = true; }
+				else if (args[i] == "--init-cave-voxels") { _test = true; _initCaveVoxelsMode = true; }
+				else if (args[i] == "--export-editor-scene") { _test = true; _editorExportMode = true; }
+				else if (args[i] == "--list-editor-maps") { _test = true; _listEditorMapsMode = true; }
+				else if (args[i] == "--editor-map" && i + 1 < args.Length) _editorTargetMapStem = args[++i];
+				else if (args[i] == "--editor-elev" && i + 1 < args.Length && int.TryParse(args[i + 1], out int edElev)) { _editorTargetElevation = edElev; i++; }
+				else if (args[i] == "--editor-out" && i + 1 < args.Length) _editorExportOutPath = args[++i];
+				else if (args[i] == "--editor-launch-map" && i + 1 < args.Length) _editorLaunchMapStem = args[++i];
 				else throw new ArgumentException($"Argumento desconhecido: {args[i]}");
 			}
 			// Scripted checks predate combat and walk past ants; CheckCombat turns encounters on for itself.
-			if (_test && !_modularHudTest && !_vatsTest && !_vatsHandyTest && !_combatTargetTest && !_interfaceAssetsTest && !_fo4ActorsTest && !_inventoryDragTest && !_companionInventoryTest && !_customAppearanceTest && !_friendlyInteractionTest && !_talkingHeadTest && !_blocoATest && !_blocoBTest && !_blocoCTest && !_blocoDTest && !_blocoETest && !_blocoFTest && !_e2eTest && !_prologueTest && !_klamathTest && !_klamathSceneTest && !_fo4FireTest && !_fo4BurstTest && !_fo4GoreTest && !_klamathCanyonTest && !_klamathGrazingTest && !_prl03Test && !_prl04Test && !_prl05Test) _hud.SetInspectionVisible(true);
+			if (_test && !_modularHudTest && !_vatsTest && !_vatsHandyTest && !_combatTargetTest && !_interfaceAssetsTest && !_fo4ActorsTest && !_inventoryDragTest && !_companionInventoryTest && !_customAppearanceTest && !_friendlyInteractionTest && !_talkingHeadTest && !_blocoATest && !_blocoBTest && !_blocoCTest && !_blocoDTest && !_blocoETest && !_blocoFTest && !_e2eTest && !_prologueTest && !_klamathTest && !_klamathSceneTest && !_klamathMallTest && !_fo4FireTest && !_fo4BurstTest && !_fo4GoreTest && !_klamathCanyonTest && !_klamathGrazingTest && !_klamathTrappingTest && !_klamathToxicCavesTest && !_mapAuthoringTest && !_caveVoxelTest && !_initCaveVoxelsMode && !_editorExportMode && !_listEditorMapsMode && !_prl03Test && !_prl04Test && !_prl05Test) _hud.SetInspectionVisible(true);
 			_combatEncounters = !_test;
 			string? preferencesNotice = RestoreVisualPreferences();
 			RestoreAnimationPreferences();
@@ -260,12 +274,17 @@ public partial class TemplePreview : Node3D
 			if (preferencesNotice != null) NavigationStatus(preferencesNotice);
 			_classicCursor.SetBusy(false);
 			// A person starts by choosing a character; automated runs keep the neutral test profile.
-			if (_map != null && !_test && _capture == null) OpenCharacterWindow();
+			if (_map != null && !_test && _capture == null && string.IsNullOrWhiteSpace(_editorLaunchMapStem)) OpenCharacterWindow();
 			if (_test || _capture != null)
 			{
 				if (_map == null) throw new InvalidDataException("Preview test requires valid game data.");
 				await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
 				await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+				if (_mapAuthoringTest) { await CheckMapAuthoringOverrides(); await Shutdown(0); return; }
+				if (_caveVoxelTest) { await CheckCaveVoxelWalls(); await Shutdown(0); return; }
+				if (_initCaveVoxelsMode) { await InitCaveVoxelsForCurrentMap(); await Shutdown(0); return; }
+				if (_listEditorMapsMode) { ExportEditorMapCatalogJson(); await Shutdown(0); return; }
+				if (_editorExportMode) { await ExportCurrentMapForEditor(); await Shutdown(0); return; }
 				if (_preferencesStartupTest) { await CheckVisualPreferencesStartup(); await Shutdown(0); return; }
 				if (_modularHudTest) { await CheckModularHud(); await Shutdown(0); return; }
 				if (_vatsTest) { await CheckCalledShot(); await CheckVatsTargets(); await CheckVatsQueue(); await CheckVatsKillCam(); await Shutdown(0); return; }
@@ -290,11 +309,14 @@ public partial class TemplePreview : Node3D
 				if (_debugArsenalTest) { await CheckDebugArsenal(); await Shutdown(0); return; }
 				if (_klamathDayNightTest) { await CheckKlamathDayNight(); await Shutdown(0); return; }
 				if (_klamathSceneTest) { await CheckKlamathDowntownScene(); await Shutdown(0); return; }
+				if (_klamathMallTest) { await CheckKlamathMallScene(); await Shutdown(0); return; }
 				if (_fo4FireTest) { await CheckFo4SceneryFire(); await Shutdown(0); return; }
 				if (_fo4BurstTest) { await CheckFo4Bursts(); await Shutdown(0); return; }
 				if (_fo4GoreTest) { await CheckFo4Gore(); await Shutdown(0); return; }
 				if (_klamathCanyonTest) { await CheckKlamathCanyonScene(); await Shutdown(0); return; }
 				if (_klamathGrazingTest) { await CheckKlamathGrazingScene(); await Shutdown(0); return; }
+				if (_klamathTrappingTest) { await CheckKlamathTrappingScene(); await Shutdown(0); return; }
+				if (_klamathToxicCavesTest) { await CheckKlamathToxicCavesScene(); await Shutdown(0); return; }
 				if (_vatsHandyTest) { await CheckVatsHandy(); await Shutdown(0); return; }
 				if (_natureTest) { await CheckNatureModels(); await Shutdown(0); return; }
 				if (_explosivePreparationTest) { await CheckPlacedUsePreview(); await Shutdown(0); return; }
@@ -382,7 +404,11 @@ public partial class TemplePreview : Node3D
 		var data = GetOrLoadGameData(directory);
 		var catalog = new MapCatalog(data.Read("data/maps.txt"));
 		var runtimePrototypes = _runtimePrototypes ??= new PrototypeCatalog(new ResourceCatalog(data.Read));
-		var campaign = new WorldSession(id => catalog.Load(data, id), PrologueWorldMap.CampaignMaps, initialMap: _klamathGrazingTest ? PrologueWorldMap.Grazing : (_klamathCanyonTest || _vatsHandyTest) ? PrologueWorldMap.Canyon : (_klamathTest || _klamathSceneTest || _fo4FireTest || _fo4BurstTest || _fo4GoreTest) ? PrologueWorldMap.Downtown : _covNativeTest || _coverRuntimeTest || _coverHudTest || _prologueTest ? 4 : (_test ? 3 : ArroyoSceneryCatalog.TempleMapId), runtimePrototype: runtimePrototypes.Get,
+		int initialMapId = ResolveRequestedInitialMapId(catalog) ?? (_klamathMallTest ? PrologueWorldMap.Mall : _klamathGrazingTest ? PrologueWorldMap.Grazing : _klamathTrappingTest ? PrologueWorldMap.TrappingCaves : _klamathToxicCavesTest ? PrologueWorldMap.ToxicCaves : (_klamathCanyonTest || _vatsHandyTest) ? PrologueWorldMap.Canyon : (_klamathTest || _klamathSceneTest || _fo4FireTest || _fo4BurstTest || _fo4GoreTest) ? PrologueWorldMap.Downtown : _covNativeTest || _coverRuntimeTest || _coverHudTest || _prologueTest ? 4 : (_test ? 3 : ArroyoSceneryCatalog.TempleMapId));
+		IReadOnlyList<int> sessionMaps = PrologueWorldMap.CampaignMaps.Contains(initialMapId)
+			? PrologueWorldMap.CampaignMaps
+			: PrologueWorldMap.CampaignMaps.Append(initialMapId).ToArray();
+		var campaign = new WorldSession(id => catalog.Load(data, id), sessionMaps, initialMap: initialMapId, runtimePrototype: runtimePrototypes.Get,
 			templeProfile: map => TempleNpcDepartureProfile.Create(map,data.Read),arroyoProfile: map => ArroyoRewardProfile.Create(map,data.Read),
 			elderProfile: map => ArroyoElderStateProfile.Create(map,data.Read),
 			premade: path => CharacterFile.Read(data.Read(path)), aiPackets: _aiPackets = AiPacketCatalog.Read(data.Read("data/ai.txt").Bytes),
@@ -404,7 +430,10 @@ public partial class TemplePreview : Node3D
 		LoadObjectText(data); LoadCharacters(data);
 		BindCurrentArea();
 		BindCharacter();
-		_elevation = _map!.Prefix.Header.EnteringElevation; _hud.Elevation(_elevation);
+		_elevation = _editorTargetElevation is int reqElev && _map!.Prefix.Layers.Any(l => l.Elevation == reqElev)
+			? reqElev
+			: _map!.Prefix.Header.EnteringElevation;
+		_hud.Elevation(_elevation);
 		BuildWorld(); FocusEntry();
 		RequestArroyoBackgroundPreload();
 	}
@@ -439,6 +468,7 @@ public partial class TemplePreview : Node3D
 		_replacementNodes.Clear();
 		_containerVisuals.Clear(); _containerVisualRevision = -1;
 		CleanupWorldBeforeRebuild();
+		LoadActiveMapAuthoring();
 		RemoveChild(_world); _world.QueueFree(); _worldResources.Dispose(); _world = new Node3D { Name = "SourceMap" }; AddChild(_world);
 		_lookup.Clear(); _bodies.Clear(); _creatureModels.Clear(); _playerRig = null; _selected = null; ResetCritterRuns();
 		_layout = PreviewLayout.Create(_map, _elevation);
@@ -454,9 +484,9 @@ public partial class TemplePreview : Node3D
 		for (int i = 0; i < _layout.Floors.Length; i++)
 		{
 			PreviewFloor floor = _layout.Floors[i];
-			floorInstances.SetInstanceTransform(i, new Transform3D(Basis.Identity, Point(floor.Position, -.065f)));
+			SetMultiMeshInstanceTransform(floorInstances, i, new Transform3D(Basis.Identity, Point(floor.Position, -.065f)));
 			float shade = .26f + ((floor.Raw & 0xFFF) % 7) * .012f;
-			floorInstances.SetInstanceColor(i, new Color(shade * .94f, shade, shade * .91f));
+			SetMultiMeshInstanceColor(floorInstances, i, new Color(shade * .94f, shade, shade * .91f));
 		}
 		_floor = new MultiMeshInstance3D { Name = "OriginalFloorCells", Multimesh = floorInstances,
 			MaterialOverride = _sharedFloorCellMaterial, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
@@ -505,6 +535,9 @@ public partial class TemplePreview : Node3D
 		BuildKlamathDowntown();
 		BuildKlamathCanyon();
 		BuildKlamathGrazing();
+		BuildKlamathTrapping();
+		BuildKlamathToxicCaves();
+		BuildAuthoredMapExtras();
 		BuildExitGridZones();
 		ApplyCombatCover();
 		ClearSelection();
@@ -565,6 +598,10 @@ public partial class TemplePreview : Node3D
 		ApplyFloorVisibility();
 		ApplyPlacedUseFilter();
 		ApplySceneryReplacementFilter();
+		if (_authoredWallExtrasRoot != null && IsInstanceValid(_authoredWallExtrasRoot))
+			_authoredWallExtrasRoot.Visible = ArchitectureActive && _hud.Filters["wall"];
+		if (_authoredExtrasRoot != null && IsInstanceValid(_authoredExtrasRoot))
+			_authoredExtrasRoot.Visible = ArchitectureActive && _hud.Filters["scenery"];
 		int visible = 0;
 		foreach (PreviewObject obj in _layout.Objects)
 		{

@@ -108,11 +108,12 @@ void fragment() {
     /// exit highlights at layout-local ground coordinates. Returns <c>0</c> outside Map 126's central temple stairs.
     /// </summary>
     private float SampleWalkableGroundY(GroundPoint localPos) =>
-        TempleEntranceElevationActive
+        (TempleEntranceElevationActive
             ? ArroyoTempleEntrance.SampleWalkableY(localPos, _arroyoTempleEntranceAnchor!.Value)
             : (KlamathTerrainActive && _klamathTerrainPlan != null
                 ? _klamathTerrainPlan.SampleSurfaceHeight(localPos)
-                : 0f);
+                : 0f))
+        + SampleAuthoredTerrainHeightDelta(localPos);
 
     /// <summary>
     /// Intersects a screen-space picking ray against the elevated Temple of Trials central staircase &amp; upper
@@ -431,7 +432,7 @@ void fragment() {
         for (int i = 0; i < plazaAccents.Length; i++)
         {
             var g = plazaAccents[i];
-            multi.SetInstanceTransform(i, GoldenGrassTransform(anchorWorld + new Vector3(g.Rx, 0f, g.Rz), g.W, g.H, g.Yaw, sinkY: 0.02f));
+            SetMultiMeshInstanceTransform(multi, i, GoldenGrassTransform(anchorWorld + new Vector3(g.Rx, 0f, g.Rz), g.W, g.H, g.Yaw, sinkY: 0.02f));
         }
         container.AddChild(new MultiMeshInstance3D
         {
@@ -726,7 +727,7 @@ void fragment() {
                     VisibleInstanceCount = transforms.Count
                 });
                 for (int i = 0; i < transforms.Count; i++)
-                    multi.SetInstanceTransform(i, transforms[i] * part.Transform);
+                    SetMultiMeshInstanceTransform(multi, i, transforms[i] * part.Transform);
                 var node = new MultiMeshInstance3D
                 {
                     Name = "TempleForest_" + stem,
@@ -736,7 +737,7 @@ void fragment() {
                     LodBias = 0.80f
                 };
                 if (tallCutout)
-                    ApplyWallCutoutToMultiMesh(node, disableFoliageNormalGuard: stem.StartsWith("Kla_Canyon_Tree_", StringComparison.OrdinalIgnoreCase));
+                    ApplyWallCutoutToMultiMesh(node);
                 forestRoot.AddChild(node);
             }
         }
@@ -752,7 +753,7 @@ void fragment() {
                 VisibleInstanceCount = list.Count
             });
             for (int i = 0; i < list.Count; i++)
-                multi.SetInstanceTransform(i, list[i]);
+                SetMultiMeshInstanceTransform(multi, i, list[i]);
             forestRoot.AddChild(new MultiMeshInstance3D
             {
                 Name = name,

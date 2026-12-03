@@ -19,8 +19,9 @@ public enum KlamathRoofStyle : byte
 {
     FlatWoodMetal = 0,  // grof*: Buckner House, Golden Gecko, Bathhouse flat roofs
     FlatTar = 1,        // enfl*, rofgy*: Dunton's Shop, SW flat concrete/tar roofs
-    CorrugatedShack = 2,// plk*, jrt*, ruf*: Dunton's Slaughterhouse, Vic's Shack, Outhouses
-    RuinedRoof = 3      // tp*, fom*: Blades Razors building & ruined SE/NW buildings
+    CorrugatedShack = 2,// plk*, jrt*, ruf*: Dunton's Slaughterhouse, Vic's Shack, Outhouses, Mall SW Shack
+    RuinedRoof = 3,     // tp*, fom*: Blades Razors building, Mall strip mall & ruined buildings
+    WarehouseMetal = 4  // wroof*, extra004: Mall West Warehouse & North Garage flat industrial roofs w/ skylights
 }
 
 /// <summary>Cardinal direction facing the street/gutter for straight curbs and storm drains.</summary>
@@ -139,7 +140,8 @@ public sealed record KlamathRoofCluster(
     double MaxX,
     double MinZ,
     double MaxZ,
-    GroundPoint Center)
+    GroundPoint Center,
+    int[]? SkylightSquares = null)
 {
     public bool ContainsPoint(GroundPoint localPos, GroundPoint origin, double margin = 0.55)
     {
@@ -330,6 +332,9 @@ public static class KlamathTerrainBuilder
     public static KlamathRoofStyle ClassifyRoofArt(string artName)
     {
         if (string.IsNullOrEmpty(artName)) return KlamathRoofStyle.FlatWoodMetal;
+        if (artName.StartsWith("wroof", StringComparison.OrdinalIgnoreCase)
+            || artName.StartsWith("extra", StringComparison.OrdinalIgnoreCase))
+            return KlamathRoofStyle.WarehouseMetal;
         if (artName.StartsWith("plk", StringComparison.OrdinalIgnoreCase)
             || artName.StartsWith("jrt", StringComparison.OrdinalIgnoreCase)
             || artName.StartsWith("ruf", StringComparison.OrdinalIgnoreCase))
@@ -551,7 +556,8 @@ public static class KlamathTerrainBuilder
 
                 double minX = double.MaxValue, maxX = double.MinValue;
                 double minZ = double.MaxValue, maxZ = double.MinValue;
-                var styleCounts = new int[4];
+                var styleCounts = new int[5];
+                var skylightSqs = new List<int>();
                 int woodCount = 0;
                 foreach (int sq in comp)
                 {
@@ -560,14 +566,17 @@ public static class KlamathTerrainBuilder
                     maxX = Math.Max(maxX, c.X + FalloutGrid.FloorWidth * 0.5);
                     minZ = Math.Min(minZ, c.Z - FalloutGrid.FloorDepth * 0.5);
                     maxZ = Math.Max(maxZ, c.Z + FalloutGrid.FloorDepth * 0.5);
-                    styleCounts[(int)ClassifyRoofArt(roofArts[sq])]++;
+                    string rArtName = roofArts[sq];
+                    styleCounts[(int)ClassifyRoofArt(rArtName)]++;
+                    if (CleanArt(rArtName).StartsWith("extra", StringComparison.Ordinal))
+                        skylightSqs.Add(sq);
                     int cGx = 99 - (sq % 100), cGz = sq / 100;
                     if ((uint)cGx < GridSize && (uint)cGz < GridSize && floorLayers[cGx, cGz] == KlamathTerrainLayer.WoodInterior)
                         woodCount++;
                 }
 
                 int bestStyle = 0;
-                for (int s = 1; s < 4; s++)
+                for (int s = 1; s < styleCounts.Length; s++)
                     if (styleCounts[s] > styleCounts[bestStyle]) bestStyle = s;
 
                 // Prune tiny 1-4 tile orphan floating ruin roof fragments (e.g. lone tp126 hovering over WANTED/NE ruins)
@@ -580,7 +589,8 @@ public static class KlamathTerrainBuilder
                     comp.ToArray(),
                     new HashSet<int>(comp),
                     minX, maxX, minZ, maxZ,
-                    new GroundPoint((minX + maxX) * 0.5, (minZ + maxZ) * 0.5));
+                    new GroundPoint((minX + maxX) * 0.5, (minZ + maxZ) * 0.5),
+                    skylightSqs.Count > 0 ? skylightSqs.ToArray() : null);
                 roofClusters.Add(rc);
 
                 if (rc.Style != KlamathRoofStyle.CorrugatedShack && woodCount >= 4)

@@ -7,7 +7,7 @@
     [ValidateRange(1024, 3840)][int]$Width = 1440,
     [ValidateRange(720, 2160)][int]$Height = 900,
     [ValidateRange(1, 900)][int]$TimeoutSeconds = 90,
-    [ValidateSet('Preview', 'TempleArchitecture', 'VisualPreferencesStartup', 'SceneReview', 'ExplosivePreparation', 'Nature', 'CoverHud', 'ModularHud', 'HudLab', 'CombatTargets', 'InterfaceAssets', 'InterfaceLayout', 'Fo4Actors', 'InventoryDrag', 'CustomAppearance', 'FriendlyWorld', 'TalkingHead', 'Prl04', 'BlocoB', 'KlamathScene', 'KlamathCanyon', 'KlamathGrazing', 'KlamathTravel', 'KlamathDayNight', 'Pistol', 'Vats', 'VatsHandy', 'Fo4Fire', 'Fo4Burst', 'Fo4Gore')][string]$Check = 'Preview'
+    [ValidateSet('Preview', 'TempleArchitecture', 'VisualPreferencesStartup', 'SceneReview', 'ExplosivePreparation', 'Nature', 'CoverHud', 'ModularHud', 'HudLab', 'CombatTargets', 'InterfaceAssets', 'InterfaceLayout', 'Fo4Actors', 'InventoryDrag', 'CustomAppearance', 'FriendlyWorld', 'TalkingHead', 'Prl04', 'BlocoB', 'KlamathScene', 'KlamathMall', 'KlamathCanyon', 'KlamathGrazing', 'KlamathTrapping', 'KlamathToxicCaves', 'KlamathTravel', 'KlamathDayNight', 'Pistol', 'Vats', 'VatsHandy', 'Fo4Fire', 'Fo4Burst', 'Fo4Gore')][string]$Check = 'Preview'
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'GodotLogValidation.ps1')
@@ -26,8 +26,11 @@ if ($Check -eq 'Prl04') { $quietCheckArgument = '--prl04-test' }
 if ($Check -eq 'TempleArchitecture') { $quietCheckArgument = '--temple-architecture-test' }
 if ($Check -eq 'BlocoB') { $quietCheckArgument = '--bloco-b-test' }
 if ($Check -eq 'KlamathScene') { $quietCheckArgument = '--klamath-scene-test' }
+if ($Check -eq 'KlamathMall') { $quietCheckArgument = '--klamath-mall-test' }
 if ($Check -eq 'KlamathCanyon') { $quietCheckArgument = '--klamath-canyon-test' }
 if ($Check -eq 'KlamathGrazing') { $quietCheckArgument = '--klamath-grazing-test' }
+if ($Check -eq 'KlamathTrapping') { $quietCheckArgument = '--klamath-trapping-test' }
+if ($Check -eq 'KlamathToxicCaves') { $quietCheckArgument = '--klamath-toxic-caves-test' }
 if ($Check -eq 'KlamathTravel') { $quietCheckArgument = '--klamath-test' }
 if ($Check -eq 'KlamathDayNight') { $quietCheckArgument = '--klamath-day-night-test' }
 if ($Check -eq 'Pistol') { $quietCheckArgument = '--pistol-presentation-test' }
@@ -49,8 +52,11 @@ $quietMarkers = switch ($Check) {
     'TempleArchitecture' { @('TEMPLE_ARCHITECTURE_OK') }
     'BlocoB' { @('BLOCO_B_OK') }
     'KlamathScene' { @('KLAMATH_TERRAIN_OK', 'KLAMATH_DOWNTOWN_3D_OK', 'KLAMATH_SCENE_TEST_OK') }
+    'KlamathMall' { @('KLAMATH_TERRAIN_OK', 'KLAMATH_DOWNTOWN_3D_OK', 'KLAMATH_MALL_TEST_OK') }
     'KlamathCanyon' { @('KLAMATH_CANYON_3D_OK', 'KLAMATH_CANYON_TEST_OK') }
     'KlamathGrazing' { @('KLAMATH_GRAZING_3D_OK', 'KLAMATH_GRAZING_TEST_OK') }
+    'KlamathTrapping' { @('KLAMATH_TRAPPING_3D_OK', 'KLAMATH_TRAPPING_TEST_OK') }
+    'KlamathToxicCaves' { @('KLAMATH_TOXIC_3D_OK', 'KLAMATH_TOXIC_CAVES_TEST_OK') }
     'KlamathTravel' { @('KLA001_BRAHMINS_OK', 'KLA001_TRAVEL_OK') }
     'KlamathDayNight' { @('KLAMATH_DAY_NIGHT_CAPTURE_OK') }
     'Fo4Fire' { @('FO4_FIRE_OK') }

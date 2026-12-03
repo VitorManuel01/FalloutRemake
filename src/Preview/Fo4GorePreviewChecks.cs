@@ -53,10 +53,29 @@ public partial class TemplePreview
                 await Capture(Path.ChangeExtension(_capture, name));
             }
             await Shot(15100, new Vector3(-19.5f, 0f, -48.8f), 10.5f, "fo4-gore-slaughterhouse.png");
-            foreach ((int hex, string name) in new[] { (14289, "fo4-gore-table.png"), (14287, "fo4-gore-barrel.png"), (15298, "fo4-gore-gibs.png") })
+            _hud.Filters["wall"] = false;
+            ApplyFilters();
+            await Shot(15100, new Vector3(-19.5f, 0f, -48.8f), 11.0f, "fo4-gore-slaughterhouse-nowalls.png");
+            await Shot(14703, new Vector3(TilePos(14703).X, 0f, TilePos(14703).Z), 3.8f, "fo4-gore-skeleton-nowalls.png");
+            await Shot(15696, new Vector3(TilePos(15696).X, 0f, TilePos(15696).Z), 4.4f, "fo4-gore-brahmin-standard-nowalls.png");
+            await Shot(15300, new Vector3(TilePos(15300).X, 0f, TilePos(15300).Z), 5.6f, "fo4-gore-leftroom-nowalls.png");
+            _hud.Filters["wall"] = true;
+            ApplyFilters();
+            foreach ((int hex, string name, float size, int walkHex) in new[]
+            {
+                (14289, "fo4-gore-table.png", 4.2f, 14293),
+                (14287, "fo4-gore-barrel.png", 4.2f, 14291),
+                (15298, "fo4-gore-gibs.png", 4.4f, 15098),
+                (14695, "fo4-gore-deadbrahmin1.png", 4.4f, 14699),
+                (14703, "fo4-gore-skeleton.png", 3.8f, 14702),
+                (14892, "fo4-gore-brahmin-rhead-missing.png", 4.4f, 14692),
+                (15300, "fo4-gore-brahmin-lhead-cut.png", 4.8f, 15100),
+                (15099, "fo4-gore-brahmin-torn-head-far.png", 5.0f, 14899),
+                (15696, "fo4-gore-brahmin-standard.png", 4.4f, 15496),
+            })
             {
                 Vector3 at = TilePos(hex);
-                await Shot(hex + 4, new Vector3(at.X, 0f, at.Z), 4.2f, name);
+                await Shot(walkHex, new Vector3(at.X, 0f, at.Z), size, name);
             }
             int shot = 0;
             foreach (PreviewObject corpse in _layout!.Objects.Where(FriendlyIsCorpse).Take(6))

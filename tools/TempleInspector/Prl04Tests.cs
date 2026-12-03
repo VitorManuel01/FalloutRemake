@@ -660,12 +660,15 @@ internal static class Prl04Tests
             Assert(!KlamathTerrainBuilder.IsEmptyOrRuinTrimRoofArt("grof025.frm") && !KlamathTerrainBuilder.IsEmptyOrRuinTrimRoofArt("tp107.frm"));
             Assert(KlamathTerrainBuilder.ClassifyFloorArt("carpt17.frm") == KlamathTerrainLayer.Dirt);
 
-            // Verify all 11 exclusive Klamath signage/poster FRMs resolve cleanly
-            foreach (string frm in new[] { "bucksign.frm", "klasign2.frm", "klasign3.frm", "vicsign.frm", "bladsign.frm", "posts.frm", "wantsign.frm", "girlp005.frm", "girlp011.frm", "girlp017.frm", "elvis.frm" })
+            // Verify all 12 exclusive Klamath signage/poster FRMs (including ripsign2.frm!) resolve cleanly
+            foreach (string frm in new[] { "bucksign.frm", "klasign2.frm", "klasign3.frm", "vicsign.frm", "bladsign.frm", "posts.frm", "wantsign.frm", "girlp005.frm", "girlp011.frm", "girlp017.frm", "ripsign2.frm", "elvis.frm" })
             {
                 KlamathPropSpec? spec = KlamathSceneryCatalog.TryResolveProp(frm, 100);
                 Assert(spec != null && spec.Category == KlamathPropCategory.Signage && spec.AssetPath.StartsWith(KlamathSceneryCatalog.SignDir, StringComparison.Ordinal));
             }
+            Assert(KlamathSceneryCatalog.TryResolveProp("book.frm", 13709)?.AssetPath.EndsWith("Kla_Item_FO4_Magazine.glb", StringComparison.Ordinal) == true);
+            Assert(KlamathSceneryCatalog.TryResolveProp("sledge.frm", 14088)?.AssetPath.EndsWith("Kla_Item_FO4_Sledgehammer.glb", StringComparison.Ordinal) == true);
+            Assert(KlamathSceneryCatalog.TryResolveProp("njunk4.frm", 19296)?.AssetPath.EndsWith("Kla_Prop_FO4_WoodPlankPile.glb", StringComparison.Ordinal) == true);
             Assert(KlamathSceneryCatalog.TryResolveProp("firehy.frm", 1)?.AssetPath.EndsWith("Kla_Classic_FireHydrant.glb", StringComparison.Ordinal) == true);
             Assert(KlamathSceneryCatalog.TryResolveProp("sstove1.frm", 1)?.AssetPath.EndsWith("Kla_V13_Stove01.glb", StringComparison.Ordinal) == true);
             Assert(KlamathSceneryCatalog.TryResolveProp("stop1.frm", 1)?.AssetPath.EndsWith("Kla_Prop_StopSign.glb", StringComparison.Ordinal) == true);

@@ -35,7 +35,7 @@ public partial class TemplePreview
                     var instances = resources.Own(new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
                         Mesh = FloorArtworkMesh(), InstanceCount = cells.Length });
                     for (int i = 0; i < cells.Length; i++)
-                        instances.SetInstanceTransform(i, new Transform3D(Basis.Identity, Point(cells[i].Position, -.02f)));
+                        SetMultiMeshInstanceTransform(instances, i, new Transform3D(Basis.Identity, Point(cells[i].Position, -.02f)));
                     var node = new MultiMeshInstance3D { Name = $"Floor_{tile.Id}", Multimesh = instances,
                         MaterialOverride = material, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
                     node.SetMeta("floor_id", tile.Id); node.SetMeta("source_path", tile.Source.Path); node.SetMeta("source_hash", tile.Source.Sha256);
@@ -62,6 +62,8 @@ public partial class TemplePreview
         bool klamathPbr = KlamathTerrainActive;
         bool klamathCanyonPbr = KlamathCanyonTerrainActive;
         bool klamathGrazingPbr = KlamathGrazingTerrainActive;
+        bool klamathTrappingPbr = KlamathTrappingTerrainActive;
+        bool klamathToxicPbr = KlamathToxicTerrainActive;
         if (_arroyoTerrain != null && IsInstanceValid(_arroyoTerrain))
             _arroyoTerrain.Visible = showFloor && arroyoPbr;
         if (_klamathTerrain != null && IsInstanceValid(_klamathTerrain))
@@ -70,7 +72,11 @@ public partial class TemplePreview
             _klamathCanyonTerrain.Visible = showFloor && klamathCanyonPbr;
         if (_klamathGrazingTerrain != null && IsInstanceValid(_klamathGrazingTerrain))
             _klamathGrazingTerrain.Visible = showFloor && klamathGrazingPbr;
-        if (_floor != null) _floor.Visible = showFloor && !_useOriginalFloor && !arroyoPbr && !klamathPbr && !klamathCanyonPbr && !klamathGrazingPbr;
+        if (_klamathTrappingTerrain != null && IsInstanceValid(_klamathTrappingTerrain))
+            _klamathTrappingTerrain.Visible = showFloor && klamathTrappingPbr;
+        if (_klamathToxicFloorNode != null && IsInstanceValid(_klamathToxicFloorNode))
+            _klamathToxicFloorNode.Visible = showFloor && klamathToxicPbr;
+        if (_floor != null) _floor.Visible = showFloor && !_useOriginalFloor && !arroyoPbr && !klamathPbr && !klamathCanyonPbr && !klamathGrazingPbr && !klamathTrappingPbr && !klamathToxicPbr;
         if (_originalFloor != null) _originalFloor.Visible = showFloor && _useOriginalFloor;
         foreach (MultiMeshInstance3D chunk in _architectureFloor) chunk.Visible = showFloor && !_useOriginalFloor;
     }

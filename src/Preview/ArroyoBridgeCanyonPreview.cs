@@ -505,7 +505,7 @@ void fragment() {
                 VisibleInstanceCount = list.Count
             });
             for (int i = 0; i < list.Count; i++)
-                multi.SetInstanceTransform(i, list[i]);
+                SetMultiMeshInstanceTransform(multi, i, list[i]);
             canyonRoot.AddChild(new MultiMeshInstance3D
             {
                 Name = batchName,
@@ -538,7 +538,7 @@ void fragment() {
                     VisibleInstanceCount = transforms.Count
                 });
                 for (int i = 0; i < transforms.Count; i++)
-                    multi.SetInstanceTransform(i, transforms[i] * part.Transform);
+                    SetMultiMeshInstanceTransform(multi, i, transforms[i] * part.Transform);
 
                 var mmNode = new MultiMeshInstance3D
                 {
@@ -549,7 +549,7 @@ void fragment() {
                     LodBias = 0.85f
                 };
                 if (isTree || isCactus || stem.Contains("AnchorRock", StringComparison.OrdinalIgnoreCase))
-                    ApplyWallCutoutToMultiMesh(mmNode, disableFoliageNormalGuard: stem.StartsWith("Kla_Canyon_Tree_", StringComparison.OrdinalIgnoreCase));
+                    ApplyWallCutoutToMultiMesh(mmNode);
                 canyonRoot.AddChild(mmNode);
             }
         }

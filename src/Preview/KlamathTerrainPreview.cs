@@ -36,6 +36,11 @@ uniform sampler2D rubble_normal : hint_normal, filter_linear_mipmap_anisotropic,
 uniform sampler2D rubble_orm : hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
 
 uniform float world_uv_scale = 0.24;
+uniform vec4 shaft_hole_0 = vec4(0.0, 0.0, 0.0, 0.0);
+uniform vec4 shaft_hole_1 = vec4(0.0, 0.0, 0.0, 0.0);
+uniform sampler2D authored_splat_map : filter_linear, repeat_disable;
+uniform vec4 authored_splat_bounds = vec4(-50.0, -50.0, 50.0, 50.0);
+uniform float use_authored_splat = 0.0;
 
 varying vec3 v_world_pos;
 varying vec3 v_world_nrm;
@@ -98,6 +103,8 @@ void vertex() {
 
 void fragment() {
     vec2 wp = v_world_pos.xz;
+    if (shaft_hole_0.w > 0.5 && distance(wp, shaft_hole_0.xy) < shaft_hole_0.z) discard;
+    if (shaft_hole_1.w > 0.5 && distance(wp, shaft_hole_1.xy) < shaft_hole_1.z) discard;
     float wy = v_world_pos.y;
     float n1 = k_vnoise(wp * 0.85) - 0.5;
     float n2 = k_vnoise(wp * 2.10 + 9.2) - 0.5;
@@ -198,6 +205,34 @@ void fragment() {
     float ao = mix(1.0, rub_orm.r, subbase_mix * 0.65) * mix(1.0, 0.62, low_pit) * (1.0 - furrow_toe * 0.18) * w_dirt
         + mix(0.52, 1.0, clod_dome) * w_garden
         + 0.85 * w_wood;
+
+    if (use_authored_splat > 0.5) {
+        vec2 sp_span = max(authored_splat_bounds.zw - authored_splat_bounds.xy, vec2(0.001));
+        vec2 sp_uv = (wp - authored_splat_bounds.xy) / sp_span;
+        if (sp_uv.x >= 0.0 && sp_uv.x <= 1.0 && sp_uv.y >= 0.0 && sp_uv.y <= 1.0) {
+            vec4 asp = texture(authored_splat_map, sp_uv);
+            float amask = clamp(asp.a, 0.0, 1.0);
+            if (amask > 0.002) {
+                vec3 p_col = dirt_col;
+                vec3 p_nrm = n_dirt;
+                float p_rough = 0.93;
+                float r_w = clamp(asp.r, 0.0, 1.0);
+                float g_w = clamp(asp.g, 0.0, 1.0);
+                float b_w = clamp(asp.b, 0.0, 1.0);
+                p_col = mix(p_col, dirt_col * vec3(1.12, 1.05, 0.94), r_w);
+                p_nrm = normalize(mix(p_nrm, n_path, r_w));
+                p_col = mix(p_col, garden_col, g_w);
+                p_nrm = normalize(mix(p_nrm, garden_nrm, g_w));
+                p_rough = mix(p_rough, 0.95, g_w);
+                p_col = mix(p_col, subbase_col, b_w);
+                p_nrm = normalize(mix(p_nrm, rub_nrm, b_w));
+                p_rough = mix(p_rough, 0.92, b_w);
+                albedo = mix(albedo, p_col, amask);
+                norm = normalize(mix(norm, p_nrm, amask));
+                rough = mix(rough, p_rough, amask);
+            }
+        }
+    }
 
     ALBEDO = albedo;
     NORMAL_MAP = norm * 0.5 + 0.5;
@@ -338,6 +373,8 @@ uniform sampler2D cracked_orm : hint_default_white, filter_linear_mipmap_anisotr
 uniform sampler2D rubble_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D rubble_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D rubble_orm : hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform vec4 shaft_hole_0 = vec4(0.0, 0.0, 0.0, 0.0);
+uniform vec4 shaft_hole_1 = vec4(0.0, 0.0, 0.0, 0.0);
 
 varying vec3 v_world_pos;
 varying vec4 v_vcol;
@@ -365,6 +402,8 @@ void vertex() {
 
 void fragment() {
     vec2 wp = v_world_pos.xz;
+    if (shaft_hole_0.w > 0.5 && distance(wp, shaft_hole_0.xy) < shaft_hole_0.z) discard;
+    if (shaft_hole_1.w > 0.5 && distance(wp, shaft_hole_1.xy) < shaft_hole_1.z) discard;
     float edge_frac = v_vcol.r;
     float crack_dep = v_vcol.g;
     float dust_bury = v_vcol.b;
@@ -425,6 +464,8 @@ uniform sampler2D cracked_normal : hint_normal, filter_linear_mipmap_anisotropic
 uniform sampler2D cracked_orm : hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
 
 uniform sampler2D detail_map : filter_linear, repeat_disable;
+uniform vec4 shaft_hole_0 = vec4(0.0, 0.0, 0.0, 0.0);
+uniform vec4 shaft_hole_1 = vec4(0.0, 0.0, 0.0, 0.0);
 
 varying vec3 v_world_pos;
 varying vec2 v_splat_uv;
@@ -452,6 +493,8 @@ void vertex() {
 
 void fragment() {
     vec2 wp = v_world_pos.xz;
+    if (shaft_hole_0.w > 0.5 && distance(wp, shaft_hole_0.xy) < shaft_hole_0.z) discard;
+    if (shaft_hole_1.w > 0.5 && distance(wp, shaft_hole_1.xy) < shaft_hole_1.z) discard;
     // Exact FO2 tile grid (gx, gz) directly from v_splat_uv * 100.0 so concrete flagstone joints align 1:1 to FO2!
     vec2 tc = clamp(v_splat_uv, vec2(0.0005), vec2(0.9995)) * 100.0;
     vec2 cell_id = floor(tc);
@@ -526,6 +569,8 @@ uniform float roughness_scale = 0.90;
 uniform float metallic_scale = 0.0;
 uniform float specular_val = 0.14;
 uniform float use_perimeter_ao = 1.0;
+uniform vec4 shaft_hole_0 = vec4(0.0, 0.0, 0.0, 0.0);
+uniform vec4 shaft_hole_1 = vec4(0.0, 0.0, 0.0, 0.0);
 
 varying vec3 v_world_pos;
 varying vec2 v_splat_uv;
@@ -555,6 +600,8 @@ void vertex() {
 
 void fragment() {
     vec2 wp = v_world_pos.xz;
+    if (shaft_hole_0.w > 0.5 && distance(wp, shaft_hole_0.xy) < shaft_hole_0.z) discard;
+    if (shaft_hole_1.w > 0.5 && distance(wp, shaft_hole_1.xy) < shaft_hole_1.z) discard;
     // Keep narrow strip spacing crisp along X while jittering longitudinal board phase & blending non-periodic wear!
     float cell_rnd = flHash(floor(wp * vec2(0.44, 0.30)));
     vec2 uv1 = wp * uv_world_scale + vec2(0.0, cell_rnd * 0.67);
@@ -631,20 +678,29 @@ void fragment() {
     {
         _klamathTerrain = null;
         _klamathTerrainPlan = null;
-        if (_layout == null || _campaign == null || _map == null || !KlamathSceneryCatalog.IsKlamathDowntownMap(_campaign.CurrentMap))
+        if (_layout == null || _campaign == null || _map == null || !KlamathSceneryCatalog.IsKlamathUrbanMap(_campaign.CurrentMap))
             return;
         if (!EnsureArroyoTerrainTextures())
             return;
 
         // Collect ALL non-tree flora positions (corn, green bushes, cabbages, garden plants) so 3D hoed soil rows align 1:1 to every crop row!
-        // BuildCropMoundSegments filters strictly to plants on/adjacent to FO2 gar* tiles, keeping trees & non-garden wild weeds clean.
+        // Also collect open Rat Caves vertical sewer shaft cutouts (traphol, hole2) so floors open cleanly down into the 3D shaft + ladder!
         var cropPositions = new List<GroundPoint>(64);
+        Vector4 shaftHole0 = Vector4.Zero;
+        Vector4 shaftHole1 = Vector4.Zero;
         foreach (PreviewObject obj in _layout.Objects)
         {
             if (obj.Hidden || obj.Kind != PreviewKind.Scenery) continue;
             string sArt = ArtName("art/scenery/scenery.lst", obj.Source.Header.Fid & 0xFFF);
             if (string.IsNullOrEmpty(sArt)) continue;
             string clean = sArt.EndsWith(".frm", StringComparison.OrdinalIgnoreCase) ? sArt[..^4] : sArt;
+            if (clean.Equals("traphol", StringComparison.OrdinalIgnoreCase) || clean.Equals("hole2", StringComparison.OrdinalIgnoreCase))
+            {
+                Vector3 sp = Point(obj.Position, 0f);
+                var disc = new Vector4(sp.X, sp.Z, 0.49f, 1.0f);
+                if (shaftHole0.W < 0.5f) shaftHole0 = disc;
+                else if (shaftHole1.W < 0.5f) shaftHole1 = disc;
+            }
             if (clean.StartsWith("tree", StringComparison.OrdinalIgnoreCase)) continue;
             KlamathPropSpec? pSpec = KlamathSceneryCatalog.TryResolveProp(sArt, obj.Source.Header.Tile);
             if (pSpec?.Category == KlamathPropCategory.Flora
@@ -688,6 +744,8 @@ void fragment() {
                 : new Color(0f, 0f, 0f, 1f);
         }
 
+        ApplyAuthoredTerrainDeltaToMesh(verts, norms, _klamathTerrainPlan.Indices);
+
         var arrays = new Godot.Collections.Array();
         arrays.Resize((int)Mesh.ArrayType.Max);
         arrays[(int)Mesh.ArrayType.Vertex] = verts;
@@ -729,6 +787,8 @@ void fragment() {
         mat.SetShaderParameter("normal_layers", _arroyoTerrainNormalArray!);
         mat.SetShaderParameter("orm_layers", _arroyoTerrainOrmArray!);
         mat.SetShaderParameter("world_uv_scale", 0.24f);
+        mat.SetShaderParameter("shaft_hole_0", shaftHole0);
+        mat.SetShaderParameter("shaft_hole_1", shaftHole1);
 
         BindKlamathStreetPbr(mat, "asphalt_dmg", "KlaStreet_FO4AsphaltDamaged");
         BindKlamathStreetPbr(mat, "rubble", "KlaStreet_FO4Rubble");
@@ -740,9 +800,12 @@ void fragment() {
             MaterialOverride = mat,
             CastShadow = GeometryInstance3D.ShadowCastingSetting.On
         };
+        RegisterAuthoredTerrainMesh(
+            _klamathTerrain, mat, ComputeVertexAabb(verts),
+            new[] { "Frontier Dirt (Base)", "Packed Trail (R)", "Garden Soil (G)", "Rubble Gravel (B)" });
         _world.AddChild(_klamathTerrain);
 
-        // Wide outer frontier dirt skirt below Y=-0.22 so sculpted depressions & edges outside tile bounds never show void
+        // Wide outer frontier dirt skirt below terrain (dropped to -2.20m when open manhole shafts exist so subterranean shafts stay clear!)
         var skirtMesh = _worldResources.Own(new PlaneMesh { Size = new Vector2(260f, 260f) });
         var skirtMat = _worldResources.Own(new StandardMaterial3D
         {
@@ -755,7 +818,7 @@ void fragment() {
             Name = "KlamathOuterSkirt",
             Mesh = skirtMesh,
             MaterialOverride = skirtMat,
-            Position = new Vector3(-20f, -0.22f, -25f),
+            Position = new Vector3(-20f, shaftHole0.W > 0.5f ? -2.20f : -0.22f, -25f),
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
         };
         _klamathTerrain.AddChild(skirt);
@@ -764,12 +827,12 @@ void fragment() {
         // strictly as children of _klamathTerrain so [O] Original Floor toggle hides/restores them atomically!
         if (streetPlan != null)
         {
-            BuildKlamathSculptedPavementMeshes(_klamathTerrain, streetPlan, detailTex);
-            BuildKlamathSidewalkAndCurbKit(_klamathTerrain, streetPlan, detailTex);
+            BuildKlamathSculptedPavementMeshes(_klamathTerrain, streetPlan, detailTex, shaftHole0, shaftHole1);
+            BuildKlamathSidewalkAndCurbKit(_klamathTerrain, streetPlan, detailTex, shaftHole0, shaftHole1);
         }
 
         // Emit precision 2K PBR Interior Floor Decks (tp153..164 DarkWoodPlanks & cmt1000..8000 ShackIronPlates)
-        BuildKlamathInteriorFloorDecks(_klamathTerrain, _layout.Floors, _layout.Origin, splatTex);
+        BuildKlamathInteriorFloorDecks(_klamathTerrain, _layout.Floors, _layout.Origin, splatTex, shaftHole0, shaftHole1);
 
         int asphTris = streetPlan?.AsphaltMesh?.TriangleCount ?? 0;
         int concTris = streetPlan?.BrokenConcreteMesh?.TriangleCount ?? 0;
@@ -804,7 +867,7 @@ void fragment() {
         return mesh;
     }
 
-    private void BuildKlamathSculptedPavementMeshes(Node3D terrainParent, KlamathStreetPlan streetPlan, ImageTexture? detailTex)
+    private void BuildKlamathSculptedPavementMeshes(Node3D terrainParent, KlamathStreetPlan streetPlan, ImageTexture? detailTex, Vector4 shaftHole0, Vector4 shaftHole1)
     {
         if (streetPlan.AsphaltMesh is { TriangleCount: > 0 } asphData)
         {
@@ -831,6 +894,8 @@ void fragment() {
             var concMat = _worldResources.Own(new ShaderMaterial { Shader = _klamathBrokenConcrete3DShader });
             BindKlamathStreetPbr(concMat, "cracked", "KlaStreet_FO4SidewalkCracked");
             BindKlamathStreetPbr(concMat, "rubble", "KlaStreet_FO4Rubble");
+            concMat.SetShaderParameter("shaft_hole_0", shaftHole0);
+            concMat.SetShaderParameter("shaft_hole_1", shaftHole1);
 
             terrainParent.AddChild(new MeshInstance3D
             {
@@ -852,7 +917,7 @@ void fragment() {
         if (ResourceLoader.Exists(orm)) mat.SetShaderParameter($"{paramPrefix}_orm", ResourceLoader.Load<Texture2D>(orm));
     }
 
-    private void BuildKlamathSidewalkAndCurbKit(Node3D terrainParent, KlamathStreetPlan streetPlan, ImageTexture? detailTex)
+    private void BuildKlamathSidewalkAndCurbKit(Node3D terrainParent, KlamathStreetPlan streetPlan, ImageTexture? detailTex, Vector4 shaftHole0, Vector4 shaftHole1)
     {
         if (streetPlan.SidewalkTiles.Length == 0) return;
 
@@ -1057,6 +1122,8 @@ void fragment() {
             BindKlamathStreetPbr(deckMat, "cracked", "KlaStreet_FO4SidewalkCracked");
             if (detailTex != null)
                 deckMat.SetShaderParameter("detail_map", detailTex);
+            deckMat.SetShaderParameter("shaft_hole_0", shaftHole0);
+            deckMat.SetShaderParameter("shaft_hole_1", shaftHole1);
 
             terrainParent.AddChild(new MeshInstance3D
             {
@@ -1154,7 +1221,7 @@ void fragment() {
                     InstanceCount = transforms.Count
                 });
                 for (int i = 0; i < transforms.Count; i++)
-                    mm.SetInstanceTransform(i, transforms[i] * part.Transform);
+                    SetMultiMeshInstanceTransform(mm, i, transforms[i] * part.Transform);
 
                 parent.AddChild(new MultiMeshInstance3D
                 {
@@ -1167,7 +1234,7 @@ void fragment() {
         }
     }
 
-    private void BuildKlamathInteriorFloorDecks(Node3D terrainParent, IReadOnlyList<PreviewFloor> floors, GroundPoint origin, Texture2D splatTex)
+    private void BuildKlamathInteriorFloorDecks(Node3D terrainParent, IReadOnlyList<PreviewFloor> floors, GroundPoint origin, Texture2D splatTex, Vector4 shaftHole0, Vector4 shaftHole1)
     {
         const string texDir = "res://Assets/Klamath/Downtown/Textures/";
         if (!ResourceLoader.Exists(texDir + "KlaFloor_DarkWoodPlanks_albedo.png")) return;
@@ -1259,6 +1326,8 @@ void fragment() {
             mat.SetShaderParameter("specular_val", spec);
             mat.SetShaderParameter("use_perimeter_ao", perimAo ? 1f : 0f);
             mat.SetShaderParameter("splat_map", splatTex);
+            mat.SetShaderParameter("shaft_hole_0", shaftHole0);
+            mat.SetShaderParameter("shaft_hole_1", shaftHole1);
             if (ResourceLoader.Exists($"{texDir}{texPrefix}_albedo.png"))
                 mat.SetShaderParameter("albedo_tex", ResourceLoader.Load<Texture2D>($"{texDir}{texPrefix}_albedo.png"));
             if (ResourceLoader.Exists($"{texDir}{texPrefix}_normal.png"))

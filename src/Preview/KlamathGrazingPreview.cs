@@ -140,6 +140,8 @@ public partial class TemplePreview
                 plan.VertexColors[i * 4 + 3]);
         }
 
+        ApplyAuthoredTerrainDeltaToMesh(verts, norms, plan.Indices);
+
         var arrays = new Godot.Collections.Array();
         arrays.Resize((int)Mesh.ArrayType.Max);
         arrays[(int)Mesh.ArrayType.Vertex] = verts;
@@ -166,6 +168,9 @@ public partial class TemplePreview
             MaterialOverride = mat,
             CastShadow = GeometryInstance3D.ShadowCastingSetting.On
         };
+        RegisterAuthoredTerrainMesh(
+            _klamathGrazingTerrain, mat, ComputeVertexAabb(verts),
+            new[] { "Pasture Dirt (Base)", "Rocky Gravel (R)", "Woodland Soil (G)", "Dark Mud/Scorch (B)" });
         _world.AddChild(_klamathGrazingTerrain);
 
         // Seamless wide outer earth skirt below Y=-0.38 so inspector zoom/pan never reveals void
@@ -361,17 +366,19 @@ public partial class TemplePreview
 
         var batchesShadow = new Dictionary<string, List<Transform3D>>(StringComparer.OrdinalIgnoreCase);
         var batchesNoShadow = new Dictionary<string, List<Transform3D>>(StringComparer.OrdinalIgnoreCase);
+        var foliageBatches = new Dictionary<string, List<Transform3D>>(StringComparer.OrdinalIgnoreCase);
         var grassA = new List<Transform3D>(768);
         var grassB = new List<Transform3D>(768);
 
         KlamathGrazingShackBounds? shack = _klamathGrazingPlan.Shack;
 
-        GroundPoint ClampInsideShack(GroundPoint pos, float wallMargin)
+        GroundPoint ClampInsideShack(GroundPoint pos, float wallMarginX, float wallMarginZ = -1f)
         {
             if (shack == null || !shack.Contains(pos, margin: 0.45))
                 return pos;
-            double x = Math.Clamp(pos.X, shack.MinX + wallMargin, shack.MaxX - wallMargin);
-            double z = Math.Clamp(pos.Z, shack.MinZ + wallMargin, shack.MaxZ - wallMargin);
+            float mz = wallMarginZ > 0f ? wallMarginZ : wallMarginX;
+            double x = Math.Clamp(pos.X, shack.MinX + wallMarginX, shack.MaxX - wallMarginX);
+            double z = Math.Clamp(pos.Z, shack.MinZ + mz, shack.MaxZ - mz);
             return new GroundPoint(x, z);
         }
 
@@ -475,12 +482,72 @@ public partial class TemplePreview
 
             string stem = KlamathCanyonCatalog.NormalizeStem(art);
 
+            // Authentic Fallout 4 Brahmin carcasses, exploded remains, bones & projected FO4 blood decals (Fo4GoreCatalog)!
+            if (spec.GoreSet != null || spec.Category == KlamathGrazingPropCategory.BloodPool)
+            {
+                Fo4GoreSet goreSet = Fo4GoreCatalog.ByName(spec.GoreSet)
+                    ?? Fo4GoreCatalog.BloodOnly(obj.Source.Header.Tile, spec.TargetWidth);
+                Vector3 goreGround = Point(placePos, groundY);
+                Aabb? goreBounds = null;
+                Aabb? primaryPartBounds = null;
+                bool ok = PlaceFo4GoreSet(goreSet, goreGround, spec.YawRadians, parent, batchesShadow, (partAsset, partTf) =>
+                {
+                    RegisterKlamath3DPickForAsset(parent, obj, "scenery", partAsset, partTf, pickShapeCache);
+                    Aabb pb = TransformAabb(partAsset.Bounds, partTf);
+                    primaryPartBounds ??= pb;
+                    goreBounds = goreBounds.HasValue ? goreBounds.Value.Merge(pb) : pb;
+                });
+                if (!ok) _grazingMissingCount++;
+
+                // BLOOD07 / BLOOD09 ("Blood with Bones"): add one extra wide spread pool around BonesForBlood01 so the clearing is soaked in blood!
+                if (stem is "blood07" or "blood09")
+                {
+                    if (!PlaceFo4GoreSet(Fo4GoreCatalog.BloodOnly(obj.Source.Header.Tile + 7, spec.TargetWidth * 0.92f), goreGround, spec.YawRadians + 0.65f, parent, null))
+                        _grazingMissingCount++;
+                }
+
+                // Pure FO4 blood decals have no 3D mesh parts: add a compact ground pick collider on Layer 4 for Rule 13!
+                Aabb wbGore;
+                if (primaryPartBounds.HasValue)
+                {
+                    wbGore = primaryPartBounds.Value;
+                }
+                else
+                {
+                    float bw = Math.Clamp(spec.TargetWidth * 0.65f, 0.75f, 1.85f);
+                    var pickBody = new StaticBody3D
+                    {
+                        Name = $"Pick3DBlood_{obj.Source.Offset}",
+                        CollisionLayer = KlamathPick3DLayer,
+                        CollisionMask = 0,
+                        Position = goreGround + new Vector3(0f, 0.07f, 0f)
+                    };
+                    pickBody.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(bw, 0.14f, bw) } });
+                    parent.AddChild(pickBody);
+                    _klamath3DPickBodies[pickBody.GetInstanceId()] = (obj, "scenery");
+                    wbGore = new Aabb(goreGround - new Vector3(bw * 0.5f, 0f, bw * 0.5f), new Vector3(bw, 0.14f, bw));
+                }
+
+                _grazingPropCount++;
+                Vector3 gPickCenter = new(wbGore.Position.X + wbGore.Size.X * 0.5f, groundY, wbGore.Position.Z + wbGore.Size.Z * 0.5f);
+                float gPickRad = Math.Clamp(MathF.Max(wbGore.Size.X, wbGore.Size.Z) * 0.45f, 0.42f, 1.45f);
+                var gInspRec = new KlamathInspectorProp(obj, wbGore, gPickCenter, spec.YawRadians, gPickRad, "scenery");
+                _klamathInspectorPose[obj.Source.Key] = gInspRec;
+                _klamathInspectorPicks.Add(gInspRec);
+                continue;
+            }
+
             // Coherent 3D shack interior placement: keep furniture & stoneware pots cleanly clear of corrugated walls!
             if (shack != null && shack.Contains(placePos, margin: 0.20)
                 && spec.Category is KlamathGrazingPropCategory.Furniture or KlamathGrazingPropCategory.Clutter)
             {
-                float margin = stem == "table2" ? 0.56f : (spec.Category == KlamathGrazingPropCategory.Furniture ? 0.65f : 0.36f);
-                placePos = ClampInsideShack(placePos, margin);
+                if (stem == "bed2")
+                    placePos = ClampInsideShack(placePos, 0.88f, 1.15f);
+                else
+                {
+                    float margin = stem == "table2" ? 0.56f : (spec.Category == KlamathGrazingPropCategory.Furniture ? 0.65f : 0.36f);
+                    placePos = ClampInsideShack(placePos, margin);
+                }
                 groundY = _klamathGrazingPlan.SampleTerrainHeight(placePos);
             }
 
@@ -502,6 +569,7 @@ public partial class TemplePreview
             }
 
             bool isTree = spec.Category is KlamathGrazingPropCategory.Tree or KlamathGrazingPropCategory.DeadTree;
+            bool isFoliageCard = isTree || spec.Category is KlamathGrazingPropCategory.GreenShrub or KlamathGrazingPropCategory.DryBush;
             float tiltX = isTree ? (HashFloat(obj.Source.Offset, 71) - 0.5f) * 0.08f : 0f;
             float tiltZ = isTree ? (HashFloat(obj.Source.Offset, 83) - 0.5f) * 0.08f : 0f;
 
@@ -513,56 +581,55 @@ public partial class TemplePreview
                 asset.Bounds.Position.X + asset.Bounds.Size.X * 0.5f,
                 asset.Bounds.Position.Y,
                 asset.Bounds.Position.Z + asset.Bounds.Size.Z * 0.5f);
-            float yOff = spec.Category == KlamathGrazingPropCategory.BloodPool ? 0.006f : -spec.SinkY;
+            float yOff = -spec.SinkY;
             var tf = new Transform3D(basis, Point(placePos, groundY + yOff) - basis * anchor);
 
-            Aabb wb = TransformAabb(asset.Bounds, tf);
+            string effAssetPath = spec.AssetPath;
+            ArroyoAsset effAsset = asset;
+            bool effSolid = spec.SolidBlocker;
+            float effShrink = isTree ? 0.02f : spec.BlockerShrink;
+            bool effCastShadow = spec.CastShadow;
+            bool effWallCutout = isFoliageCard;
 
-            // Hero charred pasture tree (tree1 @ 17502) & weathered hide-draped shack bed (bed2 @ 24126):
-            // tint via TintCanyonCliffHierarchy so native bark/fabric textures and alpha-masked twigs stay 100% intact!
-            if (stem == "tree1")
+            bool emitBatch = ResolveAuthoredPropPlacement(
+                obj.Source.Key,
+                "map_object",
+                $"{spec.Category}_{obj.Source.Offset}",
+                ref effAssetPath,
+                ref effAsset,
+                ref tf,
+                ref effSolid,
+                ref effShrink,
+                ref effCastShadow,
+                ref effWallCutout,
+                out bool hiddenByOverride,
+                sourceObject: obj);
+
+            if (hiddenByOverride) continue;
+
+            Aabb wb = TransformAabb(effAsset.Bounds, tf);
+
+            if (emitBatch)
             {
-                string treeName = $"CharredPastureTree_{obj.Source.Offset}";
-                SpawnKlamathSingleNode(parent, treeName, asset, tf, castShadow: true);
-                if (parent.GetNodeOrNull<Node3D>(treeName) is { } charredTree)
-                    TintCanyonCliffHierarchy(charredTree, _worldResources, new Color(0.32f, 0.27f, 0.23f));
-            }
-            else if (stem == "bed2")
-            {
-                string bedName = $"ShackOldMattress_{obj.Source.Offset}";
-                SpawnKlamathSingleNode(parent, bedName, asset, tf, castShadow: true);
-                if (parent.GetNodeOrNull<Node3D>(bedName) is { } darkMattress)
-                    TintCanyonCliffHierarchy(darkMattress, _worldResources, new Color(0.50f, 0.43f, 0.36f));
-                ArroyoAsset? hideAsset = LoadArroyoAsset(KlamathGrazingCatalog.HideBedAsset);
-                if (hideAsset != null)
+                // Hero charred pasture tree (tree1 @ 17502): tint via TintCanyonCliffHierarchy + apply double-sided normal guard!
+                if (stem == "tree1" && string.Equals(effAssetPath, spec.AssetPath, StringComparison.OrdinalIgnoreCase))
                 {
-                    Transform3D htf = GroundedTransform(hideAsset, Point(placePos, groundY + 0.34f), 1.92f, spec.YawRadians, sinkY: 0.01f);
-                    SpawnKlamathSingleNode(parent, $"ShackBedPelts_{obj.Source.Offset}", hideAsset, htf, castShadow: false);
-                    RegisterKlamath3DPickForAsset(parent, obj, "scenery", hideAsset, htf, pickShapeCache);
-                    wb = wb.Merge(TransformAabb(hideAsset.Bounds, htf));
+                    string treeName = $"CharredPastureTree_{obj.Source.Offset}";
+                    SpawnKlamathSingleNode(parent, treeName, effAsset, tf, castShadow: effCastShadow);
+                    if (parent.GetNodeOrNull<Node3D>(treeName) is { } charredTree)
+                    {
+                        TintCanyonCliffHierarchy(charredTree, _worldResources, new Color(0.36f, 0.30f, 0.25f));
+                        ApplyWallCutoutToNode(charredTree);
+                    }
                 }
-            }
-            else
-            {
-                // All authentic PBR assets (including FO4 Mirelurk_NestPile biological goo & F3 DinerTable04) render with native textures!
-                var dict = spec.CastShadow ? batchesShadow : batchesNoShadow;
-                if (!dict.TryGetValue(spec.AssetPath, out var list))
-                    dict[spec.AssetPath] = list = new List<Transform3D>();
-                list.Add(tf);
-            }
-
-            // BLOOD07 / BLOOD09 ("Blood with Bones"): layer compact bloody bones directly onto the crimson pool!
-            if (stem is "blood07" or "blood09")
-            {
-                ArroyoAsset? boneAsset = LoadArroyoAsset(KlamathGrazingCatalog.GoreDeadBonesAsset);
-                if (boneAsset != null)
+                else
                 {
-                    Transform3D btf = GroundedTransform(boneAsset, Point(placePos, groundY + 0.01f), 0.78f, spec.YawRadians + 0.7f, sinkY: 0.01f);
-                    if (!batchesShadow.TryGetValue(KlamathGrazingCatalog.GoreDeadBonesAsset, out var bl))
-                        batchesShadow[KlamathGrazingCatalog.GoreDeadBonesAsset] = bl = new List<Transform3D>();
-                    bl.Add(btf);
-                    RegisterKlamath3DPickForAsset(parent, obj, "scenery", boneAsset, btf, pickShapeCache);
-                    wb = wb.Merge(TransformAabb(boneAsset.Bounds, btf));
+                    // All authentic PBR assets (FO4 OldDoubleBed, F3 DinerTable04, Mirelurk_NestPile goo, dark Oregon trees) render with native textures!
+                    // Double-sided foliage/trees go into foliageBatches (applyWallCutout: true) for normal hemisphere guard, specular cap & player cutout!
+                    var dict = effWallCutout ? foliageBatches : (effCastShadow ? batchesShadow : batchesNoShadow);
+                    if (!dict.TryGetValue(effAssetPath, out var list))
+                        dict[effAssetPath] = list = new List<Transform3D>();
+                    list.Add(tf);
                 }
             }
 
@@ -590,22 +657,23 @@ public partial class TemplePreview
             else _grazingPropCount++;
 
             // Rule 13: EVERY placed 3D object gets pixel-accurate Layer 4 3D mesh picking & Inspector pose at its REAL 3D bounds!
-            RegisterKlamath3DPickForAsset(parent, obj, "scenery", asset, tf, pickShapeCache);
+            RegisterKlamath3DPickForAsset(parent, obj, "scenery", effAsset, tf, pickShapeCache);
             Vector3 pickCenter = new(wb.Position.X + wb.Size.X * 0.5f, groundY, wb.Position.Z + wb.Size.Z * 0.5f);
             float pickRad = Math.Clamp(MathF.Max(wb.Size.X, wb.Size.Z) * 0.45f, 0.38f, 1.45f);
             var inspRec = new KlamathInspectorProp(obj, wb, pickCenter, spec.YawRadians, pickRad, "scenery");
             _klamathInspectorPose[obj.Source.Key] = inspRec;
             _klamathInspectorPicks.Add(inspRec);
 
-            if (spec.SolidBlocker)
+            if (effSolid)
             {
-                if (isTree)
-                    solidBounds.Add((new Aabb(new Vector3(pickCenter.X - 0.27f, groundY, pickCenter.Z - 0.27f), new Vector3(0.54f, 2.2f, 0.54f)), 0.02f));
+                if (isTree && string.Equals(effAssetPath, spec.AssetPath, StringComparison.OrdinalIgnoreCase))
+                    solidBounds.Add((new Aabb(new Vector3(pickCenter.X - 0.27f, groundY, pickCenter.Z - 0.27f), new Vector3(0.54f, 2.2f, 0.54f)), effShrink));
                 else
-                    solidBounds.Add((wb, spec.BlockerShrink));
+                    solidBounds.Add((wb, effShrink));
             }
         }
 
+        EmitKlamathMultiMeshBatches(parent, foliageBatches, applyWallCutout: true, castShadow: true);
         EmitKlamathMultiMeshBatches(parent, batchesShadow, applyWallCutout: false, castShadow: true);
         EmitKlamathMultiMeshBatches(parent, batchesNoShadow, applyWallCutout: false, castShadow: false);
 
@@ -621,7 +689,7 @@ public partial class TemplePreview
                 VisibleInstanceCount = transforms.Count
             });
             for (int i = 0; i < transforms.Count; i++)
-                multi.SetInstanceTransform(i, transforms[i]);
+                SetMultiMeshInstanceTransform(multi, i, transforms[i]);
             parent.AddChild(new MultiMeshInstance3D
             {
                 Name = name,
@@ -1052,7 +1120,7 @@ public partial class TemplePreview
             AddBorderTree(4565.0 + HashFloat(s++, 31) * 165.0, sy + (HashFloat(s++, 37) - 0.5) * 28.0, s);
         }
 
-        EmitKlamathMultiMeshBatches(parent, extraTrees, applyWallCutout: false, castShadow: true);
+        EmitKlamathMultiMeshBatches(parent, extraTrees, applyWallCutout: true, castShadow: true);
     }
 
     private void ApplyKlamathGrazingFilterVisibility()
@@ -1162,6 +1230,8 @@ public partial class TemplePreview
             await AssertPick3D("ShackBed (bed2)", o => o.Kind == PreviewKind.Scenery && o.Source.Header.Pid == 0x020000CF, DefaultIsometricYaw);
             await AssertPick3D("ShackTrashBottlesAndCans (trash3)", o => o.Kind == PreviewKind.Scenery && o.Source.Header.Pid == KlamathGrazingCatalog.BottlesTrashPid && o.Source.Header.Tile == 24328, DefaultIsometricYaw);
             await AssertPick3D("BiologicalGoo (mstr42)", o => o.Kind == PreviewKind.Scenery && o.Source.Header.Pid == 0x020002E2, DefaultIsometricYaw);
+            await AssertPick3D("Fo4BrahminCarcass (dedbrom1)", o => o.Kind == PreviewKind.Scenery && KlamathCanyonCatalog.NormalizeStem(ArtName("art/scenery/scenery.lst", o.Source.Header.Fid & 0xFFF)) == "dedbrom1", DefaultIsometricYaw, 13.0f);
+            await AssertPick3D("Fo4BloodPool (blood02)", o => o.Kind == PreviewKind.Scenery && KlamathCanyonCatalog.NormalizeStem(ArtName("art/scenery/scenery.lst", o.Source.Header.Fid & 0xFFF)) == "blood02", DefaultIsometricYaw, 11.5f);
             _yaw = DefaultIsometricYaw;
             await Frames(2);
 
@@ -1224,12 +1294,32 @@ public partial class TemplePreview
                 await Frames(5);
                 await Capture(Path.ChangeExtension(_capture, "torr-duntons-nw.png"));
 
-                // 5. East Radscorpion Carnage Clearing: 7 Radscorpions, butchered Brahmin, crimson blood pools & bones!
+                // 5. East Radscorpion Carnage Clearing: 7 Radscorpions, modular butchered Brahmin, BonesForBlood01 & heavy crimson blood!
                 GroundPoint eastC = FalloutGrid.HexCenter(24302) - _layout.Origin;
                 _camera.Size = 18.0f;
                 _focus = Point(eastC, 0f);
                 await Frames(5);
                 await Capture(Path.ChangeExtension(_capture, "scorpions-east.png"));
+
+                // 5b. Tight closeup of North carnage cluster (dedbrom1 torso+leg, dedbrom4 leg, dedbrom6 head, blood09 BonesForBlood01)
+                GroundPoint carn1 = FalloutGrid.HexCenter(23501) - _layout.Origin;
+                _camera.Size = 8.2f;
+                _focus = Point(carn1, 0f);
+                await Frames(5);
+                await Capture(Path.ChangeExtension(_capture, "carnage-north-close.png"));
+
+                // 5c. Tight closeup of South carnage cluster (blood07 BonesForBlood01 + dedbrom5 head) & DeadBrahmin01 (bone05 @ 27708)
+                GroundPoint carn2 = FalloutGrid.HexCenter(25305) - _layout.Origin;
+                _camera.Size = 6.5f;
+                _focus = Point(carn2, 0f);
+                await Frames(5);
+                await Capture(Path.ChangeExtension(_capture, "carnage-south-close.png"));
+
+                GroundPoint bone5C = FalloutGrid.HexCenter(27708) - _layout.Origin;
+                _camera.Size = 5.2f;
+                _focus = Point(bone5C, 0f);
+                await Frames(5);
+                await Capture(Path.ChangeExtension(_capture, "dead-brahmin1-close.png"));
 
                 // 6. Full Panoramic Overview of entire Klamath Grazing Area!
                 GroundPoint midAbs = MapScrollBounds.FromOriginalScreen(3704.0, 764.0);

@@ -80,12 +80,37 @@ public partial class TemplePreview
                 var basis = new Basis(Vector3.Up,obj.Source.Header.Rotation * Mathf.Pi / 3).Scaled(Vector3.One * scale);
                 var anchor = asset.Bounds.Position + new Vector3(asset.Bounds.Size.X / 2,0,asset.Bounds.Size.Z / 2);
                 var placement = new Transform3D(basis,Point(obj.Position,0) - basis * anchor);
+                string natPath = NaturePath(group.Key);
+                bool emitNat = true;
+                bool natHidden = false;
+                if ((_editorExportMode || _activeAuthoringDoc != null) && LoadArroyoAsset(natPath) is { } natArroyo)
+                {
+                    string effPath = natPath;
+                    ArroyoAsset effAsset = natArroyo;
+                    bool effSolid = false, effShadow = true, effCutout = true;
+                    float effShrink = 0.14f;
+                    emitNat = ResolveAuthoredPropPlacement(
+                        obj.Source.Key, "map_object", $"Nature_{group.Key}_{obj.Source.Offset}",
+                        ref effPath, ref effAsset, ref placement,
+                        ref effSolid, ref effShrink, ref effShadow, ref effCutout,
+                        out natHidden, sourceObject: obj);
+                    if (!natHidden && emitNat && !string.Equals(effPath, natPath, StringComparison.OrdinalIgnoreCase))
+                    {
+                        PivotFromTransform(effAsset, placement, out Vector3 spPos, out Vector3 spRot, out Vector3 spScl);
+                        SpawnBottomCenteredAssetNode(
+                            _world, $"NatureOverride_{obj.Source.Offset}", effAsset, spPos, spRot, spScl,
+                            castShadow: effShadow, wallCutout: effCutout);
+                        emitNat = false;
+                    }
+                }
                 MeasureNatureCover(obj.Source,pair.Model,asset.Bounds,placement);
-                placements.Add(new(obj.Source.Key,placement));
+                if (!natHidden && emitNat)
+                    placements.Add(new(obj.Source.Key,placement));
                 ConfigureNaturePicking(body,asset,placement);
                 _natureCount++;
                 if (pair.Model.Tree) _natureTreeCount++;
             }
+            if (placements.Count == 0) continue;
             foreach (var part in asset.Parts)
             {
                 var mesh = resources.Own(new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
@@ -117,8 +142,8 @@ public partial class TemplePreview
             int index = 0;
             foreach (var instance in batch.Instances)
                 if (_natureEnabled && _bodies[instance.Key].Visible)
-                    batch.Node.Multimesh.SetInstanceTransform(index++,instance.Transform);
-            batch.Node.Multimesh.VisibleInstanceCount = index;
+                    SetMultiMeshInstanceTransform(batch.Node.Multimesh, index++, instance.Transform);
+            SetMultiMeshVisibleCount(batch.Node.Multimesh, index);
             batch.Node.Visible = index > 0;
         }
         _hud.NatureModelsState(_natureEnabled,_natureCount,_natureTreeCount,_natureMissingObjects);

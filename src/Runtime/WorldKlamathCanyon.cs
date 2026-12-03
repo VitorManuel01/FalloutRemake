@@ -31,6 +31,7 @@ public sealed partial class WorldSession
 {
     private Dictionary<string, int>? _canyonCorpses;
     private Dictionary<string, int>? _downtownCorpses;
+    private Dictionary<string, int>? _mallCorpses;
 
     private void BindCanyonCorpses(MapDocument map) => _canyonCorpses = KlamathCanyon.VerifiedMap(map)
         ? map.ObjectLayers.SelectMany(layer => layer.Objects).Where(KlamathCanyon.Corpse)
@@ -50,9 +51,23 @@ public sealed partial class WorldSession
             .ToDictionary(actor => actor.Key, actor => actor.Header.Tile, StringComparer.Ordinal)
         : null;
 
+    /// <summary>
+    /// Detects already-dead critters authored on Klamath Trapper Town / Mall (<c>maps/klamall.map</c>, Map 10) —
+    /// specifically the dead Strong Peasant (<c>FID 0x013F0028</c>) lying beside the NW rat-cave manhole (<c>10894</c>).
+    /// </summary>
+    private void BindMallCorpses(MapDocument map) => _mallCorpses = map.Prefix.Header.MapIndex == PrologueWorldMap.Mall
+        ? map.ObjectLayers.SelectMany(layer => layer.Objects)
+            .Where(actor => actor.Header.Pid >> 24 == 1
+                && actor.Header.Elevation == 0
+                && ((actor.State.GetValueOrDefault("hp", -1) == 0 && (actor.State.GetValueOrDefault("results") & (int)DamageFlags.Dead) != 0)
+                    || (((actor.Header.Fid >> 16) & 0xFF) is >= 0x30 and <= 0x3F)))
+            .ToDictionary(actor => actor.Key, actor => actor.Header.Tile, StringComparer.Ordinal)
+        : null;
+
     private int? CanyonCorpseHex(int map, string key) =>
         map == KlamathCanyon.Map && _canyonCorpses?.TryGetValue(key, out int hex) == true ? hex
         : map == PrologueWorldMap.Downtown && _downtownCorpses?.TryGetValue(key, out int dHex) == true ? dHex
+        : map == PrologueWorldMap.Mall && _mallCorpses?.TryGetValue(key, out int mHex) == true ? mHex
         : null;
 
     /// <summary>A corpse from a settled fight or an already-dead actor authored on Klamath Canyon or Downtown MAPs.</summary>

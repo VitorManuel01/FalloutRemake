@@ -115,7 +115,9 @@ void fragment() {
         BronzeAccent = 12,
         ShackWood = 13,
         RustyRebar = 14,
-        RubbleStone = 15
+        RubbleStone = 15,
+        WarehouseMetal = 16,
+        SkylightGlass = 17
     }
 
     /// <summary>
@@ -783,6 +785,18 @@ void fragment() {
                 Roughness = 0.62f,
                 Metallic = 0.45f,
                 MetallicSpecular = 0.35f
+            }),
+            // Very dark weathered charcoal-gray corrugated industrial steel panels for Klamath Mall West Warehouse & North Garage (ware001..020)
+            [KlamathMatSlot.WarehouseMetal] = LoadKlamathWallPbrMaterial(
+                "KlaWall_WarehouseSteel", new Color(0.95f, 0.97f, 1.00f), roughnessScale: 0.92f, metallic: 0.42f, normalScale: 1.55f, useMetallicMap: true, specular: 0.26f),
+            [KlamathMatSlot.SkylightGlass] = _worldResources.Own(new StandardMaterial3D
+            {
+                AlbedoColor = new Color(0.18f, 0.19f, 0.21f),
+                Roughness = 0.34f,
+                Metallic = 0.16f,
+                EmissionEnabled = true,
+                Emission = new Color(0.14f, 0.13f, 0.11f),
+                EmissionEnergyMultiplier = 0.14f
             })
         };
         return mats;
@@ -795,6 +809,7 @@ void fragment() {
         KlamathWallStyle.ShackCorrugated => KlamathMatSlot.ShackCorrugated,
         KlamathWallStyle.ShackMetal => KlamathMatSlot.ShackMetal,
         KlamathWallStyle.Cinderblock => KlamathMatSlot.Cinderblock,
+        KlamathWallStyle.WarehouseMetal => KlamathMatSlot.WarehouseMetal,
         _ => KlamathMatSlot.DarkArtDeco
     };
 
@@ -805,6 +820,7 @@ void fragment() {
         KlamathWallStyle.Cinderblock => 1.8f,
         KlamathWallStyle.ShackCorrugated => 2.3f,
         KlamathWallStyle.ShackMetal => 2.3f,
+        KlamathWallStyle.WarehouseMetal => 2.10f,
         _ => 2.35f
     };
 
@@ -812,7 +828,7 @@ void fragment() {
         s is KlamathWallStyle.ShackCorrugated or KlamathWallStyle.ShackMetal or KlamathWallStyle.Cinderblock;
 
     private static bool IsDoorOpeningKind(KlamathOpeningKind k) =>
-        k is KlamathOpeningKind.Door or KlamathOpeningKind.ArtDecoDoor or KlamathOpeningKind.VicBulkheadDoor;
+        k is KlamathOpeningKind.Door or KlamathOpeningKind.ArtDecoDoor or KlamathOpeningKind.VicBulkheadDoor or KlamathOpeningKind.WarehouseGarageDoor;
 
     private static uint HashU32(int seed)
     {
@@ -909,7 +925,8 @@ void fragment() {
             if (!accum.HasGeometry) continue;
             bool hasNormalMap = slot is KlamathMatSlot.DarkArtDeco or KlamathMatSlot.RedBrick or KlamathMatSlot.InteriorPlaster
                 or KlamathMatSlot.ShackCorrugated or KlamathMatSlot.ShackMetal or KlamathMatSlot.Cinderblock
-                or KlamathMatSlot.TrimDark or KlamathMatSlot.TrimBrickStone or KlamathMatSlot.RubbleStone;
+                or KlamathMatSlot.TrimDark or KlamathMatSlot.TrimBrickStone or KlamathMatSlot.RubbleStone
+                or KlamathMatSlot.WarehouseMetal;
             ArrayMesh mesh = _worldResources.Own(accum.Commit(generateTangents: hasNormalMap));
             var mi = new MeshInstance3D
             {
@@ -1036,12 +1053,20 @@ void fragment() {
             bool hit = false;
             if (Math.Abs(r.Perp - from) < 0.45) { connFrom = true; hit = true; }
             if (Math.Abs(r.Perp - to) < 0.45) { connTo = true; hit = true; }
-            // the building lies on the side the perpendicular wall extends to: that face is interior plaster
+            // the building lies on the side the perpendicular wall extends to (or BOTH sides if T-junction into middle of a wall -> InteriorPlaster!)
             if (hit && neighbour == null)
             {
-                bool insideIsPos = 0.5 * (r.From + r.To) > perp;
-                fallbackNeg = insideIsPos ? KlamathWallStyle.DarkArtDeco : KlamathWallStyle.InteriorPlaster;
-                fallbackPos = insideIsPos ? KlamathWallStyle.InteriorPlaster : KlamathWallStyle.DarkArtDeco;
+                if (perp > r.From + 0.80 && perp < r.To - 0.80)
+                {
+                    fallbackNeg = KlamathWallStyle.InteriorPlaster;
+                    fallbackPos = KlamathWallStyle.InteriorPlaster;
+                }
+                else
+                {
+                    bool insideIsPos = 0.5 * (r.From + r.To) > perp;
+                    fallbackNeg = insideIsPos ? KlamathWallStyle.DarkArtDeco : KlamathWallStyle.InteriorPlaster;
+                    fallbackPos = insideIsPos ? KlamathWallStyle.InteriorPlaster : KlamathWallStyle.DarkArtDeco;
+                }
             }
         }
         KlamathWallRun synth = neighbour != null
@@ -1596,6 +1621,39 @@ void fragment() {
                 EmitChamferedLocal(KlamathMatSlot.WallCap, cap0, cap1, bodyTopY, h, -ht, ht, bevel: 0.003f, uvScale: 2.0f, emitBottom: false);
         }
 
+        // Industrial Warehouse Metal Detailing (ware001..020): weathered concrete base splash plinth, steel vertical corner ribs & window/garage-door frames!
+        if (run.NegFaceStyle == KlamathWallStyle.WarehouseMetal || run.PosFaceStyle == KlamathWallStyle.WarehouseMetal)
+        {
+            foreach (var (s0, s1) in solidIntervals)
+            {
+                if (s1 - s0 < 0.12f) continue;
+                // Weathered grey concrete foundation curb along base (0..0.30m) matching FO2 ware001..012 base splash!
+                EmitChamferedLocal(KlamathMatSlot.Cinderblock, s0, s1, 0f, 0.30f, -ht - 0.018f, ht + 0.018f, bevel: 0.008f, uvScale: 1.8f);
+                // Vertical industrial corrugated seam battens (~1.45m spacing)
+                int bays = Math.Max(1, (int)MathF.Round((s1 - s0) / 1.45f));
+                float step = (s1 - s0) / bays;
+                for (int k = 1; k < bays; k++)
+                {
+                    float bx = s0 + k * step;
+                    EmitChamferedLocal(KlamathMatSlot.TrimDark, bx - 0.020f, bx + 0.020f, 0.30f, bodyTopY, -ht - 0.014f, ht + 0.014f, bevel: 0.004f);
+                }
+            }
+            // Heavy steel frames around warehouse windows, roll-up garage bays, and man-doors
+            foreach (KlamathWallOpening op in run.Openings)
+            {
+                float o0 = (float)(op.CenterAlong - op.Width * 0.5);
+                float o1 = (float)(op.CenterAlong + op.Width * 0.5);
+                float ob = (float)op.BottomY;
+                float ot = (float)op.TopY;
+                EmitChamferedLocal(KlamathMatSlot.TrimDark, o0 - 0.055f, o0 + 0.025f, ob, ot, -ht - 0.025f, ht + 0.025f, bevel: 0.006f);
+                EmitChamferedLocal(KlamathMatSlot.TrimDark, o1 - 0.025f, o1 + 0.055f, ob, ot, -ht - 0.025f, ht + 0.025f, bevel: 0.006f);
+                EmitChamferedLocal(KlamathMatSlot.TrimDark, o0 - 0.055f, o1 + 0.055f, ot - 0.025f, ot + 0.065f, -ht - 0.028f, ht + 0.028f, bevel: 0.006f, emitBottom: true);
+                if (ob > 0.05f)
+                    EmitChamferedLocal(KlamathMatSlot.TrimDark, o0 - 0.055f, o1 + 0.055f, ob - 0.055f, ob + 0.020f, -ht - 0.032f, ht + 0.032f, bevel: 0.006f);
+            }
+            return;
+        }
+
         // Shack exterior scrap-metal repair plates (matching Fallout 2 jcs3002/jds3000!) + interior-only timber framing!
         if (isShack)
         {
@@ -1852,18 +1910,20 @@ void fragment() {
         float halfW = (float)(FalloutGrid.FloorWidth * 0.5);
         float halfD = (float)(FalloutGrid.FloorDepth * 0.5);
 
-        bool TryFindBoundaryWall(WallAxis axis, float rawEdge, float span0, float span1, bool wantShack, out KlamathWallRun matched)
+        bool TryFindBoundaryWall(WallAxis axis, float rawEdge, float span0, float span1, bool wantShack, out KlamathWallRun matched, bool wantWarehouse = false)
         {
             matched = null!;
-            double bestDist = 1.45;
+            double bestDist = wantWarehouse ? 2.45 : 1.45;
             foreach (KlamathWallRun r in wallPlan.Runs)
             {
                 if (r.Axis != axis) continue;
                 bool rShack = IsShackStyle(r.PosFaceStyle) || IsShackStyle(r.NegFaceStyle);
                 if (rShack != wantShack) continue;
+                bool rWarehouse = r.PosFaceStyle == KlamathWallStyle.WarehouseMetal || r.NegFaceStyle == KlamathWallStyle.WarehouseMetal;
+                if (wantWarehouse != rWarehouse) continue;
                 if (!wantShack && r.IsInteriorDivider) continue;
-                double ov0 = Math.Max(r.From - 0.25, span0);
-                double ov1 = Math.Min(r.To + 0.25, span1);
+                double ov0 = Math.Max(r.From - 0.35, span0);
+                double ov1 = Math.Min(r.To + 0.35, span1);
                 if (ov1 - ov0 < 0.65) continue;
                 double d = Math.Abs(r.Perp - rawEdge);
                 if (d < bestDist)
@@ -1988,7 +2048,9 @@ void fragment() {
 
         var deckAccum = new WallMeshAccum();
         var trimAccum = new WallMeshAccum();
+        var skylightGlassAccum = new WallMeshAccum();
         bool isRuined = cluster.Style == KlamathRoofStyle.RuinedRoof;
+        HashSet<int>? skylightSet = cluster.SkylightSquares != null ? new HashSet<int>(cluster.SkylightSquares) : null;
         var roofKitBatches = new Dictionary<string, List<Transform3D>>(StringComparer.OrdinalIgnoreCase);
 
         void AddRoofKit(string assetPath, Transform3D tf)
@@ -2014,11 +2076,12 @@ void fragment() {
             float x0 = (float)c.X - halfW, x1 = (float)c.X + halfW;
             float z0 = (float)c.Z - halfD, z1 = (float)c.Z + halfD;
 
+            bool isWarehouseRoof = cluster.Style == KlamathRoofStyle.WarehouseMetal;
             KlamathWallRun wnx = null!, wpx = null!, wnz = null!, wpz = null!;
-            bool wallNegX = !hasNegX && TryFindBoundaryWall(WallAxis.Z, x0, z0, z1, false, out wnx);
-            bool wallPosX = !hasPosX && TryFindBoundaryWall(WallAxis.Z, x1, z0, z1, false, out wpx);
-            bool wallNegZ = !hasNegZ && TryFindBoundaryWall(WallAxis.X, z0, x0, x1, false, out wnz);
-            bool wallPosZ = !hasPosZ && TryFindBoundaryWall(WallAxis.X, z1, x0, x1, false, out wpz);
+            bool wallNegX = !hasNegX && TryFindBoundaryWall(WallAxis.Z, x0, z0, z1, false, out wnx, isWarehouseRoof);
+            bool wallPosX = !hasPosX && TryFindBoundaryWall(WallAxis.Z, x1, z0, z1, false, out wpx, isWarehouseRoof);
+            bool wallNegZ = !hasNegZ && TryFindBoundaryWall(WallAxis.X, z0, x0, x1, false, out wnz, isWarehouseRoof);
+            bool wallPosZ = !hasPosZ && TryFindBoundaryWall(WallAxis.X, z1, x0, x1, false, out wpz, isWarehouseRoof);
 
             if (wallNegX) x0 = (float)wnx.Perp + 0.03f;
             if (wallPosX) x1 = (float)wpx.Perp - 0.03f;
@@ -2036,6 +2099,23 @@ void fragment() {
                 if (wallPosX) trimAccum.AddChamferedBox(x1 - 0.16f, x1 + 0.19f, 2.598f, deckTopY + 0.072f, z0 - 0.16f, z1 + 0.16f, bevel: 0.008f);
                 if (wallNegZ) trimAccum.AddChamferedBox(x0 - 0.16f, x1 + 0.16f, 2.598f, deckTopY + 0.072f, z0 - 0.19f, z0 + 0.16f, bevel: 0.008f);
                 if (wallPosZ) trimAccum.AddChamferedBox(x0 - 0.16f, x1 + 0.16f, 2.598f, deckTopY + 0.072f, z1 - 0.16f, z1 + 0.19f, bevel: 0.008f);
+
+                // Raised 3D industrial roof skylight monitor vent on exact FO2 extra004 warehouse roof tiles (merging adjacent skylight squares cleanly!)
+                if (skylightSet != null && skylightSet.Contains(sq))
+                {
+                    bool skyNegX = gx > 0 && skylightSet.Contains(gz * 100 + (99 - (gx - 1)));
+                    bool skyPosX = gx + 1 < 100 && skylightSet.Contains(gz * 100 + (99 - (gx + 1)));
+                    float sx0 = skyNegX ? x0 : x0 + 0.14f;
+                    float sx1 = skyPosX ? x1 : x1 - 0.14f;
+                    float sz0 = z0 + 0.42f, sz1 = z1 - 0.42f;
+                    if (sx1 - sx0 > 0.35f && sz1 - sz0 > 0.35f)
+                    {
+                        trimAccum.AddChamferedBox(sx0, sx1, deckTopY - 0.01f, deckTopY + 0.22f, sz0, sz1, bevel: 0.012f);
+                        trimAccum.AddChamferedBox(skyNegX ? sx0 : sx0 - 0.04f, skyPosX ? sx1 : sx1 + 0.04f, deckTopY + 0.20f, deckTopY + 0.26f, sz0 - 0.04f, sz1 + 0.04f, bevel: 0.010f);
+                        skylightGlassAccum.AddBox(skyNegX ? sx0 : sx0 + 0.06f, skyPosX ? sx1 : sx1 - 0.06f, deckTopY + 0.05f, deckTopY + 0.21f, sz0 - 0.018f, sz1 + 0.018f, uvScale: 1.2f,
+                            emitTop: false, emitBottom: false, emitNegX: false, emitPosX: false, emitNegZ: true, emitPosZ: true);
+                    }
+                }
             }
             else
             {
@@ -2111,6 +2191,8 @@ void fragment() {
                     "KlaRoof_TarGravel", new Color(0.94f, 0.94f, 0.95f), uvWorldScale: 0.34f, roughnessScale: 0.96f, metallicScale: 0.0f, normalStrength: 1.05f, specular: 0.16f),
                 KlamathRoofStyle.RuinedRoof => CreateKlamathAntiTiledRoofMaterial(
                     "KlaRoof_Blasted2F", new Color(0.96f, 0.93f, 0.91f), uvWorldScale: 0.36f, roughnessScale: 0.97f, metallicScale: 0.0f, normalStrength: 1.15f, specular: 0.14f),
+                KlamathRoofStyle.WarehouseMetal => CreateKlamathAntiTiledRoofMaterial(
+                    "KlaRoof_TarGravel", new Color(0.70f, 0.72f, 0.76f), uvWorldScale: 0.34f, roughnessScale: 0.94f, metallicScale: 0.0f, normalStrength: 1.05f, specular: 0.18f),
                 _ => CreateKlamathAntiTiledRoofMaterial(
                     "KlaRoof_RibbedRust", new Color(0.94f, 0.91f, 0.88f), uvWorldScale: 0.38f, roughnessScale: 0.88f, metallicScale: 0.32f, normalStrength: 1.08f, specular: 0.24f)
             };
@@ -2133,6 +2215,26 @@ void fragment() {
                 Mesh = _worldResources.Own(trimAccum.Commit(generateTangents: true)),
                 MaterialOverride = trimMat,
                 CastShadow = GeometryInstance3D.ShadowCastingSetting.On
+            });
+        }
+
+        if (skylightGlassAccum.HasGeometry)
+        {
+            var skyMat = _worldResources.Own(new StandardMaterial3D
+            {
+                AlbedoColor = new Color(0.20f, 0.21f, 0.23f),
+                Roughness = 0.34f,
+                Metallic = 0.16f,
+                EmissionEnabled = true,
+                Emission = new Color(0.14f, 0.13f, 0.11f),
+                EmissionEnergyMultiplier = 0.14f
+            });
+            bldgNode.AddChild(new MeshInstance3D
+            {
+                Name = $"{cluster.Id}_SkylightGlass",
+                Mesh = _worldResources.Own(skylightGlassAccum.Commit(generateTangents: false)),
+                MaterialOverride = skyMat,
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
             });
         }
 

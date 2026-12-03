@@ -46,6 +46,9 @@ uniform sampler2D rubble_normal : hint_normal, filter_linear_mipmap_anisotropic,
 uniform sampler2D rubble_orm : hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
 
 uniform float world_uv_scale = 0.34;
+uniform sampler2D authored_splat_map : filter_linear, repeat_disable;
+uniform vec4 authored_splat_bounds = vec4(-50.0, -50.0, 50.0, 50.0);
+uniform float use_authored_splat = 0.0;
 
 varying vec3 v_world_pos;
 varying vec3 v_world_nrm;
@@ -168,6 +171,32 @@ void fragment() {
     ao *= mix(1.0, 0.58, w_scorch * 0.88);
     rough = mix(rough, 0.94, w_scorch * 0.65);
 
+    if (use_authored_splat > 0.5) {
+        vec2 sp_span = max(authored_splat_bounds.zw - authored_splat_bounds.xy, vec2(0.001));
+        vec2 sp_uv = (wp - authored_splat_bounds.xy) / sp_span;
+        if (sp_uv.x >= 0.0 && sp_uv.x <= 1.0 && sp_uv.y >= 0.0 && sp_uv.y <= 1.0) {
+            vec4 asp = texture(authored_splat_map, sp_uv);
+            float amask = clamp(asp.a, 0.0, 1.0);
+            if (amask > 0.002) {
+                vec3 p_col = trail_col;
+                vec3 p_nrm = normalize(mix(n_dirt, n_path, 0.42));
+                float p_rough = 0.90;
+                float r_w = clamp(asp.r, 0.0, 1.0);
+                float g_w = clamp(asp.g, 0.0, 1.0);
+                float b_w = clamp(asp.b, 0.0, 1.0);
+                p_col = mix(p_col, gravel_col, r_w);
+                p_nrm = normalize(mix(p_nrm, normalize(mix(n_rock, n_rub, 0.62)), r_w));
+                p_col = mix(p_col, trail_col * vec3(0.68, 0.65, 0.60), g_w);
+                p_col = mix(p_col, scorch_col, b_w);
+                p_nrm = normalize(mix(p_nrm, n_rub, b_w));
+                p_rough = mix(p_rough, 0.95, b_w);
+                col = mix(col, p_col, amask);
+                nrm = normalize(mix(nrm, p_nrm, amask));
+                rough = mix(rough, p_rough, amask);
+            }
+        }
+    }
+
     ALBEDO = col;
     NORMAL_MAP = nrm * 0.5 + 0.5;
     NORMAL_MAP_DEPTH = mix(1.10, 1.56, max(w_rock, w_scorch));
@@ -285,6 +314,8 @@ void fragment() {
                 plan.VertexColors[i * 4 + 3]);
         }
 
+        ApplyAuthoredTerrainDeltaToMesh(verts, norms, plan.Indices);
+
         var arrays = new Godot.Collections.Array();
         arrays.Resize((int)Mesh.ArrayType.Max);
         arrays[(int)Mesh.ArrayType.Vertex] = verts;
@@ -311,6 +342,9 @@ void fragment() {
             MaterialOverride = mat,
             CastShadow = GeometryInstance3D.ShadowCastingSetting.On
         };
+        RegisterAuthoredTerrainMesh(
+            _klamathCanyonTerrain, mat, ComputeVertexAabb(verts),
+            new[] { "Canyon Dirt (Base)", "Rocky Gravel (R)", "Woodland Soil (G)", "Dark Mud/Scorch (B)" });
         _world.AddChild(_klamathCanyonTerrain);
 
         // Wide seamless outer frontier canyon dirt skirt below Y=-0.38 so deep inspector zoom never exposes void
@@ -587,7 +621,7 @@ void fragment() {
                 VisibleInstanceCount = rimTransforms.Count
             });
             for (int i = 0; i < rimTransforms.Count; i++)
-                multi.SetInstanceTransform(i, rimTransforms[i]);
+                SetMultiMeshInstanceTransform(multi, i, rimTransforms[i]);
             container.AddChild(new MultiMeshInstance3D
             {
                 Name = "CanyonCliffRimGrass",
@@ -623,6 +657,7 @@ void fragment() {
 
         var batchesShadow = new Dictionary<string, List<Transform3D>>(StringComparer.OrdinalIgnoreCase);
         var batchesNoShadow = new Dictionary<string, List<Transform3D>>(StringComparer.OrdinalIgnoreCase);
+        var foliageBatches = new Dictionary<string, List<Transform3D>>(StringComparer.OrdinalIgnoreCase);
         var grassA = new List<Transform3D>(512);
         var grassB = new List<Transform3D>(512);
 
@@ -694,33 +729,65 @@ void fragment() {
                 asset.Bounds.Position.Z + asset.Bounds.Size.Z * 0.5f);
             var tf = new Transform3D(basis, Point(obj.Position, groundY - spec.SinkY) - basis * anchor);
 
+            bool isFoliageCard = spec.Category is KlamathCanyonPropCategory.Tree or KlamathCanyonPropCategory.GreenShrub or KlamathCanyonPropCategory.DryBush;
             bool castShadow = spec.Category is not (KlamathCanyonPropCategory.Pebbles or KlamathCanyonPropCategory.Cobbles);
-            var dict = castShadow ? batchesShadow : batchesNoShadow;
-            if (!dict.TryGetValue(spec.AssetPath, out var list))
-                dict[spec.AssetPath] = list = new List<Transform3D>();
-            list.Add(tf);
+            string effAssetPath = spec.AssetPath;
+            ArroyoAsset effAsset = asset;
+            bool effSolid = spec.Category is KlamathCanyonPropCategory.BoulderMound or KlamathCanyonPropCategory.Tree;
+            float effShrink = spec.Category == KlamathCanyonPropCategory.BoulderMound ? 0.18f : 0.02f;
+            bool effCastShadow = castShadow;
+            bool effWallCutout = isFoliageCard;
+
+            bool emitBatch = ResolveAuthoredPropPlacement(
+                obj.Source.Key,
+                "map_object",
+                $"{spec.Category}_{obj.Source.Offset}",
+                ref effAssetPath,
+                ref effAsset,
+                ref tf,
+                ref effSolid,
+                ref effShrink,
+                ref effCastShadow,
+                ref effWallCutout,
+                out bool hiddenByOverride,
+                sourceObject: obj);
+
+            if (hiddenByOverride) continue;
+
+            if (emitBatch)
+            {
+                var dict = effWallCutout ? foliageBatches : (effCastShadow ? batchesShadow : batchesNoShadow);
+                if (!dict.TryGetValue(effAssetPath, out var list))
+                    dict[effAssetPath] = list = new List<Transform3D>();
+                list.Add(tf);
+            }
 
             if (spec.Category == KlamathCanyonPropCategory.Tree) _canyonTreeCount++;
             else _canyonPropCount++;
 
             // Register major landmarks (trees, boulder mounds, petrified wood, corn, shrubs) for Inspector Mode clicking!
             if (spec.Category is KlamathCanyonPropCategory.Tree or KlamathCanyonPropCategory.BoulderMound
-                or KlamathCanyonPropCategory.GreenShrub or KlamathCanyonPropCategory.Crop or KlamathCanyonPropCategory.Clutter)
+                or KlamathCanyonPropCategory.GreenShrub or KlamathCanyonPropCategory.Crop or KlamathCanyonPropCategory.Clutter
+                || effSolid)
             {
-                Aabb wb = TransformAabb(asset.Bounds, tf);
+                Aabb wb = TransformAabb(effAsset.Bounds, tf);
                 Vector3 pickCenter = new(wb.Position.X + wb.Size.X * 0.5f, groundY, wb.Position.Z + wb.Size.Z * 0.5f);
                 float rad = Math.Clamp(MathF.Max(wb.Size.X, wb.Size.Z) * 0.45f, 0.48f, 1.45f);
                 var inspRec = new KlamathInspectorProp(obj, wb, pickCenter, spec.YawRadians, rad, "scenery");
                 _klamathInspectorPose[obj.Source.Key] = inspRec;
                 _klamathInspectorPicks.Add(inspRec);
 
-                if (spec.Category == KlamathCanyonPropCategory.BoulderMound)
-                    solidBounds.Add((wb, 0.18f));
-                else if (spec.Category == KlamathCanyonPropCategory.Tree)
-                    solidBounds.Add((new Aabb(new Vector3(pickCenter.X - 0.28f, groundY, pickCenter.Z - 0.28f), new Vector3(0.56f, 2.2f, 0.56f)), 0.02f));
+                if (effSolid)
+                {
+                    if (spec.Category == KlamathCanyonPropCategory.Tree && string.Equals(effAssetPath, spec.AssetPath, StringComparison.OrdinalIgnoreCase))
+                        solidBounds.Add((new Aabb(new Vector3(pickCenter.X - 0.28f, groundY, pickCenter.Z - 0.28f), new Vector3(0.56f, 2.2f, 0.56f)), effShrink));
+                    else
+                        solidBounds.Add((wb, effShrink));
+                }
             }
         }
 
+        EmitKlamathMultiMeshBatches(parent, foliageBatches, applyWallCutout: true, castShadow: true);
         EmitKlamathMultiMeshBatches(parent, batchesShadow, applyWallCutout: false, castShadow: true);
         EmitKlamathMultiMeshBatches(parent, batchesNoShadow, applyWallCutout: false, castShadow: false);
 
@@ -736,7 +803,7 @@ void fragment() {
                 VisibleInstanceCount = transforms.Count
             });
             for (int i = 0; i < transforms.Count; i++)
-                multi.SetInstanceTransform(i, transforms[i]);
+                SetMultiMeshInstanceTransform(multi, i, transforms[i]);
             parent.AddChild(new MultiMeshInstance3D
             {
                 Name = name,
@@ -800,12 +867,14 @@ void fragment() {
             AddBorderTree(5325.0 + HashFloat(s++, 23) * 195.0, sy + (HashFloat(s++, 29) - 0.5) * 28.0, s);
         }
 
-        EmitKlamathMultiMeshBatches(parent, extraTrees, applyWallCutout: false, castShadow: true);
+        EmitKlamathMultiMeshBatches(parent, extraTrees, applyWallCutout: true, castShadow: true);
     }
 
     private void ApplyKlamathCanyonFilterVisibility()
     {
         ApplyKlamathGrazingFilterVisibility();
+        ApplyKlamathTrappingFilterVisibility();
+        ApplyKlamathToxicFilterVisibility();
         if (_klamathCanyonRoot == null || !IsInstanceValid(_klamathCanyonRoot)) return;
         _klamathCanyonRoot.Visible = ArchitectureActive;
         if (_klamathCanyonCliffNode != null && IsInstanceValid(_klamathCanyonCliffNode))

@@ -364,7 +364,7 @@ public partial class TemplePreview
             {
                 bool turned = ((uint)squares[i].Square * 2246822519u >> 31) != 0;
                 Vector3 corner = turned ? new Vector3(.867f, 0, -1) : new Vector3(-.867f, 0, 1);
-                instances.SetInstanceTransform(i, new Transform3D(new Basis(Vector3.Up, turned ? Mathf.Pi : 0), Point(squares[i].Position, 0) + corner));
+                SetMultiMeshInstanceTransform(instances, i, new Transform3D(new Basis(Vector3.Up, turned ? Mathf.Pi : 0), Point(squares[i].Position, 0) + corner));
             }
             var node = new MultiMeshInstance3D { Name = $"TempleFloor_{chunk.Key.Item1}_{chunk.Key.Item2}", Multimesh = instances,
                 CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
@@ -382,16 +382,16 @@ public partial class TemplePreview
             {
                 if (arroyoExterior)
                 {
-                    cellsMesh.SetInstanceColor(i, ArroyoExteriorFloorColor(_layout.Floors[i]));
+                    SetMultiMeshInstanceColor(cellsMesh, i, ArroyoExteriorFloorColor(_layout.Floors[i]));
                     continue;
                 }
                 bool temple = IsTempleFloor(_layout.Floors[i]);
                 bool sunkenBasin = _propSunkSquares.Contains(_layout.Floors[i].Square);
                 bool playableCave = IsTempleMap && IsTemplePlayableCaveFloor(_layout.Floors[i]);
-                if (sunkenBasin || (IsTempleMap && !temple && !playableCave)) cellsMesh.SetInstanceTransform(i, new Transform3D(Basis.Identity, Point(_layout.Floors[i].Position, -1.5f)));
-                else if (temple || playableCave) cellsMesh.SetInstanceTransform(i, new Transform3D(Basis.Identity, Point(_layout.Floors[i].Position, -.35f)));
-                if (pit.Contains(_layout.Floors[i].Square)) { cellsMesh.SetInstanceTransform(i, new Transform3D(Basis.Identity, Point(_layout.Floors[i].Position, PitSink))); _pitSunkSquares++; }
-                cellsMesh.SetInstanceColor(i, temple ? new Color(.02f, .018f, .016f) : new Color(.012f, .014f, .016f));
+                if (sunkenBasin || (IsTempleMap && !temple && !playableCave)) SetMultiMeshInstanceTransform(cellsMesh, i, new Transform3D(Basis.Identity, Point(_layout.Floors[i].Position, -1.5f)));
+                else if (temple || playableCave) SetMultiMeshInstanceTransform(cellsMesh, i, new Transform3D(Basis.Identity, Point(_layout.Floors[i].Position, -.35f)));
+                if (pit.Contains(_layout.Floors[i].Square)) { SetMultiMeshInstanceTransform(cellsMesh, i, new Transform3D(Basis.Identity, Point(_layout.Floors[i].Position, PitSink))); _pitSunkSquares++; }
+                SetMultiMeshInstanceColor(cellsMesh, i, temple ? new Color(.02f, .018f, .016f) : new Color(.012f, .014f, .016f));
             }
     }
 
@@ -441,10 +441,12 @@ public partial class TemplePreview
         // Klamath Downtown is a daylight map too: its lamps, stoves and fire barrels get their own lights in
         // KlamathDowntownPreview. Turning every original light-source object into an orange Temple torch light
         // (energy up to 4.6, range >= 11.5 m) tinted all interiors orange, unlike the neutral grey rooms of Fallout 2.
-        bool isKlamathGrazing = _campaign != null && KlamathGrazingCatalog.IsKlamathGrazingMap(_campaign.CurrentMap);
+        bool isKlamathGrazing = _campaign != null && (KlamathGrazingCatalog.IsKlamathGrazingMap(_campaign.CurrentMap)
+            || KlamathTrappingCatalog.IsKlamathTrappingMap(_campaign.CurrentMap)
+            || KlamathToxicCavesCatalog.IsKlamathToxicCavesMap(_campaign.CurrentMap));
         bool ownDaylightLights = _campaign != null
             && (ArroyoSceneryCatalog.IsArroyoExteriorMap(_campaign.CurrentMap)
-                || KlamathSceneryCatalog.IsKlamathDowntownMap(_campaign.CurrentMap)
+                || KlamathSceneryCatalog.IsKlamathUrbanMap(_campaign.CurrentMap)
                 || KlamathCanyonCatalog.IsKlamathCanyonMap(_campaign.CurrentMap)
                 || isKlamathGrazing);
         if (ownDaylightLights && (torches.Length == 0 || isKlamathGrazing))
@@ -670,10 +672,55 @@ public partial class TemplePreview
     {
         if (_environment == null || _sun == null) return;
         bool kit = ArchitectureActive;
+        bool klamathToxic = kit && _campaign != null && KlamathToxicCavesCatalog.IsKlamathToxicCavesMap(_campaign.CurrentMap);
+        if (klamathToxic)
+        {
+            // Subterranean Toxic Caves & Pre-War Military Bunker lighting: crisp readability in cave/sewer tunnels and
+            // bunker corridors while allowing radioactive goo rivers, gecko eggs, torch & elevator glow to bloom cleanly!
+            bool isBunkerElev = _elevation == 2;
+            _environment.BackgroundColor = new Color("0f0e0d");
+            _environment.AmbientLightColor = isBunkerElev ? new Color("9fa8a2") : new Color("969e94");
+            _environment.AmbientLightEnergy = isBunkerElev ? 0.88f : 0.78f;
+            _environment.TonemapMode = Godot.Environment.ToneMapper.Aces;
+            _environment.TonemapExposure = 0.96f;
+            _environment.TonemapWhite = 5.8f;
+            _environment.SsaoEnabled = true;
+            _environment.SsaoRadius = 0.85f;
+            _environment.SsaoIntensity = 2.60f;
+            _environment.SsaoPower = 1.50f;
+            _environment.SsaoDetail = 0.90f;
+            _environment.SsaoHorizon = 0.12f;
+            _environment.SsilEnabled = false;
+            _environment.GlowEnabled = true;
+            _environment.GlowIntensity = 0.45f;
+            _environment.GlowBloom = 0.055f;
+            _environment.GlowHdrThreshold = 1.02f;
+            _environment.AdjustmentEnabled = true;
+            _environment.AdjustmentBrightness = 1.00f;
+            _environment.AdjustmentContrast = 1.06f;
+            _environment.AdjustmentSaturation = 1.02f;
+            _environment.FogEnabled = false;
+
+            _sun.RotationDegrees = new Vector3(-52f, -34f, 0f);
+            _sun.LightColor = isBunkerElev ? new Color("eef2eb") : new Color("e2e8dc");
+            _sun.LightEnergy = isBunkerElev ? 1.12f : 1.02f;
+            _sun.ShadowEnabled = true;
+            _sun.DirectionalShadowMode = DirectionalLight3D.ShadowMode.Parallel4Splits;
+            _sun.DirectionalShadowMaxDistance = 82f;
+            _sun.DirectionalShadowSplit1 = 0.16f;
+            _sun.DirectionalShadowSplit2 = 0.36f;
+            _sun.DirectionalShadowSplit3 = 0.64f;
+            _sun.DirectionalShadowBlendSplits = true;
+            _sun.ShadowBias = 0.028f;
+            _sun.ShadowNormalBias = 1.15f;
+            _sun.ShadowBlur = 0.90f;
+            return;
+        }
         bool klamathExterior = kit && _campaign != null
-            && (KlamathSceneryCatalog.IsKlamathDowntownMap(_campaign.CurrentMap)
+            && (KlamathSceneryCatalog.IsKlamathUrbanMap(_campaign.CurrentMap)
                 || KlamathCanyonCatalog.IsKlamathCanyonMap(_campaign.CurrentMap)
-                || KlamathGrazingCatalog.IsKlamathGrazingMap(_campaign.CurrentMap));
+                || KlamathGrazingCatalog.IsKlamathGrazingMap(_campaign.CurrentMap)
+                || KlamathTrappingCatalog.IsKlamathTrappingMap(_campaign.CurrentMap));
         if (klamathExterior)
         {
             // Klamath daylight calibrated against Fallout 2 screenshots: the original lights rooms almost as evenly as the

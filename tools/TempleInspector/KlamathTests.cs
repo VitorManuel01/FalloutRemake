@@ -352,8 +352,8 @@ internal static class KlamathTests
             KlamathPropSpec butcherSpec = KlamathSceneryCatalog.TryResolveProp("table7.frm", 14289)!;
             Assert(butcherSpec.GoreSet == Fo4GoreCatalog.ButcherTable.Name, "table7.frm must be FO4's butcher table set.");
             KlamathPropSpec dedbromSpec = KlamathSceneryCatalog.TryResolveProp("dedbrom2.frm", 15298)!;
-            Assert(dedbromSpec.Category != KlamathPropCategory.SuppressOnly && dedbromSpec.GoreSet == Fo4GoreCatalog.BrahminExploded.Name,
-                "dedbrom2.frm must render as FO4's exploded brahmin set.");
+            Assert(dedbromSpec.Category != KlamathPropCategory.SuppressOnly && dedbromSpec.GoreSet == Fo4GoreCatalog.BrahminTornParts.Name,
+                "dedbrom2.frm must render as the modular BrahminTornParts gore set.");
 
             // 3. Multi-tile pair fusion (ss122 rot=0+1, car5 adjacent pair, ltable3+4)
             var baseObj = WorldTests.Map(9, 0).ObjectLayers[0].Objects[0];

@@ -38,7 +38,8 @@ public partial class TemplePreview
         // Rebuild from the origin object so a travelling companion is drawn once, even on a map that has no native record for him.
         if (!temple && localVisitors.Length == 0 && !_campaign.Defeated.Any(d => d.Map == map)
             && !_campaign.Survivors.Any(s => s.Map == map) && !_campaign.KlintTotemMoved(map)
-            && map is not (PrologueWorldMap.Downtown or PrologueWorldMap.Grazing or PrologueWorldMap.ToxicCaves)) return layout;
+            && !_campaign.HasAuthoredCritterOverrides(map)
+            && map is not (PrologueWorldMap.Downtown or PrologueWorldMap.Mall or PrologueWorldMap.Grazing or PrologueWorldMap.TrappingCaves or PrologueWorldMap.ToxicCaves)) return layout;
         var originals = roots.ToDictionary(o => o.Key);
         var displayed = layout.Objects.Select(o => o.Source.Key).ToHashSet(StringComparer.Ordinal);
         var extras = localVisitors.Where(o => !displayed.Contains(o.Key))

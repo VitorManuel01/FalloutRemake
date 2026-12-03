@@ -60,6 +60,9 @@ uniform sampler2D rubble_orm : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform float world_uv_scale = 0.25;
 uniform float normal_strength = 1.05;
 uniform float v2_palette = 0.0;
+uniform sampler2D authored_splat_map : filter_linear, repeat_disable;
+uniform vec4 authored_splat_bounds = vec4(-50.0, -50.0, 50.0, 50.0);
+uniform float use_authored_splat = 0.0;
 
 varying vec3 v_world_pos;
 varying vec3 v_world_normal;
@@ -170,6 +173,30 @@ void fragment() {
         raw_rocky *= norm_f;
     }
     float raw_desert = max(0.0, rem - (raw_path + raw_garden + raw_rocky));
+
+    if (use_authored_splat > 0.5) {
+        vec2 sp_span = max(authored_splat_bounds.zw - authored_splat_bounds.xy, vec2(0.001));
+        vec2 sp_uv = (v_world_pos.xz - authored_splat_bounds.xy) / sp_span;
+        if (sp_uv.x >= 0.0 && sp_uv.x <= 1.0 && sp_uv.y >= 0.0 && sp_uv.y <= 1.0) {
+            vec4 asp = texture(authored_splat_map, sp_uv);
+            float amask = clamp(asp.a, 0.0, 1.0);
+            if (amask > 0.002) {
+                float ap = clamp(asp.r, 0.0, 1.0) * rem;
+                float ag = clamp(asp.g, 0.0, 1.0) * rem;
+                float ar = clamp(asp.b, 0.0, 1.0) * rem;
+                float asum = ap + ag + ar;
+                if (asum > rem && asum > 0.0001) {
+                    float anf = rem / asum;
+                    ap *= anf; ag *= anf; ar *= anf;
+                }
+                float ad = max(0.0, rem - (ap + ag + ar));
+                raw_path = mix(raw_path, ap, amask);
+                raw_garden = mix(raw_garden, ag, amask);
+                raw_rocky = mix(raw_rocky, ar, amask);
+                raw_desert = mix(raw_desert, ad, amask);
+            }
+        }
+    }
 
     vec2 uv = v_world_pos.xz * world_uv_scale;
     // Secondary rotated macro UV eliminates distant tiling repetition completely.
@@ -346,6 +373,9 @@ void fragment() {
     private Texture2DArray? _arroyoTerrainAlbedoArray;
     private Texture2DArray? _arroyoTerrainNormalArray;
     private Texture2DArray? _arroyoTerrainOrmArray;
+    private string? _arroyoTerrainLayerDir;
+    private string[] _arroyoTerrainLayerStems = Array.Empty<string>();
+    private int _arroyoTerrainLayerSize;
     private bool _arroyoTerrainTexturesTried;
     private bool _arroyoTerrainUsingV2;
     private MeshInstance3D? _arroyoTerrain;
@@ -365,6 +395,9 @@ void fragment() {
         string dir = hasV2 ? ArroyoTerrainV2Dir : hasOverhaul ? ArroyoTerrainOverhaulDir : ArroyoTerrainFallbackDir;
         string[] stems = hasV2 ? ArroyoTerrainV2Stems : hasOverhaul ? ArroyoTerrainOverhaulStems : ArroyoTerrainFallbackStems;
         int targetSize = (hasV2 || hasOverhaul) ? 1024 : 512;
+        _arroyoTerrainLayerDir = dir;
+        _arroyoTerrainLayerStems = stems;
+        _arroyoTerrainLayerSize = targetSize;
 
         _arroyoTerrainAlbedoArray = LoadTerrainLayerArray(dir, stems, targetSize, "_albedo.png", "albedo");
         _arroyoTerrainNormalArray = LoadTerrainLayerArray(dir, stems, targetSize, "_normal.png", "normal");
@@ -434,8 +467,12 @@ void fragment() {
             return;
 
         int currentMapId = _campaign.CurrentMap;
+        bool hasAuthoredTerrain = _editorExportMode
+            || (_activeTerrainHeightDelta?.HasNonZeroDelta == true)
+            || _activeTerrainSplatTexture != null;
         var cacheKey = (currentMapId, _map.Source.Sha256, _elevation, _arroyoTerrainUsingV2);
-        if (_cachedArroyoTerrains.TryGetValue(cacheKey, out CachedArroyoTerrain? cached)
+        if (!hasAuthoredTerrain
+            && _cachedArroyoTerrains.TryGetValue(cacheKey, out CachedArroyoTerrain? cached)
             && IsInstanceValid(cached.MainMesh) && IsInstanceValid(cached.Material))
         {
             var cachedNode = new MeshInstance3D
@@ -609,6 +646,8 @@ void fragment() {
             cols[i] = new Color(ao, mud, ash, veg);
         }
 
+        ApplyAuthoredTerrainDeltaToMesh(verts, norms, plan.Indices);
+
         using var arrays = new Godot.Collections.Array();
         arrays.Resize((int)Mesh.ArrayType.Max);
         arrays[(int)Mesh.ArrayType.Vertex] = verts;
@@ -618,13 +657,14 @@ void fragment() {
         arrays[(int)Mesh.ArrayType.Color] = cols;
         arrays[(int)Mesh.ArrayType.Index] = plan.Indices;
 
-        var mesh = _resources.Own(new ArrayMesh());
+        ResourceScope terrainScope = hasAuthoredTerrain ? _worldResources : _resources;
+        var mesh = terrainScope.Own(new ArrayMesh());
         mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
 
         using var splatImg = Image.CreateFromData(plan.SplatWidth, plan.SplatHeight, false, Image.Format.Rgba8, plan.SplatRgba);
-        var splatTex = _resources.Own(ImageTexture.CreateFromImage(splatImg));
+        var splatTex = terrainScope.Own(ImageTexture.CreateFromImage(splatImg));
 
-        var mat = _resources.Own(new ShaderMaterial { Shader = _arroyoTerrainShader });
+        var mat = terrainScope.Own(new ShaderMaterial { Shader = _arroyoTerrainShader });
         mat.SetShaderParameter("splat_map", splatTex);
         mat.SetShaderParameter("albedo_layers", _arroyoTerrainAlbedoArray!);
         mat.SetShaderParameter("normal_layers", _arroyoTerrainNormalArray!);
@@ -648,11 +688,16 @@ void fragment() {
 
         // Seamless outer desert/canyon skirt fills unoccupied grid gaps & extends 36m beyond map bounds
         // so sawtooth black void edges (especially along Map 5's gorge perimeter) never appear on camera.
-        MeshInstance3D? skirt = BuildArroyoTerrainSkirt(plan, mat, vegAnchors, _resources);
+        MeshInstance3D? skirt = BuildArroyoTerrainSkirt(plan, mat, vegAnchors, terrainScope);
         if (skirt != null)
             node.AddChild(skirt);
 
-        _cachedArroyoTerrains[cacheKey] = new CachedArroyoTerrain(plan, mesh, skirt?.Mesh as ArrayMesh, mat);
+        if (!hasAuthoredTerrain)
+            _cachedArroyoTerrains[cacheKey] = new CachedArroyoTerrain(plan, mesh, skirt?.Mesh as ArrayMesh, mat);
+
+        RegisterAuthoredTerrainMesh(
+            node, mat, ComputeVertexAabb(verts),
+            new[] { "Desert Dirt (Base)", "Packed Path (R)", "Garden Soil (G)", "Rocky Gravel (B)" });
 
         _world.AddChild(node);
         _arroyoTerrain = node;

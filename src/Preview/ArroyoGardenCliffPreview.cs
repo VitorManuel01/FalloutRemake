@@ -358,7 +358,7 @@ void fragment() {
                 VisibleInstanceCount = rimTransforms.Count
             });
             for (int i = 0; i < rimTransforms.Count; i++)
-                multi.SetInstanceTransform(i, rimTransforms[i]);
+                SetMultiMeshInstanceTransform(multi, i, rimTransforms[i]);
             container.AddChild(new MultiMeshInstance3D
             {
                 Name = "GardenCliffRimGrass",
